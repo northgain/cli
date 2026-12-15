@@ -25,8 +25,7 @@ These steps run in order, every time code changes.
 Never say the work is code complete, ready, or done before step 4.
 
 1. Tests, `gofmt`, `go vet` and the linter pass locally.
-2. Run all three review agents on the change: `review-correctness`, `review-security`, `review-golang-standards`.
-   Fix every blocker and concern, then run the agent that raised it again.
+2. All `review-*` agents run and are fixed.
 3. Run `/code-review medium`.
    Fix what it finds.
 4. Tell Nick the work is ready for QA, and give the QA steps: the exact commands to run, in order, and what he should see after each.
