@@ -8,7 +8,7 @@ Every line is `v1` or `v2`.
 ## Shape
 
 - v1. One binary, `ng`, macOS on Apple silicon, installed from a GitHub release with a checksum. Linux later only if a second machine needs it.
-- v1. One repo: `northgain/northgain`. Apps are directories in it, not repos. An agent's checkout holds the whole stack.
+- v1. One repo: `northgain/monorepo`. Apps are directories in it, not repos. An agent's checkout holds the whole stack.
 - v1. App definitions live in the repo under `.ng/apps/<name>/` (`app.toml`, optional `Dockerfile`, `setup.sh`), read from the branch the agent runs. Nothing is copied into `~/.config`.
 - v1. A ticket is a GitHub issue number. Branches are `<number>-<slug>`, GitHub's own default, created with `gh issue develop` so the branch is linked on the issue's Development panel. The pattern is `branch` in `config.toml`. Container, role and volume names derive from the number and the app: `ng-42-api`, role `ng_42_api`.
 - v1. Settings in `~/.config/ng/config.toml`, strict, never rewritten by ng except keys ng owns, comments preserved.
@@ -76,8 +76,8 @@ So the first requirement is about how setup feels, not what it checks.
 - v1. Install is one command from the README that downloads the release, verifies the checksum, puts `ng` on the PATH, and prints the next command. The binary is codesigned and notarized so a browser download also runs.
 - v1. Prerequisite checks are complete and specific: Docker Desktop running with enough memory and disk, tmux version, `gh` installed and authenticated with the scopes ng needs, Xcode command line tools, PATH, shell completion. A failing check names what it looked for and the exact value it saw.
 - v1. Fixes that need no secret and no install are done by ng itself: write config, write the default prompts and templates, create the mirror, pull images, start services. Installs through Homebrew ask once.
-- v1. The only secret ng asks for is the Claude token. `ng setup` runs `claude setup-token` itself on a pseudo-terminal, captures the token, stores it in the Keychain, and prints only "saved". No Terminal.app window, no dialog, nothing in chat.
-- v1. If a dialog is ever needed, the command returns at once with "dialog open" and the next `ng setup` reports the result, so no caller needs a long timeout.
+- v1. The only secret ng asks for is the Claude token. Decided 2026-12-15 after a live probe: `claude setup-token` runs fine on a pseudo-terminal (it refuses only inside a Claude Code session, so ng clears `CLAUDECODE` from its environment), prints a sign-in URL, waits for the authorization code, then prints the token. ng drives it: it opens the URL in the browser, takes the code from the user, writes it to the pty, captures the token, stores it in the Keychain, and prints only "saved". Run by a person, the code is a plain prompt in the terminal. Run by a Claude, the code goes into a macOS dialog that ng opens, and the command returns at once; the token never passes through chat.
+- v1. Any command that opens a dialog returns at once with "dialog open", and the next `ng setup` reports the result, so no caller needs a long timeout.
 - v1. No app definitions to copy and no TODOs to fill. No env file to hunt for: `.ng/apps/<name>/env.example` is in the repo and setup copies it once and says where.
 - v1. Setup ends with a real test: a throwaway agent boots while its log streams with progress, ng verifies the app set up and served, then removes it. A failure shows the log and the fix.
 - v1. `ng doctor` is `ng setup --check` for an installed machine, adding the hub, services, orphaned resources, image staleness and disk use, with `--fix`.
@@ -140,4 +140,4 @@ ng ships defaults but every one of them is a file the user owns.
 
 ## Open questions for the grill
 
-1. Can `claude setup-token` be driven on a pty reliably, or does it refuse without a real terminal.
+All five decided 2026-12-15. See the lines marked "Decided" above.
