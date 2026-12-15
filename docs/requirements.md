@@ -66,7 +66,9 @@ Every line is `v1` or `v2`.
 
 ## Brain and knowledge
 
-- v2. Second brain: cards from sessions, error-to-fix lookup on a failed command, recent cards on restart. Design exists in pf; carry it only after the hub has run real epics.
+- v2. Decided 2026-12-15: the brain is a private git repo, `northgain/brain`, shared by `northgain/cli` and `northgain/monorepo`, holding one Markdown card per file. `ng` owns the clone, a background fetch, a local full-text index that is only a cache, and the commands `ng brain search`, `recent`, `add`, `promote`, `forget` and `lint`. Search is local and never waits on the network. See `docs/adr/0002-brain-is-cards-in-git.md`. This replaces pf's design of Haiku cards in a SQLite file on one Mac.
+- v2. Decided 2026-12-15: cards are typed `error-fix`, `gotcha`, `decision` or `how-to`, with no session summaries. A new card is committed straight to `inbox/` on `main` with no pull request, and ranks lower until `ng brain promote` moves it to `cards/`.
+- v2. Decided 2026-12-15: when an agent searches the brain and when it writes a card are rules in each repo's `CLAUDE.md`, not in ng's prompts. An agent gets the newest promoted cards for its repo at session start.
 - v1. In its place, the repo's own `docs/` and memory are what agents read.
 
 ## Engineering commands pf never had
@@ -135,7 +137,7 @@ ng ships defaults but every one of them is a file the user owns.
 | tmux Workers screen with floating panes, process-per-modal, synthesized mouse clicks, drag-resize | 11.7k lines, tmux 3.8 only, untestable in CI, the part most likely to break on an upgrade | Maybe v2 as in-process Bubble Tea overlays, after `watch` shows which keys matter |
 | Review Log page and `pf review` standup notes | One developer, no standup | No |
 | Brain page in the TUI | The brain itself is v2 | With the brain |
-| Second brain | Speculative value before real epics have run | v2 |
+| Second brain as pf built it: Haiku cards from every session in a local SQLite file | Noisy, no retention, not shareable. Redesigned as cards in git, ADR 0002 | v2, redesigned |
 | OAuth MCP proxy and sign-ins through the hub | No OAuth-only MCP server in our stack | If one appears |
 | Obsidian vault clone and work log | Team feature; our docs are in the repo | No |
 | Study sessions and `--grill` into Linear | Our grilling runs in Claude Code with the repo open | No |
