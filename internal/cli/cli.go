@@ -41,11 +41,7 @@ func (a App) Run(ctx context.Context, args []string) int {
 
 func newRootCommand(version string, color bool) *cobra.Command {
 	root := newGroupCommand("ng", "NorthGain's engineering CLI", newVersionCommand(version))
-	art := banner
-	if color {
-		art = rainbow(banner)
-	}
-	root.Long = art + "\n" + root.Short
+	root.Long = newBanner(color) + "\n" + root.Short
 	// execute prints every error once, in one format, and picks the exit code.
 	root.SilenceErrors = true
 	root.SilenceUsage = true
