@@ -1,0 +1,15 @@
+NorthGain's engineering CLI
+
+Usage:
+  ng [flags]
+  ng [command]
+
+Available Commands:
+  completion  Generate the autocompletion script for the specified shell
+  help        Help about any command
+  version     Print the version of ng
+
+Flags:
+  -h, --help   help for ng
+
+Use "ng [command] --help" for more information about a command.

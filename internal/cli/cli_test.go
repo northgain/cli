@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 //nolint:gochecknoglobals // go test parses flags before any test runs, so a flag is registered at package level
@@ -21,9 +23,16 @@ func TestRun(t *testing.T) {
 		wantCode int
 	}{
 		{name: "version prints the version", args: []string{"version"}, wantCode: exitOK},
-		{name: "no command prints usage and fails", args: nil, wantCode: exitError},
-		{name: "unknown command prints usage and fails", args: []string{"nope"}, wantCode: exitError},
-		{name: "extra argument prints usage and fails", args: []string{"version", "extra"}, wantCode: exitError},
+		{name: "no command prints help", args: nil, wantCode: exitOK},
+		{name: "help flag prints help", args: []string{"--help"}, wantCode: exitOK},
+		{name: "help for a command prints its help", args: []string{"help", "version"}, wantCode: exitOK},
+		{name: "help for an unknown topic fails", args: []string{"help", "nope"}, wantCode: exitError},
+		{name: "a mistyped command gets a suggestion", args: []string{"versio"}, wantCode: exitError},
+		{name: "a group with no subcommand prints its help", args: []string{"completion"}, wantCode: exitOK},
+		{name: "an unknown subcommand of a group fails", args: []string{"completion", "nope"}, wantCode: exitError},
+		{name: "unknown command fails", args: []string{"nope"}, wantCode: exitError},
+		{name: "unknown flag fails", args: []string{"version", "--nope"}, wantCode: exitError},
+		{name: "extra argument fails", args: []string{"version", "extra"}, wantCode: exitError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -51,30 +60,27 @@ func TestRun_VersionFailsWhenStdoutCannotBeWritten(t *testing.T) {
 	golden(t, "stderr", stderr.Bytes())
 }
 
-func TestExitCode(t *testing.T) {
-	tests := []struct {
-		name       string
-		err        error
-		wantCode   int
-		wantStderr string
-	}{
-		{name: "no error is success", err: nil, wantCode: exitOK},
-		{name: "a cancelled command exits 130 and prints nothing", err: fmt.Errorf("start agent: %w", context.Canceled), wantCode: exitCancelled},
-		{name: "any other error is printed and fails", err: errors.New("boom"), wantCode: exitError, wantStderr: "ng: boom\n"},
+func TestExecute_CancelledCommandExits130AndPrintsNothing(t *testing.T) {
+	root := newRootCommand("1.2.3")
+	root.AddCommand(&cobra.Command{
+		Use:  "wait",
+		Args: noArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			<-cmd.Context().Done()
+			return fmt.Errorf("wait: %w", cmd.Context().Err())
+		},
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var stdout, stderr bytes.Buffer
+
+	code := execute(ctx, root, []string{"wait"}, &stdout, &stderr)
+
+	if code != exitCancelled {
+		t.Errorf("exit code = %d, want %d", code, exitCancelled)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var stderr bytes.Buffer
-
-			code := exitCode(tt.err, &stderr)
-
-			if code != tt.wantCode {
-				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
-			}
-			if stderr.String() != tt.wantStderr {
-				t.Errorf("stderr = %q, want %q", stderr.String(), tt.wantStderr)
-			}
-		})
+	if stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Errorf("printed stdout %q and stderr %q, want nothing", stdout.String(), stderr.String())
 	}
 }
 
