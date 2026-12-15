@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -22,24 +23,20 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version s
 }
 
 func newRootCommand(version string) *cobra.Command {
-	root := &cobra.Command{
-		Use:   "ng",
-		Short: "NorthGain's engineering CLI",
-		Args:  noArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if err := cmd.Help(); err != nil {
-				return fmt.Errorf("print help: %w", err)
-			}
-			return nil
-		},
-		// execute prints every error once, in one format, and picks the exit code.
-		SilenceErrors: true,
-		SilenceUsage:  true,
-	}
+	root := newGroupCommand("ng", "NorthGain's engineering CLI", newVersionCommand(version))
+	// execute prints every error once, in one format, and picks the exit code.
+	root.SilenceErrors = true
+	root.SilenceUsage = true
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		return usageError{command: cmd.CommandPath(), err: err}
 	})
-	root.AddCommand(newVersionCommand(version))
+	root.SetHelpCommand(newHelpCommand())
+	// Cobra's own completion group prints help and succeeds on a mistyped shell.
+	root.InitDefaultCompletionCmd()
+	if completion, _, err := root.Find([]string{"completion"}); err == nil && completion != root {
+		completion.Args = noArgs
+		completion.RunE = showHelp
+	}
 	return root
 }
 
@@ -82,9 +79,12 @@ func noArgs(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 {
 		return nil
 	}
-	kind := "argument"
-	if cmd.HasSubCommands() {
-		kind = "command"
+	if !cmd.HasSubCommands() {
+		return usageError{command: cmd.CommandPath(), err: fmt.Errorf("unknown argument %q for %q", args[0], cmd.CommandPath())}
 	}
-	return usageError{command: cmd.CommandPath(), err: fmt.Errorf("unknown %s %q for %q", kind, args[0], cmd.CommandPath())}
+	message := fmt.Sprintf("unknown command %q for %q", args[0], cmd.CommandPath())
+	if suggestions := cmd.SuggestionsFor(args[0]); len(suggestions) > 0 {
+		message += "\nDid you mean " + strings.Join(suggestions, " or ") + "?"
+	}
+	return usageError{command: cmd.CommandPath(), err: errors.New(message)}
 }

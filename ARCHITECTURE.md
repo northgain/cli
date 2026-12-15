@@ -90,6 +90,7 @@ func newVersionCommand(version string) *cobra.Command {
 - A nested command is named for its full path: `ng hub status` is `hub_status.go` and `newHubStatusCommand`, and `hub.go` adds its children.
 - What a command needs is passed to its constructor. There are no package-level command variables and no `init`.
 - Every command sets `Args`, using `noArgs` when it takes none, so a wrong argument is reported as misuse.
+- A command that only holds other commands is built with `newGroupCommand`, so a mistyped subcommand fails and does not print help and succeed.
 - `RunE` reads flags, builds the use case's input, calls one `Run` with `cmd.Context()` as its first argument, and renders the result to `cmd.OutOrStdout()`.
 - A command an agent may call has a `--json` flag, and renders the same result as JSON.
 - `RunE` returns an error. It never prints one and never exits.
