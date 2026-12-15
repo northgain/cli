@@ -40,7 +40,7 @@ The brain is a private git repo, `northgain/brain`, holding one Markdown file pe
   A search never waits for it.
 - **Write.** `ng brain add` validates the frontmatter, redacts secrets, refuses a near-duplicate by naming the card that already exists, writes to `cards/`, commits, and pushes to `main`, rebasing and retrying when the push is rejected.
 - **Curation.** `ng brain rate` and `ng brain forget` are ordinary commits.
-  `ng brain lint` flags a card whose `paths` no longer exist and a card close to the 365 days.
+  `ng brain lint` flags a card whose `paths` no longer exist and a card close to the end of its time.
 - **Rules live in the repos.** When to search and when to write a card is text in each repo's `CLAUDE.md`, not in ng's prompts.
   An agent writes a card only when the cause was not obvious and cost real time.
 
