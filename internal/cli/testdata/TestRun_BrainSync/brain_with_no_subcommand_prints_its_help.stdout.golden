@@ -1,0 +1,13 @@
+Work with the brain, the cards every NorthGain repo shares
+
+Usage:
+  ng brain [flags]
+  ng brain [command]
+
+Available Commands:
+  sync        Bring this Mac's copy of the brain up to date
+
+Flags:
+  -h, --help   help for brain
+
+Use "ng brain [command] --help" for more information about a command.

@@ -9,34 +9,45 @@ import (
 	"runtime/debug"
 	"syscall"
 
+	"github.com/northgain/cli/internal/brain"
 	"github.com/northgain/cli/internal/cli"
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/config"
 	"github.com/northgain/cli/internal/docker"
+	"github.com/northgain/cli/internal/git"
 	"github.com/northgain/cli/internal/setup"
 	"github.com/northgain/cli/internal/tmux"
 	"github.com/northgain/cli/internal/tracker/github"
 )
 
 func main() {
-	// Only setup needs the config directory, so a Mac with no home still runs every other command.
-	configDir := ""
-	if home, err := os.UserHomeDir(); err == nil {
-		configDir = filepath.Join(home, ".config", "ng")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	// The first signal cancels; handing signals back lets a second one kill a command that will not stop.
+	context.AfterFunc(ctx, stop)
+
+	// Only setup and the brain need the home directory, so a Mac with none still runs every other command.
+	home, configDir := "", ""
+	if found, err := os.UserHomeDir(); err == nil {
+		home, configDir = found, filepath.Join(found, ".config", "ng")
 	}
 	runner := command.Runner{}
+	files := config.New(configDir)
 	ready := setup.Setup{
 		Docker: docker.New(runner),
 		Tmux:   tmux.New(runner),
 		GitHub: github.New(runner),
-		Config: config.New(configDir),
+		Config: files,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	// The first signal cancels; handing signals back lets a second one kill a command that will not stop.
-	context.AfterFunc(ctx, stop)
+	// Settings ng cannot read stop only the commands that need them, which report the problem.
+	settings, settingsErr := files.Brain(ctx, home)
+	shared := cli.Brain{
+		Sync:    brain.Sync{Git: git.New(runner)},
+		Repo:    settings.Repo,
+		Dir:     settings.Dir,
+		Problem: settingsErr,
+	}
 	color := cli.WantsColor(os.Getenv("NO_COLOR"), os.Getenv("TERM"), isTerminal(os.Stdout))
-	app := cli.App{Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Setup: ready}
+	app := cli.App{Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Setup: ready, Brain: shared}
 	code := app.Run(ctx, os.Args[1:])
 	stop()
 	os.Exit(code)
