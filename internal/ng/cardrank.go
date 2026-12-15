@@ -35,14 +35,15 @@ func clampScore(score int) int {
 
 // Lifetime is how many days a card at score stays in the brain after it was last checked.
 func Lifetime(score int, fade Fade) int {
-	if score <= scoreFloor {
+	score = clampScore(score)
+	if score == scoreFloor {
 		return 0
 	}
-	steps := min(score, scoreCeiling) - 1
-	return fade.MinDays + (fade.MaxDays-fade.MinDays)*steps/(scoreCeiling-1)
+	return fade.MinDays + (fade.MaxDays-fade.MinDays)*(score-1)/(scoreCeiling-1)
 }
 
 // Expired reports whether a card has reached 0 or outlived its lifetime since checked.
+// Each time is read as a date in its own zone, so today is the user's local time.
 func Expired(score int, checked, today time.Time, fade Fade) bool {
 	return score <= scoreFloor || daysBetween(checked, today) > Lifetime(score, fade)
 }
@@ -53,11 +54,10 @@ func Weight(score int, checked, today time.Time, fade Fade) float64 {
 	if Expired(score, checked, today, fade) {
 		return 0
 	}
-	return 1 + float64(clampScore(score))/scoreCeiling + lifetimeLeft(score, checked, today, fade)
+	return 1 + float64(clampScore(score))/scoreCeiling + lifetimeShareLeft(score, checked, today, fade)
 }
 
-// lifetimeLeft is 1 on the day a card was checked and 0 on its last day.
-func lifetimeLeft(score int, checked, today time.Time, fade Fade) float64 {
+func lifetimeShareLeft(score int, checked, today time.Time, fade Fade) float64 {
 	lifetime := Lifetime(score, fade)
 	if lifetime <= 0 {
 		return 0

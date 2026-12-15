@@ -15,6 +15,8 @@ func TestLifetime(t *testing.T) {
 		{name: "the lowest live score lasts the minimum", score: 1, want: 90},
 		{name: "a new card sits on the line between", score: 5, want: 374},
 		{name: "the highest score lasts the maximum", score: 10, want: 730},
+		{name: "a score below the range has no time left", score: -3, want: 0},
+		{name: "a score above the range lasts the maximum", score: 14, want: 730},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -44,9 +46,11 @@ func TestExpired(t *testing.T) {
 		{name: "a card is not expired the day before its lifetime ends", score: 1, today: day(2026, time.March, 31), want: false},
 		{name: "a card is not expired the day its lifetime ends", score: 1, today: day(2026, time.April, 1), want: false},
 		{name: "a card is expired the day after its lifetime ends", score: 1, today: day(2026, time.April, 2), want: true},
-		{name: "the time of day does not end a lifetime early", score: 1, today: time.Date(2026, time.April, 1, 23, 59, 0, 0, time.UTC), want: false},
 		{name: "a higher score outlives a lower one", score: 10, today: day(2026, time.April, 2), want: false},
 		{name: "the highest score is expired the day after two years", score: 10, today: day(2028, time.January, 2), want: true},
+		{name: "a score below the range is expired the day it was checked", score: -3, today: checked, want: true},
+		{name: "a score above the range lives as long as the highest", score: 14, today: day(2028, time.January, 1), want: false},
+		{name: "a score above the range is expired the day after two years", score: 14, today: day(2028, time.January, 2), want: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -54,6 +58,48 @@ func TestExpired(t *testing.T) {
 
 			if got != tt.want {
 				t.Errorf("Expired(%d, %s, %s, DefaultFade()) = %t, want %t", tt.score, checked.Format(time.DateOnly), tt.today.Format(time.DateOnly), got, tt.want)
+			}
+		})
+	}
+}
+
+func TestExpired_CountsCalendarDays(t *testing.T) {
+	pacific, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		t.Fatalf("load time zone: %v", err)
+	}
+	west := time.FixedZone("west", -7*60*60)
+	tests := []struct {
+		name    string
+		checked time.Time
+		today   time.Time
+		want    bool
+	}{
+		{
+			name:    "late on the checked day to early on the day after the last is expired",
+			checked: time.Date(2026, time.January, 1, 23, 0, 0, 0, time.UTC),
+			today:   time.Date(2026, time.April, 2, 1, 0, 0, 0, time.UTC),
+			want:    true,
+		},
+		{
+			name:    "an evening on the last day is read in its own zone",
+			checked: day(2026, time.January, 1),
+			today:   time.Date(2026, time.April, 1, 20, 0, 0, 0, west),
+			want:    false,
+		},
+		{
+			name:    "a clock change in between does not add a day of life",
+			checked: time.Date(2026, time.January, 1, 0, 0, 0, 0, pacific),
+			today:   time.Date(2026, time.April, 2, 0, 0, 0, 0, pacific),
+			want:    true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Expired(1, tt.checked, tt.today, DefaultFade())
+
+			if got != tt.want {
+				t.Errorf("Expired(1, %s, %s, DefaultFade()) = %t, want %t", tt.checked.Format(time.RFC3339), tt.today.Format(time.RFC3339), got, tt.want)
 			}
 		})
 	}
@@ -181,6 +227,8 @@ func TestWeight(t *testing.T) {
 		{name: "a checked date in the future counts as today", score: 5, checked: day(2026, time.July, 1), fade: DefaultFade(), want: 2.5},
 		{name: "a fade of no days leaves only the score", score: 5, checked: today, fade: Fade{}, want: 1.5},
 		{name: "an expired card", score: 5, checked: day(2024, time.June, 1), fade: DefaultFade(), want: 0},
+		{name: "a score below the range weighs nothing", score: -3, checked: today, fade: DefaultFade(), want: 0},
+		{name: "a score above the range weighs as the best card", score: 14, checked: today, fade: DefaultFade(), want: 3},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
