@@ -68,6 +68,31 @@ Decided 2026-12-15.
 ng follows Go's own conventions.
 When a pattern from another language conflicts with one, the Go convention wins.
 
+## Commands
+
+Decided 2026-12-15.
+Commands are built on Cobra; `docs/adr/0001-cobra-for-commands.md` says why.
+
+```go
+func newVersionCommand(version string) *cobra.Command {
+    return &cobra.Command{
+        Use:   "version",
+        Short: "Print the version of ng",
+        Args:  cobra.NoArgs,
+        RunE: func(cmd *cobra.Command, _ []string) error {
+            ...
+        },
+    }
+}
+```
+
+- One file per command in `internal/cli`, named for the command, holding one constructor named `new<Name>Command`.
+- What a command needs is passed to its constructor. There are no package-level command variables and no `init`.
+- Every command sets `Args`.
+- `RunE` reads flags, builds the use case's input, calls one `Run`, and renders the result to `cmd.OutOrStdout()`.
+- `RunE` returns an error. It never prints one and never exits.
+- `cli.Run` is the only place that prints an error or picks an exit code.
+
 ## Interfaces
 
 Decided 2026-12-15.

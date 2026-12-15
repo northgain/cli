@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+
+	"github.com/spf13/cobra"
 )
 
 const (
@@ -14,33 +16,26 @@ const (
 	exitCancelled = 130
 )
 
-const usage = `usage: ng <command>
-
-commands:
-  version   print the version of ng`
-
-type command func(ctx context.Context, stdout io.Writer) error
-
 // Run executes the command named by args and returns the process exit code.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version string) int {
-	commands := map[string]command{
-		"version": func(_ context.Context, stdout io.Writer) error { return printVersion(stdout, version) },
-	}
-	if len(args) != 1 {
-		return fail(stderr, usage)
-	}
-	run, ok := commands[args[0]]
-	if !ok {
-		return fail(stderr, usage)
-	}
-	return exitCode(run(ctx, stdout), stderr)
+	root := newRootCommand(version)
+	// Cobra reads os.Args itself when it is handed a nil slice.
+	root.SetArgs(append([]string{}, args...))
+	root.SetOut(stdout)
+	root.SetErr(stderr)
+	return exitCode(root.ExecuteContext(ctx), stderr)
 }
 
-func printVersion(stdout io.Writer, version string) error {
-	if _, err := fmt.Fprintf(stdout, "ng %s\n", version); err != nil {
-		return fmt.Errorf("print version: %w", err)
+func newRootCommand(version string) *cobra.Command {
+	root := &cobra.Command{
+		Use:   "ng",
+		Short: "NorthGain's engineering CLI",
+		// Run prints every error once, in one format, and picks the exit code.
+		SilenceErrors: true,
+		SilenceUsage:  true,
 	}
-	return nil
+	root.AddCommand(newVersionCommand(version))
+	return root
 }
 
 func exitCode(err error, stderr io.Writer) int {
@@ -50,11 +45,7 @@ func exitCode(err error, stderr io.Writer) int {
 	case errors.Is(err, context.Canceled):
 		return exitCancelled
 	default:
-		return fail(stderr, "ng: "+err.Error())
+		_, _ = fmt.Fprintln(stderr, "ng: "+err.Error()) //nolint:errcheck // a failed write to stderr has nowhere left to be reported
+		return exitError
 	}
-}
-
-func fail(stderr io.Writer, message string) int {
-	_, _ = fmt.Fprintln(stderr, message) //nolint:errcheck // a failed write to stderr has nowhere left to be reported
-	return exitError
 }

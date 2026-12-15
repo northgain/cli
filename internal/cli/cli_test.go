@@ -21,9 +21,11 @@ func TestRun(t *testing.T) {
 		wantCode int
 	}{
 		{name: "version prints the version", args: []string{"version"}, wantCode: exitOK},
-		{name: "no command prints usage and fails", args: nil, wantCode: exitError},
-		{name: "unknown command prints usage and fails", args: []string{"nope"}, wantCode: exitError},
-		{name: "extra argument prints usage and fails", args: []string{"version", "extra"}, wantCode: exitError},
+		{name: "no command prints help", args: nil, wantCode: exitOK},
+		{name: "help flag prints help", args: []string{"--help"}, wantCode: exitOK},
+		{name: "unknown command fails", args: []string{"nope"}, wantCode: exitError},
+		{name: "unknown flag fails", args: []string{"version", "--nope"}, wantCode: exitError},
+		{name: "extra argument fails", args: []string{"version", "extra"}, wantCode: exitError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
