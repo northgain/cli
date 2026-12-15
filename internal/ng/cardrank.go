@@ -47,6 +47,15 @@ func Expired(score int, checked, today time.Time, fade Fade) bool {
 	return score <= scoreFloor || daysBetween(checked, today) > Lifetime(score, fade)
 }
 
+// Weight is what a text match is multiplied by: 0 for an expired card, more than 1 for any other.
+func Weight(score int, _, _ time.Time, _ Fade) float64 {
+	score = clampScore(score)
+	if score == scoreFloor {
+		return 0
+	}
+	return 1 + float64(score)/scoreCeiling
+}
+
 // daysBetween counts calendar days, so the time of day and a clock change never shift a card's age.
 func daysBetween(from, to time.Time) int {
 	return int(calendarDay(to).Sub(calendarDay(from)) / (24 * time.Hour))

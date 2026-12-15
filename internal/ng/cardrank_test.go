@@ -104,3 +104,28 @@ func TestRateDown(t *testing.T) {
 		})
 	}
 }
+
+func TestWeight_HigherScoreWeighsMore(t *testing.T) {
+	today := day(2026, time.June, 1)
+	checkedDays := []struct {
+		name    string
+		checked time.Time
+	}{
+		{name: "checked today", checked: today},
+		{name: "checked a month ago", checked: day(2026, time.May, 1)},
+	}
+	for _, tt := range checkedDays {
+		t.Run(tt.name, func(t *testing.T) {
+			for lower := 0; lower < 10; lower++ {
+				for higher := lower + 1; higher <= 10; higher++ {
+					low := Weight(lower, tt.checked, today, DefaultFade())
+					high := Weight(higher, tt.checked, today, DefaultFade())
+
+					if high <= low {
+						t.Errorf("Weight at score %d = %v, want more than %v at score %d", higher, high, low, lower)
+					}
+				}
+			}
+		})
+	}
+}
