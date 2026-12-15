@@ -13,19 +13,18 @@ import (
 
 const host = "github.com"
 
-// Runner starts the gh program.
-type Runner interface {
+type runner interface {
 	Run(ctx context.Context, name string, args ...string) (command.Result, error)
 }
 
 // CLI is the gh program on this Mac.
 type CLI struct {
-	runner Runner
+	runner runner
 }
 
-// New returns a CLI that starts gh through runner.
-func New(runner Runner) CLI {
-	return CLI{runner: runner}
+// New returns a CLI that starts gh through r.
+func New(r runner) CLI {
+	return CLI{runner: r}
 }
 
 type authStatus struct {
@@ -38,26 +37,24 @@ type authStatus struct {
 }
 
 // Probe reports whether gh is installed and signed in to github.com.
-// It asks for the status without the token, so no secret is read.
+// It only looks: the token is not asked for, and --no-refresh keeps gh from renewing it.
 func (c CLI) Probe(ctx context.Context) (ng.Probe, error) {
-	result, err := c.runner.Run(ctx, "gh", "auth", "status", "--active", "--hostname", host, "--json", "hosts")
+	result, err := c.runner.Run(ctx, "gh", "auth", "status", "--active", "--hostname", host, "--no-refresh", "--json", "hosts")
 	var exit *command.ExitError
 	switch {
 	case errors.Is(err, command.ErrNotFound):
 		return ng.Probe{}, nil
-	case errors.As(err, &exit):
-		saw := result.Complaint()
-		if saw == "" {
-			saw = exit.Error()
-		}
-		return ng.Probe{Installed: true, Saw: saw}, nil
-	case err != nil:
+	case err != nil && !errors.As(err, &exit):
 		return ng.Probe{}, fmt.Errorf("probe gh: %w", err)
 	}
 
 	var got authStatus
-	if err := json.Unmarshal([]byte(result.Stdout), &got); err != nil {
-		return ng.Probe{}, fmt.Errorf("parse gh auth status: %w", err)
+	if parseErr := json.Unmarshal([]byte(result.Stdout), &got); parseErr != nil {
+		if exit == nil {
+			return ng.Probe{}, fmt.Errorf("parse gh auth status: %w", parseErr)
+		}
+		// A gh that fails without the JSON it was asked for did not understand the question.
+		return ng.Probe{Installed: true, Outdated: true, Saw: result.Complaint(exit)}, nil
 	}
 	saw := "no account for " + host
 	for _, account := range got.Hosts[host] {

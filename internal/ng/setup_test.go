@@ -65,7 +65,15 @@ func TestPlanSetup(t *testing.T) {
 			change: func(s *SetupSnapshot) { s.GitHub = Probe{Installed: true, Saw: "no account for github.com"} },
 			wantOpen: []Check{{Name: "GitHub", State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonNotAuthenticated,
-				Summary: "gh is not signed in to github.com", Detail: "gh auth status: no account for github.com", Fix: "gh auth login --hostname github.com",
+				Summary: "gh has no working sign-in for github.com", Detail: "gh auth status: no account for github.com", Fix: "gh auth login --hostname github.com",
+			}}},
+		},
+		{
+			name:   "gh too old to answer is broken, and the fix is an upgrade",
+			change: func(s *SetupSnapshot) { s.GitHub = Probe{Installed: true, Outdated: true, Saw: "unknown flag: --json"} },
+			wantOpen: []Check{{Name: "GitHub", State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonOutdated,
+				Summary: "gh is too old for ng", Detail: "gh auth status: unknown flag: --json", Fix: "brew upgrade gh",
 			}}},
 		},
 		{

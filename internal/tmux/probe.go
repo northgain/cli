@@ -11,19 +11,18 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// Runner starts the tmux program.
-type Runner interface {
+type runner interface {
 	Run(ctx context.Context, name string, args ...string) (command.Result, error)
 }
 
 // CLI is the tmux program on this Mac.
 type CLI struct {
-	runner Runner
+	runner runner
 }
 
-// New returns a CLI that starts tmux through runner.
-func New(runner Runner) CLI {
-	return CLI{runner: runner}
+// New returns a CLI that starts tmux through r.
+func New(r runner) CLI {
+	return CLI{runner: r}
 }
 
 // Probe reports whether tmux is installed and runs.
@@ -34,11 +33,7 @@ func (c CLI) Probe(ctx context.Context) (ng.Probe, error) {
 	case errors.Is(err, command.ErrNotFound):
 		return ng.Probe{}, nil
 	case errors.As(err, &exit):
-		saw := result.Complaint()
-		if saw == "" {
-			saw = exit.Error()
-		}
-		return ng.Probe{Installed: true, Saw: saw}, nil
+		return ng.Probe{Installed: true, Saw: result.Complaint(exit)}, nil
 	case err != nil:
 		return ng.Probe{}, fmt.Errorf("probe tmux: %w", err)
 	}

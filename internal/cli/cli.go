@@ -28,7 +28,6 @@ type App struct {
 	Version string
 	// Color says Stdout is a terminal that wants colour.
 	Color bool
-	// Setup is the setup use case, with its adapters in place.
 	Setup setup.Setup
 }
 

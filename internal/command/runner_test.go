@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestRun_ReturnsWhatTheProcessWrote(t *testing.T) {
@@ -32,24 +33,14 @@ func TestRun_NonZeroExitIsAnExitErrorThatKeepsTheOutput(t *testing.T) {
 	}
 }
 
-func TestResult_ComplaintIsTheFirstLineOfStderr(t *testing.T) {
-	tests := []struct {
-		name   string
-		stderr string
-		want   string
-	}{
-		{name: "one line", stderr: "cannot connect\n", want: "cannot connect"},
-		{name: "several lines", stderr: "\n  cannot connect  \nmore detail\n", want: "cannot connect"},
-		{name: "nothing written", stderr: "", want: ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := Result{Stderr: tt.stderr}.Complaint()
+func TestRun_KeepsOnlyTheFirstMebibyteOfAStream(t *testing.T) {
+	got, err := Runner{}.Run(t.Context(), "sh", "-c", "yes | head -c 2000000")
 
-			if got != tt.want {
-				t.Errorf("complaint = %q, want %q", got, tt.want)
-			}
-		})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(got.Stdout) != maxCapture {
+		t.Errorf("kept %d bytes of stdout, want %d", len(got.Stdout), maxCapture)
 	}
 }
 
@@ -61,13 +52,35 @@ func TestRun_MissingProgramIsErrNotFound(t *testing.T) {
 	}
 }
 
-func TestRun_CancelledContextStopsTheProcess(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
+func TestRun_ContextThatEndsStopsARunningProcess(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
 
 	_, err := Runner{}.Run(ctx, "sh", "-c", "exec sleep 60")
 
-	if !errors.Is(err, context.Canceled) {
-		t.Errorf("error = %v, want context.Canceled", err)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("error = %v, want context.DeadlineExceeded", err)
+	}
+}
+
+func TestResult_Complaint(t *testing.T) {
+	failure := &ExitError{Name: "tool", Code: 1}
+	tests := []struct {
+		name   string
+		stderr string
+		want   string
+	}{
+		{name: "one line of stderr", stderr: "cannot connect\n", want: "cannot connect"},
+		{name: "the first of several lines", stderr: "\n  cannot connect  \nmore detail\n", want: "cannot connect"},
+		{name: "the failure when stderr is empty", stderr: "", want: "tool exited with status 1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Result{Stderr: tt.stderr}.Complaint(failure)
+
+			if got != tt.want {
+				t.Errorf("complaint = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

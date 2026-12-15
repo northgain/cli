@@ -21,7 +21,8 @@ type Prober interface {
 // Config is ng's settings file.
 type Config interface {
 	Find(ctx context.Context) (ng.ConfigFile, error)
-	WriteDefault(ctx context.Context) error
+	// WriteDefault reports false when a file was already there, which it leaves alone.
+	WriteDefault(ctx context.Context) (written bool, err error)
 }
 
 // Setup reports whether this Mac is ready for ng, and does the part of the work that is ng's own.
@@ -32,17 +33,17 @@ type Setup struct {
 	Config Config
 }
 
-// Input says how to run setup.
+// Input is how one run of setup was asked for.
 type Input struct {
 	// Check reports and changes nothing.
 	Check bool
 }
 
-// Result is what setup found and did.
+// Result is one run of setup.
 type Result struct {
 	// Found is the checklist before anything changed.
 	Found []ng.Check
-	// Applied is what this run changed.
+	// Applied is what this run itself changed.
 	Applied []ng.SetupAction
 	// Left is the checklist after this run.
 	Left   []ng.Check
@@ -62,10 +63,13 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 	}
 
 	for _, action := range plan.Actions {
-		if err := s.apply(ctx, action); err != nil {
+		changed, err := s.apply(ctx, action)
+		if err != nil {
 			return Result{}, err
 		}
-		result.Applied = append(result.Applied, action)
+		if changed {
+			result.Applied = append(result.Applied, action)
+		}
 	}
 	// The second look is what makes the result true: it reports what is there, not what was meant.
 	after, err := s.Config.Find(ctx)
@@ -111,13 +115,14 @@ func probe(ctx context.Context, prober Prober) (ng.Probe, error) {
 	}
 }
 
-func (s Setup) apply(ctx context.Context, action ng.SetupAction) error {
+func (s Setup) apply(ctx context.Context, action ng.SetupAction) (changed bool, err error) {
 	switch action {
 	case ng.WriteDefaultConfig:
-		if err := s.Config.WriteDefault(ctx); err != nil {
-			return fmt.Errorf("apply: %w", err)
+		written, err := s.Config.WriteDefault(ctx)
+		if err != nil {
+			return false, fmt.Errorf("apply: %w", err)
 		}
-		return nil
+		return written, nil
 	default:
 		panic(fmt.Sprintf("setup: no way to apply %q", action))
 	}

@@ -55,15 +55,21 @@ func TestProbe(t *testing.T) {
 			want:   ng.Probe{Installed: true, Saw: "no account for github.com"},
 		},
 		{
-			name:   "gh that fails is not working, with its complaint",
+			name:   "gh that fails without JSON is too old, with its complaint",
 			result: command.Result{Stderr: "unknown flag: --json\n"},
 			err:    &command.ExitError{Name: "gh", Code: 1},
-			want:   ng.Probe{Installed: true, Saw: "unknown flag: --json"},
+			want:   ng.Probe{Installed: true, Outdated: true, Saw: "unknown flag: --json"},
 		},
 		{
 			name: "a failure that says nothing reports the exit status",
 			err:  &command.ExitError{Name: "gh", Code: 1},
-			want: ng.Probe{Installed: true, Saw: "gh exited with status 1"},
+			want: ng.Probe{Installed: true, Outdated: true, Saw: "gh exited with status 1"},
+		},
+		{
+			name:   "gh that fails but answers in JSON is judged by its answer",
+			result: command.Result{Stdout: `{"hosts":{"github.com":[{"state":"timeout","active":true,"login":"dev"}]}}`},
+			err:    &command.ExitError{Name: "gh", Code: 1},
+			want:   ng.Probe{Installed: true, Saw: "dev: timeout"},
 		},
 	}
 	for _, tt := range tests {
@@ -78,7 +84,7 @@ func TestProbe(t *testing.T) {
 			if got != tt.want {
 				t.Errorf("probe = %+v, want %+v", got, tt.want)
 			}
-			want := []string{"gh", "auth", "status", "--active", "--hostname", "github.com", "--json", "hosts"}
+			want := []string{"gh", "auth", "status", "--active", "--hostname", "github.com", "--no-refresh", "--json", "hosts"}
 			if !slices.Equal(runner.ran, want) {
 				t.Errorf("ran %q, want %q", runner.ran, want)
 			}

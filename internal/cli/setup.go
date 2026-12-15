@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -62,9 +63,10 @@ func writeSetupText(out io.Writer, result setup.Result) error {
 			text.WriteString("\nWrote " + result.Config.Path + "\n")
 		}
 	}
+	wasOpen := ng.OpenChecks(result.Found)
 	var fixed []ng.Check
-	for i, check := range result.Left {
-		if check.State == ng.CheckOK && result.Found[i].State != ng.CheckOK {
+	for _, check := range result.Left {
+		if check.State == ng.CheckOK && slices.ContainsFunc(wasOpen, func(open ng.Check) bool { return open.Name == check.Name }) {
 			fixed = append(fixed, check)
 		}
 	}

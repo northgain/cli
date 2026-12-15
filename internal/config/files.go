@@ -50,17 +50,17 @@ func (f Files) Find(ctx context.Context) (ng.ConfigFile, error) {
 	return ng.ConfigFile{Path: path, Exists: true}, nil
 }
 
-// WriteDefault writes the settings file ng ships, and leaves one that is already there untouched.
-func (f Files) WriteDefault(ctx context.Context) (err error) {
+// WriteDefault writes the settings file ng ships. It reports false, and changes nothing, when a file is already there.
+func (f Files) WriteDefault(ctx context.Context) (written bool, err error) {
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("write default config: %w", err)
+		return false, fmt.Errorf("write default config: %w", err)
 	}
 	if err := os.MkdirAll(f.dir, 0o700); err != nil {
-		return fmt.Errorf("write default config: %w", err)
+		return false, fmt.Errorf("write default config: %w", err)
 	}
 	temporary, err := os.CreateTemp(f.dir, "."+settingsName+".*")
 	if err != nil {
-		return fmt.Errorf("write default config: %w", err)
+		return false, fmt.Errorf("write default config: %w", err)
 	}
 	defer func() {
 		if removeErr := os.Remove(temporary.Name()); removeErr != nil && err == nil {
@@ -69,15 +69,18 @@ func (f Files) WriteDefault(ctx context.Context) (err error) {
 	}()
 	if _, err := temporary.Write(defaultSettings); err != nil {
 		_ = temporary.Close() //nolint:errcheck // the write error is the one worth reporting
-		return fmt.Errorf("write default config: %w", err)
+		return false, fmt.Errorf("write default config: %w", err)
 	}
 	if err := temporary.Close(); err != nil {
-		return fmt.Errorf("write default config: %w", err)
+		return false, fmt.Errorf("write default config: %w", err)
 	}
 	// A link fails when the name is taken, so a file written since the snapshot is never replaced.
 	err = os.Link(temporary.Name(), filepath.Join(f.dir, settingsName))
-	if err != nil && !errors.Is(err, fs.ErrExist) {
-		return fmt.Errorf("write default config: %w", err)
+	switch {
+	case errors.Is(err, fs.ErrExist):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("write default config: link it into place: %w", err)
 	}
-	return nil
+	return true, nil
 }

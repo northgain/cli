@@ -85,10 +85,14 @@ func TestFind(t *testing.T) {
 func TestWriteDefault_WritesAPrivateFileInAPrivateDirectory(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "ng")
 
-	if err := New(dir).WriteDefault(t.Context()); err != nil {
+	written, err := New(dir).WriteDefault(t.Context())
+
+	if err != nil {
 		t.Fatalf("WriteDefault: %v", err)
 	}
-
+	if !written {
+		t.Error("WriteDefault reported it wrote nothing")
+	}
 	path := filepath.Join(dir, "config.toml")
 	got, err := os.ReadFile(path)
 	if err != nil {
@@ -113,10 +117,14 @@ func TestWriteDefault_NeverOverwritesAFileThatIsThere(t *testing.T) {
 	path := filepath.Join(dir, "config.toml")
 	writeFile(t, path, "mine")
 
-	if err := New(dir).WriteDefault(t.Context()); err != nil {
+	written, err := New(dir).WriteDefault(t.Context())
+
+	if err != nil {
 		t.Fatalf("WriteDefault: %v", err)
 	}
-
+	if written {
+		t.Error("WriteDefault reported a write over a file that was there")
+	}
 	got, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

@@ -14,8 +14,12 @@ import (
 // ErrNotFound says the program is not on PATH.
 var ErrNotFound = errors.New("not found on PATH")
 
-// A child that leaves a grandchild holding its pipes would otherwise keep a cancelled Run waiting.
-const waitDelay = 5 * time.Second
+const (
+	// A child that leaves a grandchild holding its pipes would otherwise keep a cancelled Run waiting.
+	waitDelay = 5 * time.Second
+	// A chatty child must not grow ng without limit.
+	maxCapture = 1 << 20
+)
 
 // Result is what a finished process wrote.
 type Result struct {
@@ -23,10 +27,13 @@ type Result struct {
 	Stderr string
 }
 
-// Complaint is the first line the process wrote to stderr, which is where a tool says why it failed.
-func (r Result) Complaint() string {
+// Complaint is why the process failed in its own words: the first line it wrote to stderr, or failure when it wrote none.
+func (r Result) Complaint(failure error) string {
 	first, _, _ := strings.Cut(strings.TrimSpace(r.Stderr), "\n")
-	return strings.TrimSpace(first)
+	if first = strings.TrimSpace(first); first != "" {
+		return first
+	}
+	return failure.Error()
 }
 
 // ExitError says a process ran and exited with a status other than zero.
@@ -42,17 +49,17 @@ func (e *ExitError) Error() string {
 // Runner starts processes that die with ctx.
 type Runner struct{}
 
-// Run waits for the process and returns what it wrote, also when it failed.
+// Run waits for the process and returns the first mebibyte of each stream it wrote, also when it failed.
 // The error is ErrNotFound when the program is missing, and an *ExitError when it exited non-zero.
 func (Runner) Run(ctx context.Context, name string, args ...string) (Result, error) {
-	var stdout, stderr bytes.Buffer
+	var stdout, stderr capture
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = waitDelay
 
 	err := cmd.Run()
-	result := Result{Stdout: stdout.String(), Stderr: stderr.String()}
+	result := Result{Stdout: stdout.kept.String(), Stderr: stderr.kept.String()}
 
 	var exit *exec.ExitError
 	switch {
@@ -67,4 +74,16 @@ func (Runner) Run(ctx context.Context, name string, args ...string) (Result, err
 	default:
 		return result, fmt.Errorf("run %s: %w", name, err)
 	}
+}
+
+type capture struct {
+	kept bytes.Buffer
+}
+
+// Write accepts everything, so the child never blocks or fails on a full pipe, and keeps only what fits.
+func (c *capture) Write(p []byte) (int, error) {
+	if room := maxCapture - c.kept.Len(); room > 0 {
+		c.kept.Write(p[:min(room, len(p))])
+	}
+	return len(p), nil
 }

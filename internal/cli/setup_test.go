@@ -25,9 +25,9 @@ func (f *fakeConfig) Find(context.Context) (ng.ConfigFile, error) {
 	return ng.ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: f.exists}, nil
 }
 
-func (f *fakeConfig) WriteDefault(context.Context) error {
+func (f *fakeConfig) WriteDefault(context.Context) (bool, error) {
 	f.exists = true
-	return nil
+	return true, nil
 }
 
 func TestRun_Setup(t *testing.T) {

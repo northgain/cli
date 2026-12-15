@@ -11,19 +11,18 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// Runner starts the docker program.
-type Runner interface {
+type runner interface {
 	Run(ctx context.Context, name string, args ...string) (command.Result, error)
 }
 
 // CLI is the docker program on this Mac.
 type CLI struct {
-	runner Runner
+	runner runner
 }
 
-// New returns a CLI that starts docker through runner.
-func New(runner Runner) CLI {
-	return CLI{runner: runner}
+// New returns a CLI that starts docker through r.
+func New(r runner) CLI {
+	return CLI{runner: r}
 }
 
 type version struct {
@@ -40,7 +39,7 @@ func (c CLI) Probe(ctx context.Context) (ng.Probe, error) {
 	case errors.Is(err, command.ErrNotFound):
 		return ng.Probe{}, nil
 	case errors.As(err, &exit):
-		return ng.Probe{Installed: true, Saw: complaint(result, exit)}, nil
+		return ng.Probe{Installed: true, Saw: result.Complaint(exit)}, nil
 	case err != nil:
 		return ng.Probe{}, fmt.Errorf("probe docker: %w", err)
 	}
@@ -53,11 +52,4 @@ func (c CLI) Probe(ctx context.Context) (ng.Probe, error) {
 		return ng.Probe{Installed: true, Saw: "no server version"}, nil
 	}
 	return ng.Probe{Installed: true, Working: true, Saw: got.Server.Version}, nil
-}
-
-func complaint(result command.Result, exit *command.ExitError) string {
-	if said := result.Complaint(); said != "" {
-		return said
-	}
-	return exit.Error()
 }

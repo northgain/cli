@@ -20,23 +20,29 @@ func (f fakeProber) Probe(context.Context) (ng.Probe, error) {
 }
 
 type fakeConfig struct {
-	exists   bool
-	writes   int
-	findErr  error
-	writeErr error
+	exists bool
+	// appearsBeforeWrite stands for another run writing the file after the snapshot.
+	appearsBeforeWrite bool
+	writes             int
+	findErr            error
+	writeErr           error
 }
 
 func (f *fakeConfig) Find(context.Context) (ng.ConfigFile, error) {
 	return ng.ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: f.exists}, f.findErr
 }
 
-func (f *fakeConfig) WriteDefault(context.Context) error {
+func (f *fakeConfig) WriteDefault(context.Context) (bool, error) {
 	if f.writeErr != nil {
-		return f.writeErr
+		return false, f.writeErr
+	}
+	if f.appearsBeforeWrite {
+		f.exists = true
+		return false, nil
 	}
 	f.writes++
 	f.exists = true
-	return nil
+	return true, nil
 }
 
 func working() fakeProber {
@@ -107,6 +113,22 @@ func TestSetup_CheckChangesNothing(t *testing.T) {
 	}
 	if want := []string{"Config missing"}; !slices.Equal(states(ng.OpenChecks(result.Left)), want) {
 		t.Errorf("left open %v, want %v", states(ng.OpenChecks(result.Left)), want)
+	}
+}
+
+func TestSetup_ConfigWrittenByAnotherRunIsNotClaimed(t *testing.T) {
+	config := &fakeConfig{appearsBeforeWrite: true}
+
+	result, err := readyMac(config).Run(t.Context(), Input{})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(result.Applied) != 0 {
+		t.Errorf("applied %v, want nothing claimed", result.Applied)
+	}
+	if open := ng.OpenChecks(result.Left); len(open) != 0 {
+		t.Errorf("left open %v, want nothing", states(open))
 	}
 }
 
