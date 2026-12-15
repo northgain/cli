@@ -43,33 +43,67 @@ type SyncResult struct {
 }
 
 // Run clones the brain when in.Dir holds nothing, and otherwise fetches and fast-forwards the clone there.
+// A clone it must not touch is a diagnostic in the result; the error is for a failure it cannot explain.
 func (s Sync) Run(ctx context.Context, in SyncInput) (SyncResult, error) {
 	if in.Repo == "" || in.Dir == "" {
 		return SyncResult{}, errors.New("sync: the brain's repo and directory are not set")
 	}
 	result := SyncResult{Repo: in.Repo, Dir: in.Dir}
-	_, occupied, err := s.Git.Origin(ctx, in.Dir)
+	origin, occupied, err := s.Git.Origin(ctx, in.Dir)
 	if err != nil {
 		return SyncResult{}, fmt.Errorf("sync: %w", err)
 	}
-	if !occupied {
+	switch {
+	case !occupied:
 		if err := s.Git.Clone(ctx, in.Repo, in.Dir); err != nil {
 			return SyncResult{}, fmt.Errorf("sync: %w", err)
 		}
 		result.Cloned = true
-	} else {
+	case origin != in.Repo:
+		result.Diagnostics = []ng.Diagnostic{notAClone(in, origin)}
+		return result, nil
+	default:
 		if result.Before, err = s.Git.Head(ctx, in.Dir); err != nil {
 			return SyncResult{}, fmt.Errorf("sync: %w", err)
 		}
 		if err := s.Git.Fetch(ctx, in.Dir); err != nil {
 			return SyncResult{}, fmt.Errorf("sync: %w", err)
 		}
-		if err := s.Git.FastForward(ctx, in.Dir); err != nil {
-			return SyncResult{}, fmt.Errorf("sync: %w", err)
+		err := s.Git.FastForward(ctx, in.Dir)
+		switch {
+		case ctx.Err() != nil:
+			return SyncResult{}, fmt.Errorf("sync: %w", ctx.Err())
+		case err != nil:
+			result.After = result.Before
+			result.Diagnostics = []ng.Diagnostic{cannotFastForward(in.Dir, err)}
+			return result, nil
 		}
 	}
 	if result.After, err = s.Git.Head(ctx, in.Dir); err != nil {
 		return SyncResult{}, fmt.Errorf("sync: %w", err)
 	}
 	return result, nil
+}
+
+func notAClone(in SyncInput, origin string) ng.Diagnostic {
+	detail := "it is not a git clone with an origin"
+	if origin != "" {
+		detail = "it is a clone of " + origin
+	}
+	return ng.Diagnostic{
+		Severity: ng.SeverityError,
+		Reason:   ng.ReasonUnusable,
+		Summary:  in.Dir + " is not a clone of " + in.Repo,
+		Detail:   detail,
+	}
+}
+
+func cannotFastForward(dir string, refusal error) ng.Diagnostic {
+	return ng.Diagnostic{
+		Severity: ng.SeverityError,
+		Reason:   ng.ReasonUnusable,
+		Summary:  dir + " has local changes and cannot be fast-forwarded",
+		Detail:   refusal.Error(),
+		Fix:      "git -C " + dir + " pull --rebase --autostash",
+	}
 }
