@@ -24,6 +24,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version s
 
 func newRootCommand(version string) *cobra.Command {
 	root := newGroupCommand("ng", "NorthGain's engineering CLI", newVersionCommand(version))
+	root.Long = banner + "\n" + root.Short
 	// execute prints every error once, in one format, and picks the exit code.
 	root.SilenceErrors = true
 	root.SilenceUsage = true
