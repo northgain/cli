@@ -24,9 +24,8 @@ Every line is `v1` or `v2`.
 - v1. `ng-proxy` on 127.0.0.1 with `http://<app>.<id>.ng.localhost:<port>`, two-port trust model, same URL works inside the container.
 - v1. Mirror clone with `--reference --dissociate`, idempotent boot script, `--continue` on restart, supervised dev server with backoff, seed once.
 - v1. Status from Claude Code hooks: working, blocked with the question, waiting, done. Atomic files in the container, reported to the hub.
-- v1. Agents get the repo's own `CLAUDE.md`, skills and agents from their checkout. ng adds a short system prompt that says what ng runs for them and how to reach the hub, nothing else. Writing style, status tables and QA rules belong to the repo.
-- v1. Prompts are embedded Markdown templates in one package, with tests.
-- v1. Worker opens a draft pull request with a title and body template from the repo, labels it, and links the issue with a closing keyword.
+- v1. Agents get the repo's own `CLAUDE.md`, skills and agents from their checkout, plus the prompts, skills and rules from `~/.config/ng/` (see Configuration). ng hard-codes no prompt text.
+- v1. Worker opens a draft pull request with the title format, body template and labels from `~/.config/ng/pr/`, and links the issue with a closing keyword.
 - v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.
 
 ## Hub
@@ -63,23 +62,41 @@ Every line is `v1` or `v2`.
 
 ## Onboarding
 
-This is where pf hurt most, so these are requirements, not nice-to-haves.
+pf's wizard was clunky and hard to understand, and that is where pf hurt most.
+So the first requirement is about how setup feels, not what it checks.
 
+- v1. No wizard. No full-screen forms, no fields to tab between, no hidden state. Setup is a conversation in plain text: one step at a time, each step says what it is for, what it is about to do, and what it needs from you, then does it and shows the result.
+- v1. `ng setup` is the only setup path, for a person and for a Claude alike. Run by a person it walks the steps and asks plain yes-or-no questions. Run with `--check` it only reports, as a checklist with `ok`, `missing`, `broken` or `optional` and the exact command that fixes each open one, and `--json` gives the same to an agent.
+- v1. Every step explains itself in one or two sentences before it runs: why ng needs it, what it will change on this Mac, and how to undo it. Nothing happens that the user did not just read about.
+- v1. Setup is idempotent and resumable. Running it after any step, or after a failure, is always safe and picks up where it stopped. Progress is visible: step 3 of 9, what is done, what is left.
 - v1. Install is one command from the README that downloads the release, verifies the checksum, puts `ng` on the PATH, and prints the next command. The binary is codesigned and notarized so a browser download also runs.
-- v1. `ng setup` is the only setup path. No wizards. It works the same whether a person or a Claude runs it: a checklist of checks, each `ok`, `missing`, `broken` or `optional`, each open one with the exact command that fixes it, and `--json` for agents.
-- v1. `ng setup` is idempotent and resumable. Running it after any step is always safe. It never blocks on input.
-- v1. `ng setup --fix` performs every fix that needs no secret and no install: writes config, creates the mirror, pulls images, starts services. Installs via Homebrew ask once.
-- v1. Prerequisite checks are complete: Docker Desktop running with enough memory and disk, tmux version, `gh` installed and authenticated with the scopes ng needs, Xcode command line tools, PATH, shell completion.
-- v1. The only secret ng asks for is the Claude token. `ng setup token` runs `claude setup-token` itself on a pseudo-terminal, captures the token, stores it in the Keychain, and prints only "saved". No Terminal.app window, no dialog, nothing in chat.
-- v1. If a dialog is ever needed, the command returns at once with "dialog open" and the next `ng setup` reports the result, so no caller needs a 10-minute timeout.
-- v1. No app definitions to copy and no TODOs to fill: they are in the repo. No env file to find: `.ng/apps/<name>/env.example` is in the repo and `ng setup` copies it once.
-- v1. Setup ends with a real test: `ng setup` starts a throwaway agent, streams its boot log with progress, verifies the app set up and served, and removes it. A failure shows the log and the fix, not "look at docker logs".
-- v1. Every check names what it checked and the exact value it saw, so a broken check is debuggable from its own line.
-- v1. `ng doctor` is `ng setup` for an installed machine: it also checks the hub, services, orphaned resources, image staleness, and disk use, and offers `--fix`.
+- v1. Prerequisite checks are complete and specific: Docker Desktop running with enough memory and disk, tmux version, `gh` installed and authenticated with the scopes ng needs, Xcode command line tools, PATH, shell completion. A failing check names what it looked for and the exact value it saw.
+- v1. Fixes that need no secret and no install are done by ng itself: write config, write the default prompts and templates, create the mirror, pull images, start services. Installs through Homebrew ask once.
+- v1. The only secret ng asks for is the Claude token. `ng setup` runs `claude setup-token` itself on a pseudo-terminal, captures the token, stores it in the Keychain, and prints only "saved". No Terminal.app window, no dialog, nothing in chat.
+- v1. If a dialog is ever needed, the command returns at once with "dialog open" and the next `ng setup` reports the result, so no caller needs a long timeout.
+- v1. No app definitions to copy and no TODOs to fill. No env file to hunt for: `.ng/apps/<name>/env.example` is in the repo and setup copies it once and says where.
+- v1. Setup ends with a real test: a throwaway agent boots while its log streams with progress, ng verifies the app set up and served, then removes it. A failure shows the log and the fix.
+- v1. `ng doctor` is `ng setup --check` for an installed machine, adding the hub, services, orphaned resources, image staleness and disk use, with `--fix`.
 - v1. `ng update` replaces the binary, then rebuilds images and restarts the hub on the next command, telling the user what it did.
-- v1. `ng uninstall` removes every container, volume, network, image, Keychain entry and config directory it created, with a confirmation.
-- v1. The monorepo carries a `/ng-setup` skill, so a Claude in the repo knows how to drive setup without the checklist having to teach it.
+- v1. `ng uninstall` removes every container, volume, network, image, Keychain entry and config directory it created, after one confirmation that lists them.
+- v1. The monorepo carries a `/ng-setup` skill, so a Claude in the repo can drive setup without the checklist teaching it.
 - v2. Linux support for a second developer or the prod box.
+
+## Configuration
+
+pf hard-coded its prompts, its pull request template and title format, its skills and its rules in Go strings and bash heredocs.
+ng ships defaults but every one of them is a file the user owns.
+
+- v1. Everything configurable lives under `~/.config/ng/`. ng writes the defaults there as real files on first setup, so they are visible and editable from day one, and never overwrites a file the user changed.
+- v1. `config.toml` holds settings: ports, epic cap, default model, branch pattern, labels, tmux prefix, diff command. Strict keys, comments preserved, ng rewrites only the keys it owns.
+- v1. `prompts/<kind>.md` is the system prompt appended for each agent kind: worker, named, orchestrator, review. Placeholders for issue, branch, app and hub are documented at the top of each file.
+- v1. `prompts/first-<kind>.md` is the first message each kind gets.
+- v1. `pr/template.md` and `pr/title.txt` set the pull request body and title format. `pr/labels.toml` says which labels a worker adds.
+- v1. `skills/` holds skills ng installs into every agent, such as how to open a pull request; the user edits or replaces them.
+- v1. `rules.md` is free text appended to every prompt, for the user's own standing instructions.
+- v1. `ng config show` prints the effective value of any setting with where it came from. `ng config diff` shows every file that differs from ng's default. `ng config reset <file>` restores one default.
+- v1. A change to a file reaches agents started after it. `ng config check` validates everything, including that every placeholder in a prompt is one ng knows.
+- v2. A repo-level `.ng/` overlay for settings that belong to the project rather than the person, such as the branch pattern or labels, layered under the host's files.
 
 ## Working rules carried from pf
 
@@ -112,7 +129,7 @@ This is where pf hurt most, so these are requirements, not nice-to-haves.
 | Build secrets per app, MCP token library per app | None needed yet; add when an app lists one | When needed |
 | Drag-and-drop files and Ctrl+V images into the attached session | Nice, 550 lines of relay logic, not core | v2 |
 | VS Code attach settings | Unused | No |
-| Simplified Technical English, status table, QA prompt in the CLI | Belongs in the repo's `CLAUDE.md` | No |
+| Prompts, PR template and rules hard-coded in Go and bash | They are files under `~/.config/ng/` | No |
 | Django SQL (`CREATEDB`, `test_*` drop), PHI rules, Pathfinder version pins | Not ours | No |
 | Public internet from agents | Kept for v1, allowlist proxy is v2 | v2 |
 | `plan.md` as the backlog | GitHub Issues | No |
