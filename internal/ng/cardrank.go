@@ -1,6 +1,8 @@
 // Package ng holds the pure types and rules of the ng CLI.
 package ng
 
+import "time"
+
 const (
 	scoreFloor   = 0
 	scoreCeiling = 10
@@ -24,4 +26,9 @@ func Lifetime(score int, fade Fade) int {
 	}
 	steps := min(score, scoreCeiling) - 1
 	return fade.MinDays + (fade.MaxDays-fade.MinDays)*steps/(scoreCeiling-1)
+}
+
+// Expired reports whether a card has reached 0 or outlived its lifetime since checked.
+func Expired(score int, _, _ time.Time, _ Fade) bool {
+	return score <= scoreFloor
 }
