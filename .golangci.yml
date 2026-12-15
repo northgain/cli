@@ -1,0 +1,85 @@
+version: "2"
+
+run:
+  build-tags: [docker]
+
+formatters:
+  enable:
+    - gofmt
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - contextcheck
+    - depguard
+    - errorlint
+    - forbidigo
+    - gochecknoglobals
+    - gochecknoinits
+    - godox
+    - noctx
+    - nolintlint
+    - revive
+    - thelper
+    - wrapcheck
+  settings:
+    errcheck:
+      check-blank: true
+      check-type-assertions: true
+    godox:
+      keywords: [TODO, FIXME, HACK, XXX]
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^os\.Exit$
+          msg: only-in-cmd-ng; return an exit code to cmd/ng
+        - pattern: ^log\.Fatal(f|ln)?$
+          msg: only-in-cmd-ng; return an error
+        - pattern: ^os\.(Stdout|Stderr|Stdin)$
+          msg: only-in-cmd-ng; write to the writer you were given
+        - pattern: ^os\.(Getenv|LookupEnv|Environ)$
+          msg: only-in-cmd-ng; config and environment are read once and passed down
+        - pattern: ^(fmt\.Print(f|ln)?|print|println)$
+          msg: write to the writer you were given
+        - pattern: ^(os\.StartProcess|syscall\.(Exec|ForkExec|StartProcess))$
+          msg: start processes through command.Runner
+        - pattern: ^os\.(WriteFile|Create)$
+          msg: not-in-tests; write a temporary file and rename it, so an interrupted write cannot truncate
+        - pattern: ^http\.(Get|Head|Post|PostForm|DefaultClient|ListenAndServe|ListenAndServeTLS)$
+          msg: build a client or server with timeouts
+        - pattern: ^time\.(Sleep|Now)$
+          msg: tests-only; pass the time in and never sleep
+    depguard:
+      rules:
+        test-libraries:
+          files: ["$all"]
+          deny:
+            - {pkg: github.com/stretchr/testify, desc: the standard testing package only}
+            - {pkg: github.com/golang/mock, desc: write a fake by hand}
+            - {pkg: go.uber.org/mock, desc: write a fake by hand}
+            - {pkg: github.com/onsi, desc: the standard testing package only}
+            - {pkg: gotest.tools, desc: the standard testing package only}
+        processes:
+          files: ["$all", "!**/internal/command/**"]
+          deny:
+            - {pkg: os/exec, desc: start processes through command.Runner}
+  exclusions:
+    rules:
+      - path: ^cmd/ng/
+        linters: [forbidigo]
+        text: only-in-cmd-ng
+      - path: _test\.go$
+        linters: [forbidigo]
+        text: not-in-tests
+      - path-except: _test\.go$
+        linters: [forbidigo]
+        text: tests-only
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

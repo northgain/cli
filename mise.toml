@@ -1,0 +1,11 @@
+[tools]
+go = "1.27.1"
+golangci-lint = "2.16.0"
+
+[tasks.check]
+description = "Every check CI runs"
+run = "./scripts/check.sh"
+
+[tasks.hooks]
+description = "Run the checks before every push from this clone"
+run = "git config core.hooksPath .githooks"
