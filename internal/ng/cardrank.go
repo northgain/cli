@@ -29,6 +29,16 @@ func Lifetime(score int, fade Fade) int {
 }
 
 // Expired reports whether a card has reached 0 or outlived its lifetime since checked.
-func Expired(score int, _, _ time.Time, _ Fade) bool {
-	return score <= scoreFloor
+func Expired(score int, checked, today time.Time, fade Fade) bool {
+	return score <= scoreFloor || daysBetween(checked, today) > Lifetime(score, fade)
+}
+
+// daysBetween counts calendar days, so the time of day and a clock change never shift a card's age.
+func daysBetween(from, to time.Time) int {
+	return int(calendarDay(to).Sub(calendarDay(from)) / (24 * time.Hour))
+}
+
+func calendarDay(t time.Time) time.Time {
+	year, month, day := t.Date()
+	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 }

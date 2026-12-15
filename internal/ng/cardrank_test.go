@@ -40,6 +40,13 @@ func TestExpired(t *testing.T) {
 		want  bool
 	}{
 		{name: "a card at 0 is expired the day it was checked", score: 0, today: checked, want: true},
+		{name: "a live card is not expired the day it was checked", score: 1, today: checked, want: false},
+		{name: "a card is not expired the day before its lifetime ends", score: 1, today: day(2026, time.March, 31), want: false},
+		{name: "a card is not expired the day its lifetime ends", score: 1, today: day(2026, time.April, 1), want: false},
+		{name: "a card is expired the day after its lifetime ends", score: 1, today: day(2026, time.April, 2), want: true},
+		{name: "the time of day does not end a lifetime early", score: 1, today: time.Date(2026, time.April, 1, 23, 59, 0, 0, time.UTC), want: false},
+		{name: "a higher score outlives a lower one", score: 10, today: day(2026, time.April, 2), want: false},
+		{name: "the highest score is expired the day after two years", score: 10, today: day(2028, time.January, 2), want: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
