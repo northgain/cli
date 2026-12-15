@@ -29,7 +29,7 @@ Updated 2026-12-15. First code is on `main`: the linter and CI, Cobra, and the b
 
 1. Build #7 `ng setup --check` and the default config (`v1`), the next ticket.
    Then #11 `command.Runner` on a pseudo-terminal with `creack/pty` and its ADR, then #12 `ng setup` picks a harness and signs in (both `v1`, shaped 2026-12-15).
-   Still unticketed from that shaping: the macOS dialog for a Claude driving the sign-in (`v1`).
+   Then #13, the macOS dialog for a Claude driving the sign-in (`v1`).
 2. Grill what is left: the exact command tree, the `~/.config/ng` file layout, how `ng deploy` authenticates to the RackNerd box, what the review kind does in v1, launchd details for `ng run`.
 3. Write the next ADRs into `docs/adr/`: runner owns Docker, harness seam, tracker seam, desired state, config as files.
 4. Shape the epic #3 into ordered feature sub-issues on this repo. The shape-epic skill writes to Linear, so shape in a plain session and create issues with `gh`.
