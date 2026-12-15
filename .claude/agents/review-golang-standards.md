@@ -36,6 +36,7 @@ If you find something outside your scope that looks serious, refer it in one lin
 
 Read `AGENTS.md`, `ARCHITECTURE.md`, `CODING_STANDARDS.md` if it exists, the lines marked "Decided" in `docs/requirements.md`, and `docs/adr/` first.
 A decision there is closed.
+Where `ARCHITECTURE.md` or `CODING_STANDARDS.md` is more specific than this file, the document wins.
 
 - Flat Go, under 15k lines in v1.
   Logic lives in `internal/`; `cmd/ng` holds startup wiring only.

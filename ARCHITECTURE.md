@@ -1,9 +1,9 @@
 # ng architecture
 
-Draft, being grilled.
+Grilled 2026-12-15.
 This document defines how the `ng` binary is built: its layers, what each layer owns, and the patterns every package follows.
 What ng does is in `docs/project.md` and `docs/requirements.md`.
-Code-level rules that apply everywhere will live in `CODING_STANDARDS.md`.
+Code-level rules that apply everywhere live in `CODING_STANDARDS.md`.
 
 ## The stack
 
@@ -151,3 +151,21 @@ internal/command/            0  Runner
 - A linter rule in CI fails the build when a package imports a layer above it, or when one adapter imports another.
 - `internal/ng` is split only when it outgrows one package.
 - The engineering commands (`gen`, `db`, `test`, `deploy`) get their layer 3 packages when those features are shaped.
+
+## Testing by layer
+
+Decided 2026-12-15.
+The rules every test follows are in `CODING_STANDARDS.md`.
+This table says what each layer must prove.
+
+| Layer | Tested with | Must prove |
+| --- | --- | --- |
+| `ng` | Plain table tests, no fakes | Every plan: this snapshot in, these actions out |
+| Use cases | Small hand-written fakes of their own interfaces | The actions, the diagnostics, and that a second run plans nothing |
+| Adapters | A fake `command.Runner` feeding canned output | Parsing; plus tests against real Docker behind the `docker` build tag |
+| Commands | Golden files | Text output, `--json` output and exit codes |
+| Hub | Real HTTP and real SQLite | Tool calls, roles, and message delivery |
+| Whole system | Real containers behind the `docker` build tag | Isolation: tests that try to cross between agents and fail |
+
+- Every use case has a test that runs it twice and asserts the second run plans nothing.
+- No mocking library. A fake is a hand-written struct with the interface's methods.
