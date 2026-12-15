@@ -66,8 +66,11 @@ Every line is `v1` or `v2`.
 
 ## Brain and knowledge
 
-- v2. Decided 2026-12-15: the brain is a private git repo, `northgain/brain`, shared by `northgain/cli` and `northgain/monorepo`, holding one Markdown card per file. `ng` owns the clone, a background fetch, a local full-text index that is only a cache, and the commands `ng brain search`, `recent`, `add`, `promote`, `forget` and `lint`. Search is local and never waits on the network. See `docs/adr/0002-brain-is-cards-in-git.md`. This replaces pf's design of Haiku cards in a SQLite file on one Mac.
-- v2. Decided 2026-12-15: cards are typed `error-fix`, `gotcha`, `decision` or `how-to`, with no session summaries. A new card is committed straight to `inbox/` on `main` with no pull request, and ranks lower until `ng brain promote` moves it to `cards/`.
+- v2. Decided 2026-12-15: the brain is a private git repo, `northgain/brain`, shared by `northgain/cli` and `northgain/monorepo`, holding one Markdown card per file. `ng` owns the clone, a background fetch, a local full-text index that is only a cache, and the commands `ng brain search`, `recent`, `add`, `rate`, `forget` and `lint`. Search is local and never waits on the network. See `docs/adr/0002-brain-is-cards-in-git.md`. This replaces pf's design of Haiku cards in a SQLite file on one Mac.
+- v2. Decided 2026-12-15: cards are typed `error-fix`, `gotcha` or `how-to`, with no session summaries and no decision cards. A decision lives in the ADRs of the repo it governs. A new card is committed straight to `cards/` on `main` with no pull request, and there is no inbox.
+- v2. Decided 2026-12-15: every card has a `score` from 0 (bad) to 10 (fantastic), starting at 5. `ng brain rate <card> up` or `down` moves it by one. A card ranks lower as the day it was last rated up gets older, a high score fades slowly and a low one fast, and `ng brain lint --fix` deletes a card that has outlived its time or reached 0.
+- v2. Decided 2026-12-15: search covers cards only. Indexing each repo's `docs/` is a later feature.
+- v2. Decided 2026-12-15: the Mac half of the brain is built early, beside the open `v1` tickets, because Nick asked. It stays `v2`: version 1 ships without it. Agents in containers get the brain after the v1 containers exist. Epic #14.
 - v2. Decided 2026-12-15: when an agent searches the brain and when it writes a card are rules in each repo's `CLAUDE.md`, not in ng's prompts. An agent gets the newest promoted cards for its repo at session start.
 - v1. In its place, the repo's own `docs/` and memory are what agents read.
 
