@@ -17,14 +17,27 @@ const (
 	exitCancelled = 130
 )
 
-// Run executes the command named by args and returns the process exit code.
-func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version string) int {
-	return execute(ctx, newRootCommand(version), args, stdout, stderr)
+// App is ng as cmd/ng wires it: where it writes, and what it was told about its build and terminal.
+type App struct {
+	Stdout  io.Writer
+	Stderr  io.Writer
+	Version string
+	// Color says Stdout is a terminal that wants colour.
+	Color bool
 }
 
-func newRootCommand(version string) *cobra.Command {
+// Run executes the command named by args and returns the process exit code.
+func (a App) Run(ctx context.Context, args []string) int {
+	return execute(ctx, newRootCommand(a.Version, a.Color), args, a.Stdout, a.Stderr)
+}
+
+func newRootCommand(version string, color bool) *cobra.Command {
 	root := newGroupCommand("ng", "NorthGain's engineering CLI", newVersionCommand(version))
-	root.Long = banner + "\n" + root.Short
+	art := banner
+	if color {
+		art = rainbow(banner)
+	}
+	root.Long = art + "\n" + root.Short
 	// execute prints every error once, in one format, and picks the exit code.
 	root.SilenceErrors = true
 	root.SilenceUsage = true

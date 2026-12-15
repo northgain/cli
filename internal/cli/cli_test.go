@@ -20,10 +20,12 @@ func TestRun(t *testing.T) {
 	tests := []struct {
 		name     string
 		args     []string
+		color    bool
 		wantCode int
 	}{
 		{name: "version prints the version", args: []string{"version"}, wantCode: exitOK},
 		{name: "no command prints help", args: nil, wantCode: exitOK},
+		{name: "no command prints a rainbow banner when color is on", args: nil, color: true, wantCode: exitOK},
 		{name: "help flag prints help", args: []string{"--help"}, wantCode: exitOK},
 		{name: "help for a command prints its help", args: []string{"help", "version"}, wantCode: exitOK},
 		{name: "help for an unknown topic fails", args: []string{"help", "nope"}, wantCode: exitError},
@@ -38,7 +40,9 @@ func TestRun(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 
-			code := Run(t.Context(), tt.args, &stdout, &stderr, "1.2.3")
+			app := App{Stdout: &stdout, Stderr: &stderr, Version: "1.2.3", Color: tt.color}
+
+			code := app.Run(t.Context(), tt.args)
 
 			if code != tt.wantCode {
 				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
@@ -52,7 +56,9 @@ func TestRun(t *testing.T) {
 func TestRun_VersionFailsWhenStdoutCannotBeWritten(t *testing.T) {
 	var stderr bytes.Buffer
 
-	code := Run(t.Context(), []string{"version"}, failingWriter{}, &stderr, "1.2.3")
+	app := App{Stdout: failingWriter{}, Stderr: &stderr, Version: "1.2.3"}
+
+	code := app.Run(t.Context(), []string{"version"})
 
 	if code != exitError {
 		t.Errorf("exit code = %d, want %d", code, exitError)
@@ -61,7 +67,7 @@ func TestRun_VersionFailsWhenStdoutCannotBeWritten(t *testing.T) {
 }
 
 func TestExecute_CancelledCommandExits130AndPrintsNothing(t *testing.T) {
-	root := newRootCommand("1.2.3")
+	root := newRootCommand("1.2.3", false)
 	root.AddCommand(&cobra.Command{
 		Use:  "wait",
 		Args: noArgs,
