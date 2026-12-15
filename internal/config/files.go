@@ -18,42 +18,52 @@ const settingsName = "config.toml"
 //go:embed config.toml
 var defaultSettings []byte
 
+var errNoHome = errors.New("the home directory is not known, so ng has nowhere to keep its config")
+
 // Files is ng's config directory.
 type Files struct {
 	dir string
 }
 
-// New returns the config files kept in dir.
+// New returns the config files kept in dir. An empty dir means the home directory is not known.
 func New(dir string) Files {
 	return Files{dir: dir}
 }
 
 // Find reports where the settings file is and whether it is there.
+// The path is returned also with an error, so the caller can say where it looked.
 func (f Files) Find(ctx context.Context) (ng.ConfigFile, error) {
 	if err := ctx.Err(); err != nil {
 		return ng.ConfigFile{}, fmt.Errorf("find config: %w", err)
 	}
-	path := filepath.Join(f.dir, settingsName)
-	info, err := os.Stat(path)
+	if f.dir == "" {
+		return ng.ConfigFile{}, errNoHome
+	}
+	found := ng.ConfigFile{Path: filepath.Join(f.dir, settingsName)}
+	info, err := os.Stat(found.Path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		// Writing the default would fail on a link to nothing, so say so and leave it alone.
-		if _, linkErr := os.Lstat(path); linkErr == nil {
-			return ng.ConfigFile{}, fmt.Errorf("find config: %s is a link to a file that does not exist", path)
+		if _, linkErr := os.Lstat(found.Path); linkErr == nil {
+			return found, fmt.Errorf("%s is a link to a file that does not exist", found.Path)
 		}
-		return ng.ConfigFile{Path: path}, nil
+		return found, nil
 	case err != nil:
-		return ng.ConfigFile{}, fmt.Errorf("find config: %w", err)
+		return found, fmt.Errorf("find config: %w", err)
 	case !info.Mode().IsRegular():
-		return ng.ConfigFile{}, fmt.Errorf("find config: %s is not a file", path)
+		return found, fmt.Errorf("%s is not a file", found.Path)
 	}
-	return ng.ConfigFile{Path: path, Exists: true}, nil
+	found.Exists = true
+	return found, nil
 }
 
 // WriteDefault writes the settings file ng ships. It reports false, and changes nothing, when a file is already there.
 func (f Files) WriteDefault(ctx context.Context) (written bool, err error) {
 	if err := ctx.Err(); err != nil {
 		return false, fmt.Errorf("write default config: %w", err)
+	}
+	if f.dir == "" {
+		return false, errNoHome
 	}
 	if err := os.MkdirAll(f.dir, 0o700); err != nil {
 		return false, fmt.Errorf("write default config: %w", err)

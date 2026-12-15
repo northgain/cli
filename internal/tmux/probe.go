@@ -33,10 +33,10 @@ func (c CLI) Probe(ctx context.Context) (ng.Probe, error) {
 	case errors.Is(err, command.ErrNotFound):
 		return ng.Probe{}, nil
 	case errors.As(err, &exit):
-		return ng.Probe{Installed: true, Saw: result.Complaint(exit)}, nil
+		return ng.Probe{State: ng.ProbeBroken, Saw: result.Complaint(exit)}, nil
 	case err != nil:
 		return ng.Probe{}, fmt.Errorf("probe tmux: %w", err)
 	}
 	version := strings.TrimPrefix(strings.TrimSpace(result.Stdout), "tmux ")
-	return ng.Probe{Installed: true, Working: true, Saw: version}, nil
+	return ng.Probe{State: ng.ProbeWorking, Saw: version}, nil
 }

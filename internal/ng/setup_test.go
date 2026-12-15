@@ -6,7 +6,7 @@ import (
 )
 
 func TestPlanSetup(t *testing.T) {
-	working := Probe{Installed: true, Working: true, Saw: "1.2.3"}
+	working := Probe{State: ProbeWorking, Saw: "1.2.3"}
 	ready := SetupSnapshot{
 		Docker: working,
 		Tmux:   working,
@@ -29,8 +29,10 @@ func TestPlanSetup(t *testing.T) {
 			}}},
 		},
 		{
-			name:   "Docker installed but not answering is broken",
-			change: func(s *SetupSnapshot) { s.Docker = Probe{Installed: true, Saw: "Cannot connect to the Docker daemon"} },
+			name: "Docker installed but not answering is broken",
+			change: func(s *SetupSnapshot) {
+				s.Docker = Probe{State: ProbeBroken, Saw: "Cannot connect to the Docker daemon"}
+			},
 			wantOpen: []Check{{Name: "Docker", State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonNotRunning,
 				Summary: "Docker is not running", Detail: "docker version: Cannot connect to the Docker daemon", Fix: "open -a Docker",
@@ -46,7 +48,7 @@ func TestPlanSetup(t *testing.T) {
 		},
 		{
 			name:   "tmux that fails is broken",
-			change: func(s *SetupSnapshot) { s.Tmux = Probe{Installed: true, Saw: "dyld: Library not loaded"} },
+			change: func(s *SetupSnapshot) { s.Tmux = Probe{State: ProbeBroken, Saw: "dyld: Library not loaded"} },
 			wantOpen: []Check{{Name: "tmux", State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonNotRunning,
 				Summary: "tmux does not run", Detail: "tmux -V: dyld: Library not loaded", Fix: "brew reinstall tmux",
@@ -62,18 +64,18 @@ func TestPlanSetup(t *testing.T) {
 		},
 		{
 			name:   "gh not signed in is broken",
-			change: func(s *SetupSnapshot) { s.GitHub = Probe{Installed: true, Saw: "no account for github.com"} },
+			change: func(s *SetupSnapshot) { s.GitHub = Probe{State: ProbeBroken, Saw: "no account for github.com"} },
 			wantOpen: []Check{{Name: "GitHub", State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonNotAuthenticated,
 				Summary: "gh has no working sign-in for github.com", Detail: "gh auth status: no account for github.com", Fix: "gh auth login --hostname github.com",
 			}}},
 		},
 		{
-			name:   "gh too old to answer is broken, and the fix is an upgrade",
-			change: func(s *SetupSnapshot) { s.GitHub = Probe{Installed: true, Outdated: true, Saw: "unknown flag: --json"} },
+			name:   "a program that could not be asked is broken, with no guessed fix",
+			change: func(s *SetupSnapshot) { s.GitHub = Probe{State: ProbeFailed, Saw: "no answer after 10s"} },
 			wantOpen: []Check{{Name: "GitHub", State: CheckBroken, Diagnostic: Diagnostic{
-				Severity: SeverityError, Reason: ReasonOutdated,
-				Summary: "gh is too old for ng", Detail: "gh auth status: unknown flag: --json", Fix: "brew upgrade gh",
+				Severity: SeverityError, Reason: ReasonCheckFailed,
+				Summary: "ng could not check gh", Detail: "gh auth status: no answer after 10s",
 			}}},
 		},
 		{
@@ -84,6 +86,16 @@ func TestPlanSetup(t *testing.T) {
 				Summary: "ng has no config file", Detail: "/home/dev/.config/ng/config.toml: not found", Fix: "ng setup",
 			}}},
 			wantActions: []SetupAction{WriteDefaultConfig},
+		},
+		{
+			name: "a config file that cannot be used is broken and setup leaves it alone",
+			change: func(s *SetupSnapshot) {
+				s.Config = ConfigFile{Path: s.Config.Path, Problem: "config.toml is a link to a file that does not exist"}
+			},
+			wantOpen: []Check{{Name: "Config", State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonUnusable,
+				Summary: "ng cannot use its config file", Detail: "config.toml is a link to a file that does not exist",
+			}}},
 		},
 	}
 	for _, tt := range tests {

@@ -23,6 +23,7 @@ func (f *fakeRunner) Run(_ context.Context, name string, args ...string) (comman
 }
 
 func TestProbe(t *testing.T) {
+	failed := &command.ExitError{Name: "gh", Code: 1}
 	tests := []struct {
 		name   string
 		result command.Result
@@ -31,45 +32,51 @@ func TestProbe(t *testing.T) {
 	}{
 		{
 			name:   "a signed-in account is working, with its login",
-			result: command.Result{Stdout: `{"hosts":{"github.com":[{"state":"success","active":true,"host":"github.com","login":"dev"}]}}`},
-			want:   ng.Probe{Installed: true, Working: true, Saw: "dev"},
+			result: command.Result{Stdout: `{"hosts":{"github.com":[{"state":"success","active":true,"host":"github.com","login":"dev","tokenSource":"keyring"}]}}`},
+			want:   ng.Probe{State: ng.ProbeWorking, Saw: "dev"},
 		},
 		{
-			name: "gh not on PATH is not installed",
+			name: "gh not on PATH is missing",
 			err:  fmt.Errorf("run gh: %w", command.ErrNotFound),
 			want: ng.Probe{},
 		},
 		{
-			name:   "no account is installed and not working",
+			name:   "no account is broken",
 			result: command.Result{Stdout: `{"hosts":{}}`, Stderr: "You are not logged into any accounts on github.com\n"},
-			want:   ng.Probe{Installed: true, Saw: "no account for github.com"},
+			want:   ng.Probe{State: ng.ProbeBroken, Saw: "no account for github.com"},
 		},
 		{
-			name:   "an account whose token fails is not working, with gh's reason",
-			result: command.Result{Stdout: `{"hosts":{"github.com":[{"state":"error","active":true,"login":"dev","error":"HTTP 401: Bad credentials"}]}}`},
-			want:   ng.Probe{Installed: true, Saw: "dev: error: HTTP 401: Bad credentials"},
+			name:   "an account whose token fails is broken, with where the token came from and the first line of gh's reason",
+			result: command.Result{Stdout: `{"hosts":{"github.com":[{"state":"error","active":true,"login":"dev","tokenSource":"keyring","error":"HTTP 401: Bad credentials\nbody: {}"}]}}`},
+			want:   ng.Probe{State: ng.ProbeBroken, Saw: "dev: token from keyring: error: HTTP 401: Bad credentials"},
+		},
+		{
+			name:   "a bad token from the environment has no login to show",
+			result: command.Result{Stdout: `{"hosts":{"github.com":[{"state":"error","active":true,"login":"","tokenSource":"GH_TOKEN","error":"401 Unauthorized"}]}}`},
+			err:    failed,
+			want:   ng.Probe{State: ng.ProbeBroken, Saw: "token from GH_TOKEN: error: 401 Unauthorized"},
 		},
 		{
 			name:   "an account that is not the active one does not count",
 			result: command.Result{Stdout: `{"hosts":{"github.com":[{"state":"success","active":false,"login":"other"}]}}`},
-			want:   ng.Probe{Installed: true, Saw: "no account for github.com"},
+			want:   ng.Probe{State: ng.ProbeBroken, Saw: "no account for github.com"},
 		},
 		{
-			name:   "gh that fails without JSON is too old, with its complaint",
+			name:   "GitHub not answering is a failed look, not a missing sign-in",
+			result: command.Result{Stdout: `{"hosts":{"github.com":[{"state":"timeout","active":true,"login":"dev"}]}}`},
+			err:    failed,
+			want:   ng.Probe{State: ng.ProbeFailed, Saw: "dev: timeout"},
+		},
+		{
+			name:   "gh that fails without an answer is a failed look, with its complaint",
 			result: command.Result{Stderr: "unknown flag: --json\n"},
-			err:    &command.ExitError{Name: "gh", Code: 1},
-			want:   ng.Probe{Installed: true, Outdated: true, Saw: "unknown flag: --json"},
+			err:    failed,
+			want:   ng.Probe{State: ng.ProbeFailed, Saw: "unknown flag: --json"},
 		},
 		{
 			name: "a failure that says nothing reports the exit status",
-			err:  &command.ExitError{Name: "gh", Code: 1},
-			want: ng.Probe{Installed: true, Outdated: true, Saw: "gh exited with status 1"},
-		},
-		{
-			name:   "gh that fails but answers in JSON is judged by its answer",
-			result: command.Result{Stdout: `{"hosts":{"github.com":[{"state":"timeout","active":true,"login":"dev"}]}}`},
-			err:    &command.ExitError{Name: "gh", Code: 1},
-			want:   ng.Probe{Installed: true, Saw: "dev: timeout"},
+			err:  failed,
+			want: ng.Probe{State: ng.ProbeFailed, Saw: "gh exited with status 1"},
 		},
 	}
 	for _, tt := range tests {
@@ -99,7 +106,7 @@ func TestProbe_ReturnsAnErrorItCannotExplain(t *testing.T) {
 		err    error
 	}{
 		{name: "the process could not be started", err: errors.New("fork failed")},
-		{name: "the answer is not JSON", result: command.Result{Stdout: "github.com"}},
+		{name: "a successful answer is not JSON", result: command.Result{Stdout: "github.com"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -3,7 +3,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -20,17 +19,17 @@ import (
 )
 
 func main() {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "ng: find the home directory:", err)
-		os.Exit(1)
+	// Only setup needs the config directory, so a Mac with no home still runs every other command.
+	configDir := ""
+	if home, err := os.UserHomeDir(); err == nil {
+		configDir = filepath.Join(home, ".config", "ng")
 	}
 	runner := command.Runner{}
 	ready := setup.Setup{
 		Docker: docker.New(runner),
 		Tmux:   tmux.New(runner),
 		GitHub: github.New(runner),
-		Config: config.New(filepath.Join(home, ".config", "ng")),
+		Config: config.New(configDir),
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)

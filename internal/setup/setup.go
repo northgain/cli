@@ -10,7 +10,7 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// A program that hangs must not hang setup; one that takes this long is reported as broken.
+// A program that hangs must not hang setup.
 const probeTimeout = 10 * time.Second
 
 // Prober looks for one program this Mac needs. It only looks, and never installs.
@@ -20,6 +20,7 @@ type Prober interface {
 
 // Config is ng's settings file.
 type Config interface {
+	// Find returns the path it looked at also when it fails.
 	Find(ctx context.Context) (ng.ConfigFile, error)
 	// WriteDefault reports false when a file was already there, which it leaves alone.
 	WriteDefault(ctx context.Context) (written bool, err error)
@@ -51,6 +52,7 @@ type Result struct {
 }
 
 // Run snapshots this Mac, plans, and unless in.Check is set, applies the plan.
+// A failure it can describe becomes an open check, so one run reports everything; the error is for a cancelled run.
 func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 	found, err := s.snapshot(ctx)
 	if err != nil {
@@ -64,19 +66,21 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 
 	for _, action := range plan.Actions {
 		changed, err := s.apply(ctx, action)
-		if err != nil {
-			return Result{}, err
-		}
-		if changed {
+		switch {
+		case ctx.Err() != nil:
+			return Result{}, fmt.Errorf("apply: %w", ctx.Err())
+		case err != nil:
+			found.Config.Problem = err.Error()
+			result.Left = ng.PlanSetup(found).Checks
+			return result, nil
+		case changed:
 			result.Applied = append(result.Applied, action)
 		}
 	}
 	// The second look is what makes the result true: it reports what is there, not what was meant.
-	after, err := s.Config.Find(ctx)
-	if err != nil {
-		return Result{}, fmt.Errorf("check the result: %w", err)
+	if found.Config, err = s.findConfig(ctx); err != nil {
+		return Result{}, err
 	}
-	found.Config = after
 	result.Left = ng.PlanSetup(found).Checks
 	return result, nil
 }
@@ -95,8 +99,8 @@ func (s Setup) snapshot(ctx context.Context) (ng.SetupSnapshot, error) {
 	if found.GitHub, err = probe(ctx, s.GitHub); err != nil {
 		return ng.SetupSnapshot{}, err
 	}
-	if found.Config, err = s.Config.Find(ctx); err != nil {
-		return ng.SetupSnapshot{}, fmt.Errorf("snapshot: %w", err)
+	if found.Config, err = s.findConfig(ctx); err != nil {
+		return ng.SetupSnapshot{}, err
 	}
 	return found, nil
 }
@@ -106,13 +110,27 @@ func probe(ctx context.Context, prober Prober) (ng.Probe, error) {
 	defer cancel()
 	found, err := prober.Probe(limited)
 	switch {
-	case err == nil:
-		return found, nil
-	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
-		return ng.Probe{Installed: true, Saw: fmt.Sprintf("no answer after %s", probeTimeout)}, nil
+	case ctx.Err() != nil:
+		return ng.Probe{}, fmt.Errorf("snapshot: %w", ctx.Err())
+	case errors.Is(err, context.DeadlineExceeded):
+		return ng.Probe{State: ng.ProbeFailed, Saw: fmt.Sprintf("no answer after %s", probeTimeout)}, nil
+	case err != nil:
+		return ng.Probe{State: ng.ProbeFailed, Saw: err.Error()}, nil
 	default:
-		return ng.Probe{}, fmt.Errorf("snapshot: %w", err)
+		return found, nil
 	}
+}
+
+func (s Setup) findConfig(ctx context.Context) (ng.ConfigFile, error) {
+	found, err := s.Config.Find(ctx)
+	switch {
+	case ctx.Err() != nil:
+		return ng.ConfigFile{}, fmt.Errorf("snapshot: %w", ctx.Err())
+	case err != nil:
+		found.Exists = false
+		found.Problem = err.Error()
+	}
+	return found, nil
 }
 
 func (s Setup) apply(ctx context.Context, action ng.SetupAction) (changed bool, err error) {

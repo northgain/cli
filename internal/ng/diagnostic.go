@@ -15,10 +15,13 @@ const (
 	ReasonNotFound         Reason = "NotFound"
 	ReasonNotRunning       Reason = "NotRunning"
 	ReasonNotAuthenticated Reason = "NotAuthenticated"
-	ReasonOutdated         Reason = "Outdated"
+	ReasonUnusable         Reason = "Unusable"
+	// ReasonCheckFailed means ng could not find out, so the cause is not known.
+	ReasonCheckFailed Reason = "CheckFailed"
 )
 
 // Diagnostic is one problem as the user sees it: what is wrong, what was seen, and the command that fixes it.
+// Fix is empty when ng knows no command that would.
 type Diagnostic struct {
 	Severity Severity
 	Reason   Reason

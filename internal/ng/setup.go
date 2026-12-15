@@ -1,11 +1,21 @@
 package ng
 
-// Probe is what one look at a program this Mac needs found.
+// ProbeState is the outcome of one look at a program this Mac needs.
+type ProbeState string
+
+// The outcomes a probe can have. The zero value is ProbeMissing.
+const (
+	ProbeMissing ProbeState = ""
+	ProbeWorking ProbeState = "working"
+	// ProbeBroken means the program answered, and the answer was no.
+	ProbeBroken ProbeState = "broken"
+	// ProbeFailed means the program could not be asked, so nothing is known about it.
+	ProbeFailed ProbeState = "failed"
+)
+
+// Probe is what one look at a program found.
 type Probe struct {
-	Installed bool
-	Working   bool
-	// Outdated says the program is too old to answer what it was asked.
-	Outdated bool
+	State ProbeState
 	// Saw is the program's own answer: its version when it works, its complaint when it does not.
 	Saw string
 }
@@ -14,6 +24,8 @@ type Probe struct {
 type ConfigFile struct {
 	Path   string
 	Exists bool
+	// Problem says why the file can be neither read nor written, and is empty when it can.
+	Problem string
 }
 
 // SetupSnapshot is what setup found on this Mac.
@@ -61,7 +73,6 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 			name:          "Docker",
 			binary:        "docker",
 			install:       "brew install --cask docker-desktop",
-			upgrade:       "brew upgrade --cask docker-desktop",
 			asked:         "docker version",
 			brokenReason:  ReasonNotRunning,
 			brokenSummary: "Docker is not running",
@@ -71,7 +82,6 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 			name:          "tmux",
 			binary:        "tmux",
 			install:       "brew install tmux",
-			upgrade:       "brew upgrade tmux",
 			asked:         "tmux -V",
 			brokenReason:  ReasonNotRunning,
 			brokenSummary: "tmux does not run",
@@ -81,7 +91,6 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 			name:          "GitHub",
 			binary:        "gh",
 			install:       "brew install gh",
-			upgrade:       "brew upgrade gh",
 			asked:         "gh auth status",
 			brokenReason:  ReasonNotAuthenticated,
 			brokenSummary: "gh has no working sign-in for github.com",
@@ -89,7 +98,7 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 		}),
 		checkConfig(found.Config),
 	}}
-	if !found.Config.Exists {
+	if !found.Config.Exists && found.Config.Problem == "" {
 		plan.Actions = append(plan.Actions, WriteDefaultConfig)
 	}
 	return plan
@@ -110,7 +119,6 @@ type program struct {
 	name          string
 	binary        string
 	install       string
-	upgrade       string
 	asked         string
 	brokenReason  Reason
 	brokenSummary string
@@ -118,24 +126,10 @@ type program struct {
 }
 
 func checkProgram(found Probe, p program) Check {
-	switch {
-	case !found.Installed:
-		return Check{Name: p.name, State: CheckMissing, Diagnostic: Diagnostic{
-			Severity: SeverityError,
-			Reason:   ReasonNotFound,
-			Summary:  p.binary + " is not installed",
-			Detail:   p.binary + ": not found on PATH",
-			Fix:      p.install,
-		}}
-	case found.Outdated:
-		return Check{Name: p.name, State: CheckBroken, Diagnostic: Diagnostic{
-			Severity: SeverityError,
-			Reason:   ReasonOutdated,
-			Summary:  p.binary + " is too old for ng",
-			Detail:   p.asked + ": " + found.Saw,
-			Fix:      p.upgrade,
-		}}
-	case !found.Working:
+	switch found.State {
+	case ProbeWorking:
+		return Check{Name: p.name, State: CheckOK}
+	case ProbeBroken:
 		return Check{Name: p.name, State: CheckBroken, Diagnostic: Diagnostic{
 			Severity: SeverityError,
 			Reason:   p.brokenReason,
@@ -143,20 +137,43 @@ func checkProgram(found Probe, p program) Check {
 			Detail:   p.asked + ": " + found.Saw,
 			Fix:      p.repair,
 		}}
+	case ProbeFailed:
+		// No fix is offered: ng does not know what is wrong, and a guessed command would mislead.
+		return Check{Name: p.name, State: CheckBroken, Diagnostic: Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonCheckFailed,
+			Summary:  "ng could not check " + p.binary,
+			Detail:   p.asked + ": " + found.Saw,
+		}}
 	default:
-		return Check{Name: p.name, State: CheckOK}
+		return Check{Name: p.name, State: CheckMissing, Diagnostic: Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonNotFound,
+			Summary:  p.binary + " is not installed",
+			Detail:   p.binary + ": not found on PATH",
+			Fix:      p.install,
+		}}
 	}
 }
 
 func checkConfig(found ConfigFile) Check {
-	if found.Exists {
+	switch {
+	case found.Problem != "":
+		return Check{Name: "Config", State: CheckBroken, Diagnostic: Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonUnusable,
+			Summary:  "ng cannot use its config file",
+			Detail:   found.Problem,
+		}}
+	case !found.Exists:
+		return Check{Name: "Config", State: CheckMissing, Diagnostic: Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonNotFound,
+			Summary:  "ng has no config file",
+			Detail:   found.Path + ": not found",
+			Fix:      "ng setup",
+		}}
+	default:
 		return Check{Name: "Config", State: CheckOK}
 	}
-	return Check{Name: "Config", State: CheckMissing, Diagnostic: Diagnostic{
-		Severity: SeverityError,
-		Reason:   ReasonNotFound,
-		Summary:  "ng has no config file",
-		Detail:   found.Path + ": not found",
-		Fix:      "ng setup",
-	}}
 }

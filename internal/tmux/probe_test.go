@@ -32,7 +32,7 @@ func TestProbe(t *testing.T) {
 		{
 			name:   "tmux that runs is working, with its version",
 			result: command.Result{Stdout: "tmux 3.8a\n"},
-			want:   ng.Probe{Installed: true, Working: true, Saw: "3.8a"},
+			want:   ng.Probe{State: ng.ProbeWorking, Saw: "3.8a"},
 		},
 		{
 			name: "tmux not on PATH is not installed",
@@ -43,12 +43,12 @@ func TestProbe(t *testing.T) {
 			name:   "tmux that fails is installed and not working, with its complaint",
 			result: command.Result{Stderr: "dyld: Library not loaded: libevent\n"},
 			err:    &command.ExitError{Name: "tmux", Code: 134},
-			want:   ng.Probe{Installed: true, Saw: "dyld: Library not loaded: libevent"},
+			want:   ng.Probe{State: ng.ProbeBroken, Saw: "dyld: Library not loaded: libevent"},
 		},
 		{
 			name: "a failure that says nothing reports the exit status",
 			err:  &command.ExitError{Name: "tmux", Code: 1},
-			want: ng.Probe{Installed: true, Saw: "tmux exited with status 1"},
+			want: ng.Probe{State: ng.ProbeBroken, Saw: "tmux exited with status 1"},
 		},
 	}
 	for _, tt := range tests {

@@ -46,7 +46,7 @@ func (f *fakeConfig) WriteDefault(context.Context) (bool, error) {
 }
 
 func working() fakeProber {
-	return fakeProber{found: ng.Probe{Installed: true, Working: true, Saw: "1.2.3"}}
+	return fakeProber{found: ng.Probe{State: ng.ProbeWorking, Saw: "1.2.3"}}
 }
 
 func readyMac(config *fakeConfig) Setup {
@@ -59,6 +59,15 @@ func states(checks []ng.Check) []string {
 		got = append(got, check.Name+" "+string(check.State))
 	}
 	return got
+}
+
+func open(t *testing.T, result Result, want ...string) []ng.Check {
+	t.Helper()
+	left := ng.OpenChecks(result.Left)
+	if !slices.Equal(states(left), want) {
+		t.Fatalf("left open %v, want %v", states(left), want)
+	}
+	return left
 }
 
 func TestSetup_WritesTheDefaultConfigWhenNoneExists(t *testing.T) {
@@ -78,9 +87,7 @@ func TestSetup_WritesTheDefaultConfigWhenNoneExists(t *testing.T) {
 	if want := []string{"Docker ok", "tmux ok", "GitHub ok", "Config missing"}; !slices.Equal(states(result.Found), want) {
 		t.Errorf("found %v, want %v", states(result.Found), want)
 	}
-	if open := ng.OpenChecks(result.Left); len(open) != 0 {
-		t.Errorf("left open %v, want nothing", states(open))
-	}
+	open(t, result)
 }
 
 func TestSetup_SecondRunPlansNothing(t *testing.T) {
@@ -111,9 +118,7 @@ func TestSetup_CheckChangesNothing(t *testing.T) {
 	if config.writes != 0 || len(result.Applied) != 0 {
 		t.Errorf("check wrote the config %d times and applied %v, want nothing", config.writes, result.Applied)
 	}
-	if want := []string{"Config missing"}; !slices.Equal(states(ng.OpenChecks(result.Left)), want) {
-		t.Errorf("left open %v, want %v", states(ng.OpenChecks(result.Left)), want)
-	}
+	open(t, result, "Config missing")
 }
 
 func TestSetup_ConfigWrittenByAnotherRunIsNotClaimed(t *testing.T) {
@@ -127,15 +132,13 @@ func TestSetup_ConfigWrittenByAnotherRunIsNotClaimed(t *testing.T) {
 	if len(result.Applied) != 0 {
 		t.Errorf("applied %v, want nothing claimed", result.Applied)
 	}
-	if open := ng.OpenChecks(result.Left); len(open) != 0 {
-		t.Errorf("left open %v, want nothing", states(open))
-	}
+	open(t, result)
 }
 
 func TestSetup_ReportsEveryOpenProgramAndStillWritesTheConfig(t *testing.T) {
 	config := &fakeConfig{}
 	setup := Setup{
-		Docker: fakeProber{found: ng.Probe{Installed: true, Saw: "Cannot connect"}},
+		Docker: fakeProber{found: ng.Probe{State: ng.ProbeBroken, Saw: "Cannot connect"}},
 		Tmux:   fakeProber{},
 		GitHub: working(),
 		Config: config,
@@ -146,33 +149,71 @@ func TestSetup_ReportsEveryOpenProgramAndStillWritesTheConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if want := []string{"Docker broken", "tmux missing"}; !slices.Equal(states(ng.OpenChecks(result.Left)), want) {
-		t.Errorf("left open %v, want %v", states(ng.OpenChecks(result.Left)), want)
-	}
+	open(t, result, "Docker broken", "tmux missing")
 	if config.writes != 1 {
 		t.Errorf("wrote the config %d times, want 1", config.writes)
 	}
 }
 
-func TestSetup_ProgramThatDoesNotAnswerInTimeIsBroken(t *testing.T) {
-	setup := readyMac(&fakeConfig{exists: true})
-	setup.Docker = fakeProber{err: fmt.Errorf("probe docker: %w", context.DeadlineExceeded)}
-
-	result, err := setup.Run(t.Context(), Input{Check: true})
-
-	if err != nil {
-		t.Fatalf("Run: %v", err)
+func TestSetup_ProbeThatCannotLookIsAFailedCheckBesideTheOthers(t *testing.T) {
+	tests := []struct {
+		name       string
+		err        error
+		wantDetail string
+	}{
+		{name: "no answer in time", err: fmt.Errorf("probe docker: %w", context.DeadlineExceeded), wantDetail: "docker version: no answer after 10s"},
+		{name: "the program could not be started", err: errors.New("probe docker: bad CPU type in executable"), wantDetail: "docker version: probe docker: bad CPU type in executable"},
 	}
-	open := ng.OpenChecks(result.Left)
-	if want := []string{"Docker broken"}; !slices.Equal(states(open), want) {
-		t.Fatalf("left open %v, want %v", states(open), want)
-	}
-	if want := "docker version: no answer after 10s"; open[0].Diagnostic.Detail != want {
-		t.Errorf("detail = %q, want %q", open[0].Diagnostic.Detail, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setup := readyMac(&fakeConfig{exists: true})
+			setup.Docker = fakeProber{err: tt.err}
+			setup.Tmux = fakeProber{}
+
+			result, err := setup.Run(t.Context(), Input{Check: true})
+
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			left := open(t, result, "Docker broken", "tmux missing")
+			if got := left[0].Diagnostic; got.Reason != ng.ReasonCheckFailed || got.Detail != tt.wantDetail {
+				t.Errorf("diagnostic = %+v, want reason %s and detail %q", got, ng.ReasonCheckFailed, tt.wantDetail)
+			}
+		})
 	}
 }
 
-func TestSetup_CancelledRunIsAnErrorNotABrokenProgram(t *testing.T) {
+func TestSetup_ConfigThatCannotBeUsedIsABrokenCheckBesideTheOthers(t *testing.T) {
+	failure := errors.New("config.toml is a link to a file that does not exist")
+	tests := []struct {
+		name   string
+		config *fakeConfig
+	}{
+		{name: "it cannot be looked for", config: &fakeConfig{findErr: failure}},
+		{name: "it cannot be written", config: &fakeConfig{writeErr: failure}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setup := readyMac(tt.config)
+			setup.Tmux = fakeProber{}
+
+			result, err := setup.Run(t.Context(), Input{})
+
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			left := open(t, result, "tmux missing", "Config broken")
+			if got := left[1].Diagnostic; got.Reason != ng.ReasonUnusable {
+				t.Errorf("reason = %s, want %s", got.Reason, ng.ReasonUnusable)
+			}
+			if tt.config.writes != 0 || len(result.Applied) != 0 {
+				t.Errorf("wrote the config %d times and applied %v, want nothing", tt.config.writes, result.Applied)
+			}
+		})
+	}
+}
+
+func TestSetup_CancelledRunIsAnErrorNotAnOpenCheck(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	setup := readyMac(&fakeConfig{exists: true})
@@ -182,30 +223,5 @@ func TestSetup_CancelledRunIsAnErrorNotABrokenProgram(t *testing.T) {
 
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("error = %v, want context.Canceled", err)
-	}
-}
-
-func TestSetup_ReturnsAnErrorItCannotExplain(t *testing.T) {
-	failure := errors.New("disk on fire")
-	tests := []struct {
-		name  string
-		setup func() Setup
-	}{
-		{name: "a probe fails", setup: func() Setup {
-			s := readyMac(&fakeConfig{exists: true})
-			s.GitHub = fakeProber{err: failure}
-			return s
-		}},
-		{name: "the config cannot be looked for", setup: func() Setup { return readyMac(&fakeConfig{findErr: failure}) }},
-		{name: "the config cannot be written", setup: func() Setup { return readyMac(&fakeConfig{writeErr: failure}) }},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := tt.setup().Run(t.Context(), Input{})
-
-			if !errors.Is(err, failure) {
-				t.Errorf("error = %v, want %v", err, failure)
-			}
-		})
 	}
 }

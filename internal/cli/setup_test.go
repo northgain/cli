@@ -31,9 +31,10 @@ func (f *fakeConfig) WriteDefault(context.Context) (bool, error) {
 }
 
 func TestRun_Setup(t *testing.T) {
-	working := fakeProber{found: ng.Probe{Installed: true, Working: true, Saw: "1.2.3"}}
+	working := fakeProber{found: ng.Probe{State: ng.ProbeWorking, Saw: "1.2.3"}}
 	missing := fakeProber{}
-	stopped := fakeProber{found: ng.Probe{Installed: true, Saw: "Cannot connect to the Docker daemon"}}
+	stopped := fakeProber{found: ng.Probe{State: ng.ProbeBroken, Saw: "Cannot connect to the Docker daemon"}}
+	silent := fakeProber{found: ng.Probe{State: ng.ProbeFailed, Saw: "no answer after 10s"}}
 	tests := []struct {
 		name         string
 		args         []string
@@ -50,6 +51,7 @@ func TestRun_Setup(t *testing.T) {
 		{name: "setup on a ready Mac changes nothing", args: []string{"setup"}, docker: working, tmux: working, configExists: true, wantCode: exitOK, wantWritten: true},
 		{name: "setup with a program open writes the config and fails", args: []string{"setup"}, docker: stopped, tmux: missing, wantCode: exitError, wantWritten: true},
 		{name: "setup as JSON says what it applied", args: []string{"setup", "--json"}, docker: working, tmux: working, wantCode: exitOK, wantWritten: true},
+		{name: "an item ng could not check has no fix line", args: []string{"setup", "--check"}, docker: silent, tmux: working, configExists: true, wantCode: exitCheckFoundWork, wantWritten: true},
 		{name: "setup takes no argument", args: []string{"setup", "docker"}, docker: working, tmux: working, wantCode: exitError},
 	}
 	for _, tt := range tests {

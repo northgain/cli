@@ -32,7 +32,7 @@ func TestProbe(t *testing.T) {
 		{
 			name:   "a daemon that answers is working, with its version",
 			result: command.Result{Stdout: `{"Client":{"Version":"29.10.1"},"Server":{"Version":"29.10.0"}}`},
-			want:   ng.Probe{Installed: true, Working: true, Saw: "29.10.0"},
+			want:   ng.Probe{State: ng.ProbeWorking, Saw: "29.10.0"},
 		},
 		{
 			name: "docker not on PATH is not installed",
@@ -46,17 +46,17 @@ func TestProbe(t *testing.T) {
 				Stderr: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n",
 			},
 			err:  &command.ExitError{Name: "docker", Code: 1},
-			want: ng.Probe{Installed: true, Saw: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"},
+			want: ng.Probe{State: ng.ProbeBroken, Saw: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"},
 		},
 		{
 			name: "a failure that says nothing reports the exit status",
 			err:  &command.ExitError{Name: "docker", Code: 125},
-			want: ng.Probe{Installed: true, Saw: "docker exited with status 125"},
+			want: ng.Probe{State: ng.ProbeBroken, Saw: "docker exited with status 125"},
 		},
 		{
 			name:   "an answer with no server is not working",
 			result: command.Result{Stdout: `{"Client":{"Version":"29.10.1"},"Server":null}`},
-			want:   ng.Probe{Installed: true, Saw: "no server version"},
+			want:   ng.Probe{State: ng.ProbeBroken, Saw: "no server version"},
 		},
 	}
 	for _, tt := range tests {

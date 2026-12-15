@@ -39,7 +39,7 @@ func (c CLI) Probe(ctx context.Context) (ng.Probe, error) {
 	case errors.Is(err, command.ErrNotFound):
 		return ng.Probe{}, nil
 	case errors.As(err, &exit):
-		return ng.Probe{Installed: true, Saw: result.Complaint(exit)}, nil
+		return ng.Probe{State: ng.ProbeBroken, Saw: result.Complaint(exit)}, nil
 	case err != nil:
 		return ng.Probe{}, fmt.Errorf("probe docker: %w", err)
 	}
@@ -49,7 +49,7 @@ func (c CLI) Probe(ctx context.Context) (ng.Probe, error) {
 		return ng.Probe{}, fmt.Errorf("parse docker version: %w", err)
 	}
 	if got.Server == nil || got.Server.Version == "" {
-		return ng.Probe{Installed: true, Saw: "no server version"}, nil
+		return ng.Probe{State: ng.ProbeBroken, Saw: "no server version"}, nil
 	}
-	return ng.Probe{Installed: true, Working: true, Saw: got.Server.Version}, nil
+	return ng.Probe{State: ng.ProbeWorking, Saw: got.Server.Version}, nil
 }

@@ -61,10 +61,13 @@ func TestFind(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		_, err := New(dir).Find(t.Context())
+		got, err := New(dir).Find(t.Context())
 
 		if err == nil {
 			t.Error("Find returned no error")
+		}
+		if want := filepath.Join(dir, "config.toml"); got.Path != want || got.Exists {
+			t.Errorf("found %+v, want the path %s and not there", got, want)
 		}
 	})
 
@@ -80,6 +83,17 @@ func TestFind(t *testing.T) {
 			t.Error("Find returned no error")
 		}
 	})
+}
+
+func TestFiles_WithNoHomeDirectoryFailInsteadOfWritingSomewhereElse(t *testing.T) {
+	files := New("")
+
+	if _, err := files.Find(t.Context()); err == nil {
+		t.Error("Find returned no error")
+	}
+	if _, err := files.WriteDefault(t.Context()); err == nil {
+		t.Error("WriteDefault returned no error")
+	}
 }
 
 func TestWriteDefault_WritesAPrivateFileInAPrivateDirectory(t *testing.T) {

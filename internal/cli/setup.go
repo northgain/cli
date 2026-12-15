@@ -24,7 +24,7 @@ func newSetupCommand(s setup.Setup) *cobra.Command {
 		Short: "Ready this Mac for ng",
 		Long: "Ready this Mac for ng.\n\n" +
 			"Setup looks for the programs ng needs and writes ng's default config file.\n" +
-			"It never installs anything: for each open item it prints the command that fixes it.",
+			"It never installs anything: for each open item it prints the command that fixes it, when it knows one.",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			result, err := s.Run(cmd.Context(), setup.Input{Check: check})
@@ -75,7 +75,10 @@ func writeSetupText(out io.Writer, result setup.Result) error {
 	open := ng.OpenChecks(result.Left)
 	for _, check := range open {
 		d := check.Diagnostic
-		text.WriteString("\n" + d.Summary + "\n  " + d.Detail + "\n  Fix: " + d.Fix + "\n")
+		text.WriteString("\n" + d.Summary + "\n  " + d.Detail + "\n")
+		if d.Fix != "" {
+			text.WriteString("  Fix: " + d.Fix + "\n")
+		}
 	}
 	if len(open) == 0 {
 		text.WriteString("\nReady.\n")

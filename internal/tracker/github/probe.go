@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/ng"
@@ -28,12 +29,15 @@ func New(r runner) CLI {
 }
 
 type authStatus struct {
-	Hosts map[string][]struct {
-		State  string
-		Active bool
-		Login  string
-		Error  string
-	}
+	Hosts map[string][]account
+}
+
+type account struct {
+	State       string
+	Active      bool
+	Login       string
+	TokenSource string
+	Error       string
 }
 
 // Probe reports whether gh is installed and signed in to github.com.
@@ -53,21 +57,36 @@ func (c CLI) Probe(ctx context.Context) (ng.Probe, error) {
 		if exit == nil {
 			return ng.Probe{}, fmt.Errorf("parse gh auth status: %w", parseErr)
 		}
-		// A gh that fails without the JSON it was asked for did not understand the question.
-		return ng.Probe{Installed: true, Outdated: true, Saw: result.Complaint(exit)}, nil
+		// gh failed before it could answer, so its sign-in is unknown, not absent.
+		return ng.Probe{State: ng.ProbeFailed, Saw: result.Complaint(exit)}, nil
 	}
-	saw := "no account for " + host
-	for _, account := range got.Hosts[host] {
-		if !account.Active {
+	for _, a := range got.Hosts[host] {
+		switch {
+		case !a.Active:
 			continue
-		}
-		if account.State == "success" {
-			return ng.Probe{Installed: true, Working: true, Saw: account.Login}, nil
-		}
-		saw = account.Login + ": " + account.State
-		if account.Error != "" {
-			saw += ": " + account.Error
+		case a.State == "success":
+			return ng.Probe{State: ng.ProbeWorking, Saw: a.Login}, nil
+		case a.State == "timeout":
+			return ng.Probe{State: ng.ProbeFailed, Saw: describe(a)}, nil
+		default:
+			return ng.Probe{State: ng.ProbeBroken, Saw: describe(a)}, nil
 		}
 	}
-	return ng.Probe{Installed: true, Saw: saw}, nil
+	return ng.Probe{State: ng.ProbeBroken, Saw: "no account for " + host}, nil
+}
+
+// describe names where the token came from, because one from the environment outlives a new sign-in.
+func describe(a account) string {
+	var parts []string
+	if a.Login != "" {
+		parts = append(parts, a.Login)
+	}
+	if a.TokenSource != "" {
+		parts = append(parts, "token from "+a.TokenSource)
+	}
+	parts = append(parts, a.State)
+	if reason, _, _ := strings.Cut(strings.TrimSpace(a.Error), "\n"); reason != "" {
+		parts = append(parts, strings.TrimSpace(reason))
+	}
+	return strings.Join(parts, ": ")
 }
