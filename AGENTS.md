@@ -44,6 +44,7 @@ Never say the work is code complete, ready, or done before step 4.
 
 - Tickets are GitHub Issues on this repo, board https://github.com/orgs/northgain/projects/2. Every ticket is `v1` or `v2`. Hierarchy is sub-issues: epic, feature, slice. There is no Linear team.
 - Plain dashes only. Never an em dash. One sentence per line in long markdown.
+- A branch is `<number>-<slug>` with a short hand-written slug. Every commit subject and pull request title is a Conventional Commit with no scope. `CODING_STANDARDS.md` has the rule.
 - Follow Go conventions. When a pattern from another language conflicts with one, the Go convention wins.
 - Prefer quality, simplicity, robustness and ease of human review over development cost.
 - Nothing outside `internal/harness/claudecode` names Claude Code. Nothing outside `internal/tracker/github` names GitHub's issue, project or dependency APIs.

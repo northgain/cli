@@ -150,3 +150,24 @@ Tool directives such as `//go:build` and `//nolint` are exempt, but a `//nolint`
 - No cgo, so the hub builds as a static Linux binary from the same source.
 - Tool versions are pinned in `mise.toml`, and CI reads them from there.
 - A pull request that adds or upgrades a module contains nothing else.
+
+## Branches and commits
+
+Decided 2026-12-15.
+
+- A branch is `<number>-<slug>`: the issue number, then two to four lowercase words joined by dashes, written by hand.
+  `11-pty-runner`, not `11-commandrunner-starts-a-process-on-a-pseudo-terminal-creackpty`.
+- A branch is created with `gh issue develop <number> --name <number>-<slug>`, so it is linked on the issue.
+- Every commit subject and every pull request title is a Conventional Commit: `<type>: <summary>`.
+  The pull request title matters most, because a squash merge makes it the commit on `main`.
+- The type is one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
+  It describes the change, not the ticket.
+- There is no scope: `feat: read a brain card file`, never `feat(ng): ...`.
+- The summary starts lowercase, is imperative, and has no trailing full stop.
+  The whole subject is at most 72 characters.
+- The issue goes in a `Refs: #<number>` footer, never in the subject.
+- A breaking change has `!` after the type and a `BREAKING CHANGE:` footer.
+- A commit made straight to `main` follows the same rule: `docs: status says #11 is next`.
+- This is the one place a Go convention does not win: Go's `package: summary` subject is not used.
+- Nothing checks this automatically.
+  The author follows it and the reviewer holds them to it.

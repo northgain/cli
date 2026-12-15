@@ -22,10 +22,11 @@ Updated 2026-12-15. First code is on `main`: the linter and CI, Cobra, and the b
   Agents hold the user's own `gh auth` token, as pf did.
   Claude Code is the only harness, behind a `Harness` interface; OpenCode is the likely second.
   GitHub Issues and Projects is the only tracker, behind a `Tracker` interface; Linear is a future adapter.
-  Branches `<number>-<slug>` via `gh issue develop`.
+  Branches `<number>-<slug>` via `gh issue develop --name`, the slug short and hand-written.
   Model and effort selectable in four layers, aliases `opus` and `sonnet` as defaults.
   Prompts, PR templates, skills and rules are files under `~/.config/ng/`; app definitions live in the monorepo under `.ng/apps/`.
   Onboarding is a plain step-by-step conversation, no wizard, `--check` and `--json` for agents.
+- Decided 2026-12-15: every commit subject and pull request title is a Conventional Commit with no scope, and nothing enforces it but the author and the reviewer. `CODING_STANDARDS.md`, Branches and commits.
 - Decided 2026-12-15: the second brain is Markdown cards in a shared git repo, `northgain/brain`, with a local search index, all managed by `ng brain`. `docs/adr/0002-brain-is-cards-in-git.md`. Grilled 2026-12-15: no decision cards, no inbox, a 0 to 10 score that sets how fast a card fades. Epic #14, `v2`, built early beside v1 because Nick asked. Features #15 to #19, slices #20 to #36. #20, #21 and #22 are unblocked.
 
 ## Next
