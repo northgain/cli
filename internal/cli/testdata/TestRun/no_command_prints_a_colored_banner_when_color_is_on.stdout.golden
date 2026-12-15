@@ -11,6 +11,7 @@ Usage:
 Available Commands:
   completion  Generate the autocompletion script for the specified shell
   help        Help about any command
+  setup       Ready this Mac for ng
   version     Print the version of ng
 
 Flags:

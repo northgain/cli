@@ -15,7 +15,7 @@ Each layer may import the layers below it, never above.
 | 5 | `cmd/ng` | Wiring: build adapters, hand them to commands | Logic |
 | 4 | Commands | Flags, calling one use case, rendering text or `--json`, exit codes | Docker, GitHub, files, decisions |
 | 3 | Use cases | One verb each (`start`, `stop`, `setup`): the order of steps and when to stop | Printing, reading flags or env, naming Docker or GitHub |
-| 2 | Adapters | One outside thing each: Docker, tracker, harness, Keychain, store, tmux | Importing each other, deciding anything |
+| 2 | Adapters | One outside thing each: Docker, tracker, harness, Keychain, config files, store, tmux | Importing each other, deciding anything |
 | 1 | Domain | Pure types and rules: agent names, desired and actual state, what differs | Any I/O, any import outside the standard library |
 | 0 | `command.Runner` | Starting processes | Everything else |
 
@@ -179,6 +179,7 @@ internal/docker/             2
 internal/tracker/github/     2
 internal/harness/claudecode/ 2
 internal/keychain/           2
+internal/config/             2  the files under ~/.config/ng
 internal/store/              2
 internal/tmux/               2
 internal/command/            0  Runner

@@ -75,7 +75,7 @@ func TestRun_ZeroAppDiscardsOutput(t *testing.T) {
 }
 
 func TestExecute_CancelledCommandExits130AndPrintsNothing(t *testing.T) {
-	root := newRootCommand("1.2.3", false)
+	root := newRootCommand(App{Version: "1.2.3"})
 	root.AddCommand(&cobra.Command{
 		Use:  "wait",
 		Args: noArgs,

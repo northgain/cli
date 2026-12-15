@@ -40,6 +40,7 @@ func layers() []layer {
 		{dir: "internal/tracker/github", internal: adapter},
 		{dir: "internal/harness/claudecode", internal: adapter},
 		{dir: "internal/keychain", internal: adapter},
+		{dir: "internal/config", internal: adapter},
 		{dir: "internal/store", internal: adapter},
 		{dir: "internal/tmux", internal: adapter},
 		{dir: "internal/ng", stdOnly: true, pure: true},

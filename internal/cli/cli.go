@@ -9,12 +9,15 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/northgain/cli/internal/setup"
 )
 
 const (
-	exitOK        = 0
-	exitError     = 1
-	exitCancelled = 130
+	exitOK             = 0
+	exitError          = 1
+	exitCheckFoundWork = 2
+	exitCancelled      = 130
 )
 
 // App is ng as cmd/ng wires it: where it writes, and what it was told about its build and terminal.
@@ -25,6 +28,8 @@ type App struct {
 	Version string
 	// Color says Stdout is a terminal that wants colour.
 	Color bool
+	// Setup is the setup use case, with its adapters in place.
+	Setup setup.Setup
 }
 
 // Run executes the command named by args and returns the process exit code.
@@ -36,12 +41,13 @@ func (a App) Run(ctx context.Context, args []string) int {
 	if stderr == nil {
 		stderr = io.Discard
 	}
-	return execute(ctx, newRootCommand(a.Version, a.Color), args, stdout, stderr)
+	//nolint:contextcheck // Cobra hands ctx to each command through ExecuteContext
+	return execute(ctx, newRootCommand(a), args, stdout, stderr)
 }
 
-func newRootCommand(version string, color bool) *cobra.Command {
-	root := newGroupCommand("ng", "NorthGain's engineering CLI", newVersionCommand(version))
-	root.Long = newBanner(color) + "\n" + root.Short
+func newRootCommand(a App) *cobra.Command {
+	root := newGroupCommand("ng", "NorthGain's engineering CLI", newSetupCommand(a.Setup), newVersionCommand(a.Version))
+	root.Long = newBanner(a.Color) + "\n" + root.Short
 	// execute prints every error once, in one format, and picks the exit code.
 	root.SilenceErrors = true
 	root.SilenceUsage = true
@@ -71,6 +77,8 @@ func execute(ctx context.Context, root *cobra.Command, args []string, stdout, st
 		return exitOK
 	case errors.Is(err, context.Canceled):
 		return exitCancelled
+	case errors.Is(err, errCheckFoundWork):
+		return exitCheckFoundWork
 	case errors.As(err, &usage):
 		report(stderr, fmt.Sprintf("ng: %v\nRun '%s --help' for usage.", err, usage.command))
 		return exitError

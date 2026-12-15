@@ -1,0 +1,43 @@
+{
+  "ready": false,
+  "applied": [],
+  "checks": [
+    {
+      "name": "Docker",
+      "state": "broken",
+      "diagnostic": {
+        "severity": "error",
+        "reason": "NotRunning",
+        "summary": "Docker is not running",
+        "detail": "docker version: Cannot connect to the Docker daemon",
+        "fix": "open -a Docker"
+      }
+    },
+    {
+      "name": "tmux",
+      "state": "missing",
+      "diagnostic": {
+        "severity": "error",
+        "reason": "NotFound",
+        "summary": "tmux is not installed",
+        "detail": "tmux: not found on PATH",
+        "fix": "brew install tmux"
+      }
+    },
+    {
+      "name": "GitHub",
+      "state": "ok"
+    },
+    {
+      "name": "Config",
+      "state": "missing",
+      "diagnostic": {
+        "severity": "error",
+        "reason": "NotFound",
+        "summary": "ng has no config file",
+        "detail": "/home/dev/.config/ng/config.toml: not found",
+        "fix": "ng setup"
+      }
+    }
+  ]
+}
