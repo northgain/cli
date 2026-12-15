@@ -1,6 +1,7 @@
 NorthGain's engineering CLI
 
 Usage:
+  ng [flags]
   ng [command]
 
 Available Commands:

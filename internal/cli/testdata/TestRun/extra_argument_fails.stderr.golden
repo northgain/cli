@@ -1,1 +1,2 @@
-ng: unknown command "extra" for "ng version"
+ng: unknown argument "extra" for "ng version"
+Run 'ng version --help' for usage.

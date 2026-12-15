@@ -78,7 +78,7 @@ func newVersionCommand(version string) *cobra.Command {
     return &cobra.Command{
         Use:   "version",
         Short: "Print the version of ng",
-        Args:  cobra.NoArgs,
+        Args:  noArgs,
         RunE: func(cmd *cobra.Command, _ []string) error {
             ...
         },
@@ -87,11 +87,14 @@ func newVersionCommand(version string) *cobra.Command {
 ```
 
 - One file per command in `internal/cli`, named for the command, holding one constructor named `new<Name>Command`.
+- A nested command is named for its full path: `ng hub status` is `hub_status.go` and `newHubStatusCommand`, and `hub.go` adds its children.
 - What a command needs is passed to its constructor. There are no package-level command variables and no `init`.
-- Every command sets `Args`.
-- `RunE` reads flags, builds the use case's input, calls one `Run`, and renders the result to `cmd.OutOrStdout()`.
+- Every command sets `Args`, using `noArgs` when it takes none, so a wrong argument is reported as misuse.
+- `RunE` reads flags, builds the use case's input, calls one `Run` with `cmd.Context()` as its first argument, and renders the result to `cmd.OutOrStdout()`.
+- A command an agent may call has a `--json` flag, and renders the same result as JSON.
 - `RunE` returns an error. It never prints one and never exits.
-- `cli.Run` is the only place that prints an error or picks an exit code.
+- `execute` in `cli.go` is the only place that prints an error or picks an exit code.
+- Misuse (an unknown command, argument or flag) is printed with a line saying which `--help` to run.
 
 ## Interfaces
 

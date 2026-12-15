@@ -18,34 +18,73 @@ const (
 
 // Run executes the command named by args and returns the process exit code.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version string) int {
-	root := newRootCommand(version)
-	// Cobra reads os.Args itself when it is handed a nil slice.
-	root.SetArgs(append([]string{}, args...))
-	root.SetOut(stdout)
-	root.SetErr(stderr)
-	return exitCode(root.ExecuteContext(ctx), stderr)
+	return execute(ctx, newRootCommand(version), args, stdout, stderr)
 }
 
 func newRootCommand(version string) *cobra.Command {
 	root := &cobra.Command{
 		Use:   "ng",
 		Short: "NorthGain's engineering CLI",
-		// Run prints every error once, in one format, and picks the exit code.
+		Args:  noArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := cmd.Help(); err != nil {
+				return fmt.Errorf("print help: %w", err)
+			}
+			return nil
+		},
+		// execute prints every error once, in one format, and picks the exit code.
 		SilenceErrors: true,
 		SilenceUsage:  true,
 	}
+	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
+		return usageError{command: cmd.CommandPath(), err: err}
+	})
 	root.AddCommand(newVersionCommand(version))
 	return root
 }
 
-func exitCode(err error, stderr io.Writer) int {
+func execute(ctx context.Context, root *cobra.Command, args []string, stdout, stderr io.Writer) int {
+	// Cobra falls back to os.Args when given nil.
+	root.SetArgs(append([]string{}, args...))
+	root.SetOut(stdout)
+	root.SetErr(stderr)
+	err := root.ExecuteContext(ctx)
+
+	var usage usageError
 	switch {
 	case err == nil:
 		return exitOK
 	case errors.Is(err, context.Canceled):
 		return exitCancelled
+	case errors.As(err, &usage):
+		report(stderr, fmt.Sprintf("ng: %v\nRun '%s --help' for usage.", err, usage.command))
+		return exitError
 	default:
-		_, _ = fmt.Fprintln(stderr, "ng: "+err.Error()) //nolint:errcheck // a failed write to stderr has nowhere left to be reported
+		report(stderr, "ng: "+err.Error())
 		return exitError
 	}
+}
+
+func report(stderr io.Writer, message string) {
+	_, _ = fmt.Fprintln(stderr, message) //nolint:errcheck // a failed write to stderr has nowhere left to be reported
+}
+
+type usageError struct {
+	command string
+	err     error
+}
+
+func (e usageError) Error() string { return e.err.Error() }
+
+func (e usageError) Unwrap() error { return e.err }
+
+func noArgs(cmd *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	kind := "argument"
+	if cmd.HasSubCommands() {
+		kind = "command"
+	}
+	return usageError{command: cmd.CommandPath(), err: fmt.Errorf("unknown %s %q for %q", kind, args[0], cmd.CommandPath())}
 }
