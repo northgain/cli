@@ -19,6 +19,20 @@ func DefaultFade() Fade {
 	return Fade{MinDays: 90, MaxDays: 730}
 }
 
+// RateUp is the score after a card helped.
+func RateUp(score int) int {
+	return clampScore(score + 1)
+}
+
+// RateDown is the score after a card did not help.
+func RateDown(score int) int {
+	return clampScore(score - 1)
+}
+
+func clampScore(score int) int {
+	return max(scoreFloor, min(score, scoreCeiling))
+}
+
 // Lifetime is how many days a card at score stays in the brain after it was last checked.
 func Lifetime(score int, fade Fade) int {
 	if score <= scoreFloor {

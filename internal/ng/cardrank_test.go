@@ -58,3 +58,49 @@ func TestExpired(t *testing.T) {
 		})
 	}
 }
+
+func TestRateUp(t *testing.T) {
+	tests := []struct {
+		name  string
+		score int
+		want  int
+	}{
+		{name: "a rating up adds one", score: 5, want: 6},
+		{name: "a card at 0 can be rated back up", score: 0, want: 1},
+		{name: "a card at 10 stays at 10", score: 10, want: 10},
+		{name: "a score below the range comes back into it", score: -3, want: 0},
+		{name: "a score above the range comes back into it", score: 14, want: 10},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := RateUp(tt.score)
+
+			if got != tt.want {
+				t.Errorf("RateUp(%d) = %d, want %d", tt.score, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRateDown(t *testing.T) {
+	tests := []struct {
+		name  string
+		score int
+		want  int
+	}{
+		{name: "a rating down takes one", score: 5, want: 4},
+		{name: "a card at 1 drops to 0", score: 1, want: 0},
+		{name: "a card at 0 stays at 0", score: 0, want: 0},
+		{name: "a score below the range comes back into it", score: -3, want: 0},
+		{name: "a score above the range comes back into it", score: 14, want: 10},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := RateDown(tt.score)
+
+			if got != tt.want {
+				t.Errorf("RateDown(%d) = %d, want %d", tt.score, got, tt.want)
+			}
+		})
+	}
+}
