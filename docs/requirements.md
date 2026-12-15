@@ -13,7 +13,7 @@ Every line is `v1` or `v2`.
 - v1. App definitions live in the repo under `.ng/apps/<name>/` (`app.toml`, optional `Dockerfile`, `setup.sh`), read from the branch the agent runs. Nothing is copied into `~/.config`.
 - v1. A ticket is a GitHub issue number. Branches are `<number>-<slug>`, GitHub's own default, created with `gh issue develop` so the branch is linked on the issue's Development panel. The pattern is `branch` in `config.toml`. Container, role and volume names derive from the number and the app: `ng-42-api`, role `ng_42_api`.
 - v1. Settings in `~/.config/ng/config.toml`, strict, never rewritten by ng except keys ng owns, comments preserved.
-- v1. Secrets in the macOS Keychain only. Exactly one secret is ng's own: the Claude token. GitHub comes from `gh auth`.
+- v1. Secrets in the macOS Keychain only. Decided 2026-12-15: ng's own secrets are one per harness, each in its own Keychain entry keyed by the harness. v1 has one harness, so one secret: the Claude token. GitHub comes from `gh auth`.
 - v1. Decided 2026-12-15: an agent container holds the user's own `gh auth` token, as pf did, passed by env name and never argv. No fine-grained token and no second secret. The exposure is accepted on purpose: an agent can act as the user on GitHub.
 
 ## Agents
@@ -84,6 +84,8 @@ So the first requirement is about how setup feels, not what it checks.
 
 - v1. No wizard. No full-screen forms, no fields to tab between, no hidden state. Setup is a conversation in plain text: one step at a time, each step says what it is for, what it is about to do, and what it needs from you, then does it and shows the result.
 - v1. `ng setup` is the only setup path, for a person and for a Claude alike. Run by a person it walks the steps and asks plain yes-or-no questions. Run with `--check` it only reports, as a checklist with `ok`, `missing`, `broken` or `optional` and the exact command that fixes each open one, and `--json` gives the same to an agent.
+- v1. Decided 2026-12-15: `ng setup` prints the whole checklist first, then walks only the open items, one question at a time. An ok item is one line with a green check emoji and its name. `--json` keeps the state as a word.
+- v1. Decided 2026-12-15: setup has a step to pick the harness, shown even while Claude Code is the only choice, and the choice is stored in `config.toml`. The sign-in step that follows belongs to the picked harness: setup asks the harness what credential it needs and how to get it, stores it, and never names a harness itself. The auth part of the `Harness` interface is built in this slice.
 - v1. Every step explains itself in one or two sentences before it runs: why ng needs it, what it will change on this Mac, and how to undo it. Nothing happens that the user did not just read about.
 - v1. Setup is idempotent and resumable. Running it after any step, or after a failure, is always safe and picks up where it stopped. Progress is visible: step 3 of 9, what is done, what is left.
 - v1. Install is one command from the README that downloads the release, verifies the checksum, puts `ng` on the PATH, and prints the next command. The binary is codesigned and notarized so a browser download also runs.
