@@ -22,7 +22,8 @@ Each layer may import the layers below it, never above.
 Corrected 2026-12-15: the domain sits below the adapters, because an adapter returns domain types.
 The exact imports each package may make:
 
-- `internal/ng` and `internal/command` import only the standard library.
+- `internal/ng` imports only the standard library.
+- `internal/command` imports the standard library and `github.com/creack/pty`, which opens the pseudo-terminal a process is started on; `docs/adr/0003-creack-pty-for-pseudo-terminals.md` says why.
 - An adapter imports `internal/ng` and `internal/command`, never another adapter.
 - A use-case package imports `internal/ng`, never an adapter and never another use-case package. It reaches both through the interfaces it declares.
 - `internal/cli`, `internal/hub` and `internal/runner` import use-case packages and `internal/ng`, never each other.

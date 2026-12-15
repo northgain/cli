@@ -21,6 +21,7 @@ type layer struct {
 	dir      string
 	internal []string
 	stdOnly  bool
+	modules  []string
 	pure     bool
 }
 
@@ -44,7 +45,7 @@ func layers() []layer {
 		{dir: "internal/store", internal: adapter},
 		{dir: "internal/tmux", internal: adapter},
 		{dir: "internal/ng", stdOnly: true, pure: true},
-		{dir: "internal/command", stdOnly: true},
+		{dir: "internal/command", stdOnly: true, modules: []string{"github.com/creack/pty"}},
 	}
 }
 
@@ -75,7 +76,9 @@ func TestCheck(t *testing.T) {
 		{name: "a use case may not import another use case", file: "internal/epic/a.go", src: `package epic; import _ "github.com/northgain/cli/internal/agent"`, want: "internal/epic/a.go: internal/epic may not import internal/agent"},
 		{name: "an adapter may not import another adapter", file: "internal/docker/a.go", src: `package docker; import _ "github.com/northgain/cli/internal/tmux"`, want: "internal/docker/a.go: internal/docker may not import internal/tmux"},
 		{name: "a nested adapter file is held to its adapter's rule", file: "internal/tracker/github/api/a.go", src: `package api; import _ "github.com/northgain/cli/internal/docker"`, want: "internal/tracker/github/api/a.go: internal/tracker/github may not import internal/docker"},
-		{name: "the domain may not import a module", file: "internal/ng/a.go", src: `package ng; import _ "example.com/lib"`, want: "internal/ng/a.go: internal/ng imports only the standard library, not example.com/lib"},
+		{name: "the domain may not import a module", file: "internal/ng/a.go", src: `package ng; import _ "example.com/lib"`, want: "internal/ng/a.go: internal/ng may not import the module example.com/lib"},
+		{name: "the runner may import the module that opens a pseudo-terminal", file: "internal/command/a.go", src: `package command; import _ "github.com/creack/pty"`},
+		{name: "the runner may not import any other module", file: "internal/command/a.go", src: `package command; import _ "example.com/lib"`, want: "internal/command/a.go: internal/command may not import the module example.com/lib"},
 		{name: "the domain may not do I/O", file: "internal/ng/a.go", src: `package ng; import _ "os"`, want: "internal/ng/a.go: internal/ng does no I/O, so it may not import os"},
 		{name: "the domain may not do I/O through a subpackage", file: "internal/ng/a.go", src: `package ng; import _ "net/http/httputil"`, want: "internal/ng/a.go: internal/ng does no I/O, so it may not import net/http/httputil"},
 		{name: "the domain may import pure standard packages", file: "internal/ng/a.go", src: `package ng; import _ "strings"`},
@@ -166,8 +169,8 @@ func refuse(own layer, imported string) string {
 		return fmt.Sprintf("%s may not import %s", own.dir, dir)
 	}
 	first, _, _ := strings.Cut(imported, "/")
-	if own.stdOnly && strings.Contains(first, ".") {
-		return fmt.Sprintf("%s imports only the standard library, not %s", own.dir, imported)
+	if own.stdOnly && strings.Contains(first, ".") && !slices.Contains(own.modules, imported) {
+		return fmt.Sprintf("%s may not import the module %s", own.dir, imported)
 	}
 	if own.pure && slices.ContainsFunc(impure(), func(io string) bool { return within(imported, io) }) {
 		return fmt.Sprintf("%s does no I/O, so it may not import %s", own.dir, imported)

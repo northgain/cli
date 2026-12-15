@@ -61,18 +61,23 @@ func (Runner) Run(ctx context.Context, name string, args ...string) (Result, err
 	err := cmd.Run()
 	result := Result{Stdout: stdout.kept.String(), Stderr: stderr.kept.String()}
 
+	return result, failure(ctx, name, err)
+}
+
+// failure says why a process did not succeed, in the errors every caller of Runner checks for.
+func failure(ctx context.Context, name string, err error) error {
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
-		return result, nil
+		return nil
 	case ctx.Err() != nil:
-		return result, fmt.Errorf("run %s: %w", name, ctx.Err())
+		return fmt.Errorf("run %s: %w", name, ctx.Err())
 	case errors.Is(err, exec.ErrNotFound):
-		return result, fmt.Errorf("run %s: %w", name, ErrNotFound)
+		return fmt.Errorf("run %s: %w", name, ErrNotFound)
 	case errors.As(err, &exit):
-		return result, &ExitError{Name: name, Code: exit.ExitCode()}
+		return &ExitError{Name: name, Code: exit.ExitCode()}
 	default:
-		return result, fmt.Errorf("run %s: %w", name, err)
+		return fmt.Errorf("run %s: %w", name, err)
 	}
 }
 
