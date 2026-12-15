@@ -91,3 +91,33 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
 - Every action tolerates "already exists" and "already gone".
 - There is no rollback. An interrupted run leaves things partly done, and the next run plans and finishes what is left.
 - `--check`, and the "why" in `ng ls`, are the plan, printed.
+
+## Errors
+
+Decided 2026-12-15.
+Passing and checking errors follows Go's conventions.
+What the user sees is a diagnostic, modelled on Terraform's diagnostics and Kubernetes' status reasons.
+
+```go
+type Diagnostic struct {
+    Severity Severity // Error or Warning
+    Reason   Reason   // NotFound, AlreadyExists, NotRunning, ...
+    Summary  string   // "Docker Desktop is not running"
+    Detail   string   // "docker info: connection refused"
+    Fix      string   // "open -a Docker"
+}
+```
+
+- Adapters return plain Go errors and never write user-facing text.
+- Use cases turn an error into a diagnostic when they know the reason and the fix.
+- A use case returns a list of diagnostics, so one run reports every problem.
+- Code branches on `Reason`, never on message text.
+- Commands are the only place that prints a diagnostic or picks an exit code.
+- `--json` prints the same fields.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Error |
+| 2 | `--check` only: it ran, and something needs doing |
+| 130 | Cancelled with Ctrl-C |
