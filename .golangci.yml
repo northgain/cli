@@ -1,0 +1,171 @@
+version: "2"
+
+formatters:
+  enable:
+    - gofmt
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - depguard
+    - errorlint
+    - forbidigo
+    - godox
+    - noctx
+    - nolintlint
+    - thelper
+  settings:
+    errcheck:
+      check-blank: true
+      check-type-assertions: true
+    godox:
+      keywords: [TODO, FIXME, HACK, XXX]
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^os\.Exit$
+          msg: only-in-cmd-ng; return an exit code to cmd/ng
+        - pattern: ^log\.Fatal(f|ln)?$
+          msg: only-in-cmd-ng; return an error
+        - pattern: ^os\.(Stdout|Stderr|Stdin)$
+          msg: only-in-cmd-ng; write to the writer you were given
+        - pattern: ^os\.(Getenv|LookupEnv|Environ)$
+          msg: only-in-cmd-ng; config and environment are read once and passed down
+        - pattern: ^(fmt\.Print(f|ln)?|print|println)$
+          msg: write to the writer you were given
+        - pattern: ^exec\.Command(Context)?$
+          msg: only-in-internal-command; start processes through command.Runner
+    depguard:
+      rules:
+        test-libraries:
+          files: ["$all"]
+          deny:
+            - pkg: github.com/stretchr/testify
+              desc: the standard testing package only
+            - pkg: github.com/golang/mock
+              desc: write a fake by hand
+            - pkg: go.uber.org/mock
+              desc: write a fake by hand
+            - pkg: github.com/onsi
+              desc: the standard testing package only
+            - pkg: gotest.tools
+              desc: the standard testing package only
+        domain:
+          files: ["**/internal/ng/**"]
+          allow:
+            - $gostd
+            - github.com/northgain/cli/internal/ng
+        runner:
+          files: ["**/internal/command/**"]
+          allow:
+            - $gostd
+            - github.com/northgain/cli/internal/command
+        adapters:
+          files:
+            - "**/internal/docker/**"
+            - "**/internal/tracker/**"
+            - "**/internal/harness/**"
+            - "**/internal/keychain/**"
+            - "**/internal/store/**"
+            - "**/internal/tmux/**"
+          deny:
+            - {pkg: github.com/northgain/cli/internal/cli, desc: an adapter imports only internal/ng and internal/command}
+            - {pkg: github.com/northgain/cli/internal/hub, desc: an adapter imports only internal/ng and internal/command}
+            - {pkg: github.com/northgain/cli/internal/runner, desc: an adapter imports only internal/ng and internal/command}
+            - {pkg: github.com/northgain/cli/internal/agent, desc: an adapter imports only internal/ng and internal/command}
+            - {pkg: github.com/northgain/cli/internal/setup, desc: an adapter imports only internal/ng and internal/command}
+            - {pkg: github.com/northgain/cli/internal/epic, desc: an adapter imports only internal/ng and internal/command}
+        docker-alone:
+          files: ["**/internal/docker/**"]
+          deny:
+            - {pkg: github.com/northgain/cli/internal/tracker, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/harness, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/keychain, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/store, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/tmux, desc: an adapter never imports another adapter}
+        tracker-alone:
+          files: ["**/internal/tracker/**"]
+          deny:
+            - {pkg: github.com/northgain/cli/internal/docker, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/harness, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/keychain, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/store, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/tmux, desc: an adapter never imports another adapter}
+        harness-alone:
+          files: ["**/internal/harness/**"]
+          deny:
+            - {pkg: github.com/northgain/cli/internal/docker, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/tracker, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/keychain, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/store, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/tmux, desc: an adapter never imports another adapter}
+        keychain-alone:
+          files: ["**/internal/keychain/**"]
+          deny:
+            - {pkg: github.com/northgain/cli/internal/docker, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/tracker, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/harness, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/store, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/tmux, desc: an adapter never imports another adapter}
+        store-alone:
+          files: ["**/internal/store/**"]
+          deny:
+            - {pkg: github.com/northgain/cli/internal/docker, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/tracker, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/harness, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/keychain, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/tmux, desc: an adapter never imports another adapter}
+        tmux-alone:
+          files: ["**/internal/tmux/**"]
+          deny:
+            - {pkg: github.com/northgain/cli/internal/docker, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/tracker, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/harness, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/keychain, desc: an adapter never imports another adapter}
+            - {pkg: github.com/northgain/cli/internal/store, desc: an adapter never imports another adapter}
+        use-cases:
+          files:
+            - "**/internal/agent/**"
+            - "**/internal/setup/**"
+            - "**/internal/epic/**"
+          deny:
+            - {pkg: github.com/northgain/cli/internal/cli, desc: a use case imports only internal/ng}
+            - {pkg: github.com/northgain/cli/internal/hub, desc: a use case imports only internal/ng}
+            - {pkg: github.com/northgain/cli/internal/runner, desc: a use case imports only internal/ng}
+            - {pkg: github.com/northgain/cli/internal/command, desc: reach processes through an adapter behind an interface}
+            - {pkg: github.com/northgain/cli/internal/docker, desc: reach adapters through an interface you declare}
+            - {pkg: github.com/northgain/cli/internal/tracker, desc: reach adapters through an interface you declare}
+            - {pkg: github.com/northgain/cli/internal/harness, desc: reach adapters through an interface you declare}
+            - {pkg: github.com/northgain/cli/internal/keychain, desc: reach adapters through an interface you declare}
+            - {pkg: github.com/northgain/cli/internal/store, desc: reach adapters through an interface you declare}
+            - {pkg: github.com/northgain/cli/internal/tmux, desc: reach adapters through an interface you declare}
+        edges:
+          files:
+            - "**/internal/cli/**"
+            - "**/internal/hub/**"
+            - "**/internal/runner/**"
+          deny:
+            - {pkg: github.com/northgain/cli/internal/command, desc: an edge calls use cases; cmd/ng builds the adapters}
+            - {pkg: github.com/northgain/cli/internal/docker, desc: an edge calls use cases; cmd/ng builds the adapters}
+            - {pkg: github.com/northgain/cli/internal/tracker, desc: an edge calls use cases; cmd/ng builds the adapters}
+            - {pkg: github.com/northgain/cli/internal/harness, desc: an edge calls use cases; cmd/ng builds the adapters}
+            - {pkg: github.com/northgain/cli/internal/keychain, desc: an edge calls use cases; cmd/ng builds the adapters}
+            - {pkg: github.com/northgain/cli/internal/store, desc: an edge calls use cases; cmd/ng builds the adapters}
+            - {pkg: github.com/northgain/cli/internal/tmux, desc: an edge calls use cases; cmd/ng builds the adapters}
+  exclusions:
+    rules:
+      - path: ^cmd/ng/
+        linters: [forbidigo]
+        text: only-in-cmd-ng
+      - path: ^internal/command/
+        linters: [forbidigo]
+        text: only-in-internal-command
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

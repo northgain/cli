@@ -1,0 +1,3 @@
+#!/bin/sh
+# This repo has no branch protection, so the checks run here before anything leaves the machine.
+exec mise run check
