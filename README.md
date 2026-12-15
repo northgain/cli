@@ -13,7 +13,7 @@ Tools are pinned in `mise.toml`.
 ```sh
 mise install      # Go and the linter
 mise run hooks    # once per clone: run the checks before every push
-mise run check    # format, vet, lint, seam check, tests under -race, build
+mise run check    # format, vet, lint, seam and ADR checks, tests under -race, build
 ```
 
 How the code is structured is in `ARCHITECTURE.md`; the rules every file follows are in `CODING_STANDARDS.md`.

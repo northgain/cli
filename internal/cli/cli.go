@@ -1,14 +1,16 @@
-// Package cli holds ng's commands: each parses its arguments, calls one use case and renders the result.
+// Package cli holds ng's commands.
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 )
 
 const (
-	exitOK    = 0
-	exitError = 1
+	exitOK        = 0
+	exitError     = 1
+	exitCancelled = 130
 )
 
 const usage = `usage: ng <command>
@@ -17,7 +19,10 @@ commands:
   version   print the version of ng`
 
 // Run executes the command named by args and returns the process exit code.
-func Run(args []string, stdout, stderr io.Writer, version string) int {
+func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version string) int {
+	if ctx.Err() != nil {
+		return exitCancelled
+	}
 	if len(args) == 1 && args[0] == "version" {
 		if _, err := fmt.Fprintf(stdout, "ng %s\n", version); err != nil {
 			return exitError

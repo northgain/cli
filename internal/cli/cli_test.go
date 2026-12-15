@@ -2,12 +2,16 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"flag"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
 )
 
+//nolint:gochecknoglobals // go test parses flags before any test runs, so a flag is registered at package level
 var update = flag.Bool("update", false, "rewrite the golden files with the current output")
 
 func TestRun(t *testing.T) {
@@ -25,7 +29,7 @@ func TestRun(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 
-			code := Run(tt.args, &stdout, &stderr, "1.2.3")
+			code := Run(t.Context(), tt.args, &stdout, &stderr, "1.2.3")
 
 			if code != tt.wantCode {
 				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
@@ -34,6 +38,35 @@ func TestRun(t *testing.T) {
 			golden(t, "stderr", stderr.Bytes())
 		})
 	}
+}
+
+func TestRun_CancelledBeforeStartRunsNothing(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var stdout, stderr bytes.Buffer
+
+	code := Run(ctx, []string{"version"}, &stdout, &stderr, "1.2.3")
+
+	if code != exitCancelled {
+		t.Errorf("exit code = %d, want %d", code, exitCancelled)
+	}
+	if stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Errorf("printed stdout %q and stderr %q, want nothing", stdout.String(), stderr.String())
+	}
+}
+
+func TestRun_VersionFailsWhenStdoutCannotBeWritten(t *testing.T) {
+	code := Run(t.Context(), []string{"version"}, failingWriter{}, io.Discard, "1.2.3")
+
+	if code != exitError {
+		t.Errorf("exit code = %d, want %d", code, exitError)
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) {
+	return 0, errors.New("closed pipe")
 }
 
 func golden(t *testing.T, stream string, got []byte) {
@@ -49,7 +82,7 @@ func golden(t *testing.T, stream string, got []byte) {
 	}
 	want, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("%v; run `go test ./internal/cli -update` to write it", err)
 	}
 	if !bytes.Equal(got, want) {
 		t.Errorf("%s differs from %s\n got: %q\nwant: %q", stream, path, got, want)

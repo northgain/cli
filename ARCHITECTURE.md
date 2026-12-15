@@ -24,8 +24,8 @@ The exact imports each package may make:
 
 - `internal/ng` and `internal/command` import only the standard library.
 - An adapter imports `internal/ng` and `internal/command`, never another adapter.
-- A use-case package imports `internal/ng`, never an adapter. It reaches adapters through the interfaces it declares.
-- `internal/cli`, `internal/hub` and `internal/runner` import use-case packages and `internal/ng`.
+- A use-case package imports `internal/ng`, never an adapter and never another use-case package. It reaches both through the interfaces it declares.
+- `internal/cli`, `internal/hub` and `internal/runner` import use-case packages and `internal/ng`, never each other.
 - `cmd/ng` imports anything; it is where adapters are built and handed down.
 
 The hub's MCP server and the `ng run` loop are edges at layer 4, beside the commands.
@@ -157,7 +157,8 @@ internal/command/            0  Runner
 
 - A use-case package is named for the thing it acts on, with one file per use case.
 - No package is named `domain`, `util`, `common` or `helpers`.
-- A linter rule in CI fails the build when a package makes an import the stack does not allow.
+- `architecture_test.go` holds the table of allowed imports and fails when a package makes any other, or when a package exists that the table does not name.
+  A new package is added to this document and to that table in the same pull request.
 - `internal/ng` is split only when it outgrows one package.
 - The engineering commands (`gen`, `db`, `test`, `deploy`) get their layer 3 packages when those features are shaped.
 
