@@ -168,3 +168,83 @@ func TestParseCard_KeepsTheIndentOfTheBody(t *testing.T) {
 		t.Errorf("body = %q, want %q", got.Body, want)
 	}
 }
+
+func TestNewCard_StartsAtFiveOnTheGivenDay(t *testing.T) {
+	lateEvening := time.Date(2026, time.December, 15, 23, 30, 0, 0, time.FixedZone("PST", -8*60*60))
+
+	got, err := NewCard(CardDraft{
+		Type:  CardGotcha,
+		Repos: []string{"cli"},
+		Paths: []string{"scripts/check.sh"},
+		Title: "  The linter is missing  ",
+		Body:  "\nRun mise install first.\n",
+	}, lateEvening)
+	if err != nil {
+		t.Fatalf("NewCard: %v", err)
+	}
+
+	want := Card{
+		Path:    "cards/the-linter-is-missing.md",
+		Type:    CardGotcha,
+		Repos:   []string{"cli"},
+		Paths:   []string{"scripts/check.sh"},
+		Created: day(2026, time.December, 15),
+		Checked: day(2026, time.December, 15),
+		Score:   5,
+		Title:   "The linter is missing",
+		Body:    "Run mise install first.",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("card = %+v, want %+v", got, want)
+	}
+}
+
+func TestNewCard_RefusesBrokenDraft(t *testing.T) {
+	_, err := NewCard(CardDraft{Type: CardGotcha, Title: "The linter is missing", Body: "Run mise install first."}, day(2026, time.December, 15))
+
+	var got CardError
+	if !errors.As(err, &got) {
+		t.Fatalf("error = %v, want a CardError", err)
+	}
+	if got.Path != "cards/the-linter-is-missing.md" || got.Field != "repos" || got.Value != "[]" {
+		t.Errorf("error names %q, field %q, value %q; want the repos field of the new card", got.Path, got.Field, got.Value)
+	}
+}
+
+func TestCard_MarshalWritesTheFileItWasReadFrom(t *testing.T) {
+	card, err := ParseCard("cards/linter-missing.md", []byte(validCard))
+	if err != nil {
+		t.Fatalf("ParseCard: %v", err)
+	}
+
+	if got := string(card.Marshal()); got != validCard {
+		t.Errorf("Marshal wrote:\n%s\nwant:\n%s", got, validCard)
+	}
+}
+
+func TestCard_NewThenMarshalThenParseGivesAnEqualCard(t *testing.T) {
+	tests := []struct {
+		name  string
+		draft CardDraft
+	}{
+		{name: "a card with paths", draft: CardDraft{Type: CardHowTo, Repos: []string{"cli", "monorepo"}, Paths: []string{"internal/cli", "docs/adr"}, Title: "Add a command", Body: "One file per command.\n\n    go test ./..."}},
+		{name: "a card with no paths", draft: CardDraft{Type: CardErrorFix, Repos: []string{"monorepo"}, Paths: []string{}, Title: "Port 5432: already in use", Body: "    lsof -i :5432\n\n---\n\n# Not a title\n\nStop the other Postgres."}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			card, err := NewCard(tt.draft, day(2026, time.December, 15))
+			if err != nil {
+				t.Fatalf("NewCard: %v", err)
+			}
+
+			got, err := ParseCard(card.Path, card.Marshal())
+			if err != nil {
+				t.Fatalf("ParseCard: %v", err)
+			}
+
+			if !reflect.DeepEqual(got, card) {
+				t.Errorf("read back %+v, want %+v", got, card)
+			}
+		})
+	}
+}

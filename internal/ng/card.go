@@ -26,6 +26,7 @@ const (
 	cardHeading   = "# "
 	cardMinScore  = 0
 	cardMaxScore  = 10
+	cardNewScore  = 5
 )
 
 // Card is one brain card: the frontmatter, title and body of its file.
@@ -88,6 +89,62 @@ func ParseCard(path string, data []byte) (Card, error) {
 		return Card{}, err
 	}
 	return card, nil
+}
+
+// CardDraft is what the author of a new card supplies.
+type CardDraft struct {
+	Type  CardType
+	Repos []string
+	Paths []string
+	Title string
+	Body  string
+}
+
+// NewCard builds and checks a card written on day, at the starting score.
+func NewCard(draft CardDraft, day time.Time) (Card, error) {
+	year, month, dayOfMonth := day.Date()
+	written := time.Date(year, month, dayOfMonth, 0, 0, 0, 0, time.UTC)
+	title := strings.TrimSpace(draft.Title)
+	card := Card{
+		Path: "cards/" + cardSlug(title) + ".md",
+		Type: draft.Type,
+		// Appending to nil keeps an empty list nil, as ParseCard reads it.
+		Repos:   append([]string(nil), draft.Repos...),
+		Paths:   append([]string(nil), draft.Paths...),
+		Created: written,
+		Checked: written,
+		Score:   cardNewScore,
+		Title:   title,
+		Body:    trimCardBlankLines(draft.Body),
+	}
+	if err := card.check(); err != nil {
+		return Card{}, err
+	}
+	return card, nil
+}
+
+func cardSlug(title string) string {
+	return strings.ReplaceAll(strings.ToLower(title), " ", "-")
+}
+
+// Marshal writes the card as the bytes of its file.
+func (c Card) Marshal() []byte {
+	lines := []string{
+		cardFence,
+		"type: " + string(c.Type),
+		"repos: " + formatCardList(c.Repos),
+		"paths: " + formatCardList(c.Paths),
+		"created: " + c.Created.Format(cardDayLayout),
+		"checked: " + c.Checked.Format(cardDayLayout),
+		"score: " + strconv.Itoa(c.Score),
+		cardFence,
+		"",
+		cardHeading + c.Title,
+		"",
+		c.Body,
+		"",
+	}
+	return []byte(strings.Join(lines, "\n"))
 }
 
 func cardKeys() []string {
