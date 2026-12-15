@@ -39,7 +39,7 @@ Setup and configuration
 
 ## Non-functional requirements
 
-1. Security: no Docker socket, token or Mac mount in any container but the hub's MCP server, which holds only agent tokens. Agents run with every capability dropped behind a fail-closed firewall. Secrets never appear on a command line or in chat.
+1. Security: no Docker socket or Mac mount in any container. An agent holds the Claude token and the user's `gh auth` token, by env only. The hub's MCP server holds only agent tokens. Agents run with every capability dropped behind a fail-closed firewall. Secrets never appear on a command line or in chat.
 2. Isolation: an agent reaches only its own database, Redis keys and ticket's apps. Verified by tests that try to cross.
 3. Robustness: every start, stop and setup step is idempotent and safe to rerun. The scheduler works from GitHub and desired state, never from memory.
 4. Simplicity: under 15k lines of Go in v1. One service interface, one harness interface, one tracker interface. No TUI beyond a list.

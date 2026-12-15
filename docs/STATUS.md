@@ -13,6 +13,7 @@ Updated 2026-12-15. Design phase, no code yet.
   Native GitHub sub-issues and issue dependencies, verified on the free org.
   The runner alone writes the Project Status field.
   ng drives `claude setup-token` on a pty; one secret.
+  Agents hold the user's own `gh auth` token, as pf did.
   Claude Code is the only harness, behind a `Harness` interface; OpenCode is the likely second.
   GitHub Issues and Projects is the only tracker, behind a `Tracker` interface; Linear is a future adapter.
   Branches `<number>-<slug>` via `gh issue develop`.

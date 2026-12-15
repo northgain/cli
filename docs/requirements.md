@@ -14,6 +14,7 @@ Every line is `v1` or `v2`.
 - v1. A ticket is a GitHub issue number. Branches are `<number>-<slug>`, GitHub's own default, created with `gh issue develop` so the branch is linked on the issue's Development panel. The pattern is `branch` in `config.toml`. Container, role and volume names derive from the number and the app: `ng-42-api`, role `ng_42_api`.
 - v1. Settings in `~/.config/ng/config.toml`, strict, never rewritten by ng except keys ng owns, comments preserved.
 - v1. Secrets in the macOS Keychain only. Exactly one secret is ng's own: the Claude token. GitHub comes from `gh auth`.
+- v1. Decided 2026-12-15: an agent container holds the user's own `gh auth` token, as pf did, passed by env name and never argv. No fine-grained token and no second secret. The exposure is accepted on purpose: an agent can act as the user on GitHub.
 
 ## Agents
 
