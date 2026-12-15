@@ -16,7 +16,7 @@ Every line is `v1` or `v2`.
 
 ## Agents
 
-- v1. Kinds: worker (issue plus app), named (no issue), orchestrator (epic), review (pull request). Server-only copies of another app are not needed: a worker runs the whole stack from its own checkout.
+- v1. Kinds: worker (issue), named (no issue), orchestrator (epic), review (pull request). Decided 2026-12-15: every worker runs the full stack from its own checkout, exactly what `ng dev` runs on the Mac, as the app definitions describe it. No server-only copies, no per-issue choice of apps. Trimming by label is a v2 option if memory ever hurts.
 - v1. Commands: `start`, `stop`, `new`, `review`, `attach`, `ls`, `status`, `logs`, `exec`, `diff`, `rm`, `watch`, and `down` / `up` for stop everything and resume.
 - v1. Every agent has a desired state (run, stop, remove) and an actual state (starting, running, stopped, failed). `ng ls` shows both and why they differ. `ng start`, `ng stop` and `ng rm` set desired state for an agent or a whole epic, and the runner acts within seconds. Stop keeps the container, so Claude resumes its conversation on the next start.
 - v1. An agent the user started or stopped by hand is left alone by the scheduler, and `ng status` says so.
@@ -139,7 +139,6 @@ ng ships defaults but every one of them is a file the user owns.
 
 ## Open questions for the grill
 
-1. Does a web worker need the API running in its container by default, or only when its slice says so.
-2. Do GitHub issue dependencies exist on the free org plan, or do we parse "Blocked by #n".
-3. Where does the Project Status field get written: by ng, by the worker, or by a GitHub workflow.
-4. Can `claude setup-token` be driven on a pty reliably, or does it refuse without a real terminal.
+1. Do GitHub issue dependencies exist on the free org plan, or do we parse "Blocked by #n".
+2. Where does the Project Status field get written: by ng, by the worker, or by a GitHub workflow.
+3. Can `claude setup-token` be driven on a pty reliably, or does it refuse without a real terminal.
