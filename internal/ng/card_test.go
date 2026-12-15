@@ -28,6 +28,14 @@ func day(year int, month time.Month, dayOfMonth int) time.Time {
 	return time.Date(year, month, dayOfMonth, 0, 0, 0, 0, time.UTC)
 }
 
+func editValidCard(t *testing.T, old, replacement string) string {
+	t.Helper()
+	if !strings.Contains(validCard, old) {
+		t.Fatalf("the valid card does not hold %q", old)
+	}
+	return strings.Replace(validCard, old, replacement, 1)
+}
+
 func TestParseCard_ValidCardGivesEveryField(t *testing.T) {
 	got, err := ParseCard("cards/linter-missing.md", []byte(validCard))
 	if err != nil {
@@ -84,8 +92,8 @@ func TestParseCard_RefusesBrokenCard(t *testing.T) {
 		{name: "a score in words", old: "score: 7", new: "score: high", field: "score", value: "high"},
 		{name: "a score with a leading zero", old: "score: 7", new: "score: 07", field: "score", value: "07"},
 		{name: "a field given twice", old: "score: 7", new: "score: 7\nscore: 8", field: "score", value: "8"},
-		{name: "an unknown field", old: "score: 7", new: "score: 7\nauthor: nick", field: "author", value: "nick"},
-		{name: "a field in capitals", old: "score: 7", new: "Score: 7", field: "Score", value: "7"},
+		{name: "an unknown field", old: "score: 7", new: "score: 7\nauthor: nick", field: "frontmatter", value: "author: nick"},
+		{name: "a field in capitals", old: "score: 7", new: "Score: 7", field: "frontmatter", value: "Score: 7"},
 		{name: "a frontmatter line that is not key: value", old: "score: 7", new: "score 7", field: "frontmatter", value: "score 7"},
 		{name: "no opening fence", old: "---\ntype", new: "type", field: "frontmatter", value: "type: error-fix"},
 		{name: "no closing fence", old: "score: 7\n---\n", new: "score: 7\n", field: "frontmatter", value: ""},
@@ -101,10 +109,7 @@ func TestParseCard_RefusesBrokenCard(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if !strings.Contains(validCard, tt.old) {
-				t.Fatalf("the valid card does not hold %q", tt.old)
-			}
-			broken := strings.Replace(validCard, tt.old, tt.new, 1)
+			broken := editValidCard(t, tt.old, tt.new)
 
 			_, err := ParseCard("cards/linter-missing.md", []byte(broken))
 
@@ -126,6 +131,7 @@ func TestParseCard_AcceptsEachLimit(t *testing.T) {
 		new  string
 	}{
 		{name: "no paths line", old: "paths: [internal/cli, scripts/check.sh]\n", new: ""},
+		{name: "a paths line with no value", old: "paths: [internal/cli, scripts/check.sh]", new: "paths:"},
 		{name: "an empty paths list", old: "paths: [internal/cli, scripts/check.sh]", new: "paths: []"},
 		{name: "a score of 0", old: "score: 7", new: "score: 0"},
 		{name: "a score of 10", old: "score: 7", new: "score: 10"},
@@ -134,10 +140,7 @@ func TestParseCard_AcceptsEachLimit(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if !strings.Contains(validCard, tt.old) {
-				t.Fatalf("the valid card does not hold %q", tt.old)
-			}
-			edited := strings.Replace(validCard, tt.old, tt.new, 1)
+			edited := editValidCard(t, tt.old, tt.new)
 
 			if _, err := ParseCard("cards/linter-missing.md", []byte(edited)); err != nil {
 				t.Errorf("ParseCard: %v", err)
@@ -147,7 +150,7 @@ func TestParseCard_AcceptsEachLimit(t *testing.T) {
 }
 
 func TestCardError_NamesFileFieldAndValue(t *testing.T) {
-	_, err := ParseCard("cards/linter-missing.md", []byte(strings.Replace(validCard, "score: 7", "score: 11", 1)))
+	_, err := ParseCard("cards/linter-missing.md", []byte(editValidCard(t, "score: 7", "score: 11")))
 
 	want := `cards/linter-missing.md: score "11" must be from 0 to 10`
 	if err == nil || err.Error() != want {
@@ -156,7 +159,7 @@ func TestCardError_NamesFileFieldAndValue(t *testing.T) {
 }
 
 func TestParseCard_KeepsTheIndentOfTheBody(t *testing.T) {
-	indented := strings.Replace(validCard, "Run mise install first.", "    mise install", 1)
+	indented := editValidCard(t, "Run mise install first.", "    mise install")
 
 	got, err := ParseCard("cards/linter-missing.md", []byte(indented))
 	if err != nil {
@@ -200,14 +203,29 @@ func TestNewCard_StartsAtFiveOnTheGivenDay(t *testing.T) {
 }
 
 func TestNewCard_RefusesBrokenDraft(t *testing.T) {
-	_, err := NewCard(CardDraft{Type: CardGotcha, Title: "The linter is missing", Body: "Run mise install first."}, day(2026, time.December, 15))
-
-	var got CardError
-	if !errors.As(err, &got) {
-		t.Fatalf("error = %v, want a CardError", err)
+	tests := []struct {
+		name  string
+		draft CardDraft
+		path  string
+		field string
+		value string
+	}{
+		{name: "no repos", draft: CardDraft{Type: CardGotcha, Title: "The linter is missing", Body: "Run mise install first."}, path: "cards/the-linter-is-missing.md", field: "repos", value: "[]"},
+		{name: "a title with nothing to slug", draft: CardDraft{Type: CardGotcha, Repos: []string{"cli"}, Title: "???", Body: "Run mise install first."}, path: "cards/.md", field: "title", value: "???"},
+		{name: "a title of two lines", draft: CardDraft{Type: CardGotcha, Repos: []string{"cli"}, Title: "The linter\nscore: 10", Body: "Run mise install first."}, path: "cards/the-linter-score-10.md", field: "title", value: "The linter\nscore: 10"},
 	}
-	if got.Path != "cards/the-linter-is-missing.md" || got.Field != "repos" || got.Value != "[]" {
-		t.Errorf("error names %q, field %q, value %q; want the repos field of the new card", got.Path, got.Field, got.Value)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := NewCard(tt.draft, day(2026, time.December, 15))
+
+			var got CardError
+			if !errors.As(err, &got) {
+				t.Fatalf("error = %v, want a CardError", err)
+			}
+			if got.Path != tt.path || got.Field != tt.field || got.Value != tt.value {
+				t.Errorf("error names %q, field %q, value %q; want %q, field %q, value %q", got.Path, got.Field, got.Value, tt.path, tt.field, tt.value)
+			}
+		})
 	}
 }
 
@@ -272,17 +290,5 @@ func TestNewCard_PathIsAPlainSlugOfTheTitle(t *testing.T) {
 				t.Errorf("path = %q, want %q", got.Path, tt.want)
 			}
 		})
-	}
-}
-
-func TestNewCard_RefusesTitleWithNothingToSlug(t *testing.T) {
-	_, err := NewCard(CardDraft{Type: CardGotcha, Repos: []string{"cli"}, Title: "???", Body: "Body."}, day(2026, time.December, 15))
-
-	var got CardError
-	if !errors.As(err, &got) {
-		t.Fatalf("error = %v, want a CardError", err)
-	}
-	if got.Field != "title" || got.Value != "???" {
-		t.Errorf("error names field %q, value %q; want the title ???", got.Field, got.Value)
 	}
 }

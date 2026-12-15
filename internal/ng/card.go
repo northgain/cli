@@ -64,7 +64,7 @@ func ParseCard(path string, data []byte) (Card, error) {
 	if card.Repos, err = parseCardList(path, "repos", fields["repos"]); err != nil {
 		return Card{}, err
 	}
-	if paths, given := fields["paths"]; given {
+	if paths := fields["paths"]; paths != "" {
 		if card.Paths, err = parseCardList(path, "paths", paths); err != nil {
 			return Card{}, err
 		}
@@ -160,14 +160,11 @@ func (c Card) Marshal() []byte {
 	return []byte(strings.Join(lines, "\n"))
 }
 
-func cardKeys() []string {
-	return []string{"type", "repos", "paths", "created", "checked", "score"}
-}
-
 func splitCard(path, text string) (fields map[string]string, markdown string, err error) {
 	refuse := func(field, value, problem string) (map[string]string, string, error) {
 		return nil, "", CardError{Path: path, Field: field, Value: value, Problem: problem}
 	}
+	keys := []string{"type", "repos", "paths", "created", "checked", "score"}
 	lines := strings.Split(text, "\n")
 	if lines[0] != cardFence {
 		return refuse("frontmatter", lines[0], "must open the file with a --- line")
@@ -184,15 +181,15 @@ func splitCard(path, text string) (fields map[string]string, markdown string, er
 			return refuse("frontmatter", line, "must be a key: value line")
 		}
 		value = strings.TrimSpace(value)
-		if !slices.Contains(cardKeys(), key) {
-			return refuse(key, value, "is not a card field")
+		if !slices.Contains(keys, key) {
+			return refuse("frontmatter", line, "is not a card field")
 		}
 		if _, seen := fields[key]; seen {
 			return refuse(key, value, "is given twice")
 		}
 		fields[key] = value
 	}
-	for _, key := range cardKeys() {
+	for _, key := range keys {
 		if _, given := fields[key]; !given && key != "paths" {
 			return refuse(key, "", "is missing")
 		}
@@ -232,7 +229,7 @@ func parseCardDay(path, field, value string) (time.Time, error) {
 
 func parseCardScore(path, value string) (int, error) {
 	score, err := strconv.Atoi(value)
-	// Itoa refuses what Atoi lets through, such as +5 and 05.
+	// Atoi also reads +5 and 05, which Marshal would not write back.
 	if err != nil || strconv.Itoa(score) != value {
 		return 0, CardError{Path: path, Field: "score", Value: value, Problem: "must be a whole number"}
 	}
