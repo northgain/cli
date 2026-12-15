@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 modules=$(go list -m -f '{{if not (or .Main .Indirect)}}{{.Path}}{{end}}' all)
 failed=0
 for module in $modules; do
-	if ! grep -rqF "$module" docs/adr/ 2>/dev/null; then
+	if ! grep -rqF "$module" docs/adr/; then
 		echo "$module is required in go.mod but no ADR in docs/adr/ says why the standard library cannot do the job"
 		failed=1
 	fi

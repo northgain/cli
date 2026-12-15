@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"io"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -40,26 +40,41 @@ func TestRun(t *testing.T) {
 	}
 }
 
-func TestRun_CancelledBeforeStartRunsNothing(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	var stdout, stderr bytes.Buffer
-
-	code := Run(ctx, []string{"version"}, &stdout, &stderr, "1.2.3")
-
-	if code != exitCancelled {
-		t.Errorf("exit code = %d, want %d", code, exitCancelled)
-	}
-	if stdout.Len() != 0 || stderr.Len() != 0 {
-		t.Errorf("printed stdout %q and stderr %q, want nothing", stdout.String(), stderr.String())
-	}
-}
-
 func TestRun_VersionFailsWhenStdoutCannotBeWritten(t *testing.T) {
-	code := Run(t.Context(), []string{"version"}, failingWriter{}, io.Discard, "1.2.3")
+	var stderr bytes.Buffer
+
+	code := Run(t.Context(), []string{"version"}, failingWriter{}, &stderr, "1.2.3")
 
 	if code != exitError {
 		t.Errorf("exit code = %d, want %d", code, exitError)
+	}
+	golden(t, "stderr", stderr.Bytes())
+}
+
+func TestExitCode(t *testing.T) {
+	tests := []struct {
+		name       string
+		err        error
+		wantCode   int
+		wantStderr string
+	}{
+		{name: "no error is success", err: nil, wantCode: exitOK},
+		{name: "a cancelled command exits 130 and prints nothing", err: fmt.Errorf("start agent: %w", context.Canceled), wantCode: exitCancelled},
+		{name: "any other error is printed and fails", err: errors.New("boom"), wantCode: exitError, wantStderr: "ng: boom\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+
+			code := exitCode(tt.err, &stderr)
+
+			if code != tt.wantCode {
+				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
+			}
+			if stderr.String() != tt.wantStderr {
+				t.Errorf("stderr = %q, want %q", stderr.String(), tt.wantStderr)
+			}
+		})
 	}
 }
 

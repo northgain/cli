@@ -48,7 +48,7 @@ func layers() []layer {
 }
 
 func impure() []string {
-	return []string{"database/sql", "net", "net/http", "os", "os/exec", "os/signal", "syscall"}
+	return []string{"database/sql", "io/ioutil", "log", "net", "os", "plugin", "syscall"}
 }
 
 func TestImportsFollowTheStack(t *testing.T) {
@@ -76,6 +76,8 @@ func TestCheck(t *testing.T) {
 		{name: "a nested adapter file is held to its adapter's rule", file: "internal/tracker/github/api/a.go", src: `package api; import _ "github.com/northgain/cli/internal/docker"`, want: "internal/tracker/github/api/a.go: internal/tracker/github may not import internal/docker"},
 		{name: "the domain may not import a module", file: "internal/ng/a.go", src: `package ng; import _ "example.com/lib"`, want: "internal/ng/a.go: internal/ng imports only the standard library, not example.com/lib"},
 		{name: "the domain may not do I/O", file: "internal/ng/a.go", src: `package ng; import _ "os"`, want: "internal/ng/a.go: internal/ng does no I/O, so it may not import os"},
+		{name: "the domain may not do I/O through a subpackage", file: "internal/ng/a.go", src: `package ng; import _ "net/http/httputil"`, want: "internal/ng/a.go: internal/ng does no I/O, so it may not import net/http/httputil"},
+		{name: "the domain may import pure standard packages", file: "internal/ng/a.go", src: `package ng; import _ "strings"`},
 		{name: "the domain may not import the runner", file: "internal/ng/a.go", src: `package ng; import _ "github.com/northgain/cli/internal/command"`, want: "internal/ng/a.go: internal/ng may not import internal/command"},
 		{name: "a test file behind a build tag is checked", file: "internal/agent/a_test.go", src: "//go:build docker\n\npackage agent; import _ \"github.com/northgain/cli/internal/docker\"", want: "internal/agent/a_test.go: internal/agent may not import internal/docker"},
 		{name: "a package the stack does not name is refused", file: "internal/extra/a.go", src: `package extra`, want: "internal/extra/a.go: internal/extra is not a package ARCHITECTURE.md names"},
@@ -103,7 +105,7 @@ func check(t *testing.T, tree fs.FS) []string {
 			return err
 		}
 		if entry.IsDir() {
-			if name := entry.Name(); name == "testdata" || (name != "." && strings.HasPrefix(name, ".")) {
+			if name := entry.Name(); name == "testdata" || strings.HasPrefix(name, "_") || (name != "." && strings.HasPrefix(name, ".")) {
 				return fs.SkipDir
 			}
 			return nil
@@ -161,7 +163,7 @@ func refuse(own layer, imported string) string {
 	if own.stdOnly && strings.Contains(first, ".") {
 		return fmt.Sprintf("%s imports only the standard library, not %s", own.dir, imported)
 	}
-	if own.pure && slices.Contains(impure(), imported) {
+	if own.pure && slices.ContainsFunc(impure(), func(io string) bool { return within(imported, io) }) {
 		return fmt.Sprintf("%s does no I/O, so it may not import %s", own.dir, imported)
 	}
 	return ""
