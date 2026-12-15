@@ -1,0 +1,89 @@
+// Package command starts processes.
+package command
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"strings"
+	"time"
+)
+
+// ErrNotFound says the program is not on PATH.
+var ErrNotFound = errors.New("not found on PATH")
+
+const (
+	// A child that leaves a grandchild holding its pipes would otherwise keep a cancelled Run waiting.
+	waitDelay = 5 * time.Second
+	// A chatty child must not grow ng without limit.
+	maxCapture = 1 << 20
+)
+
+// Result is what a finished process wrote.
+type Result struct {
+	Stdout string
+	Stderr string
+}
+
+// Complaint is why the process failed in its own words: the first line it wrote to stderr, or failure when it wrote none.
+func (r Result) Complaint(failure error) string {
+	first, _, _ := strings.Cut(strings.TrimSpace(r.Stderr), "\n")
+	if first = strings.TrimSpace(first); first != "" {
+		return first
+	}
+	return failure.Error()
+}
+
+// ExitError says a process ran and exited with a status other than zero.
+type ExitError struct {
+	Name string
+	Code int
+}
+
+func (e *ExitError) Error() string {
+	return fmt.Sprintf("%s exited with status %d", e.Name, e.Code)
+}
+
+// Runner starts processes that die with ctx.
+type Runner struct{}
+
+// Run waits for the process and returns the first mebibyte of each stream it wrote, also when it failed.
+// The error is ErrNotFound when the program is missing, and an *ExitError when it exited non-zero.
+func (Runner) Run(ctx context.Context, name string, args ...string) (Result, error) {
+	var stdout, stderr capture
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	cmd.WaitDelay = waitDelay
+
+	err := cmd.Run()
+	result := Result{Stdout: stdout.kept.String(), Stderr: stderr.kept.String()}
+
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return result, nil
+	case ctx.Err() != nil:
+		return result, fmt.Errorf("run %s: %w", name, ctx.Err())
+	case errors.Is(err, exec.ErrNotFound):
+		return result, fmt.Errorf("run %s: %w", name, ErrNotFound)
+	case errors.As(err, &exit):
+		return result, &ExitError{Name: name, Code: exit.ExitCode()}
+	default:
+		return result, fmt.Errorf("run %s: %w", name, err)
+	}
+}
+
+type capture struct {
+	kept bytes.Buffer
+}
+
+// Write accepts everything, so the child never blocks or fails on a full pipe, and keeps only what fits.
+func (c *capture) Write(p []byte) (int, error) {
+	if room := maxCapture - c.kept.Len(); room > 0 {
+		c.kept.Write(p[:min(room, len(p))])
+	}
+	return len(p), nil
+}

@@ -1,0 +1,7 @@
+  ✗ Docker   broken
+  ✓ tmux
+  ✓ GitHub
+  ✓ Config
+
+ng could not check docker
+  docker version: no answer after 10s

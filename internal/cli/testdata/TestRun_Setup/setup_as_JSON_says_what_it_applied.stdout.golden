@@ -1,0 +1,24 @@
+{
+  "ready": true,
+  "applied": [
+    "write-default-config"
+  ],
+  "checks": [
+    {
+      "name": "Docker",
+      "state": "ok"
+    },
+    {
+      "name": "tmux",
+      "state": "ok"
+    },
+    {
+      "name": "GitHub",
+      "state": "ok"
+    },
+    {
+      "name": "Config",
+      "state": "ok"
+    }
+  ]
+}

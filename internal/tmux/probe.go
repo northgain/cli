@@ -1,0 +1,42 @@
+// Package tmux drives the tmux command line.
+package tmux
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/ng"
+)
+
+type runner interface {
+	Run(ctx context.Context, name string, args ...string) (command.Result, error)
+}
+
+// CLI is the tmux program on this Mac.
+type CLI struct {
+	runner runner
+}
+
+// New returns a CLI that starts tmux through r.
+func New(r runner) CLI {
+	return CLI{runner: r}
+}
+
+// Probe reports whether tmux is installed and runs.
+func (c CLI) Probe(ctx context.Context) (ng.Probe, error) {
+	result, err := c.runner.Run(ctx, "tmux", "-V")
+	var exit *command.ExitError
+	switch {
+	case errors.Is(err, command.ErrNotFound):
+		return ng.Probe{}, nil
+	case errors.As(err, &exit):
+		return ng.Probe{State: ng.ProbeBroken, Saw: result.Complaint(exit)}, nil
+	case err != nil:
+		return ng.Probe{}, fmt.Errorf("probe tmux: %w", err)
+	}
+	version := strings.TrimPrefix(strings.TrimSpace(result.Stdout), "tmux ")
+	return ng.Probe{State: ng.ProbeWorking, Saw: version}, nil
+}

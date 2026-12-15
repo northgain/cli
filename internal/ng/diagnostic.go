@@ -1,0 +1,31 @@
+// Package ng holds ng's domain: pure types and rules, with no I/O.
+package ng
+
+// Severity says whether a diagnostic stops the work.
+type Severity string
+
+// SeverityError marks a diagnostic that stops the work.
+const SeverityError Severity = "error"
+
+// Reason is why a diagnostic was raised. Code branches on it, never on the text.
+type Reason string
+
+// The reasons a diagnostic can carry.
+const (
+	ReasonNotFound         Reason = "NotFound"
+	ReasonNotRunning       Reason = "NotRunning"
+	ReasonNotAuthenticated Reason = "NotAuthenticated"
+	ReasonUnusable         Reason = "Unusable"
+	// ReasonCheckFailed means ng could not find out, so the cause is not known.
+	ReasonCheckFailed Reason = "CheckFailed"
+)
+
+// Diagnostic is one problem as the user sees it: what is wrong, what was seen, and the command that fixes it.
+// Fix is empty when ng knows no command that would.
+type Diagnostic struct {
+	Severity Severity `json:"severity"`
+	Reason   Reason   `json:"reason"`
+	Summary  string   `json:"summary"`
+	Detail   string   `json:"detail"`
+	Fix      string   `json:"fix"`
+}
