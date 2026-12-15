@@ -24,12 +24,36 @@ step() {
 	fi
 }
 
+# Prints one aligned row for each package: status, time or cached, package.
+tests() {
+	status=$(mktemp)
+	{
+		go test -race -tags docker ./... 2>&1
+		echo $? >"$status"
+	} | awk -F '\t' -v green="$green" -v red="$red" -v dim="$dim" -v plain="$plain" '
+		$1 ~ /^(ok|FAIL|\?) *$/ && NF >= 2 {
+			result = $1; sub(/ +$/, "", result)
+			took = $3
+			color = green
+			if (took == "(cached)") { took = "cached" }
+			if (result == "?") { result = "-"; took = "no tests"; color = dim }
+			if (result == "FAIL") { color = red }
+			printf "  %s%-4s%s  %s%-8s%s  %s\n", color, result, plain, dim, took, plain, $2
+			next
+		}
+		{ print }
+	'
+	code=$(cat "$status")
+	rm -f "$status"
+	return "$code"
+}
+
 step "go.mod is tidy" go mod tidy -diff
 step "go vet" go vet -tags docker ./...
 step "lint" golangci-lint run ./...
 step "seams" ./scripts/check-seams.sh
 step "every module has an ADR" ./scripts/check-adrs.sh
-step "tests" go test -race -tags docker ./...
+step "tests" tests
 # The hub runs this same source as a static Linux binary.
 step "static Linux build" env CGO_ENABLED=0 GOOS=linux go build -o /dev/null ./cmd/ng
 step "build" go build -o /dev/null ./cmd/ng
