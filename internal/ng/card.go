@@ -3,9 +3,11 @@ package ng
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // CardType says what kind of knowledge a card holds.
@@ -22,6 +24,8 @@ const (
 	cardFence     = "---"
 	cardDayLayout = "2006-01-02"
 	cardHeading   = "# "
+	cardMinScore  = 0
+	cardMaxScore  = 10
 )
 
 // Card is one brain card: the frontmatter, title and body of its file.
@@ -37,53 +41,180 @@ type Card struct {
 	Body    string
 }
 
-// ParseCard reads the bytes of the card file at path.
+// CardError says which field of which card file broke the format, and the value seen there.
+type CardError struct {
+	Path    string
+	Field   string
+	Value   string
+	Problem string
+}
+
+func (e CardError) Error() string {
+	return fmt.Sprintf("%s: %s %q %s", e.Path, e.Field, e.Value, e.Problem)
+}
+
+// ParseCard reads and checks the bytes of the card file at path.
 func ParseCard(path string, data []byte) (Card, error) {
-	fields, markdown := splitCard(string(data))
-	created, err := time.Parse(cardDayLayout, fields["created"])
+	fields, markdown, err := splitCard(path, string(data))
 	if err != nil {
-		return Card{}, fmt.Errorf("%s: created: %w", path, err)
+		return Card{}, err
 	}
-	checked, err := time.Parse(cardDayLayout, fields["checked"])
-	if err != nil {
-		return Card{}, fmt.Errorf("%s: checked: %w", path, err)
+	card := Card{Path: path, Type: CardType(fields["type"])}
+	if card.Repos, err = parseCardList(path, "repos", fields["repos"]); err != nil {
+		return Card{}, err
 	}
-	score, err := strconv.Atoi(fields["score"])
-	if err != nil {
-		return Card{}, fmt.Errorf("%s: score: %w", path, err)
+	if paths, given := fields["paths"]; given {
+		if card.Paths, err = parseCardList(path, "paths", paths); err != nil {
+			return Card{}, err
+		}
+	}
+	if card.Created, err = parseCardDay(path, "created", fields["created"]); err != nil {
+		return Card{}, err
+	}
+	if card.Checked, err = parseCardDay(path, "checked", fields["checked"]); err != nil {
+		return Card{}, err
+	}
+	if card.Score, err = parseCardScore(path, fields["score"]); err != nil {
+		return Card{}, err
 	}
 	heading, body, _ := strings.Cut(strings.TrimSpace(markdown), "\n")
-	return Card{
-		Path:    path,
-		Type:    CardType(fields["type"]),
-		Repos:   parseCardList(fields["repos"]),
-		Paths:   parseCardList(fields["paths"]),
-		Created: created,
-		Checked: checked,
-		Score:   score,
-		Title:   strings.TrimPrefix(heading, cardHeading),
-		Body:    strings.TrimSpace(body),
-	}, nil
+	card.Title = strings.TrimPrefix(heading, cardHeading)
+	card.Body = strings.TrimSpace(body)
+	if err := card.check(); err != nil {
+		return Card{}, err
+	}
+	return card, nil
 }
 
-func splitCard(text string) (fields map[string]string, markdown string) {
+func cardKeys() []string {
+	return []string{"type", "repos", "paths", "created", "checked", "score"}
+}
+
+func splitCard(path, text string) (fields map[string]string, markdown string, err error) {
+	refuse := func(field, value, problem string) (map[string]string, string, error) {
+		return nil, "", CardError{Path: path, Field: field, Value: value, Problem: problem}
+	}
+	lines := strings.Split(text, "\n")
+	if lines[0] != cardFence {
+		return refuse("frontmatter", lines[0], "must open the file with a --- line")
+	}
+	lines = lines[1:]
+	end := slices.Index(lines, cardFence)
+	if end < 0 {
+		return refuse("frontmatter", "", "must close with a --- line")
+	}
 	fields = map[string]string{}
-	_, rest, _ := strings.Cut(text, "\n")
-	for {
-		line, after, found := strings.Cut(rest, "\n")
-		if line == cardFence || !found {
-			return fields, after
+	for _, line := range lines[:end] {
+		key, value, isField := strings.Cut(line, ":")
+		if !isField {
+			return refuse("frontmatter", line, "must be a key: value line")
 		}
-		key, value, _ := strings.Cut(line, ":")
-		fields[key] = strings.TrimSpace(value)
-		rest = after
+		value = strings.TrimSpace(value)
+		if _, seen := fields[key]; seen {
+			return refuse(key, value, "is given twice")
+		}
+		fields[key] = value
 	}
+	for _, key := range cardKeys() {
+		if _, given := fields[key]; !given && key != "paths" {
+			return refuse(key, "", "is missing")
+		}
+	}
+	return fields, strings.Join(lines[end+1:], "\n"), nil
 }
 
-func parseCardList(value string) []string {
-	var items []string
-	for item := range strings.SplitSeq(strings.Trim(value, "[]"), ",") {
-		items = append(items, strings.TrimSpace(item))
+func parseCardList(path, field, value string) ([]string, error) {
+	inner, isList := strings.CutPrefix(value, "[")
+	if isList {
+		inner, isList = strings.CutSuffix(inner, "]")
 	}
-	return items
+	if !isList {
+		return nil, CardError{Path: path, Field: field, Value: value, Problem: "must be a list such as [cli, monorepo]"}
+	}
+	if strings.TrimSpace(inner) == "" {
+		return nil, nil
+	}
+	var items []string
+	for item := range strings.SplitSeq(inner, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			return nil, CardError{Path: path, Field: field, Value: value, Problem: "has an empty item"}
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+func parseCardDay(path, field, value string) (time.Time, error) {
+	day, err := time.Parse(cardDayLayout, value)
+	if err != nil {
+		return time.Time{}, CardError{Path: path, Field: field, Value: value, Problem: "must be a day written as YYYY-MM-DD"}
+	}
+	return day, nil
+}
+
+func parseCardScore(path, value string) (int, error) {
+	score, err := strconv.Atoi(value)
+	// Itoa refuses what Atoi lets through, such as +5 and 05.
+	if err != nil || strconv.Itoa(score) != value {
+		return 0, CardError{Path: path, Field: "score", Value: value, Problem: "must be a whole number"}
+	}
+	return score, nil
+}
+
+func (c Card) check() error {
+	refuse := func(field, value, problem string) error {
+		return CardError{Path: c.Path, Field: field, Value: value, Problem: problem}
+	}
+	switch c.Type {
+	case CardErrorFix, CardGotcha, CardHowTo:
+	default:
+		return refuse("type", string(c.Type), "must be error-fix, gotcha or how-to")
+	}
+	if len(c.Repos) == 0 {
+		return refuse("repos", formatCardList(c.Repos), "must name at least one repo")
+	}
+	for _, repo := range c.Repos {
+		if !isCardRepo(repo) {
+			return refuse("repos", repo, "must be a repo name made of letters, digits, dots, dashes and underscores")
+		}
+	}
+	for _, path := range c.Paths {
+		if !isCardPath(path) {
+			return refuse("paths", path, "must be a path inside its repo, with no comma or bracket")
+		}
+	}
+	if c.Checked.Before(c.Created) {
+		return refuse("checked", c.Checked.Format(cardDayLayout), "must not be before created")
+	}
+	if c.Score < cardMinScore || c.Score > cardMaxScore {
+		return refuse("score", strconv.Itoa(c.Score), fmt.Sprintf("must be from %d to %d", cardMinScore, cardMaxScore))
+	}
+	return nil
+}
+
+func isCardRepo(name string) bool {
+	isAlphanumeric := func(r rune) bool {
+		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
+	}
+	if name == "" || !isAlphanumeric(rune(name[0])) {
+		return false
+	}
+	return !strings.ContainsFunc(name, func(r rune) bool {
+		return !isAlphanumeric(r) && !strings.ContainsRune("._-", r)
+	})
+}
+
+func isCardPath(path string) bool {
+	if path == "" || path != strings.TrimSpace(path) || strings.HasPrefix(path, "/") {
+		return false
+	}
+	if strings.ContainsAny(path, ",[]") || strings.ContainsFunc(path, unicode.IsControl) {
+		return false
+	}
+	return !slices.Contains(strings.Split(path, "/"), "..")
+}
+
+func formatCardList(items []string) string {
+	return "[" + strings.Join(items, ", ") + "]"
 }
