@@ -84,6 +84,8 @@ func TestParseCard_RefusesBrokenCard(t *testing.T) {
 		{name: "a score in words", old: "score: 7", new: "score: high", field: "score", value: "high"},
 		{name: "a score with a leading zero", old: "score: 7", new: "score: 07", field: "score", value: "07"},
 		{name: "a field given twice", old: "score: 7", new: "score: 7\nscore: 8", field: "score", value: "8"},
+		{name: "an unknown field", old: "score: 7", new: "score: 7\nauthor: nick", field: "author", value: "nick"},
+		{name: "a field in capitals", old: "score: 7", new: "Score: 7", field: "Score", value: "7"},
 		{name: "a frontmatter line that is not key: value", old: "score: 7", new: "score 7", field: "frontmatter", value: "score 7"},
 		{name: "no opening fence", old: "---\ntype", new: "type", field: "frontmatter", value: "type: error-fix"},
 		{name: "no closing fence", old: "score: 7\n---\n", new: "score: 7\n", field: "frontmatter", value: ""},

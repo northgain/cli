@@ -110,6 +110,9 @@ func splitCard(path, text string) (fields map[string]string, markdown string, er
 			return refuse("frontmatter", line, "must be a key: value line")
 		}
 		value = strings.TrimSpace(value)
+		if !slices.Contains(cardKeys(), key) {
+			return refuse(key, value, "is not a card field")
+		}
 		if _, seen := fields[key]; seen {
 			return refuse(key, value, "is given twice")
 		}
