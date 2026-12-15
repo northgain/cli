@@ -37,7 +37,7 @@ Every line is `v1` or `v2`.
 - v1. Messaging: `ng_siblings`, `ng_message`, `ng_ask`, `ng_answer`, `ng_inbox`, `ng_ack`. Workers reach their issue's siblings and their epic's orchestrator. The orchestrator reaches its epic's workers.
 - v1. Delivery wakes the receiver with a fixed line, never the message text, and never while it is blocked on a question. Unacked messages are re-woken once after 15 minutes and reported to the sender and orchestrator after 15 more. A message that was never delivered is reported too (pf never did).
 - v1. Every tool call is audited with a size cap on stored results and a retention window.
-- v1. Epics are GitHub parent issues with sub-issues. Order comes from GitHub issue dependencies (blocked by). States come from open or closed with a reason, and the Project's Status field.
+- v1. Epics are GitHub parent issues with sub-issues. Order comes from GitHub issue dependencies (blocked by). States come from open or closed with a reason, and the Project's Status field. Verified 2026-12-15 on the free org: the sub-issue and dependency endpoints, and the GraphQL `parent`, `subIssues`, `blockedBy`, `blocking` and `linkedBranches` fields, all work. No text parsing of "Blocked by #n".
 - v1. `ng start <epic>` hands the epic to the hub, which starts each sub-issue once its blockers are closed or merged, within a global cap, fairly across epics, skipping anything not labeled `v1`.
 - v1. Each epic gets an orchestrator agent that plans first, adds dependencies with a comment saying why, answers workers from what the epic settles, asks Nick the rest, and records decisions on the epic issue.
 - v1. The hub watches pull requests: wakes a worker on CI failure and on review comments including Nick's own (pf skipped the token's login), removes workers on merge, removes the orchestrator when the epic is done.
@@ -139,6 +139,5 @@ ng ships defaults but every one of them is a file the user owns.
 
 ## Open questions for the grill
 
-1. Do GitHub issue dependencies exist on the free org plan, or do we parse "Blocked by #n".
-2. Where does the Project Status field get written: by ng, by the worker, or by a GitHub workflow.
-3. Can `claude setup-token` be driven on a pty reliably, or does it refuse without a real terminal.
+1. Where does the Project Status field get written: by ng, by the worker, or by a GitHub workflow.
+2. Can `claude setup-token` be driven on a pty reliably, or does it refuse without a real terminal.
