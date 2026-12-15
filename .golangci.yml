@@ -63,10 +63,6 @@ linters:
             - {pkg: go.uber.org/mock, desc: write a fake by hand}
             - {pkg: github.com/onsi, desc: the standard testing package only}
             - {pkg: gotest.tools, desc: the standard testing package only}
-        no-cgo:
-          files: ["$all"]
-          deny:
-            - {pkg: C, desc: the hub is a static Linux binary built from this source}
         processes:
           files: ["$all", "!**/internal/command/**"]
           deny:

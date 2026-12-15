@@ -78,6 +78,8 @@ func TestCheck(t *testing.T) {
 		{name: "the domain may not do I/O", file: "internal/ng/a.go", src: `package ng; import _ "os"`, want: "internal/ng/a.go: internal/ng does no I/O, so it may not import os"},
 		{name: "the domain may not do I/O through a subpackage", file: "internal/ng/a.go", src: `package ng; import _ "net/http/httputil"`, want: "internal/ng/a.go: internal/ng does no I/O, so it may not import net/http/httputil"},
 		{name: "the domain may import pure standard packages", file: "internal/ng/a.go", src: `package ng; import _ "strings"`},
+		{name: "a domain test may read its golden files", file: "internal/ng/a_test.go", src: `package ng; import _ "os"`},
+		{name: "a domain test is still held to the stack", file: "internal/ng/a_test.go", src: `package ng; import _ "github.com/northgain/cli/internal/docker"`, want: "internal/ng/a_test.go: internal/ng may not import internal/docker"},
 		{name: "the domain may not import the runner", file: "internal/ng/a.go", src: `package ng; import _ "github.com/northgain/cli/internal/command"`, want: "internal/ng/a.go: internal/ng may not import internal/command"},
 		{name: "a test file behind a build tag is checked", file: "internal/agent/a_test.go", src: "//go:build docker\n\npackage agent; import _ \"github.com/northgain/cli/internal/docker\"", want: "internal/agent/a_test.go: internal/agent may not import internal/docker"},
 		{name: "a package the stack does not name is refused", file: "internal/extra/a.go", src: `package extra`, want: "internal/extra/a.go: internal/extra is not a package ARCHITECTURE.md names"},
@@ -130,6 +132,9 @@ func check(t *testing.T, tree fs.FS) []string {
 			imported, err := strconv.Unquote(spec.Path.Value)
 			if err != nil {
 				return fmt.Errorf("unquote import in %s: %w", file, err)
+			}
+			if strings.HasSuffix(file, "_test.go") {
+				own.pure = false
 			}
 			if reason := refuse(own, imported); reason != "" {
 				violations = append(violations, file+": "+reason)
