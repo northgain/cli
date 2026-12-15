@@ -40,7 +40,7 @@ type StartInput struct {
 }
 
 type StartResult struct {
-    Agent   domain.Agent
+    Agent   ng.Agent
     Created bool
 }
 
@@ -66,13 +66,13 @@ Decided 2026-12-15.
 - An interface is declared in the package that uses it, and lists only the methods that package calls.
 - An adapter never names the interface it satisfies.
 - An interface has at most about five methods.
-- Three interfaces are swap points with several users, so each is declared once, in the domain layer: `Harness`, `Tracker`, and the service interface.
+- Three interfaces are swap points with several users, so each is declared once, in `internal/ng`: `Harness`, `Tracker`, and the service interface.
 
 ```go
 // in the start use case's file
 type Containers interface {
-    Find(ctx context.Context, name string) (domain.Container, bool, error)
-    Create(ctx context.Context, spec domain.ContainerSpec) error
+    Find(ctx context.Context, name string) (ng.Container, bool, error)
+    Create(ctx context.Context, spec ng.ContainerSpec) error
 }
 ```
 
@@ -121,3 +121,33 @@ type Diagnostic struct {
 | 1 | Error |
 | 2 | `--check` only: it ran, and something needs doing |
 | 130 | Cancelled with Ctrl-C |
+
+## Package layout
+
+Decided 2026-12-15.
+Domain types live in one package named for the project, and every other package is named for the thing it acts on or wraps.
+Terraform's layout is the closest model.
+
+```
+cmd/ng/                      5  wiring
+internal/cli/                4  commands
+internal/hub/                4  MCP server
+internal/runner/             4  the ng run loop
+internal/agent/              3  start.go, stop.go, remove.go, list.go
+internal/setup/              3  setup and doctor
+internal/epic/               3  scheduling
+internal/ng/                 2  Agent, Diagnostic, plans, Harness, Tracker
+internal/docker/             1
+internal/tracker/github/     1
+internal/harness/claudecode/ 1
+internal/keychain/           1
+internal/store/              1
+internal/tmux/               1
+internal/command/            0  Runner
+```
+
+- A use-case package is named for the thing it acts on, with one file per use case.
+- No package is named `domain`, `util`, `common` or `helpers`.
+- A linter rule in CI fails the build when a package imports a layer above it, or when one adapter imports another.
+- `internal/ng` is split only when it outgrows one package.
+- The engineering commands (`gen`, `db`, `test`, `deploy`) get their layer 3 packages when those features are shaped.
