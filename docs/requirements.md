@@ -20,7 +20,7 @@ Every line is `v1` or `v2`.
 - v1. Commands: `start`, `stop`, `new`, `review`, `attach`, `ls`, `status`, `logs`, `exec`, `diff`, `rm`, `watch`, and `down` / `up` for stop everything and resume.
 - v1. Every agent has a desired state (run, stop, remove) and an actual state (starting, running, stopped, failed). `ng ls` shows both and why they differ. `ng start`, `ng stop` and `ng rm` set desired state for an agent or a whole epic, and the runner acts within seconds. Stop keeps the container, so Claude resumes its conversation on the next start.
 - v1. An agent the user started or stopped by hand is left alone by the scheduler, and `ng status` says so.
-- v1. Sandbox as pf: cap-drop ALL plus the four boot caps, no-new-privileges, firewall applied as root then every capability dropped, fail-closed boot, no Docker socket, every exec as `agent`, secrets by env name never argv, Claude Code and codegraph pinned and checksummed.
+- v1. Sandbox as pf: cap-drop ALL plus the four boot caps, no-new-privileges, firewall applied as root then every capability dropped, fail-closed boot, no Docker socket, every exec as `agent`, secrets by env name never argv, the harness and codegraph pinned and checksummed.
 - v1. Firewall allows public internet plus listed services. An outbound allowlist through a proxy is v2.
 - v1. Shared `ng-postgres` 17 and `ng-redis` 7 with a role, database and ACL user per agent, admin only through `docker exec`, superuser refused over the network. No OpenSearch.
 - v1. `ng-proxy` on 127.0.0.1 with `http://<app>.<id>.ng.localhost:<port>`, two-port trust model, same URL works inside the container.
@@ -29,6 +29,16 @@ Every line is `v1` or `v2`.
 - v1. Agents get the repo's own `CLAUDE.md`, skills and agents from their checkout, plus the prompts, skills and rules from `~/.config/ng/` (see Configuration). ng hard-codes no prompt text.
 - v1. Worker opens a draft pull request with the title format, body template and labels from `~/.config/ng/pr/`, and links the issue with a closing keyword.
 - v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.
+
+## Harness and model
+
+- v1. Decided 2026-12-15: Claude Code is the only harness in v1, behind a `Harness` interface so another can be added without touching the rest. The interface covers install (Dockerfile fragment and version pin), auth (which secret and how setup gets it), configure (MCP servers, system prompt, permissions, model, effort written to the tool's own files), command (argv for first start and resume), and status (how the tool reports working, blocked, done, declared as a capability since harnesses differ).
+- v1. Nothing outside `internal/harness/claudecode` may name Claude Code, its files or its flags. CI greps for it.
+- v1. The monorepo keeps agent instructions in `AGENTS.md`, which `CLAUDE.md` imports, so a future harness reads the same rules.
+- v2. OpenCode as the second harness, because it is multi-provider and covers OpenAI and xAI models in one implementation.
+- v1. Model is a string ng passes to the harness untouched; the harness validates it. Four layers, each overriding the last: `[models]` in `config.toml` with `default` and one per kind (worker, orchestrator, review, named); `ng start 42 --model sonnet` stored as a container label so restarts keep it; the model chosen inside the session, which ng writes only as a default so it survives a restart; `ng model 42 sonnet` to change a running agent by typing the harness's model command into its session and updating the label.
+- v1. Defaults: `opus` for worker and orchestrator, `sonnet` for review and named, aliases that follow the newest release. Pin a full id in config when stability matters.
+- v1. Effort follows the same four layers, default `high`.
 
 ## Hub
 
