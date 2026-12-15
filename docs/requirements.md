@@ -59,7 +59,7 @@ Every line is `v1` or `v2`.
 - v1. `ng hub status`, `ng hub logs -f`, `ng hub stop`.
 - v2. Stacked sub-issues that start from a blocker's green branch.
 - v2. Taking over a sub-issue assigned to someone else. One person for now.
-- v2. Reconcile as a pure planner over a snapshot plus an executor. v1 may port pf's loop with the Linear parts swapped.
+- v1. Decided 2026-12-15, promoted from v2: everything that changes the machine takes a snapshot, plans as a pure function, then applies, under a per-agent lock, with no rollback and a rerun that finishes the job. See `ARCHITECTURE.md`. pf's loop is not ported.
 - v1. Decided 2026-12-15: the hub never holds the Docker socket, the Claude token, or mounts of the Mac. It serves MCP and stores desired state and the schedule. An `ng run` process on the Mac, kept alive by launchd, reconciles actual containers to desired state, watches pull requests, and wakes agents. Any `ng` command also reconciles once, so a stopped launchd agent pauses epics rather than breaking them.
 - v1. The orchestrator gets `ng_request_start` and `ng_request_stop` for its own epic's workers. Whether a request applies at once or waits for the user's yes is a setting in `config.toml`. Every request is audited and visible in `ng ls`.
 

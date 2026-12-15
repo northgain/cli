@@ -75,3 +75,19 @@ type Containers interface {
     Create(ctx context.Context, spec domain.ContainerSpec) error
 }
 ```
+
+## Plan, then apply
+
+Decided 2026-12-15.
+Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, `setup`, and the runner's loop.
+
+1. Snapshot: adapters read what exists now.
+2. Plan: a pure domain function compares the snapshot to what is wanted and returns a list of actions. It does no I/O.
+3. Apply: the use case runs the actions in order through the adapters.
+
+- A second run plans nothing, because nothing differs.
+- Nothing changes until the whole plan exists.
+- The use case holds a per-agent lock from snapshot to the end of apply.
+- Every action tolerates "already exists" and "already gone".
+- There is no rollback. An interrupted run leaves things partly done, and the next run plans and finishes what is left.
+- `--check`, and the "why" in `ng ls`, are the plan, printed.
