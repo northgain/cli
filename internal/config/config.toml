@@ -1,2 +1,14 @@
 # ng settings.
 # ng wrote this file once and will not overwrite it.
+
+# The brain: cards every NorthGain repo shares, kept in one git repo.
+[brain]
+# The address ng clones the brain from.
+repo = "https://github.com/northgain/brain.git"
+# Where the clone lives on this Mac.
+dir = "~/.local/share/ng/brain"
+# A command starts a fetch when the last one is older than this many minutes.
+fetch_minutes = 5
+# How many days a card lasts unchecked, at score 1 and at score 10.
+fade_min_days = 90
+fade_max_days = 730
