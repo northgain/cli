@@ -27,7 +27,7 @@ type layer struct {
 }
 
 func layers() []layer {
-	useCases := []string{"internal/agent", "internal/setup", "internal/epic"}
+	useCases := []string{"internal/agent", "internal/setup", "internal/epic", "internal/brain"}
 	edge := append([]string{"internal/ng"}, useCases...)
 	adapter := []string{"internal/ng", "internal/command"}
 	return []layer{
@@ -38,6 +38,7 @@ func layers() []layer {
 		{dir: "internal/agent", internal: []string{"internal/ng"}},
 		{dir: "internal/setup", internal: []string{"internal/ng"}},
 		{dir: "internal/epic", internal: []string{"internal/ng"}},
+		{dir: "internal/brain", internal: []string{"internal/ng"}},
 		{dir: "internal/brainindex", internal: adapter},
 		{dir: "internal/docker", internal: adapter},
 		{dir: "internal/tracker/github", internal: adapter},
@@ -46,6 +47,7 @@ func layers() []layer {
 		{dir: "internal/config", internal: adapter},
 		{dir: "internal/store", internal: adapter},
 		{dir: "internal/tmux", internal: adapter},
+		{dir: "internal/git", internal: adapter},
 		{dir: "internal/ng", stdOnly: true, pure: true},
 		{dir: "internal/command", stdOnly: true, except: []string{"github.com/creack/pty"}},
 	}
