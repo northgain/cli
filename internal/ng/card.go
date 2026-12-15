@@ -255,7 +255,7 @@ func (c Card) check() error {
 	}
 	for _, path := range c.Paths {
 		if !isCardPath(path) {
-			return refuse("paths", path, "must be a path inside its repo, with no comma or bracket")
+			return refuse("paths", path, "must be a path inside its repo, with no leading dash, comma or bracket")
 		}
 	}
 	if c.Checked.Before(c.Created) {
@@ -272,6 +272,11 @@ func (c Card) check() error {
 	}
 	if c.Body == "" {
 		return refuse("body", c.Body, "must not be empty")
+	}
+	for line := range strings.SplitSeq(c.Body, "\n") {
+		if strings.ContainsFunc(line, func(r rune) bool { return r != '\t' && unicode.IsControl(r) }) {
+			return refuse("body", line, "must be plain text, with no control character but a tab")
+		}
 	}
 	return nil
 }
@@ -301,7 +306,7 @@ func isCardRepo(name string) bool {
 }
 
 func isCardPath(path string) bool {
-	if path == "" || path != strings.TrimSpace(path) || strings.HasPrefix(path, "/") {
+	if path == "" || path != strings.TrimSpace(path) || strings.HasPrefix(path, "/") || strings.HasPrefix(path, "-") {
 		return false
 	}
 	if strings.ContainsAny(path, ",[]") || strings.ContainsFunc(path, unicode.IsControl) {

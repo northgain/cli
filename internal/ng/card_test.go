@@ -78,6 +78,7 @@ func TestParseCard_RefusesBrokenCard(t *testing.T) {
 		{name: "paths that is not a list", old: "paths: [internal/cli, scripts/check.sh]", new: "paths: internal/cli", field: "paths", value: "internal/cli"},
 		{name: "a path from the root of the disk", old: "paths: [internal/cli, scripts/check.sh]", new: "paths: [/etc/hosts]", field: "paths", value: "/etc/hosts"},
 		{name: "a path that climbs out of the repo", old: "paths: [internal/cli, scripts/check.sh]", new: "paths: [internal/../../monorepo]", field: "paths", value: "internal/../../monorepo"},
+		{name: "a path that reads as a flag", old: "paths: [internal/cli, scripts/check.sh]", new: "paths: [--output=x]", field: "paths", value: "--output=x"},
 		{name: "a path holding a bracket", old: "paths: [internal/cli, scripts/check.sh]", new: "paths: [[internal/cli]]", field: "paths", value: "[internal/cli]"},
 		{name: "no created", old: "created: 2026-12-01\n", new: "", field: "created", value: ""},
 		{name: "created that is not a day", old: "created: 2026-12-01", new: "created: yesterday", field: "created", value: "yesterday"},
@@ -105,6 +106,8 @@ func TestParseCard_RefusesBrokenCard(t *testing.T) {
 		{name: "a title holding a terminal escape", old: "# The linter", new: "# The \x1b[2Jlinter", field: "title", value: "The \x1b[2Jlinter is missing after a fresh clone"},
 		{name: "nothing after the frontmatter", old: "---\n\n# The linter is missing after a fresh clone\n\nRun mise install first.\n\nThe linter is pinned in mise.toml.\n", new: "---\n", field: "title", value: ""},
 		{name: "no body", old: "\nRun mise install first.\n\nThe linter is pinned in mise.toml.\n", new: "", field: "body", value: ""},
+		{name: "a body holding a terminal escape", old: "Run mise install first.", new: "Run \x1b[2Jmise install first.", field: "body", value: "Run \x1b[2Jmise install first."},
+		{name: "a body holding a carriage return", old: "The linter is pinned", new: "The linter\ris pinned", field: "body", value: "The linter\ris pinned in mise.toml."},
 		{name: "a body of blank lines", old: "Run mise install first.\n\nThe linter is pinned in mise.toml.", new: " \n\t", field: "body", value: ""},
 	}
 	for _, tt := range tests {
@@ -133,6 +136,7 @@ func TestParseCard_AcceptsEachLimit(t *testing.T) {
 		{name: "no paths line", old: "paths: [internal/cli, scripts/check.sh]\n", new: ""},
 		{name: "a paths line with no value", old: "paths: [internal/cli, scripts/check.sh]", new: "paths:"},
 		{name: "an empty paths list", old: "paths: [internal/cli, scripts/check.sh]", new: "paths: []"},
+		{name: "a body holding a tab", old: "Run mise install first.", new: "\tmise install"},
 		{name: "a score of 0", old: "score: 7", new: "score: 0"},
 		{name: "a score of 10", old: "score: 7", new: "score: 10"},
 		{name: "checked on the day it was created", old: "checked: 2026-12-15", new: "checked: 2026-12-01"},
