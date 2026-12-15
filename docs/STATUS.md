@@ -7,6 +7,7 @@ Updated 2026-12-15. Design phase, no code yet.
 - Repo created, private, under the `northgain` org. Labels `v1 v2 feature slice epic`. Board linked.
 - `pf` reviewed in depth: `docs/dev-cli-review.md`.
 - Requirements drafted and grilled: `docs/requirements.md`. Brief for review: `docs/project.md`, also issue #3.
+- Review agents ported from pf into `.claude/agents/`: `review-correctness`, `review-security`, `review-golang-standards` (comments folded in). Shared thread rule in `docs/review/settled-threads.md`.
 - Decided 2026-12-15, all recorded in `requirements.md` with the word "Decided":
   Go. Hub schedules and serves MCP, a Mac-side `ng run` process under launchd owns Docker and reconciles desired state, so start and stop work on command.
   Every worker runs the full stack from its own checkout.
