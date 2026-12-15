@@ -48,12 +48,23 @@ func Expired(score int, checked, today time.Time, fade Fade) bool {
 }
 
 // Weight is what a text match is multiplied by: 0 for an expired card, more than 1 for any other.
-func Weight(score int, _, _ time.Time, _ Fade) float64 {
-	score = clampScore(score)
-	if score == scoreFloor {
+// A live card gains up to 1 for its score and up to 1 for how much of its lifetime is left.
+func Weight(score int, checked, today time.Time, fade Fade) float64 {
+	if Expired(score, checked, today, fade) {
 		return 0
 	}
-	return 1 + float64(score)/scoreCeiling
+	return 1 + float64(clampScore(score))/scoreCeiling + lifetimeLeft(score, checked, today, fade)
+}
+
+// lifetimeLeft is 1 on the day a card was checked and 0 on its last day.
+func lifetimeLeft(score int, checked, today time.Time, fade Fade) float64 {
+	lifetime := Lifetime(score, fade)
+	if lifetime <= 0 {
+		return 0
+	}
+	// A checked date in the future counts as today, so it cannot weigh more than a card checked today.
+	age := max(0, daysBetween(checked, today))
+	return 1 - float64(age)/float64(lifetime)
 }
 
 // daysBetween counts calendar days, so the time of day and a clock change never shift a card's age.

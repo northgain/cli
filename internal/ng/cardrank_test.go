@@ -129,3 +129,39 @@ func TestWeight_HigherScoreWeighsMore(t *testing.T) {
 		})
 	}
 }
+
+func TestWeight_LaterCheckedWeighsMore(t *testing.T) {
+	today := day(2026, time.June, 1)
+	for score := 1; score <= 10; score++ {
+		earlier := Weight(score, day(2026, time.April, 1), today, DefaultFade())
+		later := Weight(score, day(2026, time.April, 2), today, DefaultFade())
+
+		if later <= earlier {
+			t.Errorf("Weight at score %d checked a day later = %v, want more than %v", score, later, earlier)
+		}
+	}
+}
+
+func TestWeight_ExpiredWeighsLessThanAnyLiveCard(t *testing.T) {
+	today := day(2026, time.June, 1)
+	lastLiveDay := day(2026, time.March, 3)
+	weakestLive := Weight(1, lastLiveDay, today, DefaultFade())
+	tests := []struct {
+		name    string
+		score   int
+		checked time.Time
+	}{
+		{name: "a card at 0 checked today", score: 0, checked: today},
+		{name: "the lowest score a day past its lifetime", score: 1, checked: day(2026, time.March, 2)},
+		{name: "the highest score a day past its lifetime", score: 10, checked: day(2024, time.May, 31)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Weight(tt.score, tt.checked, today, DefaultFade())
+
+			if got >= weakestLive {
+				t.Errorf("Weight(%d, %s) = %v, want less than %v, the weakest live card", tt.score, tt.checked.Format(time.DateOnly), got, weakestLive)
+			}
+		})
+	}
+}
