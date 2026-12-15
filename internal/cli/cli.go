@@ -18,6 +18,7 @@ const (
 )
 
 // App is ng as cmd/ng wires it: where it writes, and what it was told about its build and terminal.
+// A nil writer discards what is written to it.
 type App struct {
 	Stdout  io.Writer
 	Stderr  io.Writer
@@ -28,7 +29,14 @@ type App struct {
 
 // Run executes the command named by args and returns the process exit code.
 func (a App) Run(ctx context.Context, args []string) int {
-	return execute(ctx, newRootCommand(a.Version, a.Color), args, a.Stdout, a.Stderr)
+	stdout, stderr := a.Stdout, a.Stderr
+	if stdout == nil {
+		stdout = io.Discard
+	}
+	if stderr == nil {
+		stderr = io.Discard
+	}
+	return execute(ctx, newRootCommand(a.Version, a.Color), args, stdout, stderr)
 }
 
 func newRootCommand(version string, color bool) *cobra.Command {

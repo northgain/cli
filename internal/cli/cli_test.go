@@ -66,6 +66,14 @@ func TestRun_VersionFailsWhenStdoutCannotBeWritten(t *testing.T) {
 	golden(t, "stderr", stderr.Bytes())
 }
 
+func TestRun_ZeroAppDiscardsOutput(t *testing.T) {
+	code := App{}.Run(t.Context(), []string{"version"})
+
+	if code != exitOK {
+		t.Errorf("exit code = %d, want %d", code, exitOK)
+	}
+}
+
 func TestExecute_CancelledCommandExits130AndPrintsNothing(t *testing.T) {
 	root := newRootCommand("1.2.3", false)
 	root.AddCommand(&cobra.Command{

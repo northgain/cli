@@ -10,7 +10,7 @@ import (
 //go:embed banner.txt
 var banner string
 
-// rainbow colours text left to right along the 256-colour wheel, each column the same colour in every line.
+// rainbow gives each column one colour in every line, so the letters read as one sweep.
 func rainbow(text string) string {
 	wheel := []int{196, 202, 208, 214, 220, 226, 190, 154, 118, 82, 46, 48, 50, 51, 45, 39, 33, 27, 57, 93, 129, 165, 201}
 	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
