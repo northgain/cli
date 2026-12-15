@@ -45,7 +45,7 @@ Setup and configuration
 4. Simplicity: under 15k lines of Go in v1. One service interface, one harness interface, one tracker interface. No TUI beyond a list.
 5. Testability: one process seam faked in unit tests, Docker-tagged tests for the real thing, a base-image shell test, and the hub tested over real HTTP and SQLite.
 6. Reviewability: flat Go, comments only for why, prompts as Markdown templates, every decision an ADR.
-7. Portability of intent: Claude Code is the only harness and GitHub the only tracker in v1, but nothing outside their packages names them, and CI enforces it.
+7. Portability of intent: Claude Code is the only harness and GitHub Issues and Projects the only tracker in v1, each behind an interface. Nothing outside their packages names them, CI enforces it, and Linear or another tracker is a new adapter, not a change to the hub or runner.
 8. Configurability: nothing a user might want to change is hard-coded. Defaults are files.
 9. Operability: `ng ls` and `ng status` explain why anything is not as expected. Failures show the log and the fix.
 10. Cost: free tiers only. The Claude plan pays for agents; no API key is required.
@@ -65,4 +65,5 @@ Native sub-issues and dependencies.
 Runner writes Project Status.
 ng drives `claude setup-token`.
 Claude Code behind a harness seam.
+GitHub behind a tracker seam, Linear a future adapter.
 Branches `<number>-<slug>`.
