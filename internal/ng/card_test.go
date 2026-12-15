@@ -90,6 +90,14 @@ func TestParseCard_RefusesBrokenCard(t *testing.T) {
 		{name: "no opening fence", old: "---\ntype", new: "type", field: "frontmatter", value: "type: error-fix"},
 		{name: "no closing fence", old: "score: 7\n---\n", new: "score: 7\n", field: "frontmatter", value: ""},
 		{name: "Windows line endings", old: "---\ntype", new: "---\r\ntype", field: "frontmatter", value: "---\r"},
+		{name: "no title", old: "# The linter is missing after a fresh clone\n\n", new: "", field: "title", value: "Run mise install first."},
+		{name: "a heading with no words", old: "# The linter is missing after a fresh clone", new: "# ", field: "title", value: ""},
+		{name: "a second-level heading as the title", old: "# The linter", new: "## The linter", field: "title", value: "## The linter is missing after a fresh clone"},
+		{name: "text before the title", old: "---\n\n# The", new: "---\n\nSee below.\n\n# The", field: "title", value: "See below."},
+		{name: "a title holding a terminal escape", old: "# The linter", new: "# The \x1b[2Jlinter", field: "title", value: "The \x1b[2Jlinter is missing after a fresh clone"},
+		{name: "nothing after the frontmatter", old: "---\n\n# The linter is missing after a fresh clone\n\nRun mise install first.\n\nThe linter is pinned in mise.toml.\n", new: "---\n", field: "title", value: ""},
+		{name: "no body", old: "\nRun mise install first.\n\nThe linter is pinned in mise.toml.\n", new: "", field: "body", value: ""},
+		{name: "a body of blank lines", old: "Run mise install first.\n\nThe linter is pinned in mise.toml.", new: " \n\t", field: "body", value: ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -144,5 +152,19 @@ func TestCardError_NamesFileFieldAndValue(t *testing.T) {
 	want := `cards/linter-missing.md: score "11" must be from 0 to 10`
 	if err == nil || err.Error() != want {
 		t.Errorf("error = %v, want %s", err, want)
+	}
+}
+
+func TestParseCard_KeepsTheIndentOfTheBody(t *testing.T) {
+	indented := strings.Replace(validCard, "Run mise install first.", "    mise install", 1)
+
+	got, err := ParseCard("cards/linter-missing.md", []byte(indented))
+	if err != nil {
+		t.Fatalf("ParseCard: %v", err)
+	}
+
+	want := "    mise install\n\nThe linter is pinned in mise.toml."
+	if got.Body != want {
+		t.Errorf("body = %q, want %q", got.Body, want)
 	}
 }

@@ -77,9 +77,13 @@ func ParseCard(path string, data []byte) (Card, error) {
 	if card.Score, err = parseCardScore(path, fields["score"]); err != nil {
 		return Card{}, err
 	}
-	heading, body, _ := strings.Cut(strings.TrimSpace(markdown), "\n")
-	card.Title = strings.TrimPrefix(heading, cardHeading)
-	card.Body = strings.TrimSpace(body)
+	heading, body, _ := strings.Cut(trimCardBlankLines(markdown), "\n")
+	title, isHeading := strings.CutPrefix(heading, cardHeading)
+	if !isHeading {
+		return Card{}, CardError{Path: path, Field: "title", Value: heading, Problem: "must be a # heading on the first line after the frontmatter"}
+	}
+	card.Title = strings.TrimSpace(title)
+	card.Body = trimCardBlankLines(body)
 	if err := card.check(); err != nil {
 		return Card{}, err
 	}
@@ -193,7 +197,28 @@ func (c Card) check() error {
 	if c.Score < cardMinScore || c.Score > cardMaxScore {
 		return refuse("score", strconv.Itoa(c.Score), fmt.Sprintf("must be from %d to %d", cardMinScore, cardMaxScore))
 	}
+	if c.Title == "" {
+		return refuse("title", c.Title, "is missing")
+	}
+	if strings.ContainsFunc(c.Title, unicode.IsControl) {
+		return refuse("title", c.Title, "must be one line of plain text")
+	}
+	if c.Body == "" {
+		return refuse("body", c.Body, "must not be empty")
+	}
 	return nil
+}
+
+// trimCardBlankLines keeps the indent of the first line, which Markdown reads as code.
+func trimCardBlankLines(text string) string {
+	text = strings.TrimRightFunc(text, unicode.IsSpace)
+	for {
+		line, rest, found := strings.Cut(text, "\n")
+		if !found || strings.TrimSpace(line) != "" {
+			return text
+		}
+		text = rest
+	}
 }
 
 func isCardRepo(name string) bool {
