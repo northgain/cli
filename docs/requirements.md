@@ -17,7 +17,9 @@ Every line is `v1` or `v2`.
 ## Agents
 
 - v1. Kinds: worker (issue plus app), named (no issue), orchestrator (epic), review (pull request). Server-only copies of another app are not needed: a worker runs the whole stack from its own checkout.
-- v1. Commands: `start`, `new`, `review`, `attach`, `ls`, `status`, `logs`, `exec`, `diff`, `rm`, `watch`, and `down` / `up` for stop everything and resume.
+- v1. Commands: `start`, `stop`, `new`, `review`, `attach`, `ls`, `status`, `logs`, `exec`, `diff`, `rm`, `watch`, and `down` / `up` for stop everything and resume.
+- v1. Every agent has a desired state (run, stop, remove) and an actual state (starting, running, stopped, failed). `ng ls` shows both and why they differ. `ng start`, `ng stop` and `ng rm` set desired state for an agent or a whole epic, and the runner acts within seconds. Stop keeps the container, so Claude resumes its conversation on the next start.
+- v1. An agent the user started or stopped by hand is left alone by the scheduler, and `ng status` says so.
 - v1. Sandbox as pf: cap-drop ALL plus the four boot caps, no-new-privileges, firewall applied as root then every capability dropped, fail-closed boot, no Docker socket, every exec as `agent`, secrets by env name never argv, Claude Code and codegraph pinned and checksummed.
 - v1. Firewall allows public internet plus listed services. An outbound allowlist through a proxy is v2.
 - v1. Shared `ng-postgres` 17 and `ng-redis` 7 with a role, database and ACL user per agent, admin only through `docker exec`, superuser refused over the network. No OpenSearch.
@@ -44,7 +46,8 @@ Every line is `v1` or `v2`.
 - v2. Stacked sub-issues that start from a blocker's green branch.
 - v2. Taking over a sub-issue assigned to someone else. One person for now.
 - v2. Reconcile as a pure planner over a snapshot plus an executor. v1 may port pf's loop with the Linear parts swapped.
-- Open. Whether the hub holds the Docker socket to start sub-issues, as pf's does, or signals an `ng` process on the Mac that holds it. Grill this first.
+- v1. Decided 2026-12-15: the hub never holds the Docker socket, the Claude token, or mounts of the Mac. It serves MCP and stores desired state and the schedule. An `ng run` process on the Mac, kept alive by launchd, reconciles actual containers to desired state, watches pull requests, and wakes agents. Any `ng` command also reconciles once, so a stopped launchd agent pauses epics rather than breaking them.
+- v1. The orchestrator gets `ng_request_start` and `ng_request_stop` for its own epic's workers. Whether a request applies at once or waits for the user's yes is a setting in `config.toml`. Every request is audited and visible in `ng ls`.
 
 ## Brain and knowledge
 
@@ -136,8 +139,7 @@ ng ships defaults but every one of them is a file the user owns.
 
 ## Open questions for the grill
 
-1. Hub with the Docker socket, or a Mac-side `ng` daemon that the hub signals.
-2. Does a web worker need the API running in its container by default, or only when its slice says so.
-3. Do GitHub issue dependencies exist on the free org plan, or do we parse "Blocked by #n".
-4. Where does the Project Status field get written: by ng, by the worker, or by a GitHub workflow.
-5. Can `claude setup-token` be driven on a pty reliably, or does it refuse without a real terminal.
+1. Does a web worker need the API running in its container by default, or only when its slice says so.
+2. Do GitHub issue dependencies exist on the free org plan, or do we parse "Blocked by #n".
+3. Where does the Project Status field get written: by ng, by the worker, or by a GitHub workflow.
+4. Can `claude setup-token` be driven on a pty reliably, or does it refuse without a real terminal.
