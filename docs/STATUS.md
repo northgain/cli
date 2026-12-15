@@ -11,6 +11,8 @@ Updated 2026-12-15. First code is on `main`: the linter and CI, Cobra, and the b
 - `ARCHITECTURE.md` grilled and decided 2026-12-15: layer stack, use-case shape, interfaces, plan then apply (promoted to v1), diagnostics and exit codes, package layout, tests by layer. `CODING_STANDARDS.md` written and approved. `CLAUDE.md` is only `@AGENTS.md`.
 - Merged 2026-12-15: #4 linter config and CI (`mise run check`, `architecture_test.go`, seam and ADR scripts, pre-push hook), #6 commands on Cobra (`docs/adr/0001-cobra-for-commands.md`, the Commands section of `ARCHITECTURE.md`), #8 the banner on `ng` (`v2`, built early because Nick asked).
 - `ng` today has `version`, `help` and `completion`, with golden-file tests.
+- Added 2026-12-15: a fourth review agent, `review-cleanliness` (duplicated logic and tests, dead code). `scripts/check.sh` prints one line for each step and its output only on failure.
+- Decided 2026-12-15: ng never installs anything, and neither does an agent working here. Checklist marks are a plain `✓` and `✗`, not emoji.
 - Decided 2026-12-15, all recorded in `requirements.md` with the word "Decided":
   Go. Hub schedules and serves MCP, a Mac-side `ng run` process under launchd owns Docker and reconciles desired state, so start and stop work on command.
   Every worker runs the full stack from its own checkout.
@@ -28,8 +30,9 @@ Updated 2026-12-15. First code is on `main`: the linter and CI, Cobra, and the b
 
 ## Next
 
-1. Build #7 `ng setup --check` and the default config (`v1`), the next ticket.
-   Then #11 `command.Runner` on a pseudo-terminal with `creack/pty` and its ADR, then #12 `ng setup` picks a harness and signs in (both `v1`, shaped 2026-12-15).
+1. #7 `ng setup --check` and the default config is built, QA passed, and is pull request #37. Merge it if it is still open.
+   Next ticket: #11 `command.Runner` on a pseudo-terminal with `creack/pty` and its ADR, in its own pull request.
+   Then #12 `ng setup` picks a harness and signs in (both `v1`, shaped 2026-12-15).
    Then #13, the macOS dialog for a Claude driving the sign-in (`v1`).
 2. Grill what is left: the exact command tree, the `~/.config/ng` file layout, how `ng deploy` authenticates to the RackNerd box, what the review kind does in v1, launchd details for `ng run`.
 3. Write the next ADRs into `docs/adr/`: runner owns Docker, harness seam, tracker seam, desired state, config as files.
