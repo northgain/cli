@@ -7,6 +7,7 @@ Every line is `v1` or `v2`.
 
 ## Shape
 
+- v1. Decided 2026-12-15: Go, the same language as the API. ng is process glue with no hot path, about 6k lines lift from pf, one toolchain and one house style for the monorepo and the CLI, and a static Linux hub binary is one `GOOS=linux`. Rust was considered and offers nothing here that outweighs those.
 - v1. One binary, `ng`, macOS on Apple silicon, installed from a GitHub release with a checksum. Linux later only if a second machine needs it.
 - v1. One repo: `northgain/monorepo`. Apps are directories in it, not repos. An agent's checkout holds the whole stack.
 - v1. App definitions live in the repo under `.ng/apps/<name>/` (`app.toml`, optional `Dockerfile`, `setup.sh`), read from the branch the agent runs. Nothing is copied into `~/.config`.
