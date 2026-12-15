@@ -42,6 +42,7 @@ Every line is `v1` or `v2`.
 - v1. Each epic gets an orchestrator agent that plans first, adds dependencies with a comment saying why, answers workers from what the epic settles, asks Nick the rest, and records decisions on the epic issue.
 - v1. The hub watches pull requests: wakes a worker on CI failure and on review comments including Nick's own (pf skipped the token's login), removes workers on merge, removes the orchestrator when the epic is done.
 - v1. Re-running `ng start <epic>` is always safe and only starts what is missing.
+- v1. Decided 2026-12-15: the Mac-side runner is the only writer of the Project's Status field. Worker started sets In Progress, pull request opened sets In Review, and the Project's built-in workflow sets Done on merge or close. Workers never touch the Project. `ng setup` finds the Project, stores its field ids in `config.toml`, and checks that `gh` has the `project` scope.
 - v1. `ng hub status`, `ng hub logs -f`, `ng hub stop`.
 - v2. Stacked sub-issues that start from a blocker's green branch.
 - v2. Taking over a sub-issue assigned to someone else. One person for now.
@@ -139,5 +140,4 @@ ng ships defaults but every one of them is a file the user owns.
 
 ## Open questions for the grill
 
-1. Where does the Project Status field get written: by ng, by the worker, or by a GitHub workflow.
-2. Can `claude setup-token` be driven on a pty reliably, or does it refuse without a real terminal.
+1. Can `claude setup-token` be driven on a pty reliably, or does it refuse without a real terminal.
