@@ -105,8 +105,9 @@ func NewCard(draft CardDraft, day time.Time) (Card, error) {
 	year, month, dayOfMonth := day.Date()
 	written := time.Date(year, month, dayOfMonth, 0, 0, 0, 0, time.UTC)
 	title := strings.TrimSpace(draft.Title)
+	slug := cardSlug(title)
 	card := Card{
-		Path: "cards/" + cardSlug(title) + ".md",
+		Path: "cards/" + slug + ".md",
 		Type: draft.Type,
 		// Appending to nil keeps an empty list nil, as ParseCard reads it.
 		Repos:   append([]string(nil), draft.Repos...),
@@ -120,11 +121,23 @@ func NewCard(draft CardDraft, day time.Time) (Card, error) {
 	if err := card.check(); err != nil {
 		return Card{}, err
 	}
+	if slug == "" {
+		return Card{}, CardError{Path: card.Path, Field: "title", Value: title, Problem: "must hold a letter or a digit, to name the file"}
+	}
 	return card, nil
 }
 
 func cardSlug(title string) string {
-	return strings.ReplaceAll(strings.ToLower(title), " ", "-")
+	var slug strings.Builder
+	for _, r := range strings.ToLower(title) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			slug.WriteRune(r)
+		case slug.Len() > 0 && !strings.HasSuffix(slug.String(), "-"):
+			slug.WriteByte('-')
+		}
+	}
+	return strings.TrimSuffix(slug.String(), "-")
 }
 
 // Marshal writes the card as the bytes of its file.

@@ -248,3 +248,41 @@ func TestCard_NewThenMarshalThenParseGivesAnEqualCard(t *testing.T) {
 		})
 	}
 }
+
+func TestNewCard_PathIsAPlainSlugOfTheTitle(t *testing.T) {
+	tests := []struct {
+		name  string
+		title string
+		want  string
+	}{
+		{name: "spaces and capitals", title: "Docker Desktop is not running", want: "cards/docker-desktop-is-not-running.md"},
+		{name: "punctuation", title: "Port 5432: already in use!", want: "cards/port-5432-already-in-use.md"},
+		{name: "a run of punctuation is one dash", title: "pnpm install -- fails (again)", want: "cards/pnpm-install-fails-again.md"},
+		{name: "letters outside a to z", title: "Café déjà vu", want: "cards/caf-d-j-vu.md"},
+		{name: "a title shaped like a path", title: "../../etc/passwd", want: "cards/etc-passwd.md"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := NewCard(CardDraft{Type: CardGotcha, Repos: []string{"cli"}, Title: tt.title, Body: "Body."}, day(2026, time.December, 15))
+			if err != nil {
+				t.Fatalf("NewCard: %v", err)
+			}
+
+			if got.Path != tt.want {
+				t.Errorf("path = %q, want %q", got.Path, tt.want)
+			}
+		})
+	}
+}
+
+func TestNewCard_RefusesTitleWithNothingToSlug(t *testing.T) {
+	_, err := NewCard(CardDraft{Type: CardGotcha, Repos: []string{"cli"}, Title: "???", Body: "Body."}, day(2026, time.December, 15))
+
+	var got CardError
+	if !errors.As(err, &got) {
+		t.Fatalf("error = %v, want a CardError", err)
+	}
+	if got.Field != "title" || got.Value != "???" {
+		t.Errorf("error names field %q, value %q; want the title ???", got.Field, got.Value)
+	}
+}
