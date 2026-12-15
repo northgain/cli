@@ -82,5 +82,12 @@ func (t *Terminal) Write(p []byte) (int, error) {
 func (t *Terminal) Wait() error {
 	err := t.cmd.Wait()
 	_ = t.master.Close() //nolint:errcheck // the process has ended, and how it ended is what the caller needs
+	// A context that ended after the process had exited by itself did not stop it.
+	if state := t.cmd.ProcessState; state.Exited() {
+		if state.ExitCode() == 0 {
+			return nil
+		}
+		return &ExitError{Name: t.name, Code: state.ExitCode()}
+	}
 	return failure(t.name, err, t.cancelled)
 }

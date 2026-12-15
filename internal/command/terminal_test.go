@@ -62,6 +62,41 @@ func TestStartTerminal_NonZeroExitIsAnExitError(t *testing.T) {
 	}
 }
 
+func TestStartTerminal_ContextThatEndsAfterTheProcessExitedDoesNotChangeTheResult(t *testing.T) {
+	tests := []struct {
+		name     string
+		script   string
+		wantCode int
+	}{
+		{name: "a process that succeeded still succeeded", script: "exit 0", wantCode: 0},
+		{name: "a process that failed keeps its exit status", script: "exit 3", wantCode: 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			terminal, err := Runner{}.StartTerminal(ctx, "sh", "-c", tt.script)
+			if err != nil {
+				t.Fatalf("StartTerminal: %v", err)
+			}
+			if _, err := io.ReadAll(terminal); err != nil {
+				t.Fatalf("Read: %v", err)
+			}
+
+			cancel()
+			err = terminal.Wait()
+
+			var exit *ExitError
+			switch {
+			case tt.wantCode == 0 && err != nil:
+				t.Errorf("error = %v, want none", err)
+			case tt.wantCode != 0 && (!errors.As(err, &exit) || exit.Code != tt.wantCode):
+				t.Errorf("error = %v, want an *ExitError with status %d", err, tt.wantCode)
+			}
+		})
+	}
+}
+
 func TestStartTerminal_MissingProgramIsErrNotFound(t *testing.T) {
 	_, err := Runner{}.StartTerminal(t.Context(), "ng-test-no-such-program")
 
