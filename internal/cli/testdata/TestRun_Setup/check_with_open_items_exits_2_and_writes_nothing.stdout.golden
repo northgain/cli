@@ -1,7 +1,7 @@
-  ❌ Docker   broken
-  ❌ tmux     missing
-  ✅ GitHub
-  ❌ Config   missing
+  ✗ Docker   broken
+  ✗ tmux     missing
+  ✓ GitHub
+  ✗ Config   missing
 
 Docker is not running
   docker version: Cannot connect to the Docker daemon

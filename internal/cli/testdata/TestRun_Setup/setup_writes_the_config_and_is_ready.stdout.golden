@@ -1,9 +1,9 @@
-  ✅ Docker
-  ✅ tmux
-  ✅ GitHub
-  ❌ Config   missing
+  ✓ Docker
+  ✓ tmux
+  ✓ GitHub
+  ✗ Config   missing
 
 Wrote /home/dev/.config/ng/config.toml
-  ✅ Config
+  ✓ Config
 
 Ready.

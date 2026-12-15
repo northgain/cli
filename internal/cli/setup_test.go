@@ -41,6 +41,7 @@ func TestRun_Setup(t *testing.T) {
 		docker       fakeProber
 		tmux         fakeProber
 		configExists bool
+		color        bool
 		wantCode     int
 		wantWritten  bool
 	}{
@@ -51,13 +52,14 @@ func TestRun_Setup(t *testing.T) {
 		{name: "setup with a program open writes the config and fails", args: []string{"setup"}, docker: stopped, tmux: missing, wantCode: exitError, wantWritten: true},
 		{name: "setup as JSON says what it applied", args: []string{"setup", "--json"}, docker: working, tmux: working, wantCode: exitOK, wantWritten: true},
 		{name: "an item ng could not check has no fix line", args: []string{"setup", "--check"}, docker: silent, tmux: working, configExists: true, wantCode: exitCheckFoundWork, wantWritten: true},
+		{name: "marks are green and red when color is on", args: []string{"setup", "--check"}, docker: stopped, tmux: working, configExists: true, color: true, wantCode: exitCheckFoundWork, wantWritten: true},
 		{name: "setup takes no argument", args: []string{"setup", "docker"}, docker: working, tmux: working, wantCode: exitError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			config := &fakeConfig{exists: tt.configExists}
-			app := App{Stdout: &stdout, Stderr: &stderr, Version: "1.2.3", Setup: setup.Setup{
+			app := App{Stdout: &stdout, Stderr: &stderr, Version: "1.2.3", Color: tt.color, Setup: setup.Setup{
 				Docker: tt.docker, Tmux: tt.tmux, GitHub: working, Config: config,
 			}}
 

@@ -1,10 +1,10 @@
-  ❌ Docker   broken
-  ❌ tmux     missing
-  ✅ GitHub
-  ❌ Config   missing
+  ✗ Docker   broken
+  ✗ tmux     missing
+  ✓ GitHub
+  ✗ Config   missing
 
 Wrote /home/dev/.config/ng/config.toml
-  ✅ Config
+  ✓ Config
 
 Docker is not running
   docker version: Cannot connect to the Docker daemon

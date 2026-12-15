@@ -17,7 +17,7 @@ import (
 // errCheckFoundWork ends `setup --check` with its own exit code; the checklist already said what is open.
 var errCheckFoundWork = errors.New("setup --check found work to do")
 
-func newSetupCommand(s setup.Setup) *cobra.Command {
+func newSetupCommand(s setup.Setup, color bool) *cobra.Command {
 	var check, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "setup",
@@ -31,11 +31,11 @@ func newSetupCommand(s setup.Setup) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("setup: %w", err)
 			}
-			render := writeSetupText
-			if asJSON {
-				render = writeSetupJSON
+			write := writeSetupJSON
+			if !asJSON {
+				write = func(out io.Writer, result setup.Result) error { return writeSetupText(out, result, color) }
 			}
-			if err := render(cmd.OutOrStdout(), result); err != nil {
+			if err := write(cmd.OutOrStdout(), result); err != nil {
 				return fmt.Errorf("print setup: %w", err)
 			}
 			open := len(ng.OpenChecks(result.Left))
@@ -54,9 +54,9 @@ func newSetupCommand(s setup.Setup) *cobra.Command {
 	return cmd
 }
 
-func writeSetupText(out io.Writer, result setup.Result) error {
+func writeSetupText(out io.Writer, result setup.Result, color bool) error {
 	var text strings.Builder
-	writeChecklist(&text, result.Found)
+	writeChecklist(&text, result.Found, color)
 
 	for _, action := range result.Applied {
 		if action == ng.WriteDefaultConfig {
@@ -70,7 +70,7 @@ func writeSetupText(out io.Writer, result setup.Result) error {
 			fixed = append(fixed, check)
 		}
 	}
-	writeChecklist(&text, fixed)
+	writeChecklist(&text, fixed, color)
 
 	open := ng.OpenChecks(result.Left)
 	for _, check := range open {
@@ -87,17 +87,17 @@ func writeSetupText(out io.Writer, result setup.Result) error {
 	return err //nolint:wrapcheck // the caller says what was being printed
 }
 
-func writeChecklist(text *strings.Builder, checks []ng.Check) {
+func writeChecklist(text *strings.Builder, checks []ng.Check, color bool) {
 	width := 0
 	for _, check := range checks {
 		width = max(width, len(check.Name))
 	}
 	for _, check := range checks {
 		if check.State == ng.CheckOK {
-			text.WriteString("  ✅ " + check.Name + "\n")
+			text.WriteString("  " + paint("✓", green, color) + " " + check.Name + "\n")
 			continue
 		}
-		fmt.Fprintf(text, "  ❌ %-*s   %s\n", width, check.Name, check.State)
+		fmt.Fprintf(text, "  %s %-*s   %s\n", paint("✗", red, color), width, check.Name, check.State)
 	}
 }
 
