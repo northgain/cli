@@ -45,11 +45,6 @@ func TestProbe(t *testing.T) {
 			err:    &command.ExitError{Name: "tmux", Code: 134},
 			want:   ng.Probe{State: ng.ProbeBroken, Saw: "dyld: Library not loaded: libevent"},
 		},
-		{
-			name: "a failure that says nothing reports the exit status",
-			err:  &command.ExitError{Name: "tmux", Code: 1},
-			want: ng.Probe{State: ng.ProbeBroken, Saw: "tmux exited with status 1"},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

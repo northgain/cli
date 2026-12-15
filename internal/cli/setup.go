@@ -108,17 +108,9 @@ type setupJSON struct {
 }
 
 type checkJSON struct {
-	Name       string          `json:"name"`
-	State      ng.CheckState   `json:"state"`
-	Diagnostic *diagnosticJSON `json:"diagnostic,omitempty"`
-}
-
-type diagnosticJSON struct {
-	Severity ng.Severity `json:"severity"`
-	Reason   ng.Reason   `json:"reason"`
-	Summary  string      `json:"summary"`
-	Detail   string      `json:"detail"`
-	Fix      string      `json:"fix"`
+	Name       string         `json:"name"`
+	State      ng.CheckState  `json:"state"`
+	Diagnostic *ng.Diagnostic `json:"diagnostic,omitempty"`
 }
 
 func writeSetupJSON(out io.Writer, result setup.Result) error {
@@ -130,8 +122,7 @@ func writeSetupJSON(out io.Writer, result setup.Result) error {
 	for _, check := range result.Left {
 		item := checkJSON{Name: check.Name, State: check.State}
 		if check.State != ng.CheckOK {
-			d := check.Diagnostic
-			item.Diagnostic = &diagnosticJSON{Severity: d.Severity, Reason: d.Reason, Summary: d.Summary, Detail: d.Detail, Fix: d.Fix}
+			item.Diagnostic = &check.Diagnostic
 		}
 		view.Checks = append(view.Checks, item)
 	}

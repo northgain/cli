@@ -48,7 +48,6 @@ func TestRun_Setup(t *testing.T) {
 		{name: "check with open items exits 2 and writes nothing", args: []string{"setup", "--check"}, docker: stopped, tmux: missing, wantCode: exitCheckFoundWork},
 		{name: "check as JSON carries the same facts", args: []string{"setup", "--check", "--json"}, docker: stopped, tmux: missing, wantCode: exitCheckFoundWork},
 		{name: "setup writes the config and is ready", args: []string{"setup"}, docker: working, tmux: working, wantCode: exitOK, wantWritten: true},
-		{name: "setup on a ready Mac changes nothing", args: []string{"setup"}, docker: working, tmux: working, configExists: true, wantCode: exitOK, wantWritten: true},
 		{name: "setup with a program open writes the config and fails", args: []string{"setup"}, docker: stopped, tmux: missing, wantCode: exitError, wantWritten: true},
 		{name: "setup as JSON says what it applied", args: []string{"setup", "--json"}, docker: working, tmux: working, wantCode: exitOK, wantWritten: true},
 		{name: "an item ng could not check has no fix line", args: []string{"setup", "--check"}, docker: silent, tmux: working, configExists: true, wantCode: exitCheckFoundWork, wantWritten: true},

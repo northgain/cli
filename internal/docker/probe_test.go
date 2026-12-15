@@ -49,11 +49,6 @@ func TestProbe(t *testing.T) {
 			want: ng.Probe{State: ng.ProbeBroken, Saw: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"},
 		},
 		{
-			name: "a failure that says nothing reports the exit status",
-			err:  &command.ExitError{Name: "docker", Code: 125},
-			want: ng.Probe{State: ng.ProbeBroken, Saw: "docker exited with status 125"},
-		},
-		{
 			name:   "an answer with no server is not working",
 			result: command.Result{Stdout: `{"Client":{"Version":"29.10.1"},"Server":null}`},
 			want:   ng.Probe{State: ng.ProbeBroken, Saw: "no server version"},

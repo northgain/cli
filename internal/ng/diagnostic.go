@@ -23,9 +23,9 @@ const (
 // Diagnostic is one problem as the user sees it: what is wrong, what was seen, and the command that fixes it.
 // Fix is empty when ng knows no command that would.
 type Diagnostic struct {
-	Severity Severity
-	Reason   Reason
-	Summary  string
-	Detail   string
-	Fix      string
+	Severity Severity `json:"severity"`
+	Reason   Reason   `json:"reason"`
+	Summary  string   `json:"summary"`
+	Detail   string   `json:"detail"`
+	Fix      string   `json:"fix"`
 }

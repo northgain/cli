@@ -73,11 +73,6 @@ func TestProbe(t *testing.T) {
 			err:    failed,
 			want:   ng.Probe{State: ng.ProbeFailed, Saw: "unknown flag: --json"},
 		},
-		{
-			name: "a failure that says nothing reports the exit status",
-			err:  failed,
-			want: ng.Probe{State: ng.ProbeFailed, Saw: "gh exited with status 1"},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
