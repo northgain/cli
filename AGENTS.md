@@ -7,12 +7,39 @@ Read `docs/STATUS.md` first. It says where work stopped and what is next.
 
 ## Documents
 
-- `ARCHITECTURE.md` - how the binary is built: the layers, what each owns, and the patterns every package follows. Read it before writing Go.
-- `CODING_STANDARDS.md` - code-level rules that apply everywhere. Read it before writing Go.
+- `ARCHITECTURE.md` - how the binary is built: the layers, what each owns, and the patterns every package follows.
+- `CODING_STANDARDS.md` - code-level rules that apply everywhere.
 - `docs/project.md` - the one-page brief: functional and non-functional requirements. Mirrored as the epic issue #3.
 - `docs/requirements.md` - the long form, every line `v1` or `v2`, with every decision dated.
 - `docs/dev-cli-review.md` - the review of `pf` (`~/Developer/work/dev-cli`), the predecessor this lifts from.
 - `docs/adr/` - decisions with lasting trade-offs, once they exist.
+
+Both are loaded into every session, and every line of Go follows them:
+
+@ARCHITECTURE.md
+@CODING_STANDARDS.md
+
+## Before code is complete
+
+These steps run in order, every time code changes.
+Never say the work is code complete, ready, or done before step 4.
+
+1. Tests, `gofmt`, `go vet` and the linter pass locally.
+2. Run all three review agents on the change: `review-correctness`, `review-security`, `review-golang-standards`.
+   Fix every blocker and concern, then run the agent that raised it again.
+3. Run `/code-review medium`.
+   Fix what it finds.
+4. Tell Nick the work is ready for QA, and give the QA steps: the exact commands to run, in order, and what he should see after each.
+   Say what the reviews found and what was fixed, and name anything left open.
+5. Wait.
+   Nick runs QA himself and approves.
+
+## Pushing
+
+- Never push code to GitHub, and never open a pull request, until Nick has run QA and said he approves.
+- Committing locally is fine.
+- An approval covers the change he tested. Anything changed after it needs QA and approval again.
+- A change that touches only documents is pushed after each change, with no QA.
 
 ## Rules
 

@@ -35,3 +35,4 @@ Updated 2026-12-15. Design phase, no code yet.
 - Nick wants short replies. Bullets. One decision at a time. Detail in files.
 - Every decision is dated and written into `requirements.md` the moment it is made, then pushed.
 - Commit and push after each doc change; this repo has no branch protection on the free plan.
+- Code is different: reviews, then QA steps to Nick, then his approval, then push. See `AGENTS.md`.
