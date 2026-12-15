@@ -15,9 +15,18 @@ Each layer may import the layers below it, never above.
 | 5 | `cmd/ng` | Wiring: build adapters, hand them to commands | Logic |
 | 4 | Commands | Flags, calling one use case, rendering text or `--json`, exit codes | Docker, GitHub, files, decisions |
 | 3 | Use cases | One verb each (`start`, `stop`, `setup`): the order of steps and when to stop | Printing, reading flags or env, naming Docker or GitHub |
-| 2 | Domain | Pure types and rules: agent names, desired and actual state, what differs | Any I/O, any import outside the standard library |
-| 1 | Adapters | One outside thing each: Docker, tracker, harness, Keychain, store, tmux | Importing each other, deciding anything |
+| 2 | Adapters | One outside thing each: Docker, tracker, harness, Keychain, store, tmux | Importing each other, deciding anything |
+| 1 | Domain | Pure types and rules: agent names, desired and actual state, what differs | Any I/O, any import outside the standard library |
 | 0 | `command.Runner` | Starting processes | Everything else |
+
+Corrected 2026-12-15: the domain sits below the adapters, because an adapter returns domain types.
+The exact imports each package may make:
+
+- `internal/ng` and `internal/command` import only the standard library.
+- An adapter imports `internal/ng` and `internal/command`, never another adapter.
+- A use-case package imports `internal/ng`, never an adapter. It reaches adapters through the interfaces it declares.
+- `internal/cli`, `internal/hub` and `internal/runner` import use-case packages and `internal/ng`.
+- `cmd/ng` imports anything; it is where adapters are built and handed down.
 
 The hub's MCP server and the `ng run` loop are edges at layer 4, beside the commands.
 They call the same use cases.
@@ -136,19 +145,19 @@ internal/runner/             4  the ng run loop
 internal/agent/              3  start.go, stop.go, remove.go, list.go
 internal/setup/              3  setup and doctor
 internal/epic/               3  scheduling
-internal/ng/                 2  Agent, Diagnostic, plans, Harness, Tracker
-internal/docker/             1
-internal/tracker/github/     1
-internal/harness/claudecode/ 1
-internal/keychain/           1
-internal/store/              1
-internal/tmux/               1
+internal/ng/                 1  Agent, Diagnostic, plans, Harness, Tracker
+internal/docker/             2
+internal/tracker/github/     2
+internal/harness/claudecode/ 2
+internal/keychain/           2
+internal/store/              2
+internal/tmux/               2
 internal/command/            0  Runner
 ```
 
 - A use-case package is named for the thing it acts on, with one file per use case.
 - No package is named `domain`, `util`, `common` or `helpers`.
-- A linter rule in CI fails the build when a package imports a layer above it, or when one adapter imports another.
+- A linter rule in CI fails the build when a package makes an import the stack does not allow.
 - `internal/ng` is split only when it outgrows one package.
 - The engineering commands (`gen`, `db`, `test`, `deploy`) get their layer 3 packages when those features are shaped.
 
