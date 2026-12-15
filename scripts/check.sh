@@ -1,5 +1,5 @@
 #!/bin/sh
-# Every check CI runs. A step that passes prints one line; its output is shown only when it fails.
+# Every check CI runs. A step prints one line; its output is shown only when it fails.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -11,50 +11,66 @@ else
 fi
 
 output=$(mktemp)
-trap 'rm -f "$output"' EXIT
+running=''
 passed=0
 
+cleanup() {
+	# A step runs in the background so the spinner can turn; it must not outlive the script.
+	[ -z "$running" ] || kill "$running" 2>/dev/null || true
+	rm -f "$output" "$output.failed"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+frame() {
+	case $(($1 % 10)) in
+	0) printf '⠋' ;; 1) printf '⠙' ;; 2) printf '⠹' ;; 3) printf '⠸' ;; 4) printf '⠼' ;;
+	5) printf '⠴' ;; 6) printf '⠦' ;; 7) printf '⠧' ;; 8) printf '⠇' ;; 9) printf '⠏' ;;
+	esac
+}
+
+# Runs the command, with a spinner where a line can be redrawn, and leaves its output in $output.
+run() {
+	label=$1
+	shift
+	"$@" >"$output" 2>&1 &
+	running=$!
+	if [ -n "$clear_line" ]; then
+		turn=0
+		while kill -0 "$running" 2>/dev/null; do
+			printf '%s%s%s %s%s' "$clear_line" "$dim" "$(frame "$turn")" "$label" "$plain"
+			turn=$((turn + 1))
+			sleep 0.1
+		done
+	fi
+	status=0
+	wait "$running" || status=$?
+	running=''
+	return "$status"
+}
+
 pass() {
-	printf '%s%s✅ %s%s\n' "$clear_line" "$green" "$1" "$plain"
+	printf '%s%s✓%s %s\n' "$clear_line" "$green" "$plain" "$1"
 	passed=$((passed + 1))
 }
 
 fail() {
-	printf '%s%s❌ %s%s\n\n' "$clear_line" "$red$bold" "$1" "$plain"
+	printf '%s%s✗ %s%s\n\n' "$clear_line" "$red" "$1" "$plain"
 	cat "$output"
-	printf '\n%s❌ FAILED: %s%s\n' "$red$bold" "$1" "$plain"
+	printf '\n%s✗ FAILED: %s%s\n' "$red$bold" "$1" "$plain"
 	exit 1
 }
 
 step() {
-	label=$1
-	shift
-	# The waiting line is drawn over, so it is only worth printing where a line can be redrawn.
-	[ -z "$clear_line" ] || printf '%s⏳ %s%s' "$dim" "$label" "$plain"
-	if "$@" >"$output" 2>&1; then
-		pass "$label"
+	if run "$@"; then
+		pass "$1"
 	else
-		fail "$label"
+		fail "$1"
 	fi
 }
 
-# Prints one aligned row for each package: status, time or cached, package.
 tests() {
-	module=$(go list -m)
-	printf '\n%sTests%s\n' "$bold" "$plain"
-	if go test -race -tags docker ./... >"$output" 2>&1; then
-		awk -F '\t' -v module="$module" -v green="$green" -v dim="$dim" -v plain="$plain" '
-			$1 ~ /^(ok|\?) *$/ && NF >= 2 {
-				result = "ok"; took = $3; color = green
-				if (took == "(cached)") { took = "cached" }
-				if ($1 ~ /^\?/) { result = "-"; took = "no tests"; color = dim }
-				package = $2
-				if (package == module) { package = "." } else { sub("^" module "/", "", package) }
-				printf "  %s%-2s%s  %s%-8s%s  %s\n", color, result, plain, dim, took, plain, package
-				next
-			}
-			{ print }
-		' "$output"
+	if run "tests" go test -race -tags docker ./...; then
 		pass "tests"
 	else
 		# Only the packages that failed are worth reading.
@@ -74,4 +90,4 @@ step "static Linux build" env CGO_ENABLED=0 GOOS=linux go build -o /dev/null ./c
 step "build" go build -o /dev/null ./cmd/ng
 tests
 
-printf '\n%s✅ All %d checks passed%s\n' "$green$bold" "$passed" "$plain"
+printf '\n%s✓ All %d checks passed%s\n' "$green$bold" "$passed" "$plain"
