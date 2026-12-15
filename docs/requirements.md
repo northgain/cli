@@ -10,7 +10,7 @@ Every line is `v1` or `v2`.
 - v1. One binary, `ng`, macOS on Apple silicon, installed from a GitHub release with a checksum. Linux later only if a second machine needs it.
 - v1. One repo: `northgain/northgain`. Apps are directories in it, not repos. An agent's checkout holds the whole stack.
 - v1. App definitions live in the repo under `.ng/apps/<name>/` (`app.toml`, optional `Dockerfile`, `setup.sh`), read from the branch the agent runs. Nothing is copied into `~/.config`.
-- v1. A ticket is a GitHub issue number. Branches are `ng-<number>-<slug>`. Container, role and volume names derive from the number and the app.
+- v1. A ticket is a GitHub issue number. Branches are `<number>-<slug>`, GitHub's own default, created with `gh issue develop` so the branch is linked on the issue's Development panel. The pattern is `branch` in `config.toml`. Container, role and volume names derive from the number and the app: `ng-42-api`, role `ng_42_api`.
 - v1. Settings in `~/.config/ng/config.toml`, strict, never rewritten by ng except keys ng owns, comments preserved.
 - v1. Secrets in the macOS Keychain only. Exactly one secret is ng's own: the Claude token. GitHub comes from `gh auth`.
 
