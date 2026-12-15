@@ -61,17 +61,18 @@ func (Runner) Run(ctx context.Context, name string, args ...string) (Result, err
 	err := cmd.Run()
 	result := Result{Stdout: stdout.kept.String(), Stderr: stderr.kept.String()}
 
-	return result, failure(ctx, name, err)
+	return result, failure(name, err, ctx.Err())
 }
 
 // failure says why a process did not succeed, in the errors every caller of Runner checks for.
-func failure(ctx context.Context, name string, err error) error {
+// cancelled is the context's error when the context ended the process, and outranks how it exited.
+func failure(name string, err, cancelled error) error {
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
 		return nil
-	case ctx.Err() != nil:
-		return fmt.Errorf("run %s: %w", name, ctx.Err())
+	case cancelled != nil:
+		return fmt.Errorf("run %s: %w", name, cancelled)
 	case errors.Is(err, exec.ErrNotFound):
 		return fmt.Errorf("run %s: %w", name, ErrNotFound)
 	case errors.As(err, &exit):

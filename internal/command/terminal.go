@@ -15,11 +15,11 @@ import (
 // Terminal is a running process whose input, output and errors are one pseudo-terminal.
 // Read to io.EOF, then call Wait; an unread process can wait forever on a full terminal.
 type Terminal struct {
-	// Wait must tell a process the context killed from one that failed by itself.
-	ctx    context.Context
 	name   string
 	cmd    *exec.Cmd
 	master *os.File
+	// Written only by the kill, which cmd.Wait waits for, so Wait reads it without a lock.
+	cancelled error
 }
 
 // StartTerminal starts the process on a new pseudo-terminal and returns without waiting for it.
@@ -30,12 +30,17 @@ func (Runner) StartTerminal(ctx context.Context, name string, args ...string) (*
 		return nil, fmt.Errorf("open a pseudo-terminal for %s: %w", name, err)
 	}
 
+	terminal := &Terminal{name: name, master: master}
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
-	// A grandchild that holds the terminal open would otherwise keep a reader waiting after the kill.
+	// Setsid makes the process lead its own group, so the negative pid reaches every child still on the terminal.
 	cmd.Cancel = func() error {
-		return errors.Join(cmd.Process.Kill(), master.Close())
+		terminal.cancelled = ctx.Err()
+		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); !errors.Is(err, syscall.ESRCH) {
+			return err //nolint:wrapcheck // os/exec wraps what Cancel returns
+		}
+		return os.ErrProcessDone
 	}
 
 	err = cmd.Start()
@@ -43,9 +48,10 @@ func (Runner) StartTerminal(ctx context.Context, name string, args ...string) (*
 	_ = slave.Close() //nolint:errcheck // nothing was written through this copy
 	if err != nil {
 		_ = master.Close() //nolint:errcheck // the start error is the one worth reporting
-		return nil, failure(ctx, name, err)
+		return nil, failure(name, err, ctx.Err())
 	}
-	return &Terminal{ctx: ctx, name: name, cmd: cmd, master: master}, nil
+	terminal.cmd = cmd
+	return terminal, nil
 }
 
 // Read returns what the process wrote, and io.EOF once it has ended and everything is read.
@@ -76,5 +82,5 @@ func (t *Terminal) Write(p []byte) (int, error) {
 func (t *Terminal) Wait() error {
 	err := t.cmd.Wait()
 	_ = t.master.Close() //nolint:errcheck // the process has ended, and how it ended is what the caller needs
-	return failure(t.ctx, t.name, err)
+	return failure(t.name, err, t.cancelled)
 }

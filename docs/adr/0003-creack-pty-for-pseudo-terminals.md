@@ -33,6 +33,6 @@ The standard library has no call that opens a pseudo-terminal.
 ## Consequences
 
 - `internal/command` no longer imports only the standard library. `ARCHITECTURE.md` and `architecture_test.go` name this one module as its exception.
-- ng uses only `pty.Open`. It starts the process itself through `os/exec`, so the process dies with the caller's context like every other one.
+- ng uses only `pty.Open`. It starts the process itself through `os/exec`, in a session of its own, so the process and every child still on its terminal are killed when the caller's context ends.
 - A pseudo-terminal echoes what is written to it, and ends lines with a carriage return and a newline. A caller that reads the output must expect both.
 - The static Linux build still passes with cgo off.

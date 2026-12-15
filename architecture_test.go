@@ -21,7 +21,7 @@ type layer struct {
 	dir      string
 	internal []string
 	stdOnly  bool
-	modules  []string
+	except   []string
 	pure     bool
 }
 
@@ -45,7 +45,7 @@ func layers() []layer {
 		{dir: "internal/store", internal: adapter},
 		{dir: "internal/tmux", internal: adapter},
 		{dir: "internal/ng", stdOnly: true, pure: true},
-		{dir: "internal/command", stdOnly: true, modules: []string{"github.com/creack/pty"}},
+		{dir: "internal/command", stdOnly: true, except: []string{"github.com/creack/pty"}},
 	}
 }
 
@@ -169,7 +169,7 @@ func refuse(own layer, imported string) string {
 		return fmt.Sprintf("%s may not import %s", own.dir, dir)
 	}
 	first, _, _ := strings.Cut(imported, "/")
-	if own.stdOnly && strings.Contains(first, ".") && !slices.Contains(own.modules, imported) {
+	if own.stdOnly && strings.Contains(first, ".") && !slices.Contains(own.except, imported) {
 		return fmt.Sprintf("%s may not import the module %s", own.dir, imported)
 	}
 	if own.pure && slices.ContainsFunc(impure(), func(io string) bool { return within(imported, io) }) {

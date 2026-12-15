@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -67,41 +70,44 @@ func TestStartTerminal_MissingProgramIsErrNotFound(t *testing.T) {
 	}
 }
 
-func TestStartTerminal_ContextThatEndsStopsARunningProcess(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+func TestStartTerminal_ContextThatEndsKillsTheProcessAndItsChildren(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "held-by-the-grandchild")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatalf("Mkfifo: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	terminal, err := Runner{}.StartTerminal(ctx, "sh", "-c", "exec sleep 60")
+	// The grandchild ignores the hangup a closing terminal sends, so only the kill can end it.
+	terminal, err := Runner{}.StartTerminal(ctx, "sh", "-c", `(trap "" HUP; exec sleep 30 >"$1") & wait`, "sh", fifo)
 	if err != nil {
 		t.Fatalf("StartTerminal: %v", err)
 	}
-
-	err = terminal.Wait()
-
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("error = %v, want context.DeadlineExceeded", err)
-	}
-}
-
-func TestStartTerminal_ContextThatEndsReleasesAReaderWhileAGrandchildHoldsTheTerminal(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-	defer cancel()
-	terminal, err := Runner{}.StartTerminal(ctx, "sh", "-c", `(trap "" HUP; sleep 5) & wait`)
-	if err != nil {
-		t.Fatalf("StartTerminal: %v", err)
-	}
-	released := make(chan struct{})
-
+	grandchildGone := make(chan error, 1)
 	go func() {
-		defer close(released)
-		_, _ = io.ReadAll(terminal) //nolint:errcheck // only that Read returns matters; a terminal closed under it reports an error
+		// The open returns once the grandchild holds the other end, and the read once nothing does.
+		held, err := os.Open(fifo)
+		if err != nil {
+			grandchildGone <- err
+			return
+		}
+		defer held.Close() //nolint:errcheck // nothing was written
+		cancel()
+		_, err = io.ReadAll(held)
+		grandchildGone <- err
 	}()
 
 	select {
-	case <-released:
-	case <-time.After(3 * time.Second):
-		t.Fatal("Read still waits 3 seconds after the context ended")
+	case err := <-grandchildGone:
+		if err != nil {
+			t.Fatalf("wait for the grandchild: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the grandchild still runs 5 seconds after the context ended")
 	}
-	if err := terminal.Wait(); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("error = %v, want context.DeadlineExceeded", err)
+	if _, err := io.ReadAll(terminal); err != nil {
+		t.Errorf("Read: %v, want the end of the output", err)
+	}
+	if err := terminal.Wait(); !errors.Is(err, context.Canceled) {
+		t.Errorf("error = %v, want context.Canceled", err)
 	}
 }

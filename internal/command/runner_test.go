@@ -64,7 +64,7 @@ func TestRun_ContextThatEndsStopsARunningProcess(t *testing.T) {
 }
 
 func TestResult_Complaint(t *testing.T) {
-	failure := &ExitError{Name: "tool", Code: 1}
+	exit := &ExitError{Name: "tool", Code: 1}
 	tests := []struct {
 		name   string
 		stderr string
@@ -76,7 +76,7 @@ func TestResult_Complaint(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Result{Stderr: tt.stderr}.Complaint(failure)
+			got := Result{Stderr: tt.stderr}.Complaint(exit)
 
 			if got != tt.want {
 				t.Errorf("complaint = %q, want %q", got, tt.want)
