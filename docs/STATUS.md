@@ -8,7 +8,7 @@ Updated 2026-12-15. Design phase, no code yet.
 - `pf` reviewed in depth: `docs/dev-cli-review.md`.
 - Requirements drafted and grilled: `docs/requirements.md`. Brief for review: `docs/project.md`, also issue #3.
 - Review agents ported from pf into `.claude/agents/`: `review-correctness`, `review-security`, `review-golang-standards` (comments folded in). Shared thread rule in `docs/review/settled-threads.md`.
-- `ARCHITECTURE.md` grilled and decided 2026-12-15: layer stack, use-case shape, interfaces, plan then apply (promoted to v1), diagnostics and exit codes, package layout, tests by layer. `CODING_STANDARDS.md` drafted, not yet reviewed. `CLAUDE.md` is only `@AGENTS.md`.
+- `ARCHITECTURE.md` grilled and decided 2026-12-15: layer stack, use-case shape, interfaces, plan then apply (promoted to v1), diagnostics and exit codes, package layout, tests by layer. `CODING_STANDARDS.md` written and approved. `CLAUDE.md` is only `@AGENTS.md`.
 - Decided 2026-12-15, all recorded in `requirements.md` with the word "Decided":
   Go. Hub schedules and serves MCP, a Mac-side `ng run` process under launchd owns Docker and reconciles desired state, so start and stop work on command.
   Every worker runs the full stack from its own checkout.
@@ -25,7 +25,7 @@ Updated 2026-12-15. Design phase, no code yet.
 
 ## Next
 
-1. Nick reviews the draft `CODING_STANDARDS.md`. Then grill what is left: the exact command tree, the `~/.config/ng` file layout, how `ng deploy` authenticates to the RackNerd box, what the review kind does in v1, launchd details for `ng run`.
+1. Grill what is left: the exact command tree, the `~/.config/ng` file layout, how `ng deploy` authenticates to the RackNerd box, what the review kind does in v1, launchd details for `ng run`.
 2. Write the first ADRs into `docs/adr/`: runner owns Docker, harness seam, tracker seam, desired state, config as files.
 3. Shape the epic #3 into ordered feature sub-issues on this repo. The shape-epic skill writes to Linear, so shape in a plain session and create issues with `gh`.
 4. Walking skeleton first: `ng setup` to a booted throwaway agent, nothing else.

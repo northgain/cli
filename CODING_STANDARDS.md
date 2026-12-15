@@ -1,6 +1,6 @@
 # Coding standards
 
-Draft 2026-12-15, for review.
+Reviewed and approved 2026-12-15.
 
 > [!IMPORTANT]
 > **This rule outranks every other rule in this document.**
