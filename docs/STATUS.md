@@ -1,0 +1,34 @@
+# Status
+
+Updated 2026-12-15. Design phase, no code yet.
+
+## Where we are
+
+- Repo created, private, under the `northgain` org. Labels `v1 v2 feature slice epic`. Board linked.
+- `pf` reviewed in depth: `docs/dev-cli-review.md`.
+- Requirements drafted and grilled: `docs/requirements.md`. Brief for review: `docs/project.md`, also issue #3.
+- Decided 2026-12-15, all recorded in `requirements.md` with the word "Decided":
+  Go. Hub schedules and serves MCP, a Mac-side `ng run` process under launchd owns Docker and reconciles desired state, so start and stop work on command.
+  Every worker runs the full stack from its own checkout.
+  Native GitHub sub-issues and issue dependencies, verified on the free org.
+  The runner alone writes the Project Status field.
+  ng drives `claude setup-token` on a pty; one secret.
+  Claude Code is the only harness, behind a `Harness` interface; OpenCode is the likely second.
+  GitHub Issues and Projects is the only tracker, behind a `Tracker` interface; Linear is a future adapter.
+  Branches `<number>-<slug>` via `gh issue develop`.
+  Model and effort selectable in four layers, aliases `opus` and `sonnet` as defaults.
+  Prompts, PR templates, skills and rules are files under `~/.config/ng/`; app definitions live in the monorepo under `.ng/apps/`.
+  Onboarding is a plain step-by-step conversation, no wizard, `--check` and `--json` for agents.
+
+## Next
+
+1. Finish grilling if Nick has more questions. Topics not yet raised: the exact command tree, the `~/.config/ng` file layout, how `ng deploy` authenticates to the RackNerd box, what the review kind does in v1, launchd details for `ng run`.
+2. Write the first ADRs into `docs/adr/`: runner owns Docker, harness seam, tracker seam, desired state, config as files.
+3. Shape the epic #3 into ordered feature sub-issues on this repo. The shape-epic skill writes to Linear, so shape in a plain session and create issues with `gh`.
+4. Walking skeleton first: `ng setup` to a booted throwaway agent, nothing else.
+
+## How to work here
+
+- Nick wants short replies. Bullets. One decision at a time. Detail in files.
+- Every decision is dated and written into `requirements.md` the moment it is made, then pushed.
+- Commit and push after each doc change; this repo has no branch protection on the free plan.
