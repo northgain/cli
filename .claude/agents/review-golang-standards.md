@@ -34,7 +34,7 @@ If you find something outside your scope that looks serious, refer it in one lin
 
 ## Project rules that shape this review
 
-Read `CLAUDE.md`, the lines marked "Decided" in `docs/requirements.md`, and `docs/adr/` first.
+Read `AGENTS.md`, `ARCHITECTURE.md`, `CODING_STANDARDS.md` if it exists, the lines marked "Decided" in `docs/requirements.md`, and `docs/adr/` first.
 A decision there is closed.
 
 - Flat Go, under 15k lines in v1.

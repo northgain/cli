@@ -24,7 +24,7 @@ Updated 2026-12-15. Design phase, no code yet.
 
 ## Next
 
-1. Finish grilling if Nick has more questions. Topics not yet raised: the exact command tree, the `~/.config/ng` file layout, how `ng deploy` authenticates to the RackNerd box, what the review kind does in v1, launchd details for `ng run`.
+1. Finish grilling `ARCHITECTURE.md` (stack and use-case shape decided; next: where interfaces are declared, plan then apply, errors and exit codes, package layout, tests per layer), then write `CODING_STANDARDS.md`. Other open topics: the exact command tree, the `~/.config/ng` file layout, how `ng deploy` authenticates to the RackNerd box, what the review kind does in v1, launchd details for `ng run`.
 2. Write the first ADRs into `docs/adr/`: runner owns Docker, harness seam, tracker seam, desired state, config as files.
 3. Shape the epic #3 into ordered feature sub-issues on this repo. The shape-epic skill writes to Linear, so shape in a plain session and create issues with `gh`.
 4. Walking skeleton first: `ng setup` to a booted throwaway agent, nothing else.

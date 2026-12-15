@@ -3,6 +3,7 @@
 Draft, being grilled.
 This document defines how the `ng` binary is built: its layers, what each layer owns, and the patterns every package follows.
 What ng does is in `docs/project.md` and `docs/requirements.md`.
+Code-level rules that apply everywhere will live in `CODING_STANDARDS.md`.
 
 ## The stack
 
@@ -20,3 +21,34 @@ Each layer may import the layers below it, never above.
 
 The hub's MCP server and the `ng run` loop are edges at layer 4, beside the commands.
 They call the same use cases.
+
+## Use cases
+
+Decided 2026-12-15.
+Every use case has this one shape.
+
+```go
+type Start struct {
+    Tracker    Tracker
+    Containers Containers
+    Store      Store
+}
+
+type StartInput struct {
+    Issue int
+    Model string
+}
+
+type StartResult struct {
+    Agent   domain.Agent
+    Created bool
+}
+
+func (s Start) Run(ctx context.Context, in StartInput) (StartResult, error)
+```
+
+- One struct per use case, in its own file, with one public method named `Run`.
+- Dependencies are interface fields, set once in `cmd/ng`.
+- Input and result are plain structs.
+- A use case never prints, reads a flag, or reads the environment.
+- A command builds the input, calls `Run`, and renders the result.
