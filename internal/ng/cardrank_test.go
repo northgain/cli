@@ -165,3 +165,30 @@ func TestWeight_ExpiredWeighsLessThanAnyLiveCard(t *testing.T) {
 		})
 	}
 }
+
+func TestWeight(t *testing.T) {
+	today := day(2026, time.June, 1)
+	tests := []struct {
+		name    string
+		score   int
+		checked time.Time
+		fade    Fade
+		want    float64
+	}{
+		{name: "a new card checked today", score: 5, checked: today, fade: DefaultFade(), want: 2.5},
+		{name: "the best card checked today", score: 10, checked: today, fade: DefaultFade(), want: 3},
+		{name: "the lowest score on its last day", score: 1, checked: day(2026, time.March, 3), fade: DefaultFade(), want: 1.1},
+		{name: "a checked date in the future counts as today", score: 5, checked: day(2026, time.July, 1), fade: DefaultFade(), want: 2.5},
+		{name: "a fade of no days leaves only the score", score: 5, checked: today, fade: Fade{}, want: 1.5},
+		{name: "an expired card", score: 5, checked: day(2024, time.June, 1), fade: DefaultFade(), want: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Weight(tt.score, tt.checked, today, tt.fade)
+
+			if got != tt.want {
+				t.Errorf("Weight(%d, %s, %+v) = %v, want %v", tt.score, tt.checked.Format(time.DateOnly), tt.fade, got, tt.want)
+			}
+		})
+	}
+}
