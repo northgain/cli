@@ -52,3 +52,26 @@ func (s Start) Run(ctx context.Context, in StartInput) (StartResult, error)
 - Input and result are plain structs.
 - A use case never prints, reads a flag, or reads the environment.
 - A command builds the input, calls `Run`, and renders the result.
+
+## Go conventions win
+
+Decided 2026-12-15.
+ng follows Go's own conventions.
+When a pattern from another language conflicts with one, the Go convention wins.
+
+## Interfaces
+
+Decided 2026-12-15.
+
+- An interface is declared in the package that uses it, and lists only the methods that package calls.
+- An adapter never names the interface it satisfies.
+- An interface has at most about five methods.
+- Three interfaces are swap points with several users, so each is declared once, in the domain layer: `Harness`, `Tracker`, and the service interface.
+
+```go
+// in the start use case's file
+type Containers interface {
+    Find(ctx context.Context, name string) (domain.Container, bool, error)
+    Create(ctx context.Context, spec domain.ContainerSpec) error
+}
+```

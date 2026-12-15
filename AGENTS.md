@@ -18,6 +18,7 @@ Read `docs/STATUS.md` first. It says where work stopped and what is next.
 
 - Tickets are GitHub Issues on this repo, board https://github.com/orgs/northgain/projects/2. Every ticket is `v1` or `v2`. Hierarchy is sub-issues: epic, feature, slice. There is no Linear team.
 - Plain dashes only. Never an em dash. One sentence per line in long markdown.
+- Follow Go conventions. When a pattern from another language conflicts with one, the Go convention wins.
 - Prefer quality, simplicity, robustness and ease of human review over development cost.
 - Nothing outside `internal/harness/claudecode` names Claude Code. Nothing outside `internal/tracker/github` names GitHub's issue, project or dependency APIs.
 - Nick wants short replies, bullets, one decision at a time, detail in files.
