@@ -111,6 +111,7 @@ So the first requirement is about how setup feels, not what it checks.
   Decided 2026-12-16: `ng harness ls` prints one row per harness and provider with whether it is logged in, and `--json` gives the same.
   Decided 2026-12-16: ng supports a fixed set of harnesses, built into the binary: `claude-code` and `opencode`. `ng harness add <harness>` takes only a name from that set, records it in `config.toml`, then offers to log in. Any other name is misuse, and the error lists the supported ones. Adding one already added changes nothing and says so.
   Decided 2026-12-16: the supported set is the harnesses `cmd/ng` builds into the binary, and no list of names is written anywhere else. Today that is `claude-code`; `opencode` joins when its harness lands.
+  Decided 2026-12-16: `ng harness add` has `--json`. It never asks: it adds the harness, offers no login, reports whether it was added or already there, and exits 0.
   Decided 2026-12-16: `ng harness rm <harness>` takes an added harness, confirms, logs out of every provider it has, and takes it out of `config.toml`. `--yes` skips the question. In `ng setup`, picking a harness also offers Remove.
   Decided 2026-12-16: the words are login and logout, never sign-in, in commands, flags and everything ng prints.
   Leaning 2026-12-16, not decided: an agent start asks which harness, with the last one used as the default. Settled when the TUI is grilled.
