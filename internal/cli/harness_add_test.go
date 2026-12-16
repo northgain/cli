@@ -77,7 +77,7 @@ func TestRun_HarnessAddOnATerminalOffersTheLoginThenSavesIt(t *testing.T) {
 
 	screen := p.readUntil(t, "  > ")
 	p.typeKeys(t, "1\r")
-	screen += p.readUntil(t, "Paste the token (it will not show): ")
+	screen += p.readUntil(t, tokenPrompt)
 	p.typeKeys(t, "tok-the-code\r")
 	screen += p.readUntil(t, "Keychain.\r\n")
 

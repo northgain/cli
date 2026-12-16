@@ -79,6 +79,8 @@ func (f *fakeKeychain) Set(_ context.Context, account string, secret ng.Secret) 
 	return nil
 }
 
+const tokenPrompt = "Paste the token (it will not show): "
+
 // fakeHarness takes a token that starts with "tok-".
 // It has the one provider "acme" unless providers says otherwise.
 type fakeHarness struct {
@@ -187,7 +189,7 @@ func TestRun_SetupOnATerminalAsksForTheHarnessThenTheToken(t *testing.T) {
 	p.typeKeys(t, "7\r")
 	screen += p.readUntil(t, "  > ")
 	p.typeKeys(t, "1\r")
-	screen += p.readUntil(t, "Paste the token (it will not show): ")
+	screen += p.readUntil(t, tokenPrompt)
 	p.typeKeys(t, "tok-the-code\r")
 	screen += p.readUntil(t, "Ready.\r\n")
 
@@ -218,7 +220,7 @@ func TestRun_SetupCtrlCAtAPromptChangesNothing(t *testing.T) {
 			p.readUntil(t, "  > ")
 			if tt.pick != "" {
 				p.typeKeys(t, tt.pick)
-				p.readUntil(t, "Paste the token (it will not show): ")
+				p.readUntil(t, tokenPrompt)
 			}
 
 			p.typeKeys(t, "\x03")
@@ -240,7 +242,7 @@ func TestRun_SetupOnATerminalAsksWhichProviderWhenTheHarnessHasSeveral(t *testin
 	p.typeKeys(t, "1\r")
 	screen := p.readUntil(t, "  > ")
 	p.typeKeys(t, "2\r")
-	p.readUntil(t, "Paste the token (it will not show): ")
+	p.readUntil(t, tokenPrompt)
 	p.typeKeys(t, "tok-the-code\r")
 	p.readUntil(t, "Ready.\r\n")
 

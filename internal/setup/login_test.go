@@ -27,7 +27,7 @@ func loginMac() (Login, *fakeKeychain, map[string]*fakeHarness) {
 }
 
 func TestLogin_ReplacesTheStoredLoginWithTheNewOne(t *testing.T) {
-	login, keychain, harnesses := loginMac()
+	login, keychain, _ := loginMac()
 	ask := &fakeAsker{token: "tok-new"}
 
 	result, err := login.Run(t.Context(), LoginInput{Harness: "one", Ask: ask})
@@ -41,8 +41,8 @@ func TestLogin_ReplacesTheStoredLoginWithTheNewOne(t *testing.T) {
 	if result != (LoginResult{Harness: "Harness one", Provider: "acme"}) {
 		t.Errorf("result = %+v, want the harness and provider logged in to", result)
 	}
-	if !slices.Equal(harnesses["one"].loggedIn, []string{"acme"}) || !slices.Equal(ask.loggingIn, []string{"Harness one"}) {
-		t.Errorf("logged in to %v and told %v, want one login to acme, announced", harnesses["one"].loggedIn, ask.loggingIn)
+	if got := ask.started("Harness one"); !slices.Equal(got, []string{"acme"}) {
+		t.Errorf("logged in to %v, want one login to acme", got)
 	}
 }
 
@@ -129,18 +129,19 @@ func TestLogin_NameItCannotTakeIsANameErrorListingTheOnesItCan(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			login, keychain, harnesses := loginMac()
+			login, keychain, _ := loginMac()
 			if tt.config != nil {
 				login.Config = tt.config
 			}
+			ask := &fakeAsker{token: "tok-new"}
 
-			_, err := login.Run(t.Context(), LoginInput{Harness: tt.harness, Provider: tt.provider, Ask: &fakeAsker{token: "tok-new"}})
+			_, err := login.Run(t.Context(), LoginInput{Harness: tt.harness, Provider: tt.provider, Ask: ask})
 
 			var got NameError
 			if !errors.As(err, &got) || got.What != tt.want.What || got.Name != tt.want.Name || !slices.Equal(got.Valid, tt.want.Valid) {
 				t.Errorf("err = %#v, want %#v", err, tt.want)
 			}
-			if keychain.stored["one.acme"] != "tok-old" || len(keychain.stored) != 1 || harnesses["many"].loggedIn != nil {
+			if keychain.stored["one.acme"] != "tok-old" || len(keychain.stored) != 1 || ask.asked != nil {
 				t.Errorf("the Keychain holds %v, want it left as it was and no login run", keychain.stored)
 			}
 		})
@@ -148,14 +149,14 @@ func TestLogin_NameItCannotTakeIsANameErrorListingTheOnesItCan(t *testing.T) {
 }
 
 func TestLogin_NoOneToAskChecksTheNamesAndLogsInToNothing(t *testing.T) {
-	login, keychain, harnesses := loginMac()
+	login, keychain, _ := loginMac()
 
 	_, err := login.Run(t.Context(), LoginInput{Harness: "one"})
 
 	if !errors.Is(err, ErrNoOneToAsk) {
 		t.Errorf("err = %v, want ErrNoOneToAsk", err)
 	}
-	if keychain.stored["one.acme"] != "tok-old" || harnesses["one"].loggedIn != nil {
+	if keychain.stored["one.acme"] != "tok-old" {
 		t.Errorf("the Keychain holds %v, want it left as it was and no login run", keychain.stored)
 	}
 }

@@ -20,6 +20,8 @@ const (
 // Only a token claude setup-token gives is taken, so agents run on the user's Claude plan.
 var tokenPattern = regexp.MustCompile(`^sk-ant-oat[0-9]+-[A-Za-z0-9_-]+$`)
 
+// go:embed binds only a package-level variable, and nothing writes to it.
+//
 //go:embed directions/anthropic.txt
 var directions string
 

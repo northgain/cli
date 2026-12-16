@@ -110,15 +110,13 @@ func (f *fakeKeychain) Set(_ context.Context, account string, secret ng.Secret) 
 	return nil
 }
 
-// fakeHarness records each provider a login was started for, and takes a token that starts with "tok-".
+// fakeHarness takes a token that starts with "tok-".
 // It has the one provider "acme" unless providers says otherwise.
 type fakeHarness struct {
 	id        string
 	providers []string
 	// err is what Directions returns, so a login fails before it asks.
 	err error
-	// loggedIn records each provider a login was started for.
-	loggedIn []string
 }
 
 func (f *fakeHarness) ID() string   { return f.id }
@@ -132,7 +130,6 @@ func (f *fakeHarness) Providers() []string {
 }
 
 func (f *fakeHarness) Directions(provider string) (string, error) {
-	f.loggedIn = append(f.loggedIn, provider)
 	return "Make a " + provider + " token.\n", f.err
 }
 
@@ -155,8 +152,6 @@ type fakeAsker struct {
 	names     []string
 	providers []string
 	asked     []TokenRequest
-	// loggingIn is the harness of each login started.
-	loggingIn []string
 }
 
 func (f *fakeAsker) ShowFound(checks []ng.Check) error {
@@ -176,9 +171,6 @@ func (f *fakeAsker) PickProvider(_ context.Context, _ string, providers []string
 
 func (f *fakeAsker) AskToken(_ context.Context, req TokenRequest) (ng.Secret, error) {
 	f.asked = append(f.asked, req)
-	if req.Problem == "" {
-		f.loggingIn = append(f.loggingIn, req.Harness)
-	}
 	if f.tokenErr != nil {
 		return ng.Secret{}, f.tokenErr
 	}
@@ -188,6 +180,17 @@ func (f *fakeAsker) AskToken(_ context.Context, req TokenRequest) (ng.Secret, er
 		return ng.NewSecret(token), nil
 	}
 	return ng.NewSecret(f.token), nil
+}
+
+// started returns the provider of each login started for the named harness.
+func (f *fakeAsker) started(harness string) []string {
+	var providers []string
+	for _, req := range f.asked {
+		if req.Harness == harness && req.Problem == "" {
+			providers = append(providers, req.Provider)
+		}
+	}
+	return providers
 }
 
 func working() fakeProber {
@@ -412,8 +415,8 @@ func TestSetup_AsksForAHarnessLogsInAndKeepsBoth(t *testing.T) {
 	if want := []string{"Harness one", "Harness two"}; !slices.Equal(ask.names, want) {
 		t.Errorf("offered %v, want %v", ask.names, want)
 	}
-	if want := []string{"Harness two"}; !slices.Equal(ask.loggingIn, want) {
-		t.Errorf("announced a login to %v, want %v", ask.loggingIn, want)
+	if !slices.Equal(ask.started("Harness two"), []string{"acme"}) || len(ask.asked) != 1 {
+		t.Errorf("asked for %+v, want one token, for Harness two", ask.asked)
 	}
 	if ask.providers != nil {
 		t.Errorf("asked for a provider among %v, want no question for a harness with one", ask.providers)
@@ -433,8 +436,8 @@ func TestSetup_SecondRunAfterLoginPlansNothingAndAsksNothing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second Run: %v", err)
 	}
-	if len(result.Applied) != 0 || len(ask.shown) != 1 || len(ask.loggingIn) != 1 {
-		t.Errorf("second run applied %v, showed %d checklists and logged in %d times, want nothing new", result.Applied, len(ask.shown), len(ask.loggingIn))
+	if len(result.Applied) != 0 || len(ask.shown) != 1 || len(ask.asked) != 1 {
+		t.Errorf("second run applied %v, showed %d checklists and logged in %d times, want nothing new", result.Applied, len(ask.shown), len(ask.asked))
 	}
 	open(t, result)
 }
@@ -497,8 +500,8 @@ func TestSetup_CheckAsksNothing(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 	open(t, result, "Harnesses missing")
-	if len(ask.shown) != 0 || ask.names != nil || len(ask.loggingIn) != 0 {
-		t.Errorf("check showed %d checklists, offered %v and logged in to %v, want nothing", len(ask.shown), ask.names, ask.loggingIn)
+	if len(ask.shown) != 0 || ask.names != nil || len(ask.asked) != 0 {
+		t.Errorf("check showed %d checklists, offered %v and logged in to %v, want nothing", len(ask.shown), ask.names, ask.asked)
 	}
 }
 
@@ -595,14 +598,15 @@ func TestSetup_HarnessTheConfigCannotTakeKeepsItsLoginForTheNextRun(t *testing.T
 	}
 
 	config.addErr = nil
-	result, err = setup.Run(t.Context(), Input{Ask: &fakeAsker{token: "tok-abc"}})
+	again := &fakeAsker{token: "tok-abc"}
+	result, err = setup.Run(t.Context(), Input{Ask: again})
 
 	if err != nil {
 		t.Fatalf("second Run: %v", err)
 	}
 	open(t, result)
-	if want := []ng.SetupAction{ng.AddHarness}; !slices.Equal(result.Applied, want) || len(harness.loggedIn) != 1 {
-		t.Errorf("second run applied %v and logged in %d times in all, want only the harness added", result.Applied, len(harness.loggedIn))
+	if want := []ng.SetupAction{ng.AddHarness}; !slices.Equal(result.Applied, want) || len(again.asked) != 0 {
+		t.Errorf("second run applied %v and asked for %d tokens, want only the harness added", result.Applied, len(again.asked))
 	}
 }
 
@@ -620,8 +624,8 @@ func TestSetup_KeychainThatCannotBeReadIsABrokenCheckAndNoLogin(t *testing.T) {
 	if got := left[0].Diagnostic; got.Reason != ng.ReasonCheckFailed {
 		t.Errorf("reason = %s, want %s", got.Reason, ng.ReasonCheckFailed)
 	}
-	if len(ask.loggingIn) != 0 {
-		t.Errorf("logged in to %v, want no login while the Keychain cannot be read", ask.loggingIn)
+	if len(ask.asked) != 0 {
+		t.Errorf("logged in to %v, want no login while the Keychain cannot be read", ask.asked)
 	}
 }
 
@@ -642,8 +646,8 @@ func TestSetup_PickedHarnessWhoseLoginCannotBeCheckedIsNotAdded(t *testing.T) {
 	if got := left[0].Diagnostic; got.Reason != ng.ReasonCheckFailed || got.Summary != want {
 		t.Errorf("diagnostic = %s %q, want %s %q", got.Reason, got.Summary, ng.ReasonCheckFailed, want)
 	}
-	if len(config.harnesses) != 0 || len(ask.loggingIn) != 0 {
-		t.Errorf("config adds %v and logged in to %v, want neither while the login cannot be checked", config.harnesses, ask.loggingIn)
+	if len(config.harnesses) != 0 || len(ask.asked) != 0 {
+		t.Errorf("config adds %v and logged in to %v, want neither while the login cannot be checked", config.harnesses, ask.asked)
 	}
 	if want := []ng.SetupAction{ng.WriteDefaultConfig}; !slices.Equal(result.Applied, want) {
 		t.Errorf("applied %v, want %v", result.Applied, want)
@@ -683,8 +687,8 @@ func TestSetup_PickedHarnessWithOneGoodLoginIsAddedWhenAnotherCannotBeChecked(t 
 		t.Fatalf("Run: %v", err)
 	}
 	open(t, result)
-	if !slices.Equal(config.harnesses, []string{"many"}) || len(ask.loggingIn) != 0 {
-		t.Errorf("config adds %v and logged in to %v, want many added with no login", config.harnesses, ask.loggingIn)
+	if !slices.Equal(config.harnesses, []string{"many"}) || len(ask.asked) != 0 {
+		t.Errorf("config adds %v and logged in to %v, want many added with no login", config.harnesses, ask.asked)
 	}
 }
 
@@ -702,8 +706,8 @@ func TestSetup_AsksWhichProviderWhenAHarnessHasSeveral(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 	open(t, result)
-	if !slices.Equal(ask.providers, []string{"acme", "zeta"}) || !slices.Equal(harness.loggedIn, []string{"zeta"}) {
-		t.Errorf("offered %v and logged in to %v, want acme and zeta offered and zeta logged in", ask.providers, harness.loggedIn)
+	if !slices.Equal(ask.providers, []string{"acme", "zeta"}) || !slices.Equal(ask.started("Harness many"), []string{"zeta"}) {
+		t.Errorf("offered %v and logged in to %v, want acme and zeta offered and zeta logged in", ask.providers, ask.started("Harness many"))
 	}
 	if keychain.stored["many.zeta"] != "tok-abc" {
 		t.Errorf("the Keychain holds %v, want the login under many.zeta", keychain.stored)
@@ -713,16 +717,16 @@ func TestSetup_AsksWhichProviderWhenAHarnessHasSeveral(t *testing.T) {
 func TestSetup_HarnessListedTwiceIsOneHarnessWithOneLogin(t *testing.T) {
 	setup := readyMac(&fakeConfig{exists: true, harnesses: []string{"one", "two", "one"}})
 	setup.Keychain = &fakeKeychain{stored: map[string]string{"two.acme": "tok-good"}}
-	one := &fakeHarness{id: "one"}
-	setup.Harnesses = []ng.Harness{one, &fakeHarness{id: "two"}}
+	setup.Harnesses = []ng.Harness{&fakeHarness{id: "one"}, &fakeHarness{id: "two"}}
+	ask := &fakeAsker{token: "tok-abc"}
 
-	result, err := setup.Run(t.Context(), Input{Ask: &fakeAsker{token: "tok-abc"}})
+	result, err := setup.Run(t.Context(), Input{Ask: ask})
 
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if len(one.loggedIn) != 1 {
-		t.Errorf("logged in to one %d times, want once", len(one.loggedIn))
+	if got := ask.started("Harness one"); len(got) != 1 {
+		t.Errorf("logged in to one %d times, want once", len(got))
 	}
 	if want := []string{"Docker ok", "tmux ok", "GitHub ok", "Config ok", "Harness one ok", "Harness two ok"}; !slices.Equal(states(result.Left), want) {
 		t.Errorf("left %v, want %v", states(result.Left), want)
@@ -734,17 +738,17 @@ func TestSetup_LogsInToEachAddedHarnessThatNeedsIt(t *testing.T) {
 	setup := readyMac(config)
 	keychain := &fakeKeychain{stored: map[string]string{"two.acme": "tok-good"}}
 	setup.Keychain = keychain
-	one, two, three := &fakeHarness{id: "one"}, &fakeHarness{id: "two"}, &fakeHarness{id: "three", err: errors.New("three is down")}
-	setup.Harnesses = []ng.Harness{one, two, three}
+	setup.Harnesses = []ng.Harness{&fakeHarness{id: "one"}, &fakeHarness{id: "two"}, &fakeHarness{id: "three", err: errors.New("three is down")}}
+	ask := &fakeAsker{token: "tok-abc"}
 
-	result, err := setup.Run(t.Context(), Input{Ask: &fakeAsker{token: "tok-abc"}})
+	result, err := setup.Run(t.Context(), Input{Ask: ask})
 
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	open(t, result, "Harness three missing")
-	if len(one.loggedIn) != 1 || len(two.loggedIn) != 0 || keychain.stored["one.acme"] != "tok-abc" {
-		t.Errorf("logged in to one %v and two %v, Keychain holds %v, want one logged in and two left alone", one.loggedIn, two.loggedIn, keychain.stored)
+	if len(ask.started("Harness one")) != 1 || len(ask.started("Harness two")) != 0 || keychain.stored["one.acme"] != "tok-abc" {
+		t.Errorf("asked for %+v, Keychain holds %v, want one logged in and two left alone", ask.asked, keychain.stored)
 	}
 	if want := []ng.SetupAction{ng.Login}; !slices.Equal(result.Applied, want) {
 		t.Errorf("applied %v, want %v", result.Applied, want)

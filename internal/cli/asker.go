@@ -94,13 +94,19 @@ func (a logoutAsker) ConfirmLogout(ctx context.Context, harness, provider string
 // AskToken shows the directions once, then each reason a token was refused, so a retry is short.
 func (a *terminalAsker) AskToken(ctx context.Context, req setup.TokenRequest) (ng.Secret, error) {
 	if req.Problem == "" {
-		if err := a.paragraph(req.Harness + " needs a token for " + req.Provider + ".\n" + req.Directions); err != nil {
+		directions := strings.TrimRight(req.Directions, "\n") + "\n"
+		if err := a.paragraph(req.Harness + " needs a token for " + req.Provider + ".\n" + directions); err != nil {
 			return ng.Secret{}, err
 		}
 	} else if err := a.write("  " + req.Problem + "\n"); err != nil {
 		return ng.Secret{}, err
 	}
-	return askSecret(ctx, a.in, a.out, "Paste the token (it will not show): ")
+	token, err := askSecret(ctx, a.in, a.out, "Paste the token (it will not show): ")
+	if err != nil {
+		return ng.Secret{}, err
+	}
+	// A copied token often carries a space at either end, which no token holds.
+	return ng.NewSecret(strings.TrimSpace(token.Reveal())), nil
 }
 
 // paragraph writes text after a blank line, unless it is the first thing on the screen.

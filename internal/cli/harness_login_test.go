@@ -65,7 +65,7 @@ func TestRun_HarnessLoginOnATerminalAsksForTheProviderThenReplacesItsLogin(t *te
 
 	screen := p.readUntil(t, "  > ")
 	p.typeKeys(t, "2\r")
-	screen += p.readUntil(t, "Paste the token (it will not show): ")
+	screen += p.readUntil(t, tokenPrompt)
 	p.typeKeys(t, "tok-the-code\r")
 	screen += p.readUntil(t, "Keychain.\r\n")
 
@@ -84,9 +84,9 @@ func TestRun_HarnessLoginOnATerminalAsksForTheProviderThenReplacesItsLogin(t *te
 func TestRun_HarnessLoginTokenOfTheWrongShapeSaysWhyAndAsksAgain(t *testing.T) {
 	p, keychain, code := startHarnessLogin(t, "fake", "acme")
 
-	screen := p.readUntil(t, "Paste the token (it will not show): ")
+	screen := p.readUntil(t, tokenPrompt)
 	p.typeKeys(t, "junk\r")
-	screen += p.readUntil(t, "Paste the token (it will not show): ")
+	screen += p.readUntil(t, tokenPrompt)
 	p.typeKeys(t, "tok-good\r")
 	screen += p.readUntil(t, "Keychain.\r\n")
 
@@ -101,7 +101,7 @@ func TestRun_HarnessLoginTokenOfTheWrongShapeSaysWhyAndAsksAgain(t *testing.T) {
 
 func TestRun_HarnessLoginCtrlCAtTheTokenKeepsTheOldLogin(t *testing.T) {
 	p, _, code := startHarnessLogin(t, "fake", "acme")
-	p.readUntil(t, "Paste the token (it will not show): ")
+	p.readUntil(t, tokenPrompt)
 
 	p.typeKeys(t, "\x03")
 

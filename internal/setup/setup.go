@@ -495,10 +495,8 @@ type credentialStore interface {
 
 // TokenRequest is what the person is shown when a login needs its token.
 type TokenRequest struct {
-	// Harness is the harness's name, as the user is shown it.
-	Harness  string
-	Provider string
-	// Directions says how to make the token.
+	Harness    string
+	Provider   string
 	Directions string
 	// Problem is why the last token was refused, and is empty the first time.
 	Problem string
