@@ -97,6 +97,7 @@ So the first requirement is about how setup feels, not what it checks.
 - v1. Decided 2026-12-15: setup has a step to pick the harness, shown even while Claude Code is the only choice, and the choice is stored in `config.toml`. The sign-in step that follows belongs to the picked harness: setup asks the harness what credential it needs and how to get it, stores it, and never names a harness itself. The auth part of the `Harness` interface is built in this slice.
 - v1. Decided 2026-12-16: after the checklist and the open items, `ng setup` on a terminal asks "What next?" with two choices, Manage harnesses and Done, so setup still has something to offer when every check is ok.
   Manage harnesses opens the harness part of the flow. `--check` and `--json` never ask.
+  Decided 2026-12-16: Manage harnesses lists each added harness with its state, then Add a harness and Back. Picking a harness offers Log in again, Log out and Back.
 - v1. Every step explains itself in one or two sentences before it runs: why ng needs it, what it will change on this Mac, and how to undo it. Nothing happens that the user did not just read about.
 - v1. Setup is idempotent and resumable. Running it after any step, or after a failure, is always safe and picks up where it stopped. Progress is visible: step 3 of 9, what is done, what is left.
 - v1. Install is one command from the README that downloads the release, verifies the checksum, puts `ng` on the PATH, and prints the next command. The binary is codesigned and notarized so a browser download also runs.
