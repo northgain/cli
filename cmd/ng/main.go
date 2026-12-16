@@ -35,14 +35,17 @@ func main() {
 	}
 	runner := command.Runner{}
 	files := config.New(configDir)
+	keys := keychain.New(runner)
+	harnesses := []ng.Harness{claudecode.New(runner)}
 	ready := setup.Setup{
 		Docker:    docker.New(runner),
 		Tmux:      tmux.New(runner),
 		GitHub:    github.New(runner),
 		Config:    files,
-		Keychain:  keychain.New(runner),
-		Harnesses: []ng.Harness{claudecode.New(runner)},
+		Keychain:  keys,
+		Harnesses: harnesses,
 	}
+	login := setup.Login{Config: files, Keychain: keys, Harnesses: harnesses}
 	// Settings ng cannot read stop only the commands that need them, which report the problem.
 	brainSettings, brainSettingsErr := files.Brain(ctx, home)
 	brainCommands := cli.Brain{
@@ -56,7 +59,7 @@ func main() {
 	if isTerminal(os.Stdin) && isTerminal(os.Stdout) {
 		terminal = os.Stdin
 	}
-	app := cli.App{Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Terminal: terminal, Setup: ready, Brain: brainCommands}
+	app := cli.App{Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Terminal: terminal, Setup: ready, Login: login, Brain: brainCommands}
 	code := app.Run(ctx, os.Args[1:])
 	stop()
 	os.Exit(code)

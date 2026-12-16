@@ -32,6 +32,7 @@ type App struct {
 	// Terminal is where ng may ask a question, and is nil unless both standard input and Stdout are a terminal.
 	Terminal *os.File
 	Setup    setup.Setup
+	Login    setup.Login
 	Brain    Brain
 }
 
@@ -50,7 +51,8 @@ func (a App) Run(ctx context.Context, args []string) int {
 
 func newRootCommand(a App) *cobra.Command {
 	root := newGroupCommand("ng", "NorthGain's engineering CLI",
-		newBrainCommand(a.Brain), newSetupCommand(a.Setup, a.Color, a.Terminal), newVersionCommand(a.Version))
+		newBrainCommand(a.Brain), newHarnessCommand(a.Login, a.Color, a.Terminal), newSetupCommand(a.Setup, a.Color, a.Terminal),
+		newVersionCommand(a.Version))
 	root.Long = newBanner(a.Color) + "\n" + root.Short
 	// execute prints every error once, in one format, and picks the exit code.
 	root.SilenceErrors = true
@@ -75,13 +77,19 @@ func execute(ctx context.Context, root *cobra.Command, args []string, stdout, st
 	root.SetErr(stderr)
 	err := root.ExecuteContext(ctx)
 
-	var usage usageError
+	var (
+		usage         usageError
+		needsTerminal needsTerminalError
+	)
 	switch {
 	case err == nil:
 		return exitOK
 	case errors.Is(err, context.Canceled):
 		return exitCancelled
 	case errors.Is(err, errCheckFoundWork):
+		return exitCheckFoundWork
+	case errors.As(err, &needsTerminal):
+		report(stderr, "ng: "+err.Error())
 		return exitCheckFoundWork
 	case errors.As(err, &usage):
 		report(stderr, fmt.Sprintf("ng: %v\nRun '%s --help' for usage.", err, usage.command))
@@ -104,6 +112,25 @@ type usageError struct {
 func (e usageError) Error() string { return e.err.Error() }
 
 func (e usageError) Unwrap() error { return e.err }
+
+// needsTerminalError ends a command that has a question to ask and no terminal to ask it on, which leaves work for the caller as --check does.
+type needsTerminalError struct {
+	command string
+}
+
+func (e needsTerminalError) Error() string {
+	return e.command + " needs a terminal to ask its questions on: run it in your own terminal"
+}
+
+// atMostArgs lets a command check the arguments it takes itself, so it can say which names are valid.
+func atMostArgs(n int) cobra.PositionalArgs {
+	return func(cmd *cobra.Command, args []string) error {
+		if len(args) <= n {
+			return nil
+		}
+		return usageError{command: cmd.CommandPath(), err: fmt.Errorf("unknown argument %q for %q", args[n], cmd.CommandPath())}
+	}
+}
 
 func noArgs(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 {

@@ -161,7 +161,7 @@ type Diagnostic struct {
 | --- | --- |
 | 0 | Success |
 | 1 | Error |
-| 2 | `--check` only: it ran, and something needs doing |
+| 2 | It ran, and left work it could not do: `--check`, or a question with no terminal to ask it on |
 | 130 | Cancelled with Ctrl-C |
 
 ## Package layout

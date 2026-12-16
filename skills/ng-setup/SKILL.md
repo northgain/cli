@@ -26,6 +26,7 @@ The rest is kept true by a rule: a change to ng's setup or config updates this f
 | `ng setup --check --json` | The same facts as JSON. Use this one. | No |
 | `ng setup` | Writes the default `config.toml` when there is none, then prints the checklist, where `Config` says `wrote` and the path. On a terminal it then asks the user to pick a harness when none is added, and runs the login of each added harness that has no usable login. | `config.toml`, the directories above it when they are missing, and the harnesses' Keychain entries |
 | `ng setup --json` | The same, but it never asks anything, and `applied` lists what it changed. | Only `config.toml`, as above |
+| `ng harness login <harness> [provider]` | Runs the login of one provider of an added harness, whatever is stored, and replaces the stored login with the new one. | That login's Keychain entry |
 
 `ng setup` takes no arguments and has no other flags besides `--help`.
 
@@ -45,6 +46,14 @@ On a terminal, the harness step goes like this:
    When `config.toml` cannot take the harness, the login stays in the Keychain, the harness's check says it is logged in but could not be added, and the next `ng setup` adds it without a new login.
 
 Ctrl-C at any question stops setup with exit 130 and changes nothing, so the next `ng setup` asks again.
+
+`ng harness login <harness> [provider]` logs in again, for a login that stopped working or to add another provider.
+`<harness>` is the ID of a harness in `harnesses`, such as `claude-code`.
+`[provider]` is the ID of one of its providers. Left out, ng asks for it only when the harness has more than one.
+It then runs steps 3 to 5 above, and prints "Saved the login in the Keychain."
+The stored login is replaced only once the new one is in hand: a failed login exits 1, and Ctrl-C exits 130, and both leave the old one in place.
+A harness that is not added, or a provider the harness does not have, exits 1 and the error lists the valid names.
+With no terminal it asks nothing, says it needs a terminal, and exits 2. Tell the user to run it in their own terminal.
 
 Exit codes:
 
@@ -89,7 +98,7 @@ Exit codes:
 ## The Keychain
 
 ng keeps one login per harness and model provider in the login Keychain: the entry whose service is `ng` and whose account is the harness's ID and the provider's ID joined by a dot, such as `claude-code.anthropic`.
-`ng setup` reads these entries to check them and writes one after a login. No other command touches them yet.
+`ng setup` reads these entries to check them and writes one after a login. `ng harness login` writes one in place of what is there. No other command touches them yet.
 Never read, print or change these entries yourself.
 An entry whose account is only `claude-code`, written by an earlier build, is not read or removed by ng. The user removes it with `security delete-generic-password -s ng -a claude-code`.
 

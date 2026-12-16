@@ -41,11 +41,7 @@ type Asker interface {
 	ShowFound(checks []ng.Check) error
 	// PickHarness returns the index in names of the harness the person picked.
 	PickHarness(ctx context.Context, names []string) (int, error)
-	// PickProvider returns the index in providers of the one the person picked to log in to the named harness.
-	PickProvider(ctx context.Context, harness string, providers []string) (int, error)
-	// LoggingIn says the named harness's login is about to start, and may open the browser.
-	LoggingIn(name string) error
-	ng.CodeAsker
+	LoginAsker
 }
 
 // Setup reports whether this Mac is ready for ng, and does the part of the work that is ng's own.
@@ -234,7 +230,7 @@ func (s Setup) findHarnesses(ctx context.Context, config ng.ConfigFile) ([]ng.Ha
 		if slices.ContainsFunc(found, func(f ng.HarnessFound) bool { return f.ID == id }) {
 			continue
 		}
-		harness, ok := s.harness(id)
+		harness, ok := harnessByID(s.Harnesses, id)
 		if !ok {
 			found = append(found, ng.HarnessFound{ID: id})
 			continue
@@ -283,8 +279,8 @@ func (s Setup) findLogin(ctx context.Context, harness ng.Harness, provider strin
 	return found, nil
 }
 
-func (s Setup) harness(id string) (ng.Harness, bool) {
-	for _, h := range s.Harnesses {
+func harnessByID(harnesses []ng.Harness, id string) (ng.Harness, bool) {
+	for _, h := range harnesses {
 		if h.ID() == id {
 			return h, true
 		}
@@ -358,7 +354,7 @@ func (s Setup) applyLogins(ctx context.Context, ask Asker, found []ng.HarnessFou
 		return true, nil
 	}
 	for _, one := range found {
-		harness, known := s.harness(one.ID)
+		harness, known := harnessByID(s.Harnesses, one.ID)
 		if !known {
 			continue
 		}
@@ -396,14 +392,14 @@ func (s Setup) applyLogin(ctx context.Context, ask Asker, harness ng.Harness, fo
 	provider, ok := ng.LoginProvider(found)
 	if !ok {
 		var err error
-		if provider, err = s.pickProvider(ctx, ask, harness); err != nil {
+		if provider, err = pickProvider(ctx, ask, harness); err != nil {
 			return "", err
 		}
 	}
 	if err := ask.LoggingIn(harness.Name()); err != nil {
 		return "", fmt.Errorf("log in: %w", err)
 	}
-	err := s.login(ctx, ask, harness, provider)
+	err := login(ctx, s.Keychain, ask, harness, provider)
 	switch {
 	case ctx.Err() != nil:
 		return "", fmt.Errorf("apply: %w", ctx.Err())
@@ -416,7 +412,7 @@ func (s Setup) applyLogin(ctx context.Context, ask Asker, harness ng.Harness, fo
 	return "", nil
 }
 
-func (s Setup) pickProvider(ctx context.Context, ask Asker, harness ng.Harness) (string, error) {
+func pickProvider(ctx context.Context, ask LoginAsker, harness ng.Harness) (string, error) {
 	providers := harness.Providers()
 	i, err := ask.PickProvider(ctx, harness.Name(), providers)
 	switch {
@@ -428,7 +424,8 @@ func (s Setup) pickProvider(ctx context.Context, ask Asker, harness ng.Harness) 
 	return providers[i], nil
 }
 
-func (s Setup) login(ctx context.Context, ask ng.CodeAsker, harness ng.Harness, provider string) error {
+// login stores the credential harness's login hands back, so a login that fails leaves the stored one as it was.
+func login(ctx context.Context, keychain Keychain, ask ng.CodeAsker, harness ng.Harness, provider string) error {
 	credential, err := harness.Login(ctx, provider, ask)
 	if err != nil {
 		return err //nolint:wrapcheck // a harness's login already says it was logging in
@@ -436,7 +433,7 @@ func (s Setup) login(ctx context.Context, ask ng.CodeAsker, harness ng.Harness, 
 	if err := harness.CheckCredential(provider, credential); err != nil {
 		return fmt.Errorf("log in: %s handed back a malformed credential: %w", harness.Name(), err)
 	}
-	if err := s.Keychain.Set(ctx, ng.LoginAccount(harness.ID(), provider), credential); err != nil {
+	if err := keychain.Set(ctx, ng.LoginAccount(harness.ID(), provider), credential); err != nil {
 		return fmt.Errorf("log in: %w", err)
 	}
 	return nil

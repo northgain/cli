@@ -11,6 +11,7 @@ Usage:
 Available Commands:
   brain       Work with the brain, the cards every NorthGain repo shares
   completion  Generate the autocompletion script for the specified shell
+  harness     Manage the harnesses ng runs agents with
   help        Help about any command
   setup       Ready this Mac for ng
   version     Print the version of ng

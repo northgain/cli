@@ -1,0 +1,13 @@
+Manage the harnesses ng runs agents with
+
+Usage:
+  ng harness [flags]
+  ng harness [command]
+
+Available Commands:
+  login       Log in to a harness, or log in again
+
+Flags:
+  -h, --help   help for harness
+
+Use "ng harness [command] --help" for more information about a command.
