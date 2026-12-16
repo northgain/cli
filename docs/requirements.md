@@ -103,7 +103,7 @@ So the first requirement is about how setup feels, not what it checks.
   Decided 2026-12-16: Add a harness lists the harnesses not yet added, then Back, and is hidden when none are left. Adding one goes straight to its log in, which can be skipped.
   Decided 2026-12-16: the same actions are `ng harness` subcommands. `ng harness login <harness> [provider]` asks for the provider when the harness has more than one, and replaces a stored credential only after the new one is in hand.
   Decided 2026-12-16: `ng harness logout <harness> [provider]` asks which provider when it is left out and the harness has more than one, confirms, and takes `--yes` for an agent.
-  Decided 2026-12-16: `ng harness logout` has no `--json` in v1, only `--yes`. Like `gh auth logout` and `docker logout`, its only result is that the login is gone.
+  Decided 2026-12-16: `ng harness logout` has `--json` in v1, as every command an agent may call does. It carries the same facts as the text: each login removed and each already gone.
   Decided 2026-12-16: `ng harness logout` takes only an added harness, as `ng harness login` does. Any other name is misuse.
   Decided 2026-12-16: `ng harness logout --yes` with no provider named logs out of every provider of the harness, with or without a terminal, and asks nothing.
   Decided 2026-12-16: answering no to `ng harness logout`'s question prints "Nothing removed." and exits 0.
