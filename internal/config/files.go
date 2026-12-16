@@ -23,7 +23,7 @@ var defaultSettings []byte
 
 var errNoHome = errors.New("the home directory is not known, so ng has nowhere to keep its config")
 
-// settings is every key ng knows in the settings file. Any other key is refused.
+// settings is every key ng knows in the settings file.
 type settings struct {
 	Harness string `toml:"harness"`
 }
@@ -63,26 +63,26 @@ func (f Files) Find(ctx context.Context) (ng.ConfigFile, error) {
 		return found, fmt.Errorf("%s is not a file", found.Path)
 	}
 	found.Exists = true
-	if _, err := read(found.Path); err != nil {
+	if err := check(found.Path); err != nil {
 		return found, err
 	}
 	return found, nil
 }
 
-func read(path string) (settings, error) {
-	var read settings
-	meta, err := toml.DecodeFile(path, &read)
+func check(path string) error {
+	var known settings
+	meta, err := toml.DecodeFile(path, &known)
 	if err != nil {
-		return settings{}, fmt.Errorf("%s: %w", path, err)
+		return fmt.Errorf("%s: %w", path, err)
 	}
 	if unknown := meta.Undecoded(); len(unknown) > 0 {
 		names := make([]string, 0, len(unknown))
 		for _, key := range unknown {
 			names = append(names, key.String())
 		}
-		return settings{}, fmt.Errorf("%s: ng does not know the key %s", path, strings.Join(names, ", "))
+		return fmt.Errorf("%s: ng does not know the key %s", path, strings.Join(names, ", "))
 	}
-	return read, nil
+	return nil
 }
 
 // WriteDefault writes the settings file ng ships. It reports false, and changes nothing, when a file is already there.

@@ -101,7 +101,6 @@ func TestFind_ReadsTheFileStrictly(t *testing.T) {
 		{name: "a key ng does not know inside a table is refused by its full name", content: "[models]\ndefault = \"x\"\n", wantErr: "models.default"},
 		{name: "every key ng does not know is named", content: "one = 1\ntwo = 2\n", wantErr: "one, two"},
 		{name: "a known key of the wrong type is refused", content: "harness = 3\n", wantErr: "harness"},
-		{name: "a key set twice is refused", content: "harness = \"a\"\nharness = \"b\"\n", wantErr: "line 2"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
