@@ -99,6 +99,12 @@ So the first requirement is about how setup feels, not what it checks.
 - v1. Decided 2026-12-15: ng never installs anything on the Mac. Setup only looks for each program and reports what it found. A fix is a command printed for the user to run, and no code path runs an installer.
 - v1. Fixes that need no secret and no install are done by ng itself: write config, write the default prompts and templates, create the mirror, pull images, start services.
 - v1. The only secret ng asks for is the Claude token. Decided 2026-12-15 after a live probe: `claude setup-token` runs fine on a pseudo-terminal (it refuses only inside a Claude Code session, so ng clears `CLAUDECODE` from its environment), prints a sign-in URL, waits for the authorization code, then prints the token. ng drives it: it opens the URL in the browser, takes the code from the user, writes it to the pty, captures the token, stores it in the Keychain, and prints only "saved". Run by a person, the code is a plain prompt in the terminal. Run by a Claude, the code goes into a macOS dialog that ng opens, and the command returns at once; the token never passes through chat.
+- v1. Decided 2026-12-16 after a second probe, refining the line above for a person at a terminal: `claude setup-token` opens the browser itself, honouring `$BROWSER`, with a URL whose localhost callback finishes the sign-in with no code to paste.
+  After a few seconds it also prints a second URL and asks for a pasted code, as a fallback.
+  ng lets the harness open the browser, shows the fallback URL and a prompt for the code without echo, and takes whichever finishes first.
+  A wrong code shows the harness's own reason and asks again; Claude Code restarts its sign-in after a rejected code, so the fallback URL can change.
+  ng does not ask "Open the browser?" first.
+  This is the loopback flow of RFC 8252, which `gh auth login` and `gcloud auth login` also use.
 - v1. Decided 2026-12-15: the pseudo-terminal comes from the `creack/pty` module, pure Go with no cgo. It lands in its own pull request with its ADR. macOS's `script` tool and hand-written syscalls were considered and rejected.
 - v1. Any command that opens a dialog returns at once with "dialog open", and the next `ng setup` reports the result, so no caller needs a long timeout.
 - v1. No app definitions to copy and no TODOs to fill. No env file to hunt for: `.ng/apps/<name>/env.example` is in the repo and setup copies it once and says where.
