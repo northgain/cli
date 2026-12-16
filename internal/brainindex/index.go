@@ -28,14 +28,8 @@ SELECT
 	(SELECT application_id FROM pragma_application_id),
 	(SELECT user_version FROM pragma_user_version),
 	(SELECT count(*) FROM sqlite_schema)`
-)
 
-var (
-	errNotIndex   = errors.New("the file is not a brain index; the index is only a cache, so delete the file and ng builds it again")
-	errNewerIndex = errors.New("the file is a brain index written by a newer ng; the index is only a cache, so delete the file or upgrade ng")
-)
-
-const createTables = `
+	createTables = `
 CREATE VIRTUAL TABLE cards USING fts5(path UNINDEXED, title, body);
 CREATE TABLE built_from (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -43,6 +37,12 @@ CREATE TABLE built_from (
 );
 INSERT INTO built_from (id, commit_hash) VALUES (1, '');
 `
+)
+
+var (
+	errNotIndex   = errors.New("the file is not a brain index; the index is only a cache, so delete the file and ng builds it again")
+	errNewerIndex = errors.New("the file is a brain index written by a newer ng; the index is only a cache, so delete the file or upgrade ng")
+)
 
 // Index is an open index file. Close it when done.
 type Index struct {

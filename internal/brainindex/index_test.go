@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -25,6 +26,32 @@ func TestOpen_CreatesAnEmptyIndex(t *testing.T) {
 	}
 	if commit != "" {
 		t.Errorf("commit = %q, want none", commit)
+	}
+}
+
+func TestOpen_TwoAtOnceOnANewFileBothSucceed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "index.db")
+	const openers = 8
+	failures := make(chan error, openers)
+	var group sync.WaitGroup
+
+	for range openers {
+		group.Go(func() {
+			index, err := Open(t.Context(), path)
+			if err != nil {
+				failures <- err
+				return
+			}
+			failures <- index.Close()
+		})
+	}
+	group.Wait()
+	close(failures)
+
+	for err := range failures {
+		if err != nil {
+			t.Errorf("Open: %v", err)
+		}
 	}
 }
 
