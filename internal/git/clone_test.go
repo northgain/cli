@@ -234,6 +234,11 @@ func TestFastForward_ChangesNothingWhenItCannot(t *testing.T) {
 			t.Helper()
 			writeFile(t, filepath.Join(dir, ".git", "index.lock"), "")
 		}},
+		{name: "a locked index beside an unrelated edit is a failure, not local work", change: func(t *testing.T, dir string) {
+			t.Helper()
+			writeFile(t, filepath.Join(dir, "notes.txt"), "mine\n")
+			writeFile(t, filepath.Join(dir, ".git", "index.lock"), "")
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -254,13 +259,55 @@ func TestFastForward_ChangesNothingWhenItCannot(t *testing.T) {
 			if !tt.wantRefusal && (refusal != "" || err == nil) {
 				t.Errorf("refusal = %q, error = %v, want an error and no refusal", refusal, err)
 			}
-			if strings.Contains(refusal, "hint:") {
-				t.Errorf("refusal = %q, want git's reason and not its hint", refusal)
+			if strings.Contains(refusal, "hint:") || strings.Contains(refusal, "\n") {
+				t.Errorf("refusal = %q, want git's reason on one line and not its hint", refusal)
 			}
 			if got := head(t, dir); got != before {
 				t.Errorf("head = %q, want it left at %q", got, before)
 			}
 		})
+	}
+}
+
+func TestFastForward_EditInTheWayNamesTheFile(t *testing.T) {
+	r := newRemote(t)
+	git, dir := cloned(t, r)
+	writeFile(t, filepath.Join(dir, "README.md"), "mine\n")
+	r.commit(t, "README.md", "the brain, edited\n")
+	if err := git.Fetch(t.Context(), dir); err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+
+	refusal, err := git.FastForward(t.Context(), dir)
+
+	if err != nil || !strings.Contains(refusal, "README.md") {
+		t.Errorf("refusal = %q, error = %v, want a refusal that names README.md", refusal, err)
+	}
+}
+
+func TestFastForward_AnUntrackedFileInTheWayIsAnErrorThatNamesIt(t *testing.T) {
+	r := newRemote(t)
+	git, dir := cloned(t, r)
+	writeFile(t, filepath.Join(dir, "card.md"), "mine\n")
+	r.commit(t, "card.md", "a card\n")
+	if err := git.Fetch(t.Context(), dir); err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+
+	refusal, err := git.FastForward(t.Context(), dir)
+
+	if refusal != "" || err == nil || !strings.Contains(err.Error(), "card.md") {
+		t.Errorf("refusal = %q, error = %v, want no refusal and an error that names card.md", refusal, err)
+	}
+}
+
+func TestFastForward_CancelledWhileLookingForLocalWorkIsCancelled(t *testing.T) {
+	runner := &fakeRunner{errs: []error{&command.ExitError{Name: "git", Code: 1}, context.Canceled}}
+
+	_, err := New(runner).FastForward(t.Context(), "/srv/brain")
+
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("error = %v, want context.Canceled", err)
 	}
 }
 

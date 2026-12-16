@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 
 	"github.com/northgain/cli/internal/ng"
@@ -113,12 +112,16 @@ func localWorkInTheWay(dir, refusal string) ng.Diagnostic {
 
 // withoutCredentials drops the user and password a hand-made clone may carry in its address, so they are never printed.
 func withoutCredentials(address string) string {
-	parsed, err := url.Parse(address)
-	if err != nil || parsed.Host == "" || parsed.User == nil {
-		return address
+	for _, scheme := range []string{"http://", "https://"} {
+		if len(address) < len(scheme) || !strings.EqualFold(address[:len(scheme)], scheme) {
+			continue
+		}
+		host, path, _ := strings.Cut(address[len(scheme):], "/")
+		if at := strings.LastIndex(host, "@"); at >= 0 {
+			return address[:len(scheme)] + host[at+1:] + "/" + path
+		}
 	}
-	parsed.User = nil
-	return parsed.String()
+	return address
 }
 
 func shellWord(text string) string {

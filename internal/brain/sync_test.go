@@ -127,6 +127,7 @@ func TestSync_RefusesADirectoryThatIsNotACloneOfTheRepo(t *testing.T) {
 		{name: "a clone of another repo", origin: "https://example.test/other.git", wantDetail: "it is a clone of https://example.test/other.git"},
 		{name: "a clone whose address holds a password", origin: "https://dev:hunter2@example.test/other.git", wantDetail: "it is a clone of https://example.test/other.git"},
 		{name: "a clone whose address holds a token", origin: "https://ghp_abc123@example.test/other.git", wantDetail: "it is a clone of https://example.test/other.git"},
+		{name: "a clone whose address no URL parser accepts", origin: "https://dev:hunter2^@example.test/other.git", wantDetail: "it is a clone of https://example.test/other.git"},
 		{name: "a clone over ssh", origin: "git@example.test:team/other.git", wantDetail: "it is a clone of git@example.test:team/other.git"},
 		{name: "a directory that is no clone", origin: "", wantDetail: "it is not a git clone with an origin"},
 	}

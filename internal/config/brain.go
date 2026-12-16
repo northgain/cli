@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -95,6 +94,9 @@ func (b *Brain) check() error {
 		return fmt.Errorf("repo must be the address of a git repo, not %q", b.Repo)
 	case holdsCredentials(b.Repo):
 		return errors.New("repo must not hold a user name, password or token; git's credential helper supplies them")
+	// Git records a relative path as an absolute one, so the clone would never match its own setting again.
+	case !strings.Contains(b.Repo, ":") && !filepath.IsAbs(b.Repo):
+		return fmt.Errorf("repo must be a URL or an absolute path, not %q", b.Repo)
 	case b.FetchMinutes < 1:
 		return fmt.Errorf("fetch_minutes must be 1 or more, not %d", b.FetchMinutes)
 	case b.Fade.MinDays < 0:
@@ -106,12 +108,15 @@ func (b *Brain) check() error {
 }
 
 // An address is printed and passed to git as an argument, where any user of this Mac can read it.
+// It is read as text, because an address a URL parser refuses can still carry a password.
 func holdsCredentials(address string) bool {
-	parsed, err := url.Parse(address)
-	if err != nil {
-		return false
+	for _, scheme := range []string{"http://", "https://"} {
+		if rest, ok := strings.CutPrefix(strings.ToLower(address), scheme); ok {
+			host, _, _ := strings.Cut(rest, "/")
+			return strings.Contains(host, "@")
+		}
 	}
-	return (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.User != nil
+	return false
 }
 
 func (b *Brain) resolveDir(home string) error {

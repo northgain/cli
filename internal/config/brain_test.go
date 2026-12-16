@@ -43,6 +43,16 @@ func TestBrain(t *testing.T) {
 			},
 		},
 		{
+			name:     "a repo on this Mac is an absolute path",
+			settings: "[brain]\nrepo = \"/srv/git/brain.git\"\n",
+			want:     func(b *Brain) { b.Repo = "/srv/git/brain.git" },
+		},
+		{
+			name:     "a repo over ssh may name its user",
+			settings: "[brain]\nrepo = \"ssh://git@example.test/team/brain.git\"\n",
+			want:     func(b *Brain) { b.Repo = "ssh://git@example.test/team/brain.git" },
+		},
+		{
 			name:     "a dir under ~ is under the home directory",
 			settings: "[brain]\ndir = \"~/brains/shared\"\n",
 			want:     func(b *Brain) { b.Dir = "/home/dev/brains/shared" },
@@ -106,6 +116,8 @@ func TestBrain_RefusesSettingsItCannotUse(t *testing.T) {
 		{name: "a repo that reads as an option", settings: "[brain]\nrepo = \"--upload-pack=evil\"\n", home: home, want: []string{"repo"}},
 		{name: "a repo address that holds a password", settings: "[brain]\nrepo = \"https://dev:hunter2@example.test/brain.git\"\n", home: home, want: []string{"repo", "password"}},
 		{name: "a repo address that holds a token", settings: "[brain]\nrepo = \"https://ghp_abc123@example.test/brain.git\"\n", home: home, want: []string{"repo", "password"}},
+		{name: "a repo address with a password no URL parser accepts", settings: "[brain]\nrepo = \"https://dev:hunter2^@example.test/brain.git\"\n", home: home, want: []string{"repo", "password"}},
+		{name: "a relative repo path", settings: "[brain]\nrepo = \"../brain.git\"\n", home: home, want: []string{"repo", "../brain.git"}},
 		{name: "a relative dir", settings: "[brain]\ndir = \"brain\"\n", home: home, want: []string{"dir", "brain"}},
 		{name: "a dir under ~ when the home directory is not known", settings: "[brain]\n", home: "", want: []string{"dir", "home"}},
 		{name: "a key ng does not know", settings: "[brain]\nfetch_minuets = 5\n", home: home, want: []string{"line 2", "fetch_minuets"}},

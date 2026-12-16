@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/northgain/cli/internal/command"
@@ -115,21 +116,55 @@ func (c CLI) FastForward(ctx context.Context, dir string) (refusal string, err e
 	case !errors.As(err, &exit):
 		return "", failure("merge --ff-only", merged, err)
 	}
-	reason := merged.Complaint(exit)
-
-	_, err = c.runner.Run(ctx, "git", "-C", dir, "merge-base", "--is-ancestor", "HEAD", "@{upstream}")
-	var diverged *command.ExitError
+	// The files git names come after its first line, so the reason is all of what it wrote.
+	reason := strings.Join(strings.Fields(merged.Stderr), " ")
+	if reason == "" {
+		reason = exit.Error()
+	}
+	inTheWay, err := c.localWorkInTheWay(ctx, dir)
 	switch {
-	case errors.As(err, &diverged) && diverged.Code == 1:
-		return reason, nil
 	case err != nil:
-		return "", fmt.Errorf("git merge --ff-only: %s", reason)
+		return "", err
+	case inTheWay:
+		return reason, nil
 	}
-	status, err := c.runner.Run(ctx, "git", "-C", dir, "status", "--porcelain")
-	if err != nil || strings.TrimSpace(status.Stdout) == "" {
-		return "", fmt.Errorf("git merge --ff-only: %s", reason)
+	return "", fmt.Errorf("git merge --ff-only: %s", reason)
+}
+
+// localWorkInTheWay reports whether the clone has a commit upstream lacks, or an edit to a file upstream changed.
+func (c CLI) localWorkInTheWay(ctx context.Context, dir string) (bool, error) {
+	result, err := c.runner.Run(ctx, "git", "-C", dir, "merge-base", "--is-ancestor", "HEAD", "@{upstream}")
+	var exit *command.ExitError
+	switch {
+	case errors.As(err, &exit) && exit.Code == 1:
+		return true, nil
+	case err != nil:
+		return false, failure("merge-base", result, err)
 	}
-	return reason, nil
+	edited, err := c.changedFiles(ctx, dir, "HEAD")
+	if err != nil {
+		return false, err
+	}
+	incoming, err := c.changedFiles(ctx, dir, "HEAD", "@{upstream}")
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(edited, func(file string) bool { return slices.Contains(incoming, file) }), nil
+}
+
+func (c CLI) changedFiles(ctx context.Context, dir string, commits ...string) ([]string, error) {
+	args := append([]string{"-C", dir, "diff", "--name-only"}, commits...)
+	result, err := c.runner.Run(ctx, "git", args...)
+	if err != nil {
+		return nil, failure("diff", result, err)
+	}
+	var files []string
+	for line := range strings.Lines(result.Stdout) {
+		if file := strings.TrimRight(line, "\r\n"); file != "" {
+			files = append(files, file)
+		}
+	}
+	return files, nil
 }
 
 // Head returns the commit the clone at dir is on.
