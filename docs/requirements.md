@@ -116,6 +116,7 @@ So the first requirement is about how setup feels, not what it checks.
   Decided 2026-12-16: a harness `ng harness add` added stays added whatever the login after it does. Skipping the login exits 0, Ctrl-C exits 130, and a failed login exits 1. Each prints the add first, and the two with no login end by naming `ng harness login <harness>`.
   Decided 2026-12-16: `ng harness add`'s login offer always lists the harness's providers then Skip, even when it has one provider: Claude Code shows `1. anthropic  2. Skip`. `ng setup`'s own first login keeps no Skip.
   Decided 2026-12-16: `ng harness add` for a harness already added prints that it is, offers no login, and exits 0. When the harness has no login, a line names `ng harness login <harness>`.
+  Decided 2026-12-16: `ng harness add` with no `config.toml` fails with exit 1 and says to run `ng setup`. A broken file fails with its path and the parse error. Writing the file stays `ng setup`'s job.
   Decided 2026-12-16: `ng harness rm <harness>` takes an added harness, confirms, logs out of every provider it has, and takes it out of `config.toml`. `--yes` skips the question. In `ng setup`, picking a harness also offers Remove.
   Decided 2026-12-16: the words are login and logout, never sign-in, in commands, flags and everything ng prints.
   Leaning 2026-12-16, not decided: an agent start asks which harness, with the last one used as the default. Settled when the TUI is grilled.
