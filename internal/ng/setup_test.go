@@ -210,6 +210,18 @@ func TestPlanSetup(t *testing.T) {
 			wantActions: []SetupAction{AddHarness, Login},
 		},
 		{
+			name: "a harness logged in but not added says why, with no fix",
+			change: func(s *SetupSnapshot) {
+				s.Config.Harnesses = nil
+				s.Harnesses[0].NotAdded = "add a harness: config.toml: read-only"
+			},
+			wantOpen: []Check{{Name: "Fake", Group: "Harnesses", State: CheckMissing, LoggedIn: []string{"acme"}, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonUnusable,
+				Summary: "Fake is logged in but could not be added", Detail: "add a harness: config.toml: read-only",
+			}}},
+			wantActions: []SetupAction{AddHarness, Login},
+		},
+		{
 			name: "a login that failed over a malformed one is still broken",
 			change: func(s *SetupSnapshot) {
 				s.Harnesses[0].Logins[0].Credential, s.Harnesses[0].Failed = CredentialMalformed, "log in: fake exited with status 1"

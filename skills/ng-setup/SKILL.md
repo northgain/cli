@@ -42,6 +42,7 @@ On a terminal, the harness step goes like this:
 4. A few seconds later ng also shows a link and asks for a code without showing what is typed, for when the browser did not open. A pasted code finishes it too.
 5. A code the harness refuses shows the harness's reason and asks again.
 6. ng stores the login in the Keychain, then, for a harness picked in this run, adds it to `harnesses` in `config.toml`, and prints "Saved the login in the Keychain."
+   When `config.toml` cannot take the harness, the login stays in the Keychain, the harness's check says it is logged in but could not be added, and the next `ng setup` adds it without a new login.
 
 Ctrl-C at any question stops setup with exit 130 and changes nothing, so the next `ng setup` asks again.
 

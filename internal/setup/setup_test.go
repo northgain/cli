@@ -358,7 +358,7 @@ func TestSetup_AsksForAHarnessLogsInAndKeepsBoth(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 	open(t, result)
-	if want := []ng.SetupAction{ng.WriteDefaultConfig, ng.AddHarness, ng.Login}; !slices.Equal(result.Applied, want) {
+	if want := []ng.SetupAction{ng.WriteDefaultConfig, ng.Login, ng.AddHarness}; !slices.Equal(result.Applied, want) {
 		t.Errorf("applied %v, want %v", result.Applied, want)
 	}
 	if !slices.Equal(config.harnesses, []string{"two"}) || keychain.stored["two.acme"] != "tok-abc" {
@@ -494,7 +494,6 @@ func TestSetup_LoginThatFailsIsAnOpenCheckThatSaysWhy(t *testing.T) {
 		keychain   fakeKeychain
 		config     fakeConfig
 		wantDetail string
-		wantStored bool
 	}{
 		{
 			name:       "the harness's login fails",
@@ -511,13 +510,6 @@ func TestSetup_LoginThatFailsIsAnOpenCheckThatSaysWhy(t *testing.T) {
 			harness:    fakeHarness{id: "one"},
 			keychain:   fakeKeychain{setErr: errors.New("keychain: store one.acme: locked")},
 			wantDetail: "log in: keychain: store one.acme: locked",
-		},
-		{
-			name:       "the config cannot add it",
-			harness:    fakeHarness{id: "one"},
-			config:     fakeConfig{addErr: errors.New("config.toml: read-only")},
-			wantDetail: "add a harness: config.toml: read-only",
-			wantStored: true,
 		},
 	}
 	for _, tt := range tests {
@@ -537,10 +529,43 @@ func TestSetup_LoginThatFailsIsAnOpenCheckThatSaysWhy(t *testing.T) {
 			if got := left[0].Diagnostic; got.Summary != "Harness one login failed" || got.Detail != tt.wantDetail {
 				t.Errorf("diagnostic = %+v, want the summary %q and the detail %q", got, "Harness one login failed", tt.wantDetail)
 			}
-			if _, stored := tt.keychain.stored["one.acme"]; stored != tt.wantStored || config.harnesses != nil || len(result.Applied) != 0 {
+			if _, stored := tt.keychain.stored["one.acme"]; stored || config.harnesses != nil || len(result.Applied) != 0 {
 				t.Errorf("Keychain holds %v, config adds %v, applied %v, want the harness still not added", tt.keychain.stored, config.harnesses, result.Applied)
 			}
 		})
+	}
+}
+
+func TestSetup_HarnessTheConfigCannotTakeKeepsItsLoginForTheNextRun(t *testing.T) {
+	config := &fakeConfig{exists: true, addErr: errors.New("config.toml: read-only")}
+	setup := readyMac(config)
+	keychain := &fakeKeychain{}
+	setup.Keychain = keychain
+	harness := &fakeHarness{id: "one"}
+	setup.Harnesses = []ng.Harness{harness}
+
+	result, err := setup.Run(t.Context(), Input{Ask: &fakeAsker{code: "abc"}})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	left := open(t, result, "Harness one missing")
+	if got := left[0].Diagnostic; got.Summary != "Harness one is logged in but could not be added" || got.Detail != "add a harness: config.toml: read-only" || got.Fix != "" {
+		t.Errorf("diagnostic = %+v, want it to say the login is kept and why the harness was not added", got)
+	}
+	if want := []ng.SetupAction{ng.Login}; !slices.Equal(result.Applied, want) || keychain.stored["one.acme"] != "tok-abc" {
+		t.Errorf("applied %v and the Keychain holds %v, want the login stored and claimed", result.Applied, keychain.stored)
+	}
+
+	config.addErr = nil
+	result, err = setup.Run(t.Context(), Input{Ask: &fakeAsker{code: "abc"}})
+
+	if err != nil {
+		t.Fatalf("second Run: %v", err)
+	}
+	open(t, result)
+	if want := []ng.SetupAction{ng.AddHarness}; !slices.Equal(result.Applied, want) || len(harness.loggedIn) != 1 {
+		t.Errorf("second run applied %v and logged in %d times in all, want only the harness added", result.Applied, len(harness.loggedIn))
 	}
 }
 

@@ -65,6 +65,8 @@ type HarnessFound struct {
 	Logins []LoginFound
 	// Failed says why this run's login did not end with a stored credential.
 	Failed string
+	// NotAdded says why this run could not add the harness to the config file, after its login was stored.
+	NotAdded string
 }
 
 // SetupSnapshot is what setup found on this Mac.
@@ -321,6 +323,15 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 		}
 	}
 	switch {
+	// No fix is offered: the detail names the line to add by hand, and running setup again would fail the same way.
+	case found.NotAdded != "":
+		check.State = CheckMissing
+		diagnostic = Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonUnusable,
+			Summary:  found.Name + " is logged in but could not be added",
+			Detail:   found.NotAdded,
+		}
 	case found.Failed != "":
 		check.State = CheckMissing
 		if malformed != nil {
