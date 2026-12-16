@@ -41,11 +41,14 @@ func newHarnessLoginCommand(login setup.Login, color bool, terminal *os.File) *c
 			case err != nil:
 				return fmt.Errorf("harness login: %w", err)
 			}
-			saved := fmt.Sprintf("\nSaved the %s %s login in the Keychain.\n", result.Harness, result.Provider)
-			if _, err := io.WriteString(cmd.OutOrStdout(), saved); err != nil {
+			if _, err := io.WriteString(cmd.OutOrStdout(), "\n"+savedLogin(result.Harness, result.Provider)); err != nil {
 				return fmt.Errorf("print harness login: %w", err)
 			}
 			return nil
 		},
 	}
+}
+
+func savedLogin(harness, provider string) string {
+	return fmt.Sprintf("Saved the %s %s login in the Keychain.\n", harness, provider)
 }
