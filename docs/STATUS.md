@@ -38,17 +38,17 @@ Updated 2026-12-16. First code is on `main`: the linter and CI, Cobra, and the b
    Decided 2026-12-16: the sign-in takes the browser callback or a pasted code, whichever finishes first (`requirements.md`).
    Grilled 2026-12-16: several harnesses, one login per provider, `ng harness` commands, and a "What next?" menu in `ng setup`. OpenCode promoted to `v1`. #51 closed, replaced by slices #52 to #59.
    #52 merged as pull request #60.
-   #53 `ng harness login` is pull request #61, QA passed 2026-12-16. Merge it if it is still open.
+   #53 `ng harness login` merged as pull request #61.
    It also fixed ng counting `/dev/null` as a terminal, which made `ng setup < /dev/null` start a login.
-   #54 `ng harness logout` is pull request #62, QA passed 2026-12-16. Merge it if it is still open.
-   #55 `ng harness add` is pull request #63, QA passed 2026-12-16. Merge it if it is still open.
-   #56 `ng harness ls` (`v2`, built early) is pull request #64, QA passed 2026-12-16. Merge it if it is still open.
+   #54 `ng harness logout` merged as pull request #62.
+   #55 `ng harness add` merged as pull request #63.
+   #56 `ng harness ls` (`v2`, built early) merged as pull request #64.
    It also made `ng setup` ask a Keychain that gave no answer only once per look.
-   Next: #59, then #58.
+   Next: #59, then #58, then #57. #57 is fully specced and also pulls out the shared command and config-writing pieces; #58's menu is a general list of choices.
    #13, the macOS dialog for a Claude driving the login (`v1`), is still open. With no terminal, `ng setup` asks nothing and exits 2 today.
    Known and left on Nick's call: a paste holding a line end at the code prompt stops setup instead of asking again. One QA run of step 9 hung after a made-up code and was never reproduced; the rerun passed.
    #40 (`v2`) is the Linux follow-up from the review of #11.
-   #65 (`v1`) is pull request #67, QA passed 2026-12-16. Merge it if it is still open. An entry that is there never passes for no login, a picked harness is never added without a checked login, one good login makes a harness ready everywhere, and `ng harness add` uses setup's one login check.
+   #65 (`v1`) merged as pull request #67. An entry that is there never passes for no login, a picked harness is never added without a checked login, one good login makes a harness ready everywhere, and `ng harness add` uses setup's one login check.
    #66 (`v1`): why a locked Keychain once read as a missing login is still unknown. A throwaway locked keychain did not reproduce it. Any experiment needs Nick's explicit OK.
    Never lock the Keychain in a QA step: in #56's QA it locked Nick out.
 2. Grill what is left: the exact command tree, the `~/.config/ng` file layout, how `ng deploy` authenticates to the RackNerd box, what the review kind does in v1, launchd details for `ng run`.
