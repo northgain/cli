@@ -14,6 +14,8 @@ Every line is `v1` or `v2`.
 - v1. A ticket is a GitHub issue number. Branches are `<number>-<slug>`, GitHub's own default, created with `gh issue develop` so the branch is linked on the issue's Development panel. The pattern is `branch` in `config.toml`. Container, role and volume names derive from the number and the app: `ng-42-api`, role `ng_42_api`.
 - v1. Settings in `~/.config/ng/config.toml`, strict, never rewritten by ng except keys ng owns, comments preserved.
 - v1. Secrets in the macOS Keychain only. Decided 2026-12-15: ng's own secrets are one per harness, each in its own Keychain entry keyed by the harness. v1 has one harness, so one secret: the Claude token. GitHub comes from `gh auth`.
+  Changed 2026-12-16: a harness has zero or more credentials, one per model provider, each in its own Keychain entry keyed by harness and provider.
+  OpenCode signs in once per provider, so one secret per harness does not hold. Claude Code has exactly one.
 - v1. Decided 2026-12-15: ng reaches the Keychain through its own adapter in `internal/keychain`, which runs `/usr/bin/security -i` through `command.Runner` with the secret on stdin. No module and no cgo. A value too large for one entry fails with a clear error; there is no chunking. The adapter is the only code that knows how the Keychain is reached, behind a get, set and delete interface its users declare, so moving to `go-keyring` later replaces one package.
 - v1. Decided 2026-12-15: an agent container holds the user's own `gh auth` token, as pf did, passed by env name and never argv. No fine-grained token and no second secret. The exposure is accepted on purpose: an agent can act as the user on GitHub.
 
@@ -36,6 +38,7 @@ Every line is `v1` or `v2`.
 ## Harness and model
 
 - v1. Decided 2026-12-15: Claude Code is the only harness in v1, behind a `Harness` interface so another can be added without touching the rest. The interface covers install (Dockerfile fragment and version pin), auth (which secret and how setup gets it), configure (MCP servers, system prompt, permissions, model, effort written to the tool's own files), command (argv for first start and resume), and status (how the tool reports working, blocked, done, declared as a capability since harnesses differ).
+- v1. Decided 2026-12-16: the auth part of the `Harness` interface returns a list of credentials, one per provider, built now while Claude Code returns a list of one, so a second harness does not reshape the interface, the commands or the stored data.
 - v1. Nothing outside `internal/harness/claudecode` may name Claude Code, its files or its flags. CI greps for it.
 - v1. The monorepo keeps agent instructions in `AGENTS.md`, which `CLAUDE.md` imports, so a future harness reads the same rules.
 - v2. OpenCode as the second harness, because it is multi-provider and covers OpenAI and xAI models in one implementation.
