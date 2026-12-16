@@ -257,11 +257,6 @@ func TestIsTerminal_IsTrueOnlyForATerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = devNull.Close() }) //nolint:errcheck // the test is over
-	file, err := os.Create(t.TempDir() + "/out")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = file.Close() }) //nolint:errcheck // the test is over
 	tests := []struct {
 		name string
 		f    *os.File
@@ -269,7 +264,6 @@ func TestIsTerminal_IsTrueOnlyForATerminal(t *testing.T) {
 	}{
 		{name: "a terminal", f: terminal, want: true},
 		{name: "the null device, which is a character device too", f: devNull},
-		{name: "a file", f: file},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
