@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -59,6 +60,15 @@ func (a *terminalAsker) pick(ctx context.Context, question string, options []str
 			return 0, err //nolint:wrapcheck // the use case says what was being asked
 		}
 	}
+}
+
+// OfferLogin lists Skip after the providers, so a harness with one provider is offered the same way as one with several.
+func (a *terminalAsker) OfferLogin(ctx context.Context, harness string, providers []string) (int, bool, error) {
+	i, err := a.pick(ctx, "Added "+harness+". Log in now?", append(slices.Clone(providers), "Skip"))
+	if err != nil || i == len(providers) {
+		return 0, false, err
+	}
+	return i, true, nil
 }
 
 type logoutAsker struct {

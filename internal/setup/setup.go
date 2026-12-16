@@ -429,7 +429,12 @@ func pickProvider(ctx context.Context, ask providerPicker, harness ng.Harness) (
 }
 
 // login stores the credential harness's login hands back, so a login that fails leaves the stored one as it was.
-func login(ctx context.Context, keychain Keychain, ask ng.CodeAsker, harness ng.Harness, provider string) error {
+// credentialStore is the one part of the Keychain a login writes to.
+type credentialStore interface {
+	Set(ctx context.Context, account string, secret ng.Secret) error
+}
+
+func login(ctx context.Context, keychain credentialStore, ask ng.CodeAsker, harness ng.Harness, provider string) error {
 	credential, err := harness.Login(ctx, provider, ask)
 	if err != nil {
 		return err //nolint:wrapcheck // a harness's login already says it was logging in

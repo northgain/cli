@@ -5,6 +5,7 @@ Usage:
   ng harness [command]
 
 Available Commands:
+  add         Add a harness, then offer to log in to it
   login       Log in to a harness, or log in again
   logout      Remove a harness's login from the Keychain
 
