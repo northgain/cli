@@ -78,8 +78,8 @@ func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 		return result, err
 	}
 	result.LoggedIn = ng.LoggedIn(found)
-	if problem, unchecked := ng.Unchecked(found); unchecked {
-		return result, fmt.Errorf("look for a login: %s", problem)
+	if unknown := ng.Unchecked(found); unknown != nil {
+		return result, fmt.Errorf("look for a login: %s", unknown.Problem)
 	}
 	result.LoginChecked = true
 	if !result.Added || in.Ask == nil {

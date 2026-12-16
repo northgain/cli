@@ -67,6 +67,8 @@ type HarnessFound struct {
 	Failed string
 	// NotAdded says why this run could not add the harness to the config file, after its login was stored.
 	NotAdded string
+	// NotChecked says why this run did not add a harness it picked: it could not check the harness's login.
+	NotChecked string
 }
 
 // Supported reports whether ng has a harness by this ID.
@@ -183,8 +185,7 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 // NeedsLogin reports whether setup logs in to found: no provider has a good login, and none could not be read.
 // A login ng could not read may be stored, so a locked Keychain never starts a login.
 func NeedsLogin(found HarnessFound) bool {
-	_, unchecked := Unchecked(found)
-	return found.Supported() && !LoggedIn(found) && !unchecked
+	return found.Supported() && !LoggedIn(found) && Unchecked(found) == nil
 }
 
 // LoggedIn reports whether found has a well-formed login stored to at least one provider, which is all a harness needs to be ready.
@@ -192,14 +193,13 @@ func LoggedIn(found HarnessFound) bool {
 	return firstLogin(found, CredentialStored) != nil
 }
 
-// Unchecked reports why ng cannot tell whether found is logged in: no good login is stored, and one could not be read.
-// It reports false when ng can tell.
-func Unchecked(found HarnessFound) (problem string, unchecked bool) {
-	unknown := firstLogin(found, CredentialUnknown)
-	if LoggedIn(found) || unknown == nil {
-		return "", false
+// Unchecked returns the login that keeps ng from telling whether found is logged in: no good login is stored, and this one could not be read.
+// It returns nil when ng can tell.
+func Unchecked(found HarnessFound) *LoginFound {
+	if LoggedIn(found) {
+		return nil
 	}
-	return unknown.Problem, true
+	return firstLogin(found, CredentialUnknown)
 }
 
 func firstLogin(found HarnessFound, state CredentialState) *LoginFound {
@@ -345,15 +345,15 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 			check.LoggedIn = append(check.LoggedIn, login.Provider)
 		}
 	}
-	unknown, malformed := firstLogin(found, CredentialUnknown), firstLogin(found, CredentialMalformed)
+	unknown, malformed := Unchecked(found), firstLogin(found, CredentialMalformed)
 	switch {
-	case found.NotAdded != "" && !LoggedIn(found):
+	case found.NotChecked != "":
 		check.State = CheckBroken
 		diagnostic = Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonCheckFailed,
 			Summary:  found.Name + " was not added, because ng could not check its login",
-			Detail:   found.NotAdded,
+			Detail:   found.NotChecked,
 		}
 	// No fix is offered: the detail names the line to add by hand, and running setup again would fail the same way.
 	case found.NotAdded != "":
@@ -370,7 +370,7 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 			check.State = CheckBroken
 		}
 		diagnostic.Summary, diagnostic.Detail = found.Name+" login failed", found.Failed
-	case len(check.LoggedIn) > 0:
+	case LoggedIn(found):
 		check.State = CheckOK
 		return check
 	case unknown != nil:
