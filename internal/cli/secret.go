@@ -63,7 +63,8 @@ func readKeys(ctx context.Context, in io.Reader) (string, error) {
 	defer close(stop)
 	// A read from a terminal cannot be interrupted, so after a cancel this goroutine ends with ng.
 	go func() {
-		buffer := make([]byte, 256)
+		// A terminal hands over a paste in one write, so a read this size takes it whole and an unmarked paste is caught.
+		buffer := make([]byte, 4096)
 		for {
 			select {
 			case <-want:
