@@ -42,10 +42,15 @@ Updated 2026-12-16. First code is on `main`: the linter and CI, Cobra, and the b
    It also fixed ng counting `/dev/null` as a terminal, which made `ng setup < /dev/null` start a login.
    #54 `ng harness logout` is pull request #62, QA passed 2026-12-16. Merge it if it is still open.
    #55 `ng harness add` is pull request #63, QA passed 2026-12-16. Merge it if it is still open.
+   #56 `ng harness ls` (`v2`, built early) is pull request #64, QA passed 2026-12-16. Merge it if it is still open.
+   It also made `ng setup` ask a Keychain that gave no answer only once per look.
    Next: #59, then #58.
    #13, the macOS dialog for a Claude driving the login (`v1`), is still open. With no terminal, `ng setup` asks nothing and exits 2 today.
    Known and left on Nick's call: a paste holding a line end at the code prompt stops setup instead of asking again. One QA run of step 9 hung after a made-up code and was never reproduced; the rerun passed.
    #40 (`v2`) is the Linux follow-up from the review of #11.
+   Found in #56's QA, no ticket yet: with the Keychain locked, `ng setup` showed Claude Code's stored login as `missing` and started a new login, where it should say it could not check. The likely cause is `security` answering a locked Keychain with the same "not found" status 44 that `internal/keychain` reads as no login.
+   Found in #56's review, no ticket yet: `ng setup` adds a harness picked while its login reads `unknown`, without a checked login. And `Add.loggedIn` in `internal/setup/add.go` is a second login check with no Keychain timeout.
+   Never lock the Keychain in a QA step: in #56's QA it locked Nick out.
 2. Grill what is left: the exact command tree, the `~/.config/ng` file layout, how `ng deploy` authenticates to the RackNerd box, what the review kind does in v1, launchd details for `ng run`.
 3. Write the next ADRs into `docs/adr/`: runner owns Docker, harness seam, tracker seam, desired state, config as files.
 4. Shape the epic #3 into ordered feature sub-issues on this repo. The shape-epic skill writes to Linear, so shape in a plain session and create issues with `gh`.
