@@ -53,8 +53,9 @@ func layers() []layer {
 // moduleOwners names the one package whose code may import each module. Tests are free to use it.
 func moduleOwners() map[string]string {
 	return map[string]string{
-		"github.com/creack/pty": "internal/command",
-		"golang.org/x/term":     "internal/cli",
+		"github.com/BurntSushi/toml": "internal/config",
+		"github.com/creack/pty":      "internal/command",
+		"golang.org/x/term":          "internal/cli",
 	}
 }
 
