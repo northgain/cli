@@ -3,6 +3,7 @@ package brain
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -14,27 +15,34 @@ const (
 	dir  = "/home/dev/.local/share/ng/brain"
 )
 
-// fakeGit is a remote and at most one clone of it.
 type fakeGit struct {
-	// origin is where the clone at dir came from; occupied with no origin is a directory that is no clone.
+	// occupied with no origin is a directory that is no clone.
 	origin   string
 	occupied bool
 	head     string
 	remote   string
-	// refusal is why the clone cannot be fast-forwarded.
-	refusal error
-	failing error
+	refusal  string
+	// failing is the one step that fails, with failure.
+	failing string
+	failure error
 	calls   []string
 }
 
+func (f *fakeGit) fail(step string) error {
+	if f.failing == step {
+		return f.failure
+	}
+	return nil
+}
+
 func (f *fakeGit) Origin(context.Context, string) (string, bool, error) {
-	return f.origin, f.occupied, nil
+	return f.origin, f.occupied, f.fail("origin")
 }
 
 func (f *fakeGit) Clone(_ context.Context, repo, _ string) error {
 	f.calls = append(f.calls, "clone")
-	if f.failing != nil {
-		return f.failing
+	if err := f.fail("clone"); err != nil {
+		return err
 	}
 	f.origin, f.occupied, f.head = repo, true, f.remote
 	return nil
@@ -42,20 +50,20 @@ func (f *fakeGit) Clone(_ context.Context, repo, _ string) error {
 
 func (f *fakeGit) Fetch(context.Context, string) error {
 	f.calls = append(f.calls, "fetch")
-	return f.failing
+	return f.fail("fetch")
 }
 
-func (f *fakeGit) FastForward(context.Context, string) error {
+func (f *fakeGit) FastForward(context.Context, string) (string, error) {
 	f.calls = append(f.calls, "fast-forward")
-	if f.refusal != nil {
-		return f.refusal
+	if err := f.fail("fast-forward"); err != nil || f.refusal != "" {
+		return f.refusal, err
 	}
 	f.head = f.remote
-	return nil
+	return "", nil
 }
 
 func (f *fakeGit) Head(context.Context, string) (string, error) {
-	return f.head, nil
+	return f.head, f.fail("head")
 }
 
 func TestSync_ClonesWhenTheDirectoryIsMissing(t *testing.T) {
@@ -66,7 +74,7 @@ func TestSync_ClonesWhenTheDirectoryIsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if want := (SyncResult{Repo: repo, Dir: dir, Cloned: true, After: "aaa111"}); !equal(got, want) {
+	if want := (SyncResult{Repo: repo, Dir: dir, Cloned: true, After: "aaa111"}); !reflect.DeepEqual(got, want) {
 		t.Errorf("result = %+v, want %+v", got, want)
 	}
 	if want := []string{"clone"}; !slices.Equal(git.calls, want) {
@@ -82,7 +90,7 @@ func TestSync_FetchesAndFastForwardsAClone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if want := (SyncResult{Repo: repo, Dir: dir, Before: "aaa111", After: "bbb222"}); !equal(got, want) {
+	if want := (SyncResult{Repo: repo, Dir: dir, Before: "aaa111", After: "bbb222"}); !reflect.DeepEqual(got, want) {
 		t.Errorf("result = %+v, want %+v", got, want)
 	}
 	if want := []string{"fetch", "fast-forward"}; !slices.Equal(git.calls, want) {
@@ -102,7 +110,7 @@ func TestSync_SecondRunChangesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second Run: %v", err)
 	}
-	if want := (SyncResult{Repo: repo, Dir: dir, Before: "aaa111", After: "aaa111"}); !equal(got, want) {
+	if want := (SyncResult{Repo: repo, Dir: dir, Before: "aaa111", After: "aaa111"}); !reflect.DeepEqual(got, want) {
 		t.Errorf("result = %+v, want %+v", got, want)
 	}
 	if want := []string{"clone", "fetch", "fast-forward"}; !slices.Equal(git.calls, want) {
@@ -117,6 +125,9 @@ func TestSync_RefusesADirectoryThatIsNotACloneOfTheRepo(t *testing.T) {
 		wantDetail string
 	}{
 		{name: "a clone of another repo", origin: "https://example.test/other.git", wantDetail: "it is a clone of https://example.test/other.git"},
+		{name: "a clone whose address holds a password", origin: "https://dev:hunter2@example.test/other.git", wantDetail: "it is a clone of https://example.test/other.git"},
+		{name: "a clone whose address holds a token", origin: "https://ghp_abc123@example.test/other.git", wantDetail: "it is a clone of https://example.test/other.git"},
+		{name: "a clone over ssh", origin: "git@example.test:team/other.git", wantDetail: "it is a clone of git@example.test:team/other.git"},
 		{name: "a directory that is no clone", origin: "", wantDetail: "it is not a git clone with an origin"},
 	}
 	for _, tt := range tests {
@@ -134,7 +145,7 @@ func TestSync_RefusesADirectoryThatIsNotACloneOfTheRepo(t *testing.T) {
 				Summary:  dir + " is not a clone of " + repo,
 				Detail:   tt.wantDetail,
 			}}}
-			if !equal(got, want) {
+			if !reflect.DeepEqual(got, want) {
 				t.Errorf("result = %+v, want %+v", got, want)
 			}
 			if len(git.calls) != 0 {
@@ -144,54 +155,68 @@ func TestSync_RefusesADirectoryThatIsNotACloneOfTheRepo(t *testing.T) {
 	}
 }
 
-func TestSync_ACloneThatCannotFastForwardNamesTheDirectoryAndTheFix(t *testing.T) {
-	git := &fakeGit{origin: repo, occupied: true, head: "aaa111", remote: "bbb222", refusal: errors.New("git merge: Not possible to fast-forward")}
-
-	got, err := Sync{Git: git}.Run(t.Context(), SyncInput{Repo: repo, Dir: dir})
-
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	want := SyncResult{Repo: repo, Dir: dir, Before: "aaa111", After: "aaa111", Diagnostics: []ng.Diagnostic{{
-		Severity: ng.SeverityError,
-		Reason:   ng.ReasonUnusable,
-		Summary:  dir + " has local changes and cannot be fast-forwarded",
-		Detail:   "git merge: Not possible to fast-forward",
-		Fix:      "git -C " + dir + " pull --rebase --autostash",
-	}}}
-	if !equal(got, want) {
-		t.Errorf("result = %+v, want %+v", got, want)
-	}
-}
-
-func TestSync_ReturnsAFailureItCannotExplain(t *testing.T) {
+func TestSync_LocalWorkInTheWayNamesTheDirectoryAndTheFix(t *testing.T) {
 	tests := []struct {
-		name string
-		git  *fakeGit
+		name    string
+		dir     string
+		wantFix string
 	}{
-		{name: "a clone that fails", git: &fakeGit{failing: errors.New("git clone: repository not found")}},
-		{name: "a fetch that fails", git: &fakeGit{origin: repo, occupied: true, failing: errors.New("git fetch: could not resolve host")}},
+		{name: "a plain directory", dir: dir, wantFix: "git -C " + dir + " pull --rebase --autostash"},
+		{name: "a directory with a space is quoted", dir: "/home/dev/My Files/brain", wantFix: "git -C '/home/dev/My Files/brain' pull --rebase --autostash"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Sync{Git: tt.git}.Run(t.Context(), SyncInput{Repo: repo, Dir: dir})
+			git := &fakeGit{origin: repo, occupied: true, head: "aaa111", remote: "bbb222", refusal: "fatal: Not possible to fast-forward, aborting."}
 
-			if !errors.Is(err, tt.git.failing) {
-				t.Errorf("error = %v, want it to wrap %v", err, tt.git.failing)
+			got, err := Sync{Git: git}.Run(t.Context(), SyncInput{Repo: repo, Dir: tt.dir})
+
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			want := SyncResult{Repo: repo, Dir: tt.dir, Before: "aaa111", After: "aaa111", Diagnostics: []ng.Diagnostic{{
+				Severity: ng.SeverityError,
+				Reason:   ng.ReasonUnusable,
+				Summary:  tt.dir + " has local changes and cannot be fast-forwarded",
+				Detail:   "fatal: Not possible to fast-forward, aborting.",
+				Fix:      tt.wantFix,
+			}}}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("result = %+v, want %+v", got, want)
 			}
 		})
 	}
 }
 
-func TestSync_ACancelledFastForwardIsAnErrorNotADiagnostic(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	git := &fakeGit{origin: repo, occupied: true, refusal: context.Canceled}
+func TestSync_ReturnsAFailureItCannotExplain(t *testing.T) {
+	failure := errors.New("git: could not resolve host")
+	tests := []struct {
+		name     string
+		occupied bool
+		failing  string
+	}{
+		{name: "looking at the directory fails", failing: "origin"},
+		{name: "the clone fails", failing: "clone"},
+		{name: "reading the commit after a clone fails", failing: "head"},
+		{name: "reading the commit of a clone that is there fails", occupied: true, failing: "head"},
+		{name: "the fetch fails", occupied: true, failing: "fetch"},
+		{name: "the fast-forward fails for a reason that is not local work", occupied: true, failing: "fast-forward"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			git := &fakeGit{occupied: tt.occupied, failing: tt.failing, failure: failure}
+			if tt.occupied {
+				git.origin = repo
+			}
 
-	_, err := Sync{Git: git}.Run(ctx, SyncInput{Repo: repo, Dir: dir})
+			got, err := Sync{Git: git}.Run(t.Context(), SyncInput{Repo: repo, Dir: dir})
 
-	if !errors.Is(err, context.Canceled) {
-		t.Errorf("error = %v, want context.Canceled", err)
+			if !errors.Is(err, failure) {
+				t.Errorf("error = %v, want it to wrap %v", err, failure)
+			}
+			if len(got.Diagnostics) != 0 {
+				t.Errorf("diagnostics = %+v, want none for a failure with no known fix", got.Diagnostics)
+			}
+		})
 	}
 }
 
@@ -206,9 +231,4 @@ func TestSync_WithNoRepoOrDirectoryAsksGitForNothing(t *testing.T) {
 	if len(git.calls) != 0 {
 		t.Errorf("git was asked to %q, want nothing", git.calls)
 	}
-}
-
-func equal(a, b SyncResult) bool {
-	return a.Repo == b.Repo && a.Dir == b.Dir && a.Cloned == b.Cloned && a.Before == b.Before && a.After == b.After &&
-		slices.Equal(a.Diagnostics, b.Diagnostics)
 }

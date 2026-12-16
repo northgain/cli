@@ -16,13 +16,12 @@ const (
 	nextCommit  = "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 )
 
-// fakeBrainGit is a remote at one commit and at most one clone.
 type fakeBrainGit struct {
 	origin   string
 	occupied bool
 	head     string
 	remote   string
-	refusal  error
+	refusal  string
 	asked    bool
 }
 
@@ -40,12 +39,12 @@ func (f *fakeBrainGit) Fetch(context.Context, string) error {
 	return nil
 }
 
-func (f *fakeBrainGit) FastForward(context.Context, string) error {
-	if f.refusal != nil {
-		return f.refusal
+func (f *fakeBrainGit) FastForward(context.Context, string) (string, error) {
+	if f.refusal != "" {
+		return f.refusal, nil
 	}
 	f.head = f.remote
-	return nil
+	return "", nil
 }
 
 func (f *fakeBrainGit) Head(context.Context, string) (string, error) {
@@ -60,7 +59,7 @@ func TestRun_BrainSync(t *testing.T) {
 		return &fakeBrainGit{origin: brainRepo, occupied: true, head: firstCommit, remote: nextCommit}
 	}
 	diverged := behind()
-	diverged.refusal = errors.New("git merge --ff-only: fatal: Not possible to fast-forward, aborting")
+	diverged.refusal = "fatal: Not possible to fast-forward, aborting."
 	tests := []struct {
 		name      string
 		args      []string

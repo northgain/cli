@@ -2,6 +2,8 @@ package git
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,7 +13,6 @@ import (
 	"github.com/northgain/cli/internal/command"
 )
 
-// remote is a bare repo in a temp directory, and the checkout its commits are made in.
 type remote struct {
 	address string
 	work    string
@@ -37,7 +38,6 @@ func newRemote(t *testing.T) remote {
 	return r
 }
 
-// commit adds one file to the remote and returns the new commit.
 func (r remote) commit(t *testing.T, name, content string) string {
 	t.Helper()
 	commitFile(t, r.work, name, content)
@@ -95,12 +95,35 @@ func TestClone_MakesACloneAtTheRemotesCommit(t *testing.T) {
 	if want := head(t, r.work); got != want {
 		t.Errorf("head = %q, want the remote's %q", got, want)
 	}
-	info, err := os.Stat(filepath.Dir(dir))
+	for _, made := range []string{dir, filepath.Dir(dir)} {
+		info, err := os.Stat(made)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode := info.Mode().Perm(); mode != 0o700 {
+			t.Errorf("%s has mode %o, want 700", made, mode)
+		}
+	}
+}
+
+func TestClone_KeepsTheClonePrivateUnderAFolderOthersCanRead(t *testing.T) {
+	r := newRemote(t)
+	shared := t.TempDir()
+	if err := os.Chmod(shared, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(shared, "brain")
+
+	if err := New(command.Runner{}).Clone(t.Context(), r.address, dir); err != nil {
+		t.Fatalf("Clone: %v", err)
+	}
+
+	info, err := os.Stat(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if mode := info.Mode().Perm(); mode != 0o700 {
-		t.Errorf("the directory made to hold the clone has mode %o, want 700", mode)
+		t.Errorf("the clone has mode %o, want 700", mode)
 	}
 }
 
@@ -126,8 +149,8 @@ func TestClone_NeverLetsTheAddressBeReadAsAnOption(t *testing.T) {
 		t.Fatalf("Clone: %v", err)
 	}
 
-	if want := []string{"git", "clone", "--quiet", "--", "--upload-pack=evil", dir}; !slices.Equal(runner.ran, want) {
-		t.Errorf("ran %q, want %q", runner.ran, want)
+	if want := []string{"git", "clone", "--quiet", "--", "--upload-pack=evil"}; !slices.Equal(runner.ran[:len(runner.ran)-1], want) {
+		t.Errorf("ran %q, want it to start %q and end with the directory", runner.ran, want)
 	}
 }
 
@@ -180,8 +203,8 @@ func TestFastForward_MovesTheCloneToWhatWasFetched(t *testing.T) {
 	if err := git.Fetch(t.Context(), dir); err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
-	if err := git.FastForward(t.Context(), dir); err != nil {
-		t.Fatalf("FastForward: %v", err)
+	if refusal, err := git.FastForward(t.Context(), dir); err != nil || refusal != "" {
+		t.Fatalf("FastForward: refusal %q, error %v", refusal, err)
 	}
 
 	if got := head(t, dir); got != want {
@@ -189,18 +212,27 @@ func TestFastForward_MovesTheCloneToWhatWasFetched(t *testing.T) {
 	}
 }
 
-func TestFastForward_RefusesAndChangesNothing(t *testing.T) {
+func TestFastForward_ChangesNothingWhenItCannot(t *testing.T) {
 	tests := []struct {
-		name   string
-		change func(t *testing.T, dir string)
+		name        string
+		change      func(t *testing.T, dir string)
+		wantRefusal bool
 	}{
-		{name: "a local commit the remote does not have", change: func(t *testing.T, dir string) {
+		{name: "a local commit the remote does not have is in the way", wantRefusal: true, change: func(t *testing.T, dir string) {
 			t.Helper()
 			commitFile(t, dir, "local.md", "mine\n")
 		}},
-		{name: "an uncommitted edit to a file the remote changed", change: func(t *testing.T, dir string) {
+		{name: "an uncommitted edit to a file the remote changed is in the way", wantRefusal: true, change: func(t *testing.T, dir string) {
 			t.Helper()
 			writeFile(t, filepath.Join(dir, "README.md"), "mine\n")
+		}},
+		{name: "a checkout that is on no branch is a failure, not local work", change: func(t *testing.T, dir string) {
+			t.Helper()
+			run(t, dir, "checkout", "--quiet", "--detach")
+		}},
+		{name: "a locked index is a failure, not local work", change: func(t *testing.T, dir string) {
+			t.Helper()
+			writeFile(t, filepath.Join(dir, ".git", "index.lock"), "")
 		}},
 	}
 	for _, tt := range tests {
@@ -214,13 +246,16 @@ func TestFastForward_RefusesAndChangesNothing(t *testing.T) {
 				t.Fatalf("Fetch: %v", err)
 			}
 
-			err := git.FastForward(t.Context(), dir)
+			refusal, err := git.FastForward(t.Context(), dir)
 
-			if err == nil {
-				t.Fatal("FastForward returned no error")
+			if tt.wantRefusal && (refusal == "" || err != nil) {
+				t.Errorf("refusal = %q, error = %v, want a refusal and no error", refusal, err)
 			}
-			if strings.Contains(err.Error(), "hint:") {
-				t.Errorf("error = %q, want git's reason and not its hint", err)
+			if !tt.wantRefusal && (refusal != "" || err == nil) {
+				t.Errorf("refusal = %q, error = %v, want an error and no refusal", refusal, err)
+			}
+			if strings.Contains(refusal, "hint:") {
+				t.Errorf("refusal = %q, want git's reason and not its hint", refusal)
 			}
 			if got := head(t, dir); got != before {
 				t.Errorf("head = %q, want it left at %q", got, before)
@@ -229,11 +264,111 @@ func TestFastForward_RefusesAndChangesNothing(t *testing.T) {
 	}
 }
 
+func TestClone_CutShortLeavesNoCloneBehind(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "brain")
+
+	err := New(dyingRunner{}).Clone(t.Context(), "https://example.test/brain.git", dir)
+
+	if err == nil {
+		t.Error("Clone returned no error")
+	}
+	entries, readErr := os.ReadDir(parent)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if len(entries) != 0 {
+		t.Errorf("%d entries were left beside the clone, want none", len(entries))
+	}
+}
+
+func TestClone_IntoAnEmptyDirectoryThatIsThere(t *testing.T) {
+	r := newRemote(t)
+	dir := t.TempDir()
+
+	if err := New(command.Runner{}).Clone(t.Context(), r.address, dir); err != nil {
+		t.Fatalf("Clone: %v", err)
+	}
+
+	if got, want := head(t, dir), head(t, r.work); got != want {
+		t.Errorf("head = %q, want the remote's %q", got, want)
+	}
+}
+
+type dyingRunner struct{}
+
+func (dyingRunner) Run(_ context.Context, _ string, args ...string) (command.Result, error) {
+	target := args[len(args)-1]
+	if err := os.MkdirAll(filepath.Join(target, ".git"), 0o700); err != nil {
+		return command.Result{}, fmt.Errorf("fake a clone cut short: %w", err)
+	}
+	return command.Result{}, context.Canceled
+}
+
+func TestOrigin_ReturnsAFailureItCannotExplain(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "notes.txt"), "mine")
+	tests := []struct {
+		name   string
+		runner *fakeRunner
+	}{
+		{name: "git is not installed", runner: &fakeRunner{errs: []error{command.ErrNotFound}}},
+		{name: "git cannot read the clone's config", runner: &fakeRunner{
+			results: []command.Result{{Stdout: ".git\n"}, {Stderr: "fatal: bad config line 3\n"}},
+			errs:    []error{nil, &command.ExitError{Name: "git", Code: 128}},
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, _, err := New(tt.runner).Origin(t.Context(), dir)
+
+			if err == nil {
+				t.Error("Origin returned no error")
+			}
+		})
+	}
+}
+
+func TestHead_FailureCarriesGitsOwnComplaint(t *testing.T) {
+	runner := &fakeRunner{
+		results: []command.Result{{Stderr: "fatal: Needed a single revision\n"}},
+		errs:    []error{&command.ExitError{Name: "git", Code: 128}},
+	}
+
+	_, err := New(runner).Head(t.Context(), "/srv/brain")
+
+	if err == nil || !strings.Contains(err.Error(), "fatal: Needed a single revision") {
+		t.Errorf("error = %v, want git's complaint", err)
+	}
+}
+
+func TestFetch_ThatCannotStartGitKeepsTheCause(t *testing.T) {
+	err := New(&fakeRunner{errs: []error{command.ErrNotFound}}).Fetch(t.Context(), "/srv/brain")
+
+	if !errors.Is(err, command.ErrNotFound) {
+		t.Errorf("error = %v, want command.ErrNotFound", err)
+	}
+}
+
+// fakeRunner answers each run in turn, and succeeds with nothing once its answers run out.
 type fakeRunner struct {
-	ran []string
+	results []command.Result
+	errs    []error
+	runs    int
+	ran     []string
 }
 
 func (f *fakeRunner) Run(_ context.Context, name string, args ...string) (command.Result, error) {
 	f.ran = append([]string{name}, args...)
-	return command.Result{}, nil
+	run := f.runs
+	f.runs++
+	var result command.Result
+	var err error
+	if run < len(f.results) {
+		result = f.results[run]
+	}
+	if run < len(f.errs) {
+		err = f.errs[run]
+	}
+	return result, err
 }

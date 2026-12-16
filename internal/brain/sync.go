@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
+	"strings"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -15,7 +17,8 @@ type Git interface {
 	Origin(ctx context.Context, dir string) (origin string, occupied bool, err error)
 	Clone(ctx context.Context, repo, dir string) error
 	Fetch(ctx context.Context, dir string) error
-	FastForward(ctx context.Context, dir string) error
+	// FastForward's refusal is git's reason when local commits or edits are in the way, and nothing changed.
+	FastForward(ctx context.Context, dir string) (refusal string, err error)
 	Head(ctx context.Context, dir string) (commit string, err error)
 }
 
@@ -69,13 +72,13 @@ func (s Sync) Run(ctx context.Context, in SyncInput) (SyncResult, error) {
 		if err := s.Git.Fetch(ctx, in.Dir); err != nil {
 			return SyncResult{}, fmt.Errorf("sync: %w", err)
 		}
-		err := s.Git.FastForward(ctx, in.Dir)
+		refusal, err := s.Git.FastForward(ctx, in.Dir)
 		switch {
-		case ctx.Err() != nil:
-			return SyncResult{}, fmt.Errorf("sync: %w", ctx.Err())
 		case err != nil:
+			return SyncResult{}, fmt.Errorf("sync: %w", err)
+		case refusal != "":
 			result.After = result.Before
-			result.Diagnostics = []ng.Diagnostic{cannotFastForward(in.Dir, err)}
+			result.Diagnostics = []ng.Diagnostic{localWorkInTheWay(in.Dir, refusal)}
 			return result, nil
 		}
 	}
@@ -88,7 +91,7 @@ func (s Sync) Run(ctx context.Context, in SyncInput) (SyncResult, error) {
 func notAClone(in SyncInput, origin string) ng.Diagnostic {
 	detail := "it is not a git clone with an origin"
 	if origin != "" {
-		detail = "it is a clone of " + origin
+		detail = "it is a clone of " + withoutCredentials(origin)
 	}
 	return ng.Diagnostic{
 		Severity: ng.SeverityError,
@@ -98,12 +101,32 @@ func notAClone(in SyncInput, origin string) ng.Diagnostic {
 	}
 }
 
-func cannotFastForward(dir string, refusal error) ng.Diagnostic {
+func localWorkInTheWay(dir, refusal string) ng.Diagnostic {
 	return ng.Diagnostic{
 		Severity: ng.SeverityError,
 		Reason:   ng.ReasonUnusable,
 		Summary:  dir + " has local changes and cannot be fast-forwarded",
-		Detail:   refusal.Error(),
-		Fix:      "git -C " + dir + " pull --rebase --autostash",
+		Detail:   refusal,
+		Fix:      "git -C " + shellWord(dir) + " pull --rebase --autostash",
 	}
+}
+
+// withoutCredentials drops the user and password a hand-made clone may carry in its address, so they are never printed.
+func withoutCredentials(address string) string {
+	parsed, err := url.Parse(address)
+	if err != nil || parsed.Host == "" || parsed.User == nil {
+		return address
+	}
+	parsed.User = nil
+	return parsed.String()
+}
+
+func shellWord(text string) string {
+	plain := func(r rune) bool {
+		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/._-+=:,@", r)
+	}
+	if text != "" && !strings.ContainsFunc(text, func(r rune) bool { return !plain(r) }) {
+		return text
+	}
+	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }

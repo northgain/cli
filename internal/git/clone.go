@@ -65,15 +65,31 @@ func (c CLI) Origin(ctx context.Context, dir string) (origin string, occupied bo
 	return strings.TrimSpace(result.Stdout), true, nil
 }
 
-// Clone copies repo into dir, which must hold nothing.
-func (c CLI) Clone(ctx context.Context, repo, dir string) error {
-	// The brain is a private repo, so the directory made for it is the user's alone.
-	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+// Clone copies repo into dir, which must hold nothing. The clone is the user's alone to read.
+func (c CLI) Clone(ctx context.Context, repo, dir string) (err error) {
+	parent := filepath.Dir(dir)
+	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return fmt.Errorf("make room for the clone: %w", err)
 	}
-	result, err := c.runner.Run(ctx, "git", "clone", "--quiet", "--", repo, dir)
+	// A clone that is cut short must not be left where the next run would take it for a whole one.
+	unfinished, err := os.MkdirTemp(parent, "."+filepath.Base(dir)+".clone-*")
 	if err != nil {
+		return fmt.Errorf("make room for the clone: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = os.RemoveAll(unfinished) //nolint:errcheck // the clone's own failure is the one worth reporting
+		}
+	}()
+	if result, err := c.runner.Run(ctx, "git", "clone", "--quiet", "--", repo, unfinished); err != nil {
 		return failure("clone", result, err)
+	}
+	// Rename refuses a directory that is there, and removing it fails unless it is empty.
+	if err := os.Remove(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("put the clone in place: %w", err)
+	}
+	if err := os.Rename(unfinished, dir); err != nil {
+		return fmt.Errorf("put the clone in place: %w", err)
 	}
 	return nil
 }
@@ -87,14 +103,33 @@ func (c CLI) Fetch(ctx context.Context, dir string) error {
 	return nil
 }
 
-// FastForward moves the checkout to what was fetched, and fails without changing it when local work is in the way.
-func (c CLI) FastForward(ctx context.Context, dir string) error {
+// FastForward moves the checkout to what was fetched, and changes nothing when it cannot.
+// Refusal is git's reason when local commits or edits are in the way; any other failure is the error.
+func (c CLI) FastForward(ctx context.Context, dir string) (refusal string, err error) {
 	// Without the advice, the first line git writes is a hint and not the reason.
-	result, err := c.runner.Run(ctx, "git", "-C", dir, "-c", "advice.diverging=false", "merge", "--quiet", "--ff-only", "@{upstream}")
-	if err != nil {
-		return failure("merge --ff-only", result, err)
+	merged, err := c.runner.Run(ctx, "git", "-C", dir, "-c", "advice.diverging=false", "merge", "--quiet", "--ff-only", "@{upstream}")
+	var exit *command.ExitError
+	switch {
+	case err == nil:
+		return "", nil
+	case !errors.As(err, &exit):
+		return "", failure("merge --ff-only", merged, err)
 	}
-	return nil
+	reason := merged.Complaint(exit)
+
+	_, err = c.runner.Run(ctx, "git", "-C", dir, "merge-base", "--is-ancestor", "HEAD", "@{upstream}")
+	var diverged *command.ExitError
+	switch {
+	case errors.As(err, &diverged) && diverged.Code == 1:
+		return reason, nil
+	case err != nil:
+		return "", fmt.Errorf("git merge --ff-only: %s", reason)
+	}
+	status, err := c.runner.Run(ctx, "git", "-C", dir, "status", "--porcelain")
+	if err != nil || strings.TrimSpace(status.Stdout) == "" {
+		return "", fmt.Errorf("git merge --ff-only: %s", reason)
+	}
+	return reason, nil
 }
 
 // Head returns the commit the clone at dir is on.
@@ -106,7 +141,6 @@ func (c CLI) Head(ctx context.Context, dir string) (string, error) {
 	return strings.TrimSpace(result.Stdout), nil
 }
 
-// failure keeps git's own complaint when it ran and refused, and the cause when it could not run.
 func failure(verb string, result command.Result, err error) error {
 	var exit *command.ExitError
 	if errors.As(err, &exit) {

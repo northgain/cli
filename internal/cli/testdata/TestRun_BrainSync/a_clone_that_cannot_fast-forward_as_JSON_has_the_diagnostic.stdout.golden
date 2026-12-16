@@ -10,7 +10,7 @@
       "severity": "error",
       "reason": "Unusable",
       "summary": "/home/dev/.local/share/ng/brain has local changes and cannot be fast-forwarded",
-      "detail": "git merge --ff-only: fatal: Not possible to fast-forward, aborting",
+      "detail": "fatal: Not possible to fast-forward, aborting.",
       "fix": "git -C /home/dev/.local/share/ng/brain pull --rebase --autostash"
     }
   ]
