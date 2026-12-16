@@ -61,7 +61,9 @@ func (f *fakeConfig) AddHarness(_ context.Context, id string) error {
 type fakeKeychain struct {
 	stored map[string]string
 	getErr error
-	setErr error
+	// getErrFor, when above zero, is how many reads fail with getErr before the Keychain answers.
+	getErrFor int
+	setErr    error
 	// hasErr is returned by Has, and deleteErr by Delete of the account failDelete. missOnDelete makes Delete find nothing, as when another process removed it first.
 	hasErr       error
 	deleteErr    error
@@ -89,6 +91,10 @@ func (f *fakeKeychain) Delete(_ context.Context, account string) (bool, error) {
 
 func (f *fakeKeychain) Get(_ context.Context, account string) (ng.Secret, bool, error) {
 	f.gets++
+	if f.getErrFor > 0 && f.gets > f.getErrFor {
+		value, ok := f.stored[account]
+		return ng.NewSecret(value), ok, nil
+	}
 	value, ok := f.stored[account]
 	return ng.NewSecret(value), ok, f.getErr
 }
@@ -644,6 +650,23 @@ func TestSetup_PickedHarnessWhoseLoginCannotBeCheckedIsNotAdded(t *testing.T) {
 	}
 	if want := []ng.SetupAction{ng.WriteDefaultConfig}; !slices.Equal(result.Applied, want) {
 		t.Errorf("applied %v, want %v", result.Applied, want)
+	}
+}
+
+func TestSetup_PickedHarnessWhoseLoginCannotBeCheckedIsNotShownReadyWhenTheKeychainLaterAnswers(t *testing.T) {
+	config := &fakeConfig{}
+	setup := readyMac(config)
+	setup.Keychain = &fakeKeychain{stored: map[string]string{"two.acme": "tok-good"}, getErr: errors.New("keychain: read two.acme: the Keychain may be locked"), getErrFor: 1}
+	ask := &fakeAsker{pick: 1, code: "abc"}
+
+	result, err := setup.Run(t.Context(), Input{Ask: ask})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	open(t, result, "Harness two broken")
+	if len(config.harnesses) != 0 {
+		t.Errorf("config adds %v, want nothing added", config.harnesses)
 	}
 }
 
