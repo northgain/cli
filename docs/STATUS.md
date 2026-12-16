@@ -18,7 +18,7 @@ Updated 2026-12-16. First code is on `main`: the linter and CI, Cobra, and the b
   Every worker runs the full stack from its own checkout.
   Native GitHub sub-issues and issue dependencies, verified on the free org.
   The runner alone writes the Project Status field.
-  ng drives `claude setup-token` on a pty; one secret.
+  ng drives `claude setup-token` on a pty; one secret. Superseded 2026-12-16: the user pastes the token.
   Agents hold the user's own `gh auth` token, as pf did.
   Claude Code is the only harness, behind a `Harness` interface; OpenCode is the likely second.
   GitHub Issues and Projects is the only tracker, behind a `Tracker` interface; Linear is a future adapter.
@@ -35,7 +35,7 @@ Updated 2026-12-16. First code is on `main`: the linter and CI, Cobra, and the b
 ## Next
 
 1. #12 `ng setup` picks a harness and signs in (`v1`) merged as pull request #50.
-   Decided 2026-12-16: the sign-in takes the browser callback or a pasted code, whichever finishes first (`requirements.md`).
+   Decided 2026-12-16, then superseded the same day by pasted tokens: the sign-in took the browser callback or a pasted code.
    Grilled 2026-12-16: several harnesses, one login per provider, `ng harness` commands, and a "What next?" menu in `ng setup`. OpenCode promoted to `v1`. #51 closed, replaced by slices #52 to #59.
    #52 merged as pull request #60.
    #53 `ng harness login` merged as pull request #61.
@@ -47,7 +47,7 @@ Updated 2026-12-16. First code is on `main`: the linter and CI, Cobra, and the b
    Decided 2026-12-16: ng never runs a harness to log in. Each provider's token is pasted, checked and stored (`requirements.md`, Onboarding). #68 does it, and #59 and #13 were rewritten to match.
    Next: #68, then #59, then #58, then #57. #57 is fully specced and also pulls out the shared command and config-writing pieces; #58's menu is a general list of choices.
    #13, the macOS dialog for a Claude driving the login (`v1`), is still open. With no terminal, `ng setup` asks nothing and exits 2 today.
-   Known and left on Nick's call: a paste holding a line end at the code prompt stops setup instead of asking again. One QA run of step 9 hung after a made-up code and was never reproduced; the rerun passed.
+   Known and left on Nick's call: a paste holding a line end at the token prompt stops setup instead of asking again.
    #40 (`v2`) is the Linux follow-up from the review of #11.
    #65 (`v1`) merged as pull request #67. An entry that is there never passes for no login, a picked harness is never added without a checked login, one good login makes a harness ready everywhere, and `ng harness add` uses setup's one login check.
    #66 (`v1`): why a locked Keychain once read as a missing login is still unknown. A throwaway locked keychain did not reproduce it. Any experiment needs Nick's explicit OK.

@@ -31,7 +31,7 @@ Engineering
 
 Setup and configuration
 13. Install is one command with a checksum. `ng setup` is the only setup path: a plain conversation, one step at a time, each step explaining itself, resumable, the same for a person or a Claude.
-14. One secret, the Claude token, obtained by driving `claude setup-token` for the user. GitHub through `gh auth`.
+14. One secret, the Claude token: the user runs `claude setup-token` and pastes the token. ng never runs a harness to log in. GitHub through `gh auth`.
 15. Setup ends by booting a real throwaway agent and showing its progress.
 16. Every prompt, pull request template, skill and rule is a file under `~/.config/ng/`, written as a default on first run and never overwritten once edited.
 17. Model and effort are selectable per kind in config, per agent on start, inside the session, and on a running agent by command.
@@ -63,7 +63,7 @@ Hub schedules, Mac-side runner owns Docker.
 Full stack per worker.
 Native sub-issues and dependencies.
 Runner writes Project Status.
-ng drives `claude setup-token`.
+The user pastes the token `claude setup-token` prints.
 Claude Code behind a harness seam.
 GitHub behind a tracker seam, Linear a future adapter.
 Branches `<number>-<slug>`.
