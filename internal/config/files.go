@@ -17,7 +17,11 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-const settingsName = "config.toml"
+const (
+	settingsName = "config.toml"
+	// shippedName stands where a path would, in an error about the settings ng ships.
+	shippedName = "the config ng ships"
+)
 
 //go:embed config.toml
 var defaultSettings []byte
@@ -51,24 +55,33 @@ func (f Files) Find(ctx context.Context) (ng.ConfigFile, error) {
 		return ng.ConfigFile{}, errNoHome
 	}
 	found := ng.ConfigFile{Path: filepath.Join(f.dir, settingsName)}
-	info, err := os.Stat(found.Path)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		// Writing the default would fail on a link to nothing, so say so and leave it alone.
-		if _, linkErr := os.Lstat(found.Path); linkErr == nil {
-			return found, fmt.Errorf("%s is a link to a file that does not exist", found.Path)
-		}
-		return found, nil
-	case err != nil:
-		return found, fmt.Errorf("find config: %w", err)
-	case !info.Mode().IsRegular():
-		return found, fmt.Errorf("%s is not a file", found.Path)
+	exists, err := isThere(found.Path)
+	if err != nil || !exists {
+		return found, err
 	}
 	found.Exists = true
 	if _, err := read(found.Path); err != nil {
 		return found, err
 	}
 	return found, nil
+}
+
+// isThere reports whether a settings file is at path. Something there that is not a file ng can read is an error.
+func isThere(path string) (bool, error) {
+	info, err := os.Stat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		// Writing the default would fail on a link to nothing, so say so and leave it alone.
+		if _, linkErr := os.Lstat(path); linkErr == nil {
+			return false, fmt.Errorf("%s is a link to a file that does not exist", path)
+		}
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("find config: %w", err)
+	case !info.Mode().IsRegular():
+		return false, fmt.Errorf("%s is not a file", path)
+	}
+	return true, nil
 }
 
 // read returns the settings in the file at path, over the ones ng ships for every key the file leaves out.
@@ -95,7 +108,7 @@ func read(path string) (settings, error) {
 		return settings{}, fmt.Errorf("%s: ng does not know the key %s", path, strings.Join(unknown, ", "))
 	}
 	if err := typed.Brain.check(); err != nil {
-		return settings{}, fmt.Errorf("%s: [brain] %w", path, err)
+		return settings{}, brainError(path, err)
 	}
 	return typed, nil
 }
@@ -103,7 +116,7 @@ func read(path string) (settings, error) {
 func shipped() (settings, error) {
 	var typed settings
 	if _, err := toml.Decode(string(defaultSettings), &typed); err != nil {
-		return settings{}, fmt.Errorf("the config ng ships: %w", err)
+		return settings{}, fmt.Errorf("%s: %w", shippedName, err)
 	}
 	return typed, nil
 }

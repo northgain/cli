@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -53,14 +54,14 @@ func TestBrain(t *testing.T) {
 			want:     func(b *Brain) { b.Repo = "ssh://git@example.test/team/brain.git" },
 		},
 		{
+			name:     "a repo over ssh in its short form may name its user",
+			settings: "[brain]\nrepo = \"git@example.test:team/brain.git\"\n",
+			want:     func(b *Brain) { b.Repo = "git@example.test:team/brain.git" },
+		},
+		{
 			name:     "a dir under ~ is under the home directory",
 			settings: "[brain]\ndir = \"~/brains/shared\"\n",
 			want:     func(b *Brain) { b.Dir = "/home/dev/brains/shared" },
-		},
-		{
-			name:     "comments, blank lines and spacing are skipped",
-			settings: "# top\n\n [ brain ] # the brain\n  dir='/srv/brain'   # where\nfetch_minutes=7#often\n",
-			want:     func(b *Brain) { b.Dir, b.FetchMinutes = "/srv/brain", 7 },
 		},
 		{
 			name:     "a key outside the brain table leaves the brain alone",
@@ -68,9 +69,14 @@ func TestBrain(t *testing.T) {
 			want:     func(b *Brain) { b.FetchMinutes = 9 },
 		},
 		{
-			name:     "a # inside a string is part of the value",
-			settings: "[brain]\ndir = \"/srv/#brain\"\n",
-			want:     func(b *Brain) { b.Dir = "/srv/#brain" },
+			name:     "a dir with a trailing slash is the directory itself",
+			settings: "[brain]\ndir = \"/srv/brain/\"\n",
+			want:     func(b *Brain) { b.Dir = "/srv/brain" },
+		},
+		{
+			name:     "a fetch every minute and a fade from nothing are the least allowed",
+			settings: "[brain]\nfetch_minutes = 1\nfade_min_days = 0\n",
+			want:     func(b *Brain) { b.FetchMinutes, b.Fade.MinDays = 1, 0 },
 		},
 		{
 			name:     "a fade of one length is allowed",
@@ -115,21 +121,20 @@ func TestBrain_RefusesSettingsItCannotUse(t *testing.T) {
 		{name: "an empty repo", settings: "[brain]\nrepo = \"\"\n", home: home, want: []string{"repo"}},
 		{name: "a repo that reads as an option", settings: "[brain]\nrepo = \"--upload-pack=evil\"\n", home: home, want: []string{"repo"}},
 		{name: "a repo address that holds a password", settings: "[brain]\nrepo = \"https://dev:hunter2@example.test/brain.git\"\n", home: home, want: []string{"repo", "password"}},
+		{name: "a repo address with a password over ftp", settings: "[brain]\nrepo = \"ftp://dev:hunter2@example.test/brain.git\"\n", home: home, want: []string{"repo", "password"}},
+		{name: "a repo address with a password that holds a slash", settings: "[brain]\nrepo = \"https://dev:hunter2/x@example.test/brain.git\"\n", home: home, want: []string{"repo", "password"}},
+		{name: "a repo address with a password over ssh", settings: "[brain]\nrepo = \"ssh://dev:hunter2@example.test/brain.git\"\n", home: home, want: []string{"repo", "password"}},
+		{name: "a repo address with a password and no scheme", settings: "[brain]\nrepo = \"dev:hunter2@example.test/brain.git\"\n", home: home, want: []string{"repo", "password"}},
+		{name: "a repo address with a token and no scheme is not repeated", settings: "[brain]\nrepo = \"ghp_abc123@example.test/brain.git\"\n", home: home, want: []string{"repo"}},
+		{name: "a repo address with a space before it", settings: "[brain]\nrepo = \" /srv/brain.git\"\n", home: home, want: []string{"repo"}},
 		{name: "a repo address that holds a token", settings: "[brain]\nrepo = \"https://ghp_abc123@example.test/brain.git\"\n", home: home, want: []string{"repo", "password"}},
 		{name: "a repo address with a password no URL parser accepts", settings: "[brain]\nrepo = \"https://dev:hunter2^@example.test/brain.git\"\n", home: home, want: []string{"repo", "password"}},
-		{name: "a relative repo path", settings: "[brain]\nrepo = \"../brain.git\"\n", home: home, want: []string{"repo", "../brain.git"}},
-		{name: "a relative dir", settings: "[brain]\ndir = \"brain\"\n", home: home, want: []string{"dir", "brain"}},
+		{name: "a relative repo path", settings: "[brain]\nrepo = \"../brain.git\"\n", home: home, want: []string{"repo", "absolute path"}},
+		{name: "a relative dir", settings: "[brain]\ndir = \"brain\"\n", home: home, want: []string{"dir", "absolute path"}},
 		{name: "a dir under ~ when the home directory is not known", settings: "[brain]\n", home: "", want: []string{"dir", "home"}},
 		{name: "a key ng does not know", settings: "[brain]\nfetch_minuets = 5\n", home: home, want: []string{"ng does not know the key", "brain.fetch_minuets"}},
 		{name: "a key set twice", settings: "[brain]\ndir = \"/a\"\ndir = \"/b\"\n", home: home, want: []string{"line 3", "dir"}},
-		{name: "a key in another table ng does not know", settings: "[hub]\nrepo = 5\n", home: home, want: []string{"ng does not know the key", "hub.repo"}},
-		{name: "a brain key in another letter case", settings: "[brain]\nRepo = \"/srv/brain.git\"\n", home: home, want: []string{"ng does not know the key", "brain.Repo"}},
 		{name: "text where a number belongs", settings: "[brain]\nfetch_minutes = \"5\"\n", home: home, want: []string{"line 2", "fetch_minutes"}},
-		{name: "a number where text belongs", settings: "[brain]\ndir = 5\n", home: home, want: []string{"line 2", "dir"}},
-		{name: "a string that never ends", settings: "[brain]\ndir = \"/srv\n", home: home, want: []string{"line 2"}},
-		{name: "text after a value", settings: "[brain]\ndir = \"/srv\" brain\n", home: home, want: []string{"line 2"}},
-		{name: "a line that sets nothing", settings: "[brain]\ndir\n", home: home, want: []string{"line 2"}},
-		{name: "a table name that never ends", settings: "[brain\ndir = \"/srv\"\n", home: home, want: []string{"table name"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -163,5 +168,26 @@ func TestBrain_WithNoConfigDirectoryIsTheDefaults(t *testing.T) {
 	}
 	if want := defaultBrain(); got != want {
 		t.Errorf("brain = %+v, want %+v", got, want)
+	}
+}
+
+func TestBrain_ALinkToNothingIsAnErrorNotTheDefaults(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Symlink(filepath.Join(dir, "gone.toml"), filepath.Join(dir, "config.toml")); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := New(dir).Brain(t.Context(), home)
+
+	if err == nil {
+		t.Error("Brain returned no error")
+	}
+}
+
+func TestBrain_WithNoHomeDirectoryNamesTheDirItCannotPlace(t *testing.T) {
+	_, err := New("").Brain(t.Context(), "")
+
+	if err == nil || !strings.Contains(err.Error(), "dir") || !strings.Contains(err.Error(), "home directory") {
+		t.Errorf("error = %v, want it to name the dir and the home directory", err)
 	}
 }

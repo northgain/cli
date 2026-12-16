@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -37,23 +35,13 @@ func (f Files) Brain(ctx context.Context, home string) (Brain, error) {
 	if err := ctx.Err(); err != nil {
 		return Brain{}, fmt.Errorf("read config: %w", err)
 	}
-	source := "the config ng ships"
-	typed, err := shipped()
+	source, typed, err := f.settings()
 	if err != nil {
 		return Brain{}, err
 	}
-	if f.dir != "" {
-		path := filepath.Join(f.dir, settingsName)
-		if _, statErr := os.Stat(path); !errors.Is(statErr, fs.ErrNotExist) {
-			source = path
-			if typed, err = read(path); err != nil {
-				return Brain{}, err
-			}
-		}
-	}
 	dir, err := resolveDir(typed.Brain.Dir, home)
 	if err != nil {
-		return Brain{}, fmt.Errorf("%s: [brain] %w", source, err)
+		return Brain{}, brainError(source, err)
 	}
 	return Brain{
 		Repo:         typed.Brain.Repo,
@@ -63,17 +51,39 @@ func (f Files) Brain(ctx context.Context, home string) (Brain, error) {
 	}, nil
 }
 
+// settings returns the user's settings and where they came from, or the ones ng ships when there is no file.
+func (f Files) settings() (source string, typed settings, err error) {
+	if f.dir != "" {
+		path := filepath.Join(f.dir, settingsName)
+		exists, err := isThere(path)
+		switch {
+		case err != nil:
+			return "", settings{}, err
+		case exists:
+			typed, err := read(path)
+			return path, typed, err
+		}
+	}
+	typed, err = shipped()
+	return shippedName, typed, err
+}
+
+func brainError(source string, err error) error {
+	return fmt.Errorf("%s: [brain] %w", source, err)
+}
+
+// check never repeats a value it refuses: a mistyped address is where a pasted token ends up.
 func (b brainSettings) check() error {
 	switch {
-	case b.Repo == "" || strings.HasPrefix(b.Repo, "-"):
-		return fmt.Errorf("repo must be the address of a git repo, not %q", b.Repo)
+	case b.Repo == "" || b.Repo != strings.TrimSpace(b.Repo) || strings.HasPrefix(b.Repo, "-"):
+		return errors.New("repo must be the address of a git repo")
 	case holdsCredentials(b.Repo):
-		return errors.New("repo must not hold a user name, password or token; git's credential helper supplies them")
+		return errors.New("repo must not hold a password or token; git's credential helper supplies them")
 	// Git records a relative path as an absolute one, so the clone would never match its own setting again.
 	case !strings.Contains(b.Repo, ":") && !filepath.IsAbs(b.Repo):
-		return fmt.Errorf("repo must be a URL or an absolute path, not %q", b.Repo)
+		return errors.New("repo must be a URL, an ssh address or an absolute path")
 	case !strings.HasPrefix(b.Dir, "~/") && !filepath.IsAbs(b.Dir):
-		return fmt.Errorf("dir must be an absolute path or start with ~/, not %q", b.Dir)
+		return errors.New("dir must be an absolute path or start with ~/")
 	case b.FetchMinutes < 1:
 		return fmt.Errorf("fetch_minutes must be 1 or more, not %d", b.FetchMinutes)
 	case b.FadeMinDays < 0:
@@ -87,13 +97,16 @@ func (b brainSettings) check() error {
 // An address is printed and passed to git as an argument, where any user of this Mac can read it.
 // It is read as text, because an address a URL parser refuses can still carry a password.
 func holdsCredentials(address string) bool {
-	for _, scheme := range []string{"http://", "https://"} {
-		if rest, ok := strings.CutPrefix(strings.ToLower(address), scheme); ok {
-			host, _, _ := strings.Cut(rest, "/")
-			return strings.Contains(host, "@")
-		}
+	scheme, rest, isURL := strings.Cut(address, "://")
+	if !isURL {
+		scheme, rest = "ssh", address
 	}
-	return false
+	at := strings.LastIndex(rest, "@")
+	if at < 0 || filepath.IsAbs(address) {
+		return false
+	}
+	// Over ssh the part before @ is a user name, such as git, unless it also holds a password.
+	return !strings.Contains(strings.ToLower(scheme), "ssh") || strings.Contains(rest[:at], ":")
 }
 
 func resolveDir(dir, home string) (string, error) {
@@ -102,7 +115,7 @@ func resolveDir(dir, home string) (string, error) {
 	case !underHome:
 		return filepath.Clean(dir), nil
 	case home == "":
-		return "", fmt.Errorf("dir is %q and the home directory is not known", dir)
+		return "", errors.New("dir is under ~ and the home directory is not known")
 	}
 	return filepath.Join(home, rest), nil
 }

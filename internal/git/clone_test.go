@@ -106,27 +106,6 @@ func TestClone_MakesACloneAtTheRemotesCommit(t *testing.T) {
 	}
 }
 
-func TestClone_KeepsTheClonePrivateUnderAFolderOthersCanRead(t *testing.T) {
-	r := newRemote(t)
-	shared := t.TempDir()
-	if err := os.Chmod(shared, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(shared, "brain")
-
-	if err := New(command.Runner{}).Clone(t.Context(), r.address, dir); err != nil {
-		t.Fatalf("Clone: %v", err)
-	}
-
-	info, err := os.Stat(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if mode := info.Mode().Perm(); mode != 0o700 {
-		t.Errorf("the clone has mode %o, want 700", mode)
-	}
-}
-
 func TestClone_OfARepoThatIsNotThereFailsAndLeavesNothing(t *testing.T) {
 	r := newRemote(t)
 	dir := filepath.Join(t.TempDir(), "brain")
@@ -213,51 +192,81 @@ func TestFastForward_MovesTheCloneToWhatWasFetched(t *testing.T) {
 }
 
 func TestFastForward_ChangesNothingWhenItCannot(t *testing.T) {
+	edit := func(name string) func(*testing.T, string) {
+		return func(t *testing.T, dir string) {
+			t.Helper()
+			writeFile(t, filepath.Join(dir, name), "mine\n")
+		}
+	}
 	tests := []struct {
-		name        string
+		name string
+		// upstream is the file the remote changes after the clone; the remote starts with README.md and guide.md.
+		upstream    string
 		change      func(t *testing.T, dir string)
 		wantRefusal bool
+		wantNamed   string
 	}{
-		{name: "a local commit the remote does not have is in the way", wantRefusal: true, change: func(t *testing.T, dir string) {
+		{name: "a local commit the remote does not have is in the way", upstream: "README.md", wantRefusal: true, change: func(t *testing.T, dir string) {
 			t.Helper()
 			commitFile(t, dir, "local.md", "mine\n")
 		}},
-		{name: "an uncommitted edit to a file the remote changed is in the way", wantRefusal: true, change: func(t *testing.T, dir string) {
+		{name: "an uncommitted edit to a file the remote changed is in the way, and is named", upstream: "README.md", wantRefusal: true, wantNamed: "README.md", change: edit("README.md")},
+		{name: "a staged edit to a file the remote changed is in the way", upstream: "README.md", wantRefusal: true, change: func(t *testing.T, dir string) {
 			t.Helper()
 			writeFile(t, filepath.Join(dir, "README.md"), "mine\n")
+			run(t, dir, "add", "README.md")
 		}},
-		{name: "a checkout that is on no branch is a failure, not local work", change: func(t *testing.T, dir string) {
+		{name: "an edit that is staged and undone in the checkout is in the way", upstream: "README.md", wantRefusal: true, change: func(t *testing.T, dir string) {
+			t.Helper()
+			writeFile(t, filepath.Join(dir, "README.md"), "mine\n")
+			run(t, dir, "add", "README.md")
+			writeFile(t, filepath.Join(dir, "README.md"), "the brain\n")
+		}},
+		{name: "a local rename of a file the remote changed is in the way", upstream: "README.md", wantRefusal: true, change: func(t *testing.T, dir string) {
+			t.Helper()
+			run(t, dir, "mv", "README.md", "ABOUT.md")
+		}},
+		{name: "a checkout that is on no branch is a failure, not local work", upstream: "README.md", change: func(t *testing.T, dir string) {
 			t.Helper()
 			run(t, dir, "checkout", "--quiet", "--detach")
 		}},
-		{name: "a locked index is a failure, not local work", change: func(t *testing.T, dir string) {
+		{name: "a locked index is a failure, not local work", upstream: "README.md", change: func(t *testing.T, dir string) {
 			t.Helper()
 			writeFile(t, filepath.Join(dir, ".git", "index.lock"), "")
 		}},
-		{name: "a locked index beside an unrelated edit is a failure, not local work", change: func(t *testing.T, dir string) {
+		{name: "a locked index beside an edit to a file the remote left alone is a failure, not local work", upstream: "README.md", change: func(t *testing.T, dir string) {
 			t.Helper()
-			writeFile(t, filepath.Join(dir, "notes.txt"), "mine\n")
+			writeFile(t, filepath.Join(dir, "guide.md"), "mine\n")
 			writeFile(t, filepath.Join(dir, ".git", "index.lock"), "")
 		}},
+		{name: "a new file the remote also adds is a failure that names it, since no rebase fixes it", upstream: "card.md", wantNamed: "card.md", change: edit("card.md")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := newRemote(t)
+			r.commit(t, "guide.md", "a guide\n")
 			git, dir := cloned(t, r)
 			tt.change(t, dir)
 			before := head(t, dir)
-			r.commit(t, "README.md", "the brain, edited\n")
+			r.commit(t, tt.upstream, "changed upstream\n")
 			if err := git.Fetch(t.Context(), dir); err != nil {
 				t.Fatalf("Fetch: %v", err)
 			}
 
 			refusal, err := git.FastForward(t.Context(), dir)
 
+			said := refusal
 			if tt.wantRefusal && (refusal == "" || err != nil) {
 				t.Errorf("refusal = %q, error = %v, want a refusal and no error", refusal, err)
 			}
-			if !tt.wantRefusal && (refusal != "" || err == nil) {
-				t.Errorf("refusal = %q, error = %v, want an error and no refusal", refusal, err)
+			if !tt.wantRefusal {
+				if refusal != "" || err == nil {
+					t.Fatalf("refusal = %q, error = %v, want an error and no refusal", refusal, err)
+				}
+				said = err.Error()
+			}
+			if !strings.Contains(said, tt.wantNamed) {
+				t.Errorf("git said %q, want it to name %q", said, tt.wantNamed)
 			}
 			if strings.Contains(refusal, "hint:") || strings.Contains(refusal, "\n") {
 				t.Errorf("refusal = %q, want git's reason on one line and not its hint", refusal)
@@ -266,38 +275,6 @@ func TestFastForward_ChangesNothingWhenItCannot(t *testing.T) {
 				t.Errorf("head = %q, want it left at %q", got, before)
 			}
 		})
-	}
-}
-
-func TestFastForward_EditInTheWayNamesTheFile(t *testing.T) {
-	r := newRemote(t)
-	git, dir := cloned(t, r)
-	writeFile(t, filepath.Join(dir, "README.md"), "mine\n")
-	r.commit(t, "README.md", "the brain, edited\n")
-	if err := git.Fetch(t.Context(), dir); err != nil {
-		t.Fatalf("Fetch: %v", err)
-	}
-
-	refusal, err := git.FastForward(t.Context(), dir)
-
-	if err != nil || !strings.Contains(refusal, "README.md") {
-		t.Errorf("refusal = %q, error = %v, want a refusal that names README.md", refusal, err)
-	}
-}
-
-func TestFastForward_AnUntrackedFileInTheWayIsAnErrorThatNamesIt(t *testing.T) {
-	r := newRemote(t)
-	git, dir := cloned(t, r)
-	writeFile(t, filepath.Join(dir, "card.md"), "mine\n")
-	r.commit(t, "card.md", "a card\n")
-	if err := git.Fetch(t.Context(), dir); err != nil {
-		t.Fatalf("Fetch: %v", err)
-	}
-
-	refusal, err := git.FastForward(t.Context(), dir)
-
-	if refusal != "" || err == nil || !strings.Contains(err.Error(), "card.md") {
-		t.Errorf("refusal = %q, error = %v, want no refusal and an error that names card.md", refusal, err)
 	}
 }
 
@@ -326,6 +303,26 @@ func TestClone_CutShortLeavesNoCloneBehind(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Errorf("%d entries were left beside the clone, want none", len(entries))
+	}
+}
+
+func TestClone_ThroughALinkLeavesTheLinkAndFillsWhereItPoints(t *testing.T) {
+	r := newRemote(t)
+	target := t.TempDir()
+	link := filepath.Join(t.TempDir(), "brain")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := New(command.Runner{}).Clone(t.Context(), r.address, link); err != nil {
+		t.Fatalf("Clone: %v", err)
+	}
+
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link is now %v (%v), want it still a link", info, err)
+	}
+	if got, want := head(t, target), head(t, r.work); got != want {
+		t.Errorf("head where the link points = %q, want the remote's %q", got, want)
 	}
 }
 

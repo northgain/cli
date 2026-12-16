@@ -14,6 +14,8 @@ import (
 	"github.com/northgain/cli/internal/command"
 )
 
+const mergeVerb = "merge --ff-only"
+
 type runner interface {
 	Run(ctx context.Context, name string, args ...string) (command.Result, error)
 }
@@ -68,6 +70,10 @@ func (c CLI) Origin(ctx context.Context, dir string) (origin string, occupied bo
 
 // Clone copies repo into dir, which must hold nothing. The clone is the user's alone to read.
 func (c CLI) Clone(ctx context.Context, repo, dir string) (err error) {
+	// A link to an empty directory is cloned into where it points, and the link stays.
+	if target, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = target
+	}
 	parent := filepath.Dir(dir)
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return fmt.Errorf("make room for the clone: %w", err)
@@ -114,7 +120,7 @@ func (c CLI) FastForward(ctx context.Context, dir string) (refusal string, err e
 	case err == nil:
 		return "", nil
 	case !errors.As(err, &exit):
-		return "", failure("merge --ff-only", merged, err)
+		return "", failure(mergeVerb, merged, err)
 	}
 	// The files git names come after its first line, so the reason is all of what it wrote.
 	reason := strings.Join(strings.Fields(merged.Stderr), " ")
@@ -128,7 +134,7 @@ func (c CLI) FastForward(ctx context.Context, dir string) (refusal string, err e
 	case inTheWay:
 		return reason, nil
 	}
-	return "", fmt.Errorf("git merge --ff-only: %s", reason)
+	return "", fmt.Errorf("git %s: %s", mergeVerb, reason)
 }
 
 // localWorkInTheWay reports whether the clone has a commit upstream lacks, or an edit to a file upstream changed.
@@ -145,15 +151,21 @@ func (c CLI) localWorkInTheWay(ctx context.Context, dir string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	// An edit that was staged and then undone in the checkout shows only against the index.
+	staged, err := c.changedFiles(ctx, dir, "--cached", "HEAD")
+	if err != nil {
+		return false, err
+	}
 	incoming, err := c.changedFiles(ctx, dir, "HEAD", "@{upstream}")
 	if err != nil {
 		return false, err
 	}
-	return slices.ContainsFunc(edited, func(file string) bool { return slices.Contains(incoming, file) }), nil
+	return slices.ContainsFunc(append(edited, staged...), func(file string) bool { return slices.Contains(incoming, file) }), nil
 }
 
 func (c CLI) changedFiles(ctx context.Context, dir string, commits ...string) ([]string, error) {
-	args := append([]string{"-C", dir, "diff", "--name-only"}, commits...)
+	// A rename is listed under both names, since an edit to either one is in the way.
+	args := append([]string{"-C", dir, "diff", "--name-only", "--no-renames"}, commits...)
 	result, err := c.runner.Run(ctx, "git", args...)
 	if err != nil {
 		return nil, failure("diff", result, err)

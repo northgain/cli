@@ -86,12 +86,14 @@ The file is TOML and is read strictly.
 A key not in this table, a known key in another letter case, a value of the wrong type, a value that breaks a rule in the table, or text that is not TOML makes the `Config` check `broken`, and `detail` says what is wrong.
 A key written as `brain.repo` is the key `repo` inside the `[brain]` table.
 A key the file leaves out keeps its default.
+ng checks the value of a `brain` key by the rules in the table, and of `harness` only its name and type.
+Do not tell the user any other value is valid or invalid.
 
 <!-- keys:start -->
 | Key | Type | Meaning |
 | --- | --- | --- |
 | `harness` | string | Reserved for the harness ng runs agents with. ng checks its name and type and does not use its value yet, so setting it changes nothing. Top level, not inside a table. |
-| `brain.repo` | string | The address ng clones the brain from. Default `https://github.com/northgain/brain.git`. A URL or an absolute path. An `http` or `https` address must not hold a user name, password or token. |
+| `brain.repo` | string | The address ng clones the brain from. Default `https://github.com/northgain/brain.git`. A URL, an ssh address such as `git@host:team/brain.git`, or an absolute path. It must not hold a password or token; an ssh address may name its user. |
 | `brain.dir` | string | Where the clone of the brain lives on this Mac. Default `~/.local/share/ng/brain`. An absolute path, or one that starts with `~/`. |
 | `brain.fetch_minutes` | int | Reserved for how often a command fetches the brain. Default 5. 1 or more. ng checks it and does not use it yet. |
 | `brain.fade_min_days` | int | Reserved for how many days a card at score 1 lasts unchecked. Default 90. Not negative, and not greater than `brain.fade_max_days`. ng checks it and does not use it yet. |
@@ -101,7 +103,6 @@ A key the file leaves out keeps its default.
 What ng does not do yet:
 
 - No command writes a key. To set one, the user edits the file.
-- ng checks the value of a `brain` key by the rules in the table, and of `harness` only its name and type. Do not tell the user any other value is valid or invalid.
 
 ## Changing a setting
 

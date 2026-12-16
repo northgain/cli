@@ -128,6 +128,12 @@ func TestSync_RefusesADirectoryThatIsNotACloneOfTheRepo(t *testing.T) {
 		{name: "a clone whose address holds a password", origin: "https://dev:hunter2@example.test/other.git", wantDetail: "it is a clone of https://example.test/other.git"},
 		{name: "a clone whose address holds a token", origin: "https://ghp_abc123@example.test/other.git", wantDetail: "it is a clone of https://example.test/other.git"},
 		{name: "a clone whose address no URL parser accepts", origin: "https://dev:hunter2^@example.test/other.git", wantDetail: "it is a clone of https://example.test/other.git"},
+		{name: "a clone over ftp whose address holds a password", origin: "ftp://dev:hunter2@example.test/other.git", wantDetail: "it is a clone of ftp://example.test/other.git"},
+		{name: "a clone whose password holds a slash", origin: "https://dev:hunter2/x@example.test/other.git", wantDetail: "it is a clone of https://example.test/other.git"},
+		{name: "a clone over ssh whose address holds a password", origin: "ssh://dev:hunter2@example.test/other.git", wantDetail: "it is a clone of ssh://example.test/other.git"},
+		{name: "a clone with a password and no scheme", origin: "dev:hunter2@example.test/other.git", wantDetail: "it is a clone of example.test/other.git"},
+		{name: "a clone at a path on this Mac", origin: "/srv/git/b@d.git", wantDetail: "it is a clone of /srv/git/b@d.git"},
+		{name: "a clone over an ssh URL", origin: "ssh://git@example.test/team/other.git", wantDetail: "it is a clone of ssh://git@example.test/team/other.git"},
 		{name: "a clone over ssh", origin: "git@example.test:team/other.git", wantDetail: "it is a clone of git@example.test:team/other.git"},
 		{name: "a directory that is no clone", origin: "", wantDetail: "it is not a git clone with an origin"},
 	}

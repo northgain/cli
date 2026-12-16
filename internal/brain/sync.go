@@ -110,18 +110,22 @@ func localWorkInTheWay(dir, refusal string) ng.Diagnostic {
 	}
 }
 
-// withoutCredentials drops the user and password a hand-made clone may carry in its address, so they are never printed.
+// withoutCredentials drops the password or token a hand-made clone may carry in its address, so it is never printed.
+// Over ssh the part before @ is a user name, such as git, and stays unless it also holds a password.
 func withoutCredentials(address string) string {
-	for _, scheme := range []string{"http://", "https://"} {
-		if len(address) < len(scheme) || !strings.EqualFold(address[:len(scheme)], scheme) {
-			continue
-		}
-		host, path, _ := strings.Cut(address[len(scheme):], "/")
-		if at := strings.LastIndex(host, "@"); at >= 0 {
-			return address[:len(scheme)] + host[at+1:] + "/" + path
-		}
+	scheme, rest, isURL := strings.Cut(address, "://")
+	prefix := scheme + "://"
+	if !isURL {
+		scheme, rest, prefix = "ssh", address, ""
 	}
-	return address
+	at := strings.LastIndex(rest, "@")
+	if at < 0 || strings.HasPrefix(address, "/") {
+		return address
+	}
+	if strings.Contains(strings.ToLower(scheme), "ssh") && !strings.Contains(rest[:at], ":") {
+		return address
+	}
+	return prefix + rest[at+1:]
 }
 
 func shellWord(text string) string {
