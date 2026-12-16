@@ -3,6 +3,7 @@ package keychain
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,14 +17,25 @@ type call struct {
 	args  []string
 }
 
-type fakeRunner struct {
+type reply struct {
 	result command.Result
 	err    error
-	calls  []call
+}
+
+type fakeRunner struct {
+	result  command.Result
+	err     error
+	replies []reply
+	calls   []call
 }
 
 func (f *fakeRunner) RunWithInput(_ context.Context, input string, name string, args ...string) (command.Result, error) {
 	f.calls = append(f.calls, call{input: input, name: name, args: args})
+	if len(f.replies) > 0 {
+		next := f.replies[0]
+		f.replies = f.replies[1:]
+		return next.result, next.err
+	}
 	return f.result, f.err
 }
 
@@ -43,28 +55,63 @@ func noEntry() *command.ExitError {
 	return &command.ExitError{Name: "/usr/bin/security", Code: 44}
 }
 
-func TestGet(t *testing.T) {
+func TestGet_ReturnsAStoredSecretWithoutItsLineEnd(t *testing.T) {
+	runner := &fakeRunner{result: command.Result{Stdout: "sk-value\n"}}
+
+	got, found, err := New(runner).Get(t.Context(), "some-harness.acme")
+
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.Reveal() != "sk-value" || !found {
+		t.Errorf("got %q, %t, want %q, true", got.Reveal(), found, "sk-value")
+	}
+	if call := runner.onlyCall(t); call.input != "find-generic-password -s ng -a some-harness.acme -w\n" {
+		t.Errorf("input = %q", call.input)
+	}
+}
+
+func TestGet_NotFoundIsConfirmedWithoutReadingTheSecret(t *testing.T) {
+	const (
+		read = "find-generic-password -s ng -a some-harness.acme -w\n"
+		look = "find-generic-password -s ng -a some-harness.acme\n"
+	)
+	lookFails := reply{result: command.Result{Stderr: "security: User interaction is not allowed.\n"}, err: &command.ExitError{Name: "/usr/bin/security", Code: 1}}
 	tests := []struct {
 		name      string
-		runner    fakeRunner
-		wantValue string
+		replies   []reply
 		wantFound bool
+		wantErr   string
+		wantRan   []string
 	}{
-		{name: "a stored secret is returned without its line end", runner: fakeRunner{result: command.Result{Stdout: "sk-value\n"}}, wantValue: "sk-value", wantFound: true},
-		{name: "no entry is not found and not an error", runner: fakeRunner{err: noEntry()}},
+		{name: "no entry either way is no login", replies: []reply{{err: noEntry()}, {err: noEntry()}}, wantRan: []string{read, look}},
+		{name: "a look that fails is an error, not no login", replies: []reply{{err: noEntry()}, lookFails}, wantErr: "keychain: look for some-harness.acme: security: User interaction is not allowed.", wantRan: []string{read, look}},
+		{name: "an entry whose secret cannot be read twice is an error, not no login", replies: []reply{{err: noEntry()}, {}, {err: noEntry()}, {}}, wantErr: "keychain: read some-harness.acme: the entry is there but its secret could not be read", wantRan: []string{read, look, read, look}},
+		{name: "an entry removed between the look and the second read is no login", replies: []reply{{err: noEntry()}, {}, {err: noEntry()}, {err: noEntry()}}, wantRan: []string{read, look, read, look}},
+		{name: "an entry stored between the read and the look is returned", replies: []reply{{err: noEntry()}, {}, {result: command.Result{Stdout: "tok\n"}}}, wantFound: true, wantRan: []string{read, look, read}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, found, err := New(&tt.runner).Get(t.Context(), "some-harness.acme")
+			runner := &fakeRunner{replies: tt.replies}
 
+			_, found, err := New(runner).Get(t.Context(), "some-harness.acme")
+
+			if found != tt.wantFound {
+				t.Errorf("found = %t, want %t", found, tt.wantFound)
+			}
+			var gotErr string
 			if err != nil {
-				t.Fatalf("Get: %v", err)
+				gotErr = err.Error()
 			}
-			if got.Reveal() != tt.wantValue || found != tt.wantFound {
-				t.Errorf("got %q, %t, want %q, %t", got.Reveal(), found, tt.wantValue, tt.wantFound)
+			if gotErr != tt.wantErr {
+				t.Errorf("error = %q, want %q", gotErr, tt.wantErr)
 			}
-			if call := tt.runner.onlyCall(t); call.input != "find-generic-password -s ng -a some-harness.acme -w\n" {
-				t.Errorf("input = %q", call.input)
+			var ran []string
+			for _, c := range runner.calls {
+				ran = append(ran, c.input)
+			}
+			if !slices.Equal(ran, tt.wantRan) {
+				t.Errorf("security ran %q, want %q", ran, tt.wantRan)
 			}
 		})
 	}

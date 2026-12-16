@@ -49,6 +49,7 @@ On a terminal, the harness step goes like this:
 4. A few seconds later ng also shows a link and asks for a code without showing what is typed, for when the browser did not open. A pasted code finishes it too.
 5. A code the harness refuses shows the harness's reason and asks again.
 6. ng stores the login in the Keychain, then, for a harness picked in this run, adds it to `harnesses` in `config.toml`, and prints "Saved the login in the Keychain."
+   When ng cannot check the login of the harness picked in this run, it starts no login and does not add the harness, and the harness's check says it was not added and why.
    When `config.toml` cannot take the harness, the login stays in the Keychain, the harness's check says it is logged in but could not be added, and the next `ng setup` adds it without a new login.
 
 Ctrl-C at any question stops setup with exit 130 and changes nothing, so the next `ng setup` asks again.
@@ -64,7 +65,7 @@ With no terminal it only adds, prints "Added", the harness's name, and exits 0.
 A harness already added changes nothing, prints its name and "is already added.", offers no login, and exits 0.
 Whenever the harness ends with no stored login, the last line is "Not logged in yet: run ng harness login <harness>".
 `--json` never asks. It prints `{"harness": "<id>", "added": <bool>, "logged_in": <bool>}`, where `added` is false for a harness already added, and exits 0.
-A Keychain that does not answer exits 1 after the add, prints no "Not logged in yet" line, and leaves `logged_in` out of the JSON.
+When no provider has a good login and the Keychain could not be read for one, it exits 1 after the add, prints no "Not logged in yet" line, and leaves `logged_in` out of the JSON. A good login to any provider is enough to say it is logged in.
 With no `config.toml` it exits 1 and says to run `ng setup`. A `config.toml` ng cannot read exits 1 with the path and the reason.
 
 `ng harness login <harness> [provider]` logs in again, for a login that stopped working or to add another provider.
@@ -141,7 +142,9 @@ Exit codes:
 ## The Keychain
 
 ng keeps one login per harness and model provider in the login Keychain: the entry whose service is `ng` and whose account is the harness's ID and the provider's ID joined by a dot, such as `claude-code.anthropic`.
-`ng setup` reads these entries to check them and writes one after a login. `ng harness add` reads them to say whether a harness is logged in, counting a malformed one as no login as setup's check does,, and writes one after a login. `ng harness login` writes one in place of what is there. `ng harness logout` removes them. No other command touches them.
+A harness is logged in when any of its providers has a good login. `ng setup`, `ng harness add` and `ng harness ls` all judge it this way, with the same 10-second limit on the Keychain. A Keychain that gives no answer within it, for example while a password dialog waits, leaves the logins it did not read `unknown`.
+`ng setup` reads these entries to check them and writes one after a login. `ng harness add` reads them with the same check as `ng setup` to say whether a harness is logged in, and writes one after a login. `ng harness login` writes one in place of what is there. `ng harness logout` removes them. No other command touches them.
+When reading a login finds no secret, ng looks again without reading the secret. If the entry is there, ng reads it once more, and if that read also finds nothing, the login is one ng could not check, never one that is missing.
 Never read, print or change these entries yourself, other than through `ng harness logout`.
 An entry whose account is only `claude-code`, written by an earlier build, is not read or removed by ng. The user removes it with `security delete-generic-password -s ng -a claude-code`.
 

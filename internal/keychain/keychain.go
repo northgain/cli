@@ -42,11 +42,31 @@ func New(r runner) Keychain {
 }
 
 // Get returns the secret stored under account, and false when there is none.
+// A missing secret is checked by a look that does not read it, so an unreachable secret never passes for no login.
 func (k Keychain) Get(ctx context.Context, account string) (ng.Secret, bool, error) {
 	if err := checkAccount(account); err != nil {
 		return ng.Secret{}, false, err
 	}
-	result, err := k.run(ctx, "find-generic-password -s "+service+" -a "+account+" -w")
+	// The entry may be stored or removed between a read and a look, so the pair runs twice before the entry is called unreadable.
+	for range 2 {
+		secret, found, err := k.read(ctx, account)
+		if found || err != nil {
+			return secret, found, err
+		}
+		has, err := k.Has(ctx, account)
+		if err != nil || !has {
+			return ng.Secret{}, false, err
+		}
+	}
+	return ng.Secret{}, false, fmt.Errorf("keychain: read %s: the entry is there but its secret could not be read", account)
+}
+
+func find(account string) string {
+	return "find-generic-password -s " + service + " -a " + account
+}
+
+func (k Keychain) read(ctx context.Context, account string) (ng.Secret, bool, error) {
+	result, err := k.run(ctx, find(account)+" -w")
 	switch {
 	case notFound(err):
 		return ng.Secret{}, false, nil
@@ -87,7 +107,7 @@ func (k Keychain) Has(ctx context.Context, account string) (bool, error) {
 	if err := checkAccount(account); err != nil {
 		return false, err
 	}
-	result, err := k.run(ctx, "find-generic-password -s "+service+" -a "+account)
+	result, err := k.run(ctx, find(account))
 	switch {
 	case notFound(err):
 		return false, nil

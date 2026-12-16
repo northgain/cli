@@ -352,13 +352,27 @@ func (s Setup) pick(ctx context.Context, ask Asker) (ng.Harness, error) {
 type failure struct {
 	harness ng.Harness
 	why     string
-	// notAdded marks a harness whose login was stored but which the config file could not take.
-	notAdded bool
+	kind    failureKind
+	// seen is what this run already read of the harness, so showing the failure does not wait on the Keychain again.
+	seen *ng.HarnessFound
 }
+
+type failureKind int
+
+const (
+	loginFailed failureKind = iota
+	// notAdded is a harness whose login was stored but which the config file could not take.
+	notAdded
+	// notChecked is a picked harness that was not added, because its login could not be checked.
+	notChecked
+)
 
 // withFailure marks the harness that failed. A harness picked in this run is not in the config, so it is looked up and appended.
 func (s Setup) withFailure(ctx context.Context, found []ng.HarnessFound, f failure) ([]ng.HarnessFound, error) {
 	i := slices.IndexFunc(found, func(one ng.HarnessFound) bool { return one.ID == f.harness.ID() })
+	if i < 0 && f.seen != nil {
+		found, i = append(found, *f.seen), len(found)
+	}
 	if i < 0 {
 		one, err := findHarness(ctx, s.Keychain, f.harness)
 		if err != nil {
@@ -366,10 +380,13 @@ func (s Setup) withFailure(ctx context.Context, found []ng.HarnessFound, f failu
 		}
 		found, i = append(found, one), len(found)
 	}
-	if f.notAdded {
-		found[i].NotAdded = f.why
-	} else {
+	switch f.kind {
+	case loginFailed:
 		found[i].Failed = f.why
+	case notAdded:
+		found[i].NotAdded = f.why
+	case notChecked:
+		found[i].NotChecked = f.why
 	}
 	return found, nil
 }
@@ -412,6 +429,10 @@ func (s Setup) applyLogins(ctx context.Context, ask Asker, found []ng.HarnessFou
 	if err != nil {
 		return nil, nil, err
 	}
+	// A login that could not be checked may be stored after all, so neither a login nor the add is safe to run.
+	if unknown := ng.Unchecked(one); unknown != nil {
+		return applied, append(failed, failure{harness: picked, why: unknown.Problem, kind: notChecked, seen: &one}), nil
+	}
 	loggedIn, err := loginIfNeeded(picked, one)
 	if err != nil || !loggedIn {
 		return applied, failed, err
@@ -422,7 +443,7 @@ func (s Setup) applyLogins(ctx context.Context, ask Asker, found []ng.HarnessFou
 	case ctx.Err() != nil:
 		return nil, nil, fmt.Errorf("apply: %w", ctx.Err())
 	case err != nil:
-		failed = append(failed, failure{harness: picked, why: fmt.Errorf("add a harness: %w", err).Error(), notAdded: true})
+		failed = append(failed, failure{harness: picked, why: fmt.Errorf("add a harness: %w", err).Error(), kind: notAdded})
 	default:
 		applied = append(applied, ng.AddHarness)
 	}

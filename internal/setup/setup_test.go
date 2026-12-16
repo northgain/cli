@@ -61,7 +61,9 @@ func (f *fakeConfig) AddHarness(_ context.Context, id string) error {
 type fakeKeychain struct {
 	stored map[string]string
 	getErr error
-	setErr error
+	// getErrFor, when above zero, is how many reads fail with getErr before the Keychain answers.
+	getErrFor int
+	setErr    error
 	// hasErr is returned by Has, and deleteErr by Delete of the account failDelete. missOnDelete makes Delete find nothing, as when another process removed it first.
 	hasErr       error
 	deleteErr    error
@@ -89,8 +91,12 @@ func (f *fakeKeychain) Delete(_ context.Context, account string) (bool, error) {
 
 func (f *fakeKeychain) Get(_ context.Context, account string) (ng.Secret, bool, error) {
 	f.gets++
+	err := f.getErr
+	if f.getErrFor > 0 && f.gets > f.getErrFor {
+		err = nil
+	}
 	value, ok := f.stored[account]
-	return ng.NewSecret(value), ok, f.getErr
+	return ng.NewSecret(value), ok, err
 }
 
 func (f *fakeKeychain) Set(_ context.Context, account string, secret ng.Secret) error {
@@ -621,6 +627,69 @@ func TestSetup_KeychainThatCannotBeReadIsABrokenCheckAndNoLogin(t *testing.T) {
 	}
 	if len(ask.loggingIn) != 0 {
 		t.Errorf("logged in to %v, want no login while the Keychain cannot be read", ask.loggingIn)
+	}
+}
+
+func TestSetup_PickedHarnessWhoseLoginCannotBeCheckedIsNotAdded(t *testing.T) {
+	config := &fakeConfig{}
+	setup := readyMac(config)
+	keychain := &fakeKeychain{getErr: errors.New("keychain: read two.acme: the Keychain may be locked")}
+	setup.Keychain = keychain
+	ask := &fakeAsker{pick: 1, code: "abc"}
+
+	result, err := setup.Run(t.Context(), Input{Ask: ask})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	left := open(t, result, "Harness two broken")
+	want := "Harness two was not added, because ng could not check its login"
+	if got := left[0].Diagnostic; got.Reason != ng.ReasonCheckFailed || got.Summary != want {
+		t.Errorf("diagnostic = %s %q, want %s %q", got.Reason, got.Summary, ng.ReasonCheckFailed, want)
+	}
+	if len(config.harnesses) != 0 || len(ask.loggingIn) != 0 {
+		t.Errorf("config adds %v and logged in to %v, want neither while the login cannot be checked", config.harnesses, ask.loggingIn)
+	}
+	if want := []ng.SetupAction{ng.WriteDefaultConfig}; !slices.Equal(result.Applied, want) {
+		t.Errorf("applied %v, want %v", result.Applied, want)
+	}
+	if keychain.gets != 1 {
+		t.Errorf("the Keychain was asked %d times, want once, so a waiting dialog costs one timeout", keychain.gets)
+	}
+}
+
+func TestSetup_PickedHarnessWhoseLoginCannotBeCheckedIsNotShownReadyWhenTheKeychainLaterAnswers(t *testing.T) {
+	config := &fakeConfig{}
+	setup := readyMac(config)
+	setup.Keychain = &fakeKeychain{stored: map[string]string{"two.acme": "tok-good"}, getErr: errors.New("keychain: read two.acme: the Keychain may be locked"), getErrFor: 1}
+	ask := &fakeAsker{pick: 1, code: "abc"}
+
+	result, err := setup.Run(t.Context(), Input{Ask: ask})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	open(t, result, "Harness two broken")
+	if len(config.harnesses) != 0 {
+		t.Errorf("config adds %v, want nothing added", config.harnesses)
+	}
+}
+
+func TestSetup_PickedHarnessWithOneGoodLoginIsAddedWhenAnotherCannotBeChecked(t *testing.T) {
+	config := &fakeConfig{}
+	setup := readyMac(config)
+	setup.Harnesses = []ng.Harness{&fakeHarness{id: "one"}, &fakeHarness{id: "many", providers: []string{"acme", "zeta"}}}
+	setup.Keychain = &fakeKeychain{stored: map[string]string{"many.zeta": "tok-good"}, getErr: errors.New("keychain: locked"), getErrFor: 1}
+	ask := &fakeAsker{pick: 1, code: "abc"}
+
+	result, err := setup.Run(t.Context(), Input{Ask: ask})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	open(t, result)
+	if !slices.Equal(config.harnesses, []string{"many"}) || len(ask.loggingIn) != 0 {
+		t.Errorf("config adds %v and logged in to %v, want many added with no login", config.harnesses, ask.loggingIn)
 	}
 }
 

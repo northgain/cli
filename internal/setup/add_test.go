@@ -163,6 +163,22 @@ func TestAdd_AKeychainThatDoesNotAnswerLeavesTheLoginUnknown(t *testing.T) {
 	}
 }
 
+func TestAdd_AnUnreadableProviderDoesNotHideALoginToAnother(t *testing.T) {
+	add, keychain, config, _ := addMac()
+	config.harnesses = []string{"many"}
+	keychain.stored["many.zeta"] = "tok-good"
+	keychain.getErr, keychain.getErrFor = errors.New("keychain: locked"), 1
+
+	result, err := add.Run(t.Context(), AddInput{Harness: "many"})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if want := (AddResult{HarnessID: "many", Harness: "Harness many", LoggedIn: true, LoginChecked: true}); result != want {
+		t.Errorf("result = %+v, want %+v", result, want)
+	}
+}
+
 func TestAdd_ALoginThatDoesNotFinishKeepsTheHarnessAdded(t *testing.T) {
 	tests := []struct {
 		name         string

@@ -67,6 +67,8 @@ type HarnessFound struct {
 	Failed string
 	// NotAdded says why this run could not add the harness to the config file, after its login was stored.
 	NotAdded string
+	// NotChecked says why this run did not add a harness it picked: it could not check the harness's login.
+	NotChecked string
 }
 
 // Supported reports whether ng has a harness by this ID.
@@ -180,13 +182,33 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 	return plan
 }
 
-// NeedsLogin reports whether setup logs in to found: it has no stored login, or one is malformed.
-// A login ng could not read is left alone, so a locked Keychain never starts a login.
+// NeedsLogin reports whether setup logs in to found: no provider has a good login, and none could not be read.
+// A login ng could not read may be stored, so a locked Keychain never starts a login.
 func NeedsLogin(found HarnessFound) bool {
-	if !found.Supported() || hasLogin(found, CredentialUnknown) {
-		return false
+	return found.Supported() && !LoggedIn(found) && Unchecked(found) == nil
+}
+
+// LoggedIn reports whether found has a well-formed login stored to at least one provider, which is all a harness needs to be ready.
+func LoggedIn(found HarnessFound) bool {
+	return firstLogin(found, CredentialStored) != nil
+}
+
+// Unchecked returns the login that keeps ng from telling whether found is logged in: no good login is stored, and this one could not be read.
+// It returns nil when ng can tell.
+func Unchecked(found HarnessFound) *LoginFound {
+	if LoggedIn(found) {
+		return nil
 	}
-	return !hasLogin(found, CredentialStored) || hasLogin(found, CredentialMalformed)
+	return firstLogin(found, CredentialUnknown)
+}
+
+func firstLogin(found HarnessFound, state CredentialState) *LoginFound {
+	for i := range found.Logins {
+		if found.Logins[i].Credential == state {
+			return &found.Logins[i]
+		}
+	}
+	return nil
 }
 
 // LoginProvider is the provider setup logs in to for found: a malformed one, else the only one.
@@ -201,10 +223,6 @@ func LoginProvider(found HarnessFound) (string, bool) {
 		return found.Logins[0].Provider, true
 	}
 	return "", false
-}
-
-func hasLogin(found HarnessFound, state CredentialState) bool {
-	return slices.ContainsFunc(found.Logins, func(login LoginFound) bool { return login.Credential == state })
 }
 
 // OpenChecks returns the checks that still need doing.
@@ -322,18 +340,21 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 		}}
 	}
 	check := Check{Name: found.Name}
-	var unknown, malformed *LoginFound
-	for i, login := range found.Logins {
-		switch login.Credential {
-		case CredentialStored:
+	for _, login := range found.Logins {
+		if login.Credential == CredentialStored {
 			check.LoggedIn = append(check.LoggedIn, login.Provider)
-		case CredentialUnknown:
-			unknown = &found.Logins[i]
-		case CredentialMalformed:
-			malformed = &found.Logins[i]
 		}
 	}
+	unknown, malformed := Unchecked(found), firstLogin(found, CredentialMalformed)
 	switch {
+	case found.NotChecked != "":
+		check.State = CheckBroken
+		diagnostic = Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonCheckFailed,
+			Summary:  found.Name + " was not added, because ng could not check its login",
+			Detail:   found.NotChecked,
+		}
 	// No fix is offered: the detail names the line to add by hand, and running setup again would fail the same way.
 	case found.NotAdded != "":
 		check.State = CheckMissing
@@ -349,6 +370,9 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 			check.State = CheckBroken
 		}
 		diagnostic.Summary, diagnostic.Detail = found.Name+" login failed", found.Failed
+	case LoggedIn(found):
+		check.State = CheckOK
+		return check
 	case unknown != nil:
 		check.State = CheckBroken
 		diagnostic = Diagnostic{
@@ -360,9 +384,6 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 	case malformed != nil:
 		check.State = CheckBroken
 		diagnostic.Summary, diagnostic.Detail = "the stored "+found.Name+" "+malformed.Provider+" login is malformed", malformed.Problem
-	case len(check.LoggedIn) > 0:
-		check.State = CheckOK
-		return check
 	default:
 		check.State = CheckMissing
 		diagnostic.Summary, diagnostic.Detail = found.Name+" is not logged in", "the Keychain holds no "+found.Name+" login"
