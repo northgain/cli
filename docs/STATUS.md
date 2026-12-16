@@ -31,10 +31,10 @@ Updated 2026-12-15. First code is on `main`: the linter and CI, Cobra, and the b
 
 ## Next
 
-1. #12 `ng setup` picks a harness and signs in (`v1`) was started 2026-12-15 and split: it needs two modules, and each lands first in its own pull request.
-   #43 (`v1`) asks for a secret without echo with `golang.org/x/term`: built on branch `43-no-echo-prompt`, reviewed, waiting for Nick's QA.
-   #44 (`v1`) reads `config.toml` strictly with `BurntSushi/toml`: built on branch `44-strict-config`, stacked on #43, reviewed, waiting for Nick's QA.
-   Neither is pushed. After both merge, build #12; read the notes from #11 in its comments first.
+1. Pull request #47 holds three pieces #12 needs, QA passed 2026-12-15: #43 the secret prompt without echo, #44 the strict `config.toml`, #46 the setup skill. Merge it if it is still open.
+   Other work waits on it: #24 drops its hand-written TOML reader, and #22 needs `go.mod` free.
+   Next ticket: #12 `ng setup` picks a harness and signs in (`v1`). Read the notes from #11 in its comments first.
+   Nick asked 2026-12-15 for no new tickets, branches or pull requests until #47 is merged.
    For #12: a Ctrl-C at the secret prompt returns `context.Canceled` while the context is still live, so setup must stop on it and ask nothing more; writing the `harness` key changes one line and reads the file back.
    Then #13, the macOS dialog for a Claude driving the sign-in (`v1`).
    #40 (`v2`) is the Linux follow-up from the review of #11.
