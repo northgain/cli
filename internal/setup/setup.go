@@ -353,14 +353,14 @@ type failure struct {
 	harness ng.Harness
 	why     string
 	// notAdded marks a harness whose login was stored but which the config file could not take.
-	notAdded bool
-	// A later look that reads the login would show a picked harness that was never added as ready, so it is shown as first found.
+	notAdded  bool
 	unchecked *ng.HarnessFound
 }
 
 // withFailure marks the harness that failed. A harness picked in this run is not in the config, so it is looked up and appended.
 func (s Setup) withFailure(ctx context.Context, found []ng.HarnessFound, f failure) ([]ng.HarnessFound, error) {
 	i := slices.IndexFunc(found, func(one ng.HarnessFound) bool { return one.ID == f.harness.ID() })
+	// Looking again could read the login and show a harness that was never added as ready.
 	if i < 0 && f.unchecked != nil {
 		one := *f.unchecked
 		one.NotAdded = f.why

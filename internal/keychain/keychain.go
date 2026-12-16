@@ -47,25 +47,20 @@ func (k Keychain) Get(ctx context.Context, account string) (ng.Secret, bool, err
 	if err := checkAccount(account); err != nil {
 		return ng.Secret{}, false, err
 	}
-	secret, found, err := k.read(ctx, account)
-	if found || err != nil {
-		return secret, found, err
-	}
-	has, err := k.Has(ctx, account)
-	if err != nil || !has {
-		return ng.Secret{}, false, err
-	}
-	// The entry may have been stored or removed between the looks, so it is read and looked for once more before it is called unreadable.
-	if secret, found, err = k.read(ctx, account); found || err != nil {
-		return secret, found, err
-	}
-	if has, err = k.Has(ctx, account); err != nil || !has {
-		return ng.Secret{}, false, err
+	// The entry may be stored or removed between a read and a look, so the pair runs twice before the entry is called unreadable.
+	for range 2 {
+		secret, found, err := k.read(ctx, account)
+		if found || err != nil {
+			return secret, found, err
+		}
+		has, err := k.Has(ctx, account)
+		if err != nil || !has {
+			return ng.Secret{}, false, err
+		}
 	}
 	return ng.Secret{}, false, fmt.Errorf("keychain: read %s: the entry is there but its secret could not be read", account)
 }
 
-// find is the command that looks for account's entry; with -w it also reads the secret.
 func find(account string) string {
 	return "find-generic-password -s " + service + " -a " + account
 }

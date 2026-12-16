@@ -23,9 +23,8 @@ type reply struct {
 }
 
 type fakeRunner struct {
-	result command.Result
-	err    error
-	// replies, when set, answer the calls in order in place of result and err.
+	result  command.Result
+	err     error
 	replies []reply
 	calls   []call
 }
