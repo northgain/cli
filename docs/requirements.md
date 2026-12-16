@@ -109,6 +109,7 @@ So the first requirement is about how setup feels, not what it checks.
   Decided 2026-12-16: `ng harness logout --yes` with no provider named logs out of every provider of the harness, with or without a terminal, and asks nothing.
   Decided 2026-12-16: answering no to `ng harness logout`'s question prints "Nothing removed." and exits 0.
   Decided 2026-12-16: `ng harness ls` prints one row per harness and provider with whether it is logged in, and `--json` gives the same.
+  Decided 2026-12-16: `ng harness ls`'s `LOGGED IN` column is one of `yes`, `no`, `malformed` and `unknown`, the states `ng setup --check` already tells apart. `--json` adds the reason for `malformed` and `unknown`.
   Decided 2026-12-16: ng supports a fixed set of harnesses, built into the binary: `claude-code` and `opencode`. `ng harness add <harness>` takes only a name from that set, records it in `config.toml`, then offers to log in. Any other name is misuse, and the error lists the supported ones. Adding one already added changes nothing and says so.
   Decided 2026-12-16: the supported set is the harnesses `cmd/ng` builds into the binary, and no list of names is written anywhere else. Today that is `claude-code`; `opencode` joins when its harness lands.
   Decided 2026-12-16: `ng harness add` has `--json`. It never asks: it adds the harness, offers no login, reports whether it was added or already there, and exits 0.
