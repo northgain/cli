@@ -1,1 +1,1 @@
-ng: harness add: look for a login: keychain: has fake.acme: locked
+ng: harness add: look for a login: keychain: get fake.acme: locked

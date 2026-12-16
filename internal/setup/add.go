@@ -8,12 +8,6 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// loginStore holds each login under the account ng.LoginAccount names, and says which are stored without reading them.
-type loginStore interface {
-	Has(ctx context.Context, account string) (bool, error)
-	credentialStore
-}
-
 // AddAsker is the person at the terminal, who is offered a login once the harness is added.
 type AddAsker interface {
 	// OfferLogin says the named harness was added and offers its providers and a skip.
@@ -27,7 +21,7 @@ type AddAsker interface {
 // Add adds a harness ng has to the config file, then offers to log in to it.
 type Add struct {
 	Config    Config
-	Keychain  loginStore
+	Keychain  Keychain
 	Harnesses []ng.Harness
 }
 
@@ -50,7 +44,8 @@ type AddResult struct {
 	Offered bool
 	// Provider is the one logged in to by this run, and is empty when none was.
 	Provider string
-	// LoggedIn means a login to at least one of the harness's providers is stored. It holds only when LoginChecked.
+	// LoggedIn means a well-formed login to at least one of the harness's providers is stored, as setup's check judges it.
+	// It holds only when LoginChecked.
 	LoggedIn bool
 	// LoginChecked is false when the run stopped before the Keychain answered, so LoggedIn says nothing.
 	LoginChecked bool
@@ -109,11 +104,11 @@ func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 
 func (a Add) loggedIn(ctx context.Context, harness ng.Harness) (bool, error) {
 	for _, provider := range harness.Providers() {
-		has, err := a.Keychain.Has(ctx, ng.LoginAccount(harness.ID(), provider))
+		credential, stored, err := a.Keychain.Get(ctx, ng.LoginAccount(harness.ID(), provider))
 		switch {
 		case err != nil:
 			return false, fmt.Errorf("look for a login: %w", err)
-		case has:
+		case stored && harness.CheckCredential(provider, credential) == nil:
 			return true, nil
 		}
 	}

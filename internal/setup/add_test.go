@@ -73,6 +73,7 @@ func TestAdd_SkippingTheLoginKeepsTheHarnessAddedAndSaysWhetherALoginIsStored(t 
 	}{
 		{name: "no login stored", stored: map[string]string{}},
 		{name: "a login stored by an earlier run", stored: map[string]string{"many.acme": "tok-old"}, wantLoggedIn: true},
+		{name: "a malformed login stored by an earlier run", stored: map[string]string{"many.acme": "garbage"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -146,7 +147,7 @@ func TestAdd_AnAddedHarnessWithNoLoginSaysSo(t *testing.T) {
 
 func TestAdd_AKeychainThatDoesNotAnswerLeavesTheLoginUnknown(t *testing.T) {
 	add, keychain, config, _ := addMac()
-	keychain.hasErr = errors.New("keychain: locked")
+	keychain.getErr = errors.New("keychain: locked")
 	ask := &fakeAddAsker{}
 
 	result, err := add.Run(t.Context(), AddInput{Harness: "two", Ask: ask})
