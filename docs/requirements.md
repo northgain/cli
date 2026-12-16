@@ -128,6 +128,7 @@ So the first requirement is about how setup feels, not what it checks.
   Decided 2026-12-16: `ng harness rm <harness>` takes an added harness, confirms, logs out of every provider it has, and takes it out of `config.toml`. `--yes` skips the question. In `ng setup`, picking a harness also offers Remove.
   Decided 2026-12-16: `ng harness rm` follows `ng harness logout`'s rules. It has `--json`, which carries each login removed and each already gone, and says whether the harness was taken out of `config.toml`.
   `--json` never asks: without `--yes` it removes nothing and exits 2, as a run with no terminal does. A harness that is not added is misuse. Answering no prints "Nothing removed." and exits 0.
+  Decided 2026-12-16: `ng harness rm` may remove the last harness. Its question then says so: "Remove Claude Code? It is your only harness, so no agent can start until you add one."
   Decided 2026-12-16: the words are login and logout, never sign-in, in commands, flags and everything ng prints.
   Leaning 2026-12-16, not decided: an agent start asks which harness, with the last one used as the default. Settled when the TUI is grilled.
 - v1. Every step explains itself in one or two sentences before it runs: why ng needs it, what it will change on this Mac, and how to undo it. Nothing happens that the user did not just read about.
