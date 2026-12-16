@@ -92,6 +92,19 @@ func TestLogin_GivingUpAtTheTokenKeepsTheOldOne(t *testing.T) {
 	}
 }
 
+func TestLogin_StoreCutShortByACancelIsACancel(t *testing.T) {
+	login, keychain, _ := loginMac()
+	ctx, cancel := context.WithCancel(t.Context())
+	keychain.setErr = errors.New("security: signal: killed")
+	cancel()
+
+	_, err := login.Run(ctx, LoginInput{Harness: "one", Ask: &fakeAsker{token: "tok-new"}})
+
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want context.Canceled", err)
+	}
+}
+
 func TestLogin_TokenOfTheWrongShapeIsRefusedAndAskedForAgain(t *testing.T) {
 	login, keychain, _ := loginMac()
 	ask := &fakeAsker{refused: []string{"junk"}, token: "tok-new"}

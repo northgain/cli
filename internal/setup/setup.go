@@ -524,7 +524,8 @@ func login(ctx context.Context, keychain credentialStore, ask tokenAsker, harnes
 			continue
 		}
 		if err := keychain.Set(ctx, ng.LoginAccount(harness.ID(), provider), token); err != nil {
-			return fmt.Errorf("log in: %w", err)
+			// A store killed by Ctrl-C fails with its own error, which must still read as a cancel.
+			return fmt.Errorf("log in: %w", errors.Join(ctx.Err(), err))
 		}
 		return nil
 	}
