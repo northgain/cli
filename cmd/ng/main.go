@@ -39,15 +39,15 @@ func main() {
 		Config: files,
 	}
 	// Settings ng cannot read stop only the commands that need them, which report the problem.
-	settings, settingsErr := files.Brain(ctx, home)
-	shared := cli.Brain{
+	brainSettings, brainSettingsErr := files.Brain(ctx, home)
+	brainCommands := cli.Brain{
 		Sync:    brain.Sync{Git: git.New(runner)},
-		Repo:    settings.Repo,
-		Dir:     settings.Dir,
-		Problem: settingsErr,
+		Repo:    brainSettings.Repo,
+		Dir:     brainSettings.Dir,
+		Problem: brainSettingsErr,
 	}
 	color := cli.WantsColor(os.Getenv("NO_COLOR"), os.Getenv("TERM"), isTerminal(os.Stdout))
-	app := cli.App{Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Setup: ready, Brain: shared}
+	app := cli.App{Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Setup: ready, Brain: brainCommands}
 	code := app.Run(ctx, os.Args[1:])
 	stop()
 	os.Exit(code)

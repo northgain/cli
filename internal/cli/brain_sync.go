@@ -13,9 +13,6 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// errBrainNotSynced ends a sync that left the clone alone; the diagnostics already said why.
-var errBrainNotSynced = errors.New("the brain was not synced")
-
 // Enough of a commit to tell two apart at a glance; --json carries the whole of it.
 const shortCommitLength = 7
 
@@ -44,7 +41,7 @@ func newBrainSyncCommand(b Brain) *cobra.Command {
 				return fmt.Errorf("print brain sync: %w", err)
 			}
 			if len(result.Diagnostics) > 0 {
-				return errBrainNotSynced
+				return errors.New("the brain was not synced")
 			}
 			return nil
 		},
