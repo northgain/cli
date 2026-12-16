@@ -28,6 +28,8 @@ The rest is kept true by a rule: a change to ng's setup or config updates this f
 | `ng setup --json` | The same, but it never asks anything, and `applied` lists what it changed. | Only `config.toml`, as above |
 | `ng harness add <harness>` | Adds a harness ng supports to `harnesses` in `config.toml`. On a terminal it then offers a login to one of its providers, which can be skipped. | `config.toml`'s `harnesses` line, and the login's Keychain entry when the user logs in |
 | `ng harness add <harness> --json` | Only adds, never asks, and prints the result as JSON. Use this one. | `config.toml`'s `harnesses` line |
+| `ng harness ls` | Lists each added harness and each of its providers, and whether a login to it is stored. | No |
+| `ng harness ls --json` | The same facts as JSON. Use this one. | No |
 | `ng harness login <harness> [provider]` | Runs the login of one provider of an added harness, whatever is stored, and replaces the stored login with the new one. | That login's Keychain entry |
 | `ng harness logout <harness> [provider]` | Removes logins of an added harness from the Keychain, after a confirmation. The harness stays added. | Those logins' Keychain entries |
 | `ng harness logout <harness> [provider] --yes --json` | The same without the confirmation, and the result as JSON. Use this one. | As above |
@@ -85,6 +87,15 @@ Without `--yes`, and with no terminal or with `--json`, it asks nothing, removes
 A Keychain failure exits 1. The logins removed before it are still printed, and a rerun reports them as already gone.
 A harness that is not added, or a provider the harness does not have, exits 1 and the error lists the valid names. Ctrl-C at a question exits 130 and removes nothing.
 Run it only when the user asks for the logout, and name the login you are about to remove first.
+
+`ng harness ls` prints one row for each harness in `harnesses` and each of its providers, in the file's order, under `HARNESS`, `PROVIDER` and `LOGGED IN`.
+`LOGGED IN` is `yes` for a well-formed stored login, `no` for none, `malformed` for one the harness rejects, and `unknown` when the Keychain did not answer.
+A harness in `harnesses` that ng does not support is one row with provider `-` and `unsupported`.
+With no harness added it prints "No harness added yet: run ng harness add <harness>".
+`--json` prints `{"harnesses": [{"harness": "<id>", "supported": <bool>, "logins": [{"provider": "<id>", "state": "yes|no|malformed|unknown", "reason": "..."}]}]}`.
+`reason` says why a login is `malformed` or `unknown`, and is empty otherwise. An unsupported harness has an empty `logins`.
+It exits 0, also when a login is `unknown`.
+With no `config.toml` it exits 1 and says to run `ng setup`. A `config.toml` ng cannot read exits 1 with the path and the reason.
 
 Exit codes:
 

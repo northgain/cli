@@ -21,18 +21,28 @@ type Prober interface {
 
 // Config is ng's settings file.
 type Config interface {
-	// Find returns the path it looked at also when it fails.
-	Find(ctx context.Context) (ng.ConfigFile, error)
+	ConfigReader
 	// WriteDefault reports false when a file was already there, which it leaves alone.
 	WriteDefault(ctx context.Context) (written bool, err error)
 	// AddHarness adds a harness to the file, and changes no other line.
 	AddHarness(ctx context.Context, id string) error
 }
 
+// ConfigReader reads ng's settings file.
+type ConfigReader interface {
+	// Find returns the path it looked at also when it fails.
+	Find(ctx context.Context) (ng.ConfigFile, error)
+}
+
 // Keychain holds each login under the account ng.LoginAccount names.
 type Keychain interface {
-	Get(ctx context.Context, account string) (secret ng.Secret, stored bool, err error)
+	KeychainReader
 	Set(ctx context.Context, account string, secret ng.Secret) error
+}
+
+// KeychainReader reads the logins stored in the Keychain.
+type KeychainReader interface {
+	Get(ctx context.Context, account string) (secret ng.Secret, stored bool, err error)
 }
 
 // Asker is the person at the terminal, who answers what setup cannot find out by itself.
@@ -188,7 +198,7 @@ func (s Setup) lookAgain(ctx context.Context, found *ng.SetupSnapshot) error {
 	if found.Config, err = s.findConfig(ctx); err != nil {
 		return err
 	}
-	found.Harnesses, err = s.findHarnesses(ctx, found.Config)
+	found.Harnesses, err = findHarnesses(ctx, s.Keychain, s.Harnesses, found.Config)
 	return err
 }
 
@@ -220,7 +230,7 @@ func (s Setup) findConfig(ctx context.Context) (ng.ConfigFile, error) {
 	return found, nil
 }
 
-func (s Setup) findHarnesses(ctx context.Context, config ng.ConfigFile) ([]ng.HarnessFound, error) {
+func findHarnesses(ctx context.Context, keychain KeychainReader, harnesses []ng.Harness, config ng.ConfigFile) ([]ng.HarnessFound, error) {
 	if config.Problem != "" {
 		return nil, nil
 	}
@@ -230,12 +240,12 @@ func (s Setup) findHarnesses(ctx context.Context, config ng.ConfigFile) ([]ng.Ha
 		if slices.ContainsFunc(found, func(f ng.HarnessFound) bool { return f.ID == id }) {
 			continue
 		}
-		harness, ok := harnessByID(s.Harnesses, id)
+		harness, ok := harnessByID(harnesses, id)
 		if !ok {
 			found = append(found, ng.HarnessFound{ID: id})
 			continue
 		}
-		one, err := s.findHarness(ctx, harness)
+		one, err := findHarness(ctx, keychain, harness)
 		if err != nil {
 			return nil, err
 		}
@@ -244,10 +254,10 @@ func (s Setup) findHarnesses(ctx context.Context, config ng.ConfigFile) ([]ng.Ha
 	return found, nil
 }
 
-func (s Setup) findHarness(ctx context.Context, harness ng.Harness) (ng.HarnessFound, error) {
+func findHarness(ctx context.Context, keychain KeychainReader, harness ng.Harness) (ng.HarnessFound, error) {
 	found := ng.HarnessFound{ID: harness.ID(), Name: harness.Name()}
 	for _, provider := range harness.Providers() {
-		login, err := s.findLogin(ctx, harness, provider)
+		login, err := findLogin(ctx, keychain, harness, provider)
 		if err != nil {
 			return ng.HarnessFound{}, err
 		}
@@ -256,11 +266,11 @@ func (s Setup) findHarness(ctx context.Context, harness ng.Harness) (ng.HarnessF
 	return found, nil
 }
 
-func (s Setup) findLogin(ctx context.Context, harness ng.Harness, provider string) (ng.LoginFound, error) {
+func findLogin(ctx context.Context, keychain KeychainReader, harness ng.Harness, provider string) (ng.LoginFound, error) {
 	found := ng.LoginFound{Provider: provider}
 	limited, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	credential, stored, err := s.Keychain.Get(limited, ng.LoginAccount(harness.ID(), provider))
+	credential, stored, err := keychain.Get(limited, ng.LoginAccount(harness.ID(), provider))
 	switch {
 	case ctx.Err() != nil:
 		return ng.LoginFound{}, fmt.Errorf("snapshot: %w", ctx.Err())
@@ -318,7 +328,7 @@ type failure struct {
 func (s Setup) withFailure(ctx context.Context, found []ng.HarnessFound, f failure) ([]ng.HarnessFound, error) {
 	i := slices.IndexFunc(found, func(one ng.HarnessFound) bool { return one.ID == f.harness.ID() })
 	if i < 0 {
-		one, err := s.findHarness(ctx, f.harness)
+		one, err := findHarness(ctx, s.Keychain, f.harness)
 		if err != nil {
 			return nil, err
 		}
@@ -366,7 +376,7 @@ func (s Setup) applyLogins(ctx context.Context, ask Asker, found []ng.HarnessFou
 		return applied, failed, nil
 	}
 	// A login stored by an earlier run, whose harness the config file could not take, is used again.
-	one, err := s.findHarness(ctx, picked)
+	one, err := findHarness(ctx, s.Keychain, picked)
 	if err != nil {
 		return nil, nil, err
 	}

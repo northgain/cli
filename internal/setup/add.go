@@ -62,12 +62,9 @@ func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 		}
 		return AddResult{}, NameError{What: "a harness ng supports", Name: in.Harness, Valid: valid}
 	}
-	config, err := a.Config.Find(ctx)
-	switch {
-	case err != nil:
-		return AddResult{}, fmt.Errorf("read config: %w", err)
-	case !config.Exists:
-		return AddResult{}, fmt.Errorf("%s does not exist: run ng setup", config.Path)
+	config, err := readConfig(ctx, a.Config)
+	if err != nil {
+		return AddResult{}, err
 	}
 	result := AddResult{HarnessID: harness.ID(), Harness: harness.Name()}
 	if !slices.Contains(config.Harnesses, harness.ID()) {
@@ -113,4 +110,16 @@ func (a Add) loggedIn(ctx context.Context, harness ng.Harness) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// readConfig reads the config file, which only ng setup writes.
+func readConfig(ctx context.Context, settings ConfigReader) (ng.ConfigFile, error) {
+	config, err := settings.Find(ctx)
+	switch {
+	case err != nil:
+		return ng.ConfigFile{}, fmt.Errorf("read config: %w", err)
+	case !config.Exists:
+		return ng.ConfigFile{}, fmt.Errorf("%s does not exist: run ng setup", config.Path)
+	}
+	return config, nil
 }
