@@ -24,7 +24,7 @@ The rest is kept true by a rule: a change to ng's setup or config updates this f
 | --- | --- | --- |
 | `ng setup --check` | Prints the checklist. | No |
 | `ng setup --check --json` | The same facts as JSON. Use this one. | No |
-| `ng setup` | Prints the checklist, then writes the default `config.toml` when there is none. On a terminal it then asks the user to pick a harness when none is added, and runs the login of each added harness that has no usable login. | `config.toml`, the directories above it when they are missing, and the harnesses' Keychain entries |
+| `ng setup` | Writes the default `config.toml` when there is none, then prints the checklist, where `Config` says `wrote` and the path. On a terminal it then asks the user to pick a harness when none is added, and runs the login of each added harness that has no usable login. | `config.toml`, the directories above it when they are missing, and the harnesses' Keychain entries |
 | `ng setup --json` | The same, but it never asks anything, and `applied` lists what it changed. | Only `config.toml`, as above |
 
 `ng setup` takes no arguments and has no other flags besides `--help`.

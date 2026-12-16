@@ -34,6 +34,8 @@ type ConfigFile struct {
 	Harnesses []string
 	// Problem says why the file can be neither read nor written, and is empty when it can.
 	Problem string
+	// Written means this run wrote the file.
+	Written bool
 }
 
 // CredentialState is where a stored login stands.
@@ -101,7 +103,9 @@ type Check struct {
 	Group string
 	State CheckState
 	// LoggedIn is each provider a harness check has a stored login to.
-	LoggedIn   []string
+	LoggedIn []string
+	// Note says more about a check that is ok, such as what this run did to make it so.
+	Note       string
 	Diagnostic Diagnostic
 }
 
@@ -267,6 +271,8 @@ func checkConfig(found ConfigFile) Check {
 			Detail:   found.Path + ": not found",
 			Fix:      "ng setup",
 		}}
+	case found.Written:
+		return Check{Name: "Config", State: CheckOK, Note: "wrote " + found.Path}
 	default:
 		return Check{Name: "Config", State: CheckOK}
 	}
@@ -351,6 +357,7 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 		diagnostic.Summary, diagnostic.Detail = "the stored "+found.Name+" "+malformed.Provider+" login is malformed", malformed.Problem
 	case len(check.LoggedIn) > 0:
 		check.State = CheckOK
+		check.Note = "logged in to " + strings.Join(check.LoggedIn, ", ")
 		return check
 	default:
 		check.State = CheckMissing

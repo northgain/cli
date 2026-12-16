@@ -290,11 +290,21 @@ func TestPlanSetup_ListsEachAddedHarnessUnderOneGroupWithItsLogins(t *testing.T)
 	checks := PlanSetup(found).Checks[4:]
 
 	want := []Check{
-		{Name: "One", Group: "Harnesses", State: CheckOK, LoggedIn: []string{"acme"}},
-		{Name: "Two", Group: "Harnesses", State: CheckOK, LoggedIn: []string{"acme", "omni"}},
+		{Name: "One", Group: "Harnesses", State: CheckOK, LoggedIn: []string{"acme"}, Note: "logged in to acme"},
+		{Name: "Two", Group: "Harnesses", State: CheckOK, LoggedIn: []string{"acme", "omni"}, Note: "logged in to acme, omni"},
 	}
 	if !reflect.DeepEqual(checks, want) {
 		t.Errorf("harness checks = %+v, want %+v", checks, want)
+	}
+}
+
+func TestPlanSetup_ConfigWrittenInThisRunIsOkAndSaysWhere(t *testing.T) {
+	found := SetupSnapshot{Config: ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: true, Written: true}}
+
+	got := PlanSetup(found).Checks[3]
+
+	if want := (Check{Name: "Config", State: CheckOK, Note: "wrote /home/dev/.config/ng/config.toml"}); !reflect.DeepEqual(got, want) {
+		t.Errorf("config check = %+v, want %+v", got, want)
 	}
 }
 

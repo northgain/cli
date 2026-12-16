@@ -90,10 +90,37 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 	if in.Check || len(plan.Actions) == 0 {
 		return result, nil
 	}
+	// ng's own fix comes before the checklist, so the list shows it done and not missing.
+	if slices.Contains(plan.Actions, ng.WriteDefaultConfig) {
+		written, err := s.Config.WriteDefault(ctx)
+		switch {
+		case ctx.Err() != nil:
+			return Result{}, fmt.Errorf("apply: %w", ctx.Err())
+		case err != nil:
+			found.Config.Problem = fmt.Errorf("apply: %w", err).Error()
+		default:
+			if found.Config, err = s.findConfig(ctx); err != nil {
+				return Result{}, err
+			}
+			if found.Harnesses, err = s.findHarnesses(ctx, found.Config); err != nil {
+				return Result{}, err
+			}
+			found.Config.Written = written
+		}
+		if written {
+			result.Applied = append(result.Applied, ng.WriteDefaultConfig)
+		}
+		plan = ng.PlanSetup(found)
+		result.Found, result.Left, result.Config = plan.Checks, plan.Checks, found.Config
+	}
 	if in.Ask != nil {
 		if err := in.Ask.ShowFound(plan.Checks); err != nil {
 			return Result{}, fmt.Errorf("show the checklist: %w", err)
 		}
+	}
+	// A config file ng could not write is reported as it is, not looked at again.
+	if len(plan.Actions) == 0 {
+		return result, nil
 	}
 
 	var (
@@ -102,18 +129,6 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 	)
 	for _, action := range plan.Actions {
 		switch action {
-		case ng.WriteDefaultConfig:
-			written, err := s.Config.WriteDefault(ctx)
-			switch {
-			case ctx.Err() != nil:
-				return Result{}, fmt.Errorf("apply: %w", ctx.Err())
-			case err != nil:
-				found.Config.Problem = fmt.Errorf("apply: %w", err).Error()
-				result.Left = ng.PlanSetup(found).Checks
-				return result, nil
-			case written:
-				result.Applied = append(result.Applied, action)
-			}
 		case ng.AddHarness:
 			if in.Ask == nil {
 				continue
@@ -136,9 +151,11 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 	}
 
 	// The second look is what makes the result true: it reports what is there, not what was meant.
+	written := found.Config.Written
 	if found.Config, err = s.findConfig(ctx); err != nil {
 		return Result{}, err
 	}
+	found.Config.Written = written
 	if found.Harnesses, err = s.findHarnesses(ctx, found.Config); err != nil {
 		return Result{}, err
 	}

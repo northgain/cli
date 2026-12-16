@@ -74,10 +74,7 @@ func writeSetupText(out io.Writer, result setup.Result, color, shown bool) error
 	}
 
 	for _, action := range result.Applied {
-		switch action {
-		case ng.WriteDefaultConfig:
-			text.WriteString("\nWrote " + result.Config.Path + "\n")
-		case ng.Login:
+		if action == ng.Login {
 			text.WriteString("\nSaved the login in the Keychain.\n")
 		}
 	}
@@ -130,8 +127,8 @@ func writeChecklist(text *strings.Builder, checks []ng.Check, color bool) {
 		switch {
 		case check.State != ng.CheckOK:
 			fmt.Fprintf(text, "%s%s %-*s   %s\n", indent, paint("✗", red, color), width, check.Name, check.State)
-		case len(check.LoggedIn) > 0:
-			fmt.Fprintf(text, "%s%s %-*s   logged in to %s\n", indent, paint("✓", green, color), width, check.Name, strings.Join(check.LoggedIn, ", "))
+		case check.Note != "":
+			fmt.Fprintf(text, "%s%s %-*s   %s\n", indent, paint("✓", green, color), width, check.Name, check.Note)
 		default:
 			text.WriteString(indent + paint("✓", green, color) + " " + check.Name + "\n")
 		}

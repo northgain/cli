@@ -205,7 +205,8 @@ func TestSetup_WritesTheDefaultConfigWhenNoneExists(t *testing.T) {
 	if want := []ng.SetupAction{ng.WriteDefaultConfig}; !slices.Equal(result.Applied, want) {
 		t.Errorf("applied %v, want %v", result.Applied, want)
 	}
-	if want := []string{"Docker ok", "tmux ok", "GitHub ok", "Config missing", "Harnesses missing"}; !slices.Equal(states(result.Found), want) {
+	// The config is written before the checklist is shown, so it is found ok.
+	if want := []string{"Docker ok", "tmux ok", "GitHub ok", "Config ok", "Harnesses missing"}; !slices.Equal(states(result.Found), want) {
 		t.Errorf("found %v, want %v", states(result.Found), want)
 	}
 	// With no one to ask, the harness is left to add.
