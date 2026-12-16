@@ -73,8 +73,13 @@ func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 		}
 		result.Added = true
 	}
-	if result.LoggedIn, err = a.loggedIn(ctx, harness); err != nil {
+	found, err := findHarness(ctx, a.Keychain, harness)
+	if err != nil {
 		return result, err
+	}
+	result.LoggedIn = ng.LoggedIn(found)
+	if !result.LoggedIn && ng.LoginUnchecked(found) {
+		return result, fmt.Errorf("look for a login: %s", uncheckedProblem(found))
 	}
 	result.LoginChecked = true
 	if !result.Added || in.Ask == nil {
@@ -99,15 +104,11 @@ func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 	return result, nil
 }
 
-func (a Add) loggedIn(ctx context.Context, harness ng.Harness) (bool, error) {
-	for _, provider := range harness.Providers() {
-		credential, stored, err := a.Keychain.Get(ctx, ng.LoginAccount(harness.ID(), provider))
-		switch {
-		case err != nil:
-			return false, fmt.Errorf("look for a login: %w", err)
-		case stored && harness.CheckCredential(provider, credential) == nil:
-			return true, nil
+func uncheckedProblem(found ng.HarnessFound) string {
+	for _, login := range found.Logins {
+		if login.Credential == ng.CredentialUnknown {
+			return login.Problem
 		}
 	}
-	return false, nil
+	return ""
 }

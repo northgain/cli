@@ -670,6 +670,24 @@ func TestSetup_PickedHarnessWhoseLoginCannotBeCheckedIsNotShownReadyWhenTheKeych
 	}
 }
 
+func TestSetup_PickedHarnessWithOneGoodLoginIsAddedWhenAnotherCannotBeChecked(t *testing.T) {
+	config := &fakeConfig{}
+	setup := readyMac(config)
+	setup.Harnesses = []ng.Harness{&fakeHarness{id: "one"}, &fakeHarness{id: "many", providers: []string{"acme", "zeta"}}}
+	setup.Keychain = &fakeKeychain{stored: map[string]string{"many.zeta": "tok-good"}, getErr: errors.New("keychain: locked"), getErrFor: 1}
+	ask := &fakeAsker{pick: 1, code: "abc"}
+
+	result, err := setup.Run(t.Context(), Input{Ask: ask})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	open(t, result)
+	if !slices.Equal(config.harnesses, []string{"many"}) || len(ask.loggingIn) != 0 {
+		t.Errorf("config adds %v and logged in to %v, want many added with no login", config.harnesses, ask.loggingIn)
+	}
+}
+
 func TestSetup_AsksWhichProviderWhenAHarnessHasSeveral(t *testing.T) {
 	setup := readyMac(&fakeConfig{exists: true})
 	keychain := &fakeKeychain{}

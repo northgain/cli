@@ -65,7 +65,7 @@ With no terminal it only adds, prints "Added", the harness's name, and exits 0.
 A harness already added changes nothing, prints its name and "is already added.", offers no login, and exits 0.
 Whenever the harness ends with no stored login, the last line is "Not logged in yet: run ng harness login <harness>".
 `--json` never asks. It prints `{"harness": "<id>", "added": <bool>, "logged_in": <bool>}`, where `added` is false for a harness already added, and exits 0.
-A Keychain that does not answer exits 1 after the add, prints no "Not logged in yet" line, and leaves `logged_in` out of the JSON.
+When no provider has a good login and the Keychain could not be read for one, it exits 1 after the add, prints no "Not logged in yet" line, and leaves `logged_in` out of the JSON. A good login to any provider is enough to say it is logged in.
 With no `config.toml` it exits 1 and says to run `ng setup`. A `config.toml` ng cannot read exits 1 with the path and the reason.
 
 `ng harness login <harness> [provider]` logs in again, for a login that stopped working or to add another provider.
@@ -142,7 +142,7 @@ Exit codes:
 ## The Keychain
 
 ng keeps one login per harness and model provider in the login Keychain: the entry whose service is `ng` and whose account is the harness's ID and the provider's ID joined by a dot, such as `claude-code.anthropic`.
-`ng setup` reads these entries to check them and writes one after a login. `ng harness add` reads them to say whether a harness is logged in, counting a malformed one as no login as setup's check does, and writes one after a login. `ng harness login` writes one in place of what is there. `ng harness logout` removes them. No other command touches them.
+`ng setup` reads these entries to check them and writes one after a login. `ng harness add` reads them with the same check as `ng setup` to say whether a harness is logged in, and writes one after a login. `ng harness login` writes one in place of what is there. `ng harness logout` removes them. No other command touches them.
 When reading a login finds no secret, ng looks again without reading it. If the entry is there, as in a locked Keychain, the login is one ng could not check, never one that is missing.
 Never read, print or change these entries yourself, other than through `ng harness logout`.
 An entry whose account is only `claude-code`, written by an earlier build, is not read or removed by ng. The user removes it with `security delete-generic-password -s ng -a claude-code`.

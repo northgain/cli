@@ -189,6 +189,11 @@ func NeedsLogin(found HarnessFound) bool {
 	return !hasLogin(found, CredentialStored) || hasLogin(found, CredentialMalformed)
 }
 
+// LoggedIn reports whether found has a well-formed login stored to at least one provider.
+func LoggedIn(found HarnessFound) bool {
+	return hasLogin(found, CredentialStored)
+}
+
 // LoginUnchecked reports whether ng could not read one of found's logins, so it may be stored or not.
 func LoginUnchecked(found HarnessFound) bool {
 	return hasLogin(found, CredentialUnknown)
