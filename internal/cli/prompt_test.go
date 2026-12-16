@@ -18,7 +18,7 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-const label = "Paste the code: "
+const label = "Paste the token: "
 
 type asked struct {
 	secret ng.Secret

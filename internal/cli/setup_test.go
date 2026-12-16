@@ -79,7 +79,7 @@ func (f *fakeKeychain) Set(_ context.Context, account string, secret ng.Secret) 
 	return nil
 }
 
-// fakeHarness asks once for a code, and hands back "tok-" and the code.
+// fakeHarness takes a token that starts with "tok-".
 // It has the one provider "acme" unless providers says otherwise.
 type fakeHarness struct {
 	providers []string
