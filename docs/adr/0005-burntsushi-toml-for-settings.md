@@ -28,13 +28,15 @@ A reader written by hand for the one key ng has today would not be strict, and w
   Slightly less used, and nothing ng needs that the choice below lacks.
 - **`BurntSushi/toml`.** The most used TOML module in Go, and the one `pf` used.
   Pure Go, no cgo, and no dependencies of its own.
-  A syntax error carries its line, and `MetaData.Undecoded` lists every key the settings type does not name.
+  A syntax error carries its line, and `MetaData.Keys` lists every key in the file.
 
 ## Consequences
 
 - A file that is not TOML, or that has a key ng does not know, makes the Config item of the setup checklist broken.
   ng says what is wrong and never rewrites the file to make it read.
 - A syntax error names its line. A key ng does not know is named, but the module does not give its line.
+- The module matches a key to a field whatever its letter case, and TOML keys are case-sensitive.
+  So ng compares every key in the file to the names it knows, exactly, and does not rely on the module to find the unknown ones.
 - The module reads and does not edit. No Go module rewrites TOML and keeps its comments.
   When ng writes a key it owns, it changes that one line itself and reads the file again to prove it still parses.
 - Each setting is added to the settings type by the slice that uses it.

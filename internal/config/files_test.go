@@ -100,6 +100,7 @@ func TestFind_ReadsTheFileStrictly(t *testing.T) {
 		{name: "a key ng does not know is refused by name", content: "harnes = \"some-harness\"\n", wantErr: "ng does not know the key harnes"},
 		{name: "a key ng does not know inside a table is refused by its full name", content: "[models]\ndefault = \"x\"\n", wantErr: "models.default"},
 		{name: "every key ng does not know is named", content: "one = 1\ntwo = 2\n", wantErr: "one, two"},
+		{name: "a known key in another letter case is refused", content: "Harness = \"some-harness\"\n", wantErr: "ng does not know the key Harness"},
 		{name: "a known key of the wrong type is refused", content: "harness = 3\n", wantErr: "harness"},
 	}
 	for _, tt := range tests {
