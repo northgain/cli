@@ -53,29 +53,19 @@ func noEntry() *command.ExitError {
 	return &command.ExitError{Name: "/usr/bin/security", Code: 44}
 }
 
-func TestGet(t *testing.T) {
-	tests := []struct {
-		name      string
-		runner    fakeRunner
-		wantValue string
-		wantFound bool
-	}{
-		{name: "a stored secret is returned without its line end", runner: fakeRunner{result: command.Result{Stdout: "sk-value\n"}}, wantValue: "sk-value", wantFound: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, found, err := New(&tt.runner).Get(t.Context(), "some-harness.acme")
+func TestGet_ReturnsAStoredSecretWithoutItsLineEnd(t *testing.T) {
+	runner := &fakeRunner{result: command.Result{Stdout: "sk-value\n"}}
 
-			if err != nil {
-				t.Fatalf("Get: %v", err)
-			}
-			if got.Reveal() != tt.wantValue || found != tt.wantFound {
-				t.Errorf("got %q, %t, want %q, %t", got.Reveal(), found, tt.wantValue, tt.wantFound)
-			}
-			if call := tt.runner.onlyCall(t); call.input != "find-generic-password -s ng -a some-harness.acme -w\n" {
-				t.Errorf("input = %q", call.input)
-			}
-		})
+	got, found, err := New(runner).Get(t.Context(), "some-harness.acme")
+
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.Reveal() != "sk-value" || !found {
+		t.Errorf("got %q, %t, want %q, true", got.Reveal(), found, "sk-value")
+	}
+	if call := runner.onlyCall(t); call.input != "find-generic-password -s ng -a some-harness.acme -w\n" {
+		t.Errorf("input = %q", call.input)
 	}
 }
 

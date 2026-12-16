@@ -419,7 +419,7 @@ func (s Setup) applyLogins(ctx context.Context, ask Asker, found []ng.HarnessFou
 		return nil, nil, err
 	}
 	// A login that could not be checked may be stored after all, so neither a login nor the add is safe to run.
-	if ng.LoginUnchecked(one) && !ng.LoggedIn(one) {
+	if _, unchecked := ng.Unchecked(one); unchecked {
 		return applied, append(failed, failure{harness: picked, unchecked: &one}), nil
 	}
 	loggedIn, err := loginIfNeeded(picked, one)

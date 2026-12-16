@@ -78,8 +78,8 @@ func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 		return result, err
 	}
 	result.LoggedIn = ng.LoggedIn(found)
-	if !result.LoggedIn && ng.LoginUnchecked(found) {
-		return result, fmt.Errorf("look for a login: %s", uncheckedProblem(found))
+	if problem, unchecked := ng.Unchecked(found); unchecked {
+		return result, fmt.Errorf("look for a login: %s", problem)
 	}
 	result.LoginChecked = true
 	if !result.Added || in.Ask == nil {
@@ -102,13 +102,4 @@ func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 	}
 	result.Provider, result.LoggedIn = providers[i], true
 	return result, nil
-}
-
-func uncheckedProblem(found ng.HarnessFound) string {
-	for _, login := range found.Logins {
-		if login.Credential == ng.CredentialUnknown {
-			return login.Problem
-		}
-	}
-	return ""
 }

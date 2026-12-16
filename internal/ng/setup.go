@@ -183,7 +183,7 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 // NeedsLogin reports whether setup logs in to found: it has no stored login, or one is malformed.
 // A login ng could not read is left alone, so a locked Keychain never starts a login.
 func NeedsLogin(found HarnessFound) bool {
-	if !found.Supported() || LoginUnchecked(found) {
+	if !found.Supported() || hasLogin(found, CredentialUnknown) {
 		return false
 	}
 	return !hasLogin(found, CredentialStored) || hasLogin(found, CredentialMalformed)
@@ -194,9 +194,23 @@ func LoggedIn(found HarnessFound) bool {
 	return hasLogin(found, CredentialStored)
 }
 
-// LoginUnchecked reports whether ng could not read one of found's logins, so it may be stored or not.
-func LoginUnchecked(found HarnessFound) bool {
-	return hasLogin(found, CredentialUnknown)
+// Unchecked reports why ng cannot tell whether found is logged in: no good login is stored, and one could not be read.
+// It reports false when ng can tell.
+func Unchecked(found HarnessFound) (problem string, unchecked bool) {
+	unknown := firstLogin(found, CredentialUnknown)
+	if LoggedIn(found) || unknown == nil {
+		return "", false
+	}
+	return unknown.Problem, true
+}
+
+func firstLogin(found HarnessFound, state CredentialState) *LoginFound {
+	for i := range found.Logins {
+		if found.Logins[i].Credential == state {
+			return &found.Logins[i]
+		}
+	}
+	return nil
 }
 
 // LoginProvider is the provider setup logs in to for found: a malformed one, else the only one.
@@ -332,17 +346,12 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 		}}
 	}
 	check := Check{Name: found.Name}
-	var unknown, malformed *LoginFound
-	for i, login := range found.Logins {
-		switch login.Credential {
-		case CredentialStored:
+	for _, login := range found.Logins {
+		if login.Credential == CredentialStored {
 			check.LoggedIn = append(check.LoggedIn, login.Provider)
-		case CredentialUnknown:
-			unknown = &found.Logins[i]
-		case CredentialMalformed:
-			malformed = &found.Logins[i]
 		}
 	}
+	unknown, malformed := firstLogin(found, CredentialUnknown), firstLogin(found, CredentialMalformed)
 	switch {
 	// No fix is offered: the detail names the line to add by hand, and running setup again would fail the same way.
 	case found.NotAdded != "":
