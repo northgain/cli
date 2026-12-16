@@ -44,7 +44,8 @@ Updated 2026-12-16. First code is on `main`: the linter and CI, Cobra, and the b
    #55 `ng harness add` merged as pull request #63.
    #56 `ng harness ls` (`v2`, built early) merged as pull request #64.
    It also made `ng setup` ask a Keychain that gave no answer only once per look.
-   Next: #59, then #58, then #57. #57 is fully specced and also pulls out the shared command and config-writing pieces; #58's menu is a general list of choices.
+   Decided 2026-12-16: ng never runs a harness to log in. Each provider's token is pasted, checked and stored (`requirements.md`, Onboarding). #68 does it, and #59 and #13 were rewritten to match.
+   Next: #68, then #59, then #58, then #57. #57 is fully specced and also pulls out the shared command and config-writing pieces; #58's menu is a general list of choices.
    #13, the macOS dialog for a Claude driving the login (`v1`), is still open. With no terminal, `ng setup` asks nothing and exits 2 today.
    Known and left on Nick's call: a paste holding a line end at the code prompt stops setup instead of asking again. One QA run of step 9 hung after a made-up code and was never reproduced; the rerun passed.
    #40 (`v2`) is the Linux follow-up from the review of #11.
