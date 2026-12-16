@@ -33,9 +33,15 @@ The `syscall` package is frozen and does not wrap them.
 
 ## Consequences
 
-- ng uses `term.IsTerminal`, `term.GetState`, `term.ReadPassword` and `term.Restore`, and nothing else.
+- ng uses `term.IsTerminal`, `term.MakeRaw`, `term.Restore`, and `term.NewTerminal` with its `ReadPassword`, and nothing else.
+- The prompt itself changes the terminal and puts it back, before and after the read, so no ordering of a cancel and the read can leave the terminal changed.
+  `term.ReadPassword` on a file descriptor was rejected for this: it changes the terminal inside the read, and a cancel that lands first leaves echo off after ng exits.
+- While the prompt waits the terminal hands every key to ng, so Ctrl-C arrives as a key and not a signal.
+  The prompt returns `context.Canceled` for it, the same as for a context that ended.
 - A read from a terminal cannot be interrupted.
-  When Ctrl-C ends a prompt, ng puts the terminal back as it was and returns, and the read ends with the process.
+  A cancelled prompt leaves its read behind, and that read would take the next line typed.
+  So ng exits after a cancelled prompt and never asks again in the same process.
 - The prompt reads from a file descriptor, so its tests run it on a pseudo-terminal opened with `creack/pty`.
+  `architecture_test.go` lets a test import a module another package owns.
 - `ng.Secret` holds what was typed, and prints `[redacted]`.
 - The static Linux build still passes with cgo off.

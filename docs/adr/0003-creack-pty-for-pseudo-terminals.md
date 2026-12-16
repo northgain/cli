@@ -12,7 +12,7 @@ ng must start it on a pseudo-terminal, read what it prints, and write the answer
 ## Decision
 
 `command.Runner` opens pseudo-terminals with `github.com/creack/pty`.
-Only `internal/command` imports it.
+Only `internal/command` imports it, and tests that need a terminal to run against.
 
 ## Why the standard library is not enough
 

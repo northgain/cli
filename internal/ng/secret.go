@@ -8,7 +8,7 @@ type Secret struct {
 	value *string
 }
 
-// NewSecret wraps value.
+// NewSecret returns a Secret that holds value.
 func NewSecret(value string) Secret {
 	return Secret{value: &value}
 }

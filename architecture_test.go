@@ -23,6 +23,7 @@ type layer struct {
 	stdOnly  bool
 	except   []string
 	pure     bool
+	test     bool
 }
 
 func layers() []layer {
@@ -46,6 +47,14 @@ func layers() []layer {
 		{dir: "internal/tmux", internal: adapter},
 		{dir: "internal/ng", stdOnly: true, pure: true},
 		{dir: "internal/command", stdOnly: true, except: []string{"github.com/creack/pty"}},
+	}
+}
+
+// moduleOwners names the one package whose code may import each module. Tests are free to use it.
+func moduleOwners() map[string]string {
+	return map[string]string{
+		"github.com/creack/pty": "internal/command",
+		"golang.org/x/term":     "internal/cli",
 	}
 }
 
@@ -79,6 +88,9 @@ func TestCheck(t *testing.T) {
 		{name: "the domain may not import a module", file: "internal/ng/a.go", src: `package ng; import _ "example.com/lib"`, want: "internal/ng/a.go: internal/ng may not import the module example.com/lib"},
 		{name: "the runner may import the module that opens a pseudo-terminal", file: "internal/command/a.go", src: `package command; import _ "github.com/creack/pty"`},
 		{name: "the runner may not import any other module", file: "internal/command/a.go", src: `package command; import _ "example.com/lib"`, want: "internal/command/a.go: internal/command may not import the module example.com/lib"},
+		{name: "the commands may import the module that reads a secret", file: "internal/cli/a.go", src: `package cli; import _ "golang.org/x/term"`},
+		{name: "a module is imported only by the package that owns it", file: "internal/hub/a.go", src: `package hub; import _ "golang.org/x/term"`, want: "internal/hub/a.go: internal/hub may not import the module golang.org/x/term, which only internal/cli imports"},
+		{name: "a test may import a module another package owns", file: "internal/cli/a_test.go", src: `package cli; import _ "github.com/creack/pty"`},
 		{name: "the domain may not do I/O", file: "internal/ng/a.go", src: `package ng; import _ "os"`, want: "internal/ng/a.go: internal/ng does no I/O, so it may not import os"},
 		{name: "the domain may not do I/O through a subpackage", file: "internal/ng/a.go", src: `package ng; import _ "net/http/httputil"`, want: "internal/ng/a.go: internal/ng does no I/O, so it may not import net/http/httputil"},
 		{name: "the domain may import pure standard packages", file: "internal/ng/a.go", src: `package ng; import _ "strings"`},
@@ -139,6 +151,7 @@ func check(t *testing.T, tree fs.FS) []string {
 			}
 			if strings.HasSuffix(file, "_test.go") {
 				own.pure = false
+				own.test = true
 			}
 			if reason := refuse(own, imported); reason != "" {
 				violations = append(violations, file+": "+reason)
@@ -167,6 +180,9 @@ func refuse(own layer, imported string) string {
 			return ""
 		}
 		return fmt.Sprintf("%s may not import %s", own.dir, dir)
+	}
+	if owner, owned := moduleOwners()[imported]; owned && owner != own.dir && !own.test {
+		return fmt.Sprintf("%s may not import the module %s, which only %s imports", own.dir, imported, owner)
 	}
 	first, _, _ := strings.Cut(imported, "/")
 	if own.stdOnly && strings.Contains(first, ".") && !slices.Contains(own.except, imported) {
