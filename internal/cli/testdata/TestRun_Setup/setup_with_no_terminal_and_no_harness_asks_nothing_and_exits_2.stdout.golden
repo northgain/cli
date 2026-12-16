@@ -2,8 +2,8 @@
   ✓ tmux
   ✓ GitHub
   ✓ Config
-  ✗ Harness   missing
+  ✗ Harnesses   missing
 
-no harness is picked
-  /home/dev/.config/ng/config.toml: harness is not set
+no harness is added
+  /home/dev/.config/ng/config.toml: harnesses is empty
   Fix: ng setup

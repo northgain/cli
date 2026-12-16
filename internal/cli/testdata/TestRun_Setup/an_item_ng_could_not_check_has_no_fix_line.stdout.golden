@@ -1,8 +1,9 @@
-  ✗ Docker    broken
+  ✗ Docker   broken
   ✓ tmux
   ✓ GitHub
   ✓ Config
-  ✓ Harness
+  Harnesses
+    ✓ Fake Harness   logged in to acme
 
 ng could not check docker
   docker version: no answer after 10s

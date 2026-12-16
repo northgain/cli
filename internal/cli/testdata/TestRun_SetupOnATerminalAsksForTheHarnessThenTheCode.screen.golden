@@ -2,7 +2,7 @@
   ✓ tmux
   ✓ GitHub
   ✓ Config
-  ✗ Harness   missing
+  ✗ Harnesses   missing
 
 Pick the harness ng runs agents with:
   1. Fake Harness
@@ -10,12 +10,13 @@ Pick the harness ng runs agents with:
   Type a number from 1 to 1.
   > 1
 
-Fake Harness sign-in: your browser opens so you can sign in there.
+Fake Harness login: your browser opens so you can log in there.
   If it did not open, open this link and paste the code it shows:
-  https://example.com/sign-in
+  https://example.com/login
   Paste the code: 
 
-Saved the sign-in in the Keychain.
-  ✓ Harness
+Saved the login in the Keychain.
+  Harnesses
+    ✓ Fake Harness   logged in to acme
 
 Ready.

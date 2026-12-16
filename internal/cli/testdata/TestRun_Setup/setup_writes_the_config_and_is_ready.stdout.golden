@@ -1,11 +1,12 @@
   ✓ Docker
   ✓ tmux
   ✓ GitHub
-  ✗ Config    missing
-  ✗ Harness   missing
+  ✗ Config      missing
+  ✗ Harnesses   missing
 
 Wrote /home/dev/.config/ng/config.toml
   ✓ Config
-  ✓ Harness
+  Harnesses
+    ✓ Fake Harness   logged in to acme
 
 Ready.

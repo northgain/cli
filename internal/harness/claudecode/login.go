@@ -14,10 +14,10 @@ import (
 const (
 	// The program prints this under the URL whose page shows the code to paste.
 	pasteMarker = "Paste code here"
-	// The program marks a refusal with this, and waits for Enter before it starts its sign-in again.
+	// The program marks a refusal with this, and waits for Enter before it starts its login again.
 	refusalMarker = "✘"
 	retryMarker   = "Press Enter to retry"
-	// No sign-in prints this much, so a program that does is stopped and not read without end.
+	// No login prints this much, so a program that does is stopped and not read without end.
 	maxOutput = 1 << 20
 )
 
@@ -27,16 +27,19 @@ var (
 	codePattern = regexp.MustCompile(`^[!-~]+$`)
 )
 
-var errNotACode = errors.New("that is not a sign-in code: it holds a space or a character that is not plain ASCII")
+var errNotACode = errors.New("that is not a login code: it holds a space or a character that is not plain ASCII")
 
-// SignIn runs claude setup-token, which opens the browser itself.
-// The sign-in ends when the browser hands the token back, or when the user pastes the code the fallback URL shows.
-func (h Harness) SignIn(ctx context.Context, ask ng.CodeAsker) (ng.Secret, error) {
+// Login runs claude setup-token, which opens the browser itself.
+// The login ends when the browser hands the token back, or when the user pastes the code the fallback URL shows.
+func (h Harness) Login(ctx context.Context, provider string, ask ng.CodeAsker) (ng.Secret, error) {
+	if err := checkProvider(provider); err != nil {
+		return ng.Secret{}, fmt.Errorf("log in: %w", err)
+	}
 	running, stop := context.WithCancel(ctx)
 	defer stop()
 	tty, err := h.start(running)
 	if err != nil {
-		return ng.Secret{}, fmt.Errorf("sign in: %w", err)
+		return ng.Secret{}, fmt.Errorf("log in: %w", err)
 	}
 
 	output := make(chan []byte)
@@ -68,15 +71,15 @@ func (h Harness) SignIn(ctx context.Context, ask ng.CodeAsker) (ng.Secret, error
 	ended := tty.Wait()
 	switch {
 	case err != nil:
-		return ng.Secret{}, fmt.Errorf("sign in: %w", err)
+		return ng.Secret{}, fmt.Errorf("log in: %w", err)
 	case token != "":
 		return ng.NewSecret(token), nil
 	case s.problem != "":
-		return ng.Secret{}, fmt.Errorf("sign in: %s setup-token ended without a token: %s", program, s.problem)
+		return ng.Secret{}, fmt.Errorf("log in: %s setup-token ended without a token: %s", program, s.problem)
 	case ended != nil:
-		return ng.Secret{}, fmt.Errorf("sign in: %s setup-token ended without a token: %w", program, ended)
+		return ng.Secret{}, fmt.Errorf("log in: %s setup-token ended without a token: %w", program, ended)
 	default:
-		return ng.Secret{}, fmt.Errorf("sign in: %s setup-token ended without a token", program)
+		return ng.Secret{}, fmt.Errorf("log in: %s setup-token ended without a token", program)
 	}
 }
 
@@ -124,7 +127,7 @@ func (s *session) run(ctx context.Context, output <-chan []byte) (string, error)
 				return token, nil
 			}
 			next := s.look(text)
-			// The browser sign-in can fail, or start again, while the person is at the prompt, which is then out of date.
+			// The browser login can fail, or start again, while the person is at the prompt, which is then out of date.
 			if s.answers != nil {
 				if next == wait {
 					continue
@@ -134,7 +137,7 @@ func (s *session) run(ctx context.Context, output <-chan []byte) (string, error)
 			switch next {
 			case pressEnter:
 				if _, err := s.tty.Write([]byte("\r")); err != nil {
-					return "", err //nolint:wrapcheck // SignIn says what was being done
+					return "", err //nolint:wrapcheck // Login says what was being done
 				}
 			case askForCode:
 				s.startAsking(ctx)
@@ -154,10 +157,10 @@ func (s *session) run(ctx context.Context, output <-chan []byte) (string, error)
 			s.typed, s.problem = append(s.typed, code), ""
 			s.seen = len(plain(s.raw))
 			if _, err := s.tty.Write([]byte(code + "\r")); err != nil {
-				return "", err //nolint:wrapcheck // SignIn says what was being done
+				return "", err //nolint:wrapcheck // Login says what was being done
 			}
 		case <-ctx.Done():
-			return "", ctx.Err() //nolint:wrapcheck // SignIn says what was being done
+			return "", ctx.Err() //nolint:wrapcheck // Login says what was being done
 		}
 	}
 }
@@ -174,7 +177,7 @@ func (s *session) startAsking(ctx context.Context) {
 	}()
 }
 
-// callOff ends a question still open and waits for it, so it never outlives the sign-in.
+// callOff ends a question still open and waits for it, so it never outlives the login.
 func (s *session) callOff() {
 	if s.answers != nil {
 		s.stopAsking()

@@ -62,7 +62,7 @@ func TestProbe(t *testing.T) {
 			want:   ng.Probe{State: ng.ProbeBroken, Saw: "no account for github.com"},
 		},
 		{
-			name:   "GitHub not answering is a failed look, not a missing sign-in",
+			name:   "GitHub not answering is a failed look, not a missing login",
 			result: command.Result{Stdout: `{"hosts":{"github.com":[{"state":"timeout","active":true,"login":"dev"}]}}`},
 			err:    failed,
 			want:   ng.Probe{State: ng.ProbeFailed, Saw: "dev: timeout"},

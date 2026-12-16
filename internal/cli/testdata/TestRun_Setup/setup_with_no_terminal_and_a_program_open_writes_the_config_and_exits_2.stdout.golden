@@ -1,12 +1,13 @@
-  ✗ Docker    broken
-  ✗ tmux      missing
+  ✗ Docker      broken
+  ✗ tmux        missing
   ✓ GitHub
-  ✗ Config    missing
-  ✗ Harness   missing
+  ✗ Config      missing
+  ✗ Harnesses   missing
 
 Wrote /home/dev/.config/ng/config.toml
   ✓ Config
-  ✓ Harness
+  Harnesses
+    ✓ Fake Harness   logged in to acme
 
 Docker is not running
   docker version: Cannot connect to the Docker daemon

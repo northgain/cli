@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -22,18 +23,18 @@ func (f fakeProber) Probe(context.Context) (ng.Probe, error) {
 
 type fakeConfig struct {
 	exists bool
-	// harness is what the file picks; a file setup writes picks none.
-	harness string
+	// harnesses is what the file adds; a file setup writes adds none.
+	harnesses []string
 	// appearsBeforeWrite stands for another run writing the file after the snapshot.
 	appearsBeforeWrite bool
 	writes             int
 	findErr            error
 	writeErr           error
-	setErr             error
+	addErr             error
 }
 
 func (f *fakeConfig) Find(context.Context) (ng.ConfigFile, error) {
-	return ng.ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: f.exists, Harness: f.harness}, f.findErr
+	return ng.ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: f.exists, Harnesses: f.harnesses}, f.findErr
 }
 
 func (f *fakeConfig) WriteDefault(context.Context) (bool, error) {
@@ -49,11 +50,11 @@ func (f *fakeConfig) WriteDefault(context.Context) (bool, error) {
 	return true, nil
 }
 
-func (f *fakeConfig) SetHarness(_ context.Context, id string) error {
-	if f.setErr != nil {
-		return f.setErr
+func (f *fakeConfig) AddHarness(_ context.Context, id string) error {
+	if f.addErr != nil {
+		return f.addErr
 	}
-	f.harness = id
+	f.harnesses = append(f.harnesses, id)
 	return nil
 }
 
@@ -79,23 +80,35 @@ func (f *fakeKeychain) Set(_ context.Context, account string, secret ng.Secret) 
 	return nil
 }
 
-// fakeHarness signs in by asking for a code once, and hands back "tok-" and the code, or credential when it is set.
+// fakeHarness logs in by asking for a code once, and hands back "tok-" and the code, or credential when it is set.
+// It has the one provider "acme" unless providers says otherwise.
 type fakeHarness struct {
 	id         string
+	providers  []string
 	credential string
 	err        error
+	// loggedIn records each provider it logged in to.
+	loggedIn []string
 }
 
 func (f *fakeHarness) ID() string   { return f.id }
 func (f *fakeHarness) Name() string { return "Harness " + f.id }
 
-func (f *fakeHarness) SignIn(ctx context.Context, ask ng.CodeAsker) (ng.Secret, error) {
+func (f *fakeHarness) Providers() []string {
+	if f.providers == nil {
+		return []string{"acme"}
+	}
+	return f.providers
+}
+
+func (f *fakeHarness) Login(ctx context.Context, provider string, ask ng.CodeAsker) (ng.Secret, error) {
+	f.loggedIn = append(f.loggedIn, provider)
 	if f.err != nil {
 		return ng.Secret{}, f.err
 	}
 	code, err := ask.AskCode(ctx, ng.CodeRequest{URL: "https://example.com/" + f.id})
 	if err != nil {
-		return ng.Secret{}, fmt.Errorf("sign in: %w", err)
+		return ng.Secret{}, fmt.Errorf("log in: %w", err)
 	}
 	if f.credential != "" {
 		return ng.NewSecret(f.credential), nil
@@ -103,22 +116,24 @@ func (f *fakeHarness) SignIn(ctx context.Context, ask ng.CodeAsker) (ng.Secret, 
 	return ng.NewSecret("tok-" + code.Reveal()), nil
 }
 
-func (f *fakeHarness) CheckCredential(credential ng.Secret) error {
+func (f *fakeHarness) CheckCredential(_ string, credential ng.Secret) error {
 	if !strings.HasPrefix(credential.Reveal(), "tok-") {
 		return errors.New("the token does not start with tok-")
 	}
 	return nil
 }
 
-// fakeAsker picks the harness at pick and answers every code with code, and records what it was told.
+// fakeAsker picks the harness at pick and the provider at provider, answers every code with code, and records what it was told.
 type fakeAsker struct {
 	pick      int
+	provider  int
 	code      string
 	pickErr   error
 	codeErr   error
 	shown     [][]ng.Check
 	names     []string
-	signingIn []string
+	providers []string
+	loggingIn []string
 }
 
 func (f *fakeAsker) ShowFound(checks []ng.Check) error {
@@ -131,8 +146,13 @@ func (f *fakeAsker) PickHarness(_ context.Context, names []string) (int, error) 
 	return f.pick, f.pickErr
 }
 
-func (f *fakeAsker) SigningIn(name string) error {
-	f.signingIn = append(f.signingIn, name)
+func (f *fakeAsker) PickProvider(_ context.Context, _ string, providers []string) (int, error) {
+	f.providers = providers
+	return f.provider, nil
+}
+
+func (f *fakeAsker) LoggingIn(name string) error {
+	f.loggingIn = append(f.loggingIn, name)
 	return nil
 }
 
@@ -144,12 +164,12 @@ func working() fakeProber {
 	return fakeProber{found: ng.Probe{State: ng.ProbeWorking, Saw: "1.2.3"}}
 }
 
-// readyMac is a Mac whose programs work and whose Keychain holds a good credential for the harness "one".
-// Whether the config file is there, and what it picks, is up to config.
+// readyMac is a Mac whose programs work and whose Keychain holds a good login for the harness "one".
+// Whether the config file is there, and what it adds, is up to config.
 func readyMac(config *fakeConfig) Setup {
 	return Setup{
 		Docker: working(), Tmux: working(), GitHub: working(), Config: config,
-		Keychain:  &fakeKeychain{stored: map[string]string{"one": "tok-good"}},
+		Keychain:  &fakeKeychain{stored: map[string]string{"one.acme": "tok-good"}},
 		Harnesses: []ng.Harness{&fakeHarness{id: "one"}, &fakeHarness{id: "two"}},
 	}
 }
@@ -185,11 +205,11 @@ func TestSetup_WritesTheDefaultConfigWhenNoneExists(t *testing.T) {
 	if want := []ng.SetupAction{ng.WriteDefaultConfig}; !slices.Equal(result.Applied, want) {
 		t.Errorf("applied %v, want %v", result.Applied, want)
 	}
-	if want := []string{"Docker ok", "tmux ok", "GitHub ok", "Config missing", "Harness missing"}; !slices.Equal(states(result.Found), want) {
+	if want := []string{"Docker ok", "tmux ok", "GitHub ok", "Config missing", "Harnesses missing"}; !slices.Equal(states(result.Found), want) {
 		t.Errorf("found %v, want %v", states(result.Found), want)
 	}
-	// With no one to ask, the harness is left to pick.
-	open(t, result, "Harness missing")
+	// With no one to ask, the harness is left to add.
+	open(t, result, "Harnesses missing")
 }
 
 func TestSetup_SecondRunPlansNothing(t *testing.T) {
@@ -220,7 +240,7 @@ func TestSetup_CheckChangesNothing(t *testing.T) {
 	if config.writes != 0 || len(result.Applied) != 0 {
 		t.Errorf("check wrote the config %d times and applied %v, want nothing", config.writes, result.Applied)
 	}
-	open(t, result, "Config missing", "Harness missing")
+	open(t, result, "Config missing", "Harnesses missing")
 }
 
 func TestSetup_ConfigWrittenByAnotherRunIsNotClaimed(t *testing.T) {
@@ -234,7 +254,7 @@ func TestSetup_ConfigWrittenByAnotherRunIsNotClaimed(t *testing.T) {
 	if len(result.Applied) != 0 {
 		t.Errorf("applied %v, want nothing claimed", result.Applied)
 	}
-	open(t, result, "Harness missing")
+	open(t, result, "Harnesses missing")
 }
 
 func TestSetup_ReportsEveryOpenProgramAndStillWritesTheConfig(t *testing.T) {
@@ -248,7 +268,7 @@ func TestSetup_ReportsEveryOpenProgramAndStillWritesTheConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	open(t, result, "Docker broken", "tmux missing", "Harness missing")
+	open(t, result, "Docker broken", "tmux missing", "Harnesses missing")
 	if config.writes != 1 {
 		t.Errorf("wrote the config %d times, want 1", config.writes)
 	}
@@ -265,7 +285,7 @@ func TestSetup_ProbeThatCannotLookIsAFailedCheckBesideTheOthers(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			setup := readyMac(&fakeConfig{exists: true, harness: "one"})
+			setup := readyMac(&fakeConfig{exists: true, harnesses: []string{"one"}})
 			setup.Docker = fakeProber{err: tt.err}
 			setup.Tmux = fakeProber{}
 
@@ -301,7 +321,7 @@ func TestSetup_ConfigThatCannotBeUsedIsABrokenCheckBesideTheOthers(t *testing.T)
 			if err != nil {
 				t.Fatalf("Run: %v", err)
 			}
-			left := open(t, result, "tmux missing", "Config broken", "Harness broken")
+			left := open(t, result, "tmux missing", "Config broken", "Harnesses broken")
 			if got := left[1].Diagnostic; got.Reason != ng.ReasonUnusable {
 				t.Errorf("reason = %s, want %s", got.Reason, ng.ReasonUnusable)
 			}
@@ -325,7 +345,7 @@ func TestSetup_CancelledRunIsAnErrorNotAnOpenCheck(t *testing.T) {
 	}
 }
 
-func TestSetup_AsksForAHarnessSignsInAndKeepsBoth(t *testing.T) {
+func TestSetup_AsksForAHarnessLogsInAndKeepsBoth(t *testing.T) {
 	config := &fakeConfig{}
 	setup := readyMac(config)
 	keychain := &fakeKeychain{}
@@ -338,24 +358,27 @@ func TestSetup_AsksForAHarnessSignsInAndKeepsBoth(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 	open(t, result)
-	if want := []ng.SetupAction{ng.WriteDefaultConfig, ng.PickHarness, ng.SignIn}; !slices.Equal(result.Applied, want) {
+	if want := []ng.SetupAction{ng.WriteDefaultConfig, ng.AddHarness, ng.Login}; !slices.Equal(result.Applied, want) {
 		t.Errorf("applied %v, want %v", result.Applied, want)
 	}
-	if config.harness != "two" || keychain.stored["two"] != "tok-abc" {
-		t.Errorf("config picks %q and the Keychain holds %v, want two and its credential", config.harness, keychain.stored)
+	if !slices.Equal(config.harnesses, []string{"two"}) || keychain.stored["two.acme"] != "tok-abc" {
+		t.Errorf("config adds %v and the Keychain holds %v, want two and its login", config.harnesses, keychain.stored)
 	}
-	if len(ask.shown) != 1 || !slices.Equal(ask.shown[0], result.Found) {
+	if len(ask.shown) != 1 || !reflect.DeepEqual(ask.shown[0], result.Found) {
 		t.Errorf("shown %v, want the checklist as found, once, before asking", ask.shown)
 	}
 	if want := []string{"Harness one", "Harness two"}; !slices.Equal(ask.names, want) {
 		t.Errorf("offered %v, want %v", ask.names, want)
 	}
-	if want := []string{"Harness two"}; !slices.Equal(ask.signingIn, want) {
-		t.Errorf("announced sign-in to %v, want %v", ask.signingIn, want)
+	if want := []string{"Harness two"}; !slices.Equal(ask.loggingIn, want) {
+		t.Errorf("announced a login to %v, want %v", ask.loggingIn, want)
+	}
+	if ask.providers != nil {
+		t.Errorf("asked for a provider among %v, want no question for a harness with one", ask.providers)
 	}
 }
 
-func TestSetup_SecondRunAfterSignInPlansNothingAndAsksNothing(t *testing.T) {
+func TestSetup_SecondRunAfterLoginPlansNothingAndAsksNothing(t *testing.T) {
 	setup := readyMac(&fakeConfig{})
 	setup.Keychain = &fakeKeychain{}
 	ask := &fakeAsker{code: "abc"}
@@ -368,23 +391,23 @@ func TestSetup_SecondRunAfterSignInPlansNothingAndAsksNothing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second Run: %v", err)
 	}
-	if len(result.Applied) != 0 || len(ask.shown) != 1 || len(ask.signingIn) != 1 {
-		t.Errorf("second run applied %v, showed %d checklists and signed in %d times, want nothing new", result.Applied, len(ask.shown), len(ask.signingIn))
+	if len(result.Applied) != 0 || len(ask.shown) != 1 || len(ask.loggingIn) != 1 {
+		t.Errorf("second run applied %v, showed %d checklists and logged in %d times, want nothing new", result.Applied, len(ask.shown), len(ask.loggingIn))
 	}
 	open(t, result)
 }
 
-func TestSetup_SignsInAgainWithoutAskingForTheHarness(t *testing.T) {
+func TestSetup_LogsInAgainWithoutAskingForTheHarness(t *testing.T) {
 	tests := []struct {
 		name   string
 		stored map[string]string
 	}{
-		{name: "no credential is stored", stored: map[string]string{}},
-		{name: "the stored credential is malformed", stored: map[string]string{"one": "not-a-token"}},
+		{name: "no login is stored", stored: map[string]string{}},
+		{name: "the stored login is malformed", stored: map[string]string{"one.acme": "not-a-token"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			config := &fakeConfig{exists: true, harness: "one"}
+			config := &fakeConfig{exists: true, harnesses: []string{"one"}}
 			setup := readyMac(config)
 			keychain := &fakeKeychain{stored: tt.stored}
 			setup.Keychain = keychain
@@ -396,11 +419,11 @@ func TestSetup_SignsInAgainWithoutAskingForTheHarness(t *testing.T) {
 				t.Fatalf("Run: %v", err)
 			}
 			open(t, result)
-			if want := []ng.SetupAction{ng.SignIn}; !slices.Equal(result.Applied, want) {
+			if want := []ng.SetupAction{ng.Login}; !slices.Equal(result.Applied, want) {
 				t.Errorf("applied %v, want %v", result.Applied, want)
 			}
-			if ask.names != nil || config.harness != "one" || keychain.stored["one"] != "tok-abc" {
-				t.Errorf("offered %v, config picks %q, Keychain holds %v, want no question and a new credential for one", ask.names, config.harness, keychain.stored)
+			if ask.names != nil || !slices.Equal(config.harnesses, []string{"one"}) || keychain.stored["one.acme"] != "tok-abc" {
+				t.Errorf("offered %v, config adds %v, Keychain holds %v, want no question and a new login for one", ask.names, config.harnesses, keychain.stored)
 			}
 		})
 	}
@@ -417,9 +440,9 @@ func TestSetup_NoOneToAskLeavesTheHarnessOpenAndChangesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	open(t, result, "Harness missing")
-	if len(result.Applied) != 0 || config.harness != "" || len(keychain.stored) != 0 {
-		t.Errorf("applied %v, config picks %q, Keychain holds %v, want nothing changed", result.Applied, config.harness, keychain.stored)
+	open(t, result, "Harnesses missing")
+	if len(result.Applied) != 0 || config.harnesses != nil || len(keychain.stored) != 0 {
+		t.Errorf("applied %v, config adds %v, Keychain holds %v, want nothing changed", result.Applied, config.harnesses, keychain.stored)
 	}
 }
 
@@ -431,9 +454,9 @@ func TestSetup_CheckAsksNothing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	open(t, result, "Harness missing")
-	if len(ask.shown) != 0 || ask.names != nil || len(ask.signingIn) != 0 {
-		t.Errorf("check showed %d checklists, offered %v and signed in to %v, want nothing", len(ask.shown), ask.names, ask.signingIn)
+	open(t, result, "Harnesses missing")
+	if len(ask.shown) != 0 || ask.names != nil || len(ask.loggingIn) != 0 {
+		t.Errorf("check showed %d checklists, offered %v and logged in to %v, want nothing", len(ask.shown), ask.names, ask.loggingIn)
 	}
 }
 
@@ -457,14 +480,14 @@ func TestSetup_GivingUpAtAPromptChangesNothing(t *testing.T) {
 			if !errors.Is(err, context.Canceled) {
 				t.Errorf("error = %v, want context.Canceled", err)
 			}
-			if config.harness != "" || len(keychain.stored) != 0 {
-				t.Errorf("config picks %q and the Keychain holds %v, want both left as they were", config.harness, keychain.stored)
+			if config.harnesses != nil || len(keychain.stored) != 0 {
+				t.Errorf("config adds %v and the Keychain holds %v, want both left as they were", config.harnesses, keychain.stored)
 			}
 		})
 	}
 }
 
-func TestSetup_SignInThatFailsIsAnOpenCheckThatSaysWhy(t *testing.T) {
+func TestSetup_LoginThatFailsIsAnOpenCheckThatSaysWhy(t *testing.T) {
 	tests := []struct {
 		name       string
 		harness    fakeHarness
@@ -474,26 +497,26 @@ func TestSetup_SignInThatFailsIsAnOpenCheckThatSaysWhy(t *testing.T) {
 		wantStored bool
 	}{
 		{
-			name:       "the harness's sign-in fails",
-			harness:    fakeHarness{id: "one", err: errors.New("sign in: run fake: not found on PATH")},
-			wantDetail: "sign in: run fake: not found on PATH",
+			name:       "the harness's login fails",
+			harness:    fakeHarness{id: "one", err: errors.New("log in: run fake: not found on PATH")},
+			wantDetail: "log in: run fake: not found on PATH",
 		},
 		{
 			name:       "the harness hands back a malformed credential",
 			harness:    fakeHarness{id: "one", credential: "not-a-token"},
-			wantDetail: "sign in: Harness one handed back a malformed credential: the token does not start with tok-",
+			wantDetail: "log in: Harness one handed back a malformed credential: the token does not start with tok-",
 		},
 		{
 			name:       "the Keychain cannot store it",
 			harness:    fakeHarness{id: "one"},
-			keychain:   fakeKeychain{setErr: errors.New("keychain: store one: locked")},
-			wantDetail: "sign in: keychain: store one: locked",
+			keychain:   fakeKeychain{setErr: errors.New("keychain: store one.acme: locked")},
+			wantDetail: "log in: keychain: store one.acme: locked",
 		},
 		{
-			name:       "the config cannot pick it",
+			name:       "the config cannot add it",
 			harness:    fakeHarness{id: "one"},
-			config:     fakeConfig{setErr: errors.New("config.toml: read-only")},
-			wantDetail: "pick a harness: config.toml: read-only",
+			config:     fakeConfig{addErr: errors.New("config.toml: read-only")},
+			wantDetail: "add a harness: config.toml: read-only",
 			wantStored: true,
 		},
 	}
@@ -510,20 +533,20 @@ func TestSetup_SignInThatFailsIsAnOpenCheckThatSaysWhy(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Run: %v", err)
 			}
-			left := open(t, result, "Harness missing")
-			if got := left[0].Diagnostic; got.Summary != "Harness one sign-in failed" || got.Detail != tt.wantDetail {
-				t.Errorf("diagnostic = %+v, want the summary %q and the detail %q", got, "Harness one sign-in failed", tt.wantDetail)
+			left := open(t, result, "Harness one missing")
+			if got := left[0].Diagnostic; got.Summary != "Harness one login failed" || got.Detail != tt.wantDetail {
+				t.Errorf("diagnostic = %+v, want the summary %q and the detail %q", got, "Harness one login failed", tt.wantDetail)
 			}
-			if _, stored := tt.keychain.stored["one"]; stored != tt.wantStored || config.harness != "" || len(result.Applied) != 0 {
-				t.Errorf("Keychain holds %v, config picks %q, applied %v, want the harness still unpicked", tt.keychain.stored, config.harness, result.Applied)
+			if _, stored := tt.keychain.stored["one.acme"]; stored != tt.wantStored || config.harnesses != nil || len(result.Applied) != 0 {
+				t.Errorf("Keychain holds %v, config adds %v, applied %v, want the harness still not added", tt.keychain.stored, config.harnesses, result.Applied)
 			}
 		})
 	}
 }
 
-func TestSetup_KeychainThatCannotBeReadIsABrokenCheckAndNoSignIn(t *testing.T) {
-	setup := readyMac(&fakeConfig{exists: true, harness: "one"})
-	setup.Keychain = &fakeKeychain{getErr: errors.New("keychain: read one: user interaction is not allowed")}
+func TestSetup_KeychainThatCannotBeReadIsABrokenCheckAndNoLogin(t *testing.T) {
+	setup := readyMac(&fakeConfig{exists: true, harnesses: []string{"one"}})
+	setup.Keychain = &fakeKeychain{getErr: errors.New("keychain: read one.acme: user interaction is not allowed")}
 	ask := &fakeAsker{code: "abc"}
 
 	result, err := setup.Run(t.Context(), Input{Ask: ask})
@@ -531,11 +554,55 @@ func TestSetup_KeychainThatCannotBeReadIsABrokenCheckAndNoSignIn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	left := open(t, result, "Harness broken")
+	left := open(t, result, "Harness one broken")
 	if got := left[0].Diagnostic; got.Reason != ng.ReasonCheckFailed {
 		t.Errorf("reason = %s, want %s", got.Reason, ng.ReasonCheckFailed)
 	}
-	if len(ask.signingIn) != 0 {
-		t.Errorf("signed in to %v, want no sign-in while the Keychain cannot be read", ask.signingIn)
+	if len(ask.loggingIn) != 0 {
+		t.Errorf("logged in to %v, want no login while the Keychain cannot be read", ask.loggingIn)
+	}
+}
+
+func TestSetup_AsksWhichProviderWhenAHarnessHasSeveral(t *testing.T) {
+	setup := readyMac(&fakeConfig{exists: true})
+	keychain := &fakeKeychain{}
+	setup.Keychain = keychain
+	harness := &fakeHarness{id: "many", providers: []string{"acme", "zeta"}}
+	setup.Harnesses = []ng.Harness{harness}
+	ask := &fakeAsker{provider: 1, code: "abc"}
+
+	result, err := setup.Run(t.Context(), Input{Ask: ask})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	open(t, result)
+	if !slices.Equal(ask.providers, []string{"acme", "zeta"}) || !slices.Equal(harness.loggedIn, []string{"zeta"}) {
+		t.Errorf("offered %v and logged in to %v, want acme and zeta offered and zeta logged in", ask.providers, harness.loggedIn)
+	}
+	if keychain.stored["many.zeta"] != "tok-abc" {
+		t.Errorf("the Keychain holds %v, want the login under many.zeta", keychain.stored)
+	}
+}
+
+func TestSetup_LogsInToEachAddedHarnessThatNeedsIt(t *testing.T) {
+	config := &fakeConfig{exists: true, harnesses: []string{"one", "two", "three"}}
+	setup := readyMac(config)
+	keychain := &fakeKeychain{stored: map[string]string{"two.acme": "tok-good"}}
+	setup.Keychain = keychain
+	one, two, three := &fakeHarness{id: "one"}, &fakeHarness{id: "two"}, &fakeHarness{id: "three", err: errors.New("log in: three is down")}
+	setup.Harnesses = []ng.Harness{one, two, three}
+
+	result, err := setup.Run(t.Context(), Input{Ask: &fakeAsker{code: "abc"}})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	open(t, result, "Harness three missing")
+	if len(one.loggedIn) != 1 || len(two.loggedIn) != 0 || keychain.stored["one.acme"] != "tok-abc" {
+		t.Errorf("logged in to one %v and two %v, Keychain holds %v, want one logged in and two left alone", one.loggedIn, two.loggedIn, keychain.stored)
+	}
+	if want := []ng.SetupAction{ng.Login}; !slices.Equal(result.Applied, want) {
+		t.Errorf("applied %v, want %v", result.Applied, want)
 	}
 }

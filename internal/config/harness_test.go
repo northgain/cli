@@ -3,43 +3,44 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
-func TestSetHarness_ChangesOnlyTheHarnessLine(t *testing.T) {
+func TestAddHarness_ChangesOnlyTheHarnessesLine(t *testing.T) {
 	tests := []struct {
 		name    string
 		content string
 		want    string
 	}{
 		{
-			name:    "the default file has its empty harness set",
+			name:    "the default file gets the harness in its empty list",
 			content: string(defaultSettings),
-			want:    strings.Replace(string(defaultSettings), `harness = ""`, `harness = "some-harness"`, 1),
+			want:    strings.Replace(string(defaultSettings), `harnesses = []`, `harnesses = ["some-harness"]`, 1),
 		},
 		{
-			name:    "a harness already picked is replaced",
-			content: "# mine\nharness = \"other\"\n\n[brain]\nfetch_minutes = 10\n",
-			want:    "# mine\nharness = \"some-harness\"\n\n[brain]\nfetch_minutes = 10\n",
+			name:    "a harness already added is kept, and the new one comes after it",
+			content: "# mine\nharnesses = [ \"other\" ]\n\n[brain]\nfetch_minutes = 10\n",
+			want:    "# mine\nharnesses = [\"other\", \"some-harness\"]\n\n[brain]\nfetch_minutes = 10\n",
 		},
 		{
-			name:    "a file with no harness line gets one above the comments of its first table",
+			name:    "a file with no harnesses line gets one above the comments of its first table",
 			content: "# ng settings.\n\n# The brain.\n[brain]\nfetch_minutes = 10\n",
-			want:    "# ng settings.\n\nharness = \"some-harness\"\n\n# The brain.\n[brain]\nfetch_minutes = 10\n",
+			want:    "# ng settings.\n\nharnesses = [\"some-harness\"]\n\n# The brain.\n[brain]\nfetch_minutes = 10\n",
 		},
 		{
 			name:    "a file that starts with a table gets the line at its top",
 			content: "[brain]\nfetch_minutes = 10\n",
-			want:    "harness = \"some-harness\"\n\n[brain]\nfetch_minutes = 10\n",
+			want:    "harnesses = [\"some-harness\"]\n\n[brain]\nfetch_minutes = 10\n",
 		},
 		{
 			name:    "a file with no table gets the line at its end",
 			content: "# mine",
-			want:    "# mine\nharness = \"some-harness\"\n",
+			want:    "# mine\nharnesses = [\"some-harness\"]\n",
 		},
-		{name: "an empty file gets the one line", content: "", want: "harness = \"some-harness\"\n"},
-		{name: "a file that already picks it is not changed", content: "harness = \"some-harness\"\n", want: "harness = \"some-harness\"\n"},
+		{name: "an empty file gets the one line", content: "", want: "harnesses = [\"some-harness\"]\n"},
+		{name: "a file that already adds it is not changed", content: "harnesses = [ 'some-harness' ]\n", want: "harnesses = [ 'some-harness' ]\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -47,23 +48,23 @@ func TestSetHarness_ChangesOnlyTheHarnessLine(t *testing.T) {
 			path := filepath.Join(dir, "config.toml")
 			writeFile(t, path, tt.content)
 
-			err := New(dir).SetHarness(t.Context(), "some-harness")
+			err := New(dir).AddHarness(t.Context(), "some-harness")
 
 			if err != nil {
-				t.Fatalf("SetHarness: %v", err)
+				t.Fatalf("AddHarness: %v", err)
 			}
 			if got := readFile(t, path); got != tt.want {
 				t.Errorf("the file holds %q, want %q", got, tt.want)
 			}
 			found, err := New(dir).Find(t.Context())
-			if err != nil || found.Harness != "some-harness" {
-				t.Errorf("Find = %+v, %v, want the harness some-harness", found, err)
+			if err != nil || !slices.Contains(found.Harnesses, "some-harness") {
+				t.Errorf("Find = %+v, %v, want the harness some-harness added", found, err)
 			}
 		})
 	}
 }
 
-func TestSetHarness_KeepsTheModeAndLeavesNoTemporaryFile(t *testing.T) {
+func TestAddHarness_KeepsTheModeAndLeavesNoTemporaryFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 	writeFile(t, path, "")
@@ -71,8 +72,8 @@ func TestSetHarness_KeepsTheModeAndLeavesNoTemporaryFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := New(dir).SetHarness(t.Context(), "some-harness"); err != nil {
-		t.Fatalf("SetHarness: %v", err)
+	if err := New(dir).AddHarness(t.Context(), "some-harness"); err != nil {
+		t.Fatalf("AddHarness: %v", err)
 	}
 
 	assertMode(t, path, 0o640)
@@ -81,7 +82,7 @@ func TestSetHarness_KeepsTheModeAndLeavesNoTemporaryFile(t *testing.T) {
 	}
 }
 
-func TestSetHarness_ChangesTheFileALinkPointsTo(t *testing.T) {
+func TestAddHarness_ChangesTheFileALinkPointsTo(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(t.TempDir(), "dotfiles.toml")
 	writeFile(t, target, "")
@@ -90,32 +91,32 @@ func TestSetHarness_ChangesTheFileALinkPointsTo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := New(dir).SetHarness(t.Context(), "some-harness"); err != nil {
-		t.Fatalf("SetHarness: %v", err)
+	if err := New(dir).AddHarness(t.Context(), "some-harness"); err != nil {
+		t.Fatalf("AddHarness: %v", err)
 	}
 
 	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
 		t.Errorf("config.toml is no longer a link (%v)", err)
 	}
-	if got := readFile(t, target); got != "harness = \"some-harness\"\n" {
+	if got := readFile(t, target); got != "harnesses = [\"some-harness\"]\n" {
 		t.Errorf("the linked file holds %q", got)
 	}
 }
 
-func TestSetHarness_RefusesAndChangesNothing(t *testing.T) {
+func TestAddHarness_RefusesAndChangesNothing(t *testing.T) {
 	tests := []struct {
 		name    string
 		content string
 		id      string
 		wantErr string
 	}{
-		{name: "a file ng cannot read", content: "harness = \n", id: "some-harness", wantErr: "line 1"},
+		{name: "a file ng cannot read", content: "harnesses = \n", id: "some-harness", wantErr: "line 1"},
 		{name: "a name that is not a harness name", content: "", id: "-x\"\n[brain]", wantErr: "not a harness name"},
 		{
 			name:    "a file where one line cannot set it",
-			content: "harness = \"\"\"\nharness = \"x\"\n\"\"\"\n",
+			content: "harnesses = [\n  \"other\",\n]\n",
 			id:      "some-harness",
-			wantErr: `add this line above the first table: harness = "some-harness"`,
+			wantErr: `set this line above the first table: harnesses = ["other", "some-harness"]`,
 		},
 	}
 	for _, tt := range tests {
@@ -124,7 +125,7 @@ func TestSetHarness_RefusesAndChangesNothing(t *testing.T) {
 			path := filepath.Join(dir, "config.toml")
 			writeFile(t, path, tt.content)
 
-			err := New(dir).SetHarness(t.Context(), tt.id)
+			err := New(dir).AddHarness(t.Context(), tt.id)
 
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Errorf("error = %v, want it to hold %q", err, tt.wantErr)
@@ -136,9 +137,9 @@ func TestSetHarness_RefusesAndChangesNothing(t *testing.T) {
 	}
 }
 
-func TestSetHarness_NoFileIsAnError(t *testing.T) {
-	if err := New(t.TempDir()).SetHarness(t.Context(), "some-harness"); err == nil {
-		t.Error("SetHarness returned no error")
+func TestAddHarness_NoFileIsAnError(t *testing.T) {
+	if err := New(t.TempDir()).AddHarness(t.Context(), "some-harness"); err == nil {
+		t.Error("AddHarness returned no error")
 	}
 }
 

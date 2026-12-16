@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -19,7 +20,7 @@ func TestFind(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Find: %v", err)
 		}
-		if want := (ng.ConfigFile{Path: filepath.Join(dir, "config.toml")}); got != want {
+		if want := (ng.ConfigFile{Path: filepath.Join(dir, "config.toml")}); !reflect.DeepEqual(got, want) {
 			t.Errorf("found %+v, want %+v", got, want)
 		}
 	})
@@ -33,7 +34,8 @@ func TestFind(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Find: %v", err)
 		}
-		if want := (ng.ConfigFile{Path: filepath.Join(dir, "config.toml"), Exists: true}); got != want {
+		// The shipped default adds no harness, and a file that leaves the key out keeps it.
+		if want := (ng.ConfigFile{Path: filepath.Join(dir, "config.toml"), Exists: true, Harnesses: []string{}}); !reflect.DeepEqual(got, want) {
 			t.Errorf("found %+v, want %+v", got, want)
 		}
 	})
@@ -95,13 +97,13 @@ func TestFind_ReadsTheFileStrictly(t *testing.T) {
 	}{
 		{name: "an empty file is accepted", content: ""},
 		{name: "the default file is accepted", content: string(defaultSettings)},
-		{name: "the harness key is accepted", content: "# mine\nharness = \"some-harness\"\n"},
-		{name: "text that is not TOML is refused with its line", content: "# mine\nharness = \n", wantErr: "line 2"},
-		{name: "a key ng does not know is refused by name", content: "harnes = \"some-harness\"\n", wantErr: "ng does not know the key harnes"},
+		{name: "the harnesses key is accepted", content: "# mine\nharnesses = [\"some-harness\"]\n"},
+		{name: "text that is not TOML is refused with its line", content: "# mine\nharnesses = \n", wantErr: "line 2"},
+		{name: "a key ng does not know is refused by name", content: "harnes = [\"some-harness\"]\n", wantErr: "ng does not know the key harnes"},
 		{name: "a key ng does not know inside a table is refused by its full name", content: "[models]\ndefault = \"x\"\n", wantErr: "models.default"},
 		{name: "every key ng does not know is named", content: "one = 1\ntwo = 2\n", wantErr: "one, two"},
-		{name: "a known key in another letter case is refused", content: "Harness = \"some-harness\"\n", wantErr: "ng does not know the key Harness"},
-		{name: "a known key of the wrong type is refused", content: "harness = 3\n", wantErr: "harness"},
+		{name: "a known key in another letter case is refused", content: "Harnesses = [\"some-harness\"]\n", wantErr: "ng does not know the key Harnesses"},
+		{name: "a known key of the wrong type is refused", content: "harnesses = 3\n", wantErr: "harnesses"},
 		{name: "a key of a table ng knows is accepted", content: "[brain]\nfetch_minutes = 10\n"},
 		{name: "a key ng does not know inside a table it knows is refused", content: "[brain]\nfetch = 10\n", wantErr: "ng does not know the key brain.fetch"},
 		{name: "a value that breaks a rule is refused with its key", content: "[brain]\nfade_min_days = 900\n", wantErr: "fade_min_days (900) must not be greater than fade_max_days (730)"},

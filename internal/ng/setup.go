@@ -2,6 +2,7 @@ package ng
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -29,16 +30,16 @@ type Probe struct {
 type ConfigFile struct {
 	Path   string
 	Exists bool
-	// Harness is the harness the file picks, and empty when it picks none.
-	Harness string
+	// Harnesses is the ID of each harness the file adds, in its order.
+	Harnesses []string
 	// Problem says why the file can be neither read nor written, and is empty when it can.
 	Problem string
 }
 
-// CredentialState is where the stored credential of the picked harness stands.
+// CredentialState is where a stored login stands.
 type CredentialState string
 
-// The states a credential can be in. The zero value is CredentialMissing.
+// The states a login can be in. The zero value is CredentialMissing.
 const (
 	CredentialMissing   CredentialState = ""
 	CredentialStored    CredentialState = "stored"
@@ -47,27 +48,35 @@ const (
 	CredentialUnknown CredentialState = "unknown"
 )
 
-// HarnessFound is what setup found of the harness the config file picks.
-type HarnessFound struct {
-	// Name is how the picked harness is shown, and is empty when ng has no harness by the picked ID.
-	// After a failed sign-in it is the harness that was tried.
-	Name string
-	// Offered is the ID of every harness ng has.
-	Offered    []string
+// LoginFound is what setup found of a harness's login to one provider.
+type LoginFound struct {
+	Provider   string
 	Credential CredentialState
 	// Problem says why the credential is malformed or unknown.
 	Problem string
-	// Failed says why this run's sign-in did not end with a stored credential.
+}
+
+// HarnessFound is what setup found of one harness.
+type HarnessFound struct {
+	ID string
+	// Name is how the harness is shown, and is empty when ng has no harness by this ID.
+	Name string
+	// Logins holds one entry for each provider the harness has.
+	Logins []LoginFound
+	// Failed says why this run's login did not end with a stored credential.
 	Failed string
 }
 
 // SetupSnapshot is what setup found on this Mac.
 type SetupSnapshot struct {
-	Docker  Probe
-	Tmux    Probe
-	GitHub  Probe
-	Config  ConfigFile
-	Harness HarnessFound
+	Docker Probe
+	Tmux   Probe
+	GitHub Probe
+	Config ConfigFile
+	// Offered is the ID of every harness ng has.
+	Offered []string
+	// Harnesses holds one entry for each harness the config file adds, and one for a harness whose login failed as it was added.
+	Harnesses []HarnessFound
 }
 
 // CheckState is where one item of the setup checklist stands.
@@ -80,10 +89,17 @@ const (
 	CheckBroken  CheckState = "broken"
 )
 
+// HarnessesGroup heads the checks of the added harnesses.
+const HarnessesGroup = "Harnesses"
+
 // Check is one line of the setup checklist. Diagnostic is set when State is not CheckOK.
 type Check struct {
-	Name       string
-	State      CheckState
+	Name string
+	// Group is the heading the check is listed under, and is empty for a check that stands alone.
+	Group string
+	State CheckState
+	// LoggedIn is each provider a harness check has a stored login to.
+	LoggedIn   []string
 	Diagnostic Diagnostic
 }
 
@@ -94,10 +110,10 @@ type SetupAction string
 const (
 	// WriteDefaultConfig writes the settings file ng ships.
 	WriteDefaultConfig SetupAction = "write-default-config"
-	// PickHarness asks the user which harness to use, and sets it in the config file.
-	PickHarness SetupAction = "pick-harness"
-	// SignIn runs the picked harness's sign-in and stores the credential in the Keychain.
-	SignIn SetupAction = "sign-in"
+	// AddHarness asks the user which harness to use, and adds it to the config file.
+	AddHarness SetupAction = "add-harness"
+	// Login runs a harness's login and stores the credential in the Keychain.
+	Login SetupAction = "login"
 )
 
 // SetupPlan is the checklist, and what setup can do about it by itself.
@@ -134,23 +150,50 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 			install:       "brew install gh",
 			asked:         "gh auth status",
 			brokenReason:  ReasonNotAuthenticated,
-			brokenSummary: "gh has no working sign-in for github.com",
+			brokenSummary: "gh has no working login for github.com",
 			repair:        "gh auth login --hostname github.com",
 		}),
 		checkConfig(found.Config),
-		checkHarness(found.Config, found.Harness),
 	}}
+	plan.Checks = append(plan.Checks, checkHarnesses(found)...)
 	if !found.Config.Exists && found.Config.Problem == "" {
 		plan.Actions = append(plan.Actions, WriteDefaultConfig)
 	}
 	switch {
 	case found.Config.Problem != "":
-	case found.Config.Harness == "":
-		plan.Actions = append(plan.Actions, PickHarness, SignIn)
-	case found.Harness.Name != "" && (found.Harness.Credential == CredentialMissing || found.Harness.Credential == CredentialMalformed):
-		plan.Actions = append(plan.Actions, SignIn)
+	case len(found.Config.Harnesses) == 0:
+		plan.Actions = append(plan.Actions, AddHarness, Login)
+	case slices.ContainsFunc(found.Harnesses, NeedsLogin):
+		plan.Actions = append(plan.Actions, Login)
 	}
 	return plan
+}
+
+// NeedsLogin reports whether setup logs in to found: it has no stored login, or one is malformed.
+// A login ng could not read is left alone, so a locked Keychain never starts a login.
+func NeedsLogin(found HarnessFound) bool {
+	if found.Name == "" || hasLogin(found, CredentialUnknown) {
+		return false
+	}
+	return !hasLogin(found, CredentialStored) || hasLogin(found, CredentialMalformed)
+}
+
+// LoginProvider is the provider setup logs in to for found: a malformed one, else the only one.
+// It reports false when the harness has several providers and the user must pick.
+func LoginProvider(found HarnessFound) (string, bool) {
+	for _, login := range found.Logins {
+		if login.Credential == CredentialMalformed {
+			return login.Provider, true
+		}
+	}
+	if len(found.Logins) == 1 {
+		return found.Logins[0].Provider, true
+	}
+	return "", false
+}
+
+func hasLogin(found HarnessFound, state CredentialState) bool {
+	return slices.ContainsFunc(found.Logins, func(login LoginFound) bool { return login.Credential == state })
 }
 
 // OpenChecks returns the checks that still need doing.
@@ -227,55 +270,81 @@ func checkConfig(found ConfigFile) Check {
 	}
 }
 
-func checkHarness(config ConfigFile, found HarnessFound) Check {
-	const name = "Harness"
-	diagnostic := Diagnostic{Severity: SeverityError, Reason: ReasonNotAuthenticated, Fix: "ng setup"}
+func checkHarnesses(found SetupSnapshot) []Check {
 	switch {
-	case config.Problem != "":
-		return Check{Name: name, State: CheckBroken, Diagnostic: Diagnostic{
+	case found.Config.Problem != "":
+		return []Check{{Name: HarnessesGroup, State: CheckBroken, Diagnostic: Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonCheckFailed,
-			Summary:  "ng could not check the harness",
-			Detail:   "the config file that picks it cannot be used",
-		}}
-	// A harness picked in a run whose sign-in failed is not saved, so the failure comes before the pick.
-	case found.Failed != "":
-		state := CheckMissing
-		if found.Credential == CredentialMalformed {
-			state = CheckBroken
-		}
-		diagnostic.Summary, diagnostic.Detail = found.Name+" sign-in failed", found.Failed
-		return Check{Name: name, State: state, Diagnostic: diagnostic}
-	case config.Harness == "":
-		return Check{Name: name, State: CheckMissing, Diagnostic: Diagnostic{
+			Summary:  "ng could not check the harnesses",
+			Detail:   "the config file that adds them cannot be used",
+		}}}
+	case len(found.Harnesses) == 0:
+		return []Check{{Name: HarnessesGroup, State: CheckMissing, Diagnostic: Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonNotFound,
-			Summary:  "no harness is picked",
-			Detail:   config.Path + ": harness is not set",
+			Summary:  "no harness is added",
+			Detail:   found.Config.Path + ": harnesses is empty",
 			Fix:      "ng setup",
-		}}
-	case found.Name == "":
+		}}}
+	}
+	checks := make([]Check, 0, len(found.Harnesses))
+	for _, harness := range found.Harnesses {
+		check := checkHarness(found.Config.Path, found.Offered, harness)
+		check.Group = HarnessesGroup
+		checks = append(checks, check)
+	}
+	return checks
+}
+
+func checkHarness(path string, offered []string, found HarnessFound) Check {
+	diagnostic := Diagnostic{Severity: SeverityError, Reason: ReasonNotAuthenticated, Fix: "ng setup"}
+	if found.Name == "" {
 		// No fix is offered: only the user knows which harness they meant.
-		return Check{Name: name, State: CheckBroken, Diagnostic: Diagnostic{
+		return Check{Name: found.ID, State: CheckBroken, Diagnostic: Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonUnusable,
-			Summary:  fmt.Sprintf("ng has no harness named %q", config.Harness),
-			Detail:   fmt.Sprintf("%s: harness = %q; ng has %s", config.Path, config.Harness, strings.Join(found.Offered, ", ")),
+			Summary:  fmt.Sprintf("ng has no harness named %q", found.ID),
+			Detail:   fmt.Sprintf("%s: harnesses holds %q; ng has %s", path, found.ID, strings.Join(offered, ", ")),
 		}}
-	case found.Credential == CredentialStored:
-		return Check{Name: name, State: CheckOK}
-	case found.Credential == CredentialUnknown:
-		return Check{Name: name, State: CheckBroken, Diagnostic: Diagnostic{
+	}
+	check := Check{Name: found.Name}
+	var unknown, malformed *LoginFound
+	for i, login := range found.Logins {
+		switch login.Credential {
+		case CredentialStored:
+			check.LoggedIn = append(check.LoggedIn, login.Provider)
+		case CredentialUnknown:
+			unknown = &found.Logins[i]
+		case CredentialMalformed:
+			malformed = &found.Logins[i]
+		}
+	}
+	switch {
+	case found.Failed != "":
+		check.State = CheckMissing
+		if malformed != nil {
+			check.State = CheckBroken
+		}
+		diagnostic.Summary, diagnostic.Detail = found.Name+" login failed", found.Failed
+	case unknown != nil:
+		check.State = CheckBroken
+		diagnostic = Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonCheckFailed,
-			Summary:  "ng could not check the " + found.Name + " sign-in",
-			Detail:   found.Problem,
-		}}
-	case found.Credential == CredentialMalformed:
-		diagnostic.Summary, diagnostic.Detail = "the stored "+found.Name+" sign-in is malformed", found.Problem
-		return Check{Name: name, State: CheckBroken, Diagnostic: diagnostic}
+			Summary:  "ng could not check the " + found.Name + " " + unknown.Provider + " login",
+			Detail:   unknown.Problem,
+		}
+	case malformed != nil:
+		check.State = CheckBroken
+		diagnostic.Summary, diagnostic.Detail = "the stored "+found.Name+" "+malformed.Provider+" login is malformed", malformed.Problem
+	case len(check.LoggedIn) > 0:
+		check.State = CheckOK
+		return check
 	default:
-		diagnostic.Summary, diagnostic.Detail = found.Name+" is not signed in", "the Keychain holds no "+found.Name+" sign-in"
-		return Check{Name: name, State: CheckMissing, Diagnostic: diagnostic}
+		check.State = CheckMissing
+		diagnostic.Summary, diagnostic.Detail = found.Name+" is not logged in", "the Keychain holds no "+found.Name+" login"
 	}
+	check.Diagnostic = diagnostic
+	return check
 }

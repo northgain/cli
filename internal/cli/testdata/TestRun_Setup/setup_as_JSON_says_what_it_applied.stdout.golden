@@ -21,8 +21,12 @@
       "state": "ok"
     },
     {
-      "name": "Harness",
-      "state": "ok"
+      "name": "Fake Harness",
+      "group": "Harnesses",
+      "state": "ok",
+      "logged_in": [
+        "acme"
+      ]
     }
   ]
 }

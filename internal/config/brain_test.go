@@ -65,7 +65,7 @@ func TestBrain(t *testing.T) {
 		},
 		{
 			name:     "a key outside the brain table leaves the brain alone",
-			settings: "harness = \"some-harness\"\n\n[brain]\nfetch_minutes = 9\n",
+			settings: "harnesses = [\"some-harness\"]\n\n[brain]\nfetch_minutes = 9\n",
 			want:     func(b *Brain) { b.FetchMinutes = 9 },
 		},
 		{

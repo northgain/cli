@@ -24,11 +24,11 @@ type Config interface {
 	Find(ctx context.Context) (ng.ConfigFile, error)
 	// WriteDefault reports false when a file was already there, which it leaves alone.
 	WriteDefault(ctx context.Context) (written bool, err error)
-	// SetHarness sets the harness the file picks, and changes no other line.
-	SetHarness(ctx context.Context, id string) error
+	// AddHarness adds a harness to the file, and changes no other line.
+	AddHarness(ctx context.Context, id string) error
 }
 
-// Keychain holds each harness's credential under the harness's ID.
+// Keychain holds each login under the account ng.LoginAccount names.
 type Keychain interface {
 	Get(ctx context.Context, account string) (secret ng.Secret, stored bool, err error)
 	Set(ctx context.Context, account string, secret ng.Secret) error
@@ -40,8 +40,10 @@ type Asker interface {
 	ShowFound(checks []ng.Check) error
 	// PickHarness returns the index in names of the harness the person picked.
 	PickHarness(ctx context.Context, names []string) (int, error)
-	// SigningIn says the named harness's sign-in is about to start, and may open the browser.
-	SigningIn(name string) error
+	// PickProvider returns the index in providers of the one the person picked to log in to the named harness.
+	PickProvider(ctx context.Context, harness string, providers []string) (int, error)
+	// LoggingIn says the named harness's login is about to start, and may open the browser.
+	LoggingIn(name string) error
 	ng.CodeAsker
 }
 
@@ -95,7 +97,7 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 
 	var (
 		picked ng.Harness
-		failed failure
+		failed []failure
 	)
 	for _, action := range plan.Actions {
 		switch action {
@@ -111,19 +113,19 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 			case written:
 				result.Applied = append(result.Applied, action)
 			}
-		case ng.PickHarness:
+		case ng.AddHarness:
 			if in.Ask == nil {
 				continue
 			}
 			if picked, err = s.pick(ctx, in.Ask); err != nil {
 				return Result{}, err
 			}
-		case ng.SignIn:
+		case ng.Login:
 			if in.Ask == nil {
 				continue
 			}
 			var applied []ng.SetupAction
-			if applied, failed, err = s.applySignIn(ctx, in.Ask, found.Config.Harness, picked); err != nil {
+			if applied, failed, err = s.applyLogins(ctx, in.Ask, found.Harnesses, picked); err != nil {
 				return Result{}, err
 			}
 			result.Applied = append(result.Applied, applied...)
@@ -136,11 +138,11 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 	if found.Config, err = s.findConfig(ctx); err != nil {
 		return Result{}, err
 	}
-	if found.Harness, err = s.findHarness(ctx, found.Config); err != nil {
+	if found.Harnesses, err = s.findHarnesses(ctx, found.Config); err != nil {
 		return Result{}, err
 	}
-	if failed.why != "" {
-		found.Harness.Name, found.Harness.Failed = failed.harness, failed.why
+	for _, f := range failed {
+		found.Harnesses = withFailure(found.Harnesses, f)
 	}
 	result.Config = found.Config
 	result.Left = ng.PlanSetup(found).Checks
@@ -164,7 +166,10 @@ func (s Setup) snapshot(ctx context.Context) (ng.SetupSnapshot, error) {
 	if found.Config, err = s.findConfig(ctx); err != nil {
 		return ng.SetupSnapshot{}, err
 	}
-	if found.Harness, err = s.findHarness(ctx, found.Config); err != nil {
+	for _, h := range s.Harnesses {
+		found.Offered = append(found.Offered, h.ID())
+	}
+	if found.Harnesses, err = s.findHarnesses(ctx, found.Config); err != nil {
 		return ng.SetupSnapshot{}, err
 	}
 	return found, nil
@@ -198,23 +203,38 @@ func (s Setup) findConfig(ctx context.Context) (ng.ConfigFile, error) {
 	return found, nil
 }
 
-func (s Setup) findHarness(ctx context.Context, config ng.ConfigFile) (ng.HarnessFound, error) {
-	var found ng.HarnessFound
-	for _, h := range s.Harnesses {
-		found.Offered = append(found.Offered, h.ID())
+func (s Setup) findHarnesses(ctx context.Context, config ng.ConfigFile) ([]ng.HarnessFound, error) {
+	if config.Problem != "" {
+		return nil, nil
 	}
-	harness, ok := s.harness(config.Harness)
-	if config.Problem != "" || !ok {
-		return found, nil
+	found := make([]ng.HarnessFound, 0, len(config.Harnesses))
+	for _, id := range config.Harnesses {
+		harness, ok := s.harness(id)
+		if !ok {
+			found = append(found, ng.HarnessFound{ID: id})
+			continue
+		}
+		one := ng.HarnessFound{ID: id, Name: harness.Name()}
+		for _, provider := range harness.Providers() {
+			login, err := s.findLogin(ctx, harness, provider)
+			if err != nil {
+				return nil, err
+			}
+			one.Logins = append(one.Logins, login)
+		}
+		found = append(found, one)
 	}
-	found.Name = harness.Name()
+	return found, nil
+}
 
+func (s Setup) findLogin(ctx context.Context, harness ng.Harness, provider string) (ng.LoginFound, error) {
+	found := ng.LoginFound{Provider: provider}
 	limited, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	credential, stored, err := s.Keychain.Get(limited, harness.ID())
+	credential, stored, err := s.Keychain.Get(limited, ng.LoginAccount(harness.ID(), provider))
 	switch {
 	case ctx.Err() != nil:
-		return ng.HarnessFound{}, fmt.Errorf("snapshot: %w", ctx.Err())
+		return ng.LoginFound{}, fmt.Errorf("snapshot: %w", ctx.Err())
 	case errors.Is(err, context.DeadlineExceeded):
 		found.Credential, found.Problem = ng.CredentialUnknown, fmt.Sprintf("the Keychain gave no answer after %s", probeTimeout)
 	case err != nil:
@@ -223,7 +243,7 @@ func (s Setup) findHarness(ctx context.Context, config ng.ConfigFile) (ng.Harnes
 		found.Credential = ng.CredentialMissing
 	default:
 		found.Credential = ng.CredentialStored
-		if err := harness.CheckCredential(credential); err != nil {
+		if err := harness.CheckCredential(provider, credential); err != nil {
 			found.Credential, found.Problem = ng.CredentialMalformed, err.Error()
 		}
 	}
@@ -257,52 +277,122 @@ func (s Setup) pick(ctx context.Context, ask Asker) (ng.Harness, error) {
 	return s.Harnesses[i], nil
 }
 
-// failure is why a sign-in did not end with a stored credential, and the harness it was for.
+// failure is why a login did not end with a stored credential, and the harness it was for.
 type failure struct {
-	harness string
+	harness ng.Harness
 	why     string
 }
 
-// applySignIn signs in to the harness config picks, or else to picked. A sign-in that fails is a failure, not an error.
-func (s Setup) applySignIn(ctx context.Context, ask Asker, pickedID string, picked ng.Harness) ([]ng.SetupAction, failure, error) {
-	harness, alreadyPicked := s.harness(pickedID)
-	if !alreadyPicked {
-		harness = picked
+// withFailure marks the harness that failed. A harness added in this run is not in the config, so it is appended.
+func withFailure(found []ng.HarnessFound, f failure) []ng.HarnessFound {
+	for i := range found {
+		if found[i].ID == f.harness.ID() {
+			found[i].Failed = f.why
+			return found
+		}
 	}
-	if err := ask.SigningIn(harness.Name()); err != nil {
-		return nil, failure{}, fmt.Errorf("sign in: %w", err)
-	}
-	err := s.signIn(ctx, ask, harness, !alreadyPicked)
-	switch {
-	case ctx.Err() != nil:
-		return nil, failure{}, fmt.Errorf("apply: %w", ctx.Err())
-	// The person gave up at a prompt, which ends the run as Ctrl-C does anywhere else.
-	case errors.Is(err, context.Canceled):
-		return nil, failure{}, err
-	case err != nil:
-		return nil, failure{harness: harness.Name(), why: err.Error()}, nil
-	case alreadyPicked:
-		return []ng.SetupAction{ng.SignIn}, failure{}, nil
-	}
-	return []ng.SetupAction{ng.PickHarness, ng.SignIn}, failure{}, nil
+	added := notLoggedIn(f.harness)
+	added.Failed = f.why
+	return append(found, added)
 }
 
-// signIn runs the harness's sign-in and stores the credential, then, when the harness was picked in this run, sets it in config.
-// So a run cut short leaves the harness unpicked, and the next run asks again.
-func (s Setup) signIn(ctx context.Context, ask ng.CodeAsker, harness ng.Harness, pickedNow bool) error {
-	credential, err := harness.SignIn(ctx, ask)
+func notLoggedIn(harness ng.Harness) ng.HarnessFound {
+	found := ng.HarnessFound{ID: harness.ID(), Name: harness.Name()}
+	for _, provider := range harness.Providers() {
+		found.Logins = append(found.Logins, ng.LoginFound{Provider: provider})
+	}
+	return found
+}
+
+// applyLogins logs in to each harness that needs it, then to picked. A login that fails is a failure, not an error.
+func (s Setup) applyLogins(ctx context.Context, ask Asker, found []ng.HarnessFound, picked ng.Harness) ([]ng.SetupAction, []failure, error) {
+	var (
+		applied []ng.SetupAction
+		failed  []failure
+	)
+	for _, one := range found {
+		if !ng.NeedsLogin(one) {
+			continue
+		}
+		harness, _ := s.harness(one.ID)
+		why, err := s.applyLogin(ctx, ask, harness, one, false)
+		switch {
+		case err != nil:
+			return nil, nil, err
+		case why != "":
+			failed = append(failed, failure{harness: harness, why: why})
+		default:
+			applied = append(applied, ng.Login)
+		}
+	}
+	if picked == nil {
+		return applied, failed, nil
+	}
+	why, err := s.applyLogin(ctx, ask, picked, notLoggedIn(picked), true)
+	switch {
+	case err != nil:
+		return nil, nil, err
+	case why != "":
+		failed = append(failed, failure{harness: picked, why: why})
+	default:
+		applied = append(applied, ng.AddHarness, ng.Login)
+	}
+	return applied, failed, nil
+}
+
+// applyLogin logs in to one provider of harness, and returns why it failed, or an error when the run must end.
+func (s Setup) applyLogin(ctx context.Context, ask Asker, harness ng.Harness, found ng.HarnessFound, addNow bool) (string, error) {
+	provider, ok := ng.LoginProvider(found)
+	if !ok {
+		var err error
+		if provider, err = s.pickProvider(ctx, ask, harness); err != nil {
+			return "", err
+		}
+	}
+	if err := ask.LoggingIn(harness.Name()); err != nil {
+		return "", fmt.Errorf("log in: %w", err)
+	}
+	err := s.login(ctx, ask, harness, provider, addNow)
+	switch {
+	case ctx.Err() != nil:
+		return "", fmt.Errorf("apply: %w", ctx.Err())
+	// The person gave up at a prompt, which ends the run as Ctrl-C does anywhere else.
+	case errors.Is(err, context.Canceled):
+		return "", err
+	case err != nil:
+		return err.Error(), nil
+	}
+	return "", nil
+}
+
+func (s Setup) pickProvider(ctx context.Context, ask Asker, harness ng.Harness) (string, error) {
+	providers := harness.Providers()
+	i, err := ask.PickProvider(ctx, harness.Name(), providers)
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("pick a provider: %w", err)
+	case i < 0 || i >= len(providers):
+		return "", fmt.Errorf("pick a provider: %d is not one of the %d offered", i+1, len(providers))
+	}
+	return providers[i], nil
+}
+
+// login runs the harness's login and stores the credential, then, when the harness was picked in this run, adds it to config.
+// So a run cut short leaves the harness unadded, and the next run asks again.
+func (s Setup) login(ctx context.Context, ask ng.CodeAsker, harness ng.Harness, provider string, addNow bool) error {
+	credential, err := harness.Login(ctx, provider, ask)
 	if err != nil {
-		return err //nolint:wrapcheck // a harness's sign-in already says it was signing in
+		return err //nolint:wrapcheck // a harness's login already says it was logging in
 	}
-	if err := harness.CheckCredential(credential); err != nil {
-		return fmt.Errorf("sign in: %s handed back a malformed credential: %w", harness.Name(), err)
+	if err := harness.CheckCredential(provider, credential); err != nil {
+		return fmt.Errorf("log in: %s handed back a malformed credential: %w", harness.Name(), err)
 	}
-	if err := s.Keychain.Set(ctx, harness.ID(), credential); err != nil {
-		return fmt.Errorf("sign in: %w", err)
+	if err := s.Keychain.Set(ctx, ng.LoginAccount(harness.ID(), provider), credential); err != nil {
+		return fmt.Errorf("log in: %w", err)
 	}
-	if pickedNow {
-		if err := s.Config.SetHarness(ctx, harness.ID()); err != nil {
-			return fmt.Errorf("pick a harness: %w", err)
+	if addNow {
+		if err := s.Config.AddHarness(ctx, harness.ID()); err != nil {
+			return fmt.Errorf("add a harness: %w", err)
 		}
 	}
 	return nil
