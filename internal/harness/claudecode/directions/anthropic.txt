@@ -1,0 +1,2 @@
+  1. On any machine with Claude Code, run: claude setup-token
+  2. Copy the token it prints.

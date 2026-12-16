@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/setup"
 )
 
 // terminalAsker asks the person at the terminal what a use case cannot find out by itself.
@@ -20,8 +21,6 @@ type terminalAsker struct {
 	shown bool
 	// wrote means something is on the screen already, so the next paragraph starts after a blank line.
 	wrote bool
-	// url is the login link last shown, which is shown again only when it changes.
-	url string
 }
 
 func (a *terminalAsker) ShowFound(checks []ng.Check) error {
@@ -92,23 +91,16 @@ func (a logoutAsker) ConfirmLogout(ctx context.Context, harness, provider string
 	return answer == "y" || answer == "yes", nil
 }
 
-func (a *terminalAsker) LoggingIn(name string) error {
-	return a.paragraph(name + " login: your browser opens so you can log in there.\n")
-}
-
-func (a *terminalAsker) AskCode(ctx context.Context, req ng.CodeRequest) (ng.Secret, error) {
-	var text strings.Builder
-	if req.Problem != "" {
-		text.WriteString("  " + req.Problem + "\n")
-	}
-	if req.URL != "" && req.URL != a.url {
-		a.url = req.URL
-		text.WriteString("  If it did not open, open this link and paste the code it shows:\n  " + req.URL + "\n")
-	}
-	if err := a.write(text.String()); err != nil {
+// AskToken shows the directions once, then each reason a token was refused, so a retry is short.
+func (a *terminalAsker) AskToken(ctx context.Context, req setup.TokenRequest) (ng.Secret, error) {
+	if req.Problem == "" {
+		if err := a.paragraph(req.Harness + " needs a token for " + req.Provider + ".\n" + req.Directions); err != nil {
+			return ng.Secret{}, err
+		}
+	} else if err := a.write("  " + req.Problem + "\n"); err != nil {
 		return ng.Secret{}, err
 	}
-	return askSecret(ctx, a.in, a.out, "  Paste the code: ")
+	return askSecret(ctx, a.in, a.out, "Paste the token (it will not show): ")
 }
 
 // paragraph writes text after a blank line, unless it is the first thing on the screen.

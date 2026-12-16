@@ -45,9 +45,9 @@ On a terminal, the harness step goes like this:
 
 1. With no harness added, ng lists the harnesses it has and the user types the number of one. The list is shown even when it has one entry.
 2. When the harness has more than one model provider and none is malformed, ng lists the providers and the user types the number of one. Claude Code has one, `anthropic`, so it never asks.
-3. The harness's own login starts and opens the browser. Logging in there finishes it.
-4. A few seconds later ng also shows a link and asks for a code without showing what is typed, for when the browser did not open. A pasted code finishes it too.
-5. A code the harness refuses shows the harness's reason and asks again.
+3. ng prints how to make the provider's token. ng never runs a harness, or any other program, to log in. For Claude Code the user runs `claude setup-token` themselves, on any machine with Claude Code, and copies the token it prints.
+4. ng asks for the token without showing what is typed.
+5. A token of the wrong shape is refused with what was expected, and asked for again. Claude Code takes only a token `claude setup-token` gives, which starts with `sk-ant-oat`.
 6. ng stores the login in the Keychain, then, for a harness picked in this run, adds it to `harnesses` in `config.toml`, and prints "Saved the login in the Keychain."
    When ng cannot check the login of the harness picked in this run, it starts no login and does not add the harness, and the harness's check says it was not added and why.
    When `config.toml` cannot take the harness, the login stays in the Keychain, the harness's check says it is logged in but could not be added, and the next `ng setup` adds it without a new login.

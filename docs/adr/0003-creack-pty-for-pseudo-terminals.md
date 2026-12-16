@@ -1,7 +1,9 @@
 # 3. creack/pty for pseudo-terminals
 
 Date: 2026-12-15.
-Status: accepted.
+Status: superseded 2026-12-16 for ng's own code, accepted for tests.
+ng no longer runs a harness to log in, so no code of ng's opens a pseudo-terminal.
+Tests still use `creack/pty` to run a prompt on a terminal, which is why the module stays.
 
 ## Context
 

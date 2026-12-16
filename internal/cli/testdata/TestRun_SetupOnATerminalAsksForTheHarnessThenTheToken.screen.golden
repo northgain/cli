@@ -10,10 +10,9 @@ Pick the harness ng runs agents with:
   Type a number from 1 to 1.
   > 1
 
-Fake Harness login: your browser opens so you can log in there.
-  If it did not open, open this link and paste the code it shows:
-  https://example.com/login
-  Paste the code: 
+Fake Harness needs a token for acme.
+  Make a acme token.
+Paste the token (it will not show): 
 
 Saved the login in the Keychain.
   Harnesses

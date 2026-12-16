@@ -77,8 +77,8 @@ func TestRun_HarnessAddOnATerminalOffersTheLoginThenSavesIt(t *testing.T) {
 
 	screen := p.readUntil(t, "  > ")
 	p.typeKeys(t, "1\r")
-	screen += p.readUntil(t, "Paste the code: ")
-	p.typeKeys(t, "the-code\r")
+	screen += p.readUntil(t, "Paste the token (it will not show): ")
+	p.typeKeys(t, "tok-the-code\r")
 	screen += p.readUntil(t, "Keychain.\r\n")
 
 	if got := within(t, "the add to end", func() int { return <-code }); got != exitOK {
@@ -87,8 +87,8 @@ func TestRun_HarnessAddOnATerminalOffersTheLoginThenSavesIt(t *testing.T) {
 	if want := map[string]string{"fake.acme": "tok-the-code"}; !maps.Equal(keychain.stored, want) || !slices.Equal(config.harnesses, []string{"fake"}) {
 		t.Errorf("the Keychain holds %v and harnesses = %v, want the login saved and fake added", keychain.stored, config.harnesses)
 	}
-	if strings.Contains(screen, "the-code") {
-		t.Error("the screen showed the code")
+	if strings.Contains(screen, "tok-the-code") {
+		t.Error("the screen showed the token")
 	}
 	golden(t, "screen", []byte(strings.ReplaceAll(screen, "\r", "")))
 }

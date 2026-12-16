@@ -28,7 +28,7 @@ func loginMac() (Login, *fakeKeychain, map[string]*fakeHarness) {
 
 func TestLogin_ReplacesTheStoredLoginWithTheNewOne(t *testing.T) {
 	login, keychain, harnesses := loginMac()
-	ask := &fakeAsker{code: "new"}
+	ask := &fakeAsker{token: "tok-new"}
 
 	result, err := login.Run(t.Context(), LoginInput{Harness: "one", Ask: ask})
 
@@ -62,7 +62,7 @@ func TestLogin_AsksForTheProviderOnlyWhenTheHarnessHasSeveralAndNoneWasGiven(t *
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			login, keychain, _ := loginMac()
-			ask := &fakeAsker{provider: 1, code: "new"}
+			ask := &fakeAsker{provider: 1, token: "tok-new"}
 
 			result, err := login.Run(t.Context(), LoginInput{Harness: tt.harness, Provider: tt.provider, Ask: ask})
 
@@ -79,32 +79,37 @@ func TestLogin_AsksForTheProviderOnlyWhenTheHarnessHasSeveralAndNoneWasGiven(t *
 	}
 }
 
-func TestLogin_LoginThatDoesNotFinishKeepsTheOldOne(t *testing.T) {
-	tests := []struct {
-		name         string
-		harnessErr   error
-		credential   string
-		codeErr      error
-		wantCanceled bool
-	}{
-		{name: "the harness's login fails", harnessErr: errors.New("log in: the browser said no")},
-		{name: "the harness hands back a malformed credential", credential: "junk"},
-		{name: "the person gives up at the code", codeErr: context.Canceled, wantCanceled: true},
+func TestLogin_GivingUpAtTheTokenKeepsTheOldOne(t *testing.T) {
+	login, keychain, _ := loginMac()
+
+	_, err := login.Run(t.Context(), LoginInput{Harness: "one", Ask: &fakeAsker{tokenErr: context.Canceled}})
+
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want context.Canceled", err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			login, keychain, harnesses := loginMac()
-			harnesses["one"].err, harnesses["one"].credential = tt.harnessErr, tt.credential
+	if want := map[string]string{"one.acme": "tok-old"}; !maps.Equal(keychain.stored, want) {
+		t.Errorf("the Keychain holds %v, want %v", keychain.stored, want)
+	}
+}
 
-			_, err := login.Run(t.Context(), LoginInput{Harness: "one", Ask: &fakeAsker{code: "new", codeErr: tt.codeErr}})
+func TestLogin_TokenOfTheWrongShapeIsRefusedAndAskedForAgain(t *testing.T) {
+	login, keychain, _ := loginMac()
+	ask := &fakeAsker{refused: []string{"junk"}, token: "tok-new"}
 
-			if err == nil || errors.Is(err, context.Canceled) != tt.wantCanceled {
-				t.Errorf("err = %v, want an error that is context.Canceled only when the person gave up", err)
-			}
-			if want := map[string]string{"one.acme": "tok-old"}; !maps.Equal(keychain.stored, want) {
-				t.Errorf("the Keychain holds %v, want %v", keychain.stored, want)
-			}
-		})
+	_, err := login.Run(t.Context(), LoginInput{Harness: "one", Ask: ask})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []TokenRequest{
+		{Harness: "Harness one", Provider: "acme", Directions: "Make a acme token.\n"},
+		{Harness: "Harness one", Provider: "acme", Directions: "Make a acme token.\n", Problem: "the token does not start with tok-"},
+	}
+	if !slices.Equal(ask.asked, want) {
+		t.Errorf("asked %+v, want %+v", ask.asked, want)
+	}
+	if keychain.stored["one.acme"] != "tok-new" {
+		t.Errorf("the Keychain holds %v, want only the good token stored", keychain.stored)
 	}
 }
 
@@ -129,7 +134,7 @@ func TestLogin_NameItCannotTakeIsANameErrorListingTheOnesItCan(t *testing.T) {
 				login.Config = tt.config
 			}
 
-			_, err := login.Run(t.Context(), LoginInput{Harness: tt.harness, Provider: tt.provider, Ask: &fakeAsker{code: "new"}})
+			_, err := login.Run(t.Context(), LoginInput{Harness: tt.harness, Provider: tt.provider, Ask: &fakeAsker{token: "tok-new"}})
 
 			var got NameError
 			if !errors.As(err, &got) || got.What != tt.want.What || got.Name != tt.want.Name || !slices.Equal(got.Valid, tt.want.Valid) {
@@ -159,7 +164,7 @@ func TestLogin_ConfigThatCannotBeReadIsAnError(t *testing.T) {
 	login, _, _ := loginMac()
 	login.Config = &fakeConfig{findErr: errors.New("config.toml: line 3: expected a value")}
 
-	_, err := login.Run(t.Context(), LoginInput{Harness: "one", Ask: &fakeAsker{code: "new"}})
+	_, err := login.Run(t.Context(), LoginInput{Harness: "one", Ask: &fakeAsker{token: "tok-new"}})
 
 	var name NameError
 	if err == nil || errors.As(err, &name) {

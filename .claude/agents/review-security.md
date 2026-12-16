@@ -99,7 +99,7 @@ A violation of any one is a **blocker**, always.
 
 **Tokens and secrets**
 - Every place a token is read, held, passed or written, followed to every sink: files, logs, errors, terminal output, environment, container config, labels, process arguments.
-- The `claude setup-token` flow: what the pty output is copied to before the token is captured.
+- The token prompt: the pasted token is never echoed, and a refused one is never repeated in what is shown.
 - Hardcoded secrets anywhere, including tests and fixtures.
 
 **Outbound requests**

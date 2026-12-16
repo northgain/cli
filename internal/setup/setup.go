@@ -459,9 +459,6 @@ func (s Setup) applyLogin(ctx context.Context, ask Asker, harness ng.Harness, fo
 			return "", err
 		}
 	}
-	if err := ask.LoggingIn(harness.Name()); err != nil {
-		return "", fmt.Errorf("log in: %w", err)
-	}
 	err := login(ctx, s.Keychain, ask, harness, provider)
 	switch {
 	case ctx.Err() != nil:
@@ -496,36 +493,41 @@ type credentialStore interface {
 	Set(ctx context.Context, account string, secret ng.Secret) error
 }
 
-type loginAnnouncer interface {
-	LoggingIn(name string) error
-	ng.CodeAsker
+// TokenRequest is what the person is shown when a login needs its token.
+type TokenRequest struct {
+	// Harness is the harness's name, as the user is shown it.
+	Harness  string
+	Provider string
+	// Directions says how to make the token.
+	Directions string
+	// Problem is why the last token was refused, and is empty the first time.
+	Problem string
 }
 
-// loginTo says the login is starting, then runs it. A login cut short by ctx says so, whatever the harness's own error says.
-func loginTo(ctx context.Context, keychain credentialStore, ask loginAnnouncer, harness ng.Harness, provider string) error {
-	if err := ask.LoggingIn(harness.Name()); err != nil {
-		return fmt.Errorf("log in: %w", err)
-	}
-	if err := login(ctx, keychain, ask, harness, provider); err != nil {
-		if ctx.Err() != nil {
-			return fmt.Errorf("log in: %w", errors.Join(ctx.Err(), err))
-		}
-		return err
-	}
-	return nil
+type tokenAsker interface {
+	// AskToken returns context.Canceled when the person gives up, and ctx's error when ctx ends.
+	AskToken(ctx context.Context, req TokenRequest) (ng.Secret, error)
 }
 
-// login stores the credential harness's login hands back, so a login that fails leaves the stored one as it was.
-func login(ctx context.Context, keychain credentialStore, ask ng.CodeAsker, harness ng.Harness, provider string) error {
-	credential, err := harness.Login(ctx, provider, ask)
+// login asks for the token until one has the harness's shape, then stores it, so a login given up leaves the stored one as it was.
+func login(ctx context.Context, keychain credentialStore, ask tokenAsker, harness ng.Harness, provider string) error {
+	directions, err := harness.Directions(provider)
 	if err != nil {
-		return err //nolint:wrapcheck // a harness's login already says it was logging in
-	}
-	if err := harness.CheckCredential(provider, credential); err != nil {
-		return fmt.Errorf("log in: %s handed back a malformed credential: %w", harness.Name(), err)
-	}
-	if err := keychain.Set(ctx, ng.LoginAccount(harness.ID(), provider), credential); err != nil {
 		return fmt.Errorf("log in: %w", err)
 	}
-	return nil
+	req := TokenRequest{Harness: harness.Name(), Provider: provider, Directions: directions}
+	for {
+		token, err := ask.AskToken(ctx, req)
+		if err != nil {
+			return fmt.Errorf("log in: %w", err)
+		}
+		if err := harness.CheckCredential(provider, token); err != nil {
+			req.Problem = err.Error()
+			continue
+		}
+		if err := keychain.Set(ctx, ng.LoginAccount(harness.ID(), provider), token); err != nil {
+			return fmt.Errorf("log in: %w", err)
+		}
+		return nil
+	}
 }

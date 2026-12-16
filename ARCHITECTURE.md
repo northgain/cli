@@ -23,7 +23,8 @@ Corrected 2026-12-15: the domain sits below the adapters, because an adapter ret
 The exact imports each package may make:
 
 - `internal/ng` imports only the standard library.
-- `internal/command` imports the standard library and `github.com/creack/pty`, which opens the pseudo-terminal a process is started on; `docs/adr/0003-creack-pty-for-pseudo-terminals.md` says why.
+- `internal/command` imports only the standard library.
+  Tests alone use `github.com/creack/pty`, to run a prompt on a pseudo-terminal; `docs/adr/0003-creack-pty-for-pseudo-terminals.md` says why.
 - An adapter imports `internal/ng` and `internal/command`, never another adapter.
   `internal/config` alone imports `github.com/BurntSushi/toml`, which reads the settings file; `docs/adr/0005-burntsushi-toml-for-settings.md` says why.
   `internal/brainindex` alone imports `modernc.org/sqlite`, which is the full-text engine behind the brain's index; `docs/adr/0006-modernc-sqlite-for-the-brain-index.md` says why.

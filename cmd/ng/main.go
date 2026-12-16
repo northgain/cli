@@ -36,7 +36,7 @@ func main() {
 	runner := command.Runner{}
 	files := config.New(configDir)
 	keys := keychain.New(runner)
-	harnesses := []ng.Harness{claudecode.New(runner)}
+	harnesses := []ng.Harness{claudecode.Harness{}}
 	ready := setup.Setup{
 		Docker:    docker.New(runner),
 		Tmux:      tmux.New(runner),
