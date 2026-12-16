@@ -3,6 +3,7 @@ package keychain
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,15 +25,17 @@ type reply struct {
 type fakeRunner struct {
 	result command.Result
 	err    error
-	// look, when set, answers the find without -w that Get runs to confirm a not found.
-	look  *reply
-	calls []call
+	// replies, when set, answer the calls in order in place of result and err.
+	replies []reply
+	calls   []call
 }
 
 func (f *fakeRunner) RunWithInput(_ context.Context, input string, name string, args ...string) (command.Result, error) {
 	f.calls = append(f.calls, call{input: input, name: name, args: args})
-	if f.look != nil && strings.HasPrefix(input, "find-") && !strings.Contains(input, " -w") {
-		return f.look.result, f.look.err
+	if len(f.replies) > 0 {
+		next := f.replies[0]
+		f.replies = f.replies[1:]
+		return next.result, next.err
 	}
 	return f.result, f.err
 }
@@ -70,23 +73,31 @@ func TestGet_ReturnsAStoredSecretWithoutItsLineEnd(t *testing.T) {
 }
 
 func TestGet_NotFoundIsConfirmedWithoutReadingTheSecret(t *testing.T) {
+	const (
+		read = "find-generic-password -s ng -a some-harness.acme -w\n"
+		look = "find-generic-password -s ng -a some-harness.acme\n"
+	)
+	lookFails := reply{result: command.Result{Stderr: "security: User interaction is not allowed.\n"}, err: &command.ExitError{Name: "/usr/bin/security", Code: 1}}
 	tests := []struct {
-		name    string
-		look    reply
-		wantErr string
+		name      string
+		replies   []reply
+		wantFound bool
+		wantErr   string
+		wantRan   []string
 	}{
-		{name: "no entry either way is no login", look: reply{err: noEntry()}},
-		{name: "a look that fails is an error, not no login", look: reply{result: command.Result{Stderr: "security: User interaction is not allowed.\n"}, err: &command.ExitError{Name: "/usr/bin/security", Code: 1}}, wantErr: "keychain: look for some-harness.acme: security: User interaction is not allowed."},
-		{name: "an entry whose secret could not be read is an error, not no login", wantErr: "keychain: read some-harness.acme: the entry is there but its secret could not be read; the Keychain may be locked"},
+		{name: "no entry either way is no login", replies: []reply{{err: noEntry()}, {err: noEntry()}}, wantRan: []string{read, look}},
+		{name: "a look that fails is an error, not no login", replies: []reply{{err: noEntry()}, lookFails}, wantErr: "keychain: look for some-harness.acme: security: User interaction is not allowed.", wantRan: []string{read, look}},
+		{name: "an entry whose secret cannot be read twice is an error, not no login", replies: []reply{{err: noEntry()}, {}, {err: noEntry()}}, wantErr: "keychain: read some-harness.acme: the entry is there but its secret could not be read", wantRan: []string{read, look, read}},
+		{name: "an entry stored between the read and the look is returned", replies: []reply{{err: noEntry()}, {}, {result: command.Result{Stdout: "tok\n"}}}, wantFound: true, wantRan: []string{read, look, read}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &fakeRunner{err: noEntry(), look: &tt.look}
+			runner := &fakeRunner{replies: tt.replies}
 
 			_, found, err := New(runner).Get(t.Context(), "some-harness.acme")
 
-			if found {
-				t.Error("found = true, want false")
+			if found != tt.wantFound {
+				t.Errorf("found = %t, want %t", found, tt.wantFound)
 			}
 			var gotErr string
 			if err != nil {
@@ -95,13 +106,12 @@ func TestGet_NotFoundIsConfirmedWithoutReadingTheSecret(t *testing.T) {
 			if gotErr != tt.wantErr {
 				t.Errorf("error = %q, want %q", gotErr, tt.wantErr)
 			}
-			var inputs []string
+			var ran []string
 			for _, c := range runner.calls {
-				inputs = append(inputs, c.input)
+				ran = append(ran, c.input)
 			}
-			want := []string{"find-generic-password -s ng -a some-harness.acme -w\n", "find-generic-password -s ng -a some-harness.acme\n"}
-			if strings.Join(inputs, "|") != strings.Join(want, "|") {
-				t.Errorf("security ran %q, want %q", inputs, want)
+			if !slices.Equal(ran, tt.wantRan) {
+				t.Errorf("security ran %q, want %q", ran, tt.wantRan)
 			}
 		})
 	}

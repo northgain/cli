@@ -42,14 +42,32 @@ func New(r runner) Keychain {
 }
 
 // Get returns the secret stored under account, and false when there is none.
+// A read that finds nothing is checked by a look that does not read the secret, so a secret that could not be reached never passes for no login.
 func (k Keychain) Get(ctx context.Context, account string) (ng.Secret, bool, error) {
 	if err := checkAccount(account); err != nil {
 		return ng.Secret{}, false, err
 	}
+	secret, found, err := k.read(ctx, account)
+	if found || err != nil {
+		return secret, found, err
+	}
+	has, err := k.Has(ctx, account)
+	if err != nil || !has {
+		return ng.Secret{}, false, err
+	}
+	// The entry may have been stored between the two looks, so it is read once more before it is called unreadable.
+	if secret, found, err = k.read(ctx, account); found || err != nil {
+		return secret, found, err
+	}
+	return ng.Secret{}, false, fmt.Errorf("keychain: read %s: the entry is there but its secret could not be read", account)
+}
+
+// read returns the secret stored under account, and false when the read finds none.
+func (k Keychain) read(ctx context.Context, account string) (ng.Secret, bool, error) {
 	result, err := k.run(ctx, "find-generic-password -s "+service+" -a "+account+" -w")
 	switch {
 	case notFound(err):
-		return ng.Secret{}, false, k.confirmGone(ctx, account)
+		return ng.Secret{}, false, nil
 	case err != nil:
 		return ng.Secret{}, false, failure("read", account, result, err)
 	}
@@ -78,19 +96,6 @@ func (k Keychain) Set(ctx context.Context, account string, secret ng.Secret) err
 		return fmt.Errorf("keychain: store %s: %s", account, strings.ReplaceAll(result.Complaint(exit), value, "[redacted]"))
 	case err != nil:
 		return fmt.Errorf("keychain: store %s: %w", account, err)
-	}
-	return nil
-}
-
-// confirmGone checks a "not found" from a read, so a read that could not reach the secret never passes for no login.
-// Looking without reading the secret needs no unlock, so it still sees an entry in a locked Keychain.
-func (k Keychain) confirmGone(ctx context.Context, account string) error {
-	has, err := k.Has(ctx, account)
-	switch {
-	case err != nil:
-		return err
-	case has:
-		return fmt.Errorf("keychain: read %s: the entry is there but its secret could not be read; the Keychain may be locked", account)
 	}
 	return nil
 }
