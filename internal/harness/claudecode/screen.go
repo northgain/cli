@@ -28,9 +28,14 @@ func plain(raw []byte) string {
 			for j < len(raw) && (raw[j] < '@' || raw[j] > '~') {
 				j++
 			}
-			// G moves the cursor to a column and C moves it right: Claude Code draws the gap between words with them.
-			if j < len(raw) && (raw[j] == 'G' || raw[j] == 'C') {
-				space()
+			// Claude Code draws the gap between words by moving the cursor along the line, and a new row by moving it to one.
+			if j < len(raw) {
+				switch raw[j] {
+				case 'G', 'C':
+					space()
+				case 'B', 'E', 'H', 'f', 'd':
+					text.WriteByte('\n')
+				}
 			}
 			i = j
 		case c == escape && i+1 < len(raw) && raw[i+1] == ']':
@@ -52,7 +57,7 @@ func plain(raw []byte) string {
 			i = j
 		case c == '\n':
 			text.WriteByte('\n')
-		case c == ' ':
+		case c == ' ', c == '\r':
 			space()
 		case c < ' ' || c == 0x7f:
 		default:

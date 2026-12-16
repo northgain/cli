@@ -413,3 +413,68 @@ func TestSignIn_PastedTokenShownByTheProgramIsNotTakenForTheToken(t *testing.T) 
 		t.Errorf("token = %q, want %q, the one the program handed back", got.Reveal(), token)
 	}
 }
+
+func TestSignIn_BrowserSignInThatFailsAtThePromptIsShownAndAskedAgain(t *testing.T) {
+	program := &fakeProgram{reply: func(typed string) []string {
+		if typed == "\r" {
+			return []string{welcome, pastePrompt(secondURL)}
+		}
+		return []string{signedIn(), endOfProgram}
+	}}
+	var calledOff error
+	ask := &fakeAsker{answers: []func(context.Context) (ng.Secret, error){
+		func(ctx context.Context) (ng.Secret, error) {
+			program.show(rejected())
+			<-ctx.Done()
+			calledOff = ctx.Err()
+			return ng.Secret{}, fmt.Errorf("fake asker: %w", ctx.Err())
+		},
+		code("abc#def"),
+	}}
+
+	got, err := signIn(t, harness(program, welcome, pastePrompt(firstURL)), ask)
+
+	if err != nil {
+		t.Fatalf("SignIn: %v", err)
+	}
+	if got.Reveal() != token {
+		t.Errorf("token = %q, want %q", got.Reveal(), token)
+	}
+	if !errors.Is(calledOff, context.Canceled) {
+		t.Errorf("the first question ended with %v, want it called off", calledOff)
+	}
+	assertRequests(t, ask.requests(), ng.CodeRequest{URL: firstURL}, ng.CodeRequest{URL: secondURL, Problem: notAccepted})
+	if typed := program.typedKeys(); strings.Join(typed, "|") != "\r|abc#def\r" {
+		t.Errorf("typed %q, want Enter to retry, then the code", typed)
+	}
+}
+
+func TestSignIn_RefusalDrawnWithANewPromptTakesItsURL(t *testing.T) {
+	program := &fakeProgram{reply: func(typed string) []string {
+		if typed == "short\r" {
+			return []string{refused(cutShort) + "\r\r\n\r\r\n" + pastePrompt(secondURL)}
+		}
+		return []string{signedIn(), endOfProgram}
+	}}
+	ask := &fakeAsker{answers: []func(context.Context) (ng.Secret, error){code("short"), code("abc#def")}}
+
+	if _, err := signIn(t, harness(program, welcome, pastePrompt(firstURL)), ask); err != nil {
+		t.Fatalf("SignIn: %v", err)
+	}
+
+	assertRequests(t, ask.requests(), ng.CodeRequest{URL: firstURL}, ng.CodeRequest{URL: secondURL, Problem: cutShort})
+}
+
+func TestSignIn_TokenEndsWhereTheProgramMovesToTheNextRow(t *testing.T) {
+	program := &fakeProgram{}
+	screen := "\x1b[2G" + token + "\x1b[1B\x1b[2GStore\x1b[8Gthis"
+
+	got, err := signIn(t, harness(program, welcome, screen, endOfProgram), &fakeAsker{})
+
+	if err != nil {
+		t.Fatalf("SignIn: %v", err)
+	}
+	if got.Reveal() != token {
+		t.Errorf("token = %q, want %q", got.Reveal(), token)
+	}
+}

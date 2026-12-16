@@ -123,10 +123,15 @@ func (s *session) run(ctx context.Context, output <-chan []byte) (string, error)
 			if token := s.token(text); token != "" {
 				return token, nil
 			}
+			next := s.look(text)
+			// The browser sign-in can fail, or start again, while the person is at the prompt, which is then out of date.
 			if s.answers != nil {
-				continue
+				if next == wait {
+					continue
+				}
+				s.callOff()
 			}
-			switch s.look(text) {
+			switch next {
 			case pressEnter:
 				if _, err := s.tty.Write([]byte("\r")); err != nil {
 					return "", err //nolint:wrapcheck // SignIn says what was being done
@@ -203,8 +208,14 @@ func (s *session) look(text string) move {
 	if at := strings.LastIndex(fresh, refusalMarker); at >= 0 {
 		s.seen = len(text)
 		reason, _, retry := strings.Cut(fresh[at+len(refusalMarker):], retryMarker)
-		s.problem = oneLine(reason)
-		s.problem = oneLine(s.withoutTyped(s.problem))
+		// A new prompt drawn in the same screen as the refusal can come with a new URL.
+		if prompt := strings.Index(reason, pasteMarker); prompt >= 0 {
+			if urls := urlPattern.FindAllString(reason[:prompt], -1); len(urls) > 0 {
+				s.url = urls[len(urls)-1]
+			}
+			reason, _, _ = strings.Cut(reason, "\n\n")
+		}
+		s.problem = oneLine(s.withoutTyped(reason))
 		switch {
 		case retry:
 			return pressEnter
