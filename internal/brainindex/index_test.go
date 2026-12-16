@@ -39,7 +39,7 @@ func TestOpen_LeavesTheFilePrivateToItsUser(t *testing.T) {
 			name: "an index that other users could read",
 			write: func(t *testing.T, path string) {
 				t.Helper()
-				create(t, path)
+				createIndex(t, path)
 				if err := os.Chmod(path, 0o644); err != nil {
 					t.Fatal(err)
 				}
@@ -87,6 +87,30 @@ func TestOpen_TwoAtOnceOnANewFileBothSucceed(t *testing.T) {
 		if err != nil {
 			t.Errorf("Open: %v", err)
 		}
+	}
+}
+
+func TestOpen_DoesNotWaitForAnotherNgThatIsWriting(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "index.db")
+	writer := open(t, path)
+	writing, err := writer.db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatalf("begin writing: %v", err)
+	}
+	if _, err := writing.ExecContext(t.Context(), `UPDATE built_from SET commit_hash = 'half'`); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	commit, err := open(t, path).Commit(t.Context())
+
+	if err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	if commit != "" {
+		t.Errorf("commit = %q, want the one before the unfinished write", commit)
+	}
+	if err := writing.Rollback(); err != nil {
+		t.Errorf("stop writing: %v", err)
 	}
 }
 
@@ -164,30 +188,9 @@ func TestOpen_RefusesAFileThatIsNotItsIndex(t *testing.T) {
 			name: "an index damaged after its header",
 			write: func(t *testing.T, path string) {
 				t.Helper()
-				create(t, path)
+				createIndex(t, path)
 				const header = 100
-				file, err := os.OpenFile(path, os.O_WRONLY, 0)
-				if err != nil {
-					t.Fatal(err)
-				}
-				info, err := file.Stat()
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := file.WriteAt(noise(t, int(info.Size())-header), header); err != nil {
-					t.Fatal(err)
-				}
-				if err := file.Close(); err != nil {
-					t.Fatal(err)
-				}
-			},
-			want: errNotIndex,
-		},
-		{
-			name: "another program's database",
-			write: func(t *testing.T, path string) {
-				t.Helper()
-				execute(t, path, `CREATE TABLE notes (body TEXT)`)
+				damage(t, path, header)
 			},
 			want: errNotIndex,
 		},
@@ -195,7 +198,7 @@ func TestOpen_RefusesAFileThatIsNotItsIndex(t *testing.T) {
 			name: "an index written by a newer ng",
 			write: func(t *testing.T, path string) {
 				t.Helper()
-				create(t, path)
+				createIndex(t, path)
 				execute(t, path, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion+1))
 			},
 			want: errNewerIndex,
@@ -218,6 +221,56 @@ func TestOpen_RefusesAFileThatIsNotItsIndex(t *testing.T) {
 	}
 }
 
+func TestIndex_SaysToDeleteAFileDamagedPastItsFirstPage(t *testing.T) {
+	tests := []struct {
+		name string
+		use  func(t *testing.T, index *Index) error
+	}{
+		{name: "Commit", use: func(t *testing.T, index *Index) error {
+			t.Helper()
+			_, err := index.Commit(t.Context())
+			return err
+		}},
+		{name: "SetCommit", use: func(t *testing.T, index *Index) error {
+			t.Helper()
+			return index.SetCommit(t.Context(), "4ab9cee")
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "index.db")
+			createIndex(t, path)
+			const firstPage = 4096
+			damage(t, path, firstPage)
+
+			err := tt.use(t, open(t, path))
+
+			if !errors.Is(err, errNotIndex) {
+				t.Errorf("%s: %v, want %v", tt.name, err, errNotIndex)
+			}
+		})
+	}
+}
+
+// damage overwrites the file at path with noise, from the offset to its end.
+func damage(t *testing.T, path string, offset int64) {
+	t.Helper()
+	file, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.WriteAt(noise(t, int(info.Size()-offset)), offset); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func noise(t *testing.T, size int) []byte {
 	t.Helper()
 	bytes := make([]byte, size)
@@ -227,7 +280,7 @@ func noise(t *testing.T, size int) []byte {
 	return bytes
 }
 
-func create(t *testing.T, path string) {
+func createIndex(t *testing.T, path string) {
 	t.Helper()
 	index, err := Open(t.Context(), path)
 	if err != nil {

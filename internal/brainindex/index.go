@@ -66,15 +66,14 @@ func openFile(ctx context.Context, path string) (*sql.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve the path: %w", err)
 	}
-	blank, err := createPrivate(absolute)
-	if err != nil {
+	if err := createPrivate(absolute); err != nil {
 		return nil, err
 	}
 	db, err := sql.Open(driver, dsn(absolute))
 	if err != nil {
 		return nil, fmt.Errorf("open the database: %w", err)
 	}
-	if err := prepare(ctx, db, blank); err != nil {
+	if err := prepare(ctx, db, absolute); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 	// Only now is the file known to be ng's, so only now may its mode be changed.
@@ -85,20 +84,15 @@ func openFile(ctx context.Context, path string) (*sql.DB, error) {
 }
 
 // createPrivate makes the file before SQLite would, because SQLite makes it readable by every user and cards are private.
-// It reports whether the file holds nothing, since SQLite also reads a file of one byte as a new database.
-func createPrivate(path string) (blank bool, err error) {
+func createPrivate(path string) error {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, privateMode)
 	if err != nil {
-		return false, fmt.Errorf("create the file: %w", withoutPath(err))
-	}
-	info, err := file.Stat()
-	if err != nil {
-		return false, fmt.Errorf("create the file: %w", errors.Join(withoutPath(err), file.Close()))
+		return fmt.Errorf("create the file: %w", withoutPath(err))
 	}
 	if err := file.Close(); err != nil {
-		return false, fmt.Errorf("create the file: %w", withoutPath(err))
+		return fmt.Errorf("create the file: %w", withoutPath(err))
 	}
-	return info.Size() == 0, nil
+	return nil
 }
 
 // withoutPath drops the path an os error carries, because Open's own error already names it.
@@ -131,7 +125,7 @@ func (i *Index) Close() error {
 func (i *Index) Commit(ctx context.Context) (string, error) {
 	var commit string
 	if err := i.db.QueryRowContext(ctx, `SELECT commit_hash FROM built_from`).Scan(&commit); err != nil {
-		return "", fmt.Errorf("read the commit the brain index was built from: %w", err)
+		return "", fmt.Errorf("read the commit the brain index was built from: %w", notIndexIfNotDatabase(err))
 	}
 	return commit, nil
 }
@@ -139,18 +133,28 @@ func (i *Index) Commit(ctx context.Context) (string, error) {
 // SetCommit records the commit of the brain repo the index was built from.
 func (i *Index) SetCommit(ctx context.Context, commit string) error {
 	if _, err := i.db.ExecContext(ctx, `UPDATE built_from SET commit_hash = ?`, commit); err != nil {
-		return fmt.Errorf("record the commit the brain index was built from: %w", err)
+		return fmt.Errorf("record the commit the brain index was built from: %w", notIndexIfNotDatabase(err))
 	}
 	return nil
 }
 
-// prepare is one transaction, so a second ng opening the same new file waits and then finds the tables.
-func prepare(ctx context.Context, db *sql.DB, blank bool) error {
+// querier is the part of a database and of a transaction that the header is read through.
+type querier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// prepare reads the header without a write lock, so opening an index to search it never waits on a rebuild.
+func prepare(ctx context.Context, db *sql.DB, path string) error {
+	fresh, err := inspect(ctx, db)
+	if err != nil || !fresh {
+		return err
+	}
+	// The write lock makes a second ng opening the same new file wait, and then find the tables.
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin: %w", notIndexIfNotDatabase(err))
 	}
-	if err := checkOrCreate(ctx, tx, blank); err != nil {
+	if err := create(ctx, tx, path); err != nil {
 		// database/sql has already rolled back a transaction whose context ended.
 		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
 			return errors.Join(err, fmt.Errorf("roll back: %w", rollbackErr))
@@ -163,21 +167,39 @@ func prepare(ctx context.Context, db *sql.DB, blank bool) error {
 	return nil
 }
 
-func checkOrCreate(ctx context.Context, tx *sql.Tx, blank bool) error {
+// inspect reports whether the file is a database with nothing in it yet, and refuses one that is not ng's index.
+func inspect(ctx context.Context, db querier) (fresh bool, err error) {
 	var id, version, tables int
-	if err := tx.QueryRowContext(ctx, readHeader).Scan(&id, &version, &tables); err != nil {
-		return fmt.Errorf("read the header: %w", notIndexIfNotDatabase(err))
+	if err := db.QueryRowContext(ctx, readHeader).Scan(&id, &version, &tables); err != nil {
+		return false, fmt.Errorf("read the header: %w", notIndexIfNotDatabase(err))
 	}
 	switch {
-	case blank && id == 0 && version == 0 && tables == 0:
-		stamp := fmt.Sprintf(`PRAGMA application_id = %d; PRAGMA user_version = %d`, applicationID, schemaVersion)
-		if _, err := tx.ExecContext(ctx, createTables+stamp); err != nil {
-			return fmt.Errorf("create tables: %w", err)
-		}
+	case id == 0 && version == 0 && tables == 0:
+		return true, nil
 	case id != applicationID || version < schemaVersion:
-		return errNotIndex
+		return false, errNotIndex
 	case version > schemaVersion:
-		return errNewerIndex
+		return false, errNewerIndex
+	}
+	return false, nil
+}
+
+func create(ctx context.Context, tx *sql.Tx, path string) error {
+	fresh, err := inspect(ctx, tx)
+	if err != nil || !fresh {
+		return err
+	}
+	// SQLite reads a file shorter than its header as a new database, and writing one would destroy that file.
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("measure the file: %w", withoutPath(err))
+	}
+	if info.Size() != 0 {
+		return errNotIndex
+	}
+	stamp := fmt.Sprintf(`PRAGMA application_id = %d; PRAGMA user_version = %d`, applicationID, schemaVersion)
+	if _, err := tx.ExecContext(ctx, createTables+stamp); err != nil {
+		return fmt.Errorf("create tables: %w", err)
 	}
 	return nil
 }
