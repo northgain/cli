@@ -41,7 +41,8 @@ Updated 2026-12-16. First code is on `main`: the linter and CI, Cobra, and the b
    #53 `ng harness login` is pull request #61, QA passed 2026-12-16. Merge it if it is still open.
    It also fixed ng counting `/dev/null` as a terminal, which made `ng setup < /dev/null` start a login.
    #54 `ng harness logout` is pull request #62, QA passed 2026-12-16. Merge it if it is still open.
-   Next: #55 and #59, then #58.
+   #55 `ng harness add` is pull request #63, QA passed 2026-12-16. Merge it if it is still open.
+   Next: #59, then #58.
    #13, the macOS dialog for a Claude driving the login (`v1`), is still open. With no terminal, `ng setup` asks nothing and exits 2 today.
    Known and left on Nick's call: a paste holding a line end at the code prompt stops setup instead of asking again. One QA run of step 9 hung after a made-up code and was never reproduced; the rerun passed.
    #40 (`v2`) is the Linux follow-up from the review of #11.
