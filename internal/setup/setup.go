@@ -428,12 +428,31 @@ func pickProvider(ctx context.Context, ask providerPicker, harness ng.Harness) (
 	return providers[i], nil
 }
 
-// login stores the credential harness's login hands back, so a login that fails leaves the stored one as it was.
 // credentialStore is the one part of the Keychain a login writes to.
 type credentialStore interface {
 	Set(ctx context.Context, account string, secret ng.Secret) error
 }
 
+type loginAnnouncer interface {
+	LoggingIn(name string) error
+	ng.CodeAsker
+}
+
+// loginTo says the login is starting, then runs it. A login cut short by ctx says so, whatever the harness's own error says.
+func loginTo(ctx context.Context, keychain credentialStore, ask loginAnnouncer, harness ng.Harness, provider string) error {
+	if err := ask.LoggingIn(harness.Name()); err != nil {
+		return fmt.Errorf("log in: %w", err)
+	}
+	if err := login(ctx, keychain, ask, harness, provider); err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("log in: %w", errors.Join(ctx.Err(), err))
+		}
+		return err
+	}
+	return nil
+}
+
+// login stores the credential harness's login hands back, so a login that fails leaves the stored one as it was.
 func login(ctx context.Context, keychain credentialStore, ask ng.CodeAsker, harness ng.Harness, provider string) error {
 	credential, err := harness.Login(ctx, provider, ask)
 	if err != nil {

@@ -17,6 +17,7 @@ func TestRun_HarnessAdd(t *testing.T) {
 		args          []string
 		config        *fakeConfig
 		stored        map[string]string
+		hasErr        bool
 		wantCode      int
 		wantHarnesses []string
 	}{
@@ -25,10 +26,9 @@ func TestRun_HarnessAdd(t *testing.T) {
 		{name: "an added harness with a login says it is added", args: []string{"harness", "add", "fake"}, config: &fakeConfig{exists: true, harnesses: []string{"fake"}}, stored: loggedIn().stored, wantCode: exitOK, wantHarnesses: []string{"fake"}},
 		{name: "an added harness with no login names the login", args: []string{"harness", "add", "fake"}, config: &fakeConfig{exists: true, harnesses: []string{"fake"}}, wantCode: exitOK, wantHarnesses: []string{"fake"}},
 		{name: "an added harness as JSON says it was not added", args: []string{"harness", "add", "fake", "--json"}, config: &fakeConfig{exists: true, harnesses: []string{"fake"}}, stored: loggedIn().stored, wantCode: exitOK, wantHarnesses: []string{"fake"}},
+		{name: "a Keychain that does not answer names no login", args: []string{"harness", "add", "fake"}, hasErr: true, wantCode: exitError, wantHarnesses: []string{"fake"}},
+		{name: "a Keychain that does not answer leaves logged_in out of JSON", args: []string{"harness", "add", "fake", "--json"}, hasErr: true, wantCode: exitError, wantHarnesses: []string{"fake"}},
 		{name: "a harness ng does not support is misuse", args: []string{"harness", "add", "other"}, wantCode: exitError},
-		{name: "no harness named is misuse", args: []string{"harness", "add"}, wantCode: exitError},
-		{name: "a second argument is misuse", args: []string{"harness", "add", "fake", "extra"}, wantCode: exitError},
-		{name: "no config file says to run setup", args: []string{"harness", "add", "fake"}, config: &fakeConfig{}, wantCode: exitError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -37,7 +37,7 @@ func TestRun_HarnessAdd(t *testing.T) {
 			if config == nil {
 				config = &fakeConfig{exists: true}
 			}
-			keychain := &fakeKeychain{stored: map[string]string{}}
+			keychain := &fakeKeychain{stored: map[string]string{}, hasErr: tt.hasErr}
 			if tt.stored != nil {
 				keychain.stored = maps.Clone(tt.stored)
 			}

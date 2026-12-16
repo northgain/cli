@@ -62,6 +62,7 @@ With no terminal it only adds, prints "Added", the harness's name, and exits 0.
 A harness already added changes nothing, prints its name and "is already added.", offers no login, and exits 0.
 Whenever the harness ends with no stored login, the last line is "Not logged in yet: run ng harness login <harness>".
 `--json` never asks. It prints `{"harness": "<id>", "added": <bool>, "logged_in": <bool>}`, where `added` is false for a harness already added, and exits 0.
+A Keychain that does not answer exits 1 after the add, prints no "Not logged in yet" line, and leaves `logged_in` out of the JSON.
 With no `config.toml` it exits 1 and says to run `ng setup`. A `config.toml` ng cannot read exits 1 with the path and the reason.
 
 `ng harness login <harness> [provider]` logs in again, for a login that stopped working or to add another provider.

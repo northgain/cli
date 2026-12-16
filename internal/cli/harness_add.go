@@ -27,7 +27,6 @@ func newHarnessAddCommand(add setup.Add, color bool, terminal *os.File) *cobra.C
 			if len(args) > 0 {
 				in.Harness = args[0]
 			}
-			// JSON is for a program, which cannot answer a question.
 			if terminal != nil && !asJSON {
 				in.Ask = &terminalAsker{in: terminal, out: cmd.OutOrStdout(), color: color}
 			}
@@ -68,7 +67,7 @@ func writeAddText(out io.Writer, result setup.AddResult) error {
 	switch {
 	case result.Provider != "":
 		text.WriteString(savedLogin(result.Harness, result.Provider))
-	case !result.LoggedIn:
+	case result.LoginChecked && !result.LoggedIn:
 		fmt.Fprintf(&text, "Not logged in yet: run ng harness login %s\n", result.HarnessID)
 	}
 	if text.Len() == 0 {
@@ -84,13 +83,18 @@ func writeAddText(out io.Writer, result setup.AddResult) error {
 }
 
 type addJSON struct {
-	Harness  string `json:"harness"`
-	Added    bool   `json:"added"`
-	LoggedIn bool   `json:"logged_in"`
+	Harness string `json:"harness"`
+	Added   bool   `json:"added"`
+	// LoggedIn is left out when the Keychain did not answer, rather than claim there is no login.
+	LoggedIn *bool `json:"logged_in,omitempty"`
 }
 
 func writeAddJSON(out io.Writer, result setup.AddResult) error {
 	encoder := json.NewEncoder(out)
 	encoder.SetIndent("", "  ")
-	return encoder.Encode(addJSON{Harness: result.HarnessID, Added: result.Added, LoggedIn: result.LoggedIn}) //nolint:wrapcheck // the caller says what was being printed
+	view := addJSON{Harness: result.HarnessID, Added: result.Added}
+	if result.LoginChecked {
+		view.LoggedIn = &result.LoggedIn
+	}
+	return encoder.Encode(view) //nolint:wrapcheck // the caller says what was being printed
 }

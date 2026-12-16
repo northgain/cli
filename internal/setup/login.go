@@ -91,13 +91,7 @@ func (l Login) Run(ctx context.Context, in LoginInput) (LoginResult, error) {
 			return LoginResult{}, err
 		}
 	}
-	if err := in.Ask.LoggingIn(harness.Name()); err != nil {
-		return LoginResult{}, fmt.Errorf("log in: %w", err)
-	}
-	if err := login(ctx, l.Keychain, in.Ask, harness, provider); err != nil {
-		if ctx.Err() != nil {
-			return LoginResult{}, fmt.Errorf("log in: %w", errors.Join(ctx.Err(), err))
-		}
+	if err := loginTo(ctx, l.Keychain, in.Ask, harness, provider); err != nil {
 		return LoginResult{}, err
 	}
 	return LoginResult{Harness: harness.Name(), Provider: provider}, nil

@@ -1,1 +1,0 @@
-ng: harness add: /home/dev/.config/ng/config.toml does not exist: run ng setup

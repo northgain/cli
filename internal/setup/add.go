@@ -2,17 +2,16 @@ package setup
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 
 	"github.com/northgain/cli/internal/ng"
 )
 
-// LoginStore holds each login under the account ng.LoginAccount names, and says which are stored without reading them.
-type LoginStore interface {
+// loginStore holds each login under the account ng.LoginAccount names, and says which are stored without reading them.
+type loginStore interface {
 	Has(ctx context.Context, account string) (bool, error)
-	Set(ctx context.Context, account string, secret ng.Secret) error
+	credentialStore
 }
 
 // AddAsker is the person at the terminal, who is offered a login once the harness is added.
@@ -28,7 +27,7 @@ type AddAsker interface {
 // Add adds a harness ng has to the config file, then offers to log in to it.
 type Add struct {
 	Config    Config
-	Keychain  LoginStore
+	Keychain  loginStore
 	Harnesses []ng.Harness
 }
 
@@ -51,8 +50,10 @@ type AddResult struct {
 	Offered bool
 	// Provider is the one logged in to by this run, and is empty when none was.
 	Provider string
-	// LoggedIn means a login to at least one of the harness's providers is stored.
+	// LoggedIn means a login to at least one of the harness's providers is stored. It holds only when LoginChecked.
 	LoggedIn bool
+	// LoginChecked is false when the run stopped before the Keychain answered, so LoggedIn says nothing.
+	LoginChecked bool
 }
 
 // Run checks the name, adds the harness unless the config file adds it already, and offers the login only to a harness it just added.
@@ -83,6 +84,7 @@ func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 	if result.LoggedIn, err = a.loggedIn(ctx, harness); err != nil {
 		return result, err
 	}
+	result.LoginChecked = true
 	if !result.Added || in.Ask == nil {
 		return result, nil
 	}
@@ -98,13 +100,7 @@ func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 	case i < 0 || i >= len(providers):
 		return result, fmt.Errorf("offer the login: %d is not one of the %d offered", i+1, len(providers))
 	}
-	if err := in.Ask.LoggingIn(harness.Name()); err != nil {
-		return result, fmt.Errorf("log in: %w", err)
-	}
-	if err := login(ctx, a.Keychain, in.Ask, harness, providers[i]); err != nil {
-		if ctx.Err() != nil {
-			return result, fmt.Errorf("log in: %w", errors.Join(ctx.Err(), err))
-		}
+	if err := loginTo(ctx, a.Keychain, in.Ask, harness, providers[i]); err != nil {
 		return result, err
 	}
 	result.Provider, result.LoggedIn = providers[i], true

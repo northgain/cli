@@ -49,6 +49,8 @@ type fakeKeychain struct {
 	stored map[string]string
 	// failDelete is an account whose Delete fails.
 	failDelete string
+	// hasErr makes Has fail, as a locked Keychain does.
+	hasErr bool
 }
 
 func (f *fakeKeychain) Get(_ context.Context, account string) (ng.Secret, bool, error) {
@@ -57,6 +59,9 @@ func (f *fakeKeychain) Get(_ context.Context, account string) (ng.Secret, bool, 
 }
 
 func (f *fakeKeychain) Has(_ context.Context, account string) (bool, error) {
+	if f.hasErr {
+		return false, errors.New("keychain: has " + account + ": locked")
+	}
 	_, ok := f.stored[account]
 	return ok, nil
 }
