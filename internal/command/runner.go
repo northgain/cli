@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"strings"
 	"time"
@@ -52,8 +53,18 @@ type Runner struct{}
 // Run waits for the process and returns the first mebibyte of each stream it wrote, also when it failed.
 // The error is ErrNotFound when the program is missing, and an *ExitError when it exited non-zero.
 func (Runner) Run(ctx context.Context, name string, args ...string) (Result, error) {
+	return run(ctx, nil, name, args)
+}
+
+// RunWithInput is Run with input written to the process's standard input, which is how a secret reaches it.
+func (Runner) RunWithInput(ctx context.Context, input string, name string, args ...string) (Result, error) {
+	return run(ctx, strings.NewReader(input), name, args)
+}
+
+func run(ctx context.Context, stdin io.Reader, name string, args []string) (Result, error) {
 	var stdout, stderr capture
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Stdin = stdin
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = waitDelay

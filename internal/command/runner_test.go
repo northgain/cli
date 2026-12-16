@@ -84,3 +84,14 @@ func TestResult_Complaint(t *testing.T) {
 		})
 	}
 }
+
+func TestRunWithInput_ProcessReadsTheInput(t *testing.T) {
+	got, err := Runner{}.RunWithInput(t.Context(), "first\nsecond\n", "sh", "-c", "read -r a; read -r b; echo \"$b $a\"")
+
+	if err != nil {
+		t.Fatalf("RunWithInput: %v", err)
+	}
+	if got.Stdout != "second first\n" {
+		t.Errorf("stdout = %q, want %q", got.Stdout, "second first\n")
+	}
+}

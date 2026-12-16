@@ -13,7 +13,7 @@ import (
 )
 
 func TestStartTerminal_ProcessRunsOnATerminal(t *testing.T) {
-	terminal, err := Runner{}.StartTerminal(t.Context(), "sh", "-c", "test -t 0 && test -t 1 && test -t 2")
+	terminal, err := Runner{}.StartTerminal(t.Context(), nil, "sh", "-c", "test -t 0 && test -t 1 && test -t 2")
 	if err != nil {
 		t.Fatalf("StartTerminal: %v", err)
 	}
@@ -24,7 +24,7 @@ func TestStartTerminal_ProcessRunsOnATerminal(t *testing.T) {
 }
 
 func TestStartTerminal_ProcessReadsWhatIsWrittenAndItsOutputIsRead(t *testing.T) {
-	terminal, err := Runner{}.StartTerminal(t.Context(), "sh", "-c", `read -r line; echo "got $line"`)
+	terminal, err := Runner{}.StartTerminal(t.Context(), nil, "sh", "-c", `read -r line; echo "got $line"`)
 	if err != nil {
 		t.Fatalf("StartTerminal: %v", err)
 	}
@@ -46,7 +46,7 @@ func TestStartTerminal_ProcessReadsWhatIsWrittenAndItsOutputIsRead(t *testing.T)
 }
 
 func TestStartTerminal_NonZeroExitIsAnExitError(t *testing.T) {
-	terminal, err := Runner{}.StartTerminal(t.Context(), "sh", "-c", "exit 3")
+	terminal, err := Runner{}.StartTerminal(t.Context(), nil, "sh", "-c", "exit 3")
 	if err != nil {
 		t.Fatalf("StartTerminal: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestStartTerminal_ContextThatEndsAfterTheProcessExitedDoesNotChangeTheResul
 		t.Run(tt.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			terminal, err := Runner{}.StartTerminal(ctx, "sh", "-c", tt.script)
+			terminal, err := Runner{}.StartTerminal(ctx, nil, "sh", "-c", tt.script)
 			if err != nil {
 				t.Fatalf("StartTerminal: %v", err)
 			}
@@ -98,7 +98,7 @@ func TestStartTerminal_ContextThatEndsAfterTheProcessExitedDoesNotChangeTheResul
 }
 
 func TestStartTerminal_MissingProgramIsErrNotFound(t *testing.T) {
-	_, err := Runner{}.StartTerminal(t.Context(), "ng-test-no-such-program")
+	_, err := Runner{}.StartTerminal(t.Context(), nil, "ng-test-no-such-program")
 
 	if !errors.Is(err, ErrNotFound) {
 		t.Errorf("error = %v, want ErrNotFound", err)
@@ -113,7 +113,7 @@ func TestStartTerminal_ContextThatEndsKillsTheProcessAndItsChildren(t *testing.T
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	// The grandchild ignores the hangup a closing terminal sends, so only the kill can end it.
-	terminal, err := Runner{}.StartTerminal(ctx, "sh", "-c", `(trap "" HUP; exec sleep 30 >"$1") & wait`, "sh", fifo)
+	terminal, err := Runner{}.StartTerminal(ctx, nil, "sh", "-c", `(trap "" HUP; exec sleep 30 >"$1") & wait`, "sh", fifo)
 	if err != nil {
 		t.Fatalf("StartTerminal: %v", err)
 	}
@@ -144,5 +144,44 @@ func TestStartTerminal_ContextThatEndsKillsTheProcessAndItsChildren(t *testing.T
 	}
 	if err := terminal.Wait(); !errors.Is(err, context.Canceled) {
 		t.Errorf("error = %v, want context.Canceled", err)
+	}
+}
+
+func TestStartTerminal_ProcessStartsWithoutTheVariablesUnsetNames(t *testing.T) {
+	t.Setenv("NG_TEST_DROPPED", "dropped")
+	t.Setenv("NG_TEST_KEPT", "kept")
+
+	terminal, err := Runner{}.StartTerminal(t.Context(), Unset{"NG_TEST_DROPPED"}, "sh", "-c", `echo "[${NG_TEST_DROPPED-unset}] [$NG_TEST_KEPT]"`)
+	if err != nil {
+		t.Fatalf("StartTerminal: %v", err)
+	}
+	output, err := io.ReadAll(terminal)
+
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if !strings.Contains(string(output), "[unset] [kept]") {
+		t.Errorf("output = %q, want %q", output, "[unset] [kept]")
+	}
+	if err := terminal.Wait(); err != nil {
+		t.Errorf("Wait: %v", err)
+	}
+}
+
+func TestStartTerminal_TerminalIsWideEnoughThatALongLineIsNotWrapped(t *testing.T) {
+	terminal, err := Runner{}.StartTerminal(t.Context(), nil, "stty", "size")
+	if err != nil {
+		t.Fatalf("StartTerminal: %v", err)
+	}
+	output, err := io.ReadAll(terminal)
+
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if got := strings.TrimSpace(string(output)); got != "50 1000" {
+		t.Errorf("rows and columns = %q, want %q", got, "50 1000")
+	}
+	if err := terminal.Wait(); err != nil {
+		t.Errorf("Wait: %v", err)
 	}
 }

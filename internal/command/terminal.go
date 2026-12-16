@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/creack/pty"
@@ -22,16 +24,31 @@ type Terminal struct {
 	cancelled error
 }
 
+// A program sizes what it prints to its terminal, and one this wide never wraps a long line such as a URL.
+const (
+	terminalColumns = 1000
+	terminalRows    = 50
+)
+
+// Unset names variables of ng's environment that a process is started without.
+type Unset []string
+
 // StartTerminal starts the process on a new pseudo-terminal and returns without waiting for it.
 // The error is ErrNotFound when the program is missing.
-func (Runner) StartTerminal(ctx context.Context, name string, args ...string) (*Terminal, error) {
+func (Runner) StartTerminal(ctx context.Context, unset Unset, name string, args ...string) (*Terminal, error) {
 	master, slave, err := pty.Open()
 	if err != nil {
 		return nil, fmt.Errorf("open a pseudo-terminal for %s: %w", name, err)
 	}
+	if err := pty.Setsize(master, &pty.Winsize{Rows: terminalRows, Cols: terminalColumns}); err != nil {
+		_ = master.Close() //nolint:errcheck // the size error is the one worth reporting
+		_ = slave.Close()  //nolint:errcheck // the size error is the one worth reporting
+		return nil, fmt.Errorf("size the pseudo-terminal for %s: %w", name, err)
+	}
 
 	terminal := &Terminal{name: name, master: master}
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = environment(cmd.Environ(), unset)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	// Setsid makes the process lead its own group, so the negative pid reaches every child still on the terminal.
@@ -90,4 +107,15 @@ func (t *Terminal) Wait() error {
 		return &ExitError{Name: t.name, Code: state.ExitCode()}
 	}
 	return failure(t.name, err, t.cancelled)
+}
+
+// environment returns env without the variables unset names, and nil, which means all of ng's own, when it names none.
+func environment(env []string, unset Unset) []string {
+	if len(unset) == 0 {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(env), func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return slices.Contains(unset, name)
+	})
 }
