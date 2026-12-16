@@ -23,26 +23,27 @@ func askSecret(ctx context.Context, in *os.File, out io.Writer, label string) (n
 	if err := ctx.Err(); err != nil {
 		return ng.Secret{}, fmt.Errorf("ask for a secret: %w", err)
 	}
-	line, err := readLine(ctx, in, out, label, true)
+	line, err := readSecret(ctx, in, out, label)
 	if err != nil {
 		return ng.Secret{}, fmt.Errorf("ask for a secret: %w", err)
 	}
 	return ng.NewSecret(line), nil
 }
 
-// askLine is askSecret for an answer that is shown as it is typed.
+// askLine shows label on out and reads one line from the terminal in, showing it as it is typed.
+// Ctrl-C, and ctx ending, return context.Canceled. No other prompt may follow one that was cancelled.
 func askLine(ctx context.Context, in *os.File, out io.Writer, label string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", fmt.Errorf("ask: %w", err)
 	}
-	line, err := readLine(ctx, in, out, label, false)
+	line, err := readLine(ctx, in, out, label)
 	if err != nil {
 		return "", fmt.Errorf("ask: %w", err)
 	}
 	return line, nil
 }
 
-func readLine(ctx context.Context, in *os.File, out io.Writer, label string, hidden bool) (string, error) {
+func readLine(ctx context.Context, in *os.File, out io.Writer, label string) (string, error) {
 	if !IsTerminal(in) {
 		return "", errNotATerminal
 	}
@@ -66,13 +67,7 @@ func readLine(ctx context.Context, in *os.File, out io.Writer, label string, hid
 			io.Reader
 			io.Writer
 		}{in, screen}
-		var line string
-		var err error
-		if hidden {
-			line, err = term.NewTerminal(keys, "").ReadPassword(label)
-		} else {
-			line, err = term.NewTerminal(keys, label).ReadLine()
-		}
+		line, err := term.NewTerminal(keys, label).ReadLine()
 		typed <- answer{line: line, err: err}
 	}()
 

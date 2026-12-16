@@ -193,14 +193,14 @@ func TestAskSecret_CancelledPromptPutsTheTerminalBack(t *testing.T) {
 	}
 }
 
-func TestAskSecret_MarkedPasteWithALineEndIsRefused(t *testing.T) {
+func TestAskSecret_PasteOfSeveralLinesIsRefused(t *testing.T) {
 	p := startPrompt(t.Context(), t)
 
 	p.typeKeys(t, "\x1b[200~hunter2\rmore\r\x1b[201~")
 	got := p.answer(t)
 
-	if !errors.Is(got.err, errMarkedPaste) {
-		t.Errorf("error = %v, want errMarkedPaste", got.err)
+	if !errors.Is(got.err, errMultiLine) {
+		t.Errorf("error = %v, want errMultiLine", got.err)
 	}
 	if got.secret.Reveal() != "" {
 		t.Error("a refused paste returned its first line")

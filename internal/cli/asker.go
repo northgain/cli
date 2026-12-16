@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -102,6 +103,12 @@ func (a *terminalAsker) AskToken(ctx context.Context, req setup.TokenRequest) (n
 		return ng.Secret{}, err
 	}
 	token, err := askSecret(ctx, a.in, a.out, "Paste the token (it will not show): ")
+	for errors.Is(err, errMultiLine) {
+		if err := a.write("  The paste held more than one line. Copy the token as one line.\n"); err != nil {
+			return ng.Secret{}, err
+		}
+		token, err = askSecret(ctx, a.in, a.out, "Paste the token (it will not show): ")
+	}
 	if err != nil {
 		return ng.Secret{}, err
 	}

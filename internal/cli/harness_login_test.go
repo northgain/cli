@@ -99,6 +99,24 @@ func TestRun_HarnessLoginTokenOfTheWrongShapeSaysWhyAndAsksAgain(t *testing.T) {
 	golden(t, "screen", []byte(strings.ReplaceAll(screen, "\r", "")))
 }
 
+func TestRun_HarnessLoginPasteOfSeveralLinesSaysWhyAndAsksAgain(t *testing.T) {
+	p, keychain, code := startHarnessLogin(t, "fake", "acme")
+
+	screen := p.readUntil(t, tokenPrompt)
+	p.typeKeys(t, "\x1b[200~tok-\rgood\r\x1b[201~")
+	screen += p.readUntil(t, tokenPrompt)
+	p.typeKeys(t, "tok-good\r")
+	screen += p.readUntil(t, "Keychain.\r\n")
+
+	if got := within(t, "the login to end", func() int { return <-code }); got != exitOK {
+		t.Errorf("exit code = %d, want %d", got, exitOK)
+	}
+	if keychain.stored["fake.acme"] != "tok-good" {
+		t.Errorf("the Keychain holds %v, want only the one-line token stored", keychain.stored)
+	}
+	golden(t, "screen", []byte(strings.ReplaceAll(screen, "\r", "")))
+}
+
 func TestRun_HarnessLoginCtrlCAtTheTokenKeepsTheOldLogin(t *testing.T) {
 	p, _, code := startHarnessLogin(t, "fake", "acme")
 	p.readUntil(t, tokenPrompt)

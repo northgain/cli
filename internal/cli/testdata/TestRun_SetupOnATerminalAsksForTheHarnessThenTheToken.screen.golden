@@ -12,7 +12,7 @@ Pick the harness ng runs agents with:
 
 Fake Harness needs a token for acme.
   Make a acme token.
-Paste the token (it will not show): 
+Paste the token (it will not show): [?2004h[?2004l
 
 Saved the login in the Keychain.
   Harnesses
