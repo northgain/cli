@@ -55,9 +55,12 @@ func (k Keychain) Get(ctx context.Context, account string) (ng.Secret, bool, err
 	if err != nil || !has {
 		return ng.Secret{}, false, err
 	}
-	// The entry may have been stored between the two looks, so it is read once more before it is called unreadable.
+	// The entry may have been stored or removed between the looks, so it is read and looked for once more before it is called unreadable.
 	if secret, found, err = k.read(ctx, account); found || err != nil {
 		return secret, found, err
+	}
+	if has, err = k.Has(ctx, account); err != nil || !has {
+		return ng.Secret{}, false, err
 	}
 	return ng.Secret{}, false, fmt.Errorf("keychain: read %s: the entry is there but its secret could not be read", account)
 }

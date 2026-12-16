@@ -160,15 +160,16 @@ func TestPlanSetup(t *testing.T) {
 			wantActions: []SetupAction{Login},
 		},
 		{
-			name: "a malformed login beside a good one is still broken",
+			name: "a malformed login beside a good one is ready, because one good login is enough",
 			change: func(s *SetupSnapshot) {
 				s.Harnesses[0].Logins = append(s.Harnesses[0].Logins, LoginFound{Provider: "other", Credential: CredentialMalformed, Problem: "too short"})
 			},
-			wantOpen: []Check{{Name: "Fake", Group: "Harnesses", State: CheckBroken, LoggedIn: []string{"acme"}, Diagnostic: Diagnostic{
-				Severity: SeverityError, Reason: ReasonNotAuthenticated,
-				Summary: "the stored Fake other login is malformed", Detail: "too short", Fix: "ng setup",
-			}}},
-			wantActions: []SetupAction{Login},
+		},
+		{
+			name: "an unreadable login beside a good one is ready, because one good login is enough",
+			change: func(s *SetupSnapshot) {
+				s.Harnesses[0].Logins = append(s.Harnesses[0].Logins, LoginFound{Provider: "other", Credential: CredentialUnknown, Problem: "locked"})
+			},
 		},
 		{
 			name: "one stored login of several providers is enough",

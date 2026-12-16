@@ -87,7 +87,8 @@ func TestGet_NotFoundIsConfirmedWithoutReadingTheSecret(t *testing.T) {
 	}{
 		{name: "no entry either way is no login", replies: []reply{{err: noEntry()}, {err: noEntry()}}, wantRan: []string{read, look}},
 		{name: "a look that fails is an error, not no login", replies: []reply{{err: noEntry()}, lookFails}, wantErr: "keychain: look for some-harness.acme: security: User interaction is not allowed.", wantRan: []string{read, look}},
-		{name: "an entry whose secret cannot be read twice is an error, not no login", replies: []reply{{err: noEntry()}, {}, {err: noEntry()}}, wantErr: "keychain: read some-harness.acme: the entry is there but its secret could not be read", wantRan: []string{read, look, read}},
+		{name: "an entry whose secret cannot be read twice is an error, not no login", replies: []reply{{err: noEntry()}, {}, {err: noEntry()}, {}}, wantErr: "keychain: read some-harness.acme: the entry is there but its secret could not be read", wantRan: []string{read, look, read, look}},
+		{name: "an entry removed between the look and the second read is no login", replies: []reply{{err: noEntry()}, {}, {err: noEntry()}, {err: noEntry()}}, wantRan: []string{read, look, read, look}},
 		{name: "an entry stored between the read and the look is returned", replies: []reply{{err: noEntry()}, {}, {result: command.Result{Stdout: "tok\n"}}}, wantFound: true, wantRan: []string{read, look, read}},
 	}
 	for _, tt := range tests {

@@ -180,16 +180,14 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 	return plan
 }
 
-// NeedsLogin reports whether setup logs in to found: it has no stored login, or one is malformed.
-// A login ng could not read is left alone, so a locked Keychain never starts a login.
+// NeedsLogin reports whether setup logs in to found: no provider has a good login, and none could not be read.
+// A login ng could not read may be stored, so a locked Keychain never starts a login.
 func NeedsLogin(found HarnessFound) bool {
-	if !found.Supported() || firstLogin(found, CredentialUnknown) != nil {
-		return false
-	}
-	return !LoggedIn(found) || firstLogin(found, CredentialMalformed) != nil
+	_, unchecked := Unchecked(found)
+	return found.Supported() && !LoggedIn(found) && !unchecked
 }
 
-// LoggedIn reports whether found has a well-formed login stored to at least one provider.
+// LoggedIn reports whether found has a well-formed login stored to at least one provider, which is all a harness needs to be ready.
 func LoggedIn(found HarnessFound) bool {
 	return firstLogin(found, CredentialStored) != nil
 }
@@ -349,6 +347,14 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 	}
 	unknown, malformed := firstLogin(found, CredentialUnknown), firstLogin(found, CredentialMalformed)
 	switch {
+	case found.NotAdded != "" && !LoggedIn(found):
+		check.State = CheckBroken
+		diagnostic = Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonCheckFailed,
+			Summary:  found.Name + " was not added, because ng could not check its login",
+			Detail:   found.NotAdded,
+		}
 	// No fix is offered: the detail names the line to add by hand, and running setup again would fail the same way.
 	case found.NotAdded != "":
 		check.State = CheckMissing
@@ -364,6 +370,9 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 			check.State = CheckBroken
 		}
 		diagnostic.Summary, diagnostic.Detail = found.Name+" login failed", found.Failed
+	case len(check.LoggedIn) > 0:
+		check.State = CheckOK
+		return check
 	case unknown != nil:
 		check.State = CheckBroken
 		diagnostic = Diagnostic{
@@ -375,9 +384,6 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 	case malformed != nil:
 		check.State = CheckBroken
 		diagnostic.Summary, diagnostic.Detail = "the stored "+found.Name+" "+malformed.Provider+" login is malformed", malformed.Problem
-	case len(check.LoggedIn) > 0:
-		check.State = CheckOK
-		return check
 	default:
 		check.State = CheckMissing
 		diagnostic.Summary, diagnostic.Detail = found.Name+" is not logged in", "the Keychain holds no "+found.Name+" login"

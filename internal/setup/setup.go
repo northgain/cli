@@ -362,7 +362,9 @@ type failure struct {
 func (s Setup) withFailure(ctx context.Context, found []ng.HarnessFound, f failure) ([]ng.HarnessFound, error) {
 	i := slices.IndexFunc(found, func(one ng.HarnessFound) bool { return one.ID == f.harness.ID() })
 	if i < 0 && f.unchecked != nil {
-		return append(found, *f.unchecked), nil
+		one := *f.unchecked
+		one.NotAdded = f.why
+		return append(found, one), nil
 	}
 	if i < 0 {
 		one, err := findHarness(ctx, s.Keychain, f.harness)
@@ -418,8 +420,8 @@ func (s Setup) applyLogins(ctx context.Context, ask Asker, found []ng.HarnessFou
 		return nil, nil, err
 	}
 	// A login that could not be checked may be stored after all, so neither a login nor the add is safe to run.
-	if _, unchecked := ng.Unchecked(one); unchecked {
-		return applied, append(failed, failure{harness: picked, unchecked: &one}), nil
+	if problem, unchecked := ng.Unchecked(one); unchecked {
+		return applied, append(failed, failure{harness: picked, why: problem, unchecked: &one}), nil
 	}
 	loggedIn, err := loginIfNeeded(picked, one)
 	if err != nil || !loggedIn {

@@ -642,8 +642,9 @@ func TestSetup_PickedHarnessWhoseLoginCannotBeCheckedIsNotAdded(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 	left := open(t, result, "Harness two broken")
-	if got := left[0].Diagnostic; got.Reason != ng.ReasonCheckFailed {
-		t.Errorf("reason = %s, want %s", got.Reason, ng.ReasonCheckFailed)
+	want := "Harness two was not added, because ng could not check its login"
+	if got := left[0].Diagnostic; got.Reason != ng.ReasonCheckFailed || got.Summary != want {
+		t.Errorf("diagnostic = %s %q, want %s %q", got.Reason, got.Summary, ng.ReasonCheckFailed, want)
 	}
 	if len(config.harnesses) != 0 || len(ask.loggingIn) != 0 {
 		t.Errorf("config adds %v and logged in to %v, want neither while the login cannot be checked", config.harnesses, ask.loggingIn)
