@@ -7,7 +7,7 @@ import (
 
 var harnessID = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
-// IsHarnessID reports whether id has the shape of a harness or provider ID, which is written into config.toml and the Keychain as it is.
+// IsHarnessID reports whether id has the shape of a harness ID, which is written into config.toml as it is.
 func IsHarnessID(id string) bool {
 	return harnessID.MatchString(id)
 }

@@ -80,7 +80,7 @@ func withHarnesses(data, line string) string {
 			break
 		}
 		if harnessesKey.MatchString(l) {
-			lines[i] = line
+			lines[i] = withComment(line, l)
 			return strings.Join(lines, "")
 		}
 	}
@@ -94,6 +94,19 @@ func withHarnesses(data, line string) string {
 		at--
 	}
 	return strings.Join(lines[:at], "") + line + "\n" + strings.Join(lines[at:], "")
+}
+
+// withComment keeps the comment the user wrote after the list on the line it replaces.
+func withComment(line, replaced string) string {
+	end := strings.Index(replaced, "]")
+	if end < 0 {
+		return line
+	}
+	rest := strings.TrimRight(replaced[end+1:], "\n")
+	if !strings.HasPrefix(strings.TrimSpace(rest), "#") {
+		return line
+	}
+	return strings.TrimSuffix(line, "\n") + rest + "\n"
 }
 
 // replaceFile puts data at path through a temporary file, so an interrupted write never leaves half a file.

@@ -111,7 +111,6 @@ func wasOK(found []ng.Check, check ng.Check) bool {
 	})
 }
 
-// writeChecklist prints each check on its own line, and the checks of a group indented under its heading.
 func writeChecklist(text *strings.Builder, checks []ng.Check, color bool) {
 	widths := map[string]int{}
 	for _, check := range checks {
@@ -198,7 +197,6 @@ func (a *terminalAsker) PickProvider(ctx context.Context, harness string, provid
 	return a.pick(ctx, "Pick the provider to log in to "+harness+" with:", providers)
 }
 
-// pick shows question and the numbered options, and returns the index of the one typed.
 func (a *terminalAsker) pick(ctx context.Context, question string, options []string) (int, error) {
 	var text strings.Builder
 	text.WriteString("\n" + question + "\n")

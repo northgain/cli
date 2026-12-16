@@ -39,6 +39,11 @@ func TestAddHarness_ChangesOnlyTheHarnessesLine(t *testing.T) {
 			content: "# mine",
 			want:    "# mine\nharnesses = [\"some-harness\"]\n",
 		},
+		{
+			name:    "a comment after the list is kept",
+			content: "harnesses = []  # add opencode later\n",
+			want:    "harnesses = [\"some-harness\"]  # add opencode later\n",
+		},
 		{name: "an empty file gets the one line", content: "", want: "harnesses = [\"some-harness\"]\n"},
 		{name: "a file that already adds it is not changed", content: "harnesses = [ 'some-harness' ]\n", want: "harnesses = [ 'some-harness' ]\n"},
 	}

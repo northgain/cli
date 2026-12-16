@@ -585,6 +585,25 @@ func TestSetup_AsksWhichProviderWhenAHarnessHasSeveral(t *testing.T) {
 	}
 }
 
+func TestSetup_HarnessListedTwiceIsOneHarnessWithOneLogin(t *testing.T) {
+	setup := readyMac(&fakeConfig{exists: true, harnesses: []string{"one", "two", "one"}})
+	setup.Keychain = &fakeKeychain{stored: map[string]string{"two.acme": "tok-good"}}
+	one := &fakeHarness{id: "one"}
+	setup.Harnesses = []ng.Harness{one, &fakeHarness{id: "two"}}
+
+	result, err := setup.Run(t.Context(), Input{Ask: &fakeAsker{code: "abc"}})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(one.loggedIn) != 1 {
+		t.Errorf("logged in to one %d times, want once", len(one.loggedIn))
+	}
+	if want := []string{"Docker ok", "tmux ok", "GitHub ok", "Config ok", "Harness one ok", "Harness two ok"}; !slices.Equal(states(result.Left), want) {
+		t.Errorf("left %v, want %v", states(result.Left), want)
+	}
+}
+
 func TestSetup_LogsInToEachAddedHarnessThatNeedsIt(t *testing.T) {
 	config := &fakeConfig{exists: true, harnesses: []string{"one", "two", "three"}}
 	setup := readyMac(config)

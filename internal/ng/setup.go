@@ -89,8 +89,8 @@ const (
 	CheckBroken  CheckState = "broken"
 )
 
-// HarnessesGroup heads the checks of the added harnesses.
-const HarnessesGroup = "Harnesses"
+// harnessesGroup heads the checks of the added harnesses, and names the one check that stands for them all when there are none to list.
+const harnessesGroup = "Harnesses"
 
 // Check is one line of the setup checklist. Diagnostic is set when State is not CheckOK.
 type Check struct {
@@ -273,14 +273,14 @@ func checkConfig(found ConfigFile) Check {
 func checkHarnesses(found SetupSnapshot) []Check {
 	switch {
 	case found.Config.Problem != "":
-		return []Check{{Name: HarnessesGroup, State: CheckBroken, Diagnostic: Diagnostic{
+		return []Check{{Name: harnessesGroup, State: CheckBroken, Diagnostic: Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonCheckFailed,
 			Summary:  "ng could not check the harnesses",
 			Detail:   "the config file that adds them cannot be used",
 		}}}
 	case len(found.Harnesses) == 0:
-		return []Check{{Name: HarnessesGroup, State: CheckMissing, Diagnostic: Diagnostic{
+		return []Check{{Name: harnessesGroup, State: CheckMissing, Diagnostic: Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonNotFound,
 			Summary:  "no harness is added",
@@ -291,7 +291,7 @@ func checkHarnesses(found SetupSnapshot) []Check {
 	checks := make([]Check, 0, len(found.Harnesses))
 	for _, harness := range found.Harnesses {
 		check := checkHarness(found.Config.Path, found.Offered, harness)
-		check.Group = HarnessesGroup
+		check.Group = harnessesGroup
 		checks = append(checks, check)
 	}
 	return checks
