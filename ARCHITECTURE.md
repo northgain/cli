@@ -27,6 +27,7 @@ The exact imports each package may make:
 - An adapter imports `internal/ng` and `internal/command`, never another adapter.
 - A use-case package imports `internal/ng`, never an adapter and never another use-case package. It reaches both through the interfaces it declares.
 - `internal/cli`, `internal/hub` and `internal/runner` import use-case packages and `internal/ng`, never each other.
+  `internal/cli` alone imports `golang.org/x/term`, which reads a secret from the terminal without showing it; `docs/adr/0004-x-term-for-reading-a-secret.md` says why.
 - `cmd/ng` imports anything; it is where adapters are built and handed down.
 
 The hub's MCP server and the `ng run` loop are edges at layer 4, beside the commands.
