@@ -113,6 +113,7 @@ So the first requirement is about how setup feels, not what it checks.
   Decided 2026-12-16: `ng harness ls` with no `config.toml` fails with exit 1 and says to run `ng setup`. A broken file fails with its path and the parse error, as `ng harness add` does.
   Decided 2026-12-16: `ng harness ls` lists a harness in `config.toml` that ng does not support as one row, with provider `-` and `LOGGED IN` `unsupported`. `--json` gives it `"supported": false`.
   Decided 2026-12-16: `ng harness ls` exits 0 when the Keychain does not answer for a login, and that row shows `unknown`.
+  Decided 2026-12-16: `ng harness ls --json` prints `{"harnesses": [{"harness": "<id>", "supported": <bool>, "logins": [{"provider": "<id>", "state": "yes|no|malformed|unknown", "reason": ""}]}]}`, one entry per harness. An unsupported harness has an empty `logins`.
   Decided 2026-12-16: ng supports a fixed set of harnesses, built into the binary: `claude-code` and `opencode`. `ng harness add <harness>` takes only a name from that set, records it in `config.toml`, then offers to log in. Any other name is misuse, and the error lists the supported ones. Adding one already added changes nothing and says so.
   Decided 2026-12-16: the supported set is the harnesses `cmd/ng` builds into the binary, and no list of names is written anywhere else. Today that is `claude-code`; `opencode` joins when its harness lands.
   Decided 2026-12-16: `ng harness add` has `--json`. It never asks: it adds the harness, offers no login, reports whether it was added or already there, and exits 0.
