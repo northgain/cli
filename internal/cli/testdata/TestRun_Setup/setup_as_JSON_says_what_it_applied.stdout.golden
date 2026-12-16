@@ -19,6 +19,10 @@
     {
       "name": "Config",
       "state": "ok"
+    },
+    {
+      "name": "Harness",
+      "state": "ok"
     }
   ]
 }

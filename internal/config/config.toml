@@ -1,5 +1,8 @@
 # ng settings.
-# ng wrote this file once and will not overwrite it.
+# ng wrote this file once. After that it changes only the harness line, when you pick a harness in ng setup.
+
+# The harness ng runs agents with. Empty until you pick one in ng setup.
+harness = ""
 
 # The brain: cards every NorthGain repo shares, kept in one git repo.
 [brain]

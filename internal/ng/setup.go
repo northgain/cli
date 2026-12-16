@@ -1,5 +1,10 @@
 package ng
 
+import (
+	"fmt"
+	"strings"
+)
+
 // ProbeState is the outcome of one look at a program this Mac needs.
 type ProbeState string
 
@@ -24,16 +29,45 @@ type Probe struct {
 type ConfigFile struct {
 	Path   string
 	Exists bool
+	// Harness is the harness the file picks, and empty when it picks none.
+	Harness string
 	// Problem says why the file can be neither read nor written, and is empty when it can.
 	Problem string
 }
 
+// CredentialState is where the stored credential of the picked harness stands.
+type CredentialState string
+
+// The states a credential can be in. The zero value is CredentialMissing.
+const (
+	CredentialMissing   CredentialState = ""
+	CredentialStored    CredentialState = "stored"
+	CredentialMalformed CredentialState = "malformed"
+	// CredentialUnknown means ng could not look, so nothing is known about it.
+	CredentialUnknown CredentialState = "unknown"
+)
+
+// HarnessFound is what setup found of the harness the config file picks.
+type HarnessFound struct {
+	// Name is how the picked harness is shown, and is empty when ng has no harness by the picked ID.
+	// After a failed sign-in it is the harness that was tried.
+	Name string
+	// Offered is the ID of every harness ng has.
+	Offered    []string
+	Credential CredentialState
+	// Problem says why the credential is malformed or unknown.
+	Problem string
+	// Failed says why this run's sign-in did not end with a stored credential.
+	Failed string
+}
+
 // SetupSnapshot is what setup found on this Mac.
 type SetupSnapshot struct {
-	Docker Probe
-	Tmux   Probe
-	GitHub Probe
-	Config ConfigFile
+	Docker  Probe
+	Tmux    Probe
+	GitHub  Probe
+	Config  ConfigFile
+	Harness HarnessFound
 }
 
 // CheckState is where one item of the setup checklist stands.
@@ -56,8 +90,15 @@ type Check struct {
 // SetupAction is one change setup makes to this Mac.
 type SetupAction string
 
-// WriteDefaultConfig writes the settings file ng ships.
-const WriteDefaultConfig SetupAction = "write-default-config"
+// The changes setup can make.
+const (
+	// WriteDefaultConfig writes the settings file ng ships.
+	WriteDefaultConfig SetupAction = "write-default-config"
+	// PickHarness asks the user which harness to use, and sets it in the config file.
+	PickHarness SetupAction = "pick-harness"
+	// SignIn runs the picked harness's sign-in and stores the credential in the Keychain.
+	SignIn SetupAction = "sign-in"
+)
 
 // SetupPlan is the checklist, and what setup can do about it by itself.
 type SetupPlan struct {
@@ -97,9 +138,17 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 			repair:        "gh auth login --hostname github.com",
 		}),
 		checkConfig(found.Config),
+		checkHarness(found.Config, found.Harness),
 	}}
 	if !found.Config.Exists && found.Config.Problem == "" {
 		plan.Actions = append(plan.Actions, WriteDefaultConfig)
+	}
+	switch {
+	case found.Config.Problem != "":
+	case found.Config.Harness == "":
+		plan.Actions = append(plan.Actions, PickHarness, SignIn)
+	case found.Harness.Name != "" && (found.Harness.Credential == CredentialMissing || found.Harness.Credential == CredentialMalformed):
+		plan.Actions = append(plan.Actions, SignIn)
 	}
 	return plan
 }
@@ -175,5 +224,58 @@ func checkConfig(found ConfigFile) Check {
 		}}
 	default:
 		return Check{Name: "Config", State: CheckOK}
+	}
+}
+
+func checkHarness(config ConfigFile, found HarnessFound) Check {
+	const name = "Harness"
+	diagnostic := Diagnostic{Severity: SeverityError, Reason: ReasonNotAuthenticated, Fix: "ng setup"}
+	switch {
+	case config.Problem != "":
+		return Check{Name: name, State: CheckBroken, Diagnostic: Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonCheckFailed,
+			Summary:  "ng could not check the harness",
+			Detail:   "the config file that picks it cannot be used",
+		}}
+	// A harness picked in a run whose sign-in failed is not saved, so the failure comes before the pick.
+	case found.Failed != "":
+		state := CheckMissing
+		if found.Credential == CredentialMalformed {
+			state = CheckBroken
+		}
+		diagnostic.Summary, diagnostic.Detail = found.Name+" sign-in failed", found.Failed
+		return Check{Name: name, State: state, Diagnostic: diagnostic}
+	case config.Harness == "":
+		return Check{Name: name, State: CheckMissing, Diagnostic: Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonNotFound,
+			Summary:  "no harness is picked",
+			Detail:   config.Path + ": harness is not set",
+			Fix:      "ng setup",
+		}}
+	case found.Name == "":
+		// No fix is offered: only the user knows which harness they meant.
+		return Check{Name: name, State: CheckBroken, Diagnostic: Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonUnusable,
+			Summary:  fmt.Sprintf("ng has no harness named %q", config.Harness),
+			Detail:   fmt.Sprintf("%s: harness = %q; ng has %s", config.Path, config.Harness, strings.Join(found.Offered, ", ")),
+		}}
+	case found.Credential == CredentialStored:
+		return Check{Name: name, State: CheckOK}
+	case found.Credential == CredentialUnknown:
+		return Check{Name: name, State: CheckBroken, Diagnostic: Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonCheckFailed,
+			Summary:  "ng could not check the " + found.Name + " sign-in",
+			Detail:   found.Problem,
+		}}
+	case found.Credential == CredentialMalformed:
+		diagnostic.Summary, diagnostic.Detail = "the stored "+found.Name+" sign-in is malformed", found.Problem
+		return Check{Name: name, State: CheckBroken, Diagnostic: diagnostic}
+	default:
+		diagnostic.Summary, diagnostic.Detail = found.Name+" is not signed in", "the Keychain holds no "+found.Name+" sign-in"
+		return Check{Name: name, State: CheckMissing, Diagnostic: diagnostic}
 	}
 }

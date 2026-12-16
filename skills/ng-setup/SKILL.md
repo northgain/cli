@@ -24,18 +24,33 @@ The rest is kept true by a rule: a change to ng's setup or config updates this f
 | --- | --- | --- |
 | `ng setup --check` | Prints the checklist. | No |
 | `ng setup --check --json` | The same facts as JSON. Use this one. | No |
-| `ng setup` | Prints the checklist, then writes the default `config.toml` when there is none. | Only that file, and the directories above it when they are missing |
-| `ng setup --json` | The same, and `applied` lists what it changed. | The same |
+| `ng setup` | Prints the checklist, then writes the default `config.toml` when there is none. On a terminal it then asks the user to pick a harness and runs its sign-in. | `config.toml`, the directories above it when they are missing, and the harness's Keychain entry |
+| `ng setup --json` | The same, but it never asks anything, and `applied` lists what it changed. | Only `config.toml`, as above |
 
 `ng setup` takes no arguments and has no other flags besides `--help`.
+
+`ng setup` asks questions only when both its standard input and its standard output are a terminal and `--json` is not given.
+Run from an agent's shell it has no terminal, so it never asks: it prints the checklist and exits 2.
+A Claude cannot pick the harness or sign in for the user yet.
+When `Harness` is open, tell the user to run `ng setup` in their own terminal.
+
+On a terminal, the harness step goes like this:
+
+1. ng lists the harnesses it has and the user types the number of one. The list is shown even when it has one entry.
+2. The harness's own sign-in starts and opens the browser. Signing in there finishes it.
+3. A few seconds later ng also shows a link and asks for a code without showing what is typed, for when the browser did not open. A pasted code finishes it too.
+4. A code the harness refuses shows the harness's reason and asks again.
+5. ng stores the credential in the Keychain, then sets `harness` in `config.toml`, and prints "Saved the sign-in in the Keychain."
+
+Ctrl-C at either question stops setup with exit 130 and changes nothing, so the next `ng setup` asks again.
 
 Exit codes:
 
 | Code | Meaning |
 | --- | --- |
 | 0 | Ready: every check is ok. |
-| 1 | `ng setup` ran and checks are still open, or an error. |
-| 2 | `ng setup --check` ran and checks are open. |
+| 1 | `ng setup` ran on a terminal and checks are still open, or an error. |
+| 2 | Checks are open and this run could not ask about them: `--check`, `--json`, or no terminal. |
 | 130 | Cancelled with Ctrl-C. |
 
 ## Reading the JSON
@@ -60,11 +75,17 @@ Exit codes:
 }
 ```
 
-- `applied` is a list. Its only possible entry is `write-default-config`, which means this run wrote `config.toml`.
+- `applied` is a list of what this run changed, in order. `write-default-config` means it wrote `config.toml`. `pick-harness` means it set `harness` in `config.toml`. `sign-in` means it stored a harness credential in the Keychain.
 - `state` is `ok`, `missing` or `broken`.
 - `diagnostic` is present only when the state is not `ok`.
 - `fix` is a command for the user to run. When it is empty, ng knows no command that fixes it: show `detail` and do not guess one.
 - The checks and their fixes are whatever the command prints. Do not list them from memory.
+
+## The Keychain
+
+ng keeps one secret per harness in the login Keychain: the entry whose service is `ng` and whose account is the harness's ID, such as `claude-code`.
+`ng setup` reads it to check it and writes it after a sign-in. No other command touches it yet.
+Never read, print or change this entry yourself.
 
 ## Files
 
@@ -74,10 +95,13 @@ It holds one file.
 
 | File | What it is | Who writes it |
 | --- | --- | --- |
-| `config.toml` | ng's settings. | `ng setup` writes it once, with mode 0600, when it is missing. After that only the user edits it. |
+| `config.toml` | ng's settings. | `ng setup` writes it once, with mode 0600, when it is missing. After that the user edits it, and `ng setup` changes only the `harness` line, when the user picks a harness. |
 
 ng never overwrites a `config.toml` that exists, and never rewrites it to make it read.
-The file ng writes sets every key of the `[brain]` table to its default and no other key.
+To set `harness`, ng changes only that line, keeping the file's mode, or adds the line above the first table when there is none.
+It writes nothing when that would change any other setting, and then says which line to add by hand.
+A `config.toml` that is a link stays a link, and the file it points to is the one that changes.
+The file ng writes sets `harness` to `""` and every key of the `[brain]` table to its default, and no other key.
 ng does not check the mode of a file that exists.
 
 ## Keys of config.toml
@@ -86,13 +110,14 @@ The file is TOML and is read strictly.
 A key not in this table, a known key in another letter case, a value of the wrong type, a value that breaks a rule in the table, or text that is not TOML makes the `Config` check `broken`, and `detail` says what is wrong.
 A key written as `brain.repo` is the key `repo` inside the `[brain]` table.
 A key the file leaves out keeps its default.
-ng checks the value of a `brain` key by the rules in the table, and of `harness` only its name and type.
+ng checks the value of a `brain` key by the rules in the table.
+A `harness` value ng has no harness for makes the `Harness` check `broken`, and `detail` names the harnesses ng has.
 Do not tell the user any other value is valid or invalid.
 
 <!-- keys:start -->
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `harness` | string | Reserved for the harness ng runs agents with. ng checks its name and type and does not use its value yet, so setting it changes nothing. Top level, not inside a table. |
+| `harness` | string | The ID of the harness ng runs agents with. `claude-code` is the only one. `""` means none is picked. `ng setup` sets it when the user picks one. Top level, not inside a table. |
 | `brain.repo` | string | The address ng clones the brain from. Default `https://github.com/northgain/brain.git`. A URL, an ssh address such as `git@host:team/brain.git`, or an absolute path. It must not hold a password or token; an ssh address may name its user. |
 | `brain.dir` | string | Where the clone of the brain lives on this Mac. Default `~/.local/share/ng/brain`. An absolute path, or one that starts with `~/`. |
 | `brain.fetch_minutes` | int | Reserved for how often a command fetches the brain. Default 5. 1 or more. ng checks it and does not use it yet. |
@@ -102,7 +127,7 @@ Do not tell the user any other value is valid or invalid.
 
 What ng does not do yet:
 
-- No command writes a key. To set one, the user edits the file.
+- No command writes a key other than `harness`. To set one, the user edits the file.
 
 ## Changing a setting
 

@@ -15,6 +15,9 @@ import (
 	"github.com/northgain/cli/internal/config"
 	"github.com/northgain/cli/internal/docker"
 	"github.com/northgain/cli/internal/git"
+	"github.com/northgain/cli/internal/harness/claudecode"
+	"github.com/northgain/cli/internal/keychain"
+	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/setup"
 	"github.com/northgain/cli/internal/tmux"
 	"github.com/northgain/cli/internal/tracker/github"
@@ -33,10 +36,12 @@ func main() {
 	runner := command.Runner{}
 	files := config.New(configDir)
 	ready := setup.Setup{
-		Docker: docker.New(runner),
-		Tmux:   tmux.New(runner),
-		GitHub: github.New(runner),
-		Config: files,
+		Docker:    docker.New(runner),
+		Tmux:      tmux.New(runner),
+		GitHub:    github.New(runner),
+		Config:    files,
+		Keychain:  keychain.New(runner),
+		Harnesses: []ng.Harness{claudecode.New(runner)},
 	}
 	// Settings ng cannot read stop only the commands that need them, which report the problem.
 	brainSettings, brainSettingsErr := files.Brain(ctx, home)
@@ -47,7 +52,11 @@ func main() {
 		Problem: brainSettingsErr,
 	}
 	color := cli.WantsColor(os.Getenv("NO_COLOR"), os.Getenv("TERM"), isTerminal(os.Stdout))
-	app := cli.App{Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Setup: ready, Brain: brainCommands}
+	var terminal *os.File
+	if isTerminal(os.Stdin) && isTerminal(os.Stdout) {
+		terminal = os.Stdin
+	}
+	app := cli.App{Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Terminal: terminal, Setup: ready, Brain: brainCommands}
 	code := app.Run(ctx, os.Args[1:])
 	stop()
 	os.Exit(code)

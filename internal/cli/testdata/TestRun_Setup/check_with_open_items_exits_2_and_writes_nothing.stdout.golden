@@ -1,7 +1,8 @@
-  ✗ Docker   broken
-  ✗ tmux     missing
+  ✗ Docker    broken
+  ✗ tmux      missing
   ✓ GitHub
-  ✗ Config   missing
+  ✗ Config    missing
+  ✗ Harness   missing
 
 Docker is not running
   docker version: Cannot connect to the Docker daemon
@@ -13,4 +14,8 @@ tmux is not installed
 
 ng has no config file
   /home/dev/.config/ng/config.toml: not found
+  Fix: ng setup
+
+no harness is picked
+  /home/dev/.config/ng/config.toml: harness is not set
   Fix: ng setup

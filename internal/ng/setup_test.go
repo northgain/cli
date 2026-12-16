@@ -8,10 +8,11 @@ import (
 func TestPlanSetup(t *testing.T) {
 	working := Probe{State: ProbeWorking, Saw: "1.2.3"}
 	ready := SetupSnapshot{
-		Docker: working,
-		Tmux:   working,
-		GitHub: working,
-		Config: ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: true},
+		Docker:  working,
+		Tmux:    working,
+		GitHub:  working,
+		Config:  ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: true, Harness: "fake"},
+		Harness: HarnessFound{Name: "Fake", Offered: []string{"fake", "other"}, Credential: CredentialStored},
 	}
 	tests := []struct {
 		name        string
@@ -92,10 +93,115 @@ func TestPlanSetup(t *testing.T) {
 			change: func(s *SetupSnapshot) {
 				s.Config = ConfigFile{Path: s.Config.Path, Problem: "config.toml is a link to a file that does not exist"}
 			},
-			wantOpen: []Check{{Name: "Config", State: CheckBroken, Diagnostic: Diagnostic{
-				Severity: SeverityError, Reason: ReasonUnusable,
-				Summary: "ng cannot use its config file", Detail: "config.toml is a link to a file that does not exist",
+			wantOpen: []Check{
+				{Name: "Config", State: CheckBroken, Diagnostic: Diagnostic{
+					Severity: SeverityError, Reason: ReasonUnusable,
+					Summary: "ng cannot use its config file", Detail: "config.toml is a link to a file that does not exist",
+				}},
+				{Name: "Harness", State: CheckBroken, Diagnostic: Diagnostic{
+					Severity: SeverityError, Reason: ReasonCheckFailed,
+					Summary: "ng could not check the harness", Detail: "the config file that picks it cannot be used",
+				}},
+			},
+		},
+		{
+			name:   "no harness picked is missing and setup asks for one, then signs in",
+			change: func(s *SetupSnapshot) { s.Config.Harness, s.Harness = "", HarnessFound{Offered: []string{"fake"}} },
+			wantOpen: []Check{{Name: "Harness", State: CheckMissing, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonNotFound,
+				Summary: "no harness is picked", Detail: "/home/dev/.config/ng/config.toml: harness is not set", Fix: "ng setup",
 			}}},
+			wantActions: []SetupAction{PickHarness, SignIn},
+		},
+		{
+			name: "no config file yet means no harness picked either",
+			change: func(s *SetupSnapshot) {
+				s.Config, s.Harness = ConfigFile{Path: s.Config.Path}, HarnessFound{Offered: []string{"fake"}}
+			},
+			wantOpen: []Check{
+				{Name: "Config", State: CheckMissing, Diagnostic: Diagnostic{
+					Severity: SeverityError, Reason: ReasonNotFound,
+					Summary: "ng has no config file", Detail: "/home/dev/.config/ng/config.toml: not found", Fix: "ng setup",
+				}},
+				{Name: "Harness", State: CheckMissing, Diagnostic: Diagnostic{
+					Severity: SeverityError, Reason: ReasonNotFound,
+					Summary: "no harness is picked", Detail: "/home/dev/.config/ng/config.toml: harness is not set", Fix: "ng setup",
+				}},
+			},
+			wantActions: []SetupAction{WriteDefaultConfig, PickHarness, SignIn},
+		},
+		{
+			name: "a picked harness ng does not have is broken, with no guessed fix",
+			change: func(s *SetupSnapshot) {
+				s.Config.Harness, s.Harness = "nope", HarnessFound{Offered: []string{"fake", "other"}}
+			},
+			wantOpen: []Check{{Name: "Harness", State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonUnusable,
+				Summary: `ng has no harness named "nope"`, Detail: `/home/dev/.config/ng/config.toml: harness = "nope"; ng has fake, other`,
+			}}},
+		},
+		{
+			name:   "a picked harness with no stored credential is missing and setup signs in",
+			change: func(s *SetupSnapshot) { s.Harness.Credential = CredentialMissing },
+			wantOpen: []Check{{Name: "Harness", State: CheckMissing, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonNotAuthenticated,
+				Summary: "Fake is not signed in", Detail: "the Keychain holds no Fake sign-in", Fix: "ng setup",
+			}}},
+			wantActions: []SetupAction{SignIn},
+		},
+		{
+			name: "a malformed stored credential is broken and setup signs in again",
+			change: func(s *SetupSnapshot) {
+				s.Harness.Credential, s.Harness.Problem = CredentialMalformed, "the token does not start with tok-"
+			},
+			wantOpen: []Check{{Name: "Harness", State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonNotAuthenticated,
+				Summary: "the stored Fake sign-in is malformed", Detail: "the token does not start with tok-", Fix: "ng setup",
+			}}},
+			wantActions: []SetupAction{SignIn},
+		},
+		{
+			name: "a credential ng could not read is broken, with no guessed fix and nothing to do",
+			change: func(s *SetupSnapshot) {
+				s.Harness.Credential, s.Harness.Problem = CredentialUnknown, "keychain: read fake: User interaction is not allowed."
+			},
+			wantOpen: []Check{{Name: "Harness", State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonCheckFailed,
+				Summary: "ng could not check the Fake sign-in", Detail: "keychain: read fake: User interaction is not allowed.",
+			}}},
+		},
+		{
+			name: "a sign-in that failed says why",
+			change: func(s *SetupSnapshot) {
+				s.Harness.Credential, s.Harness.Failed = CredentialMissing, "sign in: run fake: not found on PATH"
+			},
+			wantOpen: []Check{{Name: "Harness", State: CheckMissing, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonNotAuthenticated,
+				Summary: "Fake sign-in failed", Detail: "sign in: run fake: not found on PATH", Fix: "ng setup",
+			}}},
+			wantActions: []SetupAction{SignIn},
+		},
+		{
+			name: "a sign-in that failed for a harness picked in the same run says why, not that none is picked",
+			change: func(s *SetupSnapshot) {
+				s.Config.Harness, s.Harness = "", HarnessFound{Name: "Fake", Failed: "sign in: fake exited with status 1"}
+			},
+			wantOpen: []Check{{Name: "Harness", State: CheckMissing, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonNotAuthenticated,
+				Summary: "Fake sign-in failed", Detail: "sign in: fake exited with status 1", Fix: "ng setup",
+			}}},
+			wantActions: []SetupAction{PickHarness, SignIn},
+		},
+		{
+			name: "a sign-in that failed over a malformed credential is still broken",
+			change: func(s *SetupSnapshot) {
+				s.Harness.Credential, s.Harness.Failed = CredentialMalformed, "sign in: fake exited with status 1"
+			},
+			wantOpen: []Check{{Name: "Harness", State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonNotAuthenticated,
+				Summary: "Fake sign-in failed", Detail: "sign in: fake exited with status 1", Fix: "ng setup",
+			}}},
+			wantActions: []SetupAction{SignIn},
 		},
 	}
 	for _, tt := range tests {
@@ -122,7 +228,7 @@ func TestPlanSetup_ListsEveryCheckInOrder(t *testing.T) {
 	for _, check := range plan.Checks {
 		names = append(names, check.Name)
 	}
-	if want := []string{"Docker", "tmux", "GitHub", "Config"}; !slices.Equal(names, want) {
+	if want := []string{"Docker", "tmux", "GitHub", "Config", "Harness"}; !slices.Equal(names, want) {
 		t.Errorf("checks = %v, want %v", names, want)
 	}
 }

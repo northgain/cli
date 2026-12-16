@@ -23,14 +23,26 @@ func askSecret(ctx context.Context, in *os.File, out io.Writer, label string) (n
 	if err := ctx.Err(); err != nil {
 		return ng.Secret{}, fmt.Errorf("ask for a secret: %w", err)
 	}
-	line, err := readUnseen(ctx, in, out, label)
+	line, err := readLine(ctx, in, out, label, true)
 	if err != nil {
 		return ng.Secret{}, fmt.Errorf("ask for a secret: %w", err)
 	}
 	return ng.NewSecret(line), nil
 }
 
-func readUnseen(ctx context.Context, in *os.File, out io.Writer, label string) (string, error) {
+// askLine is askSecret for an answer that is shown as it is typed.
+func askLine(ctx context.Context, in *os.File, out io.Writer, label string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("ask: %w", err)
+	}
+	line, err := readLine(ctx, in, out, label, false)
+	if err != nil {
+		return "", fmt.Errorf("ask: %w", err)
+	}
+	return line, nil
+}
+
+func readLine(ctx context.Context, in *os.File, out io.Writer, label string, hidden bool) (string, error) {
 	fd := int(in.Fd())
 	if !term.IsTerminal(fd) {
 		return "", errNotATerminal
@@ -38,7 +50,7 @@ func readUnseen(ctx context.Context, in *os.File, out io.Writer, label string) (
 	// The terminal is changed and put back here, never by the read, so a cancel cannot leave it changed.
 	before, err := term.MakeRaw(fd)
 	if err != nil {
-		return "", fmt.Errorf("stop the terminal showing what is typed: %w", err)
+		return "", fmt.Errorf("take each key from the terminal: %w", err)
 	}
 
 	type answer struct {
@@ -50,10 +62,17 @@ func readUnseen(ctx context.Context, in *os.File, out io.Writer, label string) (
 	screen := newRelay()
 	defer close(screen.done)
 	go func() {
-		line, err := term.NewTerminal(struct {
+		keys := struct {
 			io.Reader
 			io.Writer
-		}{in, screen}, "").ReadPassword(label)
+		}{in, screen}
+		var line string
+		var err error
+		if hidden {
+			line, err = term.NewTerminal(keys, "").ReadPassword(label)
+		} else {
+			line, err = term.NewTerminal(keys, label).ReadLine()
+		}
 		typed <- answer{line: line, err: err}
 	}()
 

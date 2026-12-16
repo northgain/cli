@@ -1,0 +1,21 @@
+  ✓ Docker
+  ✓ tmux
+  ✓ GitHub
+  ✓ Config
+  ✗ Harness   missing
+
+Pick the harness ng runs agents with:
+  1. Fake Harness
+  > 7
+  Type a number from 1 to 1.
+  > 1
+
+Fake Harness sign-in: your browser opens so you can sign in there.
+  If it did not open, open this link and paste the code it shows:
+  https://example.com/sign-in
+  Paste the code: 
+
+Saved the sign-in in the Keychain.
+  ✓ Harness
+
+Ready.

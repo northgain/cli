@@ -1,9 +1,11 @@
   ✓ Docker
   ✓ tmux
   ✓ GitHub
-  ✗ Config   missing
+  ✗ Config    missing
+  ✗ Harness   missing
 
 Wrote /home/dev/.config/ng/config.toml
   ✓ Config
+  ✓ Harness
 
 Ready.
