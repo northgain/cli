@@ -31,7 +31,7 @@ Updated 2026-12-15. First code is on `main`: the linter and CI, Cobra, and the b
 
 ## Next
 
-1. #11 `command.Runner` on a pseudo-terminal is built, QA passed, CI green, and is pull request #41. Merge it if it is still open.
+1. #11 `command.Runner` on a pseudo-terminal is built, QA passed, CI green, and is pull request #42. Merge it if it is still open.
    Next ticket: #12 `ng setup` picks a harness and signs in (`v1`). Read the notes from #11 in its comments first.
    Then #13, the macOS dialog for a Claude driving the sign-in (`v1`).
    #40 (`v2`) is the Linux follow-up from the review of #11.
