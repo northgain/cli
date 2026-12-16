@@ -38,9 +38,11 @@ The `syscall` package is frozen and does not wrap them.
   `term.ReadPassword` on a file descriptor was rejected for this: it changes the terminal inside the read, and a cancel that lands first leaves echo off after ng exits.
 - While the prompt waits the terminal hands every key to ng, so Ctrl-C arrives as a key and not a signal.
   The prompt returns `context.Canceled` for it, the same as for a context that ended.
+  The context itself is still live, so the command that asked must stop on that error and start nothing more.
 - A read from a terminal cannot be interrupted.
   A cancelled prompt leaves its read behind, and that read would take the next line typed.
   So ng exits after a cancelled prompt and never asks again in the same process.
+  What that read writes goes through the prompt's own goroutine, so it can write nothing once the prompt has returned.
 - The prompt reads from a file descriptor, so its tests run it on a pseudo-terminal opened with `creack/pty`.
   `architecture_test.go` lets a test import a module another package owns.
 - `ng.Secret` holds what was typed, and prints `[redacted]`.

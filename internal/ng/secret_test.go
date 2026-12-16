@@ -8,11 +8,20 @@ import (
 )
 
 func TestSecret_RevealReturnsTheValue(t *testing.T) {
-	if got := NewSecret("hunter2").Reveal(); got != "hunter2" {
-		t.Errorf("Reveal() = %q, want %q", got, "hunter2")
+	tests := []struct {
+		name   string
+		secret Secret
+		want   string
+	}{
+		{name: "a secret holds its value", secret: NewSecret("hunter2"), want: "hunter2"},
+		{name: "the zero secret is empty", secret: Secret{}, want: ""},
 	}
-	if got := (Secret{}).Reveal(); got != "" {
-		t.Errorf("zero Secret Reveal() = %q, want it empty", got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.secret.Reveal(); got != tt.want {
+				t.Errorf("Reveal() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

@@ -7,8 +7,10 @@ import (
 	"io"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/creack/pty"
 	"golang.org/x/term"
@@ -23,7 +25,6 @@ type asked struct {
 	err    error
 }
 
-// prompt is one askSecret call on a pseudo-terminal.
 // What is written to keyboard arrives as if typed, and what is read from it is what the screen shows.
 type prompt struct {
 	keyboard *os.File
@@ -32,8 +33,7 @@ type prompt struct {
 	done     <-chan asked
 }
 
-// startPrompt returns once the label is on the screen, so what the test types next is typed at the prompt.
-func startPrompt(ctx context.Context, t *testing.T) prompt {
+func openTerminal(t *testing.T) (keyboard, terminal *os.File) {
 	t.Helper()
 	keyboard, terminal, err := pty.Open()
 	if err != nil {
@@ -43,6 +43,27 @@ func startPrompt(ctx context.Context, t *testing.T) prompt {
 		_ = keyboard.Close() //nolint:errcheck // the test is over
 		_ = terminal.Close() //nolint:errcheck // the test is over
 	})
+	return keyboard, terminal
+}
+
+// within fails the test when do has not returned in time, so a prompt that hangs fails and does not stall the run.
+func within[T any](t *testing.T, what string, do func() T) T {
+	t.Helper()
+	result := make(chan T, 1)
+	go func() { result <- do() }()
+	select {
+	case got := <-result:
+		return got
+	case <-time.After(10 * time.Second):
+		t.Fatalf("timed out waiting for %s", what)
+		panic("unreachable")
+	}
+}
+
+// startPrompt returns once the label is on the screen, so what the test types next is typed at the prompt.
+func startPrompt(ctx context.Context, t *testing.T) prompt {
+	t.Helper()
+	keyboard, terminal := openTerminal(t)
 	p := prompt{keyboard: keyboard, terminal: terminal}
 	p.before = p.state(t)
 	done := make(chan asked, 1)
@@ -73,16 +94,31 @@ func (p prompt) typeKeys(t *testing.T, keys string) {
 
 func (p prompt) readUntil(t *testing.T, text string) string {
 	t.Helper()
-	var shown strings.Builder
-	buffer := make([]byte, 256)
-	for !strings.Contains(shown.String(), text) {
-		n, err := p.keyboard.Read(buffer)
-		if err != nil {
-			t.Fatalf("read the screen: %v, after %q", err, shown.String())
-		}
-		shown.Write(buffer[:n])
+	type screen struct {
+		shown string
+		err   error
 	}
-	return shown.String()
+	got := within(t, "the screen to show "+strconv.Quote(text), func() screen {
+		var shown strings.Builder
+		buffer := make([]byte, 256)
+		for !strings.Contains(shown.String(), text) {
+			n, err := p.keyboard.Read(buffer)
+			if err != nil {
+				return screen{shown: shown.String(), err: err}
+			}
+			shown.Write(buffer[:n])
+		}
+		return screen{shown: shown.String()}
+	})
+	if got.err != nil {
+		t.Fatalf("read the screen: %v, after %q", got.err, got.shown)
+	}
+	return got.shown
+}
+
+func (p prompt) answer(t *testing.T) asked {
+	t.Helper()
+	return within(t, "the prompt to return", func() asked { return <-p.done })
 }
 
 // assertPutBack fails unless the terminal is as it was before the prompt and shows what is typed again.
@@ -96,19 +132,31 @@ func (p prompt) assertPutBack(t *testing.T) (shown string) {
 }
 
 func TestAskSecret_ReturnsWhatWasTypedWithoutShowingIt(t *testing.T) {
-	p := startPrompt(t.Context(), t)
-
-	p.typeKeys(t, "hunter2\r")
-	got := <-p.done
-
-	if got.err != nil {
-		t.Fatalf("askSecret: %v", got.err)
+	tests := []struct {
+		name string
+		keys string
+	}{
+		{name: "typed and ended with Enter", keys: "hunter2\r"},
+		{name: "a mistake rubbed out", keys: "hunter3\x7f2\r"},
+		{name: "pasted with its line end by a terminal that marks pastes", keys: "\x1b[200~hunter2\r\x1b[201~"},
 	}
-	if got.secret.Reveal() != "hunter2" {
-		t.Errorf("secret = %q, want %q", got.secret.Reveal(), "hunter2")
-	}
-	if shown := p.assertPutBack(t); strings.Contains(shown, "hunter2") {
-		t.Errorf("the screen showed %q, which holds the secret", shown)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := startPrompt(t.Context(), t)
+
+			p.typeKeys(t, tt.keys)
+			got := p.answer(t)
+
+			if got.err != nil {
+				t.Fatalf("askSecret: %v", got.err)
+			}
+			if got.secret.Reveal() != "hunter2" {
+				t.Errorf("secret = %q, want %q", got.secret.Reveal(), "hunter2")
+			}
+			if shown := p.assertPutBack(t); strings.Contains(shown, "hunter") {
+				t.Errorf("the screen showed %q, which holds the secret", shown)
+			}
+		})
 	}
 }
 
@@ -132,7 +180,7 @@ func TestAskSecret_CancelledPromptPutsTheTerminalBack(t *testing.T) {
 			} else {
 				p.typeKeys(t, tt.keys)
 			}
-			got := <-p.done
+			got := p.answer(t)
 
 			if !errors.Is(got.err, context.Canceled) {
 				t.Errorf("error = %v, want context.Canceled", got.err)
@@ -146,19 +194,12 @@ func TestAskSecret_CancelledPromptPutsTheTerminalBack(t *testing.T) {
 }
 
 func TestAskSecret_ContextAlreadyEndedNeverTouchesTheTerminal(t *testing.T) {
-	keyboard, terminal, err := pty.Open()
-	if err != nil {
-		t.Fatalf("open a pseudo-terminal: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = keyboard.Close() //nolint:errcheck // the test is over
-		_ = terminal.Close() //nolint:errcheck // the test is over
-	})
+	_, terminal := openTerminal(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	var out bytes.Buffer
 
-	_, err = askSecret(ctx, terminal, &out, label)
+	_, err := askSecret(ctx, terminal, &out, label)
 
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("error = %v, want context.Canceled", err)

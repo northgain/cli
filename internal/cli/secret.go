@@ -44,24 +44,36 @@ func readUnseen(ctx context.Context, in *os.File, out io.Writer, label string) (
 	}
 	// Buffered, and never waited for after a cancel: a read from a terminal cannot be interrupted, so it ends with ng.
 	typed := make(chan answer, 1)
-	screen := term.NewTerminal(struct {
-		io.Reader
-		io.Writer
-	}{in, out}, "")
+	screen := newRelay()
+	defer close(screen.done)
 	go func() {
-		line, err := screen.ReadPassword(label)
+		line, err := term.NewTerminal(struct {
+			io.Reader
+			io.Writer
+		}{in, screen}, "").ReadPassword(label)
 		typed <- answer{line: line, err: err}
 	}()
 
 	var got answer
-	select {
-	case got = <-typed:
-		// A terminal that hands over every key reports Ctrl-C as the end of the input.
-		if errors.Is(got.err, io.EOF) {
-			got.err = context.Canceled
+	for waiting := true; waiting; {
+		select {
+		case text := <-screen.writes:
+			_, err := out.Write(text)
+			screen.written <- err
+		case got = <-typed:
+			waiting = false
+		case <-ctx.Done():
+			got = answer{err: ctx.Err()}
+			waiting = false
 		}
-	case <-ctx.Done():
-		got.err = ctx.Err()
+	}
+	switch {
+	// A paste that ends in Enter is a whole answer.
+	case errors.Is(got.err, term.ErrPasteIndicator):
+		got.err = nil
+	// A terminal that hands over every key reports Ctrl-C, and Ctrl-D on an empty line, as the end of the input.
+	case errors.Is(got.err, io.EOF):
+		got.err = context.Canceled
 	}
 	if err := term.Restore(fd, before); err != nil {
 		got.err = errors.Join(got.err, fmt.Errorf("put the terminal back: %w", err))
@@ -72,4 +84,30 @@ func readUnseen(ctx context.Context, in *os.File, out io.Writer, label string) (
 		return "", got.err
 	}
 	return got.line, nil
+}
+
+// relay hands each write to the goroutine that owns the real writer.
+// The read a cancel leaves behind can then never write to it after the prompt has returned.
+type relay struct {
+	writes  chan []byte
+	written chan error
+	done    chan struct{}
+}
+
+func newRelay() relay {
+	return relay{writes: make(chan []byte), written: make(chan error), done: make(chan struct{})}
+}
+
+func (r relay) Write(p []byte) (int, error) {
+	select {
+	case r.writes <- p:
+	case <-r.done:
+		return len(p), nil
+	}
+	select {
+	case err := <-r.written:
+		return len(p), err
+	case <-r.done:
+		return len(p), nil
+	}
 }
