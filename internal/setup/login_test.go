@@ -92,6 +92,23 @@ func TestLogin_GivingUpAtTheTokenKeepsTheOldOne(t *testing.T) {
 	}
 }
 
+func TestLogin_AnswerThatCannotBeATokenIsAskedForAgainWithWhy(t *testing.T) {
+	login, keychain, _ := loginMac()
+	ask := &fakeAsker{rejected: []error{RefusedTokenError{Why: "two lines"}}, token: "tok-new"}
+
+	_, err := login.Run(t.Context(), LoginInput{Harness: "one", Ask: ask})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ask.asked) != 2 || ask.asked[1].Problem != "two lines" {
+		t.Errorf("asked %+v, want a second ask that says why", ask.asked)
+	}
+	if keychain.stored["one.acme"] != "tok-new" {
+		t.Errorf("the Keychain holds %v, want the token given after the refusal", keychain.stored)
+	}
+}
+
 func TestLogin_StoreCutShortByACancelIsACancel(t *testing.T) {
 	login, keychain, _ := loginMac()
 	ctx, cancel := context.WithCancel(t.Context())

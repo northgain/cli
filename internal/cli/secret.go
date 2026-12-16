@@ -8,8 +8,6 @@ import (
 	"io"
 	"os"
 	"unicode/utf8"
-
-	"golang.org/x/term"
 )
 
 var errMultiLine = errors.New("the paste held more than one line")
@@ -17,11 +15,11 @@ var errMultiLine = errors.New("the paste held more than one line")
 const (
 	pasteMarkersOn  = "\x1b[?2004h"
 	pasteMarkersOff = "\x1b[?2004l"
-	escape          = 0x1b
-	ctrlC           = 0x03
-	ctrlD           = 0x04
-	ctrlH           = 0x08
-	del             = 0x7f
+	keyEscape       = 0x1b
+	keyCtrlC        = 0x03
+	keyCtrlD        = 0x04
+	keyCtrlH        = 0x08
+	keyDelete       = 0x7f
 	pasteStart      = "\x1b[200~"
 	pasteEnd        = "\x1b[201~"
 )
@@ -29,33 +27,30 @@ const (
 // readSecret reads one line from the terminal in without showing it.
 // The terminal marks a paste while it reads, so a paste of several lines is refused whole and none of it is left for the shell.
 func readSecret(ctx context.Context, in *os.File, out io.Writer, label string) (string, error) {
-	if !IsTerminal(in) {
-		return "", errNotATerminal
-	}
-	fd := int(in.Fd())
-	before, err := term.MakeRaw(fd)
-	if err != nil {
-		return "", fmt.Errorf("take each key from the terminal: %w", err)
-	}
 	var line string
-	if _, err = io.WriteString(out, label+pasteMarkersOn); err == nil {
+	asked := false
+	err := withRawTerminal(in, func() error {
+		asked = true
+		if _, err := io.WriteString(out, label+pasteMarkersOn); err != nil {
+			return err //nolint:wrapcheck // askSecret says what was being asked
+		}
+		var err error
 		line, err = readKeys(ctx, in)
+		if _, offErr := io.WriteString(out, pasteMarkersOff); offErr != nil && err == nil {
+			err = offErr
+		}
+		return err
+	})
+	if asked {
+		_, _ = io.WriteString(out, "\n") //nolint:errcheck // the cursor is left on the prompt's line, which the caller cannot act on
 	}
-	if _, offErr := io.WriteString(out, pasteMarkersOff); offErr != nil && err == nil {
-		err = offErr
-	}
-	if restoreErr := term.Restore(fd, before); restoreErr != nil {
-		err = errors.Join(err, fmt.Errorf("put the terminal back: %w", restoreErr))
-	}
-	// The cursor is still on the prompt's line. Failing to move it changes nothing the caller can act on.
-	_, _ = io.WriteString(out, "\n") //nolint:errcheck // see above
 	if err != nil {
 		return "", err
 	}
 	return line, nil
 }
 
-type keys struct {
+type keyRead struct {
 	data []byte
 	err  error
 }
@@ -63,7 +58,7 @@ type keys struct {
 // readKeys reads only when it needs more, so nothing typed after the line ends is taken from the next reader.
 func readKeys(ctx context.Context, in io.Reader) (string, error) {
 	want := make(chan struct{}, 1)
-	got := make(chan keys)
+	got := make(chan keyRead)
 	stop := make(chan struct{})
 	defer close(stop)
 	// A read from a terminal cannot be interrupted, so after a cancel this goroutine ends with ng.
@@ -77,7 +72,7 @@ func readKeys(ctx context.Context, in io.Reader) (string, error) {
 			}
 			n, err := in.Read(buffer)
 			select {
-			case got <- keys{data: bytes.Clone(buffer[:n]), err: err}:
+			case got <- keyRead{data: bytes.Clone(buffer[:n]), err: err}:
 			case <-stop:
 				return
 			}
@@ -131,7 +126,7 @@ func (l *lineReader) feed(data []byte) (bool, error) {
 			}
 			continue
 		}
-		if l.pending[0] == escape {
+		if l.pending[0] == keyEscape {
 			n, complete := escapeLength(l.pending)
 			if !complete {
 				return false, nil
@@ -149,10 +144,10 @@ func (l *lineReader) feed(data []byte) (bool, error) {
 				return l.refuse()
 			}
 			return true, nil
-		case key == ctrlC, key == ctrlD && len(l.typed) == 0:
+		case key == keyCtrlC, key == keyCtrlD && len(l.typed) == 0:
 			l.typed = nil
 			return false, context.Canceled
-		case key == del || key == ctrlH:
+		case key == keyDelete || key == keyCtrlH:
 			_, size := utf8.DecodeLastRune(l.typed)
 			l.typed = l.typed[:len(l.typed)-size]
 		case key >= ' ':
@@ -184,7 +179,15 @@ func escapeLength(data []byte) (int, bool) {
 	if len(data) < 2 {
 		return 0, false
 	}
-	if data[1] != '[' {
+	switch data[1] {
+	case 'O':
+		// An arrow or function key in a terminal's application mode is one more byte.
+		if len(data) < 3 {
+			return 0, false
+		}
+		return 3, true
+	case '[':
+	default:
 		return 1, true
 	}
 	for i := 2; i < len(data); i++ {

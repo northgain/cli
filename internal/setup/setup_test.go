@@ -140,12 +140,13 @@ func (f *fakeHarness) CheckCredential(_ string, credential ng.Secret) error {
 	return nil
 }
 
-// fakeAsker picks the harness at pick and the provider at provider, gives each token in refused and then token, and records what it was told.
+// fakeAsker picks the harness at pick and the provider at provider, returns each error in rejected, gives each token in refused and then token, and records what it was told.
 type fakeAsker struct {
 	pick      int
 	provider  int
 	token     string
 	refused   []string
+	rejected  []error
 	pickErr   error
 	tokenErr  error
 	shown     [][]ng.Check
@@ -173,6 +174,11 @@ func (f *fakeAsker) AskToken(_ context.Context, req TokenRequest) (ng.Secret, er
 	f.asked = append(f.asked, req)
 	if f.tokenErr != nil {
 		return ng.Secret{}, f.tokenErr
+	}
+	if len(f.rejected) > 0 {
+		err := f.rejected[0]
+		f.rejected = f.rejected[1:]
+		return ng.Secret{}, err
 	}
 	if len(f.refused) > 0 {
 		token := f.refused[0]

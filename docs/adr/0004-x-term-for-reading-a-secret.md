@@ -43,7 +43,8 @@ The `syscall` package is frozen and does not wrap them.
 - The secret prompt turns the terminal's paste markers on while it reads, and off after.
   A paste of one line that ends in a line end ends the answer, as Enter would.
   A paste of several lines is refused whole and asked for again, so none of it is left unread for the shell to run after ng exits.
-  A terminal that does not mark pastes is caught when keys arrive with the line end, in the same read.
+  A terminal that does not mark pastes is caught only when keys arrive with the line end, in the same read.
+  A paste such a terminal splits across reads can leave its later lines for the shell. The terminals ng is used in mark pastes.
 - A read from a terminal cannot be interrupted.
   A cancelled prompt leaves its read behind, and that read would take the next line typed.
   So ng exits after a cancelled prompt and never asks again in the same process.

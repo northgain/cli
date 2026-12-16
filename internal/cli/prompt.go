@@ -43,17 +43,43 @@ func askLine(ctx context.Context, in *os.File, out io.Writer, label string) (str
 	return line, nil
 }
 
-func readLine(ctx context.Context, in *os.File, out io.Writer, label string) (string, error) {
+// withRawTerminal hands every key to read, and puts the terminal back after, whatever read returns.
+// The terminal is changed and put back here, never by the read, so a cancel cannot leave it changed.
+func withRawTerminal(in *os.File, read func() error) error {
 	if !IsTerminal(in) {
-		return "", errNotATerminal
+		return errNotATerminal
 	}
 	fd := int(in.Fd())
-	// The terminal is changed and put back here, never by the read, so a cancel cannot leave it changed.
 	before, err := term.MakeRaw(fd)
 	if err != nil {
-		return "", fmt.Errorf("take each key from the terminal: %w", err)
+		return fmt.Errorf("take each key from the terminal: %w", err)
 	}
+	err = read()
+	if restoreErr := term.Restore(fd, before); restoreErr != nil {
+		err = errors.Join(err, fmt.Errorf("put the terminal back: %w", restoreErr))
+	}
+	return err
+}
 
+func readLine(ctx context.Context, in *os.File, out io.Writer, label string) (string, error) {
+	var line string
+	asked := false
+	err := withRawTerminal(in, func() error {
+		asked = true
+		var err error
+		line, err = readTerminalLine(ctx, in, out, label)
+		return err
+	})
+	if err != nil {
+		if asked {
+			_, _ = io.WriteString(out, "\n") //nolint:errcheck // the cursor is left on the prompt's line, which the caller cannot act on
+		}
+		return "", err
+	}
+	return line, nil
+}
+
+func readTerminalLine(ctx context.Context, in *os.File, out io.Writer, label string) (string, error) {
 	type answer struct {
 		line string
 		err  error
@@ -92,15 +118,7 @@ func readLine(ctx context.Context, in *os.File, out io.Writer, label string) (st
 	case errors.Is(got.err, io.EOF):
 		got.err = context.Canceled
 	}
-	if err := term.Restore(fd, before); err != nil {
-		got.err = errors.Join(got.err, fmt.Errorf("put the terminal back: %w", err))
-	}
-	if got.err != nil {
-		// The cursor is still on the prompt's line. This write failing changes nothing the caller can act on.
-		_, _ = io.WriteString(out, "\n") //nolint:errcheck // the error already being returned is the one that matters
-		return "", got.err
-	}
-	return got.line, nil
+	return got.line, got.err
 }
 
 // relay hands each write to the goroutine that owns the real writer.

@@ -502,8 +502,15 @@ type TokenRequest struct {
 	Problem string
 }
 
+// RefusedTokenError means the person's answer cannot be a token, so they are asked again, told Why.
+type RefusedTokenError struct {
+	Why string
+}
+
+func (e RefusedTokenError) Error() string { return e.Why }
+
 type tokenAsker interface {
-	// AskToken returns context.Canceled when the person gives up, and ctx's error when ctx ends.
+	// AskToken returns context.Canceled when the person gives up, ctx's error when ctx ends, and a RefusedTokenError for an answer that cannot be a token.
 	AskToken(ctx context.Context, req TokenRequest) (ng.Secret, error)
 }
 
@@ -516,7 +523,12 @@ func login(ctx context.Context, keychain credentialStore, ask tokenAsker, harnes
 	req := TokenRequest{Harness: harness.Name(), Provider: provider, Directions: directions}
 	for {
 		token, err := ask.AskToken(ctx, req)
-		if err != nil {
+		var refused RefusedTokenError
+		switch {
+		case errors.As(err, &refused):
+			req.Problem = refused.Why
+			continue
+		case err != nil:
 			return fmt.Errorf("log in: %w", err)
 		}
 		if err := harness.CheckCredential(provider, token); err != nil {

@@ -8,8 +8,7 @@ import (
 
 func TestLineReader(t *testing.T) {
 	tests := []struct {
-		name string
-		// reads are the bytes of each read from the terminal, in order.
+		name     string
 		reads    []string
 		wantLine string
 		wantDone bool
@@ -18,6 +17,7 @@ func TestLineReader(t *testing.T) {
 		{name: "typed and ended with Enter", reads: []string{"hunter2\r"}, wantLine: "hunter2", wantDone: true},
 		{name: "a mistake rubbed out", reads: []string{"hunter3\x7f2\r"}, wantLine: "hunter2", wantDone: true},
 		{name: "an arrow key is ignored", reads: []string{"hunter\x1b[D2\r"}, wantLine: "hunter2", wantDone: true},
+		{name: "an arrow key in application mode is ignored", reads: []string{"hunter\x1bOD2\r"}, wantLine: "hunter2", wantDone: true},
 		{name: "pasted, then Enter", reads: []string{"\x1b[200~hunter2\x1b[201~\r"}, wantLine: "hunter2", wantDone: true},
 		{name: "pasted with its line end", reads: []string{"\x1b[200~hunter2\r\x1b[201~"}, wantLine: "hunter2", wantDone: true},
 		{name: "a paste whose markers are split across reads", reads: []string{"\x1b[20", "0~hunter", "2\x1b[2", "01~\r"}, wantLine: "hunter2", wantDone: true},

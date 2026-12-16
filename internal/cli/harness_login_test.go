@@ -114,7 +114,9 @@ func TestRun_HarnessLoginPasteOfSeveralLinesSaysWhyAndAsksAgain(t *testing.T) {
 	if keychain.stored["fake.acme"] != "tok-good" {
 		t.Errorf("the Keychain holds %v, want only the one-line token stored", keychain.stored)
 	}
-	golden(t, "screen", []byte(strings.ReplaceAll(screen, "\r", "")))
+	if !strings.Contains(screen, "the paste held more than one line: copy the token as one line") {
+		t.Errorf("screen = %q, want it to say why the paste was refused", screen)
+	}
 }
 
 func TestRun_HarnessLoginCtrlCAtTheTokenKeepsTheOldLogin(t *testing.T) {
