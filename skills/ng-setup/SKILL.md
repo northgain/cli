@@ -95,7 +95,7 @@ With no harness added it prints "No harness added yet: run ng harness add <harne
 `--json` prints `{"harnesses": [{"harness": "<id>", "supported": <bool>, "logins": [{"provider": "<id>", "state": "yes|no|malformed|unknown", "reason": "..."}]}]}`.
 `reason` says why a login is `malformed` or `unknown`, and is empty otherwise. An unsupported harness has an empty `logins`.
 It exits 0, also when a login is `unknown`.
-Once the Keychain gives no answer for 10 seconds, ng asks it nothing more in that run, and every login after it is `unknown`. `ng setup` looks up logins the same way.
+Once the Keychain gives no answer for 10 seconds, ng asks it about no more logins in that look, and every login after it is `unknown`. `ng setup` looks up logins the same way, and looks again after a login, when it asks the Keychain anew.
 With no `config.toml` it exits 1 and says to run `ng setup`. A `config.toml` ng cannot read exits 1 with the path and the reason.
 
 Exit codes:

@@ -67,8 +67,7 @@ type fakeKeychain struct {
 	deleteErr    error
 	failDelete   string
 	missOnDelete bool
-	// gets counts the calls to Get.
-	gets int
+	gets         int
 }
 
 func (f *fakeKeychain) Has(_ context.Context, account string) (bool, error) {

@@ -274,10 +274,11 @@ func findHarness(ctx context.Context, keychain KeychainReader, harness ng.Harnes
 
 // loginLookup asks the Keychain for logins until it once gives no answer, then marks the rest unknown without asking.
 // A Keychain waiting on a dialog then costs one timeout, not one for each login.
+// Each look starts a new one, so a dialog answered in the meantime is asked again.
 type loginLookup struct {
 	keychain KeychainReader
-	// silent is why the Keychain was given up on, and is empty while it answers.
-	silent string
+	// gaveUpBecause is why the Keychain was given up on, and is empty while it answers.
+	gaveUpBecause string
 }
 
 func (l *loginLookup) harness(ctx context.Context, harness ng.Harness) (ng.HarnessFound, error) {
@@ -294,8 +295,8 @@ func (l *loginLookup) harness(ctx context.Context, harness ng.Harness) (ng.Harne
 
 func (l *loginLookup) login(ctx context.Context, harness ng.Harness, provider string) (ng.LoginFound, error) {
 	found := ng.LoginFound{Provider: provider}
-	if l.silent != "" {
-		found.Credential, found.Problem = ng.CredentialUnknown, l.silent
+	if l.gaveUpBecause != "" {
+		found.Credential, found.Problem = ng.CredentialUnknown, l.gaveUpBecause
 		return found, nil
 	}
 	limited, cancel := context.WithTimeout(ctx, probeTimeout)
@@ -306,7 +307,7 @@ func (l *loginLookup) login(ctx context.Context, harness ng.Harness, provider st
 		return ng.LoginFound{}, fmt.Errorf("snapshot: %w", ctx.Err())
 	case errors.Is(err, context.DeadlineExceeded):
 		found.Credential, found.Problem = ng.CredentialUnknown, fmt.Sprintf("the Keychain gave no answer after %s", probeTimeout)
-		l.silent = found.Problem
+		l.gaveUpBecause = found.Problem
 	case err != nil:
 		found.Credential, found.Problem = ng.CredentialUnknown, err.Error()
 	case !stored:
