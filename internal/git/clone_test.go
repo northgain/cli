@@ -20,16 +20,7 @@ type remote struct {
 
 func newRemote(t *testing.T) remote {
 	t.Helper()
-	// The developer's own git config must not change what these tests see.
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	for _, name := range []string{"GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"} {
-		t.Setenv(name, "ng test")
-	}
-	for _, name := range []string{"GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"} {
-		t.Setenv(name, "ng@example.test")
-	}
+	isolateGit(t)
 	root := t.TempDir()
 	r := remote{address: filepath.Join(root, "brain.git"), work: filepath.Join(root, "work")}
 	run(t, root, "init", "--quiet", "--bare", "--initial-branch=main", r.address)
