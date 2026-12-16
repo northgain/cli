@@ -46,6 +46,7 @@ func main() {
 		Harnesses: harnesses,
 	}
 	add := setup.Add{Config: files, Keychain: keys, Harnesses: harnesses}
+	list := setup.List{Config: files, Keychain: keys, Harnesses: harnesses}
 	login := setup.Login{Config: files, Keychain: keys, Harnesses: harnesses}
 	logout := setup.Logout{Config: files, Keychain: keys, Harnesses: harnesses}
 	// Settings ng cannot read stop only the commands that need them, which report the problem.
@@ -61,7 +62,7 @@ func main() {
 	if cli.IsTerminal(os.Stdin) && cli.IsTerminal(os.Stdout) {
 		terminal = os.Stdin
 	}
-	app := cli.App{Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Terminal: terminal, Setup: ready, Add: add, Login: login, Logout: logout, Brain: brainCommands}
+	app := cli.App{Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Terminal: terminal, Setup: ready, Add: add, List: list, Login: login, Logout: logout, Brain: brainCommands}
 	code := app.Run(ctx, os.Args[1:])
 	stop()
 	os.Exit(code)

@@ -1,0 +1,25 @@
+{
+  "harnesses": [
+    {
+      "harness": "fake",
+      "supported": true,
+      "logins": [
+        {
+          "provider": "acme",
+          "state": "yes",
+          "reason": ""
+        },
+        {
+          "provider": "beta",
+          "state": "malformed",
+          "reason": "the token does not start with tok-"
+        },
+        {
+          "provider": "gamma",
+          "state": "no",
+          "reason": ""
+        }
+      ]
+    }
+  ]
+}

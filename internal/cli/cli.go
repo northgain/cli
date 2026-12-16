@@ -33,6 +33,7 @@ type App struct {
 	Terminal *os.File
 	Setup    setup.Setup
 	Add      setup.Add
+	List     setup.List
 	Login    setup.Login
 	Logout   setup.Logout
 	Brain    Brain
@@ -53,7 +54,7 @@ func (a App) Run(ctx context.Context, args []string) int {
 
 func newRootCommand(a App) *cobra.Command {
 	root := newGroupCommand("ng", "NorthGain's engineering CLI",
-		newBrainCommand(a.Brain), newHarnessCommand(a.Add, a.Login, a.Logout, a.Color, a.Terminal), newSetupCommand(a.Setup, a.Color, a.Terminal),
+		newBrainCommand(a.Brain), newHarnessCommand(a.Add, a.List, a.Login, a.Logout, a.Color, a.Terminal), newSetupCommand(a.Setup, a.Color, a.Terminal),
 		newVersionCommand(a.Version))
 	root.Long = newBanner(a.Color) + "\n" + root.Short
 	// execute prints every error once, in one format, and picks the exit code.
