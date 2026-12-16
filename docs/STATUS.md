@@ -45,9 +45,9 @@ Updated 2026-12-16. First code is on `main`: the linter and CI, Cobra, and the b
    #56 `ng harness ls` (`v2`, built early) merged as pull request #64.
    It also made `ng setup` ask a Keychain that gave no answer only once per look.
    Decided 2026-12-16: ng never runs a harness to log in. Each provider's token is pasted, checked and stored (`requirements.md`, Onboarding). #68 does it, and #59 and #13 were rewritten to match.
-   Next: #68, then #59, then #58, then #57. #57 is fully specced and also pulls out the shared command and config-writing pieces; #58's menu is a general list of choices.
+   #68 pasted logins is pull request #69, QA passed 2026-12-16. Merge it if it is still open. It also fixes a paste holding a line end at the token prompt.
+   Next: #59, then #58, then #57. #57 is fully specced and also pulls out the shared command and config-writing pieces; #58's menu is a general list of choices.
    #13, the macOS dialog for a Claude driving the login (`v1`), is still open. With no terminal, `ng setup` asks nothing and exits 2 today.
-   Known and left on Nick's call: a paste holding a line end at the token prompt stops setup instead of asking again.
    #40 (`v2`) is the Linux follow-up from the review of #11.
    #65 (`v1`) merged as pull request #67. An entry that is there never passes for no login, a picked harness is never added without a checked login, one good login makes a harness ready everywhere, and `ng harness add` uses setup's one login check.
    #66 (`v1`): why a locked Keychain once read as a missing login is still unknown. A throwaway locked keychain did not reproduce it. Any experiment needs Nick's explicit OK.
