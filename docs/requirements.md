@@ -41,7 +41,8 @@ Every line is `v1` or `v2`.
 - v1. Decided 2026-12-16: the auth part of the `Harness` interface returns a list of credentials, one per provider, built now while Claude Code returns a list of one, so a second harness does not reshape the interface, the commands or the stored data.
 - v1. Nothing outside `internal/harness/claudecode` may name Claude Code, its files or its flags. CI greps for it.
 - v1. The monorepo keeps agent instructions in `AGENTS.md`, which `CLAUDE.md` imports, so a future harness reads the same rules.
-- v2. OpenCode as the second harness, because it is multi-provider and covers OpenAI and xAI models in one implementation.
+- v1. OpenCode as the second harness, because it is multi-provider and covers OpenAI and xAI models in one implementation.
+  Promoted from v2 on Nick's call 2026-12-16: v1 supports two harnesses, Claude Code and OpenCode.
 - v1. Model is a string ng passes to the harness untouched; the harness validates it. Four layers, each overriding the last: `[models]` in `config.toml` with `default` and one per kind (worker, orchestrator, review, named); `ng start 42 --model sonnet` stored as a container label so restarts keep it; the model chosen inside the session, which ng writes only as a default so it survives a restart; `ng model 42 sonnet` to change a running agent by typing the harness's model command into its session and updating the label.
 - v1. Defaults: `opus` for worker and orchestrator, `sonnet` for review and named, aliases that follow the newest release. Pin a full id in config when stability matters.
 - v1. Effort follows the same four layers, default `high`.
@@ -98,6 +99,7 @@ So the first requirement is about how setup feels, not what it checks.
 - v1. Decided 2026-12-16: after the checklist and the open items, `ng setup` on a terminal asks "What next?" with two choices, Manage harnesses and Done, so setup still has something to offer when every check is ok.
   Manage harnesses opens the harness part of the flow. `--check` and `--json` never ask.
   Decided 2026-12-16: Manage harnesses lists each added harness with its state, then Add a harness and Back. Picking a harness offers Log in again, Log out and Back.
+  Decided 2026-12-16: Add a harness lists the harnesses not yet added, then Back, and is hidden when none are left. Adding one goes straight to its log in, which can be skipped.
 - v1. Every step explains itself in one or two sentences before it runs: why ng needs it, what it will change on this Mac, and how to undo it. Nothing happens that the user did not just read about.
 - v1. Setup is idempotent and resumable. Running it after any step, or after a failure, is always safe and picks up where it stopped. Progress is visible: step 3 of 9, what is done, what is left.
 - v1. Install is one command from the README that downloads the release, verifies the checksum, puts `ng` on the PATH, and prints the next command. The binary is codesigned and notarized so a browser download also runs.
