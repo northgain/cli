@@ -43,10 +43,10 @@ func askLine(ctx context.Context, in *os.File, out io.Writer, label string) (str
 }
 
 func readLine(ctx context.Context, in *os.File, out io.Writer, label string, hidden bool) (string, error) {
-	fd := int(in.Fd())
-	if !term.IsTerminal(fd) {
+	if !IsTerminal(in) {
 		return "", errNotATerminal
 	}
+	fd := int(in.Fd())
 	// The terminal is changed and put back here, never by the read, so a cancel cannot leave it changed.
 	before, err := term.MakeRaw(fd)
 	if err != nil {
@@ -132,4 +132,9 @@ func (r relay) Write(p []byte) (int, error) {
 	case <-r.done:
 		return len(p), nil
 	}
+}
+
+// IsTerminal reports whether f is a terminal, which a character device such as /dev/null is not.
+func IsTerminal(f *os.File) bool {
+	return term.IsTerminal(int(f.Fd()))
 }

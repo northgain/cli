@@ -161,7 +161,7 @@ type Diagnostic struct {
 | --- | --- |
 | 0 | Success |
 | 1 | Error |
-| 2 | `--check` only: it ran, and something needs doing |
+| 2 | It ran, and left work it could not do: `--check`, or a question with no terminal to ask it on |
 | 130 | Cancelled with Ctrl-C |
 
 ## Package layout
@@ -176,7 +176,7 @@ internal/cli/                4  commands
 internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
 internal/agent/              3  start.go, stop.go, remove.go, list.go
-internal/setup/              3  setup and doctor
+internal/setup/              3  setup, doctor and harness login
 internal/epic/               3  scheduling
 internal/brain/              3  sync.go
 internal/ng/                 1  Agent, Diagnostic, plans, Harness, Tracker

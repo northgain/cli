@@ -1,0 +1,93 @@
+package cli
+
+import (
+	"bytes"
+	"maps"
+	"strings"
+	"testing"
+
+	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/setup"
+)
+
+func TestRun_HarnessLogin(t *testing.T) {
+	tests := []struct {
+		name     string
+		args     []string
+		wantCode int
+	}{
+		{name: "harness with no subcommand prints its help", args: []string{"harness"}, wantCode: exitOK},
+		{name: "no terminal asks nothing and exits 2", args: []string{"harness", "login", "fake"}, wantCode: exitCheckFoundWork},
+		{name: "a harness that is not added is misuse", args: []string{"harness", "login", "other"}, wantCode: exitError},
+		{name: "a third argument is misuse", args: []string{"harness", "login", "fake", "acme", "extra"}, wantCode: exitError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			keychain := loggedIn()
+			app := App{Stdout: &stdout, Stderr: &stderr, Login: setup.Login{
+				Config:    &fakeConfig{exists: true, harnesses: []string{"fake"}},
+				Keychain:  keychain,
+				Harnesses: []ng.Harness{fakeHarness{}},
+			}}
+
+			code := app.Run(t.Context(), tt.args)
+
+			if code != tt.wantCode {
+				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
+			}
+			if want := loggedIn().stored; !maps.Equal(keychain.stored, want) {
+				t.Errorf("the Keychain holds %v, want %v", keychain.stored, want)
+			}
+			golden(t, "stdout", stdout.Bytes())
+			golden(t, "stderr", stderr.Bytes())
+		})
+	}
+}
+
+// startHarnessLogin runs ng harness login on a terminal, for a harness with the providers acme and zeta and an old login to each.
+func startHarnessLogin(t *testing.T, args ...string) (prompt, *fakeKeychain, <-chan int) {
+	t.Helper()
+	keyboard, terminal := openTerminal(t)
+	keychain := &fakeKeychain{stored: map[string]string{"fake.acme": "tok-old", "fake.zeta": "tok-old"}}
+	app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Login: setup.Login{
+		Config:    &fakeConfig{exists: true, harnesses: []string{"fake"}},
+		Keychain:  keychain,
+		Harnesses: []ng.Harness{fakeHarness{providers: []string{"acme", "zeta"}}},
+	}}
+	code := make(chan int, 1)
+	go func() { code <- app.Run(t.Context(), append([]string{"harness", "login"}, args...)) }()
+	return prompt{keyboard: keyboard, terminal: terminal}, keychain, code
+}
+
+func TestRun_HarnessLoginOnATerminalAsksForTheProviderThenReplacesItsLogin(t *testing.T) {
+	p, keychain, code := startHarnessLogin(t, "fake")
+
+	screen := p.readUntil(t, "  > ")
+	p.typeKeys(t, "2\r")
+	screen += p.readUntil(t, "Paste the code: ")
+	p.typeKeys(t, "the-code\r")
+	screen += p.readUntil(t, "Keychain.\r\n")
+
+	if got := within(t, "the login to end", func() int { return <-code }); got != exitOK {
+		t.Errorf("exit code = %d, want %d", got, exitOK)
+	}
+	if want := map[string]string{"fake.acme": "tok-old", "fake.zeta": "tok-the-code"}; !maps.Equal(keychain.stored, want) {
+		t.Errorf("the Keychain holds %v, want %v", keychain.stored, want)
+	}
+	if strings.Contains(screen, "the-code") {
+		t.Error("the screen showed the code")
+	}
+	golden(t, "screen", []byte(strings.ReplaceAll(screen, "\r", "")))
+}
+
+func TestRun_HarnessLoginCtrlCAtTheCodeKeepsTheOldLogin(t *testing.T) {
+	p, _, code := startHarnessLogin(t, "fake", "acme")
+	p.readUntil(t, "Paste the code: ")
+
+	p.typeKeys(t, "\x03")
+
+	if got := within(t, "the login to end", func() int { return <-code }); got != exitCancelled {
+		t.Errorf("exit code = %d, want %d", got, exitCancelled)
+	}
+}

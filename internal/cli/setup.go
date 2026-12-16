@@ -1,14 +1,12 @@
 package cli
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -168,72 +166,4 @@ func writeSetupJSON(out io.Writer, result setup.Result) error {
 	// A fix such as "a && b" must stay a command the user can copy.
 	encoder.SetEscapeHTML(false)
 	return encoder.Encode(view) //nolint:wrapcheck // the caller says what was being printed
-}
-
-type terminalAsker struct {
-	in    *os.File
-	out   io.Writer
-	color bool
-	shown bool
-	// url is the login link last shown, which is shown again only when it changes.
-	url string
-}
-
-func (a *terminalAsker) ShowFound(checks []ng.Check) error {
-	var text strings.Builder
-	writeChecklist(&text, checks, a.color)
-	a.shown = true
-	_, err := io.WriteString(a.out, text.String())
-	return err //nolint:wrapcheck // setup says what was being shown
-}
-
-func (a *terminalAsker) PickHarness(ctx context.Context, names []string) (int, error) {
-	return a.pick(ctx, "Pick the harness ng runs agents with:", names)
-}
-
-func (a *terminalAsker) PickProvider(ctx context.Context, harness string, providers []string) (int, error) {
-	return a.pick(ctx, "Pick the provider to log in to "+harness+" with:", providers)
-}
-
-func (a *terminalAsker) pick(ctx context.Context, question string, options []string) (int, error) {
-	var text strings.Builder
-	text.WriteString("\n" + question + "\n")
-	for i, option := range options {
-		fmt.Fprintf(&text, "  %d. %s\n", i+1, option)
-	}
-	if _, err := io.WriteString(a.out, text.String()); err != nil {
-		return 0, err //nolint:wrapcheck // setup says what was being asked
-	}
-	for {
-		line, err := askLine(ctx, a.in, a.out, "  > ")
-		if err != nil {
-			return 0, err
-		}
-		if n, err := strconv.Atoi(strings.TrimSpace(line)); err == nil && n >= 1 && n <= len(options) {
-			return n - 1, nil
-		}
-		if _, err := fmt.Fprintf(a.out, "  Type a number from 1 to %d.\n", len(options)); err != nil {
-			return 0, err //nolint:wrapcheck // setup says what was being asked
-		}
-	}
-}
-
-func (a *terminalAsker) LoggingIn(name string) error {
-	_, err := io.WriteString(a.out, "\n"+name+" login: your browser opens so you can log in there.\n")
-	return err //nolint:wrapcheck // setup says what was being shown
-}
-
-func (a *terminalAsker) AskCode(ctx context.Context, req ng.CodeRequest) (ng.Secret, error) {
-	var text strings.Builder
-	if req.Problem != "" {
-		text.WriteString("  " + req.Problem + "\n")
-	}
-	if req.URL != "" && req.URL != a.url {
-		a.url = req.URL
-		text.WriteString("  If it did not open, open this link and paste the code it shows:\n  " + req.URL + "\n")
-	}
-	if _, err := io.WriteString(a.out, text.String()); err != nil {
-		return ng.Secret{}, err //nolint:wrapcheck // the harness says what was being asked
-	}
-	return askSecret(ctx, a.in, a.out, "  Paste the code: ")
 }
