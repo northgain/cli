@@ -81,6 +81,7 @@ func execute(ctx context.Context, root *cobra.Command, args []string, stdout, st
 	var (
 		usage         usageError
 		needsTerminal needsTerminalError
+		needsYes      needsYesError
 	)
 	switch {
 	case err == nil:
@@ -89,7 +90,7 @@ func execute(ctx context.Context, root *cobra.Command, args []string, stdout, st
 		return exitCancelled
 	case errors.Is(err, errCheckFoundWork):
 		return exitCheckFoundWork
-	case errors.As(err, &needsTerminal):
+	case errors.As(err, &needsTerminal), errors.As(err, &needsYes):
 		report(stderr, "ng: "+err.Error())
 		return exitCheckFoundWork
 	case errors.As(err, &usage):
@@ -127,6 +128,15 @@ func (e needsTerminalError) Error() string {
 		message += ", or " + e.or
 	}
 	return message
+}
+
+// needsYesError exits 2 for a run that may not ask, because the caller is left with the confirmation.
+type needsYesError struct {
+	command string
+}
+
+func (e needsYesError) Error() string {
+	return e.command + " asks nothing, so it removes nothing without --yes"
 }
 
 // atMostArgs leaves a missing name to the use case, which can list the valid ones.

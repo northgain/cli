@@ -123,7 +123,7 @@ func added(ctx context.Context, settings Config, harnesses []ng.Harness, id stri
 	return nil, NameError{What: "an added harness", Name: id, Valid: valid}
 }
 
-// checkProvider allows an empty provider, which the caller fills in.
+// An empty provider passes, because the caller picks one once the names are checked.
 func checkProvider(harness ng.Harness, provider string) error {
 	if provider != "" && !slices.Contains(harness.Providers(), provider) {
 		return NameError{What: "a provider of " + harness.Name(), Name: provider, Valid: harness.Providers()}

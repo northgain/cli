@@ -37,21 +37,27 @@ func newHarnessLogoutCommand(logout setup.Logout, color bool, terminal *os.File)
 			}
 			result, err := logout.Run(cmd.Context(), in)
 			var name setup.NameError
+			command := strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
 			switch {
 			case errors.As(err, &name):
 				return usageError{command: cmd.CommandPath(), err: name}
+			case errors.Is(err, setup.ErrNoOneToAsk) && asJSON:
+				return needsYesError{command: command + " --json"}
 			case errors.Is(err, setup.ErrNoOneToAsk):
-				return needsTerminalError{command: strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" "), or: "pass --yes"}
-			case err != nil:
+				return needsTerminalError{command: command, or: "pass --yes"}
+			case err != nil && len(result.Removed) == 0:
 				return fmt.Errorf("harness logout: %w", err)
 			}
-			if asJSON {
-				err = writeLogoutJSON(cmd.OutOrStdout(), result)
-			} else {
-				err = writeLogoutText(cmd.OutOrStdout(), result, ask != nil && ask.wrote)
+			write := writeLogoutJSON
+			if !asJSON {
+				asked := ask != nil && ask.wrote
+				write = func(out io.Writer, result setup.LogoutResult) error { return writeLogoutText(out, result, asked) }
+			}
+			if printErr := write(cmd.OutOrStdout(), result); printErr != nil {
+				return fmt.Errorf("print harness logout: %w", errors.Join(printErr, err))
 			}
 			if err != nil {
-				return fmt.Errorf("print harness logout: %w", err)
+				return fmt.Errorf("harness logout: %w", err)
 			}
 			return nil
 		},
@@ -61,7 +67,6 @@ func newHarnessLogoutCommand(logout setup.Logout, color bool, terminal *os.File)
 	return cmd
 }
 
-// writeLogoutText starts after a blank line when a question is on the screen above it.
 func writeLogoutText(out io.Writer, result setup.LogoutResult, asked bool) error {
 	var text strings.Builder
 	if asked {

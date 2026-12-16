@@ -1,1 +1,1 @@
-ng: harness logout needs a terminal to ask its questions on: run it in your own terminal, or pass --yes
+ng: harness logout --json asks nothing, so it removes nothing without --yes

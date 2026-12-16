@@ -122,3 +122,21 @@ func TestRun_HarnessLogoutCtrlCAtTheQuestionRemovesNothing(t *testing.T) {
 		t.Errorf("the Keychain holds %v, want both logins", keychain.stored)
 	}
 }
+
+func TestRun_HarnessLogoutFailurePartWayPrintsWhatWasRemoved(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	keychain := &fakeKeychain{stored: map[string]string{"fake.acme": "tok-stored", "fake.zeta": "tok-stored"}, failDelete: "fake.zeta"}
+	app := App{Stdout: &stdout, Stderr: &stderr, Logout: setup.Logout{
+		Config:    &fakeConfig{exists: true, harnesses: []string{"fake"}},
+		Keychain:  keychain,
+		Harnesses: []ng.Harness{fakeHarness{providers: []string{"acme", "zeta"}}},
+	}}
+
+	code := app.Run(t.Context(), []string{"harness", "logout", "fake", "--yes"})
+
+	if code != exitError {
+		t.Errorf("exit code = %d, want %d", code, exitError)
+	}
+	golden(t, "stdout", stdout.Bytes())
+	golden(t, "stderr", stderr.Bytes())
+}

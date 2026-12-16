@@ -61,7 +61,6 @@ func (a *terminalAsker) pick(ctx context.Context, question string, options []str
 	}
 }
 
-// logoutAsker is the terminal asker with the provider question worded for a logout.
 type logoutAsker struct {
 	*terminalAsker
 }
@@ -71,7 +70,7 @@ func (a logoutAsker) PickProvider(ctx context.Context, harness string, providers
 }
 
 // ConfirmLogout takes only y or yes as a yes, so a stray Enter keeps the login.
-func (a *terminalAsker) ConfirmLogout(ctx context.Context, harness, provider string) (bool, error) {
+func (a logoutAsker) ConfirmLogout(ctx context.Context, harness, provider string) (bool, error) {
 	if err := a.paragraph(""); err != nil {
 		return false, err
 	}

@@ -65,7 +65,8 @@ It prints "Removed the", the harness's name, the provider, and "login from the K
 A login that is not stored changes nothing: it prints "The", the harness's name, the provider, and "login was already gone." and asks nothing.
 `--yes` skips the confirmation. With `--yes` and no provider named, it removes the login to every provider of the harness.
 `--json` never asks. It prints `{"harness": "<id>", "removed": [...], "already_gone": [...]}`, which list providers.
-Without `--yes`, and with no terminal or with `--json`, it asks nothing, removes nothing, says it needs a terminal or `--yes`, and exits 2.
+Without `--yes`, and with no terminal or with `--json`, it asks nothing, removes nothing, says it needs `--yes`, and exits 2.
+A Keychain failure exits 1. The logins removed before it are still printed, and a rerun reports them as already gone.
 A harness that is not added, or a provider the harness does not have, exits 1 and the error lists the valid names. Ctrl-C at a question exits 130 and removes nothing.
 Run it only when the user asks for the logout, and name the login you are about to remove first.
 

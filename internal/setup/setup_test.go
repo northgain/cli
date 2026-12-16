@@ -62,9 +62,10 @@ type fakeKeychain struct {
 	stored map[string]string
 	getErr error
 	setErr error
-	// hasErr and deleteErr are returned by Has and Delete. missOnDelete makes Delete find nothing, as when another process removed it first.
+	// hasErr is returned by Has, and deleteErr by Delete of the account failDelete. missOnDelete makes Delete find nothing, as when another process removed it first.
 	hasErr       error
 	deleteErr    error
+	failDelete   string
 	missOnDelete bool
 }
 
@@ -74,7 +75,7 @@ func (f *fakeKeychain) Has(_ context.Context, account string) (bool, error) {
 }
 
 func (f *fakeKeychain) Delete(_ context.Context, account string) (bool, error) {
-	if f.deleteErr != nil {
+	if account == f.failDelete {
 		return false, f.deleteErr
 	}
 	if f.missOnDelete {

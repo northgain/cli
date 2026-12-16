@@ -47,6 +47,8 @@ func (f *fakeConfig) AddHarness(_ context.Context, id string) error {
 
 type fakeKeychain struct {
 	stored map[string]string
+	// failDelete is an account whose Delete fails.
+	failDelete string
 }
 
 func (f *fakeKeychain) Get(_ context.Context, account string) (ng.Secret, bool, error) {
@@ -60,6 +62,9 @@ func (f *fakeKeychain) Has(_ context.Context, account string) (bool, error) {
 }
 
 func (f *fakeKeychain) Delete(_ context.Context, account string) (bool, error) {
+	if account == f.failDelete {
+		return false, errors.New("keychain: delete " + account + ": locked")
+	}
 	_, ok := f.stored[account]
 	delete(f.stored, account)
 	return ok, nil

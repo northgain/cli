@@ -94,14 +94,16 @@ func (l Logout) Run(ctx context.Context, in LogoutInput) (LogoutResult, error) {
 			return LogoutResult{}, fmt.Errorf("confirm the logout: %w", err)
 		}
 		if !yes {
-			return LogoutResult{HarnessID: harness.ID(), Harness: harness.Name(), Declined: true}, nil
+			result.Declined = true
+			return result, nil
 		}
 	}
+	// A failure part way returns what was removed before it, so the user is told.
 	for _, provider := range stored {
 		removed, err := l.Keychain.Delete(ctx, ng.LoginAccount(harness.ID(), provider))
 		switch {
 		case err != nil:
-			return LogoutResult{}, fmt.Errorf("log out: %w", err)
+			return result, fmt.Errorf("log out: %w", err)
 		case removed:
 			result.Removed = append(result.Removed, provider)
 		default:

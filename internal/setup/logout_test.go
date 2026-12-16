@@ -10,7 +10,6 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// fakeLogoutAsker picks the provider at provider, answers the confirmation with yes, and records what it was asked.
 type fakeLogoutAsker struct {
 	provider   int
 	yes        bool
@@ -117,9 +116,11 @@ func TestLogout_SayingNoRemovesNothing(t *testing.T) {
 	}
 }
 
-func TestLogout_LoginAlreadyGoneAsksNothingAndSaysSo(t *testing.T) {
-	logout, keychain, _ := logoutMac()
-	delete(keychain.stored, "one.acme")
+func TestLogout_SecondRunAsksNothingAndSaysTheLoginIsGone(t *testing.T) {
+	logout, _, _ := logoutMac()
+	if _, err := logout.Run(t.Context(), LogoutInput{Harness: "one", Ask: &fakeLogoutAsker{yes: true}}); err != nil {
+		t.Fatal(err)
+	}
 	ask := &fakeLogoutAsker{yes: true}
 
 	result, err := logout.Run(t.Context(), LogoutInput{Harness: "one", Ask: ask})
@@ -127,25 +128,8 @@ func TestLogout_LoginAlreadyGoneAsksNothingAndSaysSo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(result.Gone, []string{"acme"}) || result.Removed != nil || ask.confirmed != "" {
+	if result.Removed != nil || !slices.Equal(result.Gone, []string{"acme"}) || ask.confirmed != "" {
 		t.Errorf("result = %+v and confirmed %q, want acme already gone and nothing asked", result, ask.confirmed)
-	}
-}
-
-func TestLogout_SecondRunRemovesNothing(t *testing.T) {
-	logout, _, _ := logoutMac()
-	in := LogoutInput{Harness: "many", Yes: true}
-	if _, err := logout.Run(t.Context(), in); err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := logout.Run(t.Context(), in)
-
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.Removed != nil || !slices.Equal(result.Gone, []string{"acme", "zeta"}) {
-		t.Errorf("result = %+v, want every login already gone", result)
 	}
 }
 
@@ -237,7 +221,7 @@ func TestLogout_FailureIsAnErrorAndClaimsNothing(t *testing.T) {
 		wantCanceled bool
 	}{
 		{name: "the Keychain cannot be looked at", keychain: fakeKeychain{hasErr: errors.New("keychain: look for one.acme: locked")}},
-		{name: "the Keychain cannot delete", keychain: fakeKeychain{deleteErr: errors.New("keychain: delete one.acme: locked")}},
+		{name: "the Keychain cannot delete", keychain: fakeKeychain{deleteErr: errors.New("keychain: delete one.acme: locked"), failDelete: "one.acme"}},
 		{name: "the person gives up at the question", confirmErr: context.Canceled, wantCanceled: true},
 	}
 	for _, tt := range tests {
@@ -255,5 +239,19 @@ func TestLogout_FailureIsAnErrorAndClaimsNothing(t *testing.T) {
 				t.Errorf("result = %+v, want nothing claimed", result)
 			}
 		})
+	}
+}
+
+func TestLogout_FailurePartWayReturnsWhatWasRemovedBeforeIt(t *testing.T) {
+	logout, keychain, _ := logoutMac()
+	keychain.deleteErr, keychain.failDelete = errors.New("keychain: delete many.zeta: locked"), "many.zeta"
+
+	result, err := logout.Run(t.Context(), LogoutInput{Harness: "many", Yes: true})
+
+	if err == nil {
+		t.Error("err = nil, want the delete's error")
+	}
+	if !slices.Equal(result.Removed, []string{"acme"}) {
+		t.Errorf("removed %v, want acme, which went before the failure", result.Removed)
 	}
 }
