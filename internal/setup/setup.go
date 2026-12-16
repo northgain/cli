@@ -68,7 +68,7 @@ type Input struct {
 
 // Result is one run of setup.
 type Result struct {
-	// Found is the checklist before anything changed.
+	// Found is the checklist as first shown: after ng wrote a missing config file, before anything else changed.
 	Found []ng.Check
 	// Applied is what this run itself changed.
 	Applied []ng.SetupAction
@@ -99,16 +99,13 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 		case err != nil:
 			found.Config.Problem = fmt.Errorf("apply: %w", err).Error()
 		default:
-			if found.Config, err = s.findConfig(ctx); err != nil {
+			if err := s.lookAgain(ctx, &found); err != nil {
 				return Result{}, err
 			}
-			if found.Harnesses, err = s.findHarnesses(ctx, found.Config); err != nil {
-				return Result{}, err
+			if written {
+				found.WroteConfig = true
+				result.Applied = append(result.Applied, ng.WriteDefaultConfig)
 			}
-			found.Config.Written = written
-		}
-		if written {
-			result.Applied = append(result.Applied, ng.WriteDefaultConfig)
 		}
 		plan = ng.PlanSetup(found)
 		result.Found, result.Left, result.Config = plan.Checks, plan.Checks, found.Config
@@ -118,7 +115,7 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 			return Result{}, fmt.Errorf("show the checklist: %w", err)
 		}
 	}
-	// A config file ng could not write is reported as it is, not looked at again.
+	// Nothing is left to do, or the config file could not be written and a second look would hide why.
 	if len(plan.Actions) == 0 {
 		return result, nil
 	}
@@ -129,6 +126,8 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 	)
 	for _, action := range plan.Actions {
 		switch action {
+		case ng.WriteDefaultConfig:
+			// Written before the checklist; planned again only if the file vanished since.
 		case ng.AddHarness:
 			if in.Ask == nil {
 				continue
@@ -151,12 +150,7 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 	}
 
 	// The second look is what makes the result true: it reports what is there, not what was meant.
-	written := found.Config.Written
-	if found.Config, err = s.findConfig(ctx); err != nil {
-		return Result{}, err
-	}
-	found.Config.Written = written
-	if found.Harnesses, err = s.findHarnesses(ctx, found.Config); err != nil {
+	if err := s.lookAgain(ctx, &found); err != nil {
 		return Result{}, err
 	}
 	for _, f := range failed {
@@ -183,16 +177,23 @@ func (s Setup) snapshot(ctx context.Context) (ng.SetupSnapshot, error) {
 	if found.GitHub, err = probe(ctx, s.GitHub); err != nil {
 		return ng.SetupSnapshot{}, err
 	}
-	if found.Config, err = s.findConfig(ctx); err != nil {
-		return ng.SetupSnapshot{}, err
-	}
 	for _, h := range s.Harnesses {
 		found.Offered = append(found.Offered, h.ID())
 	}
-	if found.Harnesses, err = s.findHarnesses(ctx, found.Config); err != nil {
+	if err := s.lookAgain(ctx, &found); err != nil {
 		return ng.SetupSnapshot{}, err
 	}
 	return found, nil
+}
+
+// lookAgain reads the config file and the harnesses it adds into found, the part of the snapshot setup changes.
+func (s Setup) lookAgain(ctx context.Context, found *ng.SetupSnapshot) error {
+	var err error
+	if found.Config, err = s.findConfig(ctx); err != nil {
+		return err
+	}
+	found.Harnesses, err = s.findHarnesses(ctx, found.Config)
+	return err
 }
 
 func probe(ctx context.Context, prober Prober) (ng.Probe, error) {

@@ -73,10 +73,8 @@ func writeSetupText(out io.Writer, result setup.Result, color, shown bool) error
 		writeChecklist(&text, result.Found, color)
 	}
 
-	for _, action := range result.Applied {
-		if action == ng.Login {
-			text.WriteString("\nSaved the login in the Keychain.\n")
-		}
+	if slices.Contains(result.Applied, ng.Login) {
+		text.WriteString("\nSaved the login in the Keychain.\n")
 	}
 	var fixed []ng.Check
 	for _, check := range result.Left {
@@ -127,8 +125,10 @@ func writeChecklist(text *strings.Builder, checks []ng.Check, color bool) {
 		switch {
 		case check.State != ng.CheckOK:
 			fmt.Fprintf(text, "%s%s %-*s   %s\n", indent, paint("✗", red, color), width, check.Name, check.State)
-		case check.Note != "":
-			fmt.Fprintf(text, "%s%s %-*s   %s\n", indent, paint("✓", green, color), width, check.Name, check.Note)
+		case check.Wrote != "":
+			fmt.Fprintf(text, "%s%s %-*s   wrote %s\n", indent, paint("✓", green, color), width, check.Name, check.Wrote)
+		case len(check.LoggedIn) > 0:
+			fmt.Fprintf(text, "%s%s %-*s   logged in to %s\n", indent, paint("✓", green, color), width, check.Name, strings.Join(check.LoggedIn, ", "))
 		default:
 			text.WriteString(indent + paint("✓", green, color) + " " + check.Name + "\n")
 		}
@@ -146,6 +146,7 @@ type checkJSON struct {
 	Group      string         `json:"group,omitempty"`
 	State      ng.CheckState  `json:"state"`
 	LoggedIn   []string       `json:"logged_in,omitempty"`
+	Wrote      string         `json:"wrote,omitempty"`
 	Diagnostic *ng.Diagnostic `json:"diagnostic,omitempty"`
 }
 
@@ -156,7 +157,7 @@ func writeSetupJSON(out io.Writer, result setup.Result) error {
 		Checks:  make([]checkJSON, 0, len(result.Left)),
 	}
 	for _, check := range result.Left {
-		item := checkJSON{Name: check.Name, Group: check.Group, State: check.State, LoggedIn: check.LoggedIn}
+		item := checkJSON{Name: check.Name, Group: check.Group, State: check.State, LoggedIn: check.LoggedIn, Wrote: check.Wrote}
 		if check.State != ng.CheckOK {
 			item.Diagnostic = &check.Diagnostic
 		}

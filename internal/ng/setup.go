@@ -34,8 +34,6 @@ type ConfigFile struct {
 	Harnesses []string
 	// Problem says why the file can be neither read nor written, and is empty when it can.
 	Problem string
-	// Written means this run wrote the file.
-	Written bool
 }
 
 // CredentialState is where a stored login stands.
@@ -77,6 +75,8 @@ type SetupSnapshot struct {
 	Tmux   Probe
 	GitHub Probe
 	Config ConfigFile
+	// WroteConfig means this run wrote the config file.
+	WroteConfig bool
 	// Offered is the ID of every harness ng has.
 	Offered []string
 	// Harnesses holds one entry for each harness the config file adds, and one for a harness whose login failed as it was added.
@@ -104,8 +104,8 @@ type Check struct {
 	State CheckState
 	// LoggedIn is each provider a harness check has a stored login to.
 	LoggedIn []string
-	// Note says more about a check that is ok, such as what this run did to make it so.
-	Note       string
+	// Wrote is the file this run wrote to make the check ok.
+	Wrote      string
 	Diagnostic Diagnostic
 }
 
@@ -159,7 +159,7 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 			brokenSummary: "gh has no working login for github.com",
 			repair:        "gh auth login --hostname github.com",
 		}),
-		checkConfig(found.Config),
+		checkConfig(found.Config, found.WroteConfig),
 	}}
 	plan.Checks = append(plan.Checks, checkHarnesses(found)...)
 	if !found.Config.Exists && found.Config.Problem == "" {
@@ -254,7 +254,7 @@ func checkProgram(found Probe, p program) Check {
 	}
 }
 
-func checkConfig(found ConfigFile) Check {
+func checkConfig(found ConfigFile, wrote bool) Check {
 	switch {
 	case found.Problem != "":
 		return Check{Name: "Config", State: CheckBroken, Diagnostic: Diagnostic{
@@ -271,8 +271,8 @@ func checkConfig(found ConfigFile) Check {
 			Detail:   found.Path + ": not found",
 			Fix:      "ng setup",
 		}}
-	case found.Written:
-		return Check{Name: "Config", State: CheckOK, Note: "wrote " + found.Path}
+	case wrote:
+		return Check{Name: "Config", State: CheckOK, Wrote: found.Path}
 	default:
 		return Check{Name: "Config", State: CheckOK}
 	}
@@ -357,7 +357,6 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 		diagnostic.Summary, diagnostic.Detail = "the stored "+found.Name+" "+malformed.Provider+" login is malformed", malformed.Problem
 	case len(check.LoggedIn) > 0:
 		check.State = CheckOK
-		check.Note = "logged in to " + strings.Join(check.LoggedIn, ", ")
 		return check
 	default:
 		check.State = CheckMissing

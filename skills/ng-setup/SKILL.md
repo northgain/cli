@@ -79,6 +79,7 @@ Exit codes:
 
 - `applied` is a list of what this run changed, in order. `write-default-config` means it wrote `config.toml`. `add-harness` means it added a harness to `harnesses` in `config.toml`. `login` means it stored a login in the Keychain, once for each login.
 - `state` is `ok`, `missing` or `broken`.
+- `wrote` is on the `Config` check only in the run that wrote `config.toml`, and holds its path.
 - `diagnostic` is present only when the state is not `ok`.
 - Each added harness is one check, named for the harness, with `"group": "Harnesses"`. Its `logged_in` lists the providers it has a stored login to, when there are any.
   With no harness added, or a config file ng cannot use, there is instead one check named `Harnesses` with no group.

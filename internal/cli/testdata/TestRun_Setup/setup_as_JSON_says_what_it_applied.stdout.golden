@@ -18,7 +18,8 @@
     },
     {
       "name": "Config",
-      "state": "ok"
+      "state": "ok",
+      "wrote": "/home/dev/.config/ng/config.toml"
     },
     {
       "name": "Fake Harness",

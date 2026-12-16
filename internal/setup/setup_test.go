@@ -205,12 +205,23 @@ func TestSetup_WritesTheDefaultConfigWhenNoneExists(t *testing.T) {
 	if want := []ng.SetupAction{ng.WriteDefaultConfig}; !slices.Equal(result.Applied, want) {
 		t.Errorf("applied %v, want %v", result.Applied, want)
 	}
-	// The config is written before the checklist is shown, so it is found ok.
 	if want := []string{"Docker ok", "tmux ok", "GitHub ok", "Config ok", "Harnesses missing"}; !slices.Equal(states(result.Found), want) {
 		t.Errorf("found %v, want %v", states(result.Found), want)
 	}
 	// With no one to ask, the harness is left to add.
 	open(t, result, "Harnesses missing")
+}
+
+func TestSetup_ShowsTheChecklistAfterWritingTheConfig(t *testing.T) {
+	ask := &fakeAsker{code: "abc"}
+
+	if _, err := readyMac(&fakeConfig{}).Run(t.Context(), Input{Ask: ask}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if len(ask.shown) != 1 || ask.shown[0][3].State != ng.CheckOK || ask.shown[0][3].Wrote == "" {
+		t.Errorf("shown %+v, want one checklist whose Config check is ok and says it was written", ask.shown)
+	}
 }
 
 func TestSetup_SecondRunPlansNothing(t *testing.T) {
