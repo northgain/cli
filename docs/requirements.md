@@ -100,6 +100,8 @@ So the first requirement is about how setup feels, not what it checks.
   Manage harnesses opens the harness part of the flow. `--check` and `--json` never ask.
   Decided 2026-12-16: Manage harnesses lists each added harness with its state, then Add a harness and Back. Picking a harness offers Log in again, Log out and Back.
   Decided 2026-12-16: Add a harness lists the harnesses not yet added, then Back, and is hidden when none are left. Adding one goes straight to its log in, which can be skipped.
+  Decided 2026-12-16: the same actions are `ng harness` subcommands. `ng harness login <harness> [provider]` asks for the provider when the harness has more than one, and replaces a stored credential only after the new one is in hand.
+  Leaning 2026-12-16, not decided: an agent start asks which harness, with the last one used as the default. Settled when the TUI is grilled.
 - v1. Every step explains itself in one or two sentences before it runs: why ng needs it, what it will change on this Mac, and how to undo it. Nothing happens that the user did not just read about.
 - v1. Setup is idempotent and resumable. Running it after any step, or after a failure, is always safe and picks up where it stopped. Progress is visible: step 3 of 9, what is done, what is left.
 - v1. Install is one command from the README that downloads the release, verifies the checksum, puts `ng` on the PATH, and prints the next command. The binary is codesigned and notarized so a browser download also runs.
