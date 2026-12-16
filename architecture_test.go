@@ -38,6 +38,7 @@ func layers() []layer {
 		{dir: "internal/agent", internal: []string{"internal/ng"}},
 		{dir: "internal/setup", internal: []string{"internal/ng"}},
 		{dir: "internal/epic", internal: []string{"internal/ng"}},
+		{dir: "internal/brainindex", internal: adapter},
 		{dir: "internal/docker", internal: adapter},
 		{dir: "internal/tracker/github", internal: adapter},
 		{dir: "internal/harness/claudecode", internal: adapter},
@@ -56,6 +57,7 @@ func moduleOwners() map[string]string {
 		"github.com/BurntSushi/toml": "internal/config",
 		"github.com/creack/pty":      "internal/command",
 		"golang.org/x/term":          "internal/cli",
+		"modernc.org/sqlite":         "internal/brainindex",
 	}
 }
 
