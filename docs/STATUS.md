@@ -43,6 +43,22 @@ Updated 2026-12-15. First code is on `main`: the linter and CI, Cobra, and the b
 4. Shape the epic #3 into ordered feature sub-issues on this repo. The shape-epic skill writes to Linear, so shape in a plain session and create issues with `gh`.
 5. Walking skeleton first: `ng setup` to a booted throwaway agent, nothing else.
 
+## Open issues
+
+Known problems with no ticket yet. Each one says when it has to be dealt with.
+
+- **`ng` obeys an inherited `GIT_DIR`.**
+  Git sets `GIT_DIR` while a hook runs, and it overrides the `-C <dir>` that `internal/git` passes.
+  So `ng brain sync` run from a git hook, or from a shell that exports `GIT_DIR`, acts on that other repo instead of the brain clone.
+  The likely result is a wrong "not a clone" error; the worst is a fetch and fast-forward in the wrong repo.
+  The fix is for `command.Runner` to let a caller clear or set a child's environment, and for `internal/git` to clear the variables `git rev-parse --local-env-vars` lists.
+  The same change lets `internal/git` set `GIT_TERMINAL_PROMPT=0`, so git never stops to ask for a password.
+  Found 2026-12-15 while building #24. Left as is on Nick's call. It must be fixed before #25, which runs git in the background on every command.
+- **The pre-push hook hands git's environment to the checks.**
+  `.githooks/pre-push` runs `scripts/check.sh` with `GIT_DIR` set, so a test that runs real `git` without clearing it acts on this repo.
+  On 2026-12-15 that pushed #24's unreviewed commits and a junk commit to `main`; `main` was put back the same hour.
+  The tests in `internal/git` now clear the variables themselves. The hook should clear them too, so the next such test cannot do it again.
+
 ## How to work here
 
 - Nick wants short replies. Bullets. One decision at a time. Detail in files.
