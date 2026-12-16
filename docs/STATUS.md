@@ -44,11 +44,11 @@ Updated 2026-12-16. First code is on `main`: the linter and CI, Cobra, and the b
    #55 `ng harness add` is pull request #63, QA passed 2026-12-16. Merge it if it is still open.
    #56 `ng harness ls` (`v2`, built early) is pull request #64, QA passed 2026-12-16. Merge it if it is still open.
    It also made `ng setup` ask a Keychain that gave no answer only once per look.
-   Next: #65, then #59, then #58. Decided 2026-12-16: #65 comes first.
+   Next: #59, then #58.
    #13, the macOS dialog for a Claude driving the login (`v1`), is still open. With no terminal, `ng setup` asks nothing and exits 2 today.
    Known and left on Nick's call: a paste holding a line end at the code prompt stops setup instead of asking again. One QA run of step 9 hung after a made-up code and was never reproduced; the rerun passed.
    #40 (`v2`) is the Linux follow-up from the review of #11.
-   #65 (`v1`) is being built on branch `65-locked-keychain`: an entry that is there never passes for no login, a picked harness is never added without a checked login, and `ng harness add` uses setup's one login check.
+   #65 (`v1`) is pull request #67, QA passed 2026-12-16. Merge it if it is still open. An entry that is there never passes for no login, a picked harness is never added without a checked login, one good login makes a harness ready everywhere, and `ng harness add` uses setup's one login check.
    #66 (`v1`): why a locked Keychain once read as a missing login is still unknown. A throwaway locked keychain did not reproduce it. Any experiment needs Nick's explicit OK.
    Never lock the Keychain in a QA step: in #56's QA it locked Nick out.
 2. Grill what is left: the exact command tree, the `~/.config/ng` file layout, how `ng deploy` authenticates to the RackNerd box, what the review kind does in v1, launchd details for `ng run`.
