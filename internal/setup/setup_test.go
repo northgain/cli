@@ -633,7 +633,8 @@ func TestSetup_KeychainThatCannotBeReadIsABrokenCheckAndNoLogin(t *testing.T) {
 func TestSetup_PickedHarnessWhoseLoginCannotBeCheckedIsNotAdded(t *testing.T) {
 	config := &fakeConfig{}
 	setup := readyMac(config)
-	setup.Keychain = &fakeKeychain{getErr: errors.New("keychain: read two.acme: the Keychain may be locked")}
+	keychain := &fakeKeychain{getErr: errors.New("keychain: read two.acme: the Keychain may be locked")}
+	setup.Keychain = keychain
 	ask := &fakeAsker{pick: 1, code: "abc"}
 
 	result, err := setup.Run(t.Context(), Input{Ask: ask})
@@ -651,6 +652,9 @@ func TestSetup_PickedHarnessWhoseLoginCannotBeCheckedIsNotAdded(t *testing.T) {
 	}
 	if want := []ng.SetupAction{ng.WriteDefaultConfig}; !slices.Equal(result.Applied, want) {
 		t.Errorf("applied %v, want %v", result.Applied, want)
+	}
+	if keychain.gets != 1 {
+		t.Errorf("the Keychain was asked %d times, want once, so a waiting dialog costs one timeout", keychain.gets)
 	}
 }
 

@@ -142,7 +142,7 @@ Exit codes:
 ## The Keychain
 
 ng keeps one login per harness and model provider in the login Keychain: the entry whose service is `ng` and whose account is the harness's ID and the provider's ID joined by a dot, such as `claude-code.anthropic`.
-A harness is logged in when any of its providers has a good login. `ng setup`, `ng harness add` and `ng harness ls` all judge it this way.
+A harness is logged in when any of its providers has a good login. `ng setup`, `ng harness add` and `ng harness ls` all judge it this way, with the same 10-second limit on the Keychain. A Keychain that gives no answer within it, for example while a password dialog waits, leaves the logins it did not read `unknown`.
 `ng setup` reads these entries to check them and writes one after a login. `ng harness add` reads them with the same check as `ng setup` to say whether a harness is logged in, and writes one after a login. `ng harness login` writes one in place of what is there. `ng harness logout` removes them. No other command touches them.
 When reading a login finds no secret, ng looks again without reading the secret. If the entry is there, ng reads it once more, and if that read also finds nothing, the login is one ng could not check, never one that is missing.
 Never read, print or change these entries yourself, other than through `ng harness logout`.

@@ -353,6 +353,8 @@ type failure struct {
 	harness ng.Harness
 	why     string
 	kind    failureKind
+	// seen is what this run already read of the harness, so showing the failure does not wait on the Keychain again.
+	seen *ng.HarnessFound
 }
 
 type failureKind int
@@ -368,6 +370,9 @@ const (
 // withFailure marks the harness that failed. A harness picked in this run is not in the config, so it is looked up and appended.
 func (s Setup) withFailure(ctx context.Context, found []ng.HarnessFound, f failure) ([]ng.HarnessFound, error) {
 	i := slices.IndexFunc(found, func(one ng.HarnessFound) bool { return one.ID == f.harness.ID() })
+	if i < 0 && f.seen != nil {
+		found, i = append(found, *f.seen), len(found)
+	}
 	if i < 0 {
 		one, err := findHarness(ctx, s.Keychain, f.harness)
 		if err != nil {
@@ -426,7 +431,7 @@ func (s Setup) applyLogins(ctx context.Context, ask Asker, found []ng.HarnessFou
 	}
 	// A login that could not be checked may be stored after all, so neither a login nor the add is safe to run.
 	if unknown := ng.Unchecked(one); unknown != nil {
-		return applied, append(failed, failure{harness: picked, why: unknown.Problem, kind: notChecked}), nil
+		return applied, append(failed, failure{harness: picked, why: unknown.Problem, kind: notChecked, seen: &one}), nil
 	}
 	loggedIn, err := loginIfNeeded(picked, one)
 	if err != nil || !loggedIn {
