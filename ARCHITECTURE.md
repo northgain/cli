@@ -25,6 +25,7 @@ The exact imports each package may make:
 - `internal/ng` imports only the standard library.
 - `internal/command` imports the standard library and `github.com/creack/pty`, which opens the pseudo-terminal a process is started on; `docs/adr/0003-creack-pty-for-pseudo-terminals.md` says why.
 - An adapter imports `internal/ng` and `internal/command`, never another adapter.
+  `internal/config` alone imports `github.com/BurntSushi/toml`, which reads the settings file; `docs/adr/0005-burntsushi-toml-for-settings.md` says why.
 - A use-case package imports `internal/ng`, never an adapter and never another use-case package. It reaches both through the interfaces it declares.
 - `internal/cli`, `internal/hub` and `internal/runner` import use-case packages and `internal/ng`, never each other.
   `internal/cli` alone imports `golang.org/x/term`, which reads a secret from the terminal without showing it; `docs/adr/0004-x-term-for-reading-a-secret.md` says why.

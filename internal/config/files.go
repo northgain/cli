@@ -9,6 +9,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
+
+	"github.com/BurntSushi/toml"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -19,6 +22,11 @@ const settingsName = "config.toml"
 var defaultSettings []byte
 
 var errNoHome = errors.New("the home directory is not known, so ng has nowhere to keep its config")
+
+// settings is every key ng knows in the settings file. Any other key is refused.
+type settings struct {
+	Harness string `toml:"harness"`
+}
 
 // Files is ng's config directory.
 type Files struct {
@@ -31,6 +39,7 @@ func New(dir string) Files {
 }
 
 // Find reports where the settings file is and whether it is there.
+// A file that is not TOML, or that has a key ng does not know, is an error.
 // The path is returned also with an error, so the caller can say where it looked.
 func (f Files) Find(ctx context.Context) (ng.ConfigFile, error) {
 	if err := ctx.Err(); err != nil {
@@ -54,7 +63,26 @@ func (f Files) Find(ctx context.Context) (ng.ConfigFile, error) {
 		return found, fmt.Errorf("%s is not a file", found.Path)
 	}
 	found.Exists = true
+	if _, err := read(found.Path); err != nil {
+		return found, err
+	}
 	return found, nil
+}
+
+func read(path string) (settings, error) {
+	var read settings
+	meta, err := toml.DecodeFile(path, &read)
+	if err != nil {
+		return settings{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if unknown := meta.Undecoded(); len(unknown) > 0 {
+		names := make([]string, 0, len(unknown))
+		for _, key := range unknown {
+			names = append(names, key.String())
+		}
+		return settings{}, fmt.Errorf("%s: ng does not know the key %s", path, strings.Join(names, ", "))
+	}
+	return read, nil
 }
 
 // WriteDefault writes the settings file ng ships. It reports false, and changes nothing, when a file is already there.
