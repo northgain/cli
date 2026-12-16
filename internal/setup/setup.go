@@ -351,7 +351,8 @@ func (s Setup) pick(ctx context.Context, ask Asker) (ng.Harness, error) {
 // failure is why a harness's login, or adding it, did not finish.
 type failure struct {
 	harness ng.Harness
-	why     string
+	// why is empty for a picked harness whose login could not be checked, so its check shows that instead.
+	why string
 	// notAdded marks a harness whose login was stored but which the config file could not take.
 	notAdded bool
 }
@@ -411,6 +412,10 @@ func (s Setup) applyLogins(ctx context.Context, ask Asker, found []ng.HarnessFou
 	one, err := findHarness(ctx, s.Keychain, picked)
 	if err != nil {
 		return nil, nil, err
+	}
+	// A login ng could not check may or may not be stored, so the harness is left unadded and its check says why.
+	if slices.ContainsFunc(one.Logins, func(login ng.LoginFound) bool { return login.Credential == ng.CredentialUnknown }) {
+		return applied, append(failed, failure{harness: picked}), nil
 	}
 	loggedIn, err := loginIfNeeded(picked, one)
 	if err != nil || !loggedIn {

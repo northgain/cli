@@ -49,7 +49,7 @@ func (k Keychain) Get(ctx context.Context, account string) (ng.Secret, bool, err
 	result, err := k.run(ctx, "find-generic-password -s "+service+" -a "+account+" -w")
 	switch {
 	case notFound(err):
-		return ng.Secret{}, false, nil
+		return ng.Secret{}, false, k.confirmGone(ctx, account)
 	case err != nil:
 		return ng.Secret{}, false, failure("read", account, result, err)
 	}
@@ -78,6 +78,19 @@ func (k Keychain) Set(ctx context.Context, account string, secret ng.Secret) err
 		return fmt.Errorf("keychain: store %s: %s", account, strings.ReplaceAll(result.Complaint(exit), value, "[redacted]"))
 	case err != nil:
 		return fmt.Errorf("keychain: store %s: %w", account, err)
+	}
+	return nil
+}
+
+// confirmGone checks a "not found" from a read, so a read that could not reach the secret never passes for no login.
+// Looking without reading the secret needs no unlock, so it still sees an entry in a locked Keychain.
+func (k Keychain) confirmGone(ctx context.Context, account string) error {
+	has, err := k.Has(ctx, account)
+	switch {
+	case err != nil:
+		return fmt.Errorf("keychain: read %s: %w", account, err)
+	case has:
+		return fmt.Errorf("keychain: read %s: the entry is there but its secret could not be read; the Keychain may be locked", account)
 	}
 	return nil
 }

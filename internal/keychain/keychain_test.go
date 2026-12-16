@@ -16,14 +16,24 @@ type call struct {
 	args  []string
 }
 
+type reply struct {
+	result command.Result
+	err    error
+}
+
 type fakeRunner struct {
 	result command.Result
 	err    error
-	calls  []call
+	// look, when set, answers a find that does not read the secret.
+	look  *reply
+	calls []call
 }
 
 func (f *fakeRunner) RunWithInput(_ context.Context, input string, name string, args ...string) (command.Result, error) {
 	f.calls = append(f.calls, call{input: input, name: name, args: args})
+	if f.look != nil && strings.HasPrefix(input, "find-") && !strings.Contains(input, " -w") {
+		return f.look.result, f.look.err
+	}
 	return f.result, f.err
 }
 
@@ -51,7 +61,6 @@ func TestGet(t *testing.T) {
 		wantFound bool
 	}{
 		{name: "a stored secret is returned without its line end", runner: fakeRunner{result: command.Result{Stdout: "sk-value\n"}}, wantValue: "sk-value", wantFound: true},
-		{name: "no entry is not found and not an error", runner: fakeRunner{err: noEntry()}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -65,6 +74,43 @@ func TestGet(t *testing.T) {
 			}
 			if call := tt.runner.onlyCall(t); call.input != "find-generic-password -s ng -a some-harness.acme -w\n" {
 				t.Errorf("input = %q", call.input)
+			}
+		})
+	}
+}
+
+func TestGet_NotFoundIsConfirmedWithoutReadingTheSecret(t *testing.T) {
+	tests := []struct {
+		name    string
+		look    reply
+		wantErr string
+	}{
+		{name: "no entry either way is no login", look: reply{err: noEntry()}},
+		{name: "an entry whose secret could not be read is an error, not no login", wantErr: "keychain: read some-harness.acme: the entry is there but its secret could not be read; the Keychain may be locked"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &fakeRunner{err: noEntry(), look: &tt.look}
+
+			_, found, err := New(runner).Get(t.Context(), "some-harness.acme")
+
+			if found {
+				t.Error("found = true, want false")
+			}
+			var gotErr string
+			if err != nil {
+				gotErr = err.Error()
+			}
+			if gotErr != tt.wantErr {
+				t.Errorf("error = %q, want %q", gotErr, tt.wantErr)
+			}
+			var inputs []string
+			for _, c := range runner.calls {
+				inputs = append(inputs, c.input)
+			}
+			want := []string{"find-generic-password -s ng -a some-harness.acme -w\n", "find-generic-password -s ng -a some-harness.acme\n"}
+			if strings.Join(inputs, "|") != strings.Join(want, "|") {
+				t.Errorf("security ran %q, want %q", inputs, want)
 			}
 		})
 	}

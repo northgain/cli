@@ -624,6 +624,29 @@ func TestSetup_KeychainThatCannotBeReadIsABrokenCheckAndNoLogin(t *testing.T) {
 	}
 }
 
+func TestSetup_PickedHarnessWhoseLoginCannotBeCheckedIsNotAdded(t *testing.T) {
+	config := &fakeConfig{}
+	setup := readyMac(config)
+	setup.Keychain = &fakeKeychain{getErr: errors.New("keychain: read two.acme: the Keychain may be locked")}
+	ask := &fakeAsker{pick: 1, code: "abc"}
+
+	result, err := setup.Run(t.Context(), Input{Ask: ask})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	left := open(t, result, "Harness two broken")
+	if got := left[0].Diagnostic; got.Reason != ng.ReasonCheckFailed {
+		t.Errorf("reason = %s, want %s", got.Reason, ng.ReasonCheckFailed)
+	}
+	if len(config.harnesses) != 0 || len(ask.loggingIn) != 0 {
+		t.Errorf("config adds %v and logged in to %v, want neither while the login cannot be checked", config.harnesses, ask.loggingIn)
+	}
+	if want := []ng.SetupAction{ng.WriteDefaultConfig}; !slices.Equal(result.Applied, want) {
+		t.Errorf("applied %v, want %v", result.Applied, want)
+	}
+}
+
 func TestSetup_AsksWhichProviderWhenAHarnessHasSeveral(t *testing.T) {
 	setup := readyMac(&fakeConfig{exists: true})
 	keychain := &fakeKeychain{}
