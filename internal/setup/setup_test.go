@@ -67,6 +67,8 @@ type fakeKeychain struct {
 	deleteErr    error
 	failDelete   string
 	missOnDelete bool
+	// gets counts the calls to Get.
+	gets int
 }
 
 func (f *fakeKeychain) Has(_ context.Context, account string) (bool, error) {
@@ -87,6 +89,7 @@ func (f *fakeKeychain) Delete(_ context.Context, account string) (bool, error) {
 }
 
 func (f *fakeKeychain) Get(_ context.Context, account string) (ng.Secret, bool, error) {
+	f.gets++
 	value, ok := f.stored[account]
 	return ng.NewSecret(value), ok, f.getErr
 }

@@ -246,6 +246,7 @@ func findHarnesses(ctx context.Context, keychain KeychainReader, harnesses []ng.
 	if config.Problem != "" {
 		return nil, nil
 	}
+	look := &loginLookup{keychain: keychain}
 	found := make([]ng.HarnessFound, 0, len(config.Harnesses))
 	// A harness the user listed twice is still one harness, with one login.
 	for _, id := range config.Harnesses {
@@ -257,7 +258,7 @@ func findHarnesses(ctx context.Context, keychain KeychainReader, harnesses []ng.
 			found = append(found, ng.HarnessFound{ID: id})
 			continue
 		}
-		one, err := findHarness(ctx, keychain, harness)
+		one, err := look.harness(ctx, harness)
 		if err != nil {
 			return nil, err
 		}
@@ -267,9 +268,22 @@ func findHarnesses(ctx context.Context, keychain KeychainReader, harnesses []ng.
 }
 
 func findHarness(ctx context.Context, keychain KeychainReader, harness ng.Harness) (ng.HarnessFound, error) {
+	look := &loginLookup{keychain: keychain}
+	return look.harness(ctx, harness)
+}
+
+// loginLookup asks the Keychain for logins until it once gives no answer, then marks the rest unknown without asking.
+// A Keychain waiting on a dialog then costs one timeout, not one for each login.
+type loginLookup struct {
+	keychain KeychainReader
+	// silent is why the Keychain was given up on, and is empty while it answers.
+	silent string
+}
+
+func (l *loginLookup) harness(ctx context.Context, harness ng.Harness) (ng.HarnessFound, error) {
 	found := ng.HarnessFound{ID: harness.ID(), Name: harness.Name()}
 	for _, provider := range harness.Providers() {
-		login, err := findLogin(ctx, keychain, harness, provider)
+		login, err := l.login(ctx, harness, provider)
 		if err != nil {
 			return ng.HarnessFound{}, err
 		}
@@ -278,16 +292,21 @@ func findHarness(ctx context.Context, keychain KeychainReader, harness ng.Harnes
 	return found, nil
 }
 
-func findLogin(ctx context.Context, keychain KeychainReader, harness ng.Harness, provider string) (ng.LoginFound, error) {
+func (l *loginLookup) login(ctx context.Context, harness ng.Harness, provider string) (ng.LoginFound, error) {
 	found := ng.LoginFound{Provider: provider}
+	if l.silent != "" {
+		found.Credential, found.Problem = ng.CredentialUnknown, l.silent
+		return found, nil
+	}
 	limited, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	credential, stored, err := keychain.Get(limited, ng.LoginAccount(harness.ID(), provider))
+	credential, stored, err := l.keychain.Get(limited, ng.LoginAccount(harness.ID(), provider))
 	switch {
 	case ctx.Err() != nil:
 		return ng.LoginFound{}, fmt.Errorf("snapshot: %w", ctx.Err())
 	case errors.Is(err, context.DeadlineExceeded):
 		found.Credential, found.Problem = ng.CredentialUnknown, fmt.Sprintf("the Keychain gave no answer after %s", probeTimeout)
+		l.silent = found.Problem
 	case err != nil:
 		found.Credential, found.Problem = ng.CredentialUnknown, err.Error()
 	case !stored:

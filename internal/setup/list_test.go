@@ -1,7 +1,9 @@
 package setup
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -62,5 +64,31 @@ func TestList_NoConfigFileSaysToRunSetup(t *testing.T) {
 
 	if want := "/home/dev/.config/ng/config.toml does not exist: run ng setup"; err == nil || err.Error() != want {
 		t.Errorf("error = %v, want %q", err, want)
+	}
+}
+
+func TestList_AKeychainThatTimesOutIsAskedOnce(t *testing.T) {
+	keychain := &fakeKeychain{getErr: fmt.Errorf("keychain: %w", context.DeadlineExceeded)}
+	list := List{
+		Config:    &fakeConfig{exists: true, harnesses: []string{"many", "one"}},
+		Keychain:  keychain,
+		Harnesses: []ng.Harness{&fakeHarness{id: "one"}, &fakeHarness{id: "many", providers: []string{"acme", "beta"}}},
+	}
+
+	result, err := list.Run(t.Context(), ListInput{})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if keychain.gets != 1 {
+		t.Errorf("the Keychain was asked %d times, want 1", keychain.gets)
+	}
+	unknown := ng.LoginFound{Provider: "acme", Credential: ng.CredentialUnknown, Problem: "the Keychain gave no answer after 10s"}
+	want := []ng.HarnessFound{
+		{ID: "many", Name: "Harness many", Logins: []ng.LoginFound{unknown, {Provider: "beta", Credential: ng.CredentialUnknown, Problem: unknown.Problem}}},
+		{ID: "one", Name: "Harness one", Logins: []ng.LoginFound{unknown}},
+	}
+	if !reflect.DeepEqual(result.Harnesses, want) {
+		t.Errorf("harnesses = %+v, want %+v", result.Harnesses, want)
 	}
 }
