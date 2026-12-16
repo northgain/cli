@@ -1,0 +1,17 @@
+{
+  "synced": false,
+  "repo": "https://example.test/northgain/brain.git",
+  "dir": "/home/dev/.local/share/ng/brain",
+  "cloned": false,
+  "before": "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "after": "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "diagnostics": [
+    {
+      "severity": "error",
+      "reason": "Unusable",
+      "summary": "/home/dev/.local/share/ng/brain has local changes and cannot be fast-forwarded",
+      "detail": "fatal: Not possible to fast-forward, aborting.",
+      "fix": "git -C /home/dev/.local/share/ng/brain pull --rebase --autostash"
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+/home/dev/.local/share/ng/brain has local changes and cannot be fast-forwarded
+  fatal: Not possible to fast-forward, aborting.
+  Fix: git -C /home/dev/.local/share/ng/brain pull --rebase --autostash

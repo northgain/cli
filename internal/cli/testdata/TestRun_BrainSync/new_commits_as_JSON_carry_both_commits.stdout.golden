@@ -1,0 +1,9 @@
+{
+  "synced": true,
+  "repo": "https://example.test/northgain/brain.git",
+  "dir": "/home/dev/.local/share/ng/brain",
+  "cloned": false,
+  "before": "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "after": "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "diagnostics": []
+}

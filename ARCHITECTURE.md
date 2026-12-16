@@ -178,6 +178,7 @@ internal/runner/             4  the ng run loop
 internal/agent/              3  start.go, stop.go, remove.go, list.go
 internal/setup/              3  setup and doctor
 internal/epic/               3  scheduling
+internal/brain/              3  sync.go
 internal/ng/                 1  Agent, Diagnostic, plans, Harness, Tracker
 internal/brainindex/         2  the brain's local full-text index
 internal/docker/             2
@@ -187,6 +188,7 @@ internal/keychain/           2
 internal/config/             2  the files under ~/.config/ng
 internal/store/              2
 internal/tmux/               2
+internal/git/                2
 internal/command/            0  Runner
 ```
 

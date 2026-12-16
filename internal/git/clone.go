@@ -1,0 +1,197 @@
+// Package git drives the git command line.
+package git
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/northgain/cli/internal/command"
+)
+
+const mergeVerb = "merge --ff-only"
+
+type runner interface {
+	Run(ctx context.Context, name string, args ...string) (command.Result, error)
+}
+
+// CLI is the git program on this Mac.
+type CLI struct {
+	runner runner
+}
+
+// New returns a CLI that starts git through r.
+func New(r runner) CLI {
+	return CLI{runner: r}
+}
+
+// Origin reports whether anything is at dir, and the address the clone there came from.
+// The address is empty when what is there is not the top of a clone with an origin.
+func (c CLI) Origin(ctx context.Context, dir string) (origin string, occupied bool, err error) {
+	entries, err := os.ReadDir(dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", false, nil
+	case err != nil:
+		if info, statErr := os.Stat(dir); statErr == nil && !info.IsDir() {
+			return "", true, nil
+		}
+		return "", false, fmt.Errorf("look in %s: %w", dir, err)
+	case len(entries) == 0:
+		return "", false, nil
+	}
+
+	// Inside another repo git answers for that repo; only the top of a clone has its .git right here.
+	var exit *command.ExitError
+	result, err := c.runner.Run(ctx, "git", "-C", dir, "rev-parse", "--git-dir")
+	switch {
+	case errors.As(err, &exit):
+		return "", true, nil
+	case err != nil:
+		return "", false, fmt.Errorf("git rev-parse: %w", err)
+	case strings.TrimSpace(result.Stdout) != ".git":
+		return "", true, nil
+	}
+
+	result, err = c.runner.Run(ctx, "git", "-C", dir, "config", "--local", "--get", "remote.origin.url")
+	switch {
+	case errors.As(err, &exit) && exit.Code == 1:
+		return "", true, nil
+	case err != nil:
+		return "", false, failure("config", result, err)
+	}
+	return strings.TrimSpace(result.Stdout), true, nil
+}
+
+// Clone copies repo into dir, which must hold nothing. The clone is the user's alone to read.
+func (c CLI) Clone(ctx context.Context, repo, dir string) (err error) {
+	// A link to an empty directory is cloned into where it points, and the link stays.
+	if target, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = target
+	}
+	parent := filepath.Dir(dir)
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return fmt.Errorf("make room for the clone: %w", err)
+	}
+	// A clone that is cut short must not be left where the next run would take it for a whole one.
+	unfinished, err := os.MkdirTemp(parent, "."+filepath.Base(dir)+".clone-*")
+	if err != nil {
+		return fmt.Errorf("make room for the clone: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = os.RemoveAll(unfinished) //nolint:errcheck // the clone's own failure is the one worth reporting
+		}
+	}()
+	if result, err := c.runner.Run(ctx, "git", "clone", "--quiet", "--", repo, unfinished); err != nil {
+		return failure("clone", result, err)
+	}
+	// Rename refuses a directory that is there, and removing it fails unless it is empty.
+	if err := os.Remove(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("put the clone in place: %w", err)
+	}
+	if err := os.Rename(unfinished, dir); err != nil {
+		return fmt.Errorf("put the clone in place: %w", err)
+	}
+	return nil
+}
+
+// Fetch downloads what origin has and leaves the checkout alone.
+func (c CLI) Fetch(ctx context.Context, dir string) error {
+	result, err := c.runner.Run(ctx, "git", "-C", dir, "fetch", "--quiet", "origin")
+	if err != nil {
+		return failure("fetch", result, err)
+	}
+	return nil
+}
+
+// FastForward moves the checkout to what was fetched, and changes nothing when it cannot.
+// Refusal is git's reason when local commits or edits are in the way; any other failure is the error.
+func (c CLI) FastForward(ctx context.Context, dir string) (refusal string, err error) {
+	// Without the advice, the first line git writes is a hint and not the reason.
+	merged, err := c.runner.Run(ctx, "git", "-C", dir, "-c", "advice.diverging=false", "merge", "--quiet", "--ff-only", "@{upstream}")
+	var exit *command.ExitError
+	switch {
+	case err == nil:
+		return "", nil
+	case !errors.As(err, &exit):
+		return "", failure(mergeVerb, merged, err)
+	}
+	// The files git names come after its first line, so the reason is all of what it wrote.
+	reason := strings.Join(strings.Fields(merged.Stderr), " ")
+	if reason == "" {
+		reason = exit.Error()
+	}
+	inTheWay, err := c.localWorkInTheWay(ctx, dir)
+	switch {
+	case err != nil:
+		return "", err
+	case inTheWay:
+		return reason, nil
+	}
+	return "", fmt.Errorf("git %s: %s", mergeVerb, reason)
+}
+
+// localWorkInTheWay reports whether the clone has a commit upstream lacks, or an edit to a file upstream changed.
+func (c CLI) localWorkInTheWay(ctx context.Context, dir string) (bool, error) {
+	result, err := c.runner.Run(ctx, "git", "-C", dir, "merge-base", "--is-ancestor", "HEAD", "@{upstream}")
+	var exit *command.ExitError
+	switch {
+	case errors.As(err, &exit) && exit.Code == 1:
+		return true, nil
+	case err != nil:
+		return false, failure("merge-base", result, err)
+	}
+	edited, err := c.changedFiles(ctx, dir, "HEAD")
+	if err != nil {
+		return false, err
+	}
+	// An edit that was staged and then undone in the checkout shows only against the index.
+	staged, err := c.changedFiles(ctx, dir, "--cached", "HEAD")
+	if err != nil {
+		return false, err
+	}
+	incoming, err := c.changedFiles(ctx, dir, "HEAD", "@{upstream}")
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(append(edited, staged...), func(file string) bool { return slices.Contains(incoming, file) }), nil
+}
+
+func (c CLI) changedFiles(ctx context.Context, dir string, commits ...string) ([]string, error) {
+	// A rename is listed under both names, since an edit to either one is in the way.
+	args := append([]string{"-C", dir, "diff", "--name-only", "--no-renames"}, commits...)
+	result, err := c.runner.Run(ctx, "git", args...)
+	if err != nil {
+		return nil, failure("diff", result, err)
+	}
+	var files []string
+	for line := range strings.Lines(result.Stdout) {
+		if file := strings.TrimRight(line, "\r\n"); file != "" {
+			files = append(files, file)
+		}
+	}
+	return files, nil
+}
+
+// Head returns the commit the clone at dir is on.
+func (c CLI) Head(ctx context.Context, dir string) (string, error) {
+	result, err := c.runner.Run(ctx, "git", "-C", dir, "rev-parse", "--verify", "HEAD")
+	if err != nil {
+		return "", failure("rev-parse HEAD", result, err)
+	}
+	return strings.TrimSpace(result.Stdout), nil
+}
+
+func failure(verb string, result command.Result, err error) error {
+	var exit *command.ExitError
+	if errors.As(err, &exit) {
+		return fmt.Errorf("git %s: %s", verb, result.Complaint(exit))
+	}
+	return fmt.Errorf("git %s: %w", verb, err)
+}

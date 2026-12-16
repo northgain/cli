@@ -102,6 +102,9 @@ func TestFind_ReadsTheFileStrictly(t *testing.T) {
 		{name: "every key ng does not know is named", content: "one = 1\ntwo = 2\n", wantErr: "one, two"},
 		{name: "a known key in another letter case is refused", content: "Harness = \"some-harness\"\n", wantErr: "ng does not know the key Harness"},
 		{name: "a known key of the wrong type is refused", content: "harness = 3\n", wantErr: "harness"},
+		{name: "a key of a table ng knows is accepted", content: "[brain]\nfetch_minutes = 10\n"},
+		{name: "a key ng does not know inside a table it knows is refused", content: "[brain]\nfetch = 10\n", wantErr: "ng does not know the key brain.fetch"},
+		{name: "a value that breaks a rule is refused with its key", content: "[brain]\nfade_min_days = 900\n", wantErr: "fade_min_days (900) must not be greater than fade_max_days (730)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
