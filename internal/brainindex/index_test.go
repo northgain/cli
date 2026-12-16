@@ -17,8 +17,12 @@ func TestOpen_CreatesAnEmptyIndex(t *testing.T) {
 
 	index := open(t, path)
 
-	if _, err := os.Stat(path); err != nil {
-		t.Errorf("the index file: %v", err)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("the index file: %v", err)
+	}
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Errorf("the index file has mode %o, want 600", mode)
 	}
 	commit, err := index.Commit(t.Context())
 	if err != nil {

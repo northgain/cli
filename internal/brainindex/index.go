@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -55,6 +56,9 @@ func Open(ctx context.Context, path string) (*Index, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open brain index %s: %w", path, err)
 	}
+	if err := createPrivate(absolute); err != nil {
+		return nil, fmt.Errorf("open brain index %s: %w", path, err)
+	}
 	db, err := sql.Open(driver, dsn(absolute))
 	if err != nil {
 		return nil, fmt.Errorf("open brain index %s: %w", path, err)
@@ -63,6 +67,18 @@ func Open(ctx context.Context, path string) (*Index, error) {
 		return nil, fmt.Errorf("open brain index %s: %w", path, errors.Join(err, db.Close()))
 	}
 	return &Index{db: db}, nil
+}
+
+// createPrivate makes the file before SQLite would, because SQLite makes it readable by every user and cards are private.
+func createPrivate(path string) error {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return fmt.Errorf("create the file: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("create the file: %w", err)
+	}
+	return nil
 }
 
 func dsn(absolute string) string {
