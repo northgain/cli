@@ -9,6 +9,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
+
+	"github.com/BurntSushi/toml"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -19,6 +23,11 @@ const settingsName = "config.toml"
 var defaultSettings []byte
 
 var errNoHome = errors.New("the home directory is not known, so ng has nowhere to keep its config")
+
+// settings is every key ng knows in the settings file.
+type settings struct {
+	Harness string `toml:"harness"`
+}
 
 // Files is ng's config directory.
 type Files struct {
@@ -31,6 +40,7 @@ func New(dir string) Files {
 }
 
 // Find reports where the settings file is and whether it is there.
+// A file that is not TOML, or that has a key ng does not know, is an error.
 // The path is returned also with an error, so the caller can say where it looked.
 func (f Files) Find(ctx context.Context) (ng.ConfigFile, error) {
 	if err := ctx.Err(); err != nil {
@@ -54,7 +64,39 @@ func (f Files) Find(ctx context.Context) (ng.ConfigFile, error) {
 		return found, fmt.Errorf("%s is not a file", found.Path)
 	}
 	found.Exists = true
+	if err := check(found.Path); err != nil {
+		return found, err
+	}
 	return found, nil
+}
+
+func check(path string) error {
+	var typed settings
+	meta, err := toml.DecodeFile(path, &typed)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	// The module matches a key to a field whatever its case, so the keys are compared here, exactly.
+	known := keys()
+	var unknown []string
+	for _, key := range meta.Keys() {
+		if _, ok := known[key.String()]; !ok {
+			unknown = append(unknown, key.String())
+		}
+	}
+	if len(unknown) > 0 {
+		return fmt.Errorf("%s: ng does not know the key %s", path, strings.Join(unknown, ", "))
+	}
+	return nil
+}
+
+// keys returns the name of every key ng knows, with the type of its value.
+func keys() map[string]reflect.Kind {
+	known := map[string]reflect.Kind{}
+	for field := range reflect.TypeFor[settings]().Fields() {
+		known[field.Tag.Get("toml")] = field.Type.Kind()
+	}
+	return known
 }
 
 // WriteDefault writes the settings file ng ships. It reports false, and changes nothing, when a file is already there.

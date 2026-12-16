@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
@@ -25,7 +26,7 @@ func TestFind(t *testing.T) {
 
 	t.Run("a file is reported as there", func(t *testing.T) {
 		dir := t.TempDir()
-		writeFile(t, filepath.Join(dir, "config.toml"), "mine")
+		writeFile(t, filepath.Join(dir, "config.toml"), "# mine\n")
 
 		got, err := New(dir).Find(t.Context())
 
@@ -40,7 +41,7 @@ func TestFind(t *testing.T) {
 	t.Run("a link to a real file is reported as there", func(t *testing.T) {
 		dir := t.TempDir()
 		target := filepath.Join(t.TempDir(), "dotfiles.toml")
-		writeFile(t, target, "mine")
+		writeFile(t, target, "# mine\n")
 		if err := os.Symlink(target, filepath.Join(dir, "config.toml")); err != nil {
 			t.Fatal(err)
 		}
@@ -83,6 +84,49 @@ func TestFind(t *testing.T) {
 			t.Error("Find returned no error")
 		}
 	})
+}
+
+func TestFind_ReadsTheFileStrictly(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		// wantErr is a part of the error the user needs to find the mistake; empty means the file is accepted.
+		wantErr string
+	}{
+		{name: "an empty file is accepted", content: ""},
+		{name: "the default file is accepted", content: string(defaultSettings)},
+		{name: "the harness key is accepted", content: "# mine\nharness = \"some-harness\"\n"},
+		{name: "text that is not TOML is refused with its line", content: "# mine\nharness = \n", wantErr: "line 2"},
+		{name: "a key ng does not know is refused by name", content: "harnes = \"some-harness\"\n", wantErr: "ng does not know the key harnes"},
+		{name: "a key ng does not know inside a table is refused by its full name", content: "[models]\ndefault = \"x\"\n", wantErr: "models.default"},
+		{name: "every key ng does not know is named", content: "one = 1\ntwo = 2\n", wantErr: "one, two"},
+		{name: "a known key in another letter case is refused", content: "Harness = \"some-harness\"\n", wantErr: "ng does not know the key Harness"},
+		{name: "a known key of the wrong type is refused", content: "harness = 3\n", wantErr: "harness"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "config.toml")
+			writeFile(t, path, tt.content)
+
+			got, err := New(dir).Find(t.Context())
+
+			if got.Path != path || !got.Exists {
+				t.Errorf("found %+v, want the path %s and there", got, path)
+			}
+			switch {
+			case tt.wantErr == "" && err != nil:
+				t.Errorf("Find: %v, want the file accepted", err)
+			case tt.wantErr != "" && err == nil:
+				t.Errorf("Find accepted the file, want an error holding %q", tt.wantErr)
+			case tt.wantErr != "" && (!strings.Contains(err.Error(), tt.wantErr) || !strings.Contains(err.Error(), path)):
+				t.Errorf("error = %q, want it to hold %q and the path", err, tt.wantErr)
+			}
+			if left, readErr := os.ReadFile(path); readErr != nil || string(left) != tt.content {
+				t.Errorf("the file now holds %q (%v), want it left as it was", left, readErr)
+			}
+		})
+	}
 }
 
 func TestFiles_WithNoHomeDirectoryFailInsteadOfWritingSomewhereElse(t *testing.T) {

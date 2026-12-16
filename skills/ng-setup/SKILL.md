@@ -1,0 +1,104 @@
+---
+name: ng-setup
+description: Set up and configure ng, NorthGain's engineering CLI. Use for any question or change about ng setup, the files under ~/.config/ng, or a key in config.toml. Holds every config file and key ng knows; the key table is checked against ng's code by a test.
+---
+
+# ng setup and config
+
+This file is the whole truth about ng's setup and config.
+A test in ng's repo fails when the key table below and ng's code disagree, so that table is never out of date.
+The rest is kept true by a rule: a change to ng's setup or config updates this file in the same pull request.
+
+## Rules
+
+1. A fact about ng comes from this file or from the output of a command this file names. Nothing else.
+2. This file covers ng's setup and config only. A config file, a key, or an `ng setup` flag that this file does not list does not exist: say "ng has no such setting". Never invent one, and never carry one over from another tool. For any other ng command, run `ng --help` and read the answer.
+3. What is true on this machine is never recalled. Run `ng setup --check --json` and read the answer.
+4. ng never installs anything, and neither do you. A fix is a command you show the user to run.
+5. Never ask for a secret in chat, and never print or store one.
+6. When this file and what ng does disagree, ng is right. Stop, tell the user, and say this skill needs fixing.
+
+## Commands
+
+| Command | What it does | Changes the machine |
+| --- | --- | --- |
+| `ng setup --check` | Prints the checklist. | No |
+| `ng setup --check --json` | The same facts as JSON. Use this one. | No |
+| `ng setup` | Prints the checklist, then writes the default `config.toml` when there is none. | Only that file, and the directories above it when they are missing |
+| `ng setup --json` | The same, and `applied` lists what it changed. | The same |
+
+`ng setup` takes no arguments and has no other flags besides `--help`.
+
+Exit codes:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Ready: every check is ok. |
+| 1 | `ng setup` ran and checks are still open, or an error. |
+| 2 | `ng setup --check` ran and checks are open. |
+| 130 | Cancelled with Ctrl-C. |
+
+## Reading the JSON
+
+```json
+{
+  "ready": false,
+  "applied": [],
+  "checks": [
+    {
+      "name": "Config",
+      "state": "broken",
+      "diagnostic": {
+        "severity": "error",
+        "reason": "Unusable",
+        "summary": "ng cannot use its config file",
+        "detail": "...",
+        "fix": ""
+      }
+    }
+  ]
+}
+```
+
+- `applied` is a list. Its only possible entry is `write-default-config`, which means this run wrote `config.toml`.
+- `state` is `ok`, `missing` or `broken`.
+- `diagnostic` is present only when the state is not `ok`.
+- `fix` is a command for the user to run. When it is empty, ng knows no command that fixes it: show `detail` and do not guess one.
+- The checks and their fixes are whatever the command prints. Do not list them from memory.
+
+## Files
+
+ng keeps its config in `~/.config/ng/`.
+ng creates the directory with mode 0700 when it is missing, and does not check or change the mode of one that exists.
+It holds one file.
+
+| File | What it is | Who writes it |
+| --- | --- | --- |
+| `config.toml` | ng's settings. | `ng setup` writes it once, with mode 0600, when it is missing. After that only the user edits it. |
+
+ng never overwrites a `config.toml` that exists, and never rewrites it to make it read.
+The file ng writes holds only comments and sets no key.
+ng does not check the mode of a file that exists.
+
+## Keys of config.toml
+
+The file is TOML and is read strictly.
+A key not in this table, a known key in another letter case, a value of the wrong type, or text that is not TOML makes the `Config` check `broken`, and `detail` says what is wrong.
+
+<!-- keys:start -->
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `harness` | string | Reserved for the harness ng runs agents with. ng checks its name and type and does not use its value yet, so setting it changes nothing. Top level, not inside a table. |
+<!-- keys:end -->
+
+What ng does not do yet:
+
+- No command writes a key. To set one, the user edits the file.
+- ng does not check a key's value, only its name and type. Do not tell the user which values are valid.
+
+## Changing a setting
+
+1. Run `ng setup --check --json` and confirm `Config` is `ok` or see why it is not.
+2. Confirm the key is in the table above. If it is not, stop: ng has no such setting.
+3. Show the user the exact line to add or change in `~/.config/ng/config.toml`, and let them make the edit or approve it.
+4. Run `ng setup --check --json` again and confirm `Config` is `ok`.
