@@ -43,6 +43,30 @@ func TestOpen_CardsAreFoundByFullTextSearch(t *testing.T) {
 	}
 }
 
+func TestSetCommit_IsReadBackAfterReopening(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "index.db")
+	const commit = "4ab9cee0f1d2c3b4a5968778695a4b3c2d1e0f9a"
+	first, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if err := first.SetCommit(t.Context(), commit); err != nil {
+		t.Fatalf("SetCommit: %v", err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	got, err := open(t, path).Commit(t.Context())
+
+	if err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	if got != commit {
+		t.Errorf("commit = %q, want %q", got, commit)
+	}
+}
+
 func open(t *testing.T, path string) *Index {
 	t.Helper()
 	index, err := Open(t.Context(), path)
