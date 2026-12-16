@@ -22,13 +22,18 @@ const (
 	settle = 300 * time.Millisecond
 )
 
-var credentialPattern = regexp.MustCompile(`^sk-ant-oat[0-9]+-[A-Za-z0-9_-]+$`)
+// tokenShape is the shape of a token claude setup-token gives.
+const tokenShape = `sk-ant-oat[0-9]+-[A-Za-z0-9_-]+`
+
+var (
+	tokenPattern      = regexp.MustCompile(tokenShape)
+	credentialPattern = regexp.MustCompile(`^` + tokenShape + `$`)
+)
 
 type runner interface {
 	StartTerminal(ctx context.Context, unset command.Unset, name string, args ...string) (*command.Terminal, error)
 }
 
-// terminal is the sign-in program running on a pseudo-terminal.
 type terminal interface {
 	io.ReadWriter
 	Wait() error

@@ -22,8 +22,7 @@ const (
 )
 
 var (
-	tokenPattern = regexp.MustCompile(`sk-ant-oat[0-9]+-[A-Za-z0-9_-]+`)
-	urlPattern   = regexp.MustCompile(`https://[!-~]+`)
+	urlPattern = regexp.MustCompile(`https://[!-~]+`)
 	// A code is typed into the program as keys, so a control character in it would be a key press.
 	codePattern = regexp.MustCompile(`^[!-~]+$`)
 )
@@ -81,18 +80,19 @@ func (h Harness) SignIn(ctx context.Context, ask ng.CodeAsker) (ng.Secret, error
 	}
 }
 
-// session reads the screens of one sign-in and answers them.
 type session struct {
-	tty    terminal
-	ask    ng.CodeAsker
-	settle time.Duration
-	raw    []byte
-	// seen is how much of the plain text has been acted on.
+	tty     terminal
+	ask     ng.CodeAsker
+	settle  time.Duration
+	raw     []byte
 	seen    int
 	url     string
 	problem string
-	// typed is the last code sent, which is kept out of every problem shown.
-	typed string
+	// typed is every code sent, which is kept out of every problem shown and never taken for the token.
+	typed []string
+	// answers is open while a question is being asked.
+	answers    chan answer
+	stopAsking context.CancelFunc
 }
 
 type answer struct {
@@ -104,28 +104,7 @@ type answer struct {
 func (s *session) run(ctx context.Context, output <-chan []byte) (string, error) {
 	quiet := time.NewTimer(s.settle)
 	defer quiet.Stop()
-	var (
-		answers    chan answer
-		stopAsking context.CancelFunc = func() {}
-	)
-	// A question still open is called off and waited for, so it never outlives the sign-in.
-	defer func() {
-		stopAsking()
-		if answers != nil {
-			<-answers
-		}
-	}()
-	startAsking := func() {
-		var asking context.Context
-		asking, stopAsking = context.WithCancel(ctx)
-		answers = make(chan answer, 1)
-		request := ng.CodeRequest{URL: s.url, Problem: s.problem}
-		go func() {
-			code, err := s.ask.AskCode(asking, request)
-			answers <- answer{code: code, err: err}
-		}()
-	}
-
+	defer s.callOff()
 	for {
 		select {
 		case chunk, open := <-output:
@@ -133,7 +112,7 @@ func (s *session) run(ctx context.Context, output <-chan []byte) (string, error)
 				// The program can print why it gave up and end before its screen goes quiet.
 				text := plain(s.raw)
 				s.look(text)
-				return tokenPattern.FindString(text), nil
+				return s.token(text), nil
 			}
 			if s.raw = append(s.raw, chunk...); len(s.raw) > maxOutput {
 				return "", fmt.Errorf("%s setup-token printed more than %d bytes without a token", program, maxOutput)
@@ -141,10 +120,10 @@ func (s *session) run(ctx context.Context, output <-chan []byte) (string, error)
 			quiet.Reset(s.settle)
 		case <-quiet.C:
 			text := plain(s.raw)
-			if token := tokenPattern.FindString(text); token != "" {
+			if token := s.token(text); token != "" {
 				return token, nil
 			}
-			if answers != nil {
+			if s.answers != nil {
 				continue
 			}
 			switch s.look(text) {
@@ -153,21 +132,21 @@ func (s *session) run(ctx context.Context, output <-chan []byte) (string, error)
 					return "", err //nolint:wrapcheck // SignIn says what was being done
 				}
 			case askForCode:
-				startAsking()
+				s.startAsking(ctx)
 			}
-		case got := <-answers:
-			answers = nil
-			stopAsking()
+		case got := <-s.answers:
+			s.answers = nil
+			s.stopAsking()
 			if got.err != nil {
 				return "", got.err
 			}
 			code := strings.TrimSpace(got.code.Reveal())
 			if !codePattern.MatchString(code) {
 				s.problem = errNotACode.Error()
-				startAsking()
+				s.startAsking(ctx)
 				continue
 			}
-			s.typed, s.problem = code, ""
+			s.typed, s.problem = append(s.typed, code), ""
 			s.seen = len(plain(s.raw))
 			if _, err := s.tty.Write([]byte(code + "\r")); err != nil {
 				return "", err //nolint:wrapcheck // SignIn says what was being done
@@ -178,6 +157,39 @@ func (s *session) run(ctx context.Context, output <-chan []byte) (string, error)
 	}
 }
 
+func (s *session) startAsking(ctx context.Context) {
+	var asking context.Context
+	asking, s.stopAsking = context.WithCancel(ctx)
+	answers := make(chan answer, 1)
+	s.answers = answers
+	request := ng.CodeRequest{URL: s.url, Problem: s.problem}
+	go func() {
+		code, err := s.ask.AskCode(asking, request)
+		answers <- answer{code: code, err: err}
+	}()
+}
+
+// callOff ends a question still open and waits for it, so it never outlives the sign-in.
+func (s *session) callOff() {
+	if s.answers != nil {
+		s.stopAsking()
+		<-s.answers
+		s.answers = nil
+	}
+}
+
+// token finds the token in text. The program draws what is typed, so a pasted token-shaped code is not taken for one.
+func (s *session) token(text string) string {
+	return tokenPattern.FindString(s.withoutTyped(text))
+}
+
+func (s *session) withoutTyped(text string) string {
+	for _, code := range s.typed {
+		text = strings.ReplaceAll(text, code, "")
+	}
+	return text
+}
+
 type move int
 
 const (
@@ -186,21 +198,18 @@ const (
 	pressEnter
 )
 
-// look reads what the program has shown since the last move, and says the next one.
 func (s *session) look(text string) move {
 	fresh := text[s.seen:]
 	if at := strings.LastIndex(fresh, refusalMarker); at >= 0 {
 		s.seen = len(text)
 		reason, _, retry := strings.Cut(fresh[at+len(refusalMarker):], retryMarker)
 		s.problem = oneLine(reason)
-		if s.typed != "" {
-			s.problem = oneLine(strings.ReplaceAll(s.problem, s.typed, ""))
-		}
+		s.problem = oneLine(s.withoutTyped(s.problem))
 		switch {
 		case retry:
 			return pressEnter
 		// A code the program refused at once leaves it waiting at the same prompt.
-		case s.typed != "":
+		case len(s.typed) > 0:
 			return askForCode
 		default:
 			return wait

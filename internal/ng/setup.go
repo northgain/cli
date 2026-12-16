@@ -90,7 +90,7 @@ type Check struct {
 // SetupAction is one change setup makes to this Mac.
 type SetupAction string
 
-// The changes setup can make.
+// The changes setup can make, in the order it makes them.
 const (
 	// WriteDefaultConfig writes the settings file ng ships.
 	WriteDefaultConfig SetupAction = "write-default-config"

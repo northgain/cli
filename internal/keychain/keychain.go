@@ -43,13 +43,12 @@ func New(r runner) Keychain {
 
 // Get returns the secret stored under account, and false when there is none.
 func (k Keychain) Get(ctx context.Context, account string) (ng.Secret, bool, error) {
-	if !accountPattern.MatchString(account) {
-		return ng.Secret{}, false, fmt.Errorf("keychain: %q is not an account name", account)
+	if err := checkAccount(account); err != nil {
+		return ng.Secret{}, false, err
 	}
 	result, err := k.run(ctx, "find-generic-password -s "+service+" -a "+account+" -w")
-	var exit *command.ExitError
 	switch {
-	case errors.As(err, &exit) && exit.Code == statusNotFound:
+	case notFound(err):
 		return ng.Secret{}, false, nil
 	case err != nil:
 		return ng.Secret{}, false, failure("read", account, result, err)
@@ -60,8 +59,8 @@ func (k Keychain) Get(ctx context.Context, account string) (ng.Secret, bool, err
 // Set stores secret under account, in place of any secret already there.
 // A secret too large for one entry is an error, and nothing is stored.
 func (k Keychain) Set(ctx context.Context, account string, secret ng.Secret) error {
-	if !accountPattern.MatchString(account) {
-		return fmt.Errorf("keychain: %q is not an account name", account)
+	if err := checkAccount(account); err != nil {
+		return err
 	}
 	value := secret.Reveal()
 	if value == "" || strings.ContainsFunc(value, func(r rune) bool { return r < ' ' || r > '~' }) {
@@ -72,27 +71,43 @@ func (k Keychain) Set(ctx context.Context, account string, secret ng.Secret) err
 		return fmt.Errorf("keychain: store %s: the secret is %d bytes, too large for one Keychain entry", account, len(value))
 	}
 	result, err := k.run(ctx, line)
-	if err != nil {
-		// security does not repeat the secret when it fails, and the replace makes sure no part of a whole one could show.
-		return errors.New(strings.ReplaceAll(failure("store", account, result, err).Error(), value, "[redacted]"))
+	var exit *command.ExitError
+	switch {
+	case errors.As(err, &exit):
+		// security does not repeat the secret when it fails; the replace makes sure a whole one never shows if it starts to.
+		return fmt.Errorf("keychain: store %s: %s", account, strings.ReplaceAll(result.Complaint(exit), value, "[redacted]"))
+	case err != nil:
+		return fmt.Errorf("keychain: store %s: %w", account, err)
 	}
 	return nil
 }
 
 // Delete removes the secret stored under account. No secret there is not an error.
 func (k Keychain) Delete(ctx context.Context, account string) error {
-	if !accountPattern.MatchString(account) {
-		return fmt.Errorf("keychain: %q is not an account name", account)
+	if err := checkAccount(account); err != nil {
+		return err
 	}
 	result, err := k.run(ctx, "delete-generic-password -s "+service+" -a "+account)
-	var exit *command.ExitError
 	switch {
-	case errors.As(err, &exit) && exit.Code == statusNotFound:
+	case notFound(err):
 		return nil
 	case err != nil:
 		return failure("delete", account, result, err)
 	}
 	return nil
+}
+
+// An account is written into the command line, so it must be a plain name that cannot become a flag or a second word.
+func checkAccount(account string) error {
+	if !accountPattern.MatchString(account) {
+		return fmt.Errorf("keychain: %q is not an account name", account)
+	}
+	return nil
+}
+
+func notFound(err error) bool {
+	var exit *command.ExitError
+	return errors.As(err, &exit) && exit.Code == statusNotFound
 }
 
 func (k Keychain) run(ctx context.Context, line string) (command.Result, error) {

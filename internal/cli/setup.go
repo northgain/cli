@@ -151,12 +151,10 @@ func writeSetupJSON(out io.Writer, result setup.Result) error {
 	return encoder.Encode(view) //nolint:wrapcheck // the caller says what was being printed
 }
 
-// terminalAsker asks the person at the terminal what setup cannot find out by itself.
 type terminalAsker struct {
 	in    *os.File
 	out   io.Writer
 	color bool
-	// shown is set once the checklist is on the screen.
 	shown bool
 	// url is the sign-in link last shown, which is shown again only when it changes.
 	url string

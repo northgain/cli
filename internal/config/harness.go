@@ -8,12 +8,13 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+
+	"github.com/northgain/cli/internal/ng"
 )
 
 var (
-	harnessPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
-	harnessKey     = regexp.MustCompile(`^\s*harness\s*=`)
-	tableHeader    = regexp.MustCompile(`^\s*\[`)
+	harnessKey  = regexp.MustCompile(`^\s*harness\s*=`)
+	tableHeader = regexp.MustCompile(`^\s*\[`)
 )
 
 // SetHarness sets the harness key of the settings file to id, and changes no other line.
@@ -22,7 +23,7 @@ func (f Files) SetHarness(ctx context.Context, id string) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("set harness: %w", err)
 	}
-	if !harnessPattern.MatchString(id) {
+	if !ng.IsHarnessID(id) {
 		return fmt.Errorf("set harness: %q is not a harness name", id)
 	}
 	if f.dir == "" {
@@ -62,8 +63,7 @@ func harnessLine(id string) string {
 	return `harness = "` + id + `"` + "\n"
 }
 
-// withHarness returns data with its top-level harness line set to id.
-// A file with no such line gets one above its first table and the comments that introduce it, or at its end.
+// A file with no harness line gets one above the comments that introduce its first table, where a reader finds it.
 func withHarness(data, id string) string {
 	lines := strings.SplitAfter(data, "\n")
 	at := len(lines)
@@ -93,7 +93,7 @@ func withHarness(data, id string) string {
 func replaceFile(path string, data []byte, mode os.FileMode) (err error) {
 	temporary, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
 	if err != nil {
-		return fmt.Errorf("set harness: %w", err)
+		return fmt.Errorf("write config: %w", err)
 	}
 	defer func() {
 		if err != nil {
@@ -102,17 +102,17 @@ func replaceFile(path string, data []byte, mode os.FileMode) (err error) {
 	}()
 	if _, err := temporary.Write(data); err != nil {
 		_ = temporary.Close() //nolint:errcheck // the write error is the one worth reporting
-		return fmt.Errorf("set harness: %w", err)
+		return fmt.Errorf("write config: %w", err)
 	}
 	if err := temporary.Chmod(mode); err != nil {
 		_ = temporary.Close() //nolint:errcheck // the mode error is the one worth reporting
-		return fmt.Errorf("set harness: %w", err)
+		return fmt.Errorf("write config: %w", err)
 	}
 	if err := temporary.Close(); err != nil {
-		return fmt.Errorf("set harness: %w", err)
+		return fmt.Errorf("write config: %w", err)
 	}
 	if err := os.Rename(temporary.Name(), path); err != nil {
-		return fmt.Errorf("set harness: %w", err)
+		return fmt.Errorf("write config: %w", err)
 	}
 	return nil
 }

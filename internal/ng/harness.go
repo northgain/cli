@@ -1,9 +1,18 @@
 package ng
 
-import "context"
+import (
+	"context"
+	"regexp"
+)
 
-// Harness is a coding agent program that ng runs agents with.
-// So far it holds what setup needs: how the user signs in, and what a stored credential must look like.
+var harnessID = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
+// IsHarnessID reports whether id has the shape of a harness ID, which is written into config.toml as it is.
+func IsHarnessID(id string) bool {
+	return harnessID.MatchString(id)
+}
+
+// Harness is a coding agent program that ng runs agents with: how the user signs in to it, and what its credential looks like.
 type Harness interface {
 	// ID names the harness in config.toml and in the Keychain, and never changes.
 	ID() string
@@ -27,5 +36,6 @@ type CodeRequest struct {
 // CodeAsker asks the user for the code a harness's sign-in shows in the browser.
 type CodeAsker interface {
 	// AskCode returns context.Canceled when the user gives up, and ctx's error when ctx ends.
+	// A harness asks one question at a time, so calls never overlap.
 	AskCode(ctx context.Context, req CodeRequest) (Secret, error)
 }

@@ -62,7 +62,6 @@ func plain(raw []byte) string {
 	return text.String()
 }
 
-// oneLine joins text into one line with single spaces.
 func oneLine(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }

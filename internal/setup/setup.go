@@ -93,7 +93,10 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 		}
 	}
 
-	var picked, failed ng.Harness
+	var (
+		picked ng.Harness
+		failed failure
+	)
 	for _, action := range plan.Actions {
 		switch action {
 		case ng.WriteDefaultConfig:
@@ -119,42 +122,25 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 			if in.Ask == nil {
 				continue
 			}
-			harness, alreadyPicked := s.harness(found.Config.Harness)
-			if !alreadyPicked {
-				harness = picked
-			}
-			if err := in.Ask.SigningIn(harness.Name()); err != nil {
-				return Result{}, fmt.Errorf("sign in: %w", err)
-			}
-			err := s.signIn(ctx, in.Ask, harness, !alreadyPicked)
-			switch {
-			case ctx.Err() != nil:
-				return Result{}, fmt.Errorf("apply: %w", ctx.Err())
-			// The person gave up at a prompt, which ends the run as Ctrl-C does anywhere else.
-			case errors.Is(err, context.Canceled):
+			var applied []ng.SetupAction
+			if applied, failed, err = s.applySignIn(ctx, in.Ask, found.Config.Harness, picked); err != nil {
 				return Result{}, err
-			case err != nil:
-				failed, found.Harness.Failed = harness, err.Error()
-			case alreadyPicked:
-				result.Applied = append(result.Applied, ng.SignIn)
-			default:
-				result.Applied = append(result.Applied, ng.PickHarness, ng.SignIn)
 			}
+			result.Applied = append(result.Applied, applied...)
 		default:
 			panic(fmt.Sprintf("setup: no way to apply %q", action))
 		}
 	}
 
 	// The second look is what makes the result true: it reports what is there, not what was meant.
-	why := found.Harness.Failed
 	if found.Config, err = s.findConfig(ctx); err != nil {
 		return Result{}, err
 	}
 	if found.Harness, err = s.findHarness(ctx, found.Config); err != nil {
 		return Result{}, err
 	}
-	if failed != nil {
-		found.Harness.Name, found.Harness.Failed = failed.Name(), why
+	if failed.why != "" {
+		found.Harness.Name, found.Harness.Failed = failed.harness, failed.why
 	}
 	result.Config = found.Config
 	result.Left = ng.PlanSetup(found).Checks
@@ -212,7 +198,6 @@ func (s Setup) findConfig(ctx context.Context) (ng.ConfigFile, error) {
 	return found, nil
 }
 
-// findHarness looks up the harness config picks and checks the credential the Keychain holds for it.
 func (s Setup) findHarness(ctx context.Context, config ng.ConfigFile) (ng.HarnessFound, error) {
 	var found ng.HarnessFound
 	for _, h := range s.Harnesses {
@@ -270,6 +255,36 @@ func (s Setup) pick(ctx context.Context, ask Asker) (ng.Harness, error) {
 		return nil, fmt.Errorf("pick a harness: %d is not one of the %d offered", i+1, len(names))
 	}
 	return s.Harnesses[i], nil
+}
+
+// failure is why a sign-in did not end with a stored credential, and the harness it was for.
+type failure struct {
+	harness string
+	why     string
+}
+
+// applySignIn signs in to the harness config picks, or else to picked. A sign-in that fails is a failure, not an error.
+func (s Setup) applySignIn(ctx context.Context, ask Asker, pickedID string, picked ng.Harness) ([]ng.SetupAction, failure, error) {
+	harness, alreadyPicked := s.harness(pickedID)
+	if !alreadyPicked {
+		harness = picked
+	}
+	if err := ask.SigningIn(harness.Name()); err != nil {
+		return nil, failure{}, fmt.Errorf("sign in: %w", err)
+	}
+	err := s.signIn(ctx, ask, harness, !alreadyPicked)
+	switch {
+	case ctx.Err() != nil:
+		return nil, failure{}, fmt.Errorf("apply: %w", ctx.Err())
+	// The person gave up at a prompt, which ends the run as Ctrl-C does anywhere else.
+	case errors.Is(err, context.Canceled):
+		return nil, failure{}, err
+	case err != nil:
+		return nil, failure{harness: harness.Name(), why: err.Error()}, nil
+	case alreadyPicked:
+		return []ng.SetupAction{ng.SignIn}, failure{}, nil
+	}
+	return []ng.SetupAction{ng.PickHarness, ng.SignIn}, failure{}, nil
 }
 
 // signIn runs the harness's sign-in and stores the credential, then, when the harness was picked in this run, sets it in config.

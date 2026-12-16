@@ -392,3 +392,24 @@ func TestSignIn_ProgramThatCannotStartIsAnError(t *testing.T) {
 		t.Errorf("error = %v, want command.ErrNotFound", err)
 	}
 }
+
+func TestSignIn_PastedTokenShownByTheProgramIsNotTakenForTheToken(t *testing.T) {
+	const pasted = "sk-ant-oat01-OldToken"
+	program := &fakeProgram{reply: func(typed string) []string {
+		if typed == pasted+"\r" {
+			// The program draws what is typed at its prompt before it answers.
+			return []string{"\x1b[3C" + pasted, refused(cutShort)}
+		}
+		return []string{signedIn(), endOfProgram}
+	}}
+	ask := &fakeAsker{answers: []func(context.Context) (ng.Secret, error){code(pasted), code("abc#def")}}
+
+	got, err := signIn(t, harness(program, welcome, pastePrompt(firstURL)), ask)
+
+	if err != nil {
+		t.Fatalf("SignIn: %v", err)
+	}
+	if got.Reveal() != token {
+		t.Errorf("token = %q, want %q, the one the program handed back", got.Reveal(), token)
+	}
+}

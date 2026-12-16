@@ -39,7 +39,7 @@ func (f *fakeRunner) onlyCall(t *testing.T) call {
 	return got
 }
 
-func notFound() *command.ExitError {
+func noEntry() *command.ExitError {
 	return &command.ExitError{Name: "/usr/bin/security", Code: 44}
 }
 
@@ -51,7 +51,7 @@ func TestGet(t *testing.T) {
 		wantFound bool
 	}{
 		{name: "a stored secret is returned without its line end", runner: fakeRunner{result: command.Result{Stdout: "sk-value\n"}}, wantValue: "sk-value", wantFound: true},
-		{name: "no entry is not found and not an error", runner: fakeRunner{err: notFound()}},
+		{name: "no entry is not found and not an error", runner: fakeRunner{err: noEntry()}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -165,7 +165,7 @@ func TestDelete(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "a stored secret is removed", runner: fakeRunner{}},
-		{name: "no entry is already gone, not an error", runner: fakeRunner{err: notFound()}},
+		{name: "no entry is already gone, not an error", runner: fakeRunner{err: noEntry()}},
 		{name: "any other failure is an error", runner: fakeRunner{err: &command.ExitError{Name: "/usr/bin/security", Code: 1}}, wantErr: true},
 	}
 	for _, tt := range tests {
