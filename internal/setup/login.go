@@ -38,9 +38,7 @@ func (e NameError) Error() string {
 type LoginAsker interface {
 	// PickProvider returns the index in providers of the one the person picked to log in to the named harness.
 	PickProvider(ctx context.Context, harness string, providers []string) (int, error)
-	// LoggingIn says the named harness's login is about to start, and may open the browser.
-	LoggingIn(name string) error
-	ng.CodeAsker
+	tokenAsker
 }
 
 // Login logs in to one provider of an added harness, whatever is stored for it now.
@@ -67,8 +65,8 @@ type LoginResult struct {
 	Provider string
 }
 
-// Run checks the names, runs the harness's login, and stores what it hands back in place of the stored login.
-// A login that fails or is cancelled leaves the stored one as it was.
+// Run checks the names, asks for the token, and stores it in place of the stored login.
+// A login that is cancelled leaves the stored one as it was.
 func (l Login) Run(ctx context.Context, in LoginInput) (LoginResult, error) {
 	harness, err := added(ctx, l.Config, l.Harnesses, in.Harness)
 	if err != nil {
@@ -91,7 +89,7 @@ func (l Login) Run(ctx context.Context, in LoginInput) (LoginResult, error) {
 			return LoginResult{}, err
 		}
 	}
-	if err := loginTo(ctx, l.Keychain, in.Ask, harness, provider); err != nil {
+	if err := login(ctx, l.Keychain, in.Ask, harness, provider); err != nil {
 		return LoginResult{}, err
 	}
 	return LoginResult{Harness: harness.Name(), Provider: provider}, nil

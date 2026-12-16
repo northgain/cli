@@ -3,9 +3,8 @@ Added Fake Harness. Log in now?
   2. Skip
   > 1
 
-Fake Harness login: your browser opens so you can log in there.
-  If it did not open, open this link and paste the code it shows:
-  https://example.com/login
-  Paste the code: 
+Fake Harness needs a token for acme.
+  Make a acme token.
+Paste the token (it will not show): [?2004h[?2004l
 
 Saved the Fake Harness acme login in the Keychain.

@@ -21,7 +21,6 @@ type layer struct {
 	dir      string
 	internal []string
 	stdOnly  bool
-	except   []string
 	pure     bool
 	test     bool
 }
@@ -49,7 +48,7 @@ func layers() []layer {
 		{dir: "internal/tmux", internal: adapter},
 		{dir: "internal/git", internal: adapter},
 		{dir: "internal/ng", stdOnly: true, pure: true},
-		{dir: "internal/command", stdOnly: true, except: []string{"github.com/creack/pty"}},
+		{dir: "internal/command", stdOnly: true},
 	}
 }
 
@@ -57,7 +56,6 @@ func layers() []layer {
 func moduleOwners() map[string]string {
 	return map[string]string{
 		"github.com/BurntSushi/toml": "internal/config",
-		"github.com/creack/pty":      "internal/command",
 		"golang.org/x/term":          "internal/cli",
 		"modernc.org/sqlite":         "internal/brainindex",
 	}
@@ -91,12 +89,11 @@ func TestCheck(t *testing.T) {
 		{name: "an adapter may not import another adapter", file: "internal/docker/a.go", src: `package docker; import _ "github.com/northgain/cli/internal/tmux"`, want: "internal/docker/a.go: internal/docker may not import internal/tmux"},
 		{name: "a nested adapter file is held to its adapter's rule", file: "internal/tracker/github/api/a.go", src: `package api; import _ "github.com/northgain/cli/internal/docker"`, want: "internal/tracker/github/api/a.go: internal/tracker/github may not import internal/docker"},
 		{name: "the domain may not import a module", file: "internal/ng/a.go", src: `package ng; import _ "example.com/lib"`, want: "internal/ng/a.go: internal/ng may not import the module example.com/lib"},
-		{name: "the runner may import the module that opens a pseudo-terminal", file: "internal/command/a.go", src: `package command; import _ "github.com/creack/pty"`},
 		{name: "the runner may not import any other module", file: "internal/command/a.go", src: `package command; import _ "example.com/lib"`, want: "internal/command/a.go: internal/command may not import the module example.com/lib"},
 		{name: "the commands may import the module that reads a secret", file: "internal/cli/a.go", src: `package cli; import _ "golang.org/x/term"`},
 		{name: "a module is imported only by the package that owns it", file: "internal/hub/a.go", src: `package hub; import _ "golang.org/x/term"`, want: "internal/hub/a.go: internal/hub may not import the module golang.org/x/term, which only internal/cli imports"},
 		{name: "a package inside an owned module is owned too", file: "internal/hub/a.go", src: `package hub; import _ "modernc.org/sqlite/lib"`, want: "internal/hub/a.go: internal/hub may not import the module modernc.org/sqlite/lib, which only internal/brainindex imports"},
-		{name: "a test may import a module another package owns", file: "internal/cli/a_test.go", src: `package cli; import _ "github.com/creack/pty"`},
+		{name: "a test may import a module another package owns", file: "internal/cli/a_test.go", src: `package cli; import _ "modernc.org/sqlite"`},
 		{name: "the domain may not do I/O", file: "internal/ng/a.go", src: `package ng; import _ "os"`, want: "internal/ng/a.go: internal/ng does no I/O, so it may not import os"},
 		{name: "the domain may not do I/O through a subpackage", file: "internal/ng/a.go", src: `package ng; import _ "net/http/httputil"`, want: "internal/ng/a.go: internal/ng does no I/O, so it may not import net/http/httputil"},
 		{name: "the domain may import pure standard packages", file: "internal/ng/a.go", src: `package ng; import _ "strings"`},
@@ -193,7 +190,7 @@ func refuse(own layer, imported string) string {
 		}
 	}
 	first, _, _ := strings.Cut(imported, "/")
-	if own.stdOnly && strings.Contains(first, ".") && !slices.Contains(own.except, imported) {
+	if own.stdOnly && strings.Contains(first, ".") {
 		return fmt.Sprintf("%s may not import the module %s", own.dir, imported)
 	}
 	if own.pure && slices.ContainsFunc(impure(), func(io string) bool { return within(imported, io) }) {

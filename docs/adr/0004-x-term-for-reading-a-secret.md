@@ -33,14 +33,18 @@ The `syscall` package is frozen and does not wrap them.
 
 ## Consequences
 
-- ng uses `term.IsTerminal`, `term.MakeRaw`, `term.Restore`, and `term.NewTerminal` with its `ReadPassword`, and nothing else.
+- ng uses `term.IsTerminal`, `term.MakeRaw`, `term.Restore`, and `term.NewTerminal` with its `ReadLine` for an answer that is shown, and nothing else.
+  Changed 2026-12-16: a secret is read by ng's own key reader in `internal/cli/secret.go`, not `ReadPassword`, because `ReadPassword` cannot tell where a paste ends.
 - The prompt itself changes the terminal and puts it back, before and after the read, so no ordering of a cancel and the read can leave the terminal changed.
   `term.ReadPassword` on a file descriptor was rejected for this: it changes the terminal inside the read, and a cancel that lands first leaves echo off after ng exits.
 - While the prompt waits the terminal hands every key to ng, so Ctrl-C arrives as a key and not a signal.
   The prompt returns `context.Canceled` for it, the same as for a context that ended.
   The context itself is still live, so the command that asked must stop on that error and start nothing more.
-- A terminal left in bracketed-paste mode marks a paste, and a marked paste that holds a line end is refused.
-  Taking its first line would leave the rest unread, for the shell to run after ng exits.
+- The secret prompt turns the terminal's paste markers on while it reads, and off after.
+  A paste of one line that ends in a line end ends the answer, as Enter would.
+  A paste of several lines is refused whole and asked for again, so none of it is left unread for the shell to run after ng exits.
+  A terminal that does not mark pastes is caught only when keys arrive with the line end, in the same read.
+  A paste such a terminal splits across reads can leave its later lines for the shell. The terminals ng is used in mark pastes.
 - A read from a terminal cannot be interrupted.
   A cancelled prompt leaves its read behind, and that read would take the next line typed.
   So ng exits after a cancelled prompt and never asks again in the same process.

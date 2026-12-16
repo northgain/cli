@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -80,7 +79,9 @@ func (f *fakeKeychain) Set(_ context.Context, account string, secret ng.Secret) 
 	return nil
 }
 
-// fakeHarness asks once for a code, and hands back "tok-" and the code.
+const tokenPrompt = "Paste the token (it will not show): "
+
+// fakeHarness takes a token that starts with "tok-".
 // It has the one provider "acme" unless providers says otherwise.
 type fakeHarness struct {
 	providers []string
@@ -96,12 +97,8 @@ func (f fakeHarness) Providers() []string {
 	return f.providers
 }
 
-func (fakeHarness) Login(ctx context.Context, _ string, ask ng.CodeAsker) (ng.Secret, error) {
-	code, err := ask.AskCode(ctx, ng.CodeRequest{URL: "https://example.com/login"})
-	if err != nil {
-		return ng.Secret{}, fmt.Errorf("log in: %w", err)
-	}
-	return ng.NewSecret("tok-" + code.Reveal()), nil
+func (fakeHarness) Directions(provider string) (string, error) {
+	return "  Make a " + provider + " token.\n", nil
 }
 
 func (fakeHarness) CheckCredential(_ string, credential ng.Secret) error {
@@ -185,15 +182,15 @@ func startSetup(t *testing.T, harness fakeHarness) (prompt, *fakeConfig, *fakeKe
 	return prompt{keyboard: keyboard, terminal: terminal}, config, keychain, code
 }
 
-func TestRun_SetupOnATerminalAsksForTheHarnessThenTheCode(t *testing.T) {
+func TestRun_SetupOnATerminalAsksForTheHarnessThenTheToken(t *testing.T) {
 	p, config, keychain, code := startSetup(t, fakeHarness{})
 
 	screen := p.readUntil(t, "  > ")
 	p.typeKeys(t, "7\r")
 	screen += p.readUntil(t, "  > ")
 	p.typeKeys(t, "1\r")
-	screen += p.readUntil(t, "Paste the code: ")
-	p.typeKeys(t, "the-code\r")
+	screen += p.readUntil(t, tokenPrompt)
+	p.typeKeys(t, "tok-the-code\r")
 	screen += p.readUntil(t, "Ready.\r\n")
 
 	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {
@@ -202,8 +199,8 @@ func TestRun_SetupOnATerminalAsksForTheHarnessThenTheCode(t *testing.T) {
 	if !slices.Equal(config.harnesses, []string{"fake"}) || keychain.stored["fake.acme"] != "tok-the-code" {
 		t.Errorf("config adds %v and the Keychain holds %v, want the harness and its login", config.harnesses, keychain.stored)
 	}
-	if strings.Contains(screen, "the-code") {
-		t.Error("the screen showed the code")
+	if strings.Contains(screen, "tok-the-code") {
+		t.Error("the screen showed the token")
 	}
 	golden(t, "screen", []byte(strings.ReplaceAll(screen, "\r", "")))
 }
@@ -211,11 +208,11 @@ func TestRun_SetupOnATerminalAsksForTheHarnessThenTheCode(t *testing.T) {
 func TestRun_SetupCtrlCAtAPromptChangesNothing(t *testing.T) {
 	tests := []struct {
 		name string
-		// pick is typed at the harness question, to reach the code prompt; empty stays at the question.
+		// pick is typed at the harness question, to reach the token prompt; empty stays at the question.
 		pick string
 	}{
 		{name: "at the harness question"},
-		{name: "at the code prompt", pick: "1\r"},
+		{name: "at the token prompt", pick: "1\r"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -223,7 +220,7 @@ func TestRun_SetupCtrlCAtAPromptChangesNothing(t *testing.T) {
 			p.readUntil(t, "  > ")
 			if tt.pick != "" {
 				p.typeKeys(t, tt.pick)
-				p.readUntil(t, "Paste the code: ")
+				p.readUntil(t, tokenPrompt)
 			}
 
 			p.typeKeys(t, "\x03")
@@ -245,8 +242,8 @@ func TestRun_SetupOnATerminalAsksWhichProviderWhenTheHarnessHasSeveral(t *testin
 	p.typeKeys(t, "1\r")
 	screen := p.readUntil(t, "  > ")
 	p.typeKeys(t, "2\r")
-	p.readUntil(t, "Paste the code: ")
-	p.typeKeys(t, "the-code\r")
+	p.readUntil(t, tokenPrompt)
+	p.typeKeys(t, "tok-the-code\r")
 	p.readUntil(t, "Ready.\r\n")
 
 	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {

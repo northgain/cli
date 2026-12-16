@@ -65,8 +65,8 @@ func TestRun_HarnessLoginOnATerminalAsksForTheProviderThenReplacesItsLogin(t *te
 
 	screen := p.readUntil(t, "  > ")
 	p.typeKeys(t, "2\r")
-	screen += p.readUntil(t, "Paste the code: ")
-	p.typeKeys(t, "the-code\r")
+	screen += p.readUntil(t, tokenPrompt)
+	p.typeKeys(t, "tok-the-code\r")
 	screen += p.readUntil(t, "Keychain.\r\n")
 
 	if got := within(t, "the login to end", func() int { return <-code }); got != exitOK {
@@ -75,15 +75,53 @@ func TestRun_HarnessLoginOnATerminalAsksForTheProviderThenReplacesItsLogin(t *te
 	if want := map[string]string{"fake.acme": "tok-old", "fake.zeta": "tok-the-code"}; !maps.Equal(keychain.stored, want) {
 		t.Errorf("the Keychain holds %v, want %v", keychain.stored, want)
 	}
-	if strings.Contains(screen, "the-code") {
-		t.Error("the screen showed the code")
+	if strings.Contains(screen, "tok-the-code") {
+		t.Error("the screen showed the token")
 	}
 	golden(t, "screen", []byte(strings.ReplaceAll(screen, "\r", "")))
 }
 
-func TestRun_HarnessLoginCtrlCAtTheCodeKeepsTheOldLogin(t *testing.T) {
+func TestRun_HarnessLoginTokenOfTheWrongShapeSaysWhyAndAsksAgain(t *testing.T) {
+	p, keychain, code := startHarnessLogin(t, "fake", "acme")
+
+	screen := p.readUntil(t, tokenPrompt)
+	p.typeKeys(t, "junk\r")
+	screen += p.readUntil(t, tokenPrompt)
+	p.typeKeys(t, "tok-good\r")
+	screen += p.readUntil(t, "Keychain.\r\n")
+
+	if got := within(t, "the login to end", func() int { return <-code }); got != exitOK {
+		t.Errorf("exit code = %d, want %d", got, exitOK)
+	}
+	if keychain.stored["fake.acme"] != "tok-good" {
+		t.Errorf("the Keychain holds %v, want only the good token stored", keychain.stored)
+	}
+	golden(t, "screen", []byte(strings.ReplaceAll(screen, "\r", "")))
+}
+
+func TestRun_HarnessLoginPasteOfSeveralLinesSaysWhyAndAsksAgain(t *testing.T) {
+	p, keychain, code := startHarnessLogin(t, "fake", "acme")
+
+	screen := p.readUntil(t, tokenPrompt)
+	p.typeKeys(t, "\x1b[200~tok-\rgood\r\x1b[201~")
+	screen += p.readUntil(t, tokenPrompt)
+	p.typeKeys(t, "tok-good\r")
+	screen += p.readUntil(t, "Keychain.\r\n")
+
+	if got := within(t, "the login to end", func() int { return <-code }); got != exitOK {
+		t.Errorf("exit code = %d, want %d", got, exitOK)
+	}
+	if keychain.stored["fake.acme"] != "tok-good" {
+		t.Errorf("the Keychain holds %v, want only the one-line token stored", keychain.stored)
+	}
+	if !strings.Contains(screen, "the paste held more than one line: copy the token as one line") {
+		t.Errorf("screen = %q, want it to say why the paste was refused", screen)
+	}
+}
+
+func TestRun_HarnessLoginCtrlCAtTheTokenKeepsTheOldLogin(t *testing.T) {
 	p, _, code := startHarnessLogin(t, "fake", "acme")
-	p.readUntil(t, "Paste the code: ")
+	p.readUntil(t, tokenPrompt)
 
 	p.typeKeys(t, "\x03")
 

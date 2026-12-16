@@ -1,7 +1,6 @@
 package claudecode
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -36,17 +35,22 @@ func TestCheckCredential(t *testing.T) {
 }
 
 func TestProviderOtherThanAnthropicIsRefused(t *testing.T) {
-	h := Harness{start: func(context.Context) (terminal, error) {
-		t.Fatal("the program was started")
-		return nil, nil
-	}}
+	_, directionsErr := Harness{}.Directions("openai")
+	checkErr := Harness{}.CheckCredential("openai", ng.NewSecret("sk-ant-oat01-AbC"))
 
-	_, loginErr := h.Login(t.Context(), "openai", &fakeAsker{})
-	checkErr := h.CheckCredential("openai", ng.NewSecret("sk-ant-oat01-AbC"))
-
-	for _, err := range []error{loginErr, checkErr} {
+	for _, err := range []error{directionsErr, checkErr} {
 		if err == nil || !strings.Contains(err.Error(), `Claude Code has no provider "openai", only anthropic`) {
 			t.Errorf("error = %v, want it to name the one provider", err)
 		}
+	}
+}
+
+func TestDirections_NameSetupToken(t *testing.T) {
+	got, err := Harness{}.Directions("anthropic")
+	if err != nil {
+		t.Fatalf("Directions: %v", err)
+	}
+	if !strings.Contains(got, "claude setup-token") {
+		t.Errorf("Directions = %q, want it to name claude setup-token", got)
 	}
 }

@@ -13,9 +13,7 @@ type AddAsker interface {
 	// OfferLogin says the named harness was added and offers its providers and a skip.
 	// It returns the index in providers of the one picked, and false when the person skipped.
 	OfferLogin(ctx context.Context, harness string, providers []string) (int, bool, error)
-	// LoggingIn says the named harness's login is about to start, and may open the browser.
-	LoggingIn(name string) error
-	ng.CodeAsker
+	tokenAsker
 }
 
 // Add adds a harness ng has to the config file, then offers to log in to it.
@@ -97,7 +95,7 @@ func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 	case i < 0 || i >= len(providers):
 		return result, fmt.Errorf("offer the login: %d is not one of the %d offered", i+1, len(providers))
 	}
-	if err := loginTo(ctx, a.Keychain, in.Ask, harness, providers[i]); err != nil {
+	if err := login(ctx, a.Keychain, in.Ask, harness, providers[i]); err != nil {
 		return result, err
 	}
 	result.Provider, result.LoggedIn = providers[i], true

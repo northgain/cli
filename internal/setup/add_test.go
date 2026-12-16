@@ -43,7 +43,7 @@ func addMac() (Add, *fakeKeychain, *fakeConfig, map[string]*fakeHarness) {
 
 func TestAdd_AddsTheHarnessThenLogsInToTheProviderPicked(t *testing.T) {
 	add, keychain, config, _ := addMac()
-	ask := &fakeAddAsker{fakeAsker: fakeAsker{code: "new"}, pick: 1}
+	ask := &fakeAddAsker{fakeAsker: fakeAsker{token: "tok-new"}, pick: 1}
 
 	result, err := add.Run(t.Context(), AddInput{Harness: "many", Ask: ask})
 
@@ -77,10 +77,11 @@ func TestAdd_SkippingTheLoginKeepsTheHarnessAddedAndSaysWhetherALoginIsStored(t 
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			add, keychain, config, harnesses := addMac()
+			add, keychain, config, _ := addMac()
 			keychain.stored = tt.stored
+			ask := &fakeAddAsker{skip: true}
 
-			result, err := add.Run(t.Context(), AddInput{Harness: "many", Ask: &fakeAddAsker{skip: true}})
+			result, err := add.Run(t.Context(), AddInput{Harness: "many", Ask: ask})
 
 			if err != nil {
 				t.Fatal(err)
@@ -89,15 +90,15 @@ func TestAdd_SkippingTheLoginKeepsTheHarnessAddedAndSaysWhetherALoginIsStored(t 
 			if result != want {
 				t.Errorf("result = %+v, want %+v", result, want)
 			}
-			if !slices.Contains(config.harnesses, "many") || harnesses["many"].loggedIn != nil {
-				t.Errorf("harnesses = %v and logged in to %v, want many added and no login", config.harnesses, harnesses["many"].loggedIn)
+			if !slices.Contains(config.harnesses, "many") || ask.asked != nil {
+				t.Errorf("harnesses = %v and asked for %+v, want many added and no login", config.harnesses, ask.asked)
 			}
 		})
 	}
 }
 
 func TestAdd_WithNoOneToAskOnlyAdds(t *testing.T) {
-	add, _, config, harnesses := addMac()
+	add, _, config, _ := addMac()
 
 	result, err := add.Run(t.Context(), AddInput{Harness: "two"})
 
@@ -107,14 +108,14 @@ func TestAdd_WithNoOneToAskOnlyAdds(t *testing.T) {
 	if want := (AddResult{HarnessID: "two", Harness: "Harness two", LoginChecked: true, Added: true}); result != want {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
-	if !slices.Equal(config.harnesses, []string{"one", "two"}) || harnesses["two"].loggedIn != nil {
-		t.Errorf("harnesses = %v and logged in to %v, want two added and no login", config.harnesses, harnesses["two"].loggedIn)
+	if !slices.Equal(config.harnesses, []string{"one", "two"}) {
+		t.Errorf("harnesses = %v, want two added", config.harnesses)
 	}
 }
 
 func TestAdd_SecondRunChangesNothingAndOffersNoLogin(t *testing.T) {
 	add, _, config, _ := addMac()
-	if _, err := add.Run(t.Context(), AddInput{Harness: "two", Ask: &fakeAddAsker{fakeAsker: fakeAsker{code: "new"}}}); err != nil {
+	if _, err := add.Run(t.Context(), AddInput{Harness: "two", Ask: &fakeAddAsker{fakeAsker: fakeAsker{token: "tok-new"}}}); err != nil {
 		t.Fatal(err)
 	}
 	ask := &fakeAddAsker{}
@@ -183,18 +184,18 @@ func TestAdd_ALoginThatDoesNotFinishKeepsTheHarnessAdded(t *testing.T) {
 	tests := []struct {
 		name         string
 		harnessErr   error
-		codeErr      error
+		tokenErr     error
 		wantCanceled bool
 	}{
 		{name: "the login fails", harnessErr: errors.New("log in: the provider said no")},
-		{name: "the person cancels", codeErr: context.Canceled, wantCanceled: true},
+		{name: "the person cancels", tokenErr: context.Canceled, wantCanceled: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			add, keychain, config, harnesses := addMac()
 			harnesses["two"].err = tt.harnessErr
 
-			result, err := add.Run(t.Context(), AddInput{Harness: "two", Ask: &fakeAddAsker{fakeAsker: fakeAsker{codeErr: tt.codeErr}}})
+			result, err := add.Run(t.Context(), AddInput{Harness: "two", Ask: &fakeAddAsker{fakeAsker: fakeAsker{tokenErr: tt.tokenErr}}})
 
 			if err == nil || errors.Is(err, context.Canceled) != tt.wantCanceled {
 				t.Fatalf("err = %v, want an error that is cancelled: %t", err, tt.wantCanceled)
