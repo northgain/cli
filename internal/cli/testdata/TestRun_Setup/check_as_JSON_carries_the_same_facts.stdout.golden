@@ -40,13 +40,13 @@
       }
     },
     {
-      "name": "Harness",
+      "name": "Harnesses",
       "state": "missing",
       "diagnostic": {
         "severity": "error",
         "reason": "NotFound",
-        "summary": "no harness is picked",
-        "detail": "/home/dev/.config/ng/config.toml: harness is not set",
+        "summary": "no harness is added",
+        "detail": "/home/dev/.config/ng/config.toml: harnesses is empty",
         "fix": "ng setup"
       }
     }

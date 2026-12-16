@@ -4,6 +4,7 @@ package claudecode
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"regexp"
 	"time"
@@ -13,10 +14,12 @@ import (
 )
 
 const (
-	id      = "claude-code"
-	name    = "Claude Code"
-	program = "claude"
-	// Claude Code sets this in its own sessions, and its sign-in refuses to run where it is set.
+	id   = "claude-code"
+	name = "Claude Code"
+	// Claude Code logs in to Anthropic only.
+	provider = "anthropic"
+	program  = "claude"
+	// Claude Code sets this in its own sessions, and its login refuses to run where it is set.
 	sessionVariable = "CLAUDECODE"
 	// Output that has been quiet this long is a whole screen, so what it says can be read.
 	settle = 300 * time.Millisecond
@@ -51,7 +54,7 @@ func New(r runner) Harness {
 		start: func(ctx context.Context) (terminal, error) {
 			started, err := r.StartTerminal(ctx, command.Unset{sessionVariable}, program, "setup-token")
 			if err != nil {
-				return nil, err //nolint:wrapcheck // SignIn says what was being done
+				return nil, err //nolint:wrapcheck // Login says what was being done
 			}
 			return started, nil
 		},
@@ -65,10 +68,23 @@ func (Harness) ID() string { return id }
 // Name is how Claude Code is shown to the user.
 func (Harness) Name() string { return name }
 
+// Providers is the one provider Claude Code logs in to.
+func (Harness) Providers() []string { return []string{provider} }
+
 // CheckCredential says why credential is not a token claude setup-token gives.
-func (Harness) CheckCredential(credential ng.Secret) error {
+func (Harness) CheckCredential(p string, credential ng.Secret) error {
+	if err := checkProvider(p); err != nil {
+		return err
+	}
 	if !credentialPattern.MatchString(credential.Reveal()) {
 		return errors.New("the stored token is not one claude setup-token gives: it starts with sk-ant-oat and holds only letters, digits, - and _")
+	}
+	return nil
+}
+
+func checkProvider(p string) error {
+	if p != provider {
+		return fmt.Errorf("%s has no provider %q, only %s", name, p, provider)
 	}
 	return nil
 }

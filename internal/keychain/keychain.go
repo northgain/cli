@@ -24,7 +24,7 @@ const (
 
 var errNotPrintable = errors.New("the secret holds a character other than printable ASCII, which the Keychain command line cannot carry")
 
-var accountPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+var accountPattern = regexp.MustCompile(`^[a-z][a-z0-9.-]*$`)
 
 type runner interface {
 	RunWithInput(ctx context.Context, input string, name string, args ...string) (command.Result, error)

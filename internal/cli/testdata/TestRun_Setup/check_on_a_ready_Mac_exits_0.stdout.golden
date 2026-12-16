@@ -2,6 +2,7 @@
   ✓ tmux
   ✓ GitHub
   ✓ Config
-  ✓ Harness
+  Harnesses
+    ✓ Fake Harness   logged in to acme
 
 Ready.

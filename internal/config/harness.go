@@ -7,24 +7,26 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/northgain/cli/internal/ng"
 )
 
 var (
-	harnessKey  = regexp.MustCompile(`^\s*harness\s*=`)
-	tableHeader = regexp.MustCompile(`^\s*\[`)
+	harnessesKey = regexp.MustCompile(`^\s*harnesses\s*=`)
+	tableHeader  = regexp.MustCompile(`^\s*\[`)
 )
 
-// SetHarness sets the harness key of the settings file to id, and changes no other line.
+// AddHarness adds id to the harnesses key of the settings file, and changes no other line.
 // The file must be there and readable. A link is followed, so the file it points to is the one that changes.
-func (f Files) SetHarness(ctx context.Context, id string) error {
+func (f Files) AddHarness(ctx context.Context, id string) error {
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("set harness: %w", err)
+		return fmt.Errorf("add harness: %w", err)
 	}
 	if !ng.IsHarnessID(id) {
-		return fmt.Errorf("set harness: %q is not a harness name", id)
+		return fmt.Errorf("add harness: %q is not a harness name", id)
 	}
 	if f.dir == "" {
 		return errNoHome
@@ -32,48 +34,53 @@ func (f Files) SetHarness(ctx context.Context, id string) error {
 	path := filepath.Join(f.dir, settingsName)
 	target, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return fmt.Errorf("set harness: %w", err)
+		return fmt.Errorf("add harness: %w", err)
 	}
 	info, err := os.Stat(target)
 	if err != nil {
-		return fmt.Errorf("set harness: %w", err)
+		return fmt.Errorf("add harness: %w", err)
 	}
 	data, err := os.ReadFile(target)
 	if err != nil {
-		return fmt.Errorf("set harness: %w", err)
+		return fmt.Errorf("add harness: %w", err)
 	}
 	before, err := parse(path, data)
 	if err != nil {
 		return err
 	}
-	changed := withHarness(string(data), id)
-	if changed == string(data) {
+	if slices.Contains(before.Harnesses, id) {
 		return nil
 	}
+	line := harnessesLine(append(slices.Clone(before.Harnesses), id))
+	changed := withHarnesses(string(data), line)
 	// Reading the change back is what proves only the one line changed, whatever else the user wrote.
 	after, err := parse(path, []byte(changed))
-	before.Harness, after.Harness = id, id
-	if err != nil || !reflect.DeepEqual(before, after) || !strings.Contains(changed, harnessLine(id)) {
-		return fmt.Errorf("%s: ng could not set the harness by changing one line; add this line above the first table: %s", path, strings.TrimSpace(harnessLine(id)))
+	before.Harnesses = append(before.Harnesses, id)
+	if err != nil || !reflect.DeepEqual(before, after) {
+		return fmt.Errorf("%s: ng could not add the harness by changing one line; set this line above the first table: %s", path, strings.TrimSpace(line))
 	}
 	return replaceFile(target, []byte(changed), info.Mode().Perm())
 }
 
-func harnessLine(id string) string {
-	return `harness = "` + id + `"` + "\n"
+func harnessesLine(ids []string) string {
+	quoted := make([]string, 0, len(ids))
+	for _, id := range ids {
+		quoted = append(quoted, strconv.Quote(id))
+	}
+	return "harnesses = [" + strings.Join(quoted, ", ") + "]\n"
 }
 
-// A file with no harness line gets one above the comments that introduce its first table, where a reader finds it.
-func withHarness(data, id string) string {
+// A file with no harnesses line gets one above the comments that introduce its first table, where a reader finds it.
+func withHarnesses(data, line string) string {
 	lines := strings.SplitAfter(data, "\n")
 	at := len(lines)
-	for i, line := range lines {
-		if tableHeader.MatchString(line) {
+	for i, l := range lines {
+		if tableHeader.MatchString(l) {
 			at = i
 			break
 		}
-		if harnessKey.MatchString(line) {
-			lines[i] = harnessLine(id)
+		if harnessesKey.MatchString(l) {
+			lines[i] = withComment(line, l)
 			return strings.Join(lines, "")
 		}
 	}
@@ -81,12 +88,25 @@ func withHarness(data, id string) string {
 		if data != "" && !strings.HasSuffix(data, "\n") {
 			data += "\n"
 		}
-		return data + harnessLine(id)
+		return data + line
 	}
 	for at > 0 && strings.HasPrefix(strings.TrimSpace(lines[at-1]), "#") {
 		at--
 	}
-	return strings.Join(lines[:at], "") + harnessLine(id) + "\n" + strings.Join(lines[at:], "")
+	return strings.Join(lines[:at], "") + line + "\n" + strings.Join(lines[at:], "")
+}
+
+// withComment keeps the comment the user wrote after the list on the line it replaces.
+func withComment(line, replaced string) string {
+	end := strings.Index(replaced, "]")
+	if end < 0 {
+		return line
+	}
+	rest := strings.TrimRight(replaced[end+1:], "\n")
+	if !strings.HasPrefix(strings.TrimSpace(rest), "#") {
+		return line
+	}
+	return strings.TrimSuffix(line, "\n") + rest + "\n"
 }
 
 // replaceFile puts data at path through a temporary file, so an interrupted write never leaves half a file.

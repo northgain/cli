@@ -57,7 +57,7 @@ func (c CLI) Probe(ctx context.Context) (ng.Probe, error) {
 		if exit == nil {
 			return ng.Probe{}, fmt.Errorf("parse gh auth status: %w", parseErr)
 		}
-		// gh failed before it could answer, so its sign-in is unknown, not absent.
+		// gh failed before it could answer, so its login is unknown, not absent.
 		return ng.Probe{State: ng.ProbeFailed, Saw: result.Complaint(exit)}, nil
 	}
 	for _, a := range got.Hosts[host] {
@@ -75,7 +75,7 @@ func (c CLI) Probe(ctx context.Context) (ng.Probe, error) {
 	return ng.Probe{State: ng.ProbeBroken, Saw: "no account for " + host}, nil
 }
 
-// describe names where the token came from, because one from the environment outlives a new sign-in.
+// describe names where the token came from, because one from the environment outlives a new login.
 func describe(a account) string {
 	var parts []string
 	if a.Login != "" {

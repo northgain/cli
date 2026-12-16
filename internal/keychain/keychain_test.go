@@ -55,7 +55,7 @@ func TestGet(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, found, err := New(&tt.runner).Get(t.Context(), "some-harness")
+			got, found, err := New(&tt.runner).Get(t.Context(), "some-harness.acme")
 
 			if err != nil {
 				t.Fatalf("Get: %v", err)
@@ -63,7 +63,7 @@ func TestGet(t *testing.T) {
 			if got.Reveal() != tt.wantValue || found != tt.wantFound {
 				t.Errorf("got %q, %t, want %q, %t", got.Reveal(), found, tt.wantValue, tt.wantFound)
 			}
-			if call := tt.runner.onlyCall(t); call.input != "find-generic-password -s ng -a some-harness -w\n" {
+			if call := tt.runner.onlyCall(t); call.input != "find-generic-password -s ng -a some-harness.acme -w\n" {
 				t.Errorf("input = %q", call.input)
 			}
 		})
@@ -76,9 +76,9 @@ func TestGet_FailureSaysWhatSecurityComplained(t *testing.T) {
 		err:    &command.ExitError{Name: "/usr/bin/security", Code: 1},
 	}
 
-	_, _, err := New(runner).Get(t.Context(), "some-harness")
+	_, _, err := New(runner).Get(t.Context(), "some-harness.acme")
 
-	want := "keychain: read some-harness: security: SecKeychainSearchCopyNext: User interaction is not allowed."
+	want := "keychain: read some-harness.acme: security: SecKeychainSearchCopyNext: User interaction is not allowed."
 	if err == nil || err.Error() != want {
 		t.Errorf("error = %v, want %q", err, want)
 	}
@@ -90,14 +90,14 @@ func TestSet_SecretTravelsQuotedOnStandardInput(t *testing.T) {
 		secret string
 		want   string
 	}{
-		{name: "a plain secret", secret: "sk-ant-abc_123", want: `add-generic-password -U -s ng -a some-harness -w "sk-ant-abc_123"` + "\n"},
-		{name: "a space, a quote and a backslash are escaped", secret: `a b"c\d`, want: `add-generic-password -U -s ng -a some-harness -w "a b\"c\\d"` + "\n"},
+		{name: "a plain secret", secret: "sk-ant-abc_123", want: `add-generic-password -U -s ng -a some-harness.acme -w "sk-ant-abc_123"` + "\n"},
+		{name: "a space, a quote and a backslash are escaped", secret: `a b"c\d`, want: `add-generic-password -U -s ng -a some-harness.acme -w "a b\"c\\d"` + "\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			runner := &fakeRunner{}
 
-			err := New(runner).Set(t.Context(), "some-harness", ng.NewSecret(tt.secret))
+			err := New(runner).Set(t.Context(), "some-harness.acme", ng.NewSecret(tt.secret))
 
 			if err != nil {
 				t.Fatalf("Set: %v", err)
@@ -111,18 +111,18 @@ func TestSet_SecretTravelsQuotedOnStandardInput(t *testing.T) {
 
 func TestSet_RefusesWhatSecurityCannotCarryAndRunsNothing(t *testing.T) {
 	// security reads 4095 bytes of the command line, which also holds what comes before the secret and the quotes around it.
-	const room = 4095 - len("add-generic-password -U -s ng -a some-harness -w ") - len(`""`)
+	const room = 4095 - len("add-generic-password -U -s ng -a some-harness.acme -w ") - len(`""`)
 	tests := []struct {
 		name    string
 		secret  string
 		account string
 		refused bool
 	}{
-		{name: "the longest secret that fits is stored", secret: strings.Repeat("a", room), account: "some-harness"},
-		{name: "one byte more is refused", secret: strings.Repeat("a", room+1), account: "some-harness", refused: true},
-		{name: "a line end, which would start a second command, is refused", secret: "abc\ndelete-keychain login.keychain", account: "some-harness", refused: true},
-		{name: "a character beyond ASCII is refused", secret: "abcé", account: "some-harness", refused: true},
-		{name: "an empty secret is refused", secret: "", account: "some-harness", refused: true},
+		{name: "the longest secret that fits is stored", secret: strings.Repeat("a", room), account: "some-harness.acme"},
+		{name: "one byte more is refused", secret: strings.Repeat("a", room+1), account: "some-harness.acme", refused: true},
+		{name: "a line end, which would start a second command, is refused", secret: "abc\ndelete-keychain login.keychain", account: "some-harness.acme", refused: true},
+		{name: "a character beyond ASCII is refused", secret: "abcé", account: "some-harness.acme", refused: true},
+		{name: "an empty secret is refused", secret: "", account: "some-harness.acme", refused: true},
 		{name: "an account that is not a plain name is refused", secret: "abc", account: "-a other", refused: true},
 	}
 	for _, tt := range tests {
@@ -150,9 +150,9 @@ func TestSet_FailureNeverHoldsTheSecret(t *testing.T) {
 		err:    &command.ExitError{Name: "/usr/bin/security", Code: 1},
 	}
 
-	err := New(runner).Set(t.Context(), "some-harness", ng.NewSecret("sk-secret"))
+	err := New(runner).Set(t.Context(), "some-harness.acme", ng.NewSecret("sk-secret"))
 
-	want := `keychain: store some-harness: security: unknown command "[redacted]"`
+	want := `keychain: store some-harness.acme: security: unknown command "[redacted]"`
 	if err == nil || err.Error() != want {
 		t.Errorf("error = %v, want %q", err, want)
 	}
@@ -170,12 +170,12 @@ func TestDelete(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := New(&tt.runner).Delete(t.Context(), "some-harness")
+			err := New(&tt.runner).Delete(t.Context(), "some-harness.acme")
 
 			if (err != nil) != tt.wantErr {
 				t.Errorf("Delete error = %v, want an error %t", err, tt.wantErr)
 			}
-			if call := tt.runner.onlyCall(t); call.input != "delete-generic-password -s ng -a some-harness\n" {
+			if call := tt.runner.onlyCall(t); call.input != "delete-generic-password -s ng -a some-harness.acme\n" {
 				t.Errorf("input = %q", call.input)
 			}
 		})
@@ -185,7 +185,7 @@ func TestDelete(t *testing.T) {
 func TestGet_ProcessThatCannotStartIsAnError(t *testing.T) {
 	runner := &fakeRunner{err: command.ErrNotFound}
 
-	_, _, err := New(runner).Get(t.Context(), "some-harness")
+	_, _, err := New(runner).Get(t.Context(), "some-harness.acme")
 
 	if !errors.Is(err, command.ErrNotFound) {
 		t.Errorf("error = %v, want command.ErrNotFound", err)

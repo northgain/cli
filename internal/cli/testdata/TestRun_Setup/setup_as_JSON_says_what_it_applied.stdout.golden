@@ -18,11 +18,16 @@
     },
     {
       "name": "Config",
-      "state": "ok"
+      "state": "ok",
+      "wrote": "/home/dev/.config/ng/config.toml"
     },
     {
-      "name": "Harness",
-      "state": "ok"
+      "name": "Fake Harness",
+      "group": "Harnesses",
+      "state": "ok",
+      "logged_in": [
+        "acme"
+      ]
     }
   ]
 }

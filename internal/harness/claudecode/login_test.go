@@ -41,7 +41,7 @@ func rejected() string {
 		"\x1b[2G\x1b[38;2;177;185;249mPress\x1b[8G\x1b[1mEnter\x1b[22m to\x1b[17Gretry\x1b[39m\r\r\n"
 }
 
-func signedIn() string {
+func loggedIn() string {
 	return "\x1b[2G\x1b[38;2;78;186;101m✓\x1b[39m Long-lived\x1b[14Gauthentication\x1b[29Gtoken\x1b[35Gcreated\r\r\n\r\r\n" +
 		"\x1b[2GYour\x1b[7GOAuth\x1b[13Gtoken:\r\r\n\r\r\n\x1b[2G\x1b[38;2;255;193;7m" + token + "\x1b[39m\r\r\n"
 }
@@ -112,7 +112,7 @@ func (f *fakeProgram) typedKeys() []string {
 	return append([]string(nil), f.typed...)
 }
 
-// harness returns a Harness whose sign-in is program, started with the given first screens.
+// harness returns a Harness whose login is program, started with the given first screens.
 func harness(program *fakeProgram, first ...string) Harness {
 	return Harness{
 		settle: time.Millisecond,
@@ -156,7 +156,7 @@ func code(value string) func(context.Context) (ng.Secret, error) {
 	return func(context.Context) (ng.Secret, error) { return ng.NewSecret(value), nil }
 }
 
-func signIn(t *testing.T, h Harness, ask ng.CodeAsker) (ng.Secret, error) {
+func logIn(t *testing.T, h Harness, ask ng.CodeAsker) (ng.Secret, error) {
 	t.Helper()
 	type result struct {
 		secret ng.Secret
@@ -164,14 +164,14 @@ func signIn(t *testing.T, h Harness, ask ng.CodeAsker) (ng.Secret, error) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		secret, err := h.SignIn(t.Context(), ask)
+		secret, err := h.Login(t.Context(), "anthropic", ask)
 		done <- result{secret: secret, err: err}
 	}()
 	select {
 	case got := <-done:
 		return got.secret, got.err
 	case <-time.After(10 * time.Second):
-		t.Fatal("SignIn has not returned after 10 seconds")
+		t.Fatal("Login has not returned after 10 seconds")
 		panic("unreachable")
 	}
 }
@@ -188,14 +188,14 @@ func assertRequests(t *testing.T, got []ng.CodeRequest, want ...ng.CodeRequest) 
 	}
 }
 
-func TestSignIn_PastedCodeIsTypedAndTheTokenReturned(t *testing.T) {
-	program := &fakeProgram{reply: func(string) []string { return []string{signedIn(), endOfProgram} }}
+func TestLogin_PastedCodeIsTypedAndTheTokenReturned(t *testing.T) {
+	program := &fakeProgram{reply: func(string) []string { return []string{loggedIn(), endOfProgram} }}
 	ask := &fakeAsker{answers: []func(context.Context) (ng.Secret, error){code("  abc#def \n")}}
 
-	got, err := signIn(t, harness(program, welcome, pastePrompt(firstURL)), ask)
+	got, err := logIn(t, harness(program, welcome, pastePrompt(firstURL)), ask)
 
 	if err != nil {
-		t.Fatalf("SignIn: %v", err)
+		t.Fatalf("Login: %v", err)
 	}
 	if got.Reveal() != token {
 		t.Errorf("token = %q, want %q", got.Reveal(), token)
@@ -206,20 +206,20 @@ func TestSignIn_PastedCodeIsTypedAndTheTokenReturned(t *testing.T) {
 	}
 }
 
-func TestSignIn_SignInInTheBrowserCallsOffTheQuestion(t *testing.T) {
+func TestLogin_LoginInTheBrowserCallsOffTheQuestion(t *testing.T) {
 	program := &fakeProgram{}
 	var calledOff error
 	ask := &fakeAsker{answers: []func(context.Context) (ng.Secret, error){func(ctx context.Context) (ng.Secret, error) {
-		program.show(signedIn(), endOfProgram)
+		program.show(loggedIn(), endOfProgram)
 		<-ctx.Done()
 		calledOff = ctx.Err()
 		return ng.Secret{}, ctx.Err()
 	}}}
 
-	got, err := signIn(t, harness(program, welcome, pastePrompt(firstURL)), ask)
+	got, err := logIn(t, harness(program, welcome, pastePrompt(firstURL)), ask)
 
 	if err != nil {
-		t.Fatalf("SignIn: %v", err)
+		t.Fatalf("Login: %v", err)
 	}
 	if got.Reveal() != token {
 		t.Errorf("token = %q, want %q", got.Reveal(), token)
@@ -232,14 +232,14 @@ func TestSignIn_SignInInTheBrowserCallsOffTheQuestion(t *testing.T) {
 	}
 }
 
-func TestSignIn_TokenBeforeThePromptNeedsNoQuestion(t *testing.T) {
+func TestLogin_TokenBeforeThePromptNeedsNoQuestion(t *testing.T) {
 	program := &fakeProgram{}
 	ask := &fakeAsker{}
 
-	got, err := signIn(t, harness(program, welcome, signedIn(), endOfProgram), ask)
+	got, err := logIn(t, harness(program, welcome, loggedIn(), endOfProgram), ask)
 
 	if err != nil {
-		t.Fatalf("SignIn: %v", err)
+		t.Fatalf("Login: %v", err)
 	}
 	if got.Reveal() != token {
 		t.Errorf("token = %q, want %q", got.Reveal(), token)
@@ -247,19 +247,19 @@ func TestSignIn_TokenBeforeThePromptNeedsNoQuestion(t *testing.T) {
 	assertRequests(t, ask.requests())
 }
 
-func TestSignIn_CodeRefusedAtOnceIsAskedForAgainWithTheReason(t *testing.T) {
+func TestLogin_CodeRefusedAtOnceIsAskedForAgainWithTheReason(t *testing.T) {
 	program := &fakeProgram{reply: func(typed string) []string {
 		if typed == "short\r" {
 			return []string{refused(cutShort)}
 		}
-		return []string{signedIn(), endOfProgram}
+		return []string{loggedIn(), endOfProgram}
 	}}
 	ask := &fakeAsker{answers: []func(context.Context) (ng.Secret, error){code("short"), code("abc#def")}}
 
-	got, err := signIn(t, harness(program, welcome, pastePrompt(firstURL)), ask)
+	got, err := logIn(t, harness(program, welcome, pastePrompt(firstURL)), ask)
 
 	if err != nil {
-		t.Fatalf("SignIn: %v", err)
+		t.Fatalf("Login: %v", err)
 	}
 	if got.Reveal() != token {
 		t.Errorf("token = %q, want %q", got.Reveal(), token)
@@ -267,7 +267,7 @@ func TestSignIn_CodeRefusedAtOnceIsAskedForAgainWithTheReason(t *testing.T) {
 	assertRequests(t, ask.requests(), ng.CodeRequest{URL: firstURL}, ng.CodeRequest{URL: firstURL, Problem: cutShort})
 }
 
-func TestSignIn_CodeRejectedLaterRestartsTheSignInAndAsksAgain(t *testing.T) {
+func TestLogin_CodeRejectedLaterRestartsTheLoginAndAsksAgain(t *testing.T) {
 	program := &fakeProgram{reply: func(typed string) []string {
 		switch typed {
 		case "old#code\r":
@@ -275,15 +275,15 @@ func TestSignIn_CodeRejectedLaterRestartsTheSignInAndAsksAgain(t *testing.T) {
 		case "\r":
 			return []string{welcome, pastePrompt(secondURL)}
 		default:
-			return []string{signedIn(), endOfProgram}
+			return []string{loggedIn(), endOfProgram}
 		}
 	}}
 	ask := &fakeAsker{answers: []func(context.Context) (ng.Secret, error){code("old#code"), code("new#code")}}
 
-	got, err := signIn(t, harness(program, welcome, pastePrompt(firstURL)), ask)
+	got, err := logIn(t, harness(program, welcome, pastePrompt(firstURL)), ask)
 
 	if err != nil {
-		t.Fatalf("SignIn: %v", err)
+		t.Fatalf("Login: %v", err)
 	}
 	if got.Reveal() != token {
 		t.Errorf("token = %q, want %q", got.Reveal(), token)
@@ -294,17 +294,17 @@ func TestSignIn_CodeRejectedLaterRestartsTheSignInAndAsksAgain(t *testing.T) {
 	}
 }
 
-func TestSignIn_ReasonNeverRepeatsTheCode(t *testing.T) {
+func TestLogin_ReasonNeverRepeatsTheCode(t *testing.T) {
 	program := &fakeProgram{reply: func(typed string) []string {
 		if typed == "abc#def\r" {
 			return []string{refused("abc#def is not a code")}
 		}
-		return []string{signedIn(), endOfProgram}
+		return []string{loggedIn(), endOfProgram}
 	}}
 	ask := &fakeAsker{answers: []func(context.Context) (ng.Secret, error){code("abc#def"), code("ok#code")}}
 
-	if _, err := signIn(t, harness(program, welcome, pastePrompt(firstURL)), ask); err != nil {
-		t.Fatalf("SignIn: %v", err)
+	if _, err := logIn(t, harness(program, welcome, pastePrompt(firstURL)), ask); err != nil {
+		t.Fatalf("Login: %v", err)
 	}
 
 	asked := ask.requests()
@@ -313,12 +313,12 @@ func TestSignIn_ReasonNeverRepeatsTheCode(t *testing.T) {
 	}
 }
 
-func TestSignIn_CodeThatWouldBeKeyPressesIsNeverTyped(t *testing.T) {
-	program := &fakeProgram{reply: func(string) []string { return []string{signedIn(), endOfProgram} }}
+func TestLogin_CodeThatWouldBeKeyPressesIsNeverTyped(t *testing.T) {
+	program := &fakeProgram{reply: func(string) []string { return []string{loggedIn(), endOfProgram} }}
 	ask := &fakeAsker{answers: []func(context.Context) (ng.Secret, error){code("abc\x1b[Adef"), code("abc#def")}}
 
-	if _, err := signIn(t, harness(program, welcome, pastePrompt(firstURL)), ask); err != nil {
-		t.Fatalf("SignIn: %v", err)
+	if _, err := logIn(t, harness(program, welcome, pastePrompt(firstURL)), ask); err != nil {
+		t.Fatalf("Login: %v", err)
 	}
 
 	assertRequests(t, ask.requests(), ng.CodeRequest{URL: firstURL}, ng.CodeRequest{URL: firstURL, Problem: errNotACode.Error()})
@@ -327,13 +327,13 @@ func TestSignIn_CodeThatWouldBeKeyPressesIsNeverTyped(t *testing.T) {
 	}
 }
 
-func TestSignIn_UserWhoGivesUpStopsTheProgram(t *testing.T) {
+func TestLogin_UserWhoGivesUpStopsTheProgram(t *testing.T) {
 	program := &fakeProgram{}
 	ask := &fakeAsker{answers: []func(context.Context) (ng.Secret, error){func(context.Context) (ng.Secret, error) {
 		return ng.Secret{}, context.Canceled
 	}}}
 
-	_, err := signIn(t, harness(program, welcome, pastePrompt(firstURL)), ask)
+	_, err := logIn(t, harness(program, welcome, pastePrompt(firstURL)), ask)
 
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("error = %v, want context.Canceled", err)
@@ -343,7 +343,7 @@ func TestSignIn_UserWhoGivesUpStopsTheProgram(t *testing.T) {
 	}
 }
 
-func TestSignIn_ProgramThatEndsWithoutATokenSaysWhy(t *testing.T) {
+func TestLogin_ProgramThatEndsWithoutATokenSaysWhy(t *testing.T) {
 	tests := []struct {
 		name    string
 		screens []string
@@ -354,25 +354,25 @@ func TestSignIn_ProgramThatEndsWithoutATokenSaysWhy(t *testing.T) {
 			name:    "its own reason",
 			screens: []string{welcome, refused("Claude subscription required."), endOfProgram},
 			exit:    &command.ExitError{Name: "claude", Code: 1},
-			want:    "sign in: claude setup-token ended without a token: Claude subscription required.",
+			want:    "log in: claude setup-token ended without a token: Claude subscription required.",
 		},
 		{
 			name:    "its exit status when it gave no reason",
 			screens: []string{welcome, endOfProgram},
 			exit:    &command.ExitError{Name: "claude", Code: 1},
-			want:    "sign in: claude setup-token ended without a token: claude exited with status 1",
+			want:    "log in: claude setup-token ended without a token: claude exited with status 1",
 		},
 		{
 			name:    "no more when it ended well",
 			screens: []string{welcome, endOfProgram},
-			want:    "sign in: claude setup-token ended without a token",
+			want:    "log in: claude setup-token ended without a token",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			program := &fakeProgram{exit: tt.exit}
 
-			_, err := signIn(t, harness(program, tt.screens...), &fakeAsker{})
+			_, err := logIn(t, harness(program, tt.screens...), &fakeAsker{})
 
 			if err == nil || err.Error() != tt.want {
 				t.Errorf("error = %v, want %q", err, tt.want)
@@ -381,45 +381,45 @@ func TestSignIn_ProgramThatEndsWithoutATokenSaysWhy(t *testing.T) {
 	}
 }
 
-func TestSignIn_ProgramThatCannotStartIsAnError(t *testing.T) {
+func TestLogin_ProgramThatCannotStartIsAnError(t *testing.T) {
 	h := Harness{settle: time.Millisecond, start: func(context.Context) (terminal, error) {
 		return nil, command.ErrNotFound
 	}}
 
-	_, err := h.SignIn(t.Context(), &fakeAsker{})
+	_, err := h.Login(t.Context(), "anthropic", &fakeAsker{})
 
 	if !errors.Is(err, command.ErrNotFound) {
 		t.Errorf("error = %v, want command.ErrNotFound", err)
 	}
 }
 
-func TestSignIn_PastedTokenShownByTheProgramIsNotTakenForTheToken(t *testing.T) {
+func TestLogin_PastedTokenShownByTheProgramIsNotTakenForTheToken(t *testing.T) {
 	const pasted = "sk-ant-oat01-OldToken"
 	program := &fakeProgram{reply: func(typed string) []string {
 		if typed == pasted+"\r" {
 			// The program draws what is typed at its prompt before it answers.
 			return []string{"\x1b[3C" + pasted, refused(cutShort)}
 		}
-		return []string{signedIn(), endOfProgram}
+		return []string{loggedIn(), endOfProgram}
 	}}
 	ask := &fakeAsker{answers: []func(context.Context) (ng.Secret, error){code(pasted), code("abc#def")}}
 
-	got, err := signIn(t, harness(program, welcome, pastePrompt(firstURL)), ask)
+	got, err := logIn(t, harness(program, welcome, pastePrompt(firstURL)), ask)
 
 	if err != nil {
-		t.Fatalf("SignIn: %v", err)
+		t.Fatalf("Login: %v", err)
 	}
 	if got.Reveal() != token {
 		t.Errorf("token = %q, want %q, the one the program handed back", got.Reveal(), token)
 	}
 }
 
-func TestSignIn_BrowserSignInThatFailsAtThePromptIsShownAndAskedAgain(t *testing.T) {
+func TestLogin_BrowserLoginThatFailsAtThePromptIsShownAndAskedAgain(t *testing.T) {
 	program := &fakeProgram{reply: func(typed string) []string {
 		if typed == "\r" {
 			return []string{welcome, pastePrompt(secondURL)}
 		}
-		return []string{signedIn(), endOfProgram}
+		return []string{loggedIn(), endOfProgram}
 	}}
 	var calledOff error
 	ask := &fakeAsker{answers: []func(context.Context) (ng.Secret, error){
@@ -432,10 +432,10 @@ func TestSignIn_BrowserSignInThatFailsAtThePromptIsShownAndAskedAgain(t *testing
 		code("abc#def"),
 	}}
 
-	got, err := signIn(t, harness(program, welcome, pastePrompt(firstURL)), ask)
+	got, err := logIn(t, harness(program, welcome, pastePrompt(firstURL)), ask)
 
 	if err != nil {
-		t.Fatalf("SignIn: %v", err)
+		t.Fatalf("Login: %v", err)
 	}
 	if got.Reveal() != token {
 		t.Errorf("token = %q, want %q", got.Reveal(), token)
@@ -449,30 +449,30 @@ func TestSignIn_BrowserSignInThatFailsAtThePromptIsShownAndAskedAgain(t *testing
 	}
 }
 
-func TestSignIn_RefusalDrawnWithANewPromptTakesItsURL(t *testing.T) {
+func TestLogin_RefusalDrawnWithANewPromptTakesItsURL(t *testing.T) {
 	program := &fakeProgram{reply: func(typed string) []string {
 		if typed == "short\r" {
 			return []string{refused(cutShort) + "\r\r\n\r\r\n" + pastePrompt(secondURL)}
 		}
-		return []string{signedIn(), endOfProgram}
+		return []string{loggedIn(), endOfProgram}
 	}}
 	ask := &fakeAsker{answers: []func(context.Context) (ng.Secret, error){code("short"), code("abc#def")}}
 
-	if _, err := signIn(t, harness(program, welcome, pastePrompt(firstURL)), ask); err != nil {
-		t.Fatalf("SignIn: %v", err)
+	if _, err := logIn(t, harness(program, welcome, pastePrompt(firstURL)), ask); err != nil {
+		t.Fatalf("Login: %v", err)
 	}
 
 	assertRequests(t, ask.requests(), ng.CodeRequest{URL: firstURL}, ng.CodeRequest{URL: secondURL, Problem: cutShort})
 }
 
-func TestSignIn_TokenEndsWhereTheProgramMovesToTheNextRow(t *testing.T) {
+func TestLogin_TokenEndsWhereTheProgramMovesToTheNextRow(t *testing.T) {
 	program := &fakeProgram{}
 	screen := "\x1b[2G" + token + "\x1b[1B\x1b[2GStore\x1b[8Gthis"
 
-	got, err := signIn(t, harness(program, welcome, screen, endOfProgram), &fakeAsker{})
+	got, err := logIn(t, harness(program, welcome, screen, endOfProgram), &fakeAsker{})
 
 	if err != nil {
-		t.Fatalf("SignIn: %v", err)
+		t.Fatalf("Login: %v", err)
 	}
 	if got.Reveal() != token {
 		t.Errorf("token = %q, want %q", got.Reveal(), token)

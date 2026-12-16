@@ -30,8 +30,8 @@ var errNoHome = errors.New("the home directory is not known, so ng has nowhere t
 
 // settings is every key ng knows in the settings file.
 type settings struct {
-	Harness string        `toml:"harness"`
-	Brain   brainSettings `toml:"brain"`
+	Harnesses []string      `toml:"harnesses"`
+	Brain     brainSettings `toml:"brain"`
 }
 
 // Files is ng's config directory.
@@ -64,7 +64,7 @@ func (f Files) Find(ctx context.Context) (ng.ConfigFile, error) {
 	if err != nil {
 		return found, err
 	}
-	found.Harness = typed.Harness
+	found.Harnesses = typed.Harnesses
 	return found, nil
 }
 
