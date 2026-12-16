@@ -91,6 +91,7 @@ Exit codes:
 ng keeps one login per harness and model provider in the login Keychain: the entry whose service is `ng` and whose account is the harness's ID and the provider's ID joined by a dot, such as `claude-code.anthropic`.
 `ng setup` reads these entries to check them and writes one after a login. No other command touches them yet.
 Never read, print or change these entries yourself.
+An entry whose account is only `claude-code`, written by an earlier build, is not read or removed by ng. The user removes it with `security delete-generic-password -s ng -a claude-code`.
 
 ## Files
 
