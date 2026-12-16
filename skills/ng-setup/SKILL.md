@@ -77,24 +77,31 @@ It holds one file.
 | `config.toml` | ng's settings. | `ng setup` writes it once, with mode 0600, when it is missing. After that only the user edits it. |
 
 ng never overwrites a `config.toml` that exists, and never rewrites it to make it read.
-The file ng writes holds only comments and sets no key.
+The file ng writes sets every key of the `[brain]` table to its default and no other key.
 ng does not check the mode of a file that exists.
 
 ## Keys of config.toml
 
 The file is TOML and is read strictly.
-A key not in this table, a known key in another letter case, a value of the wrong type, or text that is not TOML makes the `Config` check `broken`, and `detail` says what is wrong.
+A key not in this table, a known key in another letter case, a value of the wrong type, a value that breaks a rule in the table, or text that is not TOML makes the `Config` check `broken`, and `detail` says what is wrong.
+A key written as `brain.repo` is the key `repo` inside the `[brain]` table.
+A key the file leaves out keeps its default.
 
 <!-- keys:start -->
 | Key | Type | Meaning |
 | --- | --- | --- |
 | `harness` | string | Reserved for the harness ng runs agents with. ng checks its name and type and does not use its value yet, so setting it changes nothing. Top level, not inside a table. |
+| `brain.repo` | string | The address ng clones the brain from. Default `https://github.com/northgain/brain.git`. A URL or an absolute path. An `http` or `https` address must not hold a user name, password or token. |
+| `brain.dir` | string | Where the clone of the brain lives on this Mac. Default `~/.local/share/ng/brain`. An absolute path, or one that starts with `~/`. |
+| `brain.fetch_minutes` | int | Reserved for how often a command fetches the brain. Default 5. 1 or more. ng checks it and does not use it yet. |
+| `brain.fade_min_days` | int | Reserved for how many days a card at score 1 lasts unchecked. Default 90. Not negative, and not greater than `brain.fade_max_days`. ng checks it and does not use it yet. |
+| `brain.fade_max_days` | int | Reserved for how many days a card at score 10 lasts unchecked. Default 730. Not less than `brain.fade_min_days`. ng checks it and does not use it yet. |
 <!-- keys:end -->
 
 What ng does not do yet:
 
 - No command writes a key. To set one, the user edits the file.
-- ng does not check a key's value, only its name and type. Do not tell the user which values are valid.
+- ng checks the value of a `brain` key by the rules in the table, and of `harness` only its name and type. Do not tell the user any other value is valid or invalid.
 
 ## Changing a setting
 

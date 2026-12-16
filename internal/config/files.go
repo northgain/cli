@@ -26,7 +26,8 @@ var errNoHome = errors.New("the home directory is not known, so ng has nowhere t
 
 // settings is every key ng knows in the settings file.
 type settings struct {
-	Harness string `toml:"harness"`
+	Harness string        `toml:"harness"`
+	Brain   brainSettings `toml:"brain"`
 }
 
 // Files is ng's config directory.
@@ -64,39 +65,74 @@ func (f Files) Find(ctx context.Context) (ng.ConfigFile, error) {
 		return found, fmt.Errorf("%s is not a file", found.Path)
 	}
 	found.Exists = true
-	if err := check(found.Path); err != nil {
+	if _, err := read(found.Path); err != nil {
 		return found, err
 	}
 	return found, nil
 }
 
-func check(path string) error {
-	var typed settings
+// read returns the settings in the file at path, over the ones ng ships for every key the file leaves out.
+func read(path string) (settings, error) {
+	typed, err := shipped()
+	if err != nil {
+		return settings{}, err
+	}
 	meta, err := toml.DecodeFile(path, &typed)
 	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+		return settings{}, fmt.Errorf("%s: %w", path, err)
 	}
 	// The module matches a key to a field whatever its case, so the keys are compared here, exactly.
 	known := keys()
 	var unknown []string
 	for _, key := range meta.Keys() {
-		if _, ok := known[key.String()]; !ok {
-			unknown = append(unknown, key.String())
+		name := key.String()
+		_, isKey := known[name]
+		if !isKey && !isTable(known, name) {
+			unknown = append(unknown, name)
 		}
 	}
 	if len(unknown) > 0 {
-		return fmt.Errorf("%s: ng does not know the key %s", path, strings.Join(unknown, ", "))
+		return settings{}, fmt.Errorf("%s: ng does not know the key %s", path, strings.Join(unknown, ", "))
 	}
-	return nil
+	if err := typed.Brain.check(); err != nil {
+		return settings{}, fmt.Errorf("%s: [brain] %w", path, err)
+	}
+	return typed, nil
 }
 
-// keys returns the name of every key ng knows, with the type of its value.
+func shipped() (settings, error) {
+	var typed settings
+	if _, err := toml.Decode(string(defaultSettings), &typed); err != nil {
+		return settings{}, fmt.Errorf("the config ng ships: %w", err)
+	}
+	return typed, nil
+}
+
+func isTable(known map[string]reflect.Kind, name string) bool {
+	for key := range known {
+		if strings.HasPrefix(key, name+".") {
+			return true
+		}
+	}
+	return false
+}
+
+// keys returns the name of every key ng knows, with the type of its value. A key in a table is named table.key.
 func keys() map[string]reflect.Kind {
 	known := map[string]reflect.Kind{}
-	for field := range reflect.TypeFor[settings]().Fields() {
-		known[field.Tag.Get("toml")] = field.Type.Kind()
-	}
+	addKeys(known, "", reflect.TypeFor[settings]())
 	return known
+}
+
+func addKeys(known map[string]reflect.Kind, table string, fields reflect.Type) {
+	for field := range fields.Fields() {
+		name := table + field.Tag.Get("toml")
+		if field.Type.Kind() == reflect.Struct {
+			addKeys(known, name+".", field.Type)
+			continue
+		}
+		known[name] = field.Type.Kind()
+	}
 }
 
 // WriteDefault writes the settings file ng ships. It reports false, and changes nothing, when a file is already there.

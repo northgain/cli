@@ -58,13 +58,13 @@ func TestBrain(t *testing.T) {
 			want:     func(b *Brain) { b.Dir = "/home/dev/brains/shared" },
 		},
 		{
-			name:     "comments, blank lines, spacing and other tables are skipped",
-			settings: "# top\n\n[hub]\nrepo = 5\n\n [ brain ] # the brain\n  dir='/srv/brain'   # where\nfetch_minutes=7#often\n\n[other]\ndir = \"/nope\"\n",
+			name:     "comments, blank lines and spacing are skipped",
+			settings: "# top\n\n [ brain ] # the brain\n  dir='/srv/brain'   # where\nfetch_minutes=7#often\n",
 			want:     func(b *Brain) { b.Dir, b.FetchMinutes = "/srv/brain", 7 },
 		},
 		{
-			name:     "a list over several lines in another table is skipped",
-			settings: "[hub]\nports = [\n  [1, 2],\n  [3, 4],\n]\n\n[brain]\nfetch_minutes = 9\n",
+			name:     "a key outside the brain table leaves the brain alone",
+			settings: "harness = \"some-harness\"\n\n[brain]\nfetch_minutes = 9\n",
 			want:     func(b *Brain) { b.FetchMinutes = 9 },
 		},
 		{
@@ -120,14 +120,16 @@ func TestBrain_RefusesSettingsItCannotUse(t *testing.T) {
 		{name: "a relative repo path", settings: "[brain]\nrepo = \"../brain.git\"\n", home: home, want: []string{"repo", "../brain.git"}},
 		{name: "a relative dir", settings: "[brain]\ndir = \"brain\"\n", home: home, want: []string{"dir", "brain"}},
 		{name: "a dir under ~ when the home directory is not known", settings: "[brain]\n", home: "", want: []string{"dir", "home"}},
-		{name: "a key ng does not know", settings: "[brain]\nfetch_minuets = 5\n", home: home, want: []string{"line 2", "fetch_minuets"}},
+		{name: "a key ng does not know", settings: "[brain]\nfetch_minuets = 5\n", home: home, want: []string{"ng does not know the key", "brain.fetch_minuets"}},
 		{name: "a key set twice", settings: "[brain]\ndir = \"/a\"\ndir = \"/b\"\n", home: home, want: []string{"line 3", "dir"}},
+		{name: "a key in another table ng does not know", settings: "[hub]\nrepo = 5\n", home: home, want: []string{"ng does not know the key", "hub.repo"}},
+		{name: "a brain key in another letter case", settings: "[brain]\nRepo = \"/srv/brain.git\"\n", home: home, want: []string{"ng does not know the key", "brain.Repo"}},
 		{name: "text where a number belongs", settings: "[brain]\nfetch_minutes = \"5\"\n", home: home, want: []string{"line 2", "fetch_minutes"}},
 		{name: "a number where text belongs", settings: "[brain]\ndir = 5\n", home: home, want: []string{"line 2", "dir"}},
 		{name: "a string that never ends", settings: "[brain]\ndir = \"/srv\n", home: home, want: []string{"line 2"}},
 		{name: "text after a value", settings: "[brain]\ndir = \"/srv\" brain\n", home: home, want: []string{"line 2"}},
 		{name: "a line that sets nothing", settings: "[brain]\ndir\n", home: home, want: []string{"line 2"}},
-		{name: "a table name that never ends after the brain's keys", settings: "[brain]\ndir = \"/srv\"\n[hub\n", home: home, want: []string{"line 3"}},
+		{name: "a table name that never ends", settings: "[brain\ndir = \"/srv\"\n", home: home, want: []string{"table name"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
