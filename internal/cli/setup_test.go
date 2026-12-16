@@ -54,6 +54,17 @@ func (f *fakeKeychain) Get(_ context.Context, account string) (ng.Secret, bool, 
 	return ng.NewSecret(value), ok, nil
 }
 
+func (f *fakeKeychain) Has(_ context.Context, account string) (bool, error) {
+	_, ok := f.stored[account]
+	return ok, nil
+}
+
+func (f *fakeKeychain) Delete(_ context.Context, account string) (bool, error) {
+	_, ok := f.stored[account]
+	delete(f.stored, account)
+	return ok, nil
+}
+
 func (f *fakeKeychain) Set(_ context.Context, account string, secret ng.Secret) error {
 	f.stored[account] = secret.Reveal()
 	return nil

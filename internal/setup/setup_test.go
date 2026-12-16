@@ -62,6 +62,27 @@ type fakeKeychain struct {
 	stored map[string]string
 	getErr error
 	setErr error
+	// hasErr and deleteErr are returned by Has and Delete. missOnDelete makes Delete find nothing, as when another process removed it first.
+	hasErr       error
+	deleteErr    error
+	missOnDelete bool
+}
+
+func (f *fakeKeychain) Has(_ context.Context, account string) (bool, error) {
+	_, ok := f.stored[account]
+	return ok, f.hasErr
+}
+
+func (f *fakeKeychain) Delete(_ context.Context, account string) (bool, error) {
+	if f.deleteErr != nil {
+		return false, f.deleteErr
+	}
+	if f.missOnDelete {
+		return false, nil
+	}
+	_, ok := f.stored[account]
+	delete(f.stored, account)
+	return ok, nil
 }
 
 func (f *fakeKeychain) Get(_ context.Context, account string) (ng.Secret, bool, error) {

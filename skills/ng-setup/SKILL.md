@@ -27,6 +27,8 @@ The rest is kept true by a rule: a change to ng's setup or config updates this f
 | `ng setup` | Writes the default `config.toml` when there is none, then prints the checklist, where `Config` says `wrote` and the path. On a terminal it then asks the user to pick a harness when none is added, and runs the login of each added harness that has no usable login. | `config.toml`, the directories above it when they are missing, and the harnesses' Keychain entries |
 | `ng setup --json` | The same, but it never asks anything, and `applied` lists what it changed. | Only `config.toml`, as above |
 | `ng harness login <harness> [provider]` | Runs the login of one provider of an added harness, whatever is stored, and replaces the stored login with the new one. | That login's Keychain entry |
+| `ng harness logout <harness> [provider]` | Removes logins of an added harness from the Keychain, after a confirmation. The harness stays added. | Those logins' Keychain entries |
+| `ng harness logout <harness> [provider] --yes --json` | The same without the confirmation, and the result as JSON. Use this one. | As above |
 
 `ng setup` takes no arguments and has no other flags besides `--help`.
 
@@ -54,6 +56,18 @@ It then runs steps 3 to 5 above, and prints "Saved the", the harness's name, the
 The stored login is replaced only once the new one is in hand: a failed login exits 1, and Ctrl-C exits 130, and both leave the old one in place.
 A harness that is not added, or a provider the harness does not have, exits 1 and the error lists the valid names.
 With no terminal it asks nothing, says it needs a terminal, and exits 2. Tell the user to run it in their own terminal.
+
+`ng harness logout <harness> [provider]` removes a login from the Keychain, and leaves `config.toml` as it is, so the harness stays added.
+`<harness>` is the ID of a harness in `harnesses`, and `[provider]` the ID of one of its providers.
+Left out, ng asks for the provider only when the harness has more than one.
+It then asks "Remove the", the harness's name, the provider, and "login from the Keychain? [y/N]". Only `y` or `yes` removes it. Any other answer prints "Nothing removed." and exits 0.
+It prints "Removed the", the harness's name, the provider, and "login from the Keychain." for each login it removed.
+A login that is not stored changes nothing: it prints "The", the harness's name, the provider, and "login was already gone." and asks nothing.
+`--yes` skips the confirmation. With `--yes` and no provider named, it removes the login to every provider of the harness.
+`--json` never asks. It prints `{"harness": "<id>", "removed": [...], "already_gone": [...]}`, which list providers.
+Without `--yes`, and with no terminal or with `--json`, it asks nothing, removes nothing, says it needs a terminal or `--yes`, and exits 2.
+A harness that is not added, or a provider the harness does not have, exits 1 and the error lists the valid names. Ctrl-C at a question exits 130 and removes nothing.
+Run it only when the user asks for the logout, and name the login you are about to remove first.
 
 Exit codes:
 
@@ -98,8 +112,8 @@ Exit codes:
 ## The Keychain
 
 ng keeps one login per harness and model provider in the login Keychain: the entry whose service is `ng` and whose account is the harness's ID and the provider's ID joined by a dot, such as `claude-code.anthropic`.
-`ng setup` reads these entries to check them and writes one after a login. `ng harness login` writes one in place of what is there. No other command touches them yet.
-Never read, print or change these entries yourself.
+`ng setup` reads these entries to check them and writes one after a login. `ng harness login` writes one in place of what is there. `ng harness logout` removes them. No other command touches them.
+Never read, print or change these entries yourself, other than through `ng harness logout`.
 An entry whose account is only `claude-code`, written by an earlier build, is not read or removed by ng. The user removes it with `security delete-generic-password -s ng -a claude-code`.
 
 ## Files

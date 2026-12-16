@@ -6,6 +6,7 @@ Usage:
 
 Available Commands:
   login       Log in to a harness, or log in again
+  logout      Remove a harness's login from the Keychain
 
 Flags:
   -h, --help   help for harness

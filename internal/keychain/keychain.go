@@ -82,19 +82,34 @@ func (k Keychain) Set(ctx context.Context, account string, secret ng.Secret) err
 	return nil
 }
 
-// Delete removes the secret stored under account. No secret there is not an error.
-func (k Keychain) Delete(ctx context.Context, account string) error {
+// Has reports whether a secret is stored under account, without reading the secret.
+func (k Keychain) Has(ctx context.Context, account string) (bool, error) {
 	if err := checkAccount(account); err != nil {
-		return err
+		return false, err
+	}
+	result, err := k.run(ctx, "find-generic-password -s "+service+" -a "+account)
+	switch {
+	case notFound(err):
+		return false, nil
+	case err != nil:
+		return false, failure("look for", account, result, err)
+	}
+	return true, nil
+}
+
+// Delete removes the secret stored under account, and reports false when there was none.
+func (k Keychain) Delete(ctx context.Context, account string) (bool, error) {
+	if err := checkAccount(account); err != nil {
+		return false, err
 	}
 	result, err := k.run(ctx, "delete-generic-password -s "+service+" -a "+account)
 	switch {
 	case notFound(err):
-		return nil
+		return false, nil
 	case err != nil:
-		return failure("delete", account, result, err)
+		return false, failure("delete", account, result, err)
 	}
-	return nil
+	return true, nil
 }
 
 // An account is written into the command line, so it must be a plain name that cannot become a flag or a second word.

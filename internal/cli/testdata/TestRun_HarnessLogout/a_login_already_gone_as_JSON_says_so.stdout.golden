@@ -1,0 +1,7 @@
+{
+  "harness": "fake",
+  "removed": [],
+  "already_gone": [
+    "acme"
+  ]
+}
