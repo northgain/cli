@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -50,7 +51,12 @@ func writeLsText(out io.Writer, result setup.ListResult) error {
 	rows.WriteString("HARNESS\tPROVIDER\tLOGGED IN\n")
 	for _, harness := range result.Harnesses {
 		if !harness.Supported() {
-			fmt.Fprintf(&rows, "%s\t-\tunsupported\n", harness.ID)
+			id := harness.ID
+			// The ID is whatever config.toml holds, and a tab or line end in it would fake a row.
+			if !ng.IsHarnessID(id) {
+				id = strconv.Quote(id)
+			}
+			fmt.Fprintf(&rows, "%s\t-\tunsupported\n", id)
 			continue
 		}
 		for _, login := range harness.Logins {

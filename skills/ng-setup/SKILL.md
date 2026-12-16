@@ -90,7 +90,7 @@ Run it only when the user asks for the logout, and name the login you are about 
 
 `ng harness ls` prints one row for each harness in `harnesses` and each of its providers, in the file's order, under `HARNESS`, `PROVIDER` and `LOGGED IN`.
 `LOGGED IN` is `yes` for a well-formed stored login, `no` for none, `malformed` for one the harness rejects, and `unknown` when the Keychain did not answer.
-A harness in `harnesses` that ng does not support is one row with provider `-` and `unsupported`.
+A harness in `harnesses` that ng does not support is one row with provider `-` and `unsupported`. An ID that is not lowercase letters, digits and dashes is shown in double quotes, with escapes.
 With no harness added it prints "No harness added yet: run ng harness add <harness>".
 `--json` prints `{"harnesses": [{"harness": "<id>", "supported": <bool>, "logins": [{"provider": "<id>", "state": "yes|no|malformed|unknown", "reason": "..."}]}]}`.
 `reason` says why a login is `malformed` or `unknown`, and is empty otherwise. An unsupported harness has an empty `logins`.

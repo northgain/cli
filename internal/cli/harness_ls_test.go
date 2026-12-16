@@ -22,6 +22,7 @@ func TestRun_HarnessLs(t *testing.T) {
 		{name: "a Keychain that does not answer gives the reason in JSON", args: []string{"harness", "ls", "--json"}, keychain: &fakeKeychain{getErr: true}, wantCode: exitOK},
 		{name: "a harness ng does not support is listed", args: []string{"harness", "ls"}, config: &fakeConfig{exists: true, harnesses: []string{"gone", "fake"}}, wantCode: exitOK},
 		{name: "a harness ng does not support is listed in JSON", args: []string{"harness", "ls", "--json"}, config: &fakeConfig{exists: true, harnesses: []string{"gone"}}, wantCode: exitOK},
+		{name: "an unsupported ID that is not a harness ID is quoted", args: []string{"harness", "ls"}, config: &fakeConfig{exists: true, harnesses: []string{"x\tacme\tyes\nfake"}}, wantCode: exitOK},
 		{name: "no harness added names ng harness add", args: []string{"harness", "ls"}, config: &fakeConfig{exists: true}, wantCode: exitOK},
 		{name: "no harness added as JSON is an empty list", args: []string{"harness", "ls", "--json"}, config: &fakeConfig{exists: true}, wantCode: exitOK},
 		{name: "no config file says to run ng setup", args: []string{"harness", "ls"}, config: &fakeConfig{}, wantCode: exitError},
