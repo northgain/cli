@@ -138,7 +138,7 @@ func TestAskSecret_ReturnsWhatWasTypedWithoutShowingIt(t *testing.T) {
 	}{
 		{name: "typed and ended with Enter", keys: "hunter2\r"},
 		{name: "a mistake rubbed out", keys: "hunter3\x7f2\r"},
-		{name: "pasted with its line end by a terminal that marks pastes", keys: "\x1b[200~hunter2\r\x1b[201~"},
+		{name: "pasted without a line end by a terminal that marks pastes, then Enter", keys: "\x1b[200~hunter2\x1b[201~\r"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -190,6 +190,20 @@ func TestAskSecret_CancelledPromptPutsTheTerminalBack(t *testing.T) {
 			}
 			p.assertPutBack(t)
 		})
+	}
+}
+
+func TestAskSecret_MarkedPasteWithALineEndIsRefused(t *testing.T) {
+	p := startPrompt(t.Context(), t)
+
+	p.typeKeys(t, "\x1b[200~hunter2\rmore\r\x1b[201~")
+	got := p.answer(t)
+
+	if !errors.Is(got.err, errMarkedPaste) {
+		t.Errorf("error = %v, want errMarkedPaste", got.err)
+	}
+	if got.secret.Reveal() != "" {
+		t.Error("a refused paste returned its first line")
 	}
 }
 

@@ -39,6 +39,8 @@ The `syscall` package is frozen and does not wrap them.
 - While the prompt waits the terminal hands every key to ng, so Ctrl-C arrives as a key and not a signal.
   The prompt returns `context.Canceled` for it, the same as for a context that ended.
   The context itself is still live, so the command that asked must stop on that error and start nothing more.
+- A terminal left in bracketed-paste mode marks a paste, and a marked paste that holds a line end is refused.
+  Taking its first line would leave the rest unread, for the shell to run after ng exits.
 - A read from a terminal cannot be interrupted.
   A cancelled prompt leaves its read behind, and that read would take the next line typed.
   So ng exits after a cancelled prompt and never asks again in the same process.

@@ -12,7 +12,10 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-var errNotATerminal = errors.New("the input is not a terminal")
+var (
+	errNotATerminal = errors.New("the input is not a terminal")
+	errMarkedPaste  = errors.New("the terminal is in bracketed-paste mode and pasted more than the one line asked for")
+)
 
 // askSecret shows label on out and reads one line from the terminal in without showing what is typed.
 // Ctrl-C, and ctx ending, return context.Canceled. No other prompt may follow one that was cancelled.
@@ -68,9 +71,9 @@ func readUnseen(ctx context.Context, in *os.File, out io.Writer, label string) (
 		}
 	}
 	switch {
-	// A paste that ends in Enter is a whole answer.
+	// More of the paste is still unread, and taking its first line as the answer would leave the rest for the shell.
 	case errors.Is(got.err, term.ErrPasteIndicator):
-		got.err = nil
+		got.err = errMarkedPaste
 	// A terminal that hands over every key reports Ctrl-C, and Ctrl-D on an empty line, as the end of the input.
 	case errors.Is(got.err, io.EOF):
 		got.err = context.Canceled
