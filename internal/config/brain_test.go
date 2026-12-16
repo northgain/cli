@@ -15,18 +15,7 @@ func defaultBrain() Brain {
 		Repo:         "https://github.com/northgain/brain.git",
 		Dir:          "/home/dev/.local/share/ng/brain",
 		FetchMinutes: 5,
-		Fade:         ng.Fade{MinDays: 90, MaxDays: 730},
-	}
-}
-
-func TestBrain_DefaultFadeIsTheDomainsDefault(t *testing.T) {
-	got, err := New(t.TempDir()).Brain(t.Context(), home)
-
-	if err != nil {
-		t.Fatalf("Brain: %v", err)
-	}
-	if got.Fade != ng.DefaultFade() {
-		t.Errorf("fade = %+v, want %+v", got.Fade, ng.DefaultFade())
+		Fade:         ng.DefaultFade(),
 	}
 }
 
@@ -62,6 +51,11 @@ func TestBrain(t *testing.T) {
 			name:     "comments, blank lines, spacing and other tables are skipped",
 			settings: "# top\n\n[hub]\nrepo = 5\n\n [ brain ] # the brain\n  dir='/srv/brain'   # where\nfetch_minutes=7#often\n\n[other]\ndir = \"/nope\"\n",
 			want:     func(b *Brain) { b.Dir, b.FetchMinutes = "/srv/brain", 7 },
+		},
+		{
+			name:     "a list over several lines in another table is skipped",
+			settings: "[hub]\nports = [\n  [1, 2],\n  [3, 4],\n]\n\n[brain]\nfetch_minutes = 9\n",
+			want:     func(b *Brain) { b.FetchMinutes = 9 },
 		},
 		{
 			name:     "a # inside a string is part of the value",
@@ -106,10 +100,12 @@ func TestBrain_RefusesSettingsItCannotUse(t *testing.T) {
 	}{
 		{name: "a shortest fade longer than the longest", settings: "[brain]\nfade_min_days = 800\n", home: home, want: []string{"fade_min_days", "fade_max_days", "800", "730"}},
 		{name: "a negative shortest fade", settings: "[brain]\nfade_min_days = -1\n", home: home, want: []string{"fade_min_days", "fade_max_days", "-1"}},
-		{name: "a negative longest fade", settings: "[brain]\nfade_min_days = -9\nfade_max_days = -2\n", home: home, want: []string{"fade_min_days", "fade_max_days"}},
+		{name: "a negative longest fade", settings: "[brain]\nfade_max_days = -2\n", home: home, want: []string{"fade_min_days", "fade_max_days", "-2"}},
 		{name: "a fetch more often than every minute", settings: "[brain]\nfetch_minutes = 0\n", home: home, want: []string{"fetch_minutes"}},
 		{name: "an empty repo", settings: "[brain]\nrepo = \"\"\n", home: home, want: []string{"repo"}},
 		{name: "a repo that reads as an option", settings: "[brain]\nrepo = \"--upload-pack=evil\"\n", home: home, want: []string{"repo"}},
+		{name: "a repo address that holds a password", settings: "[brain]\nrepo = \"https://dev:hunter2@example.test/brain.git\"\n", home: home, want: []string{"repo", "password"}},
+		{name: "a repo address that holds a token", settings: "[brain]\nrepo = \"https://ghp_abc123@example.test/brain.git\"\n", home: home, want: []string{"repo", "password"}},
 		{name: "a relative dir", settings: "[brain]\ndir = \"brain\"\n", home: home, want: []string{"dir", "brain"}},
 		{name: "a dir under ~ when the home directory is not known", settings: "[brain]\n", home: "", want: []string{"dir", "home"}},
 		{name: "a key ng does not know", settings: "[brain]\nfetch_minuets = 5\n", home: home, want: []string{"line 2", "fetch_minuets"}},
@@ -119,7 +115,7 @@ func TestBrain_RefusesSettingsItCannotUse(t *testing.T) {
 		{name: "a string that never ends", settings: "[brain]\ndir = \"/srv\n", home: home, want: []string{"line 2"}},
 		{name: "text after a value", settings: "[brain]\ndir = \"/srv\" brain\n", home: home, want: []string{"line 2"}},
 		{name: "a line that sets nothing", settings: "[brain]\ndir\n", home: home, want: []string{"line 2"}},
-		{name: "a table name that never ends", settings: "[brain\ndir = \"/srv\"\n", home: home, want: []string{"line 1"}},
+		{name: "a table name that never ends after the brain's keys", settings: "[brain]\ndir = \"/srv\"\n[hub\n", home: home, want: []string{"line 3"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -130,6 +126,11 @@ func TestBrain_RefusesSettingsItCannotUse(t *testing.T) {
 
 			if err == nil {
 				t.Fatal("Brain returned no error")
+			}
+			for _, secret := range []string{"hunter2", "ghp_abc123"} {
+				if strings.Contains(err.Error(), secret) {
+					t.Errorf("error = %q, want it not to repeat %q", err, secret)
+				}
 			}
 			for _, want := range append(tt.want, filepath.Join(dir, "config.toml")) {
 				if !strings.Contains(err.Error(), want) {

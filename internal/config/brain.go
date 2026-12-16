@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,10 +34,10 @@ func (f Files) Brain(ctx context.Context, home string) (Brain, error) {
 		return Brain{}, fmt.Errorf("read config: %w", err)
 	}
 	var brain Brain
-	if err := brain.read("the default config", defaultSettings); err != nil {
+	source := "the default config"
+	if err := brain.read(source, defaultSettings); err != nil {
 		return Brain{}, err
 	}
-	source := "the default config"
 	if f.dir != "" {
 		path := filepath.Join(f.dir, settingsName)
 		data, err := os.ReadFile(path)
@@ -51,7 +52,10 @@ func (f Files) Brain(ctx context.Context, home string) (Brain, error) {
 			}
 		}
 	}
-	if err := brain.check(home); err != nil {
+	if err := brain.check(); err != nil {
+		return Brain{}, fmt.Errorf("%s: [brain] %w", source, err)
+	}
+	if err := brain.resolveDir(home); err != nil {
 		return Brain{}, fmt.Errorf("%s: [brain] %w", source, err)
 	}
 	return brain, nil
@@ -85,17 +89,32 @@ func (b *Brain) read(source string, data []byte) error {
 	return nil
 }
 
-func (b *Brain) check(home string) error {
+func (b *Brain) check() error {
 	switch {
 	case b.Repo == "" || strings.HasPrefix(b.Repo, "-"):
 		return fmt.Errorf("repo must be the address of a git repo, not %q", b.Repo)
+	case holdsCredentials(b.Repo):
+		return errors.New("repo must not hold a user name, password or token; git's credential helper supplies them")
 	case b.FetchMinutes < 1:
 		return fmt.Errorf("fetch_minutes must be 1 or more, not %d", b.FetchMinutes)
-	case b.Fade.MinDays < 0 || b.Fade.MaxDays < 0:
+	case b.Fade.MinDays < 0:
 		return fmt.Errorf("fade_min_days (%d) and fade_max_days (%d) must not be negative", b.Fade.MinDays, b.Fade.MaxDays)
 	case b.Fade.MinDays > b.Fade.MaxDays:
 		return fmt.Errorf("fade_min_days (%d) must not be greater than fade_max_days (%d)", b.Fade.MinDays, b.Fade.MaxDays)
 	}
+	return nil
+}
+
+// An address is printed and passed to git as an argument, where any user of this Mac can read it.
+func holdsCredentials(address string) bool {
+	parsed, err := url.Parse(address)
+	if err != nil {
+		return false
+	}
+	return (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.User != nil
+}
+
+func (b *Brain) resolveDir(home string) error {
 	if rest, underHome := strings.CutPrefix(b.Dir, "~/"); underHome {
 		if home == "" {
 			return fmt.Errorf("dir is %q and the home directory is not known", b.Dir)
@@ -109,7 +128,6 @@ func (b *Brain) check(home string) error {
 	return nil
 }
 
-// setting is one value as the settings file wrote it.
 type setting struct {
 	key    string
 	raw    string
@@ -147,10 +165,13 @@ func readTable(data []byte, name string) ([]setting, error) {
 		case strings.HasPrefix(line, "["):
 			header, _, _ := strings.Cut(line, "#")
 			header = strings.TrimSpace(header)
-			if !strings.HasSuffix(header, "]") {
+			switch {
+			case strings.HasSuffix(header, "]"):
+				inTable = strings.TrimSpace(header[1:len(header)-1]) == name
+			case inTable:
 				return nil, fmt.Errorf("line %d: the table name has no closing ]", number)
 			}
-			inTable = strings.TrimSpace(header[1:len(header)-1]) == name
+			// In another table a line that opens with [ may be a row of a list, which is not ng's to judge.
 			continue
 		case !inTable:
 			continue
