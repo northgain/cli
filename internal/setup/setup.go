@@ -354,8 +354,7 @@ type failure struct {
 	why     string
 	// notAdded marks a harness whose login was stored but which the config file could not take.
 	notAdded bool
-	// unchecked is what was found of a picked harness whose login could not be checked, and so was not added.
-	// It is shown as it was found: a later look that reads the login would show a harness that is not added as ready.
+	// A later look that reads the login would show a picked harness that was never added as ready, so it is shown as first found.
 	unchecked *ng.HarnessFound
 }
 

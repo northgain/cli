@@ -183,15 +183,15 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 // NeedsLogin reports whether setup logs in to found: it has no stored login, or one is malformed.
 // A login ng could not read is left alone, so a locked Keychain never starts a login.
 func NeedsLogin(found HarnessFound) bool {
-	if !found.Supported() || hasLogin(found, CredentialUnknown) {
+	if !found.Supported() || firstLogin(found, CredentialUnknown) != nil {
 		return false
 	}
-	return !hasLogin(found, CredentialStored) || hasLogin(found, CredentialMalformed)
+	return !LoggedIn(found) || firstLogin(found, CredentialMalformed) != nil
 }
 
 // LoggedIn reports whether found has a well-formed login stored to at least one provider.
 func LoggedIn(found HarnessFound) bool {
-	return hasLogin(found, CredentialStored)
+	return firstLogin(found, CredentialStored) != nil
 }
 
 // Unchecked reports why ng cannot tell whether found is logged in: no good login is stored, and one could not be read.
@@ -225,10 +225,6 @@ func LoginProvider(found HarnessFound) (string, bool) {
 		return found.Logins[0].Provider, true
 	}
 	return "", false
-}
-
-func hasLogin(found HarnessFound, state CredentialState) bool {
-	return slices.ContainsFunc(found.Logins, func(login LoginFound) bool { return login.Credential == state })
 }
 
 // OpenChecks returns the checks that still need doing.

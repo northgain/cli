@@ -91,12 +91,12 @@ func (f *fakeKeychain) Delete(_ context.Context, account string) (bool, error) {
 
 func (f *fakeKeychain) Get(_ context.Context, account string) (ng.Secret, bool, error) {
 	f.gets++
+	err := f.getErr
 	if f.getErrFor > 0 && f.gets > f.getErrFor {
-		value, ok := f.stored[account]
-		return ng.NewSecret(value), ok, nil
+		err = nil
 	}
 	value, ok := f.stored[account]
-	return ng.NewSecret(value), ok, f.getErr
+	return ng.NewSecret(value), ok, err
 }
 
 func (f *fakeKeychain) Set(_ context.Context, account string, secret ng.Secret) error {
