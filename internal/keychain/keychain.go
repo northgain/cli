@@ -88,7 +88,7 @@ func (k Keychain) confirmGone(ctx context.Context, account string) error {
 	has, err := k.Has(ctx, account)
 	switch {
 	case err != nil:
-		return fmt.Errorf("keychain: read %s: %w", account, err)
+		return err
 	case has:
 		return fmt.Errorf("keychain: read %s: the entry is there but its secret could not be read; the Keychain may be locked", account)
 	}

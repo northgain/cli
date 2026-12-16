@@ -413,8 +413,8 @@ func (s Setup) applyLogins(ctx context.Context, ask Asker, found []ng.HarnessFou
 	if err != nil {
 		return nil, nil, err
 	}
-	// A login ng could not check may or may not be stored, so the harness is left unadded and its check says why.
-	if slices.ContainsFunc(one.Logins, func(login ng.LoginFound) bool { return login.Credential == ng.CredentialUnknown }) {
+	// The login may be stored after all, so neither a login nor the add is safe to run.
+	if ng.LoginUnchecked(one) {
 		return applied, append(failed, failure{harness: picked}), nil
 	}
 	loggedIn, err := loginIfNeeded(picked, one)

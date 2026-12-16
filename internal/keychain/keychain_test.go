@@ -24,7 +24,7 @@ type reply struct {
 type fakeRunner struct {
 	result command.Result
 	err    error
-	// look, when set, answers a find that does not read the secret.
+	// look, when set, answers the find without -w that Get runs to confirm a not found.
 	look  *reply
 	calls []call
 }
@@ -86,6 +86,7 @@ func TestGet_NotFoundIsConfirmedWithoutReadingTheSecret(t *testing.T) {
 		wantErr string
 	}{
 		{name: "no entry either way is no login", look: reply{err: noEntry()}},
+		{name: "a look that fails is an error, not no login", look: reply{result: command.Result{Stderr: "security: User interaction is not allowed.\n"}, err: &command.ExitError{Name: "/usr/bin/security", Code: 1}}, wantErr: "keychain: look for some-harness.acme: security: User interaction is not allowed."},
 		{name: "an entry whose secret could not be read is an error, not no login", wantErr: "keychain: read some-harness.acme: the entry is there but its secret could not be read; the Keychain may be locked"},
 	}
 	for _, tt := range tests {

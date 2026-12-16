@@ -183,10 +183,15 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 // NeedsLogin reports whether setup logs in to found: it has no stored login, or one is malformed.
 // A login ng could not read is left alone, so a locked Keychain never starts a login.
 func NeedsLogin(found HarnessFound) bool {
-	if !found.Supported() || hasLogin(found, CredentialUnknown) {
+	if !found.Supported() || LoginUnchecked(found) {
 		return false
 	}
 	return !hasLogin(found, CredentialStored) || hasLogin(found, CredentialMalformed)
+}
+
+// LoginUnchecked reports whether ng could not read one of found's logins, so it may be stored or not.
+func LoginUnchecked(found HarnessFound) bool {
+	return hasLogin(found, CredentialUnknown)
 }
 
 // LoginProvider is the provider setup logs in to for found: a malformed one, else the only one.
