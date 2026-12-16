@@ -1,13 +1,18 @@
 package brainindex
 
 import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 func TestOpen_CreatesAnEmptyIndex(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "index.db")
+	path := filepath.Join(t.TempDir(), "brain index?#%.db")
 
 	index := open(t, path)
 
@@ -64,6 +69,75 @@ func TestSetCommit_IsReadBackAfterReopening(t *testing.T) {
 	}
 	if got != commit {
 		t.Errorf("commit = %q, want %q", got, commit)
+	}
+}
+
+func TestOpen_RefusesAFileThatIsNotItsIndex(t *testing.T) {
+	tests := []struct {
+		name  string
+		write func(t *testing.T, path string)
+		want  error
+	}{
+		{
+			name: "random bytes",
+			write: func(t *testing.T, path string) {
+				t.Helper()
+				noise := make([]byte, 8192)
+				if _, err := rand.NewChaCha8([32]byte{1}).Read(noise); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, noise, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: errNotIndex,
+		},
+		{
+			name: "another program's database",
+			write: func(t *testing.T, path string) {
+				t.Helper()
+				execute(t, path, `CREATE TABLE notes (body TEXT)`)
+			},
+			want: errNotIndex,
+		},
+		{
+			name: "an index written by a newer ng",
+			write: func(t *testing.T, path string) {
+				t.Helper()
+				open(t, path)
+				execute(t, path, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion+1))
+			},
+			want: errNewerIndex,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "index.db")
+			tt.write(t, path)
+
+			_, err := Open(t.Context(), path)
+
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("Open: %v, want %v", err, tt.want)
+			}
+			if !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "delete the file") {
+				t.Errorf("Open: %q, want it to name %s and say to delete the file", err, path)
+			}
+		})
+	}
+}
+
+func execute(t *testing.T, path, statement string) {
+	t.Helper()
+	db, err := sql.Open(driver, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), statement); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -11,21 +11,38 @@ import (
 	"path/filepath"
 	"time"
 
-	_ "modernc.org/sqlite" // registers the "sqlite" database/sql driver
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const (
 	driver      = "sqlite"
 	busyTimeout = 5 * time.Second
 
-	createTables = `
+	// applicationID is "ngbi" in ASCII. SQLite keeps it in the file's header to say whose file it is.
+	applicationID = 0x6e676269
+	schemaVersion = 1
+
+	readHeader = `
+SELECT
+	(SELECT application_id FROM pragma_application_id),
+	(SELECT user_version FROM pragma_user_version),
+	(SELECT count(*) FROM sqlite_schema)`
+)
+
+var (
+	errNotIndex   = errors.New("the file is not a brain index; the index is only a cache, so delete the file and ng builds it again")
+	errNewerIndex = errors.New("the file is a brain index written by a newer ng; the index is only a cache, so delete the file or upgrade ng")
+)
+
+const createTables = `
 CREATE VIRTUAL TABLE cards USING fts5(path UNINDEXED, title, body);
 CREATE TABLE built_from (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	commit_hash TEXT NOT NULL
 );
-INSERT INTO built_from (id, commit_hash) VALUES (1, '');`
-)
+INSERT INTO built_from (id, commit_hash) VALUES (1, '');
+`
 
 // Index is an open index file. Close it when done.
 type Index struct {
@@ -82,28 +99,50 @@ func (i *Index) SetCommit(ctx context.Context, commit string) error {
 	return nil
 }
 
-// prepare creates the tables in a new file, in one transaction so a second ng opening the same file waits and then finds them.
-func prepare(ctx context.Context, db *sql.DB) (err error) {
+// prepare checks the file is ng's index, or makes it one when it is new.
+// It is one transaction, so a second ng opening the same new file waits and then finds the tables.
+func prepare(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin: %w", err)
+		return fmt.Errorf("begin: %w", notIndexIfNotDatabase(err))
 	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, tx.Rollback())
-		}
-	}()
-	var tables int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema`).Scan(&tables); err != nil {
-		return fmt.Errorf("read the schema: %w", err)
-	}
-	if tables == 0 {
-		if _, err := tx.ExecContext(ctx, createTables); err != nil {
-			return fmt.Errorf("create tables: %w", err)
-		}
+	if err := checkOrCreate(ctx, tx); err != nil {
+		return errors.Join(err, tx.Rollback())
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}
 	return nil
+}
+
+func checkOrCreate(ctx context.Context, tx *sql.Tx) error {
+	var id, version, tables int
+	if err := tx.QueryRowContext(ctx, readHeader).Scan(&id, &version, &tables); err != nil {
+		return fmt.Errorf("read the header: %w", notIndexIfNotDatabase(err))
+	}
+	switch {
+	case id == 0 && version == 0 && tables == 0:
+		stamp := fmt.Sprintf(`PRAGMA application_id = %d; PRAGMA user_version = %d`, applicationID, schemaVersion)
+		if _, err := tx.ExecContext(ctx, createTables+stamp); err != nil {
+			return fmt.Errorf("create tables: %w", err)
+		}
+	case id != applicationID || version < schemaVersion:
+		return errNotIndex
+	case version > schemaVersion:
+		return errNewerIndex
+	}
+	return nil
+}
+
+func notIndexIfNotDatabase(err error) error {
+	var failure *sqlite.Error
+	if !errors.As(err, &failure) {
+		return err
+	}
+	// The low byte is the primary result code; the rest says which variant of it.
+	switch failure.Code() & 0xff {
+	case sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_CORRUPT:
+		return fmt.Errorf("%w: %w", errNotIndex, err)
+	}
+	return err
 }
