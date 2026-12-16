@@ -103,6 +103,7 @@ So the first requirement is about how setup feels, not what it checks.
   Decided 2026-12-16: Add a harness lists the harnesses not yet added, then Back, and is hidden when none are left. Adding one goes straight to its log in, which can be skipped.
   Decided 2026-12-16: the same actions are `ng harness` subcommands. `ng harness login <harness> [provider]` asks for the provider when the harness has more than one, and replaces a stored credential only after the new one is in hand.
   Decided 2026-12-16: `ng harness logout <harness> [provider]` asks which provider when it is left out and the harness has more than one, confirms, and takes `--yes` for an agent.
+  Decided 2026-12-16: `ng harness logout` has no `--json` in v1, only `--yes`. Like `gh auth logout` and `docker logout`, its only result is that the login is gone.
   Decided 2026-12-16: `ng harness ls` prints one row per harness and provider with whether it is logged in, and `--json` gives the same.
   Decided 2026-12-16: ng supports a fixed set of harnesses, built into the binary: `claude-code` and `opencode`. `ng harness add <harness>` takes only a name from that set, records it in `config.toml`, then offers to log in. Any other name is misuse, and the error lists the supported ones. Adding one already added changes nothing and says so.
   Decided 2026-12-16: `ng harness rm <harness>` takes an added harness, confirms, logs out of every provider it has, and takes it out of `config.toml`. `--yes` skips the question. In `ng setup`, picking a harness also offers Remove.
