@@ -133,3 +133,8 @@ func (r relay) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 }
+
+// IsTerminal reports whether f is a terminal, which a character device such as /dev/null is not.
+func IsTerminal(f *os.File) bool {
+	return f != nil && term.IsTerminal(int(f.Fd()))
+}

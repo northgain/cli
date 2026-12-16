@@ -249,3 +249,33 @@ func TestAskSecret_InputThatIsNotATerminalIsRefused(t *testing.T) {
 		t.Errorf("left unread = %q, want all of the input", rest)
 	}
 }
+
+func TestIsTerminal_IsTrueOnlyForATerminal(t *testing.T) {
+	_, terminal := openTerminal(t)
+	devNull, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = devNull.Close() }) //nolint:errcheck // the test is over
+	file, err := os.Create(t.TempDir() + "/out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = file.Close() }) //nolint:errcheck // the test is over
+	tests := []struct {
+		name string
+		f    *os.File
+		want bool
+	}{
+		{name: "a terminal", f: terminal, want: true},
+		{name: "the null device, which is a character device too", f: devNull},
+		{name: "a file", f: file},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := IsTerminal(tt.f); got != tt.want {
+				t.Errorf("IsTerminal = %t, want %t", got, tt.want)
+			}
+		})
+	}
+}

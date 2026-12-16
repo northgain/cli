@@ -54,9 +54,9 @@ func main() {
 		Dir:     brainSettings.Dir,
 		Problem: brainSettingsErr,
 	}
-	color := cli.WantsColor(os.Getenv("NO_COLOR"), os.Getenv("TERM"), isTerminal(os.Stdout))
+	color := cli.WantsColor(os.Getenv("NO_COLOR"), os.Getenv("TERM"), cli.IsTerminal(os.Stdout))
 	var terminal *os.File
-	if isTerminal(os.Stdin) && isTerminal(os.Stdout) {
+	if cli.IsTerminal(os.Stdin) && cli.IsTerminal(os.Stdout) {
 		terminal = os.Stdin
 	}
 	app := cli.App{Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Terminal: terminal, Setup: ready, Login: login, Brain: brainCommands}
@@ -71,9 +71,4 @@ func version() string {
 		return "unknown"
 	}
 	return info.Main.Version
-}
-
-func isTerminal(f *os.File) bool {
-	info, err := f.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
