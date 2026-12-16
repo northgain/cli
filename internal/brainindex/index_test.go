@@ -17,12 +17,8 @@ func TestOpen_CreatesAnEmptyIndex(t *testing.T) {
 
 	index := open(t, path)
 
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("the index file: %v", err)
-	}
-	if mode := info.Mode().Perm(); mode != 0o600 {
-		t.Errorf("the index file has mode %o, want 600", mode)
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("the index file: %v", err)
 	}
 	commit, err := index.Commit(t.Context())
 	if err != nil {
@@ -30,6 +26,41 @@ func TestOpen_CreatesAnEmptyIndex(t *testing.T) {
 	}
 	if commit != "" {
 		t.Errorf("commit = %q, want none", commit)
+	}
+}
+
+func TestOpen_LeavesTheFilePrivateToItsUser(t *testing.T) {
+	tests := []struct {
+		name  string
+		write func(t *testing.T, path string)
+	}{
+		{name: "a new file", write: func(*testing.T, string) {}},
+		{
+			name: "an index that other users could read",
+			write: func(t *testing.T, path string) {
+				t.Helper()
+				create(t, path)
+				if err := os.Chmod(path, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "index.db")
+			tt.write(t, path)
+
+			open(t, path)
+
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode := info.Mode().Perm(); mode != 0o600 {
+				t.Errorf("the index file has mode %o, want 600", mode)
+			}
+		})
 	}
 }
 
@@ -113,11 +144,40 @@ func TestOpen_RefusesAFileThatIsNotItsIndex(t *testing.T) {
 			name: "random bytes",
 			write: func(t *testing.T, path string) {
 				t.Helper()
-				noise := make([]byte, 8192)
-				if _, err := rand.NewChaCha8([32]byte{1}).Read(noise); err != nil {
+				if err := os.WriteFile(path, noise(t, 8192), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(path, noise, 0o600); err != nil {
+			},
+			want: errNotIndex,
+		},
+		{
+			name: "one byte, which SQLite reads as an empty database",
+			write: func(t *testing.T, path string) {
+				t.Helper()
+				if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: errNotIndex,
+		},
+		{
+			name: "an index damaged after its header",
+			write: func(t *testing.T, path string) {
+				t.Helper()
+				create(t, path)
+				const header = 100
+				file, err := os.OpenFile(path, os.O_WRONLY, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				info, err := file.Stat()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := file.WriteAt(noise(t, int(info.Size())-header), header); err != nil {
+					t.Fatal(err)
+				}
+				if err := file.Close(); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -135,7 +195,7 @@ func TestOpen_RefusesAFileThatIsNotItsIndex(t *testing.T) {
 			name: "an index written by a newer ng",
 			write: func(t *testing.T, path string) {
 				t.Helper()
-				open(t, path)
+				create(t, path)
 				execute(t, path, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion+1))
 			},
 			want: errNewerIndex,
@@ -155,6 +215,26 @@ func TestOpen_RefusesAFileThatIsNotItsIndex(t *testing.T) {
 				t.Errorf("Open: %q, want it to name %s and say to delete the file", err, path)
 			}
 		})
+	}
+}
+
+func noise(t *testing.T, size int) []byte {
+	t.Helper()
+	bytes := make([]byte, size)
+	if _, err := rand.NewChaCha8([32]byte{1}).Read(bytes); err != nil {
+		t.Fatal(err)
+	}
+	return bytes
+}
+
+func create(t *testing.T, path string) {
+	t.Helper()
+	index, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if err := index.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
 	}
 }
 

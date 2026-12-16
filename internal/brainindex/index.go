@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 const (
 	driver      = "sqlite"
 	busyTimeout = 5 * time.Second
+	privateMode = 0o600
 
 	// applicationID is "ngbi" in ASCII. SQLite keeps it in the file's header to say whose file it is.
 	applicationID = 0x6e676269
@@ -52,33 +54,60 @@ type Index struct {
 
 // Open opens the index file at path, and creates the file and its tables when they are missing.
 func Open(ctx context.Context, path string) (*Index, error) {
-	absolute, err := filepath.Abs(path)
+	db, err := openFile(ctx, path)
 	if err != nil {
 		return nil, fmt.Errorf("open brain index %s: %w", path, err)
-	}
-	if err := createPrivate(absolute); err != nil {
-		return nil, fmt.Errorf("open brain index %s: %w", path, err)
-	}
-	db, err := sql.Open(driver, dsn(absolute))
-	if err != nil {
-		return nil, fmt.Errorf("open brain index %s: %w", path, err)
-	}
-	if err := prepare(ctx, db); err != nil {
-		return nil, fmt.Errorf("open brain index %s: %w", path, errors.Join(err, db.Close()))
 	}
 	return &Index{db: db}, nil
 }
 
-// createPrivate makes the file before SQLite would, because SQLite makes it readable by every user and cards are private.
-func createPrivate(path string) error {
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+func openFile(ctx context.Context, path string) (*sql.DB, error) {
+	absolute, err := filepath.Abs(path)
 	if err != nil {
-		return fmt.Errorf("create the file: %w", err)
+		return nil, fmt.Errorf("resolve the path: %w", err)
+	}
+	blank, err := createPrivate(absolute)
+	if err != nil {
+		return nil, err
+	}
+	db, err := sql.Open(driver, dsn(absolute))
+	if err != nil {
+		return nil, fmt.Errorf("open the database: %w", err)
+	}
+	if err := prepare(ctx, db, blank); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	// Only now is the file known to be ng's, so only now may its mode be changed.
+	if err := os.Chmod(absolute, privateMode); err != nil {
+		return nil, errors.Join(fmt.Errorf("make the file private: %w", withoutPath(err)), db.Close())
+	}
+	return db, nil
+}
+
+// createPrivate makes the file before SQLite would, because SQLite makes it readable by every user and cards are private.
+// It reports whether the file holds nothing, since SQLite also reads a file of one byte as a new database.
+func createPrivate(path string) (blank bool, err error) {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, privateMode)
+	if err != nil {
+		return false, fmt.Errorf("create the file: %w", withoutPath(err))
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return false, fmt.Errorf("create the file: %w", errors.Join(withoutPath(err), file.Close()))
 	}
 	if err := file.Close(); err != nil {
-		return fmt.Errorf("create the file: %w", err)
+		return false, fmt.Errorf("create the file: %w", withoutPath(err))
 	}
-	return nil
+	return info.Size() == 0, nil
+}
+
+// withoutPath drops the path an os error carries, because Open's own error already names it.
+func withoutPath(err error) error {
+	var failure *fs.PathError
+	if errors.As(err, &failure) {
+		return failure.Err
+	}
+	return err
 }
 
 func dsn(absolute string) string {
@@ -115,15 +144,18 @@ func (i *Index) SetCommit(ctx context.Context, commit string) error {
 	return nil
 }
 
-// prepare checks the file is ng's index, or makes it one when it is new.
-// It is one transaction, so a second ng opening the same new file waits and then finds the tables.
-func prepare(ctx context.Context, db *sql.DB) error {
+// prepare is one transaction, so a second ng opening the same new file waits and then finds the tables.
+func prepare(ctx context.Context, db *sql.DB, blank bool) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin: %w", notIndexIfNotDatabase(err))
 	}
-	if err := checkOrCreate(ctx, tx); err != nil {
-		return errors.Join(err, tx.Rollback())
+	if err := checkOrCreate(ctx, tx, blank); err != nil {
+		// database/sql has already rolled back a transaction whose context ended.
+		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
+			return errors.Join(err, fmt.Errorf("roll back: %w", rollbackErr))
+		}
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit: %w", err)
@@ -131,13 +163,13 @@ func prepare(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-func checkOrCreate(ctx context.Context, tx *sql.Tx) error {
+func checkOrCreate(ctx context.Context, tx *sql.Tx, blank bool) error {
 	var id, version, tables int
 	if err := tx.QueryRowContext(ctx, readHeader).Scan(&id, &version, &tables); err != nil {
 		return fmt.Errorf("read the header: %w", notIndexIfNotDatabase(err))
 	}
 	switch {
-	case id == 0 && version == 0 && tables == 0:
+	case blank && id == 0 && version == 0 && tables == 0:
 		stamp := fmt.Sprintf(`PRAGMA application_id = %d; PRAGMA user_version = %d`, applicationID, schemaVersion)
 		if _, err := tx.ExecContext(ctx, createTables+stamp); err != nil {
 			return fmt.Errorf("create tables: %w", err)
