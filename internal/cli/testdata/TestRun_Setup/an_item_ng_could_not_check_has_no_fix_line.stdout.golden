@@ -1,7 +1,8 @@
-  ✗ Docker   broken
+  ✗ Docker    broken
   ✓ tmux
   ✓ GitHub
   ✓ Config
+  ✓ Harness
 
 ng could not check docker
   docker version: no answer after 10s

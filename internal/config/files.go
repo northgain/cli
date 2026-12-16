@@ -60,9 +60,11 @@ func (f Files) Find(ctx context.Context) (ng.ConfigFile, error) {
 		return found, err
 	}
 	found.Exists = true
-	if _, err := read(found.Path); err != nil {
+	typed, err := read(found.Path)
+	if err != nil {
 		return found, err
 	}
+	found.Harness = typed.Harness
 	return found, nil
 }
 
@@ -86,11 +88,20 @@ func isThere(path string) (bool, error) {
 
 // read returns the settings in the file at path, over the ones ng ships for every key the file leaves out.
 func read(path string) (settings, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return settings{}, fmt.Errorf("read config: %w", err)
+	}
+	return parse(path, data)
+}
+
+// parse is read for the bytes of a file, so a change can be checked before it is written. Path is for errors.
+func parse(path string, data []byte) (settings, error) {
 	typed, err := shipped()
 	if err != nil {
 		return settings{}, err
 	}
-	meta, err := toml.DecodeFile(path, &typed)
+	meta, err := toml.Decode(string(data), &typed)
 	if err != nil {
 		return settings{}, fmt.Errorf("%s: %w", path, err)
 	}

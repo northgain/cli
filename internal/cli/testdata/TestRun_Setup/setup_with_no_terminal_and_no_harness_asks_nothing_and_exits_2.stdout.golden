@@ -1,0 +1,9 @@
+  ✓ Docker
+  ✓ tmux
+  ✓ GitHub
+  ✓ Config
+  ✗ Harness   missing
+
+no harness is picked
+  /home/dev/.config/ng/config.toml: harness is not set
+  Fix: ng setup

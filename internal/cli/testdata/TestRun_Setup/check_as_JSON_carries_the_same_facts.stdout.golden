@@ -38,6 +38,17 @@
         "detail": "/home/dev/.config/ng/config.toml: not found",
         "fix": "ng setup"
       }
+    },
+    {
+      "name": "Harness",
+      "state": "missing",
+      "diagnostic": {
+        "severity": "error",
+        "reason": "NotFound",
+        "summary": "no harness is picked",
+        "detail": "/home/dev/.config/ng/config.toml: harness is not set",
+        "fix": "ng setup"
+      }
     }
   ]
 }
