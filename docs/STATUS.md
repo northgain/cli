@@ -31,8 +31,11 @@ Updated 2026-12-15. First code is on `main`: the linter and CI, Cobra, and the b
 
 ## Next
 
-1. #11 `command.Runner` on a pseudo-terminal is built, QA passed, CI green, and is pull request #42. Merge it if it is still open.
-   Next ticket: #12 `ng setup` picks a harness and signs in (`v1`). Read the notes from #11 in its comments first.
+1. #12 `ng setup` picks a harness and signs in (`v1`) was started 2026-12-15 and split: it needs two modules, and each lands first in its own pull request.
+   #43 (`v1`) asks for a secret without echo with `golang.org/x/term`: built on branch `43-no-echo-prompt`, reviewed, waiting for Nick's QA.
+   #44 (`v1`) reads `config.toml` strictly with `BurntSushi/toml`: built on branch `44-strict-config`, stacked on #43, reviewed, waiting for Nick's QA.
+   Neither is pushed. After both merge, build #12; read the notes from #11 in its comments first.
+   For #12: a Ctrl-C at the secret prompt returns `context.Canceled` while the context is still live, so setup must stop on it and ask nothing more; writing the `harness` key changes one line and reads the file back.
    Then #13, the macOS dialog for a Claude driving the sign-in (`v1`).
    #40 (`v2`) is the Linux follow-up from the review of #11.
 2. Grill what is left: the exact command tree, the `~/.config/ng` file layout, how `ng deploy` authenticates to the RackNerd box, what the review kind does in v1, launchd details for `ng run`.
