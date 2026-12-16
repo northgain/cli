@@ -218,6 +218,18 @@ func probe(ctx context.Context, prober Prober) (ng.Probe, error) {
 	}
 }
 
+// A missing file is an error, not an empty config, because only ng setup creates it.
+func readConfig(ctx context.Context, settings ConfigReader) (ng.ConfigFile, error) {
+	config, err := settings.Find(ctx)
+	switch {
+	case err != nil:
+		return ng.ConfigFile{}, fmt.Errorf("read config: %w", err)
+	case !config.Exists:
+		return ng.ConfigFile{}, fmt.Errorf("%s does not exist: run ng setup", config.Path)
+	}
+	return config, nil
+}
+
 func (s Setup) findConfig(ctx context.Context) (ng.ConfigFile, error) {
 	found, err := s.Config.Find(ctx)
 	switch {

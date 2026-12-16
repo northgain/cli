@@ -111,15 +111,3 @@ func (a Add) loggedIn(ctx context.Context, harness ng.Harness) (bool, error) {
 	}
 	return false, nil
 }
-
-// readConfig reads the config file, which only ng setup writes.
-func readConfig(ctx context.Context, settings ConfigReader) (ng.ConfigFile, error) {
-	config, err := settings.Find(ctx)
-	switch {
-	case err != nil:
-		return ng.ConfigFile{}, fmt.Errorf("read config: %w", err)
-	case !config.Exists:
-		return ng.ConfigFile{}, fmt.Errorf("%s does not exist: run ng setup", config.Path)
-	}
-	return config, nil
-}

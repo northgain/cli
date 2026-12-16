@@ -49,7 +49,7 @@ func writeLsText(out io.Writer, result setup.ListResult) error {
 	var rows strings.Builder
 	rows.WriteString("HARNESS\tPROVIDER\tLOGGED IN\n")
 	for _, harness := range result.Harnesses {
-		if harness.Name == "" {
+		if !harness.Supported() {
 			fmt.Fprintf(&rows, "%s\t-\tunsupported\n", harness.ID)
 			continue
 		}
@@ -70,10 +70,9 @@ func loginState(credential ng.CredentialState) string {
 		return "yes"
 	case ng.CredentialMissing:
 		return "no"
-	case ng.CredentialMalformed, ng.CredentialUnknown:
+	default:
 		return string(credential)
 	}
-	panic(fmt.Sprintf("harness ls: no word for the login state %q", credential))
 }
 
 type lsJSON struct {
@@ -95,7 +94,7 @@ type lsLoginJSON struct {
 func writeLsJSON(out io.Writer, result setup.ListResult) error {
 	view := lsJSON{Harnesses: []lsHarnessJSON{}}
 	for _, harness := range result.Harnesses {
-		one := lsHarnessJSON{Harness: harness.ID, Supported: harness.Name != "", Logins: []lsLoginJSON{}}
+		one := lsHarnessJSON{Harness: harness.ID, Supported: harness.Supported(), Logins: []lsLoginJSON{}}
 		for _, login := range harness.Logins {
 			one.Logins = append(one.Logins, lsLoginJSON{Provider: login.Provider, State: loginState(login.Credential), Reason: login.Problem})
 		}

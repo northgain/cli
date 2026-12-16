@@ -69,6 +69,11 @@ type HarnessFound struct {
 	NotAdded string
 }
 
+// Supported reports whether ng has a harness by this ID.
+func (h HarnessFound) Supported() bool {
+	return h.Name != ""
+}
+
 // SetupSnapshot is what setup found on this Mac.
 type SetupSnapshot struct {
 	Docker Probe
@@ -178,7 +183,7 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 // NeedsLogin reports whether setup logs in to found: it has no stored login, or one is malformed.
 // A login ng could not read is left alone, so a locked Keychain never starts a login.
 func NeedsLogin(found HarnessFound) bool {
-	if found.Name == "" || hasLogin(found, CredentialUnknown) {
+	if !found.Supported() || hasLogin(found, CredentialUnknown) {
 		return false
 	}
 	return !hasLogin(found, CredentialStored) || hasLogin(found, CredentialMalformed)
@@ -307,7 +312,7 @@ func checkHarnesses(found SetupSnapshot) []Check {
 
 func checkHarness(path string, offered []string, found HarnessFound) Check {
 	diagnostic := Diagnostic{Severity: SeverityError, Reason: ReasonNotAuthenticated, Fix: "ng setup"}
-	if found.Name == "" {
+	if !found.Supported() {
 		// No fix is offered: only the user knows which harness they meant.
 		return Check{Name: found.ID, State: CheckBroken, Diagnostic: Diagnostic{
 			Severity: SeverityError,
