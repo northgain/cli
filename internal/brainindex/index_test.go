@@ -23,6 +23,26 @@ func TestOpen_CreatesAnEmptyIndex(t *testing.T) {
 	}
 }
 
+func TestOpen_CardsAreFoundByFullTextSearch(t *testing.T) {
+	index := open(t, filepath.Join(t.TempDir(), "index.db"))
+	_, err := index.db.ExecContext(t.Context(),
+		`INSERT INTO cards (path, title, body) VALUES (?, ?, ?)`,
+		"cards/stale-lock.md", "Stale lock after a crash", "Remove the lock file by hand.")
+	if err != nil {
+		t.Fatalf("add a card: %v", err)
+	}
+
+	var path string
+	err = index.db.QueryRowContext(t.Context(), `SELECT path FROM cards WHERE cards MATCH ?`, "crash").Scan(&path)
+
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if want := "cards/stale-lock.md"; path != want {
+		t.Errorf("found %q, want %q", path, want)
+	}
+}
+
 func open(t *testing.T, path string) *Index {
 	t.Helper()
 	index, err := Open(t.Context(), path)
