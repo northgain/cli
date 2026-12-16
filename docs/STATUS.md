@@ -37,7 +37,8 @@ Updated 2026-12-16. First code is on `main`: the linter and CI, Cobra, and the b
 1. #12 `ng setup` picks a harness and signs in (`v1`) merged as pull request #50.
    Decided 2026-12-16: the sign-in takes the browser callback or a pasted code, whichever finishes first (`requirements.md`).
    Grilled 2026-12-16: several harnesses, one login per provider, `ng harness` commands, and a "What next?" menu in `ng setup`. OpenCode promoted to `v1`. #51 closed, replaced by slices #52 to #59.
-   Next ticket: #52, the harness shape every other harness slice builds on (`v1`). Then #53, #54, #55 and #59, then #58.
+   #52 is pull request #60, QA passed 2026-12-16. Merge it if it is still open.
+   Next: #53, #54, #55 and #59, then #58.
    #13, the macOS dialog for a Claude driving the login (`v1`), is still open. With no terminal, `ng setup` asks nothing and exits 2 today.
    Known and left on Nick's call: a paste holding a line end at the code prompt stops setup instead of asking again. One QA run of step 9 hung after a made-up code and was never reproduced; the rerun passed.
    #40 (`v2`) is the Linux follow-up from the review of #11.
