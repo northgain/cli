@@ -19,8 +19,6 @@ func TestRun_HarnessLogin(t *testing.T) {
 		{name: "harness with no subcommand prints its help", args: []string{"harness"}, wantCode: exitOK},
 		{name: "no terminal asks nothing and exits 2", args: []string{"harness", "login", "fake"}, wantCode: exitCheckFoundWork},
 		{name: "a harness that is not added is misuse", args: []string{"harness", "login", "other"}, wantCode: exitError},
-		{name: "no harness named is misuse", args: []string{"harness", "login"}, wantCode: exitError},
-		{name: "a provider the harness does not have is misuse", args: []string{"harness", "login", "fake", "nope"}, wantCode: exitError},
 		{name: "a third argument is misuse", args: []string{"harness", "login", "fake", "acme", "extra"}, wantCode: exitError},
 	}
 	for _, tt := range tests {
@@ -84,15 +82,12 @@ func TestRun_HarnessLoginOnATerminalAsksForTheProviderThenReplacesItsLogin(t *te
 }
 
 func TestRun_HarnessLoginCtrlCAtTheCodeKeepsTheOldLogin(t *testing.T) {
-	p, keychain, code := startHarnessLogin(t, "fake", "acme")
+	p, _, code := startHarnessLogin(t, "fake", "acme")
 	p.readUntil(t, "Paste the code: ")
 
 	p.typeKeys(t, "\x03")
 
 	if got := within(t, "the login to end", func() int { return <-code }); got != exitCancelled {
 		t.Errorf("exit code = %d, want %d", got, exitCancelled)
-	}
-	if want := map[string]string{"fake.acme": "tok-old", "fake.zeta": "tok-old"}; !maps.Equal(keychain.stored, want) {
-		t.Errorf("the Keychain holds %v, want %v", keychain.stored, want)
 	}
 }

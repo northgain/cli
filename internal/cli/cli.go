@@ -113,7 +113,7 @@ func (e usageError) Error() string { return e.err.Error() }
 
 func (e usageError) Unwrap() error { return e.err }
 
-// needsTerminalError ends a command that has a question to ask and no terminal to ask it on, which leaves work for the caller as --check does.
+// needsTerminalError exits 2, as --check does, because the caller is left with the work.
 type needsTerminalError struct {
 	command string
 }
@@ -122,7 +122,7 @@ func (e needsTerminalError) Error() string {
 	return e.command + " needs a terminal to ask its questions on: run it in your own terminal"
 }
 
-// atMostArgs lets a command check the arguments it takes itself, so it can say which names are valid.
+// atMostArgs leaves a missing name to the use case, which can list the valid ones.
 func atMostArgs(n int) cobra.PositionalArgs {
 	return func(cmd *cobra.Command, args []string) error {
 		if len(args) <= n {

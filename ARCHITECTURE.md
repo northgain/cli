@@ -176,7 +176,7 @@ internal/cli/                4  commands
 internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
 internal/agent/              3  start.go, stop.go, remove.go, list.go
-internal/setup/              3  setup and doctor
+internal/setup/              3  setup, doctor and harness login
 internal/epic/               3  scheduling
 internal/brain/              3  sync.go
 internal/ng/                 1  Agent, Diagnostic, plans, Harness, Tracker

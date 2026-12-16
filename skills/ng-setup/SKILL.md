@@ -50,7 +50,7 @@ Ctrl-C at any question stops setup with exit 130 and changes nothing, so the nex
 `ng harness login <harness> [provider]` logs in again, for a login that stopped working or to add another provider.
 `<harness>` is the ID of a harness in `harnesses`, such as `claude-code`.
 `[provider]` is the ID of one of its providers. Left out, ng asks for it only when the harness has more than one.
-It then runs steps 3 to 5 above, and prints "Saved the login in the Keychain."
+It then runs steps 3 to 5 above, and prints "Saved the", the harness's name, the provider, and "login in the Keychain."
 The stored login is replaced only once the new one is in hand: a failed login exits 1, and Ctrl-C exits 130, and both leave the old one in place.
 A harness that is not added, or a provider the harness does not have, exits 1 and the error lists the valid names.
 With no terminal it asks nothing, says it needs a terminal, and exits 2. Tell the user to run it in their own terminal.

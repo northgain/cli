@@ -31,7 +31,7 @@ func newHarnessLoginCommand(login setup.Login, color bool, terminal *os.File) *c
 			if terminal != nil {
 				in.Ask = &terminalAsker{in: terminal, out: cmd.OutOrStdout(), color: color}
 			}
-			_, err := login.Run(cmd.Context(), in)
+			result, err := login.Run(cmd.Context(), in)
 			var name setup.NameError
 			switch {
 			case errors.As(err, &name):
@@ -41,7 +41,8 @@ func newHarnessLoginCommand(login setup.Login, color bool, terminal *os.File) *c
 			case err != nil:
 				return fmt.Errorf("harness login: %w", err)
 			}
-			if _, err := io.WriteString(cmd.OutOrStdout(), "\nSaved the login in the Keychain.\n"); err != nil {
+			saved := fmt.Sprintf("\nSaved the %s %s login in the Keychain.\n", result.Harness, result.Provider)
+			if _, err := io.WriteString(cmd.OutOrStdout(), saved); err != nil {
 				return fmt.Errorf("print harness login: %w", err)
 			}
 			return nil

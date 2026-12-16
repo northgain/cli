@@ -96,7 +96,7 @@ func (l Login) Run(ctx context.Context, in LoginInput) (LoginResult, error) {
 	}
 	if err := login(ctx, l.Keychain, in.Ask, harness, provider); err != nil {
 		if ctx.Err() != nil {
-			return LoginResult{}, fmt.Errorf("log in: %w", ctx.Err())
+			return LoginResult{}, fmt.Errorf("log in: %w", errors.Join(ctx.Err(), err))
 		}
 		return LoginResult{}, err
 	}
@@ -111,13 +111,14 @@ func (l Login) added(ctx context.Context, id string) (ng.Harness, error) {
 	}
 	var valid []string
 	for _, added := range config.Harnesses {
-		if _, known := harnessByID(l.Harnesses, added); known && !slices.Contains(valid, added) {
+		harness, known := harnessByID(l.Harnesses, added)
+		switch {
+		case !known || slices.Contains(valid, added):
+		case added == id:
+			return harness, nil
+		default:
 			valid = append(valid, added)
 		}
 	}
-	if !slices.Contains(valid, id) {
-		return nil, NameError{What: "an added harness", Name: id, Valid: valid}
-	}
-	harness, _ := harnessByID(l.Harnesses, id)
-	return harness, nil
+	return nil, NameError{What: "an added harness", Name: id, Valid: valid}
 }
