@@ -412,7 +412,11 @@ func (s Setup) applyLogin(ctx context.Context, ask Asker, harness ng.Harness, fo
 	return "", nil
 }
 
-func pickProvider(ctx context.Context, ask LoginAsker, harness ng.Harness) (string, error) {
+type providerPicker interface {
+	PickProvider(ctx context.Context, harness string, providers []string) (int, error)
+}
+
+func pickProvider(ctx context.Context, ask providerPicker, harness ng.Harness) (string, error) {
 	providers := harness.Providers()
 	i, err := ask.PickProvider(ctx, harness.Name(), providers)
 	switch {

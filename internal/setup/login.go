@@ -70,15 +70,15 @@ type LoginResult struct {
 // Run checks the names, runs the harness's login, and stores what it hands back in place of the stored login.
 // A login that fails or is cancelled leaves the stored one as it was.
 func (l Login) Run(ctx context.Context, in LoginInput) (LoginResult, error) {
-	harness, err := l.added(ctx, in.Harness)
+	harness, err := added(ctx, l.Config, l.Harnesses, in.Harness)
 	if err != nil {
+		return LoginResult{}, err
+	}
+	if err := checkProvider(harness, in.Provider); err != nil {
 		return LoginResult{}, err
 	}
 	provider := in.Provider
 	providers := harness.Providers()
-	if provider != "" && !slices.Contains(providers, provider) {
-		return LoginResult{}, NameError{What: "a provider of " + harness.Name(), Name: provider, Valid: providers}
-	}
 	if in.Ask == nil {
 		return LoginResult{}, ErrNoOneToAsk
 	}
@@ -104,21 +104,29 @@ func (l Login) Run(ctx context.Context, in LoginInput) (LoginResult, error) {
 }
 
 // added returns the harness with this ID when the config file adds it and ng has it.
-func (l Login) added(ctx context.Context, id string) (ng.Harness, error) {
-	config, err := l.Config.Find(ctx)
+func added(ctx context.Context, settings Config, harnesses []ng.Harness, id string) (ng.Harness, error) {
+	config, err := settings.Find(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
 	var valid []string
-	for _, added := range config.Harnesses {
-		harness, known := harnessByID(l.Harnesses, added)
+	for _, listed := range config.Harnesses {
+		harness, known := harnessByID(harnesses, listed)
 		switch {
-		case !known || slices.Contains(valid, added):
-		case added == id:
+		case !known || slices.Contains(valid, listed):
+		case listed == id:
 			return harness, nil
 		default:
-			valid = append(valid, added)
+			valid = append(valid, listed)
 		}
 	}
 	return nil, NameError{What: "an added harness", Name: id, Valid: valid}
+}
+
+// An empty provider passes, because the caller picks one once the names are checked.
+func checkProvider(harness ng.Harness, provider string) error {
+	if provider != "" && !slices.Contains(harness.Providers(), provider) {
+		return NameError{What: "a provider of " + harness.Name(), Name: provider, Valid: harness.Providers()}
+	}
+	return nil
 }

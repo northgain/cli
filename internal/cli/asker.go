@@ -61,6 +61,27 @@ func (a *terminalAsker) pick(ctx context.Context, question string, options []str
 	}
 }
 
+type logoutAsker struct {
+	*terminalAsker
+}
+
+func (a logoutAsker) PickProvider(ctx context.Context, harness string, providers []string) (int, error) {
+	return a.pick(ctx, "Pick the "+harness+" login to remove:", providers)
+}
+
+// ConfirmLogout takes only y or yes as a yes, so a stray Enter keeps the login.
+func (a logoutAsker) ConfirmLogout(ctx context.Context, harness, provider string) (bool, error) {
+	if err := a.paragraph(""); err != nil {
+		return false, err
+	}
+	line, err := askLine(ctx, a.in, a.out, "Remove the "+harness+" "+provider+" login from the Keychain? [y/N] ")
+	if err != nil {
+		return false, err
+	}
+	answer := strings.ToLower(strings.TrimSpace(line))
+	return answer == "y" || answer == "yes", nil
+}
+
 func (a *terminalAsker) LoggingIn(name string) error {
 	return a.paragraph(name + " login: your browser opens so you can log in there.\n")
 }

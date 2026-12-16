@@ -33,6 +33,7 @@ type App struct {
 	Terminal *os.File
 	Setup    setup.Setup
 	Login    setup.Login
+	Logout   setup.Logout
 	Brain    Brain
 }
 
@@ -51,7 +52,7 @@ func (a App) Run(ctx context.Context, args []string) int {
 
 func newRootCommand(a App) *cobra.Command {
 	root := newGroupCommand("ng", "NorthGain's engineering CLI",
-		newBrainCommand(a.Brain), newHarnessCommand(a.Login, a.Color, a.Terminal), newSetupCommand(a.Setup, a.Color, a.Terminal),
+		newBrainCommand(a.Brain), newHarnessCommand(a.Login, a.Logout, a.Color, a.Terminal), newSetupCommand(a.Setup, a.Color, a.Terminal),
 		newVersionCommand(a.Version))
 	root.Long = newBanner(a.Color) + "\n" + root.Short
 	// execute prints every error once, in one format, and picks the exit code.
@@ -80,6 +81,7 @@ func execute(ctx context.Context, root *cobra.Command, args []string, stdout, st
 	var (
 		usage         usageError
 		needsTerminal needsTerminalError
+		needsYes      needsYesError
 	)
 	switch {
 	case err == nil:
@@ -88,7 +90,7 @@ func execute(ctx context.Context, root *cobra.Command, args []string, stdout, st
 		return exitCancelled
 	case errors.Is(err, errCheckFoundWork):
 		return exitCheckFoundWork
-	case errors.As(err, &needsTerminal):
+	case errors.As(err, &needsTerminal), errors.As(err, &needsYes):
 		report(stderr, "ng: "+err.Error())
 		return exitCheckFoundWork
 	case errors.As(err, &usage):
@@ -116,10 +118,25 @@ func (e usageError) Unwrap() error { return e.err }
 // needsTerminalError exits 2, as --check does, because the caller is left with the work.
 type needsTerminalError struct {
 	command string
+	// or is another way past the question, such as a flag, and is empty when there is none.
+	or string
 }
 
 func (e needsTerminalError) Error() string {
-	return e.command + " needs a terminal to ask its questions on: run it in your own terminal"
+	message := e.command + " needs a terminal to ask its questions on: run it in your own terminal"
+	if e.or != "" {
+		message += ", or " + e.or
+	}
+	return message
+}
+
+// needsYesError exits 2 for a run that may not ask, because the caller is left with the confirmation.
+type needsYesError struct {
+	command string
+}
+
+func (e needsYesError) Error() string {
+	return e.command + " asks nothing, so it removes nothing without --yes"
 }
 
 // atMostArgs leaves a missing name to the use case, which can list the valid ones.
