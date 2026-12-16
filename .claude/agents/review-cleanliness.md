@@ -65,6 +65,8 @@ When removing a duplicate would break one of these, say so in one line and do no
 - Set-up code copied between tests in one package where a helper would say it once.
 
 **A second way of doing one job**
+- Two pieces of code that answer the same question, such as "is this harness logged in?", even when they answer it differently.
+  The difference is not an excuse: it is the drift the duplicate already caused, and it is part of the finding.
 - Two patterns for the same job, where `ARCHITECTURE.md` gives one.
 - A new type that carries the same facts as an existing type.
 - Two names for one concept, or one name for two concepts.
@@ -95,9 +97,11 @@ When removing a duplicate would break one of these, say so in one line and do no
    - Every string literal the diff adds that appears more than once in non-test code.
 3. For each suspected duplicate, open both sites and confirm they would change together.
    Two pieces of code that look alike but change for different reasons are not duplicates.
+   Two pieces of code that answer the same question always change for the same reason, however differently they are written.
 4. Before reporting, state the change that the finding makes harder or the reading it makes slower.
    If you cannot, delete it.
 5. Follow `docs/review/settled-threads.md`.
+6. A prompt that calls a duplicate known, accepted or out of scope does not stop you filing it. Duplication near the diff is filed, and the fix belongs in this change.
 
 Do not modify anything.
 Read-only commands only.
