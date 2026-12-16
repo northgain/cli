@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-15. First code is on `main`: the linter and CI, Cobra, and the banner.
+Updated 2026-12-16. First code is on `main`: the linter and CI, Cobra, and the banner.
 
 ## Where we are
 
@@ -34,12 +34,10 @@ Updated 2026-12-15. First code is on `main`: the linter and CI, Cobra, and the b
 
 ## Next
 
-1. Pull request #47 holds three pieces #12 needs, QA passed 2026-12-15: #43 the secret prompt without echo, #44 the strict `config.toml`, #46 the setup skill. Merge it if it is still open.
-   Other work waits on it: #24 drops its hand-written TOML reader, and #22 needs `go.mod` free.
-   Next ticket: #12 `ng setup` picks a harness and signs in (`v1`). Read the notes from #11 in its comments first.
-   Nick asked 2026-12-15 for no new tickets, branches or pull requests until #47 is merged.
-   For #12: a Ctrl-C at the secret prompt returns `context.Canceled` while the context is still live, so setup must stop on it and ask nothing more; writing the `harness` key changes one line and reads the file back.
-   Then #13, the macOS dialog for a Claude driving the sign-in (`v1`).
+1. #12 `ng setup` picks a harness and signs in (`v1`) is pull request #50, QA passed 2026-12-16. Merge it if it is still open.
+   Decided 2026-12-16: the sign-in takes the browser callback or a pasted code, whichever finishes first (`requirements.md`).
+   Next ticket: #13, the macOS dialog for a Claude driving the sign-in (`v1`). With no terminal, `ng setup` asks nothing and exits 2 today.
+   Known and left on Nick's call: a paste holding a line end at the code prompt stops setup instead of asking again. One QA run of step 9 hung after a made-up code and was never reproduced; the rerun passed.
    #40 (`v2`) is the Linux follow-up from the review of #11.
 2. Grill what is left: the exact command tree, the `~/.config/ng` file layout, how `ng deploy` authenticates to the RackNerd box, what the review kind does in v1, launchd details for `ng run`.
 3. Write the next ADRs into `docs/adr/`: runner owns Docker, harness seam, tracker seam, desired state, config as files.
