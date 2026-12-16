@@ -1,12 +1,13 @@
 ---
 name: ng-setup
-description: Set up and configure ng, NorthGain's engineering CLI. Use for any question or change about ng setup, the files under ~/.config/ng, or a key in config.toml. Holds every config file and key ng knows, checked against ng's code by a test.
+description: Set up and configure ng, NorthGain's engineering CLI. Use for any question or change about ng setup, the files under ~/.config/ng, or a key in config.toml. Holds every config file and key ng knows; the key table is checked against ng's code by a test.
 ---
 
 # ng setup and config
 
 This file is the whole truth about ng's setup and config.
-A test in ng's repo fails when the key table below and ng's code disagree, so the table is never out of date.
+A test in ng's repo fails when the key table below and ng's code disagree, so that table is never out of date.
+The rest is kept true by a rule: a change to ng's setup or config updates this file in the same pull request.
 
 ## Rules
 
@@ -23,10 +24,10 @@ A test in ng's repo fails when the key table below and ng's code disagree, so th
 | --- | --- | --- |
 | `ng setup --check` | Prints the checklist. | No |
 | `ng setup --check --json` | The same facts as JSON. Use this one. | No |
-| `ng setup` | Prints the checklist, then writes the default `config.toml` when there is none. | Only that file |
-| `ng setup --json` | The same, and `applied` lists what it changed. | Only that file |
+| `ng setup` | Prints the checklist, then writes the default `config.toml` when there is none. | Only that file, and the directories above it when they are missing |
+| `ng setup --json` | The same, and `applied` lists what it changed. | The same |
 
-`ng setup` takes no arguments and has no other flags.
+`ng setup` takes no arguments and has no other flags besides `--help`.
 
 Exit codes:
 
@@ -59,6 +60,7 @@ Exit codes:
 }
 ```
 
+- `applied` is a list. Its only possible entry is `write-default-config`, which means this run wrote `config.toml`.
 - `state` is `ok`, `missing` or `broken`.
 - `diagnostic` is present only when the state is not `ok`.
 - `fix` is a command for the user to run. When it is empty, ng knows no command that fixes it: show `detail` and do not guess one.
@@ -66,14 +68,17 @@ Exit codes:
 
 ## Files
 
-ng keeps its config in `~/.config/ng/`, a directory with mode 0700.
+ng keeps its config in `~/.config/ng/`.
+ng creates the directory with mode 0700 when it is missing, and does not check or change the mode of one that exists.
 It holds one file.
 
 | File | What it is | Who writes it |
 | --- | --- | --- |
-| `config.toml` | ng's settings, mode 0600. | `ng setup` writes it once, when it is missing. After that only the user edits it. |
+| `config.toml` | ng's settings. | `ng setup` writes it once, with mode 0600, when it is missing. After that only the user edits it. |
 
 ng never overwrites a `config.toml` that exists, and never rewrites it to make it read.
+The file ng writes holds only comments and sets no key.
+ng does not check the mode of a file that exists.
 
 ## Keys of config.toml
 
@@ -83,7 +88,7 @@ A key not in this table, a known key in another letter case, a value of the wron
 <!-- keys:start -->
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `harness` | string | The harness ng runs agents with. Top level, not inside a table. |
+| `harness` | string | Reserved for the harness ng runs agents with. ng checks its name and type and does not use its value yet, so setting it changes nothing. Top level, not inside a table. |
 <!-- keys:end -->
 
 What ng does not do yet:

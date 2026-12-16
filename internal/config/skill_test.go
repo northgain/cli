@@ -3,7 +3,6 @@ package config
 import (
 	"maps"
 	"os"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -12,23 +11,21 @@ const skillPath = "../../skills/ng-setup/SKILL.md"
 
 func TestSkill_ListsExactlyTheKeysNgKnows(t *testing.T) {
 	want := map[string]string{}
-	for field := range reflect.TypeFor[settings]().Fields() {
-		name := field.Tag.Get("toml")
-		if !known(name) {
-			t.Errorf("settings has the key %q, which known refuses", name)
+	for name, kind := range keys() {
+		if name == "" {
+			t.Fatal("a field of settings has no toml tag")
 		}
-		want[name] = field.Type.Kind().String()
+		want[name] = kind.String()
 	}
 
-	got := skillKeys(t)
+	got := skillKeyTypes(t)
 
 	if !maps.Equal(got, want) {
 		t.Errorf("%s lists the keys %v, want %v, the keys and types of settings", skillPath, got, want)
 	}
 }
 
-// skillKeys returns the type the skill gives each key in its table.
-func skillKeys(t *testing.T) map[string]string {
+func skillKeyTypes(t *testing.T) map[string]string {
 	t.Helper()
 	skill, err := os.ReadFile(skillPath)
 	if err != nil {
@@ -39,13 +36,21 @@ func skillKeys(t *testing.T) map[string]string {
 	if !found || !closed {
 		t.Fatalf("%s has no key table between its keys:start and keys:end marks", skillPath)
 	}
-	keys := map[string]string{}
+	types := map[string]string{}
 	for row := range strings.Lines(table) {
 		cells := strings.Split(row, "|")
-		if len(cells) < 4 || !strings.HasPrefix(strings.TrimSpace(cells[1]), "`") {
+		if len(cells) < 4 {
 			continue
 		}
-		keys[strings.Trim(strings.TrimSpace(cells[1]), "`")] = strings.TrimSpace(cells[2])
+		key, isKey := strings.CutPrefix(strings.TrimSpace(cells[1]), "`")
+		if !isKey {
+			continue
+		}
+		key = strings.TrimSuffix(key, "`")
+		if _, twice := types[key]; twice {
+			t.Fatalf("%s lists the key %q twice", skillPath, key)
+		}
+		types[key] = strings.TrimSpace(cells[2])
 	}
-	return keys
+	return types
 }

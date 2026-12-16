@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -23,7 +24,7 @@ var defaultSettings []byte
 
 var errNoHome = errors.New("the home directory is not known, so ng has nowhere to keep its config")
 
-// settings gives every key ng knows its type. known holds the same names.
+// settings is every key ng knows in the settings file.
 type settings struct {
 	Harness string `toml:"harness"`
 }
@@ -76,10 +77,11 @@ func check(path string) error {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	// The module matches a key to a field whatever its case, so the keys are compared here, exactly.
+	known := keys()
 	var unknown []string
 	for _, key := range meta.Keys() {
-		if name := key.String(); !known(name) {
-			unknown = append(unknown, name)
+		if _, ok := known[key.String()]; !ok {
+			unknown = append(unknown, key.String())
 		}
 	}
 	if len(unknown) > 0 {
@@ -88,8 +90,13 @@ func check(path string) error {
 	return nil
 }
 
-func known(key string) bool {
-	return key == "harness"
+// keys returns the name of every key ng knows, with the type of its value.
+func keys() map[string]reflect.Kind {
+	known := map[string]reflect.Kind{}
+	for field := range reflect.TypeFor[settings]().Fields() {
+		known[field.Tag.Get("toml")] = field.Type.Kind()
+	}
+	return known
 }
 
 // WriteDefault writes the settings file ng ships. It reports false, and changes nothing, when a file is already there.
