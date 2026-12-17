@@ -117,9 +117,7 @@ func (s Setup) snapshot(ctx context.Context) (ng.SetupSnapshot, error) {
 	if found.GitHub, err = probe(ctx, s.GitHub); err != nil {
 		return ng.SetupSnapshot{}, err
 	}
-	for _, h := range s.Harnesses {
-		found.Offered = append(found.Offered, h.ID())
-	}
+	found.Offered = ng.HarnessIDs(s.Harnesses)
 	if err := s.lookAgain(ctx, &found); err != nil {
 		return ng.SetupSnapshot{}, err
 	}
@@ -217,7 +215,7 @@ func findHarnesses(ctx context.Context, keychain Keychain, harnesses []ng.Harnes
 	return found, nil
 }
 
-func findHarness(ctx context.Context, keychain Keychain, harness ng.Harness) (ng.HarnessFound, error) {
+func findLogins(ctx context.Context, keychain Keychain, harness ng.Harness) (ng.HarnessFound, error) {
 	look := &loginLookup{keychain: keychain}
 	return look.harness(ctx, harness)
 }

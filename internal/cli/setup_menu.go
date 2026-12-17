@@ -202,7 +202,7 @@ func harnessRows(list setup.ListResult, color bool) string {
 	return rows.String()
 }
 
-// findHarness looks in both the added harnesses and those not added, and reports which.
+// harnessInList looks in both the added harnesses and those not added, and reports which.
 func harnessInList(list setup.ListResult, id string) (harness ng.HarnessFound, added bool, err error) {
 	for _, harness := range list.Harnesses {
 		if harness.ID == id {

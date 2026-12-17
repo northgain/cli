@@ -61,8 +61,8 @@ func (r Remove) Run(ctx context.Context, in RemoveInput) (RemoveResult, error) {
 	if err != nil {
 		return RemoveResult{}, err
 	}
-	if !slices.Contains(ids, in.Harness) {
-		return RemoveResult{}, NameError{What: "an added harness", Name: in.Harness, Valid: ids}
+	if in.Harness == "" || !slices.Contains(ids, in.Harness) {
+		return RemoveResult{}, notAdded(in.Harness, ids)
 	}
 	if in.Ask == nil && !in.Yes {
 		return RemoveResult{}, ErrNoOneToAsk

@@ -15,8 +15,9 @@ import (
 )
 
 // commandError is what a command returns for its use case's error: a bad name is misuse, and a question with no one to ask exits 2.
-func commandError(cmd *cobra.Command, err error, asJSON bool) error {
+func commandError(cmd *cobra.Command, err error) error {
 	name := commandName(cmd)
+	asJSON := wantsJSON(cmd)
 	var bad setup.NameError
 	switch {
 	case errors.As(err, &bad):
@@ -33,15 +34,15 @@ func commandError(cmd *cobra.Command, err error, asJSON bool) error {
 
 // respond prints what a run did, then returns its error, so a run that stopped part way still tells the user what it changed.
 // A run that failed before doing anything prints nothing.
-func respond(cmd *cobra.Command, runErr error, didSomething, asJSON bool, write func(out io.Writer) error) error {
+func respond(cmd *cobra.Command, runErr error, didSomething bool, write func(out io.Writer) error) error {
 	if runErr != nil && !didSomething {
-		return commandError(cmd, runErr, asJSON)
+		return commandError(cmd, runErr)
 	}
 	if err := write(cmd.OutOrStdout()); err != nil {
 		return fmt.Errorf("print %s: %w", commandName(cmd), errors.Join(err, runErr))
 	}
 	if runErr != nil {
-		return commandError(cmd, runErr, asJSON)
+		return commandError(cmd, runErr)
 	}
 	return nil
 }
@@ -52,7 +53,14 @@ type screen struct {
 	terminal *os.File
 }
 
+// wantsJSON reports whether the command was given --json, and is false for a command that has no such flag.
+func wantsJSON(cmd *cobra.Command) bool {
+	flag := cmd.Flags().Lookup("json")
+	return flag != nil && flag.Value.String() == "true"
+}
+
 // askerFor is nil with no terminal, and with --json, because JSON is for a program, which cannot answer a question.
+// Callers set an Ask field only when it is not nil, because a nil pointer in an interface is not a nil interface.
 func askerFor(cmd *cobra.Command, s screen, asJSON bool) *terminalAsker {
 	if s.terminal == nil || asJSON {
 		return nil

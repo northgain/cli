@@ -28,13 +28,13 @@ func newBrainSyncCommand(b Brain) *cobra.Command {
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if b.Problem != nil {
-				return commandError(cmd, b.Problem, asJSON)
+				return commandError(cmd, b.Problem)
 			}
 			result, err := b.Sync.Run(cmd.Context(), brain.SyncInput{Repo: b.Repo, Dir: b.Dir})
 			if err == nil && len(result.Diagnostics) > 0 {
 				err = errNotSynced
 			}
-			return respond(cmd, err, len(result.Diagnostics) > 0, asJSON, func(out io.Writer) error {
+			return respond(cmd, err, len(result.Diagnostics) > 0, func(out io.Writer) error {
 				if asJSON {
 					return writeBrainSyncJSON(out, result)
 				}

@@ -24,7 +24,7 @@ func newHarnessLsCommand(list setup.List) *cobra.Command {
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			result, err := list.Run(cmd.Context(), setup.ListInput{})
-			return respond(cmd, err, false, asJSON, func(out io.Writer) error {
+			return respond(cmd, err, false, func(out io.Writer) error {
 				if asJSON {
 					return writeLsJSON(out, result)
 				}
@@ -38,8 +38,7 @@ func newHarnessLsCommand(list setup.List) *cobra.Command {
 
 func writeLsText(out io.Writer, result setup.ListResult) error {
 	if len(result.Harnesses) == 0 {
-		_, err := io.WriteString(out, "No harness added yet: run ng harness add <harness>\n")
-		return err //nolint:wrapcheck // the caller says what was being printed
+		return writeText(out, "No harness added yet: run ng harness add <harness>\n")
 	}
 	var rows strings.Builder
 	rows.WriteString("HARNESS\tPROVIDER\tLOGGED IN\n")

@@ -29,7 +29,7 @@ func newSetupCommand(ready setup.Setup, scr screen) *cobra.Command {
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			result, err := ready.Run(cmd.Context(), setup.Input{Check: check})
-			err = respond(cmd, err, false, asJSON, func(out io.Writer) error {
+			err = respond(cmd, err, false, func(out io.Writer) error {
 				if asJSON {
 					return writeSetupJSON(out, result)
 				}

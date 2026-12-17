@@ -29,7 +29,7 @@ func newHarnessAddCommand(add setup.Add, s screen) *cobra.Command {
 				in.Ask = ask
 			}
 			result, err := add.Run(cmd.Context(), in)
-			return respond(cmd, err, result.HarnessID != "", asJSON, func(out io.Writer) error {
+			return respond(cmd, err, result.HarnessID != "", func(out io.Writer) error {
 				if asJSON {
 					return writeAddJSON(out, result)
 				}

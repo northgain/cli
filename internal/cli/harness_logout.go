@@ -31,7 +31,7 @@ func newHarnessLogoutCommand(logout setup.Logout, s screen) *cobra.Command {
 				in.Ask = ask
 			}
 			result, err := logout.Run(cmd.Context(), in)
-			return respond(cmd, err, len(result.Removed) > 0, asJSON, func(out io.Writer) error {
+			return respond(cmd, err, len(result.Removed) > 0, func(out io.Writer) error {
 				if asJSON {
 					return writeLogoutJSON(out, result)
 				}

@@ -26,7 +26,7 @@ type Config struct {
 func (f *Config) Find(context.Context) (ng.ConfigFile, error) {
 	found := ng.ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: f.Exists}
 	if f.Exists {
-		found.Harnesses = f.Harnesses
+		found.Harnesses = slices.Clone(f.Harnesses)
 	}
 	return found, f.FindErr
 }

@@ -50,11 +50,7 @@ type AddResult struct {
 func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 	harness, ok := harnessByID(a.Harnesses, in.Harness)
 	if !ok {
-		valid := make([]string, 0, len(a.Harnesses))
-		for _, h := range a.Harnesses {
-			valid = append(valid, h.ID())
-		}
-		return AddResult{}, NameError{What: "a harness ng supports", Name: in.Harness, Valid: valid}
+		return AddResult{}, NameError{What: "a harness ng supports", Name: in.Harness, Valid: ng.HarnessIDs(a.Harnesses)}
 	}
 	ids, err := addedIDs(ctx, a.Config)
 	if err != nil {
@@ -67,7 +63,7 @@ func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 		}
 		result.Added = true
 	}
-	found, err := findHarness(ctx, a.Keychain, harness)
+	found, err := findLogins(ctx, a.Keychain, harness)
 	if err != nil {
 		return result, err
 	}

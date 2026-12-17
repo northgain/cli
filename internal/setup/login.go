@@ -108,7 +108,12 @@ func added(ctx context.Context, settings Config, harnesses []ng.Harness, id stri
 			valid = append(valid, listed)
 		}
 	}
-	return nil, NameError{What: "an added harness", Name: id, Valid: valid}
+	return nil, notAdded(id, valid)
+}
+
+// notAdded is the error for a name that is not one of the added harnesses in valid.
+func notAdded(name string, valid []string) NameError {
+	return NameError{What: "an added harness", Name: name, Valid: valid}
 }
 
 // An empty provider passes, because the caller picks one once the names are checked.
