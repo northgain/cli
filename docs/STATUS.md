@@ -63,6 +63,8 @@ Updated 2026-12-17. First code is on `main`: the linter and CI, Cobra, and the b
    #76 config, the default harness and the worker kind is pull request #89, QA passed 2026-12-17. Merge it if it is still open.
    It grew on Nick's call 2026-12-17: `ng harness default`, the `*` in `ng harness ls` and the menu, and kind files that follow ng's newer text while unedited.
    Next: #77 and #78 can start at once. #79 is the first slice that starts a container, and waits on all of #74 to #78.
+   #77 product review 2026-12-17: an agent gets every stored login of its harness, the prompt is fixed when the agent is created, `ready` does not prove the login, and the harness version is pinned with self-update off (`requirements.md`, Harness and model). #77's text was updated to match.
+   #90 (`v1`) is the follow-up: `ng start` says when an agent's login does not work. It waits on #79.
    #74 runner environment and streaming is pull request #85, QA passed 2026-12-17. Merge it if it is still open. It also fixes git obeying an inherited `GIT_DIR`.
    #74, #75, #76 and #77 can be dispatched at once.
    #86 (`v1`), one building block for each job, is pull request #87, QA passed 2026-12-17. Merge it if it is still open. Merge it before the next slice, so that slice uses the building blocks table in `ARCHITECTURE.md` and the sharpened `review-cleanliness`.
