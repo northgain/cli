@@ -145,6 +145,10 @@ A new block that more than one caller will use is added to this table in the sam
 | Decide what a harness menu offers | `ng.HarnessActions`, `ng.LogoutProviders` | `internal/ng` |
 | List the IDs of harnesses | `ng.HarnessIDs` | `internal/ng` |
 | Say whether a harness is logged in, or why ng could not tell | `ng.LoggedIn`, `ng.Unchecked` | `internal/ng` |
+| Check an agent's target or kind before it becomes a name or a path | `ng.IsAgentTarget`, `ng.IsAgentKind` | `internal/ng` |
+| Name an agent's container, or label it | `ng.Agent.Container`, `ng.Agent.Labels` | `internal/ng` |
+| Read an agent back from its container's labels | `ng.AgentFromLabels` | `internal/ng` |
+| Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
 | What a harness use case works on: settings file, Keychain, harnesses | `Machine`, with the `Config` and `Keychain` interfaces | `internal/setup` |
 | Read the config file a command needs | `readConfig` | `internal/setup` |
 | Know which harnesses are added, or find an added one | `addedIDs`, `added` | `internal/setup` |

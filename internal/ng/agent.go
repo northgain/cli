@@ -1,0 +1,393 @@
+package ng
+
+import (
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+var (
+	agentName   = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
+	issueNumber = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
+	modelName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$`)
+)
+
+const removeAgent = "ng rm "
+
+// The labels on an agent's container. They are the only record of the agent.
+const (
+	labelOwned   = "ng"
+	labelAgent   = "ng.agent"
+	labelKind    = "ng.kind"
+	labelHarness = "ng.harness"
+	labelModel   = "ng.model"
+
+	owned = "1"
+)
+
+// IsAgentTarget reports whether target can name an agent: an issue number, or a name ng does not keep for itself.
+func IsAgentTarget(target string) bool {
+	return issueNumber.MatchString(target) || (agentName.MatchString(target) && !reserved(target))
+}
+
+// reserved reports whether name would give an agent's container the name of one ng runs for itself.
+func reserved(name string) bool {
+	switch name {
+	case "base", "hub", "postgres", "proxy", "redis":
+		return true
+	}
+	return false
+}
+
+// IsAgentKind reports whether kind has the shape of a kind, which names a folder of the user's config.
+func IsAgentKind(kind string) bool {
+	return agentName.MatchString(kind)
+}
+
+// isModel reports whether model can be handed to a harness as an argument. No model is the harness's own default.
+func isModel(model string) bool {
+	return model == "" || modelName.MatchString(model)
+}
+
+// Agent is one harness in its own container. Target alone tells agents apart, whatever their kind.
+type Agent struct {
+	Target  string `json:"agent"`
+	Kind    string `json:"kind"`
+	Harness string `json:"harness"`
+	// Model is passed to the harness as it is. Empty means the harness's own default.
+	Model string `json:"model"`
+}
+
+// Container names the agent's container.
+func (a Agent) Container() string {
+	return "ng-" + a.Target
+}
+
+// Labels are what the agent's container carries.
+func (a Agent) Labels() map[string]string {
+	return map[string]string{
+		labelOwned:   owned,
+		labelAgent:   a.Target,
+		labelKind:    a.Kind,
+		labelHarness: a.Harness,
+		labelModel:   a.Model,
+	}
+}
+
+// AgentFromLabels reads an agent back from its container's labels.
+// It finds none on a container ng did not make, or whose labels do not have an agent's shape.
+func AgentFromLabels(labels map[string]string) (Agent, bool) {
+	agent := Agent{
+		Target:  labels[labelAgent],
+		Kind:    labels[labelKind],
+		Harness: labels[labelHarness],
+		Model:   labels[labelModel],
+	}
+	if labels[labelOwned] != owned || !IsAgentTarget(agent.Target) || !IsAgentKind(agent.Kind) || !IsHarnessID(agent.Harness) || !isModel(agent.Model) {
+		return Agent{}, false
+	}
+	return agent, true
+}
+
+// StartRequest is what the user asked a start for.
+type StartRequest struct {
+	Target string
+	Kind   string
+	// Harness and Model are empty when the user named neither, and then the agent's own or the settings decide.
+	Harness string
+	Model   string
+}
+
+// StartSettings is what the settings file says about starting an agent.
+type StartSettings struct {
+	DefaultHarness string
+	// Supported is each harness ng has, and Added is each of them that is added.
+	Supported []string
+	Added     []string
+	// DefaultModels is each harness's default model, by harness ID.
+	DefaultModels map[string]string
+}
+
+// ContainerState is whether an agent's container is there, and whether it runs. The zero value is ContainerMissing.
+type ContainerState string
+
+// The states a container can be in.
+const (
+	ContainerMissing ContainerState = ""
+	ContainerRunning ContainerState = "running"
+	// ContainerStopped is a container that is there and does not run, whether it ever ran or not.
+	ContainerStopped ContainerState = "stopped"
+)
+
+// HarnessState is how far the harness in an agent's container got, as the harness itself said.
+// The zero value is HarnessNeverReady.
+type HarnessState string
+
+// The states a harness can be in.
+const (
+	// HarnessNeverReady is a harness that never came up, so it has no conversation to resume.
+	HarnessNeverReady HarnessState = ""
+	// HarnessReady is a harness that came up and still runs.
+	HarnessReady HarnessState = "ready"
+	// HarnessWasReady is a harness that came up once and does not run now.
+	HarnessWasReady HarnessState = "was-ready"
+)
+
+// StartSnapshot is what a start found in Docker.
+type StartSnapshot struct {
+	// BaseImage means the image this ng builds its agents on is there.
+	BaseImage bool
+	Container ContainerState
+	Harness   HarnessState
+	// Existing is the agent the container's labels record, and is empty when they record none.
+	Existing Agent
+}
+
+// StartAction is one step of starting an agent.
+type StartAction string
+
+// The steps a start can take, in the order it takes them.
+const (
+	BuildBaseImage  StartAction = "build-base-image"
+	CreateContainer StartAction = "create-container"
+	StartContainer  StartAction = "start-container"
+	// StartHarness does nothing when the harness already runs, as one still coming up does.
+	StartHarness StartAction = "start-harness"
+	// ResumeHarness starts the harness on the conversation it had when it last ran, and does nothing when it already runs.
+	ResumeHarness StartAction = "resume-harness"
+	WaitForReady  StartAction = "wait-for-ready"
+)
+
+// StartPlan is the agent a start ends with, and what it does to get there.
+// Refused is set when it may do nothing, and then Agent and Actions are empty.
+type StartPlan struct {
+	Agent   Agent
+	Actions []StartAction
+	Refused *Diagnostic
+}
+
+// PlanStart compares what was asked for to what a start found.
+// A container's labels never change, so an agent keeps its harness and model, and a start that names others is refused.
+func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
+	if refused := misnamed(asked); refused != nil {
+		return StartPlan{Refused: refused}
+	}
+	if found.Container == ContainerMissing {
+		return planNewAgent(asked, settings, found.BaseImage)
+	}
+	if refused := differs(asked, found.Existing, settings); refused != nil {
+		return StartPlan{Refused: refused}
+	}
+	plan := StartPlan{Agent: found.Existing}
+	switch found.Container {
+	case ContainerRunning:
+		if found.Harness == HarnessReady {
+			return plan
+		}
+	case ContainerStopped:
+		plan.Actions = []StartAction{StartContainer}
+	default:
+		return StartPlan{Refused: &Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonUnusable,
+			Summary:  found.Existing.Kind + " " + asked.Target + " cannot be started from where its container stands",
+			Detail:   "its container is " + string(found.Container),
+		}}
+	}
+	if refused := refuseHarness(found.Existing.Harness, false, settings); refused != nil {
+		if refused.Fix == "" {
+			refused.Fix = removeAgent + asked.Target
+		}
+		return StartPlan{Refused: refused}
+	}
+	harness := ResumeHarness
+	if found.Harness == HarnessNeverReady {
+		harness = StartHarness
+	}
+	plan.Actions = append(plan.Actions, harness, WaitForReady)
+	return plan
+}
+
+func planNewAgent(asked StartRequest, settings StartSettings, baseImage bool) StartPlan {
+	harness, refused := pickHarness(asked.Harness, settings)
+	if refused != nil {
+		return StartPlan{Refused: refused}
+	}
+	model := asked.Model
+	if model == "" {
+		model = settings.DefaultModels[harness]
+		if !isModel(model) {
+			return StartPlan{Refused: badModel(harness)}
+		}
+	}
+	plan := StartPlan{Agent: Agent{Target: asked.Target, Kind: asked.Kind, Harness: harness, Model: model}}
+	if !baseImage {
+		plan.Actions = append(plan.Actions, BuildBaseImage)
+	}
+	plan.Actions = append(plan.Actions, CreateContainer, StartContainer, StartHarness, WaitForReady)
+	return plan
+}
+
+func pickHarness(asked string, settings StartSettings) (string, *Diagnostic) {
+	if asked != "" {
+		return asked, refuseHarness(asked, false, settings)
+	}
+	if settings.DefaultHarness != "" {
+		return settings.DefaultHarness, refuseHarness(settings.DefaultHarness, true, settings)
+	}
+	usable := usableHarnesses(settings)
+	switch len(usable) {
+	case 1:
+		return usable[0], nil
+	case 0:
+		return "", &Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonNotFound,
+			Summary:  "No harness ng has is added",
+			Detail:   listed("added", settings.Added),
+			Fix:      addHarness + "<harness>",
+		}
+	}
+	return "", &Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonUnusable,
+		Summary:  "Several harnesses are added and none is the default",
+		Detail:   listed("added", usable),
+		Fix:      "pass --harness <harness>, or set default_harness in config.toml",
+	}
+}
+
+// usableHarnesses is each added harness that ng has, once. The settings file may add one twice, or one ng does not have.
+func usableHarnesses(settings StartSettings) []string {
+	var usable []string
+	for _, id := range settings.Added {
+		if slices.Contains(settings.Supported, id) && !slices.Contains(usable, id) {
+			usable = append(usable, id)
+		}
+	}
+	return usable
+}
+
+// refuseHarness says why no agent can run on the harness id, and is nil when one can.
+// isDefault means id is the settings file's default_harness, which the user did not type.
+func refuseHarness(id string, isDefault bool, settings StartSettings) *Diagnostic {
+	refused := Diagnostic{Severity: SeverityError, Reason: ReasonNotFound}
+	switch {
+	case !slices.Contains(settings.Supported, id):
+		refused.Summary = noSuchHarness(id)
+		refused.Detail = listed("ng has", settings.Supported)
+		if isDefault {
+			refused.Summary = "default_harness is " + shown(id) + ", and " + refused.Summary
+			refused.Fix = "set default_harness in config.toml to a harness ng has"
+		}
+	case !slices.Contains(settings.Added, id):
+		refused.Summary = id + " is not an added harness"
+		if isDefault {
+			refused.Summary = "default_harness is " + id + ", which is not an added harness"
+		}
+		refused.Detail = listed("added", settings.Added)
+		refused.Fix = addHarness + id
+	default:
+		return nil
+	}
+	return &refused
+}
+
+// badModel refuses a model's name. defaultOf is the harness whose default model it is, and is empty for one the user asked for.
+func badModel(defaultOf string) *Diagnostic {
+	refused := Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonUnusable,
+		Summary:  "The model's name cannot be used",
+		Detail:   "a model starts with a letter or a digit, and holds only letters, digits and . _ : / @ [ ] -",
+	}
+	if defaultOf != "" {
+		refused.Summary = "The default model of " + defaultOf + " cannot be used"
+		refused.Fix = "set default_model under [harness." + defaultOf + "] in config.toml"
+	}
+	return &refused
+}
+
+func listed(what string, ids []string) string {
+	if len(ids) == 0 {
+		return what + ": none"
+	}
+	each := make([]string, 0, len(ids))
+	for _, id := range ids {
+		each = append(each, shown(id))
+	}
+	return what + ": " + strings.Join(each, ", ")
+}
+
+// shown quotes an ID from the settings file that is no harness ID, so nothing in it is printed as written.
+func shown(id string) string {
+	if IsHarnessID(id) {
+		return id
+	}
+	return strconv.Quote(id)
+}
+
+// misnamed refuses a target, a kind or a model that may not become a name, a label or an argument.
+func misnamed(asked StartRequest) *Diagnostic {
+	if !isModel(asked.Model) {
+		return badModel("")
+	}
+	refused := Diagnostic{Severity: SeverityError, Reason: ReasonUnusable}
+	switch {
+	case !IsAgentTarget(asked.Target):
+		refused.Summary = "The agent's name cannot be used"
+		refused.Detail = "an agent is named by an issue number, or by up to 31 lowercase letters, digits and dashes that start with a letter and are not a name ng keeps for itself"
+	case !IsAgentKind(asked.Kind):
+		refused.Summary = "The kind's name cannot be used"
+		refused.Detail = "a kind is up to 31 lowercase letters, digits and dashes, and starts with a letter"
+	default:
+		return nil
+	}
+	return &refused
+}
+
+func differs(asked StartRequest, existing Agent, settings StartSettings) *Diagnostic {
+	if existing.Target != asked.Target {
+		return &Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonAlreadyExists,
+			Summary:  "A container named " + Agent{Target: asked.Target}.Container() + " exists, and it is not agent " + asked.Target,
+			Detail:   "its labels do not record this agent, so ng leaves it alone; remove or rename it to use this name",
+		}
+	}
+	var unusable *Diagnostic
+	if asked.Harness != "" && asked.Harness != existing.Harness {
+		unusable = refuseHarness(asked.Harness, false, settings)
+	}
+	refused := Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonAlreadyExists,
+		Fix:      removeAgent + asked.Target,
+	}
+	named := existing.Kind + " " + asked.Target
+	switch {
+	case unusable != nil && !slices.Contains(settings.Supported, asked.Harness):
+		return unusable
+	case existing.Kind != asked.Kind:
+		refused.Summary = named + " already exists"
+		refused.Detail = "one agent per issue or name, whatever its kind"
+	case asked.Harness != "" && asked.Harness != existing.Harness, asked.Model != "" && asked.Model != existing.Model:
+		refused.Summary = named + " already exists with another harness or model"
+		refused.Detail = "it has " + runsOn(existing) + ", and an agent keeps the harness and model it started with"
+		if unusable != nil {
+			// Removing the agent would not help: the harness asked for is not added.
+			refused.Fix = ""
+		}
+	default:
+		return nil
+	}
+	return &refused
+}
+
+func runsOn(a Agent) string {
+	if a.Model == "" {
+		return a.Harness + " with its default model"
+	}
+	return a.Harness + " with model " + a.Model
+}

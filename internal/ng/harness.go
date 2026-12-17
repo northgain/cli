@@ -12,6 +12,13 @@ var (
 	keyRest   = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 )
 
+const addHarness = "ng harness add "
+
+// noSuchHarness says ng has no harness by an ID that the settings file or the user gave.
+func noSuchHarness(id string) string {
+	return fmt.Sprintf("ng has no harness named %q", id)
+}
+
 // IsHarnessID reports whether id has the shape of a harness ID, which is written into config.toml as it is.
 func IsHarnessID(id string) bool {
 	return harnessID.MatchString(id)

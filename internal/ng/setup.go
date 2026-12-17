@@ -328,7 +328,7 @@ func checkHarnesses(found SetupSnapshot) []Check {
 			Reason:   ReasonNotFound,
 			Summary:  "no harness is added, so no agent can start yet",
 			Detail:   found.Config.Path + ": harnesses is empty",
-			Fix:      "ng harness add <harness>",
+			Fix:      addHarness + "<harness>",
 		}}}
 	}
 	checks := make([]Check, 0, len(found.Harnesses))
@@ -345,7 +345,7 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 		check := Check{Name: found.ID, State: CheckBroken, Diagnostic: Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonUnusable,
-			Summary:  fmt.Sprintf("ng has no harness named %q", found.ID),
+			Summary:  noSuchHarness(found.ID),
 			Detail:   fmt.Sprintf("%s: harnesses holds %q; ng has %s", path, found.ID, strings.Join(offered, ", ")),
 		}}
 		// Any other name would need quoting to be a command the user can copy, so the detail alone says what to take out.
