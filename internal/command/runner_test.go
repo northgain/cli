@@ -267,3 +267,25 @@ func TestRunWithOptions_ContextThatEndsStopsAStreamingProcess(t *testing.T) {
 		t.Errorf("error = %v, want context.DeadlineExceeded", err)
 	}
 }
+
+func TestResult_Explain(t *testing.T) {
+	exit := &ExitError{Name: "tool", Code: 1}
+	other := errors.New("could not start")
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "a failed run gives the process's reason", err: exit, want: "cannot connect"},
+		{name: "any other error is left as it is", err: other, want: "could not start"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Result{Stderr: "cannot connect\n"}.Explain(tt.err)
+
+			if got.Error() != tt.want || !errors.Is(got, tt.err) {
+				t.Errorf("Explain = %v, want %q wrapping %v", got, tt.want, tt.err)
+			}
+		})
+	}
+}

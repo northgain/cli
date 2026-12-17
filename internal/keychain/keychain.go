@@ -155,9 +155,5 @@ func quote(value string) string {
 }
 
 func failure(verb, account string, result command.Result, err error) error {
-	var exit *command.ExitError
-	if errors.As(err, &exit) {
-		return fmt.Errorf("keychain: %s %s: %s", verb, account, result.Complaint(exit))
-	}
-	return fmt.Errorf("keychain: %s %s: %w", verb, account, err)
+	return fmt.Errorf("keychain: %s %s: %w", verb, account, result.Explain(err))
 }

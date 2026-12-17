@@ -135,7 +135,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Job | Block | Where |
 | --- | --- | --- |
 | Start a process | `command.Runner`: `Run`, `RunWithInput`, `RunWithOptions` | `internal/command` |
-| Say why a process failed, in its own words | `command.Result.Complaint` | `internal/command` |
+| Say why a process failed, in its own words | `command.Result.Complaint`, or `Explain` to keep the error | `internal/command` |
 | Hold a secret | `ng.Secret` | `internal/ng` |
 | Report a problem with its fix | `ng.Diagnostic` | `internal/ng` |
 | Drop a password or token from a git address | `ng.WithoutCredentials` | `internal/ng` |

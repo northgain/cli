@@ -206,9 +206,5 @@ func (c CLI) Head(ctx context.Context, dir string) (string, error) {
 }
 
 func failure(verb string, result command.Result, err error) error {
-	var exit *command.ExitError
-	if errors.As(err, &exit) {
-		return fmt.Errorf("git %s: %s", verb, result.Complaint(exit))
-	}
-	return fmt.Errorf("git %s: %w", verb, err)
+	return fmt.Errorf("git %s: %w", verb, result.Explain(err))
 }
