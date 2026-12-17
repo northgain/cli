@@ -58,6 +58,7 @@ Updated 2026-12-17. First code is on `main`: the linter and CI, Cobra, and the b
    #66 closed as not reproducible 2026-12-17 on Nick's call. #65's look without `-w` covers the symptom; a new ticket opens if `missing` shows again with a stored login.
    Never lock the Keychain in a QA step: in #56's QA it locked Nick out.
 2. #73, the walking skeleton, grilled 2026-12-17: `ng start worker <name>` starts a named agent in the sandbox. Slices #74 to #84 (#84 is `v2`), ordered on the board.
+   #74 runner environment and streaming is pull request #85, QA passed 2026-12-17. Merge it if it is still open. It also fixes git obeying an inherited `GIT_DIR`.
    #74, #75, #76 and #77 can be dispatched at once.
    Decided 2026-12-17: setup never starts a container; kinds are roles with folders under `~/.config/ng/agents/`; ng owns `ng-base` (ADR 0007); the harness is picked at start; default model is per harness.
 3. Grill what is left: the exact command tree, the `~/.config/ng` file layout, how `ng deploy` authenticates to the RackNerd box, what the review kind does in v1, launchd details for `ng run`.
