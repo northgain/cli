@@ -24,6 +24,12 @@ func TestIsAgentTarget(t *testing.T) {
 		{name: "the longest name", target: "a" + strings.Repeat("b", 30), want: true},
 		{name: "a name one letter too long", target: "a" + strings.Repeat("b", 31)},
 		{name: "nothing"},
+		{name: "the base image's name", target: "base"},
+		{name: "the hub's name", target: "hub"},
+		{name: "the database's name", target: "postgres"},
+		{name: "the proxy's name", target: "proxy"},
+		{name: "the cache's name", target: "redis"},
+		{name: "a name that only starts like a reserved one", target: "hub-notes", want: true},
 		{name: "a name that starts with a digit", target: "4scratch"},
 		{name: "a name that starts with a dash", target: "-scratch"},
 		{name: "an upper case letter", target: "Scratch"},
@@ -142,37 +148,130 @@ func TestAgentFromLabels(t *testing.T) {
 	}
 }
 
-func TestPickHarness(t *testing.T) {
+func TestPlanStart_RunningAgentPlansNothing(t *testing.T) {
+	existing := Agent{Target: "scratch", Kind: "worker", Harness: "alpha", Model: "sonnet"}
 	tests := []struct {
-		name      string
-		asked     string
-		preferred string
-		added     []string
-		want      string
-		refused   Diagnostic
+		name     string
+		asked    StartRequest
+		settings StartSettings
+		image    bool
+	}{
+		{name: "asked for by target and kind alone", asked: StartRequest{}, image: true},
+		{name: "asked for with its own harness and model", asked: StartRequest{Harness: "alpha", Model: "sonnet"}, image: true},
+		{name: "with the base image gone", asked: StartRequest{}},
+		{
+			name:     "after the default harness and model changed",
+			asked:    StartRequest{},
+			settings: StartSettings{DefaultHarness: "beta", Added: []string{"beta"}, DefaultModels: map[string]string{"alpha": "opus"}},
+			image:    true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.asked.Target, tt.asked.Kind = "scratch", "worker"
+			found := StartSnapshot{BaseImage: tt.image, Container: ContainerRunning, Existing: existing}
+
+			plan := PlanStart(tt.asked, tt.settings, found)
+
+			if plan.Agent != existing || len(plan.Actions) != 0 || plan.Refused != nil {
+				t.Errorf("PlanStart() = %+v, want %+v with nothing planned and nothing refused", plan, existing)
+			}
+		})
+	}
+}
+
+func TestPlanStart_Actions(t *testing.T) {
+	asked := StartRequest{Target: "scratch", Kind: "worker"}
+	settings := StartSettings{DefaultHarness: "beta", Added: []string{"alpha", "beta"}}
+	existing := Agent{Target: "scratch", Kind: "worker", Harness: "alpha", Model: "sonnet"}
+	fresh := Agent{Target: "scratch", Kind: "worker", Harness: "beta"}
+	tests := []struct {
+		name  string
+		found StartSnapshot
+		agent Agent
+		want  []StartAction
 	}{
 		{
-			name:      "the one asked for wins over the default",
-			asked:     "beta",
-			preferred: "alpha",
-			added:     []string{"alpha", "beta"},
-			want:      "beta",
+			name:  "nothing exists",
+			found: StartSnapshot{},
+			agent: fresh,
+			want:  []StartAction{BuildBaseImage, CreateContainer, StartContainer, StartHarness, WaitForReady},
 		},
 		{
-			name:      "the default wins over the only added harness",
-			preferred: "alpha",
-			added:     []string{"alpha", "beta"},
-			want:      "alpha",
+			name:  "the base image exists",
+			found: StartSnapshot{BaseImage: true},
+			agent: fresh,
+			want:  []StartAction{CreateContainer, StartContainer, StartHarness, WaitForReady},
 		},
 		{
-			name:  "the only added harness",
-			added: []string{"beta"},
-			want:  "beta",
+			name:  "a container that never ran starts its harness afresh",
+			found: StartSnapshot{BaseImage: true, Container: ContainerCreated, Existing: existing},
+			agent: existing,
+			want:  []StartAction{StartContainer, StartHarness, WaitForReady},
 		},
 		{
-			name:  "one asked for that is not added",
-			asked: "beta",
-			added: []string{"alpha"},
+			name:  "a stopped container resumes its harness",
+			found: StartSnapshot{BaseImage: true, Container: ContainerStopped, Existing: existing},
+			agent: existing,
+			want:  []StartAction{StartContainer, ResumeHarness, WaitForReady},
+		},
+		{
+			name:  "a stopped container whose base image is gone builds nothing",
+			found: StartSnapshot{Container: ContainerStopped, Existing: existing},
+			agent: existing,
+			want:  []StartAction{StartContainer, ResumeHarness, WaitForReady},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan := PlanStart(asked, settings, tt.found)
+
+			if plan.Agent != tt.agent || !slices.Equal(plan.Actions, tt.want) || plan.Refused != nil {
+				t.Errorf("PlanStart() = %+v, want %+v with actions %v and nothing refused", plan, tt.agent, tt.want)
+			}
+		})
+	}
+}
+
+func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
+	models := map[string]string{"alpha": "sonnet"}
+	tests := []struct {
+		name     string
+		asked    StartRequest
+		settings StartSettings
+		harness  string
+		model    string
+		refused  Diagnostic
+	}{
+		{
+			name:     "the harness asked for wins over the default",
+			asked:    StartRequest{Harness: "alpha"},
+			settings: StartSettings{DefaultHarness: "beta", Added: []string{"alpha", "beta"}, DefaultModels: models},
+			harness:  "alpha",
+			model:    "sonnet",
+		},
+		{
+			name:     "the default wins over the only added harness",
+			settings: StartSettings{DefaultHarness: "alpha", Added: []string{"alpha"}, DefaultModels: models},
+			harness:  "alpha",
+			model:    "sonnet",
+		},
+		{
+			name:     "the only added harness",
+			settings: StartSettings{Added: []string{"beta"}, DefaultModels: models},
+			harness:  "beta",
+		},
+		{
+			name:     "the model asked for wins over the harness's default",
+			asked:    StartRequest{Model: "opus"},
+			settings: StartSettings{Added: []string{"alpha"}, DefaultModels: models},
+			harness:  "alpha",
+			model:    "opus",
+		},
+		{
+			name:     "a harness asked for that is not added",
+			asked:    StartRequest{Harness: "beta"},
+			settings: StartSettings{Added: []string{"alpha"}},
 			refused: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonNotFound,
@@ -182,9 +281,8 @@ func TestPickHarness(t *testing.T) {
 			},
 		},
 		{
-			name:      "a default that is not added",
-			preferred: "beta",
-			added:     []string{"alpha"},
+			name:     "a default that is not added",
+			settings: StartSettings{DefaultHarness: "beta", Added: []string{"alpha"}},
 			refused: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonNotFound,
@@ -204,8 +302,8 @@ func TestPickHarness(t *testing.T) {
 			},
 		},
 		{
-			name:  "several added and no default",
-			added: []string{"alpha", "beta"},
+			name:     "several added and no default",
+			settings: StartSettings{Added: []string{"alpha", "beta"}},
 			refused: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonUnusable,
@@ -217,102 +315,47 @@ func TestPickHarness(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, refused := PickHarness(tt.asked, tt.preferred, tt.added)
+			tt.asked.Target, tt.asked.Kind = "42", "worker"
 
-			if got != tt.want {
-				t.Errorf("PickHarness() = %q, want %q", got, tt.want)
-			}
-			if tt.refused == (Diagnostic{}) {
-				if refused != nil {
-					t.Errorf("PickHarness() refused with %+v, want no refusal", *refused)
-				}
+			plan := PlanStart(tt.asked, tt.settings, StartSnapshot{BaseImage: true})
+
+			if tt.refused != (Diagnostic{}) {
+				assertRefused(t, plan, tt.refused)
 				return
 			}
-			if refused == nil || *refused != tt.refused {
-				t.Errorf("PickHarness() refused with %+v, want %+v", refused, tt.refused)
-			}
-		})
-	}
-}
-
-func TestPlanStart_RunningAgentPlansNothing(t *testing.T) {
-	wanted := Agent{Target: "scratch", Kind: "worker", Harness: "alpha", Model: "sonnet"}
-	tests := []struct {
-		name  string
-		image bool
-	}{
-		{name: "with the base image", image: true},
-		{name: "with the base image gone"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			found := StartSnapshot{BaseImage: tt.image, Container: ContainerRunning, Existing: wanted}
-
-			plan := PlanStart(wanted, found)
-
-			if len(plan.Actions) != 0 || plan.Refused != nil {
-				t.Errorf("PlanStart() = %+v, want nothing planned and nothing refused", plan)
-			}
-		})
-	}
-}
-
-func TestPlanStart_Actions(t *testing.T) {
-	wanted := Agent{Target: "scratch", Kind: "worker", Harness: "alpha", Model: "sonnet"}
-	tests := []struct {
-		name  string
-		found StartSnapshot
-		want  []StartAction
-	}{
-		{
-			name:  "nothing exists",
-			found: StartSnapshot{},
-			want:  []StartAction{BuildBaseImage, CreateContainer, StartContainer, StartHarness, WaitForReady},
-		},
-		{
-			name:  "the base image exists",
-			found: StartSnapshot{BaseImage: true},
-			want:  []StartAction{CreateContainer, StartContainer, StartHarness, WaitForReady},
-		},
-		{
-			name:  "a created container that never started",
-			found: StartSnapshot{BaseImage: true, Container: ContainerStopped, Existing: wanted},
-			want:  []StartAction{StartContainer, StartHarness, WaitForReady},
-		},
-		{
-			name:  "a stopped container whose base image is gone",
-			found: StartSnapshot{Container: ContainerStopped, Existing: wanted},
-			want:  []StartAction{StartContainer, StartHarness, WaitForReady},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			plan := PlanStart(wanted, tt.found)
-
-			if !slices.Equal(plan.Actions, tt.want) || plan.Refused != nil {
-				t.Errorf("PlanStart() = %+v, want actions %v and nothing refused", plan, tt.want)
+			want := Agent{Target: "42", Kind: "worker", Harness: tt.harness, Model: tt.model}
+			if plan.Agent != want || plan.Refused != nil {
+				t.Errorf("PlanStart() = %+v, want %+v and nothing refused", plan, want)
 			}
 		})
 	}
 }
 
 func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
-	wanted := Agent{Target: "42", Kind: "griller", Harness: "alpha", Model: "sonnet"}
-	differs := func(change func(*Agent)) Agent {
-		existing := wanted
-		change(&existing)
-		return existing
+	existing := Agent{Target: "42", Kind: "worker", Harness: "alpha", Model: "sonnet"}
+	noModel := existing
+	noModel.Model = ""
+	otherHarnessOrModel := func(detail string) Diagnostic {
+		return Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonAlreadyExists,
+			Summary:  "worker 42 already exists with another harness or model",
+			Detail:   detail,
+			Fix:      "ng rm 42",
+		}
 	}
 	tests := []struct {
 		name     string
+		asked    StartRequest
 		state    ContainerState
 		existing Agent
 		want     Diagnostic
 	}{
 		{
-			name:     "another kind, running",
+			name:     "another kind",
+			asked:    StartRequest{Kind: "griller"},
 			state:    ContainerRunning,
-			existing: differs(func(a *Agent) { a.Kind = "worker" }),
+			existing: existing,
 			want: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonAlreadyExists,
@@ -322,66 +365,56 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 			},
 		},
 		{
-			name:     "another kind, stopped",
-			state:    ContainerStopped,
-			existing: differs(func(a *Agent) { a.Kind = "worker" }),
-			want: Diagnostic{
-				Severity: SeverityError,
-				Reason:   ReasonAlreadyExists,
-				Summary:  "worker 42 already exists",
-				Detail:   "one agent per issue or name, whatever its kind",
-				Fix:      "ng rm 42",
-			},
-		},
-		{
-			name:     "another harness",
+			name:     "another harness asked for",
+			asked:    StartRequest{Kind: "worker", Harness: "beta"},
 			state:    ContainerRunning,
-			existing: differs(func(a *Agent) { a.Harness = "beta" }),
-			want: Diagnostic{
-				Severity: SeverityError,
-				Reason:   ReasonAlreadyExists,
-				Summary:  "griller 42 already exists with another harness or model",
-				Detail:   "it has beta with model sonnet, not alpha with model sonnet",
-				Fix:      "ng rm 42",
-			},
+			existing: existing,
+			want:     otherHarnessOrModel("it has alpha with model sonnet, and an agent keeps the harness and model it started with"),
 		},
 		{
-			name:     "another model",
-			state:    ContainerRunning,
-			existing: differs(func(a *Agent) { a.Model = "" }),
-			want: Diagnostic{
-				Severity: SeverityError,
-				Reason:   ReasonAlreadyExists,
-				Summary:  "griller 42 already exists with another harness or model",
-				Detail:   "it has alpha with its default model, not alpha with model sonnet",
-				Fix:      "ng rm 42",
-			},
-		},
-		{
-			name:     "another model, stopped",
+			name:     "another model asked for of a stopped agent",
+			asked:    StartRequest{Kind: "worker", Model: "opus"},
 			state:    ContainerStopped,
-			existing: differs(func(a *Agent) { a.Model = "opus" }),
+			existing: existing,
+			want:     otherHarnessOrModel("it has alpha with model sonnet, and an agent keeps the harness and model it started with"),
+		},
+		{
+			name:     "a model asked for of an agent on its harness's default",
+			asked:    StartRequest{Kind: "worker", Model: "sonnet"},
+			state:    ContainerCreated,
+			existing: noModel,
+			want:     otherHarnessOrModel("it has alpha with its default model, and an agent keeps the harness and model it started with"),
+		},
+		{
+			name:  "a container that is not an agent",
+			asked: StartRequest{Kind: "worker"},
+			state: ContainerUnknown,
 			want: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonAlreadyExists,
-				Summary:  "griller 42 already exists with another harness or model",
-				Detail:   "it has alpha with model opus, not alpha with model sonnet",
-				Fix:      "ng rm 42",
+				Summary:  "A container named ng-42 exists, and it is not an agent",
+				Detail:   "its labels do not record an agent, so ng leaves it alone; remove or rename it to use this name",
 			},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			tt.asked.Target = "42"
 			found := StartSnapshot{BaseImage: true, Container: tt.state, Existing: tt.existing}
 
-			plan := PlanStart(wanted, found)
+			plan := PlanStart(tt.asked, StartSettings{Added: []string{"alpha"}}, found)
 
-			if len(plan.Actions) != 0 {
-				t.Errorf("PlanStart() planned %v, want nothing", plan.Actions)
-			}
-			if plan.Refused == nil || *plan.Refused != tt.want {
-				t.Errorf("PlanStart() refused with %+v, want %+v", plan.Refused, tt.want)
-			}
+			assertRefused(t, plan, tt.want)
 		})
+	}
+}
+
+func assertRefused(t *testing.T, plan StartPlan, want Diagnostic) {
+	t.Helper()
+	if plan.Agent != (Agent{}) || len(plan.Actions) != 0 {
+		t.Errorf("PlanStart() = %+v, want no agent and nothing planned", plan)
+	}
+	if plan.Refused == nil || *plan.Refused != want {
+		t.Errorf("PlanStart() refused with %+v, want %+v", plan.Refused, want)
 	}
 }

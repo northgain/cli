@@ -328,7 +328,7 @@ func checkHarnesses(found SetupSnapshot) []Check {
 			Reason:   ReasonNotFound,
 			Summary:  "no harness is added, so no agent can start yet",
 			Detail:   found.Config.Path + ": harnesses is empty",
-			Fix:      "ng harness add <harness>",
+			Fix:      addHarness + "<harness>",
 		}}}
 	}
 	checks := make([]Check, 0, len(found.Harnesses))
