@@ -60,15 +60,12 @@ func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 	}
 	result := AddResult{HarnessID: harness.ID(), Harness: harness.Name(), Login: ng.CredentialUnknown}
 	if !slices.Contains(config.Harnesses, harness.ID()) {
-		if err := a.Config.AddHarness(ctx, harness.ID()); err != nil {
+		// One write, so a run that stops never leaves the first harness added with no default.
+		asDefault := config.DefaultHarness == ""
+		if err := a.Config.AddHarness(ctx, harness.ID(), asDefault); err != nil {
 			return AddResult{}, fmt.Errorf("add harness: %w", err)
 		}
-		result.Added = true
-		if config.DefaultHarness == "" {
-			if result.MadeDefault, err = makeDefault(ctx, a.Config, config, harness.ID()); err != nil {
-				return result, err
-			}
-		}
+		result.Added, result.MadeDefault = true, asDefault
 	}
 	found, err := findLogins(ctx, a.Keychain, harness)
 	if err != nil {

@@ -47,12 +47,15 @@ func (f *Config) WriteDefault(context.Context) (bool, error) {
 	return true, nil
 }
 
-// AddHarness appends id, unless AddErr says it cannot.
-func (f *Config) AddHarness(_ context.Context, id string) error {
+// AddHarness appends id, and names it the default when asDefault is set, unless AddErr says it cannot.
+func (f *Config) AddHarness(_ context.Context, id string, asDefault bool) error {
 	if f.AddErr != nil {
 		return f.AddErr
 	}
 	f.Harnesses = append(f.Harnesses, id)
+	if asDefault {
+		f.DefaultHarness = id
+	}
 	return nil
 }
 
@@ -77,8 +80,10 @@ func (f *Config) SetDefaultHarness(_ context.Context, id string) error {
 // Kinds is the kind files in Files, each of which a write brings to ng.KindFileCurrent.
 type Kinds struct {
 	Files []ng.KindFile
-	// FindErr is returned by every KindFiles.
-	FindErr error
+	// FindErr is returned by every KindFiles, or by those after the first FindErrAfter of them when FindErrAfter is above zero.
+	FindErr      error
+	FindErrAfter int
+	finds        int
 	// WriteErr is returned by the WriteKindFile of the file FailWrite.
 	WriteErr  error
 	FailWrite string
@@ -87,7 +92,11 @@ type Kinds struct {
 
 // KindFiles returns Files as they stand.
 func (f *Kinds) KindFiles(context.Context) ([]ng.KindFile, error) {
-	return slices.Clone(f.Files), f.FindErr
+	f.finds++
+	if f.FindErr != nil && f.finds > f.FindErrAfter {
+		return nil, f.FindErr
+	}
+	return slices.Clone(f.Files), nil
 }
 
 // WriteKindFile makes a missing or outdated file current, and leaves any other alone.

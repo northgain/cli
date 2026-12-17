@@ -161,7 +161,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Refuse a pick that was not offered | `offered` | `internal/setup` |
 | Ask for a token and store it | `login` | `internal/setup` |
 | Look up which logins are stored | `loginLookup` | `internal/setup` |
-| Change one top-level line of the user's config | `editLine`, and `editHarnesses` for the harness list | `internal/config` |
+| Change top-level lines of the user's config in one write | `editLines` | `internal/config` |
 | Write a file under `~/.config/ng` safely | `writeNew` for one that must not be there, `replaceFile`, `writeTemporary` | `internal/config` |
 | Refuse a key ng does not know in a TOML file | `isKnown`, `unknownKeysError` | `internal/config` |
 | Say which table of the settings file a bad value is in | `tableError` | `internal/config` |

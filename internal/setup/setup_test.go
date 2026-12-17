@@ -404,3 +404,20 @@ func TestSetup_KindFilesThatCannotBeLookedForAreOneCheck(t *testing.T) {
 		t.Errorf("detail = %q, want why ng could not look", got)
 	}
 }
+
+func TestSetup_SaysWhatItAppliedWhenTheSecondLookFails(t *testing.T) {
+	kinds := kindFiles(ng.KindFileCurrent, ng.KindFileOutdated)
+	kinds.FindErr, kinds.FindErrAfter = errors.New("permission denied"), 1
+	setup := readyMac(&setuptest.Config{Exists: true})
+	setup.Kinds = kinds
+
+	result, err := setup.Run(t.Context(), Input{})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if want := []ng.SetupAction{ng.UpdateKindFile}; !slices.Equal(result.Applied, want) {
+		t.Errorf("applied %v, want %v", result.Applied, want)
+	}
+	open(t, result, "Agents broken")
+}

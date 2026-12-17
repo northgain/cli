@@ -22,25 +22,42 @@ var (
 	valueEnd = regexp.MustCompile(`^[^=]*=\s*(\[[^\]]*\]|"(\\.|[^"\\])*"|'[^']*')`)
 )
 
-// AddHarness adds id to the harnesses key of the settings file, and changes no other line.
-// The file must be there and readable. A link is followed, so the file it points to is the one that changes.
-func (f Files) AddHarness(ctx context.Context, id string) error {
+// keyLine is the new line of one key above the first table of the settings file.
+type keyLine struct {
+	key  *regexp.Regexp
+	line string
+}
+
+// AddHarness adds id to the harnesses key of the settings file, names it in the default_harness key when asDefault is set,
+// and changes no other line. Both lines go in one write. The file must be there and readable.
+// A link is followed, so the file it points to is the one that changes.
+func (f Files) AddHarness(ctx context.Context, id string, asDefault bool) error {
 	if !ng.IsHarnessID(id) {
 		return fmt.Errorf("add the harness: %q is not a harness name", id)
 	}
-	return f.editHarnesses(ctx, "add the harness", func(ids []string) []string {
-		if slices.Contains(ids, id) {
-			return ids
+	return f.editLines(ctx, "add the harness", func(s *settings) []keyLine {
+		var lines []keyLine
+		if !slices.Contains(s.Harnesses, id) {
+			s.Harnesses = append(slices.Clone(s.Harnesses), id)
+			lines = append(lines, keyLine{harnessesKey, harnessesLine(s.Harnesses)})
 		}
-		return append(ids, id)
+		if asDefault && s.DefaultHarness != id {
+			s.DefaultHarness = id
+			lines = append(lines, defaultHarnessLine(id))
+		}
+		return lines
 	})
 }
 
 // RemoveHarness takes every copy of id out of the harnesses key of the settings file, and changes no other line.
 // Any ID the file holds can be removed, also one ng does not support. An ID the file does not hold changes nothing.
 func (f Files) RemoveHarness(ctx context.Context, id string) error {
-	return f.editHarnesses(ctx, "remove the harness", func(ids []string) []string {
-		return slices.DeleteFunc(ids, func(listed string) bool { return listed == id })
+	return f.editLines(ctx, "remove the harness", func(s *settings) []keyLine {
+		if !slices.Contains(s.Harnesses, id) {
+			return nil
+		}
+		s.Harnesses = slices.DeleteFunc(slices.Clone(s.Harnesses), func(listed string) bool { return listed == id })
+		return []keyLine{{harnessesKey, harnessesLine(s.Harnesses)}}
 	})
 }
 
@@ -50,29 +67,18 @@ func (f Files) SetDefaultHarness(ctx context.Context, id string) error {
 	if id != "" && !ng.IsHarnessID(id) {
 		return fmt.Errorf("set the default harness: %q is not a harness name", id)
 	}
-	return f.editLine(ctx, "set the default harness", defaultHarnessKey, func(s *settings) string {
+	return f.editLines(ctx, "set the default harness", func(s *settings) []keyLine {
 		if s.DefaultHarness == id {
-			return ""
+			return nil
 		}
 		s.DefaultHarness = id
-		return "default_harness = " + strconv.Quote(id) + "\n"
+		return []keyLine{defaultHarnessLine(id)}
 	})
 }
 
-func (f Files) editHarnesses(ctx context.Context, doing string, edit func(ids []string) []string) error {
-	return f.editLine(ctx, doing, harnessesKey, func(s *settings) string {
-		ids := edit(slices.Clone(s.Harnesses))
-		if slices.Equal(ids, s.Harnesses) {
-			return ""
-		}
-		s.Harnesses = ids
-		return harnessesLine(ids)
-	})
-}
-
-// editLine changes one key above the first table of the settings file by replacing its one line, or adding it.
-// Change makes the edit in the settings it is given and returns the key's new line, or nothing when it leaves them as they were, and then nothing is written.
-func (f Files) editLine(ctx context.Context, doing string, key *regexp.Regexp, change func(s *settings) (line string)) error {
+// editLines changes keys above the first table of the settings file by replacing each one's line, or adding it, in one write.
+// Change makes the edit in the settings it is given and returns each changed key's new line, or none when it leaves them as they were, and then nothing is written.
+func (f Files) editLines(ctx context.Context, doing string, change func(s *settings) []keyLine) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("%s: %w", doing, err)
 	}
@@ -96,20 +102,29 @@ func (f Files) editLine(ctx context.Context, doing string, key *regexp.Regexp, c
 	if err != nil {
 		return err
 	}
-	line := change(&want)
-	if line == "" {
+	lines := change(&want)
+	if len(lines) == 0 {
 		return nil
 	}
-	changed := withLine(string(data), key, line)
-	// Reading the change back is what proves only the one line changed, whatever else the user wrote.
+	changed := string(data)
+	wanted := make([]string, 0, len(lines))
+	for _, edit := range lines {
+		changed = withLine(changed, edit.key, edit.line)
+		wanted = append(wanted, strings.TrimSpace(edit.line))
+	}
+	// Reading the change back is what proves only those lines changed, whatever else the user wrote.
 	after, err := f.parse(path, []byte(changed))
 	if err != nil || !reflect.DeepEqual(want, after) {
-		return fmt.Errorf("%s: ng could not %s by changing one line; set this line above the first table: %s", path, doing, strings.TrimSpace(line))
+		return fmt.Errorf("%s: ng could not %s by changing one line; set this line above the first table: %s", path, doing, strings.Join(wanted, " and "))
 	}
 	if err := replaceFile(target, []byte(changed), info.Mode().Perm()); err != nil {
 		return fmt.Errorf("%s: %w", doing, err)
 	}
 	return nil
+}
+
+func defaultHarnessLine(id string) keyLine {
+	return keyLine{defaultHarnessKey, "default_harness = " + strconv.Quote(id) + "\n"}
 }
 
 func harnessesLine(ids []string) string {

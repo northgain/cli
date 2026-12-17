@@ -25,8 +25,8 @@ type Config interface {
 	Find(ctx context.Context) (ng.ConfigFile, error)
 	// WriteDefault reports false when a file was already there, which it leaves alone.
 	WriteDefault(ctx context.Context) (written bool, err error)
-	// AddHarness adds a harness to the file, and changes no other line.
-	AddHarness(ctx context.Context, id string) error
+	// AddHarness adds a harness to the file, also as the default when asDefault is set, in one write, and changes no other line.
+	AddHarness(ctx context.Context, id string, asDefault bool) error
 	// RemoveHarness takes every copy of a harness out of the file, and changes no other line.
 	RemoveHarness(ctx context.Context, id string) error
 	// SetDefaultHarness names the default harness in the file, or none when id is empty, and changes no other line.
@@ -99,6 +99,9 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 		if done.wroteConfig, err = s.Config.WriteDefault(ctx); err != nil {
 			done.configProblem = fmt.Errorf("apply: %w", err).Error()
 		}
+		if done.wroteConfig {
+			result.Applied = append(result.Applied, ng.WriteDefaultConfig)
+		}
 	}
 	for _, file := range found.KindFiles {
 		action, needed := file.Action()
@@ -111,6 +114,7 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 			done.kindProblems[file.Name] = fmt.Errorf("apply: %w", err).Error()
 		case written:
 			done.kindFiles[file.Name] = action
+			result.Applied = append(result.Applied, action)
 		}
 	}
 	if ctx.Err() != nil {
@@ -119,7 +123,7 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 	if err := s.lookAgain(ctx, &found); err != nil {
 		return Result{}, err
 	}
-	result.Applied = done.mark(&found)
+	done.mark(&found)
 	plan = ng.PlanSetup(found)
 	result.Checks, result.Config = plan.Checks, found.Config
 	return result, nil
@@ -134,26 +138,18 @@ type applied struct {
 	kindProblems map[string]string
 }
 
-// mark writes what the run did into found, and returns it in the order the plan had it.
-func (a applied) mark(found *ng.SetupSnapshot) []ng.SetupAction {
-	var actions []ng.SetupAction
+// mark writes what the run did, and could not do, into the second look, so each check says it.
+func (a applied) mark(found *ng.SetupSnapshot) {
 	if a.configProblem != "" {
 		found.Config.Problem = a.configProblem
 	}
-	if a.wroteConfig {
-		found.WroteConfig = true
-		actions = append(actions, ng.WriteDefaultConfig)
-	}
+	found.WroteConfig = a.wroteConfig
 	for i, file := range found.KindFiles {
 		if problem := a.kindProblems[file.Name]; problem != "" {
 			found.KindFiles[i].Problem = problem
 		}
-		if action, did := a.kindFiles[file.Name]; did {
-			found.KindFiles[i].Applied = action
-			actions = append(actions, action)
-		}
+		found.KindFiles[i].Applied = a.kindFiles[file.Name]
 	}
-	return actions
 }
 
 func (s Setup) snapshot(ctx context.Context) (ng.SetupSnapshot, error) {

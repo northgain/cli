@@ -304,18 +304,3 @@ func TestAdd_AHarnessAddedBesideADefaultLeavesTheDefault(t *testing.T) {
 		t.Errorf("made default = %t and the default is %q, want one left as the default", result.MadeDefault, config.DefaultHarness)
 	}
 }
-
-func TestAdd_ADefaultThatCannotBeSetKeepsTheHarnessAdded(t *testing.T) {
-	add, _, _, _ := addMac()
-	config := &setuptest.Config{Exists: true, SetDefaultErr: errors.New("config.toml: read-only")}
-	add.Config = config
-
-	result, err := add.Run(t.Context(), AddInput{Harness: "two"})
-
-	if err == nil {
-		t.Error("Run returned no error")
-	}
-	if !result.Added || result.MadeDefault || !slices.Equal(config.Harnesses, []string{"two"}) {
-		t.Errorf("result = %+v and harnesses = %v, want two added and not the default", result, config.Harnesses)
-	}
-}

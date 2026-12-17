@@ -55,7 +55,7 @@ func TestAddHarness_ChangesOnlyTheHarnessesLine(t *testing.T) {
 
 			files := New(dir, shippedHarnesses(t))
 
-			err := files.AddHarness(t.Context(), "some-harness")
+			err := files.AddHarness(t.Context(), "some-harness", false)
 
 			if err != nil {
 				t.Fatalf("AddHarness: %v", err)
@@ -79,7 +79,7 @@ func TestAddHarness_KeepsTheModeAndLeavesNoTemporaryFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := New(dir, nil).AddHarness(t.Context(), "some-harness"); err != nil {
+	if err := New(dir, nil).AddHarness(t.Context(), "some-harness", false); err != nil {
 		t.Fatalf("AddHarness: %v", err)
 	}
 
@@ -98,7 +98,7 @@ func TestAddHarness_ChangesTheFileALinkPointsTo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := New(dir, nil).AddHarness(t.Context(), "some-harness"); err != nil {
+	if err := New(dir, nil).AddHarness(t.Context(), "some-harness", false); err != nil {
 		t.Fatalf("AddHarness: %v", err)
 	}
 
@@ -132,7 +132,7 @@ func TestAddHarness_RefusesAndChangesNothing(t *testing.T) {
 			path := filepath.Join(dir, "config.toml")
 			writeFile(t, path, tt.content)
 
-			err := New(dir, nil).AddHarness(t.Context(), tt.id)
+			err := New(dir, nil).AddHarness(t.Context(), tt.id, false)
 
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Errorf("error = %v, want it to hold %q", err, tt.wantErr)
@@ -145,7 +145,7 @@ func TestAddHarness_RefusesAndChangesNothing(t *testing.T) {
 }
 
 func TestAddHarness_NoFileIsAnError(t *testing.T) {
-	if err := New(t.TempDir(), nil).AddHarness(t.Context(), "some-harness"); err == nil {
+	if err := New(t.TempDir(), nil).AddHarness(t.Context(), "some-harness", false); err == nil {
 		t.Error("AddHarness returned no error")
 	}
 }
@@ -308,5 +308,57 @@ func TestSetDefaultHarness_RefusesAndChangesNothing(t *testing.T) {
 				t.Errorf("the file now holds %q, want it left as it was", got)
 			}
 		})
+	}
+}
+
+func TestAddHarness_AsDefaultSetsBothLinesInOneWrite(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "the default file gets the harness and the default",
+			content: string(defaultSettings),
+			want: strings.Replace(strings.Replace(string(defaultSettings), `harnesses = []`, `harnesses = ["some-harness"]`, 1),
+				`default_harness = ""`, `default_harness = "some-harness"`, 1),
+		},
+		{
+			name:    "a file written before the default existed gets its line after the harnesses line",
+			content: "harnesses = []\n\n# The brain.\n[brain]\nfetch_minutes = 10\n",
+			want:    "harnesses = [\"some-harness\"]\n\ndefault_harness = \"some-harness\"\n\n# The brain.\n[brain]\nfetch_minutes = 10\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "config.toml")
+			writeFile(t, path, tt.content)
+
+			err := New(dir, shippedHarnesses(t)).AddHarness(t.Context(), "some-harness", true)
+
+			if err != nil {
+				t.Fatalf("AddHarness: %v", err)
+			}
+			if got := readFile(t, path); got != tt.want {
+				t.Errorf("the file holds %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAddHarness_AsDefaultThatOneLineCannotSetAddsNothing(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.toml")
+	content := "default_harness = \"\"\"\n\"\"\"\n"
+	writeFile(t, path, content)
+
+	err := New(dir, nil).AddHarness(t.Context(), "some-harness", true)
+
+	if want := `harnesses = ["some-harness"] and default_harness = "some-harness"`; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("error = %v, want it to name both lines: %s", err, want)
+	}
+	if got := readFile(t, path); got != content {
+		t.Errorf("the file now holds %q, want it left as it was", got)
 	}
 }

@@ -99,6 +99,7 @@ func (f Files) WriteKindFile(ctx context.Context, name string) (written bool, er
 		return false, nil
 	}
 	// A link is followed, as for the settings file, so the file it points to is the one that changes.
+	// An edit saved between the read above and the rename below would be lost; a rename cannot compare first.
 	target, err := filepath.EvalSymlinks(file.Path)
 	if err != nil {
 		return false, fmt.Errorf("write %s: %w", name, err)
