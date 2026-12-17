@@ -49,7 +49,7 @@ Updated 2026-12-16. First code is on `main`: the linter and CI, Cobra, and the b
    #59 OpenCode is pull request #70, QA passed 2026-12-16. Merge it if it is still open. Harnesses now describe their providers as data, `ng.Provider`.
    #58 setup menu is pull request #71, QA passed 2026-12-16. Merge it if it is still open.
    Decided 2026-12-16: harnesses are optional. `ng setup` never picks a harness or logs in by itself, harness checks are warnings, and its menu is Harnesses and Exit.
-   Open from #58's reviews: the menu's rules live in `internal/cli`; moving them into a use case needs its own ticket.
+   The menu's rules are pure functions in `internal/ng`, `HarnessActions` and `LogoutProviders`; QA passed again 2026-12-16.
    Next: #57, which adds Remove to the menu's harness page. The board's Order field holds the order of every open slice. #57 is fully specced and also pulls out the shared command and config-writing pieces; #58's menu is a general list of choices.
    #13, the macOS dialog for a Claude driving the login (`v1`), is still open. With no terminal, `ng setup` asks nothing and exits 2 today.
    #40 (`v2`) is the Linux follow-up from the review of #11.
