@@ -13,6 +13,7 @@ Read `docs/STATUS.md` first. It says where work stopped and what is next.
 - `docs/requirements.md` - the long form, every line `v1` or `v2`, with every decision dated.
 - `docs/dev-cli-review.md` - the review of `pf` (`~/Developer/work/dev-cli`), the predecessor this lifts from.
 - `docs/adr/` - decisions with lasting trade-offs, once they exist.
+- `docs/junk-drawer.md` - things we may get to, and that may never be a problem. Not tickets.
 
 Both are loaded into every session, and every line of Go follows them:
 
