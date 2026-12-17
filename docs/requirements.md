@@ -142,6 +142,7 @@ So the first requirement is about how setup feels, not what it checks.
   Decided 2026-12-16: `ng harness rm`'s question names only the logins that are stored. With none stored, it asks only "Remove OpenCode?".
   Decided 2026-12-17: `ng harness rm` also takes a name in `config.toml` that ng does not support. It has no logins, so it only takes the name out of `config.toml`, and the question is "Remove foo?". Setup's error for such a name gives `ng harness rm <name>` as the fix.
   Decided 2026-12-17: when the Keychain does not answer as `ng harness rm` looks for the stored logins, it fails with exit 1, changes nothing, and says the Keychain did not answer, as `ng harness logout` does.
+  Decided 2026-12-17: after Remove in `ng setup`'s menu, the menu goes back to the Harnesses list, which shows the removed harness as not added. Answering no stays on the harness's page.
   Decided 2026-12-16: the words are login and logout, never sign-in, in commands, flags and everything ng prints.
   Leaning 2026-12-16, not decided: an agent start asks which harness, with the last one used as the default. Settled when the TUI is grilled.
 - v1. Every step explains itself in one or two sentences before it runs: why ng needs it, what it will change on this Mac, and how to undo it. Nothing happens that the user did not just read about.
