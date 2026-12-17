@@ -41,7 +41,7 @@ func New(r runner) CLI {
 	return CLI{runner: r}
 }
 
-// run starts git on only the repo its arguments name, and never lets it stop to ask for a password.
+// run starts git on only the repo its arguments name, and never lets it stop to ask for an HTTPS password.
 func (c CLI) run(ctx context.Context, args ...string) (command.Result, error) {
 	opts := command.Options{Env: map[string]string{"GIT_TERMINAL_PROMPT": "0"}, Unset: localEnv()}
 	return c.runner.RunWithOptions(ctx, opts, "git", args...) //nolint:wrapcheck // each caller says which git command failed
