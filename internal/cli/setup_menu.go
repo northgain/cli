@@ -19,62 +19,75 @@ type setupMenu struct {
 func (m setupMenu) run(ctx context.Context) error {
 	return m.ask.menu(ctx, func(context.Context) (menuPage, error) {
 		return menuPage{heading: "What next?", choices: []choice{
-			{label: "Manage harnesses", run: m.manageHarnesses},
-			{label: "Done", run: finish},
+			{label: "Harnesses", run: m.harnessesPage},
+			{label: "Exit", run: finish},
 		}}, nil
 	})
 }
 
-func (m setupMenu) manageHarnesses(ctx context.Context) (bool, error) {
+// harnessesPage lists every harness ng supports, added or not, because each is optional and each is managed from here.
+func (m setupMenu) harnessesPage(ctx context.Context) (bool, error) {
 	return false, m.ask.menu(ctx, func(ctx context.Context) (menuPage, error) {
 		list, err := m.list(ctx)
 		if err != nil {
 			return menuPage{}, err
 		}
-		page := menuPage{heading: "Harnesses\n" + harnessRows(list.Harnesses, m.ask.color)}
+		page := menuPage{heading: "Harnesses\n" + harnessRows(list, m.ask.color)}
 		for _, harness := range list.Harnesses {
-			if !harness.Supported() {
-				continue
+			if harness.Supported() {
+				page.choices = append(page.choices, m.harnessChoice(harness.ID, harness.Name))
 			}
-			id := harness.ID
-			page.choices = append(page.choices, choice{label: harness.Name, run: func(ctx context.Context) (bool, error) {
-				return false, m.manageHarness(ctx, id)
-			}})
 		}
-		if len(list.NotAdded) > 0 {
-			page.choices = append(page.choices, choice{label: "Add a harness", run: func(ctx context.Context) (bool, error) {
-				return false, m.add(ctx, list.NotAdded)
-			}})
+		for _, harness := range list.NotAdded {
+			page.choices = append(page.choices, m.harnessChoice(harness.ID(), harness.Name()))
 		}
 		page.choices = append(page.choices, choice{label: "Back", run: finish})
 		return page, nil
 	})
 }
 
-func (m setupMenu) manageHarness(ctx context.Context, id string) error {
+func (m setupMenu) harnessChoice(id, name string) choice {
+	return choice{label: name, run: func(ctx context.Context) (bool, error) {
+		return false, m.harnessPage(ctx, id)
+	}}
+}
+
+// harnessPage reads the list again each time, so it offers Add or Log in as the harness now stands.
+func (m setupMenu) harnessPage(ctx context.Context, id string) error {
 	return m.ask.menu(ctx, func(ctx context.Context) (menuPage, error) {
 		list, err := m.list(ctx)
 		if err != nil {
 			return menuPage{}, err
 		}
-		harness, found := addedHarness(list, id)
-		if !found {
-			return menuPage{}, fmt.Errorf("%s is no longer added", id)
+		if harness, found := addedHarness(list, id); found {
+			return m.addedPage(harness), nil
 		}
-		page := menuPage{heading: harness.Name}
-		if len(harness.Logins) > 0 {
-			page.choices = append(page.choices, choice{label: "Log in", run: func(ctx context.Context) (bool, error) {
-				return false, m.login(ctx, harness)
-			}})
+		for _, harness := range list.NotAdded {
+			if harness.ID() == id {
+				return menuPage{heading: harness.Name(), choices: []choice{
+					{label: "Add", run: func(ctx context.Context) (bool, error) { return false, m.add(ctx, id) }},
+					{label: "Back", run: finish},
+				}}, nil
+			}
 		}
-		if stored := storedProviders(harness); len(stored) > 0 {
-			page.choices = append(page.choices, choice{label: "Log out", run: func(ctx context.Context) (bool, error) {
-				return false, m.logout(ctx, harness, stored)
-			}})
-		}
-		page.choices = append(page.choices, choice{label: "Back", run: finish})
-		return page, nil
+		return menuPage{}, fmt.Errorf("ng has no harness %s", id)
 	})
+}
+
+func (m setupMenu) addedPage(harness ng.HarnessFound) menuPage {
+	page := menuPage{heading: harness.Name}
+	if len(harness.Logins) > 0 {
+		page.choices = append(page.choices, choice{label: "Log in", run: func(ctx context.Context) (bool, error) {
+			return false, m.login(ctx, harness)
+		}})
+	}
+	if stored := storedProviders(harness); len(stored) > 0 {
+		page.choices = append(page.choices, choice{label: "Log out", run: func(ctx context.Context) (bool, error) {
+			return false, m.logout(ctx, harness, stored)
+		}})
+	}
+	page.choices = append(page.choices, choice{label: "Back", run: finish})
+	return page
 }
 
 func (m setupMenu) list(ctx context.Context) (setup.ListResult, error) {
@@ -123,16 +136,8 @@ func (m setupMenu) logout(ctx context.Context, harness ng.HarnessFound, stored [
 	return err //nolint:wrapcheck // the use case says what failed, and the menu shows it as it is
 }
 
-func (m setupMenu) add(ctx context.Context, notAdded []ng.Harness) error {
-	names := make([]string, 0, len(notAdded))
-	for _, harness := range notAdded {
-		names = append(names, harness.Name())
-	}
-	i, picked, err := m.ask.pickOrBack(ctx, "Pick the harness to add:", names)
-	if err != nil || !picked {
-		return err
-	}
-	result, err := m.harnesses.Add.Run(ctx, setup.AddInput{Harness: notAdded[i].ID(), Ask: m.ask})
+func (m setupMenu) add(ctx context.Context, id string) error {
+	result, err := m.harnesses.Add.Run(ctx, setup.AddInput{Harness: id, Ask: m.ask})
 	// A skipped login prints nothing more, because the offer already said the harness was added.
 	var done string
 	switch {
@@ -169,26 +174,21 @@ func storedProviders(harness ng.HarnessFound) []string {
 	return stored
 }
 
-func harnessRows(harnesses []ng.HarnessFound, color bool) string {
-	if len(harnesses) == 0 {
-		return "  No harness added yet.\n"
-	}
-	names := make([]string, len(harnesses))
+func harnessRows(list setup.ListResult, color bool) string {
 	nameWidth, providerWidth := 0, 0
-	for i, harness := range harnesses {
-		names[i] = harness.Name
-		if !harness.Supported() {
-			names[i] = unsupportedID(harness)
-		}
-		nameWidth = max(nameWidth, len(names[i]))
+	for _, harness := range list.Harnesses {
+		nameWidth = max(nameWidth, len(shownName(harness)))
 		for _, login := range harness.Logins {
 			providerWidth = max(providerWidth, len(login.Provider))
 		}
 	}
+	for _, harness := range list.NotAdded {
+		nameWidth = max(nameWidth, len(harness.Name()))
+	}
 	var rows strings.Builder
-	for i, harness := range harnesses {
+	for _, harness := range list.Harnesses {
 		if !harness.Supported() {
-			fmt.Fprintf(&rows, "  %s %-*s   not supported by this ng\n", paint("✗", red, color), nameWidth, names[i])
+			fmt.Fprintf(&rows, "  %s %-*s   not supported by this ng\n", paint("✗", red, color), nameWidth, shownName(harness))
 			continue
 		}
 		for _, login := range harness.Logins {
@@ -196,10 +196,20 @@ func harnessRows(harnesses []ng.HarnessFound, color bool) string {
 			if login.Credential == ng.CredentialStored {
 				mark = paint("✓", green, color)
 			}
-			fmt.Fprintf(&rows, "  %s %-*s   %-*s   %s\n", mark, nameWidth, names[i], providerWidth, login.Provider, loginWords(login.Credential))
+			fmt.Fprintf(&rows, "  %s %-*s   %-*s   %s\n", mark, nameWidth, harness.Name, providerWidth, login.Provider, loginWords(login.Credential))
 		}
 	}
+	for _, harness := range list.NotAdded {
+		fmt.Fprintf(&rows, "  - %-*s   not added\n", nameWidth, harness.Name())
+	}
 	return rows.String()
+}
+
+func shownName(harness ng.HarnessFound) string {
+	if !harness.Supported() {
+		return unsupportedID(harness)
+	}
+	return harness.Name
 }
 
 func providerRows(logins []ng.LoginFound) []string {

@@ -8,8 +8,8 @@
 Ready.
 
 What next?
-  1. Manage harnesses
-  2. Done
+  1. Harnesses
+  2. Exit
   > 1
 
 Harnesses
@@ -42,8 +42,8 @@ Harnesses
   > 2
 
 What next?
-  1. Manage harnesses
-  2. Done
+  1. Harnesses
+  2. Exit
   > 2
 
   ✓ Docker
@@ -55,4 +55,6 @@ What next?
 
 Fake Harness is not logged in
   the Keychain holds no Fake Harness login
-  Fix: ng setup
+  Fix: ng harness login fake
+
+Ready.

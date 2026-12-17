@@ -8,7 +8,7 @@ import (
 )
 
 // whatNext ends the setup menu's first page, where the next key typed picks a choice.
-const whatNext = "What next?\r\n  1. Manage harnesses\r\n  2. Done\r\n  > "
+const whatNext = "What next?\r\n  1. Harnesses\r\n  2. Exit\r\n  > "
 
 // menuPrompt ends every page of the menu, and is read in one piece with what came before it.
 const menuPrompt = "\r\n  > "
@@ -58,7 +58,7 @@ func logOutOfFake(t *testing.T, keychain *fakeKeychain) (prompt, <-chan int, str
 	return p, code, screen
 }
 
-func TestRun_SetupMenuLogsOutAndTheExitCodeComesFromTheSecondLook(t *testing.T) {
+func TestRun_SetupMenuLogsOutAndExitPrintsTheChecklistAgain(t *testing.T) {
 	keychain := loggedIn()
 	p, code, screen := logOutOfFake(t, keychain)
 	screen += p.readUntil(t, menuPrompt)
@@ -67,10 +67,10 @@ func TestRun_SetupMenuLogsOutAndTheExitCodeComesFromTheSecondLook(t *testing.T) 
 		screen += p.readUntil(t, menuPrompt)
 	}
 	p.typeKeys(t, "2\r")
-	screen += p.readUntil(t, "missing\r\n")
+	screen += p.readUntil(t, "Ready.\r\n")
 
-	if got := within(t, "setup to end", func() int { return <-code }); got != exitError {
-		t.Errorf("exit code = %d, want %d", got, exitError)
+	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {
+		t.Errorf("exit code = %d, want %d", got, exitOK)
 	}
 	if len(keychain.stored) != 0 {
 		t.Errorf("the Keychain holds %v, want nothing", keychain.stored)
@@ -95,7 +95,7 @@ func TestRun_SetupMenuFailureIsShownAndTheSameMenuComesBack(t *testing.T) {
 	}
 }
 
-func TestRun_SetupMenuAddsAHarnessAndItsLoginCanBeSkipped(t *testing.T) {
+func TestRun_SetupMenuAddsAHarnessNotAddedAndItsLoginCanBeSkipped(t *testing.T) {
 	config := &fakeConfig{exists: true, harnesses: []string{"fake"}}
 	p, code := startSetupWith(t, config, loggedIn(), fakeHarness{}, fakeHarness{id: "other", name: "Other Harness"})
 	p.readUntil(t, whatNext)
@@ -105,8 +105,8 @@ func TestRun_SetupMenuAddsAHarnessAndItsLoginCanBeSkipped(t *testing.T) {
 		screen = p.readUntil(t, menuPrompt)
 	}
 
-	if want := "  1. Fake Harness\r\n  2. Other Harness\r\n  3. Back\r\n  > "; !strings.HasSuffix(screen, want) {
-		t.Errorf("screen = %q, want the harnesses again, with no Add a harness once none is left", screen)
+	if want := "\r\nOther Harness\r\n  1. Log in\r\n  2. Back\r\n  > "; !strings.HasSuffix(screen, want) {
+		t.Errorf("screen = %q, want the added harness's menu", screen)
 	}
 	if want := []string{"fake", "other"}; !slices.Equal(config.harnesses, want) {
 		t.Errorf("config adds %v, want %v", config.harnesses, want)

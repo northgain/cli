@@ -4,6 +4,13 @@
   ✓ Config
   ✗ Harnesses   missing
 
-no harness is added
+no harness is added, so no agent can start yet
   /home/dev/.config/ng/config.toml: harnesses is empty
-  Fix: ng setup
+  Fix: ng harness add <harness>
+
+Ready.
+
+What next?
+  1. Harnesses
+  2. Exit
+  > 

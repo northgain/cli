@@ -43,11 +43,11 @@
       "name": "Harnesses",
       "state": "missing",
       "diagnostic": {
-        "severity": "error",
+        "severity": "warning",
         "reason": "NotFound",
-        "summary": "no harness is added",
+        "summary": "no harness is added, so no agent can start yet",
         "detail": "/home/dev/.config/ng/config.toml: harnesses is empty",
-        "fix": "ng setup"
+        "fix": "ng harness add <harness>"
       }
     }
   ]

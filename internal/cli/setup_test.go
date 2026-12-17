@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -143,7 +142,7 @@ func TestRun_Setup(t *testing.T) {
 		{name: "check as JSON carries the same facts", args: []string{"setup", "--check", "--json"}, docker: stopped, tmux: missing, unadded: true, wantCode: exitCheckFoundWork},
 		{name: "setup writes the config and is ready", args: []string{"setup"}, docker: working, tmux: working, wantCode: exitOK, wantWritten: true},
 		{name: "setup with no terminal and a program open writes the config and exits 2", args: []string{"setup"}, docker: stopped, tmux: missing, wantCode: exitCheckFoundWork, wantWritten: true},
-		{name: "setup with no terminal and no harness asks nothing and exits 2", args: []string{"setup"}, docker: working, tmux: working, configExists: true, unadded: true, wantCode: exitCheckFoundWork, wantWritten: true},
+		{name: "setup with no harness warns and exits 0", args: []string{"setup"}, docker: working, tmux: working, configExists: true, unadded: true, wantCode: exitOK, wantWritten: true},
 		{name: "setup as JSON says what it applied", args: []string{"setup", "--json"}, docker: working, tmux: working, wantCode: exitOK, wantWritten: true},
 		{name: "an item ng could not check has no fix line", args: []string{"setup", "--check"}, docker: silent, tmux: working, configExists: true, wantCode: exitCheckFoundWork, wantWritten: true},
 		{name: "marks are green and red when color is on", args: []string{"setup", "--check"}, docker: stopped, tmux: working, configExists: true, color: true, wantCode: exitCheckFoundWork, wantWritten: true},
@@ -205,79 +204,17 @@ func startSetupWith(t *testing.T, config *fakeConfig, keychain *fakeKeychain, ha
 	return prompt{keyboard: keyboard, terminal: terminal}, code
 }
 
-func TestRun_SetupOnATerminalAsksForTheHarnessThenTheToken(t *testing.T) {
+func TestRun_SetupOnATerminalWithNoHarnessAsksOnlyWhatNext(t *testing.T) {
 	p, config, keychain, code := startSetup(t, fakeHarness{})
 
-	screen := p.readUntil(t, "  > ")
-	p.typeKeys(t, "7\r")
-	screen += p.readUntil(t, "  > ")
-	p.typeKeys(t, "1\r")
-	screen += p.readUntil(t, tokenPrompt)
-	p.typeKeys(t, "tok-the-code\r")
-	screen += p.readUntil(t, whatNext)
+	screen := p.readUntil(t, whatNext)
 	p.typeKeys(t, "2\r")
 
 	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {
 		t.Errorf("exit code = %d, want %d", got, exitOK)
 	}
-	if !slices.Equal(config.harnesses, []string{"fake"}) || keychain.stored["fake.acme"] != "tok-the-code" {
-		t.Errorf("config adds %v and the Keychain holds %v, want the harness and its login", config.harnesses, keychain.stored)
-	}
-	if strings.Contains(screen, "tok-the-code") {
-		t.Error("the screen showed the token")
+	if config.harnesses != nil || len(keychain.stored) != 0 {
+		t.Errorf("config adds %v and the Keychain holds %v, want both left as they were", config.harnesses, keychain.stored)
 	}
 	golden(t, "screen", []byte(strings.ReplaceAll(screen, "\r", "")))
-}
-
-func TestRun_SetupCtrlCAtAPromptChangesNothing(t *testing.T) {
-	tests := []struct {
-		name string
-		// pick is typed at the harness question, to reach the token prompt; empty stays at the question.
-		pick string
-	}{
-		{name: "at the harness question"},
-		{name: "at the token prompt", pick: "1\r"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			p, config, keychain, code := startSetup(t, fakeHarness{})
-			p.readUntil(t, "  > ")
-			if tt.pick != "" {
-				p.typeKeys(t, tt.pick)
-				p.readUntil(t, tokenPrompt)
-			}
-
-			p.typeKeys(t, "\x03")
-
-			if got := within(t, "setup to end", func() int { return <-code }); got != exitCancelled {
-				t.Errorf("exit code = %d, want %d", got, exitCancelled)
-			}
-			if config.harnesses != nil || len(keychain.stored) != 0 {
-				t.Errorf("config adds %v and the Keychain holds %v, want both left as they were", config.harnesses, keychain.stored)
-			}
-		})
-	}
-}
-
-func TestRun_SetupOnATerminalAsksWhichProviderWhenTheHarnessHasSeveral(t *testing.T) {
-	p, _, keychain, code := startSetup(t, fakeHarness{providers: []string{"acme", "zeta"}})
-
-	p.readUntil(t, "  > ")
-	p.typeKeys(t, "1\r")
-	screen := p.readUntil(t, "  > ")
-	p.typeKeys(t, "2\r")
-	p.readUntil(t, tokenPrompt)
-	p.typeKeys(t, "tok-the-code\r")
-	p.readUntil(t, whatNext)
-	p.typeKeys(t, "2\r")
-
-	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {
-		t.Errorf("exit code = %d, want %d", got, exitOK)
-	}
-	if want := "Pick the provider to log in to Fake Harness with:\r\n  1. acme\r\n  2. zeta\r\n"; !strings.Contains(screen, want) {
-		t.Errorf("screen = %q, want it to offer the providers", screen)
-	}
-	if keychain.stored["fake.zeta"] != "tok-the-code" {
-		t.Errorf("the Keychain holds %v, want the login under fake.zeta", keychain.stored)
-	}
 }

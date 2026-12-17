@@ -19,20 +19,8 @@ type terminalAsker struct {
 	in    *os.File
 	out   io.Writer
 	color bool
-	shown bool
 	// wrote means something is on the screen already, so the next paragraph starts after a blank line.
 	wrote bool
-}
-
-func (a *terminalAsker) ShowFound(checks []ng.Check) error {
-	var text strings.Builder
-	writeChecklist(&text, checks, a.color)
-	a.shown = true
-	return a.write(text.String())
-}
-
-func (a *terminalAsker) PickHarness(ctx context.Context, names []string) (int, error) {
-	return a.pick(ctx, "Pick the harness ng runs agents with:", names)
 }
 
 func (a *terminalAsker) PickProvider(ctx context.Context, harness string, providers []string) (int, error) {

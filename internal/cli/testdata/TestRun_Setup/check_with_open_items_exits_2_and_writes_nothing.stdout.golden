@@ -16,6 +16,6 @@ ng has no config file
   /home/dev/.config/ng/config.toml: not found
   Fix: ng setup
 
-no harness is added
+no harness is added, so no agent can start yet
   /home/dev/.config/ng/config.toml: harnesses is empty
-  Fix: ng setup
+  Fix: ng harness add <harness>

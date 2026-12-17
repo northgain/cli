@@ -8,16 +8,17 @@
 Ready.
 
 What next?
-  1. Manage harnesses
-  2. Done
+  1. Harnesses
+  2. Exit
   > 1
 
 Harnesses
-  ✓ Fake Harness   acme   logged in
-  ✗ Fake Harness   zeta   not logged in
+  ✓ Fake Harness    acme   logged in
+  ✗ Fake Harness    zeta   not logged in
+  - Other Harness   not added
 
   1. Fake Harness
-  2. Add a harness
+  2. Other Harness
   3. Back
   > 1
 
@@ -46,17 +47,18 @@ Fake Harness
   > 3
 
 Harnesses
-  ✓ Fake Harness   acme   logged in
-  ✓ Fake Harness   zeta   logged in
+  ✓ Fake Harness    acme   logged in
+  ✓ Fake Harness    zeta   logged in
+  - Other Harness   not added
 
   1. Fake Harness
-  2. Add a harness
+  2. Other Harness
   3. Back
   > 3
 
 What next?
-  1. Manage harnesses
-  2. Done
+  1. Harnesses
+  2. Exit
   > 2
 
   ✓ Docker

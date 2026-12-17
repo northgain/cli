@@ -45,15 +45,6 @@ type KeychainReader interface {
 	Get(ctx context.Context, account string) (secret ng.Secret, stored bool, err error)
 }
 
-// Asker is the person at the terminal, who answers what setup cannot find out by itself.
-type Asker interface {
-	// ShowFound shows the checklist as setup found it, before anything is asked or changed.
-	ShowFound(checks []ng.Check) error
-	// PickHarness returns the index in names of the harness the person picked.
-	PickHarness(ctx context.Context, names []string) (int, error)
-	LoginAsker
-}
-
 // Setup reports whether this Mac is ready for ng, and does the part of the work that is ng's own.
 type Setup struct {
 	Docker    Prober
@@ -68,104 +59,47 @@ type Setup struct {
 type Input struct {
 	// Check reports and changes nothing.
 	Check bool
-	// Ask is who setup asks what it cannot find out by itself. With none, setup asks nothing and leaves those items open.
-	Ask Asker
 }
 
 // Result is one run of setup.
 type Result struct {
-	// Found is the checklist as first shown: after ng wrote a missing config file, before anything else changed.
-	Found []ng.Check
 	// Applied is what this run itself changed.
 	Applied []ng.SetupAction
-	// Left is the checklist after this run.
-	Left   []ng.Check
+	// Checks is the checklist after this run.
+	Checks []ng.Check
 	Config ng.ConfigFile
 }
 
-// Run snapshots this Mac, plans, and unless in.Check is set, applies the plan.
-// A failure it can describe becomes an open check, so one run reports everything.
-// The error is for a run that was cancelled, or that could not talk to the person it asks.
+// Run snapshots this Mac, plans, and unless in.Check is set, writes a missing config file, the one change setup makes by itself.
+// Harnesses are optional, so setup only reports them. A failure it can describe becomes a check, so one run reports everything.
+// The error is for a run that was cancelled.
 func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 	found, err := s.snapshot(ctx)
 	if err != nil {
 		return Result{}, err
 	}
 	plan := ng.PlanSetup(found)
-	result := Result{Found: plan.Checks, Left: plan.Checks, Config: found.Config}
-	if in.Check || len(plan.Actions) == 0 {
+	result := Result{Checks: plan.Checks, Config: found.Config}
+	if in.Check || !slices.Contains(plan.Actions, ng.WriteDefaultConfig) {
 		return result, nil
 	}
-	// ng's own fix comes before the checklist, so the list shows it done and not missing.
-	if slices.Contains(plan.Actions, ng.WriteDefaultConfig) {
-		written, err := s.Config.WriteDefault(ctx)
-		switch {
-		case ctx.Err() != nil:
-			return Result{}, fmt.Errorf("apply: %w", ctx.Err())
-		case err != nil:
-			found.Config.Problem = fmt.Errorf("apply: %w", err).Error()
-		default:
-			if err := s.lookAgain(ctx, &found); err != nil {
-				return Result{}, err
-			}
-			if written {
-				found.WroteConfig = true
-				result.Applied = append(result.Applied, ng.WriteDefaultConfig)
-			}
-		}
-		plan = ng.PlanSetup(found)
-		result.Found, result.Left, result.Config = plan.Checks, plan.Checks, found.Config
-	}
-	if in.Ask != nil {
-		if err := in.Ask.ShowFound(plan.Checks); err != nil {
-			return Result{}, fmt.Errorf("show the checklist: %w", err)
-		}
-	}
-	// Nothing is left to do, or the config file could not be written and a second look would hide why.
-	if len(plan.Actions) == 0 {
-		return result, nil
-	}
-
-	var (
-		picked ng.Harness
-		failed []failure
-	)
-	for _, action := range plan.Actions {
-		switch action {
-		case ng.WriteDefaultConfig:
-			// Written before the checklist; planned again only if the file vanished since.
-		case ng.AddHarness:
-			if in.Ask == nil {
-				continue
-			}
-			if picked, err = s.pick(ctx, in.Ask); err != nil {
-				return Result{}, err
-			}
-		case ng.Login:
-			if in.Ask == nil {
-				continue
-			}
-			var applied []ng.SetupAction
-			if applied, failed, err = s.applyLogins(ctx, in.Ask, found.Harnesses, picked); err != nil {
-				return Result{}, err
-			}
-			result.Applied = append(result.Applied, applied...)
-		default:
-			panic(fmt.Sprintf("setup: no way to apply %q", action))
-		}
-	}
-
-	// The second look is what makes the result true: it reports what is there, not what was meant.
-	if err := s.lookAgain(ctx, &found); err != nil {
-		return Result{}, err
-	}
-	for _, f := range failed {
-		if found.Harnesses, err = s.withFailure(ctx, found.Harnesses, f); err != nil {
+	written, err := s.Config.WriteDefault(ctx)
+	switch {
+	case ctx.Err() != nil:
+		return Result{}, fmt.Errorf("apply: %w", ctx.Err())
+	case err != nil:
+		found.Config.Problem = fmt.Errorf("apply: %w", err).Error()
+	default:
+		if err := s.lookAgain(ctx, &found); err != nil {
 			return Result{}, err
 		}
+		if written {
+			found.WroteConfig = true
+			result.Applied = append(result.Applied, ng.WriteDefaultConfig)
+		}
 	}
-	result.Config = found.Config
-	result.Left = ng.PlanSetup(found).Checks
+	plan = ng.PlanSetup(found)
+	result.Checks, result.Config = plan.Checks, found.Config
 	return result, nil
 }
 
@@ -328,148 +262,6 @@ func harnessByID(harnesses []ng.Harness, id string) (ng.Harness, bool) {
 		}
 	}
 	return nil, false
-}
-
-func (s Setup) pick(ctx context.Context, ask Asker) (ng.Harness, error) {
-	if len(s.Harnesses) == 0 {
-		return nil, errors.New("pick a harness: ng has none")
-	}
-	names := make([]string, 0, len(s.Harnesses))
-	for _, h := range s.Harnesses {
-		names = append(names, h.Name())
-	}
-	i, err := ask.PickHarness(ctx, names)
-	switch {
-	case err != nil:
-		return nil, fmt.Errorf("pick a harness: %w", err)
-	case i < 0 || i >= len(names):
-		return nil, fmt.Errorf("pick a harness: %d is not one of the %d offered", i+1, len(names))
-	}
-	return s.Harnesses[i], nil
-}
-
-// failure is why a harness's login, or adding it, did not finish.
-type failure struct {
-	harness ng.Harness
-	why     string
-	kind    failureKind
-	// seen is what this run already read of the harness, so showing the failure does not wait on the Keychain again.
-	seen *ng.HarnessFound
-}
-
-type failureKind int
-
-const (
-	loginFailed failureKind = iota
-	// notAdded is a harness whose login was stored but which the config file could not take.
-	notAdded
-	// notChecked is a picked harness that was not added, because its login could not be checked.
-	notChecked
-)
-
-// withFailure marks the harness that failed. A harness picked in this run is not in the config, so it is looked up and appended.
-func (s Setup) withFailure(ctx context.Context, found []ng.HarnessFound, f failure) ([]ng.HarnessFound, error) {
-	i := slices.IndexFunc(found, func(one ng.HarnessFound) bool { return one.ID == f.harness.ID() })
-	if i < 0 && f.seen != nil {
-		found, i = append(found, *f.seen), len(found)
-	}
-	if i < 0 {
-		one, err := findHarness(ctx, s.Keychain, f.harness)
-		if err != nil {
-			return nil, err
-		}
-		found, i = append(found, one), len(found)
-	}
-	switch f.kind {
-	case loginFailed:
-		found[i].Failed = f.why
-	case notAdded:
-		found[i].NotAdded = f.why
-	case notChecked:
-		found[i].NotChecked = f.why
-	}
-	return found, nil
-}
-
-// applyLogins logs in to each harness that needs it, then to picked. A login that fails is a failure, not an error.
-func (s Setup) applyLogins(ctx context.Context, ask Asker, found []ng.HarnessFound, picked ng.Harness) ([]ng.SetupAction, []failure, error) {
-	var (
-		applied []ng.SetupAction
-		failed  []failure
-	)
-	loginIfNeeded := func(harness ng.Harness, one ng.HarnessFound) (bool, error) {
-		if !ng.NeedsLogin(one) {
-			return true, nil
-		}
-		why, err := s.applyLogin(ctx, ask, harness, one)
-		switch {
-		case err != nil:
-			return false, err
-		case why != "":
-			failed = append(failed, failure{harness: harness, why: why})
-			return false, nil
-		}
-		applied = append(applied, ng.Login)
-		return true, nil
-	}
-	for _, one := range found {
-		harness, known := harnessByID(s.Harnesses, one.ID)
-		if !known {
-			continue
-		}
-		if _, err := loginIfNeeded(harness, one); err != nil {
-			return nil, nil, err
-		}
-	}
-	if picked == nil {
-		return applied, failed, nil
-	}
-	// A login stored by an earlier run, whose harness the config file could not take, is used again.
-	one, err := findHarness(ctx, s.Keychain, picked)
-	if err != nil {
-		return nil, nil, err
-	}
-	// A login that could not be checked may be stored after all, so neither a login nor the add is safe to run.
-	if unknown := ng.Unchecked(one); unknown != nil {
-		return applied, append(failed, failure{harness: picked, why: unknown.Problem, kind: notChecked, seen: &one}), nil
-	}
-	loggedIn, err := loginIfNeeded(picked, one)
-	if err != nil || !loggedIn {
-		return applied, failed, err
-	}
-	// The harness is added only once its login is stored, so a run cut short leaves it unadded and the next run asks again.
-	err = s.Config.AddHarness(ctx, picked.ID())
-	switch {
-	case ctx.Err() != nil:
-		return nil, nil, fmt.Errorf("apply: %w", ctx.Err())
-	case err != nil:
-		failed = append(failed, failure{harness: picked, why: fmt.Errorf("add a harness: %w", err).Error(), kind: notAdded})
-	default:
-		applied = append(applied, ng.AddHarness)
-	}
-	return applied, failed, nil
-}
-
-// applyLogin returns why the login failed, and an error only when the run must end.
-func (s Setup) applyLogin(ctx context.Context, ask Asker, harness ng.Harness, found ng.HarnessFound) (string, error) {
-	provider, ok := ng.LoginProvider(found)
-	if !ok {
-		var err error
-		if provider, err = pickProvider(ctx, ask, harness); err != nil {
-			return "", err
-		}
-	}
-	err := login(ctx, s.Keychain, ask, harness, provider)
-	switch {
-	case ctx.Err() != nil:
-		return "", fmt.Errorf("apply: %w", ctx.Err())
-	// The person gave up at a prompt, which ends the run as Ctrl-C does anywhere else.
-	case errors.Is(err, context.Canceled):
-		return "", err
-	case err != nil:
-		return err.Error(), nil
-	}
-	return "", nil
 }
 
 type providerPicker interface {
