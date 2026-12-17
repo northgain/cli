@@ -3,6 +3,7 @@
     {
       "harness": "gone",
       "supported": false,
+      "default": false,
       "logins": []
     }
   ]

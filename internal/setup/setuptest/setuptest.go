@@ -1,4 +1,4 @@
-// Package setuptest holds fakes of the settings file, the Keychain, a harness and a prober, for tests of setup and of the commands that run it.
+// Package setuptest holds fakes of the settings file, the kind files, the Keychain, a harness and a prober, for tests of setup and of the commands that run it.
 package setuptest
 
 import (
@@ -9,10 +9,11 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// Config is a settings file at /home/dev/.config/ng/config.toml that adds Harnesses once it Exists.
+// Config is a settings file at /home/dev/.config/ng/config.toml that adds Harnesses, and names DefaultHarness, once it Exists.
 type Config struct {
-	Exists    bool
-	Harnesses []string
+	Exists         bool
+	Harnesses      []string
+	DefaultHarness string
 	// AppearsBeforeWrite stands for another run writing the file after the snapshot.
 	AppearsBeforeWrite bool
 	Writes             int
@@ -20,13 +21,14 @@ type Config struct {
 	WriteErr           error
 	AddErr             error
 	RemoveErr          error
+	SetDefaultErr      error
 }
 
 // Find returns the file, and its harnesses only once it exists.
 func (f *Config) Find(context.Context) (ng.ConfigFile, error) {
 	found := ng.ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: f.Exists}
 	if f.Exists {
-		found.Harnesses = slices.Clone(f.Harnesses)
+		found.Harnesses, found.DefaultHarness = slices.Clone(f.Harnesses), f.DefaultHarness
 	}
 	return found, f.FindErr
 }
@@ -45,12 +47,15 @@ func (f *Config) WriteDefault(context.Context) (bool, error) {
 	return true, nil
 }
 
-// AddHarness appends id, unless AddErr says it cannot.
-func (f *Config) AddHarness(_ context.Context, id string) error {
+// AddHarness appends id, and names it the default when asDefault is set, unless AddErr says it cannot.
+func (f *Config) AddHarness(_ context.Context, id string, asDefault bool) error {
 	if f.AddErr != nil {
 		return f.AddErr
 	}
 	f.Harnesses = append(f.Harnesses, id)
+	if asDefault {
+		f.DefaultHarness = id
+	}
 	return nil
 }
 
@@ -61,6 +66,52 @@ func (f *Config) RemoveHarness(_ context.Context, id string) error {
 	}
 	f.Harnesses = slices.DeleteFunc(f.Harnesses, func(listed string) bool { return listed == id })
 	return nil
+}
+
+// SetDefaultHarness names id as the default, unless SetDefaultErr says it cannot.
+func (f *Config) SetDefaultHarness(_ context.Context, id string) error {
+	if f.SetDefaultErr != nil {
+		return f.SetDefaultErr
+	}
+	f.DefaultHarness = id
+	return nil
+}
+
+// Kinds is the kind files in Files, each of which a write brings to ng.KindFileCurrent.
+type Kinds struct {
+	Files []ng.KindFile
+	// FindErr is returned by every KindFiles, or by those after the first FindErrAfter of them when FindErrAfter is above zero.
+	FindErr      error
+	FindErrAfter int
+	finds        int
+	// WriteErr is returned by the WriteKindFile of the file FailWrite.
+	WriteErr  error
+	FailWrite string
+	Writes    int
+}
+
+// KindFiles returns Files as they stand.
+func (f *Kinds) KindFiles(context.Context) ([]ng.KindFile, error) {
+	f.finds++
+	if f.FindErr != nil && f.finds > f.FindErrAfter {
+		return nil, f.FindErr
+	}
+	return slices.Clone(f.Files), nil
+}
+
+// WriteKindFile makes a missing or outdated file current, and leaves any other alone.
+func (f *Kinds) WriteKindFile(_ context.Context, name string) (bool, error) {
+	if name == f.FailWrite {
+		return false, f.WriteErr
+	}
+	for i, file := range f.Files {
+		if _, needed := file.Action(); file.Name == name && needed {
+			f.Files[i].State = ng.KindFileCurrent
+			f.Writes++
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // Keychain holds Stored logins by account.

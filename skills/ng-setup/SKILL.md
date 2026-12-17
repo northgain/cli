@@ -24,16 +24,18 @@ The rest is kept true by a rule: a change to ng's setup or config updates this f
 | --- | --- | --- |
 | `ng setup --check` | Prints the checklist. | No |
 | `ng setup --check --json` | The same facts as JSON. Use this one. | No |
-| `ng setup` | Writes the default `config.toml` when there is none, then prints the checklist, where `Config` says `wrote` and the path. It never adds a harness or logs in by itself. On a terminal it then offers the "What next?" menu described below. | `config.toml` and the directories above it when they are missing; through the menu, `harnesses` in `config.toml` and the harnesses' Keychain entries |
-| `ng setup --json` | The same, but it never asks anything, and `applied` lists what it changed. | Only `config.toml`, as above |
-| `ng harness add <harness>` | Adds a harness ng supports to `harnesses` in `config.toml`. On a terminal it then offers a login to one of its providers, which can be skipped. | `config.toml`'s `harnesses` line, and the login's Keychain entry when the user logs in |
-| `ng harness add <harness> --json` | Only adds, never asks, and prints the result as JSON. Use this one. | `config.toml`'s `harnesses` line |
+| `ng setup` | Writes the default `config.toml` when there is none, writes each kind file that is missing, and replaces each kind file an older ng wrote and the user never edited. Then it prints the checklist, where a check says `wrote` or `updated` and the path. It never adds a harness or logs in by itself. On a terminal it then offers the "What next?" menu described below. | `config.toml`, the kind files under `agents/`, and the directories above them when they are missing; through the menu, `harnesses` and `default_harness` in `config.toml` and the harnesses' Keychain entries |
+| `ng setup --json` | The same, but it never asks anything, and `applied` lists what it changed. | Only `config.toml` and the kind files, as above |
+| `ng harness add <harness>` | Adds a harness ng supports to `harnesses` in `config.toml`, and makes it the default harness when there is none. On a terminal it then offers a login to one of its providers, which can be skipped. | `config.toml`'s `harnesses` and `default_harness` lines, and the login's Keychain entry when the user logs in |
+| `ng harness add <harness> --json` | Only adds, never asks, and prints the result as JSON. Use this one. | `config.toml`'s `harnesses` and `default_harness` lines |
+| `ng harness default <harness>` | Makes an added harness the default harness. | `config.toml`'s `default_harness` line |
+| `ng harness default <harness> --json` | The same, and the result as JSON. Use this one. | As above |
 | `ng harness ls` | Lists each added harness and each of its providers, and whether a login to it is stored. | No |
 | `ng harness ls --json` | The same facts as JSON. Use this one. | No |
 | `ng harness login <harness> [provider]` | Runs the login of one provider of an added harness, whatever is stored, and replaces the stored login with the new one. | That login's Keychain entry |
 | `ng harness logout <harness> [provider]` | Removes logins of an added harness from the Keychain, after a confirmation. The harness stays added. | Those logins' Keychain entries |
 | `ng harness logout <harness> [provider] --yes --json` | The same without the confirmation, and the result as JSON. Use this one. | As above |
-| `ng harness rm <harness>` | Logs out of every provider of an added harness, then takes it out of `harnesses` in `config.toml`, after a confirmation. | The harness's Keychain entries, and `config.toml`'s `harnesses` line |
+| `ng harness rm <harness>` | Logs out of every provider of an added harness, then takes it out of `harnesses` in `config.toml`, after a confirmation. Removing the default harness empties `default_harness`. | The harness's Keychain entries, and `config.toml`'s `harnesses` and `default_harness` lines |
 | `ng harness rm <harness> --yes --json` | The same without the confirmation, and the result as JSON. Use this one. | As above |
 
 `ng setup` takes no arguments and has no other flags besides `--help`.
@@ -41,6 +43,7 @@ The rest is kept true by a rule: a change to ng's setup or config updates this f
 `ng setup` asks questions only when both its standard input and its standard output are a terminal and `--json` is not given.
 Run from an agent's shell it has no terminal, so it never asks: it prints the checklist, and exits 2 when a check is open.
 Harnesses are optional. Every check in the `Harnesses` group, and the `Harnesses` check itself, is a warning (`"severity": "warning"` in JSON): it is printed with its fix but is never open, so it never makes setup exit 1 or 2 and never makes `ready` false.
+The group ends with a check named `Default` whenever a harness is added. It is `ok` and names the default harness when `default_harness` is an added harness, `missing` when `default_harness` is empty, and `broken` when it names a harness that `harnesses` does not hold or that ng does not support. Its fix is `ng harness default <harness>`.
 The exceptions are errors: a `config.toml` ng cannot use, where the `Harnesses` check fails beside the `Config` check, and a name in `harnesses` that ng does not support.
 The fix for such a name is `ng harness rm <name>`, given only when the name is lowercase letters, digits and dashes. Any other name has no fix: the user edits the line by hand.
 A Claude can add a harness with `ng harness add <harness> --json`, but cannot log in for the user. To log in, tell the user to run `ng setup` in their own terminal and pick Harnesses, or to run `ng harness login <harness>`.
@@ -57,11 +60,11 @@ A login goes like this, from the menu or from `ng harness login` or `ng harness 
 On a terminal, after the checklist and the items that are not ok, `ng setup` asks "What next?" with 1. Harnesses and 2. Exit. It asks whether or not checks are open.
 `--check`, `--json` and a run with no terminal never show this menu.
 
-1. Harnesses lists every harness ng supports, added or not. An added harness shows one row for each provider, with `logged in`, `not logged in`, `malformed` or `unknown`. A harness not added shows one row marked `not added`. A harness in `config.toml` that ng does not support shows as "not supported by this ng" and cannot be picked.
+1. Harnesses lists every harness ng supports, added or not. An added harness shows one row for each provider, with `logged in`, `not logged in`, `malformed` or `unknown`. The default harness has a `*` after its name. A harness not added shows one row marked `not added`. A harness in `config.toml` that ng does not support shows as "not supported by this ng" and cannot be picked.
    It then lists each harness by number, then Back.
-2. Picking an added harness offers Log in, Log out, Remove and Back. Log out is shown only when a login may be stored.
+2. Picking an added harness offers Log in, Log out, Make default, Remove and Back. Log out is shown only when a login may be stored, and Make default only when the harness is not the default.
    Log in always lists every provider, even when there is one, then Back, because the token prompt after it has no way back. For a harness with more than one provider, Log out lists those with a login, then Back.
-   Log in runs steps 3 to 6 above, as `ng harness login` does. Log out asks the same question as `ng harness logout`, and Remove the same as `ng harness rm`.
+   Log in runs steps 3 to 6 above, as `ng harness login` does. Log out asks the same question as `ng harness logout`, and Remove the same as `ng harness rm`. Make default does what `ng harness default` does, and asks nothing.
    After a removal the menu goes back to the Harnesses list, where the harness shows as not added. Answering no stays on the harness's menu.
 3. Picking a harness not added offers Add and Back. Add runs `ng harness add`'s steps, so its login can be skipped.
 4. After each action the result is printed with a green `✓`, or a failure with a red `✗`, and the same harness's menu comes back with its states read again. A failure never ends setup. A paste of more than one line at a menu ends setup with exit 1, so the rest of the paste is never taken as answers.
@@ -73,14 +76,22 @@ Ctrl-C at any question or menu stops setup with exit 130, and keeps whatever was
 `<harness>` is the ID of a harness ng supports: `claude-code` or `opencode`.
 Any other name, or none, exits 1 and the error lists the supported ones.
 It adds the ID to `harnesses` in `config.toml`, changing no other line, and the harness stays added whatever the login after it does.
+When it added the harness and `default_harness` is empty, it then sets `default_harness` to the harness, and prints the harness's name and "is now the default harness." A default that is set is never changed by an add, and a harness already added is never made the default: use `ng harness default`.
 On a terminal it then asks "Added", the harness's name, and "Log in now?", and lists the harness's providers then Skip, even when there is one provider.
 Picking a provider runs steps 3 to 5 above, and prints "Saved the", the harness's name, the provider, and "login in the Keychain."
 Skip exits 0. Ctrl-C exits 130. A failed login exits 1.
 With no terminal it only adds, prints "Added", the harness's name, and exits 0.
 A harness already added changes nothing, prints its name and "is already added.", offers no login, and exits 0.
 Whenever the harness ends with no stored login, the last line is "Not logged in yet: run ng harness login <harness>".
-`--json` never asks. It prints `{"harness": "<id>", "added": <bool>, "logged_in": <bool>}`, where `added` is false for a harness already added, and exits 0.
+`--json` never asks. It prints `{"harness": "<id>", "added": <bool>, "made_default": <bool>, "logged_in": <bool>}`, where `added` is false for a harness already added and `made_default` is true when this run added it and made it the default, and exits 0.
 When no provider has a good login and the Keychain could not be read for one, it exits 1 after the add, prints no "Not logged in yet" line, and leaves `logged_in` out of the JSON. A good login to any provider is enough to say it is logged in.
+With no `config.toml` it exits 1 and says to run `ng setup`. A `config.toml` ng cannot read exits 1 with the path and the reason.
+
+`ng harness default <harness>` makes an added harness the default: it sets `default_harness` in `config.toml` to its ID, changing no other line.
+`<harness>` is the ID of a harness in `harnesses` that ng supports. Any other name, or none, exits 1 and the error lists the valid ones.
+It prints the harness's name and "is now the default harness.", or "is already the default harness." when it changed nothing. It asks nothing, with or without a terminal.
+`--json` prints `{"harness": "<id>", "changed": <bool>}`.
+When `config.toml` cannot be changed by one line it exits 1 and the error names the line to set by hand.
 With no `config.toml` it exits 1 and says to run `ng setup`. A `config.toml` ng cannot read exits 1 with the path and the reason.
 
 `ng harness login <harness> [provider]` logs in again, for a login that stopped working or to add another provider.
@@ -110,7 +121,8 @@ Before it changes anything it looks up which logins are stored. A Keychain that 
 It asks "Remove", the harness's name, and "?". When logins are stored it adds "This logs out of" and their providers, such as "anthropic and openai". When no other harness ng supports is added it adds "It is your only harness, so no agent can start until you add one." It ends "[y/N]".
 Only `y` or `yes` removes it. Any other answer prints "Nothing removed." and exits 0.
 It prints each login removed and each already gone in `ng harness logout`'s words, then "Removed", the harness's name, and ".".
-`--yes` skips the confirmation. `--json` never asks. It prints `{"harness": "<id>", "removed": [...], "already_gone": [...], "removed_from_config": <bool>}`, where the lists hold providers.
+When the harness was the default harness, it empties `default_harness` before it takes the harness out, never makes another harness the default, and prints a last line: the harness's name and "was the default harness, and now there is none: run ng harness default <harness>".
+`--yes` skips the confirmation. `--json` never asks. It prints `{"harness": "<id>", "removed": [...], "already_gone": [...], "removed_from_config": <bool>, "no_default": <bool>}`, where the lists hold providers and `no_default` is true when the harness was the default.
 Without `--yes`, and with no terminal or with `--json`, it asks nothing, removes nothing, says it needs `--yes`, and exits 2.
 The logins go first. When `config.toml` cannot be changed by one line it exits 1, still prints the logins it removed, and the error names the line to set by hand. A rerun reports them as already gone and finishes.
 A name that is not in `harnesses` exits 1 and the error lists the names that are. Ctrl-C at the question exits 130 and removes nothing.
@@ -119,8 +131,9 @@ Run it only when the user asks for the removal, and name the harness you are abo
 `ng harness ls` prints one row for each harness in `harnesses` and each of its providers, in the file's order, under `HARNESS`, `PROVIDER` and `LOGGED IN`.
 `LOGGED IN` is `yes` for a well-formed stored login, `no` for none, `malformed` for one the harness rejects, and `unknown` when the Keychain did not answer.
 A harness in `harnesses` that ng does not support is one row with provider `-` and `unsupported`. An ID that is not lowercase letters, digits and dashes is shown in double quotes, with escapes.
+Before `HARNESS` is a column one character wide with no heading: it holds `*` on each row of the default harness, and a space on every other row.
 With no harness added it prints "No harness added yet: run ng harness add <harness>".
-`--json` prints `{"harnesses": [{"harness": "<id>", "supported": <bool>, "logins": [{"provider": "<id>", "state": "yes|no|malformed|unknown", "reason": "..."}]}]}`.
+`--json` prints `{"harnesses": [{"harness": "<id>", "supported": <bool>, "default": <bool>, "logins": [{"provider": "<id>", "state": "yes|no|malformed|unknown", "reason": "..."}]}]}`.
 `reason` says why a login is `malformed` or `unknown`, and is empty otherwise. An unsupported harness has an empty `logins`.
 It exits 0, also when a login is `unknown`.
 Once the Keychain gives no answer for 10 seconds, ng asks it about no more logins in that look, and every login after it is `unknown`. `ng setup` looks up logins the same way, and looks again after a login, when it asks the Keychain anew.
@@ -157,9 +170,11 @@ Exit codes:
 }
 ```
 
-- `applied` is a list of what this run changed, in order. `write-default-config` means it wrote `config.toml`. `add-harness` means it added a harness to `harnesses` in `config.toml`. `login` means it stored a login in the Keychain, once for each login.
-- `state` is `ok`, `missing` or `broken`.
-- `wrote` is on the `Config` check only in the run that wrote `config.toml`, and holds its path.
+- `applied` is a list of what this run changed, in order. `write-default-config` means it wrote `config.toml`. `write-kind-file` means it wrote a kind file that was missing, and `update-kind-file` that it replaced one an older ng wrote, each once for each file. What the menu changes is not in `applied`.
+- `state` is `ok`, `missing`, `broken` or `outdated`. Only a kind file is `outdated`: an older ng wrote it, the user never edited it, and a run of `ng setup` replaces it.
+- `wrote` is on the `Config` check and on a kind file's check, only in the run that wrote the file, and holds its path. `updated` is on a kind file's check only in the run that replaced it, and holds its path.
+- Each kind file is one check, named for the file, such as `worker/prompt.md`, with `"group": "Agents"`. When ng cannot look for the kind files there is instead one check named `Agents` with no group.
+- `default` is on the `Default` check when it is `ok`, and holds the ID of the default harness.
 - `diagnostic` is present only when the state is not `ok`.
 - Each added harness is one check, named for the harness, with `"group": "Harnesses"`. Its `logged_in` lists the providers it has a stored login to, when there are any.
   With no harness added, or a config file ng cannot use, there is instead one check named `Harnesses` with no group.
@@ -179,26 +194,38 @@ An entry whose account is only `claude-code`, written by an earlier build, is no
 
 ng keeps its config in `~/.config/ng/`.
 ng creates the directory with mode 0700 when it is missing, and does not check or change the mode of one that exists.
-It holds one file.
+It holds these files.
 
 | File | What it is | Who writes it |
 | --- | --- | --- |
-| `config.toml` | ng's settings. | `ng setup` writes it once, with mode 0600, when it is missing. After that the user edits it, and `ng setup`, `ng harness add` and `ng harness rm` change only the `harnesses` line, when the user adds or removes a harness. |
+| `config.toml` | ng's settings. | `ng setup` writes it once, with mode 0600, when it is missing. After that the user edits it, and `ng setup`, `ng harness add`, `ng harness rm` and `ng harness default` change only the `harnesses` and `default_harness` lines, when the user adds or removes a harness or picks the default. |
+| `agents/worker/agent.toml` | The settings of the `worker` kind of agent. | `ng setup`, by the rule below. |
+| `agents/worker/prompt.md` | The `worker` kind's instructions to the harness. ng does not read it yet. | `ng setup`, by the rule below. |
+
+`worker` is the only kind ng ships. Each kind is a directory under `agents/`, and its two files are the kind files.
+`ng setup` writes a kind file that is missing, with mode 0600, and creates the directories above it with mode 0700.
+ng holds the hash of every text it ever shipped for each kind file. A kind file that matches the text ng ships now is left alone.
+One that matches an older text was never edited, so `ng setup` replaces it with the text ng ships now, keeps its mode, and says `updated` and the path on its check. `ng setup --check` reports it as `outdated` with the fix `ng setup`, and changes nothing.
+Any other kind file is the user's: ng never overwrites it, and does not say when the text it ships has changed since. To get ng's text again, the user deletes the file and runs `ng setup`.
+A kind file that is a link stays a link, and the file it points to is the one that is replaced. A link to nothing, or a directory in the file's place, makes its check `broken`.
+`agent.toml` is TOML with one key, `description`, a string: what the kind is for. An edited `agent.toml` is read strictly: any other key, `description` in another letter case, a value of the wrong type, or text that is not TOML makes its check `broken`, and `detail` says what is wrong.
+ng does not read an edited `prompt.md`, so any text is accepted.
 
 ng never overwrites a `config.toml` that exists, and never rewrites it to make it read.
-To add or remove a harness, ng rewrites only the `harnesses` line, keeping the file's mode, or adds the line above the first table when there is none.
+To add or remove a harness, ng rewrites only the `harnesses` line, keeping the file's mode, or adds the line above the first table when there is none. It sets the default harness the same way, through the `default_harness` line.
 It writes nothing when that would change any other setting, and then says which line to add by hand.
 A `config.toml` that is a link stays a link, and the file it points to is the one that changes.
-The file ng writes sets `harnesses` to `[]` and every key of the `[brain]` table to its default, and no other key.
+The file ng writes sets `harnesses` to `[]`, `default_harness` to `""`, and every key of the `[harness.claude-code]`, `[harness.opencode]`, `[agents]` and `[brain]` tables to its default, and no other key.
 ng does not check the mode of a file that exists.
 
 ## Keys of config.toml
 
 The file is TOML and is read strictly.
 A key not in this table, a known key in another letter case, a value of the wrong type, a value that breaks a rule in the table, or text that is not TOML makes the `Config` check `broken`, and `detail` says what is wrong.
-A key written as `brain.repo` is the key `repo` inside the `[brain]` table.
-A key the file leaves out keeps its default.
-ng checks the value of a `brain` key by the rules in the table.
+A key written as `brain.repo` is the key `repo` inside the `[brain]` table, and `harness.<id>.default_model` is the key `default_model` inside the table `[harness.<id>]`, where `<id>` is `claude-code` or `opencode`.
+A `[harness.<id>]` table for any other ID makes the `Config` check `broken`, and `detail` names the line of the table and the harnesses ng has.
+A key the file leaves out keeps its default, also inside a `[harness.<id>]` table.
+ng checks the value of a `brain`, `agents` or `harness` key by the rules in the table.
 An entry of `harnesses` that ng has no harness for makes that harness's check `broken`, and `detail` names the harnesses ng has.
 The old `harness` key is not known, so a file that still has it makes the `Config` check `broken`.
 Do not tell the user any other value is valid or invalid.
@@ -207,6 +234,10 @@ Do not tell the user any other value is valid or invalid.
 | Key | Type | Meaning |
 | --- | --- | --- |
 | `harnesses` | slice | The IDs of the harnesses ng runs agents with, such as `["claude-code"]`. ng supports `claude-code` and `opencode`. `[]` means none is added. `ng setup` adds one when the user picks it, `ng harness add` adds the one it names, and `ng harness rm` takes out the one it names. Top level, not inside a table. |
+| `default_harness` | string | The ID of the default harness. Default `""`, which means none. `ng harness add` sets it when it is empty, `ng harness default` sets it to the harness it names, and `ng harness rm` empties it when it removes that harness. ng does not use it to start anything yet. A value that is not an added harness ng supports is read, and makes the `Default` check `broken` when a harness is added. Top level, not inside a table. |
+| `harness.<id>.default_model` | string | Reserved for the model an agent of that harness starts with. Default `sonnet` for `claude-code` and `""` for `opencode`. `""` means the harness's own default. Otherwise it starts with a letter or digit and holds only letters, digits and `. _ : / @ [ ] -`. ng checks it and does not use it yet. |
+| `agents.memory` | string | Reserved for the most memory an agent's container may use. Default `4g`. A whole number, 1 or more, followed by `m` or `g`. ng checks it and does not use it yet. |
+| `agents.pids` | int | Reserved for the most processes an agent's container may run. Default 1024. 1 or more. ng checks it and does not use it yet. |
 | `brain.repo` | string | The address ng clones the brain from. Default `https://github.com/northgain/brain.git`. A URL, an ssh address such as `git@host:team/brain.git`, or an absolute path. It must not hold a password or token; an ssh address may name its user. |
 | `brain.dir` | string | Where the clone of the brain lives on this Mac. Default `~/.local/share/ng/brain`. An absolute path, or one that starts with `~/`. |
 | `brain.fetch_minutes` | int | Reserved for how often a command fetches the brain. Default 5. 1 or more. ng checks it and does not use it yet. |

@@ -1,0 +1,14 @@
+  ✓ Docker
+  ✓ tmux
+  ✓ GitHub
+  ✓ Config
+  Agents
+    ✓ worker/agent.toml
+    ✗ worker/prompt.md    outdated
+  Harnesses
+    ✓ Harness fake   logged in to acme
+    ✓ Default        fake
+
+worker/prompt.md is from an older ng
+  /home/dev/.config/ng/agents/worker/prompt.md: ng ships a newer one, and this one was never edited
+  Fix: ng setup

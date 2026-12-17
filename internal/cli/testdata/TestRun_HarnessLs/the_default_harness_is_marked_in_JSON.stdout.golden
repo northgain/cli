@@ -1,0 +1,32 @@
+{
+  "harnesses": [
+    {
+      "harness": "gone",
+      "supported": false,
+      "default": false,
+      "logins": []
+    },
+    {
+      "harness": "fake",
+      "supported": true,
+      "default": true,
+      "logins": [
+        {
+          "provider": "acme",
+          "state": "no",
+          "reason": ""
+        },
+        {
+          "provider": "beta",
+          "state": "no",
+          "reason": ""
+        },
+        {
+          "provider": "gamma",
+          "state": "no",
+          "reason": ""
+        }
+      ]
+    }
+  ]
+}

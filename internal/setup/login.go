@@ -99,6 +99,11 @@ func added(ctx context.Context, settings Config, harnesses []ng.Harness, id stri
 	if err != nil {
 		return nil, err
 	}
+	return addedIn(ids, harnesses, id)
+}
+
+// addedIn is added for a config file already read, whose harnesses are ids.
+func addedIn(ids []string, harnesses []ng.Harness, id string) (ng.Harness, error) {
 	var valid []string
 	for _, listed := range ids {
 		if harness, known := harnessByID(harnesses, listed); known {

@@ -7,4 +7,5 @@ Harness fake needs a token for acme.
 Make a acme token.
 Paste the token (it will not show): [?2004h[?2004l
 
+Harness fake is now the default harness.
 Saved the Harness fake acme login in the Keychain.

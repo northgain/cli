@@ -15,36 +15,72 @@ import (
 )
 
 var (
-	harnessesKey = regexp.MustCompile(`^\s*harnesses\s*=`)
-	tableHeader  = regexp.MustCompile(`^\s*\[`)
+	harnessesKey      = regexp.MustCompile(`^\s*harnesses\s*=`)
+	defaultHarnessKey = regexp.MustCompile(`^\s*default_harness\s*=`)
+	tableHeader       = regexp.MustCompile(`^\s*\[`)
+	// valueEnd matches a key's line up to the end of a list or a one-line string, which is where a comment may follow.
+	valueEnd = regexp.MustCompile(`^[^=]*=\s*(\[[^\]]*\]|"(\\.|[^"\\])*"|'[^']*')`)
 )
 
-// AddHarness adds id to the harnesses key of the settings file, and changes no other line.
-// The file must be there and readable. A link is followed, so the file it points to is the one that changes.
-func (f Files) AddHarness(ctx context.Context, id string) error {
+// keyLine is the new line of one key above the first table of the settings file.
+type keyLine struct {
+	key  *regexp.Regexp
+	line string
+}
+
+// AddHarness adds id to the harnesses key of the settings file, names it in the default_harness key when asDefault is set,
+// and changes no other line. Both lines go in one write. The file must be there and readable.
+// A link is followed, so the file it points to is the one that changes.
+func (f Files) AddHarness(ctx context.Context, id string, asDefault bool) error {
 	if !ng.IsHarnessID(id) {
-		return fmt.Errorf("add harness: %q is not a harness name", id)
+		return fmt.Errorf("add the harness: %q is not a harness name", id)
 	}
-	return f.editHarnesses(ctx, "add", func(ids []string) []string {
-		if slices.Contains(ids, id) {
-			return ids
+	return f.editLines(ctx, "add the harness", func(s *settings) []keyLine {
+		var lines []keyLine
+		if !slices.Contains(s.Harnesses, id) {
+			s.Harnesses = append(slices.Clone(s.Harnesses), id)
+			lines = append(lines, keyLine{harnessesKey, harnessesLine(s.Harnesses)})
 		}
-		return append(ids, id)
+		if asDefault && s.DefaultHarness != id {
+			s.DefaultHarness = id
+			lines = append(lines, defaultHarnessLine(id))
+		}
+		return lines
 	})
 }
 
 // RemoveHarness takes every copy of id out of the harnesses key of the settings file, and changes no other line.
 // Any ID the file holds can be removed, also one ng does not support. An ID the file does not hold changes nothing.
 func (f Files) RemoveHarness(ctx context.Context, id string) error {
-	return f.editHarnesses(ctx, "remove", func(ids []string) []string {
-		return slices.DeleteFunc(ids, func(listed string) bool { return listed == id })
+	return f.editLines(ctx, "remove the harness", func(s *settings) []keyLine {
+		if !slices.Contains(s.Harnesses, id) {
+			return nil
+		}
+		s.Harnesses = slices.DeleteFunc(slices.Clone(s.Harnesses), func(listed string) bool { return listed == id })
+		return []keyLine{{harnessesKey, harnessesLine(s.Harnesses)}}
 	})
 }
 
-// editHarnesses sets the harnesses key to what edit makes of it, and writes nothing when that leaves it as it was.
-func (f Files) editHarnesses(ctx context.Context, verb string, edit func(ids []string) []string) error {
+// SetDefaultHarness sets the default_harness key of the settings file to id, and changes no other line.
+// An empty id leaves the file with no default.
+func (f Files) SetDefaultHarness(ctx context.Context, id string) error {
+	if id != "" && !ng.IsHarnessID(id) {
+		return fmt.Errorf("set the default harness: %q is not a harness name", id)
+	}
+	return f.editLines(ctx, "set the default harness", func(s *settings) []keyLine {
+		if s.DefaultHarness == id {
+			return nil
+		}
+		s.DefaultHarness = id
+		return []keyLine{defaultHarnessLine(id)}
+	})
+}
+
+// editLines changes keys above the first table of the settings file by replacing each one's line, or adding it, in one write.
+// Change makes the edit in the settings it is given and returns each changed key's new line, or none when it leaves them as they were, and then nothing is written.
+func (f Files) editLines(ctx context.Context, doing string, change func(s *settings) []keyLine) error {
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("%s harness: %w", verb, err)
+		return fmt.Errorf("%s: %w", doing, err)
 	}
 	if f.dir == "" {
 		return errNoHome
@@ -52,33 +88,43 @@ func (f Files) editHarnesses(ctx context.Context, verb string, edit func(ids []s
 	path := filepath.Join(f.dir, settingsName)
 	target, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return fmt.Errorf("%s harness: %w", verb, err)
+		return fmt.Errorf("%s: %w", doing, err)
 	}
 	info, err := os.Stat(target)
 	if err != nil {
-		return fmt.Errorf("%s harness: %w", verb, err)
+		return fmt.Errorf("%s: %w", doing, err)
 	}
 	data, err := os.ReadFile(target)
 	if err != nil {
-		return fmt.Errorf("%s harness: %w", verb, err)
+		return fmt.Errorf("%s: %w", doing, err)
 	}
-	before, err := parse(path, data)
+	want, err := f.parse(path, data)
 	if err != nil {
 		return err
 	}
-	ids := edit(slices.Clone(before.Harnesses))
-	if slices.Equal(ids, before.Harnesses) {
+	lines := change(&want)
+	if len(lines) == 0 {
 		return nil
 	}
-	line := harnessesLine(ids)
-	changed := withHarnesses(string(data), line)
-	// Reading the change back is what proves only the one line changed, whatever else the user wrote.
-	after, err := parse(path, []byte(changed))
-	before.Harnesses = ids
-	if err != nil || !reflect.DeepEqual(before, after) {
-		return fmt.Errorf("%s: ng could not %s the harness by changing one line; set this line above the first table: %s", path, verb, strings.TrimSpace(line))
+	changed := string(data)
+	wanted := make([]string, 0, len(lines))
+	for _, edit := range lines {
+		changed = withLine(changed, edit.key, edit.line)
+		wanted = append(wanted, strings.TrimSpace(edit.line))
 	}
-	return replaceFile(target, []byte(changed), info.Mode().Perm())
+	// Reading the change back is what proves only those lines changed, whatever else the user wrote.
+	after, err := f.parse(path, []byte(changed))
+	if err != nil || !reflect.DeepEqual(want, after) {
+		return fmt.Errorf("%s: ng could not %s by changing one line; set this line above the first table: %s", path, doing, strings.Join(wanted, " and "))
+	}
+	if err := replaceFile(target, []byte(changed), info.Mode().Perm()); err != nil {
+		return fmt.Errorf("%s: %w", doing, err)
+	}
+	return nil
+}
+
+func defaultHarnessLine(id string) keyLine {
+	return keyLine{defaultHarnessKey, "default_harness = " + strconv.Quote(id) + "\n"}
 }
 
 func harnessesLine(ids []string) string {
@@ -89,8 +135,9 @@ func harnessesLine(ids []string) string {
 	return "harnesses = [" + strings.Join(quoted, ", ") + "]\n"
 }
 
-// A file with no harnesses line gets one above the comments that introduce its first table, where a reader finds it.
-func withHarnesses(data, line string) string {
+// withLine puts line in the place of the line key matches.
+// A file with no such line gets it above the comments that introduce its first table, where a reader finds it.
+func withLine(data string, key *regexp.Regexp, line string) string {
 	lines := strings.SplitAfter(data, "\n")
 	at := len(lines)
 	for i, l := range lines {
@@ -98,7 +145,7 @@ func withHarnesses(data, line string) string {
 			at = i
 			break
 		}
-		if harnessesKey.MatchString(l) {
+		if key.MatchString(l) {
 			lines[i] = withComment(line, l)
 			return strings.Join(lines, "")
 		}
@@ -115,13 +162,13 @@ func withHarnesses(data, line string) string {
 	return strings.Join(lines[:at], "") + line + "\n" + strings.Join(lines[at:], "")
 }
 
-// withComment keeps the comment the user wrote after the list on the line it replaces.
+// withComment keeps the comment the user wrote after the value on the line it replaces.
 func withComment(line, replaced string) string {
-	end := strings.Index(replaced, "]")
-	if end < 0 {
+	end := valueEnd.FindStringIndex(replaced)
+	if end == nil {
 		return line
 	}
-	rest := strings.TrimRight(replaced[end+1:], "\n")
+	rest := strings.TrimRight(replaced[end[1]:], "\n")
 	if !strings.HasPrefix(strings.TrimSpace(rest), "#") {
 		return line
 	}
@@ -132,11 +179,11 @@ func withComment(line, replaced string) string {
 func replaceFile(path string, data []byte, mode os.FileMode) error {
 	temporary, err := writeTemporary(path, data, mode)
 	if err != nil {
-		return fmt.Errorf("write config: %w", err)
+		return err
 	}
 	if err := os.Rename(temporary, path); err != nil {
 		_ = os.Remove(temporary) //nolint:errcheck // the rename's own failure is the one worth reporting
-		return fmt.Errorf("write config: %w", err)
+		return err               //nolint:wrapcheck // the caller says what was being written
 	}
 	return nil
 }

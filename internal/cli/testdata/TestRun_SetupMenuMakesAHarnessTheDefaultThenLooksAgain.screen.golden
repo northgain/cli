@@ -1,0 +1,78 @@
+  ✓ Docker
+  ✓ tmux
+  ✓ GitHub
+  ✓ Config
+  Agents
+    ✓ worker/agent.toml
+    ✓ worker/prompt.md
+  Harnesses
+    ✓ Harness fake    logged in to acme
+    ✗ Harness other   missing
+    ✓ Default         fake
+
+Harness other is not logged in
+  the Keychain holds no Harness other login
+  Fix: ng harness login other
+
+Ready.
+
+What next?
+  1. Harnesses
+  2. Exit
+  > 1
+
+Harnesses
+  ✓ Harness fake *   acme   logged in
+  ✗ Harness other    acme   not logged in
+
+  1. Harness fake
+  2. Harness other
+  3. Back
+  > 2
+
+Harness other
+  1. Log in
+  2. Make default
+  3. Remove
+  4. Back
+  > 2
+
+✓ Harness other is now the default harness.
+
+Harness other
+  1. Log in
+  2. Remove
+  3. Back
+  > 3
+
+Harnesses
+  ✓ Harness fake      acme   logged in
+  ✗ Harness other *   acme   not logged in
+
+  1. Harness fake
+  2. Harness other
+  3. Back
+  > 3
+
+What next?
+  1. Harnesses
+  2. Exit
+  > 2
+
+  ✓ Docker
+  ✓ tmux
+  ✓ GitHub
+  ✓ Config
+  Agents
+    ✓ worker/agent.toml
+    ✓ worker/prompt.md
+  Harnesses
+    ✓ Harness fake    logged in to acme
+    ✗ Harness other   missing
+    ✓ Default         other
+
+Harness other is not logged in
+  the Keychain holds no Harness other login
+  Fix: ng harness login other
+
+Ready.

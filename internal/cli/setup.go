@@ -23,7 +23,8 @@ func newSetupCommand(ready setup.Setup, scr screen) *cobra.Command {
 		Use:   "setup",
 		Short: "Ready this Mac for ng",
 		Long: "Ready this Mac for ng.\n\n" +
-			"Setup looks for the programs ng needs, writes ng's default config file, and prints a checklist.\n" +
+			"Setup looks for the programs ng needs, writes ng's default config file and the files of its agent kinds, and prints a checklist.\n" +
+			"A kind file an older ng wrote is replaced with the newer one, unless it was edited.\n" +
 			"It never installs anything: for each open item it prints the command that fixes it, when it knows one.\n" +
 			"Harnesses are optional, so it only reports them. On a terminal it then offers a menu to manage them, and looks again when you pick Exit.",
 		Args: noArgs,
@@ -89,11 +90,11 @@ func runSetupMenu(ctx context.Context, s setup.Setup, menu setupMenu, first setu
 	return again, nil
 }
 
-// sameChecks leaves out Wrote, which says what the first run did and which a second look never repeats.
+// sameChecks leaves out Wrote and Updated, which say what the first run did and which a second look never repeats.
 func sameChecks(a, b []ng.Check) bool {
 	return slices.EqualFunc(a, b, func(x, y ng.Check) bool {
 		return x.Name == y.Name && x.Group == y.Group && x.State == y.State && slices.Equal(x.LoggedIn, y.LoggedIn) &&
-			x.Diagnostic == y.Diagnostic
+			x.Default == y.Default && x.Diagnostic == y.Diagnostic
 	})
 }
 
@@ -132,8 +133,12 @@ func writeChecklist(text *strings.Builder, checks []ng.Check, color bool) {
 			fmt.Fprintf(text, "%s%s %-*s   %s\n", indent, paint("✗", red, color), width, check.Name, check.State)
 		case check.Wrote != "":
 			fmt.Fprintf(text, "%s%s %-*s   wrote %s\n", indent, paint("✓", green, color), width, check.Name, check.Wrote)
+		case check.Updated != "":
+			fmt.Fprintf(text, "%s%s %-*s   updated %s\n", indent, paint("✓", green, color), width, check.Name, check.Updated)
 		case len(check.LoggedIn) > 0:
 			fmt.Fprintf(text, "%s%s %-*s   logged in to %s\n", indent, paint("✓", green, color), width, check.Name, strings.Join(check.LoggedIn, ", "))
+		case check.Default != "":
+			fmt.Fprintf(text, "%s%s %-*s   %s\n", indent, paint("✓", green, color), width, check.Name, unsupportedID(check.Default))
 		default:
 			text.WriteString(indent + paint("✓", green, color) + " " + check.Name + "\n")
 		}
@@ -152,6 +157,8 @@ type checkJSON struct {
 	State      ng.CheckState  `json:"state"`
 	LoggedIn   []string       `json:"logged_in,omitempty"`
 	Wrote      string         `json:"wrote,omitempty"`
+	Updated    string         `json:"updated,omitempty"`
+	Default    string         `json:"default,omitempty"`
 	Diagnostic *ng.Diagnostic `json:"diagnostic,omitempty"`
 }
 
@@ -162,7 +169,10 @@ func writeSetupJSON(out io.Writer, result setup.Result) error {
 		Checks:  make([]checkJSON, 0, len(result.Checks)),
 	}
 	for _, check := range result.Checks {
-		item := checkJSON{Name: check.Name, Group: check.Group, State: check.State, LoggedIn: check.LoggedIn, Wrote: check.Wrote}
+		item := checkJSON{
+			Name: check.Name, Group: check.Group, State: check.State,
+			LoggedIn: check.LoggedIn, Wrote: check.Wrote, Updated: check.Updated, Default: check.Default,
+		}
 		if check.State != ng.CheckOK {
 			item.Diagnostic = &check.Diagnostic
 		}

@@ -2,9 +2,11 @@ package config
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,7 +17,7 @@ func TestFind(t *testing.T) {
 	t.Run("no file is reported as not there, with its path", func(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "ng")
 
-		got, err := New(dir).Find(t.Context())
+		got, err := New(dir, nil).Find(t.Context())
 
 		if err != nil {
 			t.Fatalf("Find: %v", err)
@@ -29,7 +31,7 @@ func TestFind(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, filepath.Join(dir, "config.toml"), "# mine\n")
 
-		got, err := New(dir).Find(t.Context())
+		got, err := New(dir, nil).Find(t.Context())
 
 		if err != nil {
 			t.Fatalf("Find: %v", err)
@@ -48,7 +50,7 @@ func TestFind(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		got, err := New(dir).Find(t.Context())
+		got, err := New(dir, nil).Find(t.Context())
 
 		if err != nil {
 			t.Fatalf("Find: %v", err)
@@ -64,7 +66,7 @@ func TestFind(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		got, err := New(dir).Find(t.Context())
+		got, err := New(dir, nil).Find(t.Context())
 
 		if err == nil {
 			t.Error("Find returned no error")
@@ -80,7 +82,7 @@ func TestFind(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		_, err := New(dir).Find(t.Context())
+		_, err := New(dir, nil).Find(t.Context())
 
 		if err == nil {
 			t.Error("Find returned no error")
@@ -107,6 +109,19 @@ func TestFind_ReadsTheFileStrictly(t *testing.T) {
 		{name: "a key of a table ng knows is accepted", content: "[brain]\nfetch_minutes = 10\n"},
 		{name: "a key ng does not know inside a table it knows is refused", content: "[brain]\nfetch = 10\n", wantErr: "ng does not know the key brain.fetch"},
 		{name: "a value that breaks a rule is refused with its key", content: "[brain]\nfade_min_days = 900\n", wantErr: "fade_min_days (900) must not be greater than fade_max_days (730)"},
+		{name: "a default harness is accepted", content: "default_harness = \"one\"\n"},
+		{name: "a default model of a harness ng has is accepted", content: "[harness.one]\ndefault_model = \"vendor/big-1.5[1m]\"\n"},
+		{name: "an empty default model is accepted", content: "[harness.one]\ndefault_model = \"\"\n"},
+		{
+			name:    "settings for a harness ng does not have are refused with their line",
+			content: "# mine\n[harness.one]\n[harness.nope]\ndefault_model = \"big\"\n",
+			wantErr: `line 3: [harness] holds settings for "nope", and ng has no harness by that name`,
+		},
+		{name: "a key ng does not know in a harness's table is refused by its full name", content: "[harness.one]\nmodel = \"big\"\n", wantErr: "ng does not know the key harness.one.model"},
+		{name: "a default model that could pass for a flag is refused", content: "[harness.one]\ndefault_model = \"--big\"\n", wantErr: "[harness.one] default_model must be a model's name"},
+		{name: "the limits of an agent are accepted", content: "[agents]\nmemory = \"512m\"\npids = 1\n"},
+		{name: "a memory limit that is not a size is refused", content: "[agents]\nmemory = \"lots\"\n", wantErr: `[agents] memory must be a whole number followed by m or g, such as 4g, not "lots"`},
+		{name: "a limit of no processes is refused", content: "[agents]\npids = 0\n", wantErr: "[agents] pids must be 1 or more, not 0"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -114,7 +129,7 @@ func TestFind_ReadsTheFileStrictly(t *testing.T) {
 			path := filepath.Join(dir, "config.toml")
 			writeFile(t, path, tt.content)
 
-			got, err := New(dir).Find(t.Context())
+			got, err := New(dir, append(shippedHarnesses(t), "one")).Find(t.Context())
 
 			if got.Path != path || !got.Exists {
 				t.Errorf("found %+v, want the path %s and there", got, path)
@@ -134,8 +149,70 @@ func TestFind_ReadsTheFileStrictly(t *testing.T) {
 	}
 }
 
+func TestFind_ReportsTheDefaultHarness(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "config.toml"), "harnesses = [\"one\", \"two\"]\ndefault_harness = \"two\"\n")
+
+	got, err := New(dir, nil).Find(t.Context())
+
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	if got.DefaultHarness != "two" {
+		t.Errorf("default harness = %q, want two", got.DefaultHarness)
+	}
+}
+
+func TestParse_AHarnessTableThatLeavesAKeyOutKeepsItsDefault(t *testing.T) {
+	want, err := shipped()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := shippedHarnesses(t)
+	var content strings.Builder
+	for _, id := range ids {
+		content.WriteString("[harness." + id + "]\n")
+	}
+
+	got, err := New(t.TempDir(), ids).parse("config.toml", []byte(content.String()))
+
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if !reflect.DeepEqual(got.Harness, want.Harness) {
+		t.Errorf("harness settings = %+v, want the defaults %+v", got.Harness, want.Harness)
+	}
+}
+
+func TestShipped_SetsEveryNewKeyToItsDefault(t *testing.T) {
+	got, err := shipped()
+
+	if err != nil {
+		t.Fatalf("shipped: %v", err)
+	}
+	if got.DefaultHarness != "" {
+		t.Errorf("default harness = %q, want none, since no harness is added yet", got.DefaultHarness)
+	}
+	if want := (agentSettings{Memory: "4g", PIDs: 1024}); got.Agents != want {
+		t.Errorf("agents = %+v, want %+v", got.Agents, want)
+	}
+	if len(got.Harness) == 0 {
+		t.Error("the file ng ships holds no harness table")
+	}
+}
+
+// shippedHarnesses is the ID of each harness the file ng ships holds a table for.
+func shippedHarnesses(t *testing.T) []string {
+	t.Helper()
+	typed, err := shipped()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.Sorted(maps.Keys(typed.Harness))
+}
+
 func TestFiles_WithNoHomeDirectoryFailInsteadOfWritingSomewhereElse(t *testing.T) {
-	files := New("")
+	files := New("", nil)
 
 	if _, err := files.Find(t.Context()); err == nil {
 		t.Error("Find returned no error")
@@ -143,12 +220,18 @@ func TestFiles_WithNoHomeDirectoryFailInsteadOfWritingSomewhereElse(t *testing.T
 	if _, err := files.WriteDefault(t.Context()); err == nil {
 		t.Error("WriteDefault returned no error")
 	}
+	if _, err := files.KindFiles(t.Context()); err == nil {
+		t.Error("KindFiles returned no error")
+	}
+	if _, err := files.WriteKindFile(t.Context(), "worker/prompt.md"); err == nil {
+		t.Error("WriteKindFile returned no error")
+	}
 }
 
 func TestWriteDefault_WritesAPrivateFileInAPrivateDirectory(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "ng")
 
-	written, err := New(dir).WriteDefault(t.Context())
+	written, err := New(dir, nil).WriteDefault(t.Context())
 
 	if err != nil {
 		t.Fatalf("WriteDefault: %v", err)
@@ -180,7 +263,7 @@ func TestWriteDefault_NeverOverwritesAFileThatIsThere(t *testing.T) {
 	path := filepath.Join(dir, "config.toml")
 	writeFile(t, path, "mine")
 
-	written, err := New(dir).WriteDefault(t.Context())
+	written, err := New(dir, nil).WriteDefault(t.Context())
 
 	if err != nil {
 		t.Fatalf("WriteDefault: %v", err)

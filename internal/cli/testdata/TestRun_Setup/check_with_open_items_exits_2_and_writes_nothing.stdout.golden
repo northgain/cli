@@ -2,6 +2,9 @@
   ✗ tmux        missing
   ✓ GitHub
   ✗ Config      missing
+  Agents
+    ✗ worker/agent.toml   missing
+    ✗ worker/prompt.md    missing
   ✗ Harnesses   missing
 
 Docker is not running
@@ -14,6 +17,14 @@ tmux is not installed
 
 ng has no config file
   /home/dev/.config/ng/config.toml: not found
+  Fix: ng setup
+
+ng has no worker/agent.toml
+  /home/dev/.config/ng/agents/worker/agent.toml: not found
+  Fix: ng setup
+
+ng has no worker/prompt.md
+  /home/dev/.config/ng/agents/worker/prompt.md: not found
   Fix: ng setup
 
 no harness is added, so no agent can start yet

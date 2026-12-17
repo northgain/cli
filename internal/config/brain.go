@@ -41,7 +41,7 @@ func (f Files) Brain(ctx context.Context, home string) (Brain, error) {
 	}
 	dir, err := resolveDir(typed.Brain.Dir, home)
 	if err != nil {
-		return Brain{}, brainError(source, err)
+		return Brain{}, tableError(source, "brain", err)
 	}
 	return Brain{
 		Repo:         typed.Brain.Repo,
@@ -60,16 +60,12 @@ func (f Files) settings() (source string, typed settings, err error) {
 		case err != nil:
 			return "", settings{}, err
 		case exists:
-			typed, err := read(path)
+			typed, err := f.read(path)
 			return path, typed, err
 		}
 	}
 	typed, err = shipped()
 	return shippedName, typed, err
-}
-
-func brainError(source string, err error) error {
-	return fmt.Errorf("%s: [brain] %w", source, err)
 }
 
 // check never repeats a value it refuses: a mistyped address is where a pasted token ends up.

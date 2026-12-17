@@ -3,6 +3,7 @@
     {
       "harness": "fake",
       "supported": true,
+      "default": false,
       "logins": [
         {
           "provider": "acme",

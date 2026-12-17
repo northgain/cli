@@ -28,7 +28,9 @@ func TestRun_Setup(t *testing.T) {
 		tmux         setuptest.Prober
 		configExists bool
 		// unadded leaves the config file adding no harness.
-		unadded     bool
+		unadded bool
+		// prompt is the state of the worker's prompt. Empty means both kind files are there just when the config file is.
+		prompt      ng.KindFileState
 		color       bool
 		wantCode    int
 		wantWritten bool
@@ -42,18 +44,29 @@ func TestRun_Setup(t *testing.T) {
 		{name: "setup as JSON says what it applied", args: []string{"setup", "--json"}, docker: working, tmux: working, wantCode: exitOK, wantWritten: true},
 		{name: "an item ng could not check has no fix line", args: []string{"setup", "--check"}, docker: silent, tmux: working, configExists: true, wantCode: exitCheckFoundWork, wantWritten: true},
 		{name: "marks are green and red when color is on", args: []string{"setup", "--check"}, docker: stopped, tmux: working, configExists: true, color: true, wantCode: exitCheckFoundWork, wantWritten: true},
+		{name: "setup replaces a kind file an older ng wrote", args: []string{"setup"}, docker: working, tmux: working, configExists: true, prompt: ng.KindFileOutdated, wantCode: exitOK, wantWritten: true},
+		{name: "setup as JSON says which kind file it updated", args: []string{"setup", "--json"}, docker: working, tmux: working, configExists: true, prompt: ng.KindFileOutdated, wantCode: exitOK, wantWritten: true},
+		{name: "check reports an outdated kind file and exits 2", args: []string{"setup", "--check"}, docker: working, tmux: working, configExists: true, prompt: ng.KindFileOutdated, wantCode: exitCheckFoundWork, wantWritten: true},
+		{name: "setup leaves an edited kind file alone", args: []string{"setup"}, docker: working, tmux: working, configExists: true, prompt: ng.KindFileEdited, wantCode: exitOK, wantWritten: true},
 		{name: "setup takes no argument", args: []string{"setup", "docker"}, docker: working, tmux: working, wantCode: exitError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			config := &setuptest.Config{Exists: tt.configExists, Harnesses: []string{"fake"}}
+			config := &setuptest.Config{Exists: tt.configExists, Harnesses: []string{"fake"}, DefaultHarness: "fake"}
 			if tt.unadded {
-				config.Harnesses = nil
+				config.Harnesses, config.DefaultHarness = nil, ""
+			}
+			kinds := workerFiles(ng.KindFileMissing, ng.KindFileMissing)
+			switch {
+			case tt.prompt != "":
+				kinds = workerFiles(ng.KindFileCurrent, tt.prompt)
+			case tt.configExists:
+				kinds = workerFiles(ng.KindFileCurrent, ng.KindFileCurrent)
 			}
 			app := App{Stdout: &stdout, Stderr: &stderr, Version: "1.2.3", Color: tt.color, Setup: setup.Setup{
-				Docker: tt.docker, Tmux: tt.tmux, GitHub: working, Config: config,
-				Keychain: loggedIn(), Harnesses: []ng.Harness{setuptest.Harness{}},
+				Docker: tt.docker, Tmux: tt.tmux, GitHub: working, Kinds: kinds,
+				Machine: setup.Machine{Config: config, Keychain: loggedIn(), Harnesses: []ng.Harness{setuptest.Harness{}}},
 			}}
 
 			code := app.Run(t.Context(), tt.args)
@@ -68,6 +81,14 @@ func TestRun_Setup(t *testing.T) {
 			golden(t, "stderr", stderr.Bytes())
 		})
 	}
+}
+
+// workerFiles is the worker's two kind files, each in the state given.
+func workerFiles(agent, prompt ng.KindFileState) *setuptest.Kinds {
+	return &setuptest.Kinds{Files: []ng.KindFile{
+		{Name: "worker/agent.toml", Path: "/home/dev/.config/ng/agents/worker/agent.toml", State: agent},
+		{Name: "worker/prompt.md", Path: "/home/dev/.config/ng/agents/worker/prompt.md", State: prompt},
+	}}
 }
 
 // startSetup runs ng setup on a terminal, with no harness added and nothing in the Keychain.
@@ -92,7 +113,7 @@ func startNg(t *testing.T, m setup.Machine, args ...string) (prompt, <-chan int)
 	working := setuptest.Prober{Found: ng.Probe{State: ng.ProbeWorking, Saw: "1.2.3"}}
 	app := App{
 		Stdout: terminal, Stderr: terminal, Terminal: terminal,
-		Setup: setup.Setup{Machine: m, Docker: working, Tmux: working, GitHub: working},
+		Setup: setup.Setup{Machine: m, Kinds: workerFiles(ng.KindFileCurrent, ng.KindFileCurrent), Docker: working, Tmux: working, GitHub: working},
 	}
 	code := make(chan int, 1)
 	go func() { code <- app.Run(t.Context(), args) }()
@@ -110,7 +131,7 @@ func runNg(t *testing.T, m setup.Machine, args ...string) (stdout, stderr *bytes
 // twoLogins is the fake harness added, with providers acme and zeta both logged in with tok-old.
 func twoLogins() (setup.Machine, *setuptest.Keychain, *setuptest.Config) {
 	keychain := &setuptest.Keychain{Stored: map[string]string{"fake.acme": "tok-old", "fake.zeta": "tok-old"}}
-	config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}
+	config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}
 	return setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{setuptest.Harness{ProviderIDs: []string{"acme", "zeta"}}}}, keychain, config
 }
 

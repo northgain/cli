@@ -31,6 +31,8 @@ type ConfigFile struct {
 	Exists bool
 	// Harnesses is the ID of each harness the file adds, in its order.
 	Harnesses []string
+	// DefaultHarness is the ID of the harness an agent starts with when none is named, and is empty when the file names none.
+	DefaultHarness string
 	// Problem says why the file can be neither read nor written, and is empty when it can.
 	Problem string
 }
@@ -62,6 +64,8 @@ type HarnessFound struct {
 	Name string
 	// Logins holds one entry for each provider the harness has.
 	Logins []LoginFound
+	// Default means the config file names this harness as the default.
+	Default bool
 }
 
 // Supported reports whether ng has a harness by this ID.
@@ -81,6 +85,10 @@ type SetupSnapshot struct {
 	Offered []string
 	// Harnesses holds one entry for each harness the config file adds, and one for a harness whose login failed as it was added.
 	Harnesses []HarnessFound
+	// KindFiles holds one entry for each file of each agent kind ng ships.
+	KindFiles []KindFile
+	// KindsProblem says why ng could not look for the kind files, and is empty when it could.
+	KindsProblem string
 }
 
 // CheckState is where one item of the setup checklist stands.
@@ -91,10 +99,17 @@ const (
 	CheckOK      CheckState = "ok"
 	CheckMissing CheckState = "missing"
 	CheckBroken  CheckState = "broken"
+	// CheckOutdated means the thing is there and works, and setup has a newer one to put in its place.
+	CheckOutdated CheckState = "outdated"
 )
 
 // harnessesGroup heads the checks of the added harnesses, and names the one check that stands for them all when there are none to list.
 const harnessesGroup = "Harnesses"
+
+// defaultHarness names the check of which added harness is the default.
+const defaultHarness = "Default"
+
+const makeDefault = "ng harness default <harness>"
 
 // Check is one line of the setup checklist. Diagnostic is set when State is not CheckOK.
 type Check struct {
@@ -104,16 +119,26 @@ type Check struct {
 	State CheckState
 	// LoggedIn is each provider a harness check has a stored login to.
 	LoggedIn []string
-	// Wrote is the file this run wrote to make the check ok.
-	Wrote      string
+	// Wrote is the file this run wrote to make the check ok, and Updated the one it replaced with ng's newer text.
+	Wrote   string
+	Updated string
+	// Default is the ID of the default harness, on the check of which harness that is.
+	Default    string
 	Diagnostic Diagnostic
 }
 
 // SetupAction is one change setup makes to this Mac.
 type SetupAction string
 
-// WriteDefaultConfig writes the settings file ng ships, the one change setup makes by itself.
-const WriteDefaultConfig SetupAction = "write-default-config"
+// The changes setup makes by itself. A kind file's action is planned once for each file it is for.
+const (
+	// WriteDefaultConfig writes the settings file ng ships.
+	WriteDefaultConfig SetupAction = "write-default-config"
+	// WriteKindFile writes a kind's file that is missing.
+	WriteKindFile SetupAction = "write-kind-file"
+	// UpdateKindFile replaces a kind's file an older ng wrote, and the user never edited, with the one ng ships now.
+	UpdateKindFile SetupAction = "update-kind-file"
+)
 
 // SetupPlan is the checklist, and what setup can do about it by itself.
 type SetupPlan struct {
@@ -154,9 +179,15 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 		}),
 		checkConfig(found.Config, found.WroteConfig),
 	}}
+	plan.Checks = append(plan.Checks, checkKindFiles(found)...)
 	plan.Checks = append(plan.Checks, checkHarnesses(found)...)
 	if !found.Config.Exists && found.Config.Problem == "" {
 		plan.Actions = append(plan.Actions, WriteDefaultConfig)
+	}
+	for _, file := range found.KindFiles {
+		if action, needed := file.Action(); needed {
+			plan.Actions = append(plan.Actions, action)
+		}
 	}
 	return plan
 }
@@ -189,14 +220,15 @@ type HarnessAction string
 
 // The actions setup can offer on a harness, in the order it offers them.
 const (
-	AddHarness    HarnessAction = "add"
-	LoginHarness  HarnessAction = "login"
-	LogoutHarness HarnessAction = "logout"
-	RemoveHarness HarnessAction = "remove"
+	AddHarness         HarnessAction = "add"
+	LoginHarness       HarnessAction = "login"
+	LogoutHarness      HarnessAction = "logout"
+	MakeDefaultHarness HarnessAction = "make-default"
+	RemoveHarness      HarnessAction = "remove"
 )
 
 // HarnessActions is what setup offers on found as it stands: Add for a harness not added, nothing for one ng does not support.
-// An added harness offers Log in when it has a provider, Log out when a login may be stored, and always Remove.
+// An added harness offers Log in when it has a provider, Log out when a login may be stored, Make default unless it is the default, and always Remove.
 func HarnessActions(found HarnessFound, added bool) []HarnessAction {
 	switch {
 	case !found.Supported():
@@ -210,6 +242,9 @@ func HarnessActions(found HarnessFound, added bool) []HarnessAction {
 	}
 	if len(LogoutProviders(found)) > 0 {
 		actions = append(actions, LogoutHarness)
+	}
+	if !found.Default {
+		actions = append(actions, MakeDefaultHarness)
 	}
 	return append(actions, RemoveHarness)
 }
@@ -331,13 +366,44 @@ func checkHarnesses(found SetupSnapshot) []Check {
 			Fix:      addHarness + "<harness>",
 		}}}
 	}
-	checks := make([]Check, 0, len(found.Harnesses))
+	checks := make([]Check, 0, len(found.Harnesses)+1)
 	for _, harness := range found.Harnesses {
 		check := checkHarness(found.Config.Path, found.Offered, harness)
 		check.Group = harnessesGroup
 		checks = append(checks, check)
 	}
-	return checks
+	return append(checks, checkDefaultHarness(found.Config, found.Harnesses))
+}
+
+// A default is optional, since an agent can be started with a harness named, so no default, or one no agent can start with, is a warning.
+func checkDefaultHarness(config ConfigFile, added []HarnessFound) Check {
+	check := Check{Name: defaultHarness, Group: harnessesGroup}
+	for _, harness := range added {
+		if harness.Default && harness.Supported() {
+			check.State, check.Default = CheckOK, harness.ID
+			return check
+		}
+	}
+	if config.DefaultHarness == "" {
+		check.State = CheckMissing
+		check.Diagnostic = Diagnostic{
+			Severity: SeverityWarning,
+			Reason:   ReasonNotFound,
+			Summary:  "no harness is the default",
+			Detail:   config.Path + ": default_harness is empty",
+			Fix:      makeDefault,
+		}
+		return check
+	}
+	check.State = CheckBroken
+	check.Diagnostic = Diagnostic{
+		Severity: SeverityWarning,
+		Reason:   ReasonUnusable,
+		Summary:  "the default harness is not an added harness ng supports",
+		Detail:   fmt.Sprintf("%s: default_harness is %q", config.Path, config.DefaultHarness),
+		Fix:      makeDefault,
+	}
+	return check
 }
 
 func checkHarness(path string, offered []string, found HarnessFound) Check {

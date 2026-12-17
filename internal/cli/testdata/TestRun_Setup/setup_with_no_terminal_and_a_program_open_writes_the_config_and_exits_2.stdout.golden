@@ -2,8 +2,12 @@
   ✗ tmux     missing
   ✓ GitHub
   ✓ Config   wrote /home/dev/.config/ng/config.toml
+  Agents
+    ✓ worker/agent.toml   wrote /home/dev/.config/ng/agents/worker/agent.toml
+    ✓ worker/prompt.md    wrote /home/dev/.config/ng/agents/worker/prompt.md
   Harnesses
     ✓ Harness fake   logged in to acme
+    ✓ Default        fake
 
 Docker is not running
   docker version: Cannot connect to the Docker daemon

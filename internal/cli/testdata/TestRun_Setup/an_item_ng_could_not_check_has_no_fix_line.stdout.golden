@@ -2,8 +2,12 @@
   ✓ tmux
   ✓ GitHub
   ✓ Config
+  Agents
+    ✓ worker/agent.toml
+    ✓ worker/prompt.md
   Harnesses
     ✓ Harness fake   logged in to acme
+    ✓ Default        fake
 
 ng could not check docker
   docker version: no answer after 10s

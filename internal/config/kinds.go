@@ -1,0 +1,201 @@
+package config
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+
+	"github.com/northgain/cli/internal/ng"
+)
+
+const (
+	// kindsDir holds one directory for each agent kind, in ng and under the config directory alike.
+	kindsDir = "agents"
+	// shippedHashesName lists the hash of every text ng ever shipped for each kind file, the current one included.
+	// A file on this Mac that matches one was never edited, so ng may replace it with the current text.
+	shippedHashesName = "shipped.sha256"
+	kindSettingsName  = "agent.toml"
+)
+
+//go:embed agents
+var shippedKinds embed.FS
+
+type kindSettings struct {
+	Description string `toml:"description"`
+}
+
+// KindFiles reports, for each file of each agent kind ng ships, where it is on this Mac and how it compares to ng's own.
+// A file ng cannot use is reported with its problem, and is not an error.
+func (f Files) KindFiles(ctx context.Context) ([]ng.KindFile, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("find kind files: %w", err)
+	}
+	if f.dir == "" {
+		return nil, errNoHome
+	}
+	names, err := f.kindFileNames()
+	if err != nil {
+		return nil, err
+	}
+	shipped, err := f.shippedHashes()
+	if err != nil {
+		return nil, err
+	}
+	found := make([]ng.KindFile, 0, len(names))
+	for _, name := range names {
+		current, err := fs.ReadFile(f.kinds, path.Join(kindsDir, name))
+		if err != nil {
+			return nil, fmt.Errorf("find kind files: %w", err)
+		}
+		file, err := f.kindFile(name, current, shipped[name])
+		if err != nil {
+			file.Problem = err.Error()
+		}
+		found = append(found, file)
+	}
+	return found, nil
+}
+
+// WriteKindFile brings one kind file to the text ng ships: it writes a missing one, and replaces one an older ng wrote.
+// It reports false, and changes nothing, when the file is current or the user edited it.
+func (f Files) WriteKindFile(ctx context.Context, name string) (written bool, err error) {
+	if err := ctx.Err(); err != nil {
+		return false, fmt.Errorf("write %s: %w", name, err)
+	}
+	if f.dir == "" {
+		return false, errNoHome
+	}
+	current, err := fs.ReadFile(f.kinds, path.Join(kindsDir, name))
+	if err != nil {
+		return false, fmt.Errorf("write %s: ng ships no such kind file: %w", name, err)
+	}
+	shipped, err := f.shippedHashes()
+	if err != nil {
+		return false, err
+	}
+	file, err := f.kindFile(name, current, shipped[name])
+	switch {
+	case err != nil:
+		return false, err
+	case file.State == ng.KindFileMissing:
+		if written, err = writeNew(file.Path, current); err != nil {
+			return false, fmt.Errorf("write %s: %w", name, err)
+		}
+		return written, nil
+	case file.State != ng.KindFileOutdated:
+		return false, nil
+	}
+	// A link is followed, as for the settings file, so the file it points to is the one that changes.
+	// An edit saved between the read above and the rename below would be lost; a rename cannot compare first.
+	target, err := filepath.EvalSymlinks(file.Path)
+	if err != nil {
+		return false, fmt.Errorf("write %s: %w", name, err)
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		return false, fmt.Errorf("write %s: %w", name, err)
+	}
+	if err := replaceFile(target, current, info.Mode().Perm()); err != nil {
+		return false, fmt.Errorf("write %s: %w", name, err)
+	}
+	return true, nil
+}
+
+// kindFile finds the kind file name on this Mac and compares it to current, the text ng ships, and to the hashes of the texts it shipped before.
+// The error is why ng cannot use the file, which is returned with it. A file the user edited must still be one ng can read.
+func (f Files) kindFile(name string, current []byte, shipped []string) (ng.KindFile, error) {
+	file := ng.KindFile{Name: name, Path: filepath.Join(f.dir, kindsDir, filepath.FromSlash(name))}
+	exists, err := isThere(file.Path)
+	if err != nil || !exists {
+		return file, err
+	}
+	data, err := os.ReadFile(file.Path)
+	switch {
+	case err != nil:
+		return file, fmt.Errorf("read %s: %w", name, err)
+	case bytes.Equal(data, current):
+		file.State = ng.KindFileCurrent
+	case slices.Contains(shipped, hashOf(data)):
+		file.State = ng.KindFileOutdated
+	default:
+		file.State = ng.KindFileEdited
+		if path.Base(name) == kindSettingsName {
+			return file, checkKindSettings(file.Path, data)
+		}
+	}
+	return file, nil
+}
+
+func checkKindSettings(source string, data []byte) error {
+	var typed kindSettings
+	meta, err := toml.Decode(string(data), &typed)
+	if err != nil {
+		return fmt.Errorf("%s: %w", source, err)
+	}
+	known := map[string]reflect.Kind{}
+	addKeys(known, "", reflect.TypeFor[kindSettings]())
+	var unknown []string
+	for _, key := range meta.Keys() {
+		if !isKnown(known, key.String()) {
+			unknown = append(unknown, key.String())
+		}
+	}
+	if len(unknown) > 0 {
+		return unknownKeysError(source, unknown)
+	}
+	return nil
+}
+
+// kindFileNames is every kind file ng ships, named from the agents directory with slashes, in order.
+func (f Files) kindFileNames() ([]string, error) {
+	var names []string
+	err := fs.WalkDir(f.kinds, kindsDir, func(file string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := strings.TrimPrefix(file, kindsDir+"/")
+		if !entry.IsDir() && name != shippedHashesName {
+			names = append(names, name)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list the kind files ng ships: %w", err)
+	}
+	return names, nil
+}
+
+// shippedHashes reads the list of hashes, written as shasum writes them: a hash, two spaces, and the file's name.
+func (f Files) shippedHashes() (map[string][]string, error) {
+	list, err := fs.ReadFile(f.kinds, path.Join(kindsDir, shippedHashesName))
+	if err != nil {
+		return nil, fmt.Errorf("read the hashes of the kind files ng shipped: %w", err)
+	}
+	hashes := map[string][]string{}
+	for line := range strings.Lines(string(list)) {
+		hash, name, found := strings.Cut(strings.TrimSpace(line), "  ")
+		if !found {
+			return nil, errors.New("the hashes of the kind files ng shipped: a line is not a hash, two spaces and a name")
+		}
+		hashes[name] = append(hashes[name], hash)
+	}
+	return hashes, nil
+}
+
+func hashOf(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}

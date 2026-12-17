@@ -115,3 +115,20 @@ func TestList_NamesEachSupportedHarnessTheFileDoesNotAddInNgsOrder(t *testing.T)
 		t.Errorf("not added = %v, want %v", got, want)
 	}
 }
+
+func TestList_MarksOnlyTheDefaultHarness(t *testing.T) {
+	list := List{Machine{
+		Config:    &setuptest.Config{Exists: true, Harnesses: []string{"one", "two"}, DefaultHarness: "two"},
+		Keychain:  &setuptest.Keychain{},
+		Harnesses: []ng.Harness{&setuptest.Harness{HarnessID: "one"}, &setuptest.Harness{HarnessID: "two"}},
+	}}
+
+	result, err := list.Run(t.Context(), ListInput{})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if one, two := result.Harnesses[0], result.Harnesses[1]; one.Default || !two.Default {
+		t.Errorf("default: one = %t, two = %t, want only two", one.Default, two.Default)
+	}
+}

@@ -12,8 +12,12 @@ func TestPlanSetup(t *testing.T) {
 		Docker:  working,
 		Tmux:    working,
 		GitHub:  working,
-		Config:  ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: true, Harnesses: []string{"fake"}},
+		Config:  ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"},
 		Offered: []string{"fake", "other"},
+		KindFiles: []KindFile{
+			{Name: "worker/agent.toml", Path: "/home/dev/.config/ng/agents/worker/agent.toml", State: KindFileCurrent},
+			{Name: "worker/prompt.md", Path: "/home/dev/.config/ng/agents/worker/prompt.md", State: KindFileEdited},
+		},
 	}
 	tests := []struct {
 		name        string
@@ -131,7 +135,7 @@ func TestPlanSetup(t *testing.T) {
 		{
 			name: "an added harness ng does not have is an error, fixed by removing it",
 			change: func(s *SetupSnapshot) {
-				s.Config.Harnesses, s.Harnesses = []string{"nope"}, []HarnessFound{{ID: "nope"}}
+				s.Config.Harnesses, s.Harnesses = []string{"nope", "fake"}, append([]HarnessFound{{ID: "nope"}}, s.Harnesses...)
 			},
 			wantNotOK: []Check{{Name: "nope", Group: "Harnesses", State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonUnusable,
@@ -142,7 +146,7 @@ func TestPlanSetup(t *testing.T) {
 		{
 			name: "an added name that is not a plain ID gets no fix, since it would need quoting",
 			change: func(s *SetupSnapshot) {
-				s.Config.Harnesses, s.Harnesses = []string{"No Pe"}, []HarnessFound{{ID: "No Pe"}}
+				s.Config.Harnesses, s.Harnesses = []string{"No Pe", "fake"}, append([]HarnessFound{{ID: "No Pe"}}, s.Harnesses...)
 			},
 			wantNotOK: []Check{{Name: "No Pe", Group: "Harnesses", State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonUnusable,
@@ -206,12 +210,120 @@ func TestPlanSetup(t *testing.T) {
 				Summary: "Other is not logged in", Detail: "the Keychain holds no Other login", Fix: "ng harness login other",
 			}}},
 		},
+		{
+			name: "no default harness is a warning that names the command that sets one",
+			change: func(s *SetupSnapshot) {
+				s.Config.DefaultHarness, s.Harnesses[0].Default = "", false
+			},
+			wantNotOK: []Check{{Name: "Default", Group: "Harnesses", State: CheckMissing, Diagnostic: Diagnostic{
+				Severity: SeverityWarning, Reason: ReasonNotFound,
+				Summary: "no harness is the default", Detail: "/home/dev/.config/ng/config.toml: default_harness is empty", Fix: "ng harness default <harness>",
+			}}},
+		},
+		{
+			name: "a default harness that is not added is a warning",
+			change: func(s *SetupSnapshot) {
+				s.Config.DefaultHarness, s.Harnesses[0].Default = "other", false
+			},
+			wantNotOK: []Check{{Name: "Default", Group: "Harnesses", State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityWarning, Reason: ReasonUnusable,
+				Summary: "the default harness is not an added harness ng supports",
+				Detail:  `/home/dev/.config/ng/config.toml: default_harness is "other"`, Fix: "ng harness default <harness>",
+			}}},
+		},
+		{
+			name: "a default harness ng does not support is a warning beside the harness's own error",
+			change: func(s *SetupSnapshot) {
+				s.Config.Harnesses, s.Config.DefaultHarness = []string{"nope"}, "nope"
+				s.Harnesses = []HarnessFound{{ID: "nope", Default: true}}
+			},
+			wantNotOK: []Check{
+				{Name: "nope", Group: "Harnesses", State: CheckBroken, Diagnostic: Diagnostic{
+					Severity: SeverityError, Reason: ReasonUnusable,
+					Summary: `ng has no harness named "nope"`, Detail: `/home/dev/.config/ng/config.toml: harnesses holds "nope"; ng has fake, other`,
+					Fix: "ng harness rm nope",
+				}},
+				{Name: "Default", Group: "Harnesses", State: CheckBroken, Diagnostic: Diagnostic{
+					Severity: SeverityWarning, Reason: ReasonUnusable,
+					Summary: "the default harness is not an added harness ng supports",
+					Detail:  `/home/dev/.config/ng/config.toml: default_harness is "nope"`, Fix: "ng harness default <harness>",
+				}},
+			},
+		},
+		{
+			name:   "a missing kind file is written",
+			change: func(s *SetupSnapshot) { s.KindFiles[1].State = KindFileMissing },
+			wantNotOK: []Check{{Name: "worker/prompt.md", Group: "Agents", State: CheckMissing, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonNotFound,
+				Summary: "ng has no worker/prompt.md", Detail: "/home/dev/.config/ng/agents/worker/prompt.md: not found", Fix: "ng setup",
+			}}},
+			wantActions: []SetupAction{WriteKindFile},
+		},
+		{
+			name:   "a kind file an older ng wrote is updated",
+			change: func(s *SetupSnapshot) { s.KindFiles[0].State = KindFileOutdated },
+			wantNotOK: []Check{{Name: "worker/agent.toml", Group: "Agents", State: CheckOutdated, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonOutdated,
+				Summary: "worker/agent.toml is from an older ng",
+				Detail:  "/home/dev/.config/ng/agents/worker/agent.toml: ng ships a newer one, and this one was never edited", Fix: "ng setup",
+			}}},
+			wantActions: []SetupAction{UpdateKindFile},
+		},
+		{
+			name: "every kind file that needs it gets its own action, in order",
+			change: func(s *SetupSnapshot) {
+				s.KindFiles[0].State, s.KindFiles[1].State = KindFileOutdated, KindFileMissing
+				s.Config = ConfigFile{Path: s.Config.Path}
+				s.Harnesses = nil
+			},
+			wantNotOK: []Check{
+				{Name: "Config", State: CheckMissing, Diagnostic: Diagnostic{
+					Severity: SeverityError, Reason: ReasonNotFound,
+					Summary: "ng has no config file", Detail: "/home/dev/.config/ng/config.toml: not found", Fix: "ng setup",
+				}},
+				{Name: "worker/agent.toml", Group: "Agents", State: CheckOutdated, Diagnostic: Diagnostic{
+					Severity: SeverityError, Reason: ReasonOutdated,
+					Summary: "worker/agent.toml is from an older ng",
+					Detail:  "/home/dev/.config/ng/agents/worker/agent.toml: ng ships a newer one, and this one was never edited", Fix: "ng setup",
+				}},
+				{Name: "worker/prompt.md", Group: "Agents", State: CheckMissing, Diagnostic: Diagnostic{
+					Severity: SeverityError, Reason: ReasonNotFound,
+					Summary: "ng has no worker/prompt.md", Detail: "/home/dev/.config/ng/agents/worker/prompt.md: not found", Fix: "ng setup",
+				}},
+				{Name: "Harnesses", State: CheckMissing, Diagnostic: Diagnostic{
+					Severity: SeverityWarning, Reason: ReasonNotFound,
+					Summary: "no harness is added, so no agent can start yet", Detail: "/home/dev/.config/ng/config.toml: harnesses is empty", Fix: "ng harness add <harness>",
+				}},
+			},
+			wantActions: []SetupAction{WriteDefaultConfig, UpdateKindFile, WriteKindFile},
+		},
+		{
+			name: "a kind file ng cannot use is an error, and setup leaves it alone",
+			change: func(s *SetupSnapshot) {
+				s.KindFiles[0] = KindFile{Name: "worker/agent.toml", State: KindFileEdited, Problem: "agent.toml: ng does not know the key nope"}
+			},
+			wantNotOK: []Check{{Name: "worker/agent.toml", Group: "Agents", State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonUnusable,
+				Summary: "ng cannot use worker/agent.toml", Detail: "agent.toml: ng does not know the key nope",
+			}}},
+		},
+		{
+			name: "kind files ng could not look for are one error",
+			change: func(s *SetupSnapshot) {
+				s.KindFiles, s.KindsProblem = nil, "the home directory is not known"
+			},
+			wantNotOK: []Check{{Name: "Agents", State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonCheckFailed,
+				Summary: "ng could not check the files of its agent kinds", Detail: "the home directory is not known",
+			}}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			found := ready
-			// Each case gets its own harness, since a change writes into it.
-			found.Harnesses = []HarnessFound{{ID: "fake", Name: "Fake", Logins: []LoginFound{{Provider: "acme", Credential: CredentialStored}}}}
+			// Each case gets its own harness and kind files, since a change writes into them.
+			found.Harnesses = []HarnessFound{{ID: "fake", Name: "Fake", Default: true, Logins: []LoginFound{{Provider: "acme", Credential: CredentialStored}}}}
+			found.KindFiles = slices.Clone(ready.KindFiles)
 			tt.change(&found)
 
 			plan := PlanSetup(found)
@@ -242,7 +354,7 @@ func TestPlanSetup_ListsEachAddedHarnessUnderOneGroupWithItsLogins(t *testing.T)
 	found := SetupSnapshot{
 		Config: ConfigFile{Exists: true, Harnesses: []string{"one", "two"}},
 		Harnesses: []HarnessFound{
-			{ID: "one", Name: "One", Logins: []LoginFound{{Provider: "acme", Credential: CredentialStored}}},
+			{ID: "one", Name: "One", Default: true, Logins: []LoginFound{{Provider: "acme", Credential: CredentialStored}}},
 			{ID: "two", Name: "Two", Logins: []LoginFound{
 				{Provider: "acme", Credential: CredentialStored}, {Provider: "zeta"}, {Provider: "omni", Credential: CredentialStored},
 			}},
@@ -254,6 +366,7 @@ func TestPlanSetup_ListsEachAddedHarnessUnderOneGroupWithItsLogins(t *testing.T)
 	want := []Check{
 		{Name: "One", Group: "Harnesses", State: CheckOK, LoggedIn: []string{"acme"}},
 		{Name: "Two", Group: "Harnesses", State: CheckOK, LoggedIn: []string{"acme", "omni"}},
+		{Name: "Default", Group: "Harnesses", State: CheckOK, Default: "one"},
 	}
 	if !reflect.DeepEqual(checks, want) {
 		t.Errorf("harness checks = %+v, want %+v", checks, want)
@@ -267,6 +380,26 @@ func TestPlanSetup_ConfigWrittenInThisRunIsOkAndSaysWhere(t *testing.T) {
 
 	if want := (Check{Name: "Config", State: CheckOK, Wrote: "/home/dev/.config/ng/config.toml"}); !reflect.DeepEqual(got, want) {
 		t.Errorf("config check = %+v, want %+v", got, want)
+	}
+}
+
+func TestPlanSetup_KindFileChangedInThisRunIsOkAndSaysWhere(t *testing.T) {
+	found := SetupSnapshot{KindFiles: []KindFile{
+		{Name: "worker/agent.toml", Path: "/agents/worker/agent.toml", State: KindFileCurrent, Applied: WriteKindFile},
+		{Name: "worker/prompt.md", Path: "/agents/worker/prompt.md", State: KindFileCurrent, Applied: UpdateKindFile},
+	}}
+
+	plan := PlanSetup(found)
+
+	want := []Check{
+		{Name: "worker/agent.toml", Group: "Agents", State: CheckOK, Wrote: "/agents/worker/agent.toml"},
+		{Name: "worker/prompt.md", Group: "Agents", State: CheckOK, Updated: "/agents/worker/prompt.md"},
+	}
+	if got := plan.Checks[4:6]; !reflect.DeepEqual(got, want) {
+		t.Errorf("kind file checks = %+v, want %+v", got, want)
+	}
+	if len(plan.Actions) != 1 || plan.Actions[0] != WriteDefaultConfig {
+		t.Errorf("actions = %v, want only the config written, since the kind files are current", plan.Actions)
 	}
 }
 
@@ -292,9 +425,10 @@ func TestHarnessActions_OffersWhatTheHarnessAllows(t *testing.T) {
 	}{
 		{name: "a harness not added can only be added", found: HarnessFound{ID: "fake", Name: "Fake"}, want: []HarnessAction{AddHarness}},
 		{name: "a harness ng does not support offers nothing", found: HarnessFound{ID: "nope"}, added: true},
-		{name: "an added harness with no stored login offers Log in and Remove", found: HarnessFound{ID: "fake", Name: "Fake", Logins: []LoginFound{missing}}, added: true, want: []HarnessAction{LoginHarness, RemoveHarness}},
-		{name: "an added harness with a login offers Log in, Log out and Remove", found: HarnessFound{ID: "fake", Name: "Fake", Logins: []LoginFound{stored, missing}}, added: true, want: []HarnessAction{LoginHarness, LogoutHarness, RemoveHarness}},
-		{name: "an added harness with no provider offers only Remove", found: HarnessFound{ID: "fake", Name: "Fake"}, added: true, want: []HarnessAction{RemoveHarness}},
+		{name: "an added harness with no stored login offers Log in and Remove", found: HarnessFound{ID: "fake", Name: "Fake", Default: true, Logins: []LoginFound{missing}}, added: true, want: []HarnessAction{LoginHarness, RemoveHarness}},
+		{name: "an added harness with a login offers Log in, Log out and Remove", found: HarnessFound{ID: "fake", Name: "Fake", Default: true, Logins: []LoginFound{stored, missing}}, added: true, want: []HarnessAction{LoginHarness, LogoutHarness, RemoveHarness}},
+		{name: "an added harness with no provider offers only Remove", found: HarnessFound{ID: "fake", Name: "Fake", Default: true}, added: true, want: []HarnessAction{RemoveHarness}},
+		{name: "an added harness that is not the default offers Make default before Remove", found: HarnessFound{ID: "fake", Name: "Fake", Logins: []LoginFound{stored}}, added: true, want: []HarnessAction{LoginHarness, LogoutHarness, MakeDefaultHarness, RemoveHarness}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

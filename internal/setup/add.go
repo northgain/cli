@@ -36,6 +36,8 @@ type AddResult struct {
 	Harness   string
 	// Added is false when the config file already added the harness.
 	Added bool
+	// MadeDefault means this run added the harness while the config file named no default, so it made the harness the default.
+	MadeDefault bool
 	// Offered means the person was told it was added and offered the login.
 	Offered bool
 	// Provider is the one logged in to by this run, and is empty when none was.
@@ -45,23 +47,25 @@ type AddResult struct {
 	Login ng.CredentialState
 }
 
-// Run checks the name, adds the harness unless the config file adds it already, and offers the login only to a harness it just added.
-// The harness stays added whatever the login does.
+// Run checks the name, and for a harness the config file does not add yet, adds it, makes it the default when there is none, and offers the login.
+// A harness already added is left as it is. The harness stays added, and the default, whatever the login does.
 func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 	harness, ok := harnessByID(a.Harnesses, in.Harness)
 	if !ok {
 		return AddResult{}, NameError{What: "a harness ng supports", Name: in.Harness, Valid: ng.HarnessIDs(a.Harnesses)}
 	}
-	ids, err := addedIDs(ctx, a.Config)
+	config, err := readConfig(ctx, a.Config)
 	if err != nil {
 		return AddResult{}, err
 	}
 	result := AddResult{HarnessID: harness.ID(), Harness: harness.Name(), Login: ng.CredentialUnknown}
-	if !slices.Contains(ids, harness.ID()) {
-		if err := a.Config.AddHarness(ctx, harness.ID()); err != nil {
+	if !slices.Contains(config.Harnesses, harness.ID()) {
+		// One write, so a run that stops never leaves the first harness added with no default.
+		asDefault := config.DefaultHarness == ""
+		if err := a.Config.AddHarness(ctx, harness.ID(), asDefault); err != nil {
 			return AddResult{}, fmt.Errorf("add harness: %w", err)
 		}
-		result.Added = true
+		result.Added, result.MadeDefault = true, asDefault
 	}
 	found, err := findLogins(ctx, a.Keychain, harness)
 	if err != nil {

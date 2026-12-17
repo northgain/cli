@@ -79,6 +79,8 @@ func (m setupMenu) actionChoice(action ng.HarnessAction, harness ng.HarnessFound
 		return choice{label: "Log in", run: stay(func(ctx context.Context) error { return m.login(ctx, harness) })}
 	case ng.LogoutHarness:
 		return choice{label: "Log out", run: stay(func(ctx context.Context) error { return m.logout(ctx, harness) })}
+	case ng.MakeDefaultHarness:
+		return choice{label: "Make default", run: stay(func(ctx context.Context) error { return m.makeDefault(ctx, harness.ID) })}
 	case ng.RemoveHarness:
 		return choice{label: "Remove", run: func(ctx context.Context) (bool, error) { return m.remove(ctx, harness.ID) }}
 	default:
@@ -128,6 +130,14 @@ func (m setupMenu) logout(ctx context.Context, harness ng.HarnessFound) error {
 	return err //nolint:wrapcheck // the use case says what failed, and the menu shows it as it is
 }
 
+func (m setupMenu) makeDefault(ctx context.Context, id string) error {
+	result, err := setup.MakeDefault{Machine: m.machine}.Run(ctx, setup.MakeDefaultInput{Harness: id})
+	if err != nil {
+		return err //nolint:wrapcheck // the use case says what failed, and the menu shows it as it is
+	}
+	return m.ask.succeeded(madeDefaultLine(result.Harness))
+}
+
 // stay runs an action that leaves the harness's page up, to show what the action changed.
 func stay(run func(ctx context.Context) error) func(ctx context.Context) (bool, error) {
 	return func(ctx context.Context) (bool, error) { return false, run(ctx) }
@@ -155,13 +165,16 @@ func (m setupMenu) showRemoval(lines string, declined bool) error {
 
 func (m setupMenu) add(ctx context.Context, id string) error {
 	result, err := setup.Add{Machine: m.machine}.Run(ctx, setup.AddInput{Harness: id, Ask: m.ask})
-	// A skipped login prints nothing more, because the offer already said the harness was added.
+	// A skipped login prints nothing more about the add, because the offer already said the harness was added.
 	var done string
 	switch {
 	case result.Provider != "":
 		done = savedLogin(result.Harness, result.Provider)
 	case !result.Offered && result.HarnessID != "":
 		done = addedLine(result)
+	}
+	if result.MadeDefault {
+		done += madeDefaultLine(result.Harness)
 	}
 	if done != "" {
 		if printErr := m.ask.succeeded(done); printErr != nil {
@@ -174,7 +187,7 @@ func (m setupMenu) add(ctx context.Context, id string) error {
 func harnessRows(list setup.ListResult, color bool) string {
 	nameWidth, providerWidth := 0, 0
 	for _, harness := range list.Harnesses {
-		nameWidth = max(nameWidth, len(shownName(harness)))
+		nameWidth = max(nameWidth, len(markDefault(shownName(harness), harness)))
 		for _, login := range harness.Logins {
 			providerWidth = max(providerWidth, len(login.Provider))
 		}
@@ -185,7 +198,7 @@ func harnessRows(list setup.ListResult, color bool) string {
 	var rows strings.Builder
 	for _, harness := range list.Harnesses {
 		if !harness.Supported() {
-			fmt.Fprintf(&rows, "  %s %-*s   not supported by this ng\n", paint("✗", red, color), nameWidth, shownName(harness))
+			fmt.Fprintf(&rows, "  %s %-*s   not supported by this ng\n", paint("✗", red, color), nameWidth, markDefault(shownName(harness), harness))
 			continue
 		}
 		for _, login := range harness.Logins {
@@ -193,7 +206,7 @@ func harnessRows(list setup.ListResult, color bool) string {
 			if login.Credential == ng.CredentialStored {
 				mark = paint("✓", green, color)
 			}
-			fmt.Fprintf(&rows, "  %s %-*s   %-*s   %s\n", mark, nameWidth, harness.Name, providerWidth, login.Provider, loginWords(login.Credential))
+			fmt.Fprintf(&rows, "  %s %-*s   %-*s   %s\n", mark, nameWidth, markDefault(harness.Name, harness), providerWidth, login.Provider, loginWords(login.Credential))
 		}
 	}
 	for _, harness := range list.NotAdded {

@@ -17,6 +17,7 @@ func newHarnessAddCommand(add setup.Add, s screen) *cobra.Command {
 		Use:   "add <harness>",
 		Short: "Add a harness, then offer to log in to it",
 		Long: "Add a harness ng supports to config.toml, then offer to log in to one of its providers.\n\n" +
+			"A harness added while there is no default harness becomes the default.\n" +
 			"The login can be skipped, and the harness stays added whatever the login does.\n" +
 			"With no terminal, or with --json, it only adds.",
 		Args: atMostArgs(1),
@@ -46,6 +47,9 @@ func writeAddText(out io.Writer, result setup.AddResult) error {
 	if !result.Offered {
 		text.WriteString(addedLine(result))
 	}
+	if result.MadeDefault {
+		text.WriteString(madeDefaultLine(result.Harness))
+	}
 	switch {
 	case result.Provider != "":
 		text.WriteString(savedLogin(result.Harness, result.Provider))
@@ -73,12 +77,14 @@ func addedLine(result setup.AddResult) string {
 type addJSON struct {
 	Harness string `json:"harness"`
 	Added   bool   `json:"added"`
+	// MadeDefault means the harness became the default because there was none.
+	MadeDefault bool `json:"made_default"`
 	// LoggedIn is left out when the Keychain did not answer, rather than claim there is no login.
 	LoggedIn *bool `json:"logged_in,omitempty"`
 }
 
 func writeAddJSON(out io.Writer, result setup.AddResult) error {
-	view := addJSON{Harness: result.HarnessID, Added: result.Added}
+	view := addJSON{Harness: result.HarnessID, Added: result.Added, MadeDefault: result.MadeDefault}
 	if result.Login != ng.CredentialUnknown {
 		loggedIn := result.Login == ng.CredentialStored
 		view.LoggedIn = &loggedIn

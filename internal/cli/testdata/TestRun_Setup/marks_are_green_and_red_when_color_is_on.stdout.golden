@@ -2,8 +2,12 @@
   [32m✓[0m tmux
   [32m✓[0m GitHub
   [32m✓[0m Config
+  Agents
+    [32m✓[0m worker/agent.toml
+    [32m✓[0m worker/prompt.md
   Harnesses
     [32m✓[0m Harness fake   logged in to acme
+    [32m✓[0m Default        fake
 
 Docker is not running
   docker version: Cannot connect to the Docker daemon

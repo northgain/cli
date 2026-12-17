@@ -45,8 +45,8 @@ func IsAgentKind(kind string) bool {
 	return agentName.MatchString(kind)
 }
 
-// isModel reports whether model can be handed to a harness as an argument. No model is the harness's own default.
-func isModel(model string) bool {
+// IsModel reports whether model can be handed to a harness as an argument. No model is the harness's own default.
+func IsModel(model string) bool {
 	return model == "" || modelName.MatchString(model)
 }
 
@@ -84,7 +84,7 @@ func AgentFromLabels(labels map[string]string) (Agent, bool) {
 		Harness: labels[labelHarness],
 		Model:   labels[labelModel],
 	}
-	if labels[labelOwned] != owned || !IsAgentTarget(agent.Target) || !IsAgentKind(agent.Kind) || !IsHarnessID(agent.Harness) || !isModel(agent.Model) {
+	if labels[labelOwned] != owned || !IsAgentTarget(agent.Target) || !IsAgentKind(agent.Kind) || !IsHarnessID(agent.Harness) || !IsModel(agent.Model) {
 		return Agent{}, false
 	}
 	return agent, true
@@ -217,7 +217,7 @@ func planNewAgent(asked StartRequest, settings StartSettings, baseImage bool) St
 	model := asked.Model
 	if model == "" {
 		model = settings.DefaultModels[harness]
-		if !isModel(model) {
+		if !IsModel(model) {
 			return StartPlan{Refused: badModel(harness)}
 		}
 	}
@@ -330,7 +330,7 @@ func shown(id string) string {
 
 // misnamed refuses a target, a kind or a model that may not become a name, a label or an argument.
 func misnamed(asked StartRequest) *Diagnostic {
-	if !isModel(asked.Model) {
+	if !IsModel(asked.Model) {
 		return badModel("")
 	}
 	refused := Diagnostic{Severity: SeverityError, Reason: ReasonUnusable}

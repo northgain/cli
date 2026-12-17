@@ -11,7 +11,9 @@ import (
 
 	"github.com/creack/pty"
 
+	"github.com/northgain/cli/internal/config"
 	"github.com/northgain/cli/internal/harness/claudecode"
+	"github.com/northgain/cli/internal/ng"
 )
 
 // The test binary runs as ng when this is set, so a test can run ng exactly as a shell does.
@@ -62,5 +64,18 @@ func TestHarnessLogin_InputFromDevNullOnATerminalAsksNothingAndExits2(t *testing
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 2 {
 		t.Errorf("ng exited with %v, want exit status 2; it showed %q", err, <-shown)
+	}
+}
+
+func TestShippedConfig_ReadsWithTheHarnessesNgHas(t *testing.T) {
+	files := config.New(t.TempDir(), ng.HarnessIDs(harnesses()))
+	if _, err := files.WriteDefault(t.Context()); err != nil {
+		t.Fatalf("WriteDefault: %v", err)
+	}
+
+	found, err := files.Find(t.Context())
+
+	if err != nil || !found.Exists {
+		t.Errorf("Find = %+v, %v, want the config ng ships read without error", found, err)
 	}
 }

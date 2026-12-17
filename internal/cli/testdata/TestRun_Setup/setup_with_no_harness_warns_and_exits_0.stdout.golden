@@ -2,6 +2,9 @@
   ✓ tmux
   ✓ GitHub
   ✓ Config
+  Agents
+    ✓ worker/agent.toml
+    ✓ worker/prompt.md
   ✗ Harnesses   missing
 
 no harness is added, so no agent can start yet
