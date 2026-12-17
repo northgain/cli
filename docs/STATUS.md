@@ -51,7 +51,7 @@ Updated 2026-12-16. First code is on `main`: the linter and CI, Cobra, and the b
    Decided 2026-12-16: harnesses are optional. `ng setup` never picks a harness or logs in by itself, harness checks are warnings, and its menu is Harnesses and Exit.
    The menu's rules are pure functions in `internal/ng`, `HarnessActions` and `LogoutProviders`; QA passed again 2026-12-16.
    Next: #57, which adds Remove to the menu's harness page. The board's Order field holds the order of every open slice. #57 is fully specced and also pulls out the shared command and config-writing pieces; #58's menu is a general list of choices.
-   #13, the macOS dialog for a Claude driving the login (`v1`), is still open. With no terminal, `ng setup` asks nothing and exits 2 today.
+   #13, the macOS dialog for a Claude driving the login, closed as not planned 2026-12-16 on Nick's call. With no terminal, `ng setup` asks nothing.
    #40 (`v2`) is the Linux follow-up from the review of #11.
    #65 (`v1`) merged as pull request #67. An entry that is there never passes for no login, a picked harness is never added without a checked login, one good login makes a harness ready everywhere, and `ng harness add` uses setup's one login check.
    #66 (`v1`): why a locked Keychain once read as a missing login is still unknown. A throwaway locked keychain did not reproduce it. Any experiment needs Nick's explicit OK.

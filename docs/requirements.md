@@ -160,7 +160,7 @@ So the first requirement is about how setup feels, not what it checks.
   ng does not ask "Open the browser?" first.
   This is the loopback flow of RFC 8252, which `gh auth login` and `gcloud auth login` also use.
 - Superseded 2026-12-16. v1. Decided 2026-12-15: the pseudo-terminal comes from the `creack/pty` module, pure Go with no cgo. It lands in its own pull request with its ADR. macOS's `script` tool and hand-written syscalls were considered and rejected.
-- v1. Any command that opens a dialog returns at once with "dialog open", and the next `ng setup` reports the result, so no caller needs a long timeout.
+- Deferred 2026-12-16 on Nick's call: the macOS dialog for a Claude driving the login, #13, is closed as not planned. v1. Any command that opens a dialog returns at once with "dialog open", and the next `ng setup` reports the result, so no caller needs a long timeout.
 - v1. No app definitions to copy and no TODOs to fill. No env file to hunt for: `.ng/apps/<name>/env.example` is in the repo and setup copies it once and says where.
 - v1. Setup ends with a real test: a throwaway agent boots while its log streams with progress, ng verifies the app set up and served, then removes it. A failure shows the log and the fix.
 - v1. `ng doctor` is `ng setup --check` for an installed machine, adding the hub, services, orphaned resources, image staleness and disk use, with `--fix`.
