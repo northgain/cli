@@ -44,7 +44,7 @@ func TestLocalEnv_NamesEveryVariableGitSaysPicksTheRepo(t *testing.T) {
 	}
 }
 
-func TestCLI_RunsGitWithNoRepoFromTheEnvironmentAndNoPasswordPrompt(t *testing.T) {
+func TestCLI_RunsGitWithNoPasswordPrompt(t *testing.T) {
 	runner := &fakeRunner{}
 	git := New(runner)
 
@@ -61,9 +61,6 @@ func TestCLI_RunsGitWithNoRepoFromTheEnvironmentAndNoPasswordPrompt(t *testing.T
 	for _, opts := range runner.opts {
 		if opts.Env["GIT_TERMINAL_PROMPT"] != "0" {
 			t.Errorf("env = %v, want GIT_TERMINAL_PROMPT=0", opts.Env)
-		}
-		if !slices.Equal(opts.Unset, localEnv()) {
-			t.Errorf("unset = %v, want every variable that picks a repo", opts.Unset)
 		}
 	}
 }
@@ -90,6 +87,9 @@ func TestRealGit_NeverTouchesTheRepoItsEnvironmentNames(t *testing.T) {
 	t.Setenv("GIT_WORK_TREE", bystander)
 	t.Setenv("GIT_INDEX_FILE", filepath.Join(bystander, ".git", "index"))
 
+	if err := git.Clone(t.Context(), r.address, filepath.Join(t.TempDir(), "brain")); err != nil {
+		t.Fatalf("Clone: %v", err)
+	}
 	if err := git.Fetch(t.Context(), dir); err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}

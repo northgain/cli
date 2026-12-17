@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestRun_ReturnsWhatTheProcessWrote(t *testing.T) {
@@ -141,6 +142,11 @@ func TestRunWithOptions_RefusesAVariableItCannotSet(t *testing.T) {
 			Env:     map[string]string{"TOKEN": "plain"},
 			Secrets: map[string]Secret{"TOKEN": secret("s3cret")},
 		}},
+		{name: "a name both unset and set", opts: Options{
+			Secrets: map[string]Secret{"TOKEN": secret("s3cret")},
+			Unset:   []string{"TOKEN"},
+		}},
+		{name: "a secret that is not there", opts: Options{Secrets: map[string]Secret{"TOKEN": nil}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -218,16 +224,35 @@ func TestRunWithOptions_PassesOnALastLineWithNoLineEnd(t *testing.T) {
 }
 
 func TestRunWithOptions_PassesOnALongLineInPieces(t *testing.T) {
-	var got []int
-	opts := Options{Output: func(line Line) { got = append(got, len(line.Text)) }}
-
-	_, err := Runner{}.RunWithOptions(t.Context(), opts, "sh", "-c", "head -c 65537 /dev/zero | tr '\\0' x; echo")
-
-	if err != nil {
-		t.Fatalf("RunWithOptions: %v", err)
+	tests := []struct {
+		name   string
+		script string
+		want   []int
+	}{
+		{name: "one byte over the limit", script: "head -c 65537 /dev/zero | tr '\\0' x; echo", want: []int{maxLine, 1}},
+		{name: "exactly the limit", script: "head -c 65536 /dev/zero | tr '\\0' x; echo", want: []int{maxLine}},
+		{name: "a line end long after the limit", script: "head -c 100000 /dev/zero | tr '\\0' x; echo", want: []int{maxLine, 100000 - maxLine}},
+		{name: "a character across the limit", script: "head -c 65535 /dev/zero | tr '\\0' x; printf '\\303\\251\\n'", want: []int{maxLine - 1, 2}},
 	}
-	if want := []int{maxLine, 1}; !slices.Equal(got, want) {
-		t.Errorf("line lengths = %v, want %v", got, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []int
+			opts := Options{Output: func(line Line) {
+				if !utf8.ValidString(line.Text) {
+					t.Errorf("line %q splits a character", line.Text)
+				}
+				got = append(got, len(line.Text))
+			}}
+
+			_, err := Runner{}.RunWithOptions(t.Context(), opts, "sh", "-c", tt.script)
+
+			if err != nil {
+				t.Fatalf("RunWithOptions: %v", err)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("line lengths = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 

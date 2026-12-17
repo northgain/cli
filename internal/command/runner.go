@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // ErrNotFound says the program is not on PATH.
@@ -63,34 +64,33 @@ func (o Options) environ(inherited []string) ([]string, error) {
 	if len(o.Env) == 0 && len(o.Secrets) == 0 && len(o.Unset) == 0 {
 		return nil, nil
 	}
-	var changed []string
-	for name := range o.Env {
-		changed = append(changed, name)
+	names := slices.Clone(o.Unset)
+	var added []string
+	for name, value := range o.Env {
+		names = append(names, name)
+		added = append(added, name+"="+value)
 	}
-	for name := range o.Secrets {
-		if _, ok := o.Env[name]; ok {
-			return nil, fmt.Errorf("environment variable %q is set twice", name)
+	for name, secret := range o.Secrets {
+		if secret == nil {
+			return nil, fmt.Errorf("environment variable %q has no secret", name)
 		}
-		changed = append(changed, name)
+		names = append(names, name)
+		added = append(added, name+"="+secret.Reveal())
 	}
-	for _, name := range append(changed, o.Unset...) {
-		if name == "" || strings.ContainsAny(name, "=\x00") {
+	for i, name := range names {
+		switch {
+		case name == "" || strings.ContainsAny(name, "=\x00"):
 			return nil, fmt.Errorf("environment variable name %q is not valid", name)
+		case slices.Contains(names[:i], name):
+			return nil, fmt.Errorf("environment variable %q is changed twice", name)
 		}
 	}
-	changed = append(changed, o.Unset...)
 
 	env := slices.DeleteFunc(inherited, func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
-		return slices.Contains(changed, name)
+		return slices.Contains(names, name)
 	})
-	for name, value := range o.Env {
-		env = append(env, name+"="+value)
-	}
-	for name, secret := range o.Secrets {
-		env = append(env, name+"="+secret.Reveal())
-	}
-	return env, nil
+	return append(env, added...), nil
 }
 
 // Result is what a finished process wrote.
@@ -150,25 +150,8 @@ func run(ctx context.Context, stdin io.Reader, opts Options, name string, args [
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = waitDelay
 
-	var outLines, errLines *lineWriter
-	var delivered sync.WaitGroup
 	if opts.Output != nil {
-		lines := make(chan Line)
-		delivered.Go(func() {
-			for line := range lines {
-				opts.Output(line)
-			}
-		})
-		outLines = &lineWriter{ctx: ctx, stream: Stdout, lines: lines}
-		errLines = &lineWriter{ctx: ctx, stream: Stderr, lines: lines}
-		cmd.Stdout = io.MultiWriter(&stdout, outLines)
-		cmd.Stderr = io.MultiWriter(&stderr, errLines)
-		defer func() {
-			outLines.flush()
-			errLines.flush()
-			close(lines)
-			delivered.Wait()
-		}()
+		defer stream(ctx, cmd, opts.Output)()
 	}
 
 	err = cmd.Run()
@@ -207,6 +190,28 @@ func (c *capture) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// stream also passes each line cmd writes to output, and returns what to call once cmd has ended.
+// Output runs on one goroutine of its own, so it may print without a lock held and without blocking the child's pipes.
+func stream(ctx context.Context, cmd *exec.Cmd, output func(Line)) (finish func()) {
+	lines := make(chan Line)
+	var delivered sync.WaitGroup
+	delivered.Go(func() {
+		for line := range lines {
+			output(line)
+		}
+	})
+	outLines := &lineWriter{ctx: ctx, stream: Stdout, lines: lines}
+	errLines := &lineWriter{ctx: ctx, stream: Stderr, lines: lines}
+	cmd.Stdout = io.MultiWriter(cmd.Stdout, outLines)
+	cmd.Stderr = io.MultiWriter(cmd.Stderr, errLines)
+	return func() {
+		outLines.flush()
+		errLines.flush()
+		close(lines)
+		delivered.Wait()
+	}
+}
+
 // lineWriter cuts what a process writes into lines and sends each one on, dropping them once ctx ends.
 type lineWriter struct {
 	ctx     context.Context
@@ -220,12 +225,13 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 	for {
 		end := bytes.IndexByte(w.pending, '\n')
 		switch {
-		case end >= 0:
+		case end >= 0 && end <= maxLine:
 			w.send(w.pending[:end])
 			w.pending = w.pending[end+1:]
 		case len(w.pending) > maxLine:
-			w.send(w.pending[:maxLine])
-			w.pending = w.pending[maxLine:]
+			cut := pieceEnd(w.pending)
+			w.send(w.pending[:cut])
+			w.pending = w.pending[cut:]
 		default:
 			return len(p), nil
 		}
@@ -240,7 +246,21 @@ func (w *lineWriter) flush() {
 	}
 }
 
+// pieceEnd is where to cut a long line, backed off so no character is split in two.
+func pieceEnd(text []byte) int {
+	for cut := maxLine; cut > maxLine-utf8.UTFMax; cut-- {
+		if utf8.RuneStart(text[cut]) {
+			return cut
+		}
+	}
+	return maxLine
+}
+
 func (w *lineWriter) send(text []byte) {
+	// Once ctx ends no line is passed on, rather than some of them by chance.
+	if w.ctx.Err() != nil {
+		return
+	}
 	line := Line{Stream: w.stream, Text: strings.TrimSuffix(string(text), "\r")}
 	select {
 	case w.lines <- line:
