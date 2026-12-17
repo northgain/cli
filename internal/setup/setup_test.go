@@ -157,8 +157,8 @@ type fakeAsker struct {
 	asked     []TokenRequest
 }
 
-func (f *fakeAsker) PickProvider(_ context.Context, _ string, providers []string) (int, error) {
-	f.providers = providers
+func (f *fakeAsker) PickProvider(_ context.Context, q ProviderQuestion) (int, error) {
+	f.providers = q.Providers
 	return f.provider, nil
 }
 

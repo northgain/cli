@@ -14,12 +14,12 @@ type fakeLogoutAsker struct {
 	provider   int
 	yes        bool
 	confirmErr error
-	picked     bool
+	picked     *ProviderQuestion
 	confirmed  string
 }
 
-func (f *fakeLogoutAsker) PickProvider(context.Context, string, []string) (int, error) {
-	f.picked = true
+func (f *fakeLogoutAsker) PickProvider(_ context.Context, q ProviderQuestion) (int, error) {
+	f.picked = &q
 	return f.provider, nil
 }
 
@@ -89,8 +89,12 @@ func TestLogout_WhichLoginsItRemovesAndWhatItAsks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if ask.picked != tt.wantPicked || ask.confirmed != tt.wantConfirm {
-				t.Errorf("picked %t and confirmed %q, want picked %t and confirmed %q", ask.picked, ask.confirmed, tt.wantPicked, tt.wantConfirm)
+			picked := ask.picked != nil
+			if picked != tt.wantPicked || ask.confirmed != tt.wantConfirm {
+				t.Errorf("picked %t and confirmed %q, want picked %t and confirmed %q", picked, ask.confirmed, tt.wantPicked, tt.wantConfirm)
+			}
+			if picked && !ask.picked.Remove {
+				t.Errorf("the provider question = %+v, want it to ask for a login to remove", *ask.picked)
 			}
 			if !slices.Equal(result.Removed, tt.wantRemoved) {
 				t.Errorf("removed %v, want %v", result.Removed, tt.wantRemoved)

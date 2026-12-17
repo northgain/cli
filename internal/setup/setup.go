@@ -21,45 +21,39 @@ type Prober interface {
 
 // Config is ng's settings file.
 type Config interface {
-	ConfigReader
+	// Find returns the path it looked at also when it fails.
+	Find(ctx context.Context) (ng.ConfigFile, error)
+	// WriteDefault reports false when a file was already there, which it leaves alone.
+	WriteDefault(ctx context.Context) (written bool, err error)
 	// AddHarness adds a harness to the file, and changes no other line.
 	AddHarness(ctx context.Context, id string) error
 	// RemoveHarness takes every copy of a harness out of the file, and changes no other line.
 	RemoveHarness(ctx context.Context, id string) error
 }
 
-// DefaultConfig is ng's settings file as setup sees it: read, or written as ng ships it when missing.
-type DefaultConfig interface {
-	ConfigReader
-	// WriteDefault reports false when a file was already there, which it leaves alone.
-	WriteDefault(ctx context.Context) (written bool, err error)
-}
-
-// ConfigReader reads ng's settings file.
-type ConfigReader interface {
-	// Find returns the path it looked at also when it fails.
-	Find(ctx context.Context) (ng.ConfigFile, error)
-}
-
 // Keychain holds each login under the account ng.LoginAccount names.
 type Keychain interface {
-	KeychainReader
+	Get(ctx context.Context, account string) (secret ng.Secret, stored bool, err error)
 	Set(ctx context.Context, account string, secret ng.Secret) error
+	// Has looks without reading the secret.
+	Has(ctx context.Context, account string) (bool, error)
+	// Delete reports false when there was nothing to remove.
+	Delete(ctx context.Context, account string) (removed bool, err error)
 }
 
-// KeychainReader reads the logins stored in the Keychain.
-type KeychainReader interface {
-	Get(ctx context.Context, account string) (secret ng.Secret, stored bool, err error)
+// Machine is what every harness use case works on: ng's settings file, the Keychain, and the harnesses ng has.
+type Machine struct {
+	Config    Config
+	Keychain  Keychain
+	Harnesses []ng.Harness
 }
 
 // Setup reports whether this Mac is ready for ng, and does the part of the work that is ng's own.
 type Setup struct {
-	Docker    Prober
-	Tmux      Prober
-	GitHub    Prober
-	Config    DefaultConfig
-	Keychain  KeychainReader
-	Harnesses []ng.Harness
+	Machine
+	Docker Prober
+	Tmux   Prober
+	GitHub Prober
 }
 
 // Input is how one run of setup was asked for.
@@ -159,7 +153,7 @@ func probe(ctx context.Context, prober Prober) (ng.Probe, error) {
 }
 
 // A missing file is an error, not an empty config, because only ng setup creates it.
-func readConfig(ctx context.Context, settings ConfigReader) (ng.ConfigFile, error) {
+func readConfig(ctx context.Context, settings Config) (ng.ConfigFile, error) {
 	config, err := settings.Find(ctx)
 	switch {
 	case err != nil:
@@ -171,7 +165,7 @@ func readConfig(ctx context.Context, settings ConfigReader) (ng.ConfigFile, erro
 }
 
 // addedIDs is every harness the config file adds, each once, since a harness listed twice is still one harness.
-func addedIDs(ctx context.Context, settings ConfigReader) ([]string, error) {
+func addedIDs(ctx context.Context, settings Config) ([]string, error) {
 	config, err := readConfig(ctx, settings)
 	if err != nil {
 		return nil, err
@@ -201,7 +195,7 @@ func (s Setup) findConfig(ctx context.Context) (ng.ConfigFile, error) {
 	return found, nil
 }
 
-func findHarnesses(ctx context.Context, keychain KeychainReader, harnesses []ng.Harness, config ng.ConfigFile) ([]ng.HarnessFound, error) {
+func findHarnesses(ctx context.Context, keychain Keychain, harnesses []ng.Harness, config ng.ConfigFile) ([]ng.HarnessFound, error) {
 	if config.Problem != "" {
 		return nil, nil
 	}
@@ -223,7 +217,7 @@ func findHarnesses(ctx context.Context, keychain KeychainReader, harnesses []ng.
 	return found, nil
 }
 
-func findHarness(ctx context.Context, keychain KeychainReader, harness ng.Harness) (ng.HarnessFound, error) {
+func findHarness(ctx context.Context, keychain Keychain, harness ng.Harness) (ng.HarnessFound, error) {
 	look := &loginLookup{keychain: keychain}
 	return look.harness(ctx, harness)
 }
@@ -232,7 +226,7 @@ func findHarness(ctx context.Context, keychain KeychainReader, harness ng.Harnes
 // A Keychain waiting on a dialog then costs one timeout, not one for each login.
 // Each look starts a new one, so a dialog answered in the meantime is asked again.
 type loginLookup struct {
-	keychain KeychainReader
+	keychain Keychain
 	// gaveUpBecause is why the Keychain was given up on, and is empty while it answers.
 	gaveUpBecause string
 }
@@ -286,25 +280,45 @@ func harnessByID(harnesses []ng.Harness, id string) (ng.Harness, bool) {
 	return nil, false
 }
 
-type providerPicker interface {
-	PickProvider(ctx context.Context, harness string, providers []string) (int, error)
+// ProviderQuestion asks which of a harness's providers a login or a logout is for.
+type ProviderQuestion struct {
+	// Harness is the harness's name, as the user is shown it.
+	Harness   string
+	Providers []string
+	// Remove means the pick is a login to remove, not one to log in with.
+	Remove bool
 }
 
-func pickProvider(ctx context.Context, ask providerPicker, harness ng.Harness) (string, error) {
+type providerPicker interface {
+	// PickProvider returns the index in q.Providers of the one the person picked.
+	PickProvider(ctx context.Context, q ProviderQuestion) (int, error)
+}
+
+// pickProvider is the provider given, else the harness's only one, else the one the person picks.
+func pickProvider(ctx context.Context, ask providerPicker, harness ng.Harness, given string, remove bool) (string, error) {
 	providers := ng.ProviderIDs(harness)
-	i, err := ask.PickProvider(ctx, harness.Name(), providers)
 	switch {
-	case err != nil:
+	case given != "":
+		return given, nil
+	case len(providers) == 1:
+		return providers[0], nil
+	}
+	i, err := ask.PickProvider(ctx, ProviderQuestion{Harness: harness.Name(), Providers: providers, Remove: remove})
+	if err == nil {
+		err = offered(i, len(providers))
+	}
+	if err != nil {
 		return "", fmt.Errorf("pick a provider: %w", err)
-	case i < 0 || i >= len(providers):
-		return "", fmt.Errorf("pick a provider: %d is not one of the %d offered", i+1, len(providers))
 	}
 	return providers[i], nil
 }
 
-// credentialStore is the one part of the Keychain a login writes to.
-type credentialStore interface {
-	Set(ctx context.Context, account string, secret ng.Secret) error
+// offered refuses an index that is not one of the n choices the person was shown.
+func offered(i, n int) error {
+	if i < 0 || i >= n {
+		return fmt.Errorf("%d is not one of the %d offered", i+1, n)
+	}
+	return nil
 }
 
 // TokenRequest is what the person is shown when a login needs its token.
@@ -330,7 +344,7 @@ type tokenAsker interface {
 
 // login asks for the token until one has the harness's shape, then stores it, so a login given up leaves the stored one as it was.
 // providerID always comes from harness's own list, because every caller checks or picks it first.
-func login(ctx context.Context, keychain credentialStore, ask tokenAsker, harness ng.Harness, providerID string) error {
+func login(ctx context.Context, keychain Keychain, ask tokenAsker, harness ng.Harness, providerID string) error {
 	provider, found := ng.FindProvider(harness, providerID)
 	if !found {
 		panic(fmt.Sprintf("log in: %s has no provider %q", harness.Name(), providerID))

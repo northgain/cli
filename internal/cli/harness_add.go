@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -11,7 +10,7 @@ import (
 	"github.com/northgain/cli/internal/setup"
 )
 
-func newHarnessAddCommand(add setup.Add, color bool, terminal *os.File) *cobra.Command {
+func newHarnessAddCommand(add setup.Add, s screen) *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "add <harness>",
@@ -25,7 +24,7 @@ func newHarnessAddCommand(add setup.Add, color bool, terminal *os.File) *cobra.C
 			if len(args) > 0 {
 				in.Harness = args[0]
 			}
-			if ask := askerFor(cmd, terminal, color, asJSON); ask != nil {
+			if ask := askerFor(cmd, s, asJSON); ask != nil {
 				in.Ask = ask
 			}
 			result, err := add.Run(cmd.Context(), in)

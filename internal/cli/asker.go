@@ -23,8 +23,8 @@ type terminalAsker struct {
 	wrote bool
 }
 
-func (a *terminalAsker) PickProvider(ctx context.Context, harness string, providers []string) (int, error) {
-	return a.pick(ctx, loginQuestion(harness), providers)
+func (a *terminalAsker) PickProvider(ctx context.Context, q setup.ProviderQuestion) (int, error) {
+	return a.pick(ctx, providerQuestion(q.Harness, q.Remove), q.Providers)
 }
 
 func (a *terminalAsker) pick(ctx context.Context, question string, options []string) (int, error) {
@@ -59,23 +59,14 @@ func (a *terminalAsker) OfferLogin(ctx context.Context, harness string, provider
 	return i, true, nil
 }
 
-type logoutAsker struct {
-	*terminalAsker
-}
-
-func (a logoutAsker) PickProvider(ctx context.Context, harness string, providers []string) (int, error) {
-	return a.pick(ctx, logoutQuestion(harness), providers)
-}
-
-func loginQuestion(harness string) string {
+func providerQuestion(harness string, remove bool) string {
+	if remove {
+		return "Pick the " + harness + " login to remove:"
+	}
 	return "Pick the provider to log in to " + harness + " with:"
 }
 
-func logoutQuestion(harness string) string {
-	return "Pick the " + harness + " login to remove:"
-}
-
-func (a logoutAsker) ConfirmLogout(ctx context.Context, harness, provider string) (bool, error) {
+func (a *terminalAsker) ConfirmLogout(ctx context.Context, harness, provider string) (bool, error) {
 	return a.confirm(ctx, "Remove the "+harness+" "+provider+" login from the Keychain?")
 }
 

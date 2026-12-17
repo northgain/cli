@@ -3,14 +3,13 @@ package cli
 import (
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/spf13/cobra"
 
 	"github.com/northgain/cli/internal/setup"
 )
 
-func newHarnessRmCommand(remove setup.Remove, color bool, terminal *os.File) *cobra.Command {
+func newHarnessRmCommand(remove setup.Remove, s screen) *cobra.Command {
 	var yes, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "rm <harness>",
@@ -23,7 +22,7 @@ func newHarnessRmCommand(remove setup.Remove, color bool, terminal *os.File) *co
 			if len(args) > 0 {
 				in.Harness = args[0]
 			}
-			ask := askerFor(cmd, terminal, color, asJSON)
+			ask := askerFor(cmd, s, asJSON)
 			if ask != nil {
 				in.Ask = ask
 			}

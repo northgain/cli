@@ -42,7 +42,7 @@ func TestRun_HarnessRm(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			keychain := loggedIn()
 			config := &fakeConfig{exists: true, harnesses: slices.Clone(added), removeErr: tt.removeErr}
-			app := App{Stdout: &stdout, Stderr: &stderr, Remove: setup.Remove{Config: config, Keychain: keychain, Harnesses: []ng.Harness{fakeHarness{}}}}
+			app := App{Stdout: &stdout, Stderr: &stderr, Setup: setup.Setup{Config: config, Keychain: keychain, Harnesses: []ng.Harness{fakeHarness{}}}}
 
 			code := app.Run(t.Context(), tt.args)
 
@@ -64,7 +64,7 @@ func startHarnessRm(t *testing.T, args ...string) (prompt, *fakeKeychain, *fakeC
 	keyboard, terminal := openTerminal(t)
 	keychain := &fakeKeychain{stored: map[string]string{"fake.acme": "tok-stored", "fake.zeta": "tok-stored"}}
 	config := &fakeConfig{exists: true, harnesses: []string{"fake"}}
-	app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Remove: setup.Remove{
+	app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Setup: setup.Setup{
 		Config:    config,
 		Keychain:  keychain,
 		Harnesses: []ng.Harness{fakeHarness{providers: []string{"acme", "zeta"}}},

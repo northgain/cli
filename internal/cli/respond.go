@@ -41,12 +41,18 @@ func printThenReturn(cmd *cobra.Command, runErr error, asJSON bool, write func(o
 	return nil
 }
 
+// screen is where ng draws: whether it wants colour, and the terminal a question is asked on, nil when there is none.
+type screen struct {
+	color    bool
+	terminal *os.File
+}
+
 // askerFor is nil with no terminal, and with --json, because JSON is for a program, which cannot answer a question.
-func askerFor(cmd *cobra.Command, terminal *os.File, color, asJSON bool) *terminalAsker {
-	if terminal == nil || asJSON {
+func askerFor(cmd *cobra.Command, s screen, asJSON bool) *terminalAsker {
+	if s.terminal == nil || asJSON {
 		return nil
 	}
-	return &terminalAsker{in: terminal, out: cmd.OutOrStdout(), color: color}
+	return &terminalAsker{in: s.terminal, out: cmd.OutOrStdout(), color: s.color}
 }
 
 func commandName(cmd *cobra.Command) string {

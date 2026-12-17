@@ -34,7 +34,7 @@ func TestRun_HarnessLogout(t *testing.T) {
 				keychain.stored = tt.stored
 			}
 			config := &fakeConfig{exists: true, harnesses: []string{"fake"}}
-			app := App{Stdout: &stdout, Stderr: &stderr, Logout: setup.Logout{
+			app := App{Stdout: &stdout, Stderr: &stderr, Setup: setup.Setup{
 				Config:    config,
 				Keychain:  keychain,
 				Harnesses: []ng.Harness{fakeHarness{}},
@@ -62,7 +62,7 @@ func startHarnessLogout(t *testing.T, args ...string) (prompt, *fakeKeychain, <-
 	t.Helper()
 	keyboard, terminal := openTerminal(t)
 	keychain := &fakeKeychain{stored: map[string]string{"fake.acme": "tok-stored", "fake.zeta": "tok-stored"}}
-	app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Logout: setup.Logout{
+	app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Setup: setup.Setup{
 		Config:    &fakeConfig{exists: true, harnesses: []string{"fake"}},
 		Keychain:  keychain,
 		Harnesses: []ng.Harness{fakeHarness{providers: []string{"acme", "zeta"}}},
@@ -126,7 +126,7 @@ func TestRun_HarnessLogoutCtrlCAtTheQuestionRemovesNothing(t *testing.T) {
 func TestRun_HarnessLogoutFailurePartWayPrintsWhatWasRemoved(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	keychain := &fakeKeychain{stored: map[string]string{"fake.acme": "tok-stored", "fake.zeta": "tok-stored"}, failDelete: "fake.zeta"}
-	app := App{Stdout: &stdout, Stderr: &stderr, Logout: setup.Logout{
+	app := App{Stdout: &stdout, Stderr: &stderr, Setup: setup.Setup{
 		Config:    &fakeConfig{exists: true, harnesses: []string{"fake"}},
 		Keychain:  keychain,
 		Harnesses: []ng.Harness{fakeHarness{providers: []string{"acme", "zeta"}}},

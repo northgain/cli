@@ -204,11 +204,6 @@ func startSetupWith(t *testing.T, config *fakeConfig, keychain *fakeKeychain, ha
 			Docker: working, Tmux: working, GitHub: working, Config: config,
 			Keychain: keychain, Harnesses: harnesses,
 		},
-		Add:    setup.Add{Config: config, Keychain: keychain, Harnesses: harnesses},
-		List:   setup.List{Config: config, Keychain: keychain, Harnesses: harnesses},
-		Login:  setup.Login{Config: config, Keychain: keychain, Harnesses: harnesses},
-		Logout: setup.Logout{Config: config, Keychain: keychain, Harnesses: harnesses},
-		Remove: setup.Remove{Config: config, Keychain: keychain, Harnesses: harnesses},
 	}
 	code := make(chan int, 1)
 	go func() { code <- app.Run(t.Context(), []string{"setup"}) }()

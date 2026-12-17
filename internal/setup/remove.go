@@ -29,9 +29,7 @@ type RemoveQuestion struct {
 
 // Remove logs out of every provider of an added harness, then takes it out of the config file.
 type Remove struct {
-	Config    Config
-	Keychain  Logins
-	Harnesses []ng.Harness
+	Machine
 }
 
 // RemoveInput names the harness to remove.
@@ -91,7 +89,7 @@ func (r Remove) Run(ctx context.Context, in RemoveInput) (RemoveResult, error) {
 		}
 	}
 	if supported {
-		loggedOut, err := Logout(r).Run(ctx, LogoutInput{Harness: harness.ID(), Yes: true})
+		loggedOut, err := Logout{r.Machine}.Run(ctx, LogoutInput{Harness: harness.ID(), Yes: true})
 		result.Removed, result.Gone = loggedOut.Removed, loggedOut.Gone
 		if err != nil {
 			return result, err

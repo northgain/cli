@@ -142,15 +142,18 @@ A new block that more than one caller will use is added to this table in the sam
 | Find a harness's provider, or list them | `ng.FindProvider`, `ng.ProviderIDs` | `internal/ng` |
 | Check a pasted token's shape | `ng.Provider.Check` | `internal/ng` |
 | Decide what a harness menu offers | `ng.HarnessActions`, `ng.LogoutProviders` | `internal/ng` |
+| What a harness use case works on: settings file, Keychain, harnesses | `Machine`, with the `Config` and `Keychain` interfaces | `internal/setup` |
 | Read the config file a command needs | `readConfig` | `internal/setup` |
-| Ask for one of a harness's providers | `pickProvider` | `internal/setup` |
+| Know which harnesses are added, or find an added one | `addedIDs`, `added` | `internal/setup` |
+| Pick a provider: the one given, the only one, or ask | `pickProvider`, `ProviderQuestion` | `internal/setup` |
+| Refuse a pick that was not offered | `offered` | `internal/setup` |
 | Ask for a token and store it | `login` | `internal/setup` |
 | Look up which logins are stored | `loginLookup` | `internal/setup` |
 | Edit the harness list in the user's config | `editHarnesses` | `internal/config` |
 | Turn a use case's error into a command's error and exit code | `commandError` | `internal/cli` |
 | Print a result that stopped part way, then fail | `printThenReturn` | `internal/cli` |
 | Print JSON | `writeJSON` | `internal/cli` |
-| Ask a question on the terminal, or know there is no one to ask | `askerFor`, `terminalAsker` | `internal/cli` |
+| Ask a question on the terminal, or know there is no one to ask | `askerFor`, `terminalAsker`, `screen` | `internal/cli` |
 | Show a numbered menu | `menu`, `menuPage`, `choice` | `internal/cli` |
 | Hold subcommands | `newGroupCommand` | `internal/cli` |
 | Refuse arguments | `noArgs`, `atMostArgs` | `internal/cli` |

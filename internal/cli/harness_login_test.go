@@ -25,7 +25,7 @@ func TestRun_HarnessLogin(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			keychain := loggedIn()
-			app := App{Stdout: &stdout, Stderr: &stderr, Login: setup.Login{
+			app := App{Stdout: &stdout, Stderr: &stderr, Setup: setup.Setup{
 				Config:    &fakeConfig{exists: true, harnesses: []string{"fake"}},
 				Keychain:  keychain,
 				Harnesses: []ng.Harness{fakeHarness{}},
@@ -50,7 +50,7 @@ func startHarnessLogin(t *testing.T, args ...string) (prompt, *fakeKeychain, <-c
 	t.Helper()
 	keyboard, terminal := openTerminal(t)
 	keychain := &fakeKeychain{stored: map[string]string{"fake.acme": "tok-old", "fake.zeta": "tok-old"}}
-	app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Login: setup.Login{
+	app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Setup: setup.Setup{
 		Config:    &fakeConfig{exists: true, harnesses: []string{"fake"}},
 		Keychain:  keychain,
 		Harnesses: []ng.Harness{fakeHarness{providers: []string{"acme", "zeta"}}},

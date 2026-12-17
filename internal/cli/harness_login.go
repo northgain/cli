@@ -3,14 +3,13 @@ package cli
 import (
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/spf13/cobra"
 
 	"github.com/northgain/cli/internal/setup"
 )
 
-func newHarnessLoginCommand(login setup.Login, color bool, terminal *os.File) *cobra.Command {
+func newHarnessLoginCommand(login setup.Login, s screen) *cobra.Command {
 	return &cobra.Command{
 		Use:   "login <harness> [provider]",
 		Short: "Log in to a harness, or log in again",
@@ -26,7 +25,7 @@ func newHarnessLoginCommand(login setup.Login, color bool, terminal *os.File) *c
 			if len(args) > 1 {
 				in.Provider = args[1]
 			}
-			if ask := askerFor(cmd, terminal, color, false); ask != nil {
+			if ask := askerFor(cmd, s, false); ask != nil {
 				in.Ask = ask
 			}
 			result, err := login.Run(cmd.Context(), in)

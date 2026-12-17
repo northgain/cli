@@ -38,7 +38,7 @@ func TestRun_HarnessLs(t *testing.T) {
 			if keychain == nil {
 				keychain = &fakeKeychain{}
 			}
-			app := App{Stdout: &stdout, Stderr: &stderr, List: setup.List{
+			app := App{Stdout: &stdout, Stderr: &stderr, Setup: setup.Setup{
 				Config:    config,
 				Keychain:  keychain,
 				Harnesses: []ng.Harness{fakeHarness{providers: []string{"acme", "beta", "gamma"}}},

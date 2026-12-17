@@ -9,9 +9,7 @@ import (
 
 // List finds each harness the config file adds, and where each of its logins stands.
 type List struct {
-	Config    ConfigReader
-	Keychain  KeychainReader
-	Harnesses []ng.Harness
+	Machine
 }
 
 // ListInput is empty: a list always looks at everything.

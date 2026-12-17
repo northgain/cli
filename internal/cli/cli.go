@@ -31,13 +31,9 @@ type App struct {
 	Color bool
 	// Terminal is where ng may ask a question, and is nil unless both standard input and Stdout are a terminal.
 	Terminal *os.File
-	Setup    setup.Setup
-	Add      setup.Add
-	List     setup.List
-	Login    setup.Login
-	Logout   setup.Logout
-	Remove   setup.Remove
-	Brain    Brain
+	// Setup is the setup use case, and its Machine is what the harness commands work on.
+	Setup setup.Setup
+	Brain Brain
 }
 
 // Run executes the command named by args and returns the process exit code.
@@ -54,9 +50,9 @@ func (a App) Run(ctx context.Context, args []string) int {
 }
 
 func newRootCommand(a App) *cobra.Command {
-	harnesses := harnessCases{Add: a.Add, List: a.List, Login: a.Login, Logout: a.Logout, Remove: a.Remove}
+	scr := screen{color: a.Color, terminal: a.Terminal}
 	root := newGroupCommand("ng", "NorthGain's engineering CLI",
-		newBrainCommand(a.Brain), newHarnessCommand(harnesses, a.Color, a.Terminal), newSetupCommand(a.Setup, harnesses, a.Color, a.Terminal),
+		newBrainCommand(a.Brain), newHarnessCommand(a.Setup.Machine, scr), newSetupCommand(a.Setup, scr),
 		newVersionCommand(a.Version))
 	root.Long = newBanner(a.Color) + "\n" + root.Short
 	// execute prints every error once, in one format, and picks the exit code.

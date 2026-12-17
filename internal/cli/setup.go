@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strings"
 
@@ -18,7 +17,7 @@ import (
 // errCheckFoundWork ends `setup --check` with its own exit code; the checklist already said what is open.
 var errCheckFoundWork = errors.New("setup --check found work to do")
 
-func newSetupCommand(s setup.Setup, harnesses harnessCases, color bool, terminal *os.File) *cobra.Command {
+func newSetupCommand(ready setup.Setup, scr screen) *cobra.Command {
 	var check, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "setup",
@@ -29,23 +28,23 @@ func newSetupCommand(s setup.Setup, harnesses harnessCases, color bool, terminal
 			"Harnesses are optional, so it only reports them. On a terminal it then offers a menu to manage them, and looks again when you pick Exit.",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			result, err := s.Run(cmd.Context(), setup.Input{Check: check})
+			result, err := ready.Run(cmd.Context(), setup.Input{Check: check})
 			if err != nil {
 				return fmt.Errorf("setup: %w", err)
 			}
 			write := writeSetupJSON
 			if !asJSON {
-				write = func(out io.Writer, result setup.Result) error { return writeSetupText(out, result, color) }
+				write = func(out io.Writer, result setup.Result) error { return writeSetupText(out, result, scr.color) }
 			}
 			if err := write(cmd.OutOrStdout(), result); err != nil {
 				return fmt.Errorf("print setup: %w", err)
 			}
-			// JSON is for a program, which cannot answer a question.
-			asks := terminal != nil && !check && !asJSON
+			ask := askerFor(cmd, scr, asJSON || check)
+			asks := ask != nil
 			if asks {
 				// The checklist went to the same screen, so the menu starts after a blank line.
-				ask := &terminalAsker{in: terminal, out: cmd.OutOrStdout(), color: color, wrote: true}
-				if result, err = runSetupMenu(cmd.Context(), s, setupMenu{ask: ask, harnesses: harnesses}, result); err != nil {
+				ask.wrote = true
+				if result, err = runSetupMenu(cmd.Context(), ready, setupMenu{ask: ask, machine: ready.Machine}, result); err != nil {
 					return err
 				}
 			}

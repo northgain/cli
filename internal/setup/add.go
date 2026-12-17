@@ -18,9 +18,7 @@ type AddAsker interface {
 
 // Add adds a harness ng has to the config file, then offers to log in to it.
 type Add struct {
-	Config    Config
-	Keychain  Keychain
-	Harnesses []ng.Harness
+	Machine
 }
 
 // AddInput names the harness to add.
@@ -92,8 +90,9 @@ func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 		return result, fmt.Errorf("offer the login: %w", err)
 	case !picked:
 		return result, nil
-	case i < 0 || i >= len(providers):
-		return result, fmt.Errorf("offer the login: %d is not one of the %d offered", i+1, len(providers))
+	}
+	if err := offered(i, len(providers)); err != nil {
+		return result, fmt.Errorf("offer the login: %w", err)
 	}
 	if err := login(ctx, a.Keychain, in.Ask, harness, providers[i]); err != nil {
 		return result, err

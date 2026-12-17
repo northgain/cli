@@ -41,7 +41,7 @@ func TestRun_HarnessAdd(t *testing.T) {
 			if tt.stored != nil {
 				keychain.stored = maps.Clone(tt.stored)
 			}
-			app := App{Stdout: &stdout, Stderr: &stderr, Add: setup.Add{Config: config, Keychain: keychain, Harnesses: []ng.Harness{fakeHarness{}}}}
+			app := App{Stdout: &stdout, Stderr: &stderr, Setup: setup.Setup{Config: config, Keychain: keychain, Harnesses: []ng.Harness{fakeHarness{}}}}
 
 			code := app.Run(t.Context(), tt.args)
 
@@ -66,7 +66,7 @@ func startHarnessAdd(t *testing.T) (prompt, *fakeConfig, *fakeKeychain, <-chan i
 	keyboard, terminal := openTerminal(t)
 	config := &fakeConfig{exists: true}
 	keychain := &fakeKeychain{stored: map[string]string{}}
-	app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Add: setup.Add{Config: config, Keychain: keychain, Harnesses: []ng.Harness{fakeHarness{}}}}
+	app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Setup: setup.Setup{Config: config, Keychain: keychain, Harnesses: []ng.Harness{fakeHarness{}}}}
 	code := make(chan int, 1)
 	go func() { code <- app.Run(t.Context(), []string{"harness", "add", "fake"}) }()
 	return prompt{keyboard: keyboard, terminal: terminal}, config, keychain, code
