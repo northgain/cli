@@ -29,40 +29,42 @@ func newSetupCommand(ready setup.Setup, scr screen) *cobra.Command {
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			result, err := ready.Run(cmd.Context(), setup.Input{Check: check})
+			err = respond(cmd, err, false, asJSON, func(out io.Writer) error {
+				if asJSON {
+					return writeSetupJSON(out, result)
+				}
+				return writeSetupText(out, result, scr.color)
+			})
 			if err != nil {
-				return fmt.Errorf("setup: %w", err)
-			}
-			write := writeSetupJSON
-			if !asJSON {
-				write = func(out io.Writer, result setup.Result) error { return writeSetupText(out, result, scr.color) }
-			}
-			if err := write(cmd.OutOrStdout(), result); err != nil {
-				return fmt.Errorf("print setup: %w", err)
+				return err
 			}
 			ask := askerFor(cmd, scr, asJSON || check)
-			asks := ask != nil
-			if asks {
+			if ask != nil {
 				// The checklist went to the same screen, so the menu starts after a blank line.
 				ask.wrote = true
 				if result, err = runSetupMenu(cmd.Context(), ready, setupMenu{ask: ask, machine: ready.Machine}, result); err != nil {
 					return err
 				}
 			}
-			open := len(ng.OpenChecks(result.Checks))
-			switch {
-			case open == 0:
-				return nil
-			// Without a terminal nothing could be asked, so what is open is work for the caller, as with --check.
-			case !asks:
-				return errCheckFoundWork
-			default:
-				return fmt.Errorf("setup is not finished: %d of %d checks still open", open, len(result.Checks))
-			}
+			return setupOutcome(result.Checks, ask != nil)
 		},
 	}
 	cmd.Flags().BoolVar(&check, "check", false, "Report what is open and change nothing")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the result as JSON, and ask nothing")
 	return cmd
+}
+
+// setupOutcome is how a run of setup ends: done, work for the caller, or a menu left with checks still open.
+func setupOutcome(checks []ng.Check, asked bool) error {
+	open := len(ng.OpenChecks(checks))
+	switch {
+	case open == 0:
+		return nil
+	// Without a terminal nothing could be asked, so what is open is work for the caller, as with --check.
+	case !asked:
+		return errCheckFoundWork
+	}
+	return fmt.Errorf("setup is not finished: %d of %d checks still open", open, len(checks))
 }
 
 // runSetupMenu runs the menu, then looks again, so the exit code says how the menu left things.
@@ -100,17 +102,13 @@ func writeSetupText(out io.Writer, result setup.Result, color bool) error {
 	var text strings.Builder
 	writeChecklist(&text, result.Checks, color)
 	for _, check := range ng.NotOK(result.Checks) {
-		d := check.Diagnostic
-		text.WriteString("\n" + d.Summary + "\n  " + d.Detail + "\n")
-		if d.Fix != "" {
-			text.WriteString("  Fix: " + d.Fix + "\n")
-		}
+		text.WriteString("\n")
+		writeDiagnostic(&text, check.Diagnostic)
 	}
 	if len(ng.OpenChecks(result.Checks)) == 0 {
 		text.WriteString("\nReady.\n")
 	}
-	_, err := io.WriteString(out, text.String())
-	return err //nolint:wrapcheck // the caller says what was being printed
+	return writeText(out, text.String())
 }
 
 func writeChecklist(text *strings.Builder, checks []ng.Check, color bool) {

@@ -29,13 +29,9 @@ func newHarnessLoginCommand(login setup.Login, s screen) *cobra.Command {
 				in.Ask = ask
 			}
 			result, err := login.Run(cmd.Context(), in)
-			if err != nil {
-				return commandError(cmd, err, false)
-			}
-			if _, err := io.WriteString(cmd.OutOrStdout(), "\n"+savedLogin(result.Harness, result.Provider)); err != nil {
-				return fmt.Errorf("print harness login: %w", err)
-			}
-			return nil
+			return respond(cmd, err, false, false, func(out io.Writer) error {
+				return writeText(out, "\n"+savedLogin(result.Harness, result.Provider))
+			})
 		},
 	}
 }

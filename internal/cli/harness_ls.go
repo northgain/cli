@@ -24,17 +24,12 @@ func newHarnessLsCommand(list setup.List) *cobra.Command {
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			result, err := list.Run(cmd.Context(), setup.ListInput{})
-			if err != nil {
-				return fmt.Errorf("harness ls: %w", err)
-			}
-			write := writeLsJSON
-			if !asJSON {
-				write = writeLsText
-			}
-			if err := write(cmd.OutOrStdout(), result); err != nil {
-				return fmt.Errorf("print harness ls: %w", err)
-			}
-			return nil
+			return respond(cmd, err, false, asJSON, func(out io.Writer) error {
+				if asJSON {
+					return writeLsJSON(out, result)
+				}
+				return writeLsText(out, result)
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the list as JSON")

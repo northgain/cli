@@ -100,7 +100,7 @@ func newVersionCommand(version string) *cobra.Command {
 - A command an agent may call has a `--json` flag, and renders the same result as JSON.
 - `RunE` returns an error. It never prints one and never exits.
 - A use case's error becomes what `RunE` returns through `commandError` in `respond.go`: a bad name is misuse, and no one to ask exits 2, saying to pass `--yes` when the command has it, or that `--json` asks nothing.
-- A run that failed part way still did something. `RunE` prints that with `printThenReturn`, which then returns the run's error.
+- `RunE` ends with `respond`: it prints what the run did, then returns the run's error, so a run that failed part way still says what it changed. A run that failed before doing anything prints nothing.
 - JSON is printed with `writeJSON`.
 - `execute` in `cli.go` is the only place that prints an error or picks an exit code.
 - Misuse (an unknown command, argument or flag) is printed with a line saying which `--help` to run.
@@ -151,7 +151,9 @@ A new block that more than one caller will use is added to this table in the sam
 | Look up which logins are stored | `loginLookup` | `internal/setup` |
 | Edit the harness list in the user's config | `editHarnesses` | `internal/config` |
 | Turn a use case's error into a command's error and exit code | `commandError` | `internal/cli` |
-| Print a result that stopped part way, then fail | `printThenReturn` | `internal/cli` |
+| End a command: print what the run did, then return its error | `respond` | `internal/cli` |
+| Print text | `writeText` | `internal/cli` |
+| Print a diagnostic as text | `writeDiagnostic` | `internal/cli` |
 | Print JSON | `writeJSON` | `internal/cli` |
 | Ask a question on the terminal, or know there is no one to ask | `askerFor`, `terminalAsker`, `screen` | `internal/cli` |
 | Show a numbered menu | `menu`, `menuPage`, `choice` | `internal/cli` |

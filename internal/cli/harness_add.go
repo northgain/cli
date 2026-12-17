@@ -28,10 +28,7 @@ func newHarnessAddCommand(add setup.Add, s screen) *cobra.Command {
 				in.Ask = ask
 			}
 			result, err := add.Run(cmd.Context(), in)
-			if err != nil && result.HarnessID == "" {
-				return commandError(cmd, err, asJSON)
-			}
-			return printThenReturn(cmd, err, asJSON, func(out io.Writer) error {
+			return respond(cmd, err, result.HarnessID != "", asJSON, func(out io.Writer) error {
 				if asJSON {
 					return writeAddJSON(out, result)
 				}
@@ -62,8 +59,7 @@ func writeAddText(out io.Writer, result setup.AddResult) error {
 	if result.Offered {
 		printed = "\n" + printed
 	}
-	_, err := io.WriteString(out, printed)
-	return err //nolint:wrapcheck // the caller says what was being printed
+	return writeText(out, printed)
 }
 
 func addedLine(result setup.AddResult) string {
