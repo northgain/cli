@@ -21,7 +21,9 @@ Every line is `v1` or `v2`.
 
 ## Agents
 
-- v1. Kinds: worker (issue), named (no issue), orchestrator (epic), review (pull request). Decided 2026-12-15: every worker runs the full stack from its own checkout, exactly what `ng dev` runs on the Mac, as the app definitions describe it. No server-only copies, no per-issue choice of apps. Trimming by label is a v2 option if memory ever hurts.
+- ~~v1. Kinds: worker (issue), named (no issue), orchestrator (epic), review (pull request).~~
+  Superseded 2026-12-17: a kind is a role, such as worker, griller or researcher, started with `ng start <kind> <issue-or-name>`. Any kind takes an issue or just a name. Each kind is a folder `~/.config/ng/agents/<kind>/` holding `agent.toml`, its prompt, and an optional `Dockerfile` that starts `FROM ng-base`. ng owns `ng-base`, which holds the sandbox, the boot script and the harness, and is built from files inside ng so its fixes always reach the user.
+  Still true: Decided 2026-12-15: every worker runs the full stack from its own checkout, exactly what `ng dev` runs on the Mac, as the app definitions describe it. No server-only copies, no per-issue choice of apps. Trimming by label is a v2 option if memory ever hurts.
 - v1. Commands: `start`, `stop`, `new`, `review`, `attach`, `ls`, `status`, `logs`, `exec`, `diff`, `rm`, `watch`, and `down` / `up` for stop everything and resume.
 - v1. Every agent has a desired state (run, stop, remove) and an actual state (starting, running, stopped, failed). `ng ls` shows both and why they differ. `ng start`, `ng stop` and `ng rm` set desired state for an agent or a whole epic, and the runner acts within seconds. Stop keeps the container, so Claude resumes its conversation on the next start.
 - v1. An agent the user started or stopped by hand is left alone by the scheduler, and `ng status` says so.
@@ -44,6 +46,7 @@ Every line is `v1` or `v2`.
 - v1. OpenCode as the second harness, because it is multi-provider and covers OpenAI and xAI models in one implementation.
   Promoted from v2 on Nick's call 2026-12-16: v1 supports two harnesses, Claude Code and OpenCode.
   Decided 2026-12-16: in v1 OpenCode offers three providers, Anthropic, OpenAI and xAI, and each logs in with a pasted API key.
+- v1. Decided 2026-12-17, replacing the per-kind defaults below: model names belong to a harness, so each harness has its own `default_model` under `[harness.<id>]` in `config.toml`, and `--model` overrides it at start. `default_harness` names the harness `ng start` uses without `--harness`.
 - v1. Model is a string ng passes to the harness untouched; the harness validates it. Four layers, each overriding the last: `[models]` in `config.toml` with `default` and one per kind (worker, orchestrator, review, named); `ng start 42 --model sonnet` stored as a container label so restarts keep it; the model chosen inside the session, which ng writes only as a default so it survives a restart; `ng model 42 sonnet` to change a running agent by typing the harness's model command into its session and updating the label.
 - v1. Defaults: `opus` for worker and orchestrator, `sonnet` for review and named, aliases that follow the newest release. Pin a full id in config when stability matters.
 - v1. Effort follows the same four layers, default `high`.
@@ -145,7 +148,7 @@ So the first requirement is about how setup feels, not what it checks.
   Decided 2026-12-17: after Remove in `ng setup`'s menu, the menu goes back to the Harnesses list, which shows the removed harness as not added. Answering no stays on the harness's page.
   Decided 2026-12-17: "It is your only harness" counts only the harnesses ng supports, because a name it does not support cannot start an agent.
   Decided 2026-12-16: the words are login and logout, never sign-in, in commands, flags and everything ng prints.
-  Leaning 2026-12-16, not decided: an agent start asks which harness, with the last one used as the default. Settled when the TUI is grilled.
+  Decided 2026-12-17: the harness is picked when an agent starts, never fixed by its kind. `config.toml` names a default harness; `ng start` uses it unless `--harness` names another, and the TUI later shows the default already picked. `ng-base` holds every harness ng supports, so any agent can run on any of them.
 - v1. Every step explains itself in one or two sentences before it runs: why ng needs it, what it will change on this Mac, and how to undo it. Nothing happens that the user did not just read about.
 - v1. Setup is idempotent and resumable. Running it after any step, or after a failure, is always safe and picks up where it stopped. Progress is visible: step 3 of 9, what is done, what is left.
 - v1. Install is one command from the README that downloads the release, verifies the checksum, puts `ng` on the PATH, and prints the next command. The binary is codesigned and notarized so a browser download also runs.
@@ -166,7 +169,8 @@ So the first requirement is about how setup feels, not what it checks.
 - Superseded 2026-12-16. v1. Decided 2026-12-15: the pseudo-terminal comes from the `creack/pty` module, pure Go with no cgo. It lands in its own pull request with its ADR. macOS's `script` tool and hand-written syscalls were considered and rejected.
 - Deferred 2026-12-16 on Nick's call: the macOS dialog for a Claude driving the login, #13, is closed as not planned. v1. Any command that opens a dialog returns at once with "dialog open", and the next `ng setup` reports the result, so no caller needs a long timeout.
 - v1. No app definitions to copy and no TODOs to fill. No env file to hunt for: `.ng/apps/<name>/env.example` is in the repo and setup copies it once and says where.
-- v1. Setup ends with a real test: a throwaway agent boots while its log streams with progress, ng verifies the app set up and served, then removes it. A failure shows the log and the fix.
+- ~~v1. Setup ends with a real test: a throwaway agent boots while its log streams with progress, ng verifies the app set up and served, then removes it. A failure shows the log and the fix.~~
+  Superseded 2026-12-17: setup never starts a container, not even under `--check`. It checks that its dependencies, Docker first, are installed and running.
 - v1. `ng doctor` is `ng setup --check` for an installed machine, adding the hub, services, orphaned resources, image staleness and disk use, with `--fix`.
 - v1. `ng update` replaces the binary, then rebuilds images and restarts the hub on the next command, telling the user what it did.
 - v1. `ng uninstall` removes every container, volume, network, image, Keychain entry and config directory it created, after one confirmation that lists them.

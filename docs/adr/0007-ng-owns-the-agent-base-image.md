@@ -1,0 +1,27 @@
+# 7. ng owns the agent base image, kinds extend it
+
+Date: 2026-12-17.
+Status: accepted.
+
+## Context
+
+pf hard-codes its agent Dockerfile, so adding a tool means changing pf.
+An editable Dockerfile under `~/.config/ng/` would fix that, but ng never overwrites a file the user edited.
+A user who edited it would stop getting firewall fixes and harness upgrades, and could remove the sandbox by accident.
+
+## Decision
+
+ng builds `ng-base` from files inside the binary: the sandbox, the firewall, the boot script and every harness ng supports, each download pinned and checksummed.
+The image is tagged by a hash of its files, so a new ng rebuilds it and an unchanged one never does.
+An agent kind may add an optional `Dockerfile` in `~/.config/ng/agents/<kind>/` that starts `FROM ng-base`; a kind without one runs on `ng-base` as it is.
+
+A kind's `Dockerfile` is the user's own code and is trusted as such.
+The `docker run` flags (dropped capabilities, `no-new-privileges`, no Docker socket, no Mac mount) still bound what any image can do.
+
+## Considered options
+
+- The whole Dockerfile written once as a default the user may edit: rejected, because an edited copy never gets ng's security fixes.
+- Hard-coded, as pf: rejected, because a kind that needs a tool would install it on every start.
+- One image layer per harness: rejected, because the harness is picked when an agent starts, so any agent may need any harness.
+
+Industry standard practice is a maintained base image extended with `FROM`, as Dev Containers and Docker's official images do.
