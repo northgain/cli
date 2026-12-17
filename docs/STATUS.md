@@ -55,7 +55,7 @@ Updated 2026-12-17. First code is on `main`: the linter and CI, Cobra, and the b
    #13, the macOS dialog for a Claude driving the login, closed as not planned 2026-12-16 on Nick's call. With no terminal, `ng setup` asks nothing.
    #40 (`v2`) is the Linux follow-up from the review of #11.
    #65 (`v1`) merged as pull request #67. An entry that is there never passes for no login, a picked harness is never added without a checked login, one good login makes a harness ready everywhere, and `ng harness add` uses setup's one login check.
-   #66 (`v1`): why a locked Keychain once read as a missing login is still unknown. A throwaway locked keychain did not reproduce it. Any experiment needs Nick's explicit OK.
+   #66 closed as not reproducible 2026-12-17 on Nick's call. #65's look without `-w` covers the symptom; a new ticket opens if `missing` shows again with a stored login.
    Never lock the Keychain in a QA step: in #56's QA it locked Nick out.
 2. Grill what is left: the exact command tree, the `~/.config/ng` file layout, how `ng deploy` authenticates to the RackNerd box, what the review kind does in v1, launchd details for `ng run`.
 3. Write the next ADRs into `docs/adr/`: runner owns Docker, harness seam, tracker seam, desired state, config as files.
