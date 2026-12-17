@@ -89,7 +89,7 @@ func (r Remove) Run(ctx context.Context, in RemoveInput) (RemoveResult, error) {
 		}
 	}
 	if supported {
-		loggedOut, err := Logout{r.Machine}.Run(ctx, LogoutInput{Harness: harness.ID(), Yes: true})
+		loggedOut, err := Logout(r).Run(ctx, LogoutInput{Harness: harness.ID(), Yes: true})
 		result.Removed, result.Gone = loggedOut.Removed, loggedOut.Gone
 		if err != nil {
 			return result, err
