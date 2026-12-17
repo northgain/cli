@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/northgain/cli/internal/ng"
@@ -28,9 +27,9 @@ func (m setupMenu) run(ctx context.Context) error {
 
 func (m setupMenu) manageHarnesses(ctx context.Context) (bool, error) {
 	return false, m.ask.menu(ctx, func(ctx context.Context) (menuPage, error) {
-		list, err := m.harnesses.List.Run(ctx, setup.ListInput{})
+		list, err := m.list(ctx)
 		if err != nil {
-			return menuPage{}, fmt.Errorf("list the harnesses: %w", err)
+			return menuPage{}, err
 		}
 		page := menuPage{heading: "Harnesses\n" + harnessRows(list.Harnesses, m.ask.color)}
 		for _, harness := range list.Harnesses {
@@ -54,17 +53,20 @@ func (m setupMenu) manageHarnesses(ctx context.Context) (bool, error) {
 
 func (m setupMenu) manageHarness(ctx context.Context, id string) error {
 	return m.ask.menu(ctx, func(ctx context.Context) (menuPage, error) {
-		list, err := m.harnesses.List.Run(ctx, setup.ListInput{})
+		list, err := m.list(ctx)
 		if err != nil {
-			return menuPage{}, fmt.Errorf("list the harnesses: %w", err)
+			return menuPage{}, err
 		}
 		harness, found := addedHarness(list, id)
 		if !found {
 			return menuPage{}, fmt.Errorf("%s is no longer added", id)
 		}
-		page := menuPage{heading: harness.Name, choices: []choice{{label: "Log in", run: func(ctx context.Context) (bool, error) {
-			return false, m.login(ctx, harness)
-		}}}}
+		page := menuPage{heading: harness.Name}
+		if len(harness.Logins) > 0 {
+			page.choices = append(page.choices, choice{label: "Log in", run: func(ctx context.Context) (bool, error) {
+				return false, m.login(ctx, harness)
+			}})
+		}
 		if stored := storedProviders(harness); len(stored) > 0 {
 			page.choices = append(page.choices, choice{label: "Log out", run: func(ctx context.Context) (bool, error) {
 				return false, m.logout(ctx, harness, stored)
@@ -75,10 +77,18 @@ func (m setupMenu) manageHarness(ctx context.Context, id string) error {
 	})
 }
 
+func (m setupMenu) list(ctx context.Context) (setup.ListResult, error) {
+	list, err := m.harnesses.List.Run(ctx, setup.ListInput{})
+	if err != nil {
+		return setup.ListResult{}, fmt.Errorf("list the harnesses: %w", err)
+	}
+	return list, nil
+}
+
 func (m setupMenu) login(ctx context.Context, harness ng.HarnessFound) error {
 	provider := harness.Logins[0].Provider
 	if len(harness.Logins) > 1 {
-		i, picked, err := m.ask.pickOrBack(ctx, "Pick the provider to log in to "+harness.Name+" with:", providerRows(harness.Logins))
+		i, picked, err := m.ask.pickOrBack(ctx, loginQuestion(harness.Name), providerRows(harness.Logins))
 		if err != nil || !picked {
 			return err
 		}
@@ -95,7 +105,7 @@ func (m setupMenu) login(ctx context.Context, harness ng.HarnessFound) error {
 func (m setupMenu) logout(ctx context.Context, harness ng.HarnessFound, stored []string) error {
 	provider := stored[0]
 	if len(harness.Logins) > 1 {
-		i, picked, err := m.ask.pickOrBack(ctx, "Pick the "+harness.Name+" login to remove:", stored)
+		i, picked, err := m.ask.pickOrBack(ctx, logoutQuestion(harness.Name), stored)
 		if err != nil || !picked {
 			return err
 		}
@@ -103,7 +113,7 @@ func (m setupMenu) logout(ctx context.Context, harness ng.HarnessFound, stored [
 	}
 	result, err := m.harnesses.Logout.Run(ctx, setup.LogoutInput{Harness: harness.ID, Provider: provider, Ask: logoutAsker{m.ask}})
 	if result.Declined {
-		return m.ask.paragraph("Nothing removed.\n")
+		return m.ask.paragraph(nothingRemoved)
 	}
 	if done := logoutLines(result); done != "" {
 		if printErr := m.ask.succeeded(done); printErr != nil {
@@ -113,19 +123,26 @@ func (m setupMenu) logout(ctx context.Context, harness ng.HarnessFound, stored [
 	return err //nolint:wrapcheck // the use case says what failed, and the menu shows it as it is
 }
 
-func (m setupMenu) add(ctx context.Context, notAdded []ng.HarnessFound) error {
+func (m setupMenu) add(ctx context.Context, notAdded []ng.Harness) error {
 	names := make([]string, 0, len(notAdded))
 	for _, harness := range notAdded {
-		names = append(names, harness.Name)
+		names = append(names, harness.Name())
 	}
 	i, picked, err := m.ask.pickOrBack(ctx, "Pick the harness to add:", names)
 	if err != nil || !picked {
 		return err
 	}
-	result, err := m.harnesses.Add.Run(ctx, setup.AddInput{Harness: notAdded[i].ID, Ask: m.ask})
+	result, err := m.harnesses.Add.Run(ctx, setup.AddInput{Harness: notAdded[i].ID(), Ask: m.ask})
 	// A skipped login prints nothing more, because the offer already said the harness was added.
-	if result.Provider != "" {
-		if printErr := m.ask.succeeded(savedLogin(result.Harness, result.Provider)); printErr != nil {
+	var done string
+	switch {
+	case result.Provider != "":
+		done = savedLogin(result.Harness, result.Provider)
+	case !result.Offered && result.HarnessID != "":
+		done = addedLine(result)
+	}
+	if done != "" {
+		if printErr := m.ask.succeeded(done); printErr != nil {
 			return printErr
 		}
 	}
@@ -152,7 +169,6 @@ func storedProviders(harness ng.HarnessFound) []string {
 	return stored
 }
 
-// harnessRows is one row per harness and provider, each with whether it is logged in.
 func harnessRows(harnesses []ng.HarnessFound, color bool) string {
 	if len(harnesses) == 0 {
 		return "  No harness added yet.\n"
@@ -162,11 +178,7 @@ func harnessRows(harnesses []ng.HarnessFound, color bool) string {
 	for i, harness := range harnesses {
 		names[i] = harness.Name
 		if !harness.Supported() {
-			names[i] = harness.ID
-			// The ID is whatever config.toml holds, and a line end in it would fake a row.
-			if !ng.IsHarnessID(names[i]) {
-				names[i] = strconv.Quote(names[i])
-			}
+			names[i] = unsupportedID(harness)
 		}
 		nameWidth = max(nameWidth, len(names[i]))
 		for _, login := range harness.Logins {
@@ -190,7 +202,6 @@ func harnessRows(harnesses []ng.HarnessFound, color bool) string {
 	return rows.String()
 }
 
-// providerRows names each provider, with where its login stands unless there is none.
 func providerRows(logins []ng.LoginFound) []string {
 	width := 0
 	for _, login := range logins {
@@ -214,6 +225,6 @@ func loginWords(credential ng.CredentialState) string {
 	case ng.CredentialMissing:
 		return "not logged in"
 	default:
-		return string(credential)
+		return loginState(credential)
 	}
 }

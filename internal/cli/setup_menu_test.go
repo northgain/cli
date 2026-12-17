@@ -160,3 +160,21 @@ func TestRun_SetupCtrlCAtTheMenuExits130(t *testing.T) {
 		t.Errorf("exit code = %d, want %d", got, exitCancelled)
 	}
 }
+
+func TestRun_SetupMenuAddThatCannotCheckTheLoginStillSaysItAdded(t *testing.T) {
+	config := &fakeConfig{exists: true, harnesses: []string{"fake"}}
+	p, code := startSetupWith(t, config, &fakeKeychain{getErr: true}, fakeHarness{}, fakeHarness{id: "other", name: "Other Harness"})
+	p.readUntil(t, whatNext)
+	var screen string
+	for _, key := range []string{"1", "2", "1"} {
+		p.typeKeys(t, key+"\r")
+		screen = p.readUntil(t, menuPrompt)
+	}
+
+	want := "✓ Added Other Harness.\r\n\r\n✗ look for a login: keychain: get other.acme: locked\r\n"
+	if !strings.Contains(screen, want) {
+		t.Errorf("screen = %q, want it to say the harness was added, then why the login was not offered", screen)
+	}
+	p.typeKeys(t, "\x03")
+	within(t, "setup to end", func() int { return <-code })
+}

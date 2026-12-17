@@ -73,14 +73,15 @@ func writeLogoutText(out io.Writer, result setup.LogoutResult, asked bool) error
 		text.WriteString("\n")
 	}
 	if result.Declined {
-		text.WriteString("Nothing removed.\n")
+		text.WriteString(nothingRemoved)
 	}
 	text.WriteString(logoutLines(result))
 	_, err := io.WriteString(out, text.String())
 	return err //nolint:wrapcheck // the caller says what was being printed
 }
 
-// logoutLines is one line for each login removed and each already gone.
+const nothingRemoved = "Nothing removed.\n"
+
 func logoutLines(result setup.LogoutResult) string {
 	var text strings.Builder
 	for _, provider := range result.Removed {

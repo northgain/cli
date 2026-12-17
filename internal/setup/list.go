@@ -21,8 +21,8 @@ type ListInput struct{}
 type ListResult struct {
 	// Harnesses holds a harness ng does not support with no Name and no Logins.
 	Harnesses []ng.HarnessFound
-	// NotAdded is each harness ng supports that the config file does not add, in ng's order, with no Logins.
-	NotAdded []ng.HarnessFound
+	// NotAdded is each harness ng supports that the config file does not add, in ng's order.
+	NotAdded []ng.Harness
 }
 
 // Run reads the config file, then looks up each login of each harness it adds.
@@ -39,7 +39,7 @@ func (l List) Run(ctx context.Context, _ ListInput) (ListResult, error) {
 	result := ListResult{Harnesses: found}
 	for _, harness := range l.Harnesses {
 		if !slices.Contains(config.Harnesses, harness.ID()) {
-			result.NotAdded = append(result.NotAdded, ng.HarnessFound{ID: harness.ID(), Name: harness.Name()})
+			result.NotAdded = append(result.NotAdded, harness)
 		}
 	}
 	return result, nil

@@ -63,7 +63,7 @@ func cancelled(ctx context.Context, err error) bool {
 	return errors.Is(err, context.Canceled) || ctx.Err() != nil
 }
 
-// pickOrBack lists Back after the options, and reports false when it was picked.
+// pickOrBack reports false when Back was picked.
 func (a *terminalAsker) pickOrBack(ctx context.Context, question string, options []string) (int, bool, error) {
 	i, err := a.pick(ctx, question, append(slices.Clone(options), "Back"))
 	if err != nil || i == len(options) {
@@ -72,7 +72,6 @@ func (a *terminalAsker) pickOrBack(ctx context.Context, question string, options
 	return i, true, nil
 }
 
-// succeeded shows each line of what a choice did, green and marked done.
 func (a *terminalAsker) succeeded(lines string) error {
 	var text strings.Builder
 	for line := range strings.Lines(lines) {

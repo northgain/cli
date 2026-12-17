@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
@@ -105,8 +106,11 @@ func TestList_NamesEachSupportedHarnessTheFileDoesNotAddInNgsOrder(t *testing.T)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	want := []ng.HarnessFound{{ID: "three", Name: "Harness three"}, {ID: "one", Name: "Harness one"}}
-	if !reflect.DeepEqual(result.NotAdded, want) {
-		t.Errorf("not added = %+v, want %+v", result.NotAdded, want)
+	var got []string
+	for _, harness := range result.NotAdded {
+		got = append(got, harness.ID())
+	}
+	if want := []string{"three", "one"}; !slices.Equal(got, want) {
+		t.Errorf("not added = %v, want %v", got, want)
 	}
 }

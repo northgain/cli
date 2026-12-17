@@ -98,7 +98,8 @@ func runSetupMenu(ctx context.Context, s setup.Setup, menu setupMenu, first setu
 // sameChecks leaves out Wrote, which says what the first run did and which a second look never repeats.
 func sameChecks(a, b []ng.Check) bool {
 	return slices.EqualFunc(a, b, func(x, y ng.Check) bool {
-		return x.Name == y.Name && x.Group == y.Group && x.State == y.State && slices.Equal(x.LoggedIn, y.LoggedIn)
+		return x.Name == y.Name && x.Group == y.Group && x.State == y.State && slices.Equal(x.LoggedIn, y.LoggedIn) &&
+			x.Diagnostic == y.Diagnostic
 	})
 }
 
