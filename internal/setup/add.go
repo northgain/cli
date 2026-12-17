@@ -60,12 +60,12 @@ func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 		}
 		return AddResult{}, NameError{What: "a harness ng supports", Name: in.Harness, Valid: valid}
 	}
-	config, err := readConfig(ctx, a.Config)
+	ids, err := addedIDs(ctx, a.Config)
 	if err != nil {
 		return AddResult{}, err
 	}
 	result := AddResult{HarnessID: harness.ID(), Harness: harness.Name()}
-	if !slices.Contains(config.Harnesses, harness.ID()) {
+	if !slices.Contains(ids, harness.ID()) {
 		if err := a.Config.AddHarness(ctx, harness.ID()); err != nil {
 			return AddResult{}, fmt.Errorf("add harness: %w", err)
 		}

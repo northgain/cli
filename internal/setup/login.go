@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -105,19 +104,17 @@ func (l Login) Run(ctx context.Context, in LoginInput) (LoginResult, error) {
 }
 
 // added returns the harness with this ID when the config file adds it and ng has it.
-func added(ctx context.Context, settings Config, harnesses []ng.Harness, id string) (ng.Harness, error) {
-	config, err := settings.Find(ctx)
+func added(ctx context.Context, settings ConfigReader, harnesses []ng.Harness, id string) (ng.Harness, error) {
+	ids, err := addedIDs(ctx, settings)
 	if err != nil {
-		return nil, fmt.Errorf("read config: %w", err)
+		return nil, err
 	}
 	var valid []string
-	for _, listed := range config.Harnesses {
-		harness, known := harnessByID(harnesses, listed)
-		switch {
-		case !known || slices.Contains(valid, listed):
-		case listed == id:
-			return harness, nil
-		default:
+	for _, listed := range ids {
+		if harness, known := harnessByID(harnesses, listed); known {
+			if listed == id {
+				return harness, nil
+			}
 			valid = append(valid, listed)
 		}
 	}

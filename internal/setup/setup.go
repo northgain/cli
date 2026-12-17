@@ -170,6 +170,25 @@ func readConfig(ctx context.Context, settings ConfigReader) (ng.ConfigFile, erro
 	return config, nil
 }
 
+// addedIDs is every harness the config file adds, each once, since a harness listed twice is still one harness.
+func addedIDs(ctx context.Context, settings ConfigReader) ([]string, error) {
+	config, err := readConfig(ctx, settings)
+	if err != nil {
+		return nil, err
+	}
+	return unique(config.Harnesses), nil
+}
+
+func unique(ids []string) []string {
+	var seen []string
+	for _, id := range ids {
+		if !slices.Contains(seen, id) {
+			seen = append(seen, id)
+		}
+	}
+	return seen
+}
+
 func (s Setup) findConfig(ctx context.Context) (ng.ConfigFile, error) {
 	found, err := s.Config.Find(ctx)
 	switch {
@@ -187,12 +206,9 @@ func findHarnesses(ctx context.Context, keychain KeychainReader, harnesses []ng.
 		return nil, nil
 	}
 	look := &loginLookup{keychain: keychain}
-	found := make([]ng.HarnessFound, 0, len(config.Harnesses))
-	// A harness the user listed twice is still one harness, with one login.
-	for _, id := range config.Harnesses {
-		if slices.ContainsFunc(found, func(f ng.HarnessFound) bool { return f.ID == id }) {
-			continue
-		}
+	ids := unique(config.Harnesses)
+	found := make([]ng.HarnessFound, 0, len(ids))
+	for _, id := range ids {
 		harness, ok := harnessByID(harnesses, id)
 		if !ok {
 			found = append(found, ng.HarnessFound{ID: id})

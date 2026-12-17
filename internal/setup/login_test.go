@@ -155,7 +155,7 @@ func TestLogin_NameItCannotTakeIsANameErrorListingTheOnesItCan(t *testing.T) {
 		{name: "a harness offered but not added", harness: "two", want: NameError{What: "an added harness", Name: "two", Valid: []string{"one", "many"}}},
 		{name: "a harness ng does not have", config: &fakeConfig{exists: true, harnesses: []string{"one", "gone"}}, harness: "gone", want: NameError{What: "an added harness", Name: "gone", Valid: []string{"one"}}},
 		{name: "a provider the harness does not have", harness: "many", provider: "nope", want: NameError{What: "a provider of Harness many", Name: "nope", Valid: []string{"acme", "zeta"}}},
-		{name: "no config file", config: &fakeConfig{}, harness: "one", want: NameError{What: "an added harness", Name: "one"}},
+		{name: "no harness added", config: &fakeConfig{exists: true}, harness: "one", want: NameError{What: "an added harness", Name: "one"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
