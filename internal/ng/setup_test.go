@@ -269,3 +269,40 @@ func TestOpenChecks_LeavesOutWarnings(t *testing.T) {
 		t.Errorf("open checks = %+v, want %+v", open, want)
 	}
 }
+
+func TestHarnessActions(t *testing.T) {
+	stored := LoginFound{Provider: "acme", Credential: CredentialStored}
+	missing := LoginFound{Provider: "zeta"}
+	tests := []struct {
+		name  string
+		found HarnessFound
+		added bool
+		want  []HarnessAction
+	}{
+		{name: "a harness not added can only be added", found: HarnessFound{ID: "fake", Name: "Fake"}, want: []HarnessAction{AddHarness}},
+		{name: "a harness ng does not support offers nothing", found: HarnessFound{ID: "nope"}, added: true},
+		{name: "an added harness with no login offers only Log in", found: HarnessFound{ID: "fake", Name: "Fake", Logins: []LoginFound{missing}}, added: true, want: []HarnessAction{LoginHarness}},
+		{name: "an added harness with a login offers Log in and Log out", found: HarnessFound{ID: "fake", Name: "Fake", Logins: []LoginFound{stored, missing}}, added: true, want: []HarnessAction{LoginHarness, LogoutHarness}},
+		{name: "an added harness with no provider offers nothing", found: HarnessFound{ID: "fake", Name: "Fake"}, added: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := HarnessActions(tt.found, tt.added); !slices.Equal(got, tt.want) {
+				t.Errorf("HarnessActions = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLogoutProviders_CountsEveryLoginThatMayBeStored(t *testing.T) {
+	found := HarnessFound{Logins: []LoginFound{
+		{Provider: "good", Credential: CredentialStored},
+		{Provider: "none"},
+		{Provider: "bad", Credential: CredentialMalformed},
+		{Provider: "locked", Credential: CredentialUnknown},
+	}}
+
+	if got, want := LogoutProviders(found), []string{"good", "bad", "locked"}; !slices.Equal(got, want) {
+		t.Errorf("LogoutProviders = %v, want %v", got, want)
+	}
+}

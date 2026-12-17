@@ -184,6 +184,46 @@ func firstLogin(found HarnessFound, state CredentialState) *LoginFound {
 	return nil
 }
 
+// HarnessAction is something the user can do to one harness from setup.
+type HarnessAction string
+
+// The actions setup can offer on a harness, in the order it offers them.
+const (
+	AddHarness    HarnessAction = "add"
+	LoginHarness  HarnessAction = "login"
+	LogoutHarness HarnessAction = "logout"
+)
+
+// HarnessActions is what setup offers on found as it stands. A harness not added can only be added, one ng does not support offers
+// nothing, and Log out needs a login that may be stored.
+func HarnessActions(found HarnessFound, added bool) []HarnessAction {
+	switch {
+	case !found.Supported():
+		return nil
+	case !added:
+		return []HarnessAction{AddHarness}
+	}
+	var actions []HarnessAction
+	if len(found.Logins) > 0 {
+		actions = append(actions, LoginHarness)
+	}
+	if len(LogoutProviders(found)) > 0 {
+		actions = append(actions, LogoutHarness)
+	}
+	return actions
+}
+
+// LogoutProviders are those whose login may be stored. A malformed or unreadable login counts, so it can still be removed.
+func LogoutProviders(found HarnessFound) []string {
+	var stored []string
+	for _, login := range found.Logins {
+		if login.Credential != CredentialMissing {
+			stored = append(stored, login.Provider)
+		}
+	}
+	return stored
+}
+
 // OpenChecks returns the checks that still need doing. A check that is only a warning is about something optional, and is not open.
 func OpenChecks(checks []Check) []Check {
 	var open []Check

@@ -51,42 +51,38 @@ func (m setupMenu) harnessChoice(id, name string) choice {
 	}}
 }
 
-// harnessPage reads the list again each time, so it offers Add or Log in as the harness now stands.
+// harnessPage reads the list again each time, so it offers what ng.HarnessActions allows as the harness now stands.
 func (m setupMenu) harnessPage(ctx context.Context, id string) error {
 	return m.ask.menu(ctx, func(ctx context.Context) (menuPage, error) {
 		list, err := m.list(ctx)
 		if err != nil {
 			return menuPage{}, err
 		}
-		if harness, found := addedHarness(list, id); found {
-			return m.addedPage(harness), nil
+		harness, added, found := findHarness(list, id)
+		if !found {
+			return menuPage{}, fmt.Errorf("ng has no harness %s", id)
 		}
-		for _, harness := range list.NotAdded {
-			if harness.ID() == id {
-				return menuPage{heading: harness.Name(), choices: []choice{
-					{label: "Add", run: func(ctx context.Context) (bool, error) { return false, m.add(ctx, id) }},
-					{label: "Back", run: finish},
-				}}, nil
-			}
+		page := menuPage{heading: harness.Name}
+		for _, action := range ng.HarnessActions(harness, added) {
+			page.choices = append(page.choices, m.actionChoice(action, harness))
 		}
-		return menuPage{}, fmt.Errorf("ng has no harness %s", id)
+		page.choices = append(page.choices, choice{label: "Back", run: finish})
+		return page, nil
 	})
 }
 
-func (m setupMenu) addedPage(harness ng.HarnessFound) menuPage {
-	page := menuPage{heading: harness.Name}
-	if len(harness.Logins) > 0 {
-		page.choices = append(page.choices, choice{label: "Log in", run: func(ctx context.Context) (bool, error) {
+func (m setupMenu) actionChoice(action ng.HarnessAction, harness ng.HarnessFound) choice {
+	labels := map[ng.HarnessAction]string{ng.AddHarness: "Add", ng.LoginHarness: "Log in", ng.LogoutHarness: "Log out"}
+	return choice{label: labels[action], run: func(ctx context.Context) (bool, error) {
+		switch action {
+		case ng.AddHarness:
+			return false, m.add(ctx, harness.ID)
+		case ng.LoginHarness:
 			return false, m.login(ctx, harness)
-		}})
-	}
-	if stored := storedProviders(harness); len(stored) > 0 {
-		page.choices = append(page.choices, choice{label: "Log out", run: func(ctx context.Context) (bool, error) {
-			return false, m.logout(ctx, harness, stored)
-		}})
-	}
-	page.choices = append(page.choices, choice{label: "Back", run: finish})
-	return page
+		default:
+			return false, m.logout(ctx, harness)
+		}
+	}}
 }
 
 func (m setupMenu) list(ctx context.Context) (setup.ListResult, error) {
@@ -111,7 +107,8 @@ func (m setupMenu) login(ctx context.Context, harness ng.HarnessFound) error {
 }
 
 // logout asks for the provider whenever the harness has several, even with one stored, so a logout always says which login it removes.
-func (m setupMenu) logout(ctx context.Context, harness ng.HarnessFound, stored []string) error {
+func (m setupMenu) logout(ctx context.Context, harness ng.HarnessFound) error {
+	stored := ng.LogoutProviders(harness)
 	provider := stored[0]
 	if len(harness.Logins) > 1 {
 		i, picked, err := m.ask.pickOrBack(ctx, logoutQuestion(harness.Name), stored)
@@ -150,26 +147,6 @@ func (m setupMenu) add(ctx context.Context, id string) error {
 	return err //nolint:wrapcheck // the use case says what failed, and the menu shows it as it is
 }
 
-func addedHarness(list setup.ListResult, id string) (ng.HarnessFound, bool) {
-	for _, harness := range list.Harnesses {
-		if harness.ID == id && harness.Supported() {
-			return harness, true
-		}
-	}
-	return ng.HarnessFound{}, false
-}
-
-// storedProviders are those whose login may be in the Keychain, so logging out of them can remove something.
-func storedProviders(harness ng.HarnessFound) []string {
-	var stored []string
-	for _, login := range harness.Logins {
-		if login.Credential != ng.CredentialMissing {
-			stored = append(stored, login.Provider)
-		}
-	}
-	return stored
-}
-
 func harnessRows(list setup.ListResult, color bool) string {
 	nameWidth, providerWidth := 0, 0
 	for _, harness := range list.Harnesses {
@@ -199,6 +176,21 @@ func harnessRows(list setup.ListResult, color bool) string {
 		fmt.Fprintf(&rows, "  - %-*s   not added\n", nameWidth, harness.Name())
 	}
 	return rows.String()
+}
+
+// findHarness reports whether id is one of list's harnesses that ng supports, and whether it is added.
+func findHarness(list setup.ListResult, id string) (ng.HarnessFound, bool, bool) {
+	for _, harness := range list.Harnesses {
+		if harness.ID == id && harness.Supported() {
+			return harness, true, true
+		}
+	}
+	for _, harness := range list.NotAdded {
+		if harness.ID() == id {
+			return ng.HarnessFound{ID: harness.ID(), Name: harness.Name()}, false, true
+		}
+	}
+	return ng.HarnessFound{}, false, false
 }
 
 func shownName(harness ng.HarnessFound) string {

@@ -102,6 +102,7 @@ func newVersionCommand(version string) *cobra.Command {
 - `execute` in `cli.go` is the only place that prints an error or picks an exit code.
 - Misuse (an unknown command, argument or flag) is printed with a line saying which `--help` to run.
 - A menu of numbered choices is built with `menu` in `menu.go`: a page is a heading and a list of choices, each a label and the action it runs, and the page is built again after each action.
+  What a page offers is decided by a pure function in `internal/ng`, such as `HarnessActions`; the menu only draws it and runs the use cases.
 
 ## Interfaces
 
