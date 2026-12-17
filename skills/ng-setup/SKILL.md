@@ -44,10 +44,10 @@ When a check in the `Harnesses` group, or the `Harnesses` check itself, is open,
 On a terminal, the harness step goes like this:
 
 1. With no harness added, ng lists the harnesses it has and the user types the number of one. The list is shown even when it has one entry.
-2. When the harness has more than one model provider and none is malformed, ng lists the providers and the user types the number of one. Claude Code has one, `anthropic`, so it never asks.
-3. ng prints how to make the provider's token. ng never runs a harness, or any other program, to log in. For Claude Code the user runs `claude setup-token` themselves, on any machine with Claude Code, and copies the token it prints.
+2. When the harness has more than one model provider and none is malformed, ng lists the providers and the user types the number of one. Claude Code has one, `anthropic`, so it never asks. OpenCode has three: `anthropic`, `openai` and `xai`.
+3. ng prints how to make the provider's token. ng never runs a harness, or any other program, to log in. For Claude Code the user runs `claude setup-token` themselves, on any machine with Claude Code, and copies the token it prints. For OpenCode the user creates an API key in the provider's console, whose address ng prints.
 4. ng asks for the token without showing what is typed. A paste of more than one line is refused and asked for again.
-5. A token of the wrong shape is refused with what was expected, and asked for again. Claude Code takes only a token `claude setup-token` gives, which starts with `sk-ant-oat`.
+5. A token of the wrong shape is refused with what was expected, and asked for again. Claude Code takes only a token `claude setup-token` gives, which starts with `sk-ant-oat`. OpenCode takes an API key: `sk-ant-api` for `anthropic`, `sk-` for `openai`, `xai-` for `xai`.
 6. ng stores the login in the Keychain, then, for a harness picked in this run, adds it to `harnesses` in `config.toml`, and prints "Saved the login in the Keychain."
    When ng cannot check the login of the harness picked in this run, it starts no login and does not add the harness, and the harness's check says it was not added and why.
    When `config.toml` cannot take the harness, the login stays in the Keychain, the harness's check says it is logged in but could not be added, and the next `ng setup` adds it without a new login.
@@ -55,7 +55,7 @@ On a terminal, the harness step goes like this:
 Ctrl-C at any question stops setup with exit 130 and changes nothing, so the next `ng setup` asks again.
 
 `ng harness add <harness>` adds a harness, for a second harness or one removed before.
-`<harness>` is the ID of a harness ng supports. `claude-code` is the only one.
+`<harness>` is the ID of a harness ng supports: `claude-code` or `opencode`.
 Any other name, or none, exits 1 and the error lists the supported ones.
 It adds the ID to `harnesses` in `config.toml`, changing no other line, and the harness stays added whatever the login after it does.
 On a terminal it then asks "Added", the harness's name, and "Log in now?", and lists the harness's providers then Skip, even when there is one provider.
@@ -179,7 +179,7 @@ Do not tell the user any other value is valid or invalid.
 <!-- keys:start -->
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `harnesses` | slice | The IDs of the harnesses ng runs agents with, such as `["claude-code"]`. `claude-code` is the only one. `[]` means none is added. `ng setup` adds one when the user picks it, and `ng harness add` adds the one it names. Top level, not inside a table. |
+| `harnesses` | slice | The IDs of the harnesses ng runs agents with, such as `["claude-code"]`. ng supports `claude-code` and `opencode`. `[]` means none is added. `ng setup` adds one when the user picks it, and `ng harness add` adds the one it names. Top level, not inside a table. |
 | `brain.repo` | string | The address ng clones the brain from. Default `https://github.com/northgain/brain.git`. A URL, an ssh address such as `git@host:team/brain.git`, or an absolute path. It must not hold a password or token; an ssh address may name its user. |
 | `brain.dir` | string | Where the clone of the brain lives on this Mac. Default `~/.local/share/ng/brain`. An absolute path, or one that starts with `~/`. |
 | `brain.fetch_minutes` | int | Reserved for how often a command fetches the brain. Default 5. 1 or more. ng checks it and does not use it yet. |

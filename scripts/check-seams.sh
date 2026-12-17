@@ -10,13 +10,27 @@ sources() {
 
 failed=0
 
+# names prints each Go line that matches the words $2, outside the harness packages $1.
 # cmd/ng wires the adapters in and the architecture test lists the packages, so there the package name alone is allowed.
-harness=$(sources | grep -v '^\./internal/harness/claudecode/' | xargs grep -HniE 'claude|anthropic' |
-	grep -vE '^\./cmd/ng/[^:]*:[0-9]+:[^"]*("github\.com/northgain/cli/internal/harness/claudecode"|claudecode\.[A-Za-z]+)[^"]*$' |
-	grep -vE '^\./architecture_test\.go:[0-9]+:[^"]*"internal/harness/claudecode"[^"]*"?[^"]*$' || true)
-if [ -n "$harness" ]; then
+names() {
+	packages=$1 words=$2
+	sources | grep -vE "^\./internal/harness/($packages)/" | xargs grep -HniE "$words" |
+		grep -vE "^\./cmd/ng/[^:]*:[0-9]+:[^\"]*(\"github\.com/northgain/cli/internal/harness/($packages)\"|($packages)\.[A-Za-z]+)[^\"]*\$" |
+		grep -vE "^\./architecture_test\.go:[0-9]+:[^\"]*\"internal/harness/($packages)\"[^\"]*\"?[^\"]*\$" || true
+}
+
+# OpenCode logs in to Anthropic too, so Anthropic may be named by either harness.
+claude=$(names claudecode claude; names 'claudecode|opencode' anthropic)
+if [ -n "$claude" ]; then
 	echo "Only internal/harness/claudecode may name the harness:"
-	echo "$harness"
+	echo "$claude"
+	failed=1
+fi
+
+opencode=$(names opencode opencode)
+if [ -n "$opencode" ]; then
+	echo "Only internal/harness/opencode may name the harness:"
+	echo "$opencode"
 	failed=1
 fi
 

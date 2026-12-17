@@ -284,7 +284,7 @@ type loginLookup struct {
 func (l *loginLookup) harness(ctx context.Context, harness ng.Harness) (ng.HarnessFound, error) {
 	found := ng.HarnessFound{ID: harness.ID(), Name: harness.Name()}
 	for _, provider := range harness.Providers() {
-		login, err := l.login(ctx, harness, provider)
+		login, err := l.login(ctx, harness.ID(), provider)
 		if err != nil {
 			return ng.HarnessFound{}, err
 		}
@@ -293,15 +293,15 @@ func (l *loginLookup) harness(ctx context.Context, harness ng.Harness) (ng.Harne
 	return found, nil
 }
 
-func (l *loginLookup) login(ctx context.Context, harness ng.Harness, provider string) (ng.LoginFound, error) {
-	found := ng.LoginFound{Provider: provider}
+func (l *loginLookup) login(ctx context.Context, harnessID string, provider ng.Provider) (ng.LoginFound, error) {
+	found := ng.LoginFound{Provider: provider.ID}
 	if l.gaveUpBecause != "" {
 		found.Credential, found.Problem = ng.CredentialUnknown, l.gaveUpBecause
 		return found, nil
 	}
 	limited, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	credential, stored, err := l.keychain.Get(limited, ng.LoginAccount(harness.ID(), provider))
+	credential, stored, err := l.keychain.Get(limited, ng.LoginAccount(harnessID, provider.ID))
 	switch {
 	case ctx.Err() != nil:
 		return ng.LoginFound{}, fmt.Errorf("snapshot: %w", ctx.Err())
@@ -314,7 +314,7 @@ func (l *loginLookup) login(ctx context.Context, harness ng.Harness, provider st
 		found.Credential = ng.CredentialMissing
 	default:
 		found.Credential = ng.CredentialStored
-		if err := harness.CheckCredential(provider, credential); err != nil {
+		if err := provider.Check(credential); err != nil {
 			found.Credential, found.Problem = ng.CredentialMalformed, err.Error()
 		}
 	}
@@ -477,7 +477,7 @@ type providerPicker interface {
 }
 
 func pickProvider(ctx context.Context, ask providerPicker, harness ng.Harness) (string, error) {
-	providers := harness.Providers()
+	providers := ng.ProviderIDs(harness)
 	i, err := ask.PickProvider(ctx, harness.Name(), providers)
 	switch {
 	case err != nil:
@@ -515,12 +515,13 @@ type tokenAsker interface {
 }
 
 // login asks for the token until one has the harness's shape, then stores it, so a login given up leaves the stored one as it was.
-func login(ctx context.Context, keychain credentialStore, ask tokenAsker, harness ng.Harness, provider string) error {
-	directions, err := harness.Directions(provider)
-	if err != nil {
-		return fmt.Errorf("log in: %w", err)
+// providerID always comes from harness's own list, because every caller checks or picks it first.
+func login(ctx context.Context, keychain credentialStore, ask tokenAsker, harness ng.Harness, providerID string) error {
+	provider, found := ng.FindProvider(harness, providerID)
+	if !found {
+		panic(fmt.Sprintf("log in: %s has no provider %q", harness.Name(), providerID))
 	}
-	req := TokenRequest{Harness: harness.Name(), Provider: provider, Directions: directions}
+	req := TokenRequest{Harness: harness.Name(), Provider: providerID, Directions: provider.Directions}
 	for {
 		token, err := ask.AskToken(ctx, req)
 		var refused RefusedTokenError
@@ -531,11 +532,11 @@ func login(ctx context.Context, keychain credentialStore, ask tokenAsker, harnes
 		case err != nil:
 			return fmt.Errorf("log in: %w", err)
 		}
-		if err := harness.CheckCredential(provider, token); err != nil {
+		if err := provider.Check(token); err != nil {
 			req.Problem = err.Error()
 			continue
 		}
-		if err := keychain.Set(ctx, ng.LoginAccount(harness.ID(), provider), token); err != nil {
+		if err := keychain.Set(ctx, ng.LoginAccount(harness.ID(), providerID), token); err != nil {
 			// A store killed by Ctrl-C fails with its own error, which must still read as a cancel.
 			return fmt.Errorf("log in: %w", errors.Join(ctx.Err(), err))
 		}

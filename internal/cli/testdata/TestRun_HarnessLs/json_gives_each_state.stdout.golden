@@ -12,7 +12,7 @@
         {
           "provider": "beta",
           "state": "malformed",
-          "reason": "the token does not start with tok-"
+          "reason": "it is not a fake token, which starts with tok- and holds only letters, digits, - and _"
         },
         {
           "provider": "gamma",

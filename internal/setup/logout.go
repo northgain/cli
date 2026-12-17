@@ -114,7 +114,7 @@ func (l Logout) Run(ctx context.Context, in LogoutInput) (LogoutResult, error) {
 }
 
 func logoutProviders(ctx context.Context, harness ng.Harness, in LogoutInput) ([]string, error) {
-	providers := harness.Providers()
+	providers := ng.ProviderIDs(harness)
 	switch {
 	case in.Provider != "":
 		return []string{in.Provider}, nil

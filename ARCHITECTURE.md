@@ -185,6 +185,7 @@ internal/brainindex/         2  the brain's local full-text index
 internal/docker/             2
 internal/tracker/github/     2
 internal/harness/claudecode/ 2
+internal/harness/opencode/   2
 internal/keychain/           2
 internal/config/             2  the files under ~/.config/ng
 internal/store/              2

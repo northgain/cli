@@ -76,7 +76,7 @@ func (l Login) Run(ctx context.Context, in LoginInput) (LoginResult, error) {
 		return LoginResult{}, err
 	}
 	provider := in.Provider
-	providers := harness.Providers()
+	providers := ng.ProviderIDs(harness)
 	if in.Ask == nil {
 		return LoginResult{}, ErrNoOneToAsk
 	}
@@ -117,8 +117,11 @@ func added(ctx context.Context, settings Config, harnesses []ng.Harness, id stri
 
 // An empty provider passes, because the caller picks one once the names are checked.
 func checkProvider(harness ng.Harness, provider string) error {
-	if provider != "" && !slices.Contains(harness.Providers(), provider) {
-		return NameError{What: "a provider of " + harness.Name(), Name: provider, Valid: harness.Providers()}
+	if provider == "" {
+		return nil
+	}
+	if _, found := ng.FindProvider(harness, provider); !found {
+		return NameError{What: "a provider of " + harness.Name(), Name: provider, Valid: ng.ProviderIDs(harness)}
 	}
 	return nil
 }

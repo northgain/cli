@@ -1,0 +1,2 @@
+  1. Open https://platform.openai.com/api-keys and create a key.
+  2. Copy the key. It starts with sk-.

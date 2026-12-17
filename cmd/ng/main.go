@@ -16,6 +16,7 @@ import (
 	"github.com/northgain/cli/internal/docker"
 	"github.com/northgain/cli/internal/git"
 	"github.com/northgain/cli/internal/harness/claudecode"
+	"github.com/northgain/cli/internal/harness/opencode"
 	"github.com/northgain/cli/internal/keychain"
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/setup"
@@ -36,7 +37,7 @@ func main() {
 	runner := command.Runner{}
 	files := config.New(configDir)
 	keys := keychain.New(runner)
-	harnesses := []ng.Harness{claudecode.Harness{}}
+	harnesses := []ng.Harness{claudecode.Harness{}, opencode.Harness{}}
 	ready := setup.Setup{
 		Docker:    docker.New(runner),
 		Tmux:      tmux.New(runner),

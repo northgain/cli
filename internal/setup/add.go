@@ -84,7 +84,7 @@ func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 		return result, nil
 	}
 
-	providers := harness.Providers()
+	providers := ng.ProviderIDs(harness)
 	result.Offered = true
 	i, picked, err := in.Ask.OfferLogin(ctx, harness.Name(), providers)
 	switch {
