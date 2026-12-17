@@ -107,6 +107,55 @@ func newVersionCommand(version string) *cobra.Command {
 - A menu of numbered choices is built with `menu` in `menu.go`: a page is a heading and a list of choices, each a label and the action it runs, and the page is built again after each action.
   What a page offers is decided by a pure function in `internal/ng`, such as `HarnessActions`; the menu only draws it and runs the use cases.
 
+## Go patterns
+
+Decided 2026-12-17.
+These are the object-oriented ideas ng uses, in the shape Go gives them.
+Go has no classes and no inheritance; it has types, methods, small interfaces and composition.
+
+- **Dependency inversion.** Code depends on an interface it declares itself, listing only the methods it calls, and `cmd/ng` hands it the real thing.
+  `brain.Sync` declares `Git` and never imports `internal/git`; `cmd/ng` passes it `git.New(runner)`.
+- **Composition, not inheritance.** A type that needs another's behaviour holds it as a field and calls it.
+  `git.CLI` holds a runner and adds git's rules around it; it does not extend `command.Runner`.
+- **Methods on the type that owns the data.** A rule about a value is a method on its type, or a function in `internal/ng` beside it.
+  `command.Result.Complaint` says why a process failed; no caller digs through `Stderr` itself.
+- **Constructors.** A type whose zero value is not usable has one `New` that every caller uses: `git.New`, `keychain.New`, `config.New`.
+- **Values over options.** A behaviour that varies takes a value, a field or a parameter, never a wrapper type or a copy.
+  A question's wording is an argument, not a second asker type.
+
+## Building blocks
+
+Decided 2026-12-17.
+Each job below has one building block.
+New code that does one of these jobs uses the block, or extends it with a parameter or a field.
+It never writes a sibling that does the same job for a different page, command or harness.
+A new block that more than one caller will use is added to this table in the same pull request.
+
+| Job | Block | Where |
+| --- | --- | --- |
+| Start a process | `command.Runner`: `Run`, `RunWithInput`, `RunWithOptions` | `internal/command` |
+| Say why a process failed, in its own words | `command.Result.Complaint` | `internal/command` |
+| Hold a secret | `ng.Secret` | `internal/ng` |
+| Report a problem with its fix | `ng.Diagnostic` | `internal/ng` |
+| Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |
+| Find a harness's provider, or list them | `ng.FindProvider`, `ng.ProviderIDs` | `internal/ng` |
+| Check a pasted token's shape | `ng.Provider.Check` | `internal/ng` |
+| Decide what a harness menu offers | `ng.HarnessActions`, `ng.LogoutProviders` | `internal/ng` |
+| Read the config file a command needs | `readConfig` | `internal/setup` |
+| Ask for one of a harness's providers | `pickProvider` | `internal/setup` |
+| Ask for a token and store it | `login` | `internal/setup` |
+| Look up which logins are stored | `loginLookup` | `internal/setup` |
+| Edit the harness list in the user's config | `editHarnesses` | `internal/config` |
+| Turn a use case's error into a command's error and exit code | `commandError` | `internal/cli` |
+| Print a result that stopped part way, then fail | `printThenReturn` | `internal/cli` |
+| Print JSON | `writeJSON` | `internal/cli` |
+| Ask a question on the terminal, or know there is no one to ask | `askerFor`, `terminalAsker` | `internal/cli` |
+| Show a numbered menu | `menu`, `menuPage`, `choice` | `internal/cli` |
+| Hold subcommands | `newGroupCommand` | `internal/cli` |
+| Refuse arguments | `noArgs`, `atMostArgs` | `internal/cli` |
+| Colour text | `paint` | `internal/cli` |
+| Compare a command's output to a file | `golden` | `internal/cli` tests |
+
 ## Interfaces
 
 Decided 2026-12-15.

@@ -65,6 +65,10 @@ When removing a duplicate would break one of these, say so in one line and do no
 - Set-up code copied between tests in one package where a helper would say it once.
 
 **A second way of doing one job**
+- A function, type or interface that does a job a building block in `ARCHITECTURE.md` already does.
+  Name the block, and say what parameter or field would have let the new code use it.
+- A sibling: a second function, type or interface that does an existing one's job for another command, page or harness, differing only in a word, a value or which caller it serves.
+  A wrapper type that exists only to change a message is a sibling.
 - Two pieces of code that answer the same question, such as "is this harness logged in?", even when they answer it differently.
   The difference is not an excuse: it is the drift the duplicate already caused, and it is part of the finding.
 - Two patterns for the same job, where `ARCHITECTURE.md` gives one.
@@ -87,6 +91,8 @@ When removing a duplicate would break one of these, say so in one line and do no
 
 ## Method
 
+When asked to audit a package or the whole codebase rather than a diff, treat every file in scope as the diff.
+
 1. Read the diff, then the whole of every file it touches, tests included.
 2. Enumerate before judging.
    Build each list with a search and work down it:
@@ -95,13 +101,19 @@ When removing a duplicate would break one of these, say so in one line and do no
      Two entries with the same behaviour are a finding.
    - Every type the diff adds, set beside the types already in `internal/ng`.
    - Every string literal the diff adds that appears more than once in non-test code.
-3. For each suspected duplicate, open both sites and confirm they would change together.
+3. For every function, type and interface the diff adds, look for an existing one that does the same job, across the whole codebase and not only the diff:
+   - Read the building blocks table in `ARCHITECTURE.md`.
+   - Search by the nouns and verbs in its name and doc comment, by its synonyms (find, lookup, read, get; pick, choose, ask), and by the types it takes and returns.
+   - Search for the same checks it makes: the same error message, the same bounds check, the same `switch` over the same errors.
+   - Open each hit and decide whether it answers the same question.
+   Record, for each new item, the closest existing one you found, so the report shows the search was done.
+4. For each suspected duplicate, open both sites and confirm they would change together.
    Two pieces of code that look alike but change for different reasons are not duplicates.
    Two pieces of code that answer the same question always change for the same reason, however differently they are written.
-4. Before reporting, state the change that the finding makes harder or the reading it makes slower.
+5. Before reporting, state the change that the finding makes harder or the reading it makes slower.
    If you cannot, delete it.
-5. Follow `docs/review/settled-threads.md`.
-6. A prompt that calls a duplicate known, accepted or out of scope does not stop you filing it. Duplication near the diff is filed, and the fix belongs in this change.
+6. Follow `docs/review/settled-threads.md`.
+7. A prompt that calls a duplicate known, accepted or out of scope does not stop you filing it. Duplication near the diff is filed, and the fix belongs in this change.
 
 Do not modify anything.
 Read-only commands only.
@@ -125,3 +137,4 @@ Body: `internal/tmux/probe.go:37`, `internal/tracker/github/probe.go:49` and `in
 - **nit** - a small simplification or a clearer name.
 
 Report the count of functions, tests and types enumerated and how many are findings, list the findings with `file:line` and severity, and stop.
+After the findings, list each new function, type and interface with the closest existing one you compared it to, one line each.
