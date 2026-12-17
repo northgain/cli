@@ -60,7 +60,7 @@ Updated 2026-12-17. First code is on `main`: the linter and CI, Cobra, and the b
 2. #73, the walking skeleton, grilled 2026-12-17: `ng start worker <name>` starts a named agent in the sandbox. Slices #74 to #84 (#84 is `v2`), ordered on the board.
    #75 agent names, labels and the start plan is pull request #88, QA passed 2026-12-17. Merge it if it is still open.
    `PlanStart` differs from #75's text: an existing agent keeps its labelled harness and model, and the snapshot carries what the harness said of itself. The pull request says how.
-   #76 config, the default harness and the worker kind is on the branch `76-config-worker-kind`, not pushed, waiting for QA.
+   #76 config, the default harness and the worker kind is pull request #89, QA passed 2026-12-17. Merge it if it is still open.
    It grew on Nick's call 2026-12-17: `ng harness default`, the `*` in `ng harness ls` and the menu, and kind files that follow ng's newer text while unedited.
    Next: #77 and #78 can start at once. #79 is the first slice that starts a container, and waits on all of #74 to #78.
    #74 runner environment and streaming is pull request #85, QA passed 2026-12-17. Merge it if it is still open. It also fixes git obeying an inherited `GIT_DIR`.
