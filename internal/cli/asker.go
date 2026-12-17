@@ -88,6 +88,38 @@ func (a logoutAsker) ConfirmLogout(ctx context.Context, harness, provider string
 	return answer == "y" || answer == "yes", nil
 }
 
+// ConfirmRemove takes only y or yes as a yes, so a stray Enter keeps the harness.
+func (a *terminalAsker) ConfirmRemove(ctx context.Context, question setup.RemoveQuestion) (bool, error) {
+	if err := a.paragraph(""); err != nil {
+		return false, err
+	}
+	line, err := askLine(ctx, a.in, a.out, removeQuestion(question)+" [y/N] ")
+	if err != nil {
+		return false, err
+	}
+	answer := strings.ToLower(strings.TrimSpace(line))
+	return answer == "y" || answer == "yes", nil
+}
+
+func removeQuestion(question setup.RemoveQuestion) string {
+	text := "Remove " + removedName(question.HarnessID, question.Harness) + "?"
+	if len(question.Logins) > 0 {
+		text += " This logs out of " + inWords(question.Logins) + "."
+	}
+	if question.Only {
+		text += " It is your only harness, so no agent can start until you add one."
+	}
+	return text
+}
+
+// inWords joins items as a sentence does: "a", "a and b", "a, b and c".
+func inWords(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
+}
+
 // AskToken shows the directions once, then each reason a token was refused, so a retry is short.
 func (a *terminalAsker) AskToken(ctx context.Context, req setup.TokenRequest) (ng.Secret, error) {
 	if req.Problem == "" {

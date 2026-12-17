@@ -9,6 +9,7 @@ Available Commands:
   login       Log in to a harness, or log in again
   logout      Remove a harness's login from the Keychain
   ls          List each added harness and provider, and whether it is logged in
+  rm          Log out of a harness and take it out of config.toml
 
 Flags:
   -h, --help   help for harness

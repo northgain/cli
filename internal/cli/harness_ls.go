@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
@@ -109,7 +108,5 @@ func writeLsJSON(out io.Writer, result setup.ListResult) error {
 		}
 		view.Harnesses = append(view.Harnesses, one)
 	}
-	encoder := json.NewEncoder(out)
-	encoder.SetIndent("", "  ")
-	return encoder.Encode(view) //nolint:wrapcheck // the caller says what was being printed
+	return writeJSON(out, view)
 }

@@ -29,6 +29,7 @@ type fakeConfig struct {
 	findErr            error
 	writeErr           error
 	addErr             error
+	removeErr          error
 }
 
 func (f *fakeConfig) Find(context.Context) (ng.ConfigFile, error) {
@@ -53,6 +54,14 @@ func (f *fakeConfig) AddHarness(_ context.Context, id string) error {
 		return f.addErr
 	}
 	f.harnesses = append(f.harnesses, id)
+	return nil
+}
+
+func (f *fakeConfig) RemoveHarness(_ context.Context, id string) error {
+	if f.removeErr != nil {
+		return f.removeErr
+	}
+	f.harnesses = slices.DeleteFunc(f.harnesses, func(listed string) bool { return listed == id })
 	return nil
 }
 

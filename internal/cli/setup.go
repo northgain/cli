@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -172,9 +171,5 @@ func writeSetupJSON(out io.Writer, result setup.Result) error {
 		}
 		view.Checks = append(view.Checks, item)
 	}
-	encoder := json.NewEncoder(out)
-	encoder.SetIndent("", "  ")
-	// A fix such as "a && b" must stay a command the user can copy.
-	encoder.SetEscapeHTML(false)
-	return encoder.Encode(view) //nolint:wrapcheck // the caller says what was being printed
+	return writeJSON(out, view)
 }

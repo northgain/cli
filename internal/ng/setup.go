@@ -192,10 +192,11 @@ const (
 	AddHarness    HarnessAction = "add"
 	LoginHarness  HarnessAction = "login"
 	LogoutHarness HarnessAction = "logout"
+	RemoveHarness HarnessAction = "remove"
 )
 
 // HarnessActions is what setup offers on found as it stands: Add for a harness not added, nothing for one ng does not support.
-// An added harness offers Log in when it has a provider, and Log out when a login may be stored.
+// An added harness offers Log in when it has a provider, Log out when a login may be stored, and always Remove.
 func HarnessActions(found HarnessFound, added bool) []HarnessAction {
 	switch {
 	case !found.Supported():
@@ -210,7 +211,7 @@ func HarnessActions(found HarnessFound, added bool) []HarnessAction {
 	if len(LogoutProviders(found)) > 0 {
 		actions = append(actions, LogoutHarness)
 	}
-	return actions
+	return append(actions, RemoveHarness)
 }
 
 // LogoutProviders are those whose login may be stored. A malformed or unreadable login counts, so it can still be removed.
@@ -341,13 +342,17 @@ func checkHarnesses(found SetupSnapshot) []Check {
 
 func checkHarness(path string, offered []string, found HarnessFound) Check {
 	if !found.Supported() {
-		// No fix is offered: only the user knows which harness they meant.
-		return Check{Name: found.ID, State: CheckBroken, Diagnostic: Diagnostic{
+		check := Check{Name: found.ID, State: CheckBroken, Diagnostic: Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonUnusable,
 			Summary:  fmt.Sprintf("ng has no harness named %q", found.ID),
 			Detail:   fmt.Sprintf("%s: harnesses holds %q; ng has %s", path, found.ID, strings.Join(offered, ", ")),
 		}}
+		// Any other name would need quoting to be a command the user can copy, so the detail alone says what to take out.
+		if IsHarnessID(found.ID) {
+			check.Diagnostic.Fix = "ng harness rm " + found.ID
+		}
+		return check
 	}
 	check := Check{Name: found.Name}
 	for _, login := range found.Logins {

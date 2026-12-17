@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -31,24 +29,15 @@ func newHarnessAddCommand(add setup.Add, color bool, terminal *os.File) *cobra.C
 				in.Ask = &terminalAsker{in: terminal, out: cmd.OutOrStdout(), color: color}
 			}
 			result, err := add.Run(cmd.Context(), in)
-			var name setup.NameError
-			switch {
-			case errors.As(err, &name):
-				return usageError{command: cmd.CommandPath(), err: name}
-			case err != nil && result.HarnessID == "":
-				return fmt.Errorf("harness add: %w", err)
+			if err != nil && result.HarnessID == "" {
+				return commandError(cmd, err, asJSON)
 			}
-			write := writeAddJSON
-			if !asJSON {
-				write = writeAddText
-			}
-			if printErr := write(cmd.OutOrStdout(), result); printErr != nil {
-				return fmt.Errorf("print harness add: %w", errors.Join(printErr, err))
-			}
-			if err != nil {
-				return fmt.Errorf("harness add: %w", err)
-			}
-			return nil
+			return printThenReturn(cmd, err, asJSON, func(out io.Writer) error {
+				if asJSON {
+					return writeAddJSON(out, result)
+				}
+				return writeAddText(out, result)
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the result as JSON, and ask nothing")
@@ -93,11 +82,9 @@ type addJSON struct {
 }
 
 func writeAddJSON(out io.Writer, result setup.AddResult) error {
-	encoder := json.NewEncoder(out)
-	encoder.SetIndent("", "  ")
 	view := addJSON{Harness: result.HarnessID, Added: result.Added}
 	if result.LoginChecked {
 		view.LoggedIn = &result.LoggedIn
 	}
-	return encoder.Encode(view) //nolint:wrapcheck // the caller says what was being printed
+	return writeJSON(out, view)
 }

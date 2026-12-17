@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -36,30 +34,15 @@ func newHarnessLogoutCommand(logout setup.Logout, color bool, terminal *os.File)
 				in.Ask = logoutAsker{ask}
 			}
 			result, err := logout.Run(cmd.Context(), in)
-			var name setup.NameError
-			command := strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
-			switch {
-			case errors.As(err, &name):
-				return usageError{command: cmd.CommandPath(), err: name}
-			case errors.Is(err, setup.ErrNoOneToAsk) && asJSON:
-				return needsYesError{command: command + " --json"}
-			case errors.Is(err, setup.ErrNoOneToAsk):
-				return needsTerminalError{command: command, or: "pass --yes"}
-			case err != nil && len(result.Removed) == 0:
-				return fmt.Errorf("harness logout: %w", err)
+			if err != nil && len(result.Removed) == 0 {
+				return commandError(cmd, err, asJSON)
 			}
-			write := writeLogoutJSON
-			if !asJSON {
-				asked := ask != nil && ask.wrote
-				write = func(out io.Writer, result setup.LogoutResult) error { return writeLogoutText(out, result, asked) }
-			}
-			if printErr := write(cmd.OutOrStdout(), result); printErr != nil {
-				return fmt.Errorf("print harness logout: %w", errors.Join(printErr, err))
-			}
-			if err != nil {
-				return fmt.Errorf("harness logout: %w", err)
-			}
-			return nil
+			return printThenReturn(cmd, err, asJSON, func(out io.Writer) error {
+				if asJSON {
+					return writeLogoutJSON(out, result)
+				}
+				return writeLogoutText(out, result, ask != nil && ask.wrote)
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&yes, "yes", false, "Remove without asking for confirmation")
@@ -77,18 +60,18 @@ func writeLogoutText(out io.Writer, result setup.LogoutResult, asked bool) error
 	if result.Declined {
 		text.WriteString(nothingRemoved)
 	}
-	text.WriteString(logoutLines(result))
+	text.WriteString(logoutLines(result.Harness, result.Removed, result.Gone))
 	_, err := io.WriteString(out, text.String())
 	return err //nolint:wrapcheck // the caller says what was being printed
 }
 
-func logoutLines(result setup.LogoutResult) string {
+func logoutLines(harness string, removed, gone []string) string {
 	var text strings.Builder
-	for _, provider := range result.Removed {
-		fmt.Fprintf(&text, "Removed the %s %s login from the Keychain.\n", result.Harness, provider)
+	for _, provider := range removed {
+		fmt.Fprintf(&text, "Removed the %s %s login from the Keychain.\n", harness, provider)
 	}
-	for _, provider := range result.Gone {
-		fmt.Fprintf(&text, "The %s %s login was already gone.\n", result.Harness, provider)
+	for _, provider := range gone {
+		fmt.Fprintf(&text, "The %s %s login was already gone.\n", harness, provider)
 	}
 	return text.String()
 }
@@ -100,12 +83,9 @@ type logoutJSON struct {
 }
 
 func writeLogoutJSON(out io.Writer, result setup.LogoutResult) error {
-	view := logoutJSON{
+	return writeJSON(out, logoutJSON{
 		Harness:     result.HarnessID,
 		Removed:     append([]string{}, result.Removed...),
 		AlreadyGone: append([]string{}, result.Gone...),
-	}
-	encoder := json.NewEncoder(out)
-	encoder.SetIndent("", "  ")
-	return encoder.Encode(view) //nolint:wrapcheck // the caller says what was being printed
+	})
 }

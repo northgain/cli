@@ -99,6 +99,9 @@ func newVersionCommand(version string) *cobra.Command {
 - `RunE` reads flags, builds the use case's input, calls one `Run` with `cmd.Context()` as its first argument, and renders the result to `cmd.OutOrStdout()`.
 - A command an agent may call has a `--json` flag, and renders the same result as JSON.
 - `RunE` returns an error. It never prints one and never exits.
+- A use case's error becomes what `RunE` returns through `commandError` in `respond.go`: a bad name is misuse, and no one to ask exits 2, saying to pass `--yes` when the command has it, or that `--json` asks nothing.
+- A run that failed part way still did something. `RunE` prints that with `printThenReturn`, which then returns the run's error.
+- JSON is printed with `writeJSON`.
 - `execute` in `cli.go` is the only place that prints an error or picks an exit code.
 - Misuse (an unknown command, argument or flag) is printed with a line saying which `--help` to run.
 - A menu of numbered choices is built with `menu` in `menu.go`: a page is a heading and a list of choices, each a label and the action it runs, and the page is built again after each action.

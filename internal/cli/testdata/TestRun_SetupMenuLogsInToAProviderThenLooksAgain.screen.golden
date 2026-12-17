@@ -25,7 +25,8 @@ Harnesses
 Fake Harness
   1. Log in
   2. Log out
-  3. Back
+  3. Remove
+  4. Back
   > 1
 
 Pick the provider to log in to Fake Harness with:
@@ -43,8 +44,9 @@ Paste the token (it will not show): [?2004h[?2004l
 Fake Harness
   1. Log in
   2. Log out
-  3. Back
-  > 3
+  3. Remove
+  4. Back
+  > 4
 
 Harnesses
   ✓ Fake Harness    acme   logged in

@@ -1,11 +1,9 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -32,14 +30,8 @@ func newHarnessLoginCommand(login setup.Login, color bool, terminal *os.File) *c
 				in.Ask = &terminalAsker{in: terminal, out: cmd.OutOrStdout(), color: color}
 			}
 			result, err := login.Run(cmd.Context(), in)
-			var name setup.NameError
-			switch {
-			case errors.As(err, &name):
-				return usageError{command: cmd.CommandPath(), err: name}
-			case errors.Is(err, setup.ErrNoOneToAsk):
-				return needsTerminalError{command: strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")}
-			case err != nil:
-				return fmt.Errorf("harness login: %w", err)
+			if err != nil {
+				return commandError(cmd, err, false)
 			}
 			if _, err := io.WriteString(cmd.OutOrStdout(), "\n"+savedLogin(result.Harness, result.Provider)); err != nil {
 				return fmt.Errorf("print harness login: %w", err)
