@@ -31,7 +31,7 @@ func removeMac() (Remove, *setuptest.Keychain, *setuptest.Config) {
 	return Remove{
 		Config:    config,
 		Keychain:  keychain,
-		Harnesses: []ng.Harness{&fakeHarness{id: "one"}, &fakeHarness{id: "many", providers: []string{"acme", "zeta"}}},
+		Harnesses: []ng.Harness{&setuptest.Harness{HarnessID: "one"}, &setuptest.Harness{HarnessID: "many", ProviderIDs: []string{"acme", "zeta"}}},
 	}, keychain, config
 }
 

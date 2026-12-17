@@ -11,42 +11,6 @@ import (
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
-type fakeProber struct {
-	found ng.Probe
-	err   error
-}
-
-func (f fakeProber) Probe(context.Context) (ng.Probe, error) {
-	return f.found, f.err
-}
-
-// fakeHarness takes a token that starts with "tok-".
-// It has the one provider "acme" unless providers says otherwise.
-type fakeHarness struct {
-	id        string
-	providers []string
-}
-
-func (f *fakeHarness) ID() string   { return f.id }
-func (f *fakeHarness) Name() string { return "Harness " + f.id }
-
-func (f *fakeHarness) Providers() []ng.Provider {
-	return fakeProviders(f.providers)
-}
-
-func fakeProviders(ids []string) []ng.Provider {
-	if ids == nil {
-		ids = []string{"acme"}
-	}
-	var providers []ng.Provider
-	for _, id := range ids {
-		providers = append(providers, ng.Provider{
-			ID: id, Directions: "Make a " + id + " token.\n", Credential: "a fake token", Prefix: "tok-",
-		})
-	}
-	return providers
-}
-
 // fakeAsker picks the provider at provider, returns each error in rejected, gives each token in refused and then token, and records what it was told.
 type fakeAsker struct {
 	provider  int
@@ -92,8 +56,8 @@ func (f *fakeAsker) started(harness string) []string {
 	return providers
 }
 
-func working() fakeProber {
-	return fakeProber{found: ng.Probe{State: ng.ProbeWorking, Saw: "1.2.3"}}
+func working() setuptest.Prober {
+	return setuptest.Prober{Found: ng.Probe{State: ng.ProbeWorking, Saw: "1.2.3"}}
 }
 
 // readyMac is a Mac whose programs work and whose Keychain holds a good login for the harness "one".
@@ -102,7 +66,7 @@ func readyMac(config *setuptest.Config) Setup {
 	return Setup{
 		Docker: working(), Tmux: working(), GitHub: working(), Config: config,
 		Keychain:  &setuptest.Keychain{Stored: map[string]string{"one.acme": "tok-good"}},
-		Harnesses: []ng.Harness{&fakeHarness{id: "one"}, &fakeHarness{id: "two"}},
+		Harnesses: []ng.Harness{&setuptest.Harness{HarnessID: "one"}, &setuptest.Harness{HarnessID: "two"}},
 	}
 }
 
@@ -194,8 +158,8 @@ func TestSetup_ConfigWrittenByAnotherRunIsNotClaimed(t *testing.T) {
 func TestSetup_ReportsEveryOpenProgramAndStillWritesTheConfig(t *testing.T) {
 	config := &setuptest.Config{}
 	setup := readyMac(config)
-	setup.Docker = fakeProber{found: ng.Probe{State: ng.ProbeBroken, Saw: "Cannot connect"}}
-	setup.Tmux = fakeProber{}
+	setup.Docker = setuptest.Prober{Found: ng.Probe{State: ng.ProbeBroken, Saw: "Cannot connect"}}
+	setup.Tmux = setuptest.Prober{}
 
 	result, err := setup.Run(t.Context(), Input{})
 
@@ -220,8 +184,8 @@ func TestSetup_ProbeThatCannotLookIsAFailedCheckBesideTheOthers(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			setup := readyMac(&setuptest.Config{Exists: true, Harnesses: []string{"one"}})
-			setup.Docker = fakeProber{err: tt.err}
-			setup.Tmux = fakeProber{}
+			setup.Docker = setuptest.Prober{Err: tt.err}
+			setup.Tmux = setuptest.Prober{}
 
 			result, err := setup.Run(t.Context(), Input{Check: true})
 
@@ -248,7 +212,7 @@ func TestSetup_ConfigThatCannotBeUsedIsABrokenCheckBesideTheOthers(t *testing.T)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			setup := readyMac(tt.config)
-			setup.Tmux = fakeProber{}
+			setup.Tmux = setuptest.Prober{}
 
 			result, err := setup.Run(t.Context(), Input{})
 
@@ -270,7 +234,7 @@ func TestSetup_CancelledRunIsAnErrorNotAnOpenCheck(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	setup := readyMac(&setuptest.Config{Exists: true})
-	setup.Docker = fakeProber{err: fmt.Errorf("probe docker: %w", context.Canceled)}
+	setup.Docker = setuptest.Prober{Err: fmt.Errorf("probe docker: %w", context.Canceled)}
 
 	_, err := setup.Run(ctx, Input{Check: true})
 

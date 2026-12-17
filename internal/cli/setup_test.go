@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"context"
 	"strings"
 	"testing"
 
@@ -11,66 +10,22 @@ import (
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
-type fakeProber struct {
-	found ng.Probe
-}
-
-func (f fakeProber) Probe(context.Context) (ng.Probe, error) {
-	return f.found, nil
-}
-
 const tokenPrompt = "Paste the token (it will not show): "
-
-// fakeHarness takes a token that starts with "tok-".
-// It is "fake", named "Fake Harness", unless id and name say otherwise, and has the one provider "acme" unless providers does.
-type fakeHarness struct {
-	id        string
-	name      string
-	providers []string
-}
-
-func (f fakeHarness) ID() string {
-	if f.id == "" {
-		return "fake"
-	}
-	return f.id
-}
-
-func (f fakeHarness) Name() string {
-	if f.name == "" {
-		return "Fake Harness"
-	}
-	return f.name
-}
-
-func (f fakeHarness) Providers() []ng.Provider {
-	ids := f.providers
-	if ids == nil {
-		ids = []string{"acme"}
-	}
-	var providers []ng.Provider
-	for _, id := range ids {
-		providers = append(providers, ng.Provider{
-			ID: id, Directions: "  Make a " + id + " token.\n", Credential: "a fake token", Prefix: "tok-",
-		})
-	}
-	return providers
-}
 
 func loggedIn() *setuptest.Keychain {
 	return &setuptest.Keychain{Stored: map[string]string{"fake.acme": "tok-stored"}}
 }
 
 func TestRun_Setup(t *testing.T) {
-	working := fakeProber{found: ng.Probe{State: ng.ProbeWorking, Saw: "1.2.3"}}
-	missing := fakeProber{}
-	stopped := fakeProber{found: ng.Probe{State: ng.ProbeBroken, Saw: "Cannot connect to the Docker daemon"}}
-	silent := fakeProber{found: ng.Probe{State: ng.ProbeFailed, Saw: "no answer after 10s"}}
+	working := setuptest.Prober{Found: ng.Probe{State: ng.ProbeWorking, Saw: "1.2.3"}}
+	missing := setuptest.Prober{}
+	stopped := setuptest.Prober{Found: ng.Probe{State: ng.ProbeBroken, Saw: "Cannot connect to the Docker daemon"}}
+	silent := setuptest.Prober{Found: ng.Probe{State: ng.ProbeFailed, Saw: "no answer after 10s"}}
 	tests := []struct {
 		name         string
 		args         []string
-		docker       fakeProber
-		tmux         fakeProber
+		docker       setuptest.Prober
+		tmux         setuptest.Prober
 		configExists bool
 		// unadded leaves the config file adding no harness.
 		unadded     bool
@@ -98,7 +53,7 @@ func TestRun_Setup(t *testing.T) {
 			}
 			app := App{Stdout: &stdout, Stderr: &stderr, Version: "1.2.3", Color: tt.color, Setup: setup.Setup{
 				Docker: tt.docker, Tmux: tt.tmux, GitHub: working, Config: config,
-				Keychain: loggedIn(), Harnesses: []ng.Harness{fakeHarness{}},
+				Keychain: loggedIn(), Harnesses: []ng.Harness{setuptest.Harness{}},
 			}}
 
 			code := app.Run(t.Context(), tt.args)
@@ -116,7 +71,7 @@ func TestRun_Setup(t *testing.T) {
 }
 
 // startSetup runs ng setup on a terminal, with no harness added and nothing in the Keychain.
-func startSetup(t *testing.T, harness fakeHarness) (prompt, *setuptest.Config, *setuptest.Keychain, <-chan int) {
+func startSetup(t *testing.T, harness setuptest.Harness) (prompt, *setuptest.Config, *setuptest.Keychain, <-chan int) {
 	t.Helper()
 	config := &setuptest.Config{Exists: true}
 	keychain := &setuptest.Keychain{Stored: map[string]string{}}
@@ -134,7 +89,7 @@ func startSetupWith(t *testing.T, config *setuptest.Config, keychain *setuptest.
 func startNg(t *testing.T, m setup.Machine, args ...string) (prompt, <-chan int) {
 	t.Helper()
 	keyboard, terminal := openTerminal(t)
-	working := fakeProber{found: ng.Probe{State: ng.ProbeWorking, Saw: "1.2.3"}}
+	working := setuptest.Prober{Found: ng.Probe{State: ng.ProbeWorking, Saw: "1.2.3"}}
 	app := App{
 		Stdout: terminal, Stderr: terminal, Terminal: terminal,
 		Setup: setup.Setup{Machine: m, Docker: working, Tmux: working, GitHub: working},
@@ -144,15 +99,23 @@ func startNg(t *testing.T, m setup.Machine, args ...string) (prompt, <-chan int)
 	return prompt{keyboard: keyboard, terminal: terminal}, code
 }
 
+// runNg runs ng with args and no terminal, against m, and returns what it printed and its exit code.
+func runNg(t *testing.T, m setup.Machine, args ...string) (stdout, stderr *bytes.Buffer, code int) {
+	t.Helper()
+	stdout, stderr = &bytes.Buffer{}, &bytes.Buffer{}
+	app := App{Stdout: stdout, Stderr: stderr, Setup: setup.Setup{Machine: m}}
+	return stdout, stderr, app.Run(t.Context(), args)
+}
+
 // twoLogins is the fake harness added, with providers acme and zeta both logged in with tok-old.
 func twoLogins() (setup.Machine, *setuptest.Keychain, *setuptest.Config) {
 	keychain := &setuptest.Keychain{Stored: map[string]string{"fake.acme": "tok-old", "fake.zeta": "tok-old"}}
 	config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}
-	return setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{fakeHarness{providers: []string{"acme", "zeta"}}}}, keychain, config
+	return setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{setuptest.Harness{ProviderIDs: []string{"acme", "zeta"}}}}, keychain, config
 }
 
 func TestRun_SetupOnATerminalWithNoHarnessAsksOnlyWhatNext(t *testing.T) {
-	p, config, keychain, code := startSetup(t, fakeHarness{})
+	p, config, keychain, code := startSetup(t, setuptest.Harness{})
 
 	screen := p.readUntil(t, whatNext)
 	p.typeKeys(t, "2\r")

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
@@ -28,7 +27,6 @@ func TestRun_HarnessLs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var stdout, stderr bytes.Buffer
 			config := tt.config
 			if config == nil {
 				config = &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}
@@ -37,13 +35,7 @@ func TestRun_HarnessLs(t *testing.T) {
 			if keychain == nil {
 				keychain = &setuptest.Keychain{}
 			}
-			app := App{Stdout: &stdout, Stderr: &stderr, Setup: setup.Setup{
-				Config:    config,
-				Keychain:  keychain,
-				Harnesses: []ng.Harness{fakeHarness{providers: []string{"acme", "beta", "gamma"}}},
-			}}
-
-			code := app.Run(t.Context(), tt.args)
+			stdout, stderr, code := runNg(t, setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{setuptest.Harness{ProviderIDs: []string{"acme", "beta", "gamma"}}}}, tt.args...)
 
 			if code != tt.wantCode {
 				t.Errorf("exit code = %d, want %d", code, tt.wantCode)

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"maps"
 	"strings"
 	"testing"
@@ -28,19 +27,12 @@ func TestRun_HarnessLogout(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var stdout, stderr bytes.Buffer
 			keychain := loggedIn()
 			if tt.stored != nil {
 				keychain.Stored = tt.stored
 			}
 			config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}
-			app := App{Stdout: &stdout, Stderr: &stderr, Setup: setup.Setup{
-				Config:    config,
-				Keychain:  keychain,
-				Harnesses: []ng.Harness{fakeHarness{}},
-			}}
-
-			code := app.Run(t.Context(), tt.args)
+			stdout, stderr, code := runNg(t, setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{setuptest.Harness{}}}, tt.args...)
 
 			if code != tt.wantCode {
 				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
@@ -112,15 +104,8 @@ func TestRun_HarnessLogoutCtrlCAtTheQuestionRemovesNothing(t *testing.T) {
 }
 
 func TestRun_HarnessLogoutFailurePartWayPrintsWhatWasRemoved(t *testing.T) {
-	var stdout, stderr bytes.Buffer
 	keychain := &setuptest.Keychain{Stored: map[string]string{"fake.acme": "tok-stored", "fake.zeta": "tok-stored"}, FailDelete: "fake.zeta"}
-	app := App{Stdout: &stdout, Stderr: &stderr, Setup: setup.Setup{
-		Config:    &setuptest.Config{Exists: true, Harnesses: []string{"fake"}},
-		Keychain:  keychain,
-		Harnesses: []ng.Harness{fakeHarness{providers: []string{"acme", "zeta"}}},
-	}}
-
-	code := app.Run(t.Context(), []string{"harness", "logout", "fake", "--yes"})
+	stdout, stderr, code := runNg(t, setup.Machine{Config: &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}, Keychain: keychain, Harnesses: []ng.Harness{setuptest.Harness{ProviderIDs: []string{"acme", "zeta"}}}}, "harness", "logout", "fake", "--yes")
 
 	if code != exitError {
 		t.Errorf("exit code = %d, want %d", code, exitError)

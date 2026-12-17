@@ -14,11 +14,11 @@ import (
 
 // loginMac adds the harness "one", with one provider, and "many", with two. "two" is offered and not added.
 // The Keychain holds an old login for one.acme.
-func loginMac() (Login, *setuptest.Keychain, map[string]*fakeHarness) {
-	harnesses := map[string]*fakeHarness{
-		"one":  {id: "one"},
-		"many": {id: "many", providers: []string{"acme", "zeta"}},
-		"two":  {id: "two"},
+func loginMac() (Login, *setuptest.Keychain, map[string]*setuptest.Harness) {
+	harnesses := map[string]*setuptest.Harness{
+		"one":  {HarnessID: "one"},
+		"many": {HarnessID: "many", ProviderIDs: []string{"acme", "zeta"}},
+		"two":  {HarnessID: "two"},
 	}
 	keychain := &setuptest.Keychain{Stored: map[string]string{"one.acme": "tok-old"}}
 	return Login{

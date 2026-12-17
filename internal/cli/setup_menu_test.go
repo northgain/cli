@@ -17,7 +17,7 @@ const menuPrompt = "\r\n  > "
 func TestRun_SetupMenuLogsInToAProviderThenLooksAgain(t *testing.T) {
 	keychain := &setuptest.Keychain{Stored: map[string]string{"fake.acme": "tok-stored"}}
 	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}, keychain,
-		fakeHarness{providers: []string{"acme", "zeta"}}, fakeHarness{id: "other", name: "Other Harness"})
+		setuptest.Harness{ProviderIDs: []string{"acme", "zeta"}}, setuptest.Harness{HarnessID: "other"})
 
 	screen := p.readUntil(t, whatNext)
 	for _, key := range []string{"1", "1", "1"} {
@@ -47,7 +47,7 @@ func TestRun_SetupMenuLogsInToAProviderThenLooksAgain(t *testing.T) {
 // logOutOfFake runs ng setup with the one login of the one-provider harness stored, and walks the menu to its confirmation.
 func logOutOfFake(t *testing.T, keychain *setuptest.Keychain) (prompt, <-chan int, string) {
 	t.Helper()
-	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}, keychain, fakeHarness{})
+	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}, keychain, setuptest.Harness{})
 	screen := p.readUntil(t, whatNext)
 	for _, key := range []string{"1", "1"} {
 		p.typeKeys(t, key+"\r")
@@ -86,7 +86,7 @@ func TestRun_SetupMenuFailureIsShownAndTheSameMenuComesBack(t *testing.T) {
 
 	screen := p.readUntil(t, menuPrompt)
 
-	want := "✗ log out: keychain: delete fake.acme: locked\r\n\r\nFake Harness\r\n  1. Log in\r\n  2. Log out\r\n  3. Remove\r\n  4. Back\r\n  > "
+	want := "✗ log out: keychain: delete fake.acme: locked\r\n\r\nHarness fake\r\n  1. Log in\r\n  2. Log out\r\n  3. Remove\r\n  4. Back\r\n  > "
 	if !strings.Contains(screen, want) {
 		t.Errorf("screen = %q, want it to show the failure, then the harness's menu again", screen)
 	}
@@ -98,7 +98,7 @@ func TestRun_SetupMenuFailureIsShownAndTheSameMenuComesBack(t *testing.T) {
 
 func TestRun_SetupMenuAddsAHarnessNotAddedAndItsLoginCanBeSkipped(t *testing.T) {
 	config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}
-	p, code := startSetupWith(t, config, loggedIn(), fakeHarness{}, fakeHarness{id: "other", name: "Other Harness"})
+	p, code := startSetupWith(t, config, loggedIn(), setuptest.Harness{}, setuptest.Harness{HarnessID: "other"})
 	p.readUntil(t, whatNext)
 	var screen string
 	for _, key := range []string{"1", "2", "1", "2"} {
@@ -106,7 +106,7 @@ func TestRun_SetupMenuAddsAHarnessNotAddedAndItsLoginCanBeSkipped(t *testing.T) 
 		screen = p.readUntil(t, menuPrompt)
 	}
 
-	if want := "\r\nOther Harness\r\n  1. Log in\r\n  2. Remove\r\n  3. Back\r\n  > "; !strings.HasSuffix(screen, want) {
+	if want := "\r\nHarness other\r\n  1. Log in\r\n  2. Remove\r\n  3. Back\r\n  > "; !strings.HasSuffix(screen, want) {
 		t.Errorf("screen = %q, want the added harness's menu", screen)
 	}
 	if want := []string{"fake", "other"}; !slices.Equal(config.Harnesses, want) {
@@ -118,7 +118,7 @@ func TestRun_SetupMenuAddsAHarnessNotAddedAndItsLoginCanBeSkipped(t *testing.T) 
 
 func TestRun_SetupMenuBackFromTheProviderQuestionChangesNothing(t *testing.T) {
 	keychain := &setuptest.Keychain{Stored: map[string]string{"fake.acme": "tok-stored"}}
-	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}, keychain, fakeHarness{providers: []string{"acme", "zeta"}})
+	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}, keychain, setuptest.Harness{ProviderIDs: []string{"acme", "zeta"}})
 	p.readUntil(t, whatNext)
 	var screen string
 	for _, key := range []string{"1", "1", "1", "3"} {
@@ -126,7 +126,7 @@ func TestRun_SetupMenuBackFromTheProviderQuestionChangesNothing(t *testing.T) {
 		screen = p.readUntil(t, menuPrompt)
 	}
 
-	if want := "\r\nFake Harness\r\n  1. Log in\r\n  2. Log out\r\n  3. Remove\r\n  4. Back\r\n  > "; !strings.HasSuffix(screen, want) {
+	if want := "\r\nHarness fake\r\n  1. Log in\r\n  2. Log out\r\n  3. Remove\r\n  4. Back\r\n  > "; !strings.HasSuffix(screen, want) {
 		t.Errorf("screen = %q, want the harness's menu again", screen)
 	}
 	if want := map[string]string{"fake.acme": "tok-stored"}; !maps.Equal(keychain.Stored, want) {
@@ -137,13 +137,13 @@ func TestRun_SetupMenuBackFromTheProviderQuestionChangesNothing(t *testing.T) {
 }
 
 func TestRun_SetupMenuShowsAnUnsupportedHarnessWithNothingToPick(t *testing.T) {
-	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake", "codex"}}, loggedIn(), fakeHarness{})
+	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake", "codex"}}, loggedIn(), setuptest.Harness{})
 	p.readUntil(t, whatNext)
 
 	p.typeKeys(t, "1\r")
 	screen := p.readUntil(t, menuPrompt)
 
-	want := "Harnesses\r\n  ✓ Fake Harness   acme   logged in\r\n  ✗ codex          not supported by this ng\r\n\r\n  1. Fake Harness\r\n  2. Back\r\n  > "
+	want := "Harnesses\r\n  ✓ Harness fake   acme   logged in\r\n  ✗ codex          not supported by this ng\r\n\r\n  1. Harness fake\r\n  2. Back\r\n  > "
 	if !strings.Contains(screen, want) {
 		t.Errorf("screen = %q, want %q", screen, want)
 	}
@@ -152,7 +152,7 @@ func TestRun_SetupMenuShowsAnUnsupportedHarnessWithNothingToPick(t *testing.T) {
 }
 
 func TestRun_SetupCtrlCAtTheMenuExits130(t *testing.T) {
-	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}, loggedIn(), fakeHarness{})
+	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}, loggedIn(), setuptest.Harness{})
 	p.readUntil(t, whatNext)
 
 	p.typeKeys(t, "\x03")
@@ -164,7 +164,7 @@ func TestRun_SetupCtrlCAtTheMenuExits130(t *testing.T) {
 
 func TestRun_SetupMenuAddThatCannotCheckTheLoginStillSaysItAdded(t *testing.T) {
 	config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}
-	p, code := startSetupWith(t, config, &setuptest.Keychain{Locked: true}, fakeHarness{}, fakeHarness{id: "other", name: "Other Harness"})
+	p, code := startSetupWith(t, config, &setuptest.Keychain{Locked: true}, setuptest.Harness{}, setuptest.Harness{HarnessID: "other"})
 	p.readUntil(t, whatNext)
 	var screen string
 	for _, key := range []string{"1", "2", "1"} {
@@ -172,7 +172,7 @@ func TestRun_SetupMenuAddThatCannotCheckTheLoginStillSaysItAdded(t *testing.T) {
 		screen = p.readUntil(t, menuPrompt)
 	}
 
-	want := "✓ Added Other Harness.\r\n\r\n✗ look for a login: keychain: get other.acme: locked\r\n"
+	want := "✓ Added Harness other.\r\n\r\n✗ look for a login: keychain: get other.acme: locked\r\n"
 	if !strings.Contains(screen, want) {
 		t.Errorf("screen = %q, want it to say the harness was added, then why the login was not offered", screen)
 	}
@@ -182,7 +182,7 @@ func TestRun_SetupMenuAddThatCannotCheckTheLoginStillSaysItAdded(t *testing.T) {
 
 func TestRun_SetupMenuPasteOfSeveralLinesAtASubmenuEndsSetup(t *testing.T) {
 	keychain := loggedIn()
-	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}, keychain, fakeHarness{})
+	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}, keychain, setuptest.Harness{})
 	p.readUntil(t, whatNext)
 	for _, key := range []string{"1", "1"} {
 		p.typeKeys(t, key+"\r")
@@ -201,7 +201,7 @@ func TestRun_SetupMenuPasteOfSeveralLinesAtASubmenuEndsSetup(t *testing.T) {
 
 func TestRun_SetupMenuLogInToAOneProviderHarnessCanGoBack(t *testing.T) {
 	keychain := loggedIn()
-	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}, keychain, fakeHarness{})
+	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}, keychain, setuptest.Harness{})
 	p.readUntil(t, whatNext)
 	var screen string
 	for _, key := range []string{"1", "1", "1"} {
@@ -209,11 +209,11 @@ func TestRun_SetupMenuLogInToAOneProviderHarnessCanGoBack(t *testing.T) {
 		screen = p.readUntil(t, menuPrompt)
 	}
 
-	if want := "Pick the provider to log in to Fake Harness with:\r\n  1. acme   logged in\r\n  2. Back\r\n  > "; !strings.HasSuffix(screen, want) {
+	if want := "Pick the provider to log in to Harness fake with:\r\n  1. acme   logged in\r\n  2. Back\r\n  > "; !strings.HasSuffix(screen, want) {
 		t.Errorf("screen = %q, want the provider question with Back", screen)
 	}
 	p.typeKeys(t, "2\r")
-	if screen := p.readUntil(t, menuPrompt); !strings.HasSuffix(screen, "\r\nFake Harness\r\n  1. Log in\r\n  2. Log out\r\n  3. Remove\r\n  4. Back\r\n  > ") {
+	if screen := p.readUntil(t, menuPrompt); !strings.HasSuffix(screen, "\r\nHarness fake\r\n  1. Log in\r\n  2. Log out\r\n  3. Remove\r\n  4. Back\r\n  > ") {
 		t.Errorf("screen = %q, want the harness's menu again", screen)
 	}
 	p.typeKeys(t, "\x03")

@@ -3,7 +3,7 @@
   [32m✓[0m GitHub
   [32m✓[0m Config
   Harnesses
-    [32m✓[0m Fake Harness   logged in to acme
+    [32m✓[0m Harness fake   logged in to acme
 
 Docker is not running
   docker version: Cannot connect to the Docker daemon

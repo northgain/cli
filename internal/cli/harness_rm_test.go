@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"errors"
 	"maps"
 	"slices"
@@ -37,12 +36,9 @@ func TestRun_HarnessRm(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var stdout, stderr bytes.Buffer
 			keychain := loggedIn()
 			config := &setuptest.Config{Exists: true, Harnesses: slices.Clone(added), RemoveErr: tt.removeErr}
-			app := App{Stdout: &stdout, Stderr: &stderr, Setup: setup.Setup{Config: config, Keychain: keychain, Harnesses: []ng.Harness{fakeHarness{}}}}
-
-			code := app.Run(t.Context(), tt.args)
+			stdout, stderr, code := runNg(t, setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{setuptest.Harness{}}}, tt.args...)
 
 			if code != tt.wantCode {
 				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
@@ -62,7 +58,7 @@ func TestRun_HarnessRmOnATerminalNamesTheLoginsThenRemoves(t *testing.T) {
 
 	screen := p.readUntil(t, "[y/N] ")
 	p.typeKeys(t, "y\r")
-	screen += p.readUntil(t, "Removed Fake Harness.\r\n")
+	screen += p.readUntil(t, "Removed Harness fake.\r\n")
 
 	if got := within(t, "the removal to end", func() int { return <-code }); got != exitOK {
 		t.Errorf("exit code = %d, want %d", got, exitOK)
@@ -99,14 +95,14 @@ func TestRemoveQuestion_NamesTheLoginsAndWhetherItIsTheOnlyHarness(t *testing.T)
 		question setup.RemoveQuestion
 		want     string
 	}{
-		{name: "no login", question: setup.RemoveQuestion{HarnessID: "fake", Harness: "Fake Harness"}, want: "Remove Fake Harness?"},
-		{name: "one login", question: setup.RemoveQuestion{Harness: "Fake Harness", Logins: []string{"acme"}}, want: "Remove Fake Harness? This logs out of acme."},
-		{name: "two logins", question: setup.RemoveQuestion{Harness: "Fake Harness", Logins: []string{"acme", "zeta"}}, want: "Remove Fake Harness? This logs out of acme and zeta."},
-		{name: "three logins", question: setup.RemoveQuestion{Harness: "Fake Harness", Logins: []string{"acme", "beta", "zeta"}}, want: "Remove Fake Harness? This logs out of acme, beta and zeta."},
+		{name: "no login", question: setup.RemoveQuestion{HarnessID: "fake", Harness: "Harness fake"}, want: "Remove Harness fake?"},
+		{name: "one login", question: setup.RemoveQuestion{Harness: "Harness fake", Logins: []string{"acme"}}, want: "Remove Harness fake? This logs out of acme."},
+		{name: "two logins", question: setup.RemoveQuestion{Harness: "Harness fake", Logins: []string{"acme", "zeta"}}, want: "Remove Harness fake? This logs out of acme and zeta."},
+		{name: "three logins", question: setup.RemoveQuestion{Harness: "Harness fake", Logins: []string{"acme", "beta", "zeta"}}, want: "Remove Harness fake? This logs out of acme, beta and zeta."},
 		{
 			name:     "the only harness",
-			question: setup.RemoveQuestion{Harness: "Fake Harness", Only: true},
-			want:     "Remove Fake Harness? It is your only harness, so no agent can start until you add one.",
+			question: setup.RemoveQuestion{Harness: "Harness fake", Only: true},
+			want:     "Remove Harness fake? It is your only harness, so no agent can start until you add one.",
 		},
 		{name: "a name ng does not support", question: setup.RemoveQuestion{HarnessID: "foo"}, want: "Remove foo?"},
 		{name: "a name that is not a plain ID is quoted", question: setup.RemoveQuestion{HarnessID: "a\nb"}, want: `Remove "a\nb"?`},
@@ -123,7 +119,7 @@ func TestRemoveQuestion_NamesTheLoginsAndWhetherItIsTheOnlyHarness(t *testing.T)
 func TestRun_SetupMenuRemoveGoesBackToTheListWithTheHarnessNotAdded(t *testing.T) {
 	keychain := loggedIn()
 	config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}
-	p, code := startSetupWith(t, config, keychain, fakeHarness{})
+	p, code := startSetupWith(t, config, keychain, setuptest.Harness{})
 	p.readUntil(t, whatNext)
 	for _, key := range []string{"1", "1"} {
 		p.typeKeys(t, key+"\r")
@@ -134,8 +130,8 @@ func TestRun_SetupMenuRemoveGoesBackToTheListWithTheHarnessNotAdded(t *testing.T
 	p.typeKeys(t, "y\r")
 	screen += p.readUntil(t, menuPrompt)
 
-	want := "[y/N] y\r\n\r\n✓ Removed the Fake Harness acme login from the Keychain.\r\n✓ Removed Fake Harness.\r\n\r\n" +
-		"Harnesses\r\n  - Fake Harness   not added\r\n\r\n  1. Fake Harness\r\n  2. Back\r\n  > "
+	want := "[y/N] y\r\n\r\n✓ Removed the Harness fake acme login from the Keychain.\r\n✓ Removed Harness fake.\r\n\r\n" +
+		"Harnesses\r\n  - Harness fake   not added\r\n\r\n  1. Harness fake\r\n  2. Back\r\n  > "
 	if !strings.HasSuffix(screen, want) {
 		t.Errorf("screen = %q, want it to end with %q", screen, want)
 	}
@@ -148,7 +144,7 @@ func TestRun_SetupMenuRemoveGoesBackToTheListWithTheHarnessNotAdded(t *testing.T
 
 func TestRun_SetupMenuRemoveAnsweredNoStaysOnTheHarness(t *testing.T) {
 	config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}
-	p, code := startSetupWith(t, config, loggedIn(), fakeHarness{})
+	p, code := startSetupWith(t, config, loggedIn(), setuptest.Harness{})
 	p.readUntil(t, whatNext)
 	for _, key := range []string{"1", "1"} {
 		p.typeKeys(t, key+"\r")
@@ -159,7 +155,7 @@ func TestRun_SetupMenuRemoveAnsweredNoStaysOnTheHarness(t *testing.T) {
 	p.typeKeys(t, "n\r")
 	screen := p.readUntil(t, menuPrompt)
 
-	if want := "Nothing removed.\r\n\r\nFake Harness\r\n  1. Log in\r\n  2. Log out\r\n  3. Remove\r\n  4. Back\r\n  > "; !strings.HasSuffix(screen, want) {
+	if want := "Nothing removed.\r\n\r\nHarness fake\r\n  1. Log in\r\n  2. Log out\r\n  3. Remove\r\n  4. Back\r\n  > "; !strings.HasSuffix(screen, want) {
 		t.Errorf("screen = %q, want it to end with %q", screen, want)
 	}
 	if len(config.Harnesses) != 1 {

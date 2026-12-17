@@ -1,10 +1,10 @@
-Pick the provider to log in to Fake Harness with:
+Pick the provider to log in to Harness fake with:
   1. acme
   2. zeta
   > 2
 
-Fake Harness needs a token for zeta.
-  Make a zeta token.
+Harness fake needs a token for zeta.
+Make a zeta token.
 Paste the token (it will not show): [?2004h[?2004l
 
-Saved the Fake Harness zeta login in the Keychain.
+Saved the Harness fake zeta login in the Keychain.

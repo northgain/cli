@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"maps"
 	"strings"
 	"testing"
@@ -24,15 +23,8 @@ func TestRun_HarnessLogin(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var stdout, stderr bytes.Buffer
 			keychain := loggedIn()
-			app := App{Stdout: &stdout, Stderr: &stderr, Setup: setup.Setup{
-				Config:    &setuptest.Config{Exists: true, Harnesses: []string{"fake"}},
-				Keychain:  keychain,
-				Harnesses: []ng.Harness{fakeHarness{}},
-			}}
-
-			code := app.Run(t.Context(), tt.args)
+			stdout, stderr, code := runNg(t, setup.Machine{Config: &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}, Keychain: keychain, Harnesses: []ng.Harness{setuptest.Harness{}}}, tt.args...)
 
 			if code != tt.wantCode {
 				t.Errorf("exit code = %d, want %d", code, tt.wantCode)

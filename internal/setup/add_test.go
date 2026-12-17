@@ -27,11 +27,11 @@ func (f *fakeAddAsker) OfferLogin(_ context.Context, harness string, providers [
 }
 
 // addMac adds the harness "one". ng also has "many", with acme and zeta, and "two". The Keychain is empty.
-func addMac() (Add, *setuptest.Keychain, *setuptest.Config, map[string]*fakeHarness) {
-	harnesses := map[string]*fakeHarness{
-		"one":  {id: "one"},
-		"many": {id: "many", providers: []string{"acme", "zeta"}},
-		"two":  {id: "two"},
+func addMac() (Add, *setuptest.Keychain, *setuptest.Config, map[string]*setuptest.Harness) {
+	harnesses := map[string]*setuptest.Harness{
+		"one":  {HarnessID: "one"},
+		"many": {HarnessID: "many", ProviderIDs: []string{"acme", "zeta"}},
+		"two":  {HarnessID: "two"},
 	}
 	keychain := &setuptest.Keychain{Stored: map[string]string{}}
 	config := &setuptest.Config{Exists: true, Harnesses: []string{"one"}}

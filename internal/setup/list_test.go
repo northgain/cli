@@ -19,7 +19,7 @@ func TestList_ReportsEachAddedHarnessAndEveryLoginInTheFilesOrder(t *testing.T) 
 			"many.acme": "tok-good",
 			"many.beta": "not-a-token",
 		}},
-		Harnesses: []ng.Harness{&fakeHarness{id: "one"}, &fakeHarness{id: "many", providers: []string{"acme", "beta", "gamma"}}},
+		Harnesses: []ng.Harness{&setuptest.Harness{HarnessID: "one"}, &setuptest.Harness{HarnessID: "many", ProviderIDs: []string{"acme", "beta", "gamma"}}},
 	}
 
 	result, err := list.Run(t.Context(), ListInput{})
@@ -45,7 +45,7 @@ func TestList_AKeychainThatDoesNotAnswerLeavesTheLoginUnknown(t *testing.T) {
 	list := List{
 		Config:    &setuptest.Config{Exists: true, Harnesses: []string{"one"}},
 		Keychain:  &setuptest.Keychain{GetErr: errors.New("keychain locked")},
-		Harnesses: []ng.Harness{&fakeHarness{id: "one"}},
+		Harnesses: []ng.Harness{&setuptest.Harness{HarnessID: "one"}},
 	}
 
 	result, err := list.Run(t.Context(), ListInput{})
@@ -74,7 +74,7 @@ func TestList_AKeychainThatTimesOutIsAskedOnce(t *testing.T) {
 	list := List{
 		Config:    &setuptest.Config{Exists: true, Harnesses: []string{"many", "one"}},
 		Keychain:  keychain,
-		Harnesses: []ng.Harness{&fakeHarness{id: "one"}, &fakeHarness{id: "many", providers: []string{"acme", "beta"}}},
+		Harnesses: []ng.Harness{&setuptest.Harness{HarnessID: "one"}, &setuptest.Harness{HarnessID: "many", ProviderIDs: []string{"acme", "beta"}}},
 	}
 
 	result, err := list.Run(t.Context(), ListInput{})
@@ -99,7 +99,7 @@ func TestList_NamesEachSupportedHarnessTheFileDoesNotAddInNgsOrder(t *testing.T)
 	list := List{
 		Config:    &setuptest.Config{Exists: true, Harnesses: []string{"two", "gone"}},
 		Keychain:  &setuptest.Keychain{},
-		Harnesses: []ng.Harness{&fakeHarness{id: "three"}, &fakeHarness{id: "two"}, &fakeHarness{id: "one"}},
+		Harnesses: []ng.Harness{&setuptest.Harness{HarnessID: "three"}, &setuptest.Harness{HarnessID: "two"}, &setuptest.Harness{HarnessID: "one"}},
 	}
 
 	result, err := list.Run(t.Context(), ListInput{})

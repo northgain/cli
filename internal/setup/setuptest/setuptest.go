@@ -1,4 +1,4 @@
-// Package setuptest holds fakes of the settings file and the Keychain, for tests of setup and of the commands that run it.
+// Package setuptest holds fakes of the settings file, the Keychain, a harness and a prober, for tests of setup and of the commands that run it.
 package setuptest
 
 import (
@@ -132,3 +132,45 @@ func (f *Keychain) Delete(_ context.Context, account string) (bool, error) {
 	delete(f.Stored, account)
 	return ok, nil
 }
+
+// Harness is a harness whose providers take a token that starts with "tok-".
+// It is "fake" unless HarnessID says otherwise, is named "Harness <id>", and has the one provider "acme" unless ProviderIDs says otherwise.
+type Harness struct {
+	HarnessID   string
+	ProviderIDs []string
+}
+
+// ID is HarnessID, or "fake" when it is empty.
+func (h Harness) ID() string {
+	if h.HarnessID == "" {
+		return "fake"
+	}
+	return h.HarnessID
+}
+
+// Name is "Harness " followed by the ID.
+func (h Harness) Name() string { return "Harness " + h.ID() }
+
+// Providers are the providers in ProviderIDs, or "acme" alone.
+func (h Harness) Providers() []ng.Provider {
+	ids := h.ProviderIDs
+	if ids == nil {
+		ids = []string{"acme"}
+	}
+	providers := make([]ng.Provider, 0, len(ids))
+	for _, id := range ids {
+		providers = append(providers, ng.Provider{
+			ID: id, Directions: "Make a " + id + " token.\n", Credential: "a fake token", Prefix: "tok-",
+		})
+	}
+	return providers
+}
+
+// Prober answers every probe with Found and Err.
+type Prober struct {
+	Found ng.Probe
+	Err   error
+}
+
+// Probe returns Found and Err.
+func (p Prober) Probe(context.Context) (ng.Probe, error) { return p.Found, p.Err }

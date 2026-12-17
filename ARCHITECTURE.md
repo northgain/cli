@@ -143,26 +143,35 @@ A new block that more than one caller will use is added to this table in the sam
 | Find a harness's provider, or list them | `ng.FindProvider`, `ng.ProviderIDs` | `internal/ng` |
 | Check a pasted token's shape | `ng.Provider.Check` | `internal/ng` |
 | Decide what a harness menu offers | `ng.HarnessActions`, `ng.LogoutProviders` | `internal/ng` |
+| List the IDs of harnesses | `ng.HarnessIDs` | `internal/ng` |
+| Say whether a harness is logged in, or why ng could not tell | `ng.LoggedIn`, `ng.Unchecked` | `internal/ng` |
 | What a harness use case works on: settings file, Keychain, harnesses | `Machine`, with the `Config` and `Keychain` interfaces | `internal/setup` |
 | Read the config file a command needs | `readConfig` | `internal/setup` |
 | Know which harnesses are added, or find an added one | `addedIDs`, `added` | `internal/setup` |
+| Find a harness ng supports by its ID | `harnessByID` | `internal/setup` |
+| Refuse a name that is not an added harness | `notAdded` | `internal/setup` |
+| Look up which of a harness's logins are stored | `findLogins` | `internal/setup` |
 | Pick a provider: the one given, the only one, or ask | `pickProvider`, `ProviderQuestion` | `internal/setup` |
 | Refuse a pick that was not offered | `offered` | `internal/setup` |
 | Ask for a token and store it | `login` | `internal/setup` |
 | Look up which logins are stored | `loginLookup` | `internal/setup` |
 | Edit the harness list in the user's config | `editHarnesses` | `internal/config` |
+| Write a file under `~/.config/ng` safely | `writeTemporary`, `replaceFile` | `internal/config` |
 | Turn a use case's error into a command's error and exit code | `commandError` | `internal/cli` |
 | End a command: print what the run did, then return its error | `respond` | `internal/cli` |
 | Print text | `writeText` | `internal/cli` |
 | Print a diagnostic as text | `writeDiagnostic` | `internal/cli` |
 | Print JSON | `writeJSON` | `internal/cli` |
 | Ask a question on the terminal, or know there is no one to ask | `askerFor`, `terminalAsker`, `screen` | `internal/cli` |
+| Word a question, a saved login, or a harness ng does not support | `providerQuestion`, `savedLogin`, `unsupportedID` | `internal/cli` |
+| Know whether a command was given `--json` | `wantsJSON` | `internal/cli` |
 | Show a numbered menu | `menu`, `menuPage`, `choice` | `internal/cli` |
 | Hold subcommands | `newGroupCommand` | `internal/cli` |
 | Refuse arguments | `noArgs`, `atMostArgs` | `internal/cli` |
 | Colour text | `paint` | `internal/cli` |
 | Compare a command's output to a file | `golden` | `internal/cli` tests |
-| Fake the settings file or the Keychain in a test | `setuptest.Config`, `setuptest.Keychain` | `internal/setup/setuptest` |
+| Run ng in a test, on a terminal or with none | `startNg`, `runNg` | `internal/cli` tests |
+| Fake the settings file, the Keychain, a harness or a prober in a test | `setuptest.Config`, `setuptest.Keychain`, `setuptest.Harness`, `setuptest.Prober` | `internal/setup/setuptest` |
 
 ## Interfaces
 
@@ -240,7 +249,7 @@ internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
 internal/agent/              3  start.go, stop.go, remove.go, list.go
 internal/setup/              3  setup, doctor and harness login
-internal/setup/setuptest/    -  fakes of the settings file and the Keychain, for tests only
+internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/epic/               3  scheduling
 internal/brain/              3  sync.go
 internal/ng/                 1  Agent, Diagnostic, plans, Harness, Tracker

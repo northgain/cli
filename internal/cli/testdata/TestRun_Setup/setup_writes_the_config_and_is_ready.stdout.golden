@@ -3,6 +3,6 @@
   ✓ GitHub
   ✓ Config   wrote /home/dev/.config/ng/config.toml
   Harnesses
-    ✓ Fake Harness   logged in to acme
+    ✓ Harness fake   logged in to acme
 
 Ready.

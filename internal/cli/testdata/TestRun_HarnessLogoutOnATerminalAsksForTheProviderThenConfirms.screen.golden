@@ -1,8 +1,8 @@
-Pick the Fake Harness login to remove:
+Pick the Harness fake login to remove:
   1. acme
   2. zeta
   > 2
 
-Remove the Fake Harness zeta login from the Keychain? [y/N] y
+Remove the Harness fake zeta login from the Keychain? [y/N] y
 
-Removed the Fake Harness zeta login from the Keychain.
+Removed the Harness fake zeta login from the Keychain.

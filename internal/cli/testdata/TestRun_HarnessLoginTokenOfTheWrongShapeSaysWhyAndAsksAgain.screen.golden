@@ -1,7 +1,7 @@
-Fake Harness needs a token for acme.
-  Make a acme token.
+Harness fake needs a token for acme.
+Make a acme token.
 Paste the token (it will not show): [?2004h[?2004l
   it is not a fake token, which starts with tok- and holds only letters, digits, - and _
 Paste the token (it will not show): [?2004h[?2004l
 
-Saved the Fake Harness acme login in the Keychain.
+Saved the Harness fake acme login in the Keychain.

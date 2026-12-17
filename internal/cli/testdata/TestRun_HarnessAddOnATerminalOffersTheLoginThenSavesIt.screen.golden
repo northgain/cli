@@ -1,10 +1,10 @@
-Added Fake Harness. Log in now?
+Added Harness fake. Log in now?
   1. acme
   2. Skip
   > 1
 
-Fake Harness needs a token for acme.
-  Make a acme token.
+Harness fake needs a token for acme.
+Make a acme token.
 Paste the token (it will not show): [?2004h[?2004l
 
-Saved the Fake Harness acme login in the Keychain.
+Saved the Harness fake acme login in the Keychain.

@@ -22,7 +22,7 @@
       "wrote": "/home/dev/.config/ng/config.toml"
     },
     {
-      "name": "Fake Harness",
+      "name": "Harness fake",
       "group": "Harnesses",
       "state": "ok",
       "logged_in": [
