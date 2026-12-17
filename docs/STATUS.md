@@ -60,6 +60,7 @@ Updated 2026-12-17. First code is on `main`: the linter and CI, Cobra, and the b
 2. #73, the walking skeleton, grilled 2026-12-17: `ng start worker <name>` starts a named agent in the sandbox. Slices #74 to #84 (#84 is `v2`), ordered on the board.
    #74 runner environment and streaming is pull request #85, QA passed 2026-12-17. Merge it if it is still open. It also fixes git obeying an inherited `GIT_DIR`.
    #74, #75, #76 and #77 can be dispatched at once.
+   #86 (`v1`), one building block for each job, is pull request #87, QA passed 2026-12-17. Merge it if it is still open. Merge it before the next slice, so that slice uses the building blocks table in `ARCHITECTURE.md` and the sharpened `review-cleanliness`.
    Decided 2026-12-17: setup never starts a container; kinds are roles with folders under `~/.config/ng/agents/`; ng owns `ng-base` (ADR 0007); the harness is picked at start; default model is per harness.
 3. Grill what is left: the exact command tree, the `~/.config/ng` file layout, how `ng deploy` authenticates to the RackNerd box, what the review kind does in v1, launchd details for `ng run`.
 4. Write the next ADRs into `docs/adr/`: runner owns Docker, harness seam, tracker seam, desired state, config as files.
