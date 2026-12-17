@@ -256,43 +256,39 @@ func TestAdd_NeedsAConfigFileItCanRead(t *testing.T) {
 }
 
 func TestAdd_AHarnessAddedWithNoDefaultBecomesTheDefault(t *testing.T) {
-	tests := []struct {
-		name   string
-		config *setuptest.Config
-		want   AddResult
-	}{
-		{
-			name:   "the first harness added",
-			config: &setuptest.Config{Exists: true},
-			want:   AddResult{HarnessID: "two", Harness: "Harness two", Added: true, MadeDefault: true},
-		},
-		{
-			name:   "a harness added by a run that stopped before it set the default",
-			config: &setuptest.Config{Exists: true, Harnesses: []string{"two"}},
-			want:   AddResult{HarnessID: "two", Harness: "Harness two", MadeDefault: true},
-		},
+	add, _, _, _ := addMac()
+	config := &setuptest.Config{Exists: true}
+	add.Config = config
+
+	result, err := add.Run(t.Context(), AddInput{Harness: "two"})
+
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			add, _, _, _ := addMac()
-			add.Config = tt.config
+	if want := (AddResult{HarnessID: "two", Harness: "Harness two", Added: true, MadeDefault: true}); result != want {
+		t.Errorf("result = %+v, want %+v", result, want)
+	}
+	if config.DefaultHarness != "two" {
+		t.Errorf("default harness = %q, want two", config.DefaultHarness)
+	}
+	again, err := add.Run(t.Context(), AddInput{Harness: "two"})
+	if want := (AddResult{HarnessID: "two", Harness: "Harness two"}); err != nil || again != want {
+		t.Errorf("a second run = %+v, %v, want %+v", again, err, want)
+	}
+}
 
-			result, err := add.Run(t.Context(), AddInput{Harness: "two"})
+func TestAdd_AHarnessAlreadyAddedIsNeverMadeTheDefault(t *testing.T) {
+	add, _, _, _ := addMac()
+	config := &setuptest.Config{Exists: true, Harnesses: []string{"two"}}
+	add.Config = config
 
-			if err != nil {
-				t.Fatal(err)
-			}
-			if result != tt.want {
-				t.Errorf("result = %+v, want %+v", result, tt.want)
-			}
-			if tt.config.DefaultHarness != "two" {
-				t.Errorf("default harness = %q, want two", tt.config.DefaultHarness)
-			}
-			again, err := add.Run(t.Context(), AddInput{Harness: "two"})
-			if want := (AddResult{HarnessID: "two", Harness: "Harness two"}); err != nil || again != want {
-				t.Errorf("a second run = %+v, %v, want %+v", again, err, want)
-			}
-		})
+	result, err := add.Run(t.Context(), AddInput{Harness: "two"})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.MadeDefault || config.DefaultHarness != "" {
+		t.Errorf("made default = %t and the default is %q, want the config left with no default", result.MadeDefault, config.DefaultHarness)
 	}
 }
 

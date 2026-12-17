@@ -135,7 +135,7 @@ func TestPlanSetup(t *testing.T) {
 		{
 			name: "an added harness ng does not have is an error, fixed by removing it",
 			change: func(s *SetupSnapshot) {
-				s.Config.Harnesses, s.Harnesses = []string{"nope"}, []HarnessFound{{ID: "nope", Default: true}}
+				s.Config.Harnesses, s.Harnesses = []string{"nope", "fake"}, append([]HarnessFound{{ID: "nope"}}, s.Harnesses...)
 			},
 			wantNotOK: []Check{{Name: "nope", Group: "Harnesses", State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonUnusable,
@@ -146,7 +146,7 @@ func TestPlanSetup(t *testing.T) {
 		{
 			name: "an added name that is not a plain ID gets no fix, since it would need quoting",
 			change: func(s *SetupSnapshot) {
-				s.Config.Harnesses, s.Harnesses = []string{"No Pe"}, []HarnessFound{{ID: "No Pe", Default: true}}
+				s.Config.Harnesses, s.Harnesses = []string{"No Pe", "fake"}, append([]HarnessFound{{ID: "No Pe"}}, s.Harnesses...)
 			},
 			wantNotOK: []Check{{Name: "No Pe", Group: "Harnesses", State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonUnusable,
@@ -227,9 +227,28 @@ func TestPlanSetup(t *testing.T) {
 			},
 			wantNotOK: []Check{{Name: "Default", Group: "Harnesses", State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityWarning, Reason: ReasonUnusable,
-				Summary: "the default harness is not an added harness",
-				Detail:  `/home/dev/.config/ng/config.toml: default_harness is "other", which harnesses does not hold`, Fix: "ng harness default <harness>",
+				Summary: "the default harness is not an added harness ng supports",
+				Detail:  `/home/dev/.config/ng/config.toml: default_harness is "other"`, Fix: "ng harness default <harness>",
 			}}},
+		},
+		{
+			name: "a default harness ng does not support is a warning beside the harness's own error",
+			change: func(s *SetupSnapshot) {
+				s.Config.Harnesses, s.Config.DefaultHarness = []string{"nope"}, "nope"
+				s.Harnesses = []HarnessFound{{ID: "nope", Default: true}}
+			},
+			wantNotOK: []Check{
+				{Name: "nope", Group: "Harnesses", State: CheckBroken, Diagnostic: Diagnostic{
+					Severity: SeverityError, Reason: ReasonUnusable,
+					Summary: `ng has no harness named "nope"`, Detail: `/home/dev/.config/ng/config.toml: harnesses holds "nope"; ng has fake, other`,
+					Fix: "ng harness rm nope",
+				}},
+				{Name: "Default", Group: "Harnesses", State: CheckBroken, Diagnostic: Diagnostic{
+					Severity: SeverityWarning, Reason: ReasonUnusable,
+					Summary: "the default harness is not an added harness ng supports",
+					Detail:  `/home/dev/.config/ng/config.toml: default_harness is "nope"`, Fix: "ng harness default <harness>",
+				}},
+			},
 		},
 		{
 			name:   "a missing kind file is written",

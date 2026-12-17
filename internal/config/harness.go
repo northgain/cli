@@ -106,7 +106,10 @@ func (f Files) editLine(ctx context.Context, doing string, key *regexp.Regexp, c
 	if err != nil || !reflect.DeepEqual(want, after) {
 		return fmt.Errorf("%s: ng could not %s by changing one line; set this line above the first table: %s", path, doing, strings.TrimSpace(line))
 	}
-	return replaceFile(target, []byte(changed), info.Mode().Perm())
+	if err := replaceFile(target, []byte(changed), info.Mode().Perm()); err != nil {
+		return fmt.Errorf("%s: %w", doing, err)
+	}
+	return nil
 }
 
 func harnessesLine(ids []string) string {
@@ -161,11 +164,11 @@ func withComment(line, replaced string) string {
 func replaceFile(path string, data []byte, mode os.FileMode) error {
 	temporary, err := writeTemporary(path, data, mode)
 	if err != nil {
-		return fmt.Errorf("write config: %w", err)
+		return err
 	}
 	if err := os.Rename(temporary, path); err != nil {
 		_ = os.Remove(temporary) //nolint:errcheck // the rename's own failure is the one worth reporting
-		return fmt.Errorf("write config: %w", err)
+		return err               //nolint:wrapcheck // the caller says what was being written
 	}
 	return nil
 }

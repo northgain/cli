@@ -4,28 +4,25 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+
+	"github.com/northgain/cli/internal/ng"
 )
 
-var (
-	// A model becomes an argument to a harness, so it never starts with a dash and holds no space.
-	modelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]*$`)
-	memory    = regexp.MustCompile(`^[1-9][0-9]*[mg]$`)
-)
+var memory = regexp.MustCompile(`^[1-9][0-9]*[mg]$`)
 
-// harnessSettings is one [harness.<id>] table as the settings file writes it.
 type harnessSettings struct {
 	// DefaultModel is empty when the harness picks its own model.
 	DefaultModel string `toml:"default_model"`
 }
 
 func (h harnessSettings) check() error {
-	if h.DefaultModel != "" && !modelName.MatchString(h.DefaultModel) {
+	if !ng.IsModel(h.DefaultModel) {
 		return errors.New("default_model must be a model's name, or empty for the harness's own default")
 	}
 	return nil
 }
 
-// agentSettings is the [agents] table as the settings file writes it: the limits of every agent's container.
+// agentSettings holds the limits of every agent's container.
 type agentSettings struct {
 	Memory string `toml:"memory"`
 	PIDs   int    `toml:"pids"`

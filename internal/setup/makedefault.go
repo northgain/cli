@@ -1,9 +1,6 @@
 package setup
 
-import (
-	"context"
-	"fmt"
-)
+import "context"
 
 // MakeDefault makes an added harness the one an agent starts with when none is named.
 type MakeDefault struct {
@@ -27,21 +24,17 @@ type MakeDefaultResult struct {
 
 // Run checks the name, then names the harness as the default in the config file unless it is that already.
 func (m MakeDefault) Run(ctx context.Context, in MakeDefaultInput) (MakeDefaultResult, error) {
-	harness, err := added(ctx, m.Config, m.Harnesses, in.Harness)
-	if err != nil {
-		return MakeDefaultResult{}, err
-	}
 	config, err := readConfig(ctx, m.Config)
 	if err != nil {
 		return MakeDefaultResult{}, err
 	}
-	result := MakeDefaultResult{HarnessID: harness.ID(), Harness: harness.Name()}
-	if config.DefaultHarness == harness.ID() {
-		return result, nil
+	harness, err := addedIn(unique(config.Harnesses), m.Harnesses, in.Harness)
+	if err != nil {
+		return MakeDefaultResult{}, err
 	}
-	if err := m.Config.SetDefaultHarness(ctx, harness.ID()); err != nil {
-		return MakeDefaultResult{}, fmt.Errorf("make it the default harness: %w", err)
+	changed, err := makeDefault(ctx, m.Config, config, harness.ID())
+	if err != nil {
+		return MakeDefaultResult{}, err
 	}
-	result.Changed = true
-	return result, nil
+	return MakeDefaultResult{HarnessID: harness.ID(), Harness: harness.Name(), Changed: changed}, nil
 }

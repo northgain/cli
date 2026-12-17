@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -82,7 +83,7 @@ func (f Files) Find(ctx context.Context) (ng.ConfigFile, error) {
 	return found, nil
 }
 
-// isThere reports whether a settings file is at path. Something there that is not a file ng can read is an error.
+// isThere reports whether a file is at path. Something there that is not a file ng can read is an error.
 func isThere(path string) (bool, error) {
 	info, err := os.Stat(path)
 	switch {
@@ -93,7 +94,7 @@ func isThere(path string) (bool, error) {
 		}
 		return false, nil
 	case err != nil:
-		return false, fmt.Errorf("find config: %w", err)
+		return false, fmt.Errorf("look for %s: %w", path, err)
 	case !info.Mode().IsRegular():
 		return false, fmt.Errorf("%s is not a file", path)
 	}
@@ -115,9 +116,16 @@ func (f Files) parse(path string, data []byte) (settings, error) {
 	if err != nil {
 		return settings{}, err
 	}
+	defaults := maps.Clone(typed.Harness)
 	meta, err := toml.Decode(string(data), &typed)
 	if err != nil {
 		return settings{}, fmt.Errorf("%s: %w", path, err)
+	}
+	// The module replaces a whole entry of a map, so a harness's table that leaves the key out is given its default back.
+	for id, harness := range defaults {
+		if !meta.IsDefined(harnessTable, id, "default_model") {
+			typed.Harness[id] = harness
+		}
 	}
 	known := keys()
 	var unknown []string

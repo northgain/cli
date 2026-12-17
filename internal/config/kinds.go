@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -32,7 +33,6 @@ const (
 //go:embed agents
 var shippedKinds embed.FS
 
-// kindSettings is every key ng knows in a kind's agent.toml.
 type kindSettings struct {
 	Description string `toml:"description"`
 }
@@ -56,16 +56,13 @@ func (f Files) KindFiles(ctx context.Context) ([]ng.KindFile, error) {
 	}
 	found := make([]ng.KindFile, 0, len(names))
 	for _, name := range names {
-		file := ng.KindFile{Name: name, Path: f.kindPath(name)}
-		exists, err := isThere(file.Path)
-		switch {
-		case err != nil:
+		current, err := fs.ReadFile(f.kinds, path.Join(kindsDir, name))
+		if err != nil {
+			return nil, fmt.Errorf("find kind files: %w", err)
+		}
+		file, err := f.kindFile(name, current, shipped[name])
+		if err != nil {
 			file.Problem = err.Error()
-		case exists:
-			file.State, err = f.kindFileState(file, shipped)
-			if err != nil {
-				file.Problem = err.Error()
-			}
 		}
 		found = append(found, file)
 	}
@@ -89,20 +86,17 @@ func (f Files) WriteKindFile(ctx context.Context, name string) (written bool, er
 	if err != nil {
 		return false, err
 	}
-	file := ng.KindFile{Name: name, Path: f.kindPath(name)}
-	exists, err := isThere(file.Path)
-	if err != nil {
+	file, err := f.kindFile(name, current, shipped[name])
+	switch {
+	case err != nil:
 		return false, err
-	}
-	if !exists {
+	case file.State == ng.KindFileMissing:
 		if written, err = writeNew(file.Path, current); err != nil {
 			return false, fmt.Errorf("write %s: %w", name, err)
 		}
 		return written, nil
-	}
-	state, err := f.kindFileState(file, shipped)
-	if err != nil || state != ng.KindFileOutdated {
-		return false, err
+	case file.State != ng.KindFileOutdated:
+		return false, nil
 	}
 	// A link is followed, as for the settings file, so the file it points to is the one that changes.
 	target, err := filepath.EvalSymlinks(file.Path)
@@ -119,34 +113,29 @@ func (f Files) WriteKindFile(ctx context.Context, name string) (written bool, er
 	return true, nil
 }
 
-func (f Files) kindPath(name string) string {
-	return filepath.Join(f.dir, kindsDir, filepath.FromSlash(name))
-}
-
-// kindFileState compares the file on this Mac to ng's own. A file the user edited must still be one ng can read.
-func (f Files) kindFileState(file ng.KindFile, shipped map[string][]string) (ng.KindFileState, error) {
+// kindFile finds the kind file name on this Mac and compares it to current, the text ng ships, and to the hashes of the texts it shipped before.
+// The error is why ng cannot use the file, which is returned with it. A file the user edited must still be one ng can read.
+func (f Files) kindFile(name string, current []byte, shipped []string) (ng.KindFile, error) {
+	file := ng.KindFile{Name: name, Path: filepath.Join(f.dir, kindsDir, filepath.FromSlash(name))}
+	exists, err := isThere(file.Path)
+	if err != nil || !exists {
+		return file, err
+	}
 	data, err := os.ReadFile(file.Path)
-	if err != nil {
-		return "", fmt.Errorf("read %s: %w", file.Name, err)
-	}
-	current, err := fs.ReadFile(f.kinds, path.Join(kindsDir, file.Name))
-	if err != nil {
-		return "", fmt.Errorf("read %s: ng ships no such kind file: %w", file.Name, err)
-	}
-	if bytes.Equal(data, current) {
-		return ng.KindFileCurrent, nil
-	}
-	for _, old := range shipped[file.Name] {
-		if old == hashOf(data) {
-			return ng.KindFileOutdated, nil
+	switch {
+	case err != nil:
+		return file, fmt.Errorf("read %s: %w", name, err)
+	case bytes.Equal(data, current):
+		file.State = ng.KindFileCurrent
+	case slices.Contains(shipped, hashOf(data)):
+		file.State = ng.KindFileOutdated
+	default:
+		file.State = ng.KindFileEdited
+		if path.Base(name) == kindSettingsName {
+			return file, checkKindSettings(file.Path, data)
 		}
 	}
-	if path.Base(file.Name) == kindSettingsName {
-		if err := checkKindSettings(file.Path, data); err != nil {
-			return ng.KindFileEdited, err
-		}
-	}
-	return ng.KindFileEdited, nil
+	return file, nil
 }
 
 func checkKindSettings(source string, data []byte) error {

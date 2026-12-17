@@ -163,6 +163,27 @@ func TestFind_ReportsTheDefaultHarness(t *testing.T) {
 	}
 }
 
+func TestParse_AHarnessTableThatLeavesAKeyOutKeepsItsDefault(t *testing.T) {
+	want, err := shipped()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := shippedHarnesses(t)
+	var content strings.Builder
+	for _, id := range ids {
+		content.WriteString("[harness." + id + "]\n")
+	}
+
+	got, err := New(t.TempDir(), ids).parse("config.toml", []byte(content.String()))
+
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if !reflect.DeepEqual(got.Harness, want.Harness) {
+		t.Errorf("harness settings = %+v, want the defaults %+v", got.Harness, want.Harness)
+	}
+}
+
 func TestShipped_SetsEveryNewKeyToItsDefault(t *testing.T) {
 	got, err := shipped()
 

@@ -35,11 +35,10 @@ func main() {
 		home, configDir = found, filepath.Join(found, ".config", "ng")
 	}
 	runner := command.Runner{}
-	harnesses := harnesses()
-	files := config.New(configDir, ng.HarnessIDs(harnesses))
+	files := config.New(configDir, ng.HarnessIDs(harnesses()))
 	keys := keychain.New(runner)
 	ready := setup.Setup{
-		Machine: setup.Machine{Config: files, Keychain: keys, Harnesses: harnesses},
+		Machine: setup.Machine{Config: files, Keychain: keys, Harnesses: harnesses()},
 		Kinds:   files,
 		Docker:  docker.New(runner),
 		Tmux:    tmux.New(runner),
@@ -64,7 +63,6 @@ func main() {
 	os.Exit(code)
 }
 
-// harnesses is every harness ng has, in the order it offers them.
 func harnesses() []ng.Harness {
 	return []ng.Harness{claudecode.Harness{}, opencode.Harness{}}
 }

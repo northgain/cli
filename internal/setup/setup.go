@@ -225,6 +225,17 @@ func readConfig(ctx context.Context, settings Config) (ng.ConfigFile, error) {
 	return config, nil
 }
 
+// makeDefault names the harness id as the default in the settings file, unless config says it is that already.
+func makeDefault(ctx context.Context, settings Config, config ng.ConfigFile, id string) (changed bool, err error) {
+	if config.DefaultHarness == id {
+		return false, nil
+	}
+	if err := settings.SetDefaultHarness(ctx, id); err != nil {
+		return false, fmt.Errorf("make it the default harness: %w", err)
+	}
+	return true, nil
+}
+
 // addedIDs is every harness the config file adds, each once, since a harness listed twice is still one harness.
 func addedIDs(ctx context.Context, settings Config) ([]string, error) {
 	config, err := readConfig(ctx, settings)

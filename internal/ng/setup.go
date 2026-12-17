@@ -375,11 +375,11 @@ func checkHarnesses(found SetupSnapshot) []Check {
 	return append(checks, checkDefaultHarness(found.Config, found.Harnesses))
 }
 
-// A default is optional, since an agent can be started with a harness named, so no default, or one that is not added, is a warning.
+// A default is optional, since an agent can be started with a harness named, so no default, or one no agent can start with, is a warning.
 func checkDefaultHarness(config ConfigFile, added []HarnessFound) Check {
 	check := Check{Name: defaultHarness, Group: harnessesGroup}
 	for _, harness := range added {
-		if harness.Default {
+		if harness.Default && harness.Supported() {
 			check.State, check.Default = CheckOK, harness.ID
 			return check
 		}
@@ -399,8 +399,8 @@ func checkDefaultHarness(config ConfigFile, added []HarnessFound) Check {
 	check.Diagnostic = Diagnostic{
 		Severity: SeverityWarning,
 		Reason:   ReasonUnusable,
-		Summary:  "the default harness is not an added harness",
-		Detail:   fmt.Sprintf("%s: default_harness is %q, which harnesses does not hold", config.Path, config.DefaultHarness),
+		Summary:  "the default harness is not an added harness ng supports",
+		Detail:   fmt.Sprintf("%s: default_harness is %q", config.Path, config.DefaultHarness),
 		Fix:      makeDefault,
 	}
 	return check
