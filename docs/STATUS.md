@@ -58,6 +58,9 @@ Updated 2026-12-17. First code is on `main`: the linter and CI, Cobra, and the b
    #66 closed as not reproducible 2026-12-17 on Nick's call. #65's look without `-w` covers the symptom; a new ticket opens if `missing` shows again with a stored login.
    Never lock the Keychain in a QA step: in #56's QA it locked Nick out.
 2. #73, the walking skeleton, grilled 2026-12-17: `ng start worker <name>` starts a named agent in the sandbox. Slices #74 to #84 (#84 is `v2`), ordered on the board.
+   #75 agent names, labels and the start plan is pull request #88, QA passed 2026-12-17. Merge it if it is still open.
+   `PlanStart` differs from #75's text: an existing agent keeps its labelled harness and model, and the snapshot carries what the harness said of itself. The pull request says how.
+   Next: #76, #77 and #78 can start at once. #79 is the first slice that starts a container, and waits on all of #74 to #78.
    #74 runner environment and streaming is pull request #85, QA passed 2026-12-17. Merge it if it is still open. It also fixes git obeying an inherited `GIT_DIR`.
    #74, #75, #76 and #77 can be dispatched at once.
    #86 (`v1`), one building block for each job, is pull request #87, QA passed 2026-12-17. Merge it if it is still open. Merge it before the next slice, so that slice uses the building blocks table in `ARCHITECTURE.md` and the sharpened `review-cleanliness`.
