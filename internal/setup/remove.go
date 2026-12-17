@@ -9,7 +9,6 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// errKeychainSilent means the Keychain gave no answer as Remove looked for the stored logins, before anything changed.
 var errKeychainSilent = errors.New("the Keychain did not answer, so nothing was removed")
 
 // RemoveAsker is the person at the terminal, who confirms the removal.
@@ -50,12 +49,10 @@ type RemoveResult struct {
 	// HarnessID is the harness's ID, and Harness its name as the user is shown it, empty for a harness ng does not support.
 	HarnessID string
 	Harness   string
-	// Removed and Gone are providers: those whose login was removed, and those that had none to remove.
-	Removed []string
-	Gone    []string
-	// TakenOut means the config file no longer adds the harness.
+	// Removed and Gone are providers.
+	Removed  []string
+	Gone     []string
 	TakenOut bool
-	// Declined means the person said no, and nothing was removed.
 	Declined bool
 }
 
@@ -77,8 +74,9 @@ func (r Remove) Run(ctx context.Context, in RemoveInput) (RemoveResult, error) {
 	question := RemoveQuestion{HarnessID: in.Harness}
 	if supported {
 		result.Harness, question.Harness = harness.Name(), harness.Name()
-		if question.Logins, err = r.storedLogins(ctx, harness); err != nil {
-			return RemoveResult{}, err
+		// Looked up before anything changes, so a Keychain that does not answer stops the run with nothing removed.
+		if question.Logins, _, err = storedLogins(ctx, r.Keychain, harness.ID(), ng.ProviderIDs(harness)); err != nil {
+			return RemoveResult{}, fmt.Errorf("%w: %w", errKeychainSilent, err)
 		}
 		question.Only = r.onlySupported(config.Harnesses, harness.ID())
 	}
@@ -104,21 +102,6 @@ func (r Remove) Run(ctx context.Context, in RemoveInput) (RemoveResult, error) {
 	}
 	result.TakenOut = true
 	return result, nil
-}
-
-// storedLogins asks before anything changes, so a Keychain that does not answer stops the run with nothing removed.
-func (r Remove) storedLogins(ctx context.Context, harness ng.Harness) ([]string, error) {
-	var stored []string
-	for _, provider := range ng.ProviderIDs(harness) {
-		has, err := r.Keychain.Has(ctx, ng.LoginAccount(harness.ID(), provider))
-		switch {
-		case err != nil:
-			return nil, fmt.Errorf("%w: %w", errKeychainSilent, err)
-		case has:
-			stored = append(stored, provider)
-		}
-	}
-	return stored, nil
 }
 
 // onlySupported reports whether id is the one harness listed that ng supports, since a name it does not support cannot start an agent.

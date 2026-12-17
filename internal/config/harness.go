@@ -42,7 +42,6 @@ func (f Files) RemoveHarness(ctx context.Context, id string) error {
 }
 
 // editHarnesses sets the harnesses key to what edit makes of it, and writes nothing when that leaves it as it was.
-// Verb says what the edit does, in an error.
 func (f Files) editHarnesses(ctx context.Context, verb string, edit func(ids []string) []string) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("%s harness: %w", verb, err)

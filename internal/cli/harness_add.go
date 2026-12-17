@@ -25,8 +25,8 @@ func newHarnessAddCommand(add setup.Add, color bool, terminal *os.File) *cobra.C
 			if len(args) > 0 {
 				in.Harness = args[0]
 			}
-			if terminal != nil && !asJSON {
-				in.Ask = &terminalAsker{in: terminal, out: cmd.OutOrStdout(), color: color}
+			if ask := askerFor(cmd, terminal, color, asJSON); ask != nil {
+				in.Ask = ask
 			}
 			result, err := add.Run(cmd.Context(), in)
 			if err != nil && result.HarnessID == "" {

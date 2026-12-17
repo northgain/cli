@@ -75,25 +75,20 @@ func logoutQuestion(harness string) string {
 	return "Pick the " + harness + " login to remove:"
 }
 
-// ConfirmLogout takes only y or yes as a yes, so a stray Enter keeps the login.
 func (a logoutAsker) ConfirmLogout(ctx context.Context, harness, provider string) (bool, error) {
-	if err := a.paragraph(""); err != nil {
-		return false, err
-	}
-	line, err := askLine(ctx, a.in, a.out, "Remove the "+harness+" "+provider+" login from the Keychain? [y/N] ")
-	if err != nil {
-		return false, err
-	}
-	answer := strings.ToLower(strings.TrimSpace(line))
-	return answer == "y" || answer == "yes", nil
+	return a.confirm(ctx, "Remove the "+harness+" "+provider+" login from the Keychain?")
 }
 
-// ConfirmRemove takes only y or yes as a yes, so a stray Enter keeps the harness.
 func (a *terminalAsker) ConfirmRemove(ctx context.Context, question setup.RemoveQuestion) (bool, error) {
+	return a.confirm(ctx, removeQuestion(question))
+}
+
+// confirm takes only y or yes as a yes, so a stray Enter changes nothing.
+func (a *terminalAsker) confirm(ctx context.Context, question string) (bool, error) {
 	if err := a.paragraph(""); err != nil {
 		return false, err
 	}
-	line, err := askLine(ctx, a.in, a.out, removeQuestion(question)+" [y/N] ")
+	line, err := askLine(ctx, a.in, a.out, question+" [y/N] ")
 	if err != nil {
 		return false, err
 	}

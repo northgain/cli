@@ -231,3 +231,11 @@ func TestRemove_SecondRunIsMisuseBecauseTheHarnessIsGone(t *testing.T) {
 		t.Errorf("err = %v, want a NameError", err)
 	}
 }
+
+func TestNameError_QuotesANameThatIsNotAPlainID(t *testing.T) {
+	err := NameError{What: "an added harness", Name: "two", Valid: []string{"one", "a\x1b[2Jb"}}
+
+	if got, want := err.Error(), `"two" is not an added harness: pick from one, "a\x1b[2Jb"`; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+}

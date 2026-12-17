@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -13,7 +14,6 @@ import (
 )
 
 // commandError is what a command returns for its use case's error: a bad name is misuse, and a question with no one to ask exits 2.
-// Any other error is named for the command, as in "harness rm: ...".
 func commandError(cmd *cobra.Command, err error, asJSON bool) error {
 	name := commandName(cmd)
 	var bad setup.NameError
@@ -30,7 +30,7 @@ func commandError(cmd *cobra.Command, err error, asJSON bool) error {
 	return fmt.Errorf("%s: %w", name, err)
 }
 
-// printThenReturn prints what the run did, which a run that failed part way also has, then returns the run's error.
+// printThenReturn prints the result first, because a run that stopped part way still did something the user must be told.
 func printThenReturn(cmd *cobra.Command, runErr error, asJSON bool, write func(out io.Writer) error) error {
 	if err := write(cmd.OutOrStdout()); err != nil {
 		return fmt.Errorf("print %s: %w", commandName(cmd), errors.Join(err, runErr))
@@ -41,7 +41,14 @@ func printThenReturn(cmd *cobra.Command, runErr error, asJSON bool, write func(o
 	return nil
 }
 
-// commandName is the command as the user typed it, without the leading ng.
+// askerFor is nil with no terminal, and with --json, because JSON is for a program, which cannot answer a question.
+func askerFor(cmd *cobra.Command, terminal *os.File, color, asJSON bool) *terminalAsker {
+	if terminal == nil || asJSON {
+		return nil
+	}
+	return &terminalAsker{in: terminal, out: cmd.OutOrStdout(), color: color}
+}
+
 func commandName(cmd *cobra.Command) string {
 	return strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
 }

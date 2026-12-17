@@ -26,8 +26,8 @@ func newHarnessLoginCommand(login setup.Login, color bool, terminal *os.File) *c
 			if len(args) > 1 {
 				in.Provider = args[1]
 			}
-			if terminal != nil {
-				in.Ask = &terminalAsker{in: terminal, out: cmd.OutOrStdout(), color: color}
+			if ask := askerFor(cmd, terminal, color, false); ask != nil {
+				in.Ask = ask
 			}
 			result, err := login.Run(cmd.Context(), in)
 			if err != nil {
