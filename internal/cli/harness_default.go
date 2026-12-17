@@ -15,7 +15,7 @@ func newHarnessDefaultCommand(makeDefault setup.MakeDefault) *cobra.Command {
 		Use:   "default <harness>",
 		Short: "Make an added harness the default",
 		Long: "Make an added harness the default: the one named by default_harness in config.toml.\n\n" +
-			"The first harness added becomes the default by itself. ng harness ls marks the default with a * under DEFAULT.",
+			"The first harness added becomes the default by itself. ng harness ls marks the default with a * before it.",
 		Args: atMostArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			in := setup.MakeDefaultInput{}

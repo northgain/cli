@@ -20,7 +20,7 @@ func newHarnessLsCommand(list setup.List) *cobra.Command {
 		Short: "List each added harness and provider, and whether it is logged in",
 		Long: "List each harness in config.toml and each of its providers, and whether a login to it is stored.\n\n" +
 			"LOGGED IN is yes, no, malformed or unknown, as ng setup --check judges the login.\n" +
-			"A * under DEFAULT marks the default harness.\n" +
+			"A * before a harness marks the default.\n" +
 			"A harness this ng does not support is listed as unsupported.",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -42,7 +42,7 @@ func writeLsText(out io.Writer, result setup.ListResult) error {
 		return writeText(out, "No harness added yet: run ng harness add <harness>\n")
 	}
 	var rows strings.Builder
-	rows.WriteString("DEFAULT\tHARNESS\tPROVIDER\tLOGGED IN\n")
+	rows.WriteString(" \tHARNESS\tPROVIDER\tLOGGED IN\n")
 	for _, harness := range result.Harnesses {
 		if !harness.Supported() {
 			fmt.Fprintf(&rows, "%s\t%s\t-\tunsupported\n", defaultMark(harness), unsupportedID(harness.ID))
@@ -59,12 +59,12 @@ func writeLsText(out io.Writer, result setup.ListResult) error {
 	return table.Flush() //nolint:wrapcheck // the caller says what was being printed
 }
 
-// defaultMark is a * for the default harness, and nothing for any other.
+// defaultMark is a * for the default harness, and a space for any other, so a column of marks is always one character wide.
 func defaultMark(harness ng.HarnessFound) string {
 	if harness.Default {
 		return "*"
 	}
-	return ""
+	return " "
 }
 
 // markDefault puts the default harness's mark after its name, for a list with no column for it.
