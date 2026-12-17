@@ -17,7 +17,18 @@ import (
 const mergeVerb = "merge --ff-only"
 
 type runner interface {
-	Run(ctx context.Context, name string, args ...string) (command.Result, error)
+	RunWithOptions(ctx context.Context, opts command.Options, name string, args ...string) (command.Result, error)
+}
+
+// localEnv names the variables that pick the repo git acts on, as git rev-parse --local-env-vars lists them.
+// A git hook sets them, and git obeys them over -C.
+func localEnv() []string {
+	return []string{
+		"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+		"GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
+		"GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE",
+		"GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+	}
 }
 
 // CLI is the git program on this Mac.
@@ -28,6 +39,12 @@ type CLI struct {
 // New returns a CLI that starts git through r.
 func New(r runner) CLI {
 	return CLI{runner: r}
+}
+
+// run starts git on only the repo its arguments name, and never lets it stop to ask for a password.
+func (c CLI) run(ctx context.Context, args ...string) (command.Result, error) {
+	opts := command.Options{Env: map[string]string{"GIT_TERMINAL_PROMPT": "0"}, Unset: localEnv()}
+	return c.runner.RunWithOptions(ctx, opts, "git", args...) //nolint:wrapcheck // each caller says which git command failed
 }
 
 // Origin reports whether anything is at dir, and the address the clone there came from.
@@ -48,7 +65,7 @@ func (c CLI) Origin(ctx context.Context, dir string) (origin string, occupied bo
 
 	// Inside another repo git answers for that repo; only the top of a clone has its .git right here.
 	var exit *command.ExitError
-	result, err := c.runner.Run(ctx, "git", "-C", dir, "rev-parse", "--git-dir")
+	result, err := c.run(ctx, "-C", dir, "rev-parse", "--git-dir")
 	switch {
 	case errors.As(err, &exit):
 		return "", true, nil
@@ -58,7 +75,7 @@ func (c CLI) Origin(ctx context.Context, dir string) (origin string, occupied bo
 		return "", true, nil
 	}
 
-	result, err = c.runner.Run(ctx, "git", "-C", dir, "config", "--local", "--get", "remote.origin.url")
+	result, err = c.run(ctx, "-C", dir, "config", "--local", "--get", "remote.origin.url")
 	switch {
 	case errors.As(err, &exit) && exit.Code == 1:
 		return "", true, nil
@@ -88,7 +105,7 @@ func (c CLI) Clone(ctx context.Context, repo, dir string) (err error) {
 			_ = os.RemoveAll(unfinished) //nolint:errcheck // the clone's own failure is the one worth reporting
 		}
 	}()
-	if result, err := c.runner.Run(ctx, "git", "clone", "--quiet", "--", repo, unfinished); err != nil {
+	if result, err := c.run(ctx, "clone", "--quiet", "--", repo, unfinished); err != nil {
 		return failure("clone", result, err)
 	}
 	// Rename refuses a directory that is there, and removing it fails unless it is empty.
@@ -103,7 +120,7 @@ func (c CLI) Clone(ctx context.Context, repo, dir string) (err error) {
 
 // Fetch downloads what origin has and leaves the checkout alone.
 func (c CLI) Fetch(ctx context.Context, dir string) error {
-	result, err := c.runner.Run(ctx, "git", "-C", dir, "fetch", "--quiet", "origin")
+	result, err := c.run(ctx, "-C", dir, "fetch", "--quiet", "origin")
 	if err != nil {
 		return failure("fetch", result, err)
 	}
@@ -114,7 +131,7 @@ func (c CLI) Fetch(ctx context.Context, dir string) error {
 // Refusal is git's reason when local commits or edits are in the way; any other failure is the error.
 func (c CLI) FastForward(ctx context.Context, dir string) (refusal string, err error) {
 	// Without the advice, the first line git writes is a hint and not the reason.
-	merged, err := c.runner.Run(ctx, "git", "-C", dir, "-c", "advice.diverging=false", "merge", "--quiet", "--ff-only", "@{upstream}")
+	merged, err := c.run(ctx, "-C", dir, "-c", "advice.diverging=false", "merge", "--quiet", "--ff-only", "@{upstream}")
 	var exit *command.ExitError
 	switch {
 	case err == nil:
@@ -139,7 +156,7 @@ func (c CLI) FastForward(ctx context.Context, dir string) (refusal string, err e
 
 // localWorkInTheWay reports whether the clone has a commit upstream lacks, or an edit to a file upstream changed.
 func (c CLI) localWorkInTheWay(ctx context.Context, dir string) (bool, error) {
-	result, err := c.runner.Run(ctx, "git", "-C", dir, "merge-base", "--is-ancestor", "HEAD", "@{upstream}")
+	result, err := c.run(ctx, "-C", dir, "merge-base", "--is-ancestor", "HEAD", "@{upstream}")
 	var exit *command.ExitError
 	switch {
 	case errors.As(err, &exit) && exit.Code == 1:
@@ -166,7 +183,7 @@ func (c CLI) localWorkInTheWay(ctx context.Context, dir string) (bool, error) {
 func (c CLI) changedFiles(ctx context.Context, dir string, commits ...string) ([]string, error) {
 	// A rename is listed under both names, since an edit to either one is in the way.
 	args := append([]string{"-C", dir, "diff", "--name-only", "--no-renames"}, commits...)
-	result, err := c.runner.Run(ctx, "git", args...)
+	result, err := c.run(ctx, args...)
 	if err != nil {
 		return nil, failure("diff", result, err)
 	}
@@ -181,7 +198,7 @@ func (c CLI) changedFiles(ctx context.Context, dir string, commits ...string) ([
 
 // Head returns the commit the clone at dir is on.
 func (c CLI) Head(ctx context.Context, dir string) (string, error) {
-	result, err := c.runner.Run(ctx, "git", "-C", dir, "rev-parse", "--verify", "HEAD")
+	result, err := c.run(ctx, "-C", dir, "rev-parse", "--verify", "HEAD")
 	if err != nil {
 		return "", failure("rev-parse HEAD", result, err)
 	}

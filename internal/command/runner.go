@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -20,7 +22,76 @@ const (
 	waitDelay = 5 * time.Second
 	// A chatty child must not grow ng without limit.
 	maxCapture = 1 << 20
+	// A line longer than this is passed on in pieces, so a child that never ends a line cannot grow ng.
+	maxLine = 64 << 10
 )
+
+// Secret is a value only the process may see. An ng.Secret is one.
+type Secret interface {
+	Reveal() string
+}
+
+// Stream names where a process wrote a line.
+type Stream int
+
+// The streams a process writes to.
+const (
+	Stdout Stream = iota
+	Stderr
+)
+
+// Line is one line a process wrote, without its line end.
+type Line struct {
+	Stream Stream
+	Text   string
+}
+
+// Options change how RunWithOptions starts a process. The zero value changes nothing.
+type Options struct {
+	// Env sets variables over what the process inherits from ng.
+	Env map[string]string
+	// Secrets sets variables like Env, for values that must never be shown.
+	Secrets map[string]Secret
+	// Unset removes variables from what the process inherits.
+	Unset []string
+	// Output is called with each line the process writes, while it runs, one line at a time.
+	Output func(Line)
+}
+
+// environ is inherited with the changes applied, or nil when there are none.
+func (o Options) environ(inherited []string) ([]string, error) {
+	if len(o.Env) == 0 && len(o.Secrets) == 0 && len(o.Unset) == 0 {
+		return nil, nil
+	}
+	var changed []string
+	for name := range o.Env {
+		changed = append(changed, name)
+	}
+	for name := range o.Secrets {
+		if _, ok := o.Env[name]; ok {
+			return nil, fmt.Errorf("environment variable %q is set twice", name)
+		}
+		changed = append(changed, name)
+	}
+	for _, name := range append(changed, o.Unset...) {
+		if name == "" || strings.ContainsAny(name, "=\x00") {
+			return nil, fmt.Errorf("environment variable name %q is not valid", name)
+		}
+	}
+	changed = append(changed, o.Unset...)
+
+	env := slices.DeleteFunc(inherited, func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return slices.Contains(changed, name)
+	})
+	for name, value := range o.Env {
+		env = append(env, name+"="+value)
+	}
+	for name, secret := range o.Secrets {
+		env = append(env, name+"="+secret.Reveal())
+	}
+	return env, nil
+}
 
 // Result is what a finished process wrote.
 type Result struct {
@@ -53,23 +124,54 @@ type Runner struct{}
 // Run waits for the process and returns the first mebibyte of each stream it wrote, also when it failed.
 // The error is ErrNotFound when the program is missing, and an *ExitError when it exited non-zero.
 func (Runner) Run(ctx context.Context, name string, args ...string) (Result, error) {
-	return run(ctx, nil, name, args)
+	return run(ctx, nil, Options{}, name, args)
 }
 
 // RunWithInput is Run with input written to the process's standard input, which is how a secret reaches it.
 func (Runner) RunWithInput(ctx context.Context, input string, name string, args ...string) (Result, error) {
-	return run(ctx, strings.NewReader(input), name, args)
+	return run(ctx, strings.NewReader(input), Options{}, name, args)
 }
 
-func run(ctx context.Context, stdin io.Reader, name string, args []string) (Result, error) {
+// RunWithOptions is Run with the process's environment and output changed as opts says.
+func (Runner) RunWithOptions(ctx context.Context, opts Options, name string, args ...string) (Result, error) {
+	return run(ctx, nil, opts, name, args)
+}
+
+func run(ctx context.Context, stdin io.Reader, opts Options, name string, args []string) (Result, error) {
 	var stdout, stderr capture
 	cmd := exec.CommandContext(ctx, name, args...)
+	env, err := opts.environ(cmd.Environ())
+	if err != nil {
+		return Result{}, fmt.Errorf("run %s: %w", name, err)
+	}
+	cmd.Env = env
 	cmd.Stdin = stdin
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = waitDelay
 
-	err := cmd.Run()
+	var outLines, errLines *lineWriter
+	var delivered sync.WaitGroup
+	if opts.Output != nil {
+		lines := make(chan Line)
+		delivered.Go(func() {
+			for line := range lines {
+				opts.Output(line)
+			}
+		})
+		outLines = &lineWriter{ctx: ctx, stream: Stdout, lines: lines}
+		errLines = &lineWriter{ctx: ctx, stream: Stderr, lines: lines}
+		cmd.Stdout = io.MultiWriter(&stdout, outLines)
+		cmd.Stderr = io.MultiWriter(&stderr, errLines)
+		defer func() {
+			outLines.flush()
+			errLines.flush()
+			close(lines)
+			delivered.Wait()
+		}()
+	}
+
+	err = cmd.Run()
 	result := Result{Stdout: stdout.kept.String(), Stderr: stderr.kept.String()}
 
 	return result, failure(name, err, ctx.Err())
@@ -103,4 +205,45 @@ func (c *capture) Write(p []byte) (int, error) {
 		c.kept.Write(p[:min(room, len(p))])
 	}
 	return len(p), nil
+}
+
+// lineWriter cuts what a process writes into lines and sends each one on, dropping them once ctx ends.
+type lineWriter struct {
+	ctx     context.Context
+	stream  Stream
+	lines   chan<- Line
+	pending []byte
+}
+
+func (w *lineWriter) Write(p []byte) (int, error) {
+	w.pending = append(w.pending, p...)
+	for {
+		end := bytes.IndexByte(w.pending, '\n')
+		switch {
+		case end >= 0:
+			w.send(w.pending[:end])
+			w.pending = w.pending[end+1:]
+		case len(w.pending) > maxLine:
+			w.send(w.pending[:maxLine])
+			w.pending = w.pending[maxLine:]
+		default:
+			return len(p), nil
+		}
+	}
+}
+
+// flush sends the last line when the process ended it without a line end.
+func (w *lineWriter) flush() {
+	if len(w.pending) > 0 {
+		w.send(w.pending)
+		w.pending = nil
+	}
+}
+
+func (w *lineWriter) send(text []byte) {
+	line := Line{Stream: w.stream, Text: strings.TrimSuffix(string(text), "\r")}
+	select {
+	case w.lines <- line:
+	case <-w.ctx.Done():
+	}
 }

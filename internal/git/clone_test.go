@@ -57,7 +57,8 @@ func head(t *testing.T, dir string) string {
 
 func run(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	result, err := command.Runner{}.Run(t.Context(), "git", append([]string{"-C", dir}, args...)...)
+	opts := command.Options{Unset: localEnv()}
+	result, err := command.Runner{}.RunWithOptions(t.Context(), opts, "git", append([]string{"-C", dir}, args...)...)
 	if err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, result.Stderr)
 	}
@@ -332,7 +333,7 @@ func TestClone_IntoAnEmptyDirectoryThatIsThere(t *testing.T) {
 
 type dyingRunner struct{}
 
-func (dyingRunner) Run(_ context.Context, _ string, args ...string) (command.Result, error) {
+func (dyingRunner) RunWithOptions(_ context.Context, _ command.Options, _ string, args ...string) (command.Result, error) {
 	target := args[len(args)-1]
 	if err := os.MkdirAll(filepath.Join(target, ".git"), 0o700); err != nil {
 		return command.Result{}, fmt.Errorf("fake a clone cut short: %w", err)
@@ -391,10 +392,12 @@ type fakeRunner struct {
 	errs    []error
 	runs    int
 	ran     []string
+	opts    []command.Options
 }
 
-func (f *fakeRunner) Run(_ context.Context, name string, args ...string) (command.Result, error) {
+func (f *fakeRunner) RunWithOptions(_ context.Context, opts command.Options, name string, args ...string) (command.Result, error) {
 	f.ran = append([]string{name}, args...)
+	f.opts = append(f.opts, opts)
 	run := f.runs
 	f.runs++
 	var result command.Result
