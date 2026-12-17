@@ -29,6 +29,15 @@ type Config interface {
 	AddHarness(ctx context.Context, id string) error
 	// RemoveHarness takes every copy of a harness out of the file, and changes no other line.
 	RemoveHarness(ctx context.Context, id string) error
+	// SetDefaultHarness names the default harness in the file, or none when id is empty, and changes no other line.
+	SetDefaultHarness(ctx context.Context, id string) error
+}
+
+// Kinds is the files of the agent kinds ng ships, as they are on this Mac.
+type Kinds interface {
+	KindFiles(ctx context.Context) ([]ng.KindFile, error)
+	// WriteKindFile writes a missing file, or replaces one an older ng wrote. It reports false when it left the file alone.
+	WriteKindFile(ctx context.Context, name string) (written bool, err error)
 }
 
 // Keychain holds each login under the account ng.LoginAccount names.
@@ -51,6 +60,7 @@ type Machine struct {
 // Setup reports whether this Mac is ready for ng, and does the part of the work that is ng's own.
 type Setup struct {
 	Machine
+	Kinds  Kinds
 	Docker Prober
 	Tmux   Prober
 	GitHub Prober
@@ -71,7 +81,8 @@ type Result struct {
 	Config ng.ConfigFile
 }
 
-// Run writes a missing config file unless in.Check is set, and only reports the rest, harnesses included, since they are optional.
+// Run writes a missing config file and brings the kind files up to date unless in.Check is set, and only reports the rest,
+// harnesses included, since they are optional.
 // A failure it can describe becomes a check, so one run reports everything; the error is for a run that was cancelled.
 func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 	found, err := s.snapshot(ctx)
@@ -80,27 +91,69 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 	}
 	plan := ng.PlanSetup(found)
 	result := Result{Checks: plan.Checks, Config: found.Config}
-	if in.Check || !slices.Contains(plan.Actions, ng.WriteDefaultConfig) {
+	if in.Check || len(plan.Actions) == 0 {
 		return result, nil
 	}
-	written, err := s.Config.WriteDefault(ctx)
-	switch {
-	case ctx.Err() != nil:
-		return Result{}, fmt.Errorf("apply: %w", ctx.Err())
-	case err != nil:
-		found.Config.Problem = fmt.Errorf("apply: %w", err).Error()
-	default:
-		if err := s.lookAgain(ctx, &found); err != nil {
-			return Result{}, err
-		}
-		if written {
-			found.WroteConfig = true
-			result.Applied = append(result.Applied, ng.WriteDefaultConfig)
+	done := applied{kindFiles: map[string]ng.SetupAction{}, kindProblems: map[string]string{}}
+	if slices.Contains(plan.Actions, ng.WriteDefaultConfig) {
+		if done.wroteConfig, err = s.Config.WriteDefault(ctx); err != nil {
+			done.configProblem = fmt.Errorf("apply: %w", err).Error()
 		}
 	}
+	for _, file := range found.KindFiles {
+		action, needed := file.Action()
+		if !needed {
+			continue
+		}
+		written, err := s.Kinds.WriteKindFile(ctx, file.Name)
+		switch {
+		case err != nil:
+			done.kindProblems[file.Name] = fmt.Errorf("apply: %w", err).Error()
+		case written:
+			done.kindFiles[file.Name] = action
+		}
+	}
+	if ctx.Err() != nil {
+		return Result{}, fmt.Errorf("apply: %w", ctx.Err())
+	}
+	if err := s.lookAgain(ctx, &found); err != nil {
+		return Result{}, err
+	}
+	result.Applied = done.mark(&found)
 	plan = ng.PlanSetup(found)
 	result.Checks, result.Config = plan.Checks, found.Config
 	return result, nil
+}
+
+// applied is what one run changed, and what it could not, kept until the second look so the checklist can say both.
+type applied struct {
+	wroteConfig   bool
+	configProblem string
+	// kindFiles and kindProblems are keyed by the kind file's name.
+	kindFiles    map[string]ng.SetupAction
+	kindProblems map[string]string
+}
+
+// mark writes what the run did into found, and returns it in the order the plan had it.
+func (a applied) mark(found *ng.SetupSnapshot) []ng.SetupAction {
+	var actions []ng.SetupAction
+	if a.configProblem != "" {
+		found.Config.Problem = a.configProblem
+	}
+	if a.wroteConfig {
+		found.WroteConfig = true
+		actions = append(actions, ng.WriteDefaultConfig)
+	}
+	for i, file := range found.KindFiles {
+		if problem := a.kindProblems[file.Name]; problem != "" {
+			found.KindFiles[i].Problem = problem
+		}
+		if action, did := a.kindFiles[file.Name]; did {
+			found.KindFiles[i].Applied = action
+			actions = append(actions, action)
+		}
+	}
+	return actions
 }
 
 func (s Setup) snapshot(ctx context.Context) (ng.SetupSnapshot, error) {
@@ -124,14 +177,24 @@ func (s Setup) snapshot(ctx context.Context) (ng.SetupSnapshot, error) {
 	return found, nil
 }
 
-// lookAgain reads the config file and the harnesses it adds into found, the part of the snapshot setup changes.
+// lookAgain reads the config file, the harnesses it adds and the kind files into found, the part of the snapshot setup changes.
 func (s Setup) lookAgain(ctx context.Context, found *ng.SetupSnapshot) error {
 	var err error
 	if found.Config, err = s.findConfig(ctx); err != nil {
 		return err
 	}
-	found.Harnesses, err = findHarnesses(ctx, s.Keychain, s.Harnesses, found.Config)
-	return err
+	if found.Harnesses, err = findHarnesses(ctx, s.Keychain, s.Harnesses, found.Config); err != nil {
+		return err
+	}
+	found.KindFiles, err = s.Kinds.KindFiles(ctx)
+	found.KindsProblem = ""
+	switch {
+	case ctx.Err() != nil:
+		return fmt.Errorf("snapshot: %w", ctx.Err())
+	case err != nil:
+		found.KindFiles, found.KindsProblem = nil, err.Error()
+	}
+	return nil
 }
 
 func probe(ctx context.Context, prober Prober) (ng.Probe, error) {
@@ -203,13 +266,14 @@ func findHarnesses(ctx context.Context, keychain Keychain, harnesses []ng.Harnes
 	for _, id := range ids {
 		harness, ok := harnessByID(harnesses, id)
 		if !ok {
-			found = append(found, ng.HarnessFound{ID: id})
+			found = append(found, ng.HarnessFound{ID: id, Default: id == config.DefaultHarness})
 			continue
 		}
 		one, err := look.harness(ctx, harness)
 		if err != nil {
 			return nil, err
 		}
+		one.Default = id == config.DefaultHarness
 		found = append(found, one)
 	}
 	return found, nil

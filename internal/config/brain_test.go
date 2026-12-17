@@ -95,7 +95,7 @@ func TestBrain(t *testing.T) {
 				tt.want(&want)
 			}
 
-			got, err := New(dir).Brain(t.Context(), home)
+			got, err := New(dir, nil).Brain(t.Context(), home)
 
 			if err != nil {
 				t.Fatalf("Brain: %v", err)
@@ -135,7 +135,7 @@ func TestBrain_RefusesSettingsItCannotUse(t *testing.T) {
 			dir := t.TempDir()
 			writeFile(t, filepath.Join(dir, "config.toml"), tt.settings)
 
-			_, err := New(dir).Brain(t.Context(), tt.home)
+			_, err := New(dir, nil).Brain(t.Context(), tt.home)
 
 			if err == nil {
 				t.Fatal("Brain returned no error")
@@ -155,7 +155,7 @@ func TestBrain_RefusesSettingsItCannotUse(t *testing.T) {
 }
 
 func TestBrain_WithNoConfigDirectoryIsTheDefaults(t *testing.T) {
-	got, err := New("").Brain(t.Context(), home)
+	got, err := New("", nil).Brain(t.Context(), home)
 
 	if err != nil {
 		t.Fatalf("Brain: %v", err)
@@ -171,7 +171,7 @@ func TestBrain_ALinkToNothingIsAnErrorNotTheDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := New(dir).Brain(t.Context(), home)
+	_, err := New(dir, nil).Brain(t.Context(), home)
 
 	if err == nil {
 		t.Error("Brain returned no error")
@@ -179,7 +179,7 @@ func TestBrain_ALinkToNothingIsAnErrorNotTheDefaults(t *testing.T) {
 }
 
 func TestBrain_WithNoHomeDirectoryNamesTheDirItCannotPlace(t *testing.T) {
-	_, err := New("").Brain(t.Context(), "")
+	_, err := New("", nil).Brain(t.Context(), "")
 
 	if err == nil || !strings.Contains(err.Error(), "dir") || !strings.Contains(err.Error(), "home directory") {
 		t.Errorf("error = %v, want it to name the dir and the home directory", err)

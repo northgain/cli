@@ -48,19 +48,23 @@ type RemoveResult struct {
 	HarnessID string
 	Harness   string
 	// Removed and Gone are providers.
-	Removed  []string
-	Gone     []string
-	TakenOut bool
-	Declined bool
+	Removed []string
+	Gone    []string
+	// NoDefault means the harness was the default, so the config file now names none.
+	NoDefault bool
+	TakenOut  bool
+	Declined  bool
 }
 
 // Run checks the name, finds which logins are stored, confirms, logs out of each, then takes the harness out of the config file.
-// The logins go first, so a run that stops part way leaves the harness added, and the next run finishes it.
+// The logins go first, then the default when the harness is it, so a run that stops part way leaves the harness added, and the next run finishes it.
+// It never makes another harness the default.
 func (r Remove) Run(ctx context.Context, in RemoveInput) (RemoveResult, error) {
-	ids, err := addedIDs(ctx, r.Config)
+	config, err := readConfig(ctx, r.Config)
 	if err != nil {
 		return RemoveResult{}, err
 	}
+	ids := unique(config.Harnesses)
 	if in.Harness == "" || !slices.Contains(ids, in.Harness) {
 		return RemoveResult{}, notAdded(in.Harness, ids)
 	}
@@ -94,6 +98,12 @@ func (r Remove) Run(ctx context.Context, in RemoveInput) (RemoveResult, error) {
 		if err != nil {
 			return result, err
 		}
+	}
+	if config.DefaultHarness == in.Harness {
+		if err := r.Config.SetDefaultHarness(ctx, ""); err != nil {
+			return result, fmt.Errorf("remove harness: %w", err)
+		}
+		result.NoDefault = true
 	}
 	if err := r.Config.RemoveHarness(ctx, in.Harness); err != nil {
 		return result, fmt.Errorf("remove harness: %w", err)

@@ -4,5 +4,6 @@
     "acme"
   ],
   "already_gone": [],
-  "removed_from_config": true
+  "removed_from_config": true,
+  "no_default": true
 }

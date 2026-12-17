@@ -36,6 +36,8 @@ type AddResult struct {
 	Harness   string
 	// Added is false when the config file already added the harness.
 	Added bool
+	// MadeDefault means the config file named no default harness, so this run made the harness the default.
+	MadeDefault bool
 	// Offered means the person was told it was added and offered the login.
 	Offered bool
 	// Provider is the one logged in to by this run, and is empty when none was.
@@ -45,23 +47,30 @@ type AddResult struct {
 	Login ng.CredentialState
 }
 
-// Run checks the name, adds the harness unless the config file adds it already, and offers the login only to a harness it just added.
-// The harness stays added whatever the login does.
+// Run checks the name, adds the harness unless the config file adds it already, makes it the default when there is none,
+// and offers the login only to a harness it just added. The harness stays added, and the default, whatever the login does.
 func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 	harness, ok := harnessByID(a.Harnesses, in.Harness)
 	if !ok {
 		return AddResult{}, NameError{What: "a harness ng supports", Name: in.Harness, Valid: ng.HarnessIDs(a.Harnesses)}
 	}
-	ids, err := addedIDs(ctx, a.Config)
+	config, err := readConfig(ctx, a.Config)
 	if err != nil {
 		return AddResult{}, err
 	}
 	result := AddResult{HarnessID: harness.ID(), Harness: harness.Name(), Login: ng.CredentialUnknown}
-	if !slices.Contains(ids, harness.ID()) {
+	if !slices.Contains(config.Harnesses, harness.ID()) {
 		if err := a.Config.AddHarness(ctx, harness.ID()); err != nil {
 			return AddResult{}, fmt.Errorf("add harness: %w", err)
 		}
 		result.Added = true
+	}
+	// Also for a harness added before, so a run that stopped between the two writes is finished by the next.
+	if config.DefaultHarness == "" {
+		if err := a.Config.SetDefaultHarness(ctx, harness.ID()); err != nil {
+			return result, fmt.Errorf("make it the default harness: %w", err)
+		}
+		result.MadeDefault = true
 	}
 	found, err := findLogins(ctx, a.Keychain, harness)
 	if err != nil {

@@ -1,4 +1,5 @@
 {
   "harness": "fake",
-  "added": true
+  "added": true,
+  "made_default": true
 }

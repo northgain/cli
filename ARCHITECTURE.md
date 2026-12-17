@@ -143,6 +143,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Find a harness's provider, or list them | `ng.FindProvider`, `ng.ProviderIDs` | `internal/ng` |
 | Check a pasted token's shape | `ng.Provider.Check` | `internal/ng` |
 | Decide what a harness menu offers | `ng.HarnessActions`, `ng.LogoutProviders` | `internal/ng` |
+| Decide what setup does to a kind file | `ng.KindFile.Action` | `internal/ng` |
 | List the IDs of harnesses | `ng.HarnessIDs` | `internal/ng` |
 | Say whether a harness is logged in, or why ng could not tell | `ng.LoggedIn`, `ng.Unchecked` | `internal/ng` |
 | Check an agent's target or kind before it becomes a name or a path | `ng.IsAgentTarget`, `ng.IsAgentKind` | `internal/ng` |
@@ -150,6 +151,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Read an agent back from its container's labels | `ng.AgentFromLabels` | `internal/ng` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
 | What a harness use case works on: settings file, Keychain, harnesses | `Machine`, with the `Config` and `Keychain` interfaces | `internal/setup` |
+| Read and write the files of the agent kinds | the `Kinds` interface | `internal/setup` |
 | Read the config file a command needs | `readConfig` | `internal/setup` |
 | Know which harnesses are added, or find an added one | `addedIDs`, `added` | `internal/setup` |
 | Find a harness ng supports by its ID | `harnessByID` | `internal/setup` |
@@ -159,15 +161,18 @@ A new block that more than one caller will use is added to this table in the sam
 | Refuse a pick that was not offered | `offered` | `internal/setup` |
 | Ask for a token and store it | `login` | `internal/setup` |
 | Look up which logins are stored | `loginLookup` | `internal/setup` |
-| Edit the harness list in the user's config | `editHarnesses` | `internal/config` |
-| Write a file under `~/.config/ng` safely | `writeTemporary`, `replaceFile` | `internal/config` |
+| Change one top-level line of the user's config | `editLine`, and `editHarnesses` for the harness list | `internal/config` |
+| Write a file under `~/.config/ng` safely | `writeNew` for one that must not be there, `replaceFile`, `writeTemporary` | `internal/config` |
+| Refuse a key ng does not know in a TOML file | `isKnown`, `unknownKeysError` | `internal/config` |
+| Say which table of the settings file a bad value is in | `tableError` | `internal/config` |
 | Turn a use case's error into a command's error and exit code | `commandError` | `internal/cli` |
 | End a command: print what the run did, then return its error | `respond` | `internal/cli` |
 | Print text | `writeText` | `internal/cli` |
 | Print a diagnostic as text | `writeDiagnostic` | `internal/cli` |
 | Print JSON | `writeJSON` | `internal/cli` |
 | Ask a question on the terminal, or know there is no one to ask | `askerFor`, `terminalAsker`, `screen` | `internal/cli` |
-| Word a question, a saved login, or a harness ng does not support | `providerQuestion`, `savedLogin`, `unsupportedID` | `internal/cli` |
+| Word a question, a saved login, a new default harness, or a harness ng does not support | `providerQuestion`, `savedLogin`, `madeDefaultLine`, `unsupportedID` | `internal/cli` |
+| Mark the default harness in a list | `markDefault` | `internal/cli` |
 | Know whether a command was given `--json` | `wantsJSON` | `internal/cli` |
 | Show a numbered menu | `menu`, `menuPage`, `choice` | `internal/cli` |
 | Hold subcommands | `newGroupCommand` | `internal/cli` |
@@ -175,7 +180,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Colour text | `paint` | `internal/cli` |
 | Compare a command's output to a file | `golden` | `internal/cli` tests |
 | Run ng in a test, on a terminal or with none | `startNg`, `runNg` | `internal/cli` tests |
-| Fake the settings file, the Keychain, a harness or a prober in a test | `setuptest.Config`, `setuptest.Keychain`, `setuptest.Harness`, `setuptest.Prober` | `internal/setup/setuptest` |
+| Fake the settings file, the kind files, the Keychain, a harness or a prober in a test | `setuptest.Config`, `setuptest.Kinds`, `setuptest.Keychain`, `setuptest.Harness`, `setuptest.Prober` | `internal/setup/setuptest` |
 
 ## Interfaces
 

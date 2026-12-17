@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -28,20 +30,33 @@ var defaultSettings []byte
 
 var errNoHome = errors.New("the home directory is not known, so ng has nowhere to keep its config")
 
+// harnessTable is the table that holds one table of settings for each harness, named by the harness's ID.
+const harnessTable = "harness"
+
+// anyHarness stands for a harness's ID in the name of a key every harness has.
+const anyHarness = "<id>"
+
 // settings is every key ng knows in the settings file.
 type settings struct {
-	Harnesses []string      `toml:"harnesses"`
-	Brain     brainSettings `toml:"brain"`
+	Harnesses      []string                   `toml:"harnesses"`
+	DefaultHarness string                     `toml:"default_harness"`
+	Harness        map[string]harnessSettings `toml:"harness"`
+	Agents         agentSettings              `toml:"agents"`
+	Brain          brainSettings              `toml:"brain"`
 }
 
 // Files is ng's config directory.
 type Files struct {
 	dir string
+	// harnesses is the ID of each harness ng has, the only ones the settings file may hold settings for.
+	harnesses []string
+	// kinds holds the kind files ng ships, under the agents directory.
+	kinds fs.FS
 }
 
-// New returns the config files kept in dir. An empty dir means the home directory is not known.
-func New(dir string) Files {
-	return Files{dir: dir}
+// New returns the config files kept in dir, for an ng that has harnesses. An empty dir means the home directory is not known.
+func New(dir string, harnesses []string) Files {
+	return Files{dir: dir, harnesses: harnesses, kinds: shippedKinds}
 }
 
 // Find reports where the settings file is and whether it is there, and returns the path also with an error.
@@ -59,11 +74,11 @@ func (f Files) Find(ctx context.Context) (ng.ConfigFile, error) {
 		return found, err
 	}
 	found.Exists = true
-	typed, err := read(found.Path)
+	typed, err := f.read(found.Path)
 	if err != nil {
 		return found, err
 	}
-	found.Harnesses = typed.Harnesses
+	found.Harnesses, found.DefaultHarness = typed.Harnesses, typed.DefaultHarness
 	return found, nil
 }
 
@@ -86,16 +101,16 @@ func isThere(path string) (bool, error) {
 }
 
 // read returns the settings in the file at path, over the ones ng ships for every key the file leaves out.
-func read(path string) (settings, error) {
+func (f Files) read(path string) (settings, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return settings{}, fmt.Errorf("read config: %w", err)
 	}
-	return parse(path, data)
+	return f.parse(path, data)
 }
 
 // parse is read for the bytes of a file, so a change can be checked before it is written. Path is for errors.
-func parse(path string, data []byte) (settings, error) {
+func (f Files) parse(path string, data []byte) (settings, error) {
 	typed, err := shipped()
 	if err != nil {
 		return settings{}, err
@@ -104,23 +119,69 @@ func parse(path string, data []byte) (settings, error) {
 	if err != nil {
 		return settings{}, fmt.Errorf("%s: %w", path, err)
 	}
-	// The module matches a key to a field whatever its case, so the keys are compared here, exactly.
 	known := keys()
 	var unknown []string
 	for _, key := range meta.Keys() {
 		name := key.String()
-		_, isKey := known[name]
-		if !isKey && !isTable(known, name) {
-			unknown = append(unknown, name)
+		if len(key) > 1 && key[0] == harnessTable {
+			if !slices.Contains(f.harnesses, key[1]) {
+				return settings{}, f.unknownHarness(path, data, key[1])
+			}
+			name = strings.Join(slices.Concat([]string{harnessTable, anyHarness}, key[2:]), ".")
+		}
+		if !isKnown(known, name) {
+			unknown = append(unknown, key.String())
 		}
 	}
 	if len(unknown) > 0 {
-		return settings{}, fmt.Errorf("%s: ng does not know the key %s", path, strings.Join(unknown, ", "))
+		return settings{}, unknownKeysError(path, unknown)
+	}
+	for id, harness := range typed.Harness {
+		if err := harness.check(); err != nil {
+			return settings{}, tableError(path, harnessTable+"."+id, err)
+		}
+	}
+	if err := typed.Agents.check(); err != nil {
+		return settings{}, tableError(path, "agents", err)
 	}
 	if err := typed.Brain.check(); err != nil {
-		return settings{}, brainError(path, err)
+		return settings{}, tableError(path, "brain", err)
 	}
 	return typed, nil
+}
+
+// unknownHarness names the line of the table, so the user finds a harness this ng does not have among the ones it does.
+func (f Files) unknownHarness(path string, data []byte, id string) error {
+	header := regexp.MustCompile(`^\s*\[\s*` + harnessTable + `\s*\.\s*["']?` + regexp.QuoteMeta(id) + `["']?\s*\]`)
+	where := path
+	line := 0
+	for text := range strings.Lines(string(data)) {
+		line++
+		if header.MatchString(text) {
+			where = fmt.Sprintf("%s: line %d", path, line)
+			break
+		}
+	}
+	return fmt.Errorf("%s: [%s] holds settings for %q, and ng has no harness by that name; it has %s",
+		where, harnessTable, id, strings.Join(f.harnesses, ", "))
+}
+
+// isKnown reports whether name is a key in known or a table of one.
+// The module matches a key to a field whatever its case, so the name is compared here, exactly.
+func isKnown(known map[string]reflect.Kind, name string) bool {
+	if _, isKey := known[name]; isKey {
+		return true
+	}
+	for key := range known {
+		if strings.HasPrefix(key, name+".") {
+			return true
+		}
+	}
+	return false
+}
+
+func unknownKeysError(source string, unknown []string) error {
+	return fmt.Errorf("%s: ng does not know the key %s", source, strings.Join(unknown, ", "))
 }
 
 func shipped() (settings, error) {
@@ -131,16 +192,12 @@ func shipped() (settings, error) {
 	return typed, nil
 }
 
-func isTable(known map[string]reflect.Kind, name string) bool {
-	for key := range known {
-		if strings.HasPrefix(key, name+".") {
-			return true
-		}
-	}
-	return false
+func tableError(source, table string, err error) error {
+	return fmt.Errorf("%s: [%s] %w", source, table, err)
 }
 
-// keys returns the name of every key ng knows, with the type of its value. A key in a table is named table.key.
+// keys returns the name of every key ng knows, with the type of its value. A key in a table is named table.key,
+// and a key every harness has is named with <id> where the harness's ID goes.
 func keys() map[string]reflect.Kind {
 	known := map[string]reflect.Kind{}
 	addKeys(known, "", reflect.TypeFor[settings]())
@@ -150,11 +207,14 @@ func keys() map[string]reflect.Kind {
 func addKeys(known map[string]reflect.Kind, table string, fields reflect.Type) {
 	for field := range fields.Fields() {
 		name := table + field.Tag.Get("toml")
-		if field.Type.Kind() == reflect.Struct {
+		switch field.Type.Kind() {
+		case reflect.Struct:
 			addKeys(known, name+".", field.Type)
-			continue
+		case reflect.Map:
+			addKeys(known, name+"."+anyHarness+".", field.Type.Elem())
+		default:
+			known[name] = field.Type.Kind()
 		}
-		known[name] = field.Type.Kind()
 	}
 }
 
@@ -166,17 +226,26 @@ func (f Files) WriteDefault(ctx context.Context) (written bool, err error) {
 	if f.dir == "" {
 		return false, errNoHome
 	}
-	if err := os.MkdirAll(f.dir, 0o700); err != nil {
-		return false, fmt.Errorf("write default config: %w", err)
-	}
-	path := filepath.Join(f.dir, settingsName)
-	temporary, err := writeTemporary(path, defaultSettings, 0o600)
+	written, err = writeNew(filepath.Join(f.dir, settingsName), defaultSettings)
 	if err != nil {
 		return false, fmt.Errorf("write default config: %w", err)
 	}
+	return written, nil
+}
+
+// writeNew writes data to a new file at path, mode 0600, making the directories above it.
+// It reports false, and changes nothing, when something is already there.
+func writeNew(path string, data []byte) (written bool, err error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return false, err //nolint:wrapcheck // the caller says what was being written
+	}
+	temporary, err := writeTemporary(path, data, 0o600)
+	if err != nil {
+		return false, err
+	}
 	defer func() {
 		if removeErr := os.Remove(temporary); removeErr != nil && err == nil {
-			err = fmt.Errorf("write default config: %w", removeErr)
+			err = removeErr
 		}
 	}()
 	// A link fails when the name is taken, so a file written since the snapshot is never replaced.
@@ -185,7 +254,7 @@ func (f Files) WriteDefault(ctx context.Context) (written bool, err error) {
 	case errors.Is(err, fs.ErrExist):
 		return false, nil
 	case err != nil:
-		return false, fmt.Errorf("write default config: link it into place: %w", err)
+		return false, fmt.Errorf("link it into place: %w", err)
 	}
 	return true, nil
 }

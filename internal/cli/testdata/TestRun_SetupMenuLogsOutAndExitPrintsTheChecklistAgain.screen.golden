@@ -2,8 +2,12 @@
   ✓ tmux
   ✓ GitHub
   ✓ Config
+  Agents
+    ✓ worker/agent.toml
+    ✓ worker/prompt.md
   Harnesses
     ✓ Harness fake   logged in to acme
+    ✓ Default        fake
 
 Ready.
 
@@ -13,7 +17,7 @@ What next?
   > 1
 
 Harnesses
-  ✓ Harness fake   acme   logged in
+  ✓ Harness fake *   acme   logged in
 
   1. Harness fake
   2. Back
@@ -37,7 +41,7 @@ Harness fake
   > 3
 
 Harnesses
-  ✗ Harness fake   acme   not logged in
+  ✗ Harness fake *   acme   not logged in
 
   1. Harness fake
   2. Back
@@ -52,8 +56,12 @@ What next?
   ✓ tmux
   ✓ GitHub
   ✓ Config
+  Agents
+    ✓ worker/agent.toml
+    ✓ worker/prompt.md
   Harnesses
     ✗ Harness fake   missing
+    ✓ Default        fake
 
 Harness fake is not logged in
   the Keychain holds no Harness fake login

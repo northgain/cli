@@ -1,8 +1,26 @@
 # ng settings.
-# ng wrote this file once. After that it changes only the harnesses line, when you add or remove a harness in ng setup, or with ng harness add or ng harness rm.
+# ng wrote this file once. After that it changes only the harnesses and default_harness lines, when you add or remove a harness or pick the default in ng setup, or with ng harness add, ng harness rm or ng harness default.
 
 # The harnesses ng runs agents with. Empty until you add one in ng setup or with ng harness add.
 harnesses = []
+
+# The harness an agent starts with when none is named. The first harness you add becomes it; change it with ng harness default.
+default_harness = ""
+
+# One table for each harness ng supports.
+[harness.claude-code]
+# The model an agent starts with when none is named. Empty means the harness's own default.
+default_model = "sonnet"
+
+[harness.opencode]
+default_model = ""
+
+# The limits of every agent's container.
+[agents]
+# The most memory an agent may use: a whole number followed by m or g.
+memory = "4g"
+# The most processes an agent may run.
+pids = 1024
 
 # The brain: cards every NorthGain repo shares, kept in one git repo.
 [brain]

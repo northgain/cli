@@ -22,6 +22,7 @@ const (
 	ReasonNotRunning       Reason = "NotRunning"
 	ReasonNotAuthenticated Reason = "NotAuthenticated"
 	ReasonUnusable         Reason = "Unusable"
+	ReasonOutdated         Reason = "Outdated"
 	// ReasonCheckFailed means ng could not find out, so the cause is not known.
 	ReasonCheckFailed Reason = "CheckFailed"
 )

@@ -2,8 +2,12 @@
   ✓ tmux
   ✓ GitHub
   ✓ Config
+  Agents
+    ✓ worker/agent.toml
+    ✓ worker/prompt.md
   Harnesses
     ✓ Harness fake   logged in to acme
+    ✓ Default        fake
 
 Ready.
 
@@ -13,9 +17,9 @@ What next?
   > 1
 
 Harnesses
-  ✓ Harness fake    acme   logged in
-  ✗ Harness fake    zeta   not logged in
-  - Harness other   not added
+  ✓ Harness fake *   acme   logged in
+  ✗ Harness fake *   zeta   not logged in
+  - Harness other    not added
 
   1. Harness fake
   2. Harness other
@@ -49,9 +53,9 @@ Harness fake
   > 4
 
 Harnesses
-  ✓ Harness fake    acme   logged in
-  ✓ Harness fake    zeta   logged in
-  - Harness other   not added
+  ✓ Harness fake *   acme   logged in
+  ✓ Harness fake *   zeta   logged in
+  - Harness other    not added
 
   1. Harness fake
   2. Harness other
@@ -67,7 +71,11 @@ What next?
   ✓ tmux
   ✓ GitHub
   ✓ Config
+  Agents
+    ✓ worker/agent.toml
+    ✓ worker/prompt.md
   Harnesses
     ✓ Harness fake   logged in to acme, zeta
+    ✓ Default        fake
 
 Ready.

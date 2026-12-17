@@ -1,0 +1,12 @@
+  ✓ Docker
+  ✓ tmux
+  ✓ GitHub
+  ✓ Config
+  Agents
+    ✓ worker/agent.toml
+    ✓ worker/prompt.md    updated /home/dev/.config/ng/agents/worker/prompt.md
+  Harnesses
+    ✓ Harness fake   logged in to acme
+    ✓ Default        fake
+
+Ready.

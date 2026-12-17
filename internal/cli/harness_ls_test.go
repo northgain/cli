@@ -22,6 +22,8 @@ func TestRun_HarnessLs(t *testing.T) {
 		{name: "a harness ng does not support is listed", args: []string{"harness", "ls"}, config: &setuptest.Config{Exists: true, Harnesses: []string{"gone", "fake"}}, wantCode: exitOK},
 		{name: "a harness ng does not support is listed in JSON", args: []string{"harness", "ls", "--json"}, config: &setuptest.Config{Exists: true, Harnesses: []string{"gone"}}, wantCode: exitOK},
 		{name: "an unsupported ID that is not a harness ID is quoted", args: []string{"harness", "ls"}, config: &setuptest.Config{Exists: true, Harnesses: []string{"x\tacme\tyes\nfake"}}, wantCode: exitOK},
+		{name: "the default harness is marked", args: []string{"harness", "ls"}, config: &setuptest.Config{Exists: true, Harnesses: []string{"gone", "fake"}, DefaultHarness: "fake"}, wantCode: exitOK},
+		{name: "the default harness is marked in JSON", args: []string{"harness", "ls", "--json"}, config: &setuptest.Config{Exists: true, Harnesses: []string{"gone", "fake"}, DefaultHarness: "fake"}, wantCode: exitOK},
 		{name: "no harness added names ng harness add", args: []string{"harness", "ls"}, config: &setuptest.Config{Exists: true}, wantCode: exitOK},
 		{name: "no harness added as JSON is an empty list", args: []string{"harness", "ls", "--json"}, config: &setuptest.Config{Exists: true}, wantCode: exitOK},
 	}

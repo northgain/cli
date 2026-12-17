@@ -1,0 +1,49 @@
+{
+  "ready": true,
+  "applied": [
+    "update-kind-file"
+  ],
+  "checks": [
+    {
+      "name": "Docker",
+      "state": "ok"
+    },
+    {
+      "name": "tmux",
+      "state": "ok"
+    },
+    {
+      "name": "GitHub",
+      "state": "ok"
+    },
+    {
+      "name": "Config",
+      "state": "ok"
+    },
+    {
+      "name": "worker/agent.toml",
+      "group": "Agents",
+      "state": "ok"
+    },
+    {
+      "name": "worker/prompt.md",
+      "group": "Agents",
+      "state": "ok",
+      "updated": "/home/dev/.config/ng/agents/worker/prompt.md"
+    },
+    {
+      "name": "Harness fake",
+      "group": "Harnesses",
+      "state": "ok",
+      "logged_in": [
+        "acme"
+      ]
+    },
+    {
+      "name": "Default",
+      "group": "Harnesses",
+      "state": "ok",
+      "default": "fake"
+    }
+  ]
+}

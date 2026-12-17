@@ -23,9 +23,9 @@ func TestRun_HarnessAdd(t *testing.T) {
 	}{
 		{name: "no terminal adds and names the login", args: []string{"harness", "add", "fake"}, wantCode: exitOK, wantHarnesses: []string{"fake"}},
 		{name: "json adds and asks nothing", args: []string{"harness", "add", "fake", "--json"}, wantCode: exitOK, wantHarnesses: []string{"fake"}},
-		{name: "an added harness with a login says it is added", args: []string{"harness", "add", "fake"}, config: &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}, stored: loggedIn().Stored, wantCode: exitOK, wantHarnesses: []string{"fake"}},
-		{name: "an added harness with no login names the login", args: []string{"harness", "add", "fake"}, config: &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}, wantCode: exitOK, wantHarnesses: []string{"fake"}},
-		{name: "an added harness as JSON says it was not added", args: []string{"harness", "add", "fake", "--json"}, config: &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}, stored: loggedIn().Stored, wantCode: exitOK, wantHarnesses: []string{"fake"}},
+		{name: "an added harness with a login says it is added", args: []string{"harness", "add", "fake"}, config: &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}, stored: loggedIn().Stored, wantCode: exitOK, wantHarnesses: []string{"fake"}},
+		{name: "an added harness with no login names the login", args: []string{"harness", "add", "fake"}, config: &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}, wantCode: exitOK, wantHarnesses: []string{"fake"}},
+		{name: "an added harness as JSON says it was not added", args: []string{"harness", "add", "fake", "--json"}, config: &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}, stored: loggedIn().Stored, wantCode: exitOK, wantHarnesses: []string{"fake"}},
 		{name: "a Keychain that does not answer names no login", args: []string{"harness", "add", "fake"}, getErr: true, wantCode: exitError, wantHarnesses: []string{"fake"}},
 		{name: "a Keychain that does not answer leaves logged_in out of JSON", args: []string{"harness", "add", "fake", "--json"}, getErr: true, wantCode: exitError, wantHarnesses: []string{"fake"}},
 		{name: "a harness ng does not support is misuse", args: []string{"harness", "add", "other"}, wantCode: exitError},

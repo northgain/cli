@@ -26,7 +26,7 @@ func (f *fakeAddAsker) OfferLogin(_ context.Context, harness string, providers [
 	return f.pick, !f.skip, f.offerErr
 }
 
-// addMac adds the harness "one". ng also has "many", with acme and zeta, and "two". The Keychain is empty.
+// addMac adds the harness "one", which is the default. ng also has "many", with acme and zeta, and "two". The Keychain is empty.
 func addMac() (Add, *setuptest.Keychain, *setuptest.Config, map[string]*setuptest.Harness) {
 	harnesses := map[string]*setuptest.Harness{
 		"one":  {HarnessID: "one"},
@@ -34,7 +34,7 @@ func addMac() (Add, *setuptest.Keychain, *setuptest.Config, map[string]*setuptes
 		"two":  {HarnessID: "two"},
 	}
 	keychain := &setuptest.Keychain{Stored: map[string]string{}}
-	config := &setuptest.Config{Exists: true, Harnesses: []string{"one"}}
+	config := &setuptest.Config{Exists: true, Harnesses: []string{"one"}, DefaultHarness: "one"}
 	return Add{
 		Config:    config,
 		Keychain:  keychain,
@@ -252,5 +252,74 @@ func TestAdd_NeedsAConfigFileItCanRead(t *testing.T) {
 				t.Errorf("harnesses = %v, want nothing added", tt.config.Harnesses)
 			}
 		})
+	}
+}
+
+func TestAdd_AHarnessAddedWithNoDefaultBecomesTheDefault(t *testing.T) {
+	tests := []struct {
+		name   string
+		config *setuptest.Config
+		want   AddResult
+	}{
+		{
+			name:   "the first harness added",
+			config: &setuptest.Config{Exists: true},
+			want:   AddResult{HarnessID: "two", Harness: "Harness two", Added: true, MadeDefault: true},
+		},
+		{
+			name:   "a harness added by a run that stopped before it set the default",
+			config: &setuptest.Config{Exists: true, Harnesses: []string{"two"}},
+			want:   AddResult{HarnessID: "two", Harness: "Harness two", MadeDefault: true},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			add, _, _, _ := addMac()
+			add.Config = tt.config
+
+			result, err := add.Run(t.Context(), AddInput{Harness: "two"})
+
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result != tt.want {
+				t.Errorf("result = %+v, want %+v", result, tt.want)
+			}
+			if tt.config.DefaultHarness != "two" {
+				t.Errorf("default harness = %q, want two", tt.config.DefaultHarness)
+			}
+			again, err := add.Run(t.Context(), AddInput{Harness: "two"})
+			if want := (AddResult{HarnessID: "two", Harness: "Harness two"}); err != nil || again != want {
+				t.Errorf("a second run = %+v, %v, want %+v", again, err, want)
+			}
+		})
+	}
+}
+
+func TestAdd_AHarnessAddedBesideADefaultLeavesTheDefault(t *testing.T) {
+	add, _, config, _ := addMac()
+
+	result, err := add.Run(t.Context(), AddInput{Harness: "two"})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.MadeDefault || config.DefaultHarness != "one" {
+		t.Errorf("made default = %t and the default is %q, want one left as the default", result.MadeDefault, config.DefaultHarness)
+	}
+}
+
+func TestAdd_ADefaultThatCannotBeSetKeepsTheHarnessAdded(t *testing.T) {
+	add, _, _, _ := addMac()
+	config := &setuptest.Config{Exists: true, SetDefaultErr: errors.New("config.toml: read-only")}
+	add.Config = config
+
+	result, err := add.Run(t.Context(), AddInput{Harness: "two"})
+
+	if err == nil {
+		t.Error("Run returned no error")
+	}
+	if !result.Added || result.MadeDefault || !slices.Equal(config.Harnesses, []string{"two"}) {
+		t.Errorf("result = %+v and harnesses = %v, want two added and not the default", result, config.Harnesses)
 	}
 }

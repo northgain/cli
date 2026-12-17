@@ -23,11 +23,11 @@ func (f *fakeRemoveAsker) ConfirmRemove(_ context.Context, question RemoveQuesti
 	return f.yes, f.err
 }
 
-// removeMac adds "one", with one provider, "many", with acme and zeta, and "gone", which ng does not support.
+// removeMac adds "one", with one provider and the default, "many", with acme and zeta, and "gone", which ng does not support.
 // The Keychain holds a login for one.acme and many.zeta.
 func removeMac() (Remove, *setuptest.Keychain, *setuptest.Config) {
 	keychain := &setuptest.Keychain{Stored: map[string]string{"one.acme": "tok", "many.zeta": "tok"}}
-	config := &setuptest.Config{Exists: true, Harnesses: []string{"one", "many", "gone"}}
+	config := &setuptest.Config{Exists: true, Harnesses: []string{"one", "many", "gone"}, DefaultHarness: "one"}
 	return Remove{
 		Config:    config,
 		Keychain:  keychain,
@@ -238,5 +238,51 @@ func TestNameError_QuotesANameThatIsNotAPlainID(t *testing.T) {
 
 	if got, want := err.Error(), `"two" is not an added harness: pick from one, "a\x1b[2Jb"`; got != want {
 		t.Errorf("Error() = %q, want %q", got, want)
+	}
+}
+
+func TestRemove_OnlyTheDefaultHarnessLeavesNoDefault(t *testing.T) {
+	tests := []struct {
+		name          string
+		harness       string
+		wantNoDefault bool
+		wantDefault   string
+	}{
+		{name: "the default harness is removed, and no other becomes it", harness: "one", wantNoDefault: true},
+		{name: "another harness is removed, and the default stays", harness: "many", wantDefault: "one"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			remove, _, config := removeMac()
+
+			result, err := remove.Run(t.Context(), RemoveInput{Harness: tt.harness, Yes: true})
+
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.NoDefault != tt.wantNoDefault || !result.TakenOut {
+				t.Errorf("result = %+v, want no default = %t and the harness taken out", result, tt.wantNoDefault)
+			}
+			if config.DefaultHarness != tt.wantDefault {
+				t.Errorf("default harness = %q, want %q", config.DefaultHarness, tt.wantDefault)
+			}
+		})
+	}
+}
+
+func TestRemove_ADefaultThatCannotBeEmptiedKeepsTheHarnessAdded(t *testing.T) {
+	remove, keychain, config := removeMac()
+	config.SetDefaultErr = errors.New("config.toml: read-only")
+
+	result, err := remove.Run(t.Context(), RemoveInput{Harness: "one", Yes: true})
+
+	if err == nil {
+		t.Error("Run returned no error")
+	}
+	if result.TakenOut || result.NoDefault || !slices.Contains(config.Harnesses, "one") || config.DefaultHarness != "one" {
+		t.Errorf("result = %+v, harnesses = %v, default = %q, want one still added and the default", result, config.Harnesses, config.DefaultHarness)
+	}
+	if !slices.Equal(result.Removed, []string{"acme"}) || len(keychain.Stored) != 1 {
+		t.Errorf("result = %+v, want the login it removed reported", result)
 	}
 }

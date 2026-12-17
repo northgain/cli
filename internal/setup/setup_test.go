@@ -64,7 +64,7 @@ func working() setuptest.Prober {
 // Whether the config file is there, and what it adds, is up to config.
 func readyMac(config *setuptest.Config) Setup {
 	return Setup{
-		Docker: working(), Tmux: working(), GitHub: working(), Config: config,
+		Docker: working(), Tmux: working(), GitHub: working(), Config: config, Kinds: &setuptest.Kinds{},
 		Keychain:  &setuptest.Keychain{Stored: map[string]string{"one.acme": "tok-good"}},
 		Harnesses: []ng.Harness{&setuptest.Harness{HarnessID: "one"}, &setuptest.Harness{HarnessID: "two"}},
 	}
@@ -275,7 +275,7 @@ func TestSetup_KeychainThatCannotBeReadIsReportedOnTheHarness(t *testing.T) {
 }
 
 func TestSetup_HarnessListedTwiceIsOneCheck(t *testing.T) {
-	setup := readyMac(&setuptest.Config{Exists: true, Harnesses: []string{"one", "two", "one"}})
+	setup := readyMac(&setuptest.Config{Exists: true, Harnesses: []string{"one", "two", "one"}, DefaultHarness: "two"})
 	setup.Keychain = &setuptest.Keychain{Stored: map[string]string{"two.acme": "tok-good"}}
 
 	result, err := setup.Run(t.Context(), Input{})
@@ -283,7 +283,124 @@ func TestSetup_HarnessListedTwiceIsOneCheck(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if want := []string{"Docker ok", "tmux ok", "GitHub ok", "Config ok", "Harness one missing", "Harness two ok"}; !slices.Equal(states(result.Checks), want) {
+	if want := []string{"Docker ok", "tmux ok", "GitHub ok", "Config ok", "Harness one missing", "Harness two ok", "Default ok"}; !slices.Equal(states(result.Checks), want) {
 		t.Errorf("checks %v, want %v", states(result.Checks), want)
+	}
+}
+
+// kindFiles is the worker's two files, each in the state given.
+func kindFiles(agent, prompt ng.KindFileState) *setuptest.Kinds {
+	return &setuptest.Kinds{Files: []ng.KindFile{
+		{Name: "worker/agent.toml", Path: "/home/dev/.config/ng/agents/worker/agent.toml", State: agent},
+		{Name: "worker/prompt.md", Path: "/home/dev/.config/ng/agents/worker/prompt.md", State: prompt},
+	}}
+}
+
+func TestSetup_WritesMissingKindFilesAndUpdatesOutdatedOnes(t *testing.T) {
+	kinds := kindFiles(ng.KindFileMissing, ng.KindFileOutdated)
+	setup := readyMac(&setuptest.Config{Exists: true})
+	setup.Kinds = kinds
+
+	result, err := setup.Run(t.Context(), Input{})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if want := []ng.SetupAction{ng.WriteKindFile, ng.UpdateKindFile}; !slices.Equal(result.Applied, want) {
+		t.Errorf("applied %v, want %v", result.Applied, want)
+	}
+	if want := []string{"Docker ok", "tmux ok", "GitHub ok", "Config ok", "worker/agent.toml ok", "worker/prompt.md ok", "Harnesses missing"}; !slices.Equal(states(result.Checks), want) {
+		t.Errorf("checks %v, want %v", states(result.Checks), want)
+	}
+	if wrote, updated := result.Checks[4].Wrote, result.Checks[5].Updated; wrote != kinds.Files[0].Path || updated != kinds.Files[1].Path {
+		t.Errorf("the checks say wrote %q and updated %q, want each file's path", wrote, updated)
+	}
+}
+
+func TestSetup_SecondRunPlansNothingForKindFiles(t *testing.T) {
+	kinds := kindFiles(ng.KindFileMissing, ng.KindFileOutdated)
+	setup := readyMac(&setuptest.Config{Exists: true})
+	setup.Kinds = kinds
+	if _, err := setup.Run(t.Context(), Input{}); err != nil {
+		t.Fatalf("first Run: %v", err)
+	}
+
+	result, err := setup.Run(t.Context(), Input{})
+
+	if err != nil {
+		t.Fatalf("second Run: %v", err)
+	}
+	if len(result.Applied) != 0 || kinds.Writes != 2 {
+		t.Errorf("second run applied %v and kind files were written %d times, want nothing new", result.Applied, kinds.Writes)
+	}
+	if got := result.Checks[4]; got.Wrote != "" {
+		t.Errorf("the second run says it wrote %q, want nothing", got.Wrote)
+	}
+}
+
+func TestSetup_CheckLeavesKindFilesAsTheyAreAndReportsThem(t *testing.T) {
+	kinds := kindFiles(ng.KindFileMissing, ng.KindFileOutdated)
+	setup := readyMac(&setuptest.Config{Exists: true})
+	setup.Kinds = kinds
+
+	result, err := setup.Run(t.Context(), Input{Check: true})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if kinds.Writes != 0 || len(result.Applied) != 0 {
+		t.Errorf("a check wrote %d kind files and applied %v, want nothing", kinds.Writes, result.Applied)
+	}
+	open(t, result, "worker/agent.toml missing", "worker/prompt.md outdated")
+}
+
+func TestSetup_LeavesAnEditedKindFileAlone(t *testing.T) {
+	kinds := kindFiles(ng.KindFileCurrent, ng.KindFileEdited)
+	setup := readyMac(&setuptest.Config{Exists: true})
+	setup.Kinds = kinds
+
+	result, err := setup.Run(t.Context(), Input{})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if kinds.Writes != 0 || len(result.Applied) != 0 {
+		t.Errorf("wrote %d kind files and applied %v, want nothing", kinds.Writes, result.Applied)
+	}
+	open(t, result)
+}
+
+func TestSetup_AKindFileThatCannotBeWrittenIsItsCheckAndTheRestIsStillDone(t *testing.T) {
+	kinds := kindFiles(ng.KindFileMissing, ng.KindFileMissing)
+	kinds.FailWrite, kinds.WriteErr = "worker/agent.toml", errors.New("permission denied")
+	setup := readyMac(&setuptest.Config{})
+	setup.Kinds = kinds
+
+	result, err := setup.Run(t.Context(), Input{})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if want := []ng.SetupAction{ng.WriteDefaultConfig, ng.WriteKindFile}; !slices.Equal(result.Applied, want) {
+		t.Errorf("applied %v, want %v", result.Applied, want)
+	}
+	left := open(t, result, "worker/agent.toml broken")
+	if got := left[0].Diagnostic.Detail; got != "apply: permission denied" {
+		t.Errorf("detail = %q, want the reason the write failed", got)
+	}
+}
+
+func TestSetup_KindFilesThatCannotBeLookedForAreOneCheck(t *testing.T) {
+	setup := readyMac(&setuptest.Config{Exists: true})
+	setup.Kinds = &setuptest.Kinds{FindErr: errors.New("the home directory is not known")}
+
+	result, err := setup.Run(t.Context(), Input{})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	left := open(t, result, "Agents broken")
+	if got := left[0].Diagnostic.Detail; got != "the home directory is not known" {
+		t.Errorf("detail = %q, want why ng could not look", got)
 	}
 }

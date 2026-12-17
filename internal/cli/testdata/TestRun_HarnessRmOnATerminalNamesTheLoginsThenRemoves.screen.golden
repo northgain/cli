@@ -4,3 +4,4 @@ Remove Harness fake? This logs out of acme and zeta. It is your only harness, so
 Removed the Harness fake acme login from the Keychain.
 Removed the Harness fake zeta login from the Keychain.
 Removed Harness fake.
+Harness fake was the default harness, and now there is none: run ng harness default <harness>

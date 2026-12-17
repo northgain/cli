@@ -31,7 +31,7 @@ func TestRun_HarnessLogout(t *testing.T) {
 			if tt.stored != nil {
 				keychain.Stored = tt.stored
 			}
-			config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}
+			config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}
 			stdout, stderr, code := runNg(t, setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{setuptest.Harness{}}}, tt.args...)
 
 			if code != tt.wantCode {
@@ -105,7 +105,7 @@ func TestRun_HarnessLogoutCtrlCAtTheQuestionRemovesNothing(t *testing.T) {
 
 func TestRun_HarnessLogoutFailurePartWayPrintsWhatWasRemoved(t *testing.T) {
 	keychain := &setuptest.Keychain{Stored: map[string]string{"fake.acme": "tok-stored", "fake.zeta": "tok-stored"}, FailDelete: "fake.zeta"}
-	stdout, stderr, code := runNg(t, setup.Machine{Config: &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}, Keychain: keychain, Harnesses: []ng.Harness{setuptest.Harness{ProviderIDs: []string{"acme", "zeta"}}}}, "harness", "logout", "fake", "--yes")
+	stdout, stderr, code := runNg(t, setup.Machine{Config: &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}, Keychain: keychain, Harnesses: []ng.Harness{setuptest.Harness{ProviderIDs: []string{"acme", "zeta"}}}}, "harness", "logout", "fake", "--yes")
 
 	if code != exitError {
 		t.Errorf("exit code = %d, want %d", code, exitError)
