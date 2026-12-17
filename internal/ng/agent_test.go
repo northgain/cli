@@ -293,12 +293,12 @@ func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
 		},
 		{
 			name:     "the only added harness is one ng does not have",
-			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"gamma"}},
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"gamma", "Not An ID"}},
 			refused: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonNotFound,
 				Summary:  "No harness ng has is added",
-				Detail:   "added: gamma",
+				Detail:   `added: gamma, "Not An ID"`,
 				Fix:      "ng harness add <harness>",
 			},
 		},
@@ -333,8 +333,9 @@ func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
 			refused: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonUnusable,
-				Summary:  "The model's name cannot be used",
+				Summary:  "The default model of alpha cannot be used",
 				Detail:   "a model starts with a letter or a digit, and holds only letters, digits and . _ : / @ [ ] -",
+				Fix:      "set default_model under [harness.alpha] in config.toml",
 			},
 		},
 		{
@@ -469,10 +470,21 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 			existing: existing,
 			want: Diagnostic{
 				Severity: SeverityError,
+				Reason:   ReasonAlreadyExists,
+				Summary:  "worker 42 already exists with another harness or model",
+				Detail:   "it has alpha with model sonnet, and an agent keeps the harness and model it started with",
+			},
+		},
+		{
+			name:     "another kind and a harness ng does not have",
+			asked:    StartRequest{Kind: "griller", Harness: "gamma"},
+			state:    ContainerRunning,
+			existing: existing,
+			want: Diagnostic{
+				Severity: SeverityError,
 				Reason:   ReasonNotFound,
-				Summary:  "beta is not an added harness",
-				Detail:   "added: alpha",
-				Fix:      "ng harness add beta",
+				Summary:  `ng has no harness named "gamma"`,
+				Detail:   "ng has: alpha, beta",
 			},
 		},
 		{

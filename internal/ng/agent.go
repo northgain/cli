@@ -3,6 +3,7 @@ package ng
 import (
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -216,9 +217,9 @@ func planNewAgent(asked StartRequest, settings StartSettings, baseImage bool) St
 	model := asked.Model
 	if model == "" {
 		model = settings.DefaultModels[harness]
-	}
-	if !isModel(model) {
-		return StartPlan{Refused: badModel()}
+		if !isModel(model) {
+			return StartPlan{Refused: badModel(harness)}
+		}
 	}
 	plan := StartPlan{Agent: Agent{Target: asked.Target, Kind: asked.Kind, Harness: harness, Model: model}}
 	if !baseImage {
@@ -277,7 +278,7 @@ func refuseHarness(id string, isDefault bool, settings StartSettings) *Diagnosti
 		refused.Summary = noSuchHarness(id)
 		refused.Detail = listed("ng has", settings.Supported)
 		if isDefault {
-			refused.Summary = "default_harness is " + id + ", and " + refused.Summary
+			refused.Summary = "default_harness is " + shown(id) + ", and " + refused.Summary
 			refused.Fix = "set default_harness in config.toml to a harness ng has"
 		}
 	case !slices.Contains(settings.Added, id):
@@ -293,26 +294,44 @@ func refuseHarness(id string, isDefault bool, settings StartSettings) *Diagnosti
 	return &refused
 }
 
-func badModel() *Diagnostic {
-	return &Diagnostic{
+// badModel refuses a model's name. defaultOf is the harness whose default model it is, and is empty for one the user asked for.
+func badModel(defaultOf string) *Diagnostic {
+	refused := Diagnostic{
 		Severity: SeverityError,
 		Reason:   ReasonUnusable,
 		Summary:  "The model's name cannot be used",
 		Detail:   "a model starts with a letter or a digit, and holds only letters, digits and . _ : / @ [ ] -",
 	}
+	if defaultOf != "" {
+		refused.Summary = "The default model of " + defaultOf + " cannot be used"
+		refused.Fix = "set default_model under [harness." + defaultOf + "] in config.toml"
+	}
+	return &refused
 }
 
 func listed(what string, ids []string) string {
 	if len(ids) == 0 {
 		return what + ": none"
 	}
-	return what + ": " + strings.Join(ids, ", ")
+	each := make([]string, 0, len(ids))
+	for _, id := range ids {
+		each = append(each, shown(id))
+	}
+	return what + ": " + strings.Join(each, ", ")
+}
+
+// shown quotes an ID from the settings file that is no harness ID, so nothing in it is printed as written.
+func shown(id string) string {
+	if IsHarnessID(id) {
+		return id
+	}
+	return strconv.Quote(id)
 }
 
 // misnamed refuses a target, a kind or a model that may not become a name, a label or an argument.
 func misnamed(asked StartRequest) *Diagnostic {
 	if !isModel(asked.Model) {
-		return badModel()
+		return badModel("")
 	}
 	refused := Diagnostic{Severity: SeverityError, Reason: ReasonUnusable}
 	switch {
@@ -337,6 +356,10 @@ func differs(asked StartRequest, existing Agent, settings StartSettings) *Diagno
 			Detail:   "its labels do not record this agent, so ng leaves it alone; remove or rename it to use this name",
 		}
 	}
+	var unusable *Diagnostic
+	if asked.Harness != "" && asked.Harness != existing.Harness {
+		unusable = refuseHarness(asked.Harness, false, settings)
+	}
 	refused := Diagnostic{
 		Severity: SeverityError,
 		Reason:   ReasonAlreadyExists,
@@ -344,15 +367,18 @@ func differs(asked StartRequest, existing Agent, settings StartSettings) *Diagno
 	}
 	named := existing.Kind + " " + asked.Target
 	switch {
+	case unusable != nil && !slices.Contains(settings.Supported, asked.Harness):
+		return unusable
 	case existing.Kind != asked.Kind:
 		refused.Summary = named + " already exists"
 		refused.Detail = "one agent per issue or name, whatever its kind"
-	case asked.Harness != "" && asked.Harness != existing.Harness && refuseHarness(asked.Harness, false, settings) != nil:
-		// Removing the agent would not help: no agent can run on this harness yet.
-		return refuseHarness(asked.Harness, false, settings)
 	case asked.Harness != "" && asked.Harness != existing.Harness, asked.Model != "" && asked.Model != existing.Model:
 		refused.Summary = named + " already exists with another harness or model"
 		refused.Detail = "it has " + runsOn(existing) + ", and an agent keeps the harness and model it started with"
+		if unusable != nil {
+			// Removing the agent would not help: the harness asked for is not added.
+			refused.Fix = ""
+		}
 	default:
 		return nil
 	}
