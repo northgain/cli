@@ -5,8 +5,7 @@ import (
 	"strings"
 )
 
-// WithoutCredentials drops the password or token a git address may carry, so it is never printed or passed to git.
-// It reads the address as text, because one a URL parser refuses can still carry a password.
+// WithoutCredentials drops the password or token a git address may carry, reading it as text, since one a URL parser refuses can still hold one.
 // Over ssh the part before @ is a user name, such as git, and stays unless it also holds a password.
 func WithoutCredentials(address string) string {
 	scheme, rest, isURL := strings.Cut(address, "://")

@@ -44,9 +44,8 @@ func New(dir string) Files {
 	return Files{dir: dir}
 }
 
-// Find reports where the settings file is and whether it is there.
+// Find reports where the settings file is and whether it is there, and returns the path also with an error.
 // A file that is not TOML, or that has a key ng does not know, is an error.
-// The path is returned also with an error, so the caller can say where it looked.
 func (f Files) Find(ctx context.Context) (ng.ConfigFile, error) {
 	if err := ctx.Err(); err != nil {
 		return ng.ConfigFile{}, fmt.Errorf("find config: %w", err)
@@ -170,24 +169,18 @@ func (f Files) WriteDefault(ctx context.Context) (written bool, err error) {
 	if err := os.MkdirAll(f.dir, 0o700); err != nil {
 		return false, fmt.Errorf("write default config: %w", err)
 	}
-	temporary, err := os.CreateTemp(f.dir, "."+settingsName+".*")
+	path := filepath.Join(f.dir, settingsName)
+	temporary, err := writeTemporary(path, defaultSettings, 0o600)
 	if err != nil {
 		return false, fmt.Errorf("write default config: %w", err)
 	}
 	defer func() {
-		if removeErr := os.Remove(temporary.Name()); removeErr != nil && err == nil {
+		if removeErr := os.Remove(temporary); removeErr != nil && err == nil {
 			err = fmt.Errorf("write default config: %w", removeErr)
 		}
 	}()
-	if _, err := temporary.Write(defaultSettings); err != nil {
-		_ = temporary.Close() //nolint:errcheck // the write error is the one worth reporting
-		return false, fmt.Errorf("write default config: %w", err)
-	}
-	if err := temporary.Close(); err != nil {
-		return false, fmt.Errorf("write default config: %w", err)
-	}
 	// A link fails when the name is taken, so a file written since the snapshot is never replaced.
-	err = os.Link(temporary.Name(), filepath.Join(f.dir, settingsName))
+	err = os.Link(temporary, path)
 	switch {
 	case errors.Is(err, fs.ErrExist):
 		return false, nil

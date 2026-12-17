@@ -46,7 +46,7 @@ func respond(cmd *cobra.Command, runErr error, didSomething, asJSON bool, write 
 	return nil
 }
 
-// screen is where ng draws: whether it wants colour, and the terminal a question is asked on, nil when there is none.
+// screen is where ng draws: whether it wants color, and the terminal a question is asked on, nil when there is none.
 type screen struct {
 	color    bool
 	terminal *os.File

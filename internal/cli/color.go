@@ -1,6 +1,6 @@
 package cli
 
-// WantsColor follows no-color.org: colour only on a terminal, and never when NO_COLOR is set.
+// WantsColor follows no-color.org: color only on a terminal, and never when NO_COLOR is set.
 func WantsColor(noColor, term string, isTerminal bool) bool {
 	return isTerminal && noColor == "" && term != "dumb"
 }
@@ -10,9 +10,9 @@ const (
 	red   = "\x1b[31m"
 )
 
-func paint(text, colour string, color bool) string {
+func paint(text, code string, color bool) string {
 	if !color {
 		return text
 	}
-	return colour + text + "\x1b[0m"
+	return code + text + "\x1b[0m"
 }

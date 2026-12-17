@@ -58,7 +58,7 @@ func (m setupMenu) harnessPage(ctx context.Context, id string) error {
 		if err != nil {
 			return menuPage{}, err
 		}
-		harness, added, err := findHarness(list, id)
+		harness, added, err := harnessInList(list, id)
 		if err != nil {
 			return menuPage{}, err
 		}
@@ -203,7 +203,7 @@ func harnessRows(list setup.ListResult, color bool) string {
 }
 
 // findHarness looks in both the added harnesses and those not added, and reports which.
-func findHarness(list setup.ListResult, id string) (harness ng.HarnessFound, added bool, err error) {
+func harnessInList(list setup.ListResult, id string) (harness ng.HarnessFound, added bool, err error) {
 	for _, harness := range list.Harnesses {
 		if harness.ID == id {
 			return harness, true, nil

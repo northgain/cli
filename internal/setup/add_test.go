@@ -51,7 +51,7 @@ func TestAdd_AddsTheHarnessThenLogsInToTheProviderPicked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := AddResult{HarnessID: "many", Harness: "Harness many", LoginChecked: true, Added: true, Offered: true, Provider: "zeta", LoggedIn: true}
+	want := AddResult{HarnessID: "many", Harness: "Harness many", Added: true, Offered: true, Provider: "zeta", Login: ng.CredentialStored}
 	if result != want {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
@@ -68,13 +68,13 @@ func TestAdd_AddsTheHarnessThenLogsInToTheProviderPicked(t *testing.T) {
 
 func TestAdd_SkippingTheLoginKeepsTheHarnessAddedAndSaysWhetherALoginIsStored(t *testing.T) {
 	tests := []struct {
-		name         string
-		stored       map[string]string
-		wantLoggedIn bool
+		name      string
+		stored    map[string]string
+		wantLogin ng.CredentialState
 	}{
-		{name: "no login stored", stored: map[string]string{}},
-		{name: "a login stored by an earlier run", stored: map[string]string{"many.acme": "tok-old"}, wantLoggedIn: true},
-		{name: "a malformed login stored by an earlier run", stored: map[string]string{"many.acme": "garbage"}},
+		{name: "no login stored", stored: map[string]string{}, wantLogin: ng.CredentialMissing},
+		{name: "a login stored by an earlier run", stored: map[string]string{"many.acme": "tok-old"}, wantLogin: ng.CredentialStored},
+		{name: "a malformed login stored by an earlier run", stored: map[string]string{"many.acme": "garbage"}, wantLogin: ng.CredentialMissing},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -87,7 +87,7 @@ func TestAdd_SkippingTheLoginKeepsTheHarnessAddedAndSaysWhetherALoginIsStored(t 
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := AddResult{HarnessID: "many", Harness: "Harness many", LoginChecked: true, Added: true, Offered: true, LoggedIn: tt.wantLoggedIn}
+			want := AddResult{HarnessID: "many", Harness: "Harness many", Added: true, Offered: true, Login: tt.wantLogin}
 			if result != want {
 				t.Errorf("result = %+v, want %+v", result, want)
 			}
@@ -106,7 +106,7 @@ func TestAdd_WithNoOneToAskOnlyAdds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (AddResult{HarnessID: "two", Harness: "Harness two", LoginChecked: true, Added: true}); result != want {
+	if want := (AddResult{HarnessID: "two", Harness: "Harness two", Added: true, Login: ng.CredentialMissing}); result != want {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
 	if !slices.Equal(config.Harnesses, []string{"one", "two"}) {
@@ -126,7 +126,7 @@ func TestAdd_SecondRunChangesNothingAndOffersNoLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (AddResult{HarnessID: "two", Harness: "Harness two", LoginChecked: true, LoggedIn: true}); result != want {
+	if want := (AddResult{HarnessID: "two", Harness: "Harness two", Login: ng.CredentialStored}); result != want {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
 	if ask.offered != nil || !slices.Equal(config.Harnesses, []string{"one", "two"}) {
@@ -142,7 +142,7 @@ func TestAdd_AnAddedHarnessWithNoLoginSaysSo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (AddResult{HarnessID: "one", Harness: "Harness one", LoginChecked: true}); result != want {
+	if want := (AddResult{HarnessID: "one", Harness: "Harness one", Login: ng.CredentialMissing}); result != want {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
 }
@@ -157,7 +157,7 @@ func TestAdd_AKeychainThatDoesNotAnswerLeavesTheLoginUnknown(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "keychain: locked") {
 		t.Fatalf("err = %v, want the Keychain's error", err)
 	}
-	if want := (AddResult{HarnessID: "two", Harness: "Harness two", Added: true}); result != want {
+	if want := (AddResult{HarnessID: "two", Harness: "Harness two", Added: true, Login: ng.CredentialUnknown}); result != want {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
 	if ask.offered != nil || !slices.Contains(config.Harnesses, "two") {
@@ -176,7 +176,7 @@ func TestAdd_AnUnreadableProviderDoesNotHideALoginToAnother(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if want := (AddResult{HarnessID: "many", Harness: "Harness many", LoggedIn: true, LoginChecked: true}); result != want {
+	if want := (AddResult{HarnessID: "many", Harness: "Harness many", Login: ng.CredentialStored}); result != want {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
 }
@@ -201,7 +201,7 @@ func TestAdd_ALoginThatDoesNotFinishKeepsTheHarnessAdded(t *testing.T) {
 			if err == nil || errors.Is(err, context.Canceled) != tt.wantCanceled {
 				t.Fatalf("err = %v, want an error that is cancelled: %t", err, tt.wantCanceled)
 			}
-			if want := (AddResult{HarnessID: "two", Harness: "Harness two", LoginChecked: true, Added: true, Offered: true}); result != want {
+			if want := (AddResult{HarnessID: "two", Harness: "Harness two", Added: true, Offered: true, Login: ng.CredentialMissing}); result != want {
 				t.Errorf("result = %+v, want %+v", result, want)
 			}
 			if !slices.Contains(config.Harnesses, "two") || len(keychain.Stored) != 0 {

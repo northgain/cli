@@ -40,11 +40,9 @@ type AddResult struct {
 	Offered bool
 	// Provider is the one logged in to by this run, and is empty when none was.
 	Provider string
-	// LoggedIn means a well-formed login to at least one of the harness's providers is stored, as setup's check judges it.
-	// It holds only when LoginChecked.
-	LoggedIn bool
-	// LoginChecked is false when the run stopped before the Keychain answered, so LoggedIn says nothing.
-	LoginChecked bool
+	// Login is CredentialStored when a well-formed login to at least one of the harness's providers is stored, as setup's check judges it,
+	// CredentialMissing when none is, and CredentialUnknown when the run stopped before the Keychain answered.
+	Login ng.CredentialState
 }
 
 // Run checks the name, adds the harness unless the config file adds it already, and offers the login only to a harness it just added.
@@ -62,7 +60,7 @@ func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 	if err != nil {
 		return AddResult{}, err
 	}
-	result := AddResult{HarnessID: harness.ID(), Harness: harness.Name()}
+	result := AddResult{HarnessID: harness.ID(), Harness: harness.Name(), Login: ng.CredentialUnknown}
 	if !slices.Contains(ids, harness.ID()) {
 		if err := a.Config.AddHarness(ctx, harness.ID()); err != nil {
 			return AddResult{}, fmt.Errorf("add harness: %w", err)
@@ -73,11 +71,13 @@ func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 	if err != nil {
 		return result, err
 	}
-	result.LoggedIn = ng.LoggedIn(found)
 	if unknown := ng.Unchecked(found); unknown != nil {
 		return result, fmt.Errorf("look for a login: %s", unknown.Problem)
 	}
-	result.LoginChecked = true
+	result.Login = ng.CredentialMissing
+	if ng.LoggedIn(found) {
+		result.Login = ng.CredentialStored
+	}
 	if !result.Added || in.Ask == nil {
 		return result, nil
 	}
@@ -97,6 +97,6 @@ func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 	if err := login(ctx, a.Keychain, in.Ask, harness, providers[i]); err != nil {
 		return result, err
 	}
-	result.Provider, result.LoggedIn = providers[i], true
+	result.Provider, result.Login = providers[i], ng.CredentialStored
 	return result, nil
 }

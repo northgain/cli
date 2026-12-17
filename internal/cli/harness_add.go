@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/setup"
 )
 
@@ -48,7 +49,7 @@ func writeAddText(out io.Writer, result setup.AddResult) error {
 	switch {
 	case result.Provider != "":
 		text.WriteString(savedLogin(result.Harness, result.Provider))
-	case result.LoginChecked && !result.LoggedIn:
+	case result.Login == ng.CredentialMissing:
 		fmt.Fprintf(&text, "Not logged in yet: run ng harness login %s\n", result.HarnessID)
 	}
 	if text.Len() == 0 {
@@ -78,8 +79,9 @@ type addJSON struct {
 
 func writeAddJSON(out io.Writer, result setup.AddResult) error {
 	view := addJSON{Harness: result.HarnessID, Added: result.Added}
-	if result.LoginChecked {
-		view.LoggedIn = &result.LoggedIn
+	if result.Login != ng.CredentialUnknown {
+		loggedIn := result.Login == ng.CredentialStored
+		view.LoggedIn = &loggedIn
 	}
 	return writeJSON(out, view)
 }

@@ -222,8 +222,7 @@ func findHarness(ctx context.Context, keychain Keychain, harness ng.Harness) (ng
 	return look.harness(ctx, harness)
 }
 
-// loginLookup asks the Keychain for logins until it once gives no answer, then marks the rest unknown without asking.
-// A Keychain waiting on a dialog then costs one timeout, not one for each login.
+// loginLookup stops asking a Keychain that once gives no answer, so one waiting on a dialog costs one timeout, not one per login.
 // Each look starts a new one, so a dialog answered in the meantime is asked again.
 type loginLookup struct {
 	keychain Keychain

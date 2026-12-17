@@ -27,7 +27,7 @@ type App struct {
 	Stdout  io.Writer
 	Stderr  io.Writer
 	Version string
-	// Color says Stdout is a terminal that wants colour.
+	// Color says Stdout is a terminal that wants color.
 	Color bool
 	// Terminal is where ng may ask a question, and is nil unless both standard input and Stdout are a terminal.
 	Terminal *os.File
