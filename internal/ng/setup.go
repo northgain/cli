@@ -194,8 +194,8 @@ const (
 	LogoutHarness HarnessAction = "logout"
 )
 
-// HarnessActions is what setup offers on found as it stands. A harness not added can only be added, one ng does not support offers
-// nothing, and Log out needs a login that may be stored.
+// HarnessActions is what setup offers on found as it stands: Add for a harness not added, nothing for one ng does not support.
+// An added harness offers Log in when it has a provider, and Log out when a login may be stored.
 func HarnessActions(found HarnessFound, added bool) []HarnessAction {
 	switch {
 	case !found.Supported():

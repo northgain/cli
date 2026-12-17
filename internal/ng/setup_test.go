@@ -270,7 +270,7 @@ func TestOpenChecks_LeavesOutWarnings(t *testing.T) {
 	}
 }
 
-func TestHarnessActions(t *testing.T) {
+func TestHarnessActions_OffersWhatTheHarnessAllows(t *testing.T) {
 	stored := LoginFound{Provider: "acme", Credential: CredentialStored}
 	missing := LoginFound{Provider: "zeta"}
 	tests := []struct {
@@ -281,7 +281,7 @@ func TestHarnessActions(t *testing.T) {
 	}{
 		{name: "a harness not added can only be added", found: HarnessFound{ID: "fake", Name: "Fake"}, want: []HarnessAction{AddHarness}},
 		{name: "a harness ng does not support offers nothing", found: HarnessFound{ID: "nope"}, added: true},
-		{name: "an added harness with no login offers only Log in", found: HarnessFound{ID: "fake", Name: "Fake", Logins: []LoginFound{missing}}, added: true, want: []HarnessAction{LoginHarness}},
+		{name: "an added harness with no stored login offers only Log in", found: HarnessFound{ID: "fake", Name: "Fake", Logins: []LoginFound{missing}}, added: true, want: []HarnessAction{LoginHarness}},
 		{name: "an added harness with a login offers Log in and Log out", found: HarnessFound{ID: "fake", Name: "Fake", Logins: []LoginFound{stored, missing}}, added: true, want: []HarnessAction{LoginHarness, LogoutHarness}},
 		{name: "an added harness with no provider offers nothing", found: HarnessFound{ID: "fake", Name: "Fake"}, added: true},
 	}
