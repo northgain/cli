@@ -1,3 +1,5 @@
 #!/bin/sh
 # This repo has no branch protection, so the checks run here before anything leaves the machine.
+# Git points GIT_DIR at this repo while a hook runs, and a test that starts git would act on it.
+unset $(git rev-parse --local-env-vars)
 exec mise run check

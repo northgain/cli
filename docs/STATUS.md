@@ -30,7 +30,7 @@ Updated 2026-12-17. First code is on `main`: the linter and CI, Cobra, and the b
 - Decided 2026-12-15: the second brain is Markdown cards in a shared git repo, `northgain/brain`, with a local search index, all managed by `ng brain`. `docs/adr/0002-brain-is-cards-in-git.md`. Grilled 2026-12-15: no decision cards, no inbox, a 0 to 10 score that sets how fast a card fades. Epic #14, `v2`, built early beside v1 because Nick asked. Features #15 to #19, slices #20 to #36.
 - **Brain work is paused, on Nick's call, 2026-12-15.** Do not dispatch a brain slice until he says to resume.
   Merged: #20 card read and check, #21 score and fade rules, #22 index package, #24 `ng brain sync`. The private repo `northgain/brain` exists with a README and an empty `cards/` folder.
-  Not started: #23 and #25 to #36. When work resumes, #23 and #25 are the unblocked ones, and the `GIT_DIR` item under "Open issues" comes before #25.
+  Not started: #23 and #25 to #36. When work resumes, #23 and #25 are the unblocked ones.
 
 ## Next
 
@@ -70,17 +70,7 @@ Updated 2026-12-17. First code is on `main`: the linter and CI, Cobra, and the b
 
 Known problems with no ticket yet. Each one says when it has to be dealt with.
 
-- **`ng` obeys an inherited `GIT_DIR`.**
-  Git sets `GIT_DIR` while a hook runs, and it overrides the `-C <dir>` that `internal/git` passes.
-  So `ng brain sync` run from a git hook, or from a shell that exports `GIT_DIR`, acts on that other repo instead of the brain clone.
-  The likely result is a wrong "not a clone" error; the worst is a fetch and fast-forward in the wrong repo.
-  The fix is for `command.Runner` to let a caller clear or set a child's environment, and for `internal/git` to clear the variables `git rev-parse --local-env-vars` lists.
-  The same change lets `internal/git` set `GIT_TERMINAL_PROMPT=0`, so git never stops to ask for a password.
-  Found 2026-12-15 while building #24. Left as is on Nick's call. It must be fixed before #25, which runs git in the background on every command.
-- **The pre-push hook hands git's environment to the checks.**
-  `.githooks/pre-push` runs `scripts/check.sh` with `GIT_DIR` set, so a test that runs real `git` without clearing it acts on this repo.
-  On 2026-12-15 that pushed #24's unreviewed commits and a junk commit to `main`; `main` was put back the same hour.
-  The tests in `internal/git` now clear the variables themselves. The hook should clear them too, so the next such test cannot do it again.
+None.
 
 ## How to work here
 
