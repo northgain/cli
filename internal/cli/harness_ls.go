@@ -73,7 +73,6 @@ func unsupportedID(harness ng.HarnessFound) string {
 	return harness.ID
 }
 
-// loginState is the LOGGED IN column of ng harness ls; the setup menu words the first two states in full.
 func loginState(credential ng.CredentialState) string {
 	switch credential {
 	case ng.CredentialStored:

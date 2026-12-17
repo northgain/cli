@@ -9,8 +9,7 @@ import (
 	"github.com/northgain/cli/internal/setup"
 )
 
-// setupMenu is what ng setup offers on a terminal once its checklist is done, so it has something to offer when every check is ok.
-// Each choice runs the use case of the matching ng harness command.
+// setupMenu runs the use case of the matching ng harness command for each choice, so the menu and the commands cannot drift.
 type setupMenu struct {
 	ask       *terminalAsker
 	harnesses harnessCases

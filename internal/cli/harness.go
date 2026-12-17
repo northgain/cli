@@ -8,7 +8,6 @@ import (
 	"github.com/northgain/cli/internal/setup"
 )
 
-// harnessCases are the use cases behind ng harness, which ng setup's menu runs too.
 type harnessCases struct {
 	Add    setup.Add
 	List   setup.List

@@ -114,7 +114,7 @@ Exit codes:
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Ready: every check is ok. |
+| 0 | Ready: no check is open. Harness warnings may remain. |
 | 1 | `ng setup` ran on a terminal and checks are still open, or an error. |
 | 2 | Checks are open and this run could not ask about them: `--check`, `--json`, or no terminal. |
 | 130 | Cancelled with Ctrl-C. |

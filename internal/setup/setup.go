@@ -22,10 +22,15 @@ type Prober interface {
 // Config is ng's settings file.
 type Config interface {
 	ConfigReader
-	// WriteDefault reports false when a file was already there, which it leaves alone.
-	WriteDefault(ctx context.Context) (written bool, err error)
 	// AddHarness adds a harness to the file, and changes no other line.
 	AddHarness(ctx context.Context, id string) error
+}
+
+// DefaultConfig is ng's settings file as setup sees it: read, or written as ng ships it when missing.
+type DefaultConfig interface {
+	ConfigReader
+	// WriteDefault reports false when a file was already there, which it leaves alone.
+	WriteDefault(ctx context.Context) (written bool, err error)
 }
 
 // ConfigReader reads ng's settings file.
@@ -50,8 +55,8 @@ type Setup struct {
 	Docker    Prober
 	Tmux      Prober
 	GitHub    Prober
-	Config    Config
-	Keychain  Keychain
+	Config    DefaultConfig
+	Keychain  KeychainReader
 	Harnesses []ng.Harness
 }
 
@@ -70,9 +75,8 @@ type Result struct {
 	Config ng.ConfigFile
 }
 
-// Run snapshots this Mac, plans, and unless in.Check is set, writes a missing config file, the one change setup makes by itself.
-// Harnesses are optional, so setup only reports them. A failure it can describe becomes a check, so one run reports everything.
-// The error is for a run that was cancelled.
+// Run writes a missing config file unless in.Check is set, and only reports the rest, harnesses included, since they are optional.
+// A failure it can describe becomes a check, so one run reports everything; the error is for a run that was cancelled.
 func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 	found, err := s.snapshot(ctx)
 	if err != nil {

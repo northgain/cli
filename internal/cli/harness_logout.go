@@ -67,6 +67,8 @@ func newHarnessLogoutCommand(logout setup.Logout, color bool, terminal *os.File)
 	return cmd
 }
 
+const nothingRemoved = "Nothing removed.\n"
+
 func writeLogoutText(out io.Writer, result setup.LogoutResult, asked bool) error {
 	var text strings.Builder
 	if asked {
@@ -79,8 +81,6 @@ func writeLogoutText(out io.Writer, result setup.LogoutResult, asked bool) error
 	_, err := io.WriteString(out, text.String())
 	return err //nolint:wrapcheck // the caller says what was being printed
 }
-
-const nothingRemoved = "Nothing removed.\n"
 
 func logoutLines(result setup.LogoutResult) string {
 	var text strings.Builder

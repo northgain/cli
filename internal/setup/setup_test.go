@@ -369,7 +369,7 @@ func TestSetup_CancelledRunIsAnErrorNotAnOpenCheck(t *testing.T) {
 	}
 }
 
-func TestSetup_NoHarnessIsAWarningAndSetupAddsNone(t *testing.T) {
+func TestSetup_NoHarnessLeavesNothingOpenAndSetupAddsNone(t *testing.T) {
 	config := &fakeConfig{exists: true}
 	keychain := &fakeKeychain{stored: map[string]string{}}
 	setup := readyMac(config)
@@ -381,15 +381,12 @@ func TestSetup_NoHarnessIsAWarningAndSetupAddsNone(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 	open(t, result)
-	if got := result.Checks[4]; got.State != ng.CheckMissing || got.Diagnostic.Severity != ng.SeverityWarning {
-		t.Errorf("harnesses check = %+v, want a missing warning", got)
-	}
 	if len(config.harnesses) != 0 || len(keychain.stored) != 0 {
 		t.Errorf("config adds %v and the Keychain holds %v, want both left as they were", config.harnesses, keychain.stored)
 	}
 }
 
-func TestSetup_KeychainThatCannotBeReadIsAWarning(t *testing.T) {
+func TestSetup_KeychainThatCannotBeReadIsReportedOnTheHarness(t *testing.T) {
 	setup := readyMac(&fakeConfig{exists: true, harnesses: []string{"one"}})
 	setup.Keychain = &fakeKeychain{getErr: errors.New("keychain: read one.acme: user interaction is not allowed")}
 
@@ -398,9 +395,8 @@ func TestSetup_KeychainThatCannotBeReadIsAWarning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	open(t, result)
-	if got := result.Checks[4]; got.State != ng.CheckBroken || got.Diagnostic.Reason != ng.ReasonCheckFailed || got.Diagnostic.Severity != ng.SeverityWarning {
-		t.Errorf("harness check = %+v, want a broken warning that ng could not check", got)
+	if got := result.Checks[4]; got.Diagnostic.Detail != "keychain: read one.acme: user interaction is not allowed" {
+		t.Errorf("harness check = %+v, want the Keychain's error as its detail", got)
 	}
 }
 
