@@ -69,6 +69,8 @@ When removing a duplicate would break one of these, say so in one line and do no
   Name the block, and say what parameter or field would have let the new code use it.
 - A sibling: a second function, type or interface that does an existing one's job for another command, page or harness, differing only in a word, a value or which caller it serves.
   A wrapper type that exists only to change a message is a sibling.
+- Two interfaces in one package whose method sets overlap, such as `Keychain` and `KeychainReader`, or one method declared in several interfaces of one package.
+  The rule that the using package declares its interface allows one interface per package, not a family of near-copies.
 - Two pieces of code that answer the same question, such as "is this harness logged in?", even when they answer it differently.
   The difference is not an excuse: it is the drift the duplicate already caused, and it is part of the finding.
 - Two patterns for the same job, where `ARCHITECTURE.md` gives one.
