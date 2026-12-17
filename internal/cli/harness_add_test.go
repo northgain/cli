@@ -61,20 +61,9 @@ func TestRun_HarnessAdd(t *testing.T) {
 	}
 }
 
-// startHarnessAdd runs ng harness add fake on a terminal, for a harness with the one provider acme, no login and nothing added.
-func startHarnessAdd(t *testing.T) (prompt, *setuptest.Config, *setuptest.Keychain, <-chan int) {
-	t.Helper()
-	keyboard, terminal := openTerminal(t)
-	config := &setuptest.Config{Exists: true}
-	keychain := &setuptest.Keychain{Stored: map[string]string{}}
-	app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Setup: setup.Setup{Config: config, Keychain: keychain, Harnesses: []ng.Harness{fakeHarness{}}}}
-	code := make(chan int, 1)
-	go func() { code <- app.Run(t.Context(), []string{"harness", "add", "fake"}) }()
-	return prompt{keyboard: keyboard, terminal: terminal}, config, keychain, code
-}
-
 func TestRun_HarnessAddOnATerminalOffersTheLoginThenSavesIt(t *testing.T) {
-	p, config, keychain, code := startHarnessAdd(t)
+	config, keychain := &setuptest.Config{Exists: true}, &setuptest.Keychain{}
+	p, code := startNg(t, setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{fakeHarness{}}}, "harness", "add", "fake")
 
 	screen := p.readUntil(t, "  > ")
 	p.typeKeys(t, "1\r")
@@ -105,7 +94,8 @@ func TestRun_HarnessAddSkippingOrCancellingTheLoginKeepsTheHarnessAdded(t *testi
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p, config, keychain, code := startHarnessAdd(t)
+			config, keychain := &setuptest.Config{Exists: true}, &setuptest.Keychain{}
+			p, code := startNg(t, setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{fakeHarness{}}}, "harness", "add", "fake")
 			p.readUntil(t, "  > ")
 
 			p.typeKeys(t, tt.keys)

@@ -124,21 +124,31 @@ func startSetup(t *testing.T, harness fakeHarness) (prompt, *setuptest.Config, *
 	return p, config, keychain, code
 }
 
-// startSetupWith runs ng setup on a terminal, with every program working and the harness use cases its menu runs.
+// startSetupWith runs ng setup on a terminal, with every program working.
 func startSetupWith(t *testing.T, config *setuptest.Config, keychain *setuptest.Keychain, harnesses ...ng.Harness) (prompt, <-chan int) {
+	t.Helper()
+	return startNg(t, setup.Machine{Config: config, Keychain: keychain, Harnesses: harnesses}, "setup")
+}
+
+// startNg runs ng with args on a terminal, against m and with every program working, and sends its exit code when it ends.
+func startNg(t *testing.T, m setup.Machine, args ...string) (prompt, <-chan int) {
 	t.Helper()
 	keyboard, terminal := openTerminal(t)
 	working := fakeProber{found: ng.Probe{State: ng.ProbeWorking, Saw: "1.2.3"}}
 	app := App{
 		Stdout: terminal, Stderr: terminal, Terminal: terminal,
-		Setup: setup.Setup{
-			Docker: working, Tmux: working, GitHub: working, Config: config,
-			Keychain: keychain, Harnesses: harnesses,
-		},
+		Setup: setup.Setup{Machine: m, Docker: working, Tmux: working, GitHub: working},
 	}
 	code := make(chan int, 1)
-	go func() { code <- app.Run(t.Context(), []string{"setup"}) }()
+	go func() { code <- app.Run(t.Context(), args) }()
 	return prompt{keyboard: keyboard, terminal: terminal}, code
+}
+
+// twoLogins is the fake harness added, with providers acme and zeta both logged in with tok-old.
+func twoLogins() (setup.Machine, *setuptest.Keychain, *setuptest.Config) {
+	keychain := &setuptest.Keychain{Stored: map[string]string{"fake.acme": "tok-old", "fake.zeta": "tok-old"}}
+	config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}
+	return setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{fakeHarness{providers: []string{"acme", "zeta"}}}}, keychain, config
 }
 
 func TestRun_SetupOnATerminalWithNoHarnessAsksOnlyWhatNext(t *testing.T) {

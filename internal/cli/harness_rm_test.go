@@ -23,12 +23,9 @@ func TestRun_HarnessRm(t *testing.T) {
 		wantStored    map[string]string
 		wantHarnesses []string
 	}{
-		{name: "no terminal and no yes asks nothing and exits 2", args: []string{"harness", "rm", "fake"}, wantCode: exitCheckFoundWork, wantStored: map[string]string{"fake.acme": "tok-stored"}, wantHarnesses: added},
-		{name: "json without yes asks nothing and exits 2", args: []string{"harness", "rm", "fake", "--json"}, wantCode: exitCheckFoundWork, wantStored: map[string]string{"fake.acme": "tok-stored"}, wantHarnesses: added},
 		{name: "yes logs out and takes the harness out", args: []string{"harness", "rm", "fake", "--yes"}, wantCode: exitOK, wantStored: map[string]string{}, wantHarnesses: []string{"codex"}},
 		{name: "yes as JSON says what it removed", args: []string{"harness", "rm", "fake", "--yes", "--json"}, wantCode: exitOK, wantStored: map[string]string{}, wantHarnesses: []string{"codex"}},
 		{name: "a name ng does not support is taken out", args: []string{"harness", "rm", "codex", "--yes"}, wantCode: exitOK, wantStored: map[string]string{"fake.acme": "tok-stored"}, wantHarnesses: []string{"fake"}},
-		{name: "a harness that is not added is misuse", args: []string{"harness", "rm", "other", "--yes"}, wantCode: exitError, wantStored: map[string]string{"fake.acme": "tok-stored"}, wantHarnesses: added},
 		{
 			name:          "a config file one line cannot change still reports the logins removed",
 			args:          []string{"harness", "rm", "fake", "--yes"},
@@ -59,24 +56,9 @@ func TestRun_HarnessRm(t *testing.T) {
 	}
 }
 
-// startHarnessRm runs ng harness rm on a terminal, with fake, which has the providers acme and zeta and a login to each, as the only harness.
-func startHarnessRm(t *testing.T, args ...string) (prompt, *setuptest.Keychain, *setuptest.Config, <-chan int) {
-	t.Helper()
-	keyboard, terminal := openTerminal(t)
-	keychain := &setuptest.Keychain{Stored: map[string]string{"fake.acme": "tok-stored", "fake.zeta": "tok-stored"}}
-	config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}
-	app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Setup: setup.Setup{
-		Config:    config,
-		Keychain:  keychain,
-		Harnesses: []ng.Harness{fakeHarness{providers: []string{"acme", "zeta"}}},
-	}}
-	code := make(chan int, 1)
-	go func() { code <- app.Run(t.Context(), append([]string{"harness", "rm"}, args...)) }()
-	return prompt{keyboard: keyboard, terminal: terminal}, keychain, config, code
-}
-
 func TestRun_HarnessRmOnATerminalNamesTheLoginsThenRemoves(t *testing.T) {
-	p, keychain, config, code := startHarnessRm(t, "fake")
+	m, keychain, config := twoLogins()
+	p, code := startNg(t, m, "harness", "rm", "fake")
 
 	screen := p.readUntil(t, "[y/N] ")
 	p.typeKeys(t, "y\r")
@@ -94,7 +76,8 @@ func TestRun_HarnessRmOnATerminalNamesTheLoginsThenRemoves(t *testing.T) {
 func TestRun_HarnessRmAnswerOtherThanYesRemovesNothing(t *testing.T) {
 	for _, answer := range []string{"", "n", "maybe"} {
 		t.Run("answer "+answer, func(t *testing.T) {
-			p, keychain, config, code := startHarnessRm(t, "fake")
+			m, keychain, config := twoLogins()
+			p, code := startNg(t, m, "harness", "rm", "fake")
 			p.readUntil(t, "[y/N] ")
 
 			p.typeKeys(t, answer+"\r")

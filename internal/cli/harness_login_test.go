@@ -46,23 +46,9 @@ func TestRun_HarnessLogin(t *testing.T) {
 	}
 }
 
-// startHarnessLogin runs ng harness login on a terminal, for a harness with the providers acme and zeta and an old login to each.
-func startHarnessLogin(t *testing.T, args ...string) (prompt, *setuptest.Keychain, <-chan int) {
-	t.Helper()
-	keyboard, terminal := openTerminal(t)
-	keychain := &setuptest.Keychain{Stored: map[string]string{"fake.acme": "tok-old", "fake.zeta": "tok-old"}}
-	app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Setup: setup.Setup{
-		Config:    &setuptest.Config{Exists: true, Harnesses: []string{"fake"}},
-		Keychain:  keychain,
-		Harnesses: []ng.Harness{fakeHarness{providers: []string{"acme", "zeta"}}},
-	}}
-	code := make(chan int, 1)
-	go func() { code <- app.Run(t.Context(), append([]string{"harness", "login"}, args...)) }()
-	return prompt{keyboard: keyboard, terminal: terminal}, keychain, code
-}
-
 func TestRun_HarnessLoginOnATerminalAsksForTheProviderThenReplacesItsLogin(t *testing.T) {
-	p, keychain, code := startHarnessLogin(t, "fake")
+	m, keychain, _ := twoLogins()
+	p, code := startNg(t, m, "harness", "login", "fake")
 
 	screen := p.readUntil(t, "  > ")
 	p.typeKeys(t, "2\r")
@@ -83,7 +69,8 @@ func TestRun_HarnessLoginOnATerminalAsksForTheProviderThenReplacesItsLogin(t *te
 }
 
 func TestRun_HarnessLoginTokenOfTheWrongShapeSaysWhyAndAsksAgain(t *testing.T) {
-	p, keychain, code := startHarnessLogin(t, "fake", "acme")
+	m, keychain, _ := twoLogins()
+	p, code := startNg(t, m, "harness", "login", "fake", "acme")
 
 	screen := p.readUntil(t, tokenPrompt)
 	p.typeKeys(t, "junk\r")
@@ -101,7 +88,8 @@ func TestRun_HarnessLoginTokenOfTheWrongShapeSaysWhyAndAsksAgain(t *testing.T) {
 }
 
 func TestRun_HarnessLoginPasteOfSeveralLinesSaysWhyAndAsksAgain(t *testing.T) {
-	p, keychain, code := startHarnessLogin(t, "fake", "acme")
+	m, keychain, _ := twoLogins()
+	p, code := startNg(t, m, "harness", "login", "fake", "acme")
 
 	screen := p.readUntil(t, tokenPrompt)
 	p.typeKeys(t, "\x1b[200~tok-\rgood\r\x1b[201~")
@@ -121,7 +109,8 @@ func TestRun_HarnessLoginPasteOfSeveralLinesSaysWhyAndAsksAgain(t *testing.T) {
 }
 
 func TestRun_HarnessLoginCtrlCAtTheTokenKeepsTheOldLogin(t *testing.T) {
-	p, _, code := startHarnessLogin(t, "fake", "acme")
+	m, _, _ := twoLogins()
+	p, code := startNg(t, m, "harness", "login", "fake", "acme")
 	p.readUntil(t, tokenPrompt)
 
 	p.typeKeys(t, "\x03")

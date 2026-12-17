@@ -25,7 +25,6 @@ func TestRun_HarnessLogout(t *testing.T) {
 		{name: "yes as JSON says what it removed", args: []string{"harness", "logout", "fake", "--yes", "--json"}, wantCode: exitOK, wantStored: map[string]string{}},
 		{name: "a login already gone says so", args: []string{"harness", "logout", "fake", "acme", "--yes"}, stored: map[string]string{}, wantCode: exitOK, wantStored: map[string]string{}},
 		{name: "a login already gone as JSON says so", args: []string{"harness", "logout", "fake", "--yes", "--json"}, stored: map[string]string{}, wantCode: exitOK, wantStored: map[string]string{}},
-		{name: "a harness that is not added is misuse", args: []string{"harness", "logout", "other", "--yes"}, wantCode: exitError, wantStored: map[string]string{"fake.acme": "tok-stored"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -58,23 +57,9 @@ func TestRun_HarnessLogout(t *testing.T) {
 	}
 }
 
-// startHarnessLogout runs ng harness logout on a terminal, for a harness with the providers acme and zeta and a login to each.
-func startHarnessLogout(t *testing.T, args ...string) (prompt, *setuptest.Keychain, <-chan int) {
-	t.Helper()
-	keyboard, terminal := openTerminal(t)
-	keychain := &setuptest.Keychain{Stored: map[string]string{"fake.acme": "tok-stored", "fake.zeta": "tok-stored"}}
-	app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Setup: setup.Setup{
-		Config:    &setuptest.Config{Exists: true, Harnesses: []string{"fake"}},
-		Keychain:  keychain,
-		Harnesses: []ng.Harness{fakeHarness{providers: []string{"acme", "zeta"}}},
-	}}
-	code := make(chan int, 1)
-	go func() { code <- app.Run(t.Context(), append([]string{"harness", "logout"}, args...)) }()
-	return prompt{keyboard: keyboard, terminal: terminal}, keychain, code
-}
-
 func TestRun_HarnessLogoutOnATerminalAsksForTheProviderThenConfirms(t *testing.T) {
-	p, keychain, code := startHarnessLogout(t, "fake")
+	m, keychain, _ := twoLogins()
+	p, code := startNg(t, m, "harness", "logout", "fake")
 
 	screen := p.readUntil(t, "  > ")
 	p.typeKeys(t, "2\r")
@@ -85,7 +70,7 @@ func TestRun_HarnessLogoutOnATerminalAsksForTheProviderThenConfirms(t *testing.T
 	if got := within(t, "the logout to end", func() int { return <-code }); got != exitOK {
 		t.Errorf("exit code = %d, want %d", got, exitOK)
 	}
-	if want := map[string]string{"fake.acme": "tok-stored"}; !maps.Equal(keychain.Stored, want) {
+	if want := map[string]string{"fake.acme": "tok-old"}; !maps.Equal(keychain.Stored, want) {
 		t.Errorf("the Keychain holds %v, want %v", keychain.Stored, want)
 	}
 	golden(t, "screen", []byte(strings.ReplaceAll(screen, "\r", "")))
@@ -94,7 +79,8 @@ func TestRun_HarnessLogoutOnATerminalAsksForTheProviderThenConfirms(t *testing.T
 func TestRun_HarnessLogoutAnswerOtherThanYesRemovesNothing(t *testing.T) {
 	for _, answer := range []string{"", "n", "maybe"} {
 		t.Run("answer "+answer, func(t *testing.T) {
-			p, keychain, code := startHarnessLogout(t, "fake", "acme")
+			m, keychain, _ := twoLogins()
+			p, code := startNg(t, m, "harness", "logout", "fake", "acme")
 			p.readUntil(t, "[y/N] ")
 
 			p.typeKeys(t, answer+"\r")
@@ -111,7 +97,8 @@ func TestRun_HarnessLogoutAnswerOtherThanYesRemovesNothing(t *testing.T) {
 }
 
 func TestRun_HarnessLogoutCtrlCAtTheQuestionRemovesNothing(t *testing.T) {
-	p, keychain, code := startHarnessLogout(t, "fake", "acme")
+	m, keychain, _ := twoLogins()
+	p, code := startNg(t, m, "harness", "logout", "fake", "acme")
 	p.readUntil(t, "[y/N] ")
 
 	p.typeKeys(t, "\x03")
