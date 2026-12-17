@@ -2,7 +2,6 @@ package ng
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 )
 
@@ -63,12 +62,6 @@ type HarnessFound struct {
 	Name string
 	// Logins holds one entry for each provider the harness has.
 	Logins []LoginFound
-	// Failed says why this run's login did not end with a stored credential.
-	Failed string
-	// NotAdded says why this run could not add the harness to the config file, after its login was stored.
-	NotAdded string
-	// NotChecked says why this run did not add a harness it picked: it could not check the harness's login.
-	NotChecked string
 }
 
 // Supported reports whether ng has a harness by this ID.
@@ -119,15 +112,8 @@ type Check struct {
 // SetupAction is one change setup makes to this Mac.
 type SetupAction string
 
-// The changes setup can make, in the order it makes them.
-const (
-	// WriteDefaultConfig writes the settings file ng ships.
-	WriteDefaultConfig SetupAction = "write-default-config"
-	// AddHarness asks the user which harness to use, and adds it to the config file.
-	AddHarness SetupAction = "add-harness"
-	// Login runs a harness's login and stores the credential in the Keychain.
-	Login SetupAction = "login"
-)
+// WriteDefaultConfig writes the settings file ng ships, the one change setup makes by itself.
+const WriteDefaultConfig SetupAction = "write-default-config"
 
 // SetupPlan is the checklist, and what setup can do about it by itself.
 type SetupPlan struct {
@@ -172,20 +158,7 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 	if !found.Config.Exists && found.Config.Problem == "" {
 		plan.Actions = append(plan.Actions, WriteDefaultConfig)
 	}
-	switch {
-	case found.Config.Problem != "":
-	case len(found.Config.Harnesses) == 0:
-		plan.Actions = append(plan.Actions, AddHarness, Login)
-	case slices.ContainsFunc(found.Harnesses, NeedsLogin):
-		plan.Actions = append(plan.Actions, Login)
-	}
 	return plan
-}
-
-// NeedsLogin reports whether setup logs in to found: no provider has a good login, and none could not be read.
-// A login ng could not read may be stored, so a locked Keychain never starts a login.
-func NeedsLogin(found HarnessFound) bool {
-	return found.Supported() && !LoggedIn(found) && Unchecked(found) == nil
 }
 
 // LoggedIn reports whether found has a well-formed login stored to at least one provider, which is all a harness needs to be ready.
@@ -211,29 +184,66 @@ func firstLogin(found HarnessFound, state CredentialState) *LoginFound {
 	return nil
 }
 
-// LoginProvider is the provider setup logs in to for found: a malformed one, else the only one.
-// It reports false when the harness has several providers and the user must pick.
-func LoginProvider(found HarnessFound) (string, bool) {
-	for _, login := range found.Logins {
-		if login.Credential == CredentialMalformed {
-			return login.Provider, true
-		}
+// HarnessAction is something the user can do to one harness from setup.
+type HarnessAction string
+
+// The actions setup can offer on a harness, in the order it offers them.
+const (
+	AddHarness    HarnessAction = "add"
+	LoginHarness  HarnessAction = "login"
+	LogoutHarness HarnessAction = "logout"
+)
+
+// HarnessActions is what setup offers on found as it stands: Add for a harness not added, nothing for one ng does not support.
+// An added harness offers Log in when it has a provider, and Log out when a login may be stored.
+func HarnessActions(found HarnessFound, added bool) []HarnessAction {
+	switch {
+	case !found.Supported():
+		return nil
+	case !added:
+		return []HarnessAction{AddHarness}
 	}
-	if len(found.Logins) == 1 {
-		return found.Logins[0].Provider, true
+	var actions []HarnessAction
+	if len(found.Logins) > 0 {
+		actions = append(actions, LoginHarness)
 	}
-	return "", false
+	if len(LogoutProviders(found)) > 0 {
+		actions = append(actions, LogoutHarness)
+	}
+	return actions
 }
 
-// OpenChecks returns the checks that still need doing.
+// LogoutProviders are those whose login may be stored. A malformed or unreadable login counts, so it can still be removed.
+func LogoutProviders(found HarnessFound) []string {
+	var stored []string
+	for _, login := range found.Logins {
+		if login.Credential != CredentialMissing {
+			stored = append(stored, login.Provider)
+		}
+	}
+	return stored
+}
+
+// OpenChecks returns the checks that still need doing. A check that is only a warning is about something optional, and is not open.
 func OpenChecks(checks []Check) []Check {
 	var open []Check
 	for _, check := range checks {
-		if check.State != CheckOK {
+		if check.State != CheckOK && check.Diagnostic.Severity != SeverityWarning {
 			open = append(open, check)
 		}
 	}
 	return open
+}
+
+// NotOK returns every check that is not ok: the open ones and the warnings.
+func NotOK(checks []Check) []Check {
+	var notOK []Check
+	for _, check := range checks {
+		if check.State != CheckOK {
+			notOK = append(notOK, check)
+		}
+	}
+	return notOK
 }
 
 type program struct {
@@ -301,6 +311,7 @@ func checkConfig(found ConfigFile, wrote bool) Check {
 	}
 }
 
+// Harnesses are optional, so a missing harness or login is a warning; a config file that names one ng cannot use is an error.
 func checkHarnesses(found SetupSnapshot) []Check {
 	switch {
 	case found.Config.Problem != "":
@@ -312,11 +323,11 @@ func checkHarnesses(found SetupSnapshot) []Check {
 		}}}
 	case len(found.Harnesses) == 0:
 		return []Check{{Name: harnessesGroup, State: CheckMissing, Diagnostic: Diagnostic{
-			Severity: SeverityError,
+			Severity: SeverityWarning,
 			Reason:   ReasonNotFound,
-			Summary:  "no harness is added",
+			Summary:  "no harness is added, so no agent can start yet",
 			Detail:   found.Config.Path + ": harnesses is empty",
-			Fix:      "ng setup",
+			Fix:      "ng harness add <harness>",
 		}}}
 	}
 	checks := make([]Check, 0, len(found.Harnesses))
@@ -329,7 +340,6 @@ func checkHarnesses(found SetupSnapshot) []Check {
 }
 
 func checkHarness(path string, offered []string, found HarnessFound) Check {
-	diagnostic := Diagnostic{Severity: SeverityError, Reason: ReasonNotAuthenticated, Fix: "ng setup"}
 	if !found.Supported() {
 		// No fix is offered: only the user knows which harness they meant.
 		return Check{Name: found.ID, State: CheckBroken, Diagnostic: Diagnostic{
@@ -345,38 +355,17 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 			check.LoggedIn = append(check.LoggedIn, login.Provider)
 		}
 	}
-	unknown, malformed := Unchecked(found), firstLogin(found, CredentialMalformed)
-	switch {
-	case found.NotChecked != "":
-		check.State = CheckBroken
-		diagnostic = Diagnostic{
-			Severity: SeverityError,
-			Reason:   ReasonCheckFailed,
-			Summary:  found.Name + " was not added, because ng could not check its login",
-			Detail:   found.NotChecked,
-		}
-	// No fix is offered: the detail names the line to add by hand, and running setup again would fail the same way.
-	case found.NotAdded != "":
-		check.State = CheckMissing
-		diagnostic = Diagnostic{
-			Severity: SeverityError,
-			Reason:   ReasonUnusable,
-			Summary:  found.Name + " is logged in but could not be added",
-			Detail:   found.NotAdded,
-		}
-	case found.Failed != "":
-		check.State = CheckMissing
-		if malformed != nil {
-			check.State = CheckBroken
-		}
-		diagnostic.Summary, diagnostic.Detail = found.Name+" login failed", found.Failed
-	case LoggedIn(found):
+	if LoggedIn(found) {
 		check.State = CheckOK
 		return check
+	}
+	diagnostic := Diagnostic{Severity: SeverityWarning, Reason: ReasonNotAuthenticated, Fix: "ng harness login " + found.ID}
+	unknown, malformed := Unchecked(found), firstLogin(found, CredentialMalformed)
+	switch {
 	case unknown != nil:
 		check.State = CheckBroken
 		diagnostic = Diagnostic{
-			Severity: SeverityError,
+			Severity: SeverityWarning,
 			Reason:   ReasonCheckFailed,
 			Summary:  "ng could not check the " + found.Name + " " + unknown.Provider + " login",
 			Detail:   unknown.Problem,

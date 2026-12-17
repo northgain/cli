@@ -67,22 +67,30 @@ func newHarnessLogoutCommand(logout setup.Logout, color bool, terminal *os.File)
 	return cmd
 }
 
+const nothingRemoved = "Nothing removed.\n"
+
 func writeLogoutText(out io.Writer, result setup.LogoutResult, asked bool) error {
 	var text strings.Builder
 	if asked {
 		text.WriteString("\n")
 	}
 	if result.Declined {
-		text.WriteString("Nothing removed.\n")
+		text.WriteString(nothingRemoved)
 	}
+	text.WriteString(logoutLines(result))
+	_, err := io.WriteString(out, text.String())
+	return err //nolint:wrapcheck // the caller says what was being printed
+}
+
+func logoutLines(result setup.LogoutResult) string {
+	var text strings.Builder
 	for _, provider := range result.Removed {
 		fmt.Fprintf(&text, "Removed the %s %s login from the Keychain.\n", result.Harness, provider)
 	}
 	for _, provider := range result.Gone {
 		fmt.Fprintf(&text, "The %s %s login was already gone.\n", result.Harness, provider)
 	}
-	_, err := io.WriteString(out, text.String())
-	return err //nolint:wrapcheck // the caller says what was being printed
+	return text.String()
 }
 
 type logoutJSON struct {

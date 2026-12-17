@@ -51,12 +51,7 @@ func writeLsText(out io.Writer, result setup.ListResult) error {
 	rows.WriteString("HARNESS\tPROVIDER\tLOGGED IN\n")
 	for _, harness := range result.Harnesses {
 		if !harness.Supported() {
-			id := harness.ID
-			// The ID is whatever config.toml holds, and a tab or line end in it would fake a row.
-			if !ng.IsHarnessID(id) {
-				id = strconv.Quote(id)
-			}
-			fmt.Fprintf(&rows, "%s\t-\tunsupported\n", id)
+			fmt.Fprintf(&rows, "%s\t-\tunsupported\n", unsupportedID(harness))
 			continue
 		}
 		for _, login := range harness.Logins {
@@ -68,6 +63,14 @@ func writeLsText(out io.Writer, result setup.ListResult) error {
 		return err //nolint:wrapcheck // the caller says what was being printed
 	}
 	return table.Flush() //nolint:wrapcheck // the caller says what was being printed
+}
+
+// unsupportedID is the ID config.toml holds, quoted unless it is a plain ID, because a tab or line end in it would fake a row.
+func unsupportedID(harness ng.HarnessFound) string {
+	if !ng.IsHarnessID(harness.ID) {
+		return strconv.Quote(harness.ID)
+	}
+	return harness.ID
 }
 
 func loginState(credential ng.CredentialState) string {

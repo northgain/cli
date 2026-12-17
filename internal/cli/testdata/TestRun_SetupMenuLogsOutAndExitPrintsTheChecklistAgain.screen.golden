@@ -1,0 +1,60 @@
+  ✓ Docker
+  ✓ tmux
+  ✓ GitHub
+  ✓ Config
+  Harnesses
+    ✓ Fake Harness   logged in to acme
+
+Ready.
+
+What next?
+  1. Harnesses
+  2. Exit
+  > 1
+
+Harnesses
+  ✓ Fake Harness   acme   logged in
+
+  1. Fake Harness
+  2. Back
+  > 1
+
+Fake Harness
+  1. Log in
+  2. Log out
+  3. Back
+  > 2
+
+Remove the Fake Harness acme login from the Keychain? [y/N] y
+
+✓ Removed the Fake Harness acme login from the Keychain.
+
+Fake Harness
+  1. Log in
+  2. Back
+  > 2
+
+Harnesses
+  ✗ Fake Harness   acme   not logged in
+
+  1. Fake Harness
+  2. Back
+  > 2
+
+What next?
+  1. Harnesses
+  2. Exit
+  > 2
+
+  ✓ Docker
+  ✓ tmux
+  ✓ GitHub
+  ✓ Config
+  Harnesses
+    ✗ Fake Harness   missing
+
+Fake Harness is not logged in
+  the Keychain holds no Fake Harness login
+  Fix: ng harness login fake
+
+Ready.

@@ -4,8 +4,13 @@ package ng
 // Severity says whether a diagnostic stops the work.
 type Severity string
 
-// SeverityError marks a diagnostic that stops the work.
-const SeverityError Severity = "error"
+// The severities a diagnostic can have.
+const (
+	// SeverityError marks a diagnostic that stops the work.
+	SeverityError Severity = "error"
+	// SeverityWarning marks a diagnostic about something optional, which leaves the work possible.
+	SeverityWarning Severity = "warning"
+)
 
 // Reason is why a diagnostic was raised. Code branches on it, never on the text.
 type Reason string

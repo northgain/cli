@@ -2,6 +2,7 @@ package setup
 
 import (
 	"context"
+	"slices"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -16,10 +17,12 @@ type List struct {
 // ListInput is empty: a list always looks at everything.
 type ListInput struct{}
 
-// ListResult is each harness the config file adds, in its order.
+// ListResult is each harness the config file adds, in its order, and each harness ng supports that it does not add.
 type ListResult struct {
 	// Harnesses holds a harness ng does not support with no Name and no Logins.
 	Harnesses []ng.HarnessFound
+	// NotAdded is each harness ng supports that the config file does not add, in ng's order.
+	NotAdded []ng.Harness
 }
 
 // Run reads the config file, then looks up each login of each harness it adds.
@@ -33,5 +36,11 @@ func (l List) Run(ctx context.Context, _ ListInput) (ListResult, error) {
 	if err != nil {
 		return ListResult{}, err
 	}
-	return ListResult{Harnesses: found}, nil
+	result := ListResult{Harnesses: found}
+	for _, harness := range l.Harnesses {
+		if !slices.Contains(config.Harnesses, harness.ID()) {
+			result.NotAdded = append(result.NotAdded, harness)
+		}
+	}
+	return result, nil
 }

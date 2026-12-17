@@ -1,0 +1,11 @@
+  ✓ Docker
+  ✓ tmux
+  ✓ GitHub
+  ✓ Config
+  ✗ Harnesses   missing
+
+no harness is added, so no agent can start yet
+  /home/dev/.config/ng/config.toml: harnesses is empty
+  Fix: ng harness add <harness>
+
+Ready.

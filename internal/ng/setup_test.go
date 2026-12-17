@@ -18,14 +18,14 @@ func TestPlanSetup(t *testing.T) {
 	tests := []struct {
 		name        string
 		change      func(*SetupSnapshot)
-		wantOpen    []Check
+		wantNotOK   []Check
 		wantActions []SetupAction
 	}{
 		{name: "a ready Mac has nothing open and nothing to do", change: func(*SetupSnapshot) {}},
 		{
 			name:   "Docker not installed is missing",
 			change: func(s *SetupSnapshot) { s.Docker = Probe{} },
-			wantOpen: []Check{{Name: "Docker", State: CheckMissing, Diagnostic: Diagnostic{
+			wantNotOK: []Check{{Name: "Docker", State: CheckMissing, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonNotFound,
 				Summary: "docker is not installed", Detail: "docker: not found on PATH", Fix: "brew install --cask docker-desktop",
 			}}},
@@ -35,7 +35,7 @@ func TestPlanSetup(t *testing.T) {
 			change: func(s *SetupSnapshot) {
 				s.Docker = Probe{State: ProbeBroken, Saw: "Cannot connect to the Docker daemon"}
 			},
-			wantOpen: []Check{{Name: "Docker", State: CheckBroken, Diagnostic: Diagnostic{
+			wantNotOK: []Check{{Name: "Docker", State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonNotRunning,
 				Summary: "Docker is not running", Detail: "docker version: Cannot connect to the Docker daemon", Fix: "open -a Docker",
 			}}},
@@ -43,7 +43,7 @@ func TestPlanSetup(t *testing.T) {
 		{
 			name:   "tmux not installed is missing",
 			change: func(s *SetupSnapshot) { s.Tmux = Probe{} },
-			wantOpen: []Check{{Name: "tmux", State: CheckMissing, Diagnostic: Diagnostic{
+			wantNotOK: []Check{{Name: "tmux", State: CheckMissing, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonNotFound,
 				Summary: "tmux is not installed", Detail: "tmux: not found on PATH", Fix: "brew install tmux",
 			}}},
@@ -51,7 +51,7 @@ func TestPlanSetup(t *testing.T) {
 		{
 			name:   "tmux that fails is broken",
 			change: func(s *SetupSnapshot) { s.Tmux = Probe{State: ProbeBroken, Saw: "dyld: Library not loaded"} },
-			wantOpen: []Check{{Name: "tmux", State: CheckBroken, Diagnostic: Diagnostic{
+			wantNotOK: []Check{{Name: "tmux", State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonNotRunning,
 				Summary: "tmux does not run", Detail: "tmux -V: dyld: Library not loaded", Fix: "brew reinstall tmux",
 			}}},
@@ -59,7 +59,7 @@ func TestPlanSetup(t *testing.T) {
 		{
 			name:   "gh not installed is missing",
 			change: func(s *SetupSnapshot) { s.GitHub = Probe{} },
-			wantOpen: []Check{{Name: "GitHub", State: CheckMissing, Diagnostic: Diagnostic{
+			wantNotOK: []Check{{Name: "GitHub", State: CheckMissing, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonNotFound,
 				Summary: "gh is not installed", Detail: "gh: not found on PATH", Fix: "brew install gh",
 			}}},
@@ -67,7 +67,7 @@ func TestPlanSetup(t *testing.T) {
 		{
 			name:   "gh not logged in is broken",
 			change: func(s *SetupSnapshot) { s.GitHub = Probe{State: ProbeBroken, Saw: "no account for github.com"} },
-			wantOpen: []Check{{Name: "GitHub", State: CheckBroken, Diagnostic: Diagnostic{
+			wantNotOK: []Check{{Name: "GitHub", State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonNotAuthenticated,
 				Summary: "gh has no working login for github.com", Detail: "gh auth status: no account for github.com", Fix: "gh auth login --hostname github.com",
 			}}},
@@ -75,7 +75,7 @@ func TestPlanSetup(t *testing.T) {
 		{
 			name:   "a program that could not be asked is broken, with no guessed fix",
 			change: func(s *SetupSnapshot) { s.GitHub = Probe{State: ProbeFailed, Saw: "no answer after 10s"} },
-			wantOpen: []Check{{Name: "GitHub", State: CheckBroken, Diagnostic: Diagnostic{
+			wantNotOK: []Check{{Name: "GitHub", State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonCheckFailed,
 				Summary: "ng could not check gh", Detail: "gh auth status: no answer after 10s",
 			}}},
@@ -83,7 +83,7 @@ func TestPlanSetup(t *testing.T) {
 		{
 			name:   "no config file is missing and setup writes it",
 			change: func(s *SetupSnapshot) { s.Config.Exists = false },
-			wantOpen: []Check{{Name: "Config", State: CheckMissing, Diagnostic: Diagnostic{
+			wantNotOK: []Check{{Name: "Config", State: CheckMissing, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonNotFound,
 				Summary: "ng has no config file", Detail: "/home/dev/.config/ng/config.toml: not found", Fix: "ng setup",
 			}}},
@@ -94,7 +94,7 @@ func TestPlanSetup(t *testing.T) {
 			change: func(s *SetupSnapshot) {
 				s.Config = ConfigFile{Path: s.Config.Path, Problem: "config.toml is a link to a file that does not exist"}
 			},
-			wantOpen: []Check{
+			wantNotOK: []Check{
 				{Name: "Config", State: CheckBroken, Diagnostic: Diagnostic{
 					Severity: SeverityError, Reason: ReasonUnusable,
 					Summary: "ng cannot use its config file", Detail: "config.toml is a link to a file that does not exist",
@@ -106,58 +106,55 @@ func TestPlanSetup(t *testing.T) {
 			},
 		},
 		{
-			name:   "no harness added is missing and setup asks for one, then logs in",
+			name:   "no harness added is a warning, and setup does nothing about it",
 			change: func(s *SetupSnapshot) { s.Config.Harnesses, s.Harnesses = nil, nil },
-			wantOpen: []Check{{Name: "Harnesses", State: CheckMissing, Diagnostic: Diagnostic{
-				Severity: SeverityError, Reason: ReasonNotFound,
-				Summary: "no harness is added", Detail: "/home/dev/.config/ng/config.toml: harnesses is empty", Fix: "ng setup",
+			wantNotOK: []Check{{Name: "Harnesses", State: CheckMissing, Diagnostic: Diagnostic{
+				Severity: SeverityWarning, Reason: ReasonNotFound,
+				Summary: "no harness is added, so no agent can start yet", Detail: "/home/dev/.config/ng/config.toml: harnesses is empty", Fix: "ng harness add <harness>",
 			}}},
-			wantActions: []SetupAction{AddHarness, Login},
 		},
 		{
 			name:   "no config file yet means no harness added either",
 			change: func(s *SetupSnapshot) { s.Config, s.Harnesses = ConfigFile{Path: s.Config.Path}, nil },
-			wantOpen: []Check{
+			wantNotOK: []Check{
 				{Name: "Config", State: CheckMissing, Diagnostic: Diagnostic{
 					Severity: SeverityError, Reason: ReasonNotFound,
 					Summary: "ng has no config file", Detail: "/home/dev/.config/ng/config.toml: not found", Fix: "ng setup",
 				}},
 				{Name: "Harnesses", State: CheckMissing, Diagnostic: Diagnostic{
-					Severity: SeverityError, Reason: ReasonNotFound,
-					Summary: "no harness is added", Detail: "/home/dev/.config/ng/config.toml: harnesses is empty", Fix: "ng setup",
+					Severity: SeverityWarning, Reason: ReasonNotFound,
+					Summary: "no harness is added, so no agent can start yet", Detail: "/home/dev/.config/ng/config.toml: harnesses is empty", Fix: "ng harness add <harness>",
 				}},
 			},
-			wantActions: []SetupAction{WriteDefaultConfig, AddHarness, Login},
+			wantActions: []SetupAction{WriteDefaultConfig},
 		},
 		{
-			name: "an added harness ng does not have is broken, with no guessed fix",
+			name: "an added harness ng does not have is an error, with no guessed fix",
 			change: func(s *SetupSnapshot) {
 				s.Config.Harnesses, s.Harnesses = []string{"nope"}, []HarnessFound{{ID: "nope"}}
 			},
-			wantOpen: []Check{{Name: "nope", Group: "Harnesses", State: CheckBroken, Diagnostic: Diagnostic{
+			wantNotOK: []Check{{Name: "nope", Group: "Harnesses", State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonUnusable,
 				Summary: `ng has no harness named "nope"`, Detail: `/home/dev/.config/ng/config.toml: harnesses holds "nope"; ng has fake, other`,
 			}}},
 		},
 		{
-			name:   "a harness with no stored login is missing and setup logs in",
+			name:   "a harness with no stored login is a warning that names its login command",
 			change: func(s *SetupSnapshot) { s.Harnesses[0].Logins[0].Credential = CredentialMissing },
-			wantOpen: []Check{{Name: "Fake", Group: "Harnesses", State: CheckMissing, Diagnostic: Diagnostic{
-				Severity: SeverityError, Reason: ReasonNotAuthenticated,
-				Summary: "Fake is not logged in", Detail: "the Keychain holds no Fake login", Fix: "ng setup",
+			wantNotOK: []Check{{Name: "Fake", Group: "Harnesses", State: CheckMissing, Diagnostic: Diagnostic{
+				Severity: SeverityWarning, Reason: ReasonNotAuthenticated,
+				Summary: "Fake is not logged in", Detail: "the Keychain holds no Fake login", Fix: "ng harness login fake",
 			}}},
-			wantActions: []SetupAction{Login},
 		},
 		{
-			name: "a malformed stored login is broken and setup logs in again",
+			name: "a malformed stored login is a warning that names its login command",
 			change: func(s *SetupSnapshot) {
 				s.Harnesses[0].Logins[0] = LoginFound{Provider: "acme", Credential: CredentialMalformed, Problem: "the token does not start with tok-"}
 			},
-			wantOpen: []Check{{Name: "Fake", Group: "Harnesses", State: CheckBroken, Diagnostic: Diagnostic{
-				Severity: SeverityError, Reason: ReasonNotAuthenticated,
-				Summary: "the stored Fake acme login is malformed", Detail: "the token does not start with tok-", Fix: "ng setup",
+			wantNotOK: []Check{{Name: "Fake", Group: "Harnesses", State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityWarning, Reason: ReasonNotAuthenticated,
+				Summary: "the stored Fake acme login is malformed", Detail: "the token does not start with tok-", Fix: "ng harness login fake",
 			}}},
-			wantActions: []SetupAction{Login},
 		},
 		{
 			name: "a malformed login beside a good one is ready, because one good login is enough",
@@ -178,72 +175,25 @@ func TestPlanSetup(t *testing.T) {
 			},
 		},
 		{
-			name: "a login ng could not read is broken, with no guessed fix and nothing to do",
+			name: "a login ng could not read is a warning, with no guessed fix",
 			change: func(s *SetupSnapshot) {
 				s.Harnesses[0].Logins[0] = LoginFound{Provider: "acme", Credential: CredentialUnknown, Problem: "keychain: read fake.acme: User interaction is not allowed."}
 			},
-			wantOpen: []Check{{Name: "Fake", Group: "Harnesses", State: CheckBroken, Diagnostic: Diagnostic{
-				Severity: SeverityError, Reason: ReasonCheckFailed,
+			wantNotOK: []Check{{Name: "Fake", Group: "Harnesses", State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityWarning, Reason: ReasonCheckFailed,
 				Summary: "ng could not check the Fake acme login", Detail: "keychain: read fake.acme: User interaction is not allowed.",
 			}}},
 		},
 		{
-			name: "a login that failed says why",
-			change: func(s *SetupSnapshot) {
-				s.Harnesses[0].Logins[0].Credential, s.Harnesses[0].Failed = CredentialMissing, "log in: run fake: not found on PATH"
-			},
-			wantOpen: []Check{{Name: "Fake", Group: "Harnesses", State: CheckMissing, Diagnostic: Diagnostic{
-				Severity: SeverityError, Reason: ReasonNotAuthenticated,
-				Summary: "Fake login failed", Detail: "log in: run fake: not found on PATH", Fix: "ng setup",
-			}}},
-			wantActions: []SetupAction{Login},
-		},
-		{
-			name: "a login that failed for a harness added in the same run says why, not that none is added",
-			change: func(s *SetupSnapshot) {
-				s.Config.Harnesses = nil
-				s.Harnesses = []HarnessFound{{ID: "fake", Name: "Fake", Logins: []LoginFound{{Provider: "acme"}}, Failed: "log in: fake exited with status 1"}}
-			},
-			wantOpen: []Check{{Name: "Fake", Group: "Harnesses", State: CheckMissing, Diagnostic: Diagnostic{
-				Severity: SeverityError, Reason: ReasonNotAuthenticated,
-				Summary: "Fake login failed", Detail: "log in: fake exited with status 1", Fix: "ng setup",
-			}}},
-			wantActions: []SetupAction{AddHarness, Login},
-		},
-		{
-			name: "a harness logged in but not added says why, with no fix",
-			change: func(s *SetupSnapshot) {
-				s.Config.Harnesses = nil
-				s.Harnesses[0].NotAdded = "add a harness: config.toml: read-only"
-			},
-			wantOpen: []Check{{Name: "Fake", Group: "Harnesses", State: CheckMissing, LoggedIn: []string{"acme"}, Diagnostic: Diagnostic{
-				Severity: SeverityError, Reason: ReasonUnusable,
-				Summary: "Fake is logged in but could not be added", Detail: "add a harness: config.toml: read-only",
-			}}},
-			wantActions: []SetupAction{AddHarness, Login},
-		},
-		{
-			name: "a login that failed over a malformed one is still broken",
-			change: func(s *SetupSnapshot) {
-				s.Harnesses[0].Logins[0].Credential, s.Harnesses[0].Failed = CredentialMalformed, "log in: fake exited with status 1"
-			},
-			wantOpen: []Check{{Name: "Fake", Group: "Harnesses", State: CheckBroken, Diagnostic: Diagnostic{
-				Severity: SeverityError, Reason: ReasonNotAuthenticated,
-				Summary: "Fake login failed", Detail: "log in: fake exited with status 1", Fix: "ng setup",
-			}}},
-			wantActions: []SetupAction{Login},
-		},
-		{
-			name: "only the harness that needs it is logged in, and the ready one stays ok",
+			name: "a harness with no login beside a ready one is a warning, and the ready one stays ok",
 			change: func(s *SetupSnapshot) {
 				s.Config.Harnesses = []string{"fake", "other"}
 				s.Harnesses = append(s.Harnesses, HarnessFound{ID: "other", Name: "Other", Logins: []LoginFound{{Provider: "acme"}}})
 			},
-			wantOpen: []Check{{Name: "Other", Group: "Harnesses", State: CheckMissing, Diagnostic: Diagnostic{
-				Severity: SeverityError, Reason: ReasonNotAuthenticated,
-				Summary: "Other is not logged in", Detail: "the Keychain holds no Other login", Fix: "ng setup",
+			wantNotOK: []Check{{Name: "Other", Group: "Harnesses", State: CheckMissing, Diagnostic: Diagnostic{
+				Severity: SeverityWarning, Reason: ReasonNotAuthenticated,
+				Summary: "Other is not logged in", Detail: "the Keychain holds no Other login", Fix: "ng harness login other",
 			}}},
-			wantActions: []SetupAction{Login},
 		},
 	}
 	for _, tt := range tests {
@@ -255,8 +205,8 @@ func TestPlanSetup(t *testing.T) {
 
 			plan := PlanSetup(found)
 
-			if got := OpenChecks(plan.Checks); !reflect.DeepEqual(got, tt.wantOpen) {
-				t.Errorf("open checks = %+v, want %+v", got, tt.wantOpen)
+			if got := NotOK(plan.Checks); !reflect.DeepEqual(got, tt.wantNotOK) {
+				t.Errorf("checks not ok = %+v, want %+v", got, tt.wantNotOK)
 			}
 			if !slices.Equal(plan.Actions, tt.wantActions) {
 				t.Errorf("actions = %v, want %v", plan.Actions, tt.wantActions)
@@ -309,24 +259,50 @@ func TestPlanSetup_ConfigWrittenInThisRunIsOkAndSaysWhere(t *testing.T) {
 	}
 }
 
-func TestLoginProvider(t *testing.T) {
+func TestOpenChecks_LeavesOutWarnings(t *testing.T) {
+	broken := Check{Name: "Docker", State: CheckBroken, Diagnostic: Diagnostic{Severity: SeverityError}}
+	warning := Check{Name: "Fake", State: CheckMissing, Diagnostic: Diagnostic{Severity: SeverityWarning}}
+
+	open := OpenChecks([]Check{{Name: "tmux", State: CheckOK}, broken, warning})
+
+	if want := []Check{broken}; !reflect.DeepEqual(open, want) {
+		t.Errorf("open checks = %+v, want %+v", open, want)
+	}
+}
+
+func TestHarnessActions_OffersWhatTheHarnessAllows(t *testing.T) {
+	stored := LoginFound{Provider: "acme", Credential: CredentialStored}
+	missing := LoginFound{Provider: "zeta"}
 	tests := []struct {
-		name   string
-		logins []LoginFound
-		want   string
-		wantOK bool
+		name  string
+		found HarnessFound
+		added bool
+		want  []HarnessAction
 	}{
-		{name: "the only provider", logins: []LoginFound{{Provider: "acme"}}, want: "acme", wantOK: true},
-		{name: "the malformed one of several", logins: []LoginFound{{Provider: "acme"}, {Provider: "zeta", Credential: CredentialMalformed}}, want: "zeta", wantOK: true},
-		{name: "none of several, so the user picks", logins: []LoginFound{{Provider: "acme"}, {Provider: "zeta"}}},
+		{name: "a harness not added can only be added", found: HarnessFound{ID: "fake", Name: "Fake"}, want: []HarnessAction{AddHarness}},
+		{name: "a harness ng does not support offers nothing", found: HarnessFound{ID: "nope"}, added: true},
+		{name: "an added harness with no stored login offers only Log in", found: HarnessFound{ID: "fake", Name: "Fake", Logins: []LoginFound{missing}}, added: true, want: []HarnessAction{LoginHarness}},
+		{name: "an added harness with a login offers Log in and Log out", found: HarnessFound{ID: "fake", Name: "Fake", Logins: []LoginFound{stored, missing}}, added: true, want: []HarnessAction{LoginHarness, LogoutHarness}},
+		{name: "an added harness with no provider offers nothing", found: HarnessFound{ID: "fake", Name: "Fake"}, added: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := LoginProvider(HarnessFound{Logins: tt.logins})
-
-			if got != tt.want || ok != tt.wantOK {
-				t.Errorf("LoginProvider = %q, %t, want %q, %t", got, ok, tt.want, tt.wantOK)
+			if got := HarnessActions(tt.found, tt.added); !slices.Equal(got, tt.want) {
+				t.Errorf("HarnessActions = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestLogoutProviders_CountsEveryLoginThatMayBeStored(t *testing.T) {
+	found := HarnessFound{Logins: []LoginFound{
+		{Provider: "good", Credential: CredentialStored},
+		{Provider: "none"},
+		{Provider: "bad", Credential: CredentialMalformed},
+		{Provider: "locked", Credential: CredentialUnknown},
+	}}
+
+	if got, want := LogoutProviders(found), []string{"good", "bad", "locked"}; !slices.Equal(got, want) {
+		t.Errorf("LogoutProviders = %v, want %v", got, want)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
@@ -90,5 +91,26 @@ func TestList_AKeychainThatTimesOutIsAskedOnce(t *testing.T) {
 	}
 	if !reflect.DeepEqual(result.Harnesses, want) {
 		t.Errorf("harnesses = %+v, want %+v", result.Harnesses, want)
+	}
+}
+
+func TestList_NamesEachSupportedHarnessTheFileDoesNotAddInNgsOrder(t *testing.T) {
+	list := List{
+		Config:    &fakeConfig{exists: true, harnesses: []string{"two", "gone"}},
+		Keychain:  &fakeKeychain{},
+		Harnesses: []ng.Harness{&fakeHarness{id: "three"}, &fakeHarness{id: "two"}, &fakeHarness{id: "one"}},
+	}
+
+	result, err := list.Run(t.Context(), ListInput{})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	var got []string
+	for _, harness := range result.NotAdded {
+		got = append(got, harness.ID())
+	}
+	if want := []string{"three", "one"}; !slices.Equal(got, want) {
+		t.Errorf("not added = %v, want %v", got, want)
 	}
 }

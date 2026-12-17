@@ -57,12 +57,8 @@ func newHarnessAddCommand(add setup.Add, color bool, terminal *os.File) *cobra.C
 
 func writeAddText(out io.Writer, result setup.AddResult) error {
 	var text strings.Builder
-	switch {
-	case result.Offered:
-	case result.Added:
-		fmt.Fprintf(&text, "Added %s.\n", result.Harness)
-	default:
-		fmt.Fprintf(&text, "%s is already added.\n", result.Harness)
+	if !result.Offered {
+		text.WriteString(addedLine(result))
 	}
 	switch {
 	case result.Provider != "":
@@ -80,6 +76,13 @@ func writeAddText(out io.Writer, result setup.AddResult) error {
 	}
 	_, err := io.WriteString(out, printed)
 	return err //nolint:wrapcheck // the caller says what was being printed
+}
+
+func addedLine(result setup.AddResult) string {
+	if result.Added {
+		return fmt.Sprintf("Added %s.\n", result.Harness)
+	}
+	return fmt.Sprintf("%s is already added.\n", result.Harness)
 }
 
 type addJSON struct {

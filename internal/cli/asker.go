@@ -19,24 +19,12 @@ type terminalAsker struct {
 	in    *os.File
 	out   io.Writer
 	color bool
-	shown bool
 	// wrote means something is on the screen already, so the next paragraph starts after a blank line.
 	wrote bool
 }
 
-func (a *terminalAsker) ShowFound(checks []ng.Check) error {
-	var text strings.Builder
-	writeChecklist(&text, checks, a.color)
-	a.shown = true
-	return a.write(text.String())
-}
-
-func (a *terminalAsker) PickHarness(ctx context.Context, names []string) (int, error) {
-	return a.pick(ctx, "Pick the harness ng runs agents with:", names)
-}
-
 func (a *terminalAsker) PickProvider(ctx context.Context, harness string, providers []string) (int, error) {
-	return a.pick(ctx, "Pick the provider to log in to "+harness+" with:", providers)
+	return a.pick(ctx, loginQuestion(harness), providers)
 }
 
 func (a *terminalAsker) pick(ctx context.Context, question string, options []string) (int, error) {
@@ -76,7 +64,15 @@ type logoutAsker struct {
 }
 
 func (a logoutAsker) PickProvider(ctx context.Context, harness string, providers []string) (int, error) {
-	return a.pick(ctx, "Pick the "+harness+" login to remove:", providers)
+	return a.pick(ctx, logoutQuestion(harness), providers)
+}
+
+func loginQuestion(harness string) string {
+	return "Pick the provider to log in to " + harness + " with:"
+}
+
+func logoutQuestion(harness string) string {
+	return "Pick the " + harness + " login to remove:"
 }
 
 // ConfirmLogout takes only y or yes as a yes, so a stray Enter keeps the login.

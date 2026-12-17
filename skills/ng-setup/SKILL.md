@@ -24,7 +24,7 @@ The rest is kept true by a rule: a change to ng's setup or config updates this f
 | --- | --- | --- |
 | `ng setup --check` | Prints the checklist. | No |
 | `ng setup --check --json` | The same facts as JSON. Use this one. | No |
-| `ng setup` | Writes the default `config.toml` when there is none, then prints the checklist, where `Config` says `wrote` and the path. On a terminal it then asks the user to pick a harness when none is added, and runs the login of each added harness that has no usable login. | `config.toml`, the directories above it when they are missing, and the harnesses' Keychain entries |
+| `ng setup` | Writes the default `config.toml` when there is none, then prints the checklist, where `Config` says `wrote` and the path. It never adds a harness or logs in by itself. On a terminal it then offers the "What next?" menu described below. | `config.toml` and the directories above it when they are missing; through the menu, `harnesses` in `config.toml` and the harnesses' Keychain entries |
 | `ng setup --json` | The same, but it never asks anything, and `applied` lists what it changed. | Only `config.toml`, as above |
 | `ng harness add <harness>` | Adds a harness ng supports to `harnesses` in `config.toml`. On a terminal it then offers a login to one of its providers, which can be skipped. | `config.toml`'s `harnesses` line, and the login's Keychain entry when the user logs in |
 | `ng harness add <harness> --json` | Only adds, never asks, and prints the result as JSON. Use this one. | `config.toml`'s `harnesses` line |
@@ -37,22 +37,33 @@ The rest is kept true by a rule: a change to ng's setup or config updates this f
 `ng setup` takes no arguments and has no other flags besides `--help`.
 
 `ng setup` asks questions only when both its standard input and its standard output are a terminal and `--json` is not given.
-Run from an agent's shell it has no terminal, so it never asks: it prints the checklist and exits 2.
-A Claude can add a harness with `ng harness add <harness> --json`, but cannot log in for the user.
-When a check in the `Harnesses` group, or the `Harnesses` check itself, is open, tell the user to run `ng setup` in their own terminal.
+Run from an agent's shell it has no terminal, so it never asks: it prints the checklist, and exits 2 when a check is open.
+Harnesses are optional. Every check in the `Harnesses` group, and the `Harnesses` check itself, is a warning (`"severity": "warning"` in JSON): it is printed with its fix but is never open, so it never makes setup exit 1 or 2 and never makes `ready` false.
+The exceptions are errors: a `config.toml` ng cannot use, where the `Harnesses` check fails beside the `Config` check, and a name in `harnesses` that ng does not support.
+A Claude can add a harness with `ng harness add <harness> --json`, but cannot log in for the user. To log in, tell the user to run `ng setup` in their own terminal and pick Harnesses, or to run `ng harness login <harness>`.
 
-On a terminal, the harness step goes like this:
+A login goes like this, from the menu or from `ng harness login` or `ng harness add`:
 
-1. With no harness added, ng lists the harnesses it has and the user types the number of one. The list is shown even when it has one entry.
-2. When the harness has more than one model provider and none is malformed, ng lists the providers and the user types the number of one. Claude Code has one, `anthropic`, so it never asks. OpenCode has three: `anthropic`, `openai` and `xai`.
+1. The user picks the harness.
+2. When the harness has more than one model provider, ng lists the providers and the user types the number of one. Claude Code has one, `anthropic`, so it never asks. OpenCode has three: `anthropic`, `openai` and `xai`.
 3. ng prints how to make the provider's token. ng never runs a harness, or any other program, to log in. For Claude Code the user runs `claude setup-token` themselves, on any machine with Claude Code, and copies the token it prints. For OpenCode the user creates an API key in the provider's console, whose address ng prints.
 4. ng asks for the token without showing what is typed. A paste of more than one line is refused and asked for again.
 5. A token of the wrong shape is refused with what was expected, and asked for again. Claude Code takes only a token `claude setup-token` gives, which starts with `sk-ant-oat`. OpenCode takes an API key: `sk-ant-api` for `anthropic`, `sk-` for `openai`, `xai-` for `xai`.
-6. ng stores the login in the Keychain, then, for a harness picked in this run, adds it to `harnesses` in `config.toml`, and prints "Saved the login in the Keychain."
-   When ng cannot check the login of the harness picked in this run, it starts no login and does not add the harness, and the harness's check says it was not added and why.
-   When `config.toml` cannot take the harness, the login stays in the Keychain, the harness's check says it is logged in but could not be added, and the next `ng setup` adds it without a new login.
+6. ng stores the login in the Keychain, replacing the one stored only once the new one is in hand.
 
-Ctrl-C at any question stops setup with exit 130 and changes nothing, so the next `ng setup` asks again.
+On a terminal, after the checklist and the items that are not ok, `ng setup` asks "What next?" with 1. Harnesses and 2. Exit. It asks whether or not checks are open.
+`--check`, `--json` and a run with no terminal never show this menu.
+
+1. Harnesses lists every harness ng supports, added or not. An added harness shows one row for each provider, with `logged in`, `not logged in`, `malformed` or `unknown`. A harness not added shows one row marked `not added`. A harness in `config.toml` that ng does not support shows as "not supported by this ng" and cannot be picked.
+   It then lists each harness by number, then Back.
+2. Picking an added harness offers Log in, Log out and Back. Log out is shown only when a login may be stored.
+   Log in always lists every provider, even when there is one, then Back, because the token prompt after it has no way back. For a harness with more than one provider, Log out lists those with a login, then Back.
+   Log in runs steps 3 to 6 above, as `ng harness login` does. Log out asks the same question as `ng harness logout`.
+3. Picking a harness not added offers Add and Back. Add runs `ng harness add`'s steps, so its login can be skipped.
+4. After each action the result is printed with a green `✓`, or a failure with a red `✗`, and the same harness's menu comes back with its states read again. A failure never ends setup. A paste of more than one line at a menu ends setup with exit 1, so the rest of the paste is never taken as answers.
+5. Picking Exit makes setup check everything again. When anything changed, it prints the checklist again. The exit code comes from that second check.
+
+Ctrl-C at any question or menu stops setup with exit 130, and keeps whatever was already done. Back is the only way up a level.
 
 `ng harness add <harness>` adds a harness, for a second harness or one removed before.
 `<harness>` is the ID of a harness ng supports: `claude-code` or `opencode`.
@@ -103,7 +114,7 @@ Exit codes:
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Ready: every check is ok. |
+| 0 | Ready: no check is open. Warnings about harnesses or their logins may remain. |
 | 1 | `ng setup` ran on a terminal and checks are still open, or an error. |
 | 2 | Checks are open and this run could not ask about them: `--check`, `--json`, or no terminal. |
 | 130 | Cancelled with Ctrl-C. |

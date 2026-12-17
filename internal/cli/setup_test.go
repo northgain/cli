@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -82,13 +81,26 @@ func (f *fakeKeychain) Set(_ context.Context, account string, secret ng.Secret) 
 const tokenPrompt = "Paste the token (it will not show): "
 
 // fakeHarness takes a token that starts with "tok-".
-// It has the one provider "acme" unless providers says otherwise.
+// It is "fake", named "Fake Harness", unless id and name say otherwise, and has the one provider "acme" unless providers does.
 type fakeHarness struct {
+	id        string
+	name      string
 	providers []string
 }
 
-func (fakeHarness) ID() string   { return "fake" }
-func (fakeHarness) Name() string { return "Fake Harness" }
+func (f fakeHarness) ID() string {
+	if f.id == "" {
+		return "fake"
+	}
+	return f.id
+}
+
+func (f fakeHarness) Name() string {
+	if f.name == "" {
+		return "Fake Harness"
+	}
+	return f.name
+}
 
 func (f fakeHarness) Providers() []ng.Provider {
 	ids := f.providers
@@ -130,7 +142,7 @@ func TestRun_Setup(t *testing.T) {
 		{name: "check as JSON carries the same facts", args: []string{"setup", "--check", "--json"}, docker: stopped, tmux: missing, unadded: true, wantCode: exitCheckFoundWork},
 		{name: "setup writes the config and is ready", args: []string{"setup"}, docker: working, tmux: working, wantCode: exitOK, wantWritten: true},
 		{name: "setup with no terminal and a program open writes the config and exits 2", args: []string{"setup"}, docker: stopped, tmux: missing, wantCode: exitCheckFoundWork, wantWritten: true},
-		{name: "setup with no terminal and no harness asks nothing and exits 2", args: []string{"setup"}, docker: working, tmux: working, configExists: true, unadded: true, wantCode: exitCheckFoundWork, wantWritten: true},
+		{name: "setup with no harness warns and exits 0", args: []string{"setup"}, docker: working, tmux: working, configExists: true, unadded: true, wantCode: exitOK, wantWritten: true},
 		{name: "setup as JSON says what it applied", args: []string{"setup", "--json"}, docker: working, tmux: working, wantCode: exitOK, wantWritten: true},
 		{name: "an item ng could not check has no fix line", args: []string{"setup", "--check"}, docker: silent, tmux: working, configExists: true, wantCode: exitCheckFoundWork, wantWritten: true},
 		{name: "marks are green and red when color is on", args: []string{"setup", "--check"}, docker: stopped, tmux: working, configExists: true, color: true, wantCode: exitCheckFoundWork, wantWritten: true},
@@ -165,90 +177,44 @@ func TestRun_Setup(t *testing.T) {
 // startSetup runs ng setup on a terminal, with no harness added and nothing in the Keychain.
 func startSetup(t *testing.T, harness fakeHarness) (prompt, *fakeConfig, *fakeKeychain, <-chan int) {
 	t.Helper()
-	keyboard, terminal := openTerminal(t)
 	config := &fakeConfig{exists: true}
 	keychain := &fakeKeychain{stored: map[string]string{}}
+	p, code := startSetupWith(t, config, keychain, harness)
+	return p, config, keychain, code
+}
+
+// startSetupWith runs ng setup on a terminal, with every program working and the harness use cases its menu runs.
+func startSetupWith(t *testing.T, config *fakeConfig, keychain *fakeKeychain, harnesses ...ng.Harness) (prompt, <-chan int) {
+	t.Helper()
+	keyboard, terminal := openTerminal(t)
 	working := fakeProber{found: ng.Probe{State: ng.ProbeWorking, Saw: "1.2.3"}}
-	app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Setup: setup.Setup{
-		Docker: working, Tmux: working, GitHub: working, Config: config,
-		Keychain: keychain, Harnesses: []ng.Harness{harness},
-	}}
+	app := App{
+		Stdout: terminal, Stderr: terminal, Terminal: terminal,
+		Setup: setup.Setup{
+			Docker: working, Tmux: working, GitHub: working, Config: config,
+			Keychain: keychain, Harnesses: harnesses,
+		},
+		Add:    setup.Add{Config: config, Keychain: keychain, Harnesses: harnesses},
+		List:   setup.List{Config: config, Keychain: keychain, Harnesses: harnesses},
+		Login:  setup.Login{Config: config, Keychain: keychain, Harnesses: harnesses},
+		Logout: setup.Logout{Config: config, Keychain: keychain, Harnesses: harnesses},
+	}
 	code := make(chan int, 1)
 	go func() { code <- app.Run(t.Context(), []string{"setup"}) }()
-	return prompt{keyboard: keyboard, terminal: terminal}, config, keychain, code
+	return prompt{keyboard: keyboard, terminal: terminal}, code
 }
 
-func TestRun_SetupOnATerminalAsksForTheHarnessThenTheToken(t *testing.T) {
+func TestRun_SetupOnATerminalWithNoHarnessAsksOnlyWhatNext(t *testing.T) {
 	p, config, keychain, code := startSetup(t, fakeHarness{})
 
-	screen := p.readUntil(t, "  > ")
-	p.typeKeys(t, "7\r")
-	screen += p.readUntil(t, "  > ")
-	p.typeKeys(t, "1\r")
-	screen += p.readUntil(t, tokenPrompt)
-	p.typeKeys(t, "tok-the-code\r")
-	screen += p.readUntil(t, "Ready.\r\n")
+	screen := p.readUntil(t, whatNext)
+	p.typeKeys(t, "2\r")
 
 	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {
 		t.Errorf("exit code = %d, want %d", got, exitOK)
 	}
-	if !slices.Equal(config.harnesses, []string{"fake"}) || keychain.stored["fake.acme"] != "tok-the-code" {
-		t.Errorf("config adds %v and the Keychain holds %v, want the harness and its login", config.harnesses, keychain.stored)
-	}
-	if strings.Contains(screen, "tok-the-code") {
-		t.Error("the screen showed the token")
+	if config.harnesses != nil || len(keychain.stored) != 0 {
+		t.Errorf("config adds %v and the Keychain holds %v, want both left as they were", config.harnesses, keychain.stored)
 	}
 	golden(t, "screen", []byte(strings.ReplaceAll(screen, "\r", "")))
-}
-
-func TestRun_SetupCtrlCAtAPromptChangesNothing(t *testing.T) {
-	tests := []struct {
-		name string
-		// pick is typed at the harness question, to reach the token prompt; empty stays at the question.
-		pick string
-	}{
-		{name: "at the harness question"},
-		{name: "at the token prompt", pick: "1\r"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			p, config, keychain, code := startSetup(t, fakeHarness{})
-			p.readUntil(t, "  > ")
-			if tt.pick != "" {
-				p.typeKeys(t, tt.pick)
-				p.readUntil(t, tokenPrompt)
-			}
-
-			p.typeKeys(t, "\x03")
-
-			if got := within(t, "setup to end", func() int { return <-code }); got != exitCancelled {
-				t.Errorf("exit code = %d, want %d", got, exitCancelled)
-			}
-			if config.harnesses != nil || len(keychain.stored) != 0 {
-				t.Errorf("config adds %v and the Keychain holds %v, want both left as they were", config.harnesses, keychain.stored)
-			}
-		})
-	}
-}
-
-func TestRun_SetupOnATerminalAsksWhichProviderWhenTheHarnessHasSeveral(t *testing.T) {
-	p, _, keychain, code := startSetup(t, fakeHarness{providers: []string{"acme", "zeta"}})
-
-	p.readUntil(t, "  > ")
-	p.typeKeys(t, "1\r")
-	screen := p.readUntil(t, "  > ")
-	p.typeKeys(t, "2\r")
-	p.readUntil(t, tokenPrompt)
-	p.typeKeys(t, "tok-the-code\r")
-	p.readUntil(t, "Ready.\r\n")
-
-	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {
-		t.Errorf("exit code = %d, want %d", got, exitOK)
-	}
-	if want := "Pick the provider to log in to Fake Harness with:\r\n  1. acme\r\n  2. zeta\r\n"; !strings.Contains(screen, want) {
-		t.Errorf("screen = %q, want it to offer the providers", screen)
-	}
-	if keychain.stored["fake.zeta"] != "tok-the-code" {
-		t.Errorf("the Keychain holds %v, want the login under fake.zeta", keychain.stored)
-	}
 }
