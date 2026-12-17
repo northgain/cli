@@ -18,6 +18,7 @@ type Reason string
 // The reasons a diagnostic can carry.
 const (
 	ReasonNotFound         Reason = "NotFound"
+	ReasonAlreadyExists    Reason = "AlreadyExists"
 	ReasonNotRunning       Reason = "NotRunning"
 	ReasonNotAuthenticated Reason = "NotAuthenticated"
 	ReasonUnusable         Reason = "Unusable"
