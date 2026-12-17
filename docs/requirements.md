@@ -43,6 +43,7 @@ Every line is `v1` or `v2`.
 - v1. The monorepo keeps agent instructions in `AGENTS.md`, which `CLAUDE.md` imports, so a future harness reads the same rules.
 - v1. OpenCode as the second harness, because it is multi-provider and covers OpenAI and xAI models in one implementation.
   Promoted from v2 on Nick's call 2026-12-16: v1 supports two harnesses, Claude Code and OpenCode.
+  Decided 2026-12-16: in v1 OpenCode offers three providers, Anthropic, OpenAI and xAI, and each logs in with a pasted API key.
 - v1. Model is a string ng passes to the harness untouched; the harness validates it. Four layers, each overriding the last: `[models]` in `config.toml` with `default` and one per kind (worker, orchestrator, review, named); `ng start 42 --model sonnet` stored as a container label so restarts keep it; the model chosen inside the session, which ng writes only as a default so it survives a restart; `ng model 42 sonnet` to change a running agent by typing the harness's model command into its session and updating the label.
 - v1. Defaults: `opus` for worker and orchestrator, `sonnet` for review and named, aliases that follow the newest release. Pin a full id in config when stability matters.
 - v1. Effort follows the same four layers, default `high`.
