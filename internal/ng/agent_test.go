@@ -171,7 +171,7 @@ func TestPlanStart_RunningAgentPlansNothing(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.asked.Target, tt.asked.Kind = "scratch", "worker"
-			found := StartSnapshot{BaseImage: tt.image, Container: ContainerRunning, Existing: existing}
+			found := StartSnapshot{BaseImage: tt.image, Container: ContainerRunning, Harness: HarnessReady, Existing: existing}
 
 			plan := PlanStart(tt.asked, tt.settings, found)
 
@@ -206,22 +206,40 @@ func TestPlanStart_Actions(t *testing.T) {
 			want:  []StartAction{CreateContainer, StartContainer, StartHarness, WaitForReady},
 		},
 		{
-			name:  "a container that never ran starts its harness afresh",
-			found: StartSnapshot{BaseImage: true, Container: ContainerCreated, Existing: existing},
+			name:  "a stopped container whose harness never came up starts it afresh",
+			found: StartSnapshot{BaseImage: true, Container: ContainerStopped, Existing: existing},
 			agent: existing,
 			want:  []StartAction{StartContainer, StartHarness, WaitForReady},
 		},
 		{
-			name:  "a stopped container resumes its harness",
-			found: StartSnapshot{BaseImage: true, Container: ContainerStopped, Existing: existing},
+			name:  "a container stopped with its harness up resumes it",
+			found: StartSnapshot{BaseImage: true, Container: ContainerStopped, Harness: HarnessReady, Existing: existing},
+			agent: existing,
+			want:  []StartAction{StartContainer, ResumeHarness, WaitForReady},
+		},
+		{
+			name:  "a stopped container whose harness came up in an earlier run resumes it",
+			found: StartSnapshot{BaseImage: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: existing},
 			agent: existing,
 			want:  []StartAction{StartContainer, ResumeHarness, WaitForReady},
 		},
 		{
 			name:  "a stopped container whose base image is gone builds nothing",
-			found: StartSnapshot{Container: ContainerStopped, Existing: existing},
+			found: StartSnapshot{Container: ContainerStopped, Harness: HarnessReady, Existing: existing},
 			agent: existing,
 			want:  []StartAction{StartContainer, ResumeHarness, WaitForReady},
+		},
+		{
+			name:  "a running container whose harness never came up starts it",
+			found: StartSnapshot{BaseImage: true, Container: ContainerRunning, Existing: existing},
+			agent: existing,
+			want:  []StartAction{StartHarness, WaitForReady},
+		},
+		{
+			name:  "a running container whose harness has not come up since it started resumes it",
+			found: StartSnapshot{BaseImage: true, Container: ContainerRunning, Harness: HarnessWasReady, Existing: existing},
+			agent: existing,
+			want:  []StartAction{ResumeHarness, WaitForReady},
 		},
 	}
 	for _, tt := range tests {
@@ -417,7 +435,7 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 		{
 			name:     "a model asked for of an agent on its harness's default",
 			asked:    StartRequest{Kind: "worker", Model: "sonnet"},
-			state:    ContainerCreated,
+			state:    ContainerStopped,
 			existing: noModel,
 			want:     otherHarnessOrModel("it has alpha with its default model, and an agent keeps the harness and model it started with"),
 		},
@@ -445,6 +463,19 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 				Summary:  "worker 42 cannot be started from where its container stands",
 				Detail:   "its container is paused",
 				Fix:      "ng rm 42",
+			},
+		},
+		{
+			name:     "a running agent with no harness up, whose harness is no longer added",
+			asked:    StartRequest{Kind: "worker"},
+			state:    ContainerRunning,
+			existing: Agent{Target: "42", Kind: "worker", Harness: "beta"},
+			want: Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonNotFound,
+				Summary:  "beta is not an added harness",
+				Detail:   "added: alpha",
+				Fix:      "ng harness add beta",
 			},
 		},
 		{

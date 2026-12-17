@@ -113,10 +113,23 @@ type ContainerState string
 // The states a container can be in.
 const (
 	ContainerMissing ContainerState = ""
-	// ContainerCreated is a container that never ran, so its harness has no conversation to resume.
-	ContainerCreated ContainerState = "created"
 	ContainerRunning ContainerState = "running"
+	// ContainerStopped is a container that is there and does not run, whether it ever ran or not.
 	ContainerStopped ContainerState = "stopped"
+)
+
+// HarnessState is how far the harness in an agent's container got, as the harness itself said.
+// The zero value is HarnessNeverReady.
+type HarnessState string
+
+// The states a harness can be in.
+const (
+	// HarnessNeverReady is a harness that never came up, so it has no conversation to resume.
+	HarnessNeverReady HarnessState = ""
+	// HarnessReady is a harness that came up since its container last started.
+	HarnessReady HarnessState = "ready"
+	// HarnessWasReady is a harness that came up before its container last started, and not since.
+	HarnessWasReady HarnessState = "was-ready"
 )
 
 // StartSnapshot is what a start found in Docker.
@@ -124,6 +137,7 @@ type StartSnapshot struct {
 	// BaseImage means the image this ng builds its agents on is there.
 	BaseImage bool
 	Container ContainerState
+	Harness   HarnessState
 	// Existing is the agent the container's labels record, and is empty when they record none.
 	Existing Agent
 }
@@ -162,11 +176,11 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 	plan := StartPlan{Agent: found.Existing}
 	switch found.Container {
 	case ContainerRunning:
-		return plan
-	case ContainerCreated:
-		plan.Actions = []StartAction{StartContainer, StartHarness, WaitForReady}
+		if found.Harness == HarnessReady {
+			return plan
+		}
 	case ContainerStopped:
-		plan.Actions = []StartAction{StartContainer, ResumeHarness, WaitForReady}
+		plan.Actions = []StartAction{StartContainer}
 	default:
 		return StartPlan{Refused: &Diagnostic{
 			Severity: SeverityError,
@@ -179,6 +193,11 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 	if _, refused := addedHarness(found.Existing.Harness, found.Existing.Harness+" is not an added harness", settings.Added); refused != nil {
 		return StartPlan{Refused: refused}
 	}
+	harness := ResumeHarness
+	if found.Harness == HarnessNeverReady {
+		harness = StartHarness
+	}
+	plan.Actions = append(plan.Actions, harness, WaitForReady)
 	return plan
 }
 
