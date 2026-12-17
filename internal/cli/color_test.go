@@ -10,7 +10,7 @@ func TestWantsColor(t *testing.T) {
 		isTerminal bool
 		want       bool
 	}{
-		{name: "a terminal gets colour", term: "xterm-256color", isTerminal: true, want: true},
+		{name: "a terminal gets color", term: "xterm-256color", isTerminal: true, want: true},
 		{name: "a pipe gets none", term: "xterm-256color", isTerminal: false, want: false},
 		{name: "NO_COLOR turns it off", noColor: "1", term: "xterm-256color", isTerminal: true, want: false},
 		{name: "a dumb terminal gets none", term: "dumb", isTerminal: true, want: false},

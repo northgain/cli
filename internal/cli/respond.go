@@ -10,12 +10,14 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/setup"
 )
 
 // commandError is what a command returns for its use case's error: a bad name is misuse, and a question with no one to ask exits 2.
-func commandError(cmd *cobra.Command, err error, asJSON bool) error {
+func commandError(cmd *cobra.Command, err error) error {
 	name := commandName(cmd)
+	asJSON := wantsJSON(cmd)
 	var bad setup.NameError
 	switch {
 	case errors.As(err, &bad):
@@ -30,27 +32,57 @@ func commandError(cmd *cobra.Command, err error, asJSON bool) error {
 	return fmt.Errorf("%s: %w", name, err)
 }
 
-// printThenReturn prints the result first, because a run that stopped part way still did something the user must be told.
-func printThenReturn(cmd *cobra.Command, runErr error, asJSON bool, write func(out io.Writer) error) error {
+// respond prints what a run did, then returns its error, so a run that stopped part way still tells the user what it changed.
+// A run that failed before doing anything prints nothing.
+func respond(cmd *cobra.Command, runErr error, didSomething bool, write func(out io.Writer) error) error {
+	if runErr != nil && !didSomething {
+		return commandError(cmd, runErr)
+	}
 	if err := write(cmd.OutOrStdout()); err != nil {
 		return fmt.Errorf("print %s: %w", commandName(cmd), errors.Join(err, runErr))
 	}
 	if runErr != nil {
-		return commandError(cmd, runErr, asJSON)
+		return commandError(cmd, runErr)
 	}
 	return nil
 }
 
+// screen is where ng draws: whether it wants color, and the terminal a question is asked on, nil when there is none.
+type screen struct {
+	color    bool
+	terminal *os.File
+}
+
+// wantsJSON reports whether the command was given --json, and is false for a command that has no such flag.
+func wantsJSON(cmd *cobra.Command) bool {
+	flag := cmd.Flags().Lookup("json")
+	return flag != nil && flag.Value.String() == "true"
+}
+
 // askerFor is nil with no terminal, and with --json, because JSON is for a program, which cannot answer a question.
-func askerFor(cmd *cobra.Command, terminal *os.File, color, asJSON bool) *terminalAsker {
-	if terminal == nil || asJSON {
+// Callers set an Ask field only when it is not nil, because a nil pointer in an interface is not a nil interface.
+func askerFor(cmd *cobra.Command, s screen, asJSON bool) *terminalAsker {
+	if s.terminal == nil || asJSON {
 		return nil
 	}
-	return &terminalAsker{in: terminal, out: cmd.OutOrStdout(), color: color}
+	return &terminalAsker{in: s.terminal, out: cmd.OutOrStdout(), color: s.color}
 }
 
 func commandName(cmd *cobra.Command) string {
 	return strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
+}
+
+func writeText(out io.Writer, text string) error {
+	_, err := io.WriteString(out, text)
+	return err //nolint:wrapcheck // the caller says what was being printed
+}
+
+// writeDiagnostic shows a problem as its summary, then its detail and fix indented beneath it.
+func writeDiagnostic(text *strings.Builder, d ng.Diagnostic) {
+	text.WriteString(d.Summary + "\n  " + d.Detail + "\n")
+	if d.Fix != "" {
+		text.WriteString("  Fix: " + d.Fix + "\n")
+	}
 }
 
 // writeJSON prints view indented, and leaves & < > as they are, so a fix such as "a && b" stays a command the user can copy.

@@ -100,12 +100,78 @@ func newVersionCommand(version string) *cobra.Command {
 - A command an agent may call has a `--json` flag, and renders the same result as JSON.
 - `RunE` returns an error. It never prints one and never exits.
 - A use case's error becomes what `RunE` returns through `commandError` in `respond.go`: a bad name is misuse, and no one to ask exits 2, saying to pass `--yes` when the command has it, or that `--json` asks nothing.
-- A run that failed part way still did something. `RunE` prints that with `printThenReturn`, which then returns the run's error.
+- `RunE` ends with `respond`: it prints what the run did, then returns the run's error, so a run that failed part way still says what it changed.
+  A run that failed before doing anything prints nothing.
 - JSON is printed with `writeJSON`.
 - `execute` in `cli.go` is the only place that prints an error or picks an exit code.
 - Misuse (an unknown command, argument or flag) is printed with a line saying which `--help` to run.
 - A menu of numbered choices is built with `menu` in `menu.go`: a page is a heading and a list of choices, each a label and the action it runs, and the page is built again after each action.
   What a page offers is decided by a pure function in `internal/ng`, such as `HarnessActions`; the menu only draws it and runs the use cases.
+
+## Go patterns
+
+Decided 2026-12-17.
+These are the object-oriented ideas ng uses, in the shape Go gives them.
+Go has no classes and no inheritance; it has types, methods, small interfaces and composition.
+
+- **Dependency inversion.** Code depends on an interface it declares itself, listing only the methods it calls, and `cmd/ng` hands it the real thing.
+  `brain.Sync` declares `Git` and never imports `internal/git`; `cmd/ng` passes it `git.New(runner)`.
+- **Composition, not inheritance.** A type that needs another's behaviour holds it as a field and calls it.
+  `git.CLI` holds a runner and adds git's rules around it; it does not extend `command.Runner`.
+- **Methods on the type that owns the data.** A rule about a value is a method on its type, or a function in `internal/ng` beside it.
+  `command.Result.Complaint` says why a process failed; no caller digs through `Stderr` itself.
+- **Constructors.** A type whose zero value is not usable has one `New` that every caller uses: `git.New`, `keychain.New`, `config.New`.
+- **Values over options.** A behaviour that varies takes a value, a field or a parameter, never a wrapper type or a copy.
+  A question's wording is an argument, not a second asker type.
+
+## Building blocks
+
+Decided 2026-12-17.
+Each job below has one building block.
+New code that does one of these jobs uses the block, or extends it with a parameter or a field.
+It never writes a sibling that does the same job for a different page, command or harness.
+A new block that more than one caller will use is added to this table in the same pull request.
+
+| Job | Block | Where |
+| --- | --- | --- |
+| Start a process | `command.Runner`: `Run`, `RunWithInput`, `RunWithOptions` | `internal/command` |
+| Say why a process failed, in its own words | `command.Result.Complaint`, or `Explain` to keep the error | `internal/command` |
+| Hold a secret | `ng.Secret` | `internal/ng` |
+| Report a problem with its fix | `ng.Diagnostic` | `internal/ng` |
+| Drop a password or token from a git address | `ng.WithoutCredentials` | `internal/ng` |
+| Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |
+| Find a harness's provider, or list them | `ng.FindProvider`, `ng.ProviderIDs` | `internal/ng` |
+| Check a pasted token's shape | `ng.Provider.Check` | `internal/ng` |
+| Decide what a harness menu offers | `ng.HarnessActions`, `ng.LogoutProviders` | `internal/ng` |
+| List the IDs of harnesses | `ng.HarnessIDs` | `internal/ng` |
+| Say whether a harness is logged in, or why ng could not tell | `ng.LoggedIn`, `ng.Unchecked` | `internal/ng` |
+| What a harness use case works on: settings file, Keychain, harnesses | `Machine`, with the `Config` and `Keychain` interfaces | `internal/setup` |
+| Read the config file a command needs | `readConfig` | `internal/setup` |
+| Know which harnesses are added, or find an added one | `addedIDs`, `added` | `internal/setup` |
+| Find a harness ng supports by its ID | `harnessByID` | `internal/setup` |
+| Refuse a name that is not an added harness | `notAdded` | `internal/setup` |
+| Look up which of a harness's logins are stored | `findLogins` | `internal/setup` |
+| Pick a provider: the one given, the only one, or ask | `pickProvider`, `ProviderQuestion` | `internal/setup` |
+| Refuse a pick that was not offered | `offered` | `internal/setup` |
+| Ask for a token and store it | `login` | `internal/setup` |
+| Look up which logins are stored | `loginLookup` | `internal/setup` |
+| Edit the harness list in the user's config | `editHarnesses` | `internal/config` |
+| Write a file under `~/.config/ng` safely | `writeTemporary`, `replaceFile` | `internal/config` |
+| Turn a use case's error into a command's error and exit code | `commandError` | `internal/cli` |
+| End a command: print what the run did, then return its error | `respond` | `internal/cli` |
+| Print text | `writeText` | `internal/cli` |
+| Print a diagnostic as text | `writeDiagnostic` | `internal/cli` |
+| Print JSON | `writeJSON` | `internal/cli` |
+| Ask a question on the terminal, or know there is no one to ask | `askerFor`, `terminalAsker`, `screen` | `internal/cli` |
+| Word a question, a saved login, or a harness ng does not support | `providerQuestion`, `savedLogin`, `unsupportedID` | `internal/cli` |
+| Know whether a command was given `--json` | `wantsJSON` | `internal/cli` |
+| Show a numbered menu | `menu`, `menuPage`, `choice` | `internal/cli` |
+| Hold subcommands | `newGroupCommand` | `internal/cli` |
+| Refuse arguments | `noArgs`, `atMostArgs` | `internal/cli` |
+| Colour text | `paint` | `internal/cli` |
+| Compare a command's output to a file | `golden` | `internal/cli` tests |
+| Run ng in a test, on a terminal or with none | `startNg`, `runNg` | `internal/cli` tests |
+| Fake the settings file, the Keychain, a harness or a prober in a test | `setuptest.Config`, `setuptest.Keychain`, `setuptest.Harness`, `setuptest.Prober` | `internal/setup/setuptest` |
 
 ## Interfaces
 
@@ -183,6 +249,7 @@ internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
 internal/agent/              3  start.go, stop.go, remove.go, list.go
 internal/setup/              3  setup, doctor and harness login
+internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/epic/               3  scheduling
 internal/brain/              3  sync.go
 internal/ng/                 1  Agent, Diagnostic, plans, Harness, Tracker
@@ -223,3 +290,4 @@ This table says what each layer must prove.
 
 - Every use case has a test that runs it twice and asserts the second run plans nothing.
 - No mocking library. A fake is a hand-written struct with the interface's methods.
+- A fake that two packages' tests need lives once, in a test-only package named for the package it serves, as `setuptest` serves `setup`.

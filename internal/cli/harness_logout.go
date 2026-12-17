@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -11,7 +10,7 @@ import (
 	"github.com/northgain/cli/internal/setup"
 )
 
-func newHarnessLogoutCommand(logout setup.Logout, color bool, terminal *os.File) *cobra.Command {
+func newHarnessLogoutCommand(logout setup.Logout, s screen) *cobra.Command {
 	var yes, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "logout <harness> [provider]",
@@ -27,15 +26,12 @@ func newHarnessLogoutCommand(logout setup.Logout, color bool, terminal *os.File)
 			if len(args) > 1 {
 				in.Provider = args[1]
 			}
-			ask := askerFor(cmd, terminal, color, asJSON)
+			ask := askerFor(cmd, s, asJSON)
 			if ask != nil {
-				in.Ask = logoutAsker{ask}
+				in.Ask = ask
 			}
 			result, err := logout.Run(cmd.Context(), in)
-			if err != nil && len(result.Removed) == 0 {
-				return commandError(cmd, err, asJSON)
-			}
-			return printThenReturn(cmd, err, asJSON, func(out io.Writer) error {
+			return respond(cmd, err, len(result.Removed) > 0, func(out io.Writer) error {
 				if asJSON {
 					return writeLogoutJSON(out, result)
 				}
@@ -60,8 +56,7 @@ func writeRemovalText(out io.Writer, lines string, declined, asked bool) error {
 		text.WriteString(nothingRemoved)
 	}
 	text.WriteString(lines)
-	_, err := io.WriteString(out, text.String())
-	return err //nolint:wrapcheck // the caller says what was being printed
+	return writeText(out, text.String())
 }
 
 func logoutLines(harness string, removed, gone []string) string {

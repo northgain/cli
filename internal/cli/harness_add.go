@@ -3,15 +3,15 @@ package cli
 import (
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/setup"
 )
 
-func newHarnessAddCommand(add setup.Add, color bool, terminal *os.File) *cobra.Command {
+func newHarnessAddCommand(add setup.Add, s screen) *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "add <harness>",
@@ -25,14 +25,11 @@ func newHarnessAddCommand(add setup.Add, color bool, terminal *os.File) *cobra.C
 			if len(args) > 0 {
 				in.Harness = args[0]
 			}
-			if ask := askerFor(cmd, terminal, color, asJSON); ask != nil {
+			if ask := askerFor(cmd, s, asJSON); ask != nil {
 				in.Ask = ask
 			}
 			result, err := add.Run(cmd.Context(), in)
-			if err != nil && result.HarnessID == "" {
-				return commandError(cmd, err, asJSON)
-			}
-			return printThenReturn(cmd, err, asJSON, func(out io.Writer) error {
+			return respond(cmd, err, result.HarnessID != "", func(out io.Writer) error {
 				if asJSON {
 					return writeAddJSON(out, result)
 				}
@@ -52,7 +49,7 @@ func writeAddText(out io.Writer, result setup.AddResult) error {
 	switch {
 	case result.Provider != "":
 		text.WriteString(savedLogin(result.Harness, result.Provider))
-	case result.LoginChecked && !result.LoggedIn:
+	case result.Login == ng.CredentialMissing:
 		fmt.Fprintf(&text, "Not logged in yet: run ng harness login %s\n", result.HarnessID)
 	}
 	if text.Len() == 0 {
@@ -63,8 +60,7 @@ func writeAddText(out io.Writer, result setup.AddResult) error {
 	if result.Offered {
 		printed = "\n" + printed
 	}
-	_, err := io.WriteString(out, printed)
-	return err //nolint:wrapcheck // the caller says what was being printed
+	return writeText(out, printed)
 }
 
 func addedLine(result setup.AddResult) string {
@@ -83,8 +79,9 @@ type addJSON struct {
 
 func writeAddJSON(out io.Writer, result setup.AddResult) error {
 	view := addJSON{Harness: result.HarnessID, Added: result.Added}
-	if result.LoginChecked {
-		view.LoggedIn = &result.LoggedIn
+	if result.Login != ng.CredentialUnknown {
+		loggedIn := result.Login == ng.CredentialStored
+		view.LoggedIn = &loggedIn
 	}
 	return writeJSON(out, view)
 }

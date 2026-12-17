@@ -68,6 +68,15 @@ func (p Provider) Check(credential Secret) error {
 	return nil
 }
 
+// HarnessIDs is the ID of each harness, in order.
+func HarnessIDs(harnesses []Harness) []string {
+	ids := make([]string, 0, len(harnesses))
+	for _, h := range harnesses {
+		ids = append(ids, h.ID())
+	}
+	return ids
+}
+
 // ProviderIDs is the ID of each of harness's providers.
 func ProviderIDs(harness Harness) []string {
 	var ids []string

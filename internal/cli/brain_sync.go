@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"strings"
 
@@ -11,6 +10,9 @@ import (
 	"github.com/northgain/cli/internal/brain"
 	"github.com/northgain/cli/internal/ng"
 )
+
+// errNotSynced ends a sync that stopped on a problem; the problem was already printed with its fix.
+var errNotSynced = errors.New("the brain was not synced")
 
 // Enough of a commit to tell two apart at a glance; --json carries the whole of it.
 const shortCommitLength = 7
@@ -26,17 +28,13 @@ func newBrainSyncCommand(b Brain) *cobra.Command {
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if b.Problem != nil {
-				return fmt.Errorf("brain sync: %w", b.Problem)
+				return commandError(cmd, b.Problem)
 			}
 			result, err := b.Sync.Run(cmd.Context(), brain.SyncInput{Repo: b.Repo, Dir: b.Dir})
-			if err != nil {
-				return commandError(cmd, err, asJSON)
+			if err == nil && len(result.Diagnostics) > 0 {
+				err = errNotSynced
 			}
-			var notSynced error
-			if len(result.Diagnostics) > 0 {
-				notSynced = errors.New("the brain was not synced")
-			}
-			return printThenReturn(cmd, notSynced, asJSON, func(out io.Writer) error {
+			return respond(cmd, err, len(result.Diagnostics) > 0, func(out io.Writer) error {
 				if asJSON {
 					return writeBrainSyncJSON(out, result)
 				}
@@ -53,10 +51,7 @@ func writeBrainSyncText(out io.Writer, result brain.SyncResult) error {
 	switch {
 	case len(result.Diagnostics) > 0:
 		for _, d := range result.Diagnostics {
-			text.WriteString(d.Summary + "\n  " + d.Detail + "\n")
-			if d.Fix != "" {
-				text.WriteString("  Fix: " + d.Fix + "\n")
-			}
+			writeDiagnostic(&text, d)
 		}
 	case result.Cloned:
 		text.WriteString("Cloned " + result.Repo + " into " + result.Dir + "\nNow at " + shortCommit(result.After) + ".\n")
@@ -65,8 +60,7 @@ func writeBrainSyncText(out io.Writer, result brain.SyncResult) error {
 	default:
 		text.WriteString("Updated " + result.Dir + " from " + shortCommit(result.Before) + " to " + shortCommit(result.After) + ".\n")
 	}
-	_, err := io.WriteString(out, text.String())
-	return err //nolint:wrapcheck // the caller says what was being printed
+	return writeText(out, text.String())
 }
 
 func shortCommit(commit string) string {

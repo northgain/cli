@@ -11,8 +11,8 @@ import (
 
 // setupMenu runs the use case of the matching ng harness command for each choice, so the menu and the commands cannot drift.
 type setupMenu struct {
-	ask       *terminalAsker
-	harnesses harnessCases
+	ask     *terminalAsker
+	machine setup.Machine
 }
 
 func (m setupMenu) run(ctx context.Context) error {
@@ -58,7 +58,7 @@ func (m setupMenu) harnessPage(ctx context.Context, id string) error {
 		if err != nil {
 			return menuPage{}, err
 		}
-		harness, added, err := findHarness(list, id)
+		harness, added, err := harnessInList(list, id)
 		if err != nil {
 			return menuPage{}, err
 		}
@@ -87,7 +87,7 @@ func (m setupMenu) actionChoice(action ng.HarnessAction, harness ng.HarnessFound
 }
 
 func (m setupMenu) list(ctx context.Context) (setup.ListResult, error) {
-	list, err := m.harnesses.List.Run(ctx, setup.ListInput{})
+	list, err := setup.List{Machine: m.machine}.Run(ctx, setup.ListInput{})
 	if err != nil {
 		return setup.ListResult{}, fmt.Errorf("list the harnesses: %w", err)
 	}
@@ -96,11 +96,11 @@ func (m setupMenu) list(ctx context.Context) (setup.ListResult, error) {
 
 func (m setupMenu) login(ctx context.Context, harness ng.HarnessFound) error {
 	// The provider is asked for even when there is one, because the token prompt that follows has no way back.
-	i, picked, err := m.ask.pickOrBack(ctx, loginQuestion(harness.Name), providerRows(harness.Logins))
+	i, picked, err := m.ask.pickOrBack(ctx, providerQuestion(harness.Name, false), providerRows(harness.Logins))
 	if err != nil || !picked {
 		return err
 	}
-	result, err := m.harnesses.Login.Run(ctx, setup.LoginInput{Harness: harness.ID, Provider: harness.Logins[i].Provider, Ask: m.ask})
+	result, err := setup.Login{Machine: m.machine}.Run(ctx, setup.LoginInput{Harness: harness.ID, Provider: harness.Logins[i].Provider, Ask: m.ask})
 	if err != nil {
 		return err //nolint:wrapcheck // the use case says what failed, and the menu shows it as it is
 	}
@@ -115,13 +115,13 @@ func (m setupMenu) logout(ctx context.Context, harness ng.HarnessFound) error {
 	}
 	provider := stored[0]
 	if len(harness.Logins) > 1 {
-		i, picked, err := m.ask.pickOrBack(ctx, logoutQuestion(harness.Name), stored)
+		i, picked, err := m.ask.pickOrBack(ctx, providerQuestion(harness.Name, true), stored)
 		if err != nil || !picked {
 			return err
 		}
 		provider = stored[i]
 	}
-	result, err := m.harnesses.Logout.Run(ctx, setup.LogoutInput{Harness: harness.ID, Provider: provider, Ask: logoutAsker{m.ask}})
+	result, err := setup.Logout{Machine: m.machine}.Run(ctx, setup.LogoutInput{Harness: harness.ID, Provider: provider, Ask: m.ask})
 	if printErr := m.showRemoval(logoutLines(result.Harness, result.Removed, result.Gone), result.Declined); printErr != nil {
 		return printErr
 	}
@@ -135,7 +135,7 @@ func stay(run func(ctx context.Context) error) func(ctx context.Context) (bool, 
 
 // remove finishes the harness's page once the harness is gone, so the menu goes back to the list, where it shows as not added.
 func (m setupMenu) remove(ctx context.Context, id string) (bool, error) {
-	result, err := m.harnesses.Remove.Run(ctx, setup.RemoveInput{Harness: id, Ask: m.ask})
+	result, err := setup.Remove{Machine: m.machine}.Run(ctx, setup.RemoveInput{Harness: id, Ask: m.ask})
 	if printErr := m.showRemoval(removeLines(result), result.Declined); printErr != nil {
 		return false, printErr
 	}
@@ -154,7 +154,7 @@ func (m setupMenu) showRemoval(lines string, declined bool) error {
 }
 
 func (m setupMenu) add(ctx context.Context, id string) error {
-	result, err := m.harnesses.Add.Run(ctx, setup.AddInput{Harness: id, Ask: m.ask})
+	result, err := setup.Add{Machine: m.machine}.Run(ctx, setup.AddInput{Harness: id, Ask: m.ask})
 	// A skipped login prints nothing more, because the offer already said the harness was added.
 	var done string
 	switch {
@@ -202,8 +202,8 @@ func harnessRows(list setup.ListResult, color bool) string {
 	return rows.String()
 }
 
-// findHarness looks in both the added harnesses and those not added, and reports which.
-func findHarness(list setup.ListResult, id string) (harness ng.HarnessFound, added bool, err error) {
+// harnessInList looks in both the added harnesses and those not added, and reports which.
+func harnessInList(list setup.ListResult, id string) (harness ng.HarnessFound, added bool, err error) {
 	for _, harness := range list.Harnesses {
 		if harness.ID == id {
 			return harness, true, nil

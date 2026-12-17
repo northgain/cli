@@ -77,7 +77,7 @@ func (b brainSettings) check() error {
 	switch {
 	case b.Repo == "" || b.Repo != strings.TrimSpace(b.Repo) || strings.HasPrefix(b.Repo, "-"):
 		return errors.New("repo must be the address of a git repo")
-	case holdsCredentials(b.Repo):
+	case ng.WithoutCredentials(b.Repo) != b.Repo:
 		return errors.New("repo must not hold a password or token; git's credential helper supplies them")
 	// Git records a relative path as an absolute one, so the clone would never match its own setting again.
 	case !strings.Contains(b.Repo, ":") && !filepath.IsAbs(b.Repo):
@@ -92,21 +92,6 @@ func (b brainSettings) check() error {
 		return fmt.Errorf("fade_min_days (%d) must not be greater than fade_max_days (%d)", b.FadeMinDays, b.FadeMaxDays)
 	}
 	return nil
-}
-
-// An address is printed and passed to git as an argument, where any user of this Mac can read it.
-// It is read as text, because an address a URL parser refuses can still carry a password.
-func holdsCredentials(address string) bool {
-	scheme, rest, isURL := strings.Cut(address, "://")
-	if !isURL {
-		scheme, rest = "ssh", address
-	}
-	at := strings.LastIndex(rest, "@")
-	if at < 0 || filepath.IsAbs(address) {
-		return false
-	}
-	// Over ssh the part before @ is a user name, such as git, unless it also holds a password.
-	return !strings.Contains(strings.ToLower(scheme), "ssh") || strings.Contains(rest[:at], ":")
 }
 
 func resolveDir(dir, home string) (string, error) {

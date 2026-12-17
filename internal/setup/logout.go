@@ -3,31 +3,20 @@ package setup
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/northgain/cli/internal/ng"
 )
 
-// Logins are the logins stored in the Keychain, looked at and removed without reading the secret.
-type Logins interface {
-	Has(ctx context.Context, account string) (bool, error)
-	// Delete reports false when there was nothing to remove.
-	Delete(ctx context.Context, account string) (removed bool, err error)
-}
-
 // LogoutAsker is the person at the terminal, who picks the provider and confirms the logout.
 type LogoutAsker interface {
-	// PickProvider returns the index in providers of the one the person picked to log out of.
-	PickProvider(ctx context.Context, harness string, providers []string) (int, error)
+	providerPicker
 	// ConfirmLogout reports whether the person wants the named harness's login to provider removed.
 	ConfirmLogout(ctx context.Context, harness, provider string) (bool, error)
 }
 
 // Logout removes logins of an added harness from the Keychain, and leaves the harness added.
 type Logout struct {
-	Config    Config
-	Keychain  Logins
-	Harnesses []ng.Harness
+	Machine
 }
 
 // LogoutInput names the logins to remove.
@@ -107,7 +96,7 @@ func (l Logout) Run(ctx context.Context, in LogoutInput) (LogoutResult, error) {
 }
 
 // storedLogins splits providers into those with a login stored and those without, looking without reading the secret.
-func storedLogins(ctx context.Context, keychain Logins, harnessID string, providers []string) (stored, gone []string, err error) {
+func storedLogins(ctx context.Context, keychain Keychain, harnessID string, providers []string) (stored, gone []string, err error) {
 	for _, provider := range providers {
 		has, err := keychain.Has(ctx, ng.LoginAccount(harnessID, provider))
 		switch {
@@ -123,14 +112,10 @@ func storedLogins(ctx context.Context, keychain Logins, harnessID string, provid
 }
 
 func logoutProviders(ctx context.Context, harness ng.Harness, in LogoutInput) ([]string, error) {
-	providers := ng.ProviderIDs(harness)
-	switch {
-	case in.Provider != "":
-		return []string{in.Provider}, nil
-	case len(providers) == 1 || in.Yes:
-		return slices.Clone(providers), nil
+	if in.Yes && in.Provider == "" {
+		return ng.ProviderIDs(harness), nil
 	}
-	provider, err := pickProvider(ctx, in.Ask, harness)
+	provider, err := pickProvider(ctx, in.Ask, harness, in.Provider, true)
 	if err != nil {
 		return nil, err
 	}

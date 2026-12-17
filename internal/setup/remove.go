@@ -29,9 +29,7 @@ type RemoveQuestion struct {
 
 // Remove logs out of every provider of an added harness, then takes it out of the config file.
 type Remove struct {
-	Config    Config
-	Keychain  Logins
-	Harnesses []ng.Harness
+	Machine
 }
 
 // RemoveInput names the harness to remove.
@@ -59,12 +57,12 @@ type RemoveResult struct {
 // Run checks the name, finds which logins are stored, confirms, logs out of each, then takes the harness out of the config file.
 // The logins go first, so a run that stops part way leaves the harness added, and the next run finishes it.
 func (r Remove) Run(ctx context.Context, in RemoveInput) (RemoveResult, error) {
-	config, err := readConfig(ctx, r.Config)
+	ids, err := addedIDs(ctx, r.Config)
 	if err != nil {
 		return RemoveResult{}, err
 	}
-	if in.Harness == "" || !slices.Contains(config.Harnesses, in.Harness) {
-		return RemoveResult{}, NameError{What: "an added harness", Name: in.Harness, Valid: unique(config.Harnesses)}
+	if in.Harness == "" || !slices.Contains(ids, in.Harness) {
+		return RemoveResult{}, notAdded(in.Harness, ids)
 	}
 	if in.Ask == nil && !in.Yes {
 		return RemoveResult{}, ErrNoOneToAsk
@@ -78,7 +76,7 @@ func (r Remove) Run(ctx context.Context, in RemoveInput) (RemoveResult, error) {
 		if question.Logins, _, err = storedLogins(ctx, r.Keychain, harness.ID(), ng.ProviderIDs(harness)); err != nil {
 			return RemoveResult{}, fmt.Errorf("%w: %w", errKeychainSilent, err)
 		}
-		question.Only = r.onlySupported(config.Harnesses, harness.ID())
+		question.Only = r.onlySupported(ids, harness.ID())
 	}
 	if !in.Yes {
 		yes, err := in.Ask.ConfirmRemove(ctx, question)
@@ -112,14 +110,4 @@ func (r Remove) onlySupported(listed []string, id string) bool {
 		}
 	}
 	return true
-}
-
-func unique(ids []string) []string {
-	var seen []string
-	for _, id := range ids {
-		if !slices.Contains(seen, id) {
-			seen = append(seen, id)
-		}
-	}
-	return seen
 }

@@ -3,7 +3,7 @@
   ✓ GitHub
   ✓ Config
   Harnesses
-    ✓ Fake Harness   logged in to acme
+    ✓ Harness fake   logged in to acme
 
 Ready.
 
@@ -13,35 +13,35 @@ What next?
   > 1
 
 Harnesses
-  ✓ Fake Harness    acme   logged in
-  ✗ Fake Harness    zeta   not logged in
-  - Other Harness   not added
+  ✓ Harness fake    acme   logged in
+  ✗ Harness fake    zeta   not logged in
+  - Harness other   not added
 
-  1. Fake Harness
-  2. Other Harness
+  1. Harness fake
+  2. Harness other
   3. Back
   > 1
 
-Fake Harness
+Harness fake
   1. Log in
   2. Log out
   3. Remove
   4. Back
   > 1
 
-Pick the provider to log in to Fake Harness with:
+Pick the provider to log in to Harness fake with:
   1. acme   logged in
   2. zeta
   3. Back
   > 2
 
-Fake Harness needs a token for zeta.
-  Make a zeta token.
+Harness fake needs a token for zeta.
+Make a zeta token.
 Paste the token (it will not show): [?2004h[?2004l
 
-✓ Saved the Fake Harness zeta login in the Keychain.
+✓ Saved the Harness fake zeta login in the Keychain.
 
-Fake Harness
+Harness fake
   1. Log in
   2. Log out
   3. Remove
@@ -49,12 +49,12 @@ Fake Harness
   > 4
 
 Harnesses
-  ✓ Fake Harness    acme   logged in
-  ✓ Fake Harness    zeta   logged in
-  - Other Harness   not added
+  ✓ Harness fake    acme   logged in
+  ✓ Harness fake    zeta   logged in
+  - Harness other   not added
 
-  1. Fake Harness
-  2. Other Harness
+  1. Harness fake
+  2. Harness other
   3. Back
   > 3
 
@@ -68,6 +68,6 @@ What next?
   ✓ GitHub
   ✓ Config
   Harnesses
-    ✓ Fake Harness   logged in to acme, zeta
+    ✓ Harness fake   logged in to acme, zeta
 
 Ready.

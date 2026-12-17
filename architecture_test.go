@@ -36,6 +36,7 @@ func layers() []layer {
 		{dir: "internal/runner", internal: edge},
 		{dir: "internal/agent", internal: []string{"internal/ng"}},
 		{dir: "internal/setup", internal: []string{"internal/ng"}},
+		{dir: "internal/setup/setuptest", internal: []string{"internal/ng"}},
 		{dir: "internal/epic", internal: []string{"internal/ng"}},
 		{dir: "internal/brain", internal: []string{"internal/ng"}},
 		{dir: "internal/brainindex", internal: adapter},

@@ -16,6 +16,10 @@ How the binary is structured, layer by layer, is in [ARCHITECTURE.md](ARCHITECTU
 - A job that `ARCHITECTURE.md` gives a pattern for is done with that pattern.
 - A second way of doing the same job is a defect, even when it works.
 - A pattern changes in `ARCHITECTURE.md` first, then everywhere in the code, in one pull request.
+- Before writing a function, type or interface, look in the building blocks in `ARCHITECTURE.md` and search the code for one that does the job.
+  Use it, or extend it with a parameter or a field.
+  Never write a sibling that does the same job for another command, page or harness.
+- Two pieces of code that answer the same question are one piece of code, even when they answer it differently today.
 
 ## Naming
 

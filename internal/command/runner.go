@@ -108,6 +108,24 @@ func (r Result) Complaint(failure error) string {
 	return failure.Error()
 }
 
+// Explain is err with the process's own reason in place of its exit status when it ran and failed, and err as it is otherwise.
+// The *ExitError stays in the chain, so errors.As still finds it.
+func (r Result) Explain(err error) error {
+	var exit *ExitError
+	if !errors.As(err, &exit) {
+		return err
+	}
+	return explained{reason: r.Complaint(exit), exit: exit}
+}
+
+type explained struct {
+	reason string
+	exit   *ExitError
+}
+
+func (e explained) Error() string { return e.reason }
+func (e explained) Unwrap() error { return e.exit }
+
 // ExitError says a process ran and exited with a status other than zero.
 type ExitError struct {
 	Name string

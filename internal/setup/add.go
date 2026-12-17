@@ -18,9 +18,7 @@ type AddAsker interface {
 
 // Add adds a harness ng has to the config file, then offers to log in to it.
 type Add struct {
-	Config    Config
-	Keychain  Keychain
-	Harnesses []ng.Harness
+	Machine
 }
 
 // AddInput names the harness to add.
@@ -42,11 +40,9 @@ type AddResult struct {
 	Offered bool
 	// Provider is the one logged in to by this run, and is empty when none was.
 	Provider string
-	// LoggedIn means a well-formed login to at least one of the harness's providers is stored, as setup's check judges it.
-	// It holds only when LoginChecked.
-	LoggedIn bool
-	// LoginChecked is false when the run stopped before the Keychain answered, so LoggedIn says nothing.
-	LoginChecked bool
+	// Login is CredentialStored when a well-formed login to at least one of the harness's providers is stored, as setup's check judges it,
+	// CredentialMissing when none is, and CredentialUnknown when the run stopped before the Keychain answered.
+	Login ng.CredentialState
 }
 
 // Run checks the name, adds the harness unless the config file adds it already, and offers the login only to a harness it just added.
@@ -54,32 +50,30 @@ type AddResult struct {
 func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 	harness, ok := harnessByID(a.Harnesses, in.Harness)
 	if !ok {
-		valid := make([]string, 0, len(a.Harnesses))
-		for _, h := range a.Harnesses {
-			valid = append(valid, h.ID())
-		}
-		return AddResult{}, NameError{What: "a harness ng supports", Name: in.Harness, Valid: valid}
+		return AddResult{}, NameError{What: "a harness ng supports", Name: in.Harness, Valid: ng.HarnessIDs(a.Harnesses)}
 	}
-	config, err := readConfig(ctx, a.Config)
+	ids, err := addedIDs(ctx, a.Config)
 	if err != nil {
 		return AddResult{}, err
 	}
-	result := AddResult{HarnessID: harness.ID(), Harness: harness.Name()}
-	if !slices.Contains(config.Harnesses, harness.ID()) {
+	result := AddResult{HarnessID: harness.ID(), Harness: harness.Name(), Login: ng.CredentialUnknown}
+	if !slices.Contains(ids, harness.ID()) {
 		if err := a.Config.AddHarness(ctx, harness.ID()); err != nil {
 			return AddResult{}, fmt.Errorf("add harness: %w", err)
 		}
 		result.Added = true
 	}
-	found, err := findHarness(ctx, a.Keychain, harness)
+	found, err := findLogins(ctx, a.Keychain, harness)
 	if err != nil {
 		return result, err
 	}
-	result.LoggedIn = ng.LoggedIn(found)
 	if unknown := ng.Unchecked(found); unknown != nil {
 		return result, fmt.Errorf("look for a login: %s", unknown.Problem)
 	}
-	result.LoginChecked = true
+	result.Login = ng.CredentialMissing
+	if ng.LoggedIn(found) {
+		result.Login = ng.CredentialStored
+	}
 	if !result.Added || in.Ask == nil {
 		return result, nil
 	}
@@ -92,12 +86,13 @@ func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
 		return result, fmt.Errorf("offer the login: %w", err)
 	case !picked:
 		return result, nil
-	case i < 0 || i >= len(providers):
-		return result, fmt.Errorf("offer the login: %d is not one of the %d offered", i+1, len(providers))
+	}
+	if err := offered(i, len(providers)); err != nil {
+		return result, fmt.Errorf("offer the login: %w", err)
 	}
 	if err := login(ctx, a.Keychain, in.Ask, harness, providers[i]); err != nil {
 		return result, err
 	}
-	result.Provider, result.LoggedIn = providers[i], true
+	result.Provider, result.Login = providers[i], ng.CredentialStored
 	return result, nil
 }

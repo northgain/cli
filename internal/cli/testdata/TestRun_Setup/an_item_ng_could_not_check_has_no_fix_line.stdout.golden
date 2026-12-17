@@ -3,7 +3,7 @@
   ✓ GitHub
   ✓ Config
   Harnesses
-    ✓ Fake Harness   logged in to acme
+    ✓ Harness fake   logged in to acme
 
 ng could not check docker
   docker version: no answer after 10s

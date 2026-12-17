@@ -30,8 +30,8 @@ func newBanner(color bool) string {
 	return b.String()
 }
 
-// gradient gives each column one of the 256-palette colours in every line, so the letters read as one sweep.
-func gradient(text string, colours []int) string {
+// gradient gives each column one of the 256-palette colors in every line, so the letters read as one sweep.
+func gradient(text string, colors []int) string {
 	width := 0
 	for _, line := range lines(text) {
 		width = max(width, utf8.RuneCountInString(line))
@@ -41,9 +41,9 @@ func gradient(text string, colours []int) string {
 	for _, line := range lines(text) {
 		current, column := 0, 0
 		for _, r := range line {
-			if colour := colours[column*len(colours)/width]; r != ' ' && colour != current {
-				fmt.Fprintf(&b, "\x1b[38;5;%dm", colour)
-				current = colour
+			if color := colors[column*len(colors)/width]; r != ' ' && color != current {
+				fmt.Fprintf(&b, "\x1b[38;5;%dm", color)
+				current = color
 			}
 			b.WriteRune(r)
 			column++

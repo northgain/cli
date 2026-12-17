@@ -3,7 +3,7 @@
   ✓ GitHub
   ✓ Config   wrote /home/dev/.config/ng/config.toml
   Harnesses
-    ✓ Fake Harness   logged in to acme
+    ✓ Harness fake   logged in to acme
 
 Docker is not running
   docker version: Cannot connect to the Docker daemon

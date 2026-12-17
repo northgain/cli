@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -45,16 +44,13 @@ func (e NameError) Error() string {
 
 // LoginAsker is the person at the terminal, who answers what a login cannot find out by itself.
 type LoginAsker interface {
-	// PickProvider returns the index in providers of the one the person picked to log in to the named harness.
-	PickProvider(ctx context.Context, harness string, providers []string) (int, error)
+	providerPicker
 	tokenAsker
 }
 
 // Login logs in to one provider of an added harness, whatever is stored for it now.
 type Login struct {
-	Config    Config
-	Keychain  Keychain
-	Harnesses []ng.Harness
+	Machine
 }
 
 // LoginInput names the login to run.
@@ -84,19 +80,12 @@ func (l Login) Run(ctx context.Context, in LoginInput) (LoginResult, error) {
 	if err := checkProvider(harness, in.Provider); err != nil {
 		return LoginResult{}, err
 	}
-	provider := in.Provider
-	providers := ng.ProviderIDs(harness)
 	if in.Ask == nil {
 		return LoginResult{}, ErrNoOneToAsk
 	}
-	switch {
-	case provider != "":
-	case len(providers) == 1:
-		provider = providers[0]
-	default:
-		if provider, err = pickProvider(ctx, in.Ask, harness); err != nil {
-			return LoginResult{}, err
-		}
+	provider, err := pickProvider(ctx, in.Ask, harness, in.Provider, false)
+	if err != nil {
+		return LoginResult{}, err
 	}
 	if err := login(ctx, l.Keychain, in.Ask, harness, provider); err != nil {
 		return LoginResult{}, err
@@ -106,22 +95,25 @@ func (l Login) Run(ctx context.Context, in LoginInput) (LoginResult, error) {
 
 // added returns the harness with this ID when the config file adds it and ng has it.
 func added(ctx context.Context, settings Config, harnesses []ng.Harness, id string) (ng.Harness, error) {
-	config, err := settings.Find(ctx)
+	ids, err := addedIDs(ctx, settings)
 	if err != nil {
-		return nil, fmt.Errorf("read config: %w", err)
+		return nil, err
 	}
 	var valid []string
-	for _, listed := range config.Harnesses {
-		harness, known := harnessByID(harnesses, listed)
-		switch {
-		case !known || slices.Contains(valid, listed):
-		case listed == id:
-			return harness, nil
-		default:
+	for _, listed := range ids {
+		if harness, known := harnessByID(harnesses, listed); known {
+			if listed == id {
+				return harness, nil
+			}
 			valid = append(valid, listed)
 		}
 	}
-	return nil, NameError{What: "an added harness", Name: id, Valid: valid}
+	return nil, notAdded(id, valid)
+}
+
+// notAdded is the error for a name that is not one of the added harnesses in valid.
+func notAdded(name string, valid []string) NameError {
+	return NameError{What: "an added harness", Name: name, Valid: valid}
 }
 
 // An empty provider passes, because the caller picks one once the names are checked.

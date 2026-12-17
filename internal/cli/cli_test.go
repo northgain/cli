@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -104,22 +105,37 @@ func (failingWriter) Write([]byte) (int, error) {
 	return 0, errors.New("closed pipe")
 }
 
+// golden compares a stream with its file, and a stream with no file must be empty, so an empty stream needs no file.
 func golden(t *testing.T, stream string, got []byte) {
 	t.Helper()
 	path := filepath.Join("testdata", filepath.FromSlash(t.Name())+"."+stream+".golden")
 	if *update {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, got, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		writeGolden(t, path, got)
 	}
 	want, err := os.ReadFile(path)
-	if err != nil {
+	switch {
+	case errors.Is(err, fs.ErrNotExist) && len(got) > 0:
 		t.Fatalf("%v; run `go test ./internal/cli -update` to write it", err)
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		t.Fatal(err)
 	}
 	if !bytes.Equal(got, want) {
 		t.Errorf("%s differs from %s\n got: %q\nwant: %q", stream, path, got, want)
+	}
+}
+
+func writeGolden(t *testing.T, path string, got []byte) {
+	t.Helper()
+	if len(got) == 0 {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, got, 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
