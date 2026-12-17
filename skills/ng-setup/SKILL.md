@@ -39,7 +39,7 @@ The rest is kept true by a rule: a change to ng's setup or config updates this f
 `ng setup` asks questions only when both its standard input and its standard output are a terminal and `--json` is not given.
 Run from an agent's shell it has no terminal, so it never asks: it prints the checklist, and exits 2 when a check is open.
 Harnesses are optional. Every check in the `Harnesses` group, and the `Harnesses` check itself, is a warning (`"severity": "warning"` in JSON): it is printed with its fix but is never open, so it never makes setup exit 1 or 2 and never makes `ready` false.
-The one exception is a `config.toml` ng cannot use, where the `Harnesses` check is an error beside the `Config` check.
+The exceptions are errors: a `config.toml` ng cannot use, where the `Harnesses` check fails beside the `Config` check, and a name in `harnesses` that ng does not support.
 A Claude can add a harness with `ng harness add <harness> --json`, but cannot log in for the user. To log in, tell the user to run `ng setup` in their own terminal and pick Harnesses, or to run `ng harness login <harness>`.
 
 A login goes like this, from the menu or from `ng harness login` or `ng harness add`:
@@ -57,7 +57,7 @@ On a terminal, after the checklist and the items that are not ok, `ng setup` ask
 1. Harnesses lists every harness ng supports, added or not. An added harness shows one row for each provider, with `logged in`, `not logged in`, `malformed` or `unknown`. A harness not added shows one row marked `not added`. A harness in `config.toml` that ng does not support shows as "not supported by this ng" and cannot be picked.
    It then lists each harness by number, then Back.
 2. Picking an added harness offers Log in, Log out and Back. Log out is shown only when a login may be stored.
-   For a harness with more than one provider, Log in lists every provider, and Log out lists those with a login, each list ending with Back.
+   Log in always lists every provider, even when there is one, then Back, because the token prompt after it has no way back. For a harness with more than one provider, Log out lists those with a login, then Back.
    Log in runs steps 3 to 6 above, as `ng harness login` does. Log out asks the same question as `ng harness logout`.
 3. Picking a harness not added offers Add and Back. Add runs `ng harness add`'s steps, so its login can be skipped.
 4. After each action the result is printed with a green `✓`, or a failure with a red `✗`, and the same harness's menu comes back with its states read again. A failure never ends setup. A paste of more than one line at a menu ends setup with exit 1, so the rest of the paste is never taken as answers.
@@ -114,7 +114,7 @@ Exit codes:
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Ready: no check is open. Harness warnings may remain. |
+| 0 | Ready: no check is open. Warnings about harnesses or their logins may remain. |
 | 1 | `ng setup` ran on a terminal and checks are still open, or an error. |
 | 2 | Checks are open and this run could not ask about them: `--check`, `--json`, or no terminal. |
 | 130 | Cancelled with Ctrl-C. |

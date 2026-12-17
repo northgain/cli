@@ -98,15 +98,12 @@ func (m setupMenu) list(ctx context.Context) (setup.ListResult, error) {
 }
 
 func (m setupMenu) login(ctx context.Context, harness ng.HarnessFound) error {
-	provider := harness.Logins[0].Provider
-	if len(harness.Logins) > 1 {
-		i, picked, err := m.ask.pickOrBack(ctx, loginQuestion(harness.Name), providerRows(harness.Logins))
-		if err != nil || !picked {
-			return err
-		}
-		provider = harness.Logins[i].Provider
+	// The provider is asked for even when there is one, because the token prompt that follows has no way back.
+	i, picked, err := m.ask.pickOrBack(ctx, loginQuestion(harness.Name), providerRows(harness.Logins))
+	if err != nil || !picked {
+		return err
 	}
-	result, err := m.harnesses.Login.Run(ctx, setup.LoginInput{Harness: harness.ID, Provider: provider, Ask: m.ask})
+	result, err := m.harnesses.Login.Run(ctx, setup.LoginInput{Harness: harness.ID, Provider: harness.Logins[i].Provider, Ask: m.ask})
 	if err != nil {
 		return err //nolint:wrapcheck // the use case says what failed, and the menu shows it as it is
 	}

@@ -129,12 +129,12 @@ func TestPlanSetup(t *testing.T) {
 			wantActions: []SetupAction{WriteDefaultConfig},
 		},
 		{
-			name: "an added harness ng does not have is a warning, with no guessed fix",
+			name: "an added harness ng does not have is an error, with no guessed fix",
 			change: func(s *SetupSnapshot) {
 				s.Config.Harnesses, s.Harnesses = []string{"nope"}, []HarnessFound{{ID: "nope"}}
 			},
 			wantNotOK: []Check{{Name: "nope", Group: "Harnesses", State: CheckBroken, Diagnostic: Diagnostic{
-				Severity: SeverityWarning, Reason: ReasonUnusable,
+				Severity: SeverityError, Reason: ReasonUnusable,
 				Summary: `ng has no harness named "nope"`, Detail: `/home/dev/.config/ng/config.toml: harnesses holds "nope"; ng has fake, other`,
 			}}},
 		},

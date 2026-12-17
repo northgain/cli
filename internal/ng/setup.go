@@ -271,7 +271,7 @@ func checkConfig(found ConfigFile, wrote bool) Check {
 	}
 }
 
-// Harnesses are optional, so every harness check but a config file ng cannot use is a warning.
+// Harnesses are optional, so a missing harness or login is a warning; a config file that names one ng cannot use is an error.
 func checkHarnesses(found SetupSnapshot) []Check {
 	switch {
 	case found.Config.Problem != "":
@@ -303,7 +303,7 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 	if !found.Supported() {
 		// No fix is offered: only the user knows which harness they meant.
 		return Check{Name: found.ID, State: CheckBroken, Diagnostic: Diagnostic{
-			Severity: SeverityWarning,
+			Severity: SeverityError,
 			Reason:   ReasonUnusable,
 			Summary:  fmt.Sprintf("ng has no harness named %q", found.ID),
 			Detail:   fmt.Sprintf("%s: harnesses holds %q; ng has %s", path, found.ID, strings.Join(offered, ", ")),

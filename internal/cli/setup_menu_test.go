@@ -197,3 +197,24 @@ func TestRun_SetupMenuPasteOfSeveralLinesAtASubmenuEndsSetup(t *testing.T) {
 		t.Errorf("the Keychain holds %v, want the login left as it was", keychain.stored)
 	}
 }
+
+func TestRun_SetupMenuLogInToAOneProviderHarnessCanGoBack(t *testing.T) {
+	keychain := loggedIn()
+	p, code := startSetupWith(t, &fakeConfig{exists: true, harnesses: []string{"fake"}}, keychain, fakeHarness{})
+	p.readUntil(t, whatNext)
+	var screen string
+	for _, key := range []string{"1", "1", "1"} {
+		p.typeKeys(t, key+"\r")
+		screen = p.readUntil(t, menuPrompt)
+	}
+
+	if want := "Pick the provider to log in to Fake Harness with:\r\n  1. acme   logged in\r\n  2. Back\r\n  > "; !strings.HasSuffix(screen, want) {
+		t.Errorf("screen = %q, want the provider question with Back", screen)
+	}
+	p.typeKeys(t, "2\r")
+	if screen := p.readUntil(t, menuPrompt); !strings.HasSuffix(screen, "\r\nFake Harness\r\n  1. Log in\r\n  2. Log out\r\n  3. Back\r\n  > ") {
+		t.Errorf("screen = %q, want the harness's menu again", screen)
+	}
+	p.typeKeys(t, "\x03")
+	within(t, "setup to end", func() int { return <-code })
+}
