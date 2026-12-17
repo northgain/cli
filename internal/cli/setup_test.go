@@ -90,22 +90,18 @@ type fakeHarness struct {
 func (fakeHarness) ID() string   { return "fake" }
 func (fakeHarness) Name() string { return "Fake Harness" }
 
-func (f fakeHarness) Providers() []string {
-	if f.providers == nil {
-		return []string{"acme"}
+func (f fakeHarness) Providers() []ng.Provider {
+	ids := f.providers
+	if ids == nil {
+		ids = []string{"acme"}
 	}
-	return f.providers
-}
-
-func (fakeHarness) Directions(provider string) (string, error) {
-	return "  Make a " + provider + " token.\n", nil
-}
-
-func (fakeHarness) CheckCredential(_ string, credential ng.Secret) error {
-	if !strings.HasPrefix(credential.Reveal(), "tok-") {
-		return errors.New("the token does not start with tok-")
+	var providers []ng.Provider
+	for _, id := range ids {
+		providers = append(providers, ng.Provider{
+			ID: id, Directions: "  Make a " + id + " token.\n", Credential: "a fake token", Prefix: "tok-",
+		})
 	}
-	return nil
+	return providers
 }
 
 func loggedIn() *fakeKeychain {

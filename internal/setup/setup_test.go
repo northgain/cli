@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
@@ -63,7 +62,9 @@ type fakeKeychain struct {
 	getErr error
 	// getErrFor, when above zero, is how many reads fail with getErr before the Keychain answers.
 	getErrFor int
-	setErr    error
+	// setErr is returned by Set of the account failSet, or of every account when failSet is empty.
+	setErr  error
+	failSet string
 	// hasErr is returned by Has, and deleteErr by Delete of the account failDelete. missOnDelete makes Delete find nothing, as when another process removed it first.
 	hasErr       error
 	deleteErr    error
@@ -100,7 +101,7 @@ func (f *fakeKeychain) Get(_ context.Context, account string) (ng.Secret, bool, 
 }
 
 func (f *fakeKeychain) Set(_ context.Context, account string, secret ng.Secret) error {
-	if f.setErr != nil {
+	if f.setErr != nil && (f.failSet == "" || f.failSet == account) {
 		return f.setErr
 	}
 	if f.stored == nil {
@@ -115,29 +116,26 @@ func (f *fakeKeychain) Set(_ context.Context, account string, secret ng.Secret) 
 type fakeHarness struct {
 	id        string
 	providers []string
-	// err is what Directions returns, so a login fails before it asks.
-	err error
 }
 
 func (f *fakeHarness) ID() string   { return f.id }
 func (f *fakeHarness) Name() string { return "Harness " + f.id }
 
-func (f *fakeHarness) Providers() []string {
-	if f.providers == nil {
-		return []string{"acme"}
-	}
-	return f.providers
+func (f *fakeHarness) Providers() []ng.Provider {
+	return fakeProviders(f.providers)
 }
 
-func (f *fakeHarness) Directions(provider string) (string, error) {
-	return "Make a " + provider + " token.\n", f.err
-}
-
-func (f *fakeHarness) CheckCredential(_ string, credential ng.Secret) error {
-	if !strings.HasPrefix(credential.Reveal(), "tok-") {
-		return errors.New("the token does not start with tok-")
+func fakeProviders(ids []string) []ng.Provider {
+	if ids == nil {
+		ids = []string{"acme"}
 	}
-	return nil
+	var providers []ng.Provider
+	for _, id := range ids {
+		providers = append(providers, ng.Provider{
+			ID: id, Directions: "Make a " + id + " token.\n", Credential: "a fake token", Prefix: "tok-",
+		})
+	}
+	return providers
 }
 
 // fakeAsker picks the harness at pick and the provider at provider, returns each error in rejected, gives each token in refused and then token, and records what it was told.
@@ -547,11 +545,6 @@ func TestSetup_LoginThatFailsIsAnOpenCheckThatSaysWhy(t *testing.T) {
 		wantDetail string
 	}{
 		{
-			name:       "the harness has no directions",
-			harness:    fakeHarness{id: "one", err: errors.New("Harness one has no provider \"acme\"")},
-			wantDetail: "log in: Harness one has no provider \"acme\"",
-		},
-		{
 			name:       "the Keychain cannot store it",
 			harness:    fakeHarness{id: "one"},
 			keychain:   fakeKeychain{setErr: errors.New("keychain: store one.acme: locked")},
@@ -742,9 +735,9 @@ func TestSetup_HarnessListedTwiceIsOneHarnessWithOneLogin(t *testing.T) {
 func TestSetup_LogsInToEachAddedHarnessThatNeedsIt(t *testing.T) {
 	config := &fakeConfig{exists: true, harnesses: []string{"one", "two", "three"}}
 	setup := readyMac(config)
-	keychain := &fakeKeychain{stored: map[string]string{"two.acme": "tok-good"}}
+	keychain := &fakeKeychain{stored: map[string]string{"two.acme": "tok-good"}, setErr: errors.New("three is down"), failSet: "three.acme"}
 	setup.Keychain = keychain
-	setup.Harnesses = []ng.Harness{&fakeHarness{id: "one"}, &fakeHarness{id: "two"}, &fakeHarness{id: "three", err: errors.New("three is down")}}
+	setup.Harnesses = []ng.Harness{&fakeHarness{id: "one"}, &fakeHarness{id: "two"}, &fakeHarness{id: "three"}}
 	ask := &fakeAsker{token: "tok-abc"}
 
 	result, err := setup.Run(t.Context(), Input{Ask: ask})

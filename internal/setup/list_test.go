@@ -28,7 +28,7 @@ func TestList_ReportsEachAddedHarnessAndEveryLoginInTheFilesOrder(t *testing.T) 
 	want := []ng.HarnessFound{
 		{ID: "many", Name: "Harness many", Logins: []ng.LoginFound{
 			{Provider: "acme", Credential: ng.CredentialStored},
-			{Provider: "beta", Credential: ng.CredentialMalformed, Problem: "the token does not start with tok-"},
+			{Provider: "beta", Credential: ng.CredentialMalformed, Problem: "it is not a fake token, which starts with tok- and holds only letters, digits, - and _"},
 			{Provider: "gamma", Credential: ng.CredentialMissing},
 		}},
 		{ID: "gone"},

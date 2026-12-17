@@ -47,6 +47,6 @@ Never say the work is code complete, ready, or done before step 4.
 - A branch is `<number>-<slug>` with a short hand-written slug. Every commit subject and pull request title is a Conventional Commit with no scope. `CODING_STANDARDS.md` has the rule.
 - Follow Go conventions. When a pattern from another language conflicts with one, the Go convention wins.
 - Prefer quality, simplicity, robustness and ease of human review over development cost.
-- Nothing outside `internal/harness/claudecode` names Claude Code. Nothing outside `internal/tracker/github` names GitHub's issue, project or dependency APIs.
+- Nothing outside `internal/harness/claudecode` names Claude Code, and nothing outside `internal/harness/opencode` names OpenCode. Nothing outside `internal/tracker/github` names GitHub's issue, project or dependency APIs.
 - `skills/ng-setup/SKILL.md` holds every config file and key ng knows. A change that adds or changes a setting, a config file or `ng setup` updates it in the same pull request, and states only what the code does today.
 - Nick wants short replies, bullets, one decision at a time, detail in files.

@@ -183,19 +183,19 @@ func TestAdd_AnUnreadableProviderDoesNotHideALoginToAnother(t *testing.T) {
 func TestAdd_ALoginThatDoesNotFinishKeepsTheHarnessAdded(t *testing.T) {
 	tests := []struct {
 		name         string
-		harnessErr   error
+		storeErr     error
 		tokenErr     error
 		wantCanceled bool
 	}{
-		{name: "the login fails", harnessErr: errors.New("log in: the provider said no")},
+		{name: "the login fails", storeErr: errors.New("keychain: locked")},
 		{name: "the person cancels", tokenErr: context.Canceled, wantCanceled: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			add, keychain, config, harnesses := addMac()
-			harnesses["two"].err = tt.harnessErr
+			add, keychain, config, _ := addMac()
+			keychain.setErr = tt.storeErr
 
-			result, err := add.Run(t.Context(), AddInput{Harness: "two", Ask: &fakeAddAsker{fakeAsker: fakeAsker{tokenErr: tt.tokenErr}}})
+			result, err := add.Run(t.Context(), AddInput{Harness: "two", Ask: &fakeAddAsker{fakeAsker: fakeAsker{token: "tok-abc", tokenErr: tt.tokenErr}}})
 
 			if err == nil || errors.Is(err, context.Canceled) != tt.wantCanceled {
 				t.Fatalf("err = %v, want an error that is cancelled: %t", err, tt.wantCanceled)

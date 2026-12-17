@@ -133,7 +133,7 @@ func TestLogin_TokenOfTheWrongShapeIsRefusedAndAskedForAgain(t *testing.T) {
 	}
 	want := []TokenRequest{
 		{Harness: "Harness one", Provider: "acme", Directions: "Make a acme token.\n"},
-		{Harness: "Harness one", Provider: "acme", Directions: "Make a acme token.\n", Problem: "the token does not start with tok-"},
+		{Harness: "Harness one", Provider: "acme", Directions: "Make a acme token.\n", Problem: "it is not a fake token, which starts with tok- and holds only letters, digits, - and _"},
 	}
 	if !slices.Equal(ask.asked, want) {
 		t.Errorf("asked %+v, want %+v", ask.asked, want)
