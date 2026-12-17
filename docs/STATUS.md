@@ -47,7 +47,10 @@ Updated 2026-12-16. First code is on `main`: the linter and CI, Cobra, and the b
    Decided 2026-12-16: ng never runs a harness to log in. Each provider's token is pasted, checked and stored (`requirements.md`, Onboarding). #68 does it, and #59 and #13 were rewritten to match.
    #68 pasted logins is pull request #69, QA passed 2026-12-16. Merge it if it is still open. It also fixes a paste holding a line end at the token prompt.
    #59 OpenCode is pull request #70, QA passed 2026-12-16. Merge it if it is still open. Harnesses now describe their providers as data, `ng.Provider`.
-   Next: #58, then #57. The board's Order field holds the order of every open slice. #57 is fully specced and also pulls out the shared command and config-writing pieces; #58's menu is a general list of choices.
+   #58 setup menu is pull request #71, QA passed 2026-12-16. Merge it if it is still open.
+   Decided 2026-12-16: harnesses are optional. `ng setup` never picks a harness or logs in by itself, harness checks are warnings, and its menu is Harnesses and Exit.
+   Open from #58's reviews: the menu's rules live in `internal/cli`; moving them into a use case needs its own ticket.
+   Next: #57, which adds Remove to the menu's harness page. The board's Order field holds the order of every open slice. #57 is fully specced and also pulls out the shared command and config-writing pieces; #58's menu is a general list of choices.
    #13, the macOS dialog for a Claude driving the login (`v1`), is still open. With no terminal, `ng setup` asks nothing and exits 2 today.
    #40 (`v2`) is the Linux follow-up from the review of #11.
    #65 (`v1`) merged as pull request #67. An entry that is there never passes for no login, a picked harness is never added without a checked login, one good login makes a harness ready everywhere, and `ng harness add` uses setup's one login check.
