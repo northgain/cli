@@ -92,3 +92,21 @@ func TestList_AKeychainThatTimesOutIsAskedOnce(t *testing.T) {
 		t.Errorf("harnesses = %+v, want %+v", result.Harnesses, want)
 	}
 }
+
+func TestList_NamesEachSupportedHarnessTheFileDoesNotAddInNgsOrder(t *testing.T) {
+	list := List{
+		Config:    &fakeConfig{exists: true, harnesses: []string{"two", "gone"}},
+		Keychain:  &fakeKeychain{},
+		Harnesses: []ng.Harness{&fakeHarness{id: "three"}, &fakeHarness{id: "two"}, &fakeHarness{id: "one"}},
+	}
+
+	result, err := list.Run(t.Context(), ListInput{})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	want := []ng.HarnessFound{{ID: "three", Name: "Harness three"}, {ID: "one", Name: "Harness one"}}
+	if !reflect.DeepEqual(result.NotAdded, want) {
+		t.Errorf("not added = %+v, want %+v", result.NotAdded, want)
+	}
+}

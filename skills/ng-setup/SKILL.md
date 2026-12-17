@@ -24,7 +24,7 @@ The rest is kept true by a rule: a change to ng's setup or config updates this f
 | --- | --- | --- |
 | `ng setup --check` | Prints the checklist. | No |
 | `ng setup --check --json` | The same facts as JSON. Use this one. | No |
-| `ng setup` | Writes the default `config.toml` when there is none, then prints the checklist, where `Config` says `wrote` and the path. On a terminal it then asks the user to pick a harness when none is added, and runs the login of each added harness that has no usable login. | `config.toml`, the directories above it when they are missing, and the harnesses' Keychain entries |
+| `ng setup` | Writes the default `config.toml` when there is none, then prints the checklist, where `Config` says `wrote` and the path. On a terminal it then asks the user to pick a harness when none is added, and runs the login of each added harness that has no usable login, then offers the "What next?" menu described below. | `config.toml`, the directories above it when they are missing, and the harnesses' Keychain entries |
 | `ng setup --json` | The same, but it never asks anything, and `applied` lists what it changed. | Only `config.toml`, as above |
 | `ng harness add <harness>` | Adds a harness ng supports to `harnesses` in `config.toml`. On a terminal it then offers a login to one of its providers, which can be skipped. | `config.toml`'s `harnesses` line, and the login's Keychain entry when the user logs in |
 | `ng harness add <harness> --json` | Only adds, never asks, and prints the result as JSON. Use this one. | `config.toml`'s `harnesses` line |
@@ -53,6 +53,20 @@ On a terminal, the harness step goes like this:
    When `config.toml` cannot take the harness, the login stays in the Keychain, the harness's check says it is logged in but could not be added, and the next `ng setup` adds it without a new login.
 
 Ctrl-C at any question stops setup with exit 130 and changes nothing, so the next `ng setup` asks again.
+
+On a terminal, after the checklist and the open items, `ng setup` asks "What next?" with Manage harnesses and Done. It asks whether or not checks are open.
+`--check`, `--json` and a run with no terminal never show this menu.
+
+1. Manage harnesses shows one row for each added harness and provider, with `logged in`, `not logged in`, `malformed` or `unknown`. A harness ng does not support shows as "not supported by this ng" and cannot be picked.
+   It then lists each added harness by number, then Add a harness when ng supports one that is not added, then Back.
+2. Picking a harness offers Log in, Log out and Back. Log out is shown only when a login may be stored.
+   For a harness with more than one provider, Log in lists every provider, and Log out lists those with a login, each list ending with Back.
+   Log in runs steps 3 to 5 above, as `ng harness login` does. Log out asks the same question as `ng harness logout`.
+3. Add a harness lists the harnesses not yet added, then Back, and runs `ng harness add`'s steps, so its login can be skipped.
+4. After each action the result is printed with a green `✓`, or a failure with a red `✗`, and the same harness's menu comes back with its states read again. A failure never ends setup.
+5. Picking Done makes setup check everything again. When anything changed, it prints the checklist and the open items again. The exit code comes from that second check.
+
+Ctrl-C at any menu stops setup with exit 130, and keeps whatever was already done. Back is the only way up a level.
 
 `ng harness add <harness>` adds a harness, for a second harness or one removed before.
 `<harness>` is the ID of a harness ng supports: `claude-code` or `opencode`.

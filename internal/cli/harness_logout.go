@@ -75,14 +75,21 @@ func writeLogoutText(out io.Writer, result setup.LogoutResult, asked bool) error
 	if result.Declined {
 		text.WriteString("Nothing removed.\n")
 	}
+	text.WriteString(logoutLines(result))
+	_, err := io.WriteString(out, text.String())
+	return err //nolint:wrapcheck // the caller says what was being printed
+}
+
+// logoutLines is one line for each login removed and each already gone.
+func logoutLines(result setup.LogoutResult) string {
+	var text strings.Builder
 	for _, provider := range result.Removed {
 		fmt.Fprintf(&text, "Removed the %s %s login from the Keychain.\n", result.Harness, provider)
 	}
 	for _, provider := range result.Gone {
 		fmt.Fprintf(&text, "The %s %s login was already gone.\n", result.Harness, provider)
 	}
-	_, err := io.WriteString(out, text.String())
-	return err //nolint:wrapcheck // the caller says what was being printed
+	return text.String()
 }
 
 type logoutJSON struct {

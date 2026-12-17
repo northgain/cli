@@ -53,8 +53,9 @@ func (a App) Run(ctx context.Context, args []string) int {
 }
 
 func newRootCommand(a App) *cobra.Command {
+	harnesses := harnessCases{Add: a.Add, List: a.List, Login: a.Login, Logout: a.Logout}
 	root := newGroupCommand("ng", "NorthGain's engineering CLI",
-		newBrainCommand(a.Brain), newHarnessCommand(a.Add, a.List, a.Login, a.Logout, a.Color, a.Terminal), newSetupCommand(a.Setup, a.Color, a.Terminal),
+		newBrainCommand(a.Brain), newHarnessCommand(harnesses, a.Color, a.Terminal), newSetupCommand(a.Setup, harnesses, a.Color, a.Terminal),
 		newVersionCommand(a.Version))
 	root.Long = newBanner(a.Color) + "\n" + root.Short
 	// execute prints every error once, in one format, and picks the exit code.

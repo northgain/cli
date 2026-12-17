@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,14 +19,15 @@ import (
 // errCheckFoundWork ends `setup --check` with its own exit code; the checklist already said what is open.
 var errCheckFoundWork = errors.New("setup --check found work to do")
 
-func newSetupCommand(s setup.Setup, color bool, terminal *os.File) *cobra.Command {
+func newSetupCommand(s setup.Setup, harnesses harnessCases, color bool, terminal *os.File) *cobra.Command {
 	var check, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "setup",
 		Short: "Ready this Mac for ng",
 		Long: "Ready this Mac for ng.\n\n" +
 			"Setup looks for the programs ng needs, writes ng's default config file, and on a terminal asks you to add a harness and log in to it.\n" +
-			"It never installs anything: for each open item it prints the command that fixes it, when it knows one.",
+			"It never installs anything: for each open item it prints the command that fixes it, when it knows one.\n" +
+			"On a terminal it then offers a menu to manage harnesses, and looks again once you pick Done.",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			in := setup.Input{Check: check}
@@ -47,6 +49,13 @@ func newSetupCommand(s setup.Setup, color bool, terminal *os.File) *cobra.Comman
 			if err := write(cmd.OutOrStdout(), result); err != nil {
 				return fmt.Errorf("print setup: %w", err)
 			}
+			if ask != nil {
+				// The checklist went to the same screen, so the menu starts after a blank line.
+				ask.wrote = true
+				if result, err = runSetupMenu(cmd.Context(), s, setupMenu{ask: ask, harnesses: harnesses}, result); err != nil {
+					return err
+				}
+			}
 			open := len(ng.OpenChecks(result.Left))
 			switch {
 			case open == 0:
@@ -62,6 +71,35 @@ func newSetupCommand(s setup.Setup, color bool, terminal *os.File) *cobra.Comman
 	cmd.Flags().BoolVar(&check, "check", false, "Report what is open and change nothing")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the result as JSON, and ask nothing")
 	return cmd
+}
+
+// runSetupMenu runs the menu, then looks again, so the exit code says how the menu left things.
+// The checklist is printed again only when the second look differs from the first.
+func runSetupMenu(ctx context.Context, s setup.Setup, menu setupMenu, first setup.Result) (setup.Result, error) {
+	if err := menu.run(ctx); err != nil {
+		return setup.Result{}, fmt.Errorf("setup: %w", err)
+	}
+	again, err := s.Run(ctx, setup.Input{Check: true})
+	if err != nil {
+		return setup.Result{}, fmt.Errorf("setup: %w", err)
+	}
+	if sameChecks(first.Left, again.Left) {
+		return again, nil
+	}
+	if err := menu.ask.write("\n"); err != nil {
+		return setup.Result{}, fmt.Errorf("print setup: %w", err)
+	}
+	if err := writeSetupText(menu.ask.out, setup.Result{Found: again.Left, Left: again.Left}, menu.ask.color, false); err != nil {
+		return setup.Result{}, fmt.Errorf("print setup: %w", err)
+	}
+	return again, nil
+}
+
+// sameChecks leaves out Wrote, which says what the first run did and which a second look never repeats.
+func sameChecks(a, b []ng.Check) bool {
+	return slices.EqualFunc(a, b, func(x, y ng.Check) bool {
+		return x.Name == y.Name && x.Group == y.Group && x.State == y.State && slices.Equal(x.LoggedIn, y.LoggedIn)
+	})
 }
 
 // writeSetupText prints the checklist as found, unless shown says it was printed before the first question.

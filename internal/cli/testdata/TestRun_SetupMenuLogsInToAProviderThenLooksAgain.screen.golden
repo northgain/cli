@@ -1,0 +1,69 @@
+  ✓ Docker
+  ✓ tmux
+  ✓ GitHub
+  ✓ Config
+  Harnesses
+    ✓ Fake Harness   logged in to acme
+
+Ready.
+
+What next?
+  1. Manage harnesses
+  2. Done
+  > 1
+
+Harnesses
+  ✓ Fake Harness   acme   logged in
+  ✗ Fake Harness   zeta   not logged in
+
+  1. Fake Harness
+  2. Add a harness
+  3. Back
+  > 1
+
+Fake Harness
+  1. Log in
+  2. Log out
+  3. Back
+  > 1
+
+Pick the provider to log in to Fake Harness with:
+  1. acme   logged in
+  2. zeta
+  3. Back
+  > 2
+
+Fake Harness needs a token for zeta.
+  Make a zeta token.
+Paste the token (it will not show): [?2004h[?2004l
+
+✓ Saved the Fake Harness zeta login in the Keychain.
+
+Fake Harness
+  1. Log in
+  2. Log out
+  3. Back
+  > 3
+
+Harnesses
+  ✓ Fake Harness   acme   logged in
+  ✓ Fake Harness   zeta   logged in
+
+  1. Fake Harness
+  2. Add a harness
+  3. Back
+  > 3
+
+What next?
+  1. Manage harnesses
+  2. Done
+  > 2
+
+  ✓ Docker
+  ✓ tmux
+  ✓ GitHub
+  ✓ Config
+  Harnesses
+    ✓ Fake Harness   logged in to acme, zeta
+
+Ready.

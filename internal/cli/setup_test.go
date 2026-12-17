@@ -82,13 +82,26 @@ func (f *fakeKeychain) Set(_ context.Context, account string, secret ng.Secret) 
 const tokenPrompt = "Paste the token (it will not show): "
 
 // fakeHarness takes a token that starts with "tok-".
-// It has the one provider "acme" unless providers says otherwise.
+// It is "fake", named "Fake Harness", unless id and name say otherwise, and has the one provider "acme" unless providers does.
 type fakeHarness struct {
+	id        string
+	name      string
 	providers []string
 }
 
-func (fakeHarness) ID() string   { return "fake" }
-func (fakeHarness) Name() string { return "Fake Harness" }
+func (f fakeHarness) ID() string {
+	if f.id == "" {
+		return "fake"
+	}
+	return f.id
+}
+
+func (f fakeHarness) Name() string {
+	if f.name == "" {
+		return "Fake Harness"
+	}
+	return f.name
+}
 
 func (f fakeHarness) Providers() []ng.Provider {
 	ids := f.providers
@@ -165,17 +178,31 @@ func TestRun_Setup(t *testing.T) {
 // startSetup runs ng setup on a terminal, with no harness added and nothing in the Keychain.
 func startSetup(t *testing.T, harness fakeHarness) (prompt, *fakeConfig, *fakeKeychain, <-chan int) {
 	t.Helper()
-	keyboard, terminal := openTerminal(t)
 	config := &fakeConfig{exists: true}
 	keychain := &fakeKeychain{stored: map[string]string{}}
+	p, code := startSetupWith(t, config, keychain, harness)
+	return p, config, keychain, code
+}
+
+// startSetupWith runs ng setup on a terminal, with every program working and the harness use cases its menu runs.
+func startSetupWith(t *testing.T, config *fakeConfig, keychain *fakeKeychain, harnesses ...ng.Harness) (prompt, <-chan int) {
+	t.Helper()
+	keyboard, terminal := openTerminal(t)
 	working := fakeProber{found: ng.Probe{State: ng.ProbeWorking, Saw: "1.2.3"}}
-	app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Setup: setup.Setup{
-		Docker: working, Tmux: working, GitHub: working, Config: config,
-		Keychain: keychain, Harnesses: []ng.Harness{harness},
-	}}
+	app := App{
+		Stdout: terminal, Stderr: terminal, Terminal: terminal,
+		Setup: setup.Setup{
+			Docker: working, Tmux: working, GitHub: working, Config: config,
+			Keychain: keychain, Harnesses: harnesses,
+		},
+		Add:    setup.Add{Config: config, Keychain: keychain, Harnesses: harnesses},
+		List:   setup.List{Config: config, Keychain: keychain, Harnesses: harnesses},
+		Login:  setup.Login{Config: config, Keychain: keychain, Harnesses: harnesses},
+		Logout: setup.Logout{Config: config, Keychain: keychain, Harnesses: harnesses},
+	}
 	code := make(chan int, 1)
 	go func() { code <- app.Run(t.Context(), []string{"setup"}) }()
-	return prompt{keyboard: keyboard, terminal: terminal}, config, keychain, code
+	return prompt{keyboard: keyboard, terminal: terminal}, code
 }
 
 func TestRun_SetupOnATerminalAsksForTheHarnessThenTheToken(t *testing.T) {
@@ -187,7 +214,8 @@ func TestRun_SetupOnATerminalAsksForTheHarnessThenTheToken(t *testing.T) {
 	p.typeKeys(t, "1\r")
 	screen += p.readUntil(t, tokenPrompt)
 	p.typeKeys(t, "tok-the-code\r")
-	screen += p.readUntil(t, "Ready.\r\n")
+	screen += p.readUntil(t, whatNext)
+	p.typeKeys(t, "2\r")
 
 	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {
 		t.Errorf("exit code = %d, want %d", got, exitOK)
@@ -240,7 +268,8 @@ func TestRun_SetupOnATerminalAsksWhichProviderWhenTheHarnessHasSeveral(t *testin
 	p.typeKeys(t, "2\r")
 	p.readUntil(t, tokenPrompt)
 	p.typeKeys(t, "tok-the-code\r")
-	p.readUntil(t, "Ready.\r\n")
+	p.readUntil(t, whatNext)
+	p.typeKeys(t, "2\r")
 
 	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {
 		t.Errorf("exit code = %d, want %d", got, exitOK)

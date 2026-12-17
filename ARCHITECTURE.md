@@ -101,6 +101,7 @@ func newVersionCommand(version string) *cobra.Command {
 - `RunE` returns an error. It never prints one and never exits.
 - `execute` in `cli.go` is the only place that prints an error or picks an exit code.
 - Misuse (an unknown command, argument or flag) is printed with a line saying which `--help` to run.
+- A menu of numbered choices is built with `menu` in `menu.go`: a page is a heading and a list of choices, each a label and the action it runs, and the page is built again after each action.
 
 ## Interfaces
 

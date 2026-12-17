@@ -8,8 +8,16 @@ import (
 	"github.com/northgain/cli/internal/setup"
 )
 
-func newHarnessCommand(add setup.Add, list setup.List, login setup.Login, logout setup.Logout, color bool, terminal *os.File) *cobra.Command {
+// harnessCases are the use cases behind ng harness, which ng setup's menu runs too.
+type harnessCases struct {
+	Add    setup.Add
+	List   setup.List
+	Login  setup.Login
+	Logout setup.Logout
+}
+
+func newHarnessCommand(cases harnessCases, color bool, terminal *os.File) *cobra.Command {
 	return newGroupCommand("harness", "Manage the harnesses ng runs agents with",
-		newHarnessAddCommand(add, color, terminal), newHarnessLoginCommand(login, color, terminal), newHarnessLogoutCommand(logout, color, terminal),
-		newHarnessLsCommand(list))
+		newHarnessAddCommand(cases.Add, color, terminal), newHarnessLoginCommand(cases.Login, color, terminal),
+		newHarnessLogoutCommand(cases.Logout, color, terminal), newHarnessLsCommand(cases.List))
 }
