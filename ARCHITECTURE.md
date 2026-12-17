@@ -137,6 +137,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Say why a process failed, in its own words | `command.Result.Complaint` | `internal/command` |
 | Hold a secret | `ng.Secret` | `internal/ng` |
 | Report a problem with its fix | `ng.Diagnostic` | `internal/ng` |
+| Drop a password or token from a git address | `ng.WithoutCredentials` | `internal/ng` |
 | Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |
 | Find a harness's provider, or list them | `ng.FindProvider`, `ng.ProviderIDs` | `internal/ng` |
 | Check a pasted token's shape | `ng.Provider.Check` | `internal/ng` |

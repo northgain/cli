@@ -90,7 +90,7 @@ func (s Sync) Run(ctx context.Context, in SyncInput) (SyncResult, error) {
 func notAClone(in SyncInput, origin string) ng.Diagnostic {
 	detail := "it is not a git clone with an origin"
 	if origin != "" {
-		detail = "it is a clone of " + withoutCredentials(origin)
+		detail = "it is a clone of " + ng.WithoutCredentials(origin)
 	}
 	return ng.Diagnostic{
 		Severity: ng.SeverityError,
@@ -108,24 +108,6 @@ func localWorkInTheWay(dir, refusal string) ng.Diagnostic {
 		Detail:   refusal,
 		Fix:      "git -C " + shellWord(dir) + " pull --rebase --autostash",
 	}
-}
-
-// withoutCredentials drops the password or token a hand-made clone may carry in its address, so it is never printed.
-// Over ssh the part before @ is a user name, such as git, and stays unless it also holds a password.
-func withoutCredentials(address string) string {
-	scheme, rest, isURL := strings.Cut(address, "://")
-	prefix := scheme + "://"
-	if !isURL {
-		scheme, rest, prefix = "ssh", address, ""
-	}
-	at := strings.LastIndex(rest, "@")
-	if at < 0 || strings.HasPrefix(address, "/") {
-		return address
-	}
-	if strings.Contains(strings.ToLower(scheme), "ssh") && !strings.Contains(rest[:at], ":") {
-		return address
-	}
-	return prefix + rest[at+1:]
 }
 
 func shellWord(text string) string {
