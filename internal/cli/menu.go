@@ -26,12 +26,12 @@ func finish(context.Context) (bool, error) {
 
 // menu shows the page show returns, runs the choice picked, and shows the page again until a choice finishes the menu.
 // A choice that fails is reported in red and the page is shown again. A page that cannot be shown is reported and ends the menu.
-// Only a cancel, or a terminal that cannot be asked, ends the menu with an error.
+// Only an error that endsTheRun ends the menu, and every menu above it, with an error.
 func (a *terminalAsker) menu(ctx context.Context, show func(ctx context.Context) (menuPage, error)) error {
 	for {
 		page, err := show(ctx)
 		if err != nil {
-			if cancelled(ctx, err) {
+			if endsTheRun(ctx, err) {
 				return err
 			}
 			return a.failed(err)
@@ -42,11 +42,11 @@ func (a *terminalAsker) menu(ctx context.Context, show func(ctx context.Context)
 		}
 		i, err := a.pick(ctx, page.heading, labels)
 		if err != nil {
-			return err
+			return askFailed{err: err}
 		}
 		finished, err := page.choices[i].run(ctx)
 		switch {
-		case err != nil && cancelled(ctx, err):
+		case err != nil && endsTheRun(ctx, err):
 			return err
 		case err != nil:
 			if err := a.failed(err); err != nil {
@@ -58,16 +58,30 @@ func (a *terminalAsker) menu(ctx context.Context, show func(ctx context.Context)
 	}
 }
 
-// cancelled reports whether err ends the whole run: Ctrl-C at a prompt, or ctx ending.
-func cancelled(ctx context.Context, err error) bool {
-	return errors.Is(err, context.Canceled) || ctx.Err() != nil
+// askFailed is a menu question that could not be asked or answered.
+type askFailed struct {
+	err error
+}
+
+func (e askFailed) Error() string { return e.err.Error() }
+
+func (e askFailed) Unwrap() error { return e.err }
+
+// endsTheRun reports whether err leaves no safe way to ask again: Ctrl-C, ctx ending, or a question that failed.
+// A paste of several lines is one such failure, because asking again would take the rest of the paste as answers.
+func endsTheRun(ctx context.Context, err error) bool {
+	var failed askFailed
+	return errors.Is(err, context.Canceled) || ctx.Err() != nil || errors.Is(err, errMarkedPaste) || errors.As(err, &failed)
 }
 
 // pickOrBack reports false when Back was picked.
 func (a *terminalAsker) pickOrBack(ctx context.Context, question string, options []string) (int, bool, error) {
 	i, err := a.pick(ctx, question, append(slices.Clone(options), "Back"))
-	if err != nil || i == len(options) {
-		return 0, false, err
+	if err != nil {
+		return 0, false, askFailed{err: err}
+	}
+	if i == len(options) {
+		return 0, false, nil
 	}
 	return i, true, nil
 }

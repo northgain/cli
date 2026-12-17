@@ -178,3 +178,22 @@ func TestRun_SetupMenuAddThatCannotCheckTheLoginStillSaysItAdded(t *testing.T) {
 	p.typeKeys(t, "\x03")
 	within(t, "setup to end", func() int { return <-code })
 }
+
+func TestRun_SetupMenuPasteOfSeveralLinesAtASubmenuEndsSetup(t *testing.T) {
+	keychain := loggedIn()
+	p, code := startSetupWith(t, &fakeConfig{exists: true, harnesses: []string{"fake"}}, keychain, fakeHarness{})
+	p.readUntil(t, whatNext)
+	for _, key := range []string{"1", "1"} {
+		p.typeKeys(t, key+"\r")
+		p.readUntil(t, menuPrompt)
+	}
+
+	p.typeKeys(t, "\x1b[200~2\ry\r\x1b[201~")
+
+	if got := within(t, "setup to end", func() int { return <-code }); got != exitError {
+		t.Errorf("exit code = %d, want %d", got, exitError)
+	}
+	if len(keychain.stored) != 1 {
+		t.Errorf("the Keychain holds %v, want the login left as it was", keychain.stored)
+	}
+}
