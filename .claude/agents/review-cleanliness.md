@@ -40,7 +40,7 @@ Some repetition is required by those documents, and is never a finding:
 - An adapter never imports another adapter, so two adapters cannot share a helper unless it lives in `internal/ng` or `internal/command`.
 - A use-case package never imports another use-case package.
 - A test fake is a hand-written struct in the test's own package, so the same small fake may appear in more than one package.
-  It is a finding only when the same fake appears twice in one package, or when it has grown logic of its own.
+  It is a finding when the same fake appears twice in one package, or when a fake that has grown logic of its own is copied into a second package; that one belongs in a test-only package such as `setuptest`.
 - A rule is tested once, at the lowest layer that owns it.
   A higher layer proves only its own wiring.
 

@@ -162,6 +162,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Refuse arguments | `noArgs`, `atMostArgs` | `internal/cli` |
 | Colour text | `paint` | `internal/cli` |
 | Compare a command's output to a file | `golden` | `internal/cli` tests |
+| Fake the settings file or the Keychain in a test | `setuptest.Config`, `setuptest.Keychain` | `internal/setup/setuptest` |
 
 ## Interfaces
 
@@ -239,6 +240,7 @@ internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
 internal/agent/              3  start.go, stop.go, remove.go, list.go
 internal/setup/              3  setup, doctor and harness login
+internal/setup/setuptest/    -  fakes of the settings file and the Keychain, for tests only
 internal/epic/               3  scheduling
 internal/brain/              3  sync.go
 internal/ng/                 1  Agent, Diagnostic, plans, Harness, Tracker
@@ -279,3 +281,4 @@ This table says what each layer must prove.
 
 - Every use case has a test that runs it twice and asserts the second run plans nothing.
 - No mocking library. A fake is a hand-written struct with the interface's methods.
+- A fake that two packages' tests need lives once, in a test-only package named for the package it serves, as `setuptest` serves `setup`.

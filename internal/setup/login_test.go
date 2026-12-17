@@ -8,19 +8,20 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
 // loginMac adds the harness "one", with one provider, and "many", with two. "two" is offered and not added.
 // The Keychain holds an old login for one.acme.
-func loginMac() (Login, *fakeKeychain, map[string]*fakeHarness) {
+func loginMac() (Login, *setuptest.Keychain, map[string]*fakeHarness) {
 	harnesses := map[string]*fakeHarness{
 		"one":  {id: "one"},
 		"many": {id: "many", providers: []string{"acme", "zeta"}},
 		"two":  {id: "two"},
 	}
-	keychain := &fakeKeychain{stored: map[string]string{"one.acme": "tok-old"}}
+	keychain := &setuptest.Keychain{Stored: map[string]string{"one.acme": "tok-old"}}
 	return Login{
-		Config:    &fakeConfig{exists: true, harnesses: []string{"one", "many"}},
+		Config:    &setuptest.Config{Exists: true, Harnesses: []string{"one", "many"}},
 		Keychain:  keychain,
 		Harnesses: []ng.Harness{harnesses["one"], harnesses["many"], harnesses["two"]},
 	}, keychain, harnesses
@@ -35,8 +36,8 @@ func TestLogin_ReplacesTheStoredLoginWithTheNewOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if keychain.stored["one.acme"] != "tok-new" {
-		t.Errorf("the Keychain holds %v, want one.acme replaced by tok-new", keychain.stored)
+	if keychain.Stored["one.acme"] != "tok-new" {
+		t.Errorf("the Keychain holds %v, want one.acme replaced by tok-new", keychain.Stored)
 	}
 	if result != (LoginResult{Harness: "Harness one", Provider: "acme"}) {
 		t.Errorf("result = %+v, want the harness and provider logged in to", result)
@@ -72,8 +73,8 @@ func TestLogin_AsksForTheProviderOnlyWhenTheHarnessHasSeveralAndNoneWasGiven(t *
 			if asked := ask.providers != nil; asked != tt.wantAsked {
 				t.Errorf("asked for a provider = %t, want %t", asked, tt.wantAsked)
 			}
-			if keychain.stored[tt.wantAccount] != "tok-new" || result.Provider != tt.wantProvider {
-				t.Errorf("the Keychain holds %v and the result is %+v, want the login under %s", keychain.stored, result, tt.wantAccount)
+			if keychain.Stored[tt.wantAccount] != "tok-new" || result.Provider != tt.wantProvider {
+				t.Errorf("the Keychain holds %v and the result is %+v, want the login under %s", keychain.Stored, result, tt.wantAccount)
 			}
 		})
 	}
@@ -87,8 +88,8 @@ func TestLogin_GivingUpAtTheTokenKeepsTheOldOne(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want context.Canceled", err)
 	}
-	if want := map[string]string{"one.acme": "tok-old"}; !maps.Equal(keychain.stored, want) {
-		t.Errorf("the Keychain holds %v, want %v", keychain.stored, want)
+	if want := map[string]string{"one.acme": "tok-old"}; !maps.Equal(keychain.Stored, want) {
+		t.Errorf("the Keychain holds %v, want %v", keychain.Stored, want)
 	}
 }
 
@@ -104,15 +105,15 @@ func TestLogin_AnswerThatCannotBeATokenIsAskedForAgainWithWhy(t *testing.T) {
 	if len(ask.asked) != 2 || ask.asked[1].Problem != "two lines" {
 		t.Errorf("asked %+v, want a second ask that says why", ask.asked)
 	}
-	if keychain.stored["one.acme"] != "tok-new" {
-		t.Errorf("the Keychain holds %v, want the token given after the refusal", keychain.stored)
+	if keychain.Stored["one.acme"] != "tok-new" {
+		t.Errorf("the Keychain holds %v, want the token given after the refusal", keychain.Stored)
 	}
 }
 
 func TestLogin_StoreCutShortByACancelIsACancel(t *testing.T) {
 	login, keychain, _ := loginMac()
 	ctx, cancel := context.WithCancel(t.Context())
-	keychain.setErr = errors.New("security: signal: killed")
+	keychain.SetErr = errors.New("security: signal: killed")
 	cancel()
 
 	_, err := login.Run(ctx, LoginInput{Harness: "one", Ask: &fakeAsker{token: "tok-new"}})
@@ -138,24 +139,24 @@ func TestLogin_TokenOfTheWrongShapeIsRefusedAndAskedForAgain(t *testing.T) {
 	if !slices.Equal(ask.asked, want) {
 		t.Errorf("asked %+v, want %+v", ask.asked, want)
 	}
-	if keychain.stored["one.acme"] != "tok-new" {
-		t.Errorf("the Keychain holds %v, want only the good token stored", keychain.stored)
+	if keychain.Stored["one.acme"] != "tok-new" {
+		t.Errorf("the Keychain holds %v, want only the good token stored", keychain.Stored)
 	}
 }
 
 func TestLogin_NameItCannotTakeIsANameErrorListingTheOnesItCan(t *testing.T) {
 	tests := []struct {
 		name     string
-		config   *fakeConfig
+		config   *setuptest.Config
 		harness  string
 		provider string
 		want     NameError
 	}{
 		{name: "no harness named", harness: "", want: NameError{What: "an added harness", Valid: []string{"one", "many"}}},
 		{name: "a harness offered but not added", harness: "two", want: NameError{What: "an added harness", Name: "two", Valid: []string{"one", "many"}}},
-		{name: "a harness ng does not have", config: &fakeConfig{exists: true, harnesses: []string{"one", "gone"}}, harness: "gone", want: NameError{What: "an added harness", Name: "gone", Valid: []string{"one"}}},
+		{name: "a harness ng does not have", config: &setuptest.Config{Exists: true, Harnesses: []string{"one", "gone"}}, harness: "gone", want: NameError{What: "an added harness", Name: "gone", Valid: []string{"one"}}},
 		{name: "a provider the harness does not have", harness: "many", provider: "nope", want: NameError{What: "a provider of Harness many", Name: "nope", Valid: []string{"acme", "zeta"}}},
-		{name: "no harness added", config: &fakeConfig{exists: true}, harness: "one", want: NameError{What: "an added harness", Name: "one"}},
+		{name: "no harness added", config: &setuptest.Config{Exists: true}, harness: "one", want: NameError{What: "an added harness", Name: "one"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -171,8 +172,8 @@ func TestLogin_NameItCannotTakeIsANameErrorListingTheOnesItCan(t *testing.T) {
 			if !errors.As(err, &got) || got.What != tt.want.What || got.Name != tt.want.Name || !slices.Equal(got.Valid, tt.want.Valid) {
 				t.Errorf("err = %#v, want %#v", err, tt.want)
 			}
-			if keychain.stored["one.acme"] != "tok-old" || len(keychain.stored) != 1 || ask.asked != nil {
-				t.Errorf("the Keychain holds %v, want it left as it was and no login run", keychain.stored)
+			if keychain.Stored["one.acme"] != "tok-old" || len(keychain.Stored) != 1 || ask.asked != nil {
+				t.Errorf("the Keychain holds %v, want it left as it was and no login run", keychain.Stored)
 			}
 		})
 	}
@@ -186,14 +187,14 @@ func TestLogin_NoOneToAskChecksTheNamesAndLogsInToNothing(t *testing.T) {
 	if !errors.Is(err, ErrNoOneToAsk) {
 		t.Errorf("err = %v, want ErrNoOneToAsk", err)
 	}
-	if keychain.stored["one.acme"] != "tok-old" {
-		t.Errorf("the Keychain holds %v, want it left as it was and no login run", keychain.stored)
+	if keychain.Stored["one.acme"] != "tok-old" {
+		t.Errorf("the Keychain holds %v, want it left as it was and no login run", keychain.Stored)
 	}
 }
 
 func TestLogin_ConfigThatCannotBeReadIsAnError(t *testing.T) {
 	login, _, _ := loginMac()
-	login.Config = &fakeConfig{findErr: errors.New("config.toml: line 3: expected a value")}
+	login.Config = &setuptest.Config{FindErr: errors.New("config.toml: line 3: expected a value")}
 
 	_, err := login.Run(t.Context(), LoginInput{Harness: "one", Ask: &fakeAsker{token: "tok-new"}})
 

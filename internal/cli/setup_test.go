@@ -3,13 +3,12 @@ package cli
 import (
 	"bytes"
 	"context"
-	"errors"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/setup"
+	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
 type fakeProber struct {
@@ -18,74 +17,6 @@ type fakeProber struct {
 
 func (f fakeProber) Probe(context.Context) (ng.Probe, error) {
 	return f.found, nil
-}
-
-// fakeConfig adds harnesses once the file exists.
-type fakeConfig struct {
-	exists    bool
-	harnesses []string
-	removeErr error
-}
-
-func (f *fakeConfig) Find(context.Context) (ng.ConfigFile, error) {
-	found := ng.ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: f.exists}
-	if f.exists {
-		found.Harnesses = f.harnesses
-	}
-	return found, nil
-}
-
-func (f *fakeConfig) WriteDefault(context.Context) (bool, error) {
-	f.exists = true
-	return true, nil
-}
-
-func (f *fakeConfig) AddHarness(_ context.Context, id string) error {
-	f.harnesses = append(f.harnesses, id)
-	return nil
-}
-
-func (f *fakeConfig) RemoveHarness(_ context.Context, id string) error {
-	if f.removeErr != nil {
-		return f.removeErr
-	}
-	f.harnesses = slices.DeleteFunc(f.harnesses, func(listed string) bool { return listed == id })
-	return nil
-}
-
-type fakeKeychain struct {
-	stored map[string]string
-	// failDelete is an account whose Delete fails.
-	failDelete string
-	// getErr makes Get fail, as a locked Keychain does.
-	getErr bool
-}
-
-func (f *fakeKeychain) Get(_ context.Context, account string) (ng.Secret, bool, error) {
-	if f.getErr {
-		return ng.Secret{}, false, errors.New("keychain: get " + account + ": locked")
-	}
-	value, ok := f.stored[account]
-	return ng.NewSecret(value), ok, nil
-}
-
-func (f *fakeKeychain) Has(_ context.Context, account string) (bool, error) {
-	_, ok := f.stored[account]
-	return ok, nil
-}
-
-func (f *fakeKeychain) Delete(_ context.Context, account string) (bool, error) {
-	if account == f.failDelete {
-		return false, errors.New("keychain: delete " + account + ": locked")
-	}
-	_, ok := f.stored[account]
-	delete(f.stored, account)
-	return ok, nil
-}
-
-func (f *fakeKeychain) Set(_ context.Context, account string, secret ng.Secret) error {
-	f.stored[account] = secret.Reveal()
-	return nil
 }
 
 const tokenPrompt = "Paste the token (it will not show): "
@@ -126,8 +57,8 @@ func (f fakeHarness) Providers() []ng.Provider {
 	return providers
 }
 
-func loggedIn() *fakeKeychain {
-	return &fakeKeychain{stored: map[string]string{"fake.acme": "tok-stored"}}
+func loggedIn() *setuptest.Keychain {
+	return &setuptest.Keychain{Stored: map[string]string{"fake.acme": "tok-stored"}}
 }
 
 func TestRun_Setup(t *testing.T) {
@@ -161,9 +92,9 @@ func TestRun_Setup(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			config := &fakeConfig{exists: tt.configExists, harnesses: []string{"fake"}}
+			config := &setuptest.Config{Exists: tt.configExists, Harnesses: []string{"fake"}}
 			if tt.unadded {
-				config.harnesses = nil
+				config.Harnesses = nil
 			}
 			app := App{Stdout: &stdout, Stderr: &stderr, Version: "1.2.3", Color: tt.color, Setup: setup.Setup{
 				Docker: tt.docker, Tmux: tt.tmux, GitHub: working, Config: config,
@@ -175,8 +106,8 @@ func TestRun_Setup(t *testing.T) {
 			if code != tt.wantCode {
 				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
 			}
-			if config.exists != tt.wantWritten {
-				t.Errorf("config exists = %t, want %t", config.exists, tt.wantWritten)
+			if config.Exists != tt.wantWritten {
+				t.Errorf("config exists = %t, want %t", config.Exists, tt.wantWritten)
 			}
 			golden(t, "stdout", stdout.Bytes())
 			golden(t, "stderr", stderr.Bytes())
@@ -185,16 +116,16 @@ func TestRun_Setup(t *testing.T) {
 }
 
 // startSetup runs ng setup on a terminal, with no harness added and nothing in the Keychain.
-func startSetup(t *testing.T, harness fakeHarness) (prompt, *fakeConfig, *fakeKeychain, <-chan int) {
+func startSetup(t *testing.T, harness fakeHarness) (prompt, *setuptest.Config, *setuptest.Keychain, <-chan int) {
 	t.Helper()
-	config := &fakeConfig{exists: true}
-	keychain := &fakeKeychain{stored: map[string]string{}}
+	config := &setuptest.Config{Exists: true}
+	keychain := &setuptest.Keychain{Stored: map[string]string{}}
 	p, code := startSetupWith(t, config, keychain, harness)
 	return p, config, keychain, code
 }
 
 // startSetupWith runs ng setup on a terminal, with every program working and the harness use cases its menu runs.
-func startSetupWith(t *testing.T, config *fakeConfig, keychain *fakeKeychain, harnesses ...ng.Harness) (prompt, <-chan int) {
+func startSetupWith(t *testing.T, config *setuptest.Config, keychain *setuptest.Keychain, harnesses ...ng.Harness) (prompt, <-chan int) {
 	t.Helper()
 	keyboard, terminal := openTerminal(t)
 	working := fakeProber{found: ng.Probe{State: ng.ProbeWorking, Saw: "1.2.3"}}
@@ -219,8 +150,8 @@ func TestRun_SetupOnATerminalWithNoHarnessAsksOnlyWhatNext(t *testing.T) {
 	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {
 		t.Errorf("exit code = %d, want %d", got, exitOK)
 	}
-	if config.harnesses != nil || len(keychain.stored) != 0 {
-		t.Errorf("config adds %v and the Keychain holds %v, want both left as they were", config.harnesses, keychain.stored)
+	if config.Harnesses != nil || len(keychain.Stored) != 0 {
+		t.Errorf("config adds %v and the Keychain holds %v, want both left as they were", config.Harnesses, keychain.Stored)
 	}
 	golden(t, "screen", []byte(strings.ReplaceAll(screen, "\r", "")))
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/setup"
+	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
 func TestRun_HarnessLogout(t *testing.T) {
@@ -31,9 +32,9 @@ func TestRun_HarnessLogout(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			keychain := loggedIn()
 			if tt.stored != nil {
-				keychain.stored = tt.stored
+				keychain.Stored = tt.stored
 			}
-			config := &fakeConfig{exists: true, harnesses: []string{"fake"}}
+			config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}
 			app := App{Stdout: &stdout, Stderr: &stderr, Setup: setup.Setup{
 				Config:    config,
 				Keychain:  keychain,
@@ -45,11 +46,11 @@ func TestRun_HarnessLogout(t *testing.T) {
 			if code != tt.wantCode {
 				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
 			}
-			if !maps.Equal(keychain.stored, tt.wantStored) {
-				t.Errorf("the Keychain holds %v, want %v", keychain.stored, tt.wantStored)
+			if !maps.Equal(keychain.Stored, tt.wantStored) {
+				t.Errorf("the Keychain holds %v, want %v", keychain.Stored, tt.wantStored)
 			}
-			if len(config.harnesses) != 1 {
-				t.Errorf("harnesses = %v, want fake still added", config.harnesses)
+			if len(config.Harnesses) != 1 {
+				t.Errorf("harnesses = %v, want fake still added", config.Harnesses)
 			}
 			golden(t, "stdout", stdout.Bytes())
 			golden(t, "stderr", stderr.Bytes())
@@ -58,12 +59,12 @@ func TestRun_HarnessLogout(t *testing.T) {
 }
 
 // startHarnessLogout runs ng harness logout on a terminal, for a harness with the providers acme and zeta and a login to each.
-func startHarnessLogout(t *testing.T, args ...string) (prompt, *fakeKeychain, <-chan int) {
+func startHarnessLogout(t *testing.T, args ...string) (prompt, *setuptest.Keychain, <-chan int) {
 	t.Helper()
 	keyboard, terminal := openTerminal(t)
-	keychain := &fakeKeychain{stored: map[string]string{"fake.acme": "tok-stored", "fake.zeta": "tok-stored"}}
+	keychain := &setuptest.Keychain{Stored: map[string]string{"fake.acme": "tok-stored", "fake.zeta": "tok-stored"}}
 	app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Setup: setup.Setup{
-		Config:    &fakeConfig{exists: true, harnesses: []string{"fake"}},
+		Config:    &setuptest.Config{Exists: true, Harnesses: []string{"fake"}},
 		Keychain:  keychain,
 		Harnesses: []ng.Harness{fakeHarness{providers: []string{"acme", "zeta"}}},
 	}}
@@ -84,8 +85,8 @@ func TestRun_HarnessLogoutOnATerminalAsksForTheProviderThenConfirms(t *testing.T
 	if got := within(t, "the logout to end", func() int { return <-code }); got != exitOK {
 		t.Errorf("exit code = %d, want %d", got, exitOK)
 	}
-	if want := map[string]string{"fake.acme": "tok-stored"}; !maps.Equal(keychain.stored, want) {
-		t.Errorf("the Keychain holds %v, want %v", keychain.stored, want)
+	if want := map[string]string{"fake.acme": "tok-stored"}; !maps.Equal(keychain.Stored, want) {
+		t.Errorf("the Keychain holds %v, want %v", keychain.Stored, want)
 	}
 	golden(t, "screen", []byte(strings.ReplaceAll(screen, "\r", "")))
 }
@@ -102,8 +103,8 @@ func TestRun_HarnessLogoutAnswerOtherThanYesRemovesNothing(t *testing.T) {
 			if got := within(t, "the logout to end", func() int { return <-code }); got != exitOK {
 				t.Errorf("exit code = %d, want %d", got, exitOK)
 			}
-			if len(keychain.stored) != 2 {
-				t.Errorf("the Keychain holds %v, want both logins", keychain.stored)
+			if len(keychain.Stored) != 2 {
+				t.Errorf("the Keychain holds %v, want both logins", keychain.Stored)
 			}
 		})
 	}
@@ -118,16 +119,16 @@ func TestRun_HarnessLogoutCtrlCAtTheQuestionRemovesNothing(t *testing.T) {
 	if got := within(t, "the logout to end", func() int { return <-code }); got != exitCancelled {
 		t.Errorf("exit code = %d, want %d", got, exitCancelled)
 	}
-	if len(keychain.stored) != 2 {
-		t.Errorf("the Keychain holds %v, want both logins", keychain.stored)
+	if len(keychain.Stored) != 2 {
+		t.Errorf("the Keychain holds %v, want both logins", keychain.Stored)
 	}
 }
 
 func TestRun_HarnessLogoutFailurePartWayPrintsWhatWasRemoved(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	keychain := &fakeKeychain{stored: map[string]string{"fake.acme": "tok-stored", "fake.zeta": "tok-stored"}, failDelete: "fake.zeta"}
+	keychain := &setuptest.Keychain{Stored: map[string]string{"fake.acme": "tok-stored", "fake.zeta": "tok-stored"}, FailDelete: "fake.zeta"}
 	app := App{Stdout: &stdout, Stderr: &stderr, Setup: setup.Setup{
-		Config:    &fakeConfig{exists: true, harnesses: []string{"fake"}},
+		Config:    &setuptest.Config{Exists: true, Harnesses: []string{"fake"}},
 		Keychain:  keychain,
 		Harnesses: []ng.Harness{fakeHarness{providers: []string{"acme", "zeta"}}},
 	}}

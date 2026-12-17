@@ -10,6 +10,7 @@ import (
 
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/setup"
+	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
 func TestRun_HarnessRm(t *testing.T) {
@@ -41,7 +42,7 @@ func TestRun_HarnessRm(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			keychain := loggedIn()
-			config := &fakeConfig{exists: true, harnesses: slices.Clone(added), removeErr: tt.removeErr}
+			config := &setuptest.Config{Exists: true, Harnesses: slices.Clone(added), RemoveErr: tt.removeErr}
 			app := App{Stdout: &stdout, Stderr: &stderr, Setup: setup.Setup{Config: config, Keychain: keychain, Harnesses: []ng.Harness{fakeHarness{}}}}
 
 			code := app.Run(t.Context(), tt.args)
@@ -49,8 +50,8 @@ func TestRun_HarnessRm(t *testing.T) {
 			if code != tt.wantCode {
 				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
 			}
-			if !maps.Equal(keychain.stored, tt.wantStored) || !slices.Equal(config.harnesses, tt.wantHarnesses) {
-				t.Errorf("the Keychain holds %v and harnesses = %v, want %v and %v", keychain.stored, config.harnesses, tt.wantStored, tt.wantHarnesses)
+			if !maps.Equal(keychain.Stored, tt.wantStored) || !slices.Equal(config.Harnesses, tt.wantHarnesses) {
+				t.Errorf("the Keychain holds %v and harnesses = %v, want %v and %v", keychain.Stored, config.Harnesses, tt.wantStored, tt.wantHarnesses)
 			}
 			golden(t, "stdout", stdout.Bytes())
 			golden(t, "stderr", stderr.Bytes())
@@ -59,11 +60,11 @@ func TestRun_HarnessRm(t *testing.T) {
 }
 
 // startHarnessRm runs ng harness rm on a terminal, with fake, which has the providers acme and zeta and a login to each, as the only harness.
-func startHarnessRm(t *testing.T, args ...string) (prompt, *fakeKeychain, *fakeConfig, <-chan int) {
+func startHarnessRm(t *testing.T, args ...string) (prompt, *setuptest.Keychain, *setuptest.Config, <-chan int) {
 	t.Helper()
 	keyboard, terminal := openTerminal(t)
-	keychain := &fakeKeychain{stored: map[string]string{"fake.acme": "tok-stored", "fake.zeta": "tok-stored"}}
-	config := &fakeConfig{exists: true, harnesses: []string{"fake"}}
+	keychain := &setuptest.Keychain{Stored: map[string]string{"fake.acme": "tok-stored", "fake.zeta": "tok-stored"}}
+	config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}
 	app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Setup: setup.Setup{
 		Config:    config,
 		Keychain:  keychain,
@@ -84,8 +85,8 @@ func TestRun_HarnessRmOnATerminalNamesTheLoginsThenRemoves(t *testing.T) {
 	if got := within(t, "the removal to end", func() int { return <-code }); got != exitOK {
 		t.Errorf("exit code = %d, want %d", got, exitOK)
 	}
-	if len(keychain.stored) != 0 || len(config.harnesses) != 0 {
-		t.Errorf("the Keychain holds %v and harnesses = %v, want both empty", keychain.stored, config.harnesses)
+	if len(keychain.Stored) != 0 || len(config.Harnesses) != 0 {
+		t.Errorf("the Keychain holds %v and harnesses = %v, want both empty", keychain.Stored, config.Harnesses)
 	}
 	golden(t, "screen", []byte(strings.ReplaceAll(screen, "\r", "")))
 }
@@ -102,8 +103,8 @@ func TestRun_HarnessRmAnswerOtherThanYesRemovesNothing(t *testing.T) {
 			if got := within(t, "the removal to end", func() int { return <-code }); got != exitOK {
 				t.Errorf("exit code = %d, want %d", got, exitOK)
 			}
-			if len(keychain.stored) != 2 || len(config.harnesses) != 1 {
-				t.Errorf("the Keychain holds %v and harnesses = %v, want both as they were", keychain.stored, config.harnesses)
+			if len(keychain.Stored) != 2 || len(config.Harnesses) != 1 {
+				t.Errorf("the Keychain holds %v and harnesses = %v, want both as they were", keychain.Stored, config.Harnesses)
 			}
 		})
 	}
@@ -138,7 +139,7 @@ func TestRemoveQuestion_NamesTheLoginsAndWhetherItIsTheOnlyHarness(t *testing.T)
 
 func TestRun_SetupMenuRemoveGoesBackToTheListWithTheHarnessNotAdded(t *testing.T) {
 	keychain := loggedIn()
-	config := &fakeConfig{exists: true, harnesses: []string{"fake"}}
+	config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}
 	p, code := startSetupWith(t, config, keychain, fakeHarness{})
 	p.readUntil(t, whatNext)
 	for _, key := range []string{"1", "1"} {
@@ -155,15 +156,15 @@ func TestRun_SetupMenuRemoveGoesBackToTheListWithTheHarnessNotAdded(t *testing.T
 	if !strings.HasSuffix(screen, want) {
 		t.Errorf("screen = %q, want it to end with %q", screen, want)
 	}
-	if len(keychain.stored) != 0 || len(config.harnesses) != 0 {
-		t.Errorf("the Keychain holds %v and harnesses = %v, want both empty", keychain.stored, config.harnesses)
+	if len(keychain.Stored) != 0 || len(config.Harnesses) != 0 {
+		t.Errorf("the Keychain holds %v and harnesses = %v, want both empty", keychain.Stored, config.Harnesses)
 	}
 	p.typeKeys(t, "\x03")
 	within(t, "setup to end", func() int { return <-code })
 }
 
 func TestRun_SetupMenuRemoveAnsweredNoStaysOnTheHarness(t *testing.T) {
-	config := &fakeConfig{exists: true, harnesses: []string{"fake"}}
+	config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}}
 	p, code := startSetupWith(t, config, loggedIn(), fakeHarness{})
 	p.readUntil(t, whatNext)
 	for _, key := range []string{"1", "1"} {
@@ -178,8 +179,8 @@ func TestRun_SetupMenuRemoveAnsweredNoStaysOnTheHarness(t *testing.T) {
 	if want := "Nothing removed.\r\n\r\nFake Harness\r\n  1. Log in\r\n  2. Log out\r\n  3. Remove\r\n  4. Back\r\n  > "; !strings.HasSuffix(screen, want) {
 		t.Errorf("screen = %q, want it to end with %q", screen, want)
 	}
-	if len(config.harnesses) != 1 {
-		t.Errorf("harnesses = %v, want fake still added", config.harnesses)
+	if len(config.Harnesses) != 1 {
+		t.Errorf("harnesses = %v, want fake still added", config.Harnesses)
 	}
 	p.typeKeys(t, "\x03")
 	within(t, "setup to end", func() int { return <-code })

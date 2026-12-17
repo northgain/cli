@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
 type fakeLogoutAsker struct {
@@ -30,9 +31,9 @@ func (f *fakeLogoutAsker) ConfirmLogout(_ context.Context, _ string, provider st
 
 // logoutMac adds the harness "one", with one provider, and "many", with acme and zeta.
 // The Keychain holds a login for one.acme, many.acme and many.zeta.
-func logoutMac() (Logout, *fakeKeychain, *fakeConfig) {
-	keychain := &fakeKeychain{stored: map[string]string{"one.acme": "tok", "many.acme": "tok", "many.zeta": "tok"}}
-	config := &fakeConfig{exists: true, harnesses: []string{"one", "many"}}
+func logoutMac() (Logout, *setuptest.Keychain, *setuptest.Config) {
+	keychain := &setuptest.Keychain{Stored: map[string]string{"one.acme": "tok", "many.acme": "tok", "many.zeta": "tok"}}
+	config := &setuptest.Config{Exists: true, Harnesses: []string{"one", "many"}}
 	return Logout{
 		Config:    config,
 		Keychain:  keychain,
@@ -56,11 +57,11 @@ func TestLogout_RemovesTheConfirmedLoginAndKeepsTheHarnessAdded(t *testing.T) {
 	if ask.confirmed != "zeta" {
 		t.Errorf("confirmed %v, want zeta", ask.confirmed)
 	}
-	if want := map[string]string{"one.acme": "tok", "many.acme": "tok"}; !maps.Equal(keychain.stored, want) {
-		t.Errorf("the Keychain holds %v, want %v", keychain.stored, want)
+	if want := map[string]string{"one.acme": "tok", "many.acme": "tok"}; !maps.Equal(keychain.Stored, want) {
+		t.Errorf("the Keychain holds %v, want %v", keychain.Stored, want)
 	}
-	if !slices.Equal(config.harnesses, []string{"one", "many"}) {
-		t.Errorf("harnesses = %v, want both still added", config.harnesses)
+	if !slices.Equal(config.Harnesses, []string{"one", "many"}) {
+		t.Errorf("harnesses = %v, want both still added", config.Harnesses)
 	}
 }
 
@@ -105,7 +106,7 @@ func TestLogout_WhichLoginsItRemovesAndWhatItAsks(t *testing.T) {
 
 func TestLogout_SayingNoRemovesNothing(t *testing.T) {
 	logout, keychain, _ := logoutMac()
-	before := maps.Clone(keychain.stored)
+	before := maps.Clone(keychain.Stored)
 
 	result, err := logout.Run(t.Context(), LogoutInput{Harness: "one", Ask: &fakeLogoutAsker{}})
 
@@ -115,8 +116,8 @@ func TestLogout_SayingNoRemovesNothing(t *testing.T) {
 	if !result.Declined || result.Removed != nil || result.Gone != nil {
 		t.Errorf("result = %+v, want declined and nothing removed", result)
 	}
-	if !maps.Equal(keychain.stored, before) {
-		t.Errorf("the Keychain holds %v, want %v", keychain.stored, before)
+	if !maps.Equal(keychain.Stored, before) {
+		t.Errorf("the Keychain holds %v, want %v", keychain.Stored, before)
 	}
 }
 
@@ -139,7 +140,7 @@ func TestLogout_SecondRunAsksNothingAndSaysTheLoginIsGone(t *testing.T) {
 
 func TestLogout_SomeGoneSomeStoredReportsEach(t *testing.T) {
 	logout, keychain, _ := logoutMac()
-	delete(keychain.stored, "many.acme")
+	delete(keychain.Stored, "many.acme")
 
 	result, err := logout.Run(t.Context(), LogoutInput{Harness: "many", Yes: true})
 
@@ -153,7 +154,7 @@ func TestLogout_SomeGoneSomeStoredReportsEach(t *testing.T) {
 
 func TestLogout_LoginRemovedByAnotherProcessFirstIsGone(t *testing.T) {
 	logout, keychain, _ := logoutMac()
-	keychain.missOnDelete = true
+	keychain.MissOnDelete = true
 
 	result, err := logout.Run(t.Context(), LogoutInput{Harness: "one", Yes: true})
 
@@ -167,15 +168,15 @@ func TestLogout_LoginRemovedByAnotherProcessFirstIsGone(t *testing.T) {
 
 func TestLogout_NoOneToAskAndNoYesRemovesNothing(t *testing.T) {
 	logout, keychain, _ := logoutMac()
-	before := maps.Clone(keychain.stored)
+	before := maps.Clone(keychain.Stored)
 
 	_, err := logout.Run(t.Context(), LogoutInput{Harness: "one"})
 
 	if !errors.Is(err, ErrNoOneToAsk) {
 		t.Errorf("err = %v, want ErrNoOneToAsk", err)
 	}
-	if !maps.Equal(keychain.stored, before) {
-		t.Errorf("the Keychain holds %v, want %v", keychain.stored, before)
+	if !maps.Equal(keychain.Stored, before) {
+		t.Errorf("the Keychain holds %v, want %v", keychain.Stored, before)
 	}
 }
 
@@ -190,8 +191,8 @@ func TestLogout_YesWithNoOneToAskRemovesEveryProvider(t *testing.T) {
 	if !slices.Equal(result.Removed, []string{"acme", "zeta"}) {
 		t.Errorf("removed %v, want acme and zeta", result.Removed)
 	}
-	if want := map[string]string{"one.acme": "tok"}; !maps.Equal(keychain.stored, want) {
-		t.Errorf("the Keychain holds %v, want %v", keychain.stored, want)
+	if want := map[string]string{"one.acme": "tok"}; !maps.Equal(keychain.Stored, want) {
+		t.Errorf("the Keychain holds %v, want %v", keychain.Stored, want)
 	}
 }
 
@@ -220,18 +221,18 @@ func TestLogout_ProviderTheHarnessDoesNotHaveIsANameError(t *testing.T) {
 func TestLogout_FailureIsAnErrorAndClaimsNothing(t *testing.T) {
 	tests := []struct {
 		name         string
-		keychain     fakeKeychain
+		keychain     setuptest.Keychain
 		confirmErr   error
 		wantCanceled bool
 	}{
-		{name: "the Keychain cannot be looked at", keychain: fakeKeychain{hasErr: errors.New("keychain: look for one.acme: locked")}},
-		{name: "the Keychain cannot delete", keychain: fakeKeychain{deleteErr: errors.New("keychain: delete one.acme: locked"), failDelete: "one.acme"}},
+		{name: "the Keychain cannot be looked at", keychain: setuptest.Keychain{HasErr: errors.New("keychain: look for one.acme: locked")}},
+		{name: "the Keychain cannot delete", keychain: setuptest.Keychain{DeleteErr: errors.New("keychain: delete one.acme: locked"), FailDelete: "one.acme"}},
 		{name: "the person gives up at the question", confirmErr: context.Canceled, wantCanceled: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			logout, _, _ := logoutMac()
-			tt.keychain.stored = map[string]string{"one.acme": "tok"}
+			tt.keychain.Stored = map[string]string{"one.acme": "tok"}
 			logout.Keychain = &tt.keychain
 
 			result, err := logout.Run(t.Context(), LogoutInput{Harness: "one", Ask: &fakeLogoutAsker{yes: true, confirmErr: tt.confirmErr}})
@@ -248,7 +249,7 @@ func TestLogout_FailureIsAnErrorAndClaimsNothing(t *testing.T) {
 
 func TestLogout_FailurePartWayReturnsWhatWasRemovedBeforeIt(t *testing.T) {
 	logout, keychain, _ := logoutMac()
-	keychain.deleteErr, keychain.failDelete = errors.New("keychain: delete many.zeta: locked"), "many.zeta"
+	keychain.DeleteErr, keychain.FailDelete = errors.New("keychain: delete many.zeta: locked"), "many.zeta"
 
 	result, err := logout.Run(t.Context(), LogoutInput{Harness: "many", Yes: true})
 

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
 type fakeRemoveAsker struct {
@@ -24,9 +25,9 @@ func (f *fakeRemoveAsker) ConfirmRemove(_ context.Context, question RemoveQuesti
 
 // removeMac adds "one", with one provider, "many", with acme and zeta, and "gone", which ng does not support.
 // The Keychain holds a login for one.acme and many.zeta.
-func removeMac() (Remove, *fakeKeychain, *fakeConfig) {
-	keychain := &fakeKeychain{stored: map[string]string{"one.acme": "tok", "many.zeta": "tok"}}
-	config := &fakeConfig{exists: true, harnesses: []string{"one", "many", "gone"}}
+func removeMac() (Remove, *setuptest.Keychain, *setuptest.Config) {
+	keychain := &setuptest.Keychain{Stored: map[string]string{"one.acme": "tok", "many.zeta": "tok"}}
+	config := &setuptest.Config{Exists: true, Harnesses: []string{"one", "many", "gone"}}
 	return Remove{
 		Config:    config,
 		Keychain:  keychain,
@@ -51,11 +52,11 @@ func TestRemove_LogsOutOfEachProviderThenTakesTheHarnessOut(t *testing.T) {
 	if !slices.Equal(result.Removed, []string{"zeta"}) || !slices.Equal(result.Gone, []string{"acme"}) || !result.TakenOut || result.Declined {
 		t.Errorf("result = %+v, want zeta removed, acme already gone, and the harness taken out", result)
 	}
-	if want := map[string]string{"one.acme": "tok"}; !maps.Equal(keychain.stored, want) {
-		t.Errorf("the Keychain holds %v, want %v", keychain.stored, want)
+	if want := map[string]string{"one.acme": "tok"}; !maps.Equal(keychain.Stored, want) {
+		t.Errorf("the Keychain holds %v, want %v", keychain.Stored, want)
 	}
-	if want := []string{"one", "gone"}; !slices.Equal(config.harnesses, want) {
-		t.Errorf("harnesses = %v, want %v", config.harnesses, want)
+	if want := []string{"one", "gone"}; !slices.Equal(config.Harnesses, want) {
+		t.Errorf("harnesses = %v, want %v", config.Harnesses, want)
 	}
 }
 
@@ -78,7 +79,7 @@ func TestRemove_WhatTheQuestionSays(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			remove, keychain, config := removeMac()
-			keychain.stored, config.harnesses = tt.stored, tt.harnesses
+			keychain.Stored, config.Harnesses = tt.stored, tt.harnesses
 			ask := &fakeRemoveAsker{}
 
 			if _, err := remove.Run(t.Context(), RemoveInput{Harness: tt.remove, Ask: ask}); err != nil {
@@ -94,20 +95,20 @@ func TestRemove_WhatTheQuestionSays(t *testing.T) {
 
 func TestRemove_EveryCopyLeavesTheConfigFile(t *testing.T) {
 	remove, _, config := removeMac()
-	config.harnesses = []string{"one", "many", "one"}
+	config.Harnesses = []string{"one", "many", "one"}
 
 	if _, err := remove.Run(t.Context(), RemoveInput{Harness: "one", Yes: true}); err != nil {
 		t.Fatal(err)
 	}
 
-	if want := []string{"many"}; !slices.Equal(config.harnesses, want) {
-		t.Errorf("harnesses = %v, want %v", config.harnesses, want)
+	if want := []string{"many"}; !slices.Equal(config.Harnesses, want) {
+		t.Errorf("harnesses = %v, want %v", config.Harnesses, want)
 	}
 }
 
 func TestRemove_ANameNgDoesNotSupportOnlyLeavesTheConfigFile(t *testing.T) {
 	remove, keychain, config := removeMac()
-	before := maps.Clone(keychain.stored)
+	before := maps.Clone(keychain.Stored)
 	ask := &fakeRemoveAsker{yes: true}
 
 	result, err := remove.Run(t.Context(), RemoveInput{Harness: "gone", Ask: ask})
@@ -121,11 +122,11 @@ func TestRemove_ANameNgDoesNotSupportOnlyLeavesTheConfigFile(t *testing.T) {
 	if result.Harness != "" || result.Removed != nil || result.Gone != nil || !result.TakenOut {
 		t.Errorf("result = %+v, want only the harness taken out", result)
 	}
-	if !maps.Equal(keychain.stored, before) {
-		t.Errorf("the Keychain holds %v, want %v", keychain.stored, before)
+	if !maps.Equal(keychain.Stored, before) {
+		t.Errorf("the Keychain holds %v, want %v", keychain.Stored, before)
 	}
-	if want := []string{"one", "many"}; !slices.Equal(config.harnesses, want) {
-		t.Errorf("harnesses = %v, want %v", config.harnesses, want)
+	if want := []string{"one", "many"}; !slices.Equal(config.Harnesses, want) {
+		t.Errorf("harnesses = %v, want %v", config.Harnesses, want)
 	}
 }
 
@@ -158,8 +159,8 @@ func TestRemove_ChangesNothing(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			remove, keychain, config := removeMac()
-			keychain.hasErr = tt.hasErr
-			before, listed := maps.Clone(keychain.stored), slices.Clone(config.harnesses)
+			keychain.HasErr = tt.hasErr
+			before, listed := maps.Clone(keychain.Stored), slices.Clone(config.Harnesses)
 
 			result, err := remove.Run(t.Context(), tt.in)
 
@@ -169,8 +170,8 @@ func TestRemove_ChangesNothing(t *testing.T) {
 			if result.Removed != nil || result.TakenOut || result.Declined != tt.wantDeclined {
 				t.Errorf("result = %+v, want nothing removed and declined %t", result, tt.wantDeclined)
 			}
-			if !maps.Equal(keychain.stored, before) || !slices.Equal(config.harnesses, listed) {
-				t.Errorf("the Keychain holds %v and harnesses = %v, want both as they were", keychain.stored, config.harnesses)
+			if !maps.Equal(keychain.Stored, before) || !slices.Equal(config.Harnesses, listed) {
+				t.Errorf("the Keychain holds %v and harnesses = %v, want both as they were", keychain.Stored, config.Harnesses)
 			}
 		})
 	}
@@ -178,7 +179,7 @@ func TestRemove_ChangesNothing(t *testing.T) {
 
 func TestRemove_AConfigFileOneLineCannotChangeReportsTheLoginsRemoved(t *testing.T) {
 	remove, keychain, config := removeMac()
-	config.removeErr = errors.New("set this line above the first table: harnesses = [\"one\"]")
+	config.RemoveErr = errors.New("set this line above the first table: harnesses = [\"one\"]")
 
 	result, err := remove.Run(t.Context(), RemoveInput{Harness: "many", Yes: true})
 
@@ -188,18 +189,18 @@ func TestRemove_AConfigFileOneLineCannotChangeReportsTheLoginsRemoved(t *testing
 	if !slices.Equal(result.Removed, []string{"zeta"}) || result.TakenOut {
 		t.Errorf("result = %+v, want zeta removed and the harness still in", result)
 	}
-	if _, ok := keychain.stored["many.zeta"]; ok {
+	if _, ok := keychain.Stored["many.zeta"]; ok {
 		t.Error("the many zeta login is still stored")
 	}
 }
 
 func TestRemove_SecondRunFinishesWhatAnInterruptedOneLeft(t *testing.T) {
 	remove, keychain, config := removeMac()
-	config.removeErr = errors.New("interrupted")
+	config.RemoveErr = errors.New("interrupted")
 	if _, err := remove.Run(t.Context(), RemoveInput{Harness: "many", Yes: true}); err == nil {
 		t.Fatal("the first run returned no error")
 	}
-	config.removeErr = nil
+	config.RemoveErr = nil
 	ask := &fakeRemoveAsker{yes: true}
 
 	result, err := remove.Run(t.Context(), RemoveInput{Harness: "many", Ask: ask})
@@ -210,10 +211,10 @@ func TestRemove_SecondRunFinishesWhatAnInterruptedOneLeft(t *testing.T) {
 	if ask.question.Logins != nil || result.Removed != nil || !slices.Equal(result.Gone, []string{"acme", "zeta"}) || !result.TakenOut {
 		t.Errorf("asked %+v and result = %+v, want no login named, each already gone, and the harness taken out", ask.question, result)
 	}
-	if want := []string{"one", "gone"}; !slices.Equal(config.harnesses, want) {
-		t.Errorf("harnesses = %v, want %v", config.harnesses, want)
+	if want := []string{"one", "gone"}; !slices.Equal(config.Harnesses, want) {
+		t.Errorf("harnesses = %v, want %v", config.Harnesses, want)
 	}
-	if _, ok := keychain.stored["one.acme"]; !ok {
+	if _, ok := keychain.Stored["one.acme"]; !ok {
 		t.Error("the one acme login was removed")
 	}
 }

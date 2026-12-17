@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
 // fakeAddAsker logs in to the provider at pick, or skips when skip is set, and records what it was offered.
@@ -26,14 +27,14 @@ func (f *fakeAddAsker) OfferLogin(_ context.Context, harness string, providers [
 }
 
 // addMac adds the harness "one". ng also has "many", with acme and zeta, and "two". The Keychain is empty.
-func addMac() (Add, *fakeKeychain, *fakeConfig, map[string]*fakeHarness) {
+func addMac() (Add, *setuptest.Keychain, *setuptest.Config, map[string]*fakeHarness) {
 	harnesses := map[string]*fakeHarness{
 		"one":  {id: "one"},
 		"many": {id: "many", providers: []string{"acme", "zeta"}},
 		"two":  {id: "two"},
 	}
-	keychain := &fakeKeychain{stored: map[string]string{}}
-	config := &fakeConfig{exists: true, harnesses: []string{"one"}}
+	keychain := &setuptest.Keychain{Stored: map[string]string{}}
+	config := &setuptest.Config{Exists: true, Harnesses: []string{"one"}}
 	return Add{
 		Config:    config,
 		Keychain:  keychain,
@@ -54,14 +55,14 @@ func TestAdd_AddsTheHarnessThenLogsInToTheProviderPicked(t *testing.T) {
 	if result != want {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
-	if !slices.Equal(config.harnesses, []string{"one", "many"}) {
-		t.Errorf("harnesses = %v, want many added after one", config.harnesses)
+	if !slices.Equal(config.Harnesses, []string{"one", "many"}) {
+		t.Errorf("harnesses = %v, want many added after one", config.Harnesses)
 	}
 	if want := []string{"Harness many", "acme", "zeta"}; !slices.Equal(ask.offered, want) {
 		t.Errorf("offered %v, want %v", ask.offered, want)
 	}
-	if want := map[string]string{"many.zeta": "tok-new"}; !maps.Equal(keychain.stored, want) {
-		t.Errorf("the Keychain holds %v, want %v", keychain.stored, want)
+	if want := map[string]string{"many.zeta": "tok-new"}; !maps.Equal(keychain.Stored, want) {
+		t.Errorf("the Keychain holds %v, want %v", keychain.Stored, want)
 	}
 }
 
@@ -78,7 +79,7 @@ func TestAdd_SkippingTheLoginKeepsTheHarnessAddedAndSaysWhetherALoginIsStored(t 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			add, keychain, config, _ := addMac()
-			keychain.stored = tt.stored
+			keychain.Stored = tt.stored
 			ask := &fakeAddAsker{skip: true}
 
 			result, err := add.Run(t.Context(), AddInput{Harness: "many", Ask: ask})
@@ -90,8 +91,8 @@ func TestAdd_SkippingTheLoginKeepsTheHarnessAddedAndSaysWhetherALoginIsStored(t 
 			if result != want {
 				t.Errorf("result = %+v, want %+v", result, want)
 			}
-			if !slices.Contains(config.harnesses, "many") || ask.asked != nil {
-				t.Errorf("harnesses = %v and asked for %+v, want many added and no login", config.harnesses, ask.asked)
+			if !slices.Contains(config.Harnesses, "many") || ask.asked != nil {
+				t.Errorf("harnesses = %v and asked for %+v, want many added and no login", config.Harnesses, ask.asked)
 			}
 		})
 	}
@@ -108,8 +109,8 @@ func TestAdd_WithNoOneToAskOnlyAdds(t *testing.T) {
 	if want := (AddResult{HarnessID: "two", Harness: "Harness two", LoginChecked: true, Added: true}); result != want {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
-	if !slices.Equal(config.harnesses, []string{"one", "two"}) {
-		t.Errorf("harnesses = %v, want two added", config.harnesses)
+	if !slices.Equal(config.Harnesses, []string{"one", "two"}) {
+		t.Errorf("harnesses = %v, want two added", config.Harnesses)
 	}
 }
 
@@ -128,8 +129,8 @@ func TestAdd_SecondRunChangesNothingAndOffersNoLogin(t *testing.T) {
 	if want := (AddResult{HarnessID: "two", Harness: "Harness two", LoginChecked: true, LoggedIn: true}); result != want {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
-	if ask.offered != nil || !slices.Equal(config.harnesses, []string{"one", "two"}) {
-		t.Errorf("offered %v and harnesses = %v, want nothing offered and two added once", ask.offered, config.harnesses)
+	if ask.offered != nil || !slices.Equal(config.Harnesses, []string{"one", "two"}) {
+		t.Errorf("offered %v and harnesses = %v, want nothing offered and two added once", ask.offered, config.Harnesses)
 	}
 }
 
@@ -148,7 +149,7 @@ func TestAdd_AnAddedHarnessWithNoLoginSaysSo(t *testing.T) {
 
 func TestAdd_AKeychainThatDoesNotAnswerLeavesTheLoginUnknown(t *testing.T) {
 	add, keychain, config, _ := addMac()
-	keychain.getErr = errors.New("keychain: locked")
+	keychain.GetErr = errors.New("keychain: locked")
 	ask := &fakeAddAsker{}
 
 	result, err := add.Run(t.Context(), AddInput{Harness: "two", Ask: ask})
@@ -159,16 +160,16 @@ func TestAdd_AKeychainThatDoesNotAnswerLeavesTheLoginUnknown(t *testing.T) {
 	if want := (AddResult{HarnessID: "two", Harness: "Harness two", Added: true}); result != want {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
-	if ask.offered != nil || !slices.Contains(config.harnesses, "two") {
-		t.Errorf("offered %v and harnesses = %v, want two added and nothing offered", ask.offered, config.harnesses)
+	if ask.offered != nil || !slices.Contains(config.Harnesses, "two") {
+		t.Errorf("offered %v and harnesses = %v, want two added and nothing offered", ask.offered, config.Harnesses)
 	}
 }
 
 func TestAdd_AnUnreadableProviderDoesNotHideALoginToAnother(t *testing.T) {
 	add, keychain, config, _ := addMac()
-	config.harnesses = []string{"many"}
-	keychain.stored["many.zeta"] = "tok-good"
-	keychain.getErr, keychain.getErrFor = errors.New("keychain: locked"), 1
+	config.Harnesses = []string{"many"}
+	keychain.Stored["many.zeta"] = "tok-good"
+	keychain.GetErr, keychain.GetErrFor = errors.New("keychain: locked"), 1
 
 	result, err := add.Run(t.Context(), AddInput{Harness: "many"})
 
@@ -193,7 +194,7 @@ func TestAdd_ALoginThatDoesNotFinishKeepsTheHarnessAdded(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			add, keychain, config, _ := addMac()
-			keychain.setErr = tt.storeErr
+			keychain.SetErr = tt.storeErr
 
 			result, err := add.Run(t.Context(), AddInput{Harness: "two", Ask: &fakeAddAsker{fakeAsker: fakeAsker{token: "tok-abc", tokenErr: tt.tokenErr}}})
 
@@ -203,8 +204,8 @@ func TestAdd_ALoginThatDoesNotFinishKeepsTheHarnessAdded(t *testing.T) {
 			if want := (AddResult{HarnessID: "two", Harness: "Harness two", LoginChecked: true, Added: true, Offered: true}); result != want {
 				t.Errorf("result = %+v, want %+v", result, want)
 			}
-			if !slices.Contains(config.harnesses, "two") || len(keychain.stored) != 0 {
-				t.Errorf("harnesses = %v and the Keychain holds %v, want two added and no login", config.harnesses, keychain.stored)
+			if !slices.Contains(config.Harnesses, "two") || len(keychain.Stored) != 0 {
+				t.Errorf("harnesses = %v and the Keychain holds %v, want two added and no login", config.Harnesses, keychain.Stored)
 			}
 		})
 	}
@@ -221,8 +222,8 @@ func TestAdd_TakesOnlyAHarnessNgSupports(t *testing.T) {
 			if !errors.As(err, &nameErr) || nameErr.Name != name || !slices.Equal(nameErr.Valid, []string{"one", "many", "two"}) {
 				t.Fatalf("err = %v, want a NameError for %q listing every harness ng supports", err, name)
 			}
-			if !slices.Equal(config.harnesses, []string{"one"}) {
-				t.Errorf("harnesses = %v, want nothing added", config.harnesses)
+			if !slices.Equal(config.Harnesses, []string{"one"}) {
+				t.Errorf("harnesses = %v, want nothing added", config.Harnesses)
 			}
 		})
 	}
@@ -231,11 +232,11 @@ func TestAdd_TakesOnlyAHarnessNgSupports(t *testing.T) {
 func TestAdd_NeedsAConfigFileItCanRead(t *testing.T) {
 	tests := []struct {
 		name   string
-		config *fakeConfig
+		config *setuptest.Config
 		want   string
 	}{
-		{name: "no file", config: &fakeConfig{}, want: "/home/dev/.config/ng/config.toml does not exist: run ng setup"},
-		{name: "a broken file", config: &fakeConfig{exists: true, findErr: errors.New("config.toml: bad key")}, want: "config.toml: bad key"},
+		{name: "no file", config: &setuptest.Config{}, want: "/home/dev/.config/ng/config.toml does not exist: run ng setup"},
+		{name: "a broken file", config: &setuptest.Config{Exists: true, FindErr: errors.New("config.toml: bad key")}, want: "config.toml: bad key"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -247,8 +248,8 @@ func TestAdd_NeedsAConfigFileItCanRead(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("err = %v, want it to say %q", err, tt.want)
 			}
-			if tt.config.harnesses != nil {
-				t.Errorf("harnesses = %v, want nothing added", tt.config.harnesses)
+			if tt.config.Harnesses != nil {
+				t.Errorf("harnesses = %v, want nothing added", tt.config.Harnesses)
 			}
 		})
 	}

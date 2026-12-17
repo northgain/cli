@@ -9,12 +9,13 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
 func TestList_ReportsEachAddedHarnessAndEveryLoginInTheFilesOrder(t *testing.T) {
 	list := List{
-		Config: &fakeConfig{exists: true, harnesses: []string{"many", "gone", "one"}},
-		Keychain: &fakeKeychain{stored: map[string]string{
+		Config: &setuptest.Config{Exists: true, Harnesses: []string{"many", "gone", "one"}},
+		Keychain: &setuptest.Keychain{Stored: map[string]string{
 			"many.acme": "tok-good",
 			"many.beta": "not-a-token",
 		}},
@@ -42,8 +43,8 @@ func TestList_ReportsEachAddedHarnessAndEveryLoginInTheFilesOrder(t *testing.T) 
 
 func TestList_AKeychainThatDoesNotAnswerLeavesTheLoginUnknown(t *testing.T) {
 	list := List{
-		Config:    &fakeConfig{exists: true, harnesses: []string{"one"}},
-		Keychain:  &fakeKeychain{getErr: errors.New("keychain locked")},
+		Config:    &setuptest.Config{Exists: true, Harnesses: []string{"one"}},
+		Keychain:  &setuptest.Keychain{GetErr: errors.New("keychain locked")},
 		Harnesses: []ng.Harness{&fakeHarness{id: "one"}},
 	}
 
@@ -59,7 +60,7 @@ func TestList_AKeychainThatDoesNotAnswerLeavesTheLoginUnknown(t *testing.T) {
 }
 
 func TestList_NoConfigFileSaysToRunSetup(t *testing.T) {
-	list := List{Config: &fakeConfig{}, Keychain: &fakeKeychain{}}
+	list := List{Config: &setuptest.Config{}, Keychain: &setuptest.Keychain{}}
 
 	_, err := list.Run(t.Context(), ListInput{})
 
@@ -69,9 +70,9 @@ func TestList_NoConfigFileSaysToRunSetup(t *testing.T) {
 }
 
 func TestList_AKeychainThatTimesOutIsAskedOnce(t *testing.T) {
-	keychain := &fakeKeychain{getErr: fmt.Errorf("keychain: %w", context.DeadlineExceeded)}
+	keychain := &setuptest.Keychain{GetErr: fmt.Errorf("keychain: %w", context.DeadlineExceeded)}
 	list := List{
-		Config:    &fakeConfig{exists: true, harnesses: []string{"many", "one"}},
+		Config:    &setuptest.Config{Exists: true, Harnesses: []string{"many", "one"}},
 		Keychain:  keychain,
 		Harnesses: []ng.Harness{&fakeHarness{id: "one"}, &fakeHarness{id: "many", providers: []string{"acme", "beta"}}},
 	}
@@ -81,8 +82,8 @@ func TestList_AKeychainThatTimesOutIsAskedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if keychain.gets != 1 {
-		t.Errorf("the Keychain was asked %d times, want 1", keychain.gets)
+	if keychain.Gets != 1 {
+		t.Errorf("the Keychain was asked %d times, want 1", keychain.Gets)
 	}
 	unknown := ng.LoginFound{Provider: "acme", Credential: ng.CredentialUnknown, Problem: "the Keychain gave no answer after 10s"}
 	want := []ng.HarnessFound{
@@ -96,8 +97,8 @@ func TestList_AKeychainThatTimesOutIsAskedOnce(t *testing.T) {
 
 func TestList_NamesEachSupportedHarnessTheFileDoesNotAddInNgsOrder(t *testing.T) {
 	list := List{
-		Config:    &fakeConfig{exists: true, harnesses: []string{"two", "gone"}},
-		Keychain:  &fakeKeychain{},
+		Config:    &setuptest.Config{Exists: true, Harnesses: []string{"two", "gone"}},
+		Keychain:  &setuptest.Keychain{},
 		Harnesses: []ng.Harness{&fakeHarness{id: "three"}, &fakeHarness{id: "two"}, &fakeHarness{id: "one"}},
 	}
 
