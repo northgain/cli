@@ -101,7 +101,8 @@ So the first requirement is about how setup feels, not what it checks.
 - v1. Decided 2026-12-16: after the checklist and the open items, `ng setup` on a terminal asks "What next?" with two choices, Manage harnesses and Done, so setup still has something to offer when every check is ok.
   Manage harnesses opens the harness part of the flow. `--check` and `--json` never ask.
   Decided 2026-12-16: Manage harnesses lists each added harness with its state, then Add a harness and Back. Picking a harness offers Log in again, Log out and Back.
-  Decided 2026-12-16, superseding the line above: Manage harnesses lists one row per harness and provider, each with whether it is logged in, then Add a harness and Back. Picking a row acts on that one provider, so no further provider question is asked.
+  Decided 2026-12-16, superseding the line above: Manage harnesses shows one row per harness and provider, each with whether it is logged in, then offers each added harness by number, then Add a harness and Back.
+  Decided 2026-12-16: picking a harness offers Log in, Log out, Remove and Back. Log out is hidden when the harness has no stored login. Log in and Log out ask for the provider when the harness has more than one, and that question ends with Back.
   Decided 2026-12-16: Add a harness lists the harnesses not yet added, then Back, and is hidden when none are left. Adding one goes straight to its log in, which can be skipped.
   Decided 2026-12-16: the same actions are `ng harness` subcommands. `ng harness login <harness> [provider]` asks for the provider when the harness has more than one, and replaces a stored credential only after the new one is in hand.
   Decided 2026-12-16: `ng harness logout <harness> [provider]` asks which provider when it is left out and the harness has more than one, confirms, and takes `--yes` for an agent.
