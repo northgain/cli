@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-16. First code is on `main`: the linter and CI, Cobra, and the banner.
+Updated 2026-12-17. First code is on `main`: the linter and CI, Cobra, and the banner.
 
 ## Where we are
 
@@ -50,7 +50,8 @@ Updated 2026-12-16. First code is on `main`: the linter and CI, Cobra, and the b
    #58 setup menu is pull request #71, QA passed 2026-12-16. Merge it if it is still open.
    Decided 2026-12-16: harnesses are optional. `ng setup` never picks a harness or logs in by itself, harness checks are warnings, and its menu is Harnesses and Exit.
    The menu's rules are pure functions in `internal/ng`, `HarnessActions` and `LogoutProviders`; QA passed again 2026-12-16.
-   Next: #57, which adds Remove to the menu's harness page. The board's Order field holds the order of every open slice. #57 is fully specced and also pulls out the shared command and config-writing pieces; #58's menu is a general list of choices.
+   #57 `ng harness rm` is pull request #72, QA passed 2026-12-17. Merge it if it is still open. It also adds `commandError`, `printThenReturn`, `writeJSON` and `askerFor` in `internal/cli`, and `editHarnesses` in `internal/config`.
+   Next: the next slice by the board's Order field, which holds the order of every open slice.
    #13, the macOS dialog for a Claude driving the login, closed as not planned 2026-12-16 on Nick's call. With no terminal, `ng setup` asks nothing.
    #40 (`v2`) is the Linux follow-up from the review of #11.
    #65 (`v1`) merged as pull request #67. An entry that is there never passes for no login, a picked harness is never added without a checked login, one good login makes a harness ready everywhere, and `ng harness add` uses setup's one login check.
