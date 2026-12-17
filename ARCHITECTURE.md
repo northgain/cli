@@ -172,7 +172,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Print JSON | `writeJSON` | `internal/cli` |
 | Ask a question on the terminal, or know there is no one to ask | `askerFor`, `terminalAsker`, `screen` | `internal/cli` |
 | Word a question, a saved login, a new default harness, or a harness ng does not support | `providerQuestion`, `savedLogin`, `madeDefaultLine`, `unsupportedID` | `internal/cli` |
-| Mark the default harness in a list | `markDefault` | `internal/cli` |
+| Mark the default harness in a list | `defaultMark`, and `markDefault` after a name | `internal/cli` |
 | Know whether a command was given `--json` | `wantsJSON` | `internal/cli` |
 | Show a numbered menu | `menu`, `menuPage`, `choice` | `internal/cli` |
 | Hold subcommands | `newGroupCommand` | `internal/cli` |

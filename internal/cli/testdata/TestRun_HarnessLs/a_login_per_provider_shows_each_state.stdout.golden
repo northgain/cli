@@ -1,4 +1,4 @@
-HARNESS  PROVIDER  LOGGED IN
-fake     acme      yes
-fake     beta      malformed
-fake     gamma     no
+DEFAULT  HARNESS  PROVIDER  LOGGED IN
+         fake     acme      yes
+         fake     beta      malformed
+         fake     gamma     no

@@ -20,7 +20,7 @@ func newHarnessLsCommand(list setup.List) *cobra.Command {
 		Short: "List each added harness and provider, and whether it is logged in",
 		Long: "List each harness in config.toml and each of its providers, and whether a login to it is stored.\n\n" +
 			"LOGGED IN is yes, no, malformed or unknown, as ng setup --check judges the login.\n" +
-			"A * after a harness marks the default.\n" +
+			"A * under DEFAULT marks the default harness.\n" +
 			"A harness this ng does not support is listed as unsupported.",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -42,14 +42,14 @@ func writeLsText(out io.Writer, result setup.ListResult) error {
 		return writeText(out, "No harness added yet: run ng harness add <harness>\n")
 	}
 	var rows strings.Builder
-	rows.WriteString("HARNESS\tPROVIDER\tLOGGED IN\n")
+	rows.WriteString("DEFAULT\tHARNESS\tPROVIDER\tLOGGED IN\n")
 	for _, harness := range result.Harnesses {
 		if !harness.Supported() {
-			fmt.Fprintf(&rows, "%s\t-\tunsupported\n", markDefault(unsupportedID(harness.ID), harness))
+			fmt.Fprintf(&rows, "%s\t%s\t-\tunsupported\n", defaultMark(harness), unsupportedID(harness.ID))
 			continue
 		}
 		for _, login := range harness.Logins {
-			fmt.Fprintf(&rows, "%s\t%s\t%s\n", markDefault(harness.ID, harness), login.Provider, loginState(login.Credential))
+			fmt.Fprintf(&rows, "%s\t%s\t%s\t%s\n", defaultMark(harness), harness.ID, login.Provider, loginState(login.Credential))
 		}
 	}
 	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
@@ -59,10 +59,18 @@ func writeLsText(out io.Writer, result setup.ListResult) error {
 	return table.Flush() //nolint:wrapcheck // the caller says what was being printed
 }
 
-// markDefault puts a * after the name of the default harness.
+// defaultMark is a * for the default harness, and nothing for any other.
+func defaultMark(harness ng.HarnessFound) string {
+	if harness.Default {
+		return "*"
+	}
+	return ""
+}
+
+// markDefault puts the default harness's mark after its name, for a list with no column for it.
 func markDefault(name string, harness ng.HarnessFound) string {
 	if harness.Default {
-		return name + " *"
+		return name + " " + defaultMark(harness)
 	}
 	return name
 }
