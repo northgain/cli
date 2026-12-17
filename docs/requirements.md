@@ -106,6 +106,7 @@ So the first requirement is about how setup feels, not what it checks.
   Decided 2026-12-16: after an action the menu prints its result in the words of the matching `ng harness` command, then shows the same harness's menu again with its states read again. A result that worked is green with `✓`; a failure is red with `✗` and returns to the same menu, never ending setup. Red is only for a failure, so a logout that worked is green.
   Decided 2026-12-16: Ctrl-C at any menu ends `ng setup` with exit 130 and undoes nothing already done. Back is the only way up a level.
   Decided 2026-12-16: the menu shows whether or not checks are open. On Done, setup checks everything again, prints the checklist again when anything changed, and takes its exit code from that second look.
+  Decided 2026-12-16: a harness `config.toml` names that ng does not support shows in Manage harnesses as a row marked not supported, with no number to pick.
   Decided 2026-12-16: Add a harness lists the harnesses not yet added, then Back, and is hidden when none are left. Adding one goes straight to its log in, which can be skipped.
   Decided 2026-12-16: the same actions are `ng harness` subcommands. `ng harness login <harness> [provider]` asks for the provider when the harness has more than one, and replaces a stored credential only after the new one is in hand.
   Decided 2026-12-16: `ng harness logout <harness> [provider]` asks which provider when it is left out and the harness has more than one, confirms, and takes `--yes` for an agent.
