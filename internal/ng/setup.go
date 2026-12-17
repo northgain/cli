@@ -345,7 +345,7 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 		check := Check{Name: found.ID, State: CheckBroken, Diagnostic: Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonUnusable,
-			Summary:  fmt.Sprintf("ng has no harness named %q", found.ID),
+			Summary:  noSuchHarness(found.ID),
 			Detail:   fmt.Sprintf("%s: harnesses holds %q; ng has %s", path, found.ID, strings.Join(offered, ", ")),
 		}}
 		// Any other name would need quoting to be a command the user can copy, so the detail alone says what to take out.

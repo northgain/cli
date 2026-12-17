@@ -323,7 +323,7 @@ func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
 			refused: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonUnusable,
-				Summary:  "The model's name cannot be handed to alpha",
+				Summary:  "The model's name cannot be used",
 				Detail:   "a model starts with a letter or a digit, and holds only letters, digits and . _ : / @ [ ] -",
 			},
 		},
@@ -333,7 +333,7 @@ func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
 			refused: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonUnusable,
-				Summary:  "The model's name cannot be handed to alpha",
+				Summary:  "The model's name cannot be used",
 				Detail:   "a model starts with a letter or a digit, and holds only letters, digits and . _ : / @ [ ] -",
 			},
 		},
@@ -356,7 +356,7 @@ func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
 			refused: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonNotFound,
-				Summary:  "ng has no harness named gamma",
+				Summary:  `ng has no harness named "gamma"`,
 				Detail:   "ng has: alpha, beta",
 			},
 		},
@@ -366,8 +366,9 @@ func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
 			refused: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonNotFound,
-				Summary:  "ng has no harness named gamma",
+				Summary:  `default_harness is gamma, and ng has no harness named "gamma"`,
 				Detail:   "ng has: alpha, beta",
+				Fix:      "set default_harness in config.toml to a harness ng has",
 			},
 		},
 		{
@@ -443,6 +444,7 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 	tests := []struct {
 		name     string
 		asked    StartRequest
+		added    []string
 		state    ContainerState
 		existing Agent
 		want     Diagnostic
@@ -461,8 +463,34 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 			},
 		},
 		{
+			name:     "another harness asked for that is not added",
+			asked:    StartRequest{Kind: "worker", Harness: "beta"},
+			state:    ContainerRunning,
+			existing: existing,
+			want: Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonNotFound,
+				Summary:  "beta is not an added harness",
+				Detail:   "added: alpha",
+				Fix:      "ng harness add beta",
+			},
+		},
+		{
+			name:     "a model asked for of an existing agent, that a harness would read as a flag",
+			asked:    StartRequest{Kind: "worker", Model: "--flag"},
+			state:    ContainerRunning,
+			existing: existing,
+			want: Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonUnusable,
+				Summary:  "The model's name cannot be used",
+				Detail:   "a model starts with a letter or a digit, and holds only letters, digits and . _ : / @ [ ] -",
+			},
+		},
+		{
 			name:     "another harness asked for",
 			asked:    StartRequest{Kind: "worker", Harness: "beta"},
+			added:    []string{"alpha", "beta"},
 			state:    ContainerRunning,
 			existing: existing,
 			want:     otherHarnessOrModel("it has alpha with model sonnet, and an agent keeps the harness and model it started with"),
@@ -498,7 +526,6 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 				Reason:   ReasonUnusable,
 				Summary:  "worker 42 cannot be started from where its container stands",
 				Detail:   "its container is paused",
-				Fix:      "ng rm 42",
 			},
 		},
 		{
@@ -509,7 +536,7 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 			want: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonNotFound,
-				Summary:  "ng has no harness named gamma",
+				Summary:  `ng has no harness named "gamma"`,
 				Detail:   "ng has: alpha, beta",
 			},
 		},
@@ -521,7 +548,7 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 			want: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonNotFound,
-				Summary:  "ng has no harness named gamma",
+				Summary:  `ng has no harness named "gamma"`,
 				Detail:   "ng has: alpha, beta",
 				Fix:      "ng rm 42",
 			},
@@ -543,9 +570,12 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.asked.Target = "42"
+			if tt.added == nil {
+				tt.added = []string{"alpha"}
+			}
 			found := StartSnapshot{BaseImage: true, Container: tt.state, Existing: tt.existing}
 
-			plan := PlanStart(tt.asked, StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"alpha"}}, found)
+			plan := PlanStart(tt.asked, StartSettings{Supported: []string{"alpha", "beta"}, Added: tt.added}, found)
 
 			assertRefused(t, plan, tt.want)
 		})

@@ -175,7 +175,7 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 	if found.Container == ContainerMissing {
 		return planNewAgent(asked, settings, found.BaseImage)
 	}
-	if refused := differs(asked, found.Existing, settings.Supported); refused != nil {
+	if refused := differs(asked, found.Existing, settings); refused != nil {
 		return StartPlan{Refused: refused}
 	}
 	plan := StartPlan{Agent: found.Existing}
@@ -192,10 +192,9 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 			Reason:   ReasonUnusable,
 			Summary:  found.Existing.Kind + " " + asked.Target + " cannot be started from where its container stands",
 			Detail:   "its container is " + string(found.Container),
-			Fix:      removeAgent + asked.Target,
 		}}
 	}
-	if refused := refuseHarness(found.Existing.Harness, found.Existing.Harness+" is not an added harness", settings); refused != nil {
+	if refused := refuseHarness(found.Existing.Harness, false, settings); refused != nil {
 		if refused.Fix == "" {
 			refused.Fix = removeAgent + asked.Target
 		}
@@ -219,12 +218,7 @@ func planNewAgent(asked StartRequest, settings StartSettings, baseImage bool) St
 		model = settings.DefaultModels[harness]
 	}
 	if !isModel(model) {
-		return StartPlan{Refused: &Diagnostic{
-			Severity: SeverityError,
-			Reason:   ReasonUnusable,
-			Summary:  "The model's name cannot be handed to " + harness,
-			Detail:   "a model starts with a letter or a digit, and holds only letters, digits and . _ : / @ [ ] -",
-		}}
+		return StartPlan{Refused: badModel()}
 	}
 	plan := StartPlan{Agent: Agent{Target: asked.Target, Kind: asked.Kind, Harness: harness, Model: model}}
 	if !baseImage {
@@ -235,12 +229,11 @@ func planNewAgent(asked StartRequest, settings StartSettings, baseImage bool) St
 }
 
 func pickHarness(asked string, settings StartSettings) (string, *Diagnostic) {
-	pick, summary := asked, asked+" is not an added harness"
-	if pick == "" {
-		pick, summary = settings.DefaultHarness, "default_harness is "+settings.DefaultHarness+", which is not an added harness"
+	if asked != "" {
+		return asked, refuseHarness(asked, false, settings)
 	}
-	if pick != "" {
-		return pick, refuseHarness(pick, summary, settings)
+	if settings.DefaultHarness != "" {
+		return settings.DefaultHarness, refuseHarness(settings.DefaultHarness, true, settings)
 	}
 	usable := usableHarnesses(settings)
 	switch len(usable) {
@@ -276,28 +269,36 @@ func usableHarnesses(settings StartSettings) []string {
 }
 
 // refuseHarness says why no agent can run on the harness id, and is nil when one can.
-func refuseHarness(id, summary string, settings StartSettings) *Diagnostic {
+// isDefault means id is the settings file's default_harness, which the user did not type.
+func refuseHarness(id string, isDefault bool, settings StartSettings) *Diagnostic {
+	refused := Diagnostic{Severity: SeverityError, Reason: ReasonNotFound}
 	switch {
 	case !slices.Contains(settings.Supported, id):
-		return unknownHarness(id, settings.Supported)
-	case !slices.Contains(settings.Added, id):
-		return &Diagnostic{
-			Severity: SeverityError,
-			Reason:   ReasonNotFound,
-			Summary:  summary,
-			Detail:   listed("added", settings.Added),
-			Fix:      addHarness + id,
+		refused.Summary = noSuchHarness(id)
+		refused.Detail = listed("ng has", settings.Supported)
+		if isDefault {
+			refused.Summary = "default_harness is " + id + ", and " + refused.Summary
+			refused.Fix = "set default_harness in config.toml to a harness ng has"
 		}
+	case !slices.Contains(settings.Added, id):
+		refused.Summary = id + " is not an added harness"
+		if isDefault {
+			refused.Summary = "default_harness is " + id + ", which is not an added harness"
+		}
+		refused.Detail = listed("added", settings.Added)
+		refused.Fix = addHarness + id
+	default:
+		return nil
 	}
-	return nil
+	return &refused
 }
 
-func unknownHarness(id string, supported []string) *Diagnostic {
+func badModel() *Diagnostic {
 	return &Diagnostic{
 		Severity: SeverityError,
-		Reason:   ReasonNotFound,
-		Summary:  "ng has no harness named " + id,
-		Detail:   listed("ng has", supported),
+		Reason:   ReasonUnusable,
+		Summary:  "The model's name cannot be used",
+		Detail:   "a model starts with a letter or a digit, and holds only letters, digits and . _ : / @ [ ] -",
 	}
 }
 
@@ -308,8 +309,11 @@ func listed(what string, ids []string) string {
 	return what + ": " + strings.Join(ids, ", ")
 }
 
-// misnamed refuses a target or a kind that may not become a container's name, a label or a folder's name.
+// misnamed refuses a target, a kind or a model that may not become a name, a label or an argument.
 func misnamed(asked StartRequest) *Diagnostic {
+	if !isModel(asked.Model) {
+		return badModel()
+	}
 	refused := Diagnostic{Severity: SeverityError, Reason: ReasonUnusable}
 	switch {
 	case !IsAgentTarget(asked.Target):
@@ -324,7 +328,7 @@ func misnamed(asked StartRequest) *Diagnostic {
 	return &refused
 }
 
-func differs(asked StartRequest, existing Agent, supported []string) *Diagnostic {
+func differs(asked StartRequest, existing Agent, settings StartSettings) *Diagnostic {
 	if existing.Target != asked.Target {
 		return &Diagnostic{
 			Severity: SeverityError,
@@ -343,9 +347,9 @@ func differs(asked StartRequest, existing Agent, supported []string) *Diagnostic
 	case existing.Kind != asked.Kind:
 		refused.Summary = named + " already exists"
 		refused.Detail = "one agent per issue or name, whatever its kind"
-	case asked.Harness != "" && asked.Harness != existing.Harness && !slices.Contains(supported, asked.Harness):
-		// Removing the agent would not help: no agent can run on a harness ng does not have.
-		return unknownHarness(asked.Harness, supported)
+	case asked.Harness != "" && asked.Harness != existing.Harness && refuseHarness(asked.Harness, false, settings) != nil:
+		// Removing the agent would not help: no agent can run on this harness yet.
+		return refuseHarness(asked.Harness, false, settings)
 	case asked.Harness != "" && asked.Harness != existing.Harness, asked.Model != "" && asked.Model != existing.Model:
 		refused.Summary = named + " already exists with another harness or model"
 		refused.Detail = "it has " + runsOn(existing) + ", and an agent keeps the harness and model it started with"
