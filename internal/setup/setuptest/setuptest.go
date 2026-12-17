@@ -22,6 +22,7 @@ type Config struct {
 	RemoveErr          error
 }
 
+// Find returns the file, and its harnesses only once it exists.
 func (f *Config) Find(context.Context) (ng.ConfigFile, error) {
 	found := ng.ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: f.Exists}
 	if f.Exists {
@@ -30,6 +31,7 @@ func (f *Config) Find(context.Context) (ng.ConfigFile, error) {
 	return found, f.FindErr
 }
 
+// WriteDefault makes the file exist, unless WriteErr says it cannot.
 func (f *Config) WriteDefault(context.Context) (bool, error) {
 	switch {
 	case f.WriteErr != nil:
@@ -43,6 +45,7 @@ func (f *Config) WriteDefault(context.Context) (bool, error) {
 	return true, nil
 }
 
+// AddHarness appends id, unless AddErr says it cannot.
 func (f *Config) AddHarness(_ context.Context, id string) error {
 	if f.AddErr != nil {
 		return f.AddErr
@@ -51,6 +54,7 @@ func (f *Config) AddHarness(_ context.Context, id string) error {
 	return nil
 }
 
+// RemoveHarness takes out every copy of id, unless RemoveErr says it cannot.
 func (f *Config) RemoveHarness(_ context.Context, id string) error {
 	if f.RemoveErr != nil {
 		return f.RemoveErr
@@ -83,6 +87,7 @@ func lockedError(verb, account string) error {
 	return errors.New("keychain: " + verb + " " + account + ": locked")
 }
 
+// Get returns the stored login, unless the Keychain is Locked or GetErr says it cannot.
 func (f *Keychain) Get(_ context.Context, account string) (ng.Secret, bool, error) {
 	f.Gets++
 	if f.Locked {
@@ -95,6 +100,7 @@ func (f *Keychain) Get(_ context.Context, account string) (ng.Secret, bool, erro
 	return ng.NewSecret(value), ok, nil
 }
 
+// Set stores the login, unless SetErr says it cannot.
 func (f *Keychain) Set(_ context.Context, account string, secret ng.Secret) error {
 	if f.SetErr != nil && (f.FailSet == "" || f.FailSet == account) {
 		return f.SetErr
@@ -106,11 +112,13 @@ func (f *Keychain) Set(_ context.Context, account string, secret ng.Secret) erro
 	return nil
 }
 
+// Has reports whether a login is stored.
 func (f *Keychain) Has(_ context.Context, account string) (bool, error) {
 	_, ok := f.Stored[account]
 	return ok, f.HasErr
 }
 
+// Delete removes the login and reports whether one was there.
 func (f *Keychain) Delete(_ context.Context, account string) (bool, error) {
 	switch {
 	case account == f.FailDelete && f.DeleteErr != nil:
