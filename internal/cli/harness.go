@@ -13,10 +13,11 @@ type harnessCases struct {
 	List   setup.List
 	Login  setup.Login
 	Logout setup.Logout
+	Remove setup.Remove
 }
 
 func newHarnessCommand(cases harnessCases, color bool, terminal *os.File) *cobra.Command {
 	return newGroupCommand("harness", "Manage the harnesses ng runs agents with",
 		newHarnessAddCommand(cases.Add, color, terminal), newHarnessLoginCommand(cases.Login, color, terminal),
-		newHarnessLogoutCommand(cases.Logout, color, terminal), newHarnessLsCommand(cases.List))
+		newHarnessLogoutCommand(cases.Logout, color, terminal), newHarnessLsCommand(cases.List), newHarnessRmCommand(cases.Remove, color, terminal))
 }

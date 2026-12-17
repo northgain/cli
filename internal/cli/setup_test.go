@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,6 +24,7 @@ func (f fakeProber) Probe(context.Context) (ng.Probe, error) {
 type fakeConfig struct {
 	exists    bool
 	harnesses []string
+	removeErr error
 }
 
 func (f *fakeConfig) Find(context.Context) (ng.ConfigFile, error) {
@@ -40,6 +42,14 @@ func (f *fakeConfig) WriteDefault(context.Context) (bool, error) {
 
 func (f *fakeConfig) AddHarness(_ context.Context, id string) error {
 	f.harnesses = append(f.harnesses, id)
+	return nil
+}
+
+func (f *fakeConfig) RemoveHarness(_ context.Context, id string) error {
+	if f.removeErr != nil {
+		return f.removeErr
+	}
+	f.harnesses = slices.DeleteFunc(f.harnesses, func(listed string) bool { return listed == id })
 	return nil
 }
 
@@ -198,6 +208,7 @@ func startSetupWith(t *testing.T, config *fakeConfig, keychain *fakeKeychain, ha
 		List:   setup.List{Config: config, Keychain: keychain, Harnesses: harnesses},
 		Login:  setup.Login{Config: config, Keychain: keychain, Harnesses: harnesses},
 		Logout: setup.Logout{Config: config, Keychain: keychain, Harnesses: harnesses},
+		Remove: setup.Remove{Config: config, Keychain: keychain, Harnesses: harnesses},
 	}
 	code := make(chan int, 1)
 	go func() { code <- app.Run(t.Context(), []string{"setup"}) }()

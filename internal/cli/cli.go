@@ -36,6 +36,7 @@ type App struct {
 	List     setup.List
 	Login    setup.Login
 	Logout   setup.Logout
+	Remove   setup.Remove
 	Brain    Brain
 }
 
@@ -53,7 +54,7 @@ func (a App) Run(ctx context.Context, args []string) int {
 }
 
 func newRootCommand(a App) *cobra.Command {
-	harnesses := harnessCases{Add: a.Add, List: a.List, Login: a.Login, Logout: a.Logout}
+	harnesses := harnessCases{Add: a.Add, List: a.List, Login: a.Login, Logout: a.Logout, Remove: a.Remove}
 	root := newGroupCommand("ng", "NorthGain's engineering CLI",
 		newBrainCommand(a.Brain), newHarnessCommand(harnesses, a.Color, a.Terminal), newSetupCommand(a.Setup, harnesses, a.Color, a.Terminal),
 		newVersionCommand(a.Version))

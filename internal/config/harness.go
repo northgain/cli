@@ -22,11 +22,29 @@ var (
 // AddHarness adds id to the harnesses key of the settings file, and changes no other line.
 // The file must be there and readable. A link is followed, so the file it points to is the one that changes.
 func (f Files) AddHarness(ctx context.Context, id string) error {
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("add harness: %w", err)
-	}
 	if !ng.IsHarnessID(id) {
 		return fmt.Errorf("add harness: %q is not a harness name", id)
+	}
+	return f.editHarnesses(ctx, "add", func(ids []string) []string {
+		if slices.Contains(ids, id) {
+			return ids
+		}
+		return append(ids, id)
+	})
+}
+
+// RemoveHarness takes every copy of id out of the harnesses key of the settings file, and changes no other line.
+// Any ID the file holds can be removed, also one ng does not support. An ID the file does not hold changes nothing.
+func (f Files) RemoveHarness(ctx context.Context, id string) error {
+	return f.editHarnesses(ctx, "remove", func(ids []string) []string {
+		return slices.DeleteFunc(ids, func(listed string) bool { return listed == id })
+	})
+}
+
+// editHarnesses sets the harnesses key to what edit makes of it, and writes nothing when that leaves it as it was.
+func (f Files) editHarnesses(ctx context.Context, verb string, edit func(ids []string) []string) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("%s harness: %w", verb, err)
 	}
 	if f.dir == "" {
 		return errNoHome
@@ -34,30 +52,31 @@ func (f Files) AddHarness(ctx context.Context, id string) error {
 	path := filepath.Join(f.dir, settingsName)
 	target, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return fmt.Errorf("add harness: %w", err)
+		return fmt.Errorf("%s harness: %w", verb, err)
 	}
 	info, err := os.Stat(target)
 	if err != nil {
-		return fmt.Errorf("add harness: %w", err)
+		return fmt.Errorf("%s harness: %w", verb, err)
 	}
 	data, err := os.ReadFile(target)
 	if err != nil {
-		return fmt.Errorf("add harness: %w", err)
+		return fmt.Errorf("%s harness: %w", verb, err)
 	}
 	before, err := parse(path, data)
 	if err != nil {
 		return err
 	}
-	if slices.Contains(before.Harnesses, id) {
+	ids := edit(slices.Clone(before.Harnesses))
+	if slices.Equal(ids, before.Harnesses) {
 		return nil
 	}
-	line := harnessesLine(append(slices.Clone(before.Harnesses), id))
+	line := harnessesLine(ids)
 	changed := withHarnesses(string(data), line)
 	// Reading the change back is what proves only the one line changed, whatever else the user wrote.
 	after, err := parse(path, []byte(changed))
-	before.Harnesses = append(before.Harnesses, id)
+	before.Harnesses = ids
 	if err != nil || !reflect.DeepEqual(before, after) {
-		return fmt.Errorf("%s: ng could not add the harness by changing one line; set this line above the first table: %s", path, strings.TrimSpace(line))
+		return fmt.Errorf("%s: ng could not %s the harness by changing one line; set this line above the first table: %s", path, verb, strings.TrimSpace(line))
 	}
 	return replaceFile(target, []byte(changed), info.Mode().Perm())
 }

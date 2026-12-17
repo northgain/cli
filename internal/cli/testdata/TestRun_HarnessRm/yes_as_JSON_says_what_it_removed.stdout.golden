@@ -1,0 +1,8 @@
+{
+  "harness": "fake",
+  "removed": [
+    "acme"
+  ],
+  "already_gone": [],
+  "removed_from_config": true
+}

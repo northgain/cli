@@ -1,5 +1,5 @@
 # ng settings.
-# ng wrote this file once. After that it changes only the harnesses line, when you add a harness in ng setup or with ng harness add.
+# ng wrote this file once. After that it changes only the harnesses line, when you add or remove a harness in ng setup, or with ng harness add or ng harness rm.
 
 # The harnesses ng runs agents with. Empty until you add one in ng setup or with ng harness add.
 harnesses = []

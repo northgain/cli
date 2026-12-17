@@ -1,0 +1,6 @@
+Remove Fake Harness? This logs out of acme and zeta. It is your only harness, so
+ no agent can start until you add one. [y/N] y
+
+Removed the Fake Harness acme login from the Keychain.
+Removed the Fake Harness zeta login from the Keychain.
+Removed Fake Harness.

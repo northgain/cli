@@ -72,18 +72,11 @@ func (l Logout) Run(ctx context.Context, in LogoutInput) (LogoutResult, error) {
 		return LogoutResult{}, err
 	}
 	result := LogoutResult{HarnessID: harness.ID(), Harness: harness.Name()}
-	var stored []string
-	for _, provider := range providers {
-		has, err := l.Keychain.Has(ctx, ng.LoginAccount(harness.ID(), provider))
-		switch {
-		case err != nil:
-			return LogoutResult{}, fmt.Errorf("log out: %w", err)
-		case has:
-			stored = append(stored, provider)
-		default:
-			result.Gone = append(result.Gone, provider)
-		}
+	stored, gone, err := storedLogins(ctx, l.Keychain, harness.ID(), providers)
+	if err != nil {
+		return LogoutResult{}, fmt.Errorf("log out: %w", err)
 	}
+	result.Gone = gone
 	if len(stored) == 0 {
 		return result, nil
 	}
@@ -111,6 +104,22 @@ func (l Logout) Run(ctx context.Context, in LogoutInput) (LogoutResult, error) {
 		}
 	}
 	return result, nil
+}
+
+// storedLogins splits providers into those with a login stored and those without, looking without reading the secret.
+func storedLogins(ctx context.Context, keychain Logins, harnessID string, providers []string) (stored, gone []string, err error) {
+	for _, provider := range providers {
+		has, err := keychain.Has(ctx, ng.LoginAccount(harnessID, provider))
+		switch {
+		case err != nil:
+			return nil, nil, err //nolint:wrapcheck // each caller says what it was looking for
+		case has:
+			stored = append(stored, provider)
+		default:
+			gone = append(gone, provider)
+		}
+	}
+	return stored, gone, nil
 }
 
 func logoutProviders(ctx context.Context, harness ng.Harness, in LogoutInput) ([]string, error) {

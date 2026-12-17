@@ -129,13 +129,24 @@ func TestPlanSetup(t *testing.T) {
 			wantActions: []SetupAction{WriteDefaultConfig},
 		},
 		{
-			name: "an added harness ng does not have is an error, with no guessed fix",
+			name: "an added harness ng does not have is an error, fixed by removing it",
 			change: func(s *SetupSnapshot) {
 				s.Config.Harnesses, s.Harnesses = []string{"nope"}, []HarnessFound{{ID: "nope"}}
 			},
 			wantNotOK: []Check{{Name: "nope", Group: "Harnesses", State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonUnusable,
 				Summary: `ng has no harness named "nope"`, Detail: `/home/dev/.config/ng/config.toml: harnesses holds "nope"; ng has fake, other`,
+				Fix: "ng harness rm nope",
+			}}},
+		},
+		{
+			name: "an added name that is not a plain ID gets no fix, since it would need quoting",
+			change: func(s *SetupSnapshot) {
+				s.Config.Harnesses, s.Harnesses = []string{"No Pe"}, []HarnessFound{{ID: "No Pe"}}
+			},
+			wantNotOK: []Check{{Name: "No Pe", Group: "Harnesses", State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonUnusable,
+				Summary: `ng has no harness named "No Pe"`, Detail: `/home/dev/.config/ng/config.toml: harnesses holds "No Pe"; ng has fake, other`,
 			}}},
 		},
 		{
@@ -281,9 +292,9 @@ func TestHarnessActions_OffersWhatTheHarnessAllows(t *testing.T) {
 	}{
 		{name: "a harness not added can only be added", found: HarnessFound{ID: "fake", Name: "Fake"}, want: []HarnessAction{AddHarness}},
 		{name: "a harness ng does not support offers nothing", found: HarnessFound{ID: "nope"}, added: true},
-		{name: "an added harness with no stored login offers only Log in", found: HarnessFound{ID: "fake", Name: "Fake", Logins: []LoginFound{missing}}, added: true, want: []HarnessAction{LoginHarness}},
-		{name: "an added harness with a login offers Log in and Log out", found: HarnessFound{ID: "fake", Name: "Fake", Logins: []LoginFound{stored, missing}}, added: true, want: []HarnessAction{LoginHarness, LogoutHarness}},
-		{name: "an added harness with no provider offers nothing", found: HarnessFound{ID: "fake", Name: "Fake"}, added: true},
+		{name: "an added harness with no stored login offers Log in and Remove", found: HarnessFound{ID: "fake", Name: "Fake", Logins: []LoginFound{missing}}, added: true, want: []HarnessAction{LoginHarness, RemoveHarness}},
+		{name: "an added harness with a login offers Log in, Log out and Remove", found: HarnessFound{ID: "fake", Name: "Fake", Logins: []LoginFound{stored, missing}}, added: true, want: []HarnessAction{LoginHarness, LogoutHarness, RemoveHarness}},
+		{name: "an added harness with no provider offers only Remove", found: HarnessFound{ID: "fake", Name: "Fake"}, added: true, want: []HarnessAction{RemoveHarness}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

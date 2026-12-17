@@ -72,21 +72,18 @@ func (m setupMenu) harnessPage(ctx context.Context, id string) error {
 }
 
 func (m setupMenu) actionChoice(action ng.HarnessAction, harness ng.HarnessFound) choice {
-	var (
-		label string
-		run   func(ctx context.Context) error
-	)
 	switch action {
 	case ng.AddHarness:
-		label, run = "Add", func(ctx context.Context) error { return m.add(ctx, harness.ID) }
+		return choice{label: "Add", run: stay(func(ctx context.Context) error { return m.add(ctx, harness.ID) })}
 	case ng.LoginHarness:
-		label, run = "Log in", func(ctx context.Context) error { return m.login(ctx, harness) }
+		return choice{label: "Log in", run: stay(func(ctx context.Context) error { return m.login(ctx, harness) })}
 	case ng.LogoutHarness:
-		label, run = "Log out", func(ctx context.Context) error { return m.logout(ctx, harness) }
+		return choice{label: "Log out", run: stay(func(ctx context.Context) error { return m.logout(ctx, harness) })}
+	case ng.RemoveHarness:
+		return choice{label: "Remove", run: func(ctx context.Context) (bool, error) { return m.remove(ctx, harness.ID) }}
 	default:
 		panic(fmt.Sprintf("setup menu: no choice for harness action %q", action))
 	}
-	return choice{label: label, run: func(ctx context.Context) (bool, error) { return false, run(ctx) }}
 }
 
 func (m setupMenu) list(ctx context.Context) (setup.ListResult, error) {
@@ -125,15 +122,35 @@ func (m setupMenu) logout(ctx context.Context, harness ng.HarnessFound) error {
 		provider = stored[i]
 	}
 	result, err := m.harnesses.Logout.Run(ctx, setup.LogoutInput{Harness: harness.ID, Provider: provider, Ask: logoutAsker{m.ask}})
-	if result.Declined {
-		return m.ask.paragraph(nothingRemoved)
-	}
-	if done := logoutLines(result); done != "" {
-		if printErr := m.ask.succeeded(done); printErr != nil {
-			return printErr
-		}
+	if printErr := m.showRemoval(logoutLines(result.Harness, result.Removed, result.Gone), result.Declined); printErr != nil {
+		return printErr
 	}
 	return err //nolint:wrapcheck // the use case says what failed, and the menu shows it as it is
+}
+
+// stay runs an action that leaves the harness's page up, to show what the action changed.
+func stay(run func(ctx context.Context) error) func(ctx context.Context) (bool, error) {
+	return func(ctx context.Context) (bool, error) { return false, run(ctx) }
+}
+
+// remove finishes the harness's page once the harness is gone, so the menu goes back to the list, where it shows as not added.
+func (m setupMenu) remove(ctx context.Context, id string) (bool, error) {
+	result, err := m.harnesses.Remove.Run(ctx, setup.RemoveInput{Harness: id, Ask: m.ask})
+	if printErr := m.showRemoval(removeLines(result), result.Declined); printErr != nil {
+		return false, printErr
+	}
+	return result.TakenOut, err //nolint:wrapcheck // the use case says what failed, and the menu shows it as it is
+}
+
+// showRemoval shows what was removed in green, also before a failure, so the user knows what is already gone.
+func (m setupMenu) showRemoval(lines string, declined bool) error {
+	switch {
+	case declined:
+		return m.ask.paragraph(nothingRemoved)
+	case lines == "":
+		return nil
+	}
+	return m.ask.succeeded(lines)
 }
 
 func (m setupMenu) add(ctx context.Context, id string) error {
@@ -202,7 +219,7 @@ func findHarness(list setup.ListResult, id string) (harness ng.HarnessFound, add
 
 func shownName(harness ng.HarnessFound) string {
 	if !harness.Supported() {
-		return unsupportedID(harness)
+		return unsupportedID(harness.ID)
 	}
 	return harness.Name
 }

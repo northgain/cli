@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/northgain/cli/internal/ng"
@@ -31,7 +32,15 @@ func (e NameError) Error() string {
 	if len(e.Valid) == 0 {
 		return given + ", and none is added: run ng setup"
 	}
-	return given + ": pick from " + strings.Join(e.Valid, ", ")
+	valid := make([]string, 0, len(e.Valid))
+	// A name from config.toml can hold anything, and a line end or escape in it would change what the terminal shows.
+	for _, name := range e.Valid {
+		if !ng.IsHarnessID(name) {
+			name = strconv.Quote(name)
+		}
+		valid = append(valid, name)
+	}
+	return given + ": pick from " + strings.Join(valid, ", ")
 }
 
 // LoginAsker is the person at the terminal, who answers what a login cannot find out by itself.

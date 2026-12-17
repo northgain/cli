@@ -24,6 +24,8 @@ type Config interface {
 	ConfigReader
 	// AddHarness adds a harness to the file, and changes no other line.
 	AddHarness(ctx context.Context, id string) error
+	// RemoveHarness takes every copy of a harness out of the file, and changes no other line.
+	RemoveHarness(ctx context.Context, id string) error
 }
 
 // DefaultConfig is ng's settings file as setup sees it: read, or written as ng ships it when missing.

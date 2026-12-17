@@ -22,7 +22,8 @@ Harnesses
 Fake Harness
   1. Log in
   2. Log out
-  3. Back
+  3. Remove
+  4. Back
   > 2
 
 Remove the Fake Harness acme login from the Keychain? [y/N] y
@@ -31,8 +32,9 @@ Remove the Fake Harness acme login from the Keychain? [y/N] y
 
 Fake Harness
   1. Log in
-  2. Back
-  > 2
+  2. Remove
+  3. Back
+  > 3
 
 Harnesses
   ✗ Fake Harness   acme   not logged in

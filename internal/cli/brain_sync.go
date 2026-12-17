@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -31,19 +30,18 @@ func newBrainSyncCommand(b Brain) *cobra.Command {
 			}
 			result, err := b.Sync.Run(cmd.Context(), brain.SyncInput{Repo: b.Repo, Dir: b.Dir})
 			if err != nil {
-				return fmt.Errorf("brain: %w", err)
+				return commandError(cmd, err, asJSON)
 			}
-			write := writeBrainSyncText
-			if asJSON {
-				write = writeBrainSyncJSON
-			}
-			if err := write(cmd.OutOrStdout(), result); err != nil {
-				return fmt.Errorf("print brain sync: %w", err)
-			}
+			var notSynced error
 			if len(result.Diagnostics) > 0 {
-				return errors.New("the brain was not synced")
+				notSynced = errors.New("the brain was not synced")
 			}
-			return nil
+			return printThenReturn(cmd, notSynced, asJSON, func(out io.Writer) error {
+				if asJSON {
+					return writeBrainSyncJSON(out, result)
+				}
+				return writeBrainSyncText(out, result)
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the result as JSON")
@@ -86,7 +84,7 @@ type brainSyncJSON struct {
 }
 
 func writeBrainSyncJSON(out io.Writer, result brain.SyncResult) error {
-	view := brainSyncJSON{
+	return writeJSON(out, brainSyncJSON{
 		Synced:      len(result.Diagnostics) == 0,
 		Repo:        result.Repo,
 		Dir:         result.Dir,
@@ -94,10 +92,5 @@ func writeBrainSyncJSON(out io.Writer, result brain.SyncResult) error {
 		Before:      result.Before,
 		After:       result.After,
 		Diagnostics: append([]ng.Diagnostic{}, result.Diagnostics...),
-	}
-	encoder := json.NewEncoder(out)
-	encoder.SetIndent("", "  ")
-	// A fix must stay a command the user can copy.
-	encoder.SetEscapeHTML(false)
-	return encoder.Encode(view) //nolint:wrapcheck // the caller says what was being printed
+	})
 }
