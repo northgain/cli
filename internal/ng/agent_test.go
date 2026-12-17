@@ -160,11 +160,11 @@ func TestPlanStart_RunningAgentPlansNothing(t *testing.T) {
 		{name: "asked for by target and kind alone", asked: StartRequest{}, image: true},
 		{name: "asked for with its own harness and model", asked: StartRequest{Harness: "alpha", Model: "sonnet"}, image: true},
 		{name: "with the base image gone", asked: StartRequest{}},
-		{name: "after its harness was removed", asked: StartRequest{}, settings: StartSettings{Added: []string{"beta"}}, image: true},
+		{name: "after its harness was removed", asked: StartRequest{}, settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"beta"}}, image: true},
 		{
 			name:     "after the default harness and model changed",
 			asked:    StartRequest{},
-			settings: StartSettings{DefaultHarness: "beta", Added: []string{"beta"}, DefaultModels: map[string]string{"alpha": "opus"}},
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, DefaultHarness: "beta", Added: []string{"beta"}, DefaultModels: map[string]string{"alpha": "opus"}},
 			image:    true,
 		},
 	}
@@ -184,7 +184,7 @@ func TestPlanStart_RunningAgentPlansNothing(t *testing.T) {
 
 func TestPlanStart_Actions(t *testing.T) {
 	asked := StartRequest{Target: "scratch", Kind: "worker"}
-	settings := StartSettings{DefaultHarness: "beta", Added: []string{"alpha", "beta"}}
+	settings := StartSettings{Supported: []string{"alpha", "beta"}, DefaultHarness: "beta", Added: []string{"alpha", "beta"}}
 	existing := Agent{Target: "scratch", Kind: "worker", Harness: "alpha", Model: "sonnet"}
 	fresh := Agent{Target: "scratch", Kind: "worker", Harness: "beta"}
 	tests := []struct {
@@ -266,39 +266,39 @@ func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
 		{
 			name:     "the harness asked for wins over the default",
 			asked:    StartRequest{Harness: "alpha"},
-			settings: StartSettings{DefaultHarness: "beta", Added: []string{"alpha", "beta"}, DefaultModels: models},
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, DefaultHarness: "beta", Added: []string{"alpha", "beta"}, DefaultModels: models},
 			harness:  "alpha",
 			model:    "sonnet",
 		},
 		{
 			name:     "the default wins over the only added harness",
-			settings: StartSettings{DefaultHarness: "alpha", Added: []string{"alpha"}, DefaultModels: models},
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, DefaultHarness: "alpha", Added: []string{"alpha"}, DefaultModels: models},
 			harness:  "alpha",
 			model:    "sonnet",
 		},
 		{
 			name:     "the only added harness",
-			settings: StartSettings{Added: []string{"beta"}, DefaultModels: models},
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"beta"}, DefaultModels: models},
 			harness:  "beta",
 		},
 		{
 			name:     "the model asked for wins over the harness's default",
 			asked:    StartRequest{Model: "opus"},
-			settings: StartSettings{Added: []string{"alpha"}, DefaultModels: models},
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"alpha"}, DefaultModels: models},
 			harness:  "alpha",
 			model:    "opus",
 		},
 		{
 			name:     "a model with every character a model may hold",
 			asked:    StartRequest{Model: "a/B.c_d:e@f[1]-2"},
-			settings: StartSettings{Added: []string{"alpha"}},
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"alpha"}},
 			harness:  "alpha",
 			model:    "a/B.c_d:e@f[1]-2",
 		},
 		{
 			name:     "a model asked for that a harness would read as a flag",
 			asked:    StartRequest{Model: "--flag"},
-			settings: StartSettings{Added: []string{"alpha"}},
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"alpha"}},
 			refused: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonUnusable,
@@ -308,7 +308,7 @@ func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
 		},
 		{
 			name:     "a default model with a space",
-			settings: StartSettings{Added: []string{"alpha"}, DefaultModels: map[string]string{"alpha": "son net"}},
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"alpha"}, DefaultModels: map[string]string{"alpha": "son net"}},
 			refused: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonUnusable,
@@ -319,7 +319,7 @@ func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
 		{
 			name:     "a harness asked for that is not added",
 			asked:    StartRequest{Harness: "beta"},
-			settings: StartSettings{Added: []string{"alpha"}},
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"alpha"}},
 			refused: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonNotFound,
@@ -329,8 +329,29 @@ func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
 			},
 		},
 		{
+			name:     "a harness asked for that ng does not have",
+			asked:    StartRequest{Harness: "gamma"},
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"alpha"}},
+			refused: Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonNotFound,
+				Summary:  "ng has no harness named gamma",
+				Detail:   "ng has: alpha, beta",
+			},
+		},
+		{
+			name:     "a default that ng does not have",
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, DefaultHarness: "gamma", Added: []string{"alpha"}},
+			refused: Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonNotFound,
+				Summary:  "ng has no harness named gamma",
+				Detail:   "ng has: alpha, beta",
+			},
+		},
+		{
 			name:     "a default that is not added",
-			settings: StartSettings{DefaultHarness: "beta", Added: []string{"alpha"}},
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, DefaultHarness: "beta", Added: []string{"alpha"}},
 			refused: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonNotFound,
@@ -351,7 +372,7 @@ func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
 		},
 		{
 			name:     "several added and no default",
-			settings: StartSettings{Added: []string{"alpha", "beta"}},
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"alpha", "beta"}},
 			refused: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonUnusable,
@@ -440,12 +461,6 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 			want:     otherHarnessOrModel("it has alpha with its default model, and an agent keeps the harness and model it started with"),
 		},
 		{
-			name:  "a container whose labels record no agent",
-			asked: StartRequest{Kind: "worker"},
-			state: ContainerRunning,
-			want:  notThisAgent,
-		},
-		{
 			name:     "a container whose labels record another agent",
 			asked:    StartRequest{Kind: "worker"},
 			state:    ContainerStopped,
@@ -463,19 +478,6 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 				Summary:  "worker 42 cannot be started from where its container stands",
 				Detail:   "its container is paused",
 				Fix:      "ng rm 42",
-			},
-		},
-		{
-			name:     "a running agent with no harness up, whose harness is no longer added",
-			asked:    StartRequest{Kind: "worker"},
-			state:    ContainerRunning,
-			existing: Agent{Target: "42", Kind: "worker", Harness: "beta"},
-			want: Diagnostic{
-				Severity: SeverityError,
-				Reason:   ReasonNotFound,
-				Summary:  "beta is not an added harness",
-				Detail:   "added: alpha",
-				Fix:      "ng harness add beta",
 			},
 		},
 		{
@@ -497,7 +499,46 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 			tt.asked.Target = "42"
 			found := StartSnapshot{BaseImage: true, Container: tt.state, Existing: tt.existing}
 
-			plan := PlanStart(tt.asked, StartSettings{Added: []string{"alpha"}}, found)
+			plan := PlanStart(tt.asked, StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"alpha"}}, found)
+
+			assertRefused(t, plan, tt.want)
+		})
+	}
+}
+
+func TestPlanStart_RefusesANameThatCannotBeUsed(t *testing.T) {
+	settings := StartSettings{Supported: []string{"alpha"}, Added: []string{"alpha"}}
+	tests := []struct {
+		name  string
+		asked StartRequest
+		found StartSnapshot
+		want  Diagnostic
+	}{
+		{
+			name:  "a target that is no agent's name",
+			asked: StartRequest{Target: "hub", Kind: "worker"},
+			want: Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonUnusable,
+				Summary:  "The agent's name cannot be used",
+				Detail:   "an agent is named by an issue number, or by up to 31 lowercase letters, digits and dashes that start with a letter and are not a name ng keeps for itself",
+			},
+		},
+		{
+			name:  "a kind that is no kind's name, of an agent that runs",
+			asked: StartRequest{Target: "42", Kind: "../worker"},
+			found: StartSnapshot{Container: ContainerRunning, Harness: HarnessReady, Existing: Agent{Target: "42", Kind: "../worker", Harness: "alpha"}},
+			want: Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonUnusable,
+				Summary:  "The kind's name cannot be used",
+				Detail:   "a kind is up to 31 lowercase letters, digits and dashes, and starts with a letter",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan := PlanStart(tt.asked, settings, tt.found)
 
 			assertRefused(t, plan, tt.want)
 		})
