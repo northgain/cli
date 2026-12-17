@@ -9,7 +9,10 @@ import (
 var (
 	agentName   = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
 	issueNumber = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
+	modelName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$`)
 )
+
+const removeAgent = "ng rm "
 
 // The labels on an agent's container. They are the only record of the agent.
 const (
@@ -39,6 +42,11 @@ func reserved(name string) bool {
 // IsAgentKind reports whether kind has the shape of a kind, which names a folder of the user's config.
 func IsAgentKind(kind string) bool {
 	return agentName.MatchString(kind)
+}
+
+// isModel reports whether model can be handed to a harness as an argument. No model is the harness's own default.
+func isModel(model string) bool {
+	return model == "" || modelName.MatchString(model)
 }
 
 // Agent is one harness in its own container. Target alone tells agents apart, whatever their kind.
@@ -75,7 +83,7 @@ func AgentFromLabels(labels map[string]string) (Agent, bool) {
 		Harness: labels[labelHarness],
 		Model:   labels[labelModel],
 	}
-	if labels[labelOwned] != owned || !IsAgentTarget(agent.Target) || !IsAgentKind(agent.Kind) || !IsHarnessID(agent.Harness) {
+	if labels[labelOwned] != owned || !IsAgentTarget(agent.Target) || !IsAgentKind(agent.Kind) || !IsHarnessID(agent.Harness) || !isModel(agent.Model) {
 		return Agent{}, false
 	}
 	return agent, true
@@ -109,8 +117,6 @@ const (
 	ContainerCreated ContainerState = "created"
 	ContainerRunning ContainerState = "running"
 	ContainerStopped ContainerState = "stopped"
-	// ContainerUnknown is a container with the agent's name whose labels record no agent.
-	ContainerUnknown ContainerState = "unknown"
 )
 
 // StartSnapshot is what a start found in Docker.
@@ -118,7 +124,7 @@ type StartSnapshot struct {
 	// BaseImage means the image this ng builds its agents on is there.
 	BaseImage bool
 	Container ContainerState
-	// Existing is the agent the container's labels record, when they record one.
+	// Existing is the agent the container's labels record, and is empty when they record none.
 	Existing Agent
 }
 
@@ -147,27 +153,31 @@ type StartPlan struct {
 // PlanStart compares what was asked for to what a start found.
 // A container's labels never change, so an agent keeps its harness and model, and a start that names others is refused.
 func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
-	switch found.Container {
-	case ContainerMissing:
+	if found.Container == ContainerMissing {
 		return planNewAgent(asked, settings, found.BaseImage)
-	case ContainerUnknown:
-		container := Agent{Target: asked.Target}.Container()
-		return StartPlan{Refused: &Diagnostic{
-			Severity: SeverityError,
-			Reason:   ReasonAlreadyExists,
-			Summary:  "A container named " + container + " exists, and it is not an agent",
-			Detail:   "its labels do not record an agent, so ng leaves it alone; remove or rename it to use this name",
-		}}
 	}
 	if refused := differs(asked, found.Existing); refused != nil {
 		return StartPlan{Refused: refused}
 	}
 	plan := StartPlan{Agent: found.Existing}
 	switch found.Container {
+	case ContainerRunning:
+		return plan
 	case ContainerCreated:
 		plan.Actions = []StartAction{StartContainer, StartHarness, WaitForReady}
 	case ContainerStopped:
 		plan.Actions = []StartAction{StartContainer, ResumeHarness, WaitForReady}
+	default:
+		return StartPlan{Refused: &Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonUnusable,
+			Summary:  found.Existing.Kind + " " + asked.Target + " cannot be started from where its container stands",
+			Detail:   "its container is " + string(found.Container),
+			Fix:      removeAgent + asked.Target,
+		}}
+	}
+	if _, refused := addedHarness(found.Existing.Harness, found.Existing.Harness+" is not an added harness", settings.Added); refused != nil {
+		return StartPlan{Refused: refused}
 	}
 	return plan
 }
@@ -181,6 +191,14 @@ func planNewAgent(asked StartRequest, settings StartSettings, baseImage bool) St
 	if model == "" {
 		model = settings.DefaultModels[harness]
 	}
+	if !isModel(model) {
+		return StartPlan{Refused: &Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonUnusable,
+			Summary:  "The model's name cannot be handed to " + harness,
+			Detail:   "a model starts with a letter or a digit, and holds only letters, digits and . _ : / @ [ ] -",
+		}}
+	}
 	plan := StartPlan{Agent: Agent{Target: asked.Target, Kind: asked.Kind, Harness: harness, Model: model}}
 	if !baseImage {
 		plan.Actions = append(plan.Actions, BuildBaseImage)
@@ -191,21 +209,11 @@ func planNewAgent(asked StartRequest, settings StartSettings, baseImage bool) St
 
 // pickHarness is the harness a new agent starts with: the one asked for, else the default, else the only one added.
 func pickHarness(asked, preferred string, added []string) (string, *Diagnostic) {
-	seen := "added: none"
-	if len(added) > 0 {
-		seen = "added: " + strings.Join(added, ", ")
-	}
-	notAdded := func(id, summary string) (string, *Diagnostic) {
-		if slices.Contains(added, id) {
-			return id, nil
-		}
-		return "", &Diagnostic{Severity: SeverityError, Reason: ReasonNotFound, Summary: summary, Detail: seen, Fix: addHarness + id}
-	}
 	switch {
 	case asked != "":
-		return notAdded(asked, asked+" is not an added harness")
+		return addedHarness(asked, asked+" is not an added harness", added)
 	case preferred != "":
-		return notAdded(preferred, "default_harness is "+preferred+", which is not an added harness")
+		return addedHarness(preferred, "default_harness is "+preferred+", which is not an added harness", added)
 	case len(added) == 1:
 		return added[0], nil
 	case len(added) == 0:
@@ -213,7 +221,7 @@ func pickHarness(asked, preferred string, added []string) (string, *Diagnostic) 
 			Severity: SeverityError,
 			Reason:   ReasonNotFound,
 			Summary:  "No harness is added",
-			Detail:   seen,
+			Detail:   addedList(added),
 			Fix:      addHarness + "<harness>",
 		}
 	}
@@ -221,16 +229,39 @@ func pickHarness(asked, preferred string, added []string) (string, *Diagnostic) 
 		Severity: SeverityError,
 		Reason:   ReasonUnusable,
 		Summary:  "Several harnesses are added and none is the default",
-		Detail:   seen,
+		Detail:   addedList(added),
 		Fix:      "pass --harness <harness>, or set default_harness in config.toml",
 	}
 }
 
+// addedHarness returns id when it is one of added, and refuses it with summary when it is not.
+func addedHarness(id, summary string, added []string) (string, *Diagnostic) {
+	if slices.Contains(added, id) {
+		return id, nil
+	}
+	return "", &Diagnostic{Severity: SeverityError, Reason: ReasonNotFound, Summary: summary, Detail: addedList(added), Fix: addHarness + id}
+}
+
+func addedList(added []string) string {
+	if len(added) == 0 {
+		return "added: none"
+	}
+	return "added: " + strings.Join(added, ", ")
+}
+
 func differs(asked StartRequest, existing Agent) *Diagnostic {
+	if existing.Target != asked.Target {
+		return &Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonAlreadyExists,
+			Summary:  "A container named " + Agent{Target: asked.Target}.Container() + " exists, and it is not agent " + asked.Target,
+			Detail:   "its labels do not record this agent, so ng leaves it alone; remove or rename it to use this name",
+		}
+	}
 	refused := Diagnostic{
 		Severity: SeverityError,
 		Reason:   ReasonAlreadyExists,
-		Fix:      "ng rm " + asked.Target,
+		Fix:      removeAgent + asked.Target,
 	}
 	named := existing.Kind + " " + asked.Target
 	switch {

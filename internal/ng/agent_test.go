@@ -136,6 +136,7 @@ func TestAgentFromLabels(t *testing.T) {
 		{name: "an agent that is no target", labels: with("ng.agent", "--rm")},
 		{name: "a kind that is no kind", labels: with("ng.kind", "../worker")},
 		{name: "a harness that is no harness ID", labels: with("ng.harness", "Not An ID")},
+		{name: "a model a harness would read as a flag", labels: with("ng.model", "--flag")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -159,6 +160,7 @@ func TestPlanStart_RunningAgentPlansNothing(t *testing.T) {
 		{name: "asked for by target and kind alone", asked: StartRequest{}, image: true},
 		{name: "asked for with its own harness and model", asked: StartRequest{Harness: "alpha", Model: "sonnet"}, image: true},
 		{name: "with the base image gone", asked: StartRequest{}},
+		{name: "after its harness was removed", asked: StartRequest{}, settings: StartSettings{Added: []string{"beta"}}, image: true},
 		{
 			name:     "after the default harness and model changed",
 			asked:    StartRequest{},
@@ -269,6 +271,34 @@ func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
 			model:    "opus",
 		},
 		{
+			name:     "a model with every character a model may hold",
+			asked:    StartRequest{Model: "a/B.c_d:e@f[1]-2"},
+			settings: StartSettings{Added: []string{"alpha"}},
+			harness:  "alpha",
+			model:    "a/B.c_d:e@f[1]-2",
+		},
+		{
+			name:     "a model asked for that a harness would read as a flag",
+			asked:    StartRequest{Model: "--flag"},
+			settings: StartSettings{Added: []string{"alpha"}},
+			refused: Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonUnusable,
+				Summary:  "The model's name cannot be handed to alpha",
+				Detail:   "a model starts with a letter or a digit, and holds only letters, digits and . _ : / @ [ ] -",
+			},
+		},
+		{
+			name:     "a default model with a space",
+			settings: StartSettings{Added: []string{"alpha"}, DefaultModels: map[string]string{"alpha": "son net"}},
+			refused: Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonUnusable,
+				Summary:  "The model's name cannot be handed to alpha",
+				Detail:   "a model starts with a letter or a digit, and holds only letters, digits and . _ : / @ [ ] -",
+			},
+		},
+		{
 			name:     "a harness asked for that is not added",
 			asked:    StartRequest{Harness: "beta"},
 			settings: StartSettings{Added: []string{"alpha"}},
@@ -344,6 +374,12 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 			Fix:      "ng rm 42",
 		}
 	}
+	notThisAgent := Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonAlreadyExists,
+		Summary:  "A container named ng-42 exists, and it is not agent 42",
+		Detail:   "its labels do not record this agent, so ng leaves it alone; remove or rename it to use this name",
+	}
 	tests := []struct {
 		name     string
 		asked    StartRequest
@@ -386,14 +422,42 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 			want:     otherHarnessOrModel("it has alpha with its default model, and an agent keeps the harness and model it started with"),
 		},
 		{
-			name:  "a container that is not an agent",
+			name:  "a container whose labels record no agent",
 			asked: StartRequest{Kind: "worker"},
-			state: ContainerUnknown,
+			state: ContainerRunning,
+			want:  notThisAgent,
+		},
+		{
+			name:     "a container whose labels record another agent",
+			asked:    StartRequest{Kind: "worker"},
+			state:    ContainerStopped,
+			existing: Agent{Target: "43", Kind: "worker", Harness: "alpha", Model: "sonnet"},
+			want:     notThisAgent,
+		},
+		{
+			name:     "a container in a state ng does not start from",
+			asked:    StartRequest{Kind: "worker"},
+			state:    "paused",
+			existing: existing,
 			want: Diagnostic{
 				Severity: SeverityError,
-				Reason:   ReasonAlreadyExists,
-				Summary:  "A container named ng-42 exists, and it is not an agent",
-				Detail:   "its labels do not record an agent, so ng leaves it alone; remove or rename it to use this name",
+				Reason:   ReasonUnusable,
+				Summary:  "worker 42 cannot be started from where its container stands",
+				Detail:   "its container is paused",
+				Fix:      "ng rm 42",
+			},
+		},
+		{
+			name:     "a stopped agent whose harness is no longer added",
+			asked:    StartRequest{Kind: "worker"},
+			state:    ContainerStopped,
+			existing: Agent{Target: "42", Kind: "worker", Harness: "beta"},
+			want: Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonNotFound,
+				Summary:  "beta is not an added harness",
+				Detail:   "added: alpha",
+				Fix:      "ng harness add beta",
 			},
 		},
 	}
