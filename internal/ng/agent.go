@@ -153,7 +153,7 @@ const (
 	StartContainer  StartAction = "start-container"
 	// StartHarness does nothing when the harness already runs, as one still coming up does.
 	StartHarness StartAction = "start-harness"
-	// ResumeHarness starts the harness on the conversation it had when it last ran.
+	// ResumeHarness starts the harness on the conversation it had when it last ran, and does nothing when it already runs.
 	ResumeHarness StartAction = "resume-harness"
 	WaitForReady  StartAction = "wait-for-ready"
 )
@@ -175,7 +175,7 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 	if found.Container == ContainerMissing {
 		return planNewAgent(asked, settings, found.BaseImage)
 	}
-	if refused := differs(asked, found.Existing); refused != nil {
+	if refused := differs(asked, found.Existing, settings.Supported); refused != nil {
 		return StartPlan{Refused: refused}
 	}
 	plan := StartPlan{Agent: found.Existing}
@@ -195,7 +195,10 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 			Fix:      removeAgent + asked.Target,
 		}}
 	}
-	if _, refused := addedHarness(found.Existing.Harness, found.Existing.Harness+" is not an added harness", settings); refused != nil {
+	if refused := refuseHarness(found.Existing.Harness, found.Existing.Harness+" is not an added harness", settings); refused != nil {
+		if refused.Fix == "" {
+			refused.Fix = removeAgent + asked.Target
+		}
 		return StartPlan{Refused: refused}
 	}
 	harness := ResumeHarness
@@ -232,20 +235,23 @@ func planNewAgent(asked StartRequest, settings StartSettings, baseImage bool) St
 }
 
 func pickHarness(asked string, settings StartSettings) (string, *Diagnostic) {
-	added, preferred := settings.Added, settings.DefaultHarness
-	switch {
-	case asked != "":
-		return addedHarness(asked, asked+" is not an added harness", settings)
-	case preferred != "":
-		return addedHarness(preferred, "default_harness is "+preferred+", which is not an added harness", settings)
-	case len(added) == 1:
-		return added[0], nil
-	case len(added) == 0:
+	pick, summary := asked, asked+" is not an added harness"
+	if pick == "" {
+		pick, summary = settings.DefaultHarness, "default_harness is "+settings.DefaultHarness+", which is not an added harness"
+	}
+	if pick != "" {
+		return pick, refuseHarness(pick, summary, settings)
+	}
+	usable := usableHarnesses(settings)
+	switch len(usable) {
+	case 1:
+		return usable[0], nil
+	case 0:
 		return "", &Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonNotFound,
-			Summary:  "No harness is added",
-			Detail:   listed("added", added),
+			Summary:  "No harness ng has is added",
+			Detail:   listed("added", settings.Added),
 			Fix:      addHarness + "<harness>",
 		}
 	}
@@ -253,22 +259,29 @@ func pickHarness(asked string, settings StartSettings) (string, *Diagnostic) {
 		Severity: SeverityError,
 		Reason:   ReasonUnusable,
 		Summary:  "Several harnesses are added and none is the default",
-		Detail:   listed("added", added),
+		Detail:   listed("added", usable),
 		Fix:      "pass --harness <harness>, or set default_harness in config.toml",
 	}
 }
 
-func addedHarness(id, summary string, settings StartSettings) (string, *Diagnostic) {
+// usableHarnesses is each added harness that ng has, once. The settings file may add one twice, or one ng does not have.
+func usableHarnesses(settings StartSettings) []string {
+	var usable []string
+	for _, id := range settings.Added {
+		if slices.Contains(settings.Supported, id) && !slices.Contains(usable, id) {
+			usable = append(usable, id)
+		}
+	}
+	return usable
+}
+
+// refuseHarness says why no agent can run on the harness id, and is nil when one can.
+func refuseHarness(id, summary string, settings StartSettings) *Diagnostic {
 	switch {
 	case !slices.Contains(settings.Supported, id):
-		return "", &Diagnostic{
-			Severity: SeverityError,
-			Reason:   ReasonNotFound,
-			Summary:  "ng has no harness named " + id,
-			Detail:   listed("ng has", settings.Supported),
-		}
+		return unknownHarness(id, settings.Supported)
 	case !slices.Contains(settings.Added, id):
-		return "", &Diagnostic{
+		return &Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonNotFound,
 			Summary:  summary,
@@ -276,7 +289,16 @@ func addedHarness(id, summary string, settings StartSettings) (string, *Diagnost
 			Fix:      addHarness + id,
 		}
 	}
-	return id, nil
+	return nil
+}
+
+func unknownHarness(id string, supported []string) *Diagnostic {
+	return &Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonNotFound,
+		Summary:  "ng has no harness named " + id,
+		Detail:   listed("ng has", supported),
+	}
 }
 
 func listed(what string, ids []string) string {
@@ -302,7 +324,7 @@ func misnamed(asked StartRequest) *Diagnostic {
 	return &refused
 }
 
-func differs(asked StartRequest, existing Agent) *Diagnostic {
+func differs(asked StartRequest, existing Agent, supported []string) *Diagnostic {
 	if existing.Target != asked.Target {
 		return &Diagnostic{
 			Severity: SeverityError,
@@ -321,6 +343,9 @@ func differs(asked StartRequest, existing Agent) *Diagnostic {
 	case existing.Kind != asked.Kind:
 		refused.Summary = named + " already exists"
 		refused.Detail = "one agent per issue or name, whatever its kind"
+	case asked.Harness != "" && asked.Harness != existing.Harness && !slices.Contains(supported, asked.Harness):
+		// Removing the agent would not help: no agent can run on a harness ng does not have.
+		return unknownHarness(asked.Harness, supported)
 	case asked.Harness != "" && asked.Harness != existing.Harness, asked.Model != "" && asked.Model != existing.Model:
 		refused.Summary = named + " already exists with another harness or model"
 		refused.Detail = "it has " + runsOn(existing) + ", and an agent keeps the harness and model it started with"

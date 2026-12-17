@@ -282,6 +282,27 @@ func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
 			harness:  "beta",
 		},
 		{
+			name:     "the only added harness, added twice",
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"beta", "beta"}},
+			harness:  "beta",
+		},
+		{
+			name:     "the only added harness ng has",
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"gamma", "beta"}},
+			harness:  "beta",
+		},
+		{
+			name:     "the only added harness is one ng does not have",
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"gamma"}},
+			refused: Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonNotFound,
+				Summary:  "No harness ng has is added",
+				Detail:   "added: gamma",
+				Fix:      "ng harness add <harness>",
+			},
+		},
+		{
 			name:     "the model asked for wins over the harness's default",
 			asked:    StartRequest{Model: "opus"},
 			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"alpha"}, DefaultModels: models},
@@ -365,7 +386,7 @@ func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
 			refused: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonNotFound,
-				Summary:  "No harness is added",
+				Summary:  "No harness ng has is added",
 				Detail:   "added: none",
 				Fix:      "ng harness add <harness>",
 			},
@@ -477,6 +498,31 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 				Reason:   ReasonUnusable,
 				Summary:  "worker 42 cannot be started from where its container stands",
 				Detail:   "its container is paused",
+				Fix:      "ng rm 42",
+			},
+		},
+		{
+			name:     "a harness asked for of an existing agent, that ng does not have",
+			asked:    StartRequest{Kind: "worker", Harness: "gamma"},
+			state:    ContainerRunning,
+			existing: existing,
+			want: Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonNotFound,
+				Summary:  "ng has no harness named gamma",
+				Detail:   "ng has: alpha, beta",
+			},
+		},
+		{
+			name:     "a stopped agent whose harness ng no longer has",
+			asked:    StartRequest{Kind: "worker"},
+			state:    ContainerStopped,
+			existing: Agent{Target: "42", Kind: "worker", Harness: "gamma"},
+			want: Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonNotFound,
+				Summary:  "ng has no harness named gamma",
+				Detail:   "ng has: alpha, beta",
 				Fix:      "ng rm 42",
 			},
 		},
