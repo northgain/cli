@@ -231,6 +231,39 @@ func TestBoot(t *testing.T) {
 	}
 }
 
+func TestStopContainer_ToleratesOneAlreadyStoppedOrGone(t *testing.T) {
+	tests := []struct {
+		name    string
+		running string
+		wantErr bool
+	}{
+		{name: "it no longer runs"},
+		{name: "it still runs", running: `{"Names":"ng-scratch"}` + "\n", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
+				if args[1] == "stop" {
+					return command.Result{Stderr: "Error response from daemon\n"}, &command.ExitError{Name: "docker", Code: 1}
+				}
+				return command.Result{Stdout: tt.running}, nil
+			}}
+
+			err := New(runner).StopContainer(t.Context(), "ng-scratch")
+
+			if (err != nil) != tt.wantErr {
+				t.Errorf("StopContainer() = %v, want error %t", err, tt.wantErr)
+			}
+			if want := []string{"docker", "container", "stop", "ng-scratch"}; !slices.Equal(runner.calls[0], want) {
+				t.Errorf("ran %q, want %q", runner.calls[0], want)
+			}
+			if slices.Contains(runner.calls[1], "--all") {
+				t.Errorf("looked with %q, want only running containers", runner.calls[1])
+			}
+		})
+	}
+}
+
 func TestRemoveContainer_ToleratesOneAlreadyGone(t *testing.T) {
 	tests := []struct {
 		name    string

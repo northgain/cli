@@ -139,7 +139,7 @@ func TestRemove_ChangesNothing(t *testing.T) {
 		wantDeclined bool
 	}{
 		{name: "saying no", in: RemoveInput{Harness: "many", Ask: &fakeRemoveAsker{}}, wantErr: func(err error) bool { return err == nil }, wantDeclined: true},
-		{name: "no one to ask and no yes", in: RemoveInput{Harness: "many"}, wantErr: func(err error) bool { return errors.Is(err, ErrNoOneToAsk) }},
+		{name: "no one to ask and no yes", in: RemoveInput{Harness: "many"}, wantErr: func(err error) bool { return errors.Is(err, ng.ErrNoOneToAsk) }},
 		{
 			name: "a harness not added",
 			in:   RemoveInput{Harness: "two", Yes: true},

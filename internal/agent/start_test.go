@@ -186,7 +186,7 @@ func TestStart_ReadyTimeoutKeepsTheContainerAndShowsTheHarnessScreen(t *testing.
 		Reason:   ng.ReasonNotRunning,
 		Summary:  "fake was not ready after 0 s",
 		Detail:   "Do you trust this folder?]0;owned\n> Yes",
-		Fix:      "docker container rm --force ng-scratch",
+		Fix:      "ng rm scratch",
 	}
 	if err != nil || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
 		t.Errorf("Run() = %+v, %v, want %+v", result.Diagnostics, err, want)
@@ -207,7 +207,7 @@ func TestStart_HarnessThatQuitsBeforeReadyFailsAtOnce(t *testing.T) {
 		Reason:   ng.ReasonNotRunning,
 		Summary:  "fake quit before it was ready",
 		Detail:   "its tmux session ended, so ng-scratch stopped",
-		Fix:      "docker container rm --force ng-scratch",
+		Fix:      "ng rm scratch",
 	}
 	if err != nil || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
 		t.Errorf("Run() = %+v, %v, want %+v", result.Diagnostics, err, want)
@@ -225,7 +225,7 @@ func TestStart_BootThatStopsBeforeTheSealFailsWithItsLastLineAndKeepsTheContaine
 		Reason:   ng.ReasonNotRunning,
 		Summary:  "The sandbox of worker scratch stopped before it was sealed",
 		Detail:   "ng-boot: the firewall does not block 192.168.0.1, refusing to start.",
-		Fix:      "docker container rm --force ng-scratch",
+		Fix:      "ng rm scratch",
 	}
 	if err != nil || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
 		t.Errorf("Run() = %+v, %v, want %+v", result.Diagnostics, err, want)
@@ -316,7 +316,7 @@ func TestStart_CancelledStartWhoseContainerCannotBeRemovedSaysItHoldsALogin(t *t
 		Reason:   ng.ReasonCheckFailed,
 		Summary:  "The cancelled start's container may still be there, holding a login",
 		Detail:   "remove ng-scratch: the daemon did not answer",
-		Fix:      "docker container rm --force ng-scratch",
+		Fix:      "ng rm scratch",
 	}
 	if !errors.Is(err, context.Canceled) || !slices.Contains(result.Diagnostics, want) {
 		t.Errorf("Run() = %+v, %v, want it cancelled with %+v", result.Diagnostics, err, want)
@@ -360,7 +360,7 @@ func TestStart_BootNotSealedInTimeKeepsTheContainer(t *testing.T) {
 		Reason:   ng.ReasonNotRunning,
 		Summary:  "The sandbox of worker scratch was not sealed after 0 s",
 		Detail:   "ng-boot: applying the firewall",
-		Fix:      "docker container rm --force ng-scratch",
+		Fix:      "ng rm scratch",
 	}
 	if err != nil || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
 		t.Errorf("Run() = %+v, %v, want %+v", result.Diagnostics, err, want)

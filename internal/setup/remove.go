@@ -69,7 +69,7 @@ func (r Remove) Run(ctx context.Context, in RemoveInput) (RemoveResult, error) {
 		return RemoveResult{}, notAdded(in.Harness, ids)
 	}
 	if in.Ask == nil && !in.Yes {
-		return RemoveResult{}, ErrNoOneToAsk
+		return RemoveResult{}, ng.ErrNoOneToAsk
 	}
 	harness, supported := ng.FindHarness(r.Harnesses, in.Harness)
 	result := RemoveResult{HarnessID: in.Harness}

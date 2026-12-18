@@ -167,10 +167,14 @@ A new block that more than one caller will use is added to this table in the sam
 | Treat a docker command that failed because another ng got there first as done | `settled` | `internal/docker` |
 | Read what every agent's start needs from the settings file, or the kinds on this Mac | `config.Files.Agents`, `KindNames`, `KindPrompt` | `internal/config` |
 | Take one agent's lock | `lock.Dir.Take` | `internal/lock` |
-| Make, boot, find and remove an agent's container, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `RemoveContainer`, `WriteHome`, `StartHarness`, `HarnessRuns`, `HarnessStatus`, `ClearStatus`, `Screen` | `internal/docker` |
+| Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
+| Find an agent by its container, also one whose labels are not an agent's | `findAgent` | `internal/agent` |
+| Make, boot, find and remove an agent's container, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `StopContainer`, `RemoveContainer`, `WriteHome`, `StartHarness`, `HarnessRuns`, `HarnessStatus`, `ClearStatus`, `Screen` | `internal/docker` |
 | Show an agent's harness on the user's terminal | `docker.Terminal.Attach` | `internal/docker` |
 | Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
+| Plan an agent's stop or removal, and apply it | `ng.PlanStop`, `ng.PlanRemove`, and `end` | `internal/ng`, `internal/agent` |
+| Say a run needed an answer and had no one to ask | `ng.ErrNoOneToAsk` | `internal/ng` |
 | What a harness use case works on: settings file, Keychain, harnesses | `Machine`, with the `Config` and `Keychain` interfaces | `internal/setup` |
 | Read and write the files of the agent kinds | the `Kinds` interface | `internal/setup` |
 | Read the config file a command needs | `readConfig` | `internal/setup` |
@@ -191,8 +195,9 @@ A new block that more than one caller will use is added to this table in the sam
 | Print text | `writeText` | `internal/cli` |
 | Print a diagnostic as text | `writeDiagnostic` | `internal/cli` |
 | Print JSON | `writeJSON` | `internal/cli` |
+| Print what `ng stop` and `ng rm` did as JSON | `writeEndJSON` | `internal/cli` |
 | Ask a question on the terminal, or know there is no one to ask | `askerFor`, `terminalAsker`, `screen` | `internal/cli` |
-| Word a question, a saved login, a new default harness, or a harness ng does not support | `providerQuestion`, `savedLogin`, `madeDefaultLine`, `unsupportedID` | `internal/cli` |
+| Word a question, a saved login, a new default harness, or a harness ng does not support | `providerQuestion`, `removeAgentQuestion`, `savedLogin`, `madeDefaultLine`, `unsupportedID` | `internal/cli` |
 | Mark the default harness in a list | `defaultMark`, and `markDefault` after a name | `internal/cli` |
 | Know whether a command was given `--json` | `wantsJSON` | `internal/cli` |
 | Show a numbered menu | `menu`, `menuPage`, `choice` | `internal/cli` |

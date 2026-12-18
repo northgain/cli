@@ -69,6 +69,7 @@ type Containers interface {
 	CreateContainer(ctx context.Context, spec ng.ContainerSpec) error
 	// Boot reports false, with boot's last line, when the container stopped before the sandbox was sealed.
 	Boot(ctx context.Context, container string, output func(string)) (sealed bool, last string, err error)
+	StopContainer(ctx context.Context, container string) error
 	RemoveContainer(ctx context.Context, container string) error
 }
 
@@ -152,18 +153,11 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	if err := settings.File.Require(); err != nil {
 		return StartResult{}, err //nolint:wrapcheck // it already says what to run
 	}
-	release, taken, err := s.Locks.Take(ctx, asked.Target)
-	switch {
-	case err != nil:
-		return StartResult{}, fmt.Errorf("lock: %w", err)
-	case !taken:
-		return StartResult{Diagnostics: []ng.Diagnostic{busy(asked)}}, nil
+	release, refused, err := lockAgent(ctx, s.Locks, asked.Target)
+	if err != nil || refused != nil {
+		return StartResult{Diagnostics: listed(refused)}, err
 	}
-	defer func() {
-		if closeErr := release.Close(); closeErr != nil {
-			err = errors.Join(err, fmt.Errorf("unlock: %w", closeErr))
-		}
-	}()
+	defer unlock(release, &err)
 
 	found, err := s.snapshot(ctx, asked.Target)
 	if err != nil {
@@ -492,14 +486,37 @@ func seconds(d time.Duration) string {
 	return strconv.Itoa(int(d.Seconds())) + " s"
 }
 
-func busy(asked ng.StartRequest) ng.Diagnostic {
-	return ng.Diagnostic{
-		Severity: ng.SeverityError,
-		Reason:   ng.ReasonAlreadyExists,
-		Summary:  "Another ng is already starting or changing " + asked.Target,
-		Detail:   "ng changes one agent from one place at a time",
-		Fix:      "wait for it to finish, then run this again",
+// lockAgent takes the agent's lock, or says why it cannot: another ng holds it.
+func lockAgent(ctx context.Context, locks Locks, target string) (io.Closer, *ng.Diagnostic, error) {
+	release, taken, err := locks.Take(ctx, target)
+	switch {
+	case err != nil:
+		return nil, nil, fmt.Errorf("lock: %w", err)
+	case !taken:
+		return nil, &ng.Diagnostic{
+			Severity: ng.SeverityError,
+			Reason:   ng.ReasonAlreadyExists,
+			Summary:  "Another ng is already starting or changing " + target,
+			Detail:   "ng changes one agent from one place at a time",
+			Fix:      "wait for it to finish, then run this again",
+		}, nil
 	}
+	return release, nil, nil
+}
+
+// unlock releases what lockAgent took, and adds a failure to do so to err.
+func unlock(release io.Closer, err *error) {
+	if closeErr := release.Close(); closeErr != nil {
+		*err = errors.Join(*err, fmt.Errorf("unlock: %w", closeErr))
+	}
+}
+
+// listed is the one diagnostic as a run's list, or none.
+func listed(d *ng.Diagnostic) []ng.Diagnostic {
+	if d == nil {
+		return nil
+	}
+	return []ng.Diagnostic{*d}
 }
 
 func orNothing(text, nothing string) string {

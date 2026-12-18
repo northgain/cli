@@ -220,17 +220,31 @@ func (c CLI) Boot(ctx context.Context, container string, output func(string)) (s
 	return false, last, nil
 }
 
+// StopContainer stops the container and keeps it, and is done when it is already stopped or gone.
+func (c CLI) StopContainer(ctx context.Context, container string) error {
+	result, err := c.runner.Run(ctx, "docker", "container", "stop", container)
+	return settled(ctx, result, err, "stop "+container, func() (bool, error) {
+		runs, err := c.containerNamed(ctx, container, true)
+		return !runs, err
+	})
+}
+
 // RemoveContainer removes the container whether it runs or not, and is done when it is already gone.
 func (c CLI) RemoveContainer(ctx context.Context, container string) error {
 	result, err := c.runner.Run(ctx, "docker", "container", "rm", "--force", container)
 	return settled(ctx, result, err, "remove "+container, func() (bool, error) {
-		there, err := c.containerNamed(ctx, container)
+		there, err := c.containerNamed(ctx, container, false)
 		return !there, err
 	})
 }
 
-func (c CLI) containerNamed(ctx context.Context, name string) (bool, error) {
-	found, err := list[containerEntry](ctx, c.runner, "container", "ls", "--all", "--filter", "name=^"+name+"$")
+// containerNamed reports whether Docker holds a container named name, or with onlyRunning one that runs.
+func (c CLI) containerNamed(ctx context.Context, name string, onlyRunning bool) (bool, error) {
+	args := []string{"container", "ls", "--filter", "name=^" + name + "$"}
+	if !onlyRunning {
+		args = append(args, "--all")
+	}
+	found, err := list[containerEntry](ctx, c.runner, args...)
 	if err != nil {
 		return false, fmt.Errorf("list containers: %w", err)
 	}

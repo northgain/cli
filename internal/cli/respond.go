@@ -11,7 +11,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/northgain/cli/internal/ng"
-	"github.com/northgain/cli/internal/setup"
 )
 
 // askOn is why a command that asks questions needs a terminal.
@@ -25,11 +24,11 @@ func commandError(cmd *cobra.Command, err error) error {
 	switch {
 	case errors.As(err, &bad):
 		return usageError{command: cmd.CommandPath(), err: bad}
-	case errors.Is(err, setup.ErrNoOneToAsk) && asJSON:
+	case errors.Is(err, ng.ErrNoOneToAsk) && asJSON:
 		return needsYesError{command: name + " --json"}
-	case errors.Is(err, setup.ErrNoOneToAsk) && cmd.Flags().Lookup("yes") != nil:
+	case errors.Is(err, ng.ErrNoOneToAsk) && cmd.Flags().Lookup("yes") != nil:
 		return needsTerminalError{command: name, use: askOn, or: "pass --yes"}
-	case errors.Is(err, setup.ErrNoOneToAsk):
+	case errors.Is(err, ng.ErrNoOneToAsk):
 		return needsTerminalError{command: name, use: askOn}
 	}
 	return fmt.Errorf("%s: %w", name, err)

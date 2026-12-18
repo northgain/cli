@@ -70,8 +70,11 @@ func (a Agent) Container() string {
 	return "ng-" + a.Target
 }
 
-// Named is how the agent is named to the user: its kind, then its target.
+// Named is how the agent is named to the user: its kind, then its target, or its target alone when its kind is not known.
 func (a Agent) Named() string {
+	if a.Kind == "" {
+		return a.Target
+	}
 	return a.Kind + " " + a.Target
 }
 
@@ -85,9 +88,9 @@ func (a Agent) NotRunning(summary, detail string) Diagnostic {
 	return Diagnostic{Severity: SeverityError, Reason: ReasonNotRunning, Summary: summary, Detail: detail, Fix: a.StartCommand()}
 }
 
-// RemoveCommand removes the agent's container. Docker's own command stands in until ng has one.
+// RemoveCommand removes the agent and its container.
 func (a Agent) RemoveCommand() string {
-	return "docker container rm --force " + a.Container()
+	return "ng rm " + a.Target
 }
 
 // Dir is where the agent's harness runs, in its container.
@@ -499,4 +502,29 @@ func runsOn(a Agent) string {
 		return a.Harness + " with its default model"
 	}
 	return a.Harness + " with model " + a.Model
+}
+
+// EndAction is one step of stopping or removing an agent.
+type EndAction string
+
+// The steps a stop or a removal can take.
+const (
+	StopContainer   EndAction = "stop-container"
+	RemoveContainer EndAction = "remove-container"
+)
+
+// PlanStop stops a container that is there and not stopped. A stopped or missing agent plans nothing.
+func PlanStop(found ContainerState) []EndAction {
+	if found == ContainerMissing || found == ContainerStopped {
+		return nil
+	}
+	return []EndAction{StopContainer}
+}
+
+// PlanRemove removes a container that is there, running or not. A missing agent plans nothing.
+func PlanRemove(found ContainerState) []EndAction {
+	if found == ContainerMissing {
+		return nil
+	}
+	return []EndAction{RemoveContainer}
 }

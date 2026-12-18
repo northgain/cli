@@ -107,7 +107,7 @@ func TestAttach_RefusesAnAgentItCannotAttachTo(t *testing.T) {
 				Reason:   ng.ReasonUnusable,
 				Summary:  "ng-scratch is labelled as agent scratch, and its other labels are not an agent's",
 				Detail:   "ng cannot tell its kind or harness",
-				Fix:      "docker container rm --force ng-scratch",
+				Fix:      "ng rm scratch",
 			},
 		},
 		{

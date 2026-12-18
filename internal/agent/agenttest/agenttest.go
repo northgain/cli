@@ -136,6 +136,13 @@ func (d *Docker) Boot(ctx context.Context, container string, output func(string)
 	return true, "ng-boot: the sandbox is sealed", nil
 }
 
+// StopContainer stops the container, and with it the harness.
+func (d *Docker) StopContainer(_ context.Context, container string) error {
+	d.record("stop " + container)
+	d.Container, d.Runs = ng.ContainerStopped, false
+	return nil
+}
+
 // RemoveContainer makes the container missing.
 func (d *Docker) RemoveContainer(_ context.Context, container string) error {
 	d.record("remove " + container)

@@ -459,7 +459,7 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 			Reason:   ReasonAlreadyExists,
 			Summary:  "worker 42 already exists with another harness or model",
 			Detail:   detail,
-			Fix:      "docker container rm --force ng-42",
+			Fix:      "ng rm 42",
 		}
 	}
 	notThisAgent := Diagnostic{
@@ -486,7 +486,7 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 				Reason:   ReasonAlreadyExists,
 				Summary:  "worker 42 already exists",
 				Detail:   "one agent per issue or name, whatever its kind",
-				Fix:      "docker container rm --force ng-42",
+				Fix:      "ng rm 42",
 			},
 		},
 		{
@@ -588,7 +588,7 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 				Reason:   ReasonNotFound,
 				Summary:  `ng has no harness named "gamma"`,
 				Detail:   "ng has: alpha, beta",
-				Fix:      "docker container rm --force ng-42",
+				Fix:      "ng rm 42",
 			},
 		},
 		{
@@ -672,5 +672,47 @@ func assertRefused(t *testing.T, plan StartPlan, want Diagnostic) {
 func TestAgentDir_IsAFolderOfItsOwnUnderTheHome(t *testing.T) {
 	if got := (Agent{Target: "scratch"}).Dir(); got != "/home/agent/scratch" {
 		t.Errorf("Dir() = %q, want /home/agent/scratch", got)
+	}
+}
+
+func TestAgentNamed(t *testing.T) {
+	tests := []struct {
+		name  string
+		agent Agent
+		want  string
+	}{
+		{name: "the kind, then the target", agent: Agent{Target: "scratch", Kind: "worker"}, want: "worker scratch"},
+		{name: "the target alone when the kind is not known", agent: Agent{Target: "scratch"}, want: "scratch"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.agent.Named(); got != tt.want {
+				t.Errorf("Named() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPlanStopAndPlanRemove(t *testing.T) {
+	tests := []struct {
+		name       string
+		found      ContainerState
+		wantStop   []EndAction
+		wantRemove []EndAction
+	}{
+		{name: "running", found: ContainerRunning, wantStop: []EndAction{StopContainer}, wantRemove: []EndAction{RemoveContainer}},
+		{name: "stopped", found: ContainerStopped, wantRemove: []EndAction{RemoveContainer}},
+		{name: "missing", found: ContainerMissing},
+		{name: "in a state Docker names otherwise", found: ContainerState("paused"), wantStop: []EndAction{StopContainer}, wantRemove: []EndAction{RemoveContainer}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := PlanStop(tt.found); !slices.Equal(got, tt.wantStop) {
+				t.Errorf("PlanStop(%q) = %v, want %v", tt.found, got, tt.wantStop)
+			}
+			if got := PlanRemove(tt.found); !slices.Equal(got, tt.wantRemove) {
+				t.Errorf("PlanRemove(%q) = %v, want %v", tt.found, got, tt.wantRemove)
+			}
+		})
 	}
 }

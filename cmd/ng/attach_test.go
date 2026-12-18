@@ -16,6 +16,7 @@ import (
 
 	"github.com/creack/pty"
 
+	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/cli"
 	"github.com/northgain/cli/internal/command"
@@ -26,7 +27,7 @@ import (
 )
 
 func TestAttach_CtrlCReachesTheHarnessAndDetachingLeavesTheAgentRunning(t *testing.T) {
-	engine, home, name := startedWorker(t)
+	engine, home, name, _ := startedWorker(t)
 	container := ng.Agent{Target: name}.Container()
 
 	s := attachOnATerminal(t, home, name)
@@ -52,7 +53,7 @@ func TestAttach_CtrlCReachesTheHarnessAndDetachingLeavesTheAgentRunning(t *testi
 }
 
 func TestAttach_HarnessThatQuitsWhileAttachedSaysHowToStartItAgain(t *testing.T) {
-	_, home, name := startedWorker(t)
+	_, home, name, _ := startedWorker(t)
 
 	s := attachOnATerminal(t, home, name)
 	s.waitFor(t, "the harness's screen", s.text, "~/"+name)
@@ -65,8 +66,9 @@ func TestAttach_HarnessThatQuitsWhileAttachedSaysHowToStartItAgain(t *testing.T)
 	s.waitFor(t, "ng to say how to start it again", s.text, "Fix: ng start worker "+name)
 }
 
-// startedWorker is a worker running a real harness in a real sandbox, removed when the test ends, and the home its settings are in.
-func startedWorker(t *testing.T) (engine docker.CLI, home, name string) {
+// startedWorker is a worker running a real harness in a real sandbox, removed when the test ends,
+// the home its settings are in, and the start that started it.
+func startedWorker(t *testing.T) (engine docker.CLI, home, name string, start agent.Start) {
 	t.Helper()
 	runner := command.Runner{}
 	engine = docker.New(runner)
@@ -85,12 +87,13 @@ func startedWorker(t *testing.T) (engine docker.CLI, home, name string) {
 			t.Errorf("remove %s: %v", container, result.Explain(err))
 		}
 	})
+	start = newStart(runner, engine, files, keys, filepath.Join(home, "locks"))
 	var started bytes.Buffer
-	app := cli.App{Stdout: &started, Stderr: &started, Start: newStart(runner, engine, files, keys, filepath.Join(home, "locks"))}
+	app := cli.App{Stdout: &started, Stderr: &started, Start: start}
 	if code := app.Run(t.Context(), []string{"start", "worker", name, "--harness", harness}); code != 0 {
 		t.Fatalf("ng start exited %d:\n%s", code, started.String())
 	}
-	return engine, home, name
+	return engine, home, name, start
 }
 
 // screen is ng attach running as its own process on a pseudo-terminal, and everything it has drawn there.

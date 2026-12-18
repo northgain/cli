@@ -14,8 +14,10 @@ Available Commands:
   completion  Generate the autocompletion script for the specified shell
   harness     Manage the harnesses ng runs agents with
   help        Help about any command
+  rm          Remove an agent and its container
   setup       Ready this Mac for ng
   start       Start an agent in its own sandbox
+  stop        Stop an agent and keep it
   version     Print the version of ng
 
 Flags:

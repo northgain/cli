@@ -54,7 +54,7 @@ func (l Logout) Run(ctx context.Context, in LogoutInput) (LogoutResult, error) {
 		return LogoutResult{}, err
 	}
 	if in.Ask == nil && !in.Yes {
-		return LogoutResult{}, ErrNoOneToAsk
+		return LogoutResult{}, ng.ErrNoOneToAsk
 	}
 	providers, err := logoutProviders(ctx, harness, in)
 	if err != nil {

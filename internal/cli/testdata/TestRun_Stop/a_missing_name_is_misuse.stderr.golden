@@ -1,0 +1,2 @@
+ng: "ng stop" takes an agent's name
+Run 'ng stop --help' for usage.

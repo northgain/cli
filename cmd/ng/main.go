@@ -70,6 +70,8 @@ func main() {
 			Kinds: files, Containers: engine, Status: engine,
 			Terminal: docker.NewTerminal(runner, attachTo),
 		},
+		Stop:   agent.Stop{Locks: lock.New(locksDir), Containers: engine},
+		Remove: agent.Remove{Locks: lock.New(locksDir), Containers: engine},
 	}
 	code := app.Run(ctx, os.Args[1:])
 	stop()
