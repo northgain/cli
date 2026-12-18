@@ -32,10 +32,11 @@ Never say the work is code complete, ready, or done before step 4.
 4. Tell Nick the work is ready for QA, and give the QA steps: the exact commands to run, in order, and what he should see after each.
    Say what the reviews found and what was fixed, and name anything left open.
    Each step is laid out the same way, so a command pastes cleanly:
-   - A line naming the step and what it proves: "Step 5, your Mac is blocked:".
-   - Each command in its own fenced code block, one command per block, a long one split over lines with `\`.
-   - Then one line saying what he should see, quoting the output Docker or ng really prints, never a paraphrase.
-   - Never a command and its expected output on one line.
+   - The first line is "Step N, <one short sentence>." ending in a hard line break (`\`).
+   - Then each command or user action on its own line, in inline code, ending in `\`. No list dash, no separator between steps.
+   - A command longer than 100 characters goes in a fenced code block, split with `\`, and every continuation line is indented two spaces.
+   - The last line is "Expectations: <one short sentence or the exact output>", quoting what Docker or ng really prints, never a paraphrase.
+   - A blank line separates steps.
 5. Wait.
    Nick runs QA himself and approves.
 
