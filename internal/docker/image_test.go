@@ -109,8 +109,8 @@ func TestBaseImage_BuildSendsItsFilesWithItsTagAndNgsLabel(t *testing.T) {
 	}
 
 	want := []string{"docker", "build", "--progress=plain", "--tag", image.Tag, "--label", "ng=1", "-"}
-	if !slices.Equal(runner.ran, want) {
-		t.Errorf("ran %q, want %q", runner.ran, want)
+	if !slices.Equal(runner.calls[0], want) {
+		t.Errorf("ran %q, want %q", runner.calls[0], want)
 	}
 	sent := unarchive(t, runner.input)
 	if !strings.Contains(sent["Dockerfile"], "RUN echo harness\n") || !strings.Contains(sent["Dockerfile"], "ENTRYPOINT") {
@@ -148,6 +148,60 @@ func TestBaseImage_BuildFailsWhenDockerDoes(t *testing.T) {
 	if !errors.As(err, &exit) {
 		t.Errorf("Build error = %v, want docker's exit", err)
 	}
+}
+
+func TestBaseImage_BuildRemovesEachOtherNgBaseNoContainerUses(t *testing.T) {
+	image := NewBaseImage(nil, nil)
+	_, current, _ := strings.Cut(image.Tag, ":")
+	runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
+		switch {
+		case args[0] == "image" && args[1] == "ls":
+			return command.Result{Stdout: imageLine(current) + imageLine("00000000000000aa") + imageLine("00000000000000bb")}, nil
+		case slices.Contains(args, "ancestor=ng-base:00000000000000bb"):
+			return command.Result{Stdout: `{"ID":"4c1e9f0a2b3d","Names":"ng-scratch"}` + "\n"}, nil
+		}
+		return command.Result{}, nil
+	}}
+
+	if err := NewBaseImage(runner, nil).Build(t.Context(), func(string) {}); err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+
+	var removed []string
+	for _, call := range runner.calls {
+		if slices.Equal(call[:3], []string{"docker", "image", "rm"}) {
+			removed = append(removed, call[3])
+		}
+	}
+	if want := []string{"ng-base:00000000000000aa"}; !slices.Equal(removed, want) {
+		t.Errorf("removed %q, want %q", removed, want)
+	}
+	wantList := []string{"docker", "image", "ls", "--filter", "reference=ng-base", "--filter", "label=ng=1", "--format", "{{json .}}"}
+	if !slices.Equal(runner.calls[1], wantList) {
+		t.Errorf("listed %q, want %q", runner.calls[1], wantList)
+	}
+}
+
+func TestBaseImage_BuildSaysWhyAnOlderNgBaseCouldNotBeRemoved(t *testing.T) {
+	runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
+		switch {
+		case args[0] == "image" && args[1] == "ls":
+			return command.Result{Stdout: imageLine("00000000000000aa")}, nil
+		case args[0] == "image" && args[1] == "rm":
+			return command.Result{Stderr: "Error response from daemon: conflict: unable to remove repository reference\n"}, &command.ExitError{Name: "docker", Code: 1}
+		}
+		return command.Result{}, nil
+	}}
+
+	err := NewBaseImage(runner, nil).Build(t.Context(), func(string) {})
+
+	if err == nil || !strings.Contains(err.Error(), "remove ng-base:00000000000000aa: Error response from daemon: conflict") {
+		t.Errorf("Build error = %v, want why ng-base:00000000000000aa stayed", err)
+	}
+}
+
+func imageLine(tag string) string {
+	return `{"ID":"8e0863aa6467","Repository":"ng-base","Size":"328MB","Tag":"` + tag + `"}` + "\n"
 }
 
 func unarchive(t *testing.T, archive string) map[string]string {

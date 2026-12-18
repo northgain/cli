@@ -17,6 +17,9 @@ type fakeRunner struct {
 	ran    []string
 	input  string
 	lines  []string
+	// reply, when set, answers each run by its arguments in place of result and err.
+	reply func(args []string) (command.Result, error)
+	calls [][]string
 }
 
 func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) (command.Result, error) {
@@ -25,9 +28,18 @@ func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) (comm
 
 func (f *fakeRunner) RunWithOptions(_ context.Context, opts command.Options, name string, args ...string) (command.Result, error) {
 	f.ran = append([]string{name}, args...)
-	f.input = opts.Input
+	f.calls = append(f.calls, f.ran)
+	if opts.Input != "" {
+		f.input = opts.Input
+	}
 	for _, line := range f.lines {
+		if opts.Output == nil {
+			break
+		}
 		opts.Output(command.Line{Stream: command.Stderr, Text: line})
+	}
+	if f.reply != nil {
+		return f.reply(args)
 	}
 	return f.result, f.err
 }

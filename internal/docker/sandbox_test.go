@@ -157,12 +157,8 @@ func baseImage(t *testing.T) BaseImage {
 	if err != nil {
 		t.Fatalf("Exists: %v", err)
 	}
-	if exists {
-		return image
-	}
-	var output strings.Builder
-	if err := image.Build(t.Context(), func(line string) { output.WriteString(line + "\n") }); err != nil {
-		t.Fatalf("Build: %v\n%s", err, output.String())
+	if !exists {
+		build(t, image)
 	}
 	return image
 }
@@ -272,4 +268,36 @@ func cleanup(t *testing.T, args ...string) {
 func uniqueName(t *testing.T) string {
 	t.Helper()
 	return "ng-test-" + strings.ToLower(rand.Text()[:10])
+}
+
+func TestBaseImage_BuildKeepsOnlyTheNgBaseInUse(t *testing.T) {
+	older := baseImage(t)
+	newer := NewBaseImage(command.Runner{}, []string{"RUN true\n"})
+	// Building the older again leaves the image the other tests use, and removes the newer one.
+	t.Cleanup(func() {
+		if err := older.Build(context.Background(), func(string) {}); err != nil {
+			t.Errorf("build %s again: %v", older.Tag, err)
+		}
+	})
+	name := uniqueName(t)
+	docker(t, "create", "--name", name, "--label", "ng.test=1", older.Tag)
+
+	build(t, newer)
+	if exists, err := older.Exists(t.Context()); err != nil || !exists {
+		t.Fatalf("%s was removed while a container was made from it (%v)", older.Tag, err)
+	}
+	docker(t, "rm", name)
+	build(t, newer)
+
+	if exists, err := older.Exists(t.Context()); err != nil || exists {
+		t.Errorf("%s is still there with no container made from it (%v)", older.Tag, err)
+	}
+}
+
+func build(t *testing.T, image BaseImage) {
+	t.Helper()
+	var output strings.Builder
+	if err := image.Build(t.Context(), func(line string) { output.WriteString(line + "\n") }); err != nil {
+		t.Fatalf("Build: %v\n%s", err, output.String())
+	}
 }

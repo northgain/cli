@@ -91,7 +91,7 @@ func (b BaseImage) Exists(ctx context.Context) (bool, error) {
 	}), nil
 }
 
-// Build builds this ng-base, passing each line Docker writes to output as it comes.
+// Build builds this ng-base, passing each line Docker writes to output as it comes, then removes each other ng-base no container was made from.
 // Its files reach Docker as an archive on standard input, so nothing is written to the Mac.
 func (b BaseImage) Build(ctx context.Context, output func(string)) error {
 	archive, err := archiveOf(b.files)
@@ -99,14 +99,57 @@ func (b BaseImage) Build(ctx context.Context, output func(string)) error {
 		return fmt.Errorf("build %s: %w", b.Tag, err)
 	}
 	args := []string{"build", "--progress=plain", "--tag", b.Tag}
-	for name, value := range ng.ImageLabels() {
-		args = append(args, "--label", name+"="+value)
+	for _, label := range labels() {
+		args = append(args, "--label", label)
 	}
 	opts := command.Options{Input: archive, Output: func(line command.Line) { output(line.Text) }}
 	if _, err := b.runner.RunWithOptions(ctx, opts, "docker", append(args, "-")...); err != nil {
 		return fmt.Errorf("build %s: %w", b.Tag, err)
 	}
+	return b.removeOthers(ctx)
+}
+
+type containerEntry struct {
+	ID string
+}
+
+// removeOthers keeps an ng-base a container was made from, which Docker needs for as long as the container is there.
+func (b BaseImage) removeOthers(ctx context.Context) error {
+	filters := []string{"image", "ls", "--filter", "reference=" + baseRepository}
+	for _, label := range labels() {
+		filters = append(filters, "--filter", "label="+label)
+	}
+	images, err := list[imageEntry](ctx, b.runner, filters...)
+	if err != nil {
+		return fmt.Errorf("list older %s images: %w", baseRepository, err)
+	}
+	for _, image := range images {
+		tag := image.Repository + ":" + image.Tag
+		if tag == b.Tag {
+			continue
+		}
+		users, err := list[containerEntry](ctx, b.runner, "container", "ls", "--all", "--filter", "ancestor="+tag)
+		if err != nil {
+			return fmt.Errorf("list the containers of %s: %w", tag, err)
+		}
+		if len(users) > 0 {
+			continue
+		}
+		if result, err := b.runner.Run(ctx, "docker", "image", "rm", tag); err != nil {
+			return fmt.Errorf("remove %s: %w", tag, result.Explain(err))
+		}
+	}
 	return nil
+}
+
+// labels are ng's image labels as name=value, in order.
+func labels() []string {
+	var all []string
+	for name, value := range ng.ImageLabels() {
+		all = append(all, name+"="+value)
+	}
+	slices.Sort(all)
+	return all
 }
 
 func archiveOf(files map[string]string) (string, error) {
