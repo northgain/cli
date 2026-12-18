@@ -64,6 +64,9 @@ Updated 2026-12-17. First code is on `main`: the linter and CI, Cobra, and the b
    It grew on Nick's call 2026-12-17: `ng harness default`, the `*` in `ng harness ls` and the menu, and kind files that follow ng's newer text while unedited.
    Next: #77 and #78 can start at once. #79 is the first slice that starts a container, and waits on all of #74 to #78.
    #77 product review 2026-12-17: an agent gets every stored login of its harness, the prompt is fixed when the agent is created, `ready` does not prove the login, and the harness version is pinned with self-update off (`requirements.md`, Harness and model). #77's text was updated to match.
+   #77 harnesses, what starting an agent needs, is pull request #91, QA passed 2026-12-18. Merge it if it is still open.
+   It pins Claude Code 2.1.345 and OpenCode 2.6.3, and adds `internal/harness/harnesstest`. OpenCode 2 has no model flag, so its model goes in its config file.
+   Next: #78, which waits on #74 and #77.
    #90 (`v1`) is the follow-up: `ng start` says when an agent's login does not work. It waits on #79.
    #74 runner environment and streaming is pull request #85, QA passed 2026-12-17. Merge it if it is still open. It also fixes git obeying an inherited `GIT_DIR`.
    #74, #75, #76 and #77 can be dispatched at once.
