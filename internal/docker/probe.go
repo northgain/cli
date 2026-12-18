@@ -13,6 +13,7 @@ import (
 
 type runner interface {
 	Run(ctx context.Context, name string, args ...string) (command.Result, error)
+	RunWithOptions(ctx context.Context, opts command.Options, name string, args ...string) (command.Result, error)
 }
 
 // CLI is the docker program on this Mac.

@@ -80,6 +80,11 @@ func (a Agent) Labels() map[string]string {
 	}
 }
 
+// ImageLabels are what an image ng builds carries.
+func ImageLabels() map[string]string {
+	return map[string]string{labelOwned: owned}
+}
+
 // AgentFromLabels reads an agent back from its container's labels.
 // It finds none on a container ng did not make, or whose labels do not have an agent's shape.
 func AgentFromLabels(labels map[string]string) (Agent, bool) {

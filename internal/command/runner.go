@@ -57,6 +57,8 @@ type Options struct {
 	Unset []string
 	// Output is called with each line the process writes, while it runs, one line at a time.
 	Output func(Line)
+	// Input is written to the process's standard input, which is how a secret reaches it.
+	Input string
 }
 
 // environ is inherited with the changes applied, or nil when there are none.
@@ -142,20 +144,15 @@ type Runner struct{}
 // Run waits for the process and returns the first mebibyte of each stream it wrote, also when it failed.
 // The error is ErrNotFound when the program is missing, and an *ExitError when it exited non-zero.
 func (Runner) Run(ctx context.Context, name string, args ...string) (Result, error) {
-	return run(ctx, nil, Options{}, name, args)
+	return run(ctx, Options{}, name, args)
 }
 
-// RunWithInput is Run with input written to the process's standard input, which is how a secret reaches it.
-func (Runner) RunWithInput(ctx context.Context, input string, name string, args ...string) (Result, error) {
-	return run(ctx, strings.NewReader(input), Options{}, name, args)
-}
-
-// RunWithOptions is Run with the process's environment and output changed as opts says.
+// RunWithOptions is Run with the process's environment, input and output changed as opts says.
 func (Runner) RunWithOptions(ctx context.Context, opts Options, name string, args ...string) (Result, error) {
-	return run(ctx, nil, opts, name, args)
+	return run(ctx, opts, name, args)
 }
 
-func run(ctx context.Context, stdin io.Reader, opts Options, name string, args []string) (Result, error) {
+func run(ctx context.Context, opts Options, name string, args []string) (Result, error) {
 	var stdout, stderr capture
 	cmd := exec.CommandContext(ctx, name, args...)
 	env, err := opts.environ(cmd.Environ())
@@ -163,7 +160,9 @@ func run(ctx context.Context, stdin io.Reader, opts Options, name string, args [
 		return Result{}, fmt.Errorf("run %s: %w", name, err)
 	}
 	cmd.Env = env
-	cmd.Stdin = stdin
+	if opts.Input != "" {
+		cmd.Stdin = strings.NewReader(opts.Input)
+	}
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = waitDelay

@@ -15,10 +15,21 @@ type fakeRunner struct {
 	result command.Result
 	err    error
 	ran    []string
+	input  string
+	// lines are written to the caller's Output as the process runs.
+	lines []string
 }
 
-func (f *fakeRunner) Run(_ context.Context, name string, args ...string) (command.Result, error) {
+func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) (command.Result, error) {
+	return f.RunWithOptions(ctx, command.Options{}, name, args...)
+}
+
+func (f *fakeRunner) RunWithOptions(_ context.Context, opts command.Options, name string, args ...string) (command.Result, error) {
 	f.ran = append([]string{name}, args...)
+	f.input = opts.Input
+	for _, line := range f.lines {
+		opts.Output(command.Line{Stream: command.Stderr, Text: line})
+	}
 	return f.result, f.err
 }
 

@@ -29,8 +29,8 @@ type fakeRunner struct {
 	calls   []call
 }
 
-func (f *fakeRunner) RunWithInput(_ context.Context, input string, name string, args ...string) (command.Result, error) {
-	f.calls = append(f.calls, call{input: input, name: name, args: args})
+func (f *fakeRunner) RunWithOptions(_ context.Context, opts command.Options, name string, args ...string) (command.Result, error) {
+	f.calls = append(f.calls, call{input: opts.Input, name: name, args: args})
 	if len(f.replies) > 0 {
 		next := f.replies[0]
 		f.replies = f.replies[1:]
