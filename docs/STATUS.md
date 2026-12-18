@@ -72,7 +72,8 @@ Updated 2026-12-17. First code is on `main`: the linter and CI, Cobra, and the b
    #79 `ng start <kind> <name>` is pull request on branch `79-start-agent`, QA passed 2026-12-18. Merge it if it is still open.
    Product review 2026-12-18 (on #79): the per-agent lock is an OS lock that a crash cannot orphan, `ready_seconds` defaults to 120 and stays out of `config.toml`, and resuming a stopped agent moved here from #81.
    Decided 2026-12-18: a setting with a sensible default stays out of the `config.toml` ng writes (`CODING_STANDARDS.md`).
-   #80 `ng attach` is on branch `80-ng-attach`, waiting for QA. `ng start` now ends with `Attach with: ng attach <name>`.
+   #80 `ng attach` is on branch `80-ng-attach`, QA passed 2026-12-18. Merge its pull request if it is still open. `ng start` now ends with `Attach with: ng attach <name>`.
+   #94 (`v2`): an attached harness shows 256 colours, not full colour.
    Until #81 lands, a failed new start's fix is `docker container rm --force ng-<name>`; #81 replaces it with `ng rm`.
    #90 (`v1`) is the follow-up: `ng start` says when an agent's login does not work. It waits on #79.
    #74 runner environment and streaming is pull request #85, QA passed 2026-12-17. Merge it if it is still open. It also fixes git obeying an inherited `GIT_DIR`.
