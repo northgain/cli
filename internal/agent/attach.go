@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -34,14 +35,19 @@ type AttachResult struct {
 	Diagnostics []ng.Diagnostic
 }
 
+// Failed reports whether a diagnostic stopped the attach.
+func (r AttachResult) Failed() bool {
+	return ng.Stopped(r.Diagnostics)
+}
+
 // Run attaches only to a harness that runs, in a container ng made for the agent, and changes nothing.
 func (a Attach) Run(ctx context.Context, in AttachInput) (AttachResult, error) {
-	if refused := ng.CheckTarget(in.Target); refused != nil {
-		return AttachResult{Diagnostics: []ng.Diagnostic{*refused}}, nil
-	}
 	found, refused, err := a.find(ctx, in.Target)
-	if err != nil || refused != nil {
-		return refusedAttach(refused), err
+	switch {
+	case err != nil:
+		return AttachResult{}, err
+	case refused != nil:
+		return AttachResult{Diagnostics: []ng.Diagnostic{*refused}}, nil
 	}
 	result := AttachResult{Agent: found}
 	container := found.Container()
@@ -52,23 +58,22 @@ func (a Attach) Run(ctx context.Context, in AttachInput) (AttachResult, error) {
 	// The harness quitting ends the attach, whatever docker made of its container stopping beneath it.
 	runs, err := a.Status.HarnessRuns(ctx, container)
 	switch {
-	case err == nil && !runs:
-		result.Diagnostics = append(result.Diagnostics, ng.Diagnostic{
-			Severity: ng.SeverityWarning,
-			Reason:   ng.ReasonNotRunning,
-			Summary:  found.Harness + " quit, so " + found.Named() + " stopped",
-			Detail:   "its tmux session ended while the terminal was on it",
-			Fix:      found.StartCommand(),
-		})
+	case err != nil:
+		return result, errors.Join(attachErr, err)
+	case !runs:
+		quit := found.NotRunning(found.Harness+" quit, so "+found.Named()+" stopped", "its tmux session ended while the terminal was on it")
+		quit.Severity = ng.SeverityWarning
+		result.Diagnostics = append(result.Diagnostics, quit)
 		return result, nil
-	case attachErr != nil:
-		return result, attachErr //nolint:wrapcheck // the adapter names the container
 	}
-	return result, nil
+	return result, attachErr //nolint:wrapcheck // the adapter names the container
 }
 
 // find is the agent named target when its harness runs, or the diagnostic that says why it cannot be attached to.
 func (a Attach) find(ctx context.Context, target string) (ng.Agent, *ng.Diagnostic, error) {
+	if refused := ng.CheckTarget(target); refused != nil {
+		return ng.Agent{}, refused, nil
+	}
 	state, labels, err := a.Containers.FindAgent(ctx, target)
 	if err != nil {
 		return ng.Agent{}, nil, err //nolint:wrapcheck // the adapter names the agent
@@ -79,36 +84,19 @@ func (a Attach) find(ctx context.Context, target string) (ng.Agent, *ng.Diagnost
 	}
 	found, ok := ng.AgentFromLabels(labels)
 	if !ok {
-		container := ng.Agent{Target: target}
-		return ng.Agent{}, &ng.Diagnostic{
-			Severity: ng.SeverityError,
-			Reason:   ng.ReasonUnusable,
-			Summary:  container.Container() + " is labelled as agent " + target + ", and its other labels are not an agent's",
-			Detail:   "ng cannot tell its kind or harness",
-			Fix:      container.RemoveCommand(),
-		}, nil
+		return ng.Agent{}, unlabelled(target), nil
 	}
 	if state != ng.ContainerRunning {
-		return ng.Agent{}, &ng.Diagnostic{
-			Severity: ng.SeverityError,
-			Reason:   ng.ReasonNotRunning,
-			Summary:  found.Named() + " is stopped",
-			Detail:   "its container does not run",
-			Fix:      found.StartCommand(),
-		}, nil
+		stopped := found.NotRunning(found.Named()+" is stopped", "its container does not run")
+		return ng.Agent{}, &stopped, nil
 	}
 	runs, err := a.Status.HarnessRuns(ctx, found.Container())
 	switch {
 	case err != nil:
 		return ng.Agent{}, nil, err //nolint:wrapcheck // the adapter names the container
 	case !runs:
-		return ng.Agent{}, &ng.Diagnostic{
-			Severity: ng.SeverityError,
-			Reason:   ng.ReasonNotRunning,
-			Summary:  found.Harness + " does not run in " + found.Named(),
-			Detail:   "its tmux session is gone: the harness quit, or has not started yet",
-			Fix:      found.StartCommand(),
-		}, nil
+		gone := found.NotRunning(found.Harness+" does not run in "+found.Named(), "its tmux session is gone: the harness quit, or has not started yet")
+		return ng.Agent{}, &gone, nil
 	}
 	return found, nil, nil
 }
@@ -135,14 +123,14 @@ func (a Attach) missing(ctx context.Context, target string) (*ng.Diagnostic, err
 	return &missing, nil
 }
 
-func refusedAttach(refused *ng.Diagnostic) AttachResult {
-	if refused == nil {
-		return AttachResult{}
+// unlabelled refuses a container ng labelled as the agent whose other labels it cannot read.
+func unlabelled(target string) *ng.Diagnostic {
+	named := ng.Agent{Target: target}
+	return &ng.Diagnostic{
+		Severity: ng.SeverityError,
+		Reason:   ng.ReasonUnusable,
+		Summary:  named.Container() + " is labelled as agent " + target + ", and its other labels are not an agent's",
+		Detail:   "ng cannot tell its kind or harness",
+		Fix:      named.RemoveCommand(),
 	}
-	return AttachResult{Diagnostics: []ng.Diagnostic{*refused}}
-}
-
-// Failed reports whether a diagnostic stopped the attach.
-func (r AttachResult) Failed() bool {
-	return ng.Stopped(r.Diagnostics)
 }

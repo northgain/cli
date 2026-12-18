@@ -194,3 +194,16 @@ func TestAttach_FailedAttachToAHarnessThatStillRunsIsAnError(t *testing.T) {
 		t.Errorf("Run = %+v, %v; want the attach's error", result.Diagnostics, err)
 	}
 }
+
+func TestAttach_HarnessThatCannotBeCheckedAfterTheAttachIsAnError(t *testing.T) {
+	w := newWorld()
+	lost := errors.New("docker exited with status 125")
+	w.docker = &agenttest.Docker{Container: ng.ContainerRunning, Labels: scratchWorker().Labels(), Status: "ready", Runs: true}
+	w.docker.OnCall = func(string) { w.docker.RunsErr = lost }
+
+	result, err := w.attach().Run(t.Context(), AttachInput{Target: "scratch"})
+
+	if !errors.Is(err, lost) || len(result.Diagnostics) != 0 {
+		t.Errorf("Run = %+v, %v; want the failed check's error", result.Diagnostics, err)
+	}
+}

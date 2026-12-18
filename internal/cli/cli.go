@@ -34,10 +34,9 @@ type App struct {
 	// Terminal is where ng may ask a question, and is nil unless both standard input and Stdout are a terminal.
 	Terminal *os.File
 	// Setup is the setup use case, and its Machine is what the harness commands work on.
-	Setup setup.Setup
-	Brain Brain
-	Start agent.Start
-	// Attach is the attach use case, whose terminal is the one Terminal names.
+	Setup  setup.Setup
+	Brain  Brain
+	Start  agent.Start
 	Attach agent.Attach
 	// Now tells the time, and is time.Now when nil.
 	Now func() time.Time

@@ -80,6 +80,11 @@ func (a Agent) StartCommand() string {
 	return "ng start " + a.Kind + " " + a.Target
 }
 
+// NotRunning says the agent's harness does not run, with the command that starts it again on its conversation.
+func (a Agent) NotRunning(summary, detail string) Diagnostic {
+	return Diagnostic{Severity: SeverityError, Reason: ReasonNotRunning, Summary: summary, Detail: detail, Fix: a.StartCommand()}
+}
+
 // RemoveCommand removes the agent's container. Docker's own command stands in until ng has one.
 func (a Agent) RemoveCommand() string {
 	return "docker container rm --force " + a.Container()

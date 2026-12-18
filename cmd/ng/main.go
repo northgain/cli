@@ -56,16 +56,19 @@ func main() {
 		Problem: brainSettingsErr,
 	}
 	color := cli.WantsColor(os.Getenv("NO_COLOR"), os.Getenv("TERM"), cli.IsTerminal(os.Stdout))
-	var terminal *os.File
+	var (
+		terminal *os.File
+		attachTo command.Terminal
+	)
 	if cli.IsTerminal(os.Stdin) && cli.IsTerminal(os.Stdout) {
-		terminal = os.Stdin
+		terminal, attachTo = os.Stdin, command.Terminal{In: os.Stdin, Out: os.Stdout}
 	}
 	app := cli.App{
 		Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Terminal: terminal,
 		Setup: ready, Brain: brainCommands, Start: newStart(runner, engine, files, keys, locksDir),
 		Attach: agent.Attach{
 			Kinds: files, Containers: engine, Status: engine,
-			Terminal: docker.NewTerminal(runner, command.Terminal{In: os.Stdin, Out: os.Stdout}),
+			Terminal: docker.NewTerminal(runner, attachTo),
 		},
 	}
 	code := app.Run(ctx, os.Args[1:])

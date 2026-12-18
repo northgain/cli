@@ -481,11 +481,11 @@ func (r starting) notReady(ctx context.Context, container string) ng.Diagnostic 
 // notRunning is a start that stopped short of a ready harness. A container this run made is removed to try again;
 // one that was there before holds a conversation, so it is started again instead.
 func (r starting) notRunning(summary, detail string) ng.Diagnostic {
-	fix := r.plan.Agent.RemoveCommand()
-	if !slices.Contains(r.plan.Actions, ng.CreateContainer) {
-		fix = r.plan.Agent.StartCommand()
+	stopped := r.plan.Agent.NotRunning(summary, detail)
+	if slices.Contains(r.plan.Actions, ng.CreateContainer) {
+		stopped.Fix = r.plan.Agent.RemoveCommand()
 	}
-	return ng.Diagnostic{Severity: ng.SeverityError, Reason: ng.ReasonNotRunning, Summary: summary, Detail: detail, Fix: fix}
+	return stopped
 }
 
 func seconds(d time.Duration) string {

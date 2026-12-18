@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	// detachKeys is Docker's own way out of an exec. Docker holds back the first key of it, so it is one no harness uses.
+	// detachKeys is Ctrl-^ twice: Docker holds back the first key of its detach keys, so they must be keys no harness uses.
 	detachKeys = "ctrl-^,ctrl-^"
 	// attachTerm is a terminal every ng-base knows, with the colours a harness draws in.
 	attachTerm = "xterm-256color"

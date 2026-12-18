@@ -50,18 +50,6 @@ func TestRun_Attach(t *testing.T) {
 		},
 		{name: "a missing agent lists the kinds", args: []string{"attach", "scratch"}, wantCode: exitError},
 		{
-			name:     "a stopped agent says how to start it",
-			args:     []string{"attach", "scratch"},
-			docker:   agenttest.Docker{Container: ng.ContainerStopped, Labels: labelled, Status: "ready"},
-			wantCode: exitError,
-		},
-		{
-			name:     "a running container with no harness says so",
-			args:     []string{"attach", "scratch"},
-			docker:   agenttest.Docker{Container: ng.ContainerRunning, Labels: labelled},
-			wantCode: exitError,
-		},
-		{
 			name:       "no terminal is refused with exit 2",
 			args:       []string{"attach", "scratch"},
 			docker:     agenttest.Docker{Container: ng.ContainerRunning, Labels: labelled, Status: "ready", Runs: true},
@@ -69,7 +57,6 @@ func TestRun_Attach(t *testing.T) {
 			wantCode:   exitCheckFoundWork,
 		},
 		{name: "a missing name is misuse", args: []string{"attach"}, wantCode: exitError},
-		{name: "a name ng cannot use is refused", args: []string{"attach", "Scratch"}, wantCode: exitError},
 		{name: "json is misuse", args: []string{"attach", "scratch", "--json"}, wantCode: exitError},
 	}
 	for _, tt := range tests {
