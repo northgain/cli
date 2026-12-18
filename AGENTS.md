@@ -33,7 +33,8 @@ Never say the work is code complete, ready, or done before step 4.
    Say what the reviews found and what was fixed, and name anything left open.
    Each step is laid out the same way, so a command pastes cleanly:
    - The first line is "Step N, <one short sentence>." ending in a hard line break (`\`).
-   - Then each command or user action on its own line, in inline code, ending in `\`. No list dash, no separator between steps.
+   - Then each command or user action on its own line, in inline code, ending in `\`.
+     No list dash, and no separator between steps.
    - A command longer than 100 characters goes in a fenced code block, split with `\`, and every continuation line is indented two spaces.
    - The last line is "Expectations: <one short sentence or the exact output>", quoting what Docker or ng really prints, never a paraphrase.
    - A blank line separates steps.
