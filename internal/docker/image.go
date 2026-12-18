@@ -6,11 +6,13 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	texttemplate "text/template"
+	"time"
 
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/ng"
@@ -75,23 +77,37 @@ func tagOf(files map[string]string) string {
 	return baseRepository + ":" + hex.EncodeToString(sum[:])[:16]
 }
 
+// dockerTime is how docker image ls writes when an image was built.
+const dockerTime = "2006-01-02 15:04:05 -0700 MST"
+
 type imageEntry struct {
 	Repository string
 	Tag        string
+	CreatedAt  string
+}
+
+func (e imageEntry) reference() string {
+	return e.Repository + ":" + e.Tag
+}
+
+type containerEntry struct {
+	ID string
 }
 
 // Exists reports whether Docker holds this ng-base.
 func (b BaseImage) Exists(ctx context.Context) (bool, error) {
-	images, err := list[imageEntry](ctx, b.runner, "image", "ls", "--filter", "reference="+b.Tag)
+	return exists(ctx, b.runner, b.Tag)
+}
+
+func exists(ctx context.Context, r runner, reference string) (bool, error) {
+	images, err := list[imageEntry](ctx, r, "image", "ls", "--filter", "reference="+reference)
 	if err != nil {
 		return false, fmt.Errorf("list images: %w", err)
 	}
-	return slices.ContainsFunc(images, func(image imageEntry) bool {
-		return image.Repository+":"+image.Tag == b.Tag
-	}), nil
+	return slices.ContainsFunc(images, func(image imageEntry) bool { return image.reference() == reference }), nil
 }
 
-// Build builds this ng-base, passing each line Docker writes to output as it comes, then removes each other ng-base no container was made from.
+// Build builds this ng-base, passing each line Docker writes to output as it comes.
 // Its files reach Docker as an archive on standard input, so nothing is written to the Mac.
 func (b BaseImage) Build(ctx context.Context, output func(string)) error {
 	archive, err := archiveOf(b.files)
@@ -106,40 +122,67 @@ func (b BaseImage) Build(ctx context.Context, output func(string)) error {
 	if _, err := b.runner.RunWithOptions(ctx, opts, "docker", append(args, "-")...); err != nil {
 		return fmt.Errorf("build %s: %w", b.Tag, err)
 	}
-	return b.removeOthers(ctx)
+	return nil
 }
 
-type containerEntry struct {
-	ID string
-}
-
-// removeOthers keeps an ng-base a container was made from, which Docker needs for as long as the container is there.
-func (b BaseImage) removeOthers(ctx context.Context) error {
+// RemoveOlder removes each ng-base built before this one that no container was made from, and tries them all.
+// A newer one is kept, because the newer ng that built it may be about to use it.
+func (b BaseImage) RemoveOlder(ctx context.Context) error {
 	filters := []string{"image", "ls", "--filter", "reference=" + baseRepository}
 	for _, label := range labels() {
 		filters = append(filters, "--filter", "label="+label)
 	}
 	images, err := list[imageEntry](ctx, b.runner, filters...)
 	if err != nil {
-		return fmt.Errorf("list older %s images: %w", baseRepository, err)
+		return fmt.Errorf("list %s images: %w", baseRepository, err)
 	}
+	current := slices.IndexFunc(images, func(image imageEntry) bool { return image.reference() == b.Tag })
+	if current < 0 {
+		return nil
+	}
+	built, err := time.Parse(dockerTime, images[current].CreatedAt)
+	if err != nil {
+		return fmt.Errorf("read when %s was built: %w", b.Tag, err)
+	}
+	var failed []error
 	for _, image := range images {
-		tag := image.Repository + ":" + image.Tag
-		if tag == b.Tag {
+		// Only a pull by digest makes an untagged ng-base, which is not ng's to remove.
+		if image.Tag == "<none>" {
 			continue
 		}
-		users, err := list[containerEntry](ctx, b.runner, "container", "ls", "--all", "--filter", "ancestor="+tag)
+		created, err := time.Parse(dockerTime, image.CreatedAt)
 		if err != nil {
-			return fmt.Errorf("list the containers of %s: %w", tag, err)
-		}
-		if len(users) > 0 {
+			failed = append(failed, fmt.Errorf("read when %s was built: %w", image.reference(), err))
 			continue
 		}
-		if result, err := b.runner.Run(ctx, "docker", "image", "rm", tag); err != nil {
-			return fmt.Errorf("remove %s: %w", tag, result.Explain(err))
+		if !created.Before(built) {
+			continue
+		}
+		if err := b.removeUnused(ctx, image.reference()); err != nil {
+			failed = append(failed, err)
 		}
 	}
-	return nil
+	return errors.Join(failed...)
+}
+
+// removeUnused keeps an image a container was made from, which Docker needs for as long as the container is there.
+func (b BaseImage) removeUnused(ctx context.Context, reference string) error {
+	users, err := list[containerEntry](ctx, b.runner, "container", "ls", "--all", "--filter", "ancestor="+reference)
+	if err != nil {
+		return fmt.Errorf("list the containers of %s: %w", reference, err)
+	}
+	if len(users) > 0 {
+		return nil
+	}
+	result, err := b.runner.Run(ctx, "docker", "image", "rm", reference)
+	if err == nil {
+		return nil
+	}
+	// Another ng may have removed it first.
+	if there, checkErr := exists(ctx, b.runner, reference); checkErr == nil && !there {
+		return nil
+	}
+	return fmt.Errorf("remove %s: %w", reference, result.Explain(err))
 }
 
 // labels are ng's image labels as name=value, in order.

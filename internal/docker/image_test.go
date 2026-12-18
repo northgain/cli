@@ -93,8 +93,8 @@ func TestBaseImage_Exists(t *testing.T) {
 				t.Errorf("Exists = %v, want %v", got, tt.want)
 			}
 			want := []string{"docker", "image", "ls", "--filter", "reference=" + image.Tag, "--format", "{{json .}}"}
-			if !slices.Equal(runner.ran, want) {
-				t.Errorf("ran %q, want %q", runner.ran, want)
+			if !slices.Equal(runner.calls[0], want) {
+				t.Errorf("ran %q, want %q", runner.calls[0], want)
 			}
 		})
 	}
@@ -150,58 +150,181 @@ func TestBaseImage_BuildFailsWhenDockerDoes(t *testing.T) {
 	}
 }
 
-func TestBaseImage_BuildRemovesEachOtherNgBaseNoContainerUses(t *testing.T) {
-	image := NewBaseImage(nil, nil)
-	_, current, _ := strings.Cut(image.Tag, ":")
-	runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
-		switch {
-		case args[0] == "image" && args[1] == "ls":
-			return command.Result{Stdout: imageLine(current) + imageLine("00000000000000aa") + imageLine("00000000000000bb")}, nil
-		case slices.Contains(args, "ancestor=ng-base:00000000000000bb"):
-			return command.Result{Stdout: `{"ID":"4c1e9f0a2b3d","Names":"ng-scratch"}` + "\n"}, nil
-		}
-		return command.Result{}, nil
-	}}
-
-	if err := NewBaseImage(runner, nil).Build(t.Context(), func(string) {}); err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-
-	var removed []string
-	for _, call := range runner.calls {
-		if slices.Equal(call[:3], []string{"docker", "image", "rm"}) {
-			removed = append(removed, call[3])
-		}
-	}
-	if want := []string{"ng-base:00000000000000aa"}; !slices.Equal(removed, want) {
-		t.Errorf("removed %q, want %q", removed, want)
-	}
-	wantList := []string{"docker", "image", "ls", "--filter", "reference=ng-base", "--filter", "label=ng=1", "--format", "{{json .}}"}
-	if !slices.Equal(runner.calls[1], wantList) {
-		t.Errorf("listed %q, want %q", runner.calls[1], wantList)
-	}
+// fakeDocker answers image ls with images, each a tag and when it was built, and container ls with used's containers.
+// removed collects each image docker image rm is asked for, and refused names those it fails to remove.
+type fakeDocker struct {
+	images  [][2]string
+	used    []string
+	refused []string
+	removed []string
+	failing string
 }
 
-func TestBaseImage_BuildSaysWhyAnOlderNgBaseCouldNotBeRemoved(t *testing.T) {
-	runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
-		switch {
-		case args[0] == "image" && args[1] == "ls":
-			return command.Result{Stdout: imageLine("00000000000000aa")}, nil
-		case args[0] == "image" && args[1] == "rm":
+func (d *fakeDocker) reply(args []string) (command.Result, error) {
+	switch {
+	case args[0] == d.failing:
+		return command.Result{Stderr: "Cannot connect to the Docker daemon\n"}, &command.ExitError{Name: "docker", Code: 1}
+	case args[0] == "image" && args[1] == "ls":
+		var stdout strings.Builder
+		for _, image := range d.images {
+			if args[3] != "reference=ng-base" && args[3] != "reference=ng-base:"+image[0] {
+				continue
+			}
+			if slices.Contains(d.removed, image[0]) {
+				continue
+			}
+			stdout.WriteString(`{"ID":"8e0863aa6467","Repository":"ng-base","Tag":"` + image[0] + `","CreatedAt":"` + image[1] + `"}` + "\n")
+		}
+		return command.Result{Stdout: stdout.String()}, nil
+	case args[0] == "container":
+		if slices.Contains(d.used, strings.TrimPrefix(args[4], "ancestor=ng-base:")) {
+			return command.Result{Stdout: `{"ID":"4c1e9f0a2b3d"}` + "\n"}, nil
+		}
+	case args[0] == "image" && args[1] == "rm":
+		tag := strings.TrimPrefix(args[2], "ng-base:")
+		if slices.Contains(d.refused, tag) {
 			return command.Result{Stderr: "Error response from daemon: conflict: unable to remove repository reference\n"}, &command.ExitError{Name: "docker", Code: 1}
 		}
-		return command.Result{}, nil
-	}}
+		d.removed = append(d.removed, tag)
+	}
+	return command.Result{}, nil
+}
 
-	err := NewBaseImage(runner, nil).Build(t.Context(), func(string) {})
+func TestBaseImage_RemoveOlder(t *testing.T) {
+	current := tagName(NewBaseImage(nil, nil).Tag)
+	const (
+		before = "2026-12-17 09:00:00 -0800 PST"
+		built  = "2026-12-18 09:00:00 -0800 PST"
+		after  = "2026-12-19 09:00:00 -0800 PST"
+	)
+	tests := []struct {
+		name   string
+		docker fakeDocker
+		want   []string
+	}{
+		{
+			name:   "an older ng-base no container uses is removed",
+			docker: fakeDocker{images: [][2]string{{current, built}, {"00000000000000aa", before}}},
+			want:   []string{"00000000000000aa"},
+		},
+		{
+			name:   "an older ng-base a container was made from is kept",
+			docker: fakeDocker{images: [][2]string{{current, built}, {"00000000000000aa", before}}, used: []string{"00000000000000aa"}},
+		},
+		{
+			name:   "a newer ng-base is kept, as the newer ng may be about to use it",
+			docker: fakeDocker{images: [][2]string{{current, built}, {"00000000000000bb", after}}},
+		},
+		{
+			name:   "an untagged ng-base is kept",
+			docker: fakeDocker{images: [][2]string{{current, built}, {"<none>", before}}},
+		},
+		{
+			name:   "nothing is removed when this ng-base is not built",
+			docker: fakeDocker{images: [][2]string{{"00000000000000aa", before}}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			docker := tt.docker
 
-	if err == nil || !strings.Contains(err.Error(), "remove ng-base:00000000000000aa: Error response from daemon: conflict") {
-		t.Errorf("Build error = %v, want why ng-base:00000000000000aa stayed", err)
+			err := NewBaseImage(&fakeRunner{reply: docker.reply}, nil).RemoveOlder(t.Context())
+
+			if err != nil {
+				t.Fatalf("RemoveOlder: %v", err)
+			}
+			if !slices.Equal(docker.removed, tt.want) {
+				t.Errorf("removed %q, want %q", docker.removed, tt.want)
+			}
+		})
 	}
 }
 
-func imageLine(tag string) string {
-	return `{"ID":"8e0863aa6467","Repository":"ng-base","Size":"328MB","Tag":"` + tag + `"}` + "\n"
+func TestBaseImage_RemoveOlderListsOnlyNgsOwnImages(t *testing.T) {
+	runner := &fakeRunner{}
+
+	if err := NewBaseImage(runner, nil).RemoveOlder(t.Context()); err != nil {
+		t.Fatalf("RemoveOlder: %v", err)
+	}
+
+	want := []string{"docker", "image", "ls", "--filter", "reference=ng-base", "--filter", "label=ng=1", "--format", "{{json .}}"}
+	if !slices.Equal(runner.calls[0], want) {
+		t.Errorf("listed %q, want %q", runner.calls[0], want)
+	}
+}
+
+func TestBaseImage_RemoveOlderTriesEachAndSaysWhyOneStayed(t *testing.T) {
+	current := tagName(NewBaseImage(nil, nil).Tag)
+	docker := fakeDocker{
+		images:  [][2]string{{current, "2026-12-18 09:00:00 -0800 PST"}, {"00000000000000aa", "2026-12-16 09:00:00 -0800 PST"}, {"00000000000000bb", "2026-12-17 09:00:00 -0800 PST"}},
+		refused: []string{"00000000000000aa"},
+	}
+
+	err := NewBaseImage(&fakeRunner{reply: docker.reply}, nil).RemoveOlder(t.Context())
+
+	if err == nil || !strings.Contains(err.Error(), "remove ng-base:00000000000000aa: Error response from daemon: conflict") {
+		t.Errorf("RemoveOlder error = %v, want why ng-base:00000000000000aa stayed", err)
+	}
+	if want := []string{"00000000000000bb"}; !slices.Equal(docker.removed, want) {
+		t.Errorf("removed %q, want %q", docker.removed, want)
+	}
+}
+
+func TestBaseImage_RemoveOlderPassesOverOneAnotherNgRemovedFirst(t *testing.T) {
+	current := tagName(NewBaseImage(nil, nil).Tag)
+	docker := fakeDocker{images: [][2]string{{current, "2026-12-18 09:00:00 -0800 PST"}, {"00000000000000aa", "2026-12-17 09:00:00 -0800 PST"}}}
+	runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
+		if args[0] == "image" && args[1] == "rm" {
+			docker.removed = append(docker.removed, "00000000000000aa")
+			return command.Result{Stderr: "Error response from daemon: No such image: ng-base:00000000000000aa\n"}, &command.ExitError{Name: "docker", Code: 1}
+		}
+		return docker.reply(args)
+	}}
+
+	if err := NewBaseImage(runner, nil).RemoveOlder(t.Context()); err != nil {
+		t.Errorf("RemoveOlder: %v", err)
+	}
+}
+
+func TestBaseImage_RemoveOlderFailsWhenDockerCannotSay(t *testing.T) {
+	current := tagName(NewBaseImage(nil, nil).Tag)
+	tests := []struct {
+		name   string
+		docker fakeDocker
+		want   string
+	}{
+		{
+			name:   "the images cannot be listed",
+			docker: fakeDocker{failing: "image"},
+			want:   "list ng-base images: Cannot connect to the Docker daemon",
+		},
+		{
+			name:   "an image's containers cannot be listed",
+			docker: fakeDocker{images: [][2]string{{current, "2026-12-18 09:00:00 -0800 PST"}, {"00000000000000aa", "2026-12-17 09:00:00 -0800 PST"}}, failing: "container"},
+			want:   "list the containers of ng-base:00000000000000aa: Cannot connect to the Docker daemon",
+		},
+		{
+			name:   "when an image was built cannot be read",
+			docker: fakeDocker{images: [][2]string{{current, "2026-12-18 09:00:00 -0800 PST"}, {"00000000000000aa", "yesterday"}}},
+			want:   "read when ng-base:00000000000000aa was built",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			docker := tt.docker
+
+			err := NewBaseImage(&fakeRunner{reply: docker.reply}, nil).RemoveOlder(t.Context())
+
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("RemoveOlder error = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func tagName(tag string) string {
+	_, name, _ := strings.Cut(tag, ":")
+	return name
 }
 
 func unarchive(t *testing.T, archive string) map[string]string {

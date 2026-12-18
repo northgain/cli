@@ -137,7 +137,7 @@ A new block that more than one caller will use is added to this table in the sam
 | --- | --- | --- |
 | Start a process | `command.Runner`: `Run`, and `RunWithOptions` for environment, input or streamed output | `internal/command` |
 | List what Docker holds, parsed from `--format '{{json .}}'` | `list` | `internal/docker` |
-| Know whether ng-base is built, build it and remove the older ones no container uses, and name it | `BaseImage`: `Exists`, `Build`, `Tag` | `internal/docker` |
+| Know whether ng-base is built, build it, name it, and remove older ones no container uses | `BaseImage`: `Exists`, `Build`, `Tag`, `RemoveOlder` | `internal/docker` |
 | Say why a process failed, in its own words | `command.Result.Complaint`, or `Explain` to keep the error | `internal/command` |
 | Hold a secret | `ng.Secret` | `internal/ng` |
 | Report a problem with its fix | `ng.Diagnostic` | `internal/ng` |
