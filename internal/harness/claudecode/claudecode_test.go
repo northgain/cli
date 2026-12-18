@@ -81,23 +81,24 @@ func TestLaunch_StartNamesTheModelOnlyWhenThereIsOne(t *testing.T) {
 	}
 }
 
-func TestLaunch_ResumeContinuesOnlyASavedConversation(t *testing.T) {
+func TestLaunch_ResumeContinuesOnlyASavedConversationOfItsFolder(t *testing.T) {
 	tests := []struct {
 		name  string
-		saved bool
+		saved string
 		want  string
 	}{
-		{name: "a saved conversation", saved: true, want: "--continue --dangerously-skip-permissions --model sonnet\n"},
+		{name: "a saved conversation of the agent's folder", saved: "-home-agent-scratch", want: "--continue --dangerously-skip-permissions --model sonnet\n"},
+		{name: "a saved conversation of another folder", saved: "-home-agent-scratch-repo", want: "--dangerously-skip-permissions --model sonnet\n"},
 		{name: "no conversation", want: "--dangerously-skip-permissions --model sonnet\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			home, bin := t.TempDir(), t.TempDir()
 			write(t, filepath.Join(bin, "claude"), "#!/bin/sh\necho \"$@\"\n")
-			if tt.saved {
-				write(t, filepath.Join(home, ".claude", "projects", "-home-agent-scratch", "1.jsonl"), "{}\n")
+			if tt.saved != "" {
+				write(t, filepath.Join(home, ".claude", "projects", tt.saved, "1.jsonl"), "{}\n")
 			}
-			resume := Harness{}.Launch(ng.LaunchInput{Model: "sonnet"}).Resume
+			resume := Harness{}.Launch(ng.LaunchInput{Model: "sonnet", Dir: "/home/agent/scratch"}).Resume
 			env := command.Options{Env: map[string]string{"HOME": home, "PATH": bin + ":/usr/bin:/bin"}}
 
 			got, err := command.Runner{}.RunWithOptions(t.Context(), env, resume[0], resume[1:]...)

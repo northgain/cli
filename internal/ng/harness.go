@@ -45,6 +45,7 @@ type Harness interface {
 const AgentHome = "/home/agent"
 
 // StatusFile is where a harness writes how far it got, from its own hook or plugin. It writes HarnessReady once it is up.
+// The file outlives a stop, so a start removes it before it waits for the harness.
 const StatusFile = AgentHome + "/.ng/status"
 
 // LaunchInput is what a harness is told about the agent it runs.

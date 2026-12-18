@@ -54,7 +54,7 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 	return ng.Launch{
 		Dir:    input.Dir,
 		Start:  append([]string{"claude"}, flags...),
-		Resume: append([]string{"sh", "-c", resume, "sh"}, flags...),
+		Resume: append([]string{"sh", "-c", resume, "sh", input.Dir}, flags...),
 		Files: []ng.AgentFile{
 			ng.JSONFile(".claude.json", firstRun{
 				HasCompletedOnboarding: true,
