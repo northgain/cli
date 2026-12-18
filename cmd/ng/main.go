@@ -71,6 +71,7 @@ func main() {
 			Kinds: files, Containers: engine, Status: engine,
 			Terminal: docker.NewTerminal(runner, attachTo),
 		},
+		List:   agent.List{Containers: engine},
 		Stop:   agent.Stop{Locks: locks, Containers: engine},
 		Remove: agent.Remove{Locks: locks, Containers: engine},
 	}

@@ -1,0 +1,23 @@
+[
+  {
+    "agent": "42",
+    "kind": "worker",
+    "harness": "fake",
+    "model": "large",
+    "state": "failed"
+  },
+  {
+    "agent": "notes",
+    "kind": "worker",
+    "harness": "other",
+    "model": "",
+    "state": "stopped"
+  },
+  {
+    "agent": "scratch",
+    "kind": "worker",
+    "harness": "fake",
+    "model": "small",
+    "state": "running"
+  }
+]

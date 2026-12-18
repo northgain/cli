@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"errors"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -138,6 +139,68 @@ func TestFindAgent(t *testing.T) {
 	}
 }
 
+func TestListAgents_DescribesEachLabelledContainer(t *testing.T) {
+	runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
+		if args[1] == "inspect" {
+			return command.Result{Stdout: `{"Name":"/ng-scratch","State":{"Status":"exited","ExitCode":1},"Config":{"Labels":{"ng":"1","ng.agent":"scratch"}}}` + "\n" +
+				`{"Name":"/ng-notes","State":{"Status":"running","ExitCode":0},"Config":{"Labels":{"ng":"1"}}}` + "\n"}, nil
+		}
+		return command.Result{Stdout: `{"ID":"c1"}` + "\n" + `{"ID":"c2"}` + "\n"}, nil
+	}}
+
+	got, err := New(runner).ListAgents(t.Context())
+
+	if err != nil {
+		t.Fatalf("ListAgents: %v", err)
+	}
+	want := []ng.AgentContainer{
+		{Name: "ng-scratch", Labels: map[string]string{"ng": "1", "ng.agent": "scratch"}, State: ng.ContainerStopped, ExitCode: 1},
+		{Name: "ng-notes", Labels: map[string]string{"ng": "1"}, State: ng.ContainerRunning},
+	}
+	if !slices.EqualFunc(got, want, func(a, b ng.AgentContainer) bool {
+		return a.Name == b.Name && a.State == b.State && a.ExitCode == b.ExitCode && maps.Equal(a.Labels, b.Labels)
+	}) {
+		t.Errorf("ListAgents() = %+v, want %+v", got, want)
+	}
+	wantCalls := [][]string{
+		{"docker", "container", "ls", "--all", "--filter", "label=ng=1", "--format", "{{json .}}"},
+		{"docker", "container", "inspect", "c1", "c2", "--format", "{{json .}}"},
+	}
+	if !slices.EqualFunc(runner.calls, wantCalls, slices.Equal) {
+		t.Errorf("ran %q, want %q", runner.calls, wantCalls)
+	}
+}
+
+func TestListAgents_NoContainerInspectsNothing(t *testing.T) {
+	runner := &fakeRunner{}
+
+	got, err := New(runner).ListAgents(t.Context())
+
+	if err != nil || len(got) != 0 || len(runner.calls) != 1 {
+		t.Errorf("ListAgents() = %v, %v after %q, want nothing after one list", got, err, runner.calls)
+	}
+}
+
+func TestListAgents_AContainerGoneBeforeTheInspectIsReadAgain(t *testing.T) {
+	inspects := 0
+	runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
+		if args[1] != "inspect" {
+			return command.Result{Stdout: `{"ID":"c1"}` + "\n"}, nil
+		}
+		inspects++
+		if inspects == 1 {
+			return command.Result{Stderr: "Error: No such container: c1"}, errors.New("exit status 1")
+		}
+		return command.Result{Stdout: `{"Name":"/ng-scratch","State":{"Status":"running"}}` + "\n"}, nil
+	}}
+
+	got, err := New(runner).ListAgents(t.Context())
+
+	if err != nil || len(got) != 1 || len(runner.calls) != 4 {
+		t.Errorf("ListAgents() = %v, %v after %q, want one container after a second read", got, err, runner.calls)
+	}
+}
+
 func TestCreateContainer_SealsTheSandboxAndPassesLoginsByNameOnly(t *testing.T) {
 	runner := &fakeRunner{}
 	spec := ng.ContainerSpec{
@@ -151,7 +214,7 @@ func TestCreateContainer_SealsTheSandboxAndPassesLoginsByNameOnly(t *testing.T) 
 
 	want := []string{
 		"docker", "container", "create", "--name", "ng-scratch", "--init", "--cap-drop", "ALL",
-		"--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP",
+		"--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP", "--cap-add", "KILL",
 		"--security-opt", "no-new-privileges", "--memory", "4g", "--pids-limit", "1024", "--network", "ng",
 		"--add-host", "host.docker.internal:host-gateway",
 		"--label", "ng=1", "--label", "ng.agent=scratch", "--label", "ng.harness=some-harness", "--label", "ng.kind=worker", "--label", "ng.model=large",

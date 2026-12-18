@@ -33,9 +33,10 @@ const (
 	mostStatus = 64
 )
 
-// bootCapabilities are what ng-boot needs to apply the firewall and become the agent. It drops them all before the harness runs.
-func bootCapabilities() []string {
-	return []string{"NET_ADMIN", "SETUID", "SETGID", "SETPCAP"}
+// containerCapabilities are what ng-boot needs to apply the firewall and become the agent, which it drops before the harness runs,
+// and KILL, which the init alone keeps, so it can pass a stop on to the agent's session and the container stops cleanly.
+func containerCapabilities() []string {
+	return []string{"NET_ADMIN", "SETUID", "SETGID", "SETPCAP", "KILL"}
 }
 
 type networkEntry struct {
@@ -43,9 +44,11 @@ type networkEntry struct {
 }
 
 type containerDetail struct {
+	Name  string
 	State struct {
 		Status    string
 		StartedAt string
+		ExitCode  int
 	}
 	Config struct {
 		Labels map[string]string
@@ -132,6 +135,48 @@ func (c CLI) FindAgent(ctx context.Context, target string) (ng.ContainerState, m
 	return containerState(detail.State.Status), detail.Config.Labels, nil
 }
 
+// ListAgents describes every container labelled as ng's, in one list and one inspect.
+func (c CLI) ListAgents(ctx context.Context) ([]ng.AgentContainer, error) {
+	containers, err := c.listAgents(ctx)
+	if err != nil && ctx.Err() == nil {
+		// A container removed between the list and the inspect fails the inspect, so the whole read runs once more.
+		containers, err = c.listAgents(ctx)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list agents: %w", err)
+	}
+	return containers, nil
+}
+
+func (c CLI) listAgents(ctx context.Context) ([]ng.AgentContainer, error) {
+	args := []string{"container", "ls", "--all"}
+	for _, label := range labels() {
+		args = append(args, "--filter", "label="+label)
+	}
+	found, err := list[containerEntry](ctx, c.runner, args...)
+	if err != nil || len(found) == 0 {
+		return nil, err
+	}
+	inspect := []string{"container", "inspect"}
+	for _, entry := range found {
+		inspect = append(inspect, entry.ID)
+	}
+	details, err := list[containerDetail](ctx, c.runner, inspect...)
+	if err != nil {
+		return nil, fmt.Errorf("inspect: %w", err)
+	}
+	containers := make([]ng.AgentContainer, 0, len(details))
+	for _, detail := range details {
+		containers = append(containers, ng.AgentContainer{
+			Name:     strings.TrimPrefix(detail.Name, "/"),
+			Labels:   detail.Config.Labels,
+			State:    containerState(detail.State.Status),
+			ExitCode: detail.State.ExitCode,
+		})
+	}
+	return containers, nil
+}
+
 func (c CLI) inspect(ctx context.Context, container string) (containerDetail, error) {
 	details, err := list[containerDetail](ctx, c.runner, "container", "inspect", container)
 	switch {
@@ -159,7 +204,7 @@ func containerState(status string) ng.ContainerState {
 func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 	name := spec.Agent.Container()
 	args := []string{"container", "create", "--name", name, "--init", "--cap-drop", "ALL"}
-	for _, capability := range bootCapabilities() {
+	for _, capability := range containerCapabilities() {
 		args = append(args, "--cap-add", capability)
 	}
 	args = append(args,

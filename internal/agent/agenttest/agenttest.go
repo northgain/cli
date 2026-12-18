@@ -38,6 +38,9 @@ type Docker struct {
 	Shown              string
 	AttachErr          error
 	QuitsWhileAttached bool
+	// Listed is every container ng labelled, as a list of the agents sees them, and ListErr why that list fails.
+	Listed  []ng.AgentContainer
+	ListErr error
 	// OnCall is told each call as it is recorded, so a test can cancel a start part way.
 	OnCall func(call string)
 	Calls  []string
@@ -109,6 +112,11 @@ func (d *Docker) CreateNetwork(_ context.Context, name string) error {
 // FindAgent reports Container and Labels.
 func (d *Docker) FindAgent(context.Context, string) (ng.ContainerState, map[string]string, error) {
 	return d.Container, maps.Clone(d.Labels), nil
+}
+
+// ListAgents reports Listed, or ListErr.
+func (d *Docker) ListAgents(context.Context) ([]ng.AgentContainer, error) {
+	return slices.Clone(d.Listed), d.ListErr
 }
 
 // CreateContainer makes a stopped container labelled as the spec's agent, and keeps the spec.

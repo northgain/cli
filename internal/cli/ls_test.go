@@ -1,0 +1,50 @@
+package cli
+
+import (
+	"bytes"
+	"errors"
+	"testing"
+
+	"github.com/northgain/cli/internal/agent"
+	"github.com/northgain/cli/internal/agent/agenttest"
+	"github.com/northgain/cli/internal/ng"
+)
+
+func TestRun_Ls(t *testing.T) {
+	scratch := ng.Agent{Target: "scratch", Kind: "worker", Harness: "fake", Model: "small"}
+	notes := ng.Agent{Target: "notes", Kind: "worker", Harness: "other"}
+	broken := ng.Agent{Target: "42", Kind: "worker", Harness: "fake", Model: "large"}
+	agents := []ng.AgentContainer{
+		{Name: "ng-scratch", Labels: scratch.Labels(), State: ng.ContainerRunning},
+		{Name: "ng-notes", Labels: notes.Labels(), State: ng.ContainerStopped},
+		{Name: "ng-42", Labels: broken.Labels(), State: ng.ContainerStopped, ExitCode: 1},
+	}
+	tests := []struct {
+		name     string
+		args     []string
+		docker   agenttest.Docker
+		wantCode int
+	}{
+		{name: "agents are listed by name with their state", args: []string{"ls"}, docker: agenttest.Docker{Listed: agents}, wantCode: exitOK},
+		{name: "agents as JSON are the same rows", args: []string{"ls", "--json"}, docker: agenttest.Docker{Listed: agents}, wantCode: exitOK},
+		{name: "no agents says how to start one", args: []string{"ls"}, wantCode: exitOK},
+		{name: "no agents as JSON is an empty list", args: []string{"ls", "--json"}, wantCode: exitOK},
+		{name: "a list Docker cannot give says why", args: []string{"ls"}, docker: agenttest.Docker{ListErr: errors.New("list agents: docker is not running")}, wantCode: exitError},
+		{name: "an argument is misuse", args: []string{"ls", "scratch"}, wantCode: exitError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			docker := tt.docker
+			var stdout, stderr bytes.Buffer
+			app := App{Stdout: &stdout, Stderr: &stderr, List: agent.List{Containers: &docker}}
+
+			code := app.Run(t.Context(), tt.args)
+
+			if code != tt.wantCode {
+				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
+			}
+			golden(t, "stdout", stdout.Bytes())
+			golden(t, "stderr", stderr.Bytes())
+		})
+	}
+}

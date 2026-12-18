@@ -149,6 +149,37 @@ func TestAgentFromLabels(t *testing.T) {
 	}
 }
 
+func TestAgentContainer_Listed(t *testing.T) {
+	agent := Agent{Target: "42", Kind: "worker", Harness: "alpha", Model: "sonnet"}
+	tests := []struct {
+		name      string
+		container AgentContainer
+		want      AgentState
+		found     bool
+	}{
+		{name: "a running container runs", container: AgentContainer{State: ContainerRunning}, want: AgentRunning, found: true},
+		{name: "a container that exited cleanly is stopped", container: AgentContainer{State: ContainerStopped}, want: AgentStopped, found: true},
+		{name: "a container that exited with an error failed", container: AgentContainer{State: ContainerStopped, ExitCode: 1}, want: AgentFailed, found: true},
+		{name: "a paused container keeps Docker's word", container: AgentContainer{State: ContainerState("paused"), ExitCode: 1}, want: AgentState("paused"), found: true},
+		{name: "a container whose labels are not an agent's", container: AgentContainer{Name: "ng-42", Labels: ImageLabels()}},
+		{name: "an agent's labels on a container named otherwise", container: AgentContainer{Name: "ng-43", Labels: agent.Labels()}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			container := tt.container
+			if container.Labels == nil {
+				container.Name, container.Labels = agent.Container(), agent.Labels()
+			}
+
+			got, found := container.Listed()
+
+			if found != tt.found || got.State != tt.want || (found && got.Agent != agent) {
+				t.Errorf("Listed() = %+v, %v, want %+v in state %q, %v", got, found, agent, tt.want, tt.found)
+			}
+		})
+	}
+}
+
 func TestPlanStart_RunningAgentPlansNothing(t *testing.T) {
 	existing := Agent{Target: "scratch", Kind: "worker", Harness: "alpha", Model: "sonnet"}
 	tests := []struct {

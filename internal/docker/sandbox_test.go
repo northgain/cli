@@ -19,7 +19,7 @@ const (
 )
 
 func bootCaps() []string {
-	return []string{"NET_ADMIN", "SETUID", "SETGID", "SETPCAP"}
+	return []string{"NET_ADMIN", "SETUID", "SETGID", "SETPCAP", "KILL"}
 }
 
 func TestSandbox_BootRefusesWithoutNetAdmin(t *testing.T) {
@@ -122,6 +122,17 @@ func TestSandbox_ContainerStopsWhenTheHarnessQuits(t *testing.T) {
 
 	if code := waitForExit(t, container); code != "0" {
 		t.Errorf("container exited %s, want 0", code)
+	}
+}
+
+func TestSandbox_StopEndsTheSessionCleanly(t *testing.T) {
+	container := bootedContainer(t)
+	docker(t, "exec", "-u", "agent", container, "ng-harness", "sleep", "600")
+
+	docker(t, "stop", container)
+
+	if code := waitForExit(t, container); code != "0" {
+		t.Errorf("a stopped container exited %s, want 0:\n%s", code, logs(t, container))
 	}
 }
 

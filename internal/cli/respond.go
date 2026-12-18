@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
@@ -77,6 +78,15 @@ func commandName(cmd *cobra.Command) string {
 func writeText(out io.Writer, text string) error {
 	_, err := io.WriteString(out, text)
 	return err //nolint:wrapcheck // the caller says what was being printed
+}
+
+// writeTable prints rows of tab-separated cells, each column as wide as its widest cell.
+func writeTable(out io.Writer, rows string) error {
+	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	if _, err := io.WriteString(table, rows); err != nil {
+		return err //nolint:wrapcheck // the caller says what was being printed
+	}
+	return table.Flush() //nolint:wrapcheck // the caller says what was being printed
 }
 
 // writeDiagnostic shows a problem as its summary, then its detail and fix indented beneath it.
