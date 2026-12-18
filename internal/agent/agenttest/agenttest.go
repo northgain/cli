@@ -38,9 +38,8 @@ type Docker struct {
 	Shown              string
 	AttachErr          error
 	QuitsWhileAttached bool
-	// Listed is every container ng labelled, as a list of the agents sees them, and ListErr why that list fails.
-	Listed  []ng.AgentContainer
-	ListErr error
+	Listed             []ng.AgentContainer
+	ListErr            error
 	// OnCall is told each call as it is recorded, so a test can cancel a start part way.
 	OnCall func(call string)
 	Calls  []string

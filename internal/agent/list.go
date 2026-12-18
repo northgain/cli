@@ -8,14 +8,14 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// Listing is every container labelled as ng's.
-type Listing interface {
+// Lister reads the agents' containers.
+type Lister interface {
 	ListAgents(ctx context.Context) ([]ng.AgentContainer, error)
 }
 
 // List lists every agent and how its container is doing.
 type List struct {
-	Containers Listing
+	Containers Lister
 }
 
 // ListInput asks for every agent.
@@ -32,7 +32,7 @@ func (l List) Run(ctx context.Context, _ ListInput) (ListResult, error) {
 	if err != nil {
 		return ListResult{}, err //nolint:wrapcheck // the adapter says what it listed
 	}
-	var result ListResult
+	result := ListResult{Agents: []ng.ListedAgent{}}
 	for _, container := range containers {
 		if agent, found := container.Listed(); found {
 			result.Agents = append(result.Agents, agent)

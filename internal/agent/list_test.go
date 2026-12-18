@@ -8,18 +8,17 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-func TestList_ListsEachAgentByNameAndLeavesOutOtherContainers(t *testing.T) {
+func TestList_ListsEachAgentByName(t *testing.T) {
 	notes := ng.Agent{Target: "notes", Kind: "worker", Harness: "fake"}
 	w := newWorld()
 	w.docker.Listed = []ng.AgentContainer{
 		{Name: "ng-scratch", Labels: scratchWorker().Labels(), State: ng.ContainerRunning},
-		{Name: "ng-other", Labels: ng.ImageLabels(), State: ng.ContainerRunning},
-		{Name: "ng-notes", Labels: notes.Labels(), State: ng.ContainerStopped, ExitCode: 1},
+		{Name: "ng-notes", Labels: notes.Labels(), State: ng.ContainerStopped},
 	}
 
 	result, err := List{Containers: w.docker}.Run(t.Context(), ListInput{})
 
-	want := []ng.ListedAgent{{Agent: notes, State: ng.AgentFailed}, {Agent: scratchWorker(), State: ng.AgentRunning}}
+	want := []ng.ListedAgent{{Agent: notes, State: ng.AgentStopped}, {Agent: scratchWorker(), State: ng.AgentRunning}}
 	if err != nil || !slices.Equal(result.Agents, want) {
 		t.Errorf("Run() = %+v, %v, want %+v", result, err, want)
 	}

@@ -142,14 +142,16 @@ type AgentContainer struct {
 	ExitCode int
 }
 
-// AgentState is how an agent's container is doing: running, stopped, failed, or the state Docker names otherwise.
+// AgentState is how an agent's container is doing, as the user is shown it: a ContainerState, or failed.
+// It is never planned on, so failed stays out of ContainerState.
 type AgentState string
 
-// The states ng ls names itself.
+// The states an agent is shown in, beside a state Docker names otherwise.
 const (
 	AgentRunning = AgentState(ContainerRunning)
 	AgentStopped = AgentState(ContainerStopped)
-	// AgentFailed is a container that stopped with an error, so its harness or its boot did not end as it should.
+	// AgentFailed is a container that ended with an error: its boot refused, or Docker killed it.
+	// A harness that quits or crashes ends its session cleanly, so its agent is stopped.
 	AgentFailed AgentState = "failed"
 )
 

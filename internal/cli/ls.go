@@ -9,7 +9,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/northgain/cli/internal/agent"
-	"github.com/northgain/cli/internal/ng"
 )
 
 func newLsCommand(list agent.List) *cobra.Command {
@@ -18,7 +17,7 @@ func newLsCommand(list agent.List) *cobra.Command {
 		Use:   "ls",
 		Short: "List every agent and how its container is doing",
 		Long: "List every agent with its kind, harness, model and state.\n\n" +
-			"STATE is running, stopped, or failed for a container that stopped with an error.\n" +
+			"STATE is running, stopped, or failed for a container that ended with an error, such as a boot that refused.\n" +
 			"A state Docker names otherwise, such as paused, is shown in Docker's word.\n" +
 			"MODEL is - for an agent that uses its harness's own default.",
 		Args: noArgs,
@@ -26,7 +25,7 @@ func newLsCommand(list agent.List) *cobra.Command {
 			result, err := list.Run(cmd.Context(), agent.ListInput{})
 			return respond(cmd, err, false, func(out io.Writer) error {
 				if asJSON {
-					return writeJSON(out, append([]ng.ListedAgent{}, result.Agents...))
+					return writeJSON(out, result.Agents)
 				}
 				return writeAgentsText(out, result)
 			})

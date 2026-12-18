@@ -109,7 +109,7 @@ func TestFindAgent(t *testing.T) {
 		{name: "a container that exited is stopped", listed: `{"ID":"c1"}` + "\n", inspected: inspected("exited"), want: ng.ContainerStopped},
 		{name: "a container never started is stopped", listed: `{"ID":"c1"}` + "\n", inspected: inspected("created"), want: ng.ContainerStopped},
 		{name: "a paused container keeps Docker's word", listed: `{"ID":"c1"}` + "\n", inspected: inspected("paused"), want: ng.ContainerState("paused")},
-		{name: "two containers labelled as one agent is an error", listed: `{"ID":"c1"}` + "\n" + `{"ID":"c2"}` + "\n", wantErr: true},
+		{name: "two containers labelled as one agent is an error", listed: `{"ID":"c1"}` + "\n" + `{"ID":"c2"}` + "\n", inspected: inspected("running") + inspected("exited"), wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -132,7 +132,7 @@ func TestFindAgent(t *testing.T) {
 			if !slices.Equal(runner.calls[0], want) {
 				t.Errorf("ran %q, want %q", runner.calls[0], want)
 			}
-			if tt.inspected != "" && labels["ng.kind"] != "worker" {
+			if !tt.wantErr && tt.inspected != "" && labels["ng.kind"] != "worker" {
 				t.Errorf("labels = %v, want the container's own", labels)
 			}
 		})
@@ -181,23 +181,42 @@ func TestListAgents_NoContainerInspectsNothing(t *testing.T) {
 	}
 }
 
-func TestListAgents_AContainerGoneBeforeTheInspectIsReadAgain(t *testing.T) {
-	inspects := 0
-	runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
-		if args[1] != "inspect" {
-			return command.Result{Stdout: `{"ID":"c1"}` + "\n"}, nil
-		}
-		inspects++
-		if inspects == 1 {
-			return command.Result{Stderr: "Error: No such container: c1"}, errors.New("exit status 1")
-		}
-		return command.Result{Stdout: `{"Name":"/ng-scratch","State":{"Status":"running"}}` + "\n"}, nil
-	}}
+func TestListAgents_ReadsAgainOnlyWhenTheInspectFails(t *testing.T) {
+	failed := errors.New("exit status 1")
+	tests := []struct {
+		name      string
+		listFails bool
+		inspects  []bool
+		wantCalls int
+		wantErr   bool
+	}{
+		{name: "a container gone before the inspect is read again", inspects: []bool{false, true}, wantCalls: 4},
+		{name: "an inspect that fails twice is an error", inspects: []bool{false, false}, wantCalls: 4, wantErr: true},
+		{name: "a list that fails is not read again", listFails: true, wantCalls: 1, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inspects := 0
+			runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
+				if args[1] != "inspect" {
+					if tt.listFails {
+						return command.Result{Stderr: "Cannot connect to the Docker daemon"}, failed
+					}
+					return command.Result{Stdout: `{"ID":"c1"}` + "\n"}, nil
+				}
+				inspects++
+				if !tt.inspects[inspects-1] {
+					return command.Result{Stderr: "Error: No such container: c1"}, failed
+				}
+				return command.Result{Stdout: `{"Name":"/ng-scratch","State":{"Status":"running"}}` + "\n"}, nil
+			}}
 
-	got, err := New(runner).ListAgents(t.Context())
+			got, err := New(runner).ListAgents(t.Context())
 
-	if err != nil || len(got) != 1 || len(runner.calls) != 4 {
-		t.Errorf("ListAgents() = %v, %v after %q, want one container after a second read", got, err, runner.calls)
+			if (err != nil) != tt.wantErr || len(runner.calls) != tt.wantCalls || (err == nil && len(got) != 1) {
+				t.Errorf("ListAgents() = %v, %v after %q, want error %t after %d calls", got, err, runner.calls, tt.wantErr, tt.wantCalls)
+			}
+		})
 	}
 }
 

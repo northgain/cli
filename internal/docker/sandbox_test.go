@@ -18,7 +18,7 @@ const (
 	noCaps = "0000000000000000"
 )
 
-func bootCaps() []string {
+func containerCaps() []string {
 	return []string{"NET_ADMIN", "SETUID", "SETGID", "SETPCAP", "KILL"}
 }
 
@@ -39,7 +39,7 @@ func TestSandbox_BootRefusesWithoutNetAdmin(t *testing.T) {
 func TestSandbox_BootRefusesDockersDefaultNetwork(t *testing.T) {
 	image := baseImage(t)
 
-	container := runContainer(t, image, "", command.Options{}, bootCaps()...)
+	container := runContainer(t, image, "", command.Options{}, containerCaps()...)
 
 	if code := waitForExit(t, container); code == "0" {
 		t.Fatalf("boot exited 0 on Docker's default network")
@@ -69,7 +69,7 @@ func TestSandbox_HarnessInTmuxRunsAsAgentWithNoCapabilities(t *testing.T) {
 func TestSandbox_HarnessGetsTheContainersEnvironment(t *testing.T) {
 	image := baseImage(t)
 	network := testNetwork(t)
-	container := runContainer(t, image, network, command.Options{Env: map[string]string{"NG_TEST_LOGIN": "from-the-mac"}}, bootCaps()...)
+	container := runContainer(t, image, network, command.Options{Env: map[string]string{"NG_TEST_LOGIN": "from-the-mac"}}, containerCaps()...)
 	waitForLines(t, container, sealed, 1)
 
 	docker(t, "exec", "-u", "agent", container, "ng-harness", "sleep", "600")
@@ -227,7 +227,7 @@ func runContainer(t *testing.T, image BaseImage, network string, opts command.Op
 
 func bootedContainer(t *testing.T) string {
 	t.Helper()
-	container := runContainer(t, baseImage(t), testNetwork(t), command.Options{}, bootCaps()...)
+	container := runContainer(t, baseImage(t), testNetwork(t), command.Options{}, containerCaps()...)
 	waitForLines(t, container, sealed, 1)
 	return container
 }

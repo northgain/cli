@@ -160,6 +160,7 @@ func TestAgentContainer_Listed(t *testing.T) {
 		{name: "a running container runs", container: AgentContainer{State: ContainerRunning}, want: AgentRunning, found: true},
 		{name: "a container that exited cleanly is stopped", container: AgentContainer{State: ContainerStopped}, want: AgentStopped, found: true},
 		{name: "a container that exited with an error failed", container: AgentContainer{State: ContainerStopped, ExitCode: 1}, want: AgentFailed, found: true},
+		{name: "a container Docker killed failed", container: AgentContainer{State: ContainerStopped, ExitCode: 137}, want: AgentFailed, found: true},
 		{name: "a paused container keeps Docker's word", container: AgentContainer{State: ContainerState("paused"), ExitCode: 1}, want: AgentState("paused"), found: true},
 		{name: "a container whose labels are not an agent's", container: AgentContainer{Name: "ng-42", Labels: ImageLabels()}},
 		{name: "an agent's labels on a container named otherwise", container: AgentContainer{Name: "ng-43", Labels: agent.Labels()}},

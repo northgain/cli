@@ -33,8 +33,8 @@ const (
 	mostStatus = 64
 )
 
-// containerCapabilities are what ng-boot needs to apply the firewall and become the agent, which it drops before the harness runs,
-// and KILL, which the init alone keeps, so it can pass a stop on to the agent's session and the container stops cleanly.
+// containerCapabilities are what ng-boot needs to apply the firewall and become the agent, all dropped before the harness runs,
+// and KILL, which lets the init pass a stop on to the agent's session, so the container exits cleanly.
 func containerCapabilities() []string {
 	return []string{"NET_ADMIN", "SETUID", "SETGID", "SETPCAP", "KILL"}
 }
@@ -114,12 +114,12 @@ func settled(ctx context.Context, result command.Result, err error, doing string
 // The state is ng.ContainerMissing when there is none.
 // Every later command reaches the container by its name, so a labelled container under another name is not the agent's.
 func (c CLI) FindAgent(ctx context.Context, target string) (ng.ContainerState, map[string]string, error) {
-	args := []string{"container", "ls", "--all", "--filter", "name=^" + ng.Agent{Target: target}.Container() + "$"}
+	filters := []string{"name=^" + ng.Agent{Target: target}.Container() + "$"}
 	selector := ng.AgentSelector(target)
 	for _, name := range slices.Sorted(maps.Keys(selector)) {
-		args = append(args, "--filter", "label="+name+"="+selector[name])
+		filters = append(filters, "label="+name+"="+selector[name])
 	}
-	found, err := list[containerEntry](ctx, c.runner, args...)
+	found, err := c.agentContainers(ctx, filters)
 	switch {
 	case err != nil:
 		return "", nil, fmt.Errorf("find agent %s: %w", target, err)
@@ -128,30 +128,34 @@ func (c CLI) FindAgent(ctx context.Context, target string) (ng.ContainerState, m
 	case len(found) > 1:
 		return "", nil, fmt.Errorf("find agent %s: %d containers are labelled as it", target, len(found))
 	}
-	detail, err := c.inspect(ctx, found[0].ID)
-	if err != nil {
-		return "", nil, fmt.Errorf("find agent %s: %w", target, err)
-	}
-	return containerState(detail.State.Status), detail.Config.Labels, nil
+	return found[0].State, found[0].Labels, nil
 }
 
 // ListAgents describes every container labelled as ng's, in one list and one inspect.
 func (c CLI) ListAgents(ctx context.Context) ([]ng.AgentContainer, error) {
-	containers, err := c.listAgents(ctx)
-	if err != nil && ctx.Err() == nil {
-		// A container removed between the list and the inspect fails the inspect, so the whole read runs once more.
-		containers, err = c.listAgents(ctx)
+	var filters []string
+	for _, label := range labels() {
+		filters = append(filters, "label="+label)
+	}
+	found, err := c.agentContainers(ctx, filters)
+	if errors.Is(err, errInspect) && ctx.Err() == nil {
+		// A container removed between the list and the inspect fails the inspect of them all, so the list is read again.
+		found, err = c.agentContainers(ctx, filters)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("list agents: %w", err)
 	}
-	return containers, nil
+	return found, nil
 }
 
-func (c CLI) listAgents(ctx context.Context) ([]ng.AgentContainer, error) {
+// errInspect marks an inspect that failed after its list succeeded.
+var errInspect = errors.New("inspect")
+
+// agentContainers lists the containers Docker's filters match, then describes them all in one inspect.
+func (c CLI) agentContainers(ctx context.Context, filters []string) ([]ng.AgentContainer, error) {
 	args := []string{"container", "ls", "--all"}
-	for _, label := range labels() {
-		args = append(args, "--filter", "label="+label)
+	for _, filter := range filters {
+		args = append(args, "--filter", filter)
 	}
 	found, err := list[containerEntry](ctx, c.runner, args...)
 	if err != nil || len(found) == 0 {
@@ -163,7 +167,7 @@ func (c CLI) listAgents(ctx context.Context) ([]ng.AgentContainer, error) {
 	}
 	details, err := list[containerDetail](ctx, c.runner, inspect...)
 	if err != nil {
-		return nil, fmt.Errorf("inspect: %w", err)
+		return nil, fmt.Errorf("%w: %w", errInspect, err)
 	}
 	containers := make([]ng.AgentContainer, 0, len(details))
 	for _, detail := range details {
