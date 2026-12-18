@@ -46,7 +46,8 @@ const AgentHome = "/home/agent"
 
 // StatusFile is where a harness writes how far it got, from its own hook or plugin. It writes HarnessReady once it is up.
 // The file outlives a stop, so a start removes it before it waits for the harness.
-const StatusFile = AgentHome + "/.ng/status"
+// Its folder is root's and sticky, so the agent can replace the file but never remove the folder.
+const StatusFile = "/var/lib/ng/status"
 
 // LaunchInput is what a harness is told about the agent it runs.
 type LaunchInput struct {
@@ -154,6 +155,16 @@ func HarnessIDs(harnesses []Harness) []string {
 		ids = append(ids, h.ID())
 	}
 	return ids
+}
+
+// FindHarness returns the harness with the ID id.
+func FindHarness(harnesses []Harness, id string) (Harness, bool) {
+	for _, h := range harnesses {
+		if h.ID() == id {
+			return h, true
+		}
+	}
+	return nil, false
 }
 
 // ProviderIDs is the ID of each of harness's providers.

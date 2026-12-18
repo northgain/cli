@@ -1,0 +1,383 @@
+package docker
+
+import (
+	"archive/tar"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/ng"
+)
+
+const (
+	// agentUID is the uid the Dockerfile gives ng.AgentUser.
+	agentUID = 1000
+	// sealedLine is what ng-boot logs once nothing of the agent's can undo the sandbox.
+	sealedLine = "ng-boot: the sandbox is sealed"
+	// harnessSession names ng.HarnessSession exactly, and harnessPane the pane it shows.
+	harnessSession = "=" + ng.HarnessSession
+	harnessPane    = harnessSession + ":"
+	// tmuxPath is named in full: the agent can write to its own PATH.
+	tmuxPath = "/usr/bin/tmux"
+	// statusFolder is copied out whole, because docker cp fails on a file that is not there and the folder always is.
+	statusFolder = "/var/lib/ng"
+	// mostStatus is more than any status a harness writes, so a file the agent filled is not read whole.
+	mostStatus = 64
+)
+
+// bootCapabilities are what ng-boot needs to apply the firewall and become the agent. It drops them all before the harness runs.
+func bootCapabilities() []string {
+	return []string{"NET_ADMIN", "SETUID", "SETGID", "SETPCAP"}
+}
+
+type networkEntry struct {
+	Name string
+}
+
+type containerDetail struct {
+	State struct {
+		Status    string
+		StartedAt string
+	}
+	Config struct {
+		Labels map[string]string
+	}
+}
+
+type versionDetail struct {
+	Server *struct {
+		Arch string
+	}
+}
+
+// ServerArch is the architecture of Docker's server, as Docker names it, such as arm64.
+func (c CLI) ServerArch(ctx context.Context) (string, error) {
+	found, err := list[versionDetail](ctx, c.runner, "version")
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("read docker's version: %w", err)
+	case len(found) != 1 || found[0].Server == nil || found[0].Server.Arch == "":
+		return "", errors.New("read docker's version: it names no server architecture")
+	}
+	return found[0].Server.Arch, nil
+}
+
+// NetworkExists reports whether Docker holds a network named name that ng made.
+func (c CLI) NetworkExists(ctx context.Context, name string) (bool, error) {
+	args := []string{"network", "ls", "--filter", "name=" + name}
+	for _, label := range labels() {
+		args = append(args, "--filter", "label="+label)
+	}
+	networks, err := list[networkEntry](ctx, c.runner, args...)
+	if err != nil {
+		return false, fmt.Errorf("list networks: %w", err)
+	}
+	// Docker's name filter also matches a name that only holds this one.
+	return slices.ContainsFunc(networks, func(n networkEntry) bool { return n.Name == name }), nil
+}
+
+// CreateNetwork makes a network named name, labelled as ng's, and is done when another ng made it first.
+func (c CLI) CreateNetwork(ctx context.Context, name string) error {
+	args := []string{"network", "create"}
+	for _, label := range labels() {
+		args = append(args, "--label", label)
+	}
+	result, err := c.runner.Run(ctx, "docker", append(args, name)...)
+	return settled(ctx, result, err, "create network "+name, func() (bool, error) { return c.NetworkExists(ctx, name) })
+}
+
+// settled is nil when a docker command succeeded, or failed because another ng got there first, as done reports.
+func settled(ctx context.Context, result command.Result, err error, doing string, done func() (bool, error)) error {
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() == nil {
+		if there, checkErr := done(); checkErr == nil && there {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s: %w", doing, result.Explain(err))
+}
+
+// FindAgent finds the container of the agent named target by its labels, and reports its state and every label it has.
+// The state is ng.ContainerMissing when there is none.
+func (c CLI) FindAgent(ctx context.Context, target string) (ng.ContainerState, map[string]string, error) {
+	args := []string{"container", "ls", "--all"}
+	selector := ng.AgentSelector(target)
+	for _, name := range slices.Sorted(maps.Keys(selector)) {
+		args = append(args, "--filter", "label="+name+"="+selector[name])
+	}
+	found, err := list[containerEntry](ctx, c.runner, args...)
+	switch {
+	case err != nil:
+		return "", nil, fmt.Errorf("find agent %s: %w", target, err)
+	case len(found) == 0:
+		return ng.ContainerMissing, nil, nil
+	case len(found) > 1:
+		return "", nil, fmt.Errorf("find agent %s: %d containers are labelled as it", target, len(found))
+	}
+	detail, err := c.inspect(ctx, found[0].ID)
+	if err != nil {
+		return "", nil, fmt.Errorf("find agent %s: %w", target, err)
+	}
+	return containerState(detail.State.Status), detail.Config.Labels, nil
+}
+
+func (c CLI) inspect(ctx context.Context, container string) (containerDetail, error) {
+	details, err := list[containerDetail](ctx, c.runner, "container", "inspect", container)
+	switch {
+	case err != nil:
+		return containerDetail{}, fmt.Errorf("inspect %s: %w", container, err)
+	case len(details) != 1:
+		return containerDetail{}, fmt.Errorf("inspect %s: docker described it %d times", container, len(details))
+	}
+	return details[0], nil
+}
+
+// containerState keeps a state other than running, created and exited as Docker names it, so the plan can refuse it.
+func containerState(status string) ng.ContainerState {
+	switch status {
+	case "running":
+		return ng.ContainerRunning
+	case "created", "exited":
+		return ng.ContainerStopped
+	}
+	return ng.ContainerState(status)
+}
+
+// CreateContainer makes the agent's container, sealed as the sandbox needs, and is done when its container is already there.
+// Each login reaches Docker by its variable's name, so no value is ever an argument.
+func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
+	name := spec.Agent.Container()
+	args := []string{"container", "create", "--name", name, "--init", "--cap-drop", "ALL"}
+	for _, capability := range bootCapabilities() {
+		args = append(args, "--cap-add", capability)
+	}
+	args = append(args,
+		"--security-opt", "no-new-privileges",
+		"--memory", spec.Memory,
+		"--pids-limit", strconv.Itoa(spec.PIDs),
+		"--network", ng.AgentNetwork,
+		// Boot checks the firewall blocks the Mac by this name, which not every Docker defines.
+		"--add-host", "host.docker.internal:host-gateway",
+	)
+	agentLabels := spec.Agent.Labels()
+	for _, label := range slices.Sorted(maps.Keys(agentLabels)) {
+		args = append(args, "--label", label+"="+agentLabels[label])
+	}
+	secrets := map[string]command.Secret{}
+	for _, variable := range slices.Sorted(maps.Keys(spec.Logins)) {
+		args = append(args, "--env", variable)
+		secrets[variable] = spec.Logins[variable]
+	}
+	args = append(args, spec.Image)
+	result, err := c.runner.RunWithOptions(ctx, command.Options{Secrets: secrets}, "docker", args...)
+	return settled(ctx, result, err, "create "+name, func() (bool, error) {
+		state, _, err := c.FindAgent(ctx, spec.Agent.Target)
+		return state != ng.ContainerMissing, err
+	})
+}
+
+// Boot starts the container and passes each line ng-boot logs to output, until it says the sandbox is sealed.
+// It reports false, with boot's last line, when the container stopped first.
+func (c CLI) Boot(ctx context.Context, container string, output func(string)) (sealed bool, last string, err error) {
+	if result, err := c.runner.Run(ctx, "docker", "container", "start", container); err != nil {
+		return false, "", fmt.Errorf("start %s: %w", container, result.Explain(err))
+	}
+	detail, err := c.inspect(ctx, container)
+	if err != nil {
+		return false, "", fmt.Errorf("start %s: %w", container, err)
+	}
+	// Docker's own clock times the start and the log alike, so no line of this boot is missed and none of an earlier one is read.
+	following, stop := context.WithCancel(ctx)
+	defer stop()
+	opts := command.Options{Output: func(line command.Line) {
+		if sealed {
+			return
+		}
+		output(line.Text)
+		last = line.Text
+		if line.Text == sealedLine {
+			sealed = true
+			stop()
+		}
+	}}
+	result, err := c.runner.RunWithOptions(following, opts, "docker", "container", "logs", "--follow", "--since", detail.State.StartedAt, container)
+	switch {
+	case sealed:
+		return true, last, nil
+	case err != nil:
+		return false, "", fmt.Errorf("follow the boot of %s: %w", container, result.Explain(err))
+	}
+	return false, last, nil
+}
+
+// RemoveContainer removes the container whether it runs or not, and is done when it is already gone.
+func (c CLI) RemoveContainer(ctx context.Context, container string) error {
+	result, err := c.runner.Run(ctx, "docker", "container", "rm", "--force", container)
+	return settled(ctx, result, err, "remove "+container, func() (bool, error) {
+		there, err := c.containerNamed(ctx, container)
+		return !there, err
+	})
+}
+
+func (c CLI) containerNamed(ctx context.Context, name string) (bool, error) {
+	found, err := list[containerEntry](ctx, c.runner, "container", "ls", "--all", "--filter", "name=^"+name+"$")
+	if err != nil {
+		return false, fmt.Errorf("list containers: %w", err)
+	}
+	return slices.ContainsFunc(found, func(entry containerEntry) bool { return entry.Names == name }), nil
+}
+
+// WriteHome writes files into the agent's home, and makes dir, all owned by the agent. dir is under ng.AgentHome.
+// They reach Docker as an archive on standard input, so nothing is written to the Mac.
+func (c CLI) WriteHome(ctx context.Context, container, dir string, files []ng.AgentFile) error {
+	archive, err := homeArchive(dir, files)
+	if err != nil {
+		return fmt.Errorf("write the home of %s: %w", container, err)
+	}
+	result, err := c.runner.RunWithOptions(ctx, command.Options{Input: archive}, "docker", "container", "cp", "--archive", "-", container+":"+ng.AgentHome)
+	if err != nil {
+		return fmt.Errorf("write the home of %s: %w", container, result.Explain(err))
+	}
+	return nil
+}
+
+// homeArchive holds dir, files, and every folder above them under the home, each once and before what it holds.
+func homeArchive(dir string, files []ng.AgentFile) (string, error) {
+	inHome, err := underHome(strings.TrimPrefix(dir, ng.AgentHome+"/"))
+	if err != nil || !strings.HasPrefix(dir, ng.AgentHome+"/") {
+		return "", fmt.Errorf("%s is not a folder under %s", dir, ng.AgentHome)
+	}
+	var archive strings.Builder
+	writer := tar.NewWriter(&archive)
+	written := map[string]bool{}
+	folder := func(name string) error {
+		var parents []string
+		for ; name != "." && !written[name]; name = path.Dir(name) {
+			parents = append(parents, name)
+		}
+		for _, parent := range slices.Backward(parents) {
+			written[parent] = true
+			if err := writer.WriteHeader(owned(tar.TypeDir, parent+"/", 0o755, 0)); err != nil {
+				return fmt.Errorf("archive %s: %w", parent, err)
+			}
+		}
+		return nil
+	}
+	if err := folder(inHome); err != nil {
+		return "", err
+	}
+	for _, file := range files {
+		name, err := underHome(file.Path)
+		if err != nil {
+			return "", err
+		}
+		if err := folder(path.Dir(name)); err != nil {
+			return "", err
+		}
+		if err := writer.WriteHeader(owned(tar.TypeReg, name, 0o644, int64(len(file.Content)))); err != nil {
+			return "", fmt.Errorf("archive %s: %w", name, err)
+		}
+		if _, err := io.WriteString(writer, file.Content); err != nil {
+			return "", fmt.Errorf("archive %s: %w", name, err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return "", fmt.Errorf("archive: %w", err)
+	}
+	return archive.String(), nil
+}
+
+// underHome refuses a path that would leave the home, which only a harness's own code can give.
+func underHome(name string) (string, error) {
+	clean := path.Clean(name)
+	if name == "" || path.IsAbs(clean) || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
+		return "", fmt.Errorf("%q is not a path under %s", name, ng.AgentHome)
+	}
+	return clean, nil
+}
+
+func owned(kind byte, name string, mode, size int64) *tar.Header {
+	return &tar.Header{
+		Typeflag: kind, Name: name, Mode: mode, Size: size, Uid: agentUID, Gid: agentUID,
+		ModTime: time.Unix(0, 0), Format: tar.FormatPAX,
+	}
+}
+
+// StartHarness runs command in dir through ng-harness, which starts it in the harness's tmux session as the agent.
+func (c CLI) StartHarness(ctx context.Context, container, dir string, command []string) error {
+	args := append([]string{"container", "exec", "--user", ng.AgentUser, "--workdir", dir, container, "ng-harness"}, command...)
+	if result, err := c.runner.Run(ctx, "docker", args...); err != nil {
+		return fmt.Errorf("start the harness in %s: %w", container, result.Explain(err))
+	}
+	return nil
+}
+
+// HarnessRuns reports whether the harness's tmux session is there, which it is for as long as the harness runs.
+// A container that does not run has no harness running.
+func (c CLI) HarnessRuns(ctx context.Context, container string) (bool, error) {
+	result, err := c.runner.Run(ctx, "docker", "container", "exec", "--user", ng.AgentUser, container, tmuxPath, "has-session", "-t", harnessSession)
+	var exit *command.ExitError
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &exit) && exit.Code == 1:
+		return false, nil
+	}
+	return false, fmt.Errorf("look for the harness in %s: %w", container, result.Explain(err))
+}
+
+// HarnessStatus is what the harness last wrote to ng.StatusFile, and is empty when it wrote nothing.
+// It reads a container that does not run too.
+func (c CLI) HarnessStatus(ctx context.Context, container string) (string, error) {
+	result, err := c.runner.Run(ctx, "docker", "container", "cp", container+":"+statusFolder, "-")
+	if err != nil {
+		return "", fmt.Errorf("read the status of %s: %w", container, result.Explain(err))
+	}
+	want := path.Join(path.Base(statusFolder), path.Base(ng.StatusFile))
+	archive := tar.NewReader(strings.NewReader(result.Stdout))
+	for {
+		header, err := archive.Next()
+		switch {
+		case errors.Is(err, io.EOF):
+			return "", nil
+		case err != nil:
+			return "", fmt.Errorf("read the status of %s: %w", container, err)
+		case header.Name != want || header.Typeflag != tar.TypeReg:
+			continue
+		}
+		status, err := io.ReadAll(io.LimitReader(archive, mostStatus))
+		if err != nil {
+			return "", fmt.Errorf("read the status of %s: %w", container, err)
+		}
+		return strings.TrimSpace(string(status)), nil
+	}
+}
+
+// ClearStatus removes ng.StatusFile, which outlives a stop, so only what the harness writes next counts.
+func (c CLI) ClearStatus(ctx context.Context, container string) error {
+	result, err := c.runner.Run(ctx, "docker", "container", "exec", "--user", ng.AgentUser, container, "rm", "-f", ng.StatusFile)
+	if err != nil {
+		return fmt.Errorf("clear the status of %s: %w", container, result.Explain(err))
+	}
+	return nil
+}
+
+// Screen is the last lines the harness shows, with the blank ones below them left out.
+func (c CLI) Screen(ctx context.Context, container string, lines int) (string, error) {
+	result, err := c.runner.Run(ctx, "docker", "container", "exec", "--user", ng.AgentUser, container, tmuxPath, "capture-pane", "-p", "-t", harnessPane)
+	if err != nil {
+		return "", fmt.Errorf("read the screen of %s: %w", container, result.Explain(err))
+	}
+	shown := strings.Split(strings.TrimRight(result.Stdout, " \n"), "\n")
+	return strings.Join(shown[max(0, len(shown)-lines):], "\n"), nil
+}

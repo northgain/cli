@@ -144,11 +144,11 @@ func TestRemove_ChangesNothing(t *testing.T) {
 			name: "a harness not added",
 			in:   RemoveInput{Harness: "two", Yes: true},
 			wantErr: func(err error) bool {
-				var name NameError
+				var name ng.NameError
 				return errors.As(err, &name) && slices.Equal(name.Valid, []string{"one", "many", "gone"})
 			},
 		},
-		{name: "no name", in: RemoveInput{Yes: true}, wantErr: func(err error) bool { var name NameError; return errors.As(err, &name) }},
+		{name: "no name", in: RemoveInput{Yes: true}, wantErr: func(err error) bool { var name ng.NameError; return errors.As(err, &name) }},
 		{
 			name:    "a Keychain that does not answer",
 			in:      RemoveInput{Harness: "many", Ask: &fakeRemoveAsker{yes: true}},
@@ -227,17 +227,9 @@ func TestRemove_SecondRunIsMisuseBecauseTheHarnessIsGone(t *testing.T) {
 
 	_, err := remove.Run(t.Context(), RemoveInput{Harness: "one", Yes: true})
 
-	var name NameError
+	var name ng.NameError
 	if !errors.As(err, &name) {
 		t.Errorf("err = %v, want a NameError", err)
-	}
-}
-
-func TestNameError_QuotesANameThatIsNotAPlainID(t *testing.T) {
-	err := NameError{What: "an added harness", Name: "two", Valid: []string{"one", "a\x1b[2Jb"}}
-
-	if got, want := err.Error(), `"two" is not an added harness: pick from one, "a\x1b[2Jb"`; got != want {
-		t.Errorf("Error() = %q, want %q", got, want)
 	}
 }
 

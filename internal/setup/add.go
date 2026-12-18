@@ -50,9 +50,9 @@ type AddResult struct {
 // Run checks the name, and for a harness the config file does not add yet, adds it, makes it the default when there is none, and offers the login.
 // A harness already added is left as it is. The harness stays added, and the default, whatever the login does.
 func (a Add) Run(ctx context.Context, in AddInput) (AddResult, error) {
-	harness, ok := harnessByID(a.Harnesses, in.Harness)
+	harness, ok := ng.FindHarness(a.Harnesses, in.Harness)
 	if !ok {
-		return AddResult{}, NameError{What: "a harness ng supports", Name: in.Harness, Valid: ng.HarnessIDs(a.Harnesses)}
+		return AddResult{}, ng.NameError{What: "a harness ng supports", Name: in.Harness, Valid: ng.HarnessIDs(a.Harnesses)}
 	}
 	config, err := readConfig(ctx, a.Config)
 	if err != nil {

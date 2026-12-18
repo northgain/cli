@@ -65,8 +65,8 @@ func TestMakeDefault_RefusesAHarnessThatIsNotAddedAndSupported(t *testing.T) {
 
 			_, err := makeDefault.Run(t.Context(), MakeDefaultInput{Harness: tt.harness})
 
-			want := NameError{What: "an added harness", Name: tt.harness, Valid: []string{"one", "two"}}
-			var got NameError
+			want := ng.NameError{What: "an added harness", Name: tt.harness, Valid: []string{"one", "two"}, Empty: "none is added: run ng setup"}
+			var got ng.NameError
 			if !errors.As(err, &got) || !reflect.DeepEqual(got, want) {
 				t.Errorf("error = %v, want %+v", err, want)
 			}

@@ -16,8 +16,8 @@ import (
 func TestBaseImage_TagIsStableForTheSameFiles(t *testing.T) {
 	installs := []string{"RUN echo one\n", "RUN echo two\n"}
 
-	first := NewBaseImage(nil, installs).Tag
-	second := NewBaseImage(nil, installs).Tag
+	first := NewBaseImage(nil, installs).Tag()
+	second := NewBaseImage(nil, installs).Tag()
 
 	if first != second {
 		t.Errorf("tags differ for the same files: %s and %s", first, second)
@@ -45,8 +45,8 @@ func TestBaseImage_TagChangesWhenOneByteChanges(t *testing.T) {
 
 			tt.change(changed)
 
-			if tagOf(changed) == image.Tag {
-				t.Errorf("tag stayed %s", image.Tag)
+			if tagOf(changed) == image.Tag() {
+				t.Errorf("tag stayed %s", image.Tag())
 			}
 		})
 	}
@@ -65,7 +65,7 @@ func TestBaseImage_HoldsEachHarnessInOrder(t *testing.T) {
 
 func TestBaseImage_Exists(t *testing.T) {
 	image := NewBaseImage(nil, nil)
-	repository, tag, _ := strings.Cut(image.Tag, ":")
+	repository, tag, _ := strings.Cut(image.Tag(), ":")
 	entry := func(repository, tag string) string {
 		return `{"Containers":"0","CreatedAt":"2026-12-18 09:12:44 -0800 PST","Digest":"\u003cnone\u003e","ID":"5f1c2a9e0b7d","Repository":"` +
 			repository + `","Size":"412MB","Tag":"` + tag + `"}` + "\n"
@@ -92,7 +92,7 @@ func TestBaseImage_Exists(t *testing.T) {
 			if got != tt.want {
 				t.Errorf("Exists = %v, want %v", got, tt.want)
 			}
-			want := []string{"docker", "image", "ls", "--filter", "reference=" + image.Tag, "--format", "{{json .}}"}
+			want := []string{"docker", "image", "ls", "--filter", "reference=" + image.Tag(), "--format", "{{json .}}"}
 			if !slices.Equal(runner.calls[0], want) {
 				t.Errorf("ran %q, want %q", runner.calls[0], want)
 			}
@@ -108,7 +108,7 @@ func TestBaseImage_BuildSendsItsFilesWithItsTagAndNgsLabel(t *testing.T) {
 		t.Fatalf("Build: %v", err)
 	}
 
-	want := []string{"docker", "build", "--progress=plain", "--tag", image.Tag, "--label", "ng=1", "-"}
+	want := []string{"docker", "build", "--progress=plain", "--tag", image.Tag(), "--label", "ng=1", "-"}
 	if !slices.Equal(runner.calls[0], want) {
 		t.Errorf("ran %q, want %q", runner.calls[0], want)
 	}
@@ -121,8 +121,8 @@ func TestBaseImage_BuildSendsItsFilesWithItsTagAndNgsLabel(t *testing.T) {
 			t.Errorf("the build was not sent %s", name)
 		}
 	}
-	if tagOf(sent) != image.Tag {
-		t.Errorf("the files sent are not the files tagged %s", image.Tag)
+	if tagOf(sent) != image.Tag() {
+		t.Errorf("the files sent are not the files tagged %s", image.Tag())
 	}
 }
 
@@ -198,7 +198,7 @@ func (d *fakeDocker) reply(args []string) (command.Result, error) {
 }
 
 func TestBaseImage_RemoveOlder(t *testing.T) {
-	current := tagName(NewBaseImage(nil, nil).Tag)
+	current := tagName(NewBaseImage(nil, nil).Tag())
 	const (
 		before = "2026-12-17T17:00:00.5Z"
 		built  = "2026-12-18T17:00:00.5Z"
@@ -266,7 +266,7 @@ func TestBaseImage_RemoveOlderListsOnlyNgsOwnImages(t *testing.T) {
 }
 
 func TestBaseImage_RemoveOlderTriesEachAndSaysWhyOneStayed(t *testing.T) {
-	current := tagName(NewBaseImage(nil, nil).Tag)
+	current := tagName(NewBaseImage(nil, nil).Tag())
 	docker := fakeDocker{
 		images:  [][2]string{{current, "2026-12-18T17:00:00.5Z"}, {"00000000000000aa", "2026-12-16T17:00:00.5Z"}, {"00000000000000bb", "2026-12-17T17:00:00.5Z"}},
 		refused: []string{"00000000000000aa"},
@@ -283,7 +283,7 @@ func TestBaseImage_RemoveOlderTriesEachAndSaysWhyOneStayed(t *testing.T) {
 }
 
 func TestBaseImage_RemoveOlderPassesOverOneAnotherNgRemovedFirst(t *testing.T) {
-	current := tagName(NewBaseImage(nil, nil).Tag)
+	current := tagName(NewBaseImage(nil, nil).Tag())
 	docker := fakeDocker{images: [][2]string{{current, "2026-12-18T17:00:00.5Z"}, {"00000000000000aa", "2026-12-17T17:00:00.5Z"}}}
 	runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
 		if args[0] == "image" && args[1] == "rm" {
@@ -299,7 +299,7 @@ func TestBaseImage_RemoveOlderPassesOverOneAnotherNgRemovedFirst(t *testing.T) {
 }
 
 func TestBaseImage_RemoveOlderFailsWhenDockerCannotSay(t *testing.T) {
-	current := tagName(NewBaseImage(nil, nil).Tag)
+	current := tagName(NewBaseImage(nil, nil).Tag())
 	tests := []struct {
 		name   string
 		docker fakeDocker

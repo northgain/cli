@@ -18,7 +18,7 @@ import (
 func commandError(cmd *cobra.Command, err error) error {
 	name := commandName(cmd)
 	asJSON := wantsJSON(cmd)
-	var bad setup.NameError
+	var bad ng.NameError
 	switch {
 	case errors.As(err, &bad):
 		return usageError{command: cmd.CommandPath(), err: bad}

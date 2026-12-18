@@ -154,7 +154,7 @@ func TestSandbox_BootRunsNothingTheAgentPlanted(t *testing.T) {
 func TestSandbox_HarnessRefusesToStartBeforeBoot(t *testing.T) {
 	image := baseImage(t)
 	name := uniqueName(t)
-	docker(t, "run", "--detach", "--name", name, "--label", "ng.test=1", "--init", "--entrypoint", "sleep", image.Tag, "600")
+	docker(t, "run", "--detach", "--name", name, "--label", "ng.test=1", "--init", "--entrypoint", "sleep", image.Tag(), "600")
 	t.Cleanup(func() { cleanup(t, "rm", "--force", name) })
 
 	_, err := command.Runner{}.Run(t.Context(), "docker", "exec", "-u", "agent", name, "ng-harness", "sleep", "600")
@@ -206,7 +206,7 @@ func runContainer(t *testing.T, image BaseImage, network string, opts command.Op
 	for name := range opts.Env {
 		args = append(args, "--env", name)
 	}
-	args = append(args, image.Tag)
+	args = append(args, image.Tag())
 	if result, err := (command.Runner{}).RunWithOptions(t.Context(), opts, "docker", args...); err != nil {
 		t.Fatalf("docker run: %v", result.Explain(err))
 	}
@@ -291,13 +291,13 @@ func TestBaseImage_RemoveOlderKeepsAnNgBaseInUse(t *testing.T) {
 	older := baseImage(t)
 	t.Cleanup(func() {
 		if err := older.Build(context.Background(), func(string) {}); err != nil {
-			t.Errorf("build %s again: %v", older.Tag, err)
+			t.Errorf("build %s again: %v", older.Tag(), err)
 		}
 	})
 	newer := NewBaseImage(command.Runner{}, []string{"RUN true\n"})
-	t.Cleanup(func() { cleanup(t, "image", "rm", "--force", newer.Tag) })
+	t.Cleanup(func() { cleanup(t, "image", "rm", "--force", newer.Tag()) })
 	name := uniqueName(t)
-	docker(t, "create", "--name", name, "--label", "ng.test=1", older.Tag)
+	docker(t, "create", "--name", name, "--label", "ng.test=1", older.Tag())
 	build(t, newer)
 
 	removeOlder(t, newer)
@@ -307,10 +307,10 @@ func TestBaseImage_RemoveOlderKeepsAnNgBaseInUse(t *testing.T) {
 	gone, goneErr := older.Exists(t.Context())
 
 	if err != nil || !kept {
-		t.Errorf("%s was removed while a container was made from it (%v)", older.Tag, err)
+		t.Errorf("%s was removed while a container was made from it (%v)", older.Tag(), err)
 	}
 	if goneErr != nil || gone {
-		t.Errorf("%s is still there with no container made from it (%v)", older.Tag, goneErr)
+		t.Errorf("%s is still there with no container made from it (%v)", older.Tag(), goneErr)
 	}
 }
 

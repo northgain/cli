@@ -200,22 +200,24 @@ It holds these files.
 | --- | --- | --- |
 | `config.toml` | ng's settings. | `ng setup` writes it once, with mode 0600, when it is missing. After that the user edits it, and `ng setup`, `ng harness add`, `ng harness rm` and `ng harness default` change only the `harnesses` and `default_harness` lines, when the user adds or removes a harness or picks the default. |
 | `agents/worker/agent.toml` | The settings of the `worker` kind of agent. | `ng setup`, by the rule below. |
-| `agents/worker/prompt.md` | The `worker` kind's instructions to the harness. ng does not read it yet. | `ng setup`, by the rule below. |
+| `agents/worker/prompt.md` | The `worker` kind's instructions to the harness. `ng start` hands it to a new agent's harness. | `ng setup`, by the rule below. |
 
 `worker` is the only kind ng ships. Each kind is a directory under `agents/`, and its two files are the kind files.
+`ng start <kind> <name>` takes any directory under `agents/` whose name is up to 31 lowercase letters, digits and dashes starting with a letter, and reads its `prompt.md`.
 `ng setup` writes a kind file that is missing, with mode 0600, and creates the directories above it with mode 0700.
 ng holds the hash of every text it ever shipped for each kind file. A kind file that matches the text ng ships now is left alone.
 One that matches an older text was never edited, so `ng setup` replaces it with the text ng ships now, keeps its mode, and says `updated` and the path on its check. `ng setup --check` reports it as `outdated` with the fix `ng setup`, and changes nothing.
 Any other kind file is the user's: ng never overwrites it, and does not say when the text it ships has changed since. To get ng's text again, the user deletes the file and runs `ng setup`.
 A kind file that is a link stays a link, and the file it points to is the one that is replaced. A link to nothing, or a directory in the file's place, makes its check `broken`.
 `agent.toml` is TOML with one key, `description`, a string: what the kind is for. An edited `agent.toml` is read strictly: any other key, `description` in another letter case, a value of the wrong type, or text that is not TOML makes its check `broken`, and `detail` says what is wrong.
-ng does not read an edited `prompt.md`, so any text is accepted.
+ng does not check an edited `prompt.md`, so any text is accepted.
 
 ng never overwrites a `config.toml` that exists, and never rewrites it to make it read.
 To add or remove a harness, ng rewrites only the `harnesses` line, keeping the file's mode, or adds the line above the first table when there is none. It sets the default harness the same way, through the `default_harness` line.
 It writes nothing when that would change any other setting, and then says which line to add by hand.
 A `config.toml` that is a link stays a link, and the file it points to is the one that changes.
-The file ng writes sets `harnesses` to `[]`, `default_harness` to `""`, and every key of the `[harness.claude-code]`, `[harness.opencode]`, `[agents]` and `[brain]` tables to its default, and no other key.
+The file ng writes sets `harnesses` to `[]`, `default_harness` to `""`, and every key of the `[harness.claude-code]`, `[harness.opencode]`, `[agents]` and `[brain]` tables to its default, except `agents.ready_seconds`, and no other key.
+A setting with a sensible default, such as `agents.ready_seconds`, is left out of the file ng writes: ng uses its default when the key is missing, and the user's value when they add it.
 ng does not check the mode of a file that exists.
 
 ## Keys of config.toml
@@ -234,10 +236,11 @@ Do not tell the user any other value is valid or invalid.
 | Key | Type | Meaning |
 | --- | --- | --- |
 | `harnesses` | slice | The IDs of the harnesses ng runs agents with, such as `["claude-code"]`. ng supports `claude-code` and `opencode`. `[]` means none is added. `ng setup` adds one when the user picks it, `ng harness add` adds the one it names, and `ng harness rm` takes out the one it names. Top level, not inside a table. |
-| `default_harness` | string | The ID of the default harness. Default `""`, which means none. `ng harness add` sets it when it is empty, `ng harness default` sets it to the harness it names, and `ng harness rm` empties it when it removes that harness. ng does not use it to start anything yet. A value that is not an added harness ng supports is read, and makes the `Default` check `broken` when a harness is added. Top level, not inside a table. |
-| `harness.<id>.default_model` | string | Reserved for the model an agent of that harness starts with. Default `sonnet` for `claude-code` and `""` for `opencode`. `""` means the harness's own default. Otherwise it starts with a letter or digit and holds only letters, digits and `. _ : / @ [ ] -`. ng checks it and does not use it yet. |
-| `agents.memory` | string | Reserved for the most memory an agent's container may use. Default `4g`. A whole number, 1 or more, followed by `m` or `g`. ng checks it and does not use it yet. |
-| `agents.pids` | int | Reserved for the most processes an agent's container may run. Default 1024. 1 or more. ng checks it and does not use it yet. |
+| `default_harness` | string | The ID of the default harness. Default `""`, which means none. `ng harness add` sets it when it is empty, `ng harness default` sets it to the harness it names, and `ng harness rm` empties it when it removes that harness. `ng start` uses it when `--harness` is not given. A value that is not an added harness ng supports is read, and makes the `Default` check `broken` when a harness is added. Top level, not inside a table. |
+| `harness.<id>.default_model` | string | The model a new agent of that harness starts with when `ng start` is not given `--model`. Default `sonnet` for `claude-code` and `""` for `opencode`. `""` means the harness's own default. Otherwise it starts with a letter or digit and holds only letters, digits and `. _ : / @ [ ] -`. |
+| `agents.memory` | string | The most memory a new agent's container may use. Default `4g`. A whole number, 1 or more, followed by `m` or `g`. |
+| `agents.pids` | int | The most processes a new agent's container may run. Default 1024. 1 or more. |
+| `agents.ready_seconds` | int | How many seconds `ng start` waits for the harness to say it is up before it fails. Default 120, and ng does not write it into the file. 1 or more. |
 | `brain.repo` | string | The address ng clones the brain from. Default `https://github.com/northgain/brain.git`. A URL, an ssh address such as `git@host:team/brain.git`, or an absolute path. It must not hold a password or token; an ssh address may name its user. |
 | `brain.dir` | string | Where the clone of the brain lives on this Mac. Default `~/.local/share/ng/brain`. An absolute path, or one that starts with `~/`. |
 | `brain.fetch_minutes` | int | Reserved for how often a command fetches the brain. Default 5. 1 or more. ng checks it and does not use it yet. |

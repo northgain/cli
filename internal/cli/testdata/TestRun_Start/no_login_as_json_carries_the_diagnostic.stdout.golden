@@ -1,0 +1,17 @@
+{
+  "agent": "scratch",
+  "kind": "worker",
+  "harness": "fake",
+  "model": "small",
+  "container": "ng-scratch",
+  "created": false,
+  "diagnostics": [
+    {
+      "severity": "error",
+      "reason": "NotAuthenticated",
+      "summary": "Fake has no login, so an agent cannot use it",
+      "detail": "the Keychain holds no login of the right shape for any of its providers",
+      "fix": "ng harness login fake"
+    }
+  ]
+}

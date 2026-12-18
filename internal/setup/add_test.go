@@ -218,9 +218,9 @@ func TestAdd_TakesOnlyAHarnessNgSupports(t *testing.T) {
 
 			_, err := add.Run(t.Context(), AddInput{Harness: name, Ask: &fakeAddAsker{}})
 
-			var nameErr NameError
+			var nameErr ng.NameError
 			if !errors.As(err, &nameErr) || nameErr.Name != name || !slices.Equal(nameErr.Valid, []string{"one", "many", "two"}) {
-				t.Fatalf("err = %v, want a NameError for %q listing every harness ng supports", err, name)
+				t.Fatalf("err = %v, want a ng.NameError for %q listing every harness ng supports", err, name)
 			}
 			if !slices.Equal(config.Harnesses, []string{"one"}) {
 				t.Errorf("harnesses = %v, want nothing added", config.Harnesses)

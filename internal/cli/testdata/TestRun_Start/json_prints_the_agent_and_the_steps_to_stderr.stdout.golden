@@ -1,0 +1,9 @@
+{
+  "agent": "scratch",
+  "kind": "worker",
+  "harness": "fake",
+  "model": "small",
+  "container": "ng-scratch",
+  "created": true,
+  "diagnostics": []
+}

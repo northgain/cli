@@ -1,0 +1,491 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/northgain/cli/internal/agent/agenttest"
+	"github.com/northgain/cli/internal/ng"
+)
+
+func scratchRequest() ng.StartRequest {
+	return ng.StartRequest{Target: "scratch", Kind: "worker"}
+}
+
+type world struct {
+	docker   *agenttest.Docker
+	settings agenttest.Settings
+	kinds    agenttest.Kinds
+	keychain agenttest.Keychain
+	locks    *agenttest.Locks
+}
+
+func newWorld() *world {
+	return &world{
+		docker:   &agenttest.Docker{},
+		settings: agenttest.AddedSettings(),
+		kinds:    agenttest.Kinds{"worker": "You are a worker.\n"},
+		keychain: agenttest.Keychain{"fake.acme": "tok-s3cret"},
+		locks:    &agenttest.Locks{},
+	}
+}
+
+func (w *world) start() Start {
+	return Start{
+		Settings: w.settings, Kinds: w.kinds, Keychain: w.keychain, Locks: w.locks,
+		Image: w.docker, Docker: w.docker, Containers: w.docker, Sandbox: w.docker, Status: w.docker,
+		Harnesses: []ng.Harness{agenttest.Harness{}},
+		Poll:      time.Millisecond,
+	}
+}
+
+type recorder struct {
+	events []string
+}
+
+func (r *recorder) Planned(plan ng.StartPlan) {
+	r.events = append(r.events, "planned "+plan.Agent.Target)
+}
+func (r *recorder) Began(action ng.StartAction) { r.events = append(r.events, "began "+string(action)) }
+func (r *recorder) Output(line string)          { r.events = append(r.events, "  "+line) }
+func (r *recorder) Ended(action ng.StartAction) { r.events = append(r.events, "ended "+string(action)) }
+
+func TestStart_FreshStartRunsThePlanInOrder(t *testing.T) {
+	w := newWorld()
+	progress := &recorder{}
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest(), Progress: progress})
+
+	if err != nil || result.Failed() {
+		t.Fatalf("Run() = %+v, %v, want it started", result, err)
+	}
+	wantCalls := []string{
+		"build", "remove-older", "create-network ng", "create ng-scratch", "boot ng-scratch",
+		"write-home ng-scratch /home/agent/scratch", "clear-status ng-scratch",
+		"start-harness ng-scratch /home/agent/scratch fake --model small",
+	}
+	if !slices.Equal(w.docker.Calls, wantCalls) {
+		t.Errorf("calls = %q,\nwant %q", w.docker.Calls, wantCalls)
+	}
+	wantAgent := ng.Agent{Target: "scratch", Kind: "worker", Harness: "fake", Model: "small"}
+	if result.Agent != wantAgent || !result.Created {
+		t.Errorf("result = %+v, want %+v created", result, wantAgent)
+	}
+	wantEvents := []string{
+		"planned scratch",
+		"began build-base-image", "  #1 building ng-base", "ended build-base-image",
+		"began create-network", "ended create-network",
+		"began create-container", "ended create-container",
+		"began start-container", "  ng-boot: applying the firewall", "  ng-boot: the sandbox is sealed", "ended start-container",
+		"began start-harness", "ended start-harness",
+		"began wait-for-ready", "ended wait-for-ready",
+	}
+	if !slices.Equal(progress.events, wantEvents) {
+		t.Errorf("progress = %q,\nwant %q", progress.events, wantEvents)
+	}
+	if w.locks.Released != 1 {
+		t.Errorf("the lock was released %d times, want once", w.locks.Released)
+	}
+}
+
+func TestStart_NewContainerHoldsTheLimitsTheImageAndTheLoginByItsVariable(t *testing.T) {
+	w := newWorld()
+
+	if _, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	spec := w.docker.Spec
+	if spec.Image != "ng-base:fake" || spec.Memory != "4g" || spec.PIDs != 1024 {
+		t.Errorf("spec = %+v, want ng-base:fake with 4g and 1024 processes", spec)
+	}
+	if login := spec.Logins["ACME_TOKEN"]; len(spec.Logins) != 1 || login.Reveal() != "tok-s3cret" {
+		t.Errorf("logins = %v, want the acme login in ACME_TOKEN alone", spec.Logins)
+	}
+	if want := []ng.AgentFile{{Path: ".fake/prompt.md", Content: "You are a worker.\n"}}; !slices.Equal(w.docker.Files, want) {
+		t.Errorf("files = %+v, want the kind's prompt", w.docker.Files)
+	}
+}
+
+func TestStart_SecondRunPlansNothing(t *testing.T) {
+	w := newWorld()
+	if _, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()}); err != nil {
+		t.Fatalf("first Run: %v", err)
+	}
+	w.docker.Calls = nil
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || result.Failed() || len(result.Actions) != 0 || result.Created {
+		t.Errorf("second Run() = %+v, %v, want nothing planned", result, err)
+	}
+	if len(w.docker.Calls) != 0 {
+		t.Errorf("second run called %q, want nothing", w.docker.Calls)
+	}
+}
+
+func TestStart_StoppedAgentResumesItsHarnessAndWritesNothing(t *testing.T) {
+	w := newWorld()
+	stopped(w.docker, string(ng.HarnessReady))
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || result.Failed() || result.Created {
+		t.Fatalf("Run() = %+v, %v, want it resumed", result, err)
+	}
+	want := []string{"boot ng-scratch", "clear-status ng-scratch", "start-harness ng-scratch /home/agent/scratch fake --continue"}
+	if !slices.Equal(w.docker.Calls, want) {
+		t.Errorf("calls = %q, want %q", w.docker.Calls, want)
+	}
+}
+
+func TestStart_RunningAgentWhoseHarnessComesUpIsNotStartedTwice(t *testing.T) {
+	w := newWorld()
+	agent := ng.Agent{Target: "scratch", Kind: "worker", Harness: "fake", Model: "small"}
+	w.docker.ImageThere, w.docker.NetworkThere = true, true
+	w.docker.Container, w.docker.Labels, w.docker.Runs = ng.ContainerRunning, agent.Labels(), true
+	start := w.start()
+	start.Status = readyAfter{Docker: w.docker, polls: new(int)}
+
+	result, err := start.Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || result.Failed() {
+		t.Fatalf("Run() = %+v, %v, want it ready", result, err)
+	}
+	if len(w.docker.Calls) != 0 {
+		t.Errorf("calls = %q, want the running harness left alone", w.docker.Calls)
+	}
+}
+
+// readyAfter is a harness that is coming up, and writes ready on the second look.
+type readyAfter struct {
+	*agenttest.Docker
+	polls *int
+}
+
+func (r readyAfter) HarnessStatus(ctx context.Context, container string) (string, error) {
+	if *r.polls++; *r.polls > 2 {
+		r.Status = string(ng.HarnessReady)
+	}
+	return r.Docker.HarnessStatus(ctx, container) //nolint:wrapcheck // a fake passes its own answer on
+}
+
+func TestStart_ReadyTimeoutKeepsTheContainerAndShowsTheHarnessScreen(t *testing.T) {
+	w := newWorld()
+	w.docker.Harness, w.docker.Shown = agenttest.HangsUnready, "Do you trust this folder?\x1b]0;owned\x07\n> Yes"
+	w.settings.Held.Ready = 20 * time.Millisecond
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	want := ng.Diagnostic{
+		Severity: ng.SeverityError,
+		Reason:   ng.ReasonNotRunning,
+		Summary:  "fake was not ready after 0 s",
+		Detail:   "Do you trust this folder?]0;owned\n> Yes",
+		Fix:      "docker container rm --force ng-scratch",
+	}
+	if err != nil || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
+		t.Errorf("Run() = %+v, %v, want %+v", result.Diagnostics, err, want)
+	}
+	if w.docker.Container != ng.ContainerRunning || slices.Contains(w.docker.Calls, "remove ng-scratch") {
+		t.Errorf("container is %q after %q, want it kept", w.docker.Container, w.docker.Calls)
+	}
+}
+
+func TestStart_HarnessThatQuitsBeforeReadyFailsAtOnce(t *testing.T) {
+	w := newWorld()
+	w.docker.Harness = agenttest.Quits
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	want := ng.Diagnostic{
+		Severity: ng.SeverityError,
+		Reason:   ng.ReasonNotRunning,
+		Summary:  "fake quit before it was ready",
+		Detail:   "its tmux session ended, so ng-scratch stopped",
+		Fix:      "docker container rm --force ng-scratch",
+	}
+	if err != nil || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
+		t.Errorf("Run() = %+v, %v, want %+v", result.Diagnostics, err, want)
+	}
+}
+
+func TestStart_BootThatStopsBeforeTheSealFailsWithItsLastLineAndKeepsTheContainer(t *testing.T) {
+	w := newWorld()
+	w.docker.BootFails = "ng-boot: the firewall does not block 192.168.0.1, refusing to start."
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	want := ng.Diagnostic{
+		Severity: ng.SeverityError,
+		Reason:   ng.ReasonNotRunning,
+		Summary:  "The sandbox of worker scratch stopped before it was sealed",
+		Detail:   "ng-boot: the firewall does not block 192.168.0.1, refusing to start.",
+		Fix:      "docker container rm --force ng-scratch",
+	}
+	if err != nil || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
+		t.Errorf("Run() = %+v, %v, want %+v", result.Diagnostics, err, want)
+	}
+	if last := w.docker.Calls[len(w.docker.Calls)-1]; last != "boot ng-scratch" || w.docker.Container == ng.ContainerMissing {
+		t.Errorf("calls = %q, want the run to stop at boot and keep the container", w.docker.Calls)
+	}
+}
+
+func TestStart_CancelledRemovesOnlyAContainerItPlannedToCreateAndMade(t *testing.T) {
+	tests := []struct {
+		name       string
+		stopped    bool
+		cancelAt   string
+		wantRemove bool
+	}{
+		{name: "a new agent's container is removed", cancelAt: "boot", wantRemove: true},
+		{name: "a resumed agent's container is kept", stopped: true, cancelAt: "boot"},
+		{name: "a cancel before the container is made removes nothing, whatever else is named like it", cancelAt: "build"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld()
+			if tt.stopped {
+				stopped(w.docker, "")
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			w.docker.OnCall = func(call string) {
+				if strings.HasPrefix(call, tt.cancelAt) {
+					cancel()
+				}
+			}
+			w.docker.BootFails = "killed"
+
+			_, err := w.start().Run(ctx, StartInput{Request: scratchRequest()})
+
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("Run() = %v, want it cancelled", err)
+			}
+			if removed := slices.Contains(w.docker.Calls, "remove ng-scratch"); removed != tt.wantRemove {
+				t.Errorf("calls = %q, want removed %t", w.docker.Calls, tt.wantRemove)
+			}
+		})
+	}
+}
+
+func TestStart_CancelAfterTheHarnessCameUpKeepsTheAgent(t *testing.T) {
+	w := newWorld()
+	ctx, cancel := context.WithCancel(t.Context())
+	start := w.start()
+	start.Status = cancelOnReady{Docker: w.docker, cancel: cancel}
+
+	result, err := start.Run(ctx, StartInput{Request: scratchRequest()})
+
+	if err != nil || result.Failed() || slices.Contains(w.docker.Calls, "remove ng-scratch") {
+		t.Errorf("Run() = %+v, %v after %q, want the started agent kept", result, err, w.docker.Calls)
+	}
+}
+
+// cancelOnReady is Ctrl-C pressed the moment the harness says it is ready.
+type cancelOnReady struct {
+	*agenttest.Docker
+	cancel context.CancelFunc
+}
+
+func (c cancelOnReady) HarnessStatus(ctx context.Context, container string) (string, error) {
+	status, err := c.Docker.HarnessStatus(ctx, container)
+	if status == string(ng.HarnessReady) {
+		c.cancel()
+	}
+	return status, err //nolint:wrapcheck // a fake passes its own answer on
+}
+
+func TestStart_CancelledStartWhoseContainerCannotBeRemovedSaysItHoldsALogin(t *testing.T) {
+	w := newWorld()
+	ctx, cancel := context.WithCancel(t.Context())
+	w.docker.OnCall = func(call string) {
+		if strings.HasPrefix(call, "boot") {
+			cancel()
+		}
+	}
+	w.docker.BootFails, w.docker.RemoveErr = "killed", errors.New("remove ng-scratch: the daemon did not answer")
+
+	result, err := w.start().Run(ctx, StartInput{Request: scratchRequest()})
+
+	want := ng.Diagnostic{
+		Severity: ng.SeverityError,
+		Reason:   ng.ReasonCheckFailed,
+		Summary:  "The cancelled start's container may still be there, holding a login",
+		Detail:   "remove ng-scratch: the daemon did not answer",
+		Fix:      "docker container rm --force ng-scratch",
+	}
+	if !errors.Is(err, context.Canceled) || !slices.Contains(result.Diagnostics, want) {
+		t.Errorf("Run() = %+v, %v, want it cancelled with %+v", result.Diagnostics, err, want)
+	}
+}
+
+func TestStart_ResumingNeedsNoKindFolder(t *testing.T) {
+	w := newWorld()
+	stopped(w.docker, string(ng.HarnessReady))
+	w.kinds = agenttest.Kinds{}
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || result.Failed() {
+		t.Errorf("Run() = %+v, %v, want it resumed though its kind's folder is gone", result, err)
+	}
+}
+
+func TestStart_RerunAfterAStartThatStoppedEarlyWritesTheAgentsFiles(t *testing.T) {
+	w := newWorld()
+	stopped(w.docker, "")
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	want := []string{"boot ng-scratch", "write-home ng-scratch /home/agent/scratch", "clear-status ng-scratch", "start-harness ng-scratch /home/agent/scratch fake --model small"}
+	if err != nil || result.Failed() || !slices.Equal(w.docker.Calls, want) {
+		t.Errorf("Run() = %+v, %v after %q, want %q", result, err, w.docker.Calls, want)
+	}
+}
+
+func TestStart_BootNotSealedInTimeKeepsTheContainer(t *testing.T) {
+	w := newWorld()
+	w.docker.BootHangs = true
+	start := w.start()
+	start.BootLimit = 10 * time.Millisecond
+
+	result, err := start.Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	want := ng.Diagnostic{
+		Severity: ng.SeverityError,
+		Reason:   ng.ReasonNotRunning,
+		Summary:  "The sandbox of worker scratch was not sealed after 0 s",
+		Detail:   "ng-boot: applying the firewall",
+		Fix:      "docker container rm --force ng-scratch",
+	}
+	if err != nil || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
+		t.Errorf("Run() = %+v, %v, want %+v", result.Diagnostics, err, want)
+	}
+}
+
+func TestStart_FailingToResumeAnAgentSaysToStartItAgainNotToRemoveIt(t *testing.T) {
+	w := newWorld()
+	stopped(w.docker, string(ng.HarnessReady))
+	w.docker.BootFails = "ng-boot: it has no name server, refusing to start."
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Fix != "ng start worker scratch" {
+		t.Errorf("Run() = %+v, %v, want the fix to start it again", result.Diagnostics, err)
+	}
+}
+
+// stopped makes the agent's container there and stopped, with the harness's status as given.
+func stopped(docker *agenttest.Docker, status string) {
+	agent := ng.Agent{Target: "scratch", Kind: "worker", Harness: "fake", Model: "small"}
+	docker.ImageThere, docker.NetworkThere = true, true
+	docker.Container, docker.Labels, docker.Status = ng.ContainerStopped, agent.Labels(), status
+}
+
+func TestStart_NoLoginOfTheRightShapeRefusesBeforeAnythingIsMade(t *testing.T) {
+	tests := []struct {
+		name     string
+		keychain agenttest.Keychain
+	}{
+		{name: "no login", keychain: agenttest.Keychain{}},
+		{name: "a login of the wrong shape", keychain: agenttest.Keychain{"fake.acme": "not-a-token"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld()
+			w.keychain = tt.keychain
+
+			result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+			want := ng.Diagnostic{
+				Severity: ng.SeverityError,
+				Reason:   ng.ReasonNotAuthenticated,
+				Summary:  "Fake has no login, so an agent cannot use it",
+				Detail:   "the Keychain holds no login of the right shape for any of its providers",
+				Fix:      "ng harness login fake",
+			}
+			if err != nil || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
+				t.Errorf("Run() = %+v, %v, want %+v", result.Diagnostics, err, want)
+			}
+			if len(w.docker.Calls) != 0 {
+				t.Errorf("calls = %q, want nothing made", w.docker.Calls)
+			}
+		})
+	}
+}
+
+func TestStart_RemoveOlderFailingWarnsAndStartsAnyway(t *testing.T) {
+	w := newWorld()
+	w.docker.RemoveOlderErr = errors.New("remove ng-base:old: image is in use")
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || result.Failed() || w.docker.Status != string(ng.HarnessReady) {
+		t.Fatalf("Run() = %+v, %v, want it started", result, err)
+	}
+	want := []ng.Diagnostic{{
+		Severity: ng.SeverityWarning,
+		Reason:   ng.ReasonCheckFailed,
+		Summary:  "Older ng-base images could not all be removed",
+		Detail:   "remove ng-base:old: image is in use",
+	}}
+	if !slices.Equal(result.Diagnostics, want) {
+		t.Errorf("diagnostics = %+v, want %+v", result.Diagnostics, want)
+	}
+}
+
+func TestStart_LockHeldByAnotherNgChangesNothing(t *testing.T) {
+	w := newWorld()
+	w.locks.Held = "scratch"
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Summary != "Another ng is already starting or changing scratch" {
+		t.Errorf("Run() = %+v, %v, want it refused as busy", result, err)
+	}
+	if len(w.docker.Calls) != 0 {
+		t.Errorf("calls = %q, want nothing", w.docker.Calls)
+	}
+}
+
+func TestStart_UnknownKindIsANameErrorListingTheKinds(t *testing.T) {
+	w := newWorld()
+	w.kinds["griller"] = "Grill.\n"
+
+	_, err := w.start().Run(t.Context(), StartInput{Request: ng.StartRequest{Target: "scratch", Kind: "writer"}})
+
+	want := ng.NameError{What: "a kind", Name: "writer", Valid: []string{"griller", "worker"}, Empty: "there is none: run ng setup"}
+	var got ng.NameError
+	if !errors.As(err, &got) || got.Error() != want.Error() {
+		t.Errorf("err = %v, want %v", err, want)
+	}
+}
+
+func TestStart_NoSettingsFileSaysToRunSetup(t *testing.T) {
+	w := newWorld()
+	w.settings = agenttest.Settings{Held: ng.AgentSettings{File: ng.ConfigFile{Path: "/home/dev/.config/ng/config.toml"}}}
+
+	_, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err == nil || err.Error() != "/home/dev/.config/ng/config.toml does not exist: run ng setup" {
+		t.Errorf("err = %v, want it to say to run ng setup", err)
+	}
+}
+
+func TestStart_RefusedPlanChangesNothing(t *testing.T) {
+	w := newWorld()
+	w.docker.Arch = "amd64"
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Summary != "ng runs agents on Apple silicon only" {
+		t.Errorf("Run() = %+v, %v, want it refused", result, err)
+	}
+	if len(w.docker.Calls) != 0 {
+		t.Errorf("calls = %q, want nothing", w.docker.Calls)
+	}
+}

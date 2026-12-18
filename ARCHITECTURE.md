@@ -156,12 +156,23 @@ A new block that more than one caller will use is added to this table in the sam
 | Check an agent's target or kind before it becomes a name or a path | `ng.IsAgentTarget`, `ng.IsAgentKind` | `internal/ng` |
 | Name an agent's container, or label it | `ng.Agent.Container`, `ng.Agent.Labels` | `internal/ng` |
 | Read an agent back from its container's labels | `ng.AgentFromLabels` | `internal/ng` |
+| Find an agent's container by its labels | `ng.AgentSelector` | `internal/ng` |
+| Say how far a harness got, from its status and whether it runs | `ng.HarnessStateOf` | `internal/ng` |
+| Refuse a name a use case cannot take, listing the ones it can | `ng.NameError` | `internal/ng` |
+| Show text from inside a container without its control characters | `ng.Printable` | `internal/ng` |
+| Name an agent to the user | `ng.Agent.Named` | `internal/ng` |
+| Say to run ng setup when the settings file is missing | `ng.ConfigFile.Require` | `internal/ng` |
+| Treat a docker command that failed because another ng got there first as done | `settled` | `internal/docker` |
+| Read what every agent's start needs from the settings file, or the kinds on this Mac | `config.Files.Agents`, `KindNames`, `KindPrompt` | `internal/config` |
+| Take one agent's lock | `lock.Dir.Take` | `internal/lock` |
+| Make, boot, find and remove an agent's container, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `RemoveContainer`, `AttachCommand`, `WriteHome`, `StartHarness`, `HarnessRuns`, `HarnessStatus`, `ClearStatus`, `Screen` | `internal/docker` |
+| Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
 | What a harness use case works on: settings file, Keychain, harnesses | `Machine`, with the `Config` and `Keychain` interfaces | `internal/setup` |
 | Read and write the files of the agent kinds | the `Kinds` interface | `internal/setup` |
 | Read the config file a command needs | `readConfig` | `internal/setup` |
 | Know which harnesses are added, or find an added one | `addedIDs`, `added` | `internal/setup` |
-| Find a harness ng supports by its ID | `harnessByID` | `internal/setup` |
+| Find a harness ng supports by its ID | `ng.FindHarness` | `internal/ng` |
 | Refuse a name that is not an added harness | `notAdded` | `internal/setup` |
 | Look up which of a harness's logins are stored | `findLogins` | `internal/setup` |
 | Pick a provider: the one given, the only one, or ask | `pickProvider`, `ProviderQuestion` | `internal/setup` |
@@ -183,12 +194,13 @@ A new block that more than one caller will use is added to this table in the sam
 | Know whether a command was given `--json` | `wantsJSON` | `internal/cli` |
 | Show a numbered menu | `menu`, `menuPage`, `choice` | `internal/cli` |
 | Hold subcommands | `newGroupCommand` | `internal/cli` |
-| Refuse arguments | `noArgs`, `atMostArgs` | `internal/cli` |
+| Refuse arguments | `noArgs`, `atMostArgs`, `exactArgs` | `internal/cli` |
 | Colour text | `paint` | `internal/cli` |
 | Compare a command's output to a file | `golden` | `internal/cli` tests |
 | Run ng in a test, on a terminal or with none | `startNg`, `runNg` | `internal/cli` tests |
 | Check a harness's install lines, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.File` | `internal/harness/harnesstest` |
 | Fake the settings file, the kind files, the Keychain, a harness or a prober in a test | `setuptest.Config`, `setuptest.Kinds`, `setuptest.Keychain`, `setuptest.Harness`, `setuptest.Prober` | `internal/setup/setuptest` |
+| Fake Docker, the settings, the kinds, the Keychain, the locks or a harness in a test of starting an agent | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Harness` | `internal/agent/agenttest` |
 
 ## Interfaces
 
@@ -221,6 +233,8 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
 - The use case holds a per-agent lock from snapshot to the end of apply.
 - Every action tolerates "already exists" and "already gone".
 - There is no rollback. An interrupted run leaves things partly done, and the next run plans and finishes what is left.
+  The one exception: Ctrl-C during `ng start` removes the container when the plan held `create-container`, so a cancelled start never leaves a login in a container. A cancelled restart keeps its container, and with it the conversation.
+- The per-agent lock is an operating-system lock on a file in `~/.local/state/ng/locks`, taken without waiting. A second run that finds it held changes nothing and says so. The lock ends with the process, however it ends.
 - `--check`, and the "why" in `ng ls`, are the plan, printed.
 
 ## Errors
@@ -267,6 +281,7 @@ internal/runner/             4  the ng run loop
 internal/agent/              3  start.go, stop.go, remove.go, list.go
 internal/setup/              3  setup, doctor and harness login
 internal/setup/setuptest/    -  fakes for tests of setup and its commands
+internal/agent/agenttest/    -  fakes for tests of the agent use cases and their commands
 internal/epic/               3  scheduling
 internal/brain/              3  sync.go
 internal/ng/                 1  Agent, Diagnostic, plans, Harness, Tracker
@@ -277,6 +292,7 @@ internal/harness/harnesstest/ -  what the tests of every harness share
 internal/harness/claudecode/ 2
 internal/harness/opencode/   2
 internal/keychain/           2
+internal/lock/               2  one lock file per agent
 internal/config/             2  the files under ~/.config/ng
 internal/store/              2
 internal/tmux/               2

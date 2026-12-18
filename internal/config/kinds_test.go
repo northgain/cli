@@ -248,3 +248,68 @@ func TestShippedKinds_EveryAgentFileIsOneNgCanRead(t *testing.T) {
 		}
 	}
 }
+
+func TestKindNames_IsEachFolderThatCanNameAKind(t *testing.T) {
+	dir := t.TempDir()
+	writeKindFile(t, dir, "worker/prompt.md", "Work.\n")
+	writeKindFile(t, dir, "griller/agent.toml", "")
+	writeKindFile(t, dir, "Not A Kind/prompt.md", "")
+	writeKindFile(t, dir, "notes.md", "")
+
+	got, err := New(dir, nil).KindNames(t.Context())
+
+	if err != nil {
+		t.Fatalf("KindNames: %v", err)
+	}
+	if want := []string{"griller", "worker"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("KindNames() = %q, want %q", got, want)
+	}
+}
+
+func TestKindNames_NoAgentsFolderIsNoKind(t *testing.T) {
+	got, err := New(t.TempDir(), nil).KindNames(t.Context())
+
+	if err != nil || len(got) != 0 {
+		t.Errorf("KindNames() = %q, %v, want none and no error", got, err)
+	}
+}
+
+func TestKindPrompt(t *testing.T) {
+	dir := t.TempDir()
+	writeKindFile(t, dir, "worker/prompt.md", "Work.\n")
+	writeKindFile(t, dir, "empty/agent.toml", "")
+	files := New(dir, nil)
+
+	t.Run("a kind's prompt is read", func(t *testing.T) {
+		prompt, found, err := files.KindPrompt(t.Context(), "worker")
+
+		if err != nil || !found || prompt != "Work.\n" {
+			t.Errorf("KindPrompt() = %q, %t, %v, want its prompt", prompt, found, err)
+		}
+	})
+	t.Run("a kind with no folder is not found", func(t *testing.T) {
+		_, found, err := files.KindPrompt(t.Context(), "griller")
+
+		if err != nil || found {
+			t.Errorf("KindPrompt() = %t, %v, want not found and no error", found, err)
+		}
+	})
+	t.Run("a kind with no prompt is an error naming the file", func(t *testing.T) {
+		_, _, err := files.KindPrompt(t.Context(), "empty")
+
+		if want := filepath.Join(dir, "agents", "empty", "prompt.md"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want it to name %s", err, want)
+		}
+	})
+	t.Run("a name that is not a kind's is refused before it becomes a path", func(t *testing.T) {
+		if err := os.WriteFile(filepath.Join(dir, "prompt.md"), []byte("outside\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		_, _, err := files.KindPrompt(t.Context(), "..")
+
+		if err == nil {
+			t.Error("KindPrompt(..) read outside the agents folder")
+		}
+	})
+}

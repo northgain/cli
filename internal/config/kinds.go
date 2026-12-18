@@ -28,6 +28,7 @@ const (
 	// A file on this Mac that matches one was never edited, so ng may replace it with the current text.
 	shippedHashesName = "shipped.sha256"
 	kindSettingsName  = "agent.toml"
+	kindPromptName    = "prompt.md"
 )
 
 //go:embed agents
@@ -112,6 +113,55 @@ func (f Files) WriteKindFile(ctx context.Context, name string) (written bool, er
 		return false, fmt.Errorf("write %s: %w", name, err)
 	}
 	return true, nil
+}
+
+// KindNames is each kind on this Mac: each folder under the agents directory whose name can name a kind, in order.
+func (f Files) KindNames(ctx context.Context) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("list kinds: %w", err)
+	}
+	if f.dir == "" {
+		return nil, errNoHome
+	}
+	entries, err := os.ReadDir(filepath.Join(f.dir, kindsDir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list kinds: %w", err)
+	}
+	var names []string
+	for _, entry := range entries {
+		if entry.IsDir() && ng.IsAgentKind(entry.Name()) {
+			names = append(names, entry.Name())
+		}
+	}
+	return names, nil
+}
+
+// KindPrompt reads the prompt of kind, and reports false when the kind has no folder.
+func (f Files) KindPrompt(ctx context.Context, kind string) (prompt string, found bool, err error) {
+	if err := ctx.Err(); err != nil {
+		return "", false, fmt.Errorf("read the prompt of %s: %w", kind, err)
+	}
+	if f.dir == "" {
+		return "", false, errNoHome
+	}
+	if !ng.IsAgentKind(kind) {
+		return "", false, fmt.Errorf("%q cannot name a kind", kind)
+	}
+	folder := filepath.Join(f.dir, kindsDir, kind)
+	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
+		if err == nil || errors.Is(err, fs.ErrNotExist) {
+			return "", false, nil
+		}
+		return "", false, fmt.Errorf("read the prompt of %s: %w", kind, err)
+	}
+	data, err := os.ReadFile(filepath.Join(folder, kindPromptName))
+	if err != nil {
+		return "", true, fmt.Errorf("read the prompt of %s: %w", kind, err)
+	}
+	return string(data), true, nil
 }
 
 // kindFile finds the kind file name on this Mac and compares it to current, the text ng ships, and to the hashes of the texts it shipped before.

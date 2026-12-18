@@ -158,7 +158,7 @@ func TestLaunch_SessionStartHookWritesReady(t *testing.T) {
 		t.Fatalf("SessionStart = %+v, want one hook", settings.Hooks.SessionStart)
 	}
 	hook := settings.Hooks.SessionStart[0].Hooks[0]
-	want := "mkdir -p /home/agent/.ng && echo ready > /home/agent/.ng/status.new && mv /home/agent/.ng/status.new /home/agent/.ng/status"
+	want := "mkdir -p /var/lib/ng && echo ready > /var/lib/ng/status.new && mv /var/lib/ng/status.new /var/lib/ng/status"
 	if hook.Type != "command" || hook.Command != want {
 		t.Errorf("hook = %+v, want the command %q", hook, want)
 	}

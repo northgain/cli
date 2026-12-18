@@ -69,7 +69,11 @@ Updated 2026-12-17. First code is on `main`: the linter and CI, Cobra, and the b
    #78 ng-base, the agent image and its sandbox, is pull request #92, QA passed 2026-12-18. Merge it if it is still open.
    Product review 2026-12-18 (on #78): agents run on one network named `ng`, boot waits for the harness and the container stops when it quits, Apple silicon only in v1, and older unused `ng-base` images are removed. #79 inherits a note on #79.
    Decided 2026-12-18: QA steps follow the layout in `AGENTS.md`.
-   Next: #79, the first slice that starts a container.
+   #79 `ng start <kind> <name>` is pull request on branch `79-start-agent`, QA passed 2026-12-18. Merge it if it is still open.
+   Product review 2026-12-18 (on #79): the per-agent lock is an OS lock that a crash cannot orphan, `ready_seconds` defaults to 120 and stays out of `config.toml`, and resuming a stopped agent moved here from #81.
+   Decided 2026-12-18: a setting with a sensible default stays out of the `config.toml` ng writes (`CODING_STANDARDS.md`).
+   Until #80 lands, `ng start` names a `docker exec` command to attach; #80 replaces it with `ng attach`.
+   Until #81 lands, a failed new start's fix is `docker container rm --force ng-<name>`; #81 replaces it with `ng rm`.
    #90 (`v1`) is the follow-up: `ng start` says when an agent's login does not work. It waits on #79.
    #74 runner environment and streaming is pull request #85, QA passed 2026-12-17. Merge it if it is still open. It also fixes git obeying an inherited `GIT_DIR`.
    #74, #75, #76 and #77 can be dispatched at once.

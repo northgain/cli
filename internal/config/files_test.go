@@ -193,7 +193,7 @@ func TestShipped_SetsEveryNewKeyToItsDefault(t *testing.T) {
 	if got.DefaultHarness != "" {
 		t.Errorf("default harness = %q, want none, since no harness is added yet", got.DefaultHarness)
 	}
-	if want := (agentSettings{Memory: "4g", PIDs: 1024}); got.Agents != want {
+	if want := (agentSettings{Memory: "4g", PIDs: 1024, ReadySeconds: 120}); got.Agents != want {
 		t.Errorf("agents = %+v, want %+v", got.Agents, want)
 	}
 	if len(got.Harness) == 0 {
@@ -204,11 +204,16 @@ func TestShipped_SetsEveryNewKeyToItsDefault(t *testing.T) {
 // shippedHarnesses is the ID of each harness the file ng ships holds a table for.
 func shippedHarnesses(t *testing.T) []string {
 	t.Helper()
+	return slices.Sorted(maps.Keys(mustShipped(t).Harness))
+}
+
+func mustShipped(t *testing.T) settings {
+	t.Helper()
 	typed, err := shipped()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return slices.Sorted(maps.Keys(typed.Harness))
+	return typed
 }
 
 func TestFiles_WithNoHomeDirectoryFailInsteadOfWritingSomewhereElse(t *testing.T) {

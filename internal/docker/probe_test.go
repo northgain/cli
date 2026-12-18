@@ -18,6 +18,7 @@ type fakeRunner struct {
 	lines  []string
 	reply  func(args []string) (command.Result, error)
 	calls  [][]string
+	opts   []command.Options
 }
 
 func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) (command.Result, error) {
@@ -26,6 +27,7 @@ func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) (comm
 
 func (f *fakeRunner) RunWithOptions(_ context.Context, opts command.Options, name string, args ...string) (command.Result, error) {
 	f.calls = append(f.calls, append([]string{name}, args...))
+	f.opts = append(f.opts, opts)
 	if opts.Input != "" {
 		f.input = opts.Input
 	}

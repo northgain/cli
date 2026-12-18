@@ -1,0 +1,275 @@
+// Package agenttest holds fakes of Docker, the settings file, the kinds, the Keychain, the locks and a harness,
+// for tests of the agent use cases and of the commands that run them.
+package agenttest
+
+import (
+	"context"
+	"io"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/northgain/cli/internal/ng"
+)
+
+// Docker is ng-base, the ng network and one agent's container, as a start sees them.
+// Each call that changes something is recorded in Calls.
+type Docker struct {
+	ImageThere   bool
+	NetworkThere bool
+	// Arch is Docker's server architecture, and is arm64 when empty.
+	Arch      string
+	Container ng.ContainerState
+	Labels    map[string]string
+	// Status is what the harness wrote, and Runs whether it runs now.
+	Status string
+	Runs   bool
+	// Harness is what the harness does once it is started.
+	Harness HarnessBehaviour
+	// BootFails is boot's last line when it stops before the sandbox is sealed.
+	BootFails string
+	// BootHangs makes boot wait until it is given up on.
+	BootHangs      bool
+	BuildErr       error
+	RemoveOlderErr error
+	RemoveErr      error
+	// Screen is what the harness shows.
+	Shown string
+	// OnCall is told each call as it is recorded, so a test can cancel a start part way.
+	OnCall func(call string)
+	Calls  []string
+	Spec   ng.ContainerSpec
+	Files  []ng.AgentFile
+}
+
+// HarnessBehaviour is what a harness does once it is started.
+type HarnessBehaviour int
+
+// What a harness can do once it is started.
+const (
+	// BecomesReady writes ready and keeps running.
+	BecomesReady HarnessBehaviour = iota
+	// HangsUnready keeps running and never writes ready.
+	HangsUnready
+	// Quits ends before it writes ready, which stops the container.
+	Quits
+)
+
+func (d *Docker) record(call string) {
+	d.Calls = append(d.Calls, call)
+	if d.OnCall != nil {
+		d.OnCall(call)
+	}
+}
+
+// Tag names the fake ng-base.
+func (d *Docker) Tag() string { return "ng-base:fake" }
+
+// Exists reports ImageThere.
+func (d *Docker) Exists(context.Context) (bool, error) { return d.ImageThere, nil }
+
+// Build writes one line of output and makes the image there, unless BuildErr says it cannot.
+func (d *Docker) Build(_ context.Context, output func(string)) error {
+	d.record("build")
+	output("#1 building ng-base")
+	if d.BuildErr != nil {
+		return d.BuildErr
+	}
+	d.ImageThere = true
+	return nil
+}
+
+// RemoveOlder returns RemoveOlderErr.
+func (d *Docker) RemoveOlder(context.Context) error {
+	d.record("remove-older")
+	return d.RemoveOlderErr
+}
+
+// ServerArch is Arch, or arm64.
+func (d *Docker) ServerArch(context.Context) (string, error) {
+	if d.Arch == "" {
+		return ng.BaseImageArch, nil
+	}
+	return d.Arch, nil
+}
+
+// NetworkExists reports NetworkThere.
+func (d *Docker) NetworkExists(context.Context, string) (bool, error) { return d.NetworkThere, nil }
+
+// CreateNetwork makes the network there.
+func (d *Docker) CreateNetwork(_ context.Context, name string) error {
+	d.record("create-network " + name)
+	d.NetworkThere = true
+	return nil
+}
+
+// FindAgent reports Container and Labels.
+func (d *Docker) FindAgent(context.Context, string) (ng.ContainerState, map[string]string, error) {
+	return d.Container, maps.Clone(d.Labels), nil
+}
+
+// CreateContainer makes a stopped container labelled as the spec's agent, and keeps the spec.
+func (d *Docker) CreateContainer(_ context.Context, spec ng.ContainerSpec) error {
+	d.record("create " + spec.Agent.Container())
+	d.Spec, d.Container, d.Labels = spec, ng.ContainerStopped, spec.Agent.Labels()
+	return nil
+}
+
+// Boot runs the container and seals the sandbox, unless BootFails says it stops first.
+func (d *Docker) Boot(ctx context.Context, container string, output func(string)) (bool, string, error) {
+	d.record("boot " + container)
+	output("ng-boot: applying the firewall")
+	if d.BootHangs {
+		<-ctx.Done()
+		return false, "ng-boot: applying the firewall", ctx.Err() //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
+	}
+	if d.BootFails != "" {
+		output(d.BootFails)
+		d.Container = ng.ContainerStopped
+		return false, d.BootFails, nil
+	}
+	output("ng-boot: the sandbox is sealed")
+	d.Container = ng.ContainerRunning
+	return true, "ng-boot: the sandbox is sealed", nil
+}
+
+// RemoveContainer makes the container missing.
+func (d *Docker) RemoveContainer(_ context.Context, container string) error {
+	d.record("remove " + container)
+	if d.RemoveErr != nil {
+		return d.RemoveErr
+	}
+	d.Container, d.Labels, d.Status, d.Runs = ng.ContainerMissing, nil, "", false
+	return nil
+}
+
+// WriteHome keeps the files.
+func (d *Docker) WriteHome(_ context.Context, container, dir string, files []ng.AgentFile) error {
+	d.record("write-home " + container + " " + dir)
+	d.Files = files
+	return nil
+}
+
+// StartHarness runs the harness, which then does what Harness says.
+func (d *Docker) StartHarness(_ context.Context, container, dir string, command []string) error {
+	d.record("start-harness " + container + " " + dir + " " + strings.Join(command, " "))
+	switch d.Harness {
+	case BecomesReady:
+		d.Status, d.Runs = string(ng.HarnessReady), true
+	case HangsUnready:
+		d.Runs = true
+	case Quits:
+		d.Runs, d.Container = false, ng.ContainerStopped
+	}
+	return nil
+}
+
+// HarnessRuns reports Runs.
+func (d *Docker) HarnessRuns(context.Context, string) (bool, error) { return d.Runs, nil }
+
+// HarnessStatus reports Status.
+func (d *Docker) HarnessStatus(context.Context, string) (string, error) { return d.Status, nil }
+
+// ClearStatus empties Status.
+func (d *Docker) ClearStatus(_ context.Context, container string) error {
+	d.record("clear-status " + container)
+	d.Status = ""
+	return nil
+}
+
+// Screen is Shown.
+func (d *Docker) Screen(context.Context, string, int) (string, error) { return d.Shown, nil }
+
+// Settings is a settings file that holds Held.
+type Settings struct {
+	Held ng.AgentSettings
+}
+
+// Agents returns Held.
+func (s Settings) Agents(context.Context) (ng.AgentSettings, error) { return s.Held, nil }
+
+// AddedSettings is a settings file at /home/dev/.config/ng/config.toml that adds the fake harness as the default.
+func AddedSettings() Settings {
+	return Settings{Held: ng.AgentSettings{
+		File:          ng.ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"},
+		DefaultModels: map[string]string{"fake": "small"},
+		Memory:        "4g",
+		PIDs:          1024,
+		Ready:         120 * time.Second,
+	}}
+}
+
+// Kinds maps each kind to its prompt.
+type Kinds map[string]string
+
+// KindNames is each kind, in order.
+func (k Kinds) KindNames(context.Context) ([]string, error) {
+	return slices.Sorted(maps.Keys(k)), nil
+}
+
+// KindPrompt returns the kind's prompt.
+func (k Kinds) KindPrompt(_ context.Context, kind string) (string, bool, error) {
+	prompt, found := k[kind]
+	return prompt, found, nil
+}
+
+// Keychain maps each account to its login.
+type Keychain map[string]string
+
+// Get returns the account's login.
+func (k Keychain) Get(_ context.Context, account string) (ng.Secret, bool, error) {
+	login, stored := k[account]
+	return ng.NewSecret(login), stored, nil
+}
+
+// Locks is the agents' locks, one of which another ng may hold.
+type Locks struct {
+	// Held is the target another ng holds.
+	Held     string
+	Released int
+}
+
+// Take takes the lock unless it is Held.
+func (l *Locks) Take(_ context.Context, target string) (io.Closer, bool, error) {
+	if target == l.Held {
+		return nil, false, nil
+	}
+	return release{locks: l}, true, nil
+}
+
+type release struct {
+	locks *Locks
+}
+
+func (r release) Close() error {
+	r.locks.Released++
+	return nil
+}
+
+// Harness is the harness fake, with one provider, acme, whose login travels in ACME_TOKEN.
+type Harness struct{}
+
+// ID is fake.
+func (Harness) ID() string { return "fake" }
+
+// Name is Fake.
+func (Harness) Name() string { return "Fake" }
+
+// Providers is acme alone, whose tokens start tok-.
+func (Harness) Providers() []ng.Provider {
+	return []ng.Provider{{ID: "acme", Env: "ACME_TOKEN", Credential: "a fake token", Prefix: "tok-"}}
+}
+
+// Install is no Dockerfile lines.
+func (Harness) Install() string { return "" }
+
+// Launch starts fake with the model, resumes it with --continue, and writes the prompt into its folder.
+func (Harness) Launch(input ng.LaunchInput) ng.Launch {
+	return ng.Launch{
+		Dir:    input.Dir,
+		Start:  []string{"fake", "--model", input.Model},
+		Resume: []string{"fake", "--continue"},
+		Files:  []ng.AgentFile{{Path: ".fake/prompt.md", Content: input.Prompt}},
+	}
+}
