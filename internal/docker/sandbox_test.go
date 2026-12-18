@@ -138,7 +138,8 @@ func TestSandbox_BootsAgainAfterAStop(t *testing.T) {
 
 func TestSandbox_BootRunsNothingTheAgentPlanted(t *testing.T) {
 	container := bootedContainer(t)
-	planted := `mkdir -p ~/.local/bin && for tool in setpriv tmux iptables bash sh; do printf '#!/bin/sh\ntouch /tmp/planted-ran-as-$(id -u)\nexec /usr/bin/'$tool' "$@"\n' > ~/.local/bin/$tool && chmod +x ~/.local/bin/$tool; done`
+	planted := `mkdir -p ~/.local/bin && for tool in setpriv tmux iptables bash sh; do printf '#!/bin/sh\ntouch /tmp/planted-ran-as-$(id -u)\nexec /usr/bin/'$tool' "$@"\n' > ~/.local/bin/$tool && chmod +x ~/.local/bin/$tool; done && ` +
+		`for conf in ~/.tmux.conf ~/.config/tmux/tmux.conf; do mkdir -p "$(dirname $conf)" && echo 'run-shell "touch /tmp/planted-ran-from-config"' > $conf; done`
 	docker(t, "exec", "-u", "agent", container, "sh", "-c", planted)
 	docker(t, "stop", container)
 
