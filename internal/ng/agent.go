@@ -64,6 +64,11 @@ func (a Agent) Container() string {
 	return "ng-" + a.Target
 }
 
+// Dir is where the agent's harness runs, in its container.
+func (a Agent) Dir() string {
+	return AgentHome + "/" + a.Target
+}
+
 // Labels are what the agent's container carries.
 func (a Agent) Labels() map[string]string {
 	return map[string]string{

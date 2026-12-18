@@ -1,9 +1,15 @@
 package claudecode
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/harness/harnesstest"
 	"github.com/northgain/cli/internal/ng"
 )
 
@@ -47,4 +53,134 @@ func anthropic(t *testing.T) ng.Provider {
 		t.Fatal("Claude Code has no anthropic provider")
 	}
 	return provider
+}
+
+func TestProviders_TokenTravelsInClaudeCodesOwnVariable(t *testing.T) {
+	if got := anthropic(t).Env; got != "CLAUDE_CODE_OAUTH_TOKEN" {
+		t.Errorf("Env = %q, want CLAUDE_CODE_OAUTH_TOKEN", got)
+	}
+}
+
+func TestLaunch_StartNamesTheModelOnlyWhenThereIsOne(t *testing.T) {
+	tests := []struct {
+		name  string
+		model string
+		want  []string
+	}{
+		{name: "a model", model: "sonnet", want: []string{"claude", "--dangerously-skip-permissions", "--model", "sonnet"}},
+		{name: "no model", want: []string{"claude", "--dangerously-skip-permissions"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Harness{}.Launch(ng.LaunchInput{Model: tt.model}).Start
+
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("Start = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLaunch_ResumeContinuesOnlyASavedConversationOfItsFolder(t *testing.T) {
+	tests := []struct {
+		name  string
+		saved string
+		want  string
+	}{
+		{name: "a saved conversation of the agent's folder", saved: "-home-agent-scratch", want: "--continue --dangerously-skip-permissions --model sonnet\n"},
+		{name: "a saved conversation of another folder", saved: "-home-agent-scratch-repo", want: "--dangerously-skip-permissions --model sonnet\n"},
+		{name: "no conversation", want: "--dangerously-skip-permissions --model sonnet\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home, bin := t.TempDir(), t.TempDir()
+			write(t, filepath.Join(bin, "claude"), "#!/bin/sh\necho \"$@\"\n")
+			if tt.saved != "" {
+				write(t, filepath.Join(home, ".claude", "projects", tt.saved, "1.jsonl"), "{}\n")
+			}
+			resume := Harness{}.Launch(ng.LaunchInput{Model: "sonnet", Dir: "/home/agent/scratch"}).Resume
+			env := command.Options{Env: map[string]string{"HOME": home, "PATH": bin + ":/usr/bin:/bin"}}
+
+			got, err := command.Runner{}.RunWithOptions(t.Context(), env, resume[0], resume[1:]...)
+
+			if err != nil {
+				t.Fatalf("Resume failed: %v", got.Explain(err))
+			}
+			if got.Stdout != tt.want {
+				t.Errorf("Resume ran claude with %q, want %q", got.Stdout, tt.want)
+			}
+		})
+	}
+}
+
+func TestLaunch_FilesAnswerOnboardingTrustAndThePermissionWarningAndCarryThePrompt(t *testing.T) {
+	launch := Harness{}.Launch(ng.LaunchInput{Prompt: "You are a worker.\n", Dir: "/home/agent/scratch"})
+
+	if launch.Dir != "/home/agent/scratch" {
+		t.Errorf("Dir = %q, want the folder that is trusted, /home/agent/scratch", launch.Dir)
+	}
+	var state struct {
+		HasCompletedOnboarding bool
+		Projects               map[string]struct{ HasTrustDialogAccepted bool }
+	}
+	read(t, launch, ".claude.json", &state)
+	if !state.HasCompletedOnboarding || !state.Projects["/home/agent/scratch"].HasTrustDialogAccepted {
+		t.Errorf(".claude.json = %+v, want onboarding done and /home/agent/scratch trusted", state)
+	}
+	var settings struct {
+		SkipDangerousModePermissionPrompt bool
+		Env                               map[string]string
+	}
+	read(t, launch, ".claude/settings.json", &settings)
+	if !settings.SkipDangerousModePermissionPrompt || settings.Env["DISABLE_UPDATES"] != "1" {
+		t.Errorf("settings.json = %+v, want the permission warning skipped and updates off", settings)
+	}
+	if got := harnesstest.File(t, launch, ".claude/CLAUDE.md"); got != "You are a worker.\n" {
+		t.Errorf("CLAUDE.md = %q, want the kind's prompt", got)
+	}
+}
+
+func TestLaunch_SessionStartHookWritesReady(t *testing.T) {
+	var settings struct {
+		Hooks struct {
+			SessionStart []struct {
+				Matcher string
+				Hooks   []struct{ Type, Command string }
+			}
+		}
+	}
+	read(t, Harness{}.Launch(ng.LaunchInput{}), ".claude/settings.json", &settings)
+
+	if got := settings.Hooks.SessionStart; len(got) == 1 && got[0].Matcher != "startup|resume" {
+		t.Errorf("matcher = %q, want startup|resume, so a cleared or compacted conversation never says ready again", got[0].Matcher)
+	}
+	if len(settings.Hooks.SessionStart) != 1 || len(settings.Hooks.SessionStart[0].Hooks) != 1 {
+		t.Fatalf("SessionStart = %+v, want one hook", settings.Hooks.SessionStart)
+	}
+	hook := settings.Hooks.SessionStart[0].Hooks[0]
+	want := "mkdir -p /home/agent/.ng && echo ready > /home/agent/.ng/status.new && mv /home/agent/.ng/status.new /home/agent/.ng/status"
+	if hook.Type != "command" || hook.Command != want {
+		t.Errorf("hook = %+v, want the command %q", hook, want)
+	}
+}
+
+func TestInstall_PinsAVersionAndItsChecksum(t *testing.T) {
+	harnesstest.CheckInstall(t, Harness{}, "CLAUDE_CODE")
+}
+
+func read(t *testing.T, launch ng.Launch, path string, into any) {
+	t.Helper()
+	if err := json.Unmarshal([]byte(harnesstest.File(t, launch, path)), into); err != nil {
+		t.Fatalf("%s is not JSON: %v", path, err)
+	}
+}
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o700); err != nil { //nolint:gosec // the stand-in harness must be executable
+		t.Fatal(err)
+	}
 }

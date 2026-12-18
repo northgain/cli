@@ -217,6 +217,18 @@ func (h Harness) Providers() []ng.Provider {
 	return providers
 }
 
+// Install is no Dockerfile lines: the fake is never built into an image.
+func (Harness) Install() string { return "" }
+
+// Launch is the command "fake", with the model after it.
+func (Harness) Launch(input ng.LaunchInput) ng.Launch {
+	command := []string{"fake"}
+	if input.Model != "" {
+		command = append(command, input.Model)
+	}
+	return ng.Launch{Dir: input.Dir, Start: command, Resume: command}
+}
+
 // Prober answers every probe with Found and Err.
 type Prober struct {
 	Found ng.Probe

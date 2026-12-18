@@ -47,3 +47,21 @@ func TestProviderCheck(t *testing.T) {
 		})
 	}
 }
+
+func TestJSONFile_HoldsTheContentAsJSON(t *testing.T) {
+	got := JSONFile(".tool/config.json", map[string]bool{"quiet": true})
+
+	want := AgentFile{Path: ".tool/config.json", Content: "{\n  \"quiet\": true\n}\n"}
+	if got != want {
+		t.Errorf("JSONFile() = %+v, want %+v", got, want)
+	}
+}
+
+func TestReadyFile_NamesTheStatusFileAndTheWordReady(t *testing.T) {
+	got := ReadyFile(".tool/hook", "mkdir {{.StatusDir}}; echo {{.Ready}} > {{.StatusFile}}")
+
+	want := AgentFile{Path: ".tool/hook", Content: "mkdir /home/agent/.ng; echo ready > /home/agent/.ng/status"}
+	if got != want {
+		t.Errorf("ReadyFile() = %+v, want %+v", got, want)
+	}
+}

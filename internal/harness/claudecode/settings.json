@@ -1,0 +1,19 @@
+{
+  "env": {
+    "DISABLE_UPDATES": "1"
+  },
+  "skipDangerousModePermissionPrompt": true,
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "mkdir -p {{.StatusDir}} && echo {{.Ready}} > {{.StatusFile}}.new && mv {{.StatusFile}}.new {{.StatusFile}}"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -29,6 +29,7 @@ func layers() []layer {
 	useCases := []string{"internal/agent", "internal/setup", "internal/epic", "internal/brain"}
 	edge := append([]string{"internal/ng"}, useCases...)
 	adapter := []string{"internal/ng", "internal/command"}
+	harness := append([]string{"internal/harness/harnesstest"}, adapter...)
 	return []layer{
 		{dir: "cmd/ng", internal: []string{"internal"}},
 		{dir: "internal/cli", internal: edge},
@@ -42,8 +43,9 @@ func layers() []layer {
 		{dir: "internal/brainindex", internal: adapter},
 		{dir: "internal/docker", internal: adapter},
 		{dir: "internal/tracker/github", internal: adapter},
-		{dir: "internal/harness/claudecode", internal: adapter},
-		{dir: "internal/harness/opencode", internal: adapter},
+		{dir: "internal/harness/harnesstest", internal: []string{"internal/ng"}},
+		{dir: "internal/harness/claudecode", internal: harness},
+		{dir: "internal/harness/opencode", internal: harness},
 		{dir: "internal/keychain", internal: adapter},
 		{dir: "internal/config", internal: adapter},
 		{dir: "internal/store", internal: adapter},
