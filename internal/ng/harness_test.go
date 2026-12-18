@@ -47,3 +47,12 @@ func TestProviderCheck(t *testing.T) {
 		})
 	}
 }
+
+func TestJSONFile_HoldsTheContentAsJSON(t *testing.T) {
+	got := JSONFile(".tool/config.json", map[string]bool{"quiet": true})
+
+	want := AgentFile{Path: ".tool/config.json", Content: "{\n  \"quiet\": true\n}\n"}
+	if got != want {
+		t.Errorf("JSONFile() = %+v, want %+v", got, want)
+	}
+}

@@ -642,3 +642,9 @@ func assertRefused(t *testing.T, plan StartPlan, want Diagnostic) {
 		t.Errorf("PlanStart() refused with %+v, want %+v", plan.Refused, want)
 	}
 }
+
+func TestAgentDir_IsAFolderOfItsOwnUnderTheHome(t *testing.T) {
+	if got := (Agent{Target: "scratch"}).Dir(); got != "/home/agent/scratch" {
+		t.Errorf("Dir() = %q, want /home/agent/scratch", got)
+	}
+}

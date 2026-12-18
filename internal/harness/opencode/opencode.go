@@ -4,6 +4,7 @@ package opencode
 import (
 	_ "embed"
 	"regexp"
+	"slices"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -15,6 +16,10 @@ var (
 	openaiDirections string
 	//go:embed directions/xai.txt
 	xaiDirections string
+	//go:embed install.dockerfile
+	install string
+	//go:embed ready.js
+	ready string
 )
 
 var anthropicRest = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9_-]+$`)
@@ -30,14 +35,38 @@ func (Harness) Name() string { return "OpenCode" }
 
 // Providers is each provider OpenCode logs in to, each with an API key the user creates in its console.
 func (Harness) Providers() []ng.Provider {
-	anthropic := apiKey("anthropic", anthropicDirections, "sk-ant-api")
+	anthropic := apiKey("anthropic", "ANTHROPIC_API_KEY", anthropicDirections, "sk-ant-api")
 	anthropic.Rest = anthropicRest
-	openai := apiKey("openai", openaiDirections, "sk-")
+	openai := apiKey("openai", "OPENAI_API_KEY", openaiDirections, "sk-")
 	// Every Anthropic key and token starts with sk- too.
 	openai.Mistakes = []ng.Mistake{{Prefix: "sk-ant-", Why: "that is an Anthropic key or token, not an API key for openai"}}
-	return []ng.Provider{anthropic, openai, apiKey("xai", xaiDirections, "xai-")}
+	return []ng.Provider{anthropic, openai, apiKey("xai", "XAI_API_KEY", xaiDirections, "xai-")}
 }
 
-func apiKey(id, directions, prefix string) ng.Provider {
-	return ng.Provider{ID: id, Directions: directions, Credential: "an API key for " + id, Prefix: prefix}
+func apiKey(id, env, directions, prefix string) ng.Provider {
+	return ng.Provider{ID: id, Env: env, Directions: directions, Credential: "an API key for " + id, Prefix: prefix}
+}
+
+// Install puts the pinned OpenCode in the agent image.
+func (Harness) Install() string { return install }
+
+// Launch runs OpenCode approving every permission: the agent's container is the only confinement.
+// OpenCode takes its model from its config, and continuing with no session starts a new one.
+func (Harness) Launch(agent ng.LaunchInput) ng.Launch {
+	// Standalone keeps the server in this process, which is the one that holds the providers' keys.
+	start := []string{"opencode", "--standalone", "--auto"}
+	return ng.Launch{
+		Start:  start,
+		Resume: append(slices.Clone(start), "--continue"),
+		Files: []ng.AgentFile{
+			ng.JSONFile(".config/opencode/opencode.json", config{Update: "disable", Model: agent.Model}),
+			{Path: ".config/opencode/plugins/ng-ready.js", Content: ready},
+			{Path: ".config/opencode/AGENTS.md", Content: agent.Prompt},
+		},
+	}
+}
+
+type config struct {
+	Update string `json:"update"`
+	Model  string `json:"model,omitempty"`
 }

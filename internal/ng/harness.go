@@ -1,6 +1,7 @@
 package ng
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -32,12 +33,52 @@ type Harness interface {
 	Name() string
 	// Providers is each model provider the harness can log in to.
 	Providers() []Provider
+	// Install is the Dockerfile lines that put one pinned version of the harness in the agent image.
+	Install() string
+	// Launch is how the harness runs in a new agent's container.
+	Launch(agent LaunchInput) Launch
+}
+
+// AgentHome is the home of the user every agent runs as, in its container.
+const AgentHome = "/home/agent"
+
+// StatusFile is where a harness writes how far it got, from its own hook or plugin. It writes HarnessReady once it is up.
+const StatusFile = AgentHome + "/.ng/status"
+
+// LaunchInput is what a harness is told about the agent it runs.
+type LaunchInput struct {
+	// Model is passed to the harness as it is. Empty means the harness's own default.
+	Model string
+	// Prompt is the text of the agent's kind.
+	Prompt string
+	// Dir is where the harness runs, a folder under AgentHome and never AgentHome itself.
+	Dir string
+}
+
+// Launch is how a harness runs in an agent's container.
+// It holds no credential: each one reaches the harness in the variable its provider's Env names.
+type Launch struct {
+	// Start runs the harness for the first time.
+	Start []string
+	// Resume runs the harness on the conversation it had, and runs it fresh when it had none.
+	Resume []string
+	// Files are written once, when the agent is created.
+	Files []AgentFile
+}
+
+// AgentFile is a file in an agent's home.
+type AgentFile struct {
+	// Path is under AgentHome, written with slashes.
+	Path    string
+	Content string
 }
 
 // Provider is a model provider a harness logs in to, and the credential the user makes for it. ng never runs the harness to log in.
 type Provider struct {
 	// ID names the provider in the Keychain, and never changes.
 	ID string
+	// Env names the environment variable that carries the credential into an agent.
+	Env string
 	// Directions says how the user makes the credential, as lines to show them.
 	Directions string
 	// Credential is what the credential is, as the user is told it: "an API key for openai".
@@ -73,6 +114,16 @@ func (p Provider) Check(credential Secret) error {
 		return fmt.Errorf("it is not %s, which starts with %s and holds only letters, digits, - and _", p.Credential, p.Prefix)
 	}
 	return nil
+}
+
+// JSONFile is the file at path that holds content as JSON, which a harness reads as its own config.
+// It panics on content JSON cannot hold, which only a harness's own code can pass.
+func JSONFile(path string, content any) AgentFile {
+	text, err := json.MarshalIndent(content, "", "  ")
+	if err != nil {
+		panic(fmt.Sprintf("ng: %s cannot be written as JSON: %v", path, err))
+	}
+	return AgentFile{Path: path, Content: string(text) + "\n"}
 }
 
 // HarnessIDs is the ID of each harness, in order.

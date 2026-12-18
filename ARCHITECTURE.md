@@ -144,6 +144,9 @@ A new block that more than one caller will use is added to this table in the sam
 | Check a pasted token's shape | `ng.Provider.Check` | `internal/ng` |
 | Decide what a harness menu offers | `ng.HarnessActions`, `ng.LogoutProviders` | `internal/ng` |
 | Decide what setup does to a kind file | `ng.KindFile.Action` | `internal/ng` |
+| Say how a harness is installed and run in an agent: its commands, its files, and each login's variable | `ng.Harness.Install`, `ng.Harness.Launch`, `ng.Provider.Env` | `internal/ng` |
+| Write a harness's JSON config into an agent's home | `ng.JSONFile` | `internal/ng` |
+| Name an agent's home, its working folder and its status file | `ng.AgentHome`, `ng.Agent.Dir`, `ng.StatusFile` | `internal/ng` |
 | List the IDs of harnesses | `ng.HarnessIDs` | `internal/ng` |
 | Say whether a harness is logged in, or why ng could not tell | `ng.LoggedIn`, `ng.Unchecked` | `internal/ng` |
 | Check an agent's target or kind before it becomes a name or a path | `ng.IsAgentTarget`, `ng.IsAgentKind` | `internal/ng` |

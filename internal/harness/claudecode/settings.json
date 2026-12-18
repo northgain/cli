@@ -1,0 +1,18 @@
+{
+  "env": {
+    "DISABLE_UPDATES": "1"
+  },
+  "skipDangerousModePermissionPrompt": true,
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "mkdir -p /home/agent/.ng && echo ready > /home/agent/.ng/status.new && mv /home/agent/.ng/status.new /home/agent/.ng/status"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -8,8 +8,16 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-//go:embed directions/anthropic.txt
-var directions string
+var (
+	//go:embed directions/anthropic.txt
+	directions string
+	//go:embed install.dockerfile
+	install string
+	//go:embed settings.json
+	settings string
+	//go:embed resume.sh
+	resume string
+)
 
 var tokenRest = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9_-]+$`)
 
@@ -26,9 +34,43 @@ func (Harness) Name() string { return "Claude Code" }
 func (Harness) Providers() []ng.Provider {
 	return []ng.Provider{{
 		ID:         "anthropic",
+		Env:        "CLAUDE_CODE_OAUTH_TOKEN",
 		Directions: directions,
 		Credential: "a token claude setup-token gives",
 		Prefix:     "sk-ant-oat",
 		Rest:       tokenRest,
 	}}
+}
+
+// Install puts the pinned Claude Code in the agent image.
+func (Harness) Install() string { return install }
+
+// Launch runs Claude Code with its permission prompts off: the agent's container is the only confinement.
+func (Harness) Launch(agent ng.LaunchInput) ng.Launch {
+	flags := []string{"--dangerously-skip-permissions"}
+	if agent.Model != "" {
+		flags = append(flags, "--model", agent.Model)
+	}
+	return ng.Launch{
+		Start:  append([]string{"claude"}, flags...),
+		Resume: append([]string{"sh", "-c", resume, "sh"}, flags...),
+		Files: []ng.AgentFile{
+			ng.JSONFile(".claude.json", firstRun{
+				HasCompletedOnboarding: true,
+				Projects:               map[string]project{agent.Dir: {HasTrustDialogAccepted: true}},
+			}),
+			{Path: ".claude/settings.json", Content: settings},
+			{Path: ".claude/CLAUDE.md", Content: agent.Prompt},
+		},
+	}
+}
+
+// firstRun answers the screens Claude Code shows in a new home, which would wait for a key and hold back its hooks.
+type firstRun struct {
+	HasCompletedOnboarding bool               `json:"hasCompletedOnboarding"`
+	Projects               map[string]project `json:"projects"`
+}
+
+type project struct {
+	HasTrustDialogAccepted bool `json:"hasTrustDialogAccepted"`
 }
