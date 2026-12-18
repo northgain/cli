@@ -77,13 +77,13 @@ func tagOf(files map[string]string) string {
 	return baseRepository + ":" + hex.EncodeToString(sum[:])[:16]
 }
 
-// dockerTime is how docker image ls writes when an image was built.
-const dockerTime = "2006-01-02 15:04:05 -0700 MST"
-
 type imageEntry struct {
 	Repository string
 	Tag        string
-	CreatedAt  string
+}
+
+type imageDetail struct {
+	Created time.Time
 }
 
 func (e imageEntry) reference() string {
@@ -136,26 +136,22 @@ func (b BaseImage) RemoveOlder(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("list %s images: %w", baseRepository, err)
 	}
-	current := slices.IndexFunc(images, func(image imageEntry) bool { return image.reference() == b.Tag })
-	if current < 0 {
-		return nil
-	}
-	built, err := time.Parse(dockerTime, images[current].CreatedAt)
-	if err != nil {
-		return fmt.Errorf("read when %s was built: %w", b.Tag, err)
+	built, there, err := b.built(ctx, b.Tag)
+	if err != nil || !there {
+		return err
 	}
 	var failed []error
 	for _, image := range images {
 		// Only a pull by digest makes an untagged ng-base, which is not ng's to remove.
-		if image.Tag == "<none>" {
+		if image.Tag == "<none>" || image.reference() == b.Tag {
 			continue
 		}
-		created, err := time.Parse(dockerTime, image.CreatedAt)
+		created, there, err := b.built(ctx, image.reference())
 		if err != nil {
-			failed = append(failed, fmt.Errorf("read when %s was built: %w", image.reference(), err))
+			failed = append(failed, err)
 			continue
 		}
-		if !created.Before(built) {
+		if !there || !created.Before(built) {
 			continue
 		}
 		if err := b.removeUnused(ctx, image.reference()); err != nil {
@@ -163,6 +159,21 @@ func (b BaseImage) RemoveOlder(ctx context.Context) error {
 		}
 	}
 	return errors.Join(failed...)
+}
+
+// built says when the image named reference was built, and is false when Docker no longer holds it.
+func (b BaseImage) built(ctx context.Context, reference string) (time.Time, bool, error) {
+	details, err := list[imageDetail](ctx, b.runner, "image", "inspect", reference)
+	if err == nil && len(details) == 1 {
+		return details[0].Created, true, nil
+	}
+	if err == nil {
+		err = fmt.Errorf("docker described it %d times", len(details))
+	}
+	if there, checkErr := exists(ctx, b.runner, reference); checkErr == nil && !there {
+		return time.Time{}, false, nil
+	}
+	return time.Time{}, false, fmt.Errorf("read when %s was built: %w", reference, err)
 }
 
 // removeUnused keeps an image a container was made from, which Docker needs for as long as the container is there.

@@ -50,4 +50,5 @@ done
 
 export HOME=/home/agent USER=agent PATH=/home/agent/.local/bin:/usr/local/bin:/usr/bin:/bin
 cd "$HOME"
-exec setpriv --reuid=agent --regid=agent --init-groups --inh-caps=-all --bounding-set=-all --no-new-privs -- /usr/local/lib/ng/session
+# Named in full: the PATH is now the agent's, and this still runs as root with the boot's capabilities.
+exec /usr/bin/setpriv --reuid=agent --regid=agent --init-groups --inh-caps=-all --bounding-set=-all --no-new-privs -- /usr/local/lib/ng/session

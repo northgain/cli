@@ -150,7 +150,7 @@ func TestBaseImage_BuildFailsWhenDockerDoes(t *testing.T) {
 	}
 }
 
-// fakeDocker answers image ls with images, each a tag and when it was built, and container ls with used's containers.
+// fakeDocker holds images, each a tag and when it was built, and a container made from each tag in used.
 // removed collects each image docker image rm is asked for, and refused names those it fails to remove.
 type fakeDocker struct {
 	images  [][2]string
@@ -173,9 +173,16 @@ func (d *fakeDocker) reply(args []string) (command.Result, error) {
 			if slices.Contains(d.removed, image[0]) {
 				continue
 			}
-			stdout.WriteString(`{"ID":"8e0863aa6467","Repository":"ng-base","Tag":"` + image[0] + `","CreatedAt":"` + image[1] + `"}` + "\n")
+			stdout.WriteString(`{"ID":"8e0863aa6467","Repository":"ng-base","Tag":"` + image[0] + `"}` + "\n")
 		}
 		return command.Result{Stdout: stdout.String()}, nil
+	case args[0] == "image" && args[1] == "inspect":
+		for _, image := range d.images {
+			if "ng-base:"+image[0] == args[2] && !slices.Contains(d.removed, image[0]) {
+				return command.Result{Stdout: `{"Id":"sha256:d6aab5a19f98","Created":"` + image[1] + `"}` + "\n"}, nil
+			}
+		}
+		return command.Result{Stderr: "Error response from daemon: No such image: " + args[2] + "\n"}, &command.ExitError{Name: "docker", Code: 1}
 	case args[0] == "container":
 		if slices.Contains(d.used, strings.TrimPrefix(args[4], "ancestor=ng-base:")) {
 			return command.Result{Stdout: `{"ID":"4c1e9f0a2b3d"}` + "\n"}, nil
@@ -193,9 +200,9 @@ func (d *fakeDocker) reply(args []string) (command.Result, error) {
 func TestBaseImage_RemoveOlder(t *testing.T) {
 	current := tagName(NewBaseImage(nil, nil).Tag)
 	const (
-		before = "2026-12-17 09:00:00 -0800 PST"
-		built  = "2026-12-18 09:00:00 -0800 PST"
-		after  = "2026-12-19 09:00:00 -0800 PST"
+		before = "2026-12-17T17:00:00.5Z"
+		built  = "2026-12-18T17:00:00.5Z"
+		after  = "2026-12-19T17:00:00.5Z"
 	)
 	tests := []struct {
 		name   string
@@ -214,6 +221,11 @@ func TestBaseImage_RemoveOlder(t *testing.T) {
 		{
 			name:   "a newer ng-base is kept, as the newer ng may be about to use it",
 			docker: fakeDocker{images: [][2]string{{current, built}, {"00000000000000bb", after}}},
+		},
+		{
+			name:   "an ng-base built a moment before this one, in the same second, is removed",
+			docker: fakeDocker{images: [][2]string{{current, built}, {"00000000000000aa", "2026-12-18T17:00:00.1Z"}}},
+			want:   []string{"00000000000000aa"},
 		},
 		{
 			name:   "an untagged ng-base is kept",
@@ -256,7 +268,7 @@ func TestBaseImage_RemoveOlderListsOnlyNgsOwnImages(t *testing.T) {
 func TestBaseImage_RemoveOlderTriesEachAndSaysWhyOneStayed(t *testing.T) {
 	current := tagName(NewBaseImage(nil, nil).Tag)
 	docker := fakeDocker{
-		images:  [][2]string{{current, "2026-12-18 09:00:00 -0800 PST"}, {"00000000000000aa", "2026-12-16 09:00:00 -0800 PST"}, {"00000000000000bb", "2026-12-17 09:00:00 -0800 PST"}},
+		images:  [][2]string{{current, "2026-12-18T17:00:00.5Z"}, {"00000000000000aa", "2026-12-16T17:00:00.5Z"}, {"00000000000000bb", "2026-12-17T17:00:00.5Z"}},
 		refused: []string{"00000000000000aa"},
 	}
 
@@ -272,7 +284,7 @@ func TestBaseImage_RemoveOlderTriesEachAndSaysWhyOneStayed(t *testing.T) {
 
 func TestBaseImage_RemoveOlderPassesOverOneAnotherNgRemovedFirst(t *testing.T) {
 	current := tagName(NewBaseImage(nil, nil).Tag)
-	docker := fakeDocker{images: [][2]string{{current, "2026-12-18 09:00:00 -0800 PST"}, {"00000000000000aa", "2026-12-17 09:00:00 -0800 PST"}}}
+	docker := fakeDocker{images: [][2]string{{current, "2026-12-18T17:00:00.5Z"}, {"00000000000000aa", "2026-12-17T17:00:00.5Z"}}}
 	runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
 		if args[0] == "image" && args[1] == "rm" {
 			docker.removed = append(docker.removed, "00000000000000aa")
@@ -300,12 +312,12 @@ func TestBaseImage_RemoveOlderFailsWhenDockerCannotSay(t *testing.T) {
 		},
 		{
 			name:   "an image's containers cannot be listed",
-			docker: fakeDocker{images: [][2]string{{current, "2026-12-18 09:00:00 -0800 PST"}, {"00000000000000aa", "2026-12-17 09:00:00 -0800 PST"}}, failing: "container"},
+			docker: fakeDocker{images: [][2]string{{current, "2026-12-18T17:00:00.5Z"}, {"00000000000000aa", "2026-12-17T17:00:00.5Z"}}, failing: "container"},
 			want:   "list the containers of ng-base:00000000000000aa: Cannot connect to the Docker daemon",
 		},
 		{
 			name:   "when an image was built cannot be read",
-			docker: fakeDocker{images: [][2]string{{current, "2026-12-18 09:00:00 -0800 PST"}, {"00000000000000aa", "yesterday"}}},
+			docker: fakeDocker{images: [][2]string{{current, "2026-12-18T17:00:00.5Z"}, {"00000000000000aa", "yesterday"}}},
 			want:   "read when ng-base:00000000000000aa was built",
 		},
 	}

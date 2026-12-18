@@ -136,6 +136,20 @@ func TestSandbox_BootsAgainAfterAStop(t *testing.T) {
 	docker(t, "exec", "-u", "agent", container, "ng-harness", "sleep", "600")
 }
 
+func TestSandbox_BootRunsNothingTheAgentPlanted(t *testing.T) {
+	container := bootedContainer(t)
+	planted := `mkdir -p ~/.local/bin && for tool in setpriv tmux iptables bash sh; do printf '#!/bin/sh\ntouch /tmp/planted-ran-as-$(id -u)\nexec /usr/bin/'$tool' "$@"\n' > ~/.local/bin/$tool && chmod +x ~/.local/bin/$tool; done`
+	docker(t, "exec", "-u", "agent", container, "sh", "-c", planted)
+	docker(t, "stop", container)
+
+	docker(t, "start", container)
+	waitForLines(t, container, sealed, 2)
+
+	if ran := docker(t, "exec", container, "sh", "-c", "ls /tmp | grep planted-ran || true"); ran != "" {
+		t.Errorf("boot ran what the agent planted: %s", ran)
+	}
+}
+
 func TestSandbox_HarnessRefusesToStartBeforeBoot(t *testing.T) {
 	image := baseImage(t)
 	name := uniqueName(t)
