@@ -27,7 +27,7 @@ var errNotPrintable = errors.New("the secret holds a character other than printa
 var accountPattern = regexp.MustCompile(`^[a-z][a-z0-9.-]*$`)
 
 type runner interface {
-	RunWithInput(ctx context.Context, input string, name string, args ...string) (command.Result, error)
+	RunWithOptions(ctx context.Context, opts command.Options, name string, args ...string) (command.Result, error)
 }
 
 // Keychain is the login Keychain, reached through the security program.
@@ -146,7 +146,7 @@ func notFound(err error) bool {
 }
 
 func (k Keychain) run(ctx context.Context, line string) (command.Result, error) {
-	return k.runner.RunWithInput(ctx, line+"\n", program, "-i") //nolint:wrapcheck // each caller says what it was doing
+	return k.runner.RunWithOptions(ctx, command.Options{Input: line + "\n"}, program, "-i") //nolint:wrapcheck // each caller says what it was doing
 }
 
 // quote makes value one argument to security -i, which splits a line at spaces and reads backslash escapes inside quotes.

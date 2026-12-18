@@ -115,6 +115,7 @@ What each layer must prove is in `ARCHITECTURE.md`.
 - A helper calls `t.Helper()`.
 - Files go in `t.TempDir()`, HTTP goes through `httptest`, and the time is passed in.
 - A test never sleeps, never reaches a real network service, and never depends on test order.
+  The one exception: a `docker`-tagged sandbox test may reach `https://example.com`, because only a real public host proves the firewall lets the internet through.
 - A test that needs Docker carries the `docker` build tag.
 - All tests pass under `-race`.
 

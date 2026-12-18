@@ -14,11 +14,30 @@ import (
 type fakeRunner struct {
 	result command.Result
 	err    error
-	ran    []string
+	input  string
+	lines  []string
+	reply  func(args []string) (command.Result, error)
+	calls  [][]string
 }
 
-func (f *fakeRunner) Run(_ context.Context, name string, args ...string) (command.Result, error) {
-	f.ran = append([]string{name}, args...)
+func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) (command.Result, error) {
+	return f.RunWithOptions(ctx, command.Options{}, name, args...)
+}
+
+func (f *fakeRunner) RunWithOptions(_ context.Context, opts command.Options, name string, args ...string) (command.Result, error) {
+	f.calls = append(f.calls, append([]string{name}, args...))
+	if opts.Input != "" {
+		f.input = opts.Input
+	}
+	for _, line := range f.lines {
+		if opts.Output == nil {
+			break
+		}
+		opts.Output(command.Line{Stream: command.Stderr, Text: line})
+	}
+	if f.reply != nil {
+		return f.reply(args)
+	}
 	return f.result, f.err
 }
 
@@ -66,8 +85,8 @@ func TestProbe(t *testing.T) {
 			if got != tt.want {
 				t.Errorf("probe = %+v, want %+v", got, tt.want)
 			}
-			if want := []string{"docker", "version", "--format", "{{json .}}"}; !slices.Equal(runner.ran, want) {
-				t.Errorf("ran %q, want %q", runner.ran, want)
+			if want := []string{"docker", "version", "--format", "{{json .}}"}; !slices.Equal(runner.calls[0], want) {
+				t.Errorf("ran %q, want %q", runner.calls[0], want)
 			}
 		})
 	}

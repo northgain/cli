@@ -71,13 +71,17 @@ func (a Agent) Dir() string {
 
 // Labels are what the agent's container carries.
 func (a Agent) Labels() map[string]string {
-	return map[string]string{
-		labelOwned:   owned,
-		labelAgent:   a.Target,
-		labelKind:    a.Kind,
-		labelHarness: a.Harness,
-		labelModel:   a.Model,
-	}
+	labels := ImageLabels()
+	labels[labelAgent] = a.Target
+	labels[labelKind] = a.Kind
+	labels[labelHarness] = a.Harness
+	labels[labelModel] = a.Model
+	return labels
+}
+
+// ImageLabels are what an image ng builds carries, and every agent's container too.
+func ImageLabels() map[string]string {
+	return map[string]string{labelOwned: owned}
 }
 
 // AgentFromLabels reads an agent back from its container's labels.

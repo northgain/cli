@@ -30,6 +30,9 @@ Every line is `v1` or `v2`.
 - v1. An agent the user started or stopped by hand is left alone by the scheduler, and `ng status` says so.
 - v1. Sandbox as pf: cap-drop ALL plus the four boot caps, no-new-privileges, firewall applied as root then every capability dropped, fail-closed boot, no Docker socket, every exec as `agent`, secrets by env name never argv, the harness and codegraph pinned and checksummed.
 - v1. Firewall allows public internet plus listed services. An outbound allowlist through a proxy is v2.
+  Decided 2026-12-18: agents run on one network ng creates, named `ng` and labelled as ng's, never Docker's default, so names are looked up through Docker's resolver on the container's loopback. Boot refuses to start when a name server is not on the loopback. Agents stay apart because each firewall refuses its own network.
+  Decided 2026-12-18: boot seals the container, then waits with no capabilities for the harness, which ng starts in tmux session `agent`. When that session ends the container stops, so a running container always means a running harness. `ng start` boots it again and resumes the conversation.
+  Decided 2026-12-18: `ng-base` is built for Apple silicon only in v1, because each harness download is pinned for arm64. On an Intel Mac ng says so plainly.
 - v1. Shared `ng-postgres` 17 and `ng-redis` 7 with a role, database and ACL user per agent, admin only through `docker exec`, superuser refused over the network. No OpenSearch.
 - v1. `ng-proxy` on 127.0.0.1 with `http://<app>.<id>.ng.localhost:<port>`, two-port trust model, same URL works inside the container.
 - v1. Mirror clone with `--reference --dissociate`, idempotent boot script, `--continue` on restart, supervised dev server with backoff, seed once.
