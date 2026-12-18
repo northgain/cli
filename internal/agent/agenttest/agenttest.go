@@ -1,4 +1,4 @@
-// Package agenttest holds fakes of Docker, the settings file, the kinds, the Keychain, the locks and a harness,
+// Package agenttest holds fakes of Docker, the user's terminal, the settings file, the kinds, the Keychain, the locks and a harness,
 // for tests of the agent use cases and of the commands that run them.
 package agenttest
 
@@ -36,6 +36,9 @@ type Docker struct {
 	RemoveErr      error
 	// Screen is what the harness shows.
 	Shown string
+	// AttachErr is what an attach returns, and QuitsWhileAttached makes the harness quit while the terminal is on it.
+	AttachErr          error
+	QuitsWhileAttached bool
 	// OnCall is told each call as it is recorded, so a test can cancel a start part way.
 	OnCall func(call string)
 	Calls  []string
@@ -180,6 +183,15 @@ func (d *Docker) ClearStatus(_ context.Context, container string) error {
 
 // Screen is Shown.
 func (d *Docker) Screen(context.Context, string, int) (string, error) { return d.Shown, nil }
+
+// Attach returns AttachErr once the user detaches, and stops the container first when QuitsWhileAttached.
+func (d *Docker) Attach(_ context.Context, container string) error {
+	d.record("attach " + container)
+	if d.QuitsWhileAttached {
+		d.Runs, d.Container = false, ng.ContainerStopped
+	}
+	return d.AttachErr
+}
 
 // Settings is a settings file that holds Held.
 type Settings struct {

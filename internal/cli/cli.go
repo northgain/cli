@@ -37,6 +37,8 @@ type App struct {
 	Setup setup.Setup
 	Brain Brain
 	Start agent.Start
+	// Attach is the attach use case, whose terminal is the one Terminal names.
+	Attach agent.Attach
 	// Now tells the time, and is time.Now when nil.
 	Now func() time.Time
 }
@@ -61,7 +63,7 @@ func newRootCommand(a App) *cobra.Command {
 		now = time.Now
 	}
 	root := newGroupCommand("ng", "NorthGain's engineering CLI",
-		newBrainCommand(a.Brain), newHarnessCommand(a.Setup.Machine, scr), newSetupCommand(a.Setup, scr),
+		newAttachCommand(a.Attach, scr), newBrainCommand(a.Brain), newHarnessCommand(a.Setup.Machine, scr), newSetupCommand(a.Setup, scr),
 		newStartCommand(a.Start, scr, now), newVersionCommand(a.Version))
 	root.Long = newBanner(a.Color) + "\n" + root.Short
 	// execute prints every error once, in one format, and picks the exit code.
@@ -127,12 +129,14 @@ func (e usageError) Unwrap() error { return e.err }
 // needsTerminalError exits 2, as --check does, because the caller is left with the work.
 type needsTerminalError struct {
 	command string
+	// use is what the command needs the terminal for, as in "to ask its questions on".
+	use string
 	// or is another way past the question, such as a flag, and is empty when there is none.
 	or string
 }
 
 func (e needsTerminalError) Error() string {
-	message := e.command + " needs a terminal to ask its questions on: run it in your own terminal"
+	message := e.command + " needs a terminal " + e.use + ": run it in your own terminal"
 	if e.or != "" {
 		message += ", or " + e.or
 	}

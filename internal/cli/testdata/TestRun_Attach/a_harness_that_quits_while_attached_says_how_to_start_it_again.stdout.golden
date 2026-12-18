@@ -1,0 +1,3 @@
+fake quit, so worker scratch stopped
+  its tmux session ended while the terminal was on it
+  Fix: ng start worker scratch

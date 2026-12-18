@@ -1,0 +1,3 @@
+fake does not run in worker scratch
+  its tmux session is gone: the harness quit, or has not started yet
+  Fix: ng start worker scratch

@@ -1,0 +1,3 @@
+worker scratch is stopped
+  its container does not run
+  Fix: ng start worker scratch

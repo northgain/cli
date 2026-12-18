@@ -135,7 +135,7 @@ type StartResult struct {
 
 // Failed reports whether a diagnostic stopped the start.
 func (r StartResult) Failed() bool {
-	return slices.ContainsFunc(r.Diagnostics, func(d ng.Diagnostic) bool { return d.Severity == ng.SeverityError })
+	return ng.Stopped(r.Diagnostics)
 }
 
 // Run plans the start from what Docker holds, under the agent's lock, then applies the plan.
@@ -483,7 +483,7 @@ func (r starting) notReady(ctx context.Context, container string) ng.Diagnostic 
 func (r starting) notRunning(summary, detail string) ng.Diagnostic {
 	fix := r.plan.Agent.RemoveCommand()
 	if !slices.Contains(r.plan.Actions, ng.CreateContainer) {
-		fix = "ng start " + r.plan.Agent.Kind + " " + r.plan.Agent.Target
+		fix = r.plan.Agent.StartCommand()
 	}
 	return ng.Diagnostic{Severity: ng.SeverityError, Reason: ng.ReasonNotRunning, Summary: summary, Detail: detail, Fix: fix}
 }

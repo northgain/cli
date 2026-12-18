@@ -24,7 +24,7 @@ The exact imports each package may make:
 
 - `internal/ng` imports only the standard library.
 - `internal/command` imports only the standard library.
-  Tests alone use `github.com/creack/pty`, to run a prompt on a pseudo-terminal; `docs/adr/0003-creack-pty-for-pseudo-terminals.md` says why.
+  Tests alone use `github.com/creack/pty`, to run a prompt or hand a process a terminal on a pseudo-terminal; `docs/adr/0003-creack-pty-for-pseudo-terminals.md` says why.
 - An adapter imports `internal/ng` and `internal/command`, never another adapter.
   `internal/config` alone imports `github.com/BurntSushi/toml`, which reads the settings file; `docs/adr/0005-burntsushi-toml-for-settings.md` says why.
   `internal/brainindex` alone imports `modernc.org/sqlite`, which is the full-text engine behind the brain's index; `docs/adr/0006-modernc-sqlite-for-the-brain-index.md` says why.
@@ -135,12 +135,13 @@ A new block that more than one caller will use is added to this table in the sam
 
 | Job | Block | Where |
 | --- | --- | --- |
-| Start a process | `command.Runner`: `Run`, and `RunWithOptions` for environment, input or streamed output | `internal/command` |
+| Start a process | `command.Runner`: `Run`, and `RunWithOptions` for environment, input, streamed output or the user's terminal (`command.Terminal`) | `internal/command` |
 | List what Docker holds, parsed from `--format '{{json .}}'` | `list` | `internal/docker` |
 | Know whether ng-base is built, build it, name it, and remove older ones no container uses | `BaseImage`: `Exists`, `Build`, `Tag`, `RemoveOlder` | `internal/docker` |
 | Say why a process failed, in its own words | `command.Result.Complaint`, or `Explain` to keep the error | `internal/command` |
 | Hold a secret | `ng.Secret` | `internal/ng` |
 | Report a problem with its fix | `ng.Diagnostic` | `internal/ng` |
+| Know whether a run's diagnostics stopped it | `ng.Stopped` | `internal/ng` |
 | Drop a password or token from a git address | `ng.WithoutCredentials` | `internal/ng` |
 | Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |
 | Find a harness's provider, or list them | `ng.FindProvider`, `ng.ProviderIDs` | `internal/ng` |
@@ -153,7 +154,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Name an agent's home, its working folder and its status file | `ng.AgentHome`, `ng.Agent.Dir`, `ng.StatusFile` | `internal/ng` |
 | List the IDs of harnesses | `ng.HarnessIDs` | `internal/ng` |
 | Say whether a harness is logged in, or why ng could not tell | `ng.LoggedIn`, `ng.Unchecked` | `internal/ng` |
-| Check an agent's target or kind before it becomes a name or a path | `ng.IsAgentTarget`, `ng.IsAgentKind` | `internal/ng` |
+| Check an agent's target or kind before it becomes a name or a path | `ng.IsAgentTarget`, `ng.IsAgentKind`, and `ng.CheckTarget` for the diagnostic | `internal/ng` |
 | Name an agent's container, or label it | `ng.Agent.Container`, `ng.Agent.Labels` | `internal/ng` |
 | Read an agent back from its container's labels | `ng.AgentFromLabels` | `internal/ng` |
 | Find an agent's container by its labels | `ng.AgentSelector` | `internal/ng` |
@@ -161,11 +162,13 @@ A new block that more than one caller will use is added to this table in the sam
 | Refuse a name a use case cannot take, listing the ones it can | `ng.NameError` | `internal/ng` |
 | Show text from inside a container without its control characters | `ng.Printable` | `internal/ng` |
 | Name an agent to the user | `ng.Agent.Named` | `internal/ng` |
+| Say the command that starts or removes an agent | `ng.Agent.StartCommand`, `ng.Agent.RemoveCommand` | `internal/ng` |
 | Say to run ng setup when the settings file is missing | `ng.ConfigFile.Require` | `internal/ng` |
 | Treat a docker command that failed because another ng got there first as done | `settled` | `internal/docker` |
 | Read what every agent's start needs from the settings file, or the kinds on this Mac | `config.Files.Agents`, `KindNames`, `KindPrompt` | `internal/config` |
 | Take one agent's lock | `lock.Dir.Take` | `internal/lock` |
-| Make, boot, find and remove an agent's container, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `RemoveContainer`, `AttachCommand`, `WriteHome`, `StartHarness`, `HarnessRuns`, `HarnessStatus`, `ClearStatus`, `Screen` | `internal/docker` |
+| Make, boot, find and remove an agent's container, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `RemoveContainer`, `WriteHome`, `StartHarness`, `HarnessRuns`, `HarnessStatus`, `ClearStatus`, `Screen` | `internal/docker` |
+| Show an agent's harness on the user's terminal | `docker.Terminal.Attach` | `internal/docker` |
 | Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
 | What a harness use case works on: settings file, Keychain, harnesses | `Machine`, with the `Config` and `Keychain` interfaces | `internal/setup` |

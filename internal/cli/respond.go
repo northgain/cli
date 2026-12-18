@@ -14,6 +14,9 @@ import (
 	"github.com/northgain/cli/internal/setup"
 )
 
+// askOn is why a command that asks questions needs a terminal.
+const askOn = "to ask its questions on"
+
 // commandError is what a command returns for its use case's error: a bad name is misuse, and a question with no one to ask exits 2.
 func commandError(cmd *cobra.Command, err error) error {
 	name := commandName(cmd)
@@ -25,9 +28,9 @@ func commandError(cmd *cobra.Command, err error) error {
 	case errors.Is(err, setup.ErrNoOneToAsk) && asJSON:
 		return needsYesError{command: name + " --json"}
 	case errors.Is(err, setup.ErrNoOneToAsk) && cmd.Flags().Lookup("yes") != nil:
-		return needsTerminalError{command: name, or: "pass --yes"}
+		return needsTerminalError{command: name, use: askOn, or: "pass --yes"}
 	case errors.Is(err, setup.ErrNoOneToAsk):
-		return needsTerminalError{command: name}
+		return needsTerminalError{command: name, use: askOn}
 	}
 	return fmt.Errorf("%s: %w", name, err)
 }

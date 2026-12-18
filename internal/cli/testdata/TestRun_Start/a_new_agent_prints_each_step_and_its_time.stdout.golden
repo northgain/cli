@@ -10,4 +10,4 @@
 [5/5] Waiting for fake to be ready (0.3 s)
 
 Started worker scratch.
-Attach with: docker exec -it -u agent ng-scratch tmux attach -t agent
+Attach with: ng attach scratch

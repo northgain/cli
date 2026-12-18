@@ -63,6 +63,10 @@ func main() {
 	app := cli.App{
 		Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Terminal: terminal,
 		Setup: ready, Brain: brainCommands, Start: newStart(runner, engine, files, keys, locksDir),
+		Attach: agent.Attach{
+			Kinds: files, Containers: engine, Status: engine,
+			Terminal: docker.NewTerminal(runner, command.Terminal{In: os.Stdin, Out: os.Stdout}),
+		},
 	}
 	code := app.Run(ctx, os.Args[1:])
 	stop()

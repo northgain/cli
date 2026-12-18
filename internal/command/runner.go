@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -59,6 +60,28 @@ type Options struct {
 	Output func(Line)
 	// Input is written to the process's standard input, which is how a secret reaches it.
 	Input string
+	// Terminal is handed to the process as its standard input and output, so it draws on the user's terminal itself.
+	// Its stderr is still kept, so a failure can be explained. The zero value hands it no terminal.
+	Terminal Terminal
+}
+
+// Terminal is the user's terminal, which a process is handed whole.
+type Terminal struct {
+	In  *os.File
+	Out *os.File
+}
+
+// check refuses options that would take the terminal's input or output for something else.
+func (o Options) check() error {
+	switch t := o.Terminal; {
+	case t == Terminal{}:
+		return nil
+	case t.In == nil || t.Out == nil:
+		return errors.New("a terminal needs both its input and its output")
+	case o.Input != "" || o.Output != nil:
+		return errors.New("a process handed the terminal reads and writes only on it")
+	}
+	return nil
 }
 
 // environ is inherited with the changes applied, or nil when there are none.
@@ -153,6 +176,9 @@ func (Runner) RunWithOptions(ctx context.Context, opts Options, name string, arg
 }
 
 func run(ctx context.Context, opts Options, name string, args []string) (Result, error) {
+	if err := opts.check(); err != nil {
+		return Result{}, fmt.Errorf("run %s: %w", name, err)
+	}
 	var stdout, stderr capture
 	cmd := exec.CommandContext(ctx, name, args...)
 	env, err := opts.environ(cmd.Environ())
@@ -160,11 +186,14 @@ func run(ctx context.Context, opts Options, name string, args []string) (Result,
 		return Result{}, fmt.Errorf("run %s: %w", name, err)
 	}
 	cmd.Env = env
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, &stdout, &stderr
 	if opts.Input != "" {
 		cmd.Stdin = strings.NewReader(opts.Input)
 	}
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	// An *os.File is handed over as it is, so the process sees a terminal and not a pipe.
+	if opts.Terminal.In != nil {
+		cmd.Stdin, cmd.Stdout = opts.Terminal.In, opts.Terminal.Out
+	}
 	cmd.WaitDelay = waitDelay
 
 	if opts.Output != nil {

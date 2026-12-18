@@ -36,3 +36,13 @@ type Diagnostic struct {
 	Detail   string   `json:"detail"`
 	Fix      string   `json:"fix"`
 }
+
+// Stopped reports whether one of the diagnostics stopped the work.
+func Stopped(diagnostics []Diagnostic) bool {
+	for _, d := range diagnostics {
+		if d.Severity == SeverityError {
+			return true
+		}
+	}
+	return false
+}

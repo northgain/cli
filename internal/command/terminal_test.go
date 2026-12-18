@@ -1,0 +1,68 @@
+package command
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"os"
+	"testing"
+
+	"github.com/creack/pty"
+)
+
+func TestRunWithOptions_TerminalIsTheProcesssInputAndOutputAndItsErrorsAreKept(t *testing.T) {
+	screen, terminal, err := pty.Open()
+	if err != nil {
+		t.Fatalf("open a pseudo-terminal: %v", err)
+	}
+	t.Cleanup(func() { _ = screen.Close() }) //nolint:errcheck // the test is over
+	if _, err := screen.WriteString("typed\n"); err != nil {
+		t.Fatal(err)
+	}
+	script := `test -t 0 && test -t 1 && read line && echo "read $line"; echo complaint >&2; exit 3`
+	shown := make(chan []byte, 1)
+	go func() {
+		// The read ends with an error once both sides are closed; what came before is the screen.
+		text, _ := io.ReadAll(screen) //nolint:errcheck // see above
+		shown <- text
+	}()
+
+	result, err := Runner{}.RunWithOptions(t.Context(), Options{Terminal: Terminal{In: terminal, Out: terminal}}, "sh", "-c", script)
+	_ = terminal.Close() //nolint:errcheck // the process is done with it
+
+	var exit *ExitError
+	if !errors.As(err, &exit) || exit.Code != 3 {
+		t.Fatalf("error = %v, want exit status 3", err)
+	}
+	if result.Stderr != "complaint\n" || result.Stdout != "" {
+		t.Errorf("result = %+v, want only stderr kept", result)
+	}
+	if text := <-shown; !bytes.Contains(text, []byte("read typed")) {
+		t.Errorf("the terminal showed %q, want the process to have read from it and written to it", text)
+	}
+}
+
+func TestRunWithOptions_RefusesATerminalWithAnotherInputOrOutput(t *testing.T) {
+	file, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = file.Close() }) //nolint:errcheck // the test is over
+	both := Terminal{In: file, Out: file}
+	tests := []struct {
+		name string
+		opts Options
+	}{
+		{name: "input written to it", opts: Options{Terminal: both, Input: "typed"}},
+		{name: "its output passed on", opts: Options{Terminal: both, Output: func(Line) {}}},
+		{name: "no output", opts: Options{Terminal: Terminal{In: file}}},
+		{name: "no input", opts: Options{Terminal: Terminal{Out: file}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := (Runner{}).RunWithOptions(t.Context(), tt.opts, "true"); err == nil {
+				t.Error("RunWithOptions returned no error")
+			}
+		})
+	}
+}

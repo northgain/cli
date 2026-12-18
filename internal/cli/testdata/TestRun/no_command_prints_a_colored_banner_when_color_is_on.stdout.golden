@@ -9,6 +9,7 @@ Usage:
   ng [command]
 
 Available Commands:
+  attach      Put this terminal on an agent's harness
   brain       Work with the brain, the cards every NorthGain repo shares
   completion  Generate the autocompletion script for the specified shell
   harness     Manage the harnesses ng runs agents with
