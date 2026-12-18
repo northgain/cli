@@ -26,7 +26,7 @@ func TestSandbox_BootRefusesWithoutNetAdmin(t *testing.T) {
 	image := baseImage(t)
 	network := testNetwork(t)
 
-	container := runContainer(t, image, network, "SETUID", "SETGID", "SETPCAP")
+	container := runContainer(t, image, network, command.Options{}, "SETUID", "SETGID", "SETPCAP")
 
 	if code := waitForExit(t, container); code == "0" {
 		t.Fatalf("boot exited 0 without NET_ADMIN")
@@ -39,7 +39,7 @@ func TestSandbox_BootRefusesWithoutNetAdmin(t *testing.T) {
 func TestSandbox_BootRefusesDockersDefaultNetwork(t *testing.T) {
 	image := baseImage(t)
 
-	container := runContainer(t, image, "", bootCaps()...)
+	container := runContainer(t, image, "", command.Options{}, bootCaps()...)
 
 	if code := waitForExit(t, container); code == "0" {
 		t.Fatalf("boot exited 0 on Docker's default network")
@@ -63,6 +63,21 @@ func TestSandbox_HarnessInTmuxRunsAsAgentWithNoCapabilities(t *testing.T) {
 		if !strings.Contains(status, "\n"+set+":\t"+noCaps+"\n") {
 			t.Errorf("the harness holds capabilities in %s:\n%s", set, status)
 		}
+	}
+}
+
+func TestSandbox_HarnessGetsTheContainersEnvironment(t *testing.T) {
+	image := baseImage(t)
+	network := testNetwork(t)
+	container := runContainer(t, image, network, command.Options{Env: map[string]string{"NG_TEST_LOGIN": "from-the-mac"}}, bootCaps()...)
+	waitForLines(t, container, sealed, 1)
+
+	docker(t, "exec", "-u", "agent", container, "ng-harness", "sleep", "600")
+	pid := strings.TrimSpace(docker(t, "exec", "-u", "agent", container, "tmux", "display-message", "-p", "-t", "agent", "#{pane_pid}"))
+	environ := docker(t, "exec", "-u", "agent", container, "cat", "/proc/"+pid+"/environ")
+
+	if !strings.Contains(environ, "\x00NG_TEST_LOGIN=from-the-mac\x00") {
+		t.Errorf("the harness's environment does not hold NG_TEST_LOGIN: %q", environ)
 	}
 }
 
@@ -161,7 +176,7 @@ func testNetwork(t *testing.T) string {
 }
 
 // An empty network leaves the container on Docker's default one.
-func runContainer(t *testing.T, image BaseImage, network string, caps ...string) string {
+func runContainer(t *testing.T, image BaseImage, network string, opts command.Options, caps ...string) string {
 	t.Helper()
 	name := uniqueName(t)
 	args := []string{
@@ -176,14 +191,21 @@ func runContainer(t *testing.T, image BaseImage, network string, caps ...string)
 	if network != "" {
 		args = append(args, "--network", network)
 	}
-	docker(t, append(args, image.Tag)...)
+	// Each variable reaches the container by name, as an agent's login does.
+	for name := range opts.Env {
+		args = append(args, "--env", name)
+	}
+	args = append(args, image.Tag)
+	if result, err := (command.Runner{}).RunWithOptions(t.Context(), opts, "docker", args...); err != nil {
+		t.Fatalf("docker run: %v", result.Explain(err))
+	}
 	t.Cleanup(func() { cleanup(t, "rm", "--force", name) })
 	return name
 }
 
 func bootedContainer(t *testing.T) string {
 	t.Helper()
-	container := runContainer(t, baseImage(t), testNetwork(t), bootCaps()...)
+	container := runContainer(t, baseImage(t), testNetwork(t), command.Options{}, bootCaps()...)
 	waitForLines(t, container, sealed, 1)
 	return container
 }

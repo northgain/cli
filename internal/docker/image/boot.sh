@@ -48,7 +48,6 @@ for address in "$mac" 192.168.0.1 169.254.169.254; do
 	blocked "$address" || refuse "the firewall does not block $address"
 done
 
-echo "ng-boot: the sandbox is sealed"
 export HOME=/home/agent USER=agent PATH=/home/agent/.local/bin:/usr/local/bin:/usr/bin:/bin
 cd "$HOME"
 exec setpriv --reuid=agent --regid=agent --init-groups --inh-caps=-all --bounding-set=-all --no-new-privs -- /usr/local/lib/ng/session
