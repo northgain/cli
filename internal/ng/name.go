@@ -1,0 +1,57 @@
+package ng
+
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+// plainName is a name that prints as it is written, which every name ng makes has.
+var plainName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// NameError means a name the caller gave is not one the use case can take.
+type NameError struct {
+	// What is the kind of name it takes, as in "an added harness".
+	What string
+	// Name is what was given, and is empty when none was.
+	Name string
+	// Valid is every name it takes.
+	Valid []string
+	// Empty says why Valid is empty and what to do, as in "none is added: run ng setup".
+	Empty string
+}
+
+func (e NameError) Error() string {
+	given := "name " + e.What
+	if e.Name != "" {
+		given = fmt.Sprintf("%q is not %s", e.Name, e.What)
+	}
+	if len(e.Valid) == 0 {
+		if e.Empty == "" {
+			return given
+		}
+		return given + ", and " + e.Empty
+	}
+	valid := make([]string, 0, len(e.Valid))
+	// A name from a file can hold anything, and a line end or escape in it would change what the terminal shows.
+	for _, name := range e.Valid {
+		if !plainName.MatchString(name) {
+			name = strconv.Quote(name)
+		}
+		valid = append(valid, name)
+	}
+	return given + ": pick from " + strings.Join(valid, ", ")
+}
+
+// Printable is text from inside a container with every control character but the line end and the tab removed,
+// so what an agent writes cannot drive the user's terminal.
+func Printable(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' || !unicode.IsControl(r) {
+			return r
+		}
+		return -1
+	}, text)
+}

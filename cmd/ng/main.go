@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 	"syscall"
 
+	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/brain"
 	"github.com/northgain/cli/internal/cli"
 	"github.com/northgain/cli/internal/command"
@@ -18,6 +19,7 @@ import (
 	"github.com/northgain/cli/internal/harness/claudecode"
 	"github.com/northgain/cli/internal/harness/opencode"
 	"github.com/northgain/cli/internal/keychain"
+	"github.com/northgain/cli/internal/lock"
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/setup"
 	"github.com/northgain/cli/internal/tmux"
@@ -29,18 +31,19 @@ func main() {
 	// The first signal cancels; handing signals back lets a second one kill a command that will not stop.
 	context.AfterFunc(ctx, stop)
 
-	// Only setup and the brain need the home directory, so a Mac with none still runs every other command.
-	home, configDir := "", ""
+	// Only setup, the brain and the agents need the home directory, so a Mac with none still runs every other command.
+	home, configDir, locksDir := "", "", ""
 	if found, err := os.UserHomeDir(); err == nil {
-		home, configDir = found, filepath.Join(found, ".config", "ng")
+		home, configDir, locksDir = found, filepath.Join(found, ".config", "ng"), filepath.Join(found, ".local", "state", "ng", "locks")
 	}
 	runner := command.Runner{}
 	files := config.New(configDir, ng.HarnessIDs(harnesses()))
 	keys := keychain.New(runner)
+	engine := docker.New(runner)
 	ready := setup.Setup{
 		Machine: setup.Machine{Config: files, Keychain: keys, Harnesses: harnesses()},
 		Kinds:   files,
-		Docker:  docker.New(runner),
+		Docker:  engine,
 		Tmux:    tmux.New(runner),
 		GitHub:  github.New(runner),
 	}
@@ -57,7 +60,10 @@ func main() {
 	if cli.IsTerminal(os.Stdin) && cli.IsTerminal(os.Stdout) {
 		terminal = os.Stdin
 	}
-	app := cli.App{Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Terminal: terminal, Setup: ready, Brain: brainCommands}
+	app := cli.App{
+		Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Terminal: terminal,
+		Setup: ready, Brain: brainCommands, Start: newStart(runner, engine, files, keys, locksDir),
+	}
 	code := app.Run(ctx, os.Args[1:])
 	stop()
 	os.Exit(code)
@@ -65,6 +71,23 @@ func main() {
 
 func harnesses() []ng.Harness {
 	return []ng.Harness{claudecode.Harness{}, opencode.Harness{}}
+}
+
+func newStart(runner command.Runner, engine docker.CLI, files config.Files, keys agent.Keychain, locksDir string) agent.Start {
+	return agent.Start{
+		Settings: files, Kinds: files, Keychain: keys, Locks: lock.New(locksDir),
+		Image: docker.NewBaseImage(runner, installs()), Docker: engine, Containers: engine, Sandbox: engine, Status: engine,
+		Harnesses: harnesses(),
+	}
+}
+
+// installs is each harness's Dockerfile lines, in order, for ng-base.
+func installs() []string {
+	var lines []string
+	for _, h := range harnesses() {
+		lines = append(lines, h.Install())
+	}
+	return lines
 }
 
 func version() string {

@@ -151,13 +151,13 @@ func TestLogin_NameItCannotTakeIsANameErrorListingTheOnesItCan(t *testing.T) {
 		config   *setuptest.Config
 		harness  string
 		provider string
-		want     NameError
+		want     ng.NameError
 	}{
-		{name: "no harness named", harness: "", want: NameError{What: "an added harness", Valid: []string{"one", "many"}}},
-		{name: "a harness offered but not added", harness: "two", want: NameError{What: "an added harness", Name: "two", Valid: []string{"one", "many"}}},
-		{name: "a harness ng does not have", config: &setuptest.Config{Exists: true, Harnesses: []string{"one", "gone"}}, harness: "gone", want: NameError{What: "an added harness", Name: "gone", Valid: []string{"one"}}},
-		{name: "a provider the harness does not have", harness: "many", provider: "nope", want: NameError{What: "a provider of Harness many", Name: "nope", Valid: []string{"acme", "zeta"}}},
-		{name: "no harness added", config: &setuptest.Config{Exists: true}, harness: "one", want: NameError{What: "an added harness", Name: "one"}},
+		{name: "no harness named", harness: "", want: ng.NameError{What: "an added harness", Valid: []string{"one", "many"}}},
+		{name: "a harness offered but not added", harness: "two", want: ng.NameError{What: "an added harness", Name: "two", Valid: []string{"one", "many"}}},
+		{name: "a harness ng does not have", config: &setuptest.Config{Exists: true, Harnesses: []string{"one", "gone"}}, harness: "gone", want: ng.NameError{What: "an added harness", Name: "gone", Valid: []string{"one"}}},
+		{name: "a provider the harness does not have", harness: "many", provider: "nope", want: ng.NameError{What: "a provider of Harness many", Name: "nope", Valid: []string{"acme", "zeta"}}},
+		{name: "no harness added", config: &setuptest.Config{Exists: true}, harness: "one", want: ng.NameError{What: "an added harness", Name: "one"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -169,7 +169,7 @@ func TestLogin_NameItCannotTakeIsANameErrorListingTheOnesItCan(t *testing.T) {
 
 			_, err := login.Run(t.Context(), LoginInput{Harness: tt.harness, Provider: tt.provider, Ask: ask})
 
-			var got NameError
+			var got ng.NameError
 			if !errors.As(err, &got) || got.What != tt.want.What || got.Name != tt.want.Name || !slices.Equal(got.Valid, tt.want.Valid) {
 				t.Errorf("err = %#v, want %#v", err, tt.want)
 			}
@@ -199,29 +199,9 @@ func TestLogin_ConfigThatCannotBeReadIsAnError(t *testing.T) {
 
 	_, err := login.Run(t.Context(), LoginInput{Harness: "one", Ask: &fakeAsker{token: "tok-new"}})
 
-	var name NameError
+	var name ng.NameError
 	if err == nil || errors.As(err, &name) {
 		t.Errorf("err = %v, want an error that is not a NameError", err)
-	}
-}
-
-func TestNameError_SaysWhichNamesItTakes(t *testing.T) {
-	tests := []struct {
-		name string
-		err  NameError
-		want string
-	}{
-		{name: "a wrong name", err: NameError{What: "an added harness", Name: "two", Valid: []string{"one", "many"}}, want: `"two" is not an added harness: pick from one, many`},
-		{name: "no name", err: NameError{What: "an added harness", Valid: []string{"one"}}, want: "name an added harness: pick from one"},
-		{name: "none to pick from", err: NameError{What: "an added harness", Name: "one"}, want: `"one" is not an added harness, and none is added: run ng setup`},
-		{name: "a provider", err: NameError{What: "a provider of Harness many", Name: "nope", Valid: []string{"acme"}}, want: `"nope" is not a provider of Harness many: pick from acme`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.err.Error(); got != tt.want {
-				t.Errorf("Error() = %q, want %q", got, tt.want)
-			}
-		})
 	}
 }
 

@@ -8,6 +8,7 @@ func WantsColor(noColor, term string, isTerminal bool) bool {
 const (
 	green = "\x1b[32m"
 	red   = "\x1b[31m"
+	dim   = "\x1b[2m"
 )
 
 func paint(text, code string, color bool) string {

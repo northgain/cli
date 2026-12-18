@@ -8,9 +8,11 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/setup"
 )
 
@@ -34,6 +36,9 @@ type App struct {
 	// Setup is the setup use case, and its Machine is what the harness commands work on.
 	Setup setup.Setup
 	Brain Brain
+	Start agent.Start
+	// Now tells the time, and is time.Now when nil.
+	Now func() time.Time
 }
 
 // Run executes the command named by args and returns the process exit code.
@@ -51,9 +56,13 @@ func (a App) Run(ctx context.Context, args []string) int {
 
 func newRootCommand(a App) *cobra.Command {
 	scr := screen{color: a.Color, terminal: a.Terminal}
+	now := a.Now
+	if now == nil {
+		now = time.Now
+	}
 	root := newGroupCommand("ng", "NorthGain's engineering CLI",
 		newBrainCommand(a.Brain), newHarnessCommand(a.Setup.Machine, scr), newSetupCommand(a.Setup, scr),
-		newVersionCommand(a.Version))
+		newStartCommand(a.Start, scr, now), newVersionCommand(a.Version))
 	root.Long = newBanner(a.Color) + "\n" + root.Short
 	// execute prints every error once, in one format, and picks the exit code.
 	root.SilenceErrors = true
@@ -137,6 +146,19 @@ type needsYesError struct {
 
 func (e needsYesError) Error() string {
 	return e.command + " asks nothing, so it removes nothing without --yes"
+}
+
+// exactArgs takes n arguments, which what names, as in "a kind and a name".
+func exactArgs(what string, n int) cobra.PositionalArgs {
+	return func(cmd *cobra.Command, args []string) error {
+		switch {
+		case len(args) < n:
+			return usageError{command: cmd.CommandPath(), err: fmt.Errorf("%q takes %s", cmd.CommandPath(), what)}
+		case len(args) > n:
+			return usageError{command: cmd.CommandPath(), err: fmt.Errorf("unknown argument %q for %q", args[n], cmd.CommandPath())}
+		}
+		return nil
+	}
 }
 
 // atMostArgs leaves a missing name to the use case, which can list the valid ones.

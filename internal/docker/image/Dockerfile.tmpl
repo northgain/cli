@@ -10,6 +10,8 @@ RUN apt-get update \
 
 # Boot's root holds no file capabilities, so it can only enter a home every user may enter.
 RUN useradd --create-home --key HOME_MODE=0755 --shell /bin/bash --uid 1000 agent
+# The harness writes its status here. ng copies the folder out of a stopped container, so the agent may not remove it.
+RUN install -d -m 1777 /var/lib/ng
 {{range .}}
 {{.}}{{end}}
 COPY --chmod=0644 tmux.conf /etc/tmux.conf

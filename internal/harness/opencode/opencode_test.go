@@ -123,7 +123,7 @@ func TestLaunch_FilesCarryThePromptAndThePluginThatWritesReady(t *testing.T) {
 		t.Errorf("AGENTS.md = %q, want the kind's prompt", got)
 	}
 	plugin := harnesstest.File(t, launch, ".config/opencode/plugins/ng-ready.js")
-	for _, line := range []string{`writeFile("/home/agent/.ng/status.new", "ready\n")`, `rename("/home/agent/.ng/status.new", "/home/agent/.ng/status")`} {
+	for _, line := range []string{`writeFile("/var/lib/ng/status.new", "ready\n")`, `rename("/var/lib/ng/status.new", "/var/lib/ng/status")`} {
 		if !strings.Contains(plugin, line) {
 			t.Errorf("the plugin lacks %s:\n%s", line, plugin)
 		}

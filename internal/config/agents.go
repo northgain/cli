@@ -1,9 +1,11 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"regexp"
+	"time"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -22,10 +24,14 @@ func (h harnessSettings) check() error {
 	return nil
 }
 
-// agentSettings holds the limits of every agent's container.
+// defaultReadySeconds is how long a start waits for the harness, when the settings file does not say.
+const defaultReadySeconds = 120
+
+// agentSettings holds the limits of every agent's container, and how long a start waits for its harness.
 type agentSettings struct {
-	Memory string `toml:"memory"`
-	PIDs   int    `toml:"pids"`
+	Memory       string `toml:"memory"`
+	PIDs         int    `toml:"pids"`
+	ReadySeconds int    `toml:"ready_seconds"`
 }
 
 func (a agentSettings) check() error {
@@ -34,6 +40,31 @@ func (a agentSettings) check() error {
 		return fmt.Errorf("memory must be a whole number followed by m or g, such as 4g, not %q", a.Memory)
 	case a.PIDs < 1:
 		return fmt.Errorf("pids must be 1 or more, not %d", a.PIDs)
+	case a.ReadySeconds < 1:
+		return fmt.Errorf("ready_seconds must be 1 or more, not %d", a.ReadySeconds)
 	}
 	return nil
+}
+
+// Agents reads what every agent's start needs. A file that is not there is reported, not an error, as Find reports it.
+func (f Files) Agents(ctx context.Context) (ng.AgentSettings, error) {
+	file, err := f.Find(ctx)
+	if err != nil || !file.Exists {
+		return ng.AgentSettings{File: file}, err
+	}
+	typed, err := f.read(file.Path)
+	if err != nil {
+		return ng.AgentSettings{File: file}, err
+	}
+	models := make(map[string]string, len(typed.Harness))
+	for id, harness := range typed.Harness {
+		models[id] = harness.DefaultModel
+	}
+	return ng.AgentSettings{
+		File:          file,
+		DefaultModels: models,
+		Memory:        typed.Agents.Memory,
+		PIDs:          typed.Agents.PIDs,
+		Ready:         time.Duration(typed.Agents.ReadySeconds) * time.Second,
+	}, nil
 }

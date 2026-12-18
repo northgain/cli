@@ -192,8 +192,9 @@ func unknownKeysError(source string, unknown []string) error {
 	return fmt.Errorf("%s: ng does not know the key %s", source, strings.Join(unknown, ", "))
 }
 
+// shipped is the settings file ng writes, over the defaults of the keys it leaves out.
 func shipped() (settings, error) {
-	var typed settings
+	typed := settings{Agents: agentSettings{ReadySeconds: defaultReadySeconds}}
 	if _, err := toml.Decode(string(defaultSettings), &typed); err != nil {
 		return settings{}, fmt.Errorf("%s: %w", shippedName, err)
 	}

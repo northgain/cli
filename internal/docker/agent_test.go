@@ -1,0 +1,414 @@
+package docker
+
+import (
+	"archive/tar"
+	"errors"
+	"io"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/ng"
+)
+
+func TestServerArch_IsReadFromDockerVersion(t *testing.T) {
+	runner := &fakeRunner{result: command.Result{Stdout: `{"Client":{"Arch":"arm64"},"Server":{"Version":"29.10.0","Arch":"amd64"}}` + "\n"}}
+
+	got, err := New(runner).ServerArch(t.Context())
+
+	if err != nil || got != "amd64" {
+		t.Errorf("ServerArch() = %q, %v, want the server's amd64", got, err)
+	}
+	if want := []string{"docker", "version", "--format", "{{json .}}"}; !slices.Equal(runner.calls[0], want) {
+		t.Errorf("ran %q, want %q", runner.calls[0], want)
+	}
+}
+
+func TestServerArch_NoServerIsAnError(t *testing.T) {
+	runner := &fakeRunner{result: command.Result{Stdout: `{"Client":{"Arch":"arm64"},"Server":null}` + "\n"}}
+
+	if _, err := New(runner).ServerArch(t.Context()); err == nil {
+		t.Error("ServerArch() found an architecture with no server")
+	}
+}
+
+func TestNetworkExists_IsAFilteredListMatchedByTheWholeName(t *testing.T) {
+	tests := []struct {
+		name   string
+		stdout string
+		want   bool
+	}{
+		{name: "the network is listed", stdout: `{"Name":"ng","Driver":"bridge"}` + "\n", want: true},
+		{name: "only a network whose name holds it is listed", stdout: `{"Name":"ng-other","Driver":"bridge"}` + "\n"},
+		{name: "nothing is listed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &fakeRunner{result: command.Result{Stdout: tt.stdout}}
+
+			got, err := New(runner).NetworkExists(t.Context(), "ng")
+
+			if err != nil || got != tt.want {
+				t.Errorf("NetworkExists() = %t, %v, want %t", got, err, tt.want)
+			}
+			want := []string{"docker", "network", "ls", "--filter", "name=ng", "--filter", "label=ng=1", "--format", "{{json .}}"}
+			if !slices.Equal(runner.calls[0], want) {
+				t.Errorf("ran %q, want %q", runner.calls[0], want)
+			}
+		})
+	}
+}
+
+func TestCreateNetwork_LabelsItAsNgsAndToleratesOneMadeFirst(t *testing.T) {
+	tests := []struct {
+		name    string
+		create  error
+		listed  string
+		wantErr bool
+	}{
+		{name: "it is made"},
+		{name: "another ng made it first", create: &command.ExitError{Name: "docker", Code: 1}, listed: `{"Name":"ng"}` + "\n"},
+		{name: "it could not be made", create: &command.ExitError{Name: "docker", Code: 1}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
+				if args[1] == "create" {
+					return command.Result{Stderr: "network with name ng already exists\n"}, tt.create
+				}
+				return command.Result{Stdout: tt.listed}, nil
+			}}
+
+			err := New(runner).CreateNetwork(t.Context(), "ng")
+
+			if (err != nil) != tt.wantErr {
+				t.Errorf("CreateNetwork() = %v, want error %t", err, tt.wantErr)
+			}
+			if want := []string{"docker", "network", "create", "--label", "ng=1", "ng"}; !slices.Equal(runner.calls[0], want) {
+				t.Errorf("ran %q, want %q", runner.calls[0], want)
+			}
+		})
+	}
+}
+
+func TestFindAgent(t *testing.T) {
+	inspected := func(status string) string {
+		return `{"State":{"Status":"` + status + `"},"Config":{"Labels":{"ng":"1","ng.agent":"scratch","ng.kind":"worker"}}}` + "\n"
+	}
+	tests := []struct {
+		name      string
+		listed    string
+		inspected string
+		want      ng.ContainerState
+		wantErr   bool
+	}{
+		{name: "no container is missing", want: ng.ContainerMissing},
+		{name: "a running container runs", listed: `{"ID":"c1"}` + "\n", inspected: inspected("running"), want: ng.ContainerRunning},
+		{name: "a container that exited is stopped", listed: `{"ID":"c1"}` + "\n", inspected: inspected("exited"), want: ng.ContainerStopped},
+		{name: "a container never started is stopped", listed: `{"ID":"c1"}` + "\n", inspected: inspected("created"), want: ng.ContainerStopped},
+		{name: "a paused container keeps Docker's word", listed: `{"ID":"c1"}` + "\n", inspected: inspected("paused"), want: ng.ContainerState("paused")},
+		{name: "two containers labelled as one agent is an error", listed: `{"ID":"c1"}` + "\n" + `{"ID":"c2"}` + "\n", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
+				if args[1] == "inspect" {
+					return command.Result{Stdout: tt.inspected}, nil
+				}
+				return command.Result{Stdout: tt.listed}, nil
+			}}
+
+			state, labels, err := New(runner).FindAgent(t.Context(), "scratch")
+
+			if (err != nil) != tt.wantErr || state != tt.want {
+				t.Fatalf("FindAgent() = %q, %v, want %q and error %t", state, err, tt.want, tt.wantErr)
+			}
+			want := []string{"docker", "container", "ls", "--all", "--filter", "label=ng=1", "--filter", "label=ng.agent=scratch", "--format", "{{json .}}"}
+			if !slices.Equal(runner.calls[0], want) {
+				t.Errorf("ran %q, want %q", runner.calls[0], want)
+			}
+			if tt.inspected != "" && labels["ng.kind"] != "worker" {
+				t.Errorf("labels = %v, want the container's own", labels)
+			}
+		})
+	}
+}
+
+func TestCreateContainer_SealsTheSandboxAndPassesLoginsByNameOnly(t *testing.T) {
+	runner := &fakeRunner{}
+	spec := ng.ContainerSpec{
+		Agent: ng.Agent{Target: "scratch", Kind: "worker", Harness: "some-harness", Model: "large"}, Image: "ng-base:0123456789abcdef", Memory: "4g", PIDs: 1024,
+		Logins: map[string]ng.Secret{"SOME_LOGIN": ng.NewSecret("tok-s3cret")},
+	}
+
+	if err := New(runner).CreateContainer(t.Context(), spec); err != nil {
+		t.Fatalf("CreateContainer: %v", err)
+	}
+
+	want := []string{
+		"docker", "container", "create", "--name", "ng-scratch", "--init", "--cap-drop", "ALL",
+		"--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP",
+		"--security-opt", "no-new-privileges", "--memory", "4g", "--pids-limit", "1024", "--network", "ng",
+		"--add-host", "host.docker.internal:host-gateway",
+		"--label", "ng=1", "--label", "ng.agent=scratch", "--label", "ng.harness=some-harness", "--label", "ng.kind=worker", "--label", "ng.model=large",
+		"--env", "SOME_LOGIN", "ng-base:0123456789abcdef",
+	}
+	if !slices.Equal(runner.calls[0], want) {
+		t.Errorf("ran %q,\nwant %q", runner.calls[0], want)
+	}
+	for _, arg := range runner.calls[0] {
+		if strings.Contains(arg, "s3cret") {
+			t.Errorf("an argument holds the login: %q", arg)
+		}
+	}
+	if got := runner.opts[0].Secrets["SOME_LOGIN"]; got == nil || got.Reveal() != "tok-s3cret" {
+		t.Errorf("the login reached docker as %v, want it in SOME_LOGIN", got)
+	}
+}
+
+func TestCreateContainer_ToleratesTheContainerMadeFirst(t *testing.T) {
+	runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
+		switch args[1] {
+		case "create":
+			return command.Result{Stderr: "Conflict.\n"}, &command.ExitError{Name: "docker", Code: 1}
+		case "inspect":
+			return command.Result{Stdout: `{"State":{"Status":"created"}}` + "\n"}, nil
+		}
+		return command.Result{Stdout: `{"ID":"c1"}` + "\n"}, nil
+	}}
+
+	if err := New(runner).CreateContainer(t.Context(), ng.ContainerSpec{Agent: ng.Agent{Target: "scratch"}}); err != nil {
+		t.Errorf("CreateContainer() = %v, want the container made first to do", err)
+	}
+}
+
+func TestBoot(t *testing.T) {
+	tests := []struct {
+		name       string
+		logged     []string
+		wantSealed bool
+		wantLast   string
+		wantLines  []string
+	}{
+		{
+			name:       "boot that seals the sandbox stops following at once",
+			logged:     []string{"ng-boot: applying the firewall", sealedLine, "later"},
+			wantSealed: true,
+			wantLast:   sealedLine,
+			wantLines:  []string{"ng-boot: applying the firewall", sealedLine},
+		},
+		{
+			name:      "a container that stops first gives boot's last line",
+			logged:    []string{"ng-boot: it needs --cap-add NET_ADMIN to apply the firewall, refusing to start."},
+			wantLast:  "ng-boot: it needs --cap-add NET_ADMIN to apply the firewall, refusing to start.",
+			wantLines: []string{"ng-boot: it needs --cap-add NET_ADMIN to apply the firewall, refusing to start."},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &fakeRunner{lines: tt.logged, reply: func(args []string) (command.Result, error) {
+				if args[1] == "inspect" {
+					return command.Result{Stdout: `{"State":{"Status":"running","StartedAt":"2026-12-18T10:00:00.123456789Z"}}` + "\n"}, nil
+				}
+				return command.Result{}, nil
+			}}
+			var lines []string
+
+			sealed, last, err := New(runner).Boot(t.Context(), "ng-scratch", func(line string) { lines = append(lines, line) })
+
+			if err != nil || sealed != tt.wantSealed || last != tt.wantLast {
+				t.Errorf("Boot() = %t, %q, %v, want %t, %q", sealed, last, err, tt.wantSealed, tt.wantLast)
+			}
+			if !slices.Equal(lines, tt.wantLines) {
+				t.Errorf("output = %q, want %q", lines, tt.wantLines)
+			}
+			want := []string{"docker", "container", "logs", "--follow", "--since", "2026-12-18T10:00:00.123456789Z", "ng-scratch"}
+			if !slices.Equal(runner.calls[2], want) {
+				t.Errorf("ran %q, want %q", runner.calls[2], want)
+			}
+		})
+	}
+}
+
+func TestRemoveContainer_ToleratesOneAlreadyGone(t *testing.T) {
+	tests := []struct {
+		name    string
+		listed  string
+		wantErr bool
+	}{
+		{name: "it is already gone"},
+		{name: "it is there and could not be removed", listed: `{"Names":"ng-scratch"}` + "\n", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
+				if args[1] == "rm" {
+					return command.Result{Stderr: "Error response from daemon\n"}, &command.ExitError{Name: "docker", Code: 1}
+				}
+				return command.Result{Stdout: tt.listed}, nil
+			}}
+
+			err := New(runner).RemoveContainer(t.Context(), "ng-scratch")
+
+			if (err != nil) != tt.wantErr {
+				t.Errorf("RemoveContainer() = %v, want error %t", err, tt.wantErr)
+			}
+			if want := []string{"docker", "container", "rm", "--force", "ng-scratch"}; !slices.Equal(runner.calls[0], want) {
+				t.Errorf("ran %q, want %q", runner.calls[0], want)
+			}
+		})
+	}
+}
+
+func TestWriteHome_SendsTheFilesAndTheirFoldersOwnedByTheAgent(t *testing.T) {
+	runner := &fakeRunner{}
+	files := []ng.AgentFile{
+		{Path: ".harness/settings.json", Content: "{}\n"},
+		{Path: ".harness/prompt.md", Content: "Work.\n"},
+		{Path: ".harness.json", Content: "{}\n"},
+	}
+
+	if err := New(runner).WriteHome(t.Context(), "ng-scratch", "/home/agent/scratch", files); err != nil {
+		t.Fatalf("WriteHome: %v", err)
+	}
+
+	if want := []string{"docker", "container", "cp", "--archive", "-", "ng-scratch:/home/agent"}; !slices.Equal(runner.calls[0], want) {
+		t.Errorf("ran %q, want %q", runner.calls[0], want)
+	}
+	var got []string
+	archive := tar.NewReader(strings.NewReader(runner.input))
+	for {
+		header, err := archive.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if header.Uid != 1000 || header.Gid != 1000 {
+			t.Errorf("%s is owned by %d:%d, want the agent's 1000:1000", header.Name, header.Uid, header.Gid)
+		}
+		content, _ := io.ReadAll(archive) //nolint:errcheck // a short read shows as the wrong content
+		got = append(got, header.Name+"="+string(content))
+	}
+	want := []string{"scratch/=", ".harness/=", ".harness/settings.json={}\n", ".harness/prompt.md=Work.\n", ".harness.json={}\n"}
+	if !slices.Equal(got, want) {
+		t.Errorf("archive = %q, want %q", got, want)
+	}
+}
+
+func TestWriteHome_RefusesAPathOutsideTheHome(t *testing.T) {
+	tests := []struct {
+		name  string
+		dir   string
+		files []ng.AgentFile
+	}{
+		{name: "a file above the home", dir: "/home/agent/scratch", files: []ng.AgentFile{{Path: "../root/.profile"}}},
+		{name: "an absolute file", dir: "/home/agent/scratch", files: []ng.AgentFile{{Path: "/etc/passwd"}}},
+		{name: "the home itself as the folder", dir: "/home/agent"},
+		{name: "a folder outside the home", dir: "/tmp/scratch"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &fakeRunner{}
+
+			err := New(runner).WriteHome(t.Context(), "ng-scratch", tt.dir, tt.files)
+
+			if err == nil || len(runner.calls) != 0 {
+				t.Errorf("WriteHome() = %v after %d calls, want it refused before docker ran", err, len(runner.calls))
+			}
+		})
+	}
+}
+
+func TestStartHarness_RunsEachWordAsItsOwnArgumentAsTheAgent(t *testing.T) {
+	runner := &fakeRunner{}
+
+	err := New(runner).StartHarness(t.Context(), "ng-scratch", "/home/agent/scratch", []string{"harness", "--model", "large"})
+
+	want := []string{"docker", "container", "exec", "--user", "agent", "--workdir", "/home/agent/scratch", "ng-scratch", "ng-harness", "harness", "--model", "large"}
+	if err != nil || !slices.Equal(runner.calls[0], want) {
+		t.Errorf("StartHarness() = %v after running %q, want %q", err, runner.calls[0], want)
+	}
+}
+
+func TestHarnessRuns(t *testing.T) {
+	tests := []struct {
+		name    string
+		err     error
+		want    bool
+		wantErr bool
+	}{
+		{name: "a session is there", want: true},
+		{name: "tmux finds no session", err: &command.ExitError{Name: "docker", Code: 1}},
+		{name: "docker could not run it", err: &command.ExitError{Name: "docker", Code: 126}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &fakeRunner{err: tt.err}
+
+			got, err := New(runner).HarnessRuns(t.Context(), "ng-scratch")
+
+			if got != tt.want || (err != nil) != tt.wantErr {
+				t.Errorf("HarnessRuns() = %t, %v, want %t and error %t", got, err, tt.want, tt.wantErr)
+			}
+			want := []string{"docker", "container", "exec", "--user", "agent", "ng-scratch", "/usr/bin/tmux", "has-session", "-t", "=agent"}
+			if !slices.Equal(runner.calls[0], want) {
+				t.Errorf("ran %q, want %q", runner.calls[0], want)
+			}
+		})
+	}
+}
+
+func TestHarnessStatus(t *testing.T) {
+	folder := func(status *string) string {
+		var archive strings.Builder
+		writer := tar.NewWriter(&archive)
+		_ = writer.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: "ng/", Mode: 0o1777}) //nolint:errcheck // a broken archive fails the test
+		if status != nil {
+			_ = writer.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: "ng/status", Mode: 0o644, Size: int64(len(*status))}) //nolint:errcheck // as above
+			_, _ = writer.Write([]byte(*status))                                                                                  //nolint:errcheck // as above
+		}
+		_ = writer.Close() //nolint:errcheck // as above
+		return archive.String()
+	}
+	ready, long := "ready\n", strings.Repeat("x", 200)
+	tests := []struct {
+		name   string
+		folder string
+		want   string
+	}{
+		{name: "the status the harness wrote", folder: folder(&ready), want: "ready"},
+		{name: "no status file is no status", folder: folder(nil)},
+		{name: "a status the agent filled is read only in part", folder: folder(&long), want: strings.Repeat("x", 64)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &fakeRunner{result: command.Result{Stdout: tt.folder}}
+
+			got, err := New(runner).HarnessStatus(t.Context(), "ng-scratch")
+
+			if err != nil || got != tt.want {
+				t.Errorf("HarnessStatus() = %q, %v, want %q", got, err, tt.want)
+			}
+			if want := []string{"docker", "container", "cp", "ng-scratch:/var/lib/ng", "-"}; !slices.Equal(runner.calls[0], want) {
+				t.Errorf("ran %q, want %q", runner.calls[0], want)
+			}
+		})
+	}
+}
+
+func TestScreen_IsTheLastLinesShownWithoutTheBlankOnesBelow(t *testing.T) {
+	runner := &fakeRunner{result: command.Result{Stdout: "one\ntwo\nthree\n\n\n   \n"}}
+
+	got, err := New(runner).Screen(t.Context(), "ng-scratch", 2)
+
+	if err != nil || got != "two\nthree" {
+		t.Errorf("Screen() = %q, %v, want the last two lines shown", got, err)
+	}
+	want := []string{"docker", "container", "exec", "--user", "agent", "ng-scratch", "/usr/bin/tmux", "capture-pane", "-p", "-t", "=agent:"}
+	if !slices.Equal(runner.calls[0], want) {
+		t.Errorf("ran %q, want %q", runner.calls[0], want)
+	}
+}

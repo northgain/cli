@@ -212,11 +212,11 @@ func probe(ctx context.Context, prober Prober) (ng.Probe, error) {
 // A missing file is an error, not an empty config, because only ng setup creates it.
 func readConfig(ctx context.Context, settings Config) (ng.ConfigFile, error) {
 	config, err := settings.Find(ctx)
-	switch {
-	case err != nil:
+	if err != nil {
 		return ng.ConfigFile{}, fmt.Errorf("read config: %w", err)
-	case !config.Exists:
-		return ng.ConfigFile{}, fmt.Errorf("%s does not exist: run ng setup", config.Path)
+	}
+	if err := config.Require(); err != nil {
+		return ng.ConfigFile{}, err //nolint:wrapcheck // it already says what to run
 	}
 	return config, nil
 }
@@ -271,7 +271,7 @@ func findHarnesses(ctx context.Context, keychain Keychain, harnesses []ng.Harnes
 	ids := unique(config.Harnesses)
 	found := make([]ng.HarnessFound, 0, len(ids))
 	for _, id := range ids {
-		harness, ok := harnessByID(harnesses, id)
+		harness, ok := ng.FindHarness(harnesses, id)
 		if !ok {
 			found = append(found, ng.HarnessFound{ID: id, Default: id == config.DefaultHarness})
 			continue
@@ -337,15 +337,6 @@ func (l *loginLookup) login(ctx context.Context, harnessID string, provider ng.P
 		}
 	}
 	return found, nil
-}
-
-func harnessByID(harnesses []ng.Harness, id string) (ng.Harness, bool) {
-	for _, h := range harnesses {
-		if h.ID() == id {
-			return h, true
-		}
-	}
-	return nil, false
 }
 
 // ProviderQuestion asks which of a harness's providers a login or a logout is for.

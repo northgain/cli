@@ -201,9 +201,9 @@ func TestLogout_HarnessNotAddedIsANameError(t *testing.T) {
 
 	_, err := logout.Run(t.Context(), LogoutInput{Harness: "two", Yes: true})
 
-	var name NameError
+	var name ng.NameError
 	if !errors.As(err, &name) || name.Name != "two" {
-		t.Errorf("err = %v, want a NameError for two", err)
+		t.Errorf("err = %v, want a ng.NameError for two", err)
 	}
 }
 
@@ -212,9 +212,9 @@ func TestLogout_ProviderTheHarnessDoesNotHaveIsANameError(t *testing.T) {
 
 	_, err := logout.Run(t.Context(), LogoutInput{Harness: "many", Provider: "nope", Yes: true})
 
-	var name NameError
+	var name ng.NameError
 	if !errors.As(err, &name) || name.Name != "nope" {
-		t.Errorf("err = %v, want a NameError for nope", err)
+		t.Errorf("err = %v, want a ng.NameError for nope", err)
 	}
 }
 

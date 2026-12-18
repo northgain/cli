@@ -3,44 +3,12 @@ package setup
 import (
 	"context"
 	"errors"
-	"fmt"
-	"strconv"
-	"strings"
 
 	"github.com/northgain/cli/internal/ng"
 )
 
 // ErrNoOneToAsk means a login was asked for with no one to ask, so nothing was changed.
 var ErrNoOneToAsk = errors.New("a login needs someone to ask")
-
-// NameError means a name the caller gave is not one the use case can take.
-type NameError struct {
-	// What is the kind of name it takes, as in "an added harness".
-	What string
-	// Name is what was given, and is empty when none was.
-	Name string
-	// Valid is every name it takes. It is empty only when no harness is added.
-	Valid []string
-}
-
-func (e NameError) Error() string {
-	given := "name " + e.What
-	if e.Name != "" {
-		given = fmt.Sprintf("%q is not %s", e.Name, e.What)
-	}
-	if len(e.Valid) == 0 {
-		return given + ", and none is added: run ng setup"
-	}
-	valid := make([]string, 0, len(e.Valid))
-	// A name from config.toml can hold anything, and a line end or escape in it would change what the terminal shows.
-	for _, name := range e.Valid {
-		if !ng.IsHarnessID(name) {
-			name = strconv.Quote(name)
-		}
-		valid = append(valid, name)
-	}
-	return given + ": pick from " + strings.Join(valid, ", ")
-}
 
 // LoginAsker is the person at the terminal, who answers what a login cannot find out by itself.
 type LoginAsker interface {
@@ -106,7 +74,7 @@ func added(ctx context.Context, settings Config, harnesses []ng.Harness, id stri
 func addedIn(ids []string, harnesses []ng.Harness, id string) (ng.Harness, error) {
 	var valid []string
 	for _, listed := range ids {
-		if harness, known := harnessByID(harnesses, listed); known {
+		if harness, known := ng.FindHarness(harnesses, listed); known {
 			if listed == id {
 				return harness, nil
 			}
@@ -117,8 +85,8 @@ func addedIn(ids []string, harnesses []ng.Harness, id string) (ng.Harness, error
 }
 
 // notAdded is the error for a name that is not one of the added harnesses in valid.
-func notAdded(name string, valid []string) NameError {
-	return NameError{What: "an added harness", Name: name, Valid: valid}
+func notAdded(name string, valid []string) ng.NameError {
+	return ng.NameError{What: "an added harness", Name: name, Valid: valid, Empty: "none is added: run ng setup"}
 }
 
 // An empty provider passes, because the caller picks one once the names are checked.
@@ -127,7 +95,7 @@ func checkProvider(harness ng.Harness, provider string) error {
 		return nil
 	}
 	if _, found := ng.FindProvider(harness, provider); !found {
-		return NameError{What: "a provider of " + harness.Name(), Name: provider, Valid: ng.ProviderIDs(harness)}
+		return ng.NameError{What: "a provider of " + harness.Name(), Name: provider, Valid: ng.ProviderIDs(harness)}
 	}
 	return nil
 }

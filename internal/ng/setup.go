@@ -37,6 +37,14 @@ type ConfigFile struct {
 	Problem string
 }
 
+// Require is an error saying to run ng setup when the file is not there, because only ng setup writes it.
+func (c ConfigFile) Require() error {
+	if c.Exists {
+		return nil
+	}
+	return fmt.Errorf("%s does not exist: run ng setup", c.Path)
+}
+
 // CredentialState is where a stored login stands.
 type CredentialState string
 

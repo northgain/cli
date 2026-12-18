@@ -71,7 +71,7 @@ func (r Remove) Run(ctx context.Context, in RemoveInput) (RemoveResult, error) {
 	if in.Ask == nil && !in.Yes {
 		return RemoveResult{}, ErrNoOneToAsk
 	}
-	harness, supported := harnessByID(r.Harnesses, in.Harness)
+	harness, supported := ng.FindHarness(r.Harnesses, in.Harness)
 	result := RemoveResult{HarnessID: in.Harness}
 	question := RemoveQuestion{HarnessID: in.Harness}
 	if supported {
@@ -115,7 +115,7 @@ func (r Remove) Run(ctx context.Context, in RemoveInput) (RemoveResult, error) {
 // onlySupported reports whether id is the one harness listed that ng supports, since a name it does not support cannot start an agent.
 func (r Remove) onlySupported(listed []string, id string) bool {
 	for _, other := range listed {
-		if _, supported := harnessByID(r.Harnesses, other); supported && other != id {
+		if _, supported := ng.FindHarness(r.Harnesses, other); supported && other != id {
 			return false
 		}
 	}

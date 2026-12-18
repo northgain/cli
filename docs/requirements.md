@@ -33,6 +33,10 @@ Every line is `v1` or `v2`.
   Decided 2026-12-18: agents run on one network ng creates, named `ng` and labelled as ng's, never Docker's default, so names are looked up through Docker's resolver on the container's loopback. Boot refuses to start when a name server is not on the loopback. Agents stay apart because each firewall refuses its own network.
   Decided 2026-12-18: boot seals the container, then waits with no capabilities for the harness, which ng starts in tmux session `agent`. When that session ends the container stops, so a running container always means a running harness. `ng start` boots it again and resumes the conversation.
   Decided 2026-12-18: `ng-base` is built for Apple silicon only in v1, because each harness download is pinned for arm64. On an Intel Mac ng says so plainly.
+  Decided 2026-12-18: `ng start` takes a per-agent operating-system lock without waiting. A second start of the same agent while one runs stops at once and says another ng is changing it. A crash leaves no lock behind.
+  Decided 2026-12-18: `ng start` waits `[agents] ready_seconds` for the harness, default 120, a key ng does not write into `config.toml`. On a timeout it keeps the container and shows the harness's screen.
+  Decided 2026-12-18: `ng start` on a stopped agent starts its container and resumes its harness, moved from #81 into #79 because quitting the harness already stops the container.
+  Decided 2026-12-18: `ng start` refuses a harness with no stored login of the right shape before it creates anything, with the fix `ng harness login <harness>`.
 - v1. Shared `ng-postgres` 17 and `ng-redis` 7 with a role, database and ACL user per agent, admin only through `docker exec`, superuser refused over the network. No OpenSearch.
 - v1. `ng-proxy` on 127.0.0.1 with `http://<app>.<id>.ng.localhost:<port>`, two-port trust model, same URL works inside the container.
 - v1. Mirror clone with `--reference --dissociate`, idempotent boot script, `--continue` on restart, supervised dev server with backoff, seed once.

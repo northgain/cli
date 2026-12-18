@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var (
@@ -13,7 +14,12 @@ var (
 	modelName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$`)
 )
 
-const removeAgent = "ng rm "
+const (
+	// AgentUser is the user every agent runs as, in its container.
+	AgentUser = "agent"
+	// HarnessSession is the tmux session the harness runs in.
+	HarnessSession = "agent"
+)
 
 // The labels on an agent's container. They are the only record of the agent.
 const (
@@ -64,6 +70,21 @@ func (a Agent) Container() string {
 	return "ng-" + a.Target
 }
 
+// Named is how the agent is named to the user: its kind, then its target.
+func (a Agent) Named() string {
+	return a.Kind + " " + a.Target
+}
+
+// AttachCommand shows the agent's harness on the user's terminal. Docker's own command stands in until ng has one.
+func (a Agent) AttachCommand() string {
+	return "docker exec -it -u " + AgentUser + " " + a.Container() + " tmux attach -t " + HarnessSession
+}
+
+// RemoveCommand removes the agent's container. Docker's own command stands in until ng has one.
+func (a Agent) RemoveCommand() string {
+	return "docker container rm --force " + a.Container()
+}
+
 // Dir is where the agent's harness runs, in its container.
 func (a Agent) Dir() string {
 	return AgentHome + "/" + a.Target
@@ -77,6 +98,11 @@ func (a Agent) Labels() map[string]string {
 	labels[labelHarness] = a.Harness
 	labels[labelModel] = a.Model
 	return labels
+}
+
+// AgentSelector is the labels that find the container of the agent named target, whatever its other labels say.
+func AgentSelector(target string) map[string]string {
+	return map[string]string{labelOwned: owned, labelAgent: target}
 }
 
 // ImageLabels are what an image ng builds carries, and every agent's container too.
@@ -106,6 +132,18 @@ type StartRequest struct {
 	// Harness and Model are empty when the user named neither, and then the agent's own or the settings decide.
 	Harness string
 	Model   string
+}
+
+// AgentSettings is what the settings file says about every agent.
+type AgentSettings struct {
+	File ConfigFile
+	// DefaultModels is each harness's default model, by harness ID.
+	DefaultModels map[string]string
+	// Memory and PIDs limit each agent's container, as Docker's --memory and --pids-limit take them.
+	Memory string
+	PIDs   int
+	// Ready is how long a start waits for the harness to say it is up.
+	Ready time.Duration
 }
 
 // StartSettings is what the settings file says about starting an agent.
@@ -143,12 +181,44 @@ const (
 	HarnessWasReady HarnessState = "was-ready"
 )
 
+// AgentNetwork is the one Docker network every agent runs on.
+const AgentNetwork = "ng"
+
+// BaseImageArch is the only architecture of Docker server ng-base is built for.
+const BaseImageArch = "arm64"
+
+// ContainerSpec is the container a new agent runs in.
+type ContainerSpec struct {
+	Agent Agent
+	// Image is the ng-base the container is made from.
+	Image  string
+	Memory string
+	PIDs   int
+	// Logins are the agent's credentials, each under the variable its provider's Env names.
+	Logins map[string]Secret
+}
+
+// HarnessStateOf is how far a harness got, from the status it wrote and whether it runs now.
+func HarnessStateOf(status string, runs bool) HarnessState {
+	switch {
+	case status != string(HarnessReady):
+		return HarnessNeverReady
+	case runs:
+		return HarnessReady
+	}
+	return HarnessWasReady
+}
+
 // StartSnapshot is what a start found in Docker.
 type StartSnapshot struct {
 	// BaseImage means the image this ng builds its agents on is there.
 	BaseImage bool
-	Container ContainerState
-	Harness   HarnessState
+	// Network means AgentNetwork is there.
+	Network bool
+	// ServerArch is the architecture of Docker's server, as Docker names it.
+	ServerArch string
+	Container  ContainerState
+	Harness    HarnessState
 	// Existing is the agent the container's labels record, and is empty when they record none.
 	Existing Agent
 }
@@ -159,6 +229,7 @@ type StartAction string
 // The steps a start can take, in the order it takes them.
 const (
 	BuildBaseImage  StartAction = "build-base-image"
+	CreateNetwork   StartAction = "create-network"
 	CreateContainer StartAction = "create-container"
 	StartContainer  StartAction = "start-container"
 	// StartHarness does nothing when the harness already runs, as one still coming up does.
@@ -179,11 +250,11 @@ type StartPlan struct {
 // PlanStart compares what was asked for to what a start found.
 // A container's labels never change, so an agent keeps its harness and model, and a start that names others is refused.
 func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
-	if refused := misnamed(asked); refused != nil {
+	if refused := asked.Check(); refused != nil {
 		return StartPlan{Refused: refused}
 	}
 	if found.Container == ContainerMissing {
-		return planNewAgent(asked, settings, found.BaseImage)
+		return planNewAgent(asked, settings, found)
 	}
 	if refused := differs(asked, found.Existing, settings); refused != nil {
 		return StartPlan{Refused: refused}
@@ -200,13 +271,13 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 		return StartPlan{Refused: &Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonUnusable,
-			Summary:  found.Existing.Kind + " " + asked.Target + " cannot be started from where its container stands",
+			Summary:  found.Existing.Named() + " cannot be started from where its container stands",
 			Detail:   "its container is " + string(found.Container),
 		}}
 	}
 	if refused := refuseHarness(found.Existing.Harness, false, settings); refused != nil {
 		if refused.Fix == "" {
-			refused.Fix = removeAgent + asked.Target
+			refused.Fix = Agent{Target: asked.Target}.RemoveCommand()
 		}
 		return StartPlan{Refused: refused}
 	}
@@ -218,7 +289,7 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 	return plan
 }
 
-func planNewAgent(asked StartRequest, settings StartSettings, baseImage bool) StartPlan {
+func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
 	harness, refused := pickHarness(asked.Harness, settings)
 	if refused != nil {
 		return StartPlan{Refused: refused}
@@ -231,8 +302,19 @@ func planNewAgent(asked StartRequest, settings StartSettings, baseImage bool) St
 		}
 	}
 	plan := StartPlan{Agent: Agent{Target: asked.Target, Kind: asked.Kind, Harness: harness, Model: model}}
-	if !baseImage {
+	if !found.BaseImage {
+		if found.ServerArch != BaseImageArch {
+			return StartPlan{Refused: &Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonUnusable,
+				Summary:  "ng runs agents on Apple silicon only",
+				Detail:   "Docker's server is " + found.ServerArch + ", and ng-base is built for " + BaseImageArch,
+			}}
+		}
 		plan.Actions = append(plan.Actions, BuildBaseImage)
+	}
+	if !found.Network {
+		plan.Actions = append(plan.Actions, CreateNetwork)
 	}
 	plan.Actions = append(plan.Actions, CreateContainer, StartContainer, StartHarness, WaitForReady)
 	return plan
@@ -337,8 +419,8 @@ func shown(id string) string {
 	return strconv.Quote(id)
 }
 
-// misnamed refuses a target, a kind or a model that may not become a name, a label or an argument.
-func misnamed(asked StartRequest) *Diagnostic {
+// Check refuses a target, a kind or a model that may not become a name, a label or an argument.
+func (asked StartRequest) Check() *Diagnostic {
 	if !IsModel(asked.Model) {
 		return badModel("")
 	}
@@ -372,9 +454,9 @@ func differs(asked StartRequest, existing Agent, settings StartSettings) *Diagno
 	refused := Diagnostic{
 		Severity: SeverityError,
 		Reason:   ReasonAlreadyExists,
-		Fix:      removeAgent + asked.Target,
+		Fix:      Agent{Target: asked.Target}.RemoveCommand(),
 	}
-	named := existing.Kind + " " + asked.Target
+	named := existing.Named()
 	switch {
 	case unusable != nil && !slices.Contains(settings.Supported, asked.Harness):
 		return unusable

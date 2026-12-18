@@ -195,15 +195,27 @@ func TestPlanStart_Actions(t *testing.T) {
 	}{
 		{
 			name:  "nothing exists",
-			found: StartSnapshot{},
+			found: StartSnapshot{ServerArch: BaseImageArch},
 			agent: fresh,
-			want:  []StartAction{BuildBaseImage, CreateContainer, StartContainer, StartHarness, WaitForReady},
+			want:  []StartAction{BuildBaseImage, CreateNetwork, CreateContainer, StartContainer, StartHarness, WaitForReady},
 		},
 		{
 			name:  "the base image exists",
 			found: StartSnapshot{BaseImage: true},
 			agent: fresh,
+			want:  []StartAction{CreateNetwork, CreateContainer, StartContainer, StartHarness, WaitForReady},
+		},
+		{
+			name:  "the base image and the network exist",
+			found: StartSnapshot{BaseImage: true, Network: true},
+			agent: fresh,
 			want:  []StartAction{CreateContainer, StartContainer, StartHarness, WaitForReady},
+		},
+		{
+			name:  "a stopped container whose network is there creates none",
+			found: StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: existing},
+			agent: existing,
+			want:  []StartAction{StartContainer, ResumeHarness, WaitForReady},
 		},
 		{
 			name:  "a stopped container whose harness never came up starts it afresh",
@@ -251,6 +263,20 @@ func TestPlanStart_Actions(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPlanStart_RefusesToBuildTheBaseImageOnAServerItCannotRunOn(t *testing.T) {
+	asked := StartRequest{Target: "scratch", Kind: "worker"}
+	settings := StartSettings{Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"}}
+
+	plan := PlanStart(asked, settings, StartSnapshot{ServerArch: "amd64"})
+
+	assertRefused(t, plan, Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonUnusable,
+		Summary:  "ng runs agents on Apple silicon only",
+		Detail:   "Docker's server is amd64, and ng-base is built for arm64",
+	})
 }
 
 func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
@@ -433,7 +459,7 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 			Reason:   ReasonAlreadyExists,
 			Summary:  "worker 42 already exists with another harness or model",
 			Detail:   detail,
-			Fix:      "ng rm 42",
+			Fix:      "docker container rm --force ng-42",
 		}
 	}
 	notThisAgent := Diagnostic{
@@ -460,7 +486,7 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 				Reason:   ReasonAlreadyExists,
 				Summary:  "worker 42 already exists",
 				Detail:   "one agent per issue or name, whatever its kind",
-				Fix:      "ng rm 42",
+				Fix:      "docker container rm --force ng-42",
 			},
 		},
 		{
@@ -562,7 +588,7 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 				Reason:   ReasonNotFound,
 				Summary:  `ng has no harness named "gamma"`,
 				Detail:   "ng has: alpha, beta",
-				Fix:      "ng rm 42",
+				Fix:      "docker container rm --force ng-42",
 			},
 		},
 		{

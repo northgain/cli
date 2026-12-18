@@ -19,7 +19,8 @@ func list[T any](ctx context.Context, r runner, args ...string) ([]T, error) {
 		}
 		var entry T
 		if err := json.Unmarshal([]byte(line), &entry); err != nil {
-			return nil, fmt.Errorf("parse %q: %w", strings.TrimSpace(line), err)
+			// The line is left out: an inspect's line holds the container's environment, and with it a login.
+			return nil, fmt.Errorf("parse docker's output: %w", err)
 		}
 		entries = append(entries, entry)
 	}

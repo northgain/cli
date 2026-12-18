@@ -31,8 +31,12 @@ const (
 type BaseImage struct {
 	runner runner
 	files  map[string]string
-	// Tag names the image by a hash of every file it is built from, so a new ng builds a new one.
-	Tag string
+	tag    string
+}
+
+// Tag names the image by a hash of every file it is built from, so a new ng builds a new one.
+func (b BaseImage) Tag() string {
+	return b.tag
 }
 
 // NewBaseImage returns ng-base holding installs, each harness's Dockerfile lines, in order.
@@ -52,7 +56,7 @@ func NewBaseImage(r runner, installs []string) BaseImage {
 	}
 	files[dockerfile] = withInstalls(files[template], installs)
 	delete(files, template)
-	return BaseImage{runner: r, files: files, Tag: tagOf(files)}
+	return BaseImage{runner: r, files: files, tag: tagOf(files)}
 }
 
 func withInstalls(text string, installs []string) string {
@@ -91,12 +95,13 @@ func (e imageEntry) reference() string {
 }
 
 type containerEntry struct {
-	ID string
+	ID    string
+	Names string
 }
 
 // Exists reports whether Docker holds this ng-base.
 func (b BaseImage) Exists(ctx context.Context) (bool, error) {
-	return exists(ctx, b.runner, b.Tag)
+	return exists(ctx, b.runner, b.tag)
 }
 
 func exists(ctx context.Context, r runner, reference string) (bool, error) {
@@ -112,15 +117,15 @@ func exists(ctx context.Context, r runner, reference string) (bool, error) {
 func (b BaseImage) Build(ctx context.Context, output func(string)) error {
 	archive, err := archiveOf(b.files)
 	if err != nil {
-		return fmt.Errorf("build %s: %w", b.Tag, err)
+		return fmt.Errorf("build %s: %w", b.tag, err)
 	}
-	args := []string{"build", "--progress=plain", "--tag", b.Tag}
+	args := []string{"build", "--progress=plain", "--tag", b.tag}
 	for _, label := range labels() {
 		args = append(args, "--label", label)
 	}
 	opts := command.Options{Input: archive, Output: func(line command.Line) { output(line.Text) }}
 	if _, err := b.runner.RunWithOptions(ctx, opts, "docker", append(args, "-")...); err != nil {
-		return fmt.Errorf("build %s: %w", b.Tag, err)
+		return fmt.Errorf("build %s: %w", b.tag, err)
 	}
 	return nil
 }
@@ -136,14 +141,14 @@ func (b BaseImage) RemoveOlder(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("list %s images: %w", baseRepository, err)
 	}
-	built, there, err := b.built(ctx, b.Tag)
+	built, there, err := b.built(ctx, b.tag)
 	if err != nil || !there {
 		return err
 	}
 	var failed []error
 	for _, image := range images {
 		// Only a pull by digest makes an untagged ng-base, which is not ng's to remove.
-		if image.Tag == "<none>" || image.reference() == b.Tag {
+		if image.Tag == "<none>" || image.reference() == b.tag {
 			continue
 		}
 		created, there, err := b.built(ctx, image.reference())
@@ -186,14 +191,11 @@ func (b BaseImage) removeUnused(ctx context.Context, reference string) error {
 		return nil
 	}
 	result, err := b.runner.Run(ctx, "docker", "image", "rm", reference)
-	if err == nil {
-		return nil
-	}
 	// Another ng may have removed it first.
-	if there, checkErr := exists(ctx, b.runner, reference); checkErr == nil && !there {
-		return nil
-	}
-	return fmt.Errorf("remove %s: %w", reference, result.Explain(err))
+	return settled(ctx, result, err, "remove "+reference, func() (bool, error) {
+		there, err := exists(ctx, b.runner, reference)
+		return !there, err
+	})
 }
 
 // labels are ng's image labels as name=value, in order.
