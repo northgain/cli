@@ -75,9 +75,14 @@ func (a Agent) Named() string {
 	return a.Kind + " " + a.Target
 }
 
-// AttachCommand shows the agent's harness on the user's terminal. Docker's own command stands in until ng has one.
-func (a Agent) AttachCommand() string {
-	return "docker exec -it -u " + AgentUser + " " + a.Container() + " tmux attach -t " + HarnessSession
+// StartCommand starts the agent, or starts it again on the conversation it had.
+func (a Agent) StartCommand() string {
+	return "ng start " + a.Kind + " " + a.Target
+}
+
+// NotRunning says the agent's harness does not run, with the command that starts it again on its conversation.
+func (a Agent) NotRunning(summary, detail string) Diagnostic {
+	return Diagnostic{Severity: SeverityError, Reason: ReasonNotRunning, Summary: summary, Detail: detail, Fix: a.StartCommand()}
 }
 
 // RemoveCommand removes the agent's container. Docker's own command stands in until ng has one.
@@ -424,18 +429,31 @@ func (asked StartRequest) Check() *Diagnostic {
 	if !IsModel(asked.Model) {
 		return badModel("")
 	}
-	refused := Diagnostic{Severity: SeverityError, Reason: ReasonUnusable}
-	switch {
-	case !IsAgentTarget(asked.Target):
-		refused.Summary = "The agent's name cannot be used"
-		refused.Detail = "an agent is named by an issue number, or by up to 31 lowercase letters, digits and dashes that start with a letter and are not a name ng keeps for itself"
-	case !IsAgentKind(asked.Kind):
-		refused.Summary = "The kind's name cannot be used"
-		refused.Detail = "a kind is up to 31 lowercase letters, digits and dashes, and starts with a letter"
-	default:
+	if refused := CheckTarget(asked.Target); refused != nil {
+		return refused
+	}
+	if IsAgentKind(asked.Kind) {
 		return nil
 	}
-	return &refused
+	return &Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonUnusable,
+		Summary:  "The kind's name cannot be used",
+		Detail:   "a kind is up to 31 lowercase letters, digits and dashes, and starts with a letter",
+	}
+}
+
+// CheckTarget refuses a target that may not become an agent's name, and is nil for one that may.
+func CheckTarget(target string) *Diagnostic {
+	if IsAgentTarget(target) {
+		return nil
+	}
+	return &Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonUnusable,
+		Summary:  "The agent's name cannot be used",
+		Detail:   "an agent is named by an issue number, or by up to 31 lowercase letters, digits and dashes that start with a letter and are not a name ng keeps for itself",
+	}
 }
 
 func differs(asked StartRequest, existing Agent, settings StartSettings) *Diagnostic {

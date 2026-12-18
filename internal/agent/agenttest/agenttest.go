@@ -1,5 +1,4 @@
-// Package agenttest holds fakes of Docker, the settings file, the kinds, the Keychain, the locks and a harness,
-// for tests of the agent use cases and of the commands that run them.
+// Package agenttest holds fakes for tests of the agent use cases and of the commands that run them.
 package agenttest
 
 import (
@@ -23,8 +22,9 @@ type Docker struct {
 	Container ng.ContainerState
 	Labels    map[string]string
 	// Status is what the harness wrote, and Runs whether it runs now.
-	Status string
-	Runs   bool
+	Status  string
+	Runs    bool
+	RunsErr error
 	// Harness is what the harness does once it is started.
 	Harness HarnessBehaviour
 	// BootFails is boot's last line when it stops before the sandbox is sealed.
@@ -35,7 +35,9 @@ type Docker struct {
 	RemoveOlderErr error
 	RemoveErr      error
 	// Screen is what the harness shows.
-	Shown string
+	Shown              string
+	AttachErr          error
+	QuitsWhileAttached bool
 	// OnCall is told each call as it is recorded, so a test can cancel a start part way.
 	OnCall func(call string)
 	Calls  []string
@@ -165,8 +167,8 @@ func (d *Docker) StartHarness(_ context.Context, container, dir string, command 
 	return nil
 }
 
-// HarnessRuns reports Runs.
-func (d *Docker) HarnessRuns(context.Context, string) (bool, error) { return d.Runs, nil }
+// HarnessRuns reports Runs, or RunsErr.
+func (d *Docker) HarnessRuns(context.Context, string) (bool, error) { return d.Runs, d.RunsErr }
 
 // HarnessStatus reports Status.
 func (d *Docker) HarnessStatus(context.Context, string) (string, error) { return d.Status, nil }
@@ -180,6 +182,15 @@ func (d *Docker) ClearStatus(_ context.Context, container string) error {
 
 // Screen is Shown.
 func (d *Docker) Screen(context.Context, string, int) (string, error) { return d.Shown, nil }
+
+// Attach returns AttachErr once the user detaches, and stops the container first when QuitsWhileAttached.
+func (d *Docker) Attach(_ context.Context, container string) error {
+	d.record("attach " + container)
+	if d.QuitsWhileAttached {
+		d.Runs, d.Container = false, ng.ContainerStopped
+	}
+	return d.AttachErr
+}
 
 // Settings is a settings file that holds Held.
 type Settings struct {

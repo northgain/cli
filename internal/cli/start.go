@@ -76,7 +76,7 @@ func writeStartText(out io.Writer, result agent.StartResult, afterSteps bool) er
 		text.WriteString(named + " is already running.\n")
 	default:
 		text.WriteString("Started " + named + ".\n")
-		text.WriteString("Attach with: " + result.Agent.AttachCommand() + "\n")
+		text.WriteString("Attach with: ng attach " + result.Agent.Target + "\n")
 	}
 	return writeText(out, text.String())
 }
