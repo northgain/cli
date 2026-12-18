@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/setup"
 )
@@ -72,6 +73,18 @@ func (a *terminalAsker) ConfirmLogout(ctx context.Context, harness, provider str
 
 func (a *terminalAsker) ConfirmRemove(ctx context.Context, question setup.RemoveQuestion) (bool, error) {
 	return a.confirm(ctx, removeQuestion(question))
+}
+
+func (a *terminalAsker) ConfirmRemoveAgent(ctx context.Context, question agent.RemoveQuestion) (bool, error) {
+	return a.confirm(ctx, removeAgentQuestion(question))
+}
+
+func removeAgentQuestion(question agent.RemoveQuestion) string {
+	text := "Remove " + question.Agent.Named() + "?"
+	if question.Running {
+		text += " It is running."
+	}
+	return text + " Its conversation and any unpushed work will be lost."
 }
 
 // confirm takes only y or yes as a yes, so a stray Enter changes nothing.

@@ -3,7 +3,6 @@ package agent
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -69,6 +68,7 @@ type Containers interface {
 	CreateContainer(ctx context.Context, spec ng.ContainerSpec) error
 	// Boot reports false, with boot's last line, when the container stopped before the sandbox was sealed.
 	Boot(ctx context.Context, container string, output func(string)) (sealed bool, last string, err error)
+	StopContainer(ctx context.Context, container string) error
 	RemoveContainer(ctx context.Context, container string) error
 }
 
@@ -152,18 +152,11 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	if err := settings.File.Require(); err != nil {
 		return StartResult{}, err //nolint:wrapcheck // it already says what to run
 	}
-	release, taken, err := s.Locks.Take(ctx, asked.Target)
-	switch {
-	case err != nil:
-		return StartResult{}, fmt.Errorf("lock: %w", err)
-	case !taken:
-		return StartResult{Diagnostics: []ng.Diagnostic{busy(asked)}}, nil
+	release, refused, err := lockAgent(ctx, s.Locks, asked.Target)
+	if err != nil || refused != nil {
+		return StartResult{Diagnostics: listed(refused)}, err
 	}
-	defer func() {
-		if closeErr := release.Close(); closeErr != nil {
-			err = errors.Join(err, fmt.Errorf("unlock: %w", closeErr))
-		}
-	}()
+	defer unlock(release, &err)
 
 	found, err := s.snapshot(ctx, asked.Target)
 	if err != nil {
@@ -246,7 +239,7 @@ func (s Start) snapshot(ctx context.Context, target string) (ng.StartSnapshot, e
 	if found.Network, err = s.Docker.NetworkExists(ctx, ng.AgentNetwork); err != nil {
 		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
 	}
-	state, labels, err := s.Containers.FindAgent(ctx, target)
+	existing, labelled, state, err := findAgent(ctx, s.Containers, target)
 	if err != nil {
 		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
 	}
@@ -254,7 +247,10 @@ func (s Start) snapshot(ctx context.Context, target string) (ng.StartSnapshot, e
 	if state == ng.ContainerMissing {
 		return found, nil
 	}
-	found.Existing, _ = ng.AgentFromLabels(labels) // Labels that are not an agent's leave Existing empty, and the plan refuses it.
+	// Labels that are not an agent's leave Existing empty, and the plan refuses it.
+	if labelled {
+		found.Existing = existing
+	}
 	container := ng.Agent{Target: target}.Container()
 	status, err := s.Status.HarnessStatus(ctx, container)
 	if err != nil {
@@ -490,16 +486,6 @@ func (r starting) notRunning(summary, detail string) ng.Diagnostic {
 
 func seconds(d time.Duration) string {
 	return strconv.Itoa(int(d.Seconds())) + " s"
-}
-
-func busy(asked ng.StartRequest) ng.Diagnostic {
-	return ng.Diagnostic{
-		Severity: ng.SeverityError,
-		Reason:   ng.ReasonAlreadyExists,
-		Summary:  "Another ng is already starting or changing " + asked.Target,
-		Detail:   "ng changes one agent from one place at a time",
-		Fix:      "wait for it to finish, then run this again",
-	}
 }
 
 func orNothing(text, nothing string) string {

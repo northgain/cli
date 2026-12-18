@@ -11,4 +11,4 @@
 
 fake quit before it was ready
   its tmux session ended, so ng-scratch stopped
-  Fix: docker container rm --force ng-scratch
+  Fix: ng rm scratch

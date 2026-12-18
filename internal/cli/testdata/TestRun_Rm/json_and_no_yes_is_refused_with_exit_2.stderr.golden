@@ -1,0 +1,1 @@
+ng: rm --json asks nothing, so it removes nothing without --yes

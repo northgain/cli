@@ -185,7 +185,7 @@ func TestLogin_NoOneToAskChecksTheNamesAndLogsInToNothing(t *testing.T) {
 
 	_, err := login.Run(t.Context(), LoginInput{Harness: "one"})
 
-	if !errors.Is(err, ErrNoOneToAsk) {
+	if !errors.Is(err, ng.ErrNoOneToAsk) {
 		t.Errorf("err = %v, want ErrNoOneToAsk", err)
 	}
 	if keychain.Stored["one.acme"] != "tok-old" {

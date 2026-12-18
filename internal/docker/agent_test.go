@@ -124,7 +124,10 @@ func TestFindAgent(t *testing.T) {
 			if (err != nil) != tt.wantErr || state != tt.want {
 				t.Fatalf("FindAgent() = %q, %v, want %q and error %t", state, err, tt.want, tt.wantErr)
 			}
-			want := []string{"docker", "container", "ls", "--all", "--filter", "label=ng=1", "--filter", "label=ng.agent=scratch", "--format", "{{json .}}"}
+			want := []string{
+				"docker", "container", "ls", "--all", "--filter", "name=^ng-scratch$",
+				"--filter", "label=ng=1", "--filter", "label=ng.agent=scratch", "--format", "{{json .}}",
+			}
 			if !slices.Equal(runner.calls[0], want) {
 				t.Errorf("ran %q, want %q", runner.calls[0], want)
 			}
@@ -226,6 +229,39 @@ func TestBoot(t *testing.T) {
 			want := []string{"docker", "container", "logs", "--follow", "--since", "2026-12-18T10:00:00.123456789Z", "ng-scratch"}
 			if !slices.Equal(runner.calls[2], want) {
 				t.Errorf("ran %q, want %q", runner.calls[2], want)
+			}
+		})
+	}
+}
+
+func TestStopContainer_ToleratesOneAlreadyStoppedOrGone(t *testing.T) {
+	tests := []struct {
+		name    string
+		running string
+		wantErr bool
+	}{
+		{name: "it no longer runs"},
+		{name: "it still runs", running: `{"Names":"ng-scratch"}` + "\n", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
+				if args[1] == "stop" {
+					return command.Result{Stderr: "Error response from daemon\n"}, &command.ExitError{Name: "docker", Code: 1}
+				}
+				return command.Result{Stdout: tt.running}, nil
+			}}
+
+			err := New(runner).StopContainer(t.Context(), "ng-scratch")
+
+			if (err != nil) != tt.wantErr {
+				t.Errorf("StopContainer() = %v, want error %t", err, tt.wantErr)
+			}
+			if want := []string{"docker", "container", "stop", "ng-scratch"}; !slices.Equal(runner.calls[0], want) {
+				t.Errorf("ran %q, want %q", runner.calls[0], want)
+			}
+			if slices.Contains(runner.calls[1], "--all") {
+				t.Errorf("looked with %q, want only running containers", runner.calls[1])
 			}
 		})
 	}

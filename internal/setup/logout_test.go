@@ -172,7 +172,7 @@ func TestLogout_NoOneToAskAndNoYesRemovesNothing(t *testing.T) {
 
 	_, err := logout.Run(t.Context(), LogoutInput{Harness: "one"})
 
-	if !errors.Is(err, ErrNoOneToAsk) {
+	if !errors.Is(err, ng.ErrNoOneToAsk) {
 		t.Errorf("err = %v, want ErrNoOneToAsk", err)
 	}
 	if !maps.Equal(keychain.Stored, before) {

@@ -74,7 +74,8 @@ Updated 2026-12-17. First code is on `main`: the linter and CI, Cobra, and the b
    Decided 2026-12-18: a setting with a sensible default stays out of the `config.toml` ng writes (`CODING_STANDARDS.md`).
    #80 `ng attach` is on branch `80-ng-attach`, QA passed 2026-12-18. Merge its pull request if it is still open. `ng start` now ends with `Attach with: ng attach <name>`.
    #94 (`v2`): an attached harness shows 256 colours, not full colour.
-   Until #81 lands, a failed new start's fix is `docker container rm --force ng-<name>`; #81 replaces it with `ng rm`.
+   #81 `ng stop` and `ng rm` is on branch `81-stop-and-rm`, QA passed 2026-12-18. Merge its pull request if it is still open. A failed new start's fix is now `ng rm <name>`, and ng finds an agent by its container's name and labels together.
+   Product review 2026-12-18 (on #81): `ng rm` on a running agent asks, then removes it, and says its conversation and unpushed work are lost. An end-of-life cleanup before `ng rm` waits for the brain work.
    #90 (`v1`) is the follow-up: `ng start` says when an agent's login does not work. It waits on #79.
    #74 runner environment and streaming is pull request #85, QA passed 2026-12-17. Merge it if it is still open. It also fixes git obeying an inherited `GIT_DIR`.
    #74, #75, #76 and #77 can be dispatched at once.

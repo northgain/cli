@@ -1,0 +1,12 @@
+{
+  "agent": "scratch",
+  "kind": "worker",
+  "harness": "fake",
+  "model": "small",
+  "container": "ng-scratch",
+  "found": true,
+  "actions": [
+    "stop-container"
+  ],
+  "diagnostics": []
+}

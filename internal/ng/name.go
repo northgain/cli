@@ -1,6 +1,7 @@
 package ng
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -10,6 +11,9 @@ import (
 
 // plainName is a name that prints as it is written, which every name ng makes has.
 var plainName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// ErrNoOneToAsk means a run needed a question answered and had no one to ask, so it changed nothing.
+var ErrNoOneToAsk = errors.New("no one to ask")
 
 // NameError means a name the caller gave is not one the use case can take.
 type NameError struct {

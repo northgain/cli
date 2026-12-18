@@ -459,7 +459,7 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 			Reason:   ReasonAlreadyExists,
 			Summary:  "worker 42 already exists with another harness or model",
 			Detail:   detail,
-			Fix:      "docker container rm --force ng-42",
+			Fix:      "ng rm 42",
 		}
 	}
 	notThisAgent := Diagnostic{
@@ -486,7 +486,7 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 				Reason:   ReasonAlreadyExists,
 				Summary:  "worker 42 already exists",
 				Detail:   "one agent per issue or name, whatever its kind",
-				Fix:      "docker container rm --force ng-42",
+				Fix:      "ng rm 42",
 			},
 		},
 		{
@@ -588,7 +588,7 @@ func TestPlanStart_RefusesAnAgentThatDiffers(t *testing.T) {
 				Reason:   ReasonNotFound,
 				Summary:  `ng has no harness named "gamma"`,
 				Detail:   "ng has: alpha, beta",
-				Fix:      "docker container rm --force ng-42",
+				Fix:      "ng rm 42",
 			},
 		},
 		{
@@ -672,5 +672,67 @@ func assertRefused(t *testing.T, plan StartPlan, want Diagnostic) {
 func TestAgentDir_IsAFolderOfItsOwnUnderTheHome(t *testing.T) {
 	if got := (Agent{Target: "scratch"}).Dir(); got != "/home/agent/scratch" {
 		t.Errorf("Dir() = %q, want /home/agent/scratch", got)
+	}
+}
+
+func TestAgentNamed(t *testing.T) {
+	tests := []struct {
+		name  string
+		agent Agent
+		want  string
+	}{
+		{name: "the kind, then the target", agent: Agent{Target: "scratch", Kind: "worker"}, want: "worker scratch"},
+		{name: "the target alone when the kind is not known", agent: Agent{Target: "scratch"}, want: "scratch"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.agent.Named(); got != tt.want {
+				t.Errorf("Named() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPlanStopAndPlanRemove(t *testing.T) {
+	worker := Agent{Target: "scratch", Kind: "worker"}
+	tests := []struct {
+		name        string
+		state       ContainerState
+		wantStop    []EndAction
+		wantRefused bool
+		wantRemove  []EndAction
+	}{
+		{name: "running", state: ContainerRunning, wantStop: []EndAction{StopContainer}, wantRemove: []EndAction{RemoveContainer}},
+		{name: "stopped", state: ContainerStopped, wantRemove: []EndAction{RemoveContainer}},
+		{name: "missing", state: ContainerMissing},
+		{name: "in a state Docker names otherwise", state: ContainerState("dead"), wantRefused: true, wantRemove: []EndAction{RemoveContainer}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stop, refused := PlanStop(worker, tt.state)
+			remove, removeRefused := PlanRemove(worker, tt.state)
+
+			if !slices.Equal(stop, tt.wantStop) || (refused != nil) != tt.wantRefused {
+				t.Errorf("PlanStop(%q) = %v, %+v, want %v and refused %t", tt.state, stop, refused, tt.wantStop, tt.wantRefused)
+			}
+			if !slices.Equal(remove, tt.wantRemove) || removeRefused != nil {
+				t.Errorf("PlanRemove(%q) = %v, %+v, want %v", tt.state, remove, removeRefused, tt.wantRemove)
+			}
+		})
+	}
+}
+
+func TestPlanStop_RefusalSaysToRemoveTheAgent(t *testing.T) {
+	_, refused := PlanStop(Agent{Target: "scratch", Kind: "worker"}, ContainerState("dead"))
+
+	want := Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonUnusable,
+		Summary:  "worker scratch cannot be stopped from where its container stands",
+		Detail:   "its container is dead",
+		Fix:      "ng rm scratch",
+	}
+	if refused == nil || *refused != want {
+		t.Errorf("PlanStop() refused %+v, want %+v", refused, want)
 	}
 }

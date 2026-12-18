@@ -107,10 +107,11 @@ func settled(ctx context.Context, result command.Result, err error, doing string
 	return fmt.Errorf("%s: %w", doing, result.Explain(err))
 }
 
-// FindAgent finds the container of the agent named target by its labels, and reports its state and every label it has.
+// FindAgent finds the container of the agent named target by its labels and its name, and reports its state and every label it has.
 // The state is ng.ContainerMissing when there is none.
+// Every later command reaches the container by its name, so a labelled container under another name is not the agent's.
 func (c CLI) FindAgent(ctx context.Context, target string) (ng.ContainerState, map[string]string, error) {
-	args := []string{"container", "ls", "--all"}
+	args := []string{"container", "ls", "--all", "--filter", "name=^" + ng.Agent{Target: target}.Container() + "$"}
 	selector := ng.AgentSelector(target)
 	for _, name := range slices.Sorted(maps.Keys(selector)) {
 		args = append(args, "--filter", "label="+name+"="+selector[name])
@@ -220,6 +221,15 @@ func (c CLI) Boot(ctx context.Context, container string, output func(string)) (s
 	return false, last, nil
 }
 
+// StopContainer stops the container and keeps it, and is done when it is already stopped or gone.
+func (c CLI) StopContainer(ctx context.Context, container string) error {
+	result, err := c.runner.Run(ctx, "docker", "container", "stop", container)
+	return settled(ctx, result, err, "stop "+container, func() (bool, error) {
+		runs, err := c.containerRuns(ctx, container)
+		return !runs, err
+	})
+}
+
 // RemoveContainer removes the container whether it runs or not, and is done when it is already gone.
 func (c CLI) RemoveContainer(ctx context.Context, container string) error {
 	result, err := c.runner.Run(ctx, "docker", "container", "rm", "--force", container)
@@ -230,7 +240,17 @@ func (c CLI) RemoveContainer(ctx context.Context, container string) error {
 }
 
 func (c CLI) containerNamed(ctx context.Context, name string) (bool, error) {
-	found, err := list[containerEntry](ctx, c.runner, "container", "ls", "--all", "--filter", "name=^"+name+"$")
+	return c.listsContainer(ctx, name, "--all")
+}
+
+func (c CLI) containerRuns(ctx context.Context, name string) (bool, error) {
+	return c.listsContainer(ctx, name)
+}
+
+// listsContainer reports whether docker container ls, given flags, lists a container named name.
+func (c CLI) listsContainer(ctx context.Context, name string, flags ...string) (bool, error) {
+	args := append([]string{"container", "ls", "--filter", "name=^" + name + "$"}, flags...)
+	found, err := list[containerEntry](ctx, c.runner, args...)
 	if err != nil {
 		return false, fmt.Errorf("list containers: %w", err)
 	}

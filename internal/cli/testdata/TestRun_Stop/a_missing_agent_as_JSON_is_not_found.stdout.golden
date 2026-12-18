@@ -1,0 +1,10 @@
+{
+  "agent": "scratch",
+  "kind": "",
+  "harness": "",
+  "model": "",
+  "container": "ng-scratch",
+  "found": false,
+  "actions": [],
+  "diagnostics": []
+}

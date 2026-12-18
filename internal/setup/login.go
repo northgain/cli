@@ -2,13 +2,9 @@ package setup
 
 import (
 	"context"
-	"errors"
 
 	"github.com/northgain/cli/internal/ng"
 )
-
-// ErrNoOneToAsk means a login was asked for with no one to ask, so nothing was changed.
-var ErrNoOneToAsk = errors.New("a login needs someone to ask")
 
 // LoginAsker is the person at the terminal, who answers what a login cannot find out by itself.
 type LoginAsker interface {
@@ -49,7 +45,7 @@ func (l Login) Run(ctx context.Context, in LoginInput) (LoginResult, error) {
 		return LoginResult{}, err
 	}
 	if in.Ask == nil {
-		return LoginResult{}, ErrNoOneToAsk
+		return LoginResult{}, ng.ErrNoOneToAsk
 	}
 	provider, err := pickProvider(ctx, in.Ask, harness, in.Provider, false)
 	if err != nil {
