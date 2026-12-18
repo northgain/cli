@@ -56,7 +56,7 @@ func (a Attach) Run(ctx context.Context, in AttachInput) (AttachResult, error) {
 		return result, fmt.Errorf("attach to %s: %w", found.Named(), ctx.Err())
 	}
 	// The harness quitting ends the attach, whatever docker made of its container stopping beneath it.
-	runs, err := a.Status.HarnessRuns(ctx, container)
+	runs, err := a.stillRuns(ctx, found)
 	switch {
 	case err != nil:
 		return result, errors.Join(attachErr, err)
@@ -67,6 +67,20 @@ func (a Attach) Run(ctx context.Context, in AttachInput) (AttachResult, error) {
 		return result, nil
 	}
 	return result, attachErr //nolint:wrapcheck // the adapter names the container
+}
+
+// stillRuns asks whether the harness runs once the attach has ended.
+// A container that is stopping can refuse the question, so one that no longer runs counts as an answer.
+func (a Attach) stillRuns(ctx context.Context, found ng.Agent) (bool, error) {
+	runs, err := a.Status.HarnessRuns(ctx, found.Container())
+	if err == nil {
+		return runs, nil
+	}
+	state, _, findErr := a.Containers.FindAgent(ctx, found.Target)
+	if findErr == nil && state != ng.ContainerRunning {
+		return false, nil
+	}
+	return false, err //nolint:wrapcheck // the adapter names the container
 }
 
 // find is the agent named target when its harness runs, or the diagnostic that says why it cannot be attached to.
@@ -86,9 +100,18 @@ func (a Attach) find(ctx context.Context, target string) (ng.Agent, *ng.Diagnost
 	if !ok {
 		return ng.Agent{}, unlabelled(target), nil
 	}
-	if state != ng.ContainerRunning {
+	switch state {
+	case ng.ContainerRunning:
+	case ng.ContainerStopped:
 		stopped := found.NotRunning(found.Named()+" is stopped", "its container does not run")
 		return ng.Agent{}, &stopped, nil
+	default:
+		return ng.Agent{}, &ng.Diagnostic{
+			Severity: ng.SeverityError,
+			Reason:   ng.ReasonUnusable,
+			Summary:  found.Named() + " cannot be attached to from where its container stands",
+			Detail:   "its container is " + string(state),
+		}, nil
 	}
 	runs, err := a.Status.HarnessRuns(ctx, found.Container())
 	switch {

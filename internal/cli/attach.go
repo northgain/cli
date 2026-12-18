@@ -2,10 +2,12 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/northgain/cli/internal/agent"
 )
@@ -24,7 +26,16 @@ func newAttachCommand(attach agent.Attach, s screen) *cobra.Command {
 			if s.terminal == nil {
 				return needsTerminalError{command: commandName(cmd), use: "to show the agent on"}
 			}
+			fd := int(s.terminal.Fd())
+			before, err := term.GetState(fd)
+			if err != nil {
+				return fmt.Errorf("read the terminal's settings: %w", err)
+			}
 			result, err := attach.Run(cmd.Context(), agent.AttachInput{Target: args[0]})
+			// docker puts the terminal back as it found it, unless ng had to kill it.
+			if restoreErr := term.Restore(fd, before); restoreErr != nil {
+				err = errors.Join(err, fmt.Errorf("put the terminal back: %w", restoreErr))
+			}
 			if err == nil && result.Failed() {
 				err = errNotAttached
 			}

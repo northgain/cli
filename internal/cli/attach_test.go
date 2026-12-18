@@ -2,9 +2,12 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"testing"
+
+	"golang.org/x/term"
 
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/agent/agenttest"
@@ -83,4 +86,38 @@ func TestRun_Attach(t *testing.T) {
 			golden(t, "stderr", stderr.Bytes())
 		})
 	}
+}
+
+func TestRun_AttachPutsBackATerminalTheAttachLeftRaw(t *testing.T) {
+	_, terminal := openTerminal(t)
+	before, err := term.GetState(int(terminal.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	docker := agenttest.Docker{Container: ng.ContainerRunning, Labels: ng.Agent{Target: "scratch", Kind: "worker", Harness: "fake"}.Labels(), Runs: true}
+	app := App{Terminal: terminal, Attach: agent.Attach{
+		Kinds: agenttest.Kinds{}, Containers: &docker, Status: &docker, Terminal: killedAttach{terminal: terminal},
+	}}
+
+	app.Run(t.Context(), []string{"attach", "scratch"})
+
+	after, err := term.GetState(int(terminal.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *after != *before {
+		t.Error("the terminal was left in raw mode")
+	}
+}
+
+// killedAttach is a docker killed while attached, which leaves the terminal raw.
+type killedAttach struct {
+	terminal *os.File
+}
+
+func (k killedAttach) Attach(context.Context, string) error {
+	if _, err := term.MakeRaw(int(k.terminal.Fd())); err != nil {
+		return err //nolint:wrapcheck // a fake stands for the adapter
+	}
+	return context.Canceled
 }

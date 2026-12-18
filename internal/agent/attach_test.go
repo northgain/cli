@@ -76,6 +76,17 @@ func TestAttach_RefusesAnAgentItCannotAttachTo(t *testing.T) {
 			},
 		},
 		{
+			name:   "a paused agent says where its container stands, which ng start cannot fix",
+			target: "scratch",
+			docker: agenttest.Docker{Container: ng.ContainerState("paused"), Labels: labelled, Status: "ready", Runs: true},
+			want: ng.Diagnostic{
+				Severity: ng.SeverityError,
+				Reason:   ng.ReasonUnusable,
+				Summary:  "worker scratch cannot be attached to from where its container stands",
+				Detail:   "its container is paused",
+			},
+		},
+		{
 			name:   "a running container with no harness session says so in ng's words",
 			target: "scratch",
 			docker: agenttest.Docker{Container: ng.ContainerRunning, Labels: labelled},
@@ -205,5 +216,19 @@ func TestAttach_HarnessThatCannotBeCheckedAfterTheAttachIsAnError(t *testing.T) 
 
 	if !errors.Is(err, lost) || len(result.Diagnostics) != 0 {
 		t.Errorf("Run = %+v, %v; want the failed check's error", result.Diagnostics, err)
+	}
+}
+
+func TestAttach_ContainerStoppingAsTheHarnessQuitsIsAWarning(t *testing.T) {
+	w := newWorld()
+	w.docker = &agenttest.Docker{Container: ng.ContainerRunning, Labels: scratchWorker().Labels(), Status: "ready", Runs: true}
+	w.docker.OnCall = func(string) {
+		w.docker.Container, w.docker.RunsErr = ng.ContainerStopped, errors.New("docker exited with status 126")
+	}
+
+	result, err := w.attach().Run(t.Context(), AttachInput{Target: "scratch"})
+
+	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Severity != ng.SeverityWarning {
+		t.Errorf("Run = %+v, %v; want the warning that the harness quit", result.Diagnostics, err)
 	}
 }
