@@ -88,16 +88,14 @@ func (a Attach) find(ctx context.Context, target string) (ng.Agent, *ng.Diagnost
 	if refused := ng.CheckTarget(target); refused != nil {
 		return ng.Agent{}, refused, nil
 	}
-	state, labels, err := a.Containers.FindAgent(ctx, target)
-	if err != nil {
-		return ng.Agent{}, nil, err //nolint:wrapcheck // the adapter names the agent
-	}
-	if state == ng.ContainerMissing {
+	found, labelled, state, err := findAgent(ctx, a.Containers, target)
+	switch {
+	case err != nil:
+		return ng.Agent{}, nil, err
+	case state == ng.ContainerMissing:
 		missing, err := a.missing(ctx, target)
 		return ng.Agent{}, missing, err
-	}
-	found, ok := ng.AgentFromLabels(labels)
-	if !ok {
+	case !labelled:
 		return ng.Agent{}, unlabelled(target), nil
 	}
 	switch state {

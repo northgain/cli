@@ -3,7 +3,6 @@ package agent
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -240,7 +239,7 @@ func (s Start) snapshot(ctx context.Context, target string) (ng.StartSnapshot, e
 	if found.Network, err = s.Docker.NetworkExists(ctx, ng.AgentNetwork); err != nil {
 		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
 	}
-	state, labels, err := s.Containers.FindAgent(ctx, target)
+	existing, labelled, state, err := findAgent(ctx, s.Containers, target)
 	if err != nil {
 		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
 	}
@@ -248,7 +247,10 @@ func (s Start) snapshot(ctx context.Context, target string) (ng.StartSnapshot, e
 	if state == ng.ContainerMissing {
 		return found, nil
 	}
-	found.Existing, _ = ng.AgentFromLabels(labels) // Labels that are not an agent's leave Existing empty, and the plan refuses it.
+	// Labels that are not an agent's leave Existing empty, and the plan refuses it.
+	if labelled {
+		found.Existing = existing
+	}
 	container := ng.Agent{Target: target}.Container()
 	status, err := s.Status.HarnessStatus(ctx, container)
 	if err != nil {
@@ -484,39 +486,6 @@ func (r starting) notRunning(summary, detail string) ng.Diagnostic {
 
 func seconds(d time.Duration) string {
 	return strconv.Itoa(int(d.Seconds())) + " s"
-}
-
-// lockAgent takes the agent's lock, or says why it cannot: another ng holds it.
-func lockAgent(ctx context.Context, locks Locks, target string) (io.Closer, *ng.Diagnostic, error) {
-	release, taken, err := locks.Take(ctx, target)
-	switch {
-	case err != nil:
-		return nil, nil, fmt.Errorf("lock: %w", err)
-	case !taken:
-		return nil, &ng.Diagnostic{
-			Severity: ng.SeverityError,
-			Reason:   ng.ReasonAlreadyExists,
-			Summary:  "Another ng is already starting or changing " + target,
-			Detail:   "ng changes one agent from one place at a time",
-			Fix:      "wait for it to finish, then run this again",
-		}, nil
-	}
-	return release, nil, nil
-}
-
-// unlock releases what lockAgent took, and adds a failure to do so to err.
-func unlock(release io.Closer, err *error) {
-	if closeErr := release.Close(); closeErr != nil {
-		*err = errors.Join(*err, fmt.Errorf("unlock: %w", closeErr))
-	}
-}
-
-// listed is the one diagnostic as a run's list, or none.
-func listed(d *ng.Diagnostic) []ng.Diagnostic {
-	if d == nil {
-		return nil
-	}
-	return []ng.Diagnostic{*d}
 }
 
 func orNothing(text, nothing string) string {

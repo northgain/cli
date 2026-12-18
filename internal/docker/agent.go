@@ -224,7 +224,7 @@ func (c CLI) Boot(ctx context.Context, container string, output func(string)) (s
 func (c CLI) StopContainer(ctx context.Context, container string) error {
 	result, err := c.runner.Run(ctx, "docker", "container", "stop", container)
 	return settled(ctx, result, err, "stop "+container, func() (bool, error) {
-		runs, err := c.containerNamed(ctx, container, true)
+		runs, err := c.containerRuns(ctx, container)
 		return !runs, err
 	})
 }
@@ -233,17 +233,22 @@ func (c CLI) StopContainer(ctx context.Context, container string) error {
 func (c CLI) RemoveContainer(ctx context.Context, container string) error {
 	result, err := c.runner.Run(ctx, "docker", "container", "rm", "--force", container)
 	return settled(ctx, result, err, "remove "+container, func() (bool, error) {
-		there, err := c.containerNamed(ctx, container, false)
+		there, err := c.containerNamed(ctx, container)
 		return !there, err
 	})
 }
 
-// containerNamed reports whether Docker holds a container named name, or with onlyRunning one that runs.
-func (c CLI) containerNamed(ctx context.Context, name string, onlyRunning bool) (bool, error) {
-	args := []string{"container", "ls", "--filter", "name=^" + name + "$"}
-	if !onlyRunning {
-		args = append(args, "--all")
-	}
+func (c CLI) containerNamed(ctx context.Context, name string) (bool, error) {
+	return c.listsContainer(ctx, name, "--all")
+}
+
+func (c CLI) containerRuns(ctx context.Context, name string) (bool, error) {
+	return c.listsContainer(ctx, name)
+}
+
+// listsContainer reports whether docker container ls, given flags, lists a container named name.
+func (c CLI) listsContainer(ctx context.Context, name string, flags ...string) (bool, error) {
+	args := append([]string{"container", "ls", "--filter", "name=^" + name + "$"}, flags...)
 	found, err := list[containerEntry](ctx, c.runner, args...)
 	if err != nil {
 		return false, fmt.Errorf("list containers: %w", err)

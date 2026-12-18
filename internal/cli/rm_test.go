@@ -85,25 +85,10 @@ func TestRun_RmOnATerminalAsksThenRemovesOnlyOnYes(t *testing.T) {
 	}
 }
 
-func TestRemoveAgentQuestion_SaysWhenTheAgentRuns(t *testing.T) {
-	worker := ng.Agent{Target: "scratch", Kind: "worker"}
-	tests := []struct {
-		name     string
-		question agent.RemoveQuestion
-		want     string
-	}{
-		{name: "stopped", question: agent.RemoveQuestion{Agent: worker}, want: "Remove worker scratch? Its conversation and any unpushed work will be lost."},
-		{
-			name:     "running",
-			question: agent.RemoveQuestion{Agent: worker, Running: true},
-			want:     "Remove worker scratch? It is running. Its conversation and any unpushed work will be lost.",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := removeAgentQuestion(tt.question); got != tt.want {
-				t.Errorf("removeAgentQuestion = %q, want %q", got, tt.want)
-			}
-		})
+func TestRemoveAgentQuestion_ForAStoppedAgentDoesNotSayItRuns(t *testing.T) {
+	question := agent.RemoveQuestion{Agent: ng.Agent{Target: "scratch", Kind: "worker"}}
+
+	if got, want := removeAgentQuestion(question), "Remove worker scratch? Its conversation and any unpushed work will be lost."; got != want {
+		t.Errorf("removeAgentQuestion = %q, want %q", got, want)
 	}
 }

@@ -513,18 +513,27 @@ const (
 	RemoveContainer EndAction = "remove-container"
 )
 
-// PlanStop stops a container that is there and not stopped. A stopped or missing agent plans nothing.
-func PlanStop(found ContainerState) []EndAction {
-	if found == ContainerMissing || found == ContainerStopped {
-		return nil
+// PlanStop stops a running container. A stopped or missing agent plans nothing, and a container in any other state is refused.
+func PlanStop(found Agent, state ContainerState) ([]EndAction, *Diagnostic) {
+	switch state {
+	case ContainerMissing, ContainerStopped:
+		return nil, nil
+	case ContainerRunning:
+		return []EndAction{StopContainer}, nil
 	}
-	return []EndAction{StopContainer}
+	return nil, &Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonUnusable,
+		Summary:  found.Named() + " cannot be stopped from where its container stands",
+		Detail:   "its container is " + string(state),
+		Fix:      found.RemoveCommand(),
+	}
 }
 
-// PlanRemove removes a container that is there, running or not. A missing agent plans nothing.
-func PlanRemove(found ContainerState) []EndAction {
-	if found == ContainerMissing {
-		return nil
+// PlanRemove removes a container that is there, whatever its state. A missing agent plans nothing.
+func PlanRemove(_ Agent, state ContainerState) ([]EndAction, *Diagnostic) {
+	if state == ContainerMissing {
+		return nil, nil
 	}
-	return []EndAction{RemoveContainer}
+	return []EndAction{RemoveContainer}, nil
 }

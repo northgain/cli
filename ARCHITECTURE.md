@@ -168,12 +168,13 @@ A new block that more than one caller will use is added to this table in the sam
 | Read what every agent's start needs from the settings file, or the kinds on this Mac | `config.Files.Agents`, `KindNames`, `KindPrompt` | `internal/config` |
 | Take one agent's lock | `lock.Dir.Take` | `internal/lock` |
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
-| Find an agent by its container, also one whose labels are not an agent's | `findAgent` | `internal/agent` |
+| Find an agent by its container, and know whether its labels are an agent's | `findAgent` | `internal/agent` |
 | Make, boot, find and remove an agent's container, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `StopContainer`, `RemoveContainer`, `WriteHome`, `StartHarness`, `HarnessRuns`, `HarnessStatus`, `ClearStatus`, `Screen` | `internal/docker` |
 | Show an agent's harness on the user's terminal | `docker.Terminal.Attach` | `internal/docker` |
 | Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
-| Plan an agent's stop or removal, and apply it | `ng.PlanStop`, `ng.PlanRemove`, and `end` | `internal/ng`, `internal/agent` |
+| Plan an agent's stop or removal | `ng.PlanStop`, `ng.PlanRemove` | `internal/ng` |
+| Stop or remove an agent: lock, find, plan, confirm, apply | `ending`, `EndResult` | `internal/agent` |
 | Say a run needed an answer and had no one to ask | `ng.ErrNoOneToAsk` | `internal/ng` |
 | What a harness use case works on: settings file, Keychain, harnesses | `Machine`, with the `Config` and `Keychain` interfaces | `internal/setup` |
 | Read and write the files of the agent kinds | the `Kinds` interface | `internal/setup` |
@@ -195,7 +196,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Print text | `writeText` | `internal/cli` |
 | Print a diagnostic as text | `writeDiagnostic` | `internal/cli` |
 | Print JSON | `writeJSON` | `internal/cli` |
-| Print what `ng stop` and `ng rm` did as JSON | `writeEndJSON` | `internal/cli` |
+| End `ng stop` and `ng rm`: say what they found and did, as text or JSON | `respondEnd`, `endLines`, `writeEndJSON` | `internal/cli` |
 | Ask a question on the terminal, or know there is no one to ask | `askerFor`, `terminalAsker`, `screen` | `internal/cli` |
 | Word a question, a saved login, a new default harness, or a harness ng does not support | `providerQuestion`, `removeAgentQuestion`, `savedLogin`, `madeDefaultLine`, `unsupportedID` | `internal/cli` |
 | Mark the default harness in a list | `defaultMark`, and `markDefault` after a name | `internal/cli` |

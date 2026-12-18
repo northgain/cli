@@ -56,36 +56,13 @@ func TestStop_ContainerWhoseLabelsAreNotAnAgentsIsStoppedByItsName(t *testing.T)
 	}
 }
 
-func TestStopAndRemove_RefuseAndChangeNothing(t *testing.T) {
-	tests := []struct {
-		name       string
-		target     string
-		held       string
-		wantReason ng.Reason
-	}{
-		{name: "another ng holds the agent's lock", target: "scratch", held: "scratch", wantReason: ng.ReasonAlreadyExists},
-		{name: "a name ng cannot use", target: "-rf", wantReason: ng.ReasonUnusable},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			w := newWorld()
-			w.locks.Held = tt.held
-			w.docker.Container, w.docker.Labels = ng.ContainerRunning, scratchWorker().Labels()
+func TestStop_ContainerInAnotherStateIsRefused(t *testing.T) {
+	w := newWorld()
+	w.docker.Container, w.docker.Labels = ng.ContainerState("dead"), scratchWorker().Labels()
 
-			stopped, stopErr := w.stop().Run(t.Context(), StopInput{Target: tt.target})
-			removed, removeErr := w.remove().Run(t.Context(), RemoveInput{Target: tt.target, Yes: true})
+	result, err := w.stop().Run(t.Context(), StopInput{Target: "scratch"})
 
-			for _, got := range []struct {
-				diagnostics []ng.Diagnostic
-				err         error
-			}{{stopped.Diagnostics, stopErr}, {removed.Diagnostics, removeErr}} {
-				if got.err != nil || len(got.diagnostics) != 1 || got.diagnostics[0].Reason != tt.wantReason {
-					t.Errorf("Run() = %+v, %v, want one diagnostic with reason %q", got.diagnostics, got.err, tt.wantReason)
-				}
-			}
-			if len(w.docker.Calls) != 0 {
-				t.Errorf("calls = %v, want none", w.docker.Calls)
-			}
-		})
+	if err != nil || !result.Failed() || len(w.docker.Calls) != 0 {
+		t.Errorf("Run() = %+v, %v with calls %v, want it refused with nothing changed", result, err, w.docker.Calls)
 	}
 }

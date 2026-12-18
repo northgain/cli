@@ -63,6 +63,7 @@ func main() {
 	if cli.IsTerminal(os.Stdin) && cli.IsTerminal(os.Stdout) {
 		terminal, attachTo = os.Stdin, command.Terminal{In: os.Stdin, Out: os.Stdout}
 	}
+	locks := lock.New(locksDir)
 	app := cli.App{
 		Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Terminal: terminal,
 		Setup: ready, Brain: brainCommands, Start: newStart(runner, engine, files, keys, locksDir),
@@ -70,8 +71,8 @@ func main() {
 			Kinds: files, Containers: engine, Status: engine,
 			Terminal: docker.NewTerminal(runner, attachTo),
 		},
-		Stop:   agent.Stop{Locks: lock.New(locksDir), Containers: engine},
-		Remove: agent.Remove{Locks: lock.New(locksDir), Containers: engine},
+		Stop:   agent.Stop{Locks: locks, Containers: engine},
+		Remove: agent.Remove{Locks: locks, Containers: engine},
 	}
 	code := app.Run(ctx, os.Args[1:])
 	stop()

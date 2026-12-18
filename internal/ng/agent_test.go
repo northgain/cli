@@ -694,25 +694,45 @@ func TestAgentNamed(t *testing.T) {
 }
 
 func TestPlanStopAndPlanRemove(t *testing.T) {
+	worker := Agent{Target: "scratch", Kind: "worker"}
 	tests := []struct {
-		name       string
-		found      ContainerState
-		wantStop   []EndAction
-		wantRemove []EndAction
+		name        string
+		state       ContainerState
+		wantStop    []EndAction
+		wantRefused bool
+		wantRemove  []EndAction
 	}{
-		{name: "running", found: ContainerRunning, wantStop: []EndAction{StopContainer}, wantRemove: []EndAction{RemoveContainer}},
-		{name: "stopped", found: ContainerStopped, wantRemove: []EndAction{RemoveContainer}},
-		{name: "missing", found: ContainerMissing},
-		{name: "in a state Docker names otherwise", found: ContainerState("paused"), wantStop: []EndAction{StopContainer}, wantRemove: []EndAction{RemoveContainer}},
+		{name: "running", state: ContainerRunning, wantStop: []EndAction{StopContainer}, wantRemove: []EndAction{RemoveContainer}},
+		{name: "stopped", state: ContainerStopped, wantRemove: []EndAction{RemoveContainer}},
+		{name: "missing", state: ContainerMissing},
+		{name: "in a state Docker names otherwise", state: ContainerState("dead"), wantRefused: true, wantRemove: []EndAction{RemoveContainer}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := PlanStop(tt.found); !slices.Equal(got, tt.wantStop) {
-				t.Errorf("PlanStop(%q) = %v, want %v", tt.found, got, tt.wantStop)
+			stop, refused := PlanStop(worker, tt.state)
+			remove, removeRefused := PlanRemove(worker, tt.state)
+
+			if !slices.Equal(stop, tt.wantStop) || (refused != nil) != tt.wantRefused {
+				t.Errorf("PlanStop(%q) = %v, %+v, want %v and refused %t", tt.state, stop, refused, tt.wantStop, tt.wantRefused)
 			}
-			if got := PlanRemove(tt.found); !slices.Equal(got, tt.wantRemove) {
-				t.Errorf("PlanRemove(%q) = %v, want %v", tt.found, got, tt.wantRemove)
+			if !slices.Equal(remove, tt.wantRemove) || removeRefused != nil {
+				t.Errorf("PlanRemove(%q) = %v, %+v, want %v", tt.state, remove, removeRefused, tt.wantRemove)
 			}
 		})
+	}
+}
+
+func TestPlanStop_RefusalSaysToRemoveTheAgent(t *testing.T) {
+	_, refused := PlanStop(Agent{Target: "scratch", Kind: "worker"}, ContainerState("dead"))
+
+	want := Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonUnusable,
+		Summary:  "worker scratch cannot be stopped from where its container stands",
+		Detail:   "its container is dead",
+		Fix:      "ng rm scratch",
+	}
+	if refused == nil || *refused != want {
+		t.Errorf("PlanStop() refused %+v, want %+v", refused, want)
 	}
 }

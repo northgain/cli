@@ -444,7 +444,7 @@ func TestStart_LockHeldByAnotherNgChangesNothing(t *testing.T) {
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
 
-	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Summary != "Another ng is already starting or changing scratch" {
+	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Summary != "Another ng is already changing scratch" {
 		t.Errorf("Run() = %+v, %v, want it refused as busy", result, err)
 	}
 	if len(w.docker.Calls) != 0 {
