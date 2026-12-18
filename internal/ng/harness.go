@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"strings"
+	"text/template"
 )
 
 var (
@@ -36,7 +38,7 @@ type Harness interface {
 	// Install is the Dockerfile lines that put one pinned version of the harness in the agent image.
 	Install() string
 	// Launch is how the harness runs in a new agent's container.
-	Launch(agent LaunchInput) Launch
+	Launch(input LaunchInput) Launch
 }
 
 // AgentHome is the home of the user every agent runs as, in its container.
@@ -58,6 +60,8 @@ type LaunchInput struct {
 // Launch is how a harness runs in an agent's container.
 // It holds no credential: each one reaches the harness in the variable its provider's Env names.
 type Launch struct {
+	// Dir is the folder both commands run in, the one the harness's files are written for.
+	Dir string
 	// Start runs the harness for the first time.
 	Start []string
 	// Resume runs the harness on the conversation it had, and runs it fresh when it had none.
@@ -116,14 +120,30 @@ func (p Provider) Check(credential Secret) error {
 	return nil
 }
 
-// JSONFile is the file at path that holds content as JSON, which a harness reads as its own config.
+// JSONFile is the file at filePath that holds content as JSON, which a harness reads as its own config.
 // It panics on content JSON cannot hold, which only a harness's own code can pass.
-func JSONFile(path string, content any) AgentFile {
+func JSONFile(filePath string, content any) AgentFile {
 	text, err := json.MarshalIndent(content, "", "  ")
 	if err != nil {
-		panic(fmt.Sprintf("ng: %s cannot be written as JSON: %v", path, err))
+		panic(fmt.Sprintf("ng: %s cannot be written as JSON: %v", filePath, err))
 	}
-	return AgentFile{Path: path, Content: string(text) + "\n"}
+	return AgentFile{Path: filePath, Content: string(text) + "\n"}
+}
+
+// ReadyFile is the file at filePath that makes a harness write HarnessReady to StatusFile once it is up.
+// text is the harness's own hook or plugin, a template that names {{.StatusFile}}, {{.StatusDir}} and {{.Ready}}.
+// It panics on a template that cannot be filled, which only a harness's own code can pass.
+func ReadyFile(filePath, text string) AgentFile {
+	var content strings.Builder
+	status := map[string]string{"StatusFile": StatusFile, "StatusDir": path.Dir(StatusFile), "Ready": string(HarnessReady)}
+	filled, err := template.New(filePath).Option("missingkey=error").Parse(text)
+	if err == nil {
+		err = filled.Execute(&content, status)
+	}
+	if err != nil {
+		panic(fmt.Sprintf("ng: %s cannot be filled: %v", filePath, err))
+	}
+	return AgentFile{Path: filePath, Content: content.String()}
 }
 
 // HarnessIDs is the ID of each harness, in order.

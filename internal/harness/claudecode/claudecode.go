@@ -46,21 +46,22 @@ func (Harness) Providers() []ng.Provider {
 func (Harness) Install() string { return install }
 
 // Launch runs Claude Code with its permission prompts off: the agent's container is the only confinement.
-func (Harness) Launch(agent ng.LaunchInput) ng.Launch {
+func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 	flags := []string{"--dangerously-skip-permissions"}
-	if agent.Model != "" {
-		flags = append(flags, "--model", agent.Model)
+	if input.Model != "" {
+		flags = append(flags, "--model", input.Model)
 	}
 	return ng.Launch{
+		Dir:    input.Dir,
 		Start:  append([]string{"claude"}, flags...),
 		Resume: append([]string{"sh", "-c", resume, "sh"}, flags...),
 		Files: []ng.AgentFile{
 			ng.JSONFile(".claude.json", firstRun{
 				HasCompletedOnboarding: true,
-				Projects:               map[string]project{agent.Dir: {HasTrustDialogAccepted: true}},
+				Projects:               map[string]project{input.Dir: {HasTrustDialogAccepted: true}},
 			}),
-			{Path: ".claude/settings.json", Content: settings},
-			{Path: ".claude/CLAUDE.md", Content: agent.Prompt},
+			ng.ReadyFile(".claude/settings.json", settings),
+			{Path: ".claude/CLAUDE.md", Content: input.Prompt},
 		},
 	}
 }

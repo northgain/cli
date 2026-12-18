@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/harness/harnesstest"
 	"github.com/northgain/cli/internal/ng"
 )
 
@@ -112,9 +112,12 @@ func TestLaunch_ResumeContinuesOnlyASavedConversation(t *testing.T) {
 	}
 }
 
-func TestLaunch_FilesSkipEveryFirstRunScreenAndCarryThePrompt(t *testing.T) {
+func TestLaunch_FilesAnswerOnboardingTrustAndThePermissionWarningAndCarryThePrompt(t *testing.T) {
 	launch := Harness{}.Launch(ng.LaunchInput{Prompt: "You are a worker.\n", Dir: "/home/agent/scratch"})
 
+	if launch.Dir != "/home/agent/scratch" {
+		t.Errorf("Dir = %q, want the folder that is trusted, /home/agent/scratch", launch.Dir)
+	}
 	var state struct {
 		HasCompletedOnboarding bool
 		Projects               map[string]struct{ HasTrustDialogAccepted bool }
@@ -131,7 +134,7 @@ func TestLaunch_FilesSkipEveryFirstRunScreenAndCarryThePrompt(t *testing.T) {
 	if !settings.SkipDangerousModePermissionPrompt || settings.Env["DISABLE_UPDATES"] != "1" {
 		t.Errorf("settings.json = %+v, want the permission warning skipped and updates off", settings)
 	}
-	if got := file(t, launch, ".claude/CLAUDE.md"); got != "You are a worker.\n" {
+	if got := harnesstest.File(t, launch, ".claude/CLAUDE.md"); got != "You are a worker.\n" {
 		t.Errorf("CLAUDE.md = %q, want the kind's prompt", got)
 	}
 }
@@ -140,48 +143,33 @@ func TestLaunch_SessionStartHookWritesReady(t *testing.T) {
 	var settings struct {
 		Hooks struct {
 			SessionStart []struct {
-				Hooks []struct{ Type, Command string }
+				Matcher string
+				Hooks   []struct{ Type, Command string }
 			}
 		}
 	}
 	read(t, Harness{}.Launch(ng.LaunchInput{}), ".claude/settings.json", &settings)
 
+	if got := settings.Hooks.SessionStart; len(got) == 1 && got[0].Matcher != "startup|resume" {
+		t.Errorf("matcher = %q, want startup|resume, so a cleared or compacted conversation never says ready again", got[0].Matcher)
+	}
 	if len(settings.Hooks.SessionStart) != 1 || len(settings.Hooks.SessionStart[0].Hooks) != 1 {
 		t.Fatalf("SessionStart = %+v, want one hook", settings.Hooks.SessionStart)
 	}
 	hook := settings.Hooks.SessionStart[0].Hooks[0]
-	if hook.Type != "command" || !strings.Contains(hook.Command, "echo "+string(ng.HarnessReady)+" >") || !strings.HasSuffix(hook.Command, " "+ng.StatusFile) {
-		t.Errorf("hook = %+v, want a command that writes %s to %s", hook, ng.HarnessReady, ng.StatusFile)
+	want := "mkdir -p /home/agent/.ng && echo ready > /home/agent/.ng/status.new && mv /home/agent/.ng/status.new /home/agent/.ng/status"
+	if hook.Type != "command" || hook.Command != want {
+		t.Errorf("hook = %+v, want the command %q", hook, want)
 	}
 }
 
 func TestInstall_PinsAVersionAndItsChecksum(t *testing.T) {
-	install := Harness{}.Install()
-
-	for _, pin := range []string{`(?m)^ARG CLAUDE_CODE_VERSION=[0-9]+\.[0-9]+\.[0-9]+$`, `(?m)^ARG CLAUDE_CODE_SHA256=[0-9a-f]{64}$`, `sha256sum -c`} {
-		if !regexp.MustCompile(pin).MatchString(install) {
-			t.Errorf("Install() does not match %s:\n%s", pin, install)
-		}
-	}
-	if regexp.MustCompile(`\|\s*(ba)?sh\b`).MatchString(install) {
-		t.Errorf("Install() pipes a download into a shell:\n%s", install)
-	}
-}
-
-func file(t *testing.T, launch ng.Launch, path string) string {
-	t.Helper()
-	for _, f := range launch.Files {
-		if f.Path == path {
-			return f.Content
-		}
-	}
-	t.Fatalf("Launch has no file %s", path)
-	return ""
+	harnesstest.CheckInstall(t, Harness{}, "CLAUDE_CODE")
 }
 
 func read(t *testing.T, launch ng.Launch, path string, into any) {
 	t.Helper()
-	if err := json.Unmarshal([]byte(file(t, launch, path)), into); err != nil {
+	if err := json.Unmarshal([]byte(harnesstest.File(t, launch, path)), into); err != nil {
 		t.Fatalf("%s is not JSON: %v", path, err)
 	}
 }

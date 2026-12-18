@@ -56,3 +56,12 @@ func TestJSONFile_HoldsTheContentAsJSON(t *testing.T) {
 		t.Errorf("JSONFile() = %+v, want %+v", got, want)
 	}
 }
+
+func TestReadyFile_NamesTheStatusFileAndTheWordReady(t *testing.T) {
+	got := ReadyFile(".tool/hook", "mkdir {{.StatusDir}}; echo {{.Ready}} > {{.StatusFile}}")
+
+	want := AgentFile{Path: ".tool/hook", Content: "mkdir /home/agent/.ng; echo ready > /home/agent/.ng/status"}
+	if got != want {
+		t.Errorf("ReadyFile() = %+v, want %+v", got, want)
+	}
+}

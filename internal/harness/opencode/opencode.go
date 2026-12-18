@@ -4,7 +4,6 @@ package opencode
 import (
 	_ "embed"
 	"regexp"
-	"slices"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -52,16 +51,16 @@ func (Harness) Install() string { return install }
 
 // Launch runs OpenCode approving every permission: the agent's container is the only confinement.
 // OpenCode takes its model from its config, and continuing with no session starts a new one.
-func (Harness) Launch(agent ng.LaunchInput) ng.Launch {
+func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 	// Standalone keeps the server in this process, which is the one that holds the providers' keys.
-	start := []string{"opencode", "--standalone", "--auto"}
 	return ng.Launch{
-		Start:  start,
-		Resume: append(slices.Clone(start), "--continue"),
+		Dir:    input.Dir,
+		Start:  []string{"opencode", "--standalone", "--auto"},
+		Resume: []string{"opencode", "--standalone", "--auto", "--continue"},
 		Files: []ng.AgentFile{
-			ng.JSONFile(".config/opencode/opencode.json", config{Update: "disable", Model: agent.Model}),
-			{Path: ".config/opencode/plugins/ng-ready.js", Content: ready},
-			{Path: ".config/opencode/AGENTS.md", Content: agent.Prompt},
+			ng.JSONFile(".config/opencode/opencode.json", config{Update: "disable", Model: input.Model}),
+			ng.ReadyFile(".config/opencode/plugins/ng-ready.js", ready),
+			{Path: ".config/opencode/AGENTS.md", Content: input.Prompt},
 		},
 	}
 }

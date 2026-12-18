@@ -3,11 +3,11 @@ package opencode
 import (
 	"encoding/json"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/northgain/cli/internal/harness/harnesstest"
 	"github.com/northgain/cli/internal/ng"
 )
 
@@ -79,8 +79,11 @@ func TestProviders_EachKeyTravelsInItsProvidersVariable(t *testing.T) {
 }
 
 func TestLaunch_CommandsApproveEverythingAndResumeContinues(t *testing.T) {
-	launch := Harness{}.Launch(ng.LaunchInput{Model: "openai/gpt-5"})
+	launch := Harness{}.Launch(ng.LaunchInput{Model: "openai/gpt-5", Dir: "/home/agent/scratch"})
 
+	if launch.Dir != "/home/agent/scratch" {
+		t.Errorf("Dir = %q, want /home/agent/scratch", launch.Dir)
+	}
 	if want := []string{"opencode", "--standalone", "--auto"}; !slices.Equal(launch.Start, want) {
 		t.Errorf("Start = %q, want %q", launch.Start, want)
 	}
@@ -103,7 +106,7 @@ func TestLaunch_ConfigNamesTheModelOnlyWhenThereIsOne(t *testing.T) {
 			launch := Harness{}.Launch(ng.LaunchInput{Model: tt.model})
 
 			var got map[string]string
-			if err := json.Unmarshal([]byte(file(t, launch, ".config/opencode/opencode.json")), &got); err != nil {
+			if err := json.Unmarshal([]byte(harnesstest.File(t, launch, ".config/opencode/opencode.json")), &got); err != nil {
 				t.Fatalf("opencode.json is not JSON: %v", err)
 			}
 			if !maps.Equal(got, tt.want) {
@@ -116,35 +119,17 @@ func TestLaunch_ConfigNamesTheModelOnlyWhenThereIsOne(t *testing.T) {
 func TestLaunch_FilesCarryThePromptAndThePluginThatWritesReady(t *testing.T) {
 	launch := Harness{}.Launch(ng.LaunchInput{Prompt: "You are a worker.\n"})
 
-	if got := file(t, launch, ".config/opencode/AGENTS.md"); got != "You are a worker.\n" {
+	if got := harnesstest.File(t, launch, ".config/opencode/AGENTS.md"); got != "You are a worker.\n" {
 		t.Errorf("AGENTS.md = %q, want the kind's prompt", got)
 	}
-	plugin := file(t, launch, ".config/opencode/plugins/ng-ready.js")
-	if !strings.Contains(plugin, `"`+string(ng.HarnessReady)+`\n"`) || !strings.Contains(plugin, `"`+ng.StatusFile+`")`) {
-		t.Errorf("the plugin does not write %s to %s:\n%s", ng.HarnessReady, ng.StatusFile, plugin)
+	plugin := harnesstest.File(t, launch, ".config/opencode/plugins/ng-ready.js")
+	for _, line := range []string{`writeFile("/home/agent/.ng/status.new", "ready\n")`, `rename("/home/agent/.ng/status.new", "/home/agent/.ng/status")`} {
+		if !strings.Contains(plugin, line) {
+			t.Errorf("the plugin lacks %s:\n%s", line, plugin)
+		}
 	}
 }
 
 func TestInstall_PinsAVersionAndItsChecksum(t *testing.T) {
-	install := Harness{}.Install()
-
-	for _, pin := range []string{`(?m)^ARG OPENCODE_VERSION=[0-9]+\.[0-9]+\.[0-9]+$`, `(?m)^ARG OPENCODE_SHA256=[0-9a-f]{64}$`, `sha256sum -c`} {
-		if !regexp.MustCompile(pin).MatchString(install) {
-			t.Errorf("Install() does not match %s:\n%s", pin, install)
-		}
-	}
-	if regexp.MustCompile(`\|\s*(ba)?sh\b`).MatchString(install) {
-		t.Errorf("Install() pipes a download into a shell:\n%s", install)
-	}
-}
-
-func file(t *testing.T, launch ng.Launch, path string) string {
-	t.Helper()
-	for _, f := range launch.Files {
-		if f.Path == path {
-			return f.Content
-		}
-	}
-	t.Fatalf("Launch has no file %s", path)
-	return ""
+	harnesstest.CheckInstall(t, Harness{}, "OPENCODE")
 }

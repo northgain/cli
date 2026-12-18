@@ -28,6 +28,7 @@ The exact imports each package may make:
 - An adapter imports `internal/ng` and `internal/command`, never another adapter.
   `internal/config` alone imports `github.com/BurntSushi/toml`, which reads the settings file; `docs/adr/0005-burntsushi-toml-for-settings.md` says why.
   `internal/brainindex` alone imports `modernc.org/sqlite`, which is the full-text engine behind the brain's index; `docs/adr/0006-modernc-sqlite-for-the-brain-index.md` says why.
+  The tests of a harness alone import `internal/harness/harnesstest`, which holds what every harness's tests share.
 - A use-case package imports `internal/ng`, never an adapter and never another use-case package. It reaches both through the interfaces it declares.
 - `internal/cli`, `internal/hub` and `internal/runner` import use-case packages and `internal/ng`, never each other.
   `internal/cli` alone imports `golang.org/x/term`, which reads a secret from the terminal without showing it; `docs/adr/0004-x-term-for-reading-a-secret.md` says why.
@@ -146,6 +147,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Decide what setup does to a kind file | `ng.KindFile.Action` | `internal/ng` |
 | Say how a harness is installed and run in an agent: its commands, its files, and each login's variable | `ng.Harness.Install`, `ng.Harness.Launch`, `ng.Provider.Env` | `internal/ng` |
 | Write a harness's JSON config into an agent's home | `ng.JSONFile` | `internal/ng` |
+| Write the hook or plugin that makes a harness say it is ready | `ng.ReadyFile` | `internal/ng` |
 | Name an agent's home, its working folder and its status file | `ng.AgentHome`, `ng.Agent.Dir`, `ng.StatusFile` | `internal/ng` |
 | List the IDs of harnesses | `ng.HarnessIDs` | `internal/ng` |
 | Say whether a harness is logged in, or why ng could not tell | `ng.LoggedIn`, `ng.Unchecked` | `internal/ng` |
@@ -183,6 +185,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Colour text | `paint` | `internal/cli` |
 | Compare a command's output to a file | `golden` | `internal/cli` tests |
 | Run ng in a test, on a terminal or with none | `startNg`, `runNg` | `internal/cli` tests |
+| Check a harness's install lines, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.File` | `internal/harness/harnesstest` |
 | Fake the settings file, the kind files, the Keychain, a harness or a prober in a test | `setuptest.Config`, `setuptest.Kinds`, `setuptest.Keychain`, `setuptest.Harness`, `setuptest.Prober` | `internal/setup/setuptest` |
 
 ## Interfaces
@@ -268,6 +271,7 @@ internal/ng/                 1  Agent, Diagnostic, plans, Harness, Tracker
 internal/brainindex/         2  the brain's local full-text index
 internal/docker/             2
 internal/tracker/github/     2
+internal/harness/harnesstest/ -  what the tests of every harness share
 internal/harness/claudecode/ 2
 internal/harness/opencode/   2
 internal/keychain/           2

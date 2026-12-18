@@ -221,12 +221,12 @@ func (h Harness) Providers() []ng.Provider {
 func (Harness) Install() string { return "" }
 
 // Launch is the command "fake", with the model after it.
-func (Harness) Launch(agent ng.LaunchInput) ng.Launch {
+func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 	command := []string{"fake"}
-	if agent.Model != "" {
-		command = append(command, agent.Model)
+	if input.Model != "" {
+		command = append(command, input.Model)
 	}
-	return ng.Launch{Start: command, Resume: command}
+	return ng.Launch{Dir: input.Dir, Start: command, Resume: command}
 }
 
 // Prober answers every probe with Found and Err.
