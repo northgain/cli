@@ -198,6 +198,7 @@ ng ships defaults but every one of them is a file the user owns.
 
 - v1. Everything configurable lives under `~/.config/ng/`. ng writes the defaults there as real files on first setup, so they are visible and editable from day one, and never overwrites a file the user changed.
 - v1. `config.toml` holds settings: ports, epic cap, default model, branch pattern, labels, tmux prefix, diff command. Strict keys, comments preserved, ng rewrites only the keys it owns.
+  Decided 2026-12-18: `config.toml` stays lean. A setting with a sensible default, such as a limit or a timeout, is not written into the file; ng uses its own default when the key is missing, and a value the user adds wins. `skills/ng-setup/SKILL.md` lists every such key with its default.
 - v1. `prompts/<kind>.md` is the system prompt appended for each agent kind: worker, named, orchestrator, review. Placeholders for issue, branch, app and hub are documented at the top of each file.
 - v1. `prompts/first-<kind>.md` is the first message each kind gets.
 - v1. `pr/template.md` and `pr/title.txt` set the pull request body and title format. `pr/labels.toml` says which labels a worker adds.

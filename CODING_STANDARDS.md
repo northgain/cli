@@ -82,6 +82,8 @@ How the binary is structured, layer by layer, is in [ARCHITECTURE.md](ARCHITECTU
 - A file is written to a temporary file in the same directory, then renamed.
 - A file that may hold anything sensitive is mode 0600 in a 0700 directory.
 - ng never overwrites a file under `~/.config/ng/` that the user edited.
+- A setting with a sensible default, such as a limit or a timeout, has its default in ng and is left out of the `config.toml` ng writes.
+  ng uses the default when the key is missing, and the user's value when they add the key.
 - Environment variables and config are read once, in `cmd/ng`, and passed down as values.
 - Prompt, template and rule text lives in files, never in a Go string.
 
