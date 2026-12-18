@@ -107,10 +107,11 @@ func settled(ctx context.Context, result command.Result, err error, doing string
 	return fmt.Errorf("%s: %w", doing, result.Explain(err))
 }
 
-// FindAgent finds the container of the agent named target by its labels, and reports its state and every label it has.
+// FindAgent finds the container of the agent named target by its labels and its name, and reports its state and every label it has.
 // The state is ng.ContainerMissing when there is none.
+// Every later command reaches the container by its name, so a labelled container under another name is not the agent's.
 func (c CLI) FindAgent(ctx context.Context, target string) (ng.ContainerState, map[string]string, error) {
-	args := []string{"container", "ls", "--all"}
+	args := []string{"container", "ls", "--all", "--filter", "name=^" + ng.Agent{Target: target}.Container() + "$"}
 	selector := ng.AgentSelector(target)
 	for _, name := range slices.Sorted(maps.Keys(selector)) {
 		args = append(args, "--filter", "label="+name+"="+selector[name])

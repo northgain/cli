@@ -124,7 +124,10 @@ func TestFindAgent(t *testing.T) {
 			if (err != nil) != tt.wantErr || state != tt.want {
 				t.Fatalf("FindAgent() = %q, %v, want %q and error %t", state, err, tt.want, tt.wantErr)
 			}
-			want := []string{"docker", "container", "ls", "--all", "--filter", "label=ng=1", "--filter", "label=ng.agent=scratch", "--format", "{{json .}}"}
+			want := []string{
+				"docker", "container", "ls", "--all", "--filter", "name=^ng-scratch$",
+				"--filter", "label=ng=1", "--filter", "label=ng.agent=scratch", "--format", "{{json .}}",
+			}
 			if !slices.Equal(runner.calls[0], want) {
 				t.Errorf("ran %q, want %q", runner.calls[0], want)
 			}
