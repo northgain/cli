@@ -7,7 +7,6 @@ import (
 	"strings"
 )
 
-// list runs a docker list command with --format '{{json .}}' and parses each line it prints as a T.
 func list[T any](ctx context.Context, r runner, args ...string) ([]T, error) {
 	result, err := r.Run(ctx, "docker", append(args, "--format", "{{json .}}")...)
 	if err != nil {

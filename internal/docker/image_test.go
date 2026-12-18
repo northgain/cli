@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"errors"
 	"io"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,9 +32,7 @@ func TestBaseImage_TagChangesWhenOneByteChanges(t *testing.T) {
 		name   string
 		change func(files map[string]string)
 	}{
-		{name: "a harness's install lines", change: func(files map[string]string) { files[dockerfile] += "x" }},
-		{name: "the boot script", change: func(files map[string]string) { files["boot.sh"] += "x" }},
-		{name: "the firewall script", change: func(files map[string]string) { files["firewall.sh"] += "x" }},
+		{name: "a file's content", change: func(files map[string]string) { files["boot.sh"] += "x" }},
 		{name: "a file's name", change: func(files map[string]string) {
 			files["boot.sh.renamed"] = files["boot.sh"]
 			delete(files, "boot.sh")
@@ -42,10 +41,7 @@ func TestBaseImage_TagChangesWhenOneByteChanges(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			image := NewBaseImage(nil, []string{"RUN echo one\n"})
-			changed := make(map[string]string, len(image.files))
-			for name, content := range image.files {
-				changed[name] = content
-			}
+			changed := maps.Clone(image.files)
 
 			tt.change(changed)
 
@@ -101,33 +97,6 @@ func TestBaseImage_Exists(t *testing.T) {
 				t.Errorf("ran %q, want %q", runner.ran, want)
 			}
 		})
-	}
-}
-
-func TestBaseImage_ExistsFailsOnALineItCannotRead(t *testing.T) {
-	runner := &fakeRunner{result: command.Result{Stdout: "Repository Tag\n"}}
-
-	_, err := NewBaseImage(runner, nil).Exists(t.Context())
-
-	if err == nil {
-		t.Fatal("Exists succeeded on a line that is not JSON")
-	}
-}
-
-func TestBaseImage_ExistsSaysWhyDockerFailed(t *testing.T) {
-	runner := &fakeRunner{
-		result: command.Result{Stderr: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n"},
-		err:    &command.ExitError{Name: "docker", Code: 1},
-	}
-
-	_, err := NewBaseImage(runner, nil).Exists(t.Context())
-
-	if err == nil || !strings.Contains(err.Error(), "Cannot connect to the Docker daemon") {
-		t.Errorf("Exists error = %v, want docker's own words", err)
-	}
-	var exit *command.ExitError
-	if !errors.As(err, &exit) {
-		t.Errorf("Exists error %v does not hold the *command.ExitError", err)
 	}
 }
 

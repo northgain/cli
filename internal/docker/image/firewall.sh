@@ -1,5 +1,4 @@
 #!/bin/bash
-# Public internet only. The Mac, private and link-local ranges, cloud metadata, Docker's networks and IPv6 are refused.
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 

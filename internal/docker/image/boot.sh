@@ -1,5 +1,4 @@
 #!/bin/bash
-# Seals the container as root, checks the seal holds, then becomes the agent with no capabilities. Safe to run again.
 set -euo pipefail
 # The agent can write to its home, so nothing run as root may be looked up there.
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -9,10 +8,10 @@ refuse() {
 	exit 1
 }
 
-has_capability() {
+require_capability() {
 	local effective
 	effective=$(awk '/^CapEff:/ {print $2}' /proc/self/status)
-	(((16#$effective >> $1) & 1))
+	(((16#$effective >> $1) & 1)) || refuse "it needs --cap-add $2 $3"
 }
 
 rejected() {
@@ -27,10 +26,10 @@ blocked() {
 	(($(rejected) > before))
 }
 
-has_capability 12 || refuse "it needs --cap-add NET_ADMIN to apply the firewall"
-has_capability 8 || refuse "it needs --cap-add SETPCAP to drop every capability"
-has_capability 7 || refuse "it needs --cap-add SETUID to become the agent"
-has_capability 6 || refuse "it needs --cap-add SETGID to become the agent"
+require_capability 12 NET_ADMIN "to apply the firewall"
+require_capability 8 SETPCAP "to drop every capability"
+require_capability 7 SETUID "to become the agent"
+require_capability 6 SETGID "to become the agent"
 
 # The firewall refuses every private address, so names must be looked up through Docker's resolver on the loopback.
 servers=$(awk '$1 == "nameserver" {print $2}' /etc/resolv.conf)

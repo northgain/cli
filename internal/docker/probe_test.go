@@ -16,8 +16,7 @@ type fakeRunner struct {
 	err    error
 	ran    []string
 	input  string
-	// lines are written to the caller's Output as the process runs.
-	lines []string
+	lines  []string
 }
 
 func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) (command.Result, error) {

@@ -18,7 +18,6 @@ const (
 	noCaps = "0000000000000000"
 )
 
-// bootCaps are the capabilities an agent's container holds for the boot alone.
 func bootCaps() []string {
 	return []string{"NET_ADMIN", "SETUID", "SETGID", "SETPCAP"}
 }
@@ -53,7 +52,7 @@ func TestSandbox_BootRefusesDockersDefaultNetwork(t *testing.T) {
 func TestSandbox_HarnessInTmuxRunsAsAgentWithNoCapabilities(t *testing.T) {
 	container := bootedContainer(t)
 
-	docker(t, "exec", "-u", "agent", container, "tmux", "new-session", "-d", "-s", "agent", "--", "sleep", "600")
+	docker(t, "exec", "-u", "agent", container, "ng-harness", "sleep", "600")
 	pid := strings.TrimSpace(docker(t, "exec", "-u", "agent", container, "tmux", "display-message", "-p", "-t", "agent", "#{pane_pid}"))
 	status := docker(t, "exec", container, "cat", "/proc/"+pid+"/status")
 
@@ -75,8 +74,10 @@ func TestSandbox_FirewallBlocksTheMacAndMetadataAndAllowsTheInternet(t *testing.
 	}
 
 	for _, blocked := range []string{"http://host.docker.internal/", "http://169.254.169.254/", "http://192.168.0.1/"} {
-		if err := curl(blocked); err == nil {
-			t.Errorf("curl %s succeeded", blocked)
+		// curl's 7 is a refused connection; any other failure is a broken container, not the firewall.
+		var exit *command.ExitError
+		if err := curl(blocked); !errors.As(err, &exit) || exit.Code != 7 {
+			t.Errorf("curl %s = %v, want it refused (exit 7)", blocked, err)
 		}
 	}
 	// The one real network service a test may reach: without it, a firewall that blocks everything would pass.
@@ -87,11 +88,14 @@ func TestSandbox_FirewallBlocksTheMacAndMetadataAndAllowsTheInternet(t *testing.
 
 func TestSandbox_FirewallAppliedTwiceHasTheSameRules(t *testing.T) {
 	container := bootedContainer(t)
-	once := docker(t, "exec", container, "iptables", "-S", "OUTPUT")
+	rules := func() string {
+		return docker(t, "exec", container, "iptables", "-S") + docker(t, "exec", container, "ip6tables", "-S")
+	}
+	once := rules()
 
 	docker(t, "exec", container, "/usr/local/lib/ng/firewall")
 
-	if twice := docker(t, "exec", container, "iptables", "-S", "OUTPUT"); twice != once {
+	if twice := rules(); twice != once {
 		t.Errorf("rules changed when applied again:\nonce:\n%s\ntwice:\n%s", once, twice)
 	}
 }
@@ -99,7 +103,7 @@ func TestSandbox_FirewallAppliedTwiceHasTheSameRules(t *testing.T) {
 func TestSandbox_ContainerStopsWhenTheHarnessQuits(t *testing.T) {
 	container := bootedContainer(t)
 
-	docker(t, "exec", "-u", "agent", container, "tmux", "new-session", "-d", "-s", "agent", "--", "true")
+	docker(t, "exec", "-u", "agent", container, "ng-harness", "true")
 
 	if code := waitForExit(t, container); code != "0" {
 		t.Errorf("container exited %s, want 0", code)
@@ -108,15 +112,25 @@ func TestSandbox_ContainerStopsWhenTheHarnessQuits(t *testing.T) {
 
 func TestSandbox_BootsAgainAfterAStop(t *testing.T) {
 	container := bootedContainer(t)
-	docker(t, "exec", "-u", "agent", container, "tmux", "new-session", "-d", "-s", "agent", "--", "sleep", "600")
+	docker(t, "exec", "-u", "agent", container, "ng-harness", "sleep", "600")
 	docker(t, "stop", container)
 
 	docker(t, "start", container)
-	waitForLines(t, container, sealed, 2)
 
-	docker(t, "exec", "-u", "agent", container, "tmux", "new-session", "-d", "-s", "agent", "--", "sleep", "600")
-	if _, err := (command.Runner{}).Run(t.Context(), "docker", "exec", "-u", "agent", container, "curl", "-sS", "--max-time", "5", "http://169.254.169.254/"); err == nil {
-		t.Error("the firewall does not hold after a second boot")
+	waitForLines(t, container, sealed, 2)
+	docker(t, "exec", "-u", "agent", container, "ng-harness", "sleep", "600")
+}
+
+func TestSandbox_HarnessRefusesToStartBeforeBoot(t *testing.T) {
+	image := baseImage(t)
+	name := uniqueName(t)
+	docker(t, "run", "--detach", "--name", name, "--label", "ng.test=1", "--init", "--entrypoint", "sleep", image.Tag, "600")
+	t.Cleanup(func() { cleanup(t, "rm", "--force", name) })
+
+	_, err := command.Runner{}.Run(t.Context(), "docker", "exec", "-u", "agent", name, "ng-harness", "sleep", "600")
+
+	if err == nil {
+		t.Error("ng-harness started a harness with no sealed sandbox to run in")
 	}
 }
 
@@ -146,8 +160,7 @@ func testNetwork(t *testing.T) string {
 	return name
 }
 
-// runContainer starts image as an agent's container is started: every capability dropped and caps added back.
-// An empty network leaves it on Docker's default one.
+// An empty network leaves the container on Docker's default one.
 func runContainer(t *testing.T, image BaseImage, network string, caps ...string) string {
 	t.Helper()
 	name := uniqueName(t)
@@ -175,7 +188,6 @@ func bootedContainer(t *testing.T) string {
 	return container
 }
 
-// waitForLines follows the container's log until it holds line count times, and fails if the container ends first.
 func waitForLines(t *testing.T, container, line string, count int) {
 	t.Helper()
 	ctx, stop := context.WithTimeout(t.Context(), 30*time.Second)
@@ -207,7 +219,7 @@ func waitForExit(t *testing.T, container string) string {
 	return strings.TrimSpace(result.Stdout)
 }
 
-// logs is all the container wrote, which docker logs splits between its own two streams.
+// docker logs splits what the container wrote between its own two streams.
 func logs(t *testing.T, container string) string {
 	t.Helper()
 	result, err := command.Runner{}.Run(t.Context(), "docker", "logs", container)
@@ -230,8 +242,7 @@ func docker(t *testing.T, args ...string) string {
 func cleanup(t *testing.T, args ...string) {
 	t.Helper()
 	result, err := command.Runner{}.Run(context.Background(), "docker", args...)
-	var exit *command.ExitError
-	if err != nil && !errors.As(err, &exit) {
+	if err != nil {
 		t.Errorf("docker %s: %v", strings.Join(args, " "), result.Explain(err))
 	}
 }

@@ -10,7 +10,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"text/template"
+	texttemplate "text/template"
 
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/ng"
@@ -22,6 +22,7 @@ var imageFiles embed.FS
 const (
 	baseRepository = "ng-base"
 	dockerfile     = "Dockerfile"
+	template       = dockerfile + ".tmpl"
 )
 
 // BaseImage is ng-base, the image every agent runs on: ng's sandbox and boot, and each harness ng supports.
@@ -37,25 +38,24 @@ type BaseImage struct {
 func NewBaseImage(r runner, installs []string) BaseImage {
 	entries, err := imageFiles.ReadDir("image")
 	if err != nil {
-		panic(fmt.Sprintf("docker: read the embedded image files: %v", err))
+		panic(fmt.Sprintf("docker: list the embedded image files: %v", err))
 	}
 	files := map[string]string{}
 	for _, entry := range entries {
 		content, err := imageFiles.ReadFile("image/" + entry.Name())
 		if err != nil {
-			panic(fmt.Sprintf("docker: read the embedded image files: %v", err))
+			panic(fmt.Sprintf("docker: read the embedded %s: %v", entry.Name(), err))
 		}
 		files[entry.Name()] = string(content)
 	}
-	files[dockerfile] = withInstalls(files[dockerfile+".tmpl"], installs)
-	delete(files, dockerfile+".tmpl")
+	files[dockerfile] = withInstalls(files[template], installs)
+	delete(files, template)
 	return BaseImage{runner: r, files: files, Tag: tagOf(files)}
 }
 
-// withInstalls panics on a template that cannot be filled, which only ng's own embedded file can be.
 func withInstalls(text string, installs []string) string {
 	var filled strings.Builder
-	parsed, err := template.New(dockerfile).Option("missingkey=error").Parse(text)
+	parsed, err := texttemplate.New(dockerfile).Parse(text)
 	if err == nil {
 		err = parsed.Execute(&filled, installs)
 	}

@@ -15,5 +15,6 @@ RUN useradd --create-home --key HOME_MODE=0755 --shell /bin/bash --uid 1000 agen
 COPY --chmod=0644 tmux.conf /etc/tmux.conf
 COPY --chmod=0755 firewall.sh /usr/local/lib/ng/firewall
 COPY --chmod=0755 session.sh /usr/local/lib/ng/session
+COPY --chmod=0755 harness.sh /usr/local/bin/ng-harness
 COPY --chmod=0755 boot.sh /usr/local/bin/ng-boot
 ENTRYPOINT ["/usr/local/bin/ng-boot"]
