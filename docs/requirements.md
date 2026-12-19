@@ -44,6 +44,9 @@ Every line is `v1` or `v2`.
   Decided 2026-12-18: an end-of-life cleanup before `ng rm`, such as an agent checking its brain card, waits for the brain work and is not part of #81.
   Decided 2026-12-19: a kind's `Dockerfile` is trusted fully, at the user's own risk. ng does not force its boot script or user on a kind's image, so a `Dockerfile` that sets its own `ENTRYPOINT` or `USER` skips the firewall and keeps the boot capabilities. `skills/ng-setup/SKILL.md` says so.
 - v1. Shared `ng-postgres` 17 and `ng-redis` 7 with a role, database and ACL user per agent, admin only through `docker exec`, superuser refused over the network. No OpenSearch.
+  Being ideated 2026-12-19, not yet shaped: a shared service is one Docker image, described as data and answering ng's commands, so a new service needs no new ng. No service is hard-coded.
+  Decided 2026-12-19: a service's name carries its version, such as `postgres-18`, and a new version is a new service with its own data, so an app can use both while it moves over. An agent's data never moves between versions; it starts fresh.
+  Decided 2026-12-19: an app's `app.toml` names each service it uses and the environment variable that service's connection goes in, such as `postgres-18` in `DATABASE_URL` and `postgres-19` in `NEXT_DATABASE_URL`.
 - v1. `ng-proxy` on 127.0.0.1 with `http://<app>.<id>.ng.localhost:<port>`, two-port trust model, same URL works inside the container.
 - v1. Mirror clone with `--reference --dissociate`, idempotent boot script, `--continue` on restart, supervised dev server with backoff, seed once.
 - v1. Status from Claude Code hooks: working, blocked with the question, waiting, done. Atomic files in the container, reported to the hub.
