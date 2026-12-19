@@ -40,6 +40,7 @@ Every line is `v1` or `v2`.
   Decided 2026-12-18: `ng start` refuses a harness with no stored login of the right shape before it creates anything, with the fix `ng harness login <harness>`.
   Decided 2026-12-18: `ng rm` on a running agent asks first, then stops and removes it. The question says its conversation and any work it has not pushed are lost. `--yes` skips the question, and with no terminal and no `--yes` it exits 2.
   Decided 2026-12-18: an end-of-life cleanup before `ng rm`, such as an agent checking its brain card, waits for the brain work and is not part of #81.
+  Decided 2026-12-19: a kind's `Dockerfile` is trusted fully, at the user's own risk. ng does not force its boot script or user on a kind's image, so a `Dockerfile` that sets its own `ENTRYPOINT` or `USER` skips the firewall and keeps the boot capabilities. `skills/ng-setup/SKILL.md` says so.
 - v1. Shared `ng-postgres` 17 and `ng-redis` 7 with a role, database and ACL user per agent, admin only through `docker exec`, superuser refused over the network. No OpenSearch.
 - v1. `ng-proxy` on 127.0.0.1 with `http://<app>.<id>.ng.localhost:<port>`, two-port trust model, same URL works inside the container.
 - v1. Mirror clone with `--reference --dissociate`, idempotent boot script, `--continue` on restart, supervised dev server with backoff, seed once.

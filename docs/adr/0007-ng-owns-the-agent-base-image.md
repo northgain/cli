@@ -17,6 +17,7 @@ An agent kind may add an optional `Dockerfile` in `~/.config/ng/agents/<kind>/` 
 
 A kind's `Dockerfile` is the user's own code and is trusted as such.
 The `docker run` flags (dropped capabilities, `no-new-privileges`, no Docker socket, no Mac mount) still bound what any image can do.
+ng does not force its own boot script or user on a kind's image, so a `Dockerfile` that sets `ENTRYPOINT` or `USER` skips the firewall and keeps the boot capabilities, at the user's own risk (decided 2026-12-19).
 
 ## Considered options
 
