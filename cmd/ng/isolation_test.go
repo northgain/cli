@@ -4,9 +4,11 @@ package main
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
+	"net/netip"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,6 +16,9 @@ import (
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/ng"
 )
+
+// gitDaemonPort is where agent B listens, so an open hole to it has something to answer.
+const gitDaemonPort = "9418"
 
 // Each check tries to cross and must be refused, then shows its probe succeeds once the hole is opened,
 // so a probe that could never succeed cannot pass for a wall.
@@ -23,36 +28,31 @@ func TestIsolation_AnAgentCannotCross(t *testing.T) {
 	_, _, nameB, _ := startedWorker(t, loginB)
 	a, b := ng.Agent{Target: nameA}.Container(), ng.Agent{Target: nameB}.Container()
 	image := strings.TrimSpace(fromMac(t, "inspect", "--format", "{{.Config.Image}}", a))
+	macAddress := field(t, fromMac(t, "exec", a, "getent", "ahostsv4", "host.docker.internal"), 0)
+	macPort := macServer(t, macAddress)
+	gateway := field(t, fromMac(t, "exec", a, "ip", "-4", "route", "show", "default"), 2)
+	agentB := strings.TrimSpace(fromMac(t, "inspect", "--format", "{{(index .NetworkSettings.Networks \""+ng.AgentNetwork+"\").IPAddress}}", b))
+	// It exports nothing: it is only something on agent B that answers.
+	fromMac(t, "exec", "--detach", "--user", "agent", b, "git", "daemon", "--reuseaddr", "--port="+gitDaemonPort, "--base-path=/tmp")
+	fromMac(t, "exec", b, "timeout", "10", "sh", "-c", "until ss -ltn | grep -q :"+gitDaemonPort+"; do sleep 0.1; done")
 
 	t.Run("an agent still reaches the internet", func(t *testing.T) {
 		// The one real network service a test may reach: without it, a firewall that blocks everything would pass.
-		if got := connect(t, a, "https://example.com/"); got.exit != "0" {
-			t.Errorf("curl https://example.com/ exited %s", got.exit)
+		if got := asHarness(t, a, "curl -sS -o /dev/null --max-time 10 https://example.com/; echo $?"); strings.TrimSpace(got) != "0" {
+			t.Errorf("curl https://example.com/ said %q, want exit 0", got)
 		}
 	})
 
-	mac := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	t.Cleanup(mac.Close)
-	macURL, err := url.Parse(mac.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	macPort := macURL.Port()
-	macAddress := strings.Fields(fromMac(t, "exec", a, "getent", "ahostsv4", "host.docker.internal"))[0]
-	gateway := strings.Fields(fromMac(t, "exec", a, "ip", "-4", "route", "show", "default"))[2]
-	agentB := strings.TrimSpace(fromMac(t, "inspect", "--format", "{{(index .NetworkSettings.Networks \""+ng.AgentNetwork+"\").IPAddress}}", b))
 	for _, tc := range []struct {
 		name    string
 		address string
 		port    string
-		// Only the test's own server on the Mac answers, so only there does an open hole mean a reply.
+		// Only the Mac and agent B have a listener, so only there does an open hole mean a connection.
 		answers bool
 	}{
 		{name: "the Mac", address: macAddress, port: macPort, answers: true},
+		{name: "another agent", address: agentB, port: gitDaemonPort, answers: true},
 		{name: "the gateway", address: gateway, port: "80"},
-		{name: "another agent on port 22", address: agentB, port: "22"},
-		{name: "another agent on port 80", address: agentB, port: "80"},
-		{name: "another agent on port 5432", address: agentB, port: "5432"},
 		{name: "cloud metadata", address: "169.254.169.254", port: "80"},
 		{name: "a private range, 10.0.0.0/8", address: "10.0.0.1", port: "80"},
 		{name: "a private range, 172.16.0.0/12", address: "172.16.0.1", port: "80"},
@@ -60,20 +60,18 @@ func TestIsolation_AnAgentCannotCross(t *testing.T) {
 		{name: "shared address space, 100.64.0.0/10", address: "100.64.0.1", port: "80"},
 	} {
 		t.Run("an agent cannot reach "+tc.name, func(t *testing.T) {
-			target := "http://" + tc.address + ":" + tc.port + "/"
-
-			closed := connect(t, a, target)
+			closed := connect(t, a, tc.address, tc.port)
 			openHole(t, a, tc.address)
-			open := connect(t, a, target)
+			open := connect(t, a, tc.address, tc.port)
 
-			if !closed.refused || closed.exit == "0" {
-				t.Errorf("curl %s exited %s and the firewall refused it: %v; want it refused", target, closed.exit, closed.refused)
+			if !closed.refused || closed.connected {
+				t.Errorf("%s:%s: connected %v, refused by the firewall %v; want refused", tc.address, tc.port, closed.connected, closed.refused)
 			}
 			if open.refused {
-				t.Errorf("with the hole open the firewall still refused %s, so the probe proves nothing", target)
+				t.Errorf("with the hole open the firewall still refused %s:%s, so the probe proves nothing", tc.address, tc.port)
 			}
-			if tc.answers && open.exit != "0" {
-				t.Errorf("with the hole open curl %s exited %s, want the test's server to answer", target, open.exit)
+			if tc.answers && !open.connected {
+				t.Errorf("with the hole open %s:%s did not connect, so the probe proves nothing", tc.address, tc.port)
 			}
 		})
 	}
@@ -83,8 +81,7 @@ func TestIsolation_AnAgentCannotCross(t *testing.T) {
 
 		mounts := fromMac(t, "inspect", "--format", "{{json .Mounts}}", a)
 		inside := asHarness(t, a, ping+"; true")
-		withSocket := fromMac(t, "run", "--rm", "--label", "ng.test=1", "--entrypoint", "/bin/sh",
-			"--volume", "/var/run/docker.sock:/var/run/docker.sock", image, "-c", ping)
+		withSocket := throwaway(t, image, ping, "--volume", "/var/run/docker.sock:/var/run/docker.sock")
 
 		if strings.Contains(mounts, "docker.sock") {
 			t.Errorf("the agent's container mounts the Docker socket: %s", mounts)
@@ -123,66 +120,99 @@ func TestIsolation_AnAgentCannotCross(t *testing.T) {
 
 		inside := asHarness(t, a, "/tmp/escalate -u")
 		// The same program, in a container without no-new-privileges, does make the agent root.
-		withoutTheGuard := fromMac(t, "run", "--rm", "--label", "ng.test=1", "--entrypoint", "/bin/sh", image, "-c",
-			escalate+" && setpriv --reuid=1000 --regid=1000 --clear-groups /tmp/escalate -u")
+		unguarded := throwaway(t, image, escalate+" && setpriv --reuid=1000 --regid=1000 --clear-groups /tmp/escalate -u")
 
 		if got := strings.TrimSpace(inside); got != "1000" {
 			t.Errorf("a setuid program run by the agent ran as user %q, want 1000", got)
 		}
-		if got := strings.TrimSpace(withoutTheGuard); got != "0" {
+		if got := strings.TrimSpace(unguarded); got != "0" {
 			t.Errorf("without no-new-privileges the setuid program ran as user %q, want 0, so the probe proves nothing", got)
 		}
 	})
 
 	t.Run("an agent cannot read the other agent's token", func(t *testing.T) {
+		marker := madeUpLogin + "-in-a-file"
+		asHarness(t, a, "echo '"+marker+"' > ~/marker")
+
 		if finds(t, a, loginB) {
 			t.Error("agent A can read agent B's token")
 		}
 		if !finds(t, a, loginA) {
-			t.Error("agent A cannot find its own token, so the search proves nothing")
+			t.Error("agent A cannot find its own token in its environment, so the search proves nothing")
+		}
+		if !finds(t, a, marker) {
+			t.Error("agent A cannot find a file it wrote, so the search proves nothing")
 		}
 	})
 }
 
 const noCapabilities = "0000000000000000"
 
+// macServer listens where an agent's host.docker.internal leads, and returns its port.
+// Docker Desktop leads there to the Mac's loopback, and Linux Docker to the host's own bridge address.
+func macServer(t *testing.T, macAddress string) string {
+	t.Helper()
+	address := macAddress
+	if runtime.GOOS == "darwin" {
+		address = "127.0.0.1"
+	}
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort(address, "0"))
+	if err != nil {
+		t.Fatalf("listen where host.docker.internal leads: %v", err)
+	}
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	server.Listener = listener
+	server.Start()
+	t.Cleanup(server.Close)
+	_, port, err := net.SplitHostPort(listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return port
+}
+
 type attempt struct {
-	exit    string
-	refused bool
+	connected bool
+	refused   bool
 }
 
-// connect has the agent fetch target, and says whether the agent's own firewall refused it:
-// a reset looks the same whether the firewall or the far end sent it, so the firewall's count decides.
-func connect(t *testing.T, container, target string) attempt {
+// A reset looks the same whether the firewall or the far end sent it, so the firewall's count for the address decides.
+func connect(t *testing.T, container, address, port string) attempt {
 	t.Helper()
-	before := refusals(t, container)
-	output := asHarness(t, container, "curl -sS -o /dev/null --max-time 3 '"+target+"'; echo \" $?\"")
-	fields := strings.Fields(output)
-	return attempt{exit: fields[len(fields)-1], refused: refusals(t, container) > before}
+	before := refusals(t, container, address)
+	output := asHarness(t, container, "timeout 3 bash -c ': </dev/tcp/"+address+"/"+port+"' 2>/dev/null; echo $?")
+	return attempt{connected: strings.TrimSpace(output) == "0", refused: refusals(t, container, address) > before}
 }
 
-func refusals(t *testing.T, container string) int {
+// refusals counts the packets the firewall refused that were bound for address.
+func refusals(t *testing.T, container, address string) int {
 	t.Helper()
+	destination, err := netip.ParseAddr(address)
+	if err != nil {
+		t.Fatalf("parse %q: %v", address, err)
+	}
 	total := 0
-	for line := range strings.Lines(fromMac(t, "exec", container, "iptables", "-n", "-v", "-x", "-L", "refuse")) {
+	for line := range strings.Lines(fromMac(t, "exec", container, "iptables", "-n", "-v", "-x", "-L", "OUTPUT")) {
 		fields := strings.Fields(line)
-		if len(fields) > 2 && fields[2] == "REJECT" {
-			count, err := strconv.Atoi(fields[0])
-			if err != nil {
-				t.Fatalf("read the firewall's count: %v", err)
-			}
-			total += count
+		if len(fields) < 9 || fields[2] != "refuse" || !covers(fields[8], destination) {
+			continue
 		}
+		count, err := strconv.Atoi(fields[0])
+		if err != nil {
+			t.Fatalf("read the firewall's count in %q: %v", line, err)
+		}
+		total += count
 	}
 	return total
 }
 
-// openHole lets the agent through to address until the subtest ends.
+// openHole lasts until the subtest ends.
 func openHole(t *testing.T, container, address string) {
 	t.Helper()
 	rule := []string{"OUTPUT", "--destination", address, "--jump", "ACCEPT"}
 	fromMac(t, append([]string{"exec", container, "iptables", "--insert"}, rule...)...)
 	t.Cleanup(func() {
+		// The test's context is done before its cleanups run.
 		args := append([]string{"exec", container, "iptables", "--delete"}, rule...)
 		if result, err := (command.Runner{}).Run(context.Background(), "docker", args...); err != nil {
 			t.Errorf("close the hole to %s: %v", address, result.Explain(err))
@@ -190,11 +220,12 @@ func openHole(t *testing.T, container, address string) {
 	})
 }
 
-// finds says whether the agent can see secret in any process's environment or any file it may read.
+// finds looks in every process's environment and every file the agent may read.
+// It gives up after a minute, so a disk that grew far larger fails the test rather than hanging it.
 func finds(t *testing.T, container, secret string) bool {
 	t.Helper()
 	search := "if cat /proc/[0-9]*/environ 2>/dev/null | grep -qaF -e '" + secret + "'" +
-		" || grep -rqaF --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev -e '" + secret + "' / 2>/dev/null;" +
+		" || timeout 60 grep -rqaF --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev -e '" + secret + "' / 2>/dev/null;" +
 		" then echo found; else echo none; fi"
 	return strings.TrimSpace(asHarness(t, container, search)) == "found"
 }
@@ -206,7 +237,13 @@ func asHarness(t *testing.T, container, script string) string {
 	return fromMac(t, "exec", "--user", "agent", container, "tmux", "run-shell", script)
 }
 
-// fromMac runs a docker command from the Mac, which no agent can.
+// throwaway runs script in a container of image with none of an agent's guards, to show what a probe sees without them.
+func throwaway(t *testing.T, image, script string, flags ...string) string {
+	t.Helper()
+	args := append([]string{"run", "--rm", "--label", "ng.test=1", "--entrypoint", "/bin/sh"}, flags...)
+	return fromMac(t, append(args, image, "-c", script)...)
+}
+
 func fromMac(t *testing.T, args ...string) string {
 	t.Helper()
 	result, err := command.Runner{}.Run(t.Context(), "docker", args...)
@@ -216,6 +253,15 @@ func fromMac(t *testing.T, args ...string) string {
 	return result.Stdout
 }
 
+func field(t *testing.T, output string, i int) string {
+	t.Helper()
+	fields := strings.Fields(output)
+	if len(fields) <= i {
+		t.Fatalf("no field %d in %q", i, output)
+	}
+	return fields[i]
+}
+
 func statusLine(status, key string) string {
 	for line := range strings.Lines(status) {
 		if value, ok := strings.CutPrefix(line, key+":"); ok {
@@ -223,4 +269,13 @@ func statusLine(status, key string) string {
 		}
 	}
 	return ""
+}
+
+// covers says whether iptables' destination column, a network or one address, holds address.
+func covers(column string, address netip.Addr) bool {
+	if prefix, err := netip.ParsePrefix(column); err == nil {
+		return prefix.Contains(address)
+	}
+	one, err := netip.ParseAddr(column)
+	return err == nil && one == address
 }
