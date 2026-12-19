@@ -295,7 +295,7 @@ func (s Start) spec(ctx context.Context, harness ng.Harness, agent ng.Agent, set
 			Reason:   ng.ReasonNotAuthenticated,
 			Summary:  harness.Name() + " has no login, so an agent cannot use it",
 			Detail:   "the Keychain holds no login of the right shape for any of its providers",
-			Fix:      "ng harness login " + harness.ID(),
+			Fix:      ng.LoginCommand(harness.ID(), ""),
 		}, nil
 	}
 	return ng.ContainerSpec{Agent: agent, Image: s.Image.Tag(), Memory: settings.Memory, PIDs: settings.PIDs, Logins: logins}, nil, nil
@@ -478,8 +478,12 @@ func (r starting) checkLogin(ctx context.Context, container string, result *Star
 	providers, named := ng.CheckedLogins(r.harness, r.plan.Agent.Model)
 	for _, provider := range providers {
 		reply, err := r.Status.CheckLogin(ctx, container, provider)
-		if err != nil {
+		switch {
+		case err != nil && ctx.Err() != nil:
 			return false, err //nolint:wrapcheck // the adapter names the container and the provider
+		case err != nil:
+			result.Diagnostics = append(result.Diagnostics, ng.CheckFailed(r.harness, provider, err.Error()))
+			continue
 		}
 		if problem := r.plan.Agent.LoginProblem(r.harness, provider, reply, named); problem != nil {
 			result.Diagnostics = append(result.Diagnostics, *problem)

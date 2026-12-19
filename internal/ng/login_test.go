@@ -90,6 +90,13 @@ func TestAgentLoginProblem(t *testing.T) {
 			},
 		},
 		{
+			name: "what curl said is shown without its control characters", harness: loginHarness{"acme"}, reply: LoginReply{Saw: "curl: \x1b[2Jfailed"}, named: true,
+			want: &Diagnostic{
+				Severity: SeverityWarning, Reason: ReasonCheckFailed,
+				Summary: "The acme login of Kit could not be checked", Detail: "curl: [2Jfailed, so the agent may work once acme can be reached",
+			},
+		},
+		{
 			name: "a status the provider does not refuse with is a warning", harness: loginHarness{"acme"}, reply: LoginReply{Status: 403}, named: true,
 			want: &Diagnostic{
 				Severity: SeverityWarning, Reason: ReasonCheckFailed,

@@ -25,6 +25,24 @@ func BearerCheck(url string, fixed []string, refused ...int) LoginCheck {
 	return LoginCheck{URL: url, Header: "Authorization", Scheme: "Bearer ", Fixed: fixed, Refused: refused}
 }
 
+// LoginCommand logs in to harness, and to provider when it is not empty.
+func LoginCommand(harness, provider string) string {
+	if provider == "" {
+		return "ng harness login " + harness
+	}
+	return "ng harness login " + harness + " " + provider
+}
+
+// CheckFailed warns that the login to provider on harness could not be checked, and why.
+func CheckFailed(harness Harness, provider Provider, why string) Diagnostic {
+	return Diagnostic{
+		Severity: SeverityWarning,
+		Reason:   ReasonCheckFailed,
+		Summary:  "The " + provider.ID + " login of " + harness.Name() + " could not be checked",
+		Detail:   why,
+	}
+}
+
 // LoginReply is what an agent's container found when it asked a provider about the login it holds.
 type LoginReply struct {
 	// Missing means the container holds no login to the provider.
@@ -55,9 +73,9 @@ func CheckedLogins(harness Harness, model string) (providers []Provider, named b
 // A missing login is a problem only when the agent's model needs it.
 // The container keeps the logins it was made with, so a fixed login reaches the agent only once it is removed and started again.
 func (a Agent) LoginProblem(harness Harness, provider Provider, reply LoginReply, named bool) *Diagnostic {
-	login := "ng harness login " + harness.ID()
+	login := LoginCommand(harness.ID(), "")
 	if len(harness.Providers()) > 1 {
-		login += " " + provider.ID
+		login = LoginCommand(harness.ID(), provider.ID)
 	}
 	again := a.Named() + " keeps the logins it was made with: after logging in, remove it with " + a.RemoveCommand() + " and start it again"
 	switch {
@@ -82,14 +100,10 @@ func (a Agent) LoginProblem(harness Harness, provider Provider, reply LoginReply
 	}
 	detail := provider.ID + " answered " + strconv.Itoa(reply.Status) + ", so the agent may still work"
 	if reply.Status == 0 {
-		detail = orSaid(reply.Saw) + ", so the agent may work once " + provider.ID + " can be reached"
+		detail = orSaid(Printable(reply.Saw)) + ", so the agent may work once " + provider.ID + " can be reached"
 	}
-	return &Diagnostic{
-		Severity: SeverityWarning,
-		Reason:   ReasonCheckFailed,
-		Summary:  "The " + provider.ID + " login of " + harness.Name() + " could not be checked",
-		Detail:   detail,
-	}
+	warning := CheckFailed(harness, provider, detail)
+	return &warning
 }
 
 func orSaid(saw string) string {

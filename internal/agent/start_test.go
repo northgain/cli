@@ -498,16 +498,18 @@ func TestStart_LoginCheck(t *testing.T) {
 	tests := []struct {
 		name       string
 		reply      ng.LoginReply
+		err        error
 		wantFailed bool
 		wantReason ng.Reason
 	}{
 		{name: "a refused login fails the start", reply: ng.LoginReply{Status: 401}, wantFailed: true, wantReason: ng.ReasonNotAuthenticated},
 		{name: "a provider that cannot be reached only warns", reply: ng.LoginReply{Saw: "curl: (6) Could not resolve host"}, wantReason: ng.ReasonCheckFailed},
+		{name: "a check that cannot run only warns", err: errors.New("check the acme login in ng-scratch: curl wrote something other than a status"), wantReason: ng.ReasonCheckFailed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld()
-			w.docker.Replies = map[string]ng.LoginReply{"acme": tt.reply}
+			w.docker.Replies, w.docker.LoginErr = map[string]ng.LoginReply{"acme": tt.reply}, tt.err
 
 			result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
 

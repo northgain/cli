@@ -547,7 +547,7 @@ func TestCheckLogin_ReadsTheLoginFromTheContainerNeverFromAnArgument(t *testing.
 
 	want := []string{
 		"docker", "container", "exec", "--user", "agent", "ng-scratch", "/bin/sh", "-c", loginScript, "sh", "ACME_TOKEN",
-		"--silent", "--show-error", "--output", "/dev/null", "--write-out", "%{http_code}", "--max-time", "15",
+		"--silent", "--show-error", "--output", "/dev/null", "--write-out", "%{http_code}", "--max-time", "10",
 		"--variable", "%ACME_TOKEN", "--expand-header", "Authorization: Bearer {{ACME_TOKEN}}",
 		"--header", "acme-version: 1", "https://api.acme.test/v1/models",
 	}

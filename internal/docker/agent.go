@@ -31,13 +31,13 @@ const (
 	statusFolder = "/var/lib/ng"
 	// mostStatus is more than any status a harness writes, so a file the agent filled is not read whole.
 	mostStatus = 64
-	// shPath and the script's programs are named in full, as tmuxPath is.
-	shPath = "/bin/sh"
-	// loginScript runs curl with every argument after the variable's name, or writes loginMissing when the container holds no such variable.
-	loginScript  = `/usr/bin/printenv "$1" >/dev/null || { echo ` + loginMissing + `; exit 0; }; shift; exec /usr/bin/curl "$@"`
+	shPath     = "/bin/sh"
+	// loginScript writes loginMissing for a login the container lacks, so it is told apart from one the provider refuses.
+	// curl's -q comes first so it ignores ~/.curlrc, which the agent could fill to print or redirect the login.
+	loginScript  = `/usr/bin/printenv "$1" >/dev/null || { echo ` + loginMissing + `; exit 0; }; shift; exec /usr/bin/curl -q "$@"`
 	loginMissing = "missing"
-	// loginTimeout bounds one provider's answer, so a provider that hangs delays a start, never stops it.
-	loginTimeout = 15 * time.Second
+	// loginTimeout bounds each provider's answer, and a start may check several in turn.
+	loginTimeout = 10 * time.Second
 )
 
 // containerCapabilities are what ng-boot needs to apply the firewall and become the agent, all dropped before the harness runs,
@@ -487,7 +487,8 @@ func (c CLI) CheckLogin(ctx context.Context, container string, provider ng.Provi
 	case errors.As(err, &exit) && answer == "000":
 		return ng.LoginReply{Saw: result.Complaint(exit)}, nil
 	case err == nil:
-		err = fmt.Errorf("curl wrote %q", answer)
+		// What curl wrote is the agent's to shape, so none of it is repeated.
+		err = errors.New("curl wrote something other than a status")
 	}
 	return ng.LoginReply{}, fmt.Errorf("check the %s login in %s: %w", provider.ID, container, result.Explain(err))
 }
