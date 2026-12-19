@@ -78,6 +78,8 @@ Updated 2026-12-17. First code is on `main`: the linter and CI, Cobra, and the b
    Product review 2026-12-18 (on #81): `ng rm` on a running agent asks, then removes it, and says its conversation and unpushed work are lost. An end-of-life cleanup before `ng rm` waits for the brain work.
    #82 `ng ls` is on branch `82-ng-ls`, QA passed 2026-12-18. Merge its pull request if it is still open. Rows are ordered by kind, then oldest first, and failed means the container ended with an error.
    It also gives agent containers `KILL`, so `ng stop` ends cleanly; an agent created before it shows failed after a stop until it is removed and started again.
+   #83 isolation tests is on branch `83-isolation-tests`, QA passed 2026-12-18. Merge its pull request if it is still open.
+   Product review 2026-12-18 (on #83): the firewall and capability checks moved out of the sandbox tests into `cmd/ng/isolation_test.go`, so each rule is tested once, and every check opens its hole to show its probe can succeed.
    #90 (`v1`) is the follow-up: `ng start` says when an agent's login does not work. It waits on #79.
    #74 runner environment and streaming is pull request #85, QA passed 2026-12-17. Merge it if it is still open. It also fixes git obeying an inherited `GIT_DIR`.
    #74, #75, #76 and #77 can be dispatched at once.
