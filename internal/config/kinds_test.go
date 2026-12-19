@@ -316,7 +316,7 @@ func TestKindPrompt(t *testing.T) {
 
 func TestKindDockerfile(t *testing.T) {
 	dir := t.TempDir()
-	writeKindFile(t, dir, "worker/Dockerfile", "FROM ng-base\n")
+	writeKindFile(t, dir, "worker/Dockerfile", "ARG BASE\nFROM ${BASE}\n")
 	writeKindFile(t, dir, "plain/prompt.md", "Work.\n")
 	if err := os.MkdirAll(filepath.Join(dir, "agents", "odd", "Dockerfile"), 0o700); err != nil {
 		t.Fatal(err)
@@ -329,7 +329,7 @@ func TestKindDockerfile(t *testing.T) {
 		wantFound bool
 		wantErr   bool
 	}{
-		{name: "a kind's Dockerfile is read", kind: "worker", want: "FROM ng-base\n", wantFound: true},
+		{name: "a kind's Dockerfile is read", kind: "worker", want: "ARG BASE\nFROM ${BASE}\n", wantFound: true},
 		{name: "a kind with no Dockerfile has none", kind: "plain"},
 		{name: "a kind with no folder has none", kind: "griller"},
 		{name: "a Dockerfile that cannot be read is an error", kind: "odd", wantErr: true},

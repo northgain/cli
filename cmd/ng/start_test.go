@@ -50,7 +50,7 @@ func TestStart_WorkerReachesReadyInARealSandboxAndASecondStartChangesNothing(t *
 }
 
 func TestStart_KindWithItsOwnDockerfileHasItsToolsInItsAgent(t *testing.T) {
-	const dockerfile = "FROM ng-base\nRUN apt-get update && apt-get install -y --no-install-recommends pandoc && rm -rf /var/lib/apt/lists/*\n"
+	const dockerfile = "ARG BASE\nFROM ${BASE}\nRUN apt-get update && apt-get install -y --no-install-recommends pandoc && rm -rf /var/lib/apt/lists/*\n"
 	image, refused := ng.KindImage("worker", dockerfile, docker.BaseImage(installs()))
 	if refused != nil {
 		t.Fatalf("KindImage refused %s", refused.Detail)

@@ -18,25 +18,33 @@ const (
 	kindRepository = "ng-kind-"
 )
 
-// Image is an image ng builds: the files Docker builds it from, its Dockerfile among them.
+// Image is an image ng builds: the files Docker builds it from, its Dockerfile among them, and the build's arguments.
 type Image struct {
 	Repository string
 	Files      map[string]string
+	// Args are passed to the build as --build-arg, such as BASE, the image it builds on.
+	Args map[string]string
 }
 
-// Tag names the image by a hash of its files, so the same files never build twice and a changed byte builds a new one.
+// Tag names the image by a hash of its files and arguments, so the same build never runs twice and a changed byte builds a new one.
 func (i Image) Tag() string {
 	var all []byte
+	// Each length is written, so no two builds hash alike by moving a byte across a boundary.
 	for _, name := range slices.Sorted(maps.Keys(i.Files)) {
-		// Each length is written, so no two sets of files hash alike by moving a byte across a boundary.
 		all = fmt.Appendf(all, "%d:%s%d:%s", len(name), name, len(i.Files[name]), i.Files[name])
+	}
+	for _, name := range slices.Sorted(maps.Keys(i.Args)) {
+		all = fmt.Appendf(all, "arg%d:%s%d:%s", len(name), name, len(i.Args[name]), i.Args[name])
 	}
 	sum := sha256.Sum256(all)
 	return i.Repository + ":" + hex.EncodeToString(sum[:])[:16]
 }
 
+// baseArg is the build argument that names the image a Dockerfile ng loads builds on.
+const baseArg = "BASE"
+
 // KindImage is kind's own image, built from its Dockerfile on base.
-// The Dockerfile starts FROM ng-base, which becomes base's exact tag, so a new base builds a new kind image.
+// The Dockerfile starts ARG BASE then FROM ${BASE}, and base's exact tag is passed as BASE, so a new base builds a new kind image.
 // It is refused, naming the line, when it starts any other way.
 func KindImage(kind, dockerfile string, base Image) (Image, *Diagnostic) {
 	// A kind may end in a dash, and a Docker repository may not.
@@ -48,29 +56,47 @@ func KindImage(kind, dockerfile string, base Image) (Image, *Diagnostic) {
 			Detail:   "a kind with its own " + Dockerfile + " names an image, which cannot end in a dash",
 		}
 	}
-	start, number := 0, 0
+	if why := buildsOnBase(dockerfile); why != "" {
+		return Image{}, &Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonUnusable,
+			Summary:  "ng cannot use " + kind + "/" + Dockerfile,
+			Detail:   why + ", and a " + Dockerfile + " ng loads must start with ARG BASE, then FROM ${BASE}",
+		}
+	}
+	return Image{
+		Repository: kindRepository + kind,
+		Files:      map[string]string{Dockerfile: dockerfile},
+		Args:       map[string]string{baseArg: base.Tag()},
+	}, nil
+}
+
+// buildsOnBase says why dockerfile does not start ARG BASE then FROM ${BASE}, and is empty when it does.
+// ARG BASE may carry a default, for a build outside ng; a stage name or flag on FROM is refused, so ng's image is the one built.
+func buildsOnBase(dockerfile string) string {
+	wants := []func(fields []string) bool{
+		func(fields []string) bool {
+			return len(fields) == 2 && strings.EqualFold(fields[0], "ARG") &&
+				(fields[1] == baseArg || strings.HasPrefix(fields[1], baseArg+"="))
+		},
+		func(fields []string) bool {
+			return len(fields) == 2 && strings.EqualFold(fields[0], "FROM") &&
+				(fields[1] == "${"+baseArg+"}" || fields[1] == "$"+baseArg)
+		},
+	}
+	number := 0
 	for line := range strings.Lines(dockerfile) {
 		number++
 		text := strings.TrimSpace(line)
-		// A parser directive such as # syntax= must stay ahead of FROM.
 		if text == "" || strings.HasPrefix(text, "#") {
-			start += len(line)
 			continue
 		}
-		if fields := strings.Fields(text); len(fields) != 2 || !strings.EqualFold(fields[0], "FROM") || fields[1] != BaseRepository {
-			return Image{}, badDockerfile(kind, fmt.Sprintf("line %d is %q", number, Printable(text)))
+		if !wants[0](strings.Fields(text)) {
+			return fmt.Sprintf("line %d is %q", number, Printable(text))
 		}
-		built := dockerfile[:start] + "FROM " + base.Tag() + "\n" + dockerfile[start+len(line):]
-		return Image{Repository: kindRepository + kind, Files: map[string]string{Dockerfile: built}}, nil
+		if wants = wants[1:]; len(wants) == 0 {
+			return ""
+		}
 	}
-	return Image{}, badDockerfile(kind, "it holds no instruction")
-}
-
-func badDockerfile(kind, why string) *Diagnostic {
-	return &Diagnostic{
-		Severity: SeverityError,
-		Reason:   ReasonUnusable,
-		Summary:  "ng cannot use " + kind + "/" + Dockerfile,
-		Detail:   why + ", and a kind's " + Dockerfile + " must start with exactly FROM " + BaseRepository + ", with no tag, stage name or flag",
-	}
+	return "it ends before FROM ${BASE}"
 }

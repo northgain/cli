@@ -87,6 +87,22 @@ func TestCLI_BuildImageSendsItsFilesWithItsTagAndNgsLabel(t *testing.T) {
 	}
 }
 
+func TestCLI_BuildImagePassesEachArgumentInOrder(t *testing.T) {
+	runner := &fakeRunner{}
+	image := ng.Image{Repository: "ng-kind-worker", Files: map[string]string{"Dockerfile": "ARG BASE\nFROM ${BASE}\n"},
+		Args: map[string]string{"BASE": "ng-base:0123456789abcdef", "A": "1"}}
+
+	if err := New(runner).BuildImage(t.Context(), image, func(string) {}); err != nil {
+		t.Fatalf("BuildImage: %v", err)
+	}
+
+	want := []string{"docker", "build", "--progress=plain", "--tag", image.Tag(), "--label", "ng=1",
+		"--build-arg", "A=1", "--build-arg", "BASE=ng-base:0123456789abcdef", "-"}
+	if !slices.Equal(runner.calls[0], want) {
+		t.Errorf("ran %q, want %q", runner.calls[0], want)
+	}
+}
+
 func TestCLI_BuildImagePassesOnEachLineDockerWrites(t *testing.T) {
 	runner := &fakeRunner{lines: []string{"#1 [internal] load build definition from Dockerfile", "#1 DONE 0.0s"}}
 	var got []string

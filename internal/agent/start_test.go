@@ -526,7 +526,7 @@ func TestStart_LoginCheck(t *testing.T) {
 
 func TestStart_KindWithItsOwnDockerfileRunsOnItsOwnImageAndASecondKindStartBuildsNothing(t *testing.T) {
 	w := newWorld()
-	w.kinds["worker"] = agenttest.Kind{Prompt: "You are a worker.\n", Dockerfile: "FROM ng-base\nRUN apt-get install -y pandoc\n"}
+	w.kinds["worker"] = agenttest.Kind{Prompt: "You are a worker.\n", Dockerfile: "ARG BASE\nFROM ${BASE}\nRUN apt-get install -y pandoc\n"}
 	w.docker.ImageThere, w.docker.NetworkThere = true, true
 
 	if _, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()}); err != nil {
@@ -581,7 +581,7 @@ func TestStart_StoppedAgentResumesOnItsOwnImageWhateverItsKindsDockerfileSaysNow
 
 func TestStart_KindImageRemovedAfterTheSnapshotIsBuiltAgainBeforeTheContainer(t *testing.T) {
 	w := newWorld()
-	w.kinds["worker"] = agenttest.Kind{Prompt: "You are a worker.\n", Dockerfile: "FROM ng-base\nRUN true\n"}
+	w.kinds["worker"] = agenttest.Kind{Prompt: "You are a worker.\n", Dockerfile: "ARG BASE\nFROM ${BASE}\nRUN true\n"}
 	w.docker.ImageThere, w.docker.KindImageThere, w.docker.NetworkThere = true, true, true
 	start := w.start()
 	start.Images = removedAfterSnapshot{Docker: w.docker, looks: new(int)}

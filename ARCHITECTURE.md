@@ -138,8 +138,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Start a process | `command.Runner`: `Run`, and `RunWithOptions` for environment, input, streamed output or the user's terminal (`command.Terminal`) | `internal/command` |
 | List what Docker holds, parsed from `--format '{{json .}}'` | `list` | `internal/docker` |
 | Say what ng-base is built from | `docker.BaseImage` | `internal/docker` |
-| Name an image by a hash of its files | `ng.Image.Tag` | `internal/ng` |
-| Check a kind's `Dockerfile` and build its image on ng-base | `ng.KindImage` | `internal/ng` |
+| Name an image by a hash of its files and build arguments | `ng.Image.Tag` | `internal/ng` |
+| Check a kind's `Dockerfile` starts `ARG BASE` then `FROM ${BASE}`, and build its image on ng-base | `ng.KindImage` | `internal/ng` |
 | Know whether an image is built, build it, and remove older ones of its repository no container uses | `docker.CLI`: `ImageExists`, `BuildImage`, `RemoveOlderImages` | `internal/docker` |
 | Say why a process failed, in its own words | `command.Result.Complaint`, or `Explain` to keep the error | `internal/command` |
 | Hold a secret | `ng.Secret` | `internal/ng` |

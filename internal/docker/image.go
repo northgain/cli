@@ -96,6 +96,9 @@ func (c CLI) BuildImage(ctx context.Context, image ng.Image, output func(string)
 	for _, label := range labels() {
 		args = append(args, "--label", label)
 	}
+	for _, name := range slices.Sorted(maps.Keys(image.Args)) {
+		args = append(args, "--build-arg", name+"="+image.Args[name])
+	}
 	opts := command.Options{Input: archive, Output: func(line command.Line) { output(line.Text) }}
 	if _, err := c.runner.RunWithOptions(ctx, opts, "docker", append(args, "-")...); err != nil {
 		return fmt.Errorf("build %s: %w", tag, err)

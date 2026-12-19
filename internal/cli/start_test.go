@@ -53,7 +53,7 @@ func TestRun_Start(t *testing.T) {
 			name:       "a kind with its own Dockerfile builds its image",
 			args:       []string{"start", "worker", "scratch"},
 			docker:     agenttest.Docker{ImageThere: true, NetworkThere: true},
-			dockerfile: "FROM ng-base\nRUN apt-get install -y pandoc\n",
+			dockerfile: "ARG BASE\nFROM ${BASE}\nRUN apt-get install -y pandoc\n",
 			wantCode:   exitOK,
 		},
 		{name: "a harness that quits says so after its steps", args: []string{"start", "worker", "scratch"}, docker: agenttest.Docker{Harness: agenttest.Quits}, wantCode: exitError},
