@@ -35,6 +35,18 @@ func TestRun_Start(t *testing.T) {
 		},
 		{name: "no login says how to log in", args: []string{"start", "worker", "scratch"}, keychain: agenttest.Keychain{}, wantCode: exitError},
 		{name: "no login as json carries the diagnostic", args: []string{"start", "worker", "scratch", "--json"}, keychain: agenttest.Keychain{}, wantCode: exitError},
+		{
+			name:     "a refused login fails the start and says how to log in",
+			args:     []string{"start", "worker", "scratch"},
+			docker:   agenttest.Docker{Replies: map[string]ng.LoginReply{"acme": {Status: 401}}},
+			wantCode: exitError,
+		},
+		{
+			name:     "a provider that cannot be reached warns and starts the agent",
+			args:     []string{"start", "worker", "scratch"},
+			docker:   agenttest.Docker{Replies: map[string]ng.LoginReply{"acme": {Saw: "curl: (6) Could not resolve host: api.acme.test"}}},
+			wantCode: exitOK,
+		},
 		{name: "a harness that quits says so after its steps", args: []string{"start", "worker", "scratch"}, docker: agenttest.Docker{Harness: agenttest.Quits}, wantCode: exitError},
 		{name: "an unknown kind is misuse listing the kinds", args: []string{"start", "writer", "scratch"}, wantCode: exitError},
 		{name: "a missing name is misuse", args: []string{"start", "worker"}, wantCode: exitError},

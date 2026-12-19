@@ -31,6 +31,13 @@ const (
 	statusFolder = "/var/lib/ng"
 	// mostStatus is more than any status a harness writes, so a file the agent filled is not read whole.
 	mostStatus = 64
+	shPath     = "/bin/sh"
+	// loginScript writes loginMissing for a login the container lacks, so it is told apart from one the provider refuses.
+	// curl's -q comes first so it ignores ~/.curlrc, which the agent could fill to print or redirect the login.
+	loginScript  = `/usr/bin/printenv "$1" >/dev/null || { echo ` + loginMissing + `; exit 0; }; shift; exec /usr/bin/curl -q "$@"`
+	loginMissing = "missing"
+	// loginTimeout bounds each provider's answer, and a start may check several in turn.
+	loginTimeout = 10 * time.Second
 )
 
 // containerCapabilities are what ng-boot needs to apply the firewall and become the agent, all dropped before the harness runs,
@@ -451,4 +458,37 @@ func (c CLI) Screen(ctx context.Context, container string, lines int) (string, e
 	}
 	shown := strings.Split(strings.TrimRight(result.Stdout, " \n"), "\n")
 	return strings.Join(shown[max(0, len(shown)-lines):], "\n"), nil
+}
+
+// CheckLogin asks provider, from inside the container as the agent, whether it accepts the login the container holds.
+// The credential stays in the container's environment: curl reads it from there itself, so it is never an argument.
+func (c CLI) CheckLogin(ctx context.Context, container string, provider ng.Provider) (ng.LoginReply, error) {
+	check := provider.LoginCheck
+	args := []string{
+		"container", "exec", "--user", ng.AgentUser, container, shPath, "-c", loginScript, "sh", provider.Env,
+		"--silent", "--show-error", "--output", "/dev/null", "--write-out", "%{http_code}",
+		"--max-time", strconv.Itoa(int(loginTimeout.Seconds())),
+		"--variable", "%" + provider.Env,
+		"--expand-header", check.Header + ": " + check.Scheme + "{{" + provider.Env + "}}",
+	}
+	for _, header := range check.Fixed {
+		args = append(args, "--header", header)
+	}
+	result, err := c.runner.Run(ctx, "docker", append(args, check.URL)...)
+	answer := strings.TrimSpace(result.Stdout)
+	status, parseErr := strconv.Atoi(answer)
+	var exit *command.ExitError
+	switch {
+	case err == nil && answer == loginMissing:
+		return ng.LoginReply{Missing: true}, nil
+	case err == nil && parseErr == nil:
+		return ng.LoginReply{Status: status}, nil
+	// curl writes 000 when no answer came, and exits with why.
+	case errors.As(err, &exit) && answer == "000":
+		return ng.LoginReply{Saw: result.Complaint(exit)}, nil
+	case err == nil:
+		// What curl wrote is the agent's to shape, so none of it is repeated.
+		err = errors.New("curl wrote something other than a status")
+	}
+	return ng.LoginReply{}, fmt.Errorf("check the %s login in %s: %w", provider.ID, container, result.Explain(err))
 }

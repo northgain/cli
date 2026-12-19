@@ -80,7 +80,9 @@ Updated 2026-12-17. First code is on `main`: the linter and CI, Cobra, and the b
    It also gives agent containers `KILL`, so `ng stop` ends cleanly; an agent created before it shows failed after a stop until it is removed and started again.
    #83 isolation tests is on branch `83-isolation-tests`, QA passed 2026-12-18. Merge its pull request if it is still open.
    Product review 2026-12-18 (on #83): the firewall and capability checks moved out of the sandbox tests into `cmd/ng/isolation_test.go`, so each rule is tested once, and every check opens its hole to show its probe can succeed.
-   #90 (`v1`) is the follow-up: `ng start` says when an agent's login does not work. It waits on #79.
+   #90 `ng start` checks the agent's login is on branch `90-login-check`, QA passed 2026-12-19. Merge its pull request if it is still open.
+   Product review 2026-12-19 (on #90): the check runs inside the agent with curl, `ng harness ls` and `ng setup --check` show only what is stored, no provider in the model checks every login, and a running agent's `ng start` checks its login again.
+   The reuse audit on #90 opened #99 and #100 (drifts) and #101 (near-duplicates to merge).
    #74 runner environment and streaming is pull request #85, QA passed 2026-12-17. Merge it if it is still open. It also fixes git obeying an inherited `GIT_DIR`.
    #74, #75, #76 and #77 can be dispatched at once.
    #86 (`v1`), one building block for each job, is pull request #87, QA passed 2026-12-17. Merge it if it is still open. Merge it before the next slice, so that slice uses the building blocks table in `ARCHITECTURE.md` and the sharpened `review-cleanliness`.

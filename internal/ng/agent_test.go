@@ -181,23 +181,30 @@ func TestAgentContainer_Listed(t *testing.T) {
 	}
 }
 
-func TestPlanStart_RunningAgentPlansNothing(t *testing.T) {
+func TestPlanStart_RunningAgentOnlyChecksItsLogin(t *testing.T) {
 	existing := Agent{Target: "scratch", Kind: "worker", Harness: "alpha", Model: "sonnet"}
+	supported := StartSettings{Supported: []string{"alpha"}}
 	tests := []struct {
 		name     string
 		asked    StartRequest
 		settings StartSettings
 		image    bool
+		want     []StartAction
 	}{
-		{name: "asked for by target and kind alone", asked: StartRequest{}, image: true},
-		{name: "asked for with its own harness and model", asked: StartRequest{Harness: "alpha", Model: "sonnet"}, image: true},
-		{name: "with the base image gone", asked: StartRequest{}},
-		{name: "after its harness was removed", asked: StartRequest{}, settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"beta"}}, image: true},
+		{name: "asked for by target and kind alone", asked: StartRequest{}, settings: supported, image: true, want: []StartAction{CheckLogin}},
+		{name: "asked for with its own harness and model", asked: StartRequest{Harness: "alpha", Model: "sonnet"}, settings: supported, image: true, want: []StartAction{CheckLogin}},
+		{name: "with the base image gone", asked: StartRequest{}, settings: supported, want: []StartAction{CheckLogin}},
+		{name: "on a harness this ng does not have, plans nothing", asked: StartRequest{}, image: true},
+		{
+			name: "after its harness was removed", asked: StartRequest{}, image: true, want: []StartAction{CheckLogin},
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"beta"}},
+		},
 		{
 			name:     "after the default harness and model changed",
 			asked:    StartRequest{},
 			settings: StartSettings{Supported: []string{"alpha", "beta"}, DefaultHarness: "beta", Added: []string{"beta"}, DefaultModels: map[string]string{"alpha": "opus"}},
 			image:    true,
+			want:     []StartAction{CheckLogin},
 		},
 	}
 	for _, tt := range tests {
@@ -207,8 +214,8 @@ func TestPlanStart_RunningAgentPlansNothing(t *testing.T) {
 
 			plan := PlanStart(tt.asked, tt.settings, found)
 
-			if plan.Agent != existing || len(plan.Actions) != 0 || plan.Refused != nil {
-				t.Errorf("PlanStart() = %+v, want %+v with nothing planned and nothing refused", plan, existing)
+			if plan.Agent != existing || !slices.Equal(plan.Actions, tt.want) || plan.Refused != nil {
+				t.Errorf("PlanStart() = %+v, want %+v with %v and nothing refused", plan, existing, tt.want)
 			}
 		})
 	}
@@ -229,61 +236,61 @@ func TestPlanStart_Actions(t *testing.T) {
 			name:  "nothing exists",
 			found: StartSnapshot{ServerArch: BaseImageArch},
 			agent: fresh,
-			want:  []StartAction{BuildBaseImage, CreateNetwork, CreateContainer, StartContainer, StartHarness, WaitForReady},
+			want:  []StartAction{BuildBaseImage, CreateNetwork, CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:  "the base image exists",
 			found: StartSnapshot{BaseImage: true},
 			agent: fresh,
-			want:  []StartAction{CreateNetwork, CreateContainer, StartContainer, StartHarness, WaitForReady},
+			want:  []StartAction{CreateNetwork, CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:  "the base image and the network exist",
 			found: StartSnapshot{BaseImage: true, Network: true},
 			agent: fresh,
-			want:  []StartAction{CreateContainer, StartContainer, StartHarness, WaitForReady},
+			want:  []StartAction{CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:  "a stopped container whose network is there creates none",
 			found: StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: existing},
 			agent: existing,
-			want:  []StartAction{StartContainer, ResumeHarness, WaitForReady},
+			want:  []StartAction{StartContainer, ResumeHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:  "a stopped container whose harness never came up starts it afresh",
 			found: StartSnapshot{BaseImage: true, Container: ContainerStopped, Existing: existing},
 			agent: existing,
-			want:  []StartAction{StartContainer, StartHarness, WaitForReady},
+			want:  []StartAction{StartContainer, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:  "a container stopped with its harness up resumes it",
 			found: StartSnapshot{BaseImage: true, Container: ContainerStopped, Harness: HarnessReady, Existing: existing},
 			agent: existing,
-			want:  []StartAction{StartContainer, ResumeHarness, WaitForReady},
+			want:  []StartAction{StartContainer, ResumeHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:  "a stopped container whose harness came up in an earlier run resumes it",
 			found: StartSnapshot{BaseImage: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: existing},
 			agent: existing,
-			want:  []StartAction{StartContainer, ResumeHarness, WaitForReady},
+			want:  []StartAction{StartContainer, ResumeHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:  "a stopped container whose base image is gone builds nothing",
 			found: StartSnapshot{Container: ContainerStopped, Harness: HarnessReady, Existing: existing},
 			agent: existing,
-			want:  []StartAction{StartContainer, ResumeHarness, WaitForReady},
+			want:  []StartAction{StartContainer, ResumeHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:  "a running container whose harness never came up starts it",
 			found: StartSnapshot{BaseImage: true, Container: ContainerRunning, Existing: existing},
 			agent: existing,
-			want:  []StartAction{StartHarness, WaitForReady},
+			want:  []StartAction{StartHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:  "a running container whose harness has not come up since it started resumes it",
 			found: StartSnapshot{BaseImage: true, Container: ContainerRunning, Harness: HarnessWasReady, Existing: existing},
 			agent: existing,
-			want:  []StartAction{ResumeHarness, WaitForReady},
+			want:  []StartAction{ResumeHarness, WaitForReady, CheckLogin},
 		},
 	}
 	for _, tt := range tests {

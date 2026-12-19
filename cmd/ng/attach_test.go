@@ -70,6 +70,20 @@ func TestAttach_HarnessThatQuitsWhileAttachedSaysHowToStartItAgain(t *testing.T)
 // the home its settings are in, and the start that started it.
 func startedWorker(t *testing.T, login string) (engine docker.CLI, home, name string, start agent.Start) {
 	t.Helper()
+	engine, home, name, start = newWorker(t, login)
+	var started bytes.Buffer
+	app := cli.App{Stdout: &started, Stderr: &started, Start: start}
+	harness := claudecode.Harness{}.ID()
+	if code := app.Run(t.Context(), []string{"start", "worker", name, "--harness", harness}); code != 0 {
+		t.Fatalf("ng start exited %d:\n%s", code, started.String())
+	}
+	return engine, home, name, start
+}
+
+// newWorker is a worker not yet started, with this login: its settings, a name of its own, and its start.
+// Its container is removed when the test ends.
+func newWorker(t *testing.T, login string) (engine docker.CLI, home, name string, start agent.Start) {
+	t.Helper()
 	runner := command.Runner{}
 	engine = docker.New(runner)
 	if arch, err := engine.ServerArch(t.Context()); err != nil || arch != ng.BaseImageArch {
@@ -87,13 +101,7 @@ func startedWorker(t *testing.T, login string) (engine docker.CLI, home, name st
 			t.Errorf("remove %s: %v", container, result.Explain(err))
 		}
 	})
-	start = newStart(runner, engine, files, keys, filepath.Join(home, "locks"))
-	var started bytes.Buffer
-	app := cli.App{Stdout: &started, Stderr: &started, Start: start}
-	if code := app.Run(t.Context(), []string{"start", "worker", name, "--harness", harness}); code != 0 {
-		t.Fatalf("ng start exited %d:\n%s", code, started.String())
-	}
-	return engine, home, name, start
+	return engine, home, name, offline(newStart(runner, engine, files, keys, filepath.Join(home, "locks")))
 }
 
 // screen is ng attach running as its own process on a pseudo-terminal, and everything it has drawn there.

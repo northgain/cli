@@ -438,7 +438,7 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 		check.State = CheckOK
 		return check
 	}
-	diagnostic := Diagnostic{Severity: SeverityWarning, Reason: ReasonNotAuthenticated, Fix: "ng harness login " + found.ID}
+	diagnostic := Diagnostic{Severity: SeverityWarning, Reason: ReasonNotAuthenticated, Fix: LoginCommand(found.ID, "")}
 	unknown, malformed := Unchecked(found), firstLogin(found, CredentialMalformed)
 	switch {
 	case unknown != nil:

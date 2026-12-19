@@ -164,16 +164,18 @@ A new block that more than one caller will use is added to this table in the sam
 | Show text from inside a container without its control characters | `ng.Printable` | `internal/ng` |
 | Name an agent to the user | `ng.Agent.Named` | `internal/ng` |
 | Say the command that starts or removes an agent | `ng.Agent.StartCommand`, `ng.Agent.RemoveCommand` | `internal/ng` |
+| Say the command that logs in to a harness | `ng.LoginCommand` | `internal/ng` |
 | Say to run ng setup when the settings file is missing | `ng.ConfigFile.Require` | `internal/ng` |
 | Treat a docker command that failed because another ng got there first as done | `settled` | `internal/docker` |
 | Read what every agent's start needs from the settings file, or the kinds on this Mac | `config.Files.Agents`, `KindNames`, `KindPrompt` | `internal/config` |
 | Take one agent's lock | `lock.Dir.Take` | `internal/lock` |
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
 | Find an agent by its container, and know whether its labels are an agent's | `findAgent` | `internal/agent` |
-| Make, boot, find and remove an agent's container, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `ListAgents`, `StopContainer`, `RemoveContainer`, `WriteHome`, `StartHarness`, `HarnessRuns`, `HarnessStatus`, `ClearStatus`, `Screen` | `internal/docker` |
+| Make, boot, find and remove an agent's container, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `ListAgents`, `StopContainer`, `RemoveContainer`, `WriteHome`, `StartHarness`, `HarnessRuns`, `HarnessStatus`, `ClearStatus`, `Screen`, `CheckLogin` | `internal/docker` |
 | Show an agent's harness on the user's terminal | `docker.Terminal.Attach` | `internal/docker` |
 | Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
+| Prove a provider takes an agent's login, and pick which logins a start checks | `ng.LoginCheck`, `ng.BearerCheck`, `ng.CheckedLogins`, `ng.Agent.LoginProblem`, `ng.CheckFailed` | `internal/ng` |
 | Plan an agent's stop or removal | `ng.PlanStop`, `ng.PlanRemove` | `internal/ng` |
 | Stop or remove an agent: lock, find, plan, confirm, apply | `ending`, `EndResult` | `internal/agent` |
 | Say a run needed an answer and had no one to ask | `ng.ErrNoOneToAsk` | `internal/ng` |
@@ -239,12 +241,12 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
 2. Plan: a pure domain function compares the snapshot to what is wanted and returns a list of actions. It does no I/O.
 3. Apply: the use case runs the actions in order through the adapters.
 
-- A second run plans nothing, because nothing differs.
+- A second run changes nothing, because nothing differs. It may still plan a check that only reads, as `ng start` checks a running agent's login.
 - Nothing changes until the whole plan exists.
 - The use case holds a per-agent lock from snapshot to the end of apply.
 - Every action tolerates "already exists" and "already gone".
 - There is no rollback. An interrupted run leaves things partly done, and the next run plans and finishes what is left.
-  The one exception: Ctrl-C during `ng start` removes the container when the plan held `create-container`, so a cancelled start never leaves a login in a container. A cancelled restart keeps its container, and with it the conversation.
+  The one exception: Ctrl-C during `ng start` removes the container when the plan held `create-container` and the harness was not yet ready, so a cancelled start never leaves a login in a container no one asked for. Once the harness is ready the agent is the user's, and Ctrl-C keeps it. A cancelled restart keeps its container, and with it the conversation.
 - The per-agent lock is an operating-system lock on a file in `~/.local/state/ng/locks`, taken without waiting. A second run that finds it held changes nothing and says so. The lock ends with the process, however it ends.
 - `--check`, and the "why" in `ng ls`, are the plan, printed.
 
@@ -327,12 +329,12 @@ This table says what each layer must prove.
 | Layer | Tested with | Must prove |
 | --- | --- | --- |
 | `ng` | Plain table tests, no fakes | Every plan: this snapshot in, these actions out |
-| Use cases | Small hand-written fakes of their own interfaces | The actions, the diagnostics, and that a second run plans nothing |
+| Use cases | Small hand-written fakes of their own interfaces | The actions, the diagnostics, and that a second run changes nothing |
 | Adapters | A fake `command.Runner` feeding canned output | Parsing; plus tests against real Docker behind the `docker` build tag |
 | Commands | Golden files | Text output, `--json` output and exit codes |
 | Hub | Real HTTP and real SQLite | Tool calls, roles, and message delivery |
 | Whole system | Real containers behind the `docker` build tag | Isolation: tests that try to cross between agents and fail |
 
-- Every use case has a test that runs it twice and asserts the second run plans nothing.
+- Every use case has a test that runs it twice and asserts the second run changes nothing.
 - No mocking library. A fake is a hand-written struct with the interface's methods.
 - A fake that two packages' tests need lives once, in a test-only package named for the package it serves, as `setuptest` serves `setup`.
