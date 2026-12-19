@@ -84,7 +84,8 @@ Updated 2026-12-17. First code is on `main`: the linter and CI, Cobra, and the b
    Product review 2026-12-19 (on #90): the check runs inside the agent with curl, `ng harness ls` and `ng setup --check` show only what is stored, no provider in the model checks every login, and a running agent's `ng start` checks its login again.
    The reuse audit on #90 opened #99 and #100 (drifts) and #101 (near-duplicates to merge).
    #84 (`v2`) a kind's own `Dockerfile` is pull request #103, QA passed again 2026-12-19 after the kind's `Dockerfile` moved to `ARG BASE` / `FROM ${BASE}`. Merge it if it is still open.
-   Ideated 2026-12-19: shared services as data behind a service interface, recorded in `requirements.md` (Agents). Not shaped yet. Order decided 2026-12-19: agents on a GitHub issue, which get the code, come first; services are shaped on top of them.
+   Ideated 2026-12-19: shared services as data behind a service interface, recorded in `requirements.md` (Agents). Feature #104, slices #105 to #109, Order 5.2 to 5.24. #108 also waits on agents getting the code.
+   Next: grill agents on a GitHub issue, which get the code (clone, branch, pull request). It has no ticket yet; it comes before #108 (decided 2026-12-19). #99 and #101 (Order 5.12, 5.13) finish #73.
    Decided 2026-12-19 (on #84): every `Dockerfile` ng loads starts `ARG BASE` / `FROM ${BASE}` and never names ng, and an agent's image is a chain: `ng-base`, then the kind, then each app. Apps are not shaped yet.
    Product review 2026-12-19 (on #84): a kind's `Dockerfile` is trusted fully at the user's own risk, an agent keeps the image it was made from, and the build sees only the `Dockerfile`. ng-base and kind images share `ng.Image` and one set of image methods on `docker.CLI`.
    #74 runner environment and streaming is pull request #85, QA passed 2026-12-17. Merge it if it is still open. It also fixes git obeying an inherited `GIT_DIR`.
