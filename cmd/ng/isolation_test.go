@@ -221,13 +221,19 @@ func openHole(t *testing.T, container, address string) {
 }
 
 // finds looks in every process's environment and every file the agent may read.
-// It gives up after a minute, so a disk that grew far larger fails the test rather than hanging it.
+// A search that runs out of time fails the test, because a search that never finished has not shown the token is absent.
 func finds(t *testing.T, container, secret string) bool {
 	t.Helper()
-	search := "if cat /proc/[0-9]*/environ 2>/dev/null | grep -qaF -e '" + secret + "'" +
-		" || timeout 60 grep -rqaF --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev -e '" + secret + "' / 2>/dev/null;" +
-		" then echo found; else echo none; fi"
-	return strings.TrimSpace(asHarness(t, container, search)) == "found"
+	search := "cat /proc/[0-9]*/environ 2>/dev/null | grep -qaF -e '" + secret + "' && echo 0 && exit;" +
+		" timeout 60 grep -rqaF --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev -e '" + secret + "' / 2>/dev/null; echo $?"
+	// grep says 2 when some file was unreadable, which the agent's search always meets; only 124 means it was cut short.
+	switch code := strings.TrimSpace(asHarness(t, container, search)); code {
+	case "0":
+		return true
+	case "124":
+		t.Fatal("the search for a token ran out of time")
+	}
+	return false
 }
 
 // asHarness runs script through the agent's own tmux server, so it runs as the harness's commands do:
