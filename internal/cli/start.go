@@ -15,8 +15,12 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// errNotStarted ends a start that stopped on a problem; the problem was already printed with its fix.
-var errNotStarted = errors.New("the agent was not started")
+var (
+	// errNotStarted ends a start that stopped on a problem; the problem was already printed with its fix.
+	errNotStarted = errors.New("the agent was not started")
+	// errLoginRefused ends a start whose agent came up and runs, but whose login a provider refused.
+	errLoginRefused = errors.New("the agent is running, but its login was refused")
+)
 
 // outputIndent lines a step's output up under the step's name, after "[1/5] ".
 const outputIndent = "      "
@@ -42,7 +46,11 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 			}
 			steps := &stepPrinter{out: progress, color: s.color && !asJSON, now: now}
 			result, err := start.Run(cmd.Context(), agent.StartInput{Request: request, Progress: steps})
-			if err == nil && result.Failed() {
+			switch {
+			case err != nil || !result.Failed():
+			case result.Running:
+				err = errLoginRefused
+			default:
 				err = errNotStarted
 			}
 			if steps.failed != nil {
@@ -86,11 +94,12 @@ type startJSON struct {
 	ng.Agent
 	Container   string          `json:"container"`
 	Created     bool            `json:"created"`
+	Running     bool            `json:"running"`
 	Diagnostics []ng.Diagnostic `json:"diagnostics"`
 }
 
 func writeStartJSON(out io.Writer, result agent.StartResult) error {
-	view := startJSON{Agent: result.Agent, Created: result.Created, Diagnostics: append([]ng.Diagnostic{}, result.Diagnostics...)}
+	view := startJSON{Agent: result.Agent, Created: result.Created, Running: result.Running, Diagnostics: append([]ng.Diagnostic{}, result.Diagnostics...)}
 	if result.Agent.Target != "" {
 		view.Container = result.Agent.Container()
 	}

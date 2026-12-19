@@ -5,6 +5,7 @@
   "model": "small",
   "container": "ng-scratch",
   "created": false,
+  "running": false,
   "diagnostics": [
     {
       "severity": "error",

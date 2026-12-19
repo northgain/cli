@@ -517,8 +517,8 @@ func TestStart_LoginCheck(t *testing.T) {
 			if err != nil || result.Failed() != tt.wantFailed || len(result.Diagnostics) != 1 || result.Diagnostics[0].Reason != tt.wantReason {
 				t.Fatalf("Run() = %+v, %v, want failed %t with one %s", result, err, tt.wantFailed, tt.wantReason)
 			}
-			if slices.Contains(w.docker.Calls, "remove ng-scratch") || slices.Contains(w.docker.Calls, "stop ng-scratch") {
-				t.Errorf("calls = %q, want the container kept", w.docker.Calls)
+			if !result.Running || slices.Contains(w.docker.Calls, "remove ng-scratch") || slices.Contains(w.docker.Calls, "stop ng-scratch") {
+				t.Errorf("Run() = %+v after %q, want the agent kept running", result, w.docker.Calls)
 			}
 		})
 	}

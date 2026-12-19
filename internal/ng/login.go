@@ -39,7 +39,7 @@ func CheckFailed(harness Harness, provider Provider, why string) Diagnostic {
 		Severity: SeverityWarning,
 		Reason:   ReasonCheckFailed,
 		Summary:  "The " + provider.ID + " login of " + harness.Name() + " could not be checked",
-		Detail:   why,
+		Detail:   Printable(why),
 	}
 }
 
@@ -100,7 +100,7 @@ func (a Agent) LoginProblem(harness Harness, provider Provider, reply LoginReply
 	}
 	detail := provider.ID + " answered " + strconv.Itoa(reply.Status) + ", so the agent may still work"
 	if reply.Status == 0 {
-		detail = orSaid(Printable(reply.Saw)) + ", so the agent may work once " + provider.ID + " can be reached"
+		detail = orSaid(reply.Saw) + ", so the agent may work once " + provider.ID + " can be reached"
 	}
 	warning := CheckFailed(harness, provider, detail)
 	return &warning

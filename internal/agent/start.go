@@ -130,6 +130,8 @@ type StartResult struct {
 	Actions []ng.StartAction
 	// Created means this run made the agent's container.
 	Created bool
+	// Running means the harness came up and is kept, even when a diagnostic after it failed the start.
+	Running bool
 	// Diagnostics is why the start stopped, and any warning on the way. The start failed when one is an error.
 	Diagnostics []ng.Diagnostic
 }
@@ -201,6 +203,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	}
 	run.progress.Planned(plan)
 	cameUp, err := run.apply(ctx, &result)
+	result.Running = cameUp || !slices.Contains(plan.Actions, ng.WaitForReady)
 	// An agent that came up is the user's, whenever Ctrl-C arrives.
 	if ctx.Err() == nil || cameUp || (err == nil && !result.Failed()) {
 		return result, err
