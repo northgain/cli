@@ -83,6 +83,8 @@ Updated 2026-12-17. First code is on `main`: the linter and CI, Cobra, and the b
    #90 `ng start` checks the agent's login is on branch `90-login-check`, QA passed 2026-12-19. Merge its pull request if it is still open.
    Product review 2026-12-19 (on #90): the check runs inside the agent with curl, `ng harness ls` and `ng setup --check` show only what is stored, no provider in the model checks every login, and a running agent's `ng start` checks its login again.
    The reuse audit on #90 opened #99 and #100 (drifts) and #101 (near-duplicates to merge).
+   #84 (`v2`) a kind's own `Dockerfile` is on branch `84-kind-dockerfile`, QA passed 2026-12-19. Merge its pull request if it is still open.
+   Product review 2026-12-19 (on #84): a kind's `Dockerfile` is trusted fully at the user's own risk, an agent keeps the image it was made from, and the build sees only the `Dockerfile`. ng-base and kind images share `ng.Image` and one set of image methods on `docker.CLI`.
    #74 runner environment and streaming is pull request #85, QA passed 2026-12-17. Merge it if it is still open. It also fixes git obeying an inherited `GIT_DIR`.
    #74, #75, #76 and #77 can be dispatched at once.
    #86 (`v1`), one building block for each job, is pull request #87, QA passed 2026-12-17. Merge it if it is still open. Merge it before the next slice, so that slice uses the building blocks table in `ARCHITECTURE.md` and the sharpened `review-cleanliness`.
