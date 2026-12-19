@@ -85,7 +85,6 @@ Updated 2026-12-17. First code is on `main`: the linter and CI, Cobra, and the b
    The reuse audit on #90 opened #99 and #100 (drifts) and #101 (near-duplicates to merge).
    #84 (`v2`) a kind's own `Dockerfile` is pull request #103, QA passed again 2026-12-19 after the kind's `Dockerfile` moved to `ARG BASE` / `FROM ${BASE}`. Merge it if it is still open.
    Decided 2026-12-19 (on #84): every `Dockerfile` ng loads starts `ARG BASE` / `FROM ${BASE}` and never names ng, and an agent's image is a chain: `ng-base`, then the kind, then each app. Apps are not shaped yet.
-   Open from the code review of #84: ng builds with the user's active buildx builder, so a non-default builder breaks `ng-base` and kind builds. No ticket yet.
    Product review 2026-12-19 (on #84): a kind's `Dockerfile` is trusted fully at the user's own risk, an agent keeps the image it was made from, and the build sees only the `Dockerfile`. ng-base and kind images share `ng.Image` and one set of image methods on `docker.CLI`.
    #74 runner environment and streaming is pull request #85, QA passed 2026-12-17. Merge it if it is still open. It also fixes git obeying an inherited `GIT_DIR`.
    #74, #75, #76 and #77 can be dispatched at once.
@@ -100,7 +99,7 @@ Updated 2026-12-17. First code is on `main`: the linter and CI, Cobra, and the b
 
 Known problems with no ticket yet. Each one says when it has to be dealt with.
 
-None.
+- ng builds with the user's active buildx builder, so a builder that is not the docker driver breaks `ng-base` and kind builds. Found by the code review of #84; a note, not a ticket, on Nick's call 2026-12-19. Deal with it if anyone switches Docker's builder.
 
 ## How to work here
 
