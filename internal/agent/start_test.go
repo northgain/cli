@@ -112,20 +112,21 @@ func TestStart_NewContainerHoldsTheLimitsTheImageAndTheLoginByItsVariable(t *tes
 	}
 }
 
-func TestStart_SecondRunPlansNothing(t *testing.T) {
+func TestStart_SecondRunChangesNothingAndChecksTheLoginAgain(t *testing.T) {
 	w := newWorld()
 	if _, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()}); err != nil {
 		t.Fatalf("first Run: %v", err)
 	}
 	w.docker.Calls = nil
+	w.docker.Replies = map[string]ng.LoginReply{"acme": {Status: 401}}
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
 
-	if err != nil || result.Failed() || len(result.Actions) != 0 || result.Created {
-		t.Errorf("second Run() = %+v, %v, want nothing planned", result, err)
+	if err != nil || !result.Failed() || result.Created || !slices.Equal(result.Actions, []ng.StartAction{ng.CheckLogin}) {
+		t.Errorf("second Run() = %+v, %v, want only the login checked, and its refusal reported", result, err)
 	}
-	if len(w.docker.Calls) != 0 {
-		t.Errorf("second run called %q, want nothing", w.docker.Calls)
+	if want := []string{"check-login ng-scratch acme"}; !slices.Equal(w.docker.Calls, want) {
+		t.Errorf("second run called %q, want %q", w.docker.Calls, want)
 	}
 }
 

@@ -41,8 +41,8 @@ func TestStart_WorkerReachesReadyInARealSandboxAndASecondStartChangesNothing(t *
 	if strings.Contains(first.String(), madeUpLogin) {
 		t.Error("ng start printed the login")
 	}
-	if want := "worker " + name + " is already running.\n"; secondCode != 0 || second.String() != want {
-		t.Errorf("a second ng start exited %d and printed %q, want %q", secondCode, second.String(), want)
+	if want := "worker " + name + " is already running.\n"; secondCode != 0 || !strings.HasSuffix(second.String(), want) || strings.Contains(second.String(), "Starting") {
+		t.Errorf("a second ng start exited %d and printed %q, want only its login checked and %q", secondCode, second.String(), want)
 	}
 }
 

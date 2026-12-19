@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -72,7 +73,7 @@ func writeStartText(out io.Writer, result agent.StartResult, afterSteps bool) er
 	named := result.Agent.Named()
 	switch {
 	case result.Failed():
-	case len(result.Actions) == 0:
+	case !slices.Contains(result.Actions, ng.WaitForReady):
 		text.WriteString(named + " is already running.\n")
 	default:
 		text.WriteString("Started " + named + ".\n")

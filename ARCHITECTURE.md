@@ -241,7 +241,7 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
 2. Plan: a pure domain function compares the snapshot to what is wanted and returns a list of actions. It does no I/O.
 3. Apply: the use case runs the actions in order through the adapters.
 
-- A second run plans nothing, because nothing differs.
+- A second run changes nothing, because nothing differs. It may still plan a check that only reads, as `ng start` checks a running agent's login.
 - Nothing changes until the whole plan exists.
 - The use case holds a per-agent lock from snapshot to the end of apply.
 - Every action tolerates "already exists" and "already gone".
@@ -329,12 +329,12 @@ This table says what each layer must prove.
 | Layer | Tested with | Must prove |
 | --- | --- | --- |
 | `ng` | Plain table tests, no fakes | Every plan: this snapshot in, these actions out |
-| Use cases | Small hand-written fakes of their own interfaces | The actions, the diagnostics, and that a second run plans nothing |
+| Use cases | Small hand-written fakes of their own interfaces | The actions, the diagnostics, and that a second run changes nothing |
 | Adapters | A fake `command.Runner` feeding canned output | Parsing; plus tests against real Docker behind the `docker` build tag |
 | Commands | Golden files | Text output, `--json` output and exit codes |
 | Hub | Real HTTP and real SQLite | Tool calls, roles, and message delivery |
 | Whole system | Real containers behind the `docker` build tag | Isolation: tests that try to cross between agents and fail |
 
-- Every use case has a test that runs it twice and asserts the second run plans nothing.
+- Every use case has a test that runs it twice and asserts the second run changes nothing.
 - No mocking library. A fake is a hand-written struct with the interface's methods.
 - A fake that two packages' tests need lives once, in a test-only package named for the package it serves, as `setuptest` serves `setup`.

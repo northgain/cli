@@ -318,7 +318,11 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 	plan := StartPlan{Agent: found.Existing}
 	switch found.Container {
 	case ContainerRunning:
+		// A ready agent changes nothing, but its login may have been refused since, so it is checked again.
 		if found.Harness == HarnessReady {
+			if slices.Contains(settings.Supported, found.Existing.Harness) {
+				plan.Actions = []StartAction{CheckLogin}
+			}
 			return plan
 		}
 	case ContainerStopped:
