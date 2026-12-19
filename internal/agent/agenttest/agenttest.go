@@ -12,11 +12,13 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// Docker is ng-base, the ng network and one agent's container, as a start sees them.
+// Docker is ng-base, a kind's own image, the ng network and one agent's container, as a start sees them.
 // Each call that changes something is recorded in Calls.
 type Docker struct {
-	ImageThere   bool
-	NetworkThere bool
+	// ImageThere is ng-base, and KindImageThere the kind's own image.
+	ImageThere     bool
+	KindImageThere bool
+	NetworkThere   bool
 	// Arch is Docker's server architecture, and is arm64 when empty.
 	Arch      string
 	Container ng.ContainerState
@@ -70,27 +72,33 @@ func (d *Docker) record(call string) {
 	}
 }
 
-// Tag names the fake ng-base.
-func (d *Docker) Tag() string { return "ng-base:fake" }
+// ImageExists reports ImageThere for ng-base, and KindImageThere for any other image.
+func (d *Docker) ImageExists(_ context.Context, image ng.Image) (bool, error) {
+	return *d.there(image), nil
+}
 
-// Exists reports ImageThere.
-func (d *Docker) Exists(context.Context) (bool, error) { return d.ImageThere, nil }
-
-// Build writes one line of output and makes the image there, unless BuildErr says it cannot.
-func (d *Docker) Build(_ context.Context, output func(string)) error {
-	d.record("build")
-	output("#1 building ng-base")
+// BuildImage writes one line of output and makes the image there, unless BuildErr says it cannot.
+func (d *Docker) BuildImage(_ context.Context, image ng.Image, output func(string)) error {
+	d.record("build " + image.Repository)
+	output("#1 building " + image.Repository)
 	if d.BuildErr != nil {
 		return d.BuildErr
 	}
-	d.ImageThere = true
+	*d.there(image) = true
 	return nil
 }
 
-// RemoveOlder returns RemoveOlderErr.
-func (d *Docker) RemoveOlder(context.Context) error {
-	d.record("remove-older")
+// RemoveOlderImages returns RemoveOlderErr.
+func (d *Docker) RemoveOlderImages(_ context.Context, image ng.Image) error {
+	d.record("remove-older " + image.Repository)
 	return d.RemoveOlderErr
+}
+
+func (d *Docker) there(image ng.Image) *bool {
+	if image.Repository == ng.BaseRepository {
+		return &d.ImageThere
+	}
+	return &d.KindImageThere
 }
 
 // ServerArch is Arch, or arm64.
@@ -240,8 +248,14 @@ func AddedSettings() Settings {
 	}}
 }
 
-// Kinds maps each kind to its prompt.
-type Kinds map[string]string
+// Kind is the files of one kind. An empty Dockerfile is none.
+type Kind struct {
+	Prompt     string
+	Dockerfile string
+}
+
+// Kinds maps each kind to its files.
+type Kinds map[string]Kind
 
 // KindNames is each kind, in order.
 func (k Kinds) KindNames(context.Context) ([]string, error) {
@@ -250,8 +264,14 @@ func (k Kinds) KindNames(context.Context) ([]string, error) {
 
 // KindPrompt returns the kind's prompt.
 func (k Kinds) KindPrompt(_ context.Context, kind string) (string, bool, error) {
-	prompt, found := k[kind]
-	return prompt, found, nil
+	files, found := k[kind]
+	return files.Prompt, found, nil
+}
+
+// KindDockerfile returns the kind's Dockerfile, when it has one.
+func (k Kinds) KindDockerfile(_ context.Context, kind string) (string, bool, error) {
+	dockerfile := k[kind].Dockerfile
+	return dockerfile, dockerfile != "", nil
 }
 
 // Keychain maps each account to its login.
@@ -315,4 +335,9 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 		Resume: []string{"fake", "--continue"},
 		Files:  []ng.AgentFile{{Path: ".fake/prompt.md", Content: input.Prompt}},
 	}
+}
+
+// Base is a fake ng-base.
+func Base() ng.Image {
+	return ng.Image{Repository: ng.BaseRepository, Files: map[string]string{ng.Dockerfile: "FROM scratch\n"}}
 }

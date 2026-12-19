@@ -313,3 +313,34 @@ func TestKindPrompt(t *testing.T) {
 		}
 	})
 }
+
+func TestKindDockerfile(t *testing.T) {
+	dir := t.TempDir()
+	writeKindFile(t, dir, "worker/Dockerfile", "FROM ng-base\n")
+	writeKindFile(t, dir, "plain/prompt.md", "Work.\n")
+	if err := os.MkdirAll(filepath.Join(dir, "agents", "odd", "Dockerfile"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	files := New(dir, nil)
+	tests := []struct {
+		name      string
+		kind      string
+		want      string
+		wantFound bool
+		wantErr   bool
+	}{
+		{name: "a kind's Dockerfile is read", kind: "worker", want: "FROM ng-base\n", wantFound: true},
+		{name: "a kind with no Dockerfile has none", kind: "plain"},
+		{name: "a kind with no folder has none", kind: "griller"},
+		{name: "a Dockerfile that cannot be read is an error", kind: "odd", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, found, err := files.KindDockerfile(t.Context(), tt.kind)
+
+			if got != tt.want || found != tt.wantFound || (err != nil) != tt.wantErr {
+				t.Errorf("KindDockerfile(%s) = %q, %t, %v, want %q, %t, error %t", tt.kind, got, found, err, tt.want, tt.wantFound, tt.wantErr)
+			}
+		})
+	}
+}

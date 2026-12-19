@@ -28,7 +28,7 @@ func newWorld() *world {
 	return &world{
 		docker:   &agenttest.Docker{},
 		settings: agenttest.AddedSettings(),
-		kinds:    agenttest.Kinds{"worker": "You are a worker.\n"},
+		kinds:    agenttest.Kinds{"worker": {Prompt: "You are a worker.\n"}},
 		keychain: agenttest.Keychain{"fake.acme": "tok-s3cret"},
 		locks:    &agenttest.Locks{},
 	}
@@ -37,7 +37,7 @@ func newWorld() *world {
 func (w *world) start() Start {
 	return Start{
 		Settings: w.settings, Kinds: w.kinds, Keychain: w.keychain, Locks: w.locks,
-		Image: w.docker, Docker: w.docker, Containers: w.docker, Sandbox: w.docker, Status: w.docker,
+		Base: agenttest.Base(), Images: w.docker, Docker: w.docker, Containers: w.docker, Sandbox: w.docker, Status: w.docker,
 		Harnesses: []ng.Harness{agenttest.Harness{}},
 		Poll:      time.Millisecond,
 	}
@@ -64,7 +64,7 @@ func TestStart_FreshStartRunsThePlanInOrder(t *testing.T) {
 		t.Fatalf("Run() = %+v, %v, want it started", result, err)
 	}
 	wantCalls := []string{
-		"build", "remove-older", "create-network ng", "create ng-scratch", "boot ng-scratch",
+		"build ng-base", "remove-older ng-base", "create-network ng", "create ng-scratch", "boot ng-scratch",
 		"write-home ng-scratch /home/agent/scratch", "clear-status ng-scratch",
 		"start-harness ng-scratch /home/agent/scratch fake --model small", "check-login ng-scratch acme",
 	}
@@ -101,8 +101,8 @@ func TestStart_NewContainerHoldsTheLimitsTheImageAndTheLoginByItsVariable(t *tes
 	}
 
 	spec := w.docker.Spec
-	if spec.Image != "ng-base:fake" || spec.Memory != "4g" || spec.PIDs != 1024 {
-		t.Errorf("spec = %+v, want ng-base:fake with 4g and 1024 processes", spec)
+	if want := agenttest.Base().Tag(); spec.Image != want || spec.Memory != "4g" || spec.PIDs != 1024 {
+		t.Errorf("spec = %+v, want %s with 4g and 1024 processes", spec, want)
 	}
 	if login := spec.Logins["ACME_TOKEN"]; len(spec.Logins) != 1 || login.Reveal() != "tok-s3cret" {
 		t.Errorf("logins = %v, want the acme login in ACME_TOKEN alone", spec.Logins)
@@ -459,7 +459,7 @@ func TestStart_LockHeldByAnotherNgChangesNothing(t *testing.T) {
 
 func TestStart_UnknownKindIsANameErrorListingTheKinds(t *testing.T) {
 	w := newWorld()
-	w.kinds["griller"] = "Grill.\n"
+	w.kinds["griller"] = agenttest.Kind{Prompt: "Grill.\n"}
 
 	_, err := w.start().Run(t.Context(), StartInput{Request: ng.StartRequest{Target: "scratch", Kind: "writer"}})
 
@@ -521,5 +521,60 @@ func TestStart_LoginCheck(t *testing.T) {
 				t.Errorf("Run() = %+v after %q, want the agent kept running", result, w.docker.Calls)
 			}
 		})
+	}
+}
+
+func TestStart_KindWithItsOwnDockerfileRunsOnItsOwnImageAndASecondKindStartBuildsNothing(t *testing.T) {
+	w := newWorld()
+	w.kinds["worker"] = agenttest.Kind{Prompt: "You are a worker.\n", Dockerfile: "FROM ng-base\nRUN apt-get install -y pandoc\n"}
+	w.docker.ImageThere, w.docker.NetworkThere = true, true
+
+	if _, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	built := w.docker.Calls
+	w.docker.Container, w.docker.Calls = ng.ContainerMissing, nil
+	if _, err := w.start().Run(t.Context(), StartInput{Request: ng.StartRequest{Target: "other", Kind: "worker"}}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	image, _ := ng.KindImage("worker", w.kinds["worker"].Dockerfile, agenttest.Base())
+	if want := []string{"build ng-kind-worker", "remove-older ng-kind-worker", "create ng-scratch"}; !slices.Equal(built[:3], want) {
+		t.Errorf("calls = %q, want them to start %q", built, want)
+	}
+	if w.docker.Spec.Image != image.Tag() {
+		t.Errorf("the container is made from %s, want the kind's own %s", w.docker.Spec.Image, image.Tag())
+	}
+	if slices.ContainsFunc(w.docker.Calls, func(call string) bool { return strings.HasPrefix(call, "build") }) {
+		t.Errorf("a second agent of the kind built again: %q", w.docker.Calls)
+	}
+}
+
+func TestStart_KindDockerfileNgCannotBuildOnIsRefusedBeforeAnythingIsMade(t *testing.T) {
+	w := newWorld()
+	w.kinds["worker"] = agenttest.Kind{Prompt: "You are a worker.\n", Dockerfile: "FROM debian\n"}
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Summary != "ng cannot use worker/Dockerfile" {
+		t.Errorf("Run() = %+v, %v, want the Dockerfile refused", result, err)
+	}
+	if len(w.docker.Calls) != 0 {
+		t.Errorf("calls = %q, want nothing", w.docker.Calls)
+	}
+}
+
+func TestStart_StoppedAgentResumesOnItsOwnImageWhateverItsKindsDockerfileSaysNow(t *testing.T) {
+	w := newWorld()
+	w.kinds["worker"] = agenttest.Kind{Prompt: "You are a worker.\n", Dockerfile: "FROM debian\n"}
+	stopped(w.docker, string(ng.HarnessReady))
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || result.Failed() {
+		t.Fatalf("Run() = %+v, %v, want it resumed", result, err)
+	}
+	if slices.ContainsFunc(w.docker.Calls, func(call string) bool { return strings.HasPrefix(call, "build") }) {
+		t.Errorf("a resumed agent built an image: %q", w.docker.Calls)
 	}
 }

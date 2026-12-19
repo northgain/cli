@@ -29,7 +29,7 @@ func TestAttach_RefusesAnAgentItCannotAttachTo(t *testing.T) {
 		{
 			name:   "a missing agent lists the kinds on this Mac",
 			target: "scratch",
-			kinds:  agenttest.Kinds{"worker": "", "griller": ""},
+			kinds:  agenttest.Kinds{"worker": {}, "griller": {}},
 			want: ng.Diagnostic{
 				Severity: ng.SeverityError,
 				Reason:   ng.ReasonNotFound,
@@ -41,7 +41,7 @@ func TestAttach_RefusesAnAgentItCannotAttachTo(t *testing.T) {
 		{
 			name:   "a missing agent with one kind on this Mac names it in the fix",
 			target: "scratch",
-			kinds:  agenttest.Kinds{"worker": ""},
+			kinds:  agenttest.Kinds{"worker": {}},
 			want: ng.Diagnostic{
 				Severity: ng.SeverityError,
 				Reason:   ng.ReasonNotFound,
@@ -65,7 +65,7 @@ func TestAttach_RefusesAnAgentItCannotAttachTo(t *testing.T) {
 		{
 			name:   "a stopped agent is started with its own kind, even one no longer on this Mac",
 			target: "scratch",
-			kinds:  agenttest.Kinds{"griller": ""},
+			kinds:  agenttest.Kinds{"griller": {}},
 			docker: agenttest.Docker{Container: ng.ContainerStopped, Labels: labelled, Status: "ready"},
 			want: ng.Diagnostic{
 				Severity: ng.SeverityError,

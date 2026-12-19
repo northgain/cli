@@ -71,7 +71,7 @@ func TestRun_Attach(t *testing.T) {
 			}
 			var stdout, stderr bytes.Buffer
 			app := App{Stdout: &stdout, Stderr: &stderr, Terminal: terminal, Attach: agent.Attach{
-				Kinds: agenttest.Kinds{"worker": "", "griller": ""}, Containers: &docker, Status: &docker, Terminal: &docker,
+				Kinds: agenttest.Kinds{"worker": {}, "griller": {}}, Containers: &docker, Status: &docker, Terminal: &docker,
 			}}
 
 			code := app.Run(t.Context(), tt.args)

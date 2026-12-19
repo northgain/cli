@@ -171,6 +171,8 @@ func (p *stepPrinter) name(action ng.StartAction) string {
 	switch action {
 	case ng.BuildBaseImage:
 		return "Building ng-base"
+	case ng.BuildKindImage:
+		return "Building the image of " + p.agent.Kind
 	case ng.CreateNetwork, ng.CreateContainer:
 		return "Creating " + p.agent.Container()
 	case ng.StartContainer:

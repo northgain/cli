@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/ng"
 )
 
 const sealed = "ng-boot: the sandbox is sealed"
@@ -135,12 +136,12 @@ func TestSandbox_HarnessRefusesToStartBeforeBoot(t *testing.T) {
 }
 
 // baseImage builds ng-base with no harness, which is all the sandbox needs, and reuses it while its files are unchanged.
-func baseImage(t *testing.T) BaseImage {
+func baseImage(t *testing.T) ng.Image {
 	t.Helper()
-	image := NewBaseImage(command.Runner{}, nil)
-	exists, err := image.Exists(t.Context())
+	image := BaseImage(nil)
+	exists, err := New(command.Runner{}).ImageExists(t.Context(), image)
 	if err != nil {
-		t.Fatalf("Exists: %v", err)
+		t.Fatalf("ImageExists: %v", err)
 	}
 	if !exists {
 		build(t, image)
@@ -157,7 +158,7 @@ func testNetwork(t *testing.T) string {
 }
 
 // An empty network leaves the container on Docker's default one.
-func runContainer(t *testing.T, image BaseImage, network string, opts command.Options, caps ...string) string {
+func runContainer(t *testing.T, image ng.Image, network string, opts command.Options, caps ...string) string {
 	t.Helper()
 	name := uniqueName(t)
 	args := []string{
@@ -257,24 +258,24 @@ func uniqueName(t *testing.T) string {
 
 // Docker's ancestor and reference filters are what keep an image in use; only a real Docker shows they do.
 // The older ng-base is the one the other tests share, so it is built again at the end.
-func TestBaseImage_RemoveOlderKeepsAnNgBaseInUse(t *testing.T) {
+func TestCLI_RemoveOlderImagesKeepsAnImageInUse(t *testing.T) {
 	older := baseImage(t)
 	t.Cleanup(func() {
-		if err := older.Build(context.Background(), func(string) {}); err != nil {
+		if err := New(command.Runner{}).BuildImage(context.Background(), older, func(string) {}); err != nil {
 			t.Errorf("build %s again: %v", older.Tag(), err)
 		}
 	})
-	newer := NewBaseImage(command.Runner{}, []string{"RUN true\n"})
+	newer := BaseImage([]string{"RUN true\n"})
 	t.Cleanup(func() { cleanup(t, "image", "rm", "--force", newer.Tag()) })
 	name := uniqueName(t)
 	docker(t, "create", "--name", name, "--label", "ng.test=1", older.Tag())
 	build(t, newer)
 
 	removeOlder(t, newer)
-	kept, err := older.Exists(t.Context())
+	kept, err := New(command.Runner{}).ImageExists(t.Context(), older)
 	docker(t, "rm", name)
 	removeOlder(t, newer)
-	gone, goneErr := older.Exists(t.Context())
+	gone, goneErr := New(command.Runner{}).ImageExists(t.Context(), older)
 
 	if err != nil || !kept {
 		t.Errorf("%s was removed while a container was made from it (%v)", older.Tag(), err)
@@ -284,17 +285,17 @@ func TestBaseImage_RemoveOlderKeepsAnNgBaseInUse(t *testing.T) {
 	}
 }
 
-func removeOlder(t *testing.T, image BaseImage) {
+func removeOlder(t *testing.T, image ng.Image) {
 	t.Helper()
-	if err := image.RemoveOlder(t.Context()); err != nil {
-		t.Fatalf("RemoveOlder: %v", err)
+	if err := New(command.Runner{}).RemoveOlderImages(t.Context(), image); err != nil {
+		t.Fatalf("RemoveOlderImages: %v", err)
 	}
 }
 
-func build(t *testing.T, image BaseImage) {
+func build(t *testing.T, image ng.Image) {
 	t.Helper()
 	var output strings.Builder
-	if err := image.Build(t.Context(), func(line string) { output.WriteString(line + "\n") }); err != nil {
-		t.Fatalf("Build: %v\n%s", err, output.String())
+	if err := New(command.Runner{}).BuildImage(t.Context(), image, func(line string) { output.WriteString(line + "\n") }); err != nil {
+		t.Fatalf("BuildImage: %v\n%s", err, output.String())
 	}
 }

@@ -244,7 +244,7 @@ const BaseImageArch = "arm64"
 // ContainerSpec is the container a new agent runs in.
 type ContainerSpec struct {
 	Agent Agent
-	// Image is the ng-base the container is made from.
+	// Image is the tag of the image the container is made from: ng-base, or its kind's own.
 	Image  string
 	Memory string
 	PIDs   int
@@ -263,10 +263,14 @@ func HarnessStateOf(status string, runs bool) HarnessState {
 	return HarnessWasReady
 }
 
-// StartSnapshot is what a start found in Docker.
+// StartSnapshot is what a start found in Docker, and in the kind's folder.
 type StartSnapshot struct {
 	// BaseImage means the image this ng builds its agents on is there.
 	BaseImage bool
+	// KindImage means a new agent's kind has its own Dockerfile, so the agent runs on the kind's own image.
+	KindImage bool
+	// KindImageBuilt means the kind's own image, as its Dockerfile stands now, is there.
+	KindImageBuilt bool
 	// Network means AgentNetwork is there.
 	Network bool
 	// ServerArch is the architecture of Docker's server, as Docker names it.
@@ -283,6 +287,7 @@ type StartAction string
 // The steps a start can take, in the order it takes them.
 const (
 	BuildBaseImage  StartAction = "build-base-image"
+	BuildKindImage  StartAction = "build-kind-image"
 	CreateNetwork   StartAction = "create-network"
 	CreateContainer StartAction = "create-container"
 	StartContainer  StartAction = "start-container"
@@ -372,6 +377,9 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 			}}
 		}
 		plan.Actions = append(plan.Actions, BuildBaseImage)
+	}
+	if found.KindImage && !found.KindImageBuilt {
+		plan.Actions = append(plan.Actions, BuildKindImage)
 	}
 	if !found.Network {
 		plan.Actions = append(plan.Actions, CreateNetwork)
