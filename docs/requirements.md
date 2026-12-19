@@ -65,6 +65,7 @@ Every line is `v1` or `v2`.
   Decided 2026-12-17: `ready` means the harness came up, not that its login works. An expired or revoked token fails at the first prompt. A login check at start is its own `v1` ticket.
   Decided 2026-12-19 (#90): `ng start` checks the login from inside the agent, after the harness is ready, with a provider call that spends no tokens, such as listing models. It tests the route the agent will use, firewall included, and the token stays in the container's environment.
   Decided 2026-12-19 (#90): `ng harness ls` and `ng setup --check` keep showing only whether a login is stored and well formed. `ng start` is the one place that checks a login works, so neither starts a container.
+  Decided 2026-12-19 (#90): `ng start` checks the login of the provider the model names. When no model names one, as with OpenCode's own default, it checks every stored login of the harness: any refused fails the start, any unreachable is a warning.
   Decided 2026-12-17: a harness's version is pinned in ng and changes only with a new ng release. The harness never updates itself inside an agent.
   Decided 2026-12-17: a new agent reaches `ready` with no keystroke: no first-run screen, trust question or permission warning waits for an answer.
   Decided 2026-12-17: resuming an agent that has no conversation yet starts it fresh, and is never an error.
