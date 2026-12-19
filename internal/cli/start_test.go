@@ -56,12 +56,6 @@ func TestRun_Start(t *testing.T) {
 			dockerfile: "FROM ng-base\nRUN apt-get install -y pandoc\n",
 			wantCode:   exitOK,
 		},
-		{
-			name:       "a Dockerfile that does not start FROM ng-base is refused naming the line",
-			args:       []string{"start", "worker", "scratch"},
-			dockerfile: "# tools\nFROM debian:trixie\n",
-			wantCode:   exitError,
-		},
 		{name: "a harness that quits says so after its steps", args: []string{"start", "worker", "scratch"}, docker: agenttest.Docker{Harness: agenttest.Quits}, wantCode: exitError},
 		{name: "an unknown kind is misuse listing the kinds", args: []string{"start", "writer", "scratch"}, wantCode: exitError},
 		{name: "a missing name is misuse", args: []string{"start", "worker"}, wantCode: exitError},

@@ -141,9 +141,12 @@ func (f Files) KindNames(ctx context.Context) ([]string, error) {
 
 // KindPrompt reads the prompt of kind, and reports false when the kind has no folder.
 func (f Files) KindPrompt(ctx context.Context, kind string) (prompt string, found bool, err error) {
-	folder, err := f.kindFolder(ctx, kind, "read the prompt of "+kind)
-	if err != nil || folder == "" {
-		return "", false, err
+	folder, err := f.kindFolder(ctx, kind)
+	if err != nil {
+		return "", false, fmt.Errorf("read the prompt of %s: %w", kind, err)
+	}
+	if folder == "" {
+		return "", false, nil
 	}
 	data, err := os.ReadFile(filepath.Join(folder, kindPromptName))
 	if err != nil {
@@ -154,9 +157,12 @@ func (f Files) KindPrompt(ctx context.Context, kind string) (prompt string, foun
 
 // KindDockerfile reads the Dockerfile of kind, and reports false when the kind has no folder or the folder no Dockerfile.
 func (f Files) KindDockerfile(ctx context.Context, kind string) (dockerfile string, found bool, err error) {
-	folder, err := f.kindFolder(ctx, kind, "read the Dockerfile of "+kind)
-	if err != nil || folder == "" {
-		return "", false, err
+	folder, err := f.kindFolder(ctx, kind)
+	if err != nil {
+		return "", false, fmt.Errorf("read the Dockerfile of %s: %w", kind, err)
+	}
+	if folder == "" {
+		return "", false, nil
 	}
 	data, err := os.ReadFile(filepath.Join(folder, ng.Dockerfile))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -168,10 +174,10 @@ func (f Files) KindDockerfile(ctx context.Context, kind string) (dockerfile stri
 	return string(data), true, nil
 }
 
-// kindFolder is the folder of kind, and is empty when there is none. doing says what failed in an error.
-func (f Files) kindFolder(ctx context.Context, kind, doing string) (string, error) {
+// kindFolder is the folder of kind, and is empty when there is none.
+func (f Files) kindFolder(ctx context.Context, kind string) (string, error) {
 	if err := ctx.Err(); err != nil {
-		return "", fmt.Errorf("%s: %w", doing, err)
+		return "", err //nolint:wrapcheck // each caller says what it was reading
 	}
 	if f.dir == "" {
 		return "", errNoHome
@@ -185,7 +191,7 @@ func (f Files) kindFolder(ctx context.Context, kind, doing string) (string, erro
 	case errors.Is(err, fs.ErrNotExist) || (err == nil && !info.IsDir()):
 		return "", nil
 	case err != nil:
-		return "", fmt.Errorf("%s: %w", doing, err)
+		return "", err //nolint:wrapcheck // each caller says what it was reading
 	}
 	return folder, nil
 }

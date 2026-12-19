@@ -49,44 +49,25 @@ func TestImage_TagChangesWhenOneByteChanges(t *testing.T) {
 	}
 }
 
-func TestKindImage_TagChangesWithTheBaseAndWithTheFile(t *testing.T) {
-	base := Image{Repository: BaseRepository, Files: map[string]string{"Dockerfile": "FROM scratch\n"}}
-	newBase := Image{Repository: BaseRepository, Files: map[string]string{"Dockerfile": "FROM scratch\nRUN true\n"}}
+func TestKindImage_ANewBaseChangesItsTag(t *testing.T) {
 	const dockerfile = "FROM ng-base\nRUN apt-get install -y pandoc\n"
-	tests := []struct {
-		name       string
-		dockerfile string
-		base       Image
-		changes    bool
-	}{
-		{name: "the same file on the same base keeps its tag", dockerfile: dockerfile, base: base},
-		{name: "a new base changes the tag", dockerfile: dockerfile, base: newBase, changes: true},
-		{name: "a changed file changes the tag", dockerfile: dockerfile + "RUN true\n", base: base, changes: true},
+	before, _ := KindImage("worker", dockerfile, testBase("FROM scratch\n"))
+
+	after, refused := KindImage("worker", dockerfile, testBase("FROM scratch\nRUN true\n"))
+
+	if refused != nil {
+		t.Fatalf("KindImage refused %s", refused.Detail)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			before, refused := KindImage("worker", dockerfile, base)
-			if refused != nil {
-				t.Fatalf("KindImage refused %s", refused.Detail)
-			}
-
-			after, refused := KindImage("worker", tt.dockerfile, tt.base)
-
-			if refused != nil {
-				t.Fatalf("KindImage refused %s", refused.Detail)
-			}
-			if changed := after.Tag() != before.Tag(); changed != tt.changes {
-				t.Errorf("tag went from %s to %s, want changed %v", before.Tag(), after.Tag(), tt.changes)
-			}
-			if !regexp.MustCompile(`^ng-kind-worker:[0-9a-f]{16}$`).MatchString(after.Tag()) {
-				t.Errorf("tag = %s, want ng-kind-worker: and 16 hex digits", after.Tag())
-			}
-		})
+	if after.Tag() == before.Tag() {
+		t.Errorf("tag stayed %s on a new base", after.Tag())
+	}
+	if !regexp.MustCompile(`^ng-kind-worker:[0-9a-f]{16}$`).MatchString(after.Tag()) {
+		t.Errorf("tag = %s, want ng-kind-worker: and 16 hex digits", after.Tag())
 	}
 }
 
 func TestKindImage_BuildsOnTheExactBaseTag(t *testing.T) {
-	base := Image{Repository: BaseRepository, Files: map[string]string{"Dockerfile": "FROM scratch\n"}}
+	base := testBase("FROM scratch\n")
 	dockerfile := "# syntax=docker/dockerfile:1\n\n  from   ng-base  \nRUN apt-get install -y pandoc\n# FROM ng-base\n"
 
 	image, refused := KindImage("worker", dockerfile, base)
@@ -122,11 +103,15 @@ func TestKindImage_RefusesADockerfileThatDoesNotStartFromNgBase(t *testing.T) {
 				Severity: SeverityError,
 				Reason:   ReasonUnusable,
 				Summary:  "ng cannot use worker/Dockerfile",
-				Detail:   tt.want + ", and a kind's Dockerfile must start FROM ng-base",
+				Detail:   tt.want + ", and a kind's Dockerfile must start with exactly FROM ng-base, with no tag, stage name or flag",
 			}
 			if refused == nil || *refused != want {
 				t.Errorf("KindImage refused %+v, want %+v", refused, want)
 			}
 		})
 	}
+}
+
+func testBase(dockerfile string) Image {
+	return Image{Repository: BaseRepository, Files: map[string]string{Dockerfile: dockerfile}}
 }

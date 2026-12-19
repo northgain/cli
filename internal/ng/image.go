@@ -43,7 +43,7 @@ func KindImage(kind, dockerfile string, base Image) (Image, *Diagnostic) {
 	for line := range strings.Lines(dockerfile) {
 		number++
 		text := strings.TrimSpace(line)
-		// Comments and parser directives may come before the first instruction.
+		// A parser directive such as # syntax= must stay ahead of FROM.
 		if text == "" || strings.HasPrefix(text, "#") {
 			start += len(line)
 			continue
@@ -62,6 +62,6 @@ func badDockerfile(kind, why string) *Diagnostic {
 		Severity: SeverityError,
 		Reason:   ReasonUnusable,
 		Summary:  "ng cannot use " + kind + "/" + Dockerfile,
-		Detail:   why + ", and a kind's " + Dockerfile + " must start FROM " + BaseRepository,
+		Detail:   why + ", and a kind's " + Dockerfile + " must start with exactly FROM " + BaseRepository + ", with no tag, stage name or flag",
 	}
 }

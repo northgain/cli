@@ -215,12 +215,12 @@ ng does not check an edited `prompt.md`, so any text is accepted.
 
 A kind's `Dockerfile` is the user's own, and `ng setup` does not look at it.
 When `ng start` creates a new agent of a kind with a `Dockerfile`, it builds the image `ng-kind-<kind>:<hash>` and makes the agent's container from it. A kind without one runs on `ng-base`.
-The first instruction must be `FROM ng-base`, alone on its line. Blank lines and `#` lines may come before it. Anything else stops the start before anything is made, with `ng cannot use <kind>/Dockerfile` and the line it found.
+The first instruction must be exactly `FROM ng-base`, with no tag, stage name or flag. Blank lines and `#` lines may come before it. Anything else stops the start before anything is made, with `ng cannot use <kind>/Dockerfile` and the line it found.
 ng puts the exact `ng-base` tag of this ng in that line, and the hash covers the whole file with that tag, so an edited `Dockerfile` or a new ng builds a new image on the next new agent. An unchanged one is never built twice.
 The build sees only the `Dockerfile`, never the rest of the kind's folder, so `COPY` and `ADD` of a local file fail.
 An agent keeps the image it was made from. An edit reaches only agents created after it: to move an agent to it, run `ng rm <name>` and `ng start` again.
 After a build, ng removes older `ng-kind-<kind>` images that no container was made from, and only warns when it cannot.
-ng trusts the `Dockerfile` fully, at the user's own risk. ng does not force its own boot script or user on the kind's image, so a `Dockerfile` that sets `ENTRYPOINT` or `USER` skips the firewall and keeps the boot capabilities.
+ng trusts the `Dockerfile` fully, at the user's own risk. ng does not force its own boot script or user on the kind's image, so a `Dockerfile` that sets `ENTRYPOINT` or `USER` skips the firewall and keeps the boot capabilities, and one with a later `FROM` line leaves `ng-base` out of the image altogether.
 
 ng never overwrites a `config.toml` that exists, and never rewrites it to make it read.
 To add or remove a harness, ng rewrites only the `harnesses` line, keeping the file's mode, or adds the line above the first table when there is none. It sets the default harness the same way, through the `default_harness` line.

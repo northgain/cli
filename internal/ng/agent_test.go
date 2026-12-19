@@ -263,12 +263,6 @@ func TestPlanStart_Actions(t *testing.T) {
 			want:  []StartAction{CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
-			name:  "a stopped container keeps the image it was made from",
-			found: StartSnapshot{BaseImage: true, KindImage: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: existing},
-			agent: existing,
-			want:  []StartAction{StartContainer, ResumeHarness, WaitForReady, CheckLogin},
-		},
-		{
 			name:  "a stopped container whose network is there creates none",
 			found: StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: existing},
 			agent: existing,

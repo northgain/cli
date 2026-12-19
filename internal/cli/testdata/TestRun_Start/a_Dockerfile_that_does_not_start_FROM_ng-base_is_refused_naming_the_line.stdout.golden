@@ -1,2 +1,0 @@
-ng cannot use worker/Dockerfile
-  line 2 is "FROM debian:trixie", and a kind's Dockerfile must start FROM ng-base

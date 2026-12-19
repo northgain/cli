@@ -164,15 +164,9 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	}
 	defer unlock(release, &err)
 
-	found, err := s.snapshot(ctx, asked.Target)
-	if err != nil {
-		return StartResult{}, err
-	}
-	image := s.Base
-	if found.Container == ng.ContainerMissing {
-		if image, refused, err = s.kindImage(ctx, asked.Kind, &found); err != nil || refused != nil {
-			return StartResult{Diagnostics: listed(refused)}, err
-		}
+	found, image, refused, err := s.snapshot(ctx, asked)
+	if err != nil || refused != nil {
+		return StartResult{Diagnostics: listed(refused)}, err
 	}
 	plan := ng.PlanStart(asked, startSettings(settings, s.Harnesses), found)
 	if plan.Refused != nil {
@@ -203,14 +197,12 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		run.progress = silent{}
 	}
 	if slices.Contains(plan.Actions, ng.CreateContainer) {
-		var refused *ng.Diagnostic
-		if run.spec, refused, err = s.spec(ctx, harness, plan.Agent, settings); err != nil || refused != nil {
-			if refused != nil {
-				result.Diagnostics = append(result.Diagnostics, *refused)
-			}
+		logins, refused, err := s.logins(ctx, harness)
+		if err != nil || refused != nil {
+			result.Diagnostics = append(result.Diagnostics, listed(refused)...)
 			return result, err
 		}
-		run.spec.Image = image.Tag()
+		run.spec = ng.ContainerSpec{Agent: plan.Agent, Image: image.Tag(), Memory: settings.Memory, PIDs: settings.PIDs, Logins: logins}
 	}
 	run.progress.Planned(plan)
 	cameUp, err := run.apply(ctx, &result)
@@ -241,27 +233,30 @@ func (s Start) prompt(ctx context.Context, kind string) (string, error) {
 	return "", ng.NameError{What: "a kind", Name: kind, Valid: names, Empty: "there is none: run ng setup"}
 }
 
-func (s Start) snapshot(ctx context.Context, target string) (ng.StartSnapshot, error) {
+// snapshot is what a start finds, and the image a new agent would run on: its kind's own when the kind has a Dockerfile, else ng-base.
+// A Dockerfile ng cannot build on ng-base is refused here, because checking it needs the base's tag.
+func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSnapshot, ng.Image, *ng.Diagnostic, error) {
 	var found ng.StartSnapshot
 	var err error
+	target := asked.Target
 	if found.BaseImage, err = s.Images.ImageExists(ctx, s.Base); err != nil {
-		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
+		return ng.StartSnapshot{}, ng.Image{}, nil, fmt.Errorf("snapshot: %w", err)
 	}
 	if !found.BaseImage {
 		if found.ServerArch, err = s.Docker.ServerArch(ctx); err != nil {
-			return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
+			return ng.StartSnapshot{}, ng.Image{}, nil, fmt.Errorf("snapshot: %w", err)
 		}
 	}
 	if found.Network, err = s.Docker.NetworkExists(ctx, ng.AgentNetwork); err != nil {
-		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
+		return ng.StartSnapshot{}, ng.Image{}, nil, fmt.Errorf("snapshot: %w", err)
 	}
 	existing, labelled, state, err := findAgent(ctx, s.Containers, target)
 	if err != nil {
-		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
+		return ng.StartSnapshot{}, ng.Image{}, nil, fmt.Errorf("snapshot: %w", err)
 	}
 	found.Container = state
 	if state == ng.ContainerMissing {
-		return found, nil
+		return s.kindImage(ctx, asked.Kind, found)
 	}
 	// Labels that are not an agent's leave Existing empty, and the plan refuses it.
 	if labelled {
@@ -270,34 +265,32 @@ func (s Start) snapshot(ctx context.Context, target string) (ng.StartSnapshot, e
 	container := ng.Agent{Target: target}.Container()
 	status, err := s.Status.HarnessStatus(ctx, container)
 	if err != nil {
-		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
+		return ng.StartSnapshot{}, ng.Image{}, nil, fmt.Errorf("snapshot: %w", err)
 	}
 	runs := false
 	if state == ng.ContainerRunning {
 		if runs, err = s.Status.HarnessRuns(ctx, container); err != nil {
-			return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
+			return ng.StartSnapshot{}, ng.Image{}, nil, fmt.Errorf("snapshot: %w", err)
 		}
 	}
 	found.Harness = ng.HarnessStateOf(status, runs)
-	return found, nil
+	return found, s.Base, nil, nil
 }
 
-// kindImage is the image a new agent of kind runs on: the kind's own when it has a Dockerfile, else ng-base.
-// A Dockerfile ng cannot build on ng-base is refused before anything is made.
-func (s Start) kindImage(ctx context.Context, kind string, found *ng.StartSnapshot) (ng.Image, *ng.Diagnostic, error) {
+func (s Start) kindImage(ctx context.Context, kind string, found ng.StartSnapshot) (ng.StartSnapshot, ng.Image, *ng.Diagnostic, error) {
 	dockerfile, has, err := s.Kinds.KindDockerfile(ctx, kind)
 	if err != nil || !has {
-		return s.Base, nil, err //nolint:wrapcheck // Kinds says which kind it was reading
+		return found, s.Base, nil, err //nolint:wrapcheck // Kinds says which kind it was reading
 	}
 	image, refused := ng.KindImage(kind, dockerfile, s.Base)
 	if refused != nil {
-		return ng.Image{}, refused, nil
+		return found, ng.Image{}, refused, nil
 	}
 	found.KindImage = true
 	if found.KindImageBuilt, err = s.Images.ImageExists(ctx, image); err != nil {
-		return ng.Image{}, nil, fmt.Errorf("snapshot: %w", err)
+		return ng.StartSnapshot{}, ng.Image{}, nil, fmt.Errorf("snapshot: %w", err)
 	}
-	return image, nil, nil
+	return found, image, nil, nil
 }
 
 func startSettings(settings ng.AgentSettings, harnesses []ng.Harness) ng.StartSettings {
@@ -309,20 +302,20 @@ func startSettings(settings ng.AgentSettings, harnesses []ng.Harness) ng.StartSe
 	}
 }
 
-// spec is the new agent's container, with every stored login of its harness that has a credential's shape.
-func (s Start) spec(ctx context.Context, harness ng.Harness, agent ng.Agent, settings ng.AgentSettings) (ng.ContainerSpec, *ng.Diagnostic, error) {
+// logins is every stored login of the harness that has a credential's shape, each under its provider's variable.
+func (s Start) logins(ctx context.Context, harness ng.Harness) (map[string]ng.Secret, *ng.Diagnostic, error) {
 	logins := map[string]ng.Secret{}
 	for _, provider := range harness.Providers() {
 		secret, stored, err := s.Keychain.Get(ctx, ng.LoginAccount(harness.ID(), provider.ID))
 		switch {
 		case err != nil:
-			return ng.ContainerSpec{}, nil, fmt.Errorf("read the login to %s: %w", provider.ID, err)
+			return nil, nil, fmt.Errorf("read the login to %s: %w", provider.ID, err)
 		case stored && provider.Check(secret) == nil:
 			logins[provider.Env] = secret
 		}
 	}
 	if len(logins) == 0 {
-		return ng.ContainerSpec{}, &ng.Diagnostic{
+		return nil, &ng.Diagnostic{
 			Severity: ng.SeverityError,
 			Reason:   ng.ReasonNotAuthenticated,
 			Summary:  harness.Name() + " has no login, so an agent cannot use it",
@@ -330,7 +323,7 @@ func (s Start) spec(ctx context.Context, harness ng.Harness, agent ng.Agent, set
 			Fix:      ng.LoginCommand(harness.ID(), ""),
 		}, nil
 	}
-	return ng.ContainerSpec{Agent: agent, Memory: settings.Memory, PIDs: settings.PIDs, Logins: logins}, nil, nil
+	return logins, nil, nil
 }
 
 // removeCancelled removes the container of a cancelled start that planned to create it, whether or not it got that far.
@@ -357,10 +350,9 @@ func (s Start) removeCancelled(ctx context.Context, agent ng.Agent, result *Star
 // starting is one start's apply: its plan, and what the plan's steps need.
 type starting struct {
 	Start
-	plan    ng.StartPlan
-	harness ng.Harness
-	launch  ng.Launch
-	// image is what a new agent's container is made from: ng-base, or its kind's own.
+	plan     ng.StartPlan
+	harness  ng.Harness
+	launch   ng.Launch
 	image    ng.Image
 	spec     ng.ContainerSpec
 	ready    time.Duration

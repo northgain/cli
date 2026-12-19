@@ -246,6 +246,7 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
 
 - A second run changes nothing, because nothing differs. It may still plan a check that only reads, as `ng start` checks a running agent's login.
 - Nothing changes until the whole plan exists.
+- A refusal that needs what only an adapter knows comes from the use case, before anything changes: `ng start` refuses a kind's `Dockerfile` while it snapshots, because checking it needs ng-base's tag.
 - The use case holds a per-agent lock from snapshot to the end of apply.
 - Every action tolerates "already exists" and "already gone".
 - There is no rollback. An interrupted run leaves things partly done, and the next run plans and finishes what is left.
