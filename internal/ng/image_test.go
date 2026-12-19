@@ -115,3 +115,11 @@ func TestKindImage_RefusesADockerfileThatDoesNotStartFromNgBase(t *testing.T) {
 func testBase(dockerfile string) Image {
 	return Image{Repository: BaseRepository, Files: map[string]string{Dockerfile: dockerfile}}
 }
+
+func TestKindImage_RefusesAKindEndingInADash(t *testing.T) {
+	_, refused := KindImage("worker-", "FROM ng-base\n", testBase("FROM scratch\n"))
+
+	if refused == nil || refused.Summary != "ng cannot use worker-/Dockerfile" {
+		t.Errorf("KindImage refused %+v, want worker-/Dockerfile refused", refused)
+	}
+}

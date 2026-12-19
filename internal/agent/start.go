@@ -390,6 +390,14 @@ func (r starting) step(ctx context.Context, action ng.StartAction, container str
 	case ng.CreateNetwork:
 		return false, r.Docker.CreateNetwork(ctx, ng.AgentNetwork) //nolint:wrapcheck // the adapter names the network
 	case ng.CreateContainer:
+		// Another start of the same kind may have removed this image as older since the snapshot.
+		there, err := r.Images.ImageExists(ctx, r.image)
+		if err == nil && !there {
+			err = r.Images.BuildImage(ctx, r.image, r.progress.Output)
+		}
+		if err != nil {
+			return false, fmt.Errorf("build %s: %w", r.image.Repository, err)
+		}
 		if err := r.Containers.CreateContainer(ctx, r.spec); err != nil {
 			return false, err //nolint:wrapcheck // the adapter names the container
 		}

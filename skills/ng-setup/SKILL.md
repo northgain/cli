@@ -216,6 +216,7 @@ ng does not check an edited `prompt.md`, so any text is accepted.
 A kind's `Dockerfile` is the user's own, and `ng setup` does not look at it.
 When `ng start` creates a new agent of a kind with a `Dockerfile`, it builds the image `ng-kind-<kind>:<hash>` and makes the agent's container from it. A kind without one runs on `ng-base`.
 The first instruction must be exactly `FROM ng-base`, with no tag, stage name or flag. Blank lines and `#` lines may come before it. Anything else stops the start before anything is made, with `ng cannot use <kind>/Dockerfile` and the line it found.
+A kind whose name ends in a dash cannot have a `Dockerfile`, because an image's name cannot end in one; its start stops the same way.
 ng puts the exact `ng-base` tag of this ng in that line, and the hash covers the whole file with that tag, so an edited `Dockerfile` or a new ng builds a new image on the next new agent. An unchanged one is never built twice.
 The build sees only the `Dockerfile`, never the rest of the kind's folder, so `COPY` and `ADD` of a local file fail.
 An agent keeps the image it was made from. An edit reaches only agents created after it: to move an agent to it, run `ng rm <name>` and `ng start` again.

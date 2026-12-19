@@ -578,3 +578,32 @@ func TestStart_StoppedAgentResumesOnItsOwnImageWhateverItsKindsDockerfileSaysNow
 		t.Errorf("a resumed agent built an image: %q", w.docker.Calls)
 	}
 }
+
+func TestStart_KindImageRemovedAfterTheSnapshotIsBuiltAgainBeforeTheContainer(t *testing.T) {
+	w := newWorld()
+	w.kinds["worker"] = agenttest.Kind{Prompt: "You are a worker.\n", Dockerfile: "FROM ng-base\nRUN true\n"}
+	w.docker.ImageThere, w.docker.KindImageThere, w.docker.NetworkThere = true, true, true
+	start := w.start()
+	start.Images = removedAfterSnapshot{Docker: w.docker, looks: new(int)}
+
+	if _, err := start.Run(t.Context(), StartInput{Request: scratchRequest()}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if want := []string{"build ng-kind-worker", "create ng-scratch"}; !slices.Equal(w.docker.Calls[:2], want) {
+		t.Errorf("calls = %q, want them to start %q", w.docker.Calls, want)
+	}
+}
+
+// removedAfterSnapshot is a kind image another start removes as older after this one's snapshot saw it.
+type removedAfterSnapshot struct {
+	*agenttest.Docker
+	looks *int
+}
+
+func (r removedAfterSnapshot) ImageExists(ctx context.Context, image ng.Image) (bool, error) {
+	if *r.looks++; image.Repository != ng.BaseRepository && *r.looks > 2 {
+		r.KindImageThere = false
+	}
+	return r.Docker.ImageExists(ctx, image) //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
+}

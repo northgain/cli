@@ -39,6 +39,15 @@ func (i Image) Tag() string {
 // The Dockerfile starts FROM ng-base, which becomes base's exact tag, so a new base builds a new kind image.
 // It is refused, naming the line, when it starts any other way.
 func KindImage(kind, dockerfile string, base Image) (Image, *Diagnostic) {
+	// A kind may end in a dash, and a Docker repository may not.
+	if strings.HasSuffix(kind, "-") {
+		return Image{}, &Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonUnusable,
+			Summary:  "ng cannot use " + kind + "/" + Dockerfile,
+			Detail:   "a kind with its own " + Dockerfile + " names an image, which cannot end in a dash",
+		}
+	}
 	start, number := 0, 0
 	for line := range strings.Lines(dockerfile) {
 		number++
