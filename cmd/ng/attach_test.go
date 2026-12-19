@@ -27,7 +27,7 @@ import (
 )
 
 func TestAttach_CtrlCReachesTheHarnessAndDetachingLeavesTheAgentRunning(t *testing.T) {
-	engine, home, name, _ := startedWorker(t)
+	engine, home, name, _ := startedWorker(t, madeUpLogin)
 	container := ng.Agent{Target: name}.Container()
 
 	s := attachOnATerminal(t, home, name)
@@ -53,7 +53,7 @@ func TestAttach_CtrlCReachesTheHarnessAndDetachingLeavesTheAgentRunning(t *testi
 }
 
 func TestAttach_HarnessThatQuitsWhileAttachedSaysHowToStartItAgain(t *testing.T) {
-	_, home, name, _ := startedWorker(t)
+	_, home, name, _ := startedWorker(t, madeUpLogin)
 
 	s := attachOnATerminal(t, home, name)
 	s.waitFor(t, "the harness's screen", s.text, "~/"+name)
@@ -66,9 +66,9 @@ func TestAttach_HarnessThatQuitsWhileAttachedSaysHowToStartItAgain(t *testing.T)
 	s.waitFor(t, "ng to say how to start it again", s.text, "Fix: ng start worker "+name)
 }
 
-// startedWorker is a worker running a real harness in a real sandbox, removed when the test ends,
+// startedWorker is a worker running a real harness in a real sandbox with this login, removed when the test ends,
 // the home its settings are in, and the start that started it.
-func startedWorker(t *testing.T) (engine docker.CLI, home, name string, start agent.Start) {
+func startedWorker(t *testing.T, login string) (engine docker.CLI, home, name string, start agent.Start) {
 	t.Helper()
 	runner := command.Runner{}
 	engine = docker.New(runner)
@@ -79,7 +79,7 @@ func startedWorker(t *testing.T) (engine docker.CLI, home, name string, start ag
 	files := config.New(filepath.Join(home, ".config", "ng"), ng.HarnessIDs(harnesses()))
 	ready(t, files)
 	harness := claudecode.Harness{}.ID()
-	keys := agenttest.Keychain{ng.LoginAccount(harness, ng.ProviderIDs(claudecode.Harness{})[0]): madeUpLogin}
+	keys := agenttest.Keychain{ng.LoginAccount(harness, ng.ProviderIDs(claudecode.Harness{})[0]): login}
 	name = "test-" + strings.ToLower(rand.Text()[:8])
 	container := ng.Agent{Target: name}.Container()
 	t.Cleanup(func() {
