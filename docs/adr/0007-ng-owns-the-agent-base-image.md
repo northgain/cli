@@ -13,7 +13,8 @@ A user who edited it would stop getting firewall fixes and harness upgrades, and
 
 ng builds `ng-base` from files inside the binary: the sandbox, the firewall, the boot script and every harness ng supports, each download pinned and checksummed.
 The image is tagged by a hash of its files, so a new ng rebuilds it and an unchanged one never does.
-An agent kind may add an optional `Dockerfile` in `~/.config/ng/agents/<kind>/` that starts `FROM ng-base`; a kind without one runs on `ng-base` as it is.
+An agent kind may add an optional `Dockerfile` in `~/.config/ng/agents/<kind>/`; a kind without one runs on `ng-base` as it is.
+Amended 2026-12-19: the `Dockerfile` starts `ARG BASE` then `FROM ${BASE}`, never naming ng, and ng passes the image below it as `BASE`: `ng-base`, then the kind, then each app's `Dockerfile`.
 
 A kind's `Dockerfile` is the user's own code and is trusted as such.
 The `docker run` flags (dropped capabilities, `no-new-privileges`, no Docker socket, no Mac mount) still bound what any image can do.
