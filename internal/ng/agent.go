@@ -133,6 +133,52 @@ func AgentFromLabels(labels map[string]string) (Agent, bool) {
 	return agent, true
 }
 
+// AgentContainer is a container labelled as ng's, as Docker describes it.
+type AgentContainer struct {
+	Name   string
+	Labels map[string]string
+	State  ContainerState
+	// ExitCode is what the container's last run ended with, and 0 for one that never ran.
+	ExitCode int
+	// Created is when Docker made the container, so an agent made again moves to the end of its kind.
+	Created time.Time
+}
+
+// AgentState is how an agent's container is doing, as the user is shown it: a ContainerState, or failed.
+// It is never planned on, so failed stays out of ContainerState.
+type AgentState string
+
+// The states an agent is shown in, beside a state Docker names otherwise.
+const (
+	AgentRunning = AgentState(ContainerRunning)
+	AgentStopped = AgentState(ContainerStopped)
+	// AgentFailed is a container that ended with an error: its boot refused, or Docker killed it.
+	// A harness that quits or crashes ends its session cleanly, so its agent is stopped.
+	AgentFailed AgentState = "failed"
+)
+
+// ListedAgent is one agent and how its container is doing.
+type ListedAgent struct {
+	Agent
+	State AgentState `json:"state"`
+	// Created orders the list and is not shown.
+	Created time.Time `json:"-"`
+}
+
+// Listed reads the agent back from its container. It finds none in a container whose labels are not an agent's,
+// or that is not named as its agent's, because every command reaches an agent by its container's name.
+func (c AgentContainer) Listed() (ListedAgent, bool) {
+	agent, found := AgentFromLabels(c.Labels)
+	if !found || c.Name != agent.Container() {
+		return ListedAgent{}, false
+	}
+	state := AgentState(c.State)
+	if c.State == ContainerStopped && c.ExitCode != 0 {
+		state = AgentFailed
+	}
+	return ListedAgent{Agent: agent, State: state, Created: c.Created}, true
+}
+
 // StartRequest is what the user asked a start for.
 type StartRequest struct {
 	Target string

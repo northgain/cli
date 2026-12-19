@@ -76,6 +76,8 @@ Updated 2026-12-17. First code is on `main`: the linter and CI, Cobra, and the b
    #94 (`v2`): an attached harness shows 256 colours, not full colour.
    #81 `ng stop` and `ng rm` is on branch `81-stop-and-rm`, QA passed 2026-12-18. Merge its pull request if it is still open. A failed new start's fix is now `ng rm <name>`, and ng finds an agent by its container's name and labels together.
    Product review 2026-12-18 (on #81): `ng rm` on a running agent asks, then removes it, and says its conversation and unpushed work are lost. An end-of-life cleanup before `ng rm` waits for the brain work.
+   #82 `ng ls` is on branch `82-ng-ls`, QA passed 2026-12-18. Merge its pull request if it is still open. Rows are ordered by kind, then oldest first, and failed means the container ended with an error.
+   It also gives agent containers `KILL`, so `ng stop` ends cleanly; an agent created before it shows failed after a stop until it is removed and started again.
    #90 (`v1`) is the follow-up: `ng start` says when an agent's login does not work. It waits on #79.
    #74 runner environment and streaming is pull request #85, QA passed 2026-12-17. Merge it if it is still open. It also fixes git obeying an inherited `GIT_DIR`.
    #74, #75, #76 and #77 can be dispatched at once.

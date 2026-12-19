@@ -14,6 +14,7 @@ Available Commands:
   completion  Generate the autocompletion script for the specified shell
   harness     Manage the harnesses ng runs agents with
   help        Help about any command
+  ls          List every agent and how its container is doing
   rm          Remove an agent and its container
   setup       Ready this Mac for ng
   start       Start an agent in its own sandbox

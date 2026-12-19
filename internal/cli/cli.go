@@ -38,6 +38,7 @@ type App struct {
 	Brain  Brain
 	Start  agent.Start
 	Attach agent.Attach
+	List   agent.List
 	Stop   agent.Stop
 	Remove agent.Remove
 	// Now tells the time, and is time.Now when nil.
@@ -65,7 +66,7 @@ func newRootCommand(a App) *cobra.Command {
 	}
 	root := newGroupCommand("ng", "NorthGain's engineering CLI",
 		newAttachCommand(a.Attach, scr), newBrainCommand(a.Brain), newHarnessCommand(a.Setup.Machine, scr), newSetupCommand(a.Setup, scr),
-		newRmCommand(a.Remove, scr), newStartCommand(a.Start, scr, now), newStopCommand(a.Stop), newVersionCommand(a.Version))
+		newLsCommand(a.List), newRmCommand(a.Remove, scr), newStartCommand(a.Start, scr, now), newStopCommand(a.Stop), newVersionCommand(a.Version))
 	root.Long = newBanner(a.Color) + "\n" + root.Short
 	// execute prints every error once, in one format, and picks the exit code.
 	root.SilenceErrors = true

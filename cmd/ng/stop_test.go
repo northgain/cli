@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,6 +21,7 @@ func TestStopStartRm_StoppedWorkerResumesItsHarnessThenRmRemovesIt(t *testing.T)
 	app := func(out *bytes.Buffer) cli.App {
 		return cli.App{
 			Stdout: out, Stderr: out, Start: start,
+			List:   agent.List{Containers: engine},
 			Stop:   agent.Stop{Locks: locks, Containers: engine},
 			Remove: agent.Remove{Locks: locks, Containers: engine},
 		}
@@ -33,7 +35,23 @@ func TestStopStartRm_StoppedWorkerResumesItsHarnessThenRmRemovesIt(t *testing.T)
 		return out.String()
 	}
 
+	listed := func() ng.AgentState {
+		t.Helper()
+		var rows []ng.ListedAgent
+		if err := json.Unmarshal([]byte(run("ls", "--json")), &rows); err != nil {
+			t.Fatalf("ng ls --json: %v", err)
+		}
+		for _, row := range rows {
+			if row.Target == name {
+				return row.State
+			}
+		}
+		return ""
+	}
+
+	runningState := listed()
 	stopped := run("stop", name)
+	stoppedState := listed()
 	stoppedAgain := run("stop", name)
 	state, _, err := engine.FindAgent(t.Context(), name)
 	if err != nil || state != ng.ContainerStopped {
@@ -42,7 +60,12 @@ func TestStopStartRm_StoppedWorkerResumesItsHarnessThenRmRemovesIt(t *testing.T)
 	resumed := run("start", "worker", name)
 	removed := run("rm", name, "--yes")
 	removedAgain := run("rm", name, "--yes")
+	removedState := listed()
 
+	if runningState != ng.AgentRunning || stoppedState != ng.AgentStopped || removedState != "" {
+		t.Errorf("ng ls said %q once started, %q once stopped and %q once removed; want running, stopped and no row",
+			runningState, stoppedState, removedState)
+	}
 	if want := "Stopped worker " + name + "."; !strings.Contains(stopped, want) {
 		t.Errorf("ng stop printed %q, want %q", stopped, want)
 	}

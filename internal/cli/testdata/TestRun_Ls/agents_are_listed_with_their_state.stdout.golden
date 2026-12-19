@@ -1,0 +1,4 @@
+NAME     KIND    HARNESS  MODEL  STATE
+42       worker  fake     large  failed
+notes    worker  other    -      stopped
+scratch  worker  fake     small  running

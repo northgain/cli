@@ -5,7 +5,6 @@ import (
 	"io"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
@@ -52,11 +51,7 @@ func writeLsText(out io.Writer, result setup.ListResult) error {
 			fmt.Fprintf(&rows, "%s\t%s\t%s\t%s\n", defaultMark(harness), harness.ID, login.Provider, loginState(login.Credential))
 		}
 	}
-	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	if _, err := io.WriteString(table, rows.String()); err != nil {
-		return err //nolint:wrapcheck // the caller says what was being printed
-	}
-	return table.Flush() //nolint:wrapcheck // the caller says what was being printed
+	return writeTable(out, rows.String())
 }
 
 // defaultMark is a * for the default harness, and a space for any other, so a column of marks is always one character wide.
