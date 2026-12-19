@@ -291,6 +291,8 @@ const (
 	// ResumeHarness starts the harness on the conversation it had when it last ran, and does nothing when it already runs.
 	ResumeHarness StartAction = "resume-harness"
 	WaitForReady  StartAction = "wait-for-ready"
+	// CheckLogin asks each provider the agent may use whether it accepts the agent's login.
+	CheckLogin StartAction = "check-login"
 )
 
 // StartPlan is the agent a start ends with, and what it does to get there.
@@ -339,7 +341,7 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 	if found.Harness == HarnessNeverReady {
 		harness = StartHarness
 	}
-	plan.Actions = append(plan.Actions, harness, WaitForReady)
+	plan.Actions = append(plan.Actions, harness, WaitForReady, CheckLogin)
 	return plan
 }
 
@@ -370,7 +372,7 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 	if !found.Network {
 		plan.Actions = append(plan.Actions, CreateNetwork)
 	}
-	plan.Actions = append(plan.Actions, CreateContainer, StartContainer, StartHarness, WaitForReady)
+	plan.Actions = append(plan.Actions, CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin)
 	return plan
 }
 

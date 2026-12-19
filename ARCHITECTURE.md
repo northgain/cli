@@ -170,10 +170,11 @@ A new block that more than one caller will use is added to this table in the sam
 | Take one agent's lock | `lock.Dir.Take` | `internal/lock` |
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
 | Find an agent by its container, and know whether its labels are an agent's | `findAgent` | `internal/agent` |
-| Make, boot, find and remove an agent's container, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `ListAgents`, `StopContainer`, `RemoveContainer`, `WriteHome`, `StartHarness`, `HarnessRuns`, `HarnessStatus`, `ClearStatus`, `Screen` | `internal/docker` |
+| Make, boot, find and remove an agent's container, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `ListAgents`, `StopContainer`, `RemoveContainer`, `WriteHome`, `StartHarness`, `HarnessRuns`, `HarnessStatus`, `ClearStatus`, `Screen`, `CheckLogin` | `internal/docker` |
 | Show an agent's harness on the user's terminal | `docker.Terminal.Attach` | `internal/docker` |
 | Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
+| Prove a provider takes an agent's login, and pick which logins a start checks | `ng.LoginCheck`, `ng.CheckedLogins`, `ng.Agent.LoginProblem` | `internal/ng` |
 | Plan an agent's stop or removal | `ng.PlanStop`, `ng.PlanRemove` | `internal/ng` |
 | Stop or remove an agent: lock, find, plan, confirm, apply | `ending`, `EndResult` | `internal/agent` |
 | Say a run needed an answer and had no one to ask | `ng.ErrNoOneToAsk` | `internal/ng` |

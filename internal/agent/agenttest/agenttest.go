@@ -38,8 +38,10 @@ type Docker struct {
 	Shown              string
 	AttachErr          error
 	QuitsWhileAttached bool
-	Listed             []ng.AgentContainer
-	ListErr            error
+	// Replies is what each provider, by its ID, answers about the agent's login. One not named accepts it.
+	Replies map[string]ng.LoginReply
+	Listed  []ng.AgentContainer
+	ListErr error
 	// OnCall is told each call as it is recorded, so a test can cancel a start part way.
 	OnCall func(call string)
 	Calls  []string
@@ -197,6 +199,15 @@ func (d *Docker) ClearStatus(_ context.Context, container string) error {
 // Screen is Shown.
 func (d *Docker) Screen(context.Context, string, int) (string, error) { return d.Shown, nil }
 
+// CheckLogin returns the provider's reply in Replies, and a login accepted when it has none.
+func (d *Docker) CheckLogin(_ context.Context, container string, provider ng.Provider) (ng.LoginReply, error) {
+	d.record("check-login " + container + " " + provider.ID)
+	if reply, found := d.Replies[provider.ID]; found {
+		return reply, nil
+	}
+	return ng.LoginReply{Status: 200}, nil
+}
+
 // Attach returns AttachErr once the user detaches, and stops the container first when QuitsWhileAttached.
 func (d *Docker) Attach(_ context.Context, container string) error {
 	d.record("attach " + container)
@@ -281,9 +292,12 @@ func (Harness) ID() string { return "fake" }
 // Name is Fake.
 func (Harness) Name() string { return "Fake" }
 
-// Providers is acme alone, whose tokens start tok-.
+// Providers is acme alone, whose tokens start tok- and which refuses a login with 401.
 func (Harness) Providers() []ng.Provider {
-	return []ng.Provider{{ID: "acme", Env: "ACME_TOKEN", Credential: "a fake token", Prefix: "tok-"}}
+	return []ng.Provider{{
+		ID: "acme", Env: "ACME_TOKEN", Credential: "a fake token", Prefix: "tok-",
+		LoginCheck: ng.LoginCheck{URL: "https://api.acme.test/v1/models", Header: "Authorization", Scheme: "Bearer ", Refused: []int{401}},
+	}}
 }
 
 // Install is no Dockerfile lines.

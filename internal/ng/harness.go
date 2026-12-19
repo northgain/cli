@@ -94,6 +94,8 @@ type Provider struct {
 	Rest   *regexp.Regexp
 	// Mistakes are credentials of another kind that Prefix and Rest would let through.
 	Mistakes []Mistake
+	// LoginCheck proves, from inside an agent, that the provider accepts the credential.
+	LoginCheck LoginCheck
 }
 
 // Mistake is a credential of the wrong kind, told apart by how it starts.

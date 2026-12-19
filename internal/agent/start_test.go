@@ -66,7 +66,7 @@ func TestStart_FreshStartRunsThePlanInOrder(t *testing.T) {
 	wantCalls := []string{
 		"build", "remove-older", "create-network ng", "create ng-scratch", "boot ng-scratch",
 		"write-home ng-scratch /home/agent/scratch", "clear-status ng-scratch",
-		"start-harness ng-scratch /home/agent/scratch fake --model small",
+		"start-harness ng-scratch /home/agent/scratch fake --model small", "check-login ng-scratch acme",
 	}
 	if !slices.Equal(w.docker.Calls, wantCalls) {
 		t.Errorf("calls = %q,\nwant %q", w.docker.Calls, wantCalls)
@@ -83,6 +83,7 @@ func TestStart_FreshStartRunsThePlanInOrder(t *testing.T) {
 		"began start-container", "  ng-boot: applying the firewall", "  ng-boot: the sandbox is sealed", "ended start-container",
 		"began start-harness", "ended start-harness",
 		"began wait-for-ready", "ended wait-for-ready",
+		"began check-login", "ended check-login",
 	}
 	if !slices.Equal(progress.events, wantEvents) {
 		t.Errorf("progress = %q,\nwant %q", progress.events, wantEvents)
@@ -137,7 +138,7 @@ func TestStart_StoppedAgentResumesItsHarnessAndWritesNothing(t *testing.T) {
 	if err != nil || result.Failed() || result.Created {
 		t.Fatalf("Run() = %+v, %v, want it resumed", result, err)
 	}
-	want := []string{"boot ng-scratch", "clear-status ng-scratch", "start-harness ng-scratch /home/agent/scratch fake --continue"}
+	want := []string{"boot ng-scratch", "clear-status ng-scratch", "start-harness ng-scratch /home/agent/scratch fake --continue", "check-login ng-scratch acme"}
 	if !slices.Equal(w.docker.Calls, want) {
 		t.Errorf("calls = %q, want %q", w.docker.Calls, want)
 	}
@@ -156,8 +157,8 @@ func TestStart_RunningAgentWhoseHarnessComesUpIsNotStartedTwice(t *testing.T) {
 	if err != nil || result.Failed() {
 		t.Fatalf("Run() = %+v, %v, want it ready", result, err)
 	}
-	if len(w.docker.Calls) != 0 {
-		t.Errorf("calls = %q, want the running harness left alone", w.docker.Calls)
+	if want := []string{"check-login ng-scratch acme"}; !slices.Equal(w.docker.Calls, want) {
+		t.Errorf("calls = %q, want the running harness left alone and only its login checked", w.docker.Calls)
 	}
 }
 
@@ -280,8 +281,8 @@ func TestStart_CancelAfterTheHarnessCameUpKeepsTheAgent(t *testing.T) {
 
 	result, err := start.Run(ctx, StartInput{Request: scratchRequest()})
 
-	if err != nil || result.Failed() || slices.Contains(w.docker.Calls, "remove ng-scratch") {
-		t.Errorf("Run() = %+v, %v after %q, want the started agent kept", result, err, w.docker.Calls)
+	if !errors.Is(err, context.Canceled) || result.Failed() || slices.Contains(w.docker.Calls, "remove ng-scratch") {
+		t.Errorf("Run() = %+v, %v after %q, want it cancelled and the started agent kept", result, err, w.docker.Calls)
 	}
 }
 
@@ -341,7 +342,10 @@ func TestStart_RerunAfterAStartThatStoppedEarlyWritesTheAgentsFiles(t *testing.T
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
 
-	want := []string{"boot ng-scratch", "write-home ng-scratch /home/agent/scratch", "clear-status ng-scratch", "start-harness ng-scratch /home/agent/scratch fake --model small"}
+	want := []string{
+		"boot ng-scratch", "write-home ng-scratch /home/agent/scratch", "clear-status ng-scratch",
+		"start-harness ng-scratch /home/agent/scratch fake --model small", "check-login ng-scratch acme",
+	}
 	if err != nil || result.Failed() || !slices.Equal(w.docker.Calls, want) {
 		t.Errorf("Run() = %+v, %v after %q, want %q", result, err, w.docker.Calls, want)
 	}
@@ -487,5 +491,32 @@ func TestStart_RefusedPlanChangesNothing(t *testing.T) {
 	}
 	if len(w.docker.Calls) != 0 {
 		t.Errorf("calls = %q, want nothing", w.docker.Calls)
+	}
+}
+
+func TestStart_LoginCheck(t *testing.T) {
+	tests := []struct {
+		name       string
+		reply      ng.LoginReply
+		wantFailed bool
+		wantReason ng.Reason
+	}{
+		{name: "a refused login fails the start", reply: ng.LoginReply{Status: 401}, wantFailed: true, wantReason: ng.ReasonNotAuthenticated},
+		{name: "a provider that cannot be reached only warns", reply: ng.LoginReply{Saw: "curl: (6) Could not resolve host"}, wantReason: ng.ReasonCheckFailed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld()
+			w.docker.Replies = map[string]ng.LoginReply{"acme": tt.reply}
+
+			result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+			if err != nil || result.Failed() != tt.wantFailed || len(result.Diagnostics) != 1 || result.Diagnostics[0].Reason != tt.wantReason {
+				t.Fatalf("Run() = %+v, %v, want failed %t with one %s", result, err, tt.wantFailed, tt.wantReason)
+			}
+			if slices.Contains(w.docker.Calls, "remove ng-scratch") || slices.Contains(w.docker.Calls, "stop ng-scratch") {
+				t.Errorf("calls = %q, want the container kept", w.docker.Calls)
+			}
+		})
 	}
 }

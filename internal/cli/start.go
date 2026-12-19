@@ -171,6 +171,8 @@ func (p *stepPrinter) name(action ng.StartAction) string {
 		return "Resuming " + harness + withModel(p.agent.Model)
 	case ng.WaitForReady:
 		return "Waiting for " + harness + " to be ready"
+	case ng.CheckLogin:
+		return "Checking the login of " + harness
 	}
 	return string(action)
 }

@@ -1,9 +1,10 @@
-[1/3] Starting the sandbox
+[1/4] Starting the sandbox
       ng-boot: applying the firewall
       ng-boot: the sandbox is sealed
       done in 0.3 s
-[2/3] Resuming fake, model small (0.3 s)
-[3/3] Waiting for fake to be ready (0.3 s)
+[2/4] Resuming fake, model small (0.3 s)
+[3/4] Waiting for fake to be ready (0.3 s)
+[4/4] Checking the login of fake (0.3 s)
 
 Started worker scratch.
 Attach with: ng attach scratch

@@ -534,3 +534,61 @@ func TestScreen_IsTheLastLinesShownWithoutTheBlankOnesBelow(t *testing.T) {
 		t.Errorf("ran %q, want %q", runner.calls[0], want)
 	}
 }
+
+func TestCheckLogin_ReadsTheLoginFromTheContainerNeverFromAnArgument(t *testing.T) {
+	runner := &fakeRunner{result: command.Result{Stdout: "200"}}
+	provider := ng.Provider{ID: "acme", Env: "ACME_TOKEN", LoginCheck: ng.LoginCheck{
+		URL: "https://api.acme.test/v1/models", Header: "Authorization", Scheme: "Bearer ", Fixed: []string{"acme-version: 1"},
+	}}
+
+	if _, err := New(runner).CheckLogin(t.Context(), "ng-scratch", provider); err != nil {
+		t.Fatalf("CheckLogin: %v", err)
+	}
+
+	want := []string{
+		"docker", "container", "exec", "--user", "agent", "ng-scratch", "/bin/sh", "-c", loginScript, "sh", "ACME_TOKEN",
+		"--silent", "--show-error", "--output", "/dev/null", "--write-out", "%{http_code}", "--max-time", "15",
+		"--variable", "%ACME_TOKEN", "--expand-header", "Authorization: Bearer {{ACME_TOKEN}}",
+		"--header", "acme-version: 1", "https://api.acme.test/v1/models",
+	}
+	if !slices.Equal(runner.calls[0], want) {
+		t.Errorf("ran %q,\nwant %q", runner.calls[0], want)
+	}
+}
+
+func TestCheckLogin(t *testing.T) {
+	tests := []struct {
+		name    string
+		result  command.Result
+		err     error
+		want    ng.LoginReply
+		wantErr bool
+	}{
+		{name: "the provider's status is its reply", result: command.Result{Stdout: "401"}, want: ng.LoginReply{Status: 401}},
+		{name: "a container with no such login says it is missing", result: command.Result{Stdout: "missing\n"}, want: ng.LoginReply{Missing: true}},
+		{
+			name:   "no answer says why, in curl's words",
+			result: command.Result{Stdout: "000", Stderr: "curl: (6) Could not resolve host: api.acme.test\n"},
+			err:    &command.ExitError{Name: "docker", Code: 6},
+			want:   ng.LoginReply{Saw: "curl: (6) Could not resolve host: api.acme.test"},
+		},
+		{
+			name:    "a container that cannot run the check is an error",
+			result:  command.Result{Stderr: "Error response from daemon: container is not running\n"},
+			err:     &command.ExitError{Name: "docker", Code: 1},
+			wantErr: true,
+		},
+		{name: "anything else written is an error", result: command.Result{Stdout: "hello"}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &fakeRunner{result: tt.result, err: tt.err}
+
+			got, err := New(runner).CheckLogin(t.Context(), "ng-scratch", ng.Provider{ID: "acme", Env: "ACME_TOKEN"})
+
+			if got != tt.want || (err != nil) != tt.wantErr {
+				t.Errorf("CheckLogin() = %+v, %v, want %+v and error %t", got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+}

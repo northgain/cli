@@ -87,7 +87,7 @@ func startedWorker(t *testing.T, login string) (engine docker.CLI, home, name st
 			t.Errorf("remove %s: %v", container, result.Explain(err))
 		}
 	})
-	start = newStart(runner, engine, files, keys, filepath.Join(home, "locks"))
+	start = offline(newStart(runner, engine, files, keys, filepath.Join(home, "locks")))
 	var started bytes.Buffer
 	app := cli.App{Stdout: &started, Stderr: &started, Start: start}
 	if code := app.Run(t.Context(), []string{"start", "worker", name, "--harness", harness}); code != 0 {

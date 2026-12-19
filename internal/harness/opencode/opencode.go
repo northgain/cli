@@ -36,10 +36,25 @@ func (Harness) Name() string { return "OpenCode" }
 func (Harness) Providers() []ng.Provider {
 	anthropic := apiKey("anthropic", "ANTHROPIC_API_KEY", anthropicDirections, "sk-ant-api")
 	anthropic.Rest = anthropicRest
+	anthropic.LoginCheck = ng.LoginCheck{
+		URL:     "https://api.anthropic.com/v1/models",
+		Header:  "x-api-key",
+		Fixed:   []string{"anthropic-version: 2023-06-01"},
+		Refused: []int{401},
+	}
 	openai := apiKey("openai", "OPENAI_API_KEY", openaiDirections, "sk-")
 	// Every Anthropic key and token starts with sk- too.
 	openai.Mistakes = []ng.Mistake{{Prefix: "sk-ant-", Why: "that is an Anthropic key or token, not an API key for openai"}}
-	return []ng.Provider{anthropic, openai, apiKey("xai", "XAI_API_KEY", xaiDirections, "xai-")}
+	openai.LoginCheck = bearer("https://api.openai.com/v1/models", 401)
+	xai := apiKey("xai", "XAI_API_KEY", xaiDirections, "xai-")
+	// xAI answers a key it does not know with 400, not 401.
+	xai.LoginCheck = bearer("https://api.x.ai/v1/models", 400, 401)
+	return []ng.Provider{anthropic, openai, xai}
+}
+
+// bearer lists models at url, which spends nothing, with the key as a bearer token.
+func bearer(url string, refused ...int) ng.LoginCheck {
+	return ng.LoginCheck{URL: url, Header: "Authorization", Scheme: "Bearer ", Refused: refused}
 }
 
 func apiKey(id, env, directions, prefix string) ng.Provider {

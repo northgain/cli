@@ -85,6 +85,7 @@ type Status interface {
 	// HarnessStatus is empty when the harness wrote nothing.
 	HarnessStatus(ctx context.Context, container string) (string, error)
 	Screen(ctx context.Context, container string, lines int) (string, error)
+	CheckLogin(ctx context.Context, container string, provider ng.Provider) (ng.LoginReply, error)
 }
 
 // Progress is told each step of a start as it runs.
@@ -181,6 +182,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	run := starting{
 		Start:    s,
 		plan:     plan,
+		harness:  harness,
 		launch:   harness.Launch(ng.LaunchInput{Model: plan.Agent.Model, Prompt: prompt, Dir: plan.Agent.Dir()}),
 		ready:    settings.Ready,
 		progress: in.Progress,
@@ -198,9 +200,9 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		}
 	}
 	run.progress.Planned(plan)
-	err = run.apply(ctx, &result)
+	cameUp, err := run.apply(ctx, &result)
 	// An agent that came up is the user's, whenever Ctrl-C arrives.
-	if ctx.Err() == nil || (err == nil && !result.Failed()) {
+	if ctx.Err() == nil || cameUp || (err == nil && !result.Failed()) {
 		return result, err
 	}
 	// A step may end quietly as its process is killed, so the cancel itself is what the run reports.
@@ -324,29 +326,32 @@ func (s Start) removeCancelled(ctx context.Context, agent ng.Agent, result *Star
 type starting struct {
 	Start
 	plan     ng.StartPlan
+	harness  ng.Harness
 	launch   ng.Launch
 	spec     ng.ContainerSpec
 	ready    time.Duration
 	progress Progress
 }
 
-func (r starting) apply(ctx context.Context, result *StartResult) error {
+// apply reports cameUp once the harness was ready, so a step after it that fails or is cancelled keeps the agent.
+func (r starting) apply(ctx context.Context, result *StartResult) (cameUp bool, err error) {
 	container := r.plan.Agent.Container()
 	for _, action := range r.plan.Actions {
 		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("apply: %w", err)
+			return cameUp, fmt.Errorf("apply: %w", err)
 		}
 		r.progress.Began(action)
 		stopped, err := r.step(ctx, action, container, result)
 		r.progress.Ended(action)
 		if err != nil {
-			return fmt.Errorf("apply: %w", err)
+			return cameUp, fmt.Errorf("apply: %w", err)
 		}
 		if stopped {
-			return nil
+			return cameUp, nil
 		}
+		cameUp = cameUp || action == ng.WaitForReady
 	}
-	return nil
+	return cameUp, nil
 }
 
 // step runs one action, and reports true when a diagnostic it added ends the start.
@@ -379,6 +384,8 @@ func (r starting) step(ctx context.Context, action ng.StartAction, container str
 		return false, r.startHarness(ctx, container, r.launch.Resume, false)
 	case ng.WaitForReady:
 		return r.waitForReady(ctx, container, result)
+	case ng.CheckLogin:
+		return r.checkLogin(ctx, container, result)
 	}
 	return false, nil
 }
@@ -463,6 +470,22 @@ func (r starting) waitForReady(ctx context.Context, container string, result *St
 		case <-ticker.C:
 		}
 	}
+}
+
+// checkLogin asks every provider the agent may use about its login, so one run reports each login that is refused.
+// The container is kept whatever the providers say: the harness is up, and the user may still want its conversation.
+func (r starting) checkLogin(ctx context.Context, container string, result *StartResult) (stopped bool, err error) {
+	providers, named := ng.CheckedLogins(r.harness, r.plan.Agent.Model)
+	for _, provider := range providers {
+		reply, err := r.Status.CheckLogin(ctx, container, provider)
+		if err != nil {
+			return false, err //nolint:wrapcheck // the adapter names the container and the provider
+		}
+		if problem := r.plan.Agent.LoginProblem(r.harness, provider, reply, named); problem != nil {
+			result.Diagnostics = append(result.Diagnostics, *problem)
+		}
+	}
+	return ng.Stopped(result.Diagnostics), nil
 }
 
 // notReady shows the harness's screen, which says what it waits for: a question, a login, an error.
