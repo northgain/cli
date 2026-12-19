@@ -44,8 +44,9 @@ type networkEntry struct {
 }
 
 type containerDetail struct {
-	Name  string
-	State struct {
+	Name    string
+	Created time.Time
+	State   struct {
 		Status    string
 		StartedAt string
 		ExitCode  int
@@ -176,6 +177,7 @@ func (c CLI) agentContainers(ctx context.Context, filters []string) ([]ng.AgentC
 			Labels:   detail.Config.Labels,
 			State:    containerState(detail.State.Status),
 			ExitCode: detail.State.ExitCode,
+			Created:  detail.Created,
 		})
 	}
 	return containers, nil

@@ -16,7 +16,7 @@ func newLsCommand(list agent.List) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ls",
 		Short: "List every agent and how its container is doing",
-		Long: "List every agent with its kind, harness, model and state.\n\n" +
+		Long: "List every agent with its kind, harness, model and state, by kind and then oldest first.\n\n" +
 			"STATE is running, stopped, or failed for a container that ended with an error, such as a boot that refused.\n" +
 			"A state Docker names otherwise, such as paused, is shown in Docker's word.\n" +
 			"MODEL is - for an agent that uses its harness's own default.",

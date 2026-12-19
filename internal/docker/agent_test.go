@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/ng"
@@ -142,7 +143,7 @@ func TestFindAgent(t *testing.T) {
 func TestListAgents_DescribesEachLabelledContainer(t *testing.T) {
 	runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
 		if args[1] == "inspect" {
-			return command.Result{Stdout: `{"Name":"/ng-scratch","State":{"Status":"exited","ExitCode":1},"Config":{"Labels":{"ng":"1","ng.agent":"scratch"}}}` + "\n" +
+			return command.Result{Stdout: `{"Name":"/ng-scratch","Created":"2026-12-18T09:00:00.123456789Z","State":{"Status":"exited","ExitCode":1},"Config":{"Labels":{"ng":"1","ng.agent":"scratch"}}}` + "\n" +
 				`{"Name":"/ng-notes","State":{"Status":"running","ExitCode":0},"Config":{"Labels":{"ng":"1"}}}` + "\n"}, nil
 		}
 		return command.Result{Stdout: `{"ID":"c1"}` + "\n" + `{"ID":"c2"}` + "\n"}, nil
@@ -154,11 +155,14 @@ func TestListAgents_DescribesEachLabelledContainer(t *testing.T) {
 		t.Fatalf("ListAgents: %v", err)
 	}
 	want := []ng.AgentContainer{
-		{Name: "ng-scratch", Labels: map[string]string{"ng": "1", "ng.agent": "scratch"}, State: ng.ContainerStopped, ExitCode: 1},
+		{
+			Name: "ng-scratch", Labels: map[string]string{"ng": "1", "ng.agent": "scratch"}, State: ng.ContainerStopped, ExitCode: 1,
+			Created: time.Date(2026, 12, 18, 9, 0, 0, 123456789, time.UTC),
+		},
 		{Name: "ng-notes", Labels: map[string]string{"ng": "1"}, State: ng.ContainerRunning},
 	}
 	if !slices.EqualFunc(got, want, func(a, b ng.AgentContainer) bool {
-		return a.Name == b.Name && a.State == b.State && a.ExitCode == b.ExitCode && maps.Equal(a.Labels, b.Labels)
+		return a.Name == b.Name && a.State == b.State && a.ExitCode == b.ExitCode && a.Created.Equal(b.Created) && maps.Equal(a.Labels, b.Labels)
 	}) {
 		t.Errorf("ListAgents() = %+v, want %+v", got, want)
 	}

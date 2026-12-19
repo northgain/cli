@@ -4,23 +4,33 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/northgain/cli/internal/ng"
 )
 
-func TestList_ListsEachAgentByName(t *testing.T) {
-	notes := ng.Agent{Target: "notes", Kind: "worker", Harness: "fake"}
+func TestList_ListsAgentsByKindThenOldestFirst(t *testing.T) {
+	first := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	container := func(target, kind string, created time.Time) ng.AgentContainer {
+		agent := ng.Agent{Target: target, Kind: kind, Harness: "fake"}
+		return ng.AgentContainer{Name: agent.Container(), Labels: agent.Labels(), State: ng.ContainerRunning, Created: created}
+	}
 	w := newWorld()
 	w.docker.Listed = []ng.AgentContainer{
-		{Name: "ng-scratch", Labels: scratchWorker().Labels(), State: ng.ContainerRunning},
-		{Name: "ng-notes", Labels: notes.Labels(), State: ng.ContainerStopped},
+		container("alpha", "worker", first.Add(time.Hour)),
+		container("zulu", "worker", first),
+		container("mike", "griller", first),
+		container("bravo", "griller", first),
 	}
 
 	result, err := List{Containers: w.docker}.Run(t.Context(), ListInput{})
 
-	want := []ng.ListedAgent{{Agent: notes, State: ng.AgentStopped}, {Agent: scratchWorker(), State: ng.AgentRunning}}
-	if err != nil || !slices.Equal(result.Agents, want) {
-		t.Errorf("Run() = %+v, %v, want %+v", result, err, want)
+	var got []string
+	for _, listed := range result.Agents {
+		got = append(got, listed.Target)
+	}
+	if want := []string{"bravo", "mike", "zulu", "alpha"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("Run() listed %v, %v, want %v", got, err, want)
 	}
 }
 

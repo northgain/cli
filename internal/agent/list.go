@@ -21,7 +21,7 @@ type List struct {
 // ListInput asks for every agent.
 type ListInput struct{}
 
-// ListResult is every agent, by name.
+// ListResult is every agent, by kind, then oldest first.
 type ListResult struct {
 	Agents []ng.ListedAgent
 }
@@ -38,6 +38,8 @@ func (l List) Run(ctx context.Context, _ ListInput) (ListResult, error) {
 			result.Agents = append(result.Agents, agent)
 		}
 	}
-	slices.SortFunc(result.Agents, func(a, b ng.ListedAgent) int { return cmp.Compare(a.Target, b.Target) })
+	slices.SortFunc(result.Agents, func(a, b ng.ListedAgent) int {
+		return cmp.Or(cmp.Compare(a.Kind, b.Kind), a.Created.Compare(b.Created), cmp.Compare(a.Target, b.Target))
+	})
 	return result, nil
 }

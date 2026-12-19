@@ -140,6 +140,7 @@ type AgentContainer struct {
 	State  ContainerState
 	// ExitCode is what the container's last run ended with, and 0 for one that never ran.
 	ExitCode int
+	Created  time.Time
 }
 
 // AgentState is how an agent's container is doing, as the user is shown it: a ContainerState, or failed.
@@ -159,6 +160,8 @@ const (
 type ListedAgent struct {
 	Agent
 	State AgentState `json:"state"`
+	// Created orders the list, and is left out of the JSON as it is of the text.
+	Created time.Time `json:"-"`
 }
 
 // Listed reads the agent back from its container. It finds none in a container whose labels are not an agent's,
@@ -172,7 +175,7 @@ func (c AgentContainer) Listed() (ListedAgent, bool) {
 	if c.State == ContainerStopped && c.ExitCode != 0 {
 		state = AgentFailed
 	}
-	return ListedAgent{Agent: agent, State: state}, true
+	return ListedAgent{Agent: agent, State: state, Created: c.Created}, true
 }
 
 // StartRequest is what the user asked a start for.
