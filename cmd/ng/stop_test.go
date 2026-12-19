@@ -16,7 +16,7 @@ import (
 )
 
 func TestStopStartRm_StoppedWorkerResumesItsHarnessThenRmRemovesIt(t *testing.T) {
-	engine, home, name, start := startedWorker(t)
+	engine, home, name, start := startedWorker(t, madeUpLogin)
 	locks := lock.New(filepath.Join(home, "locks"))
 	app := func(out *bytes.Buffer) cli.App {
 		return cli.App{

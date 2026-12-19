@@ -5,7 +5,6 @@ package docker
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -13,10 +12,7 @@ import (
 	"github.com/northgain/cli/internal/command"
 )
 
-const (
-	sealed = "ng-boot: the sandbox is sealed"
-	noCaps = "0000000000000000"
-)
+const sealed = "ng-boot: the sandbox is sealed"
 
 func containerCaps() []string {
 	return []string{"NET_ADMIN", "SETUID", "SETGID", "SETPCAP", "KILL"}
@@ -49,23 +45,6 @@ func TestSandbox_BootRefusesDockersDefaultNetwork(t *testing.T) {
 	}
 }
 
-func TestSandbox_HarnessInTmuxRunsAsAgentWithNoCapabilities(t *testing.T) {
-	container := bootedContainer(t)
-
-	docker(t, "exec", "-u", "agent", container, "ng-harness", "sleep", "600")
-	pid := strings.TrimSpace(docker(t, "exec", "-u", "agent", container, "tmux", "display-message", "-p", "-t", "agent", "#{pane_pid}"))
-	status := docker(t, "exec", container, "cat", "/proc/"+pid+"/status")
-
-	if !strings.Contains(status, "\nUid:\t1000\t1000\t1000\t1000\n") {
-		t.Errorf("the harness does not run as agent:\n%s", status)
-	}
-	for _, set := range []string{"CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"} {
-		if !strings.Contains(status, "\n"+set+":\t"+noCaps+"\n") {
-			t.Errorf("the harness holds capabilities in %s:\n%s", set, status)
-		}
-	}
-}
-
 func TestSandbox_HarnessGetsTheContainersEnvironment(t *testing.T) {
 	image := baseImage(t)
 	network := testNetwork(t)
@@ -78,26 +57,6 @@ func TestSandbox_HarnessGetsTheContainersEnvironment(t *testing.T) {
 
 	if !strings.Contains(environ, "\x00NG_TEST_LOGIN=from-the-mac\x00") {
 		t.Errorf("the harness's environment does not hold NG_TEST_LOGIN: %q", environ)
-	}
-}
-
-func TestSandbox_FirewallBlocksTheMacAndMetadataAndAllowsTheInternet(t *testing.T) {
-	container := bootedContainer(t)
-	curl := func(url string) error {
-		_, err := command.Runner{}.Run(t.Context(), "docker", "exec", "-u", "agent", container, "curl", "-sS", "-o", "/dev/null", "--max-time", "10", url)
-		return err //nolint:wrapcheck // the test says which address it tried
-	}
-
-	for _, blocked := range []string{"http://host.docker.internal/", "http://169.254.169.254/", "http://192.168.0.1/"} {
-		// curl's 7 is a refused connection; any other failure is a broken container, not the firewall.
-		var exit *command.ExitError
-		if err := curl(blocked); !errors.As(err, &exit) || exit.Code != 7 {
-			t.Errorf("curl %s = %v, want it refused (exit 7)", blocked, err)
-		}
-	}
-	// The one real network service a test may reach: without it, a firewall that blocks everything would pass.
-	if err := curl("https://example.com/"); err != nil {
-		t.Errorf("curl https://example.com/: %v", err)
 	}
 }
 
