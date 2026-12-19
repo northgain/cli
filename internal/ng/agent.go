@@ -140,7 +140,8 @@ type AgentContainer struct {
 	State  ContainerState
 	// ExitCode is what the container's last run ended with, and 0 for one that never ran.
 	ExitCode int
-	Created  time.Time
+	// Created is when Docker made the container, so an agent made again moves to the end of its kind.
+	Created time.Time
 }
 
 // AgentState is how an agent's container is doing, as the user is shown it: a ContainerState, or failed.
@@ -160,7 +161,7 @@ const (
 type ListedAgent struct {
 	Agent
 	State AgentState `json:"state"`
-	// Created orders the list, and is left out of the JSON as it is of the text.
+	// Created orders the list and is not shown.
 	Created time.Time `json:"-"`
 }
 

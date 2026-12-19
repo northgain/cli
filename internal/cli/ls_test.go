@@ -25,7 +25,7 @@ func TestRun_Ls(t *testing.T) {
 		docker   agenttest.Docker
 		wantCode int
 	}{
-		{name: "agents are listed by name with their state", args: []string{"ls"}, docker: agenttest.Docker{Listed: agents}, wantCode: exitOK},
+		{name: "agents are listed with their state", args: []string{"ls"}, docker: agenttest.Docker{Listed: agents}, wantCode: exitOK},
 		{name: "agents as JSON are the same rows", args: []string{"ls", "--json"}, docker: agenttest.Docker{Listed: agents}, wantCode: exitOK},
 		{name: "no agents says how to start one", args: []string{"ls"}, wantCode: exitOK},
 		{name: "no agents as JSON is an empty list", args: []string{"ls", "--json"}, wantCode: exitOK},
