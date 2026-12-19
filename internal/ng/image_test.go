@@ -89,6 +89,17 @@ func TestKindImage_BuildsTheFileAsItIsOnTheExactBaseTag(t *testing.T) {
 	}
 }
 
+func TestKindImage_ANewBaseChangesItsTag(t *testing.T) {
+	const dockerfile = "ARG BASE\nFROM ${BASE}\n"
+	before, _ := KindImage("worker", dockerfile, testBase("FROM scratch\n"))
+
+	after, _ := KindImage("worker", dockerfile, testBase("FROM scratch\nRUN true\n"))
+
+	if after.Tag() == before.Tag() {
+		t.Errorf("tag stayed %s on a new base", after.Tag())
+	}
+}
+
 func TestKindImage_AcceptsEachWayToBuildOnBase(t *testing.T) {
 	tests := []struct {
 		name       string

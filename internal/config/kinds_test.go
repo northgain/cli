@@ -321,6 +321,10 @@ func TestKindDockerfile(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "agents", "odd", "Dockerfile"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	writeKindFile(t, dir, "linked/prompt.md", "Work.\n")
+	if err := os.Symlink(filepath.Join(dir, "gone"), filepath.Join(dir, "agents", "linked", "Dockerfile")); err != nil {
+		t.Fatal(err)
+	}
 	files := New(dir, nil)
 	tests := []struct {
 		name      string
@@ -333,6 +337,7 @@ func TestKindDockerfile(t *testing.T) {
 		{name: "a kind with no Dockerfile has none", kind: "plain"},
 		{name: "a kind with no folder has none", kind: "griller"},
 		{name: "a Dockerfile that cannot be read is an error", kind: "odd", wantErr: true},
+		{name: "a Dockerfile that links to nothing is an error", kind: "linked", wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

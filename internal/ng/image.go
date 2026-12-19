@@ -16,6 +16,8 @@ const (
 	Dockerfile = "Dockerfile"
 	// kindRepository starts the name of a kind's own image.
 	kindRepository = "ng-kind-"
+	// baseArg is the build argument that names the image a Dockerfile ng loads builds on.
+	baseArg = "BASE"
 )
 
 // Image is an image ng builds: the files Docker builds it from, its Dockerfile among them, and the build's arguments.
@@ -40,29 +42,16 @@ func (i Image) Tag() string {
 	return i.Repository + ":" + hex.EncodeToString(sum[:])[:16]
 }
 
-// baseArg is the build argument that names the image a Dockerfile ng loads builds on.
-const baseArg = "BASE"
-
 // KindImage is kind's own image, built from its Dockerfile on base.
 // The Dockerfile starts ARG BASE then FROM ${BASE}, and base's exact tag is passed as BASE, so a new base builds a new kind image.
 // It is refused, naming the line, when it starts any other way.
 func KindImage(kind, dockerfile string, base Image) (Image, *Diagnostic) {
 	// A kind may end in a dash, and a Docker repository may not.
 	if strings.HasSuffix(kind, "-") {
-		return Image{}, &Diagnostic{
-			Severity: SeverityError,
-			Reason:   ReasonUnusable,
-			Summary:  "ng cannot use " + kind + "/" + Dockerfile,
-			Detail:   "a kind with its own " + Dockerfile + " names an image, which cannot end in a dash",
-		}
+		return Image{}, unusableDockerfile(kind, "a kind with its own "+Dockerfile+" names an image, which cannot end in a dash")
 	}
 	if why := buildsOnBase(dockerfile); why != "" {
-		return Image{}, &Diagnostic{
-			Severity: SeverityError,
-			Reason:   ReasonUnusable,
-			Summary:  "ng cannot use " + kind + "/" + Dockerfile,
-			Detail:   why + ", and a " + Dockerfile + " ng loads must start with ARG BASE, then FROM ${BASE}",
-		}
+		return Image{}, unusableDockerfile(kind, why+", and a "+Dockerfile+" ng loads must start with ARG BASE, then FROM ${BASE}")
 	}
 	return Image{
 		Repository: kindRepository + kind,
@@ -71,32 +60,57 @@ func KindImage(kind, dockerfile string, base Image) (Image, *Diagnostic) {
 	}, nil
 }
 
-// buildsOnBase says why dockerfile does not start ARG BASE then FROM ${BASE}, and is empty when it does.
-// ARG BASE may carry a default, for a build outside ng; a stage name or flag on FROM is refused, so ng's image is the one built.
-func buildsOnBase(dockerfile string) string {
-	wants := []func(fields []string) bool{
-		func(fields []string) bool {
-			return len(fields) == 2 && strings.EqualFold(fields[0], "ARG") &&
-				(fields[1] == baseArg || strings.HasPrefix(fields[1], baseArg+"="))
-		},
-		func(fields []string) bool {
-			return len(fields) == 2 && strings.EqualFold(fields[0], "FROM") &&
-				(fields[1] == "${"+baseArg+"}" || fields[1] == "$"+baseArg)
-		},
+func unusableDockerfile(kind, detail string) *Diagnostic {
+	return &Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonUnusable,
+		Summary:  "ng cannot use " + kind + "/" + Dockerfile,
+		Detail:   detail,
 	}
+}
+
+// buildsOnBase says why dockerfile does not start ARG BASE then FROM ${BASE}, and is empty when it does.
+func buildsOnBase(dockerfile string) string {
+	var first []instruction
 	number := 0
 	for line := range strings.Lines(dockerfile) {
 		number++
 		text := strings.TrimSpace(line)
-		if text == "" || strings.HasPrefix(text, "#") {
-			continue
+		if text != "" && !strings.HasPrefix(text, "#") {
+			first = append(first, instruction{number: number, text: text})
 		}
-		if !wants[0](strings.Fields(text)) {
-			return fmt.Sprintf("line %d is %q", number, Printable(text))
-		}
-		if wants = wants[1:]; len(wants) == 0 {
-			return ""
+		if len(first) == 2 {
+			break
 		}
 	}
-	return "it ends before FROM ${BASE}"
+	switch {
+	case len(first) > 0 && !isBaseArg(first[0].text):
+		return first[0].refused()
+	case len(first) < 2:
+		return "it ends before FROM ${BASE}"
+	case !isBaseFrom(first[1].text):
+		return first[1].refused()
+	}
+	return ""
+}
+
+type instruction struct {
+	number int
+	text   string
+}
+
+func (i instruction) refused() string {
+	return fmt.Sprintf("line %d is %q", i.number, Printable(i.text))
+}
+
+// isBaseArg may carry a default, for a build outside ng.
+func isBaseArg(text string) bool {
+	fields := strings.Fields(text)
+	return len(fields) == 2 && strings.EqualFold(fields[0], "ARG") && (fields[1] == baseArg || strings.HasPrefix(fields[1], baseArg+"="))
+}
+
+// isBaseFrom refuses a stage name or flag, so the image ng passes is the one built on.
+func isBaseFrom(text string) bool {
+	fields := strings.Fields(text)
+	return len(fields) == 2 && strings.EqualFold(fields[0], "FROM") && (fields[1] == "${"+baseArg+"}" || fields[1] == "$"+baseArg)
 }

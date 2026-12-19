@@ -164,8 +164,13 @@ func (f Files) KindDockerfile(ctx context.Context, kind string) (dockerfile stri
 	if folder == "" {
 		return "", false, nil
 	}
-	data, err := os.ReadFile(filepath.Join(folder, ng.Dockerfile))
+	file := filepath.Join(folder, ng.Dockerfile)
+	data, err := os.ReadFile(file)
 	if errors.Is(err, fs.ErrNotExist) {
+		// A link to nothing is a Dockerfile the user meant to have, so it is an error and never none.
+		if _, linkErr := os.Lstat(file); linkErr == nil {
+			return "", false, fmt.Errorf("read the Dockerfile of %s: %s links to nothing", kind, file)
+		}
 		return "", false, nil
 	}
 	if err != nil {
