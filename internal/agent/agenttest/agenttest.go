@@ -296,7 +296,7 @@ func (Harness) Name() string { return "Fake" }
 func (Harness) Providers() []ng.Provider {
 	return []ng.Provider{{
 		ID: "acme", Env: "ACME_TOKEN", Credential: "a fake token", Prefix: "tok-",
-		LoginCheck: ng.LoginCheck{URL: "https://api.acme.test/v1/models", Header: "Authorization", Scheme: "Bearer ", Refused: []int{401}},
+		LoginCheck: ng.BearerCheck("https://api.acme.test/v1/models", nil, 401),
 	}}
 }
 

@@ -19,6 +19,12 @@ type LoginCheck struct {
 	Refused []int
 }
 
+// BearerCheck fetches url with the credential as a bearer token, sending fixed as they are.
+// The provider answers a credential it does not accept with one of refused.
+func BearerCheck(url string, fixed []string, refused ...int) LoginCheck {
+	return LoginCheck{URL: url, Header: "Authorization", Scheme: "Bearer ", Fixed: fixed, Refused: refused}
+}
+
 // LoginReply is what an agent's container found when it asked a provider about the login it holds.
 type LoginReply struct {
 	// Missing means the container holds no login to the provider.

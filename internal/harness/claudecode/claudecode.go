@@ -40,13 +40,8 @@ func (Harness) Providers() []ng.Provider {
 		Prefix:     "sk-ant-oat",
 		Rest:       tokenRest,
 		// Listing models spends nothing, and an OAuth token must name the beta that lets it reach the API.
-		LoginCheck: ng.LoginCheck{
-			URL:     "https://api.anthropic.com/v1/models",
-			Header:  "Authorization",
-			Scheme:  "Bearer ",
-			Fixed:   []string{"anthropic-version: 2023-06-01", "anthropic-beta: oauth-2025-04-20"},
-			Refused: []int{401},
-		},
+		LoginCheck: ng.BearerCheck("https://api.anthropic.com/v1/models",
+			[]string{"anthropic-version: 2023-06-01", "anthropic-beta: oauth-2025-04-20"}, 401),
 	}}
 }
 

@@ -4,19 +4,14 @@ package main
 
 import (
 	"bytes"
-	"context"
-	"crypto/rand"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/northgain/cli/internal/agent"
-	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/cli"
-	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/config"
-	"github.com/northgain/cli/internal/docker"
 	"github.com/northgain/cli/internal/harness/claudecode"
 	"github.com/northgain/cli/internal/ng"
 )
@@ -25,23 +20,10 @@ import (
 const madeUpLogin = "sk-ant-oat01-made-up-for-the-test"
 
 func TestStart_WorkerReachesReadyInARealSandboxAndASecondStartChangesNothing(t *testing.T) {
-	runner := command.Runner{}
-	if arch, err := docker.New(runner).ServerArch(t.Context()); err != nil || arch != ng.BaseImageArch {
-		t.Skipf("ng-base's harnesses are built for %s only, and Docker's server is %q (%v)", ng.BaseImageArch, arch, err)
-	}
-	home := t.TempDir()
-	files := config.New(filepath.Join(home, ".config", "ng"), ng.HarnessIDs(harnesses()))
-	ready(t, files)
+	_, _, name, start := newWorker(t, madeUpLogin)
 	harness := claudecode.Harness{}.ID()
-	keys := agenttest.Keychain{ng.LoginAccount(harness, ng.ProviderIDs(claudecode.Harness{})[0]): madeUpLogin}
-	name := "test-" + strings.ToLower(rand.Text()[:8])
-	t.Cleanup(func() {
-		if result, err := runner.Run(context.Background(), "docker", "container", "rm", "--force", "ng-"+name); err != nil {
-			t.Errorf("remove ng-%s: %v", name, result.Explain(err))
-		}
-	})
 	app := func(stdout *bytes.Buffer) cli.App {
-		return cli.App{Stdout: stdout, Stderr: stdout, Start: offline(newStart(runner, docker.New(runner), files, keys, filepath.Join(home, "locks")))}
+		return cli.App{Stdout: stdout, Stderr: stdout, Start: start}
 	}
 
 	var first, second bytes.Buffer

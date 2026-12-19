@@ -45,16 +45,11 @@ func (Harness) Providers() []ng.Provider {
 	openai := apiKey("openai", "OPENAI_API_KEY", openaiDirections, "sk-")
 	// Every Anthropic key and token starts with sk- too.
 	openai.Mistakes = []ng.Mistake{{Prefix: "sk-ant-", Why: "that is an Anthropic key or token, not an API key for openai"}}
-	openai.LoginCheck = bearer("https://api.openai.com/v1/models", 401)
+	openai.LoginCheck = ng.BearerCheck("https://api.openai.com/v1/models", nil, 401)
 	xai := apiKey("xai", "XAI_API_KEY", xaiDirections, "xai-")
 	// xAI answers a key it does not know with 400, not 401.
-	xai.LoginCheck = bearer("https://api.x.ai/v1/models", 400, 401)
+	xai.LoginCheck = ng.BearerCheck("https://api.x.ai/v1/models", nil, 400, 401)
 	return []ng.Provider{anthropic, openai, xai}
-}
-
-// bearer lists models at url, which spends nothing, with the key as a bearer token.
-func bearer(url string, refused ...int) ng.LoginCheck {
-	return ng.LoginCheck{URL: url, Header: "Authorization", Scheme: "Bearer ", Refused: refused}
 }
 
 func apiKey(id, env, directions, prefix string) ng.Provider {

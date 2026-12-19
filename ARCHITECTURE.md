@@ -174,7 +174,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Show an agent's harness on the user's terminal | `docker.Terminal.Attach` | `internal/docker` |
 | Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
-| Prove a provider takes an agent's login, and pick which logins a start checks | `ng.LoginCheck`, `ng.CheckedLogins`, `ng.Agent.LoginProblem` | `internal/ng` |
+| Prove a provider takes an agent's login, and pick which logins a start checks | `ng.LoginCheck`, `ng.BearerCheck`, `ng.CheckedLogins`, `ng.Agent.LoginProblem` | `internal/ng` |
 | Plan an agent's stop or removal | `ng.PlanStop`, `ng.PlanRemove` | `internal/ng` |
 | Stop or remove an agent: lock, find, plan, confirm, apply | `ending`, `EndResult` | `internal/agent` |
 | Say a run needed an answer and had no one to ask | `ng.ErrNoOneToAsk` | `internal/ng` |
