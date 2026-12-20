@@ -517,6 +517,14 @@ func TestAgentLoginProblems(t *testing.T) {
 			}},
 		},
 		{
+			name: "a missing login the model needs is an error, even beside a good one", logins: []LoginFound{good, {Provider: "zeta"}}, needs: "zeta",
+			want: []Diagnostic{{
+				Severity: SeverityError, Reason: ReasonNotAuthenticated,
+				Summary: "Fake has no zeta login, which the agent's model needs", Detail: "the Keychain holds no Fake zeta login", Fix: "ng harness login fake zeta",
+			}},
+		},
+		{name: "a missing login the model does not need is no problem", logins: []LoginFound{good, {Provider: "zeta"}}, needs: "acme"},
+		{
 			name: "a malformed login beside a good one the model needs is a warning", logins: []LoginFound{good, bad}, needs: "acme",
 			want: []Diagnostic{{
 				Severity: SeverityWarning, Reason: ReasonNotAuthenticated,

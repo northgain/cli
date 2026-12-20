@@ -630,20 +630,31 @@ func (r removedAfterSnapshot) ImageExists(ctx context.Context, image ng.Image) (
 	return r.Docker.ImageExists(ctx, image) //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
 }
 
-func TestStart_AMalformedLoginTheModelNeedsRefusesBeforeAnythingIsMade(t *testing.T) {
-	w := newWorld()
-	w.keychain = agenttest.Keychain{"fake.acme": "tok-s3cret", "fake.zeta": "not-a-token"}
-	start := w.start()
-	start.Harnesses = []ng.Harness{twoProviders{}}
-	request := scratchRequest()
-	request.Model = "zeta/large"
-
-	result, err := start.Run(t.Context(), StartInput{Request: request})
-
-	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Reason != ng.ReasonNotAuthenticated || !result.Failed() {
-		t.Errorf("Run() = %+v, %v, want one NotAuthenticated error", result.Diagnostics, err)
+func TestStart_NoWellFormedLoginTheModelNeedsRefusesBeforeAnythingIsMade(t *testing.T) {
+	tests := []struct {
+		name     string
+		keychain agenttest.Keychain
+	}{
+		{name: "no login", keychain: agenttest.Keychain{"fake.acme": "tok-s3cret"}},
+		{name: "a malformed login", keychain: agenttest.Keychain{"fake.acme": "tok-s3cret", "fake.zeta": "not-a-token"}},
 	}
-	if len(w.docker.Calls) != 0 {
-		t.Errorf("calls = %q, want nothing made", w.docker.Calls)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld()
+			w.keychain = tt.keychain
+			start := w.start()
+			start.Harnesses = []ng.Harness{twoProviders{}}
+			request := scratchRequest()
+			request.Model = "zeta/large"
+
+			result, err := start.Run(t.Context(), StartInput{Request: request})
+
+			if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Reason != ng.ReasonNotAuthenticated || !result.Failed() {
+				t.Errorf("Run() = %+v, %v, want one NotAuthenticated error", result.Diagnostics, err)
+			}
+			if len(w.docker.Calls) != 0 {
+				t.Errorf("calls = %q, want nothing made", w.docker.Calls)
+			}
+		})
 	}
 }

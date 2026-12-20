@@ -468,7 +468,7 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 }
 
 // AgentLoginProblems says what an agent made now could not use of found's logins, when its model needs the login to provider needs, or any when needs is empty.
-// With no good login, or a malformed one the model needs, it is an error; any other malformed login is a warning.
+// With no good login, or none of the shape the model needs, it is an error; any other malformed login is a warning.
 func AgentLoginProblems(found HarnessFound, needs string) []Diagnostic {
 	if !LoggedIn(found) {
 		refused := notLoggedIn(found)
@@ -477,16 +477,24 @@ func AgentLoginProblems(found HarnessFound, needs string) []Diagnostic {
 	}
 	var problems []Diagnostic
 	for _, login := range found.Logins {
-		if login.Credential != CredentialMalformed {
-			continue
-		}
-		problem := malformedLogin(found, login)
-		if login.Provider == needs {
+		switch {
+		case login.Credential == CredentialMissing && login.Provider == needs:
+			problems = append(problems, Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonNotAuthenticated,
+				Summary:  found.Name + " has no " + needs + " login, which the agent's model needs",
+				Detail:   "the Keychain holds no " + found.Name + " " + needs + " login",
+				Fix:      providerLoginCommand(found.ID, needs, len(found.Logins)),
+			})
+		case login.Credential == CredentialMalformed && login.Provider == needs:
+			problem := malformedLogin(found, login)
 			problem.Severity, problem.Detail = SeverityError, problem.Detail+"; the agent's model needs it"
-		} else {
+			problems = append(problems, problem)
+		case login.Credential == CredentialMalformed:
+			problem := malformedLogin(found, login)
 			problem.Detail += "; the agent is made without it, and gets it only once removed and started again"
+			problems = append(problems, problem)
 		}
-		problems = append(problems, problem)
 	}
 	return problems
 }
