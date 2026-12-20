@@ -15,6 +15,7 @@ import (
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/config"
 	"github.com/northgain/cli/internal/docker"
+	"github.com/northgain/cli/internal/gh"
 	"github.com/northgain/cli/internal/git"
 	"github.com/northgain/cli/internal/harness/claudecode"
 	"github.com/northgain/cli/internal/harness/opencode"
@@ -23,7 +24,6 @@ import (
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/setup"
 	"github.com/northgain/cli/internal/tmux"
-	"github.com/northgain/cli/internal/tracker/github"
 )
 
 func main() {
@@ -49,7 +49,7 @@ func main() {
 		Kinds:   files,
 		Docker:  engine,
 		Tmux:    tmux.New(runner),
-		GitHub:  github.New(runner),
+		GitHub:  gh.New(runner),
 	}
 	// Settings ng cannot read stop only the commands that need them, which report the problem.
 	brainSettings, brainSettingsErr := files.Brain(ctx, home)

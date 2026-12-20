@@ -46,7 +46,7 @@ Every use case has this one shape.
 
 ```go
 type Start struct {
-    Tracker    Tracker
+    Trackers   Trackers
     Containers Containers
     Store      Store
 }
@@ -155,6 +155,11 @@ A new block that more than one caller will use is added to this table in the sam
 | Say where a repo's mirror stands, in ng's words, and plan a repo's add | `ng.RepoFound.State`, `ng.MirrorState.Words`, `ng.PlanRepoAdd` | `internal/ng` |
 | Say a directory holds something other than the clone or mirror wanted | `ng.NotACopy`, `ng.Copy` | `internal/ng` |
 | Clone a repo, or mirror it, and say where a clone or a mirror came from | `git.CLI`: `Clone`, `Mirror`, `Origin`, `MirrorOrigin` | `internal/git` |
+| Read the files a pathspec matches on a mirror's default branch | `git.CLI.ReadFiles`, `ng.RepoFile` | `internal/git` |
+| Pick the tracker files out of a repo's files, and read the ones on this Mac with their prefixes | `ng.TrackerFilesIn`, `config.Files`: `TrackerFiles`, `TrackerPrefix` | `internal/ng`, `internal/config` |
+| Find the tracker file that defines a prefix, or refuse a prefix two files define | `ng.FindTracker` | `internal/ng` |
+| Read a ticket, and check what a tracker's script says of it | `ng.ParseTicket`, `ng.ParseTicketReply` | `internal/ng` |
+| Run a tracker's script, handing it its settings file | `tracker.Scripts`: `Get`, `Start` | `internal/tracker` |
 | Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |
 | Find a harness's provider, or list them | `ng.FindProvider`, `ng.ProviderIDs` | `internal/ng` |
 | Check a pasted token's shape | `ng.Provider.Check` | `internal/ng` |
@@ -248,7 +253,8 @@ Decided 2026-12-15.
 - An interface is declared in the package that uses it, and lists only the methods that package calls.
 - An adapter never names the interface it satisfies.
 - An interface has at most about five methods.
-- Three interfaces are swap points with several users, so each is declared once, in `internal/ng`: `Harness`, `Tracker`, and the service interface.
+- Two interfaces are swap points with several users, so each is declared once, in `internal/ng`: `Harness` and the service interface.
+- A tracker is not a Go interface. It is a script on the Mac that ng runs, so no Go code names a tracker; `internal/tracker` runs the script.
 
 ```go
 // in the start use case's file
@@ -324,11 +330,12 @@ internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/agent/agenttest/    -  fakes for tests of the agent use cases and their commands
 internal/epic/               3  scheduling
 internal/brain/              3  sync.go
-internal/ng/                 1  Agent, Diagnostic, plans, Harness, Tracker
+internal/ng/                 1  Agent, Diagnostic, plans, Harness, tracker files and tickets
 internal/ng/ngtest/          -  fakes of the interfaces internal/ng declares
 internal/brainindex/         2  the brain's local full-text index
 internal/docker/             2
-internal/tracker/github/     2
+internal/tracker/            2  runs a tracker's script
+internal/gh/                 2  the gh program, which setup checks
 internal/harness/harnesstest/ -  what the tests of every harness share
 internal/harness/claudecode/ 2
 internal/harness/opencode/   2

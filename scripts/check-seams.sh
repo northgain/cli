@@ -34,9 +34,9 @@ if [ -n "$opencode" ]; then
 	failed=1
 fi
 
-tracker=$(sources | grep -v '^\./internal/tracker/github/' | xargs grep -HniE 'api\.github\.com|graphql|sub_?issues|projects?v2|blocked_?by|issue_dependencies|linkedbranches|/issues|"gh", *"(api|issue|project)"' || true)
+tracker=$(sources | xargs grep -HniE 'api\.github\.com|graphql|sub_?issues|projects?v2|blocked_?by|issue_dependencies|linkedbranches|/issues|"gh", *"(api|issue|project)"' || true)
 if [ -n "$tracker" ]; then
-	echo "Only internal/tracker/github may name GitHub's issue, project or dependency APIs:"
+	echo "No Go code names GitHub's issue, project or dependency APIs; a tracker's script does:"
 	echo "$tracker"
 	failed=1
 fi
