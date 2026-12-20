@@ -63,6 +63,7 @@ Every line is `v1` or `v2`.
   Decided 2026-12-19: an app maps each value it needs to its own variable, in a table per service: `[services.redis-8]` with `url = "REDIS_URL"` and `prefix = "CACHE_PREFIX"`. A value the app does not map is left out, and a name the service did not print is an error.
 - v1. `ng-proxy` on 127.0.0.1 with `http://<app>.<id>.ng.localhost:<port>`, two-port trust model, same URL works inside the container.
 - v1. Mirror clone with `--reference --dissociate`, idempotent boot script, `--continue` on restart, supervised dev server with backoff, seed once.
+  Decided 2026-12-19: ng mounts the repo's mirror into the agent read-only. Boot clones from it, then fetches the newest commits from the remote with the user's `gh` token, so a clone takes seconds and the agent cannot write to the mirror.
 - v1. Status from Claude Code hooks: working, blocked with the question, waiting, done. Atomic files in the container, reported to the hub.
 - v1. Agents get the repo's own `CLAUDE.md`, skills and agents from their checkout, plus the prompts, skills and rules from `~/.config/ng/` (see Configuration). ng hard-codes no prompt text.
 - v1. Worker opens a draft pull request with the title format, body template and labels from `~/.config/ng/pr/`, and links the issue with a closing keyword.
