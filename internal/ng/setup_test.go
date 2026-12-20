@@ -479,9 +479,6 @@ func TestJudgeLogin(t *testing.T) {
 func TestAgentLoginProblems(t *testing.T) {
 	good := LoginFound{Provider: "acme", Credential: CredentialStored}
 	bad := LoginFound{Provider: "zeta", Credential: CredentialMalformed, Problem: "too short"}
-	malformed := Diagnostic{
-		Reason: ReasonNotAuthenticated, Summary: "the stored Fake zeta login is malformed", Detail: "too short", Fix: "ng harness login fake",
-	}
 	tests := []struct {
 		name   string
 		logins []LoginFound
@@ -492,11 +489,25 @@ func TestAgentLoginProblems(t *testing.T) {
 			name: "no login is an error saying there is none", logins: []LoginFound{{Provider: "acme"}},
 			want: []Diagnostic{{
 				Severity: SeverityError, Reason: ReasonNotAuthenticated,
-				Summary: "Fake has no login, so an agent cannot use it", Detail: "the Keychain holds no Fake login", Fix: "ng harness login fake",
+				Summary: "Fake is not logged in", Detail: "the Keychain holds no Fake login", Fix: "ng harness login fake",
 			}},
 		},
-		{name: "a malformed login with no good one is an error naming it", logins: []LoginFound{{Provider: "acme"}, bad}, want: []Diagnostic{withSeverity(malformed, SeverityError)}},
-		{name: "a malformed login beside a good one is a warning", logins: []LoginFound{good, bad}, want: []Diagnostic{withSeverity(malformed, SeverityWarning)}},
+		{
+			name: "a malformed login with no good one is an error naming it and its login", logins: []LoginFound{{Provider: "acme"}, bad},
+			want: []Diagnostic{{
+				Severity: SeverityError, Reason: ReasonNotAuthenticated,
+				Summary: "the stored Fake zeta login is malformed", Detail: "too short", Fix: "ng harness login fake zeta",
+			}},
+		},
+		{
+			name: "a malformed login beside a good one is a warning that the agent is made without it", logins: []LoginFound{good, bad},
+			want: []Diagnostic{{
+				Severity: SeverityWarning, Reason: ReasonNotAuthenticated,
+				Summary: "the stored Fake zeta login is malformed",
+				Detail:  "too short; the agent is made without it, and gets it only once removed and started again",
+				Fix:     "ng harness login fake zeta",
+			}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -507,9 +518,4 @@ func TestAgentLoginProblems(t *testing.T) {
 			}
 		})
 	}
-}
-
-func withSeverity(d Diagnostic, severity Severity) Diagnostic {
-	d.Severity = severity
-	return d
 }

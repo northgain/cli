@@ -451,25 +451,19 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 		check.State = CheckOK
 		return check
 	}
-	diagnostic := Diagnostic{Severity: SeverityWarning, Reason: ReasonNotAuthenticated, Fix: LoginCommand(found.ID, "")}
-	unknown, malformed := Unchecked(found), firstLogin(found, CredentialMalformed)
-	switch {
-	case unknown != nil:
-		check.State = CheckBroken
-		diagnostic = Diagnostic{
+	if unknown := Unchecked(found); unknown != nil {
+		check.State, check.Diagnostic = CheckBroken, Diagnostic{
 			Severity: SeverityWarning,
 			Reason:   ReasonCheckFailed,
 			Summary:  "ng could not check the " + found.Name + " " + unknown.Provider + " login",
 			Detail:   unknown.Problem,
 		}
-	case malformed != nil:
-		check.State = CheckBroken
-		diagnostic = malformedLogin(found, *malformed, SeverityWarning)
-	default:
-		check.State = CheckMissing
-		diagnostic.Summary, diagnostic.Detail = found.Name+" is not logged in", "the Keychain holds no "+found.Name+" login"
+		return check
 	}
-	check.Diagnostic = diagnostic
+	check.State, check.Diagnostic = CheckMissing, notLoggedIn(found)
+	if firstLogin(found, CredentialMalformed) != nil {
+		check.State = CheckBroken
+	}
 	return check
 }
 
@@ -477,32 +471,41 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 // With no good login it is one error, as no agent can use the harness; beside a good one, each malformed login is a warning.
 func AgentLoginProblems(found HarnessFound) []Diagnostic {
 	if !LoggedIn(found) {
-		if malformed := firstLogin(found, CredentialMalformed); malformed != nil {
-			return []Diagnostic{malformedLogin(found, *malformed, SeverityError)}
-		}
-		return []Diagnostic{{
-			Severity: SeverityError,
-			Reason:   ReasonNotAuthenticated,
-			Summary:  found.Name + " has no login, so an agent cannot use it",
-			Detail:   "the Keychain holds no " + found.Name + " login",
-			Fix:      LoginCommand(found.ID, ""),
-		}}
+		refused := notLoggedIn(found)
+		refused.Severity = SeverityError
+		return []Diagnostic{refused}
 	}
 	var problems []Diagnostic
 	for _, login := range found.Logins {
 		if login.Credential == CredentialMalformed {
-			problems = append(problems, malformedLogin(found, login, SeverityWarning))
+			warning := malformedLogin(found, login)
+			warning.Detail += "; the agent is made without it, and gets it only once removed and started again"
+			problems = append(problems, warning)
 		}
 	}
 	return problems
 }
 
-func malformedLogin(found HarnessFound, login LoginFound, severity Severity) Diagnostic {
+// notLoggedIn warns that found holds no good login, naming a malformed one when there is one.
+func notLoggedIn(found HarnessFound) Diagnostic {
+	if malformed := firstLogin(found, CredentialMalformed); malformed != nil {
+		return malformedLogin(found, *malformed)
+	}
 	return Diagnostic{
-		Severity: severity,
+		Severity: SeverityWarning,
+		Reason:   ReasonNotAuthenticated,
+		Summary:  found.Name + " is not logged in",
+		Detail:   "the Keychain holds no " + found.Name + " login",
+		Fix:      LoginCommand(found.ID, ""),
+	}
+}
+
+func malformedLogin(found HarnessFound, login LoginFound) Diagnostic {
+	return Diagnostic{
+		Severity: SeverityWarning,
 		Reason:   ReasonNotAuthenticated,
 		Summary:  "the stored " + found.Name + " " + login.Provider + " login is malformed",
 		Detail:   login.Problem,
-		Fix:      LoginCommand(found.ID, ""),
+		Fix:      providerLoginCommand(found.ID, login.Provider, len(found.Logins)),
 	}
 }

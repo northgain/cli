@@ -33,6 +33,14 @@ func LoginCommand(harness, provider string) string {
 	return "ng harness login " + harness + " " + provider
 }
 
+// providerLoginCommand is the command that logs in to provider on a harness of that many providers, naming the provider only when there is a choice.
+func providerLoginCommand(harness, provider string, providers int) string {
+	if providers > 1 {
+		return LoginCommand(harness, provider)
+	}
+	return LoginCommand(harness, "")
+}
+
 // CheckFailed warns that the login to provider on harness could not be checked, and why.
 func CheckFailed(harness Harness, provider Provider, why string) Diagnostic {
 	return Diagnostic{
@@ -73,10 +81,7 @@ func CheckedLogins(harness Harness, model string) (providers []Provider, named b
 // A missing login is a problem only when the agent's model needs it.
 // The container keeps the logins it was made with, so a fixed login reaches the agent only once it is removed and started again.
 func (a Agent) LoginProblem(harness Harness, provider Provider, reply LoginReply, named bool) *Diagnostic {
-	login := LoginCommand(harness.ID(), "")
-	if len(harness.Providers()) > 1 {
-		login = LoginCommand(harness.ID(), provider.ID)
-	}
+	login := providerLoginCommand(harness.ID(), provider.ID, len(harness.Providers()))
 	again := a.Named() + " keeps the logins it was made with: after logging in, remove it with " + a.RemoveCommand() + " and start it again"
 	switch {
 	case reply.Missing && named:
