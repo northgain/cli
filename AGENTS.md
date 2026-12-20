@@ -27,6 +27,8 @@ Never say the work is code complete, ready, or done before step 4.
 
 1. Tests, `gofmt`, `go vet` and the linter pass locally.
 2. All `review-*` agents run and are fixed.
+   `review-staff` then runs again on the fixed code, until it approves the change as it stands.
+   Where a finding seems wrong, talk it through with the agent and give it the reasons; a decision it accepts stands, one it does not is fixed.
 3. Run `/code-review medium`.
    Fix what it finds.
 4. Tell Nick the work is ready for QA, and give the QA steps: the exact commands to run, in order, and what he should see after each.
@@ -44,6 +46,7 @@ Never say the work is code complete, ready, or done before step 4.
 ## Pushing
 
 - Never push code to GitHub, and never open a pull request, until Nick has run QA and said he approves.
+- Never open a pull request until `review-staff` has approved the code it holds.
 - Committing locally is fine.
 - An approval covers the change he tested. Anything changed after it needs QA and approval again.
 - A change that touches only documents is pushed after each change, with no QA.
