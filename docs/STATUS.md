@@ -62,7 +62,7 @@ Updated 2026-12-20. #116 passed QA. Next is #111.
    Decided 2026-12-20 (on #101): a login's state is in the setup menu's words everywhere, and `ng harness ls --json` and `ng harness add --json` use them (`requirements.md`).
    #116 `ng repo add` is pull request #119, QA passed 2026-12-20. Merge it if it is still open.
    Decided 2026-12-20 (on #116): a repo is named by its host and path, and `config.toml` lists each as a `[[repos]]` table holding `url`.
-   It also makes `git fetch` prune, for the brain too, and `ng setup` reports a missing mirror without making it.
+   It also makes `git fetch` prune, for the brain too, and `ng setup` makes a missing mirror. Follow-ups #120 and #121 came from its staff review.
    Next: #111 trackers are files, then #112 to #115.
    History of #73, grilled 2026-12-17: `ng start worker <name>` starts a named agent in the sandbox. Slices #74 to #84 (#84 is `v2`), ordered on the board.
    #75 agent names, labels and the start plan is pull request #88, QA passed 2026-12-17. Merge it if it is still open.
