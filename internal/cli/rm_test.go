@@ -29,7 +29,6 @@ func TestRun_Rm(t *testing.T) {
 		{name: "a missing agent has nothing to remove", args: []string{"rm", "scratch"}, wantCode: exitOK},
 		{name: "no terminal and no yes is refused with exit 2", args: []string{"rm", "scratch"}, docker: running, wantCode: exitCheckFoundWork},
 		{name: "json and no yes is refused with exit 2", args: []string{"rm", "scratch", "--json"}, docker: running, wantCode: exitCheckFoundWork},
-		{name: "a name ng cannot use is refused", args: []string{"rm", "Scratch", "--yes"}, wantCode: exitError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

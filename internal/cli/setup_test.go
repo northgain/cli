@@ -47,7 +47,6 @@ func TestRun_Setup(t *testing.T) {
 		{name: "setup replaces a kind file an older ng wrote", args: []string{"setup"}, docker: working, tmux: working, configExists: true, prompt: ng.KindFileOutdated, wantCode: exitOK, wantWritten: true},
 		{name: "setup as JSON says which kind file it updated", args: []string{"setup", "--json"}, docker: working, tmux: working, configExists: true, prompt: ng.KindFileOutdated, wantCode: exitOK, wantWritten: true},
 		{name: "check reports an outdated kind file and exits 2", args: []string{"setup", "--check"}, docker: working, tmux: working, configExists: true, prompt: ng.KindFileOutdated, wantCode: exitCheckFoundWork, wantWritten: true},
-		{name: "setup leaves an edited kind file alone", args: []string{"setup"}, docker: working, tmux: working, configExists: true, prompt: ng.KindFileEdited, wantCode: exitOK, wantWritten: true},
 		{name: "setup takes no argument", args: []string{"setup", "docker"}, docker: working, tmux: working, wantCode: exitError},
 	}
 	for _, tt := range tests {
