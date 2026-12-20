@@ -9,7 +9,8 @@ Every line is `v1` or `v2`.
 
 - v1. Decided 2026-12-15: Go, the same language as the API. ng is process glue with no hot path, about 6k lines lift from pf, one toolchain and one house style for the monorepo and the CLI, and a static Linux hub binary is one `GOOS=linux`. Rust was considered and offers nothing here that outweighs those.
 - v1. One binary, `ng`, macOS on Apple silicon, installed from a GitHub release with a checksum. Linux later only if a second machine needs it.
-- v1. One repo: `northgain/monorepo`. Apps are directories in it, not repos. An agent's checkout holds the whole stack.
+- ~~v1. One repo: `northgain/monorepo`. Apps are directories in it, not repos. An agent's checkout holds the whole stack.~~
+  Superseded 2026-12-19 on Nick's call: ng works on any number of repos, and nothing in it is built for one monorepo. A monorepo is one repo among them, its apps directories in it.
 - ~~v1. App definitions live in the repo under `.ng/apps/<name>/` (`app.toml`, optional `Dockerfile`, `setup.sh`), read from the branch the agent runs. Nothing is copied into `~/.config`.~~
   Superseded 2026-12-19: each app's own folder has a `.ng/` holding `app.toml`, its optional `Dockerfile` and `setup.sh`, and `services/<name>/` for each shared service it defines, read from the branch the agent runs. In a monorepo that is `apps/api/.ng/`; a repo of one app has it at its root. Nothing is copied into `~/.config`.
   Decided 2026-12-19: an app's `Dockerfile` starts `ARG BASE` then `FROM ${BASE}`, as pf's did, and never names ng. ng passes the agent's image as `BASE`, so the agent holds the code and every app's tools, and the same file builds the app for production with another `BASE`. Each app's `Dockerfile` builds on the one before, so one worker runs the whole stack. `FROM ng-base`, which a kind's `Dockerfile` uses, was too tight a coupling for apps.
