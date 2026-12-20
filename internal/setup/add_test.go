@@ -26,20 +26,10 @@ func (f *fakeAddAsker) OfferLogin(_ context.Context, harness string, providers [
 	return f.pick, !f.skip, f.offerErr
 }
 
-// addMac adds the harness "one", which is the default. ng also has "many", with acme and zeta, and "two". The Keychain is empty.
+// addMac adds the harness "one", which is the default. The Keychain is empty.
 func addMac() (Add, *setuptest.Keychain, *setuptest.Config, map[string]*setuptest.Harness) {
-	harnesses := map[string]*setuptest.Harness{
-		"one":  {HarnessID: "one"},
-		"many": {HarnessID: "many", ProviderIDs: []string{"acme", "zeta"}},
-		"two":  {HarnessID: "two"},
-	}
-	keychain := &setuptest.Keychain{Stored: map[string]string{}}
-	config := &setuptest.Config{Exists: true, Harnesses: []string{"one"}, DefaultHarness: "one"}
-	return Add{
-		Config:    config,
-		Keychain:  keychain,
-		Harnesses: []ng.Harness{harnesses["one"], harnesses["many"], harnesses["two"]},
-	}, keychain, config, harnesses
+	machine, keychain, config, harnesses := newMac(setuptest.Config{Exists: true, Harnesses: []string{"one"}, DefaultHarness: "one"})
+	return Add{machine}, keychain, config, harnesses
 }
 
 func TestAdd_AddsTheHarnessThenLogsInToTheProviderPicked(t *testing.T) {

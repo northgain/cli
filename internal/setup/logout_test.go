@@ -11,39 +11,16 @@ import (
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
-type fakeLogoutAsker struct {
-	provider   int
-	yes        bool
-	confirmErr error
-	picked     *ProviderQuestion
-	confirmed  string
-}
-
-func (f *fakeLogoutAsker) PickProvider(_ context.Context, q ProviderQuestion) (int, error) {
-	f.picked = &q
-	return f.provider, nil
-}
-
-func (f *fakeLogoutAsker) ConfirmLogout(_ context.Context, _ string, provider string) (bool, error) {
-	f.confirmed = provider
-	return f.yes, f.confirmErr
-}
-
 // logoutMac adds the harness "one", with one provider, and "many", with acme and zeta.
 // The Keychain holds a login for one.acme, many.acme and many.zeta.
 func logoutMac() (Logout, *setuptest.Keychain, *setuptest.Config) {
-	keychain := &setuptest.Keychain{Stored: map[string]string{"one.acme": "tok", "many.acme": "tok", "many.zeta": "tok"}}
-	config := &setuptest.Config{Exists: true, Harnesses: []string{"one", "many"}}
-	return Logout{
-		Config:    config,
-		Keychain:  keychain,
-		Harnesses: []ng.Harness{&setuptest.Harness{HarnessID: "one"}, &setuptest.Harness{HarnessID: "many", ProviderIDs: []string{"acme", "zeta"}}},
-	}, keychain, config
+	machine, keychain, config, _ := newMac(setuptest.Config{Exists: true, Harnesses: []string{"one", "many"}}, "one.acme", "many.acme", "many.zeta")
+	return Logout{machine}, keychain, config
 }
 
 func TestLogout_RemovesTheConfirmedLoginAndKeepsTheHarnessAdded(t *testing.T) {
 	logout, keychain, config := logoutMac()
-	ask := &fakeLogoutAsker{yes: true}
+	ask := &fakeAsker{yes: true}
 
 	result, err := logout.Run(t.Context(), LogoutInput{Harness: "many", Provider: "zeta", Ask: ask})
 
@@ -57,7 +34,7 @@ func TestLogout_RemovesTheConfirmedLoginAndKeepsTheHarnessAdded(t *testing.T) {
 	if ask.confirmed != "zeta" {
 		t.Errorf("confirmed %v, want zeta", ask.confirmed)
 	}
-	if want := map[string]string{"one.acme": "tok", "many.acme": "tok"}; !maps.Equal(keychain.Stored, want) {
+	if want := map[string]string{"one.acme": "tok-old", "many.acme": "tok-old"}; !maps.Equal(keychain.Stored, want) {
 		t.Errorf("the Keychain holds %v, want %v", keychain.Stored, want)
 	}
 	if !slices.Equal(config.Harnesses, []string{"one", "many"}) {
@@ -82,7 +59,7 @@ func TestLogout_WhichLoginsItRemovesAndWhatItAsks(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			logout, _, _ := logoutMac()
-			ask := &fakeLogoutAsker{provider: 1, yes: true}
+			ask := &fakeAsker{provider: 1, yes: true}
 			tt.in.Ask = ask
 
 			result, err := logout.Run(t.Context(), tt.in)
@@ -108,7 +85,7 @@ func TestLogout_SayingNoRemovesNothing(t *testing.T) {
 	logout, keychain, _ := logoutMac()
 	before := maps.Clone(keychain.Stored)
 
-	result, err := logout.Run(t.Context(), LogoutInput{Harness: "one", Ask: &fakeLogoutAsker{}})
+	result, err := logout.Run(t.Context(), LogoutInput{Harness: "one", Ask: &fakeAsker{}})
 
 	if err != nil {
 		t.Fatal(err)
@@ -123,10 +100,10 @@ func TestLogout_SayingNoRemovesNothing(t *testing.T) {
 
 func TestLogout_SecondRunAsksNothingAndSaysTheLoginIsGone(t *testing.T) {
 	logout, _, _ := logoutMac()
-	if _, err := logout.Run(t.Context(), LogoutInput{Harness: "one", Ask: &fakeLogoutAsker{yes: true}}); err != nil {
+	if _, err := logout.Run(t.Context(), LogoutInput{Harness: "one", Ask: &fakeAsker{yes: true}}); err != nil {
 		t.Fatal(err)
 	}
-	ask := &fakeLogoutAsker{yes: true}
+	ask := &fakeAsker{yes: true}
 
 	result, err := logout.Run(t.Context(), LogoutInput{Harness: "one", Ask: ask})
 
@@ -191,7 +168,7 @@ func TestLogout_YesWithNoOneToAskRemovesEveryProvider(t *testing.T) {
 	if !slices.Equal(result.Removed, []string{"acme", "zeta"}) {
 		t.Errorf("removed %v, want acme and zeta", result.Removed)
 	}
-	if want := map[string]string{"one.acme": "tok"}; !maps.Equal(keychain.Stored, want) {
+	if want := map[string]string{"one.acme": "tok-old"}; !maps.Equal(keychain.Stored, want) {
 		t.Errorf("the Keychain holds %v, want %v", keychain.Stored, want)
 	}
 }
@@ -235,7 +212,7 @@ func TestLogout_FailureIsAnErrorAndClaimsNothing(t *testing.T) {
 			tt.keychain.Stored = map[string]string{"one.acme": "tok"}
 			logout.Keychain = &tt.keychain
 
-			result, err := logout.Run(t.Context(), LogoutInput{Harness: "one", Ask: &fakeLogoutAsker{yes: true, confirmErr: tt.confirmErr}})
+			result, err := logout.Run(t.Context(), LogoutInput{Harness: "one", Ask: &fakeAsker{yes: true, confirmErr: tt.confirmErr}})
 
 			if err == nil || errors.Is(err, context.Canceled) != tt.wantCanceled {
 				t.Errorf("err = %v, want an error that is context.Canceled only when the person gave up", err)

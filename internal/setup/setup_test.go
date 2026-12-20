@@ -11,20 +11,37 @@ import (
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
-// fakeAsker picks the provider at provider, returns each error in rejected, gives each token in refused and then token, and records what it was told.
+// fakeAsker answers every question setup asks. It picks the provider at provider, returns each error in rejected,
+// gives each token in refused and then token, answers yes to a confirmation when yes is set, and records what it was asked.
 type fakeAsker struct {
-	provider  int
-	token     string
-	refused   []string
-	rejected  []error
-	tokenErr  error
-	providers []string
-	asked     []TokenRequest
+	provider   int
+	token      string
+	refused    []string
+	rejected   []error
+	tokenErr   error
+	yes        bool
+	confirmErr error
+	picked     *ProviderQuestion
+	asked      []TokenRequest
+	// confirmed is the provider whose logout was confirmed.
+	confirmed   string
+	removeAsked bool
+	removal     RemoveQuestion
 }
 
 func (f *fakeAsker) PickProvider(_ context.Context, q ProviderQuestion) (int, error) {
-	f.providers = q.Providers
+	f.picked = &q
 	return f.provider, nil
+}
+
+func (f *fakeAsker) ConfirmLogout(_ context.Context, _ string, provider string) (bool, error) {
+	f.confirmed = provider
+	return f.yes, f.confirmErr
+}
+
+func (f *fakeAsker) ConfirmRemove(_ context.Context, question RemoveQuestion) (bool, error) {
+	f.removeAsked, f.removal = true, question
+	return f.yes, f.confirmErr
 }
 
 func (f *fakeAsker) AskToken(_ context.Context, req TokenRequest) (ng.Secret, error) {
@@ -58,6 +75,25 @@ func (f *fakeAsker) started(harness string) []string {
 
 func working() setuptest.Prober {
 	return setuptest.Prober{Found: ng.Probe{State: ng.ProbeWorking, Saw: "1.2.3"}}
+}
+
+// newMac is a Mac where ng has the harness "one", "many", with acme and zeta, and "two".
+// config is its config.toml, and the Keychain holds a login for each account in stored, as "harness.provider".
+func newMac(config setuptest.Config, stored ...string) (Machine, *setuptest.Keychain, *setuptest.Config, map[string]*setuptest.Harness) {
+	harnesses := map[string]*setuptest.Harness{
+		"one":  {HarnessID: "one"},
+		"many": {HarnessID: "many", ProviderIDs: []string{"acme", "zeta"}},
+		"two":  {HarnessID: "two"},
+	}
+	keychain := &setuptest.Keychain{Stored: map[string]string{}}
+	for _, account := range stored {
+		keychain.Stored[account] = "tok-old"
+	}
+	return Machine{
+		Config:    &config,
+		Keychain:  keychain,
+		Harnesses: []ng.Harness{harnesses["one"], harnesses["many"], harnesses["two"]},
+	}, keychain, &config, harnesses
 }
 
 // readyMac is a Mac whose programs work and whose Keychain holds a good login for the harness "one".

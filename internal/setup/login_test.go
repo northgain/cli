@@ -12,19 +12,9 @@ import (
 )
 
 // loginMac adds the harness "one", with one provider, and "many", with two. "two" is offered and not added.
-// The Keychain holds an old login for one.acme.
 func loginMac() (Login, *setuptest.Keychain, map[string]*setuptest.Harness) {
-	harnesses := map[string]*setuptest.Harness{
-		"one":  {HarnessID: "one"},
-		"many": {HarnessID: "many", ProviderIDs: []string{"acme", "zeta"}},
-		"two":  {HarnessID: "two"},
-	}
-	keychain := &setuptest.Keychain{Stored: map[string]string{"one.acme": "tok-old"}}
-	return Login{
-		Config:    &setuptest.Config{Exists: true, Harnesses: []string{"one", "many"}},
-		Keychain:  keychain,
-		Harnesses: []ng.Harness{harnesses["one"], harnesses["many"], harnesses["two"]},
-	}, keychain, harnesses
+	machine, keychain, _, harnesses := newMac(setuptest.Config{Exists: true, Harnesses: []string{"one", "many"}}, "one.acme")
+	return Login{machine}, keychain, harnesses
 }
 
 func TestLogin_ReplacesTheStoredLoginWithTheNewOne(t *testing.T) {
@@ -70,7 +60,7 @@ func TestLogin_AsksForTheProviderOnlyWhenTheHarnessHasSeveralAndNoneWasGiven(t *
 			if err != nil {
 				t.Fatal(err)
 			}
-			if asked := ask.providers != nil; asked != tt.wantAsked {
+			if asked := ask.picked != nil; asked != tt.wantAsked {
 				t.Errorf("asked for a provider = %t, want %t", asked, tt.wantAsked)
 			}
 			if keychain.Stored[tt.wantAccount] != "tok-new" || result.Provider != tt.wantProvider {

@@ -11,12 +11,8 @@ import (
 
 // defaultMac adds "one", the default, "two", and "gone", which ng does not support. ng also has "three".
 func defaultMac() (MakeDefault, *setuptest.Config) {
-	config := &setuptest.Config{Exists: true, Harnesses: []string{"one", "two", "gone"}, DefaultHarness: "one"}
-	return MakeDefault{Machine{
-		Config:    config,
-		Keychain:  &setuptest.Keychain{},
-		Harnesses: []ng.Harness{&setuptest.Harness{HarnessID: "one"}, &setuptest.Harness{HarnessID: "two"}, &setuptest.Harness{HarnessID: "three"}},
-	}}, config
+	machine, _, config, _ := newMac(setuptest.Config{Exists: true, Harnesses: []string{"one", "two", "gone"}, DefaultHarness: "one"})
+	return MakeDefault{machine}, config
 }
 
 func TestMakeDefault_NamesTheHarnessAsTheDefault(t *testing.T) {
@@ -56,7 +52,7 @@ func TestMakeDefault_RefusesAHarnessThatIsNotAddedAndSupported(t *testing.T) {
 		harness string
 	}{
 		{name: "no harness named", harness: ""},
-		{name: "a harness ng has that is not added", harness: "three"},
+		{name: "a harness ng has that is not added", harness: "many"},
 		{name: "an added name ng does not support", harness: "gone"},
 	}
 	for _, tt := range tests {
