@@ -173,6 +173,9 @@ A new block that more than one caller will use is added to this table in the sam
 | Say the command that logs in to a harness | `ng.LoginCommand` | `internal/ng` |
 | Say to run ng setup when the settings file is missing | `ng.ConfigFile.Require` | `internal/ng` |
 | Treat a docker command that failed because another ng got there first as done | `settled` | `internal/docker` |
+| Run a command in an agent's container as the agent | `asAgent` | `internal/docker` |
+| Put ng's labels on what Docker makes, or match only what carries them | `labelArgs`, `labelFilters` | `internal/docker` |
+| Hand Docker files as an archive on standard input | `tarOf` | `internal/docker` |
 | Read what every agent's start needs from the settings file, or the kinds on this Mac | `config.Files.Agents`, `KindNames`, `KindPrompt`, `KindDockerfile` | `internal/config` |
 | Take one agent's lock | `lock.Dir.Take` | `internal/lock` |
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |

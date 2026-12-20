@@ -21,8 +21,8 @@ func TestAttach_HandsTheTerminalToTmuxInTheAgentsSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"docker", "container", "exec", "--interactive", "--tty", "--detach-keys", "ctrl-^,ctrl-^",
-		"--user", "agent", "--env", "TERM=xterm-256color", "ng-scratch", "/usr/bin/tmux", "attach-session", "-t", "=agent",
+		"docker", "container", "exec", "--user", "agent", "--interactive", "--tty", "--detach-keys", "ctrl-^,ctrl-^",
+		"--env", "TERM=xterm-256color", "ng-scratch", "/usr/bin/tmux", "attach-session", "-t", "=agent",
 	}
 	if !slices.Equal(runner.Calls[0].Command(), want) {
 		t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
