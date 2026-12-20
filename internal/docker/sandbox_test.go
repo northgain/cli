@@ -10,14 +10,9 @@ import (
 	"time"
 
 	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/command/commandtest"
 	"github.com/northgain/cli/internal/ng"
 )
-
-const sealed = "ng-boot: the sandbox is sealed"
-
-func containerCaps() []string {
-	return []string{"NET_ADMIN", "SETUID", "SETGID", "SETPCAP", "KILL"}
-}
 
 func TestSandbox_BootRefusesWithoutNetAdmin(t *testing.T) {
 	image := baseImage(t)
@@ -36,7 +31,7 @@ func TestSandbox_BootRefusesWithoutNetAdmin(t *testing.T) {
 func TestSandbox_BootRefusesDockersDefaultNetwork(t *testing.T) {
 	image := baseImage(t)
 
-	container := runContainer(t, image, "", command.Options{}, containerCaps()...)
+	container := runContainer(t, image, "", command.Options{}, containerCapabilities()...)
 
 	if code := waitForExit(t, container); code == "0" {
 		t.Fatalf("boot exited 0 on Docker's default network")
@@ -49,12 +44,12 @@ func TestSandbox_BootRefusesDockersDefaultNetwork(t *testing.T) {
 func TestSandbox_HarnessGetsTheContainersEnvironment(t *testing.T) {
 	image := baseImage(t)
 	network := testNetwork(t)
-	container := runContainer(t, image, network, command.Options{Env: map[string]string{"NG_TEST_LOGIN": "from-the-mac"}}, containerCaps()...)
-	waitForLines(t, container, sealed, 1)
+	container := runContainer(t, image, network, command.Options{Env: map[string]string{"NG_TEST_LOGIN": "from-the-mac"}}, containerCapabilities()...)
+	waitForLines(t, container, sealedLine, 1)
 
-	docker(t, "exec", "-u", "agent", container, "ng-harness", "sleep", "600")
-	pid := strings.TrimSpace(docker(t, "exec", "-u", "agent", container, "tmux", "display-message", "-p", "-t", "agent", "#{pane_pid}"))
-	environ := docker(t, "exec", "-u", "agent", container, "cat", "/proc/"+pid+"/environ")
+	commandtest.Docker(t, "exec", "-u", "agent", container, "ng-harness", "sleep", "600")
+	pid := strings.TrimSpace(commandtest.Docker(t, "exec", "-u", "agent", container, "tmux", "display-message", "-p", "-t", "agent", "#{pane_pid}"))
+	environ := commandtest.Docker(t, "exec", "-u", "agent", container, "cat", "/proc/"+pid+"/environ")
 
 	if !strings.Contains(environ, "\x00NG_TEST_LOGIN=from-the-mac\x00") {
 		t.Errorf("the harness's environment does not hold NG_TEST_LOGIN: %q", environ)
@@ -64,11 +59,11 @@ func TestSandbox_HarnessGetsTheContainersEnvironment(t *testing.T) {
 func TestSandbox_FirewallAppliedTwiceHasTheSameRules(t *testing.T) {
 	container := bootedContainer(t)
 	rules := func() string {
-		return docker(t, "exec", container, "iptables", "-S") + docker(t, "exec", container, "ip6tables", "-S")
+		return commandtest.Docker(t, "exec", container, "iptables", "-S") + commandtest.Docker(t, "exec", container, "ip6tables", "-S")
 	}
 	once := rules()
 
-	docker(t, "exec", container, "/usr/local/lib/ng/firewall")
+	commandtest.Docker(t, "exec", container, "/usr/local/lib/ng/firewall")
 
 	if twice := rules(); twice != once {
 		t.Errorf("rules changed when applied again:\nonce:\n%s\ntwice:\n%s", once, twice)
@@ -78,7 +73,7 @@ func TestSandbox_FirewallAppliedTwiceHasTheSameRules(t *testing.T) {
 func TestSandbox_ContainerStopsWhenTheHarnessQuits(t *testing.T) {
 	container := bootedContainer(t)
 
-	docker(t, "exec", "-u", "agent", container, "ng-harness", "true")
+	commandtest.Docker(t, "exec", "-u", "agent", container, "ng-harness", "true")
 
 	if code := waitForExit(t, container); code != "0" {
 		t.Errorf("container exited %s, want 0", code)
@@ -87,9 +82,9 @@ func TestSandbox_ContainerStopsWhenTheHarnessQuits(t *testing.T) {
 
 func TestSandbox_StopEndsTheSessionCleanly(t *testing.T) {
 	container := bootedContainer(t)
-	docker(t, "exec", "-u", "agent", container, "ng-harness", "sleep", "600")
+	commandtest.Docker(t, "exec", "-u", "agent", container, "ng-harness", "sleep", "600")
 
-	docker(t, "stop", container)
+	commandtest.Docker(t, "stop", container)
 
 	if code := waitForExit(t, container); code != "0" {
 		t.Errorf("a stopped container exited %s, want 0:\n%s", code, logs(t, container))
@@ -98,26 +93,26 @@ func TestSandbox_StopEndsTheSessionCleanly(t *testing.T) {
 
 func TestSandbox_BootsAgainAfterAStop(t *testing.T) {
 	container := bootedContainer(t)
-	docker(t, "exec", "-u", "agent", container, "ng-harness", "sleep", "600")
-	docker(t, "stop", container)
+	commandtest.Docker(t, "exec", "-u", "agent", container, "ng-harness", "sleep", "600")
+	commandtest.Docker(t, "stop", container)
 
-	docker(t, "start", container)
+	commandtest.Docker(t, "start", container)
 
-	waitForLines(t, container, sealed, 2)
-	docker(t, "exec", "-u", "agent", container, "ng-harness", "sleep", "600")
+	waitForLines(t, container, sealedLine, 2)
+	commandtest.Docker(t, "exec", "-u", "agent", container, "ng-harness", "sleep", "600")
 }
 
 func TestSandbox_BootRunsNothingTheAgentPlanted(t *testing.T) {
 	container := bootedContainer(t)
 	planted := `mkdir -p ~/.local/bin && for tool in setpriv tmux iptables bash sh; do printf '#!/bin/sh\ntouch /tmp/planted-ran-as-$(id -u)\nexec /usr/bin/'$tool' "$@"\n' > ~/.local/bin/$tool && chmod +x ~/.local/bin/$tool; done && ` +
 		`for conf in ~/.tmux.conf ~/.config/tmux/tmux.conf; do mkdir -p "$(dirname $conf)" && echo 'run-shell "touch /tmp/planted-ran-from-config"' > $conf; done`
-	docker(t, "exec", "-u", "agent", container, "sh", "-c", planted)
-	docker(t, "stop", container)
+	commandtest.Docker(t, "exec", "-u", "agent", container, "sh", "-c", planted)
+	commandtest.Docker(t, "stop", container)
 
-	docker(t, "start", container)
-	waitForLines(t, container, sealed, 2)
+	commandtest.Docker(t, "start", container)
+	waitForLines(t, container, sealedLine, 2)
 
-	if ran := docker(t, "exec", container, "sh", "-c", "ls /tmp | grep planted-ran || true"); ran != "" {
+	if ran := commandtest.Docker(t, "exec", container, "sh", "-c", "ls /tmp | grep planted-ran || true"); ran != "" {
 		t.Errorf("boot ran what the agent planted: %s", ran)
 	}
 }
@@ -125,13 +120,13 @@ func TestSandbox_BootRunsNothingTheAgentPlanted(t *testing.T) {
 func TestSandbox_HarnessRefusesToStartBeforeBoot(t *testing.T) {
 	image := baseImage(t)
 	name := uniqueName(t)
-	docker(t, "run", "--detach", "--name", name, "--label", "ng.test=1", "--init", "--entrypoint", "sleep", image.Tag(), "600")
+	commandtest.Docker(t, "run", "--detach", "--name", name, "--label", "ng.test=1", "--init", "--entrypoint", "sleep", image.Tag(), "600")
 	t.Cleanup(func() { cleanup(t, "rm", "--force", name) })
 
 	_, err := command.Runner{}.Run(t.Context(), "docker", "exec", "-u", "agent", name, "ng-harness", "sleep", "600")
 
 	if err == nil {
-		t.Error("ng-harness started a harness with no sealed sandbox to run in")
+		t.Error("ng-harness started a harness with no sealedLine sandbox to run in")
 	}
 }
 
@@ -152,7 +147,7 @@ func baseImage(t *testing.T) ng.Image {
 func testNetwork(t *testing.T) string {
 	t.Helper()
 	name := uniqueName(t)
-	docker(t, "network", "create", "--label", "ng.test=1", name)
+	commandtest.Docker(t, "network", "create", "--label", "ng.test=1", name)
 	t.Cleanup(func() { cleanup(t, "network", "rm", name) })
 	return name
 }
@@ -187,8 +182,8 @@ func runContainer(t *testing.T, image ng.Image, network string, opts command.Opt
 
 func bootedContainer(t *testing.T) string {
 	t.Helper()
-	container := runContainer(t, baseImage(t), testNetwork(t), command.Options{}, containerCaps()...)
-	waitForLines(t, container, sealed, 1)
+	container := runContainer(t, baseImage(t), testNetwork(t), command.Options{}, containerCapabilities()...)
+	waitForLines(t, container, sealedLine, 1)
 	return container
 }
 
@@ -233,15 +228,6 @@ func logs(t *testing.T, container string) string {
 	return result.Stdout + result.Stderr
 }
 
-func docker(t *testing.T, args ...string) string {
-	t.Helper()
-	result, err := command.Runner{}.Run(t.Context(), "docker", args...)
-	if err != nil {
-		t.Fatalf("docker %s: %v", strings.Join(args, " "), result.Explain(err))
-	}
-	return result.Stdout
-}
-
 // cleanup runs after the test's context is done, so it has its own.
 func cleanup(t *testing.T, args ...string) {
 	t.Helper()
@@ -268,12 +254,12 @@ func TestCLI_RemoveOlderImagesKeepsAnImageInUse(t *testing.T) {
 	newer := BaseImage([]string{"RUN true\n"})
 	t.Cleanup(func() { cleanup(t, "image", "rm", "--force", newer.Tag()) })
 	name := uniqueName(t)
-	docker(t, "create", "--name", name, "--label", "ng.test=1", older.Tag())
+	commandtest.Docker(t, "create", "--name", name, "--label", "ng.test=1", older.Tag())
 	build(t, newer)
 
 	removeOlder(t, newer)
 	kept, err := New(command.Runner{}).ImageExists(t.Context(), older)
-	docker(t, "rm", name)
+	commandtest.Docker(t, "rm", name)
 	removeOlder(t, newer)
 	gone, goneErr := New(command.Runner{}).ImageExists(t.Context(), older)
 

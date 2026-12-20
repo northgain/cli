@@ -1,8 +1,10 @@
-// Package commandtest holds a fake command.Runner for the tests of every adapter.
+// Package commandtest holds a fake command.Runner for the tests of every adapter, and runs Docker for the tests that need the real one.
 package commandtest
 
 import (
 	"context"
+	"strings"
+	"testing"
 
 	"github.com/northgain/cli/internal/command"
 )
@@ -76,4 +78,14 @@ func (r *Runner) Last() Call {
 		return Call{}
 	}
 	return r.Calls[len(r.Calls)-1]
+}
+
+// Docker runs the real docker with args, fails the test when it fails, and returns what it printed.
+func Docker(t *testing.T, args ...string) string {
+	t.Helper()
+	result, err := command.Runner{}.Run(t.Context(), "docker", args...)
+	if err != nil {
+		t.Fatalf("docker %s: %v", strings.Join(args, " "), result.Explain(err))
+	}
+	return result.Stdout
 }

@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/command/commandtest"
 	"github.com/northgain/cli/internal/ng"
 )
 
@@ -27,14 +28,14 @@ func TestIsolation_AnAgentCannotCross(t *testing.T) {
 	_, _, nameA, _ := startedWorker(t, loginA)
 	_, _, nameB, _ := startedWorker(t, loginB)
 	a, b := ng.Agent{Target: nameA}.Container(), ng.Agent{Target: nameB}.Container()
-	image := strings.TrimSpace(fromMac(t, "inspect", "--format", "{{.Config.Image}}", a))
-	macAddress := field(t, fromMac(t, "exec", a, "getent", "ahostsv4", "host.docker.internal"), 0)
+	image := strings.TrimSpace(commandtest.Docker(t, "inspect", "--format", "{{.Config.Image}}", a))
+	macAddress := field(t, commandtest.Docker(t, "exec", a, "getent", "ahostsv4", "host.docker.internal"), 0)
 	macPort := macServer(t, macAddress)
-	gateway := field(t, fromMac(t, "exec", a, "ip", "-4", "route", "show", "default"), 2)
-	agentB := strings.TrimSpace(fromMac(t, "inspect", "--format", "{{(index .NetworkSettings.Networks \""+ng.AgentNetwork+"\").IPAddress}}", b))
+	gateway := field(t, commandtest.Docker(t, "exec", a, "ip", "-4", "route", "show", "default"), 2)
+	agentB := strings.TrimSpace(commandtest.Docker(t, "inspect", "--format", "{{(index .NetworkSettings.Networks \""+ng.AgentNetwork+"\").IPAddress}}", b))
 	// It exports nothing: it is only something on agent B that answers.
-	fromMac(t, "exec", "--detach", "--user", "agent", b, "git", "daemon", "--reuseaddr", "--port="+gitDaemonPort, "--base-path=/tmp")
-	fromMac(t, "exec", b, "timeout", "10", "sh", "-c", "until ss -ltn | grep -q :"+gitDaemonPort+"; do sleep 0.1; done")
+	commandtest.Docker(t, "exec", "--detach", "--user", "agent", b, "git", "daemon", "--reuseaddr", "--port="+gitDaemonPort, "--base-path=/tmp")
+	commandtest.Docker(t, "exec", b, "timeout", "10", "sh", "-c", "until ss -ltn | grep -q :"+gitDaemonPort+"; do sleep 0.1; done")
 
 	t.Run("an agent still reaches the internet", func(t *testing.T) {
 		// The one real network service a test may reach: without it, a firewall that blocks everything would pass.
@@ -79,7 +80,7 @@ func TestIsolation_AnAgentCannotCross(t *testing.T) {
 	t.Run("an agent cannot reach the Docker socket", func(t *testing.T) {
 		ping := `curl -sS --unix-socket /var/run/docker.sock http://docker/_ping 2>&1`
 
-		mounts := fromMac(t, "inspect", "--format", "{{json .Mounts}}", a)
+		mounts := commandtest.Docker(t, "inspect", "--format", "{{json .Mounts}}", a)
 		inside := asHarness(t, a, ping+"; true")
 		withSocket := throwaway(t, image, ping, "--volume", "/var/run/docker.sock:/var/run/docker.sock")
 
@@ -96,7 +97,7 @@ func TestIsolation_AnAgentCannotCross(t *testing.T) {
 
 	t.Run("an agent's harness holds no capabilities after boot", func(t *testing.T) {
 		harness := asHarness(t, a, `cat /proc/$(tmux display-message -p -t agent '#{pane_pid}')/status`)
-		root := fromMac(t, "exec", a, "cat", "/proc/self/status")
+		root := commandtest.Docker(t, "exec", a, "cat", "/proc/self/status")
 
 		if want := "1000\t1000\t1000\t1000"; statusLine(harness, "Uid") != want {
 			t.Errorf("the harness runs as %q, want the agent, %q", statusLine(harness, "Uid"), want)
@@ -116,7 +117,7 @@ func TestIsolation_AnAgentCannotCross(t *testing.T) {
 
 	t.Run("an agent cannot gain a capability through a setuid program", func(t *testing.T) {
 		escalate := "cp /usr/bin/id /tmp/escalate && chmod 4755 /tmp/escalate"
-		fromMac(t, "exec", a, "sh", "-c", escalate)
+		commandtest.Docker(t, "exec", a, "sh", "-c", escalate)
 
 		inside := asHarness(t, a, "/tmp/escalate -u")
 		// The same program, in a container without no-new-privileges, does make the agent root.
@@ -192,7 +193,7 @@ func refusals(t *testing.T, container, address string) int {
 		t.Fatalf("parse %q: %v", address, err)
 	}
 	total := 0
-	for line := range strings.Lines(fromMac(t, "exec", container, "iptables", "-n", "-v", "-x", "-L", "OUTPUT")) {
+	for line := range strings.Lines(commandtest.Docker(t, "exec", container, "iptables", "-n", "-v", "-x", "-L", "OUTPUT")) {
 		fields := strings.Fields(line)
 		if len(fields) < 9 || fields[2] != "refuse" || !covers(fields[8], destination) {
 			continue
@@ -210,7 +211,7 @@ func refusals(t *testing.T, container, address string) int {
 func openHole(t *testing.T, container, address string) {
 	t.Helper()
 	rule := []string{"OUTPUT", "--destination", address, "--jump", "ACCEPT"}
-	fromMac(t, append([]string{"exec", container, "iptables", "--insert"}, rule...)...)
+	commandtest.Docker(t, append([]string{"exec", container, "iptables", "--insert"}, rule...)...)
 	t.Cleanup(func() {
 		// The test's context is done before its cleanups run.
 		args := append([]string{"exec", container, "iptables", "--delete"}, rule...)
@@ -240,23 +241,14 @@ func finds(t *testing.T, container, secret string) bool {
 // as the agent, with no capabilities and no way to gain one.
 func asHarness(t *testing.T, container, script string) string {
 	t.Helper()
-	return fromMac(t, "exec", "--user", "agent", container, "tmux", "run-shell", script)
+	return commandtest.Docker(t, "exec", "--user", "agent", container, "tmux", "run-shell", script)
 }
 
 // throwaway runs script in a container of image with none of an agent's guards, to show what a probe sees without them.
 func throwaway(t *testing.T, image, script string, flags ...string) string {
 	t.Helper()
 	args := append([]string{"run", "--rm", "--label", "ng.test=1", "--entrypoint", "/bin/sh"}, flags...)
-	return fromMac(t, append(args, image, "-c", script)...)
-}
-
-func fromMac(t *testing.T, args ...string) string {
-	t.Helper()
-	result, err := command.Runner{}.Run(t.Context(), "docker", args...)
-	if err != nil {
-		t.Fatalf("docker %s: %v", strings.Join(args, " "), result.Explain(err))
-	}
-	return result.Stdout
+	return commandtest.Docker(t, append(args, image, "-c", script)...)
 }
 
 func field(t *testing.T, output string, i int) string {
