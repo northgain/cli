@@ -17,7 +17,7 @@ import (
 // errCheckFoundWork ends `setup --check` with its own exit code; the checklist already said what is open.
 var errCheckFoundWork = errors.New("setup --check found work to do")
 
-func newSetupCommand(ready setup.Setup, scr screen) *cobra.Command {
+func newSetupCommand(ready setup.Setup, repos setup.Repos, scr screen) *cobra.Command {
 	var check, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "setup",
@@ -42,7 +42,7 @@ func newSetupCommand(ready setup.Setup, scr screen) *cobra.Command {
 				return err
 			}
 			if ask != nil {
-				if result, err = runSetupMenu(cmd.Context(), ready, setupMenu{ask: ask, machine: ready.Machine, repos: ready.Repos}, result); err != nil {
+				if result, err = runSetupMenu(cmd.Context(), ready, setupMenu{ask: ask, machine: ready.Machine, repos: repos}, result); err != nil {
 					return err
 				}
 			}

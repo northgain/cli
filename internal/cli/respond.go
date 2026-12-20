@@ -52,13 +52,8 @@ func respond(cmd *cobra.Command, runErr error, didSomething bool, write func(out
 
 // respondDiagnosed is respond for a run whose problems are diagnostics.
 // An error among them fails the command with stopped, a one-line error beside the diagnostics, which say why.
-func respondDiagnosed(cmd *cobra.Command, runErr error, diagnostics []ng.Diagnostic, stopped error, write func(out io.Writer) error) error {
-	return respondDiagnosedAfter(cmd, runErr, false, diagnostics, stopped, write)
-}
-
-// respondDiagnosedAfter is respondDiagnosed for a run that may have changed something before it failed.
 // A run with diagnostics did something worth printing, as did one that says didSomething.
-func respondDiagnosedAfter(cmd *cobra.Command, runErr error, didSomething bool, diagnostics []ng.Diagnostic, stopped error, write func(out io.Writer) error) error {
+func respondDiagnosed(cmd *cobra.Command, runErr error, didSomething bool, diagnostics []ng.Diagnostic, stopped error, write func(out io.Writer) error) error {
 	if runErr == nil && ng.Stopped(diagnostics) {
 		runErr = stopped
 	}

@@ -59,12 +59,12 @@ type Machine struct {
 // Setup reports whether this Mac is ready for ng, and does the part of the work that is ng's own.
 type Setup struct {
 	Machine
-	// Repos is what the repo use cases work on. Setup makes a listed repo's missing mirror.
-	Repos  Repos
-	Kinds  Kinds
-	Docker Prober
-	Tmux   Prober
-	GitHub Prober
+	// Mirrors is where setup makes a listed repo's missing mirror.
+	Mirrors Mirrors
+	Kinds   Kinds
+	Docker  Prober
+	Tmux    Prober
+	GitHub  Prober
 }
 
 // Input is how one run of setup was asked for.
@@ -125,7 +125,7 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 		if _, needed := repo.Action(); !needed {
 			continue
 		}
-		if err := s.Repos.Git.Mirror(ctx, repo.Repo.URL, repo.Mirror.Dir); err != nil {
+		if err := s.Mirrors.Git.Mirror(ctx, repo.Repo.URL, repo.Mirror.Dir); err != nil {
 			done.mirrorProblems[repo.Repo.Name] = fmt.Errorf("apply: %w", err).Error()
 			continue
 		}
@@ -205,7 +205,7 @@ func (s Setup) lookAgain(ctx context.Context, found *ng.SetupSnapshot) error {
 	if found.Harnesses, err = findHarnesses(ctx, s.Keychain, s.Harnesses, found.Config); err != nil {
 		return err
 	}
-	if found.Repos, err = s.Repos.findRepos(ctx, found.Config); err != nil {
+	if found.Repos, err = s.Mirrors.findRepos(ctx, found.Config); err != nil {
 		return err
 	}
 	found.KindFiles, err = s.Kinds.KindFiles(ctx)

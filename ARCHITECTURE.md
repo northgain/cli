@@ -198,8 +198,8 @@ A new block that more than one caller will use is added to this table in the sam
 | What a harness use case works on: settings file, Keychain, harnesses | `Machine`, with the `Config` and `Keychain` interfaces | `internal/setup` |
 | Read and write the files of the agent kinds | the `Kinds` interface | `internal/setup` |
 | Read the config file a command needs | `readConfig` | `internal/setup` |
-| What a repo use case works on: settings file, git, the mirrors' directory | `Repos`, with the `RepoConfig` and `Git` interfaces | `internal/setup` |
-| Look at the mirror of one repo, or of every listed repo | `Repos.findMirror`, `Repos.findRepos` | `internal/setup` |
+| What a repo use case works on: settings file, git, the mirrors' directory | `Repos`, with the `RepoConfig` interface, and `Mirrors`, with the `Git` interface, which setup uses alone | `internal/setup` |
+| Look at the mirror of one repo, or of every listed repo | `Mirrors.findMirror`, `Mirrors.findRepos` | `internal/setup` |
 | Know which harnesses are added, or find an added one | `readAdded`, `added` | `internal/setup` |
 | Find a harness ng supports by its ID | `ng.FindHarness` | `internal/ng` |
 | Refuse a name that is not an added harness | `notAdded` | `internal/setup` |
@@ -214,7 +214,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Refuse a key ng does not know in a TOML file | `checkKeys` | `internal/config` |
 | Say which table of the settings file a bad value is in | `tableError` | `internal/config` |
 | Turn a use case's error into a command's error and exit code | `commandError` | `internal/cli` |
-| End a command: print what the run did, then return its error | `respond`, and `respondDiagnosed` for a run whose problems are diagnostics, or `respondDiagnosedAfter` when it may have changed something first | `internal/cli` |
+| End a command: print what the run did, then return its error | `respond`, and `respondDiagnosed` for a run whose problems are diagnostics | `internal/cli` |
 | Mark a row ok or not | `checkMark` | `internal/cli` |
 | Print text | `writeText` | `internal/cli` |
 | Print a diagnostic as text | `writeDiagnostic`, or `writeDiagnostics` for a run's list | `internal/cli` |

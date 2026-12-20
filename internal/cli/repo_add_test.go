@@ -22,7 +22,7 @@ const (
 func repoMac(urls ...string) (setup.Repos, *setuptest.Config, *setuptest.Git) {
 	config := &setuptest.Config{Exists: true, Repos: urls}
 	git := &setuptest.Git{}
-	return setup.Repos{Config: config, Git: git, Dir: setuptest.MirrorsDir}, config, git
+	return setup.Repos{Config: config, Mirrors: setup.Mirrors{Git: git, Dir: setuptest.MirrorsDir}}, config, git
 }
 
 func TestRun_RepoAdd(t *testing.T) {
@@ -85,7 +85,7 @@ func TestRun_RepoAddThatFailsAfterTheMirrorSaysTheMirrorWasMade(t *testing.T) {
 func runRepoNg(t *testing.T, repos setup.Repos, args ...string) (stdout, stderr *bytes.Buffer, code int) {
 	t.Helper()
 	stdout, stderr = &bytes.Buffer{}, &bytes.Buffer{}
-	app := App{Stdout: stdout, Stderr: stderr, Setup: setup.Setup{Repos: repos}}
+	app := App{Stdout: stdout, Stderr: stderr, Repos: repos}
 	return stdout, stderr, app.Run(t.Context(), args)
 }
 
@@ -147,8 +147,8 @@ func TestRun_SetupMenuShowsARefusedAddressAndAnEmptyAnswerGoesBack(t *testing.T)
 	within(t, "setup to end", func() int { return <-code })
 }
 
-// startSetupWithRepos runs ng setup on a terminal, with every program working, one harness added and logged in, and repos,
-// whose settings file is config.
+// startSetupWithRepos runs ng setup on a terminal, with every program working, one harness added and logged in, and repos.
+// Config is the settings file repos holds, which setup reads too.
 func startSetupWithRepos(t *testing.T, repos setup.Repos, config *setuptest.Config) (prompt, <-chan int) {
 	t.Helper()
 	keychain := &setuptest.Keychain{Stored: map[string]string{"fake.acme": "tok-stored"}}

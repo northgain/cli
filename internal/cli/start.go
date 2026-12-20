@@ -53,7 +53,7 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 			if steps.failed != nil {
 				return fmt.Errorf("print the steps of start: %w", errors.Join(steps.failed, err))
 			}
-			return respondDiagnosed(cmd, err, result.Diagnostics, stopped, func(out io.Writer) error {
+			return respondDiagnosed(cmd, err, false, result.Diagnostics, stopped, func(out io.Writer) error {
 				if asJSON {
 					return writeStartJSON(out, result)
 				}

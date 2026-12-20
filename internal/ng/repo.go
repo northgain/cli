@@ -159,7 +159,9 @@ func (r RepoFound) State() MirrorState {
 		return mirrorUnknown
 	case !r.Mirror.Occupied:
 		return mirrorMissing
-	case !SameRepo(r.Mirror.Origin, r.Repo.URL):
+	}
+	origin, err := ParseRepo(r.Mirror.Origin)
+	if err != nil || !origin.Is(r.Repo) {
 		return mirrorForeign
 	}
 	return MirrorReady

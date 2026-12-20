@@ -120,9 +120,10 @@ func startNgWith(t *testing.T, m setup.Machine, repos setup.Repos, args ...strin
 	app := App{
 		Stdout: terminal, Stderr: terminal, Terminal: terminal,
 		Setup: setup.Setup{
-			Machine: m, Repos: repos, Kinds: workerFiles(ng.KindFileCurrent, ng.KindFileCurrent),
+			Machine: m, Mirrors: repos.Mirrors, Kinds: workerFiles(ng.KindFileCurrent, ng.KindFileCurrent),
 			Docker: working, Tmux: working, GitHub: working,
 		},
+		Repos: repos,
 	}
 	code := make(chan int, 1)
 	go func() { code <- app.Run(t.Context(), args) }()

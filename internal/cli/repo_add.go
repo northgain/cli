@@ -28,7 +28,7 @@ func newRepoAddCommand(add setup.AddRepo) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			result, err := add.Run(cmd.Context(), setup.AddRepoInput{URL: args[0]})
 			// A mirror made before the config file failed is still said, so the user knows what is on disk.
-			return respondDiagnosedAfter(cmd, err, len(result.Actions) > 0, result.Diagnostics, errRepoNotAdded, func(out io.Writer) error {
+			return respondDiagnosed(cmd, err, len(result.Actions) > 0, result.Diagnostics, errRepoNotAdded, func(out io.Writer) error {
 				if asJSON {
 					return writeRepoAddJSON(out, result)
 				}
@@ -62,7 +62,7 @@ func repoAddText(result setup.AddRepoResult) string {
 }
 
 type repoAddJSON struct {
-	Repo   string `json:"repo"`
+	Name   string `json:"name"`
 	URL    string `json:"url"`
 	Mirror string `json:"mirror"`
 	// Added means this run listed the repo in config.toml, and AlreadyAdded that it was listed before.
@@ -75,7 +75,7 @@ type repoAddJSON struct {
 
 func writeRepoAddJSON(out io.Writer, result setup.AddRepoResult) error {
 	return writeJSON(out, repoAddJSON{
-		Repo:         result.Repo.Name,
+		Name:         result.Repo.Name,
 		URL:          result.Repo.URL,
 		Mirror:       result.Mirror,
 		Added:        result.Did(ng.ListRepo),

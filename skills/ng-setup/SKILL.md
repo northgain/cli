@@ -25,7 +25,7 @@ The rest is kept true by a rule: a change to ng's setup or config updates this f
 | `ng setup --check` | Prints the checklist. | No |
 | `ng setup --check --json` | The same facts as JSON. Use this one. | No |
 | `ng setup` | Writes the default `config.toml` when there is none, writes each kind file that is missing, replaces each kind file an older ng wrote and the user never edited, and makes the mirror of each listed repo that has none. Then it prints the checklist, where a check says `wrote` or `updated` and the path. It never adds a harness or logs in by itself. On a terminal it then offers the "What next?" menu described below. | `config.toml`, the kind files under `agents/`, the mirrors of listed repos, and the directories above them when they are missing; through the menu, `harnesses` and `default_harness` in `config.toml`, the harnesses' Keychain entries, `[[repos]]` tables and the repos' mirrors |
-| `ng setup --json` | The same, but it never asks anything, and `applied` lists what it changed. | Only `config.toml` and the kind files, as above |
+| `ng setup --json` | The same, but it never asks anything, and `applied` lists what it changed. | Only `config.toml`, the kind files and the mirrors of listed repos, as above |
 | `ng harness add <harness>` | Adds a harness ng supports to `harnesses` in `config.toml`, and makes it the default harness when there is none. On a terminal it then offers a login to one of its providers, which can be skipped. | `config.toml`'s `harnesses` and `default_harness` lines, and the login's Keychain entry when the user logs in |
 | `ng harness add <harness> --json` | Only adds, never asks, and prints the result as JSON. Use this one. | `config.toml`'s `harnesses` and `default_harness` lines |
 | `ng harness default <harness>` | Makes an added harness the default harness. | `config.toml`'s `default_harness` line |
@@ -166,7 +166,7 @@ A mirror that is there for a repo not listed is fetched, then the repo is listed
 When something other than a mirror of the repo is where its mirror goes, ng changes nothing, prints that the path "is not a mirror of" the repo and what it is, and exits 1.
 When git cannot look at the mirror, or the home directory is not known, ng changes nothing, prints "ng could not check the mirror of" the repo and why, and exits 1.
 When the mirror is made and `config.toml` then cannot be changed, it still prints the "Mirrored" line, then exits 1 with the reason. A rerun fetches the mirror and lists the repo.
-`--json` prints `{"repo": "<name>", "url": "<url>", "mirror": "<path>", "added": <bool>, "already_added": <bool>, "mirrored": <bool>, "fetched": <bool>, "diagnostics": [...]}`, where `added` is true when this run listed the repo, and `already_added` when it was listed before. A refused address leaves `repo`, `url` and `mirror` empty, and has the diagnostic.
+`--json` prints `{"name": "<name>", "url": "<url>", "mirror": "<path>", "added": <bool>, "already_added": <bool>, "mirrored": <bool>, "fetched": <bool>, "diagnostics": [...]}`, where `added` is true when this run listed the repo, and `already_added` when it was listed before. A refused address leaves `name`, `url` and `mirror` empty, and has the diagnostic.
 It asks nothing, with or without a terminal. With no `config.toml` it exits 1 and says to run `ng setup`. A `config.toml` ng cannot read exits 1 with the path and the reason.
 
 ## Reading the JSON
@@ -191,9 +191,9 @@ It asks nothing, with or without a terminal. With no `config.toml` it exits 1 an
 }
 ```
 
-- `applied` is a list of what this run changed, in order. `write-default-config` means it wrote `config.toml`. `write-kind-file` means it wrote a kind file that was missing, and `update-kind-file` that it replaced one an older ng wrote, each once for each file. What the menu changes is not in `applied`.
+- `applied` is a list of what this run changed, in order. `write-default-config` means it wrote `config.toml`. `write-kind-file` means it wrote a kind file that was missing, and `update-kind-file` that it replaced one an older ng wrote, each once for each file. `make-mirror` means it made the mirror of a listed repo, once for each repo. What the menu changes is not in `applied`.
 - `state` is `ok`, `missing`, `broken` or `outdated`. Only a kind file is `outdated`: an older ng wrote it, the user never edited it, and a run of `ng setup` replaces it.
-- `wrote` is on the `Config` check and on a kind file's check, only in the run that wrote the file, and holds its path. `updated` is on a kind file's check only in the run that replaced it, and holds its path.
+- `wrote` is on the `Config` check, a kind file's check and a repo's check, only in the run that wrote the file or made the mirror, and holds its path. `updated` is on a kind file's check only in the run that replaced it, and holds its path.
 - Each kind file is one check, named for the file, such as `worker/prompt.md`, with `"group": "Agents"`. When ng cannot look for the kind files there is instead one check named `Agents` with no group.
 - `default` is on the `Default` check when it is `ok`, and holds the ID of the default harness.
 - `diagnostic` is present only when the state is not `ok`.

@@ -21,7 +21,7 @@ const (
 func repoMac(urls ...string) (Repos, *setuptest.Config, *setuptest.Git) {
 	config := &setuptest.Config{Exists: true, Repos: urls}
 	git := &setuptest.Git{}
-	return Repos{Config: config, Git: git, Dir: setuptest.MirrorsDir}, config, git
+	return Repos{Config: config, Mirrors: Mirrors{Git: git, Dir: setuptest.MirrorsDir}}, config, git
 }
 
 func TestAddRepo_MirrorsThenListsANewRepoAndASecondRunOnlyFetches(t *testing.T) {
@@ -229,8 +229,8 @@ func TestListRepos_ListsEachRepoWithItsMirror(t *testing.T) {
 // repoSetup is a ready Mac whose config file lists the cli repo, with no mirror.
 func repoSetup() (Setup, *setuptest.Git) {
 	setup := readyMac(&setuptest.Config{Exists: true, Harnesses: []string{"one"}, DefaultHarness: "one", Repos: []string{cliSSH}})
-	repos, _, git := repoMac()
-	setup.Repos = repos
+	git := &setuptest.Git{}
+	setup.Mirrors = Mirrors{Git: git, Dir: setuptest.MirrorsDir}
 	return setup, git
 }
 

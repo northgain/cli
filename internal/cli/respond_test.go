@@ -29,7 +29,7 @@ func TestRespondDiagnosed_OnlyAnErrorStopsTheRun(t *testing.T) {
 				Use:  "diagnose",
 				Args: noArgs,
 				RunE: func(cmd *cobra.Command, _ []string) error {
-					return respondDiagnosed(cmd, nil, diagnostics, stopped, func(out io.Writer) error {
+					return respondDiagnosed(cmd, nil, false, diagnostics, stopped, func(out io.Writer) error {
 						return writeText(out, "printed\n")
 					})
 				},
