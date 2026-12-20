@@ -37,7 +37,7 @@ type LoginResult struct {
 // Run checks the names, asks for the token, and stores it in place of the stored login.
 // A login that is cancelled leaves the stored one as it was.
 func (l Login) Run(ctx context.Context, in LoginInput) (LoginResult, error) {
-	harness, err := added(ctx, l.Config, l.Harnesses, in.Harness)
+	harness, _, err := added(ctx, l.Config, l.Harnesses, in.Harness)
 	if err != nil {
 		return LoginResult{}, err
 	}
@@ -57,27 +57,22 @@ func (l Login) Run(ctx context.Context, in LoginInput) (LoginResult, error) {
 	return LoginResult{Harness: harness.Name(), Provider: provider}, nil
 }
 
-// added returns the harness with this ID when the config file adds it and ng has it.
-func added(ctx context.Context, settings Config, harnesses []ng.Harness, id string) (ng.Harness, error) {
-	ids, err := addedIDs(ctx, settings)
+// added returns the harness with this ID, and the config file it read, when the file adds it and ng has it.
+func added(ctx context.Context, settings Config, harnesses []ng.Harness, id string) (ng.Harness, ng.ConfigFile, error) {
+	config, ids, err := readAdded(ctx, settings)
 	if err != nil {
-		return nil, err
+		return nil, ng.ConfigFile{}, err
 	}
-	return addedIn(ids, harnesses, id)
-}
-
-// addedIn is added for a config file already read, whose harnesses are ids.
-func addedIn(ids []string, harnesses []ng.Harness, id string) (ng.Harness, error) {
 	var valid []string
 	for _, listed := range ids {
 		if harness, known := ng.FindHarness(harnesses, listed); known {
 			if listed == id {
-				return harness, nil
+				return harness, config, nil
 			}
 			valid = append(valid, listed)
 		}
 	}
-	return nil, notAdded(id, valid)
+	return nil, ng.ConfigFile{}, notAdded(id, valid)
 }
 
 // notAdded is the error for a name that is not one of the added harnesses in valid.

@@ -232,13 +232,13 @@ func makeDefault(ctx context.Context, settings Config, config ng.ConfigFile, id 
 	return true, nil
 }
 
-// addedIDs is every harness the config file adds, each once, since a harness listed twice is still one harness.
-func addedIDs(ctx context.Context, settings Config) ([]string, error) {
+// readAdded reads the config file, and every harness it adds, each once, since a harness listed twice is still one harness.
+func readAdded(ctx context.Context, settings Config) (ng.ConfigFile, []string, error) {
 	config, err := readConfig(ctx, settings)
 	if err != nil {
-		return nil, err
+		return ng.ConfigFile{}, nil, err
 	}
-	return unique(config.Harnesses), nil
+	return config, unique(config.Harnesses), nil
 }
 
 func unique(ids []string) []string {

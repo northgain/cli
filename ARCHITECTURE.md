@@ -187,7 +187,7 @@ A new block that more than one caller will use is added to this table in the sam
 | What a harness use case works on: settings file, Keychain, harnesses | `Machine`, with the `Config` and `Keychain` interfaces | `internal/setup` |
 | Read and write the files of the agent kinds | the `Kinds` interface | `internal/setup` |
 | Read the config file a command needs | `readConfig` | `internal/setup` |
-| Know which harnesses are added, or find an added one | `addedIDs`, `added` | `internal/setup` |
+| Know which harnesses are added, or find an added one | `readAdded`, `added` | `internal/setup` |
 | Find a harness ng supports by its ID | `ng.FindHarness` | `internal/ng` |
 | Refuse a name that is not an added harness | `notAdded` | `internal/setup` |
 | Look up which of a harness's logins are stored | `findLogins` | `internal/setup` |

@@ -46,7 +46,7 @@ type LogoutResult struct {
 // Run checks the names, finds which of the logins are stored, confirms, and removes them.
 // Logins that are all gone already are reported, and nothing is asked.
 func (l Logout) Run(ctx context.Context, in LogoutInput) (LogoutResult, error) {
-	harness, err := added(ctx, l.Config, l.Harnesses, in.Harness)
+	harness, _, err := added(ctx, l.Config, l.Harnesses, in.Harness)
 	if err != nil {
 		return LogoutResult{}, err
 	}
