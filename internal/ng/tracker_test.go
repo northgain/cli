@@ -26,6 +26,8 @@ func TestTrackerFilesIn(t *testing.T) {
 			want: &TrackerFile{Tracker: "github-projects", Path: ".ng/trackers/github-projects/api.toml", Level: TrackerInRoot}},
 		{name: "a file in an app", path: "apps/api/.ng/trackers/linear/web.toml",
 			want: &TrackerFile{Tracker: "linear", Path: "apps/api/.ng/trackers/linear/web.toml", Level: TrackerInApp}},
+		{name: "an app below a folder named like a trackers folder", path: "tools/.ng/trackers/x/.ng/trackers/linear/web.toml",
+			want: &TrackerFile{Tracker: "linear", Path: "tools/.ng/trackers/x/.ng/trackers/linear/web.toml", Level: TrackerInApp}},
 		{name: "a folder whose name only ends .ng", path: "apps/api.ng/trackers/linear/web.toml"},
 		{name: "a file below a tracker's folder", path: ".ng/trackers/linear/sub/web.toml"},
 		{name: "a file that is not TOML", path: ".ng/trackers/linear/web.json"},
@@ -191,6 +193,19 @@ func TestParseTicketReply(t *testing.T) {
 	}
 	if got != want {
 		t.Errorf("ParseTicketReply = %+v, want %+v", got, want)
+	}
+}
+
+func TestParseTicketReply_DropsWhatWouldDriveTheTerminal(t *testing.T) {
+	reply := `{"title": "Fix\u001b]0;x\u0007 login", "body": "Line one.\n\tLine two.\u001b[2J", "repo": "https://github.com/northgain/cli", "branch": "42-fix", "closing": "Closes #42\u001b[1A"}`
+
+	got, err := ParseTicketReply([]byte(reply))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.Title != "Fix]0;x login" || got.Body != "Line one.\n\tLine two.[2J" || got.Closing != "Closes #42[1A" {
+		t.Errorf("ParseTicketReply = %q, %q, %q, want the control characters gone and line ends and tabs kept", got.Title, got.Body, got.Closing)
 	}
 }
 

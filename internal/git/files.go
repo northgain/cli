@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/ng"
 )
 
@@ -29,6 +30,10 @@ func (c CLI) ReadFiles(ctx context.Context, dir, pathspec string) ([]ng.RepoFile
 	if err != nil {
 		return nil, failure("diff-tree", listed, err)
 	}
+	// A listing as long as what ng keeps of it may have been cut short, and a file left off it would go unread without a word.
+	if len(listed.Stdout) >= command.MaxCapture {
+		return nil, fmt.Errorf("list %s in %s: more files match than ng can read", pathspec, dir)
+	}
 	var paths, objects []string
 	fields := strings.Split(strings.TrimSuffix(listed.Stdout, "\x00"), "\x00")
 	for i := 0; i+1 < len(fields); i += 2 {
@@ -44,10 +49,10 @@ func (c CLI) ReadFiles(ctx context.Context, dir, pathspec string) ([]ng.RepoFile
 	return c.readObjects(ctx, dir, paths, objects)
 }
 
-// readObjects reads every object in two runs of git: one to refuse a file too large before it is read, and one to read them all.
+// readObjects reads every object in a few runs of git: one to refuse a file too large before it is read,
+// then as few as hold them all within what ng keeps of a run's output.
 func (c CLI) readObjects(ctx context.Context, dir string, paths, objects []string) ([]ng.RepoFile, error) {
-	input := strings.Join(objects, "\n") + "\n"
-	sizes, err := c.runWithInput(ctx, input, "-C", dir, "cat-file", "--batch-check=%(objectsize)")
+	sizes, err := c.runWithInput(ctx, strings.Join(objects, "\n")+"\n", "-C", dir, "cat-file", "--batch-check=%(objectsize)")
 	if err != nil {
 		return nil, failure("cat-file --batch-check", sizes, err)
 	}
@@ -55,6 +60,8 @@ func (c CLI) readObjects(ctx context.Context, dir string, paths, objects []strin
 	if len(lines) != len(paths) {
 		return nil, fmt.Errorf("git cat-file --batch-check: %d lines for %d files", len(lines), len(paths))
 	}
+	files := make([]ng.RepoFile, 0, len(paths))
+	batch, total := 0, 0
 	for i, line := range lines {
 		size, err := strconv.Atoi(line)
 		switch {
@@ -64,8 +71,26 @@ func (c CLI) readObjects(ctx context.Context, dir string, paths, objects []strin
 		case size > maxRepoFile:
 			return nil, fmt.Errorf("read %s: larger than %d bytes", paths[i], maxRepoFile)
 		}
+		// Half of what ng keeps leaves room for each object's header line.
+		if total+size > command.MaxCapture/2 {
+			read, err := c.readBatch(ctx, dir, paths[batch:i], objects[batch:i])
+			if err != nil {
+				return nil, err
+			}
+			files, batch, total = append(files, read...), i, 0
+		}
+		total += size
 	}
-	read, err := c.runWithInput(ctx, input, "-C", dir, "cat-file", "--batch=%(objectsize)")
+	read, err := c.readBatch(ctx, dir, paths[batch:], objects[batch:])
+	if err != nil {
+		return nil, err
+	}
+	return append(files, read...), nil
+}
+
+// readBatch reads objects in one run of git; together they fit in what ng keeps of its output.
+func (c CLI) readBatch(ctx context.Context, dir string, paths, objects []string) ([]ng.RepoFile, error) {
+	read, err := c.runWithInput(ctx, strings.Join(objects, "\n")+"\n", "-C", dir, "cat-file", "--batch=%(objectsize)")
 	if err != nil {
 		return nil, failure("cat-file --batch", read, err)
 	}

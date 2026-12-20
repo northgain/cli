@@ -1,7 +1,6 @@
 package tracker
 
 import (
-	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -81,9 +80,16 @@ func TestStart_SaysWhyTheScriptFailedInItsOwnWords(t *testing.T) {
 	if err == nil || err.Error() != "github-projects start api-42: no issue 42" {
 		t.Errorf("Start = %v, want the script's first line", err)
 	}
-	var exit *command.ExitError
-	if !errors.As(err, &exit) {
-		t.Errorf("Start = %v, want the exit error kept", err)
+}
+
+func TestStart_DropsWhatWouldDriveTheTerminalFromTheScriptsWords(t *testing.T) {
+	failed := &command.ExitError{Name: "ng-tracker", Code: 1}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stderr: "no issue \x1b]0;x\x0742\n"}, failed)}
+
+	err := New(runner, "/m").Start(t.Context(), apiFile(), api42())
+
+	if err == nil || err.Error() != "github-projects start api-42: no issue ]0;x42" {
+		t.Errorf("Start = %q, want the script's words without control characters", err)
 	}
 }
 

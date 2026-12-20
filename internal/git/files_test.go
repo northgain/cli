@@ -1,6 +1,7 @@
 package git
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -67,6 +68,30 @@ func TestReadFiles_RefusesAFileTooLargeToBeSettings(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), "api.toml: larger than") {
 		t.Errorf("ReadFiles = %v, want an error saying api.toml is too large", err)
+	}
+}
+
+func TestReadFiles_ReadsMoreThanOneRunOfGitCanHold(t *testing.T) {
+	r := newRemote(t)
+	files := map[string]string{}
+	for i := range 20 {
+		files[fmt.Sprintf(".ng/trackers/linear/t%02d.toml", i)] = strings.Repeat(fmt.Sprintf("%02d", i), maxRepoFile/2)
+	}
+	commitFiles(t, r, files)
+	dir := mirrored(t, r)
+
+	got, err := New(command.Runner{}).ReadFiles(t.Context(), dir, ng.TrackerPathspec)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got) != len(files) {
+		t.Fatalf("ReadFiles read %d files, want %d", len(got), len(files))
+	}
+	for _, file := range got {
+		if want := files[file.Path]; string(file.Data) != want {
+			t.Errorf("%s holds %d bytes, want the %d committed", file.Path, len(file.Data), len(want))
+		}
 	}
 }
 

@@ -42,6 +42,23 @@ func TestTrackerFiles_ReadsEachFileWithItsPrefix(t *testing.T) {
 	}
 }
 
+func TestTrackerFiles_FollowsALinkedTrackerFolder(t *testing.T) {
+	dir, dotfiles := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(dotfiles, "web.toml"), "prefix = \"web\"\n")
+	if err := os.MkdirAll(filepath.Join(dir, ng.TrackersDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dotfiles, filepath.Join(dir, ng.TrackersDir, "linear")); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := New(dir, nil).TrackerFiles(t.Context())
+
+	if err != nil || len(got) != 1 || got[0].Tracker != "linear" || got[0].Prefix != "web" {
+		t.Errorf("TrackerFiles = %+v, %v, want the linked folder's web.toml", got, err)
+	}
+}
+
 func TestTrackerFiles_NoTrackersFolderIsNoFiles(t *testing.T) {
 	got, err := New(t.TempDir(), nil).TrackerFiles(t.Context())
 	if err != nil || got != nil {

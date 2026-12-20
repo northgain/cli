@@ -90,8 +90,13 @@ func TrackerOf(inTrackers string) (tracker string, ok bool) {
 func TrackerFilesIn(repo Repo, files []RepoFile) []TrackerFile {
 	var found []TrackerFile
 	for _, file := range files {
-		app, inTrackers, ok := strings.Cut(file.Path, repoTrackersDir+"/")
-		if !ok || (app != "" && !strings.HasSuffix(app, "/")) {
+		// The trackers folder is the last one in the path, since an app may sit below a folder of that name.
+		at := strings.LastIndex(file.Path, repoTrackersDir+"/")
+		if at < 0 {
+			continue
+		}
+		app, inTrackers := file.Path[:at], file.Path[at+len(repoTrackersDir)+1:]
+		if app != "" && !strings.HasSuffix(app, "/") {
 			continue
 		}
 		tracker, ok := TrackerOf(inTrackers)
@@ -231,7 +236,10 @@ func ParseTicketReply(reply []byte) (TicketDetails, error) {
 	if !isBranch(*got.Branch) {
 		return TicketDetails{}, fmt.Errorf("has a branch, %q, that is not a branch name ng takes", *got.Branch)
 	}
-	return TicketDetails{Title: *got.Title, Body: *got.Body, Repo: repo, Branch: *got.Branch, Closing: *got.Closing}, nil
+	// The text comes from whoever wrote the ticket, and must not drive the terminal it is shown on.
+	return TicketDetails{
+		Title: Printable(*got.Title), Body: Printable(*got.Body), Repo: repo, Branch: *got.Branch, Closing: Printable(*got.Closing),
+	}, nil
 }
 
 // isBranch reports whether branch is a name git takes that cannot climb out of a folder or read as something else.

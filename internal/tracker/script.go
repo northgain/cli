@@ -3,6 +3,7 @@ package tracker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -58,8 +59,13 @@ func (s Scripts) run(ctx context.Context, file ng.TrackerFile, verb string, tick
 	}
 	script := filepath.Join(s.configDir, ng.TrackersDir, file.Tracker, ng.TrackerScript)
 	result, err := s.runner.RunWithOptions(ctx, command.Options{Input: string(file.Settings)}, script, verb, ticket.String())
-	if err != nil {
-		return result, fmt.Errorf("%s %s %s: %w", file.Tracker, verb, ticket, result.Explain(err))
+	var exit *command.ExitError
+	switch {
+	case errors.As(err, &exit):
+		// The script's own words can carry what the ticket's author wrote, which must not drive the terminal.
+		return result, fmt.Errorf("%s %s %s: %s", file.Tracker, verb, ticket, ng.Printable(result.Complaint(exit)))
+	case err != nil:
+		return result, fmt.Errorf("%s %s %s: %w", file.Tracker, verb, ticket, err)
 	}
 	return result, nil
 }

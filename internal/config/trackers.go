@@ -34,7 +34,8 @@ func (f Files) TrackerFiles(ctx context.Context) ([]ng.TrackerFile, error) {
 	}
 	var found []ng.TrackerFile
 	for _, folder := range trackers {
-		if !folder.IsDir() {
+		// A tracker's folder may be a link, as to a dotfiles repo, so what it points to decides.
+		if info, err := os.Stat(filepath.Join(root, folder.Name())); err != nil || !info.IsDir() {
 			continue
 		}
 		entries, err := os.ReadDir(filepath.Join(root, folder.Name()))
