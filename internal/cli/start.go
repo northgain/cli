@@ -46,17 +46,14 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 			}
 			steps := &stepPrinter{out: progress, color: s.color && !asJSON, now: now}
 			result, err := start.Run(cmd.Context(), agent.StartInput{Request: request, Progress: steps})
-			switch {
-			case err != nil || !result.Failed():
-			case result.Running:
-				err = errLoginRefused
-			default:
-				err = errNotStarted
+			stopped := errNotStarted
+			if result.Running {
+				stopped = errLoginRefused
 			}
 			if steps.failed != nil {
 				return fmt.Errorf("print the steps of start: %w", errors.Join(steps.failed, err))
 			}
-			return respond(cmd, err, len(result.Diagnostics) > 0 || err == nil, func(out io.Writer) error {
+			return respondDiagnosed(cmd, err, result.Diagnostics, stopped, func(out io.Writer) error {
 				if asJSON {
 					return writeStartJSON(out, result)
 				}
@@ -75,9 +72,7 @@ func writeStartText(out io.Writer, result agent.StartResult, afterSteps bool) er
 	if afterSteps {
 		text.WriteString("\n")
 	}
-	for _, d := range result.Diagnostics {
-		writeDiagnostic(&text, d)
-	}
+	writeDiagnostics(&text, result.Diagnostics)
 	named := result.Agent.Named()
 	switch {
 	case result.Failed():

@@ -40,8 +40,13 @@ type SyncResult struct {
 	// Before is the commit the clone was at, and is empty when this run cloned it.
 	Before string
 	After  string
-	// Diagnostics is why the clone was left as it was, and is empty when it was synced.
+	// Diagnostics is why the clone was left as it was, and any warning on the way.
 	Diagnostics []ng.Diagnostic
+}
+
+// Failed reports whether a diagnostic stopped the sync.
+func (r SyncResult) Failed() bool {
+	return ng.Stopped(r.Diagnostics)
 }
 
 // Run clones the brain when in.Dir holds nothing, and otherwise fetches and fast-forwards the clone there.

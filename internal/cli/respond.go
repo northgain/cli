@@ -50,6 +50,15 @@ func respond(cmd *cobra.Command, runErr error, didSomething bool, write func(out
 	return nil
 }
 
+// respondDiagnosed is respond for a run whose problems are diagnostics.
+// An error among them fails the command with stopped, which only sets the exit code, because the diagnostic already says what went wrong.
+func respondDiagnosed(cmd *cobra.Command, runErr error, diagnostics []ng.Diagnostic, stopped error, write func(out io.Writer) error) error {
+	if runErr == nil && ng.Stopped(diagnostics) {
+		runErr = stopped
+	}
+	return respond(cmd, runErr, len(diagnostics) > 0, write)
+}
+
 // screen is where ng draws: whether it wants color, and the terminal a question is asked on, nil when there is none.
 type screen struct {
 	color    bool
@@ -94,6 +103,12 @@ func writeDiagnostic(text *strings.Builder, d ng.Diagnostic) {
 	text.WriteString(d.Summary + "\n  " + d.Detail + "\n")
 	if d.Fix != "" {
 		text.WriteString("  Fix: " + d.Fix + "\n")
+	}
+}
+
+func writeDiagnostics(text *strings.Builder, diagnostics []ng.Diagnostic) {
+	for _, d := range diagnostics {
+		writeDiagnostic(text, d)
 	}
 }
 
