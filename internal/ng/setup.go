@@ -65,6 +65,19 @@ type LoginFound struct {
 	Problem string
 }
 
+// JudgeLogin says where a harness's login to provider stands, from what the Keychain holds for it.
+func JudgeLogin(provider Provider, credential Secret, stored bool) LoginFound {
+	found := LoginFound{Provider: provider.ID}
+	if !stored {
+		return found
+	}
+	found.Credential = CredentialStored
+	if err := provider.Check(credential); err != nil {
+		found.Credential, found.Problem = CredentialMalformed, err.Error()
+	}
+	return found
+}
+
 // HarnessFound is what setup found of one harness.
 type HarnessFound struct {
 	ID string
@@ -451,11 +464,45 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 		}
 	case malformed != nil:
 		check.State = CheckBroken
-		diagnostic.Summary, diagnostic.Detail = "the stored "+found.Name+" "+malformed.Provider+" login is malformed", malformed.Problem
+		diagnostic = malformedLogin(found, *malformed, SeverityWarning)
 	default:
 		check.State = CheckMissing
 		diagnostic.Summary, diagnostic.Detail = found.Name+" is not logged in", "the Keychain holds no "+found.Name+" login"
 	}
 	check.Diagnostic = diagnostic
 	return check
+}
+
+// AgentLoginProblems says what an agent made now could not use of found's logins.
+// With no good login it is one error, as no agent can use the harness; beside a good one, each malformed login is a warning.
+func AgentLoginProblems(found HarnessFound) []Diagnostic {
+	if !LoggedIn(found) {
+		if malformed := firstLogin(found, CredentialMalformed); malformed != nil {
+			return []Diagnostic{malformedLogin(found, *malformed, SeverityError)}
+		}
+		return []Diagnostic{{
+			Severity: SeverityError,
+			Reason:   ReasonNotAuthenticated,
+			Summary:  found.Name + " has no login, so an agent cannot use it",
+			Detail:   "the Keychain holds no " + found.Name + " login",
+			Fix:      LoginCommand(found.ID, ""),
+		}}
+	}
+	var problems []Diagnostic
+	for _, login := range found.Logins {
+		if login.Credential == CredentialMalformed {
+			problems = append(problems, malformedLogin(found, login, SeverityWarning))
+		}
+	}
+	return problems
+}
+
+func malformedLogin(found HarnessFound, login LoginFound, severity Severity) Diagnostic {
+	return Diagnostic{
+		Severity: severity,
+		Reason:   ReasonNotAuthenticated,
+		Summary:  "the stored " + found.Name + " " + login.Provider + " login is malformed",
+		Detail:   login.Problem,
+		Fix:      LoginCommand(found.ID, ""),
+	}
 }

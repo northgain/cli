@@ -451,3 +451,65 @@ func TestLogoutProviders_CountsEveryLoginThatMayBeStored(t *testing.T) {
 		t.Errorf("LogoutProviders = %v, want %v", got, want)
 	}
 }
+
+func TestJudgeLogin(t *testing.T) {
+	provider := Provider{ID: "acme", Credential: "a test key", Prefix: "tok-"}
+	tests := []struct {
+		name   string
+		value  string
+		stored bool
+		want   LoginFound
+	}{
+		{name: "nothing stored is missing", want: LoginFound{Provider: "acme"}},
+		{name: "a login of the provider's shape is stored", value: "tok-abc", stored: true, want: LoginFound{Provider: "acme", Credential: CredentialStored}},
+		{
+			name: "a login of another shape is malformed and says why", value: "abc", stored: true,
+			want: LoginFound{Provider: "acme", Credential: CredentialMalformed, Problem: "it is not a test key, which starts with tok- and holds only letters, digits, - and _"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := JudgeLogin(provider, NewSecret(tt.value), tt.stored); got != tt.want {
+				t.Errorf("JudgeLogin = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAgentLoginProblems(t *testing.T) {
+	good := LoginFound{Provider: "acme", Credential: CredentialStored}
+	bad := LoginFound{Provider: "zeta", Credential: CredentialMalformed, Problem: "too short"}
+	malformed := Diagnostic{
+		Reason: ReasonNotAuthenticated, Summary: "the stored Fake zeta login is malformed", Detail: "too short", Fix: "ng harness login fake",
+	}
+	tests := []struct {
+		name   string
+		logins []LoginFound
+		want   []Diagnostic
+	}{
+		{name: "a good login alone is no problem", logins: []LoginFound{good}},
+		{
+			name: "no login is an error saying there is none", logins: []LoginFound{{Provider: "acme"}},
+			want: []Diagnostic{{
+				Severity: SeverityError, Reason: ReasonNotAuthenticated,
+				Summary: "Fake has no login, so an agent cannot use it", Detail: "the Keychain holds no Fake login", Fix: "ng harness login fake",
+			}},
+		},
+		{name: "a malformed login with no good one is an error naming it", logins: []LoginFound{{Provider: "acme"}, bad}, want: []Diagnostic{withSeverity(malformed, SeverityError)}},
+		{name: "a malformed login beside a good one is a warning", logins: []LoginFound{good, bad}, want: []Diagnostic{withSeverity(malformed, SeverityWarning)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := AgentLoginProblems(HarnessFound{ID: "fake", Name: "Fake", Logins: tt.logins})
+
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("AgentLoginProblems = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func withSeverity(d Diagnostic, severity Severity) Diagnostic {
+	d.Severity = severity
+	return d
+}

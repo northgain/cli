@@ -36,6 +36,10 @@ func TestRun_Start(t *testing.T) {
 			wantCode: exitOK,
 		},
 		{name: "no login says how to log in", args: []string{"start", "worker", "scratch"}, keychain: agenttest.Keychain{}, wantCode: exitError},
+		{
+			name: "a malformed login says it is malformed", args: []string{"start", "worker", "scratch"},
+			keychain: agenttest.Keychain{"fake.acme": "not-a-token"}, wantCode: exitError,
+		},
 		{name: "no login as json carries the diagnostic", args: []string{"start", "worker", "scratch", "--json"}, keychain: agenttest.Keychain{}, wantCode: exitError},
 		{
 			name:     "a refused login fails the start and says how to log in",

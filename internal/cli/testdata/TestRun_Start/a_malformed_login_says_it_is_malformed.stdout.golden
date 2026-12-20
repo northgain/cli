@@ -1,0 +1,3 @@
+the stored Fake acme login is malformed
+  it is not a fake token, which starts with tok- and holds only letters, digits, - and _
+  Fix: ng harness login fake

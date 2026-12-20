@@ -197,9 +197,9 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		run.progress = silent{}
 	}
 	if slices.Contains(plan.Actions, ng.CreateContainer) {
-		logins, refused, err := s.logins(ctx, harness)
-		if err != nil || refused != nil {
-			result.Diagnostics = append(result.Diagnostics, listed(refused)...)
+		logins, problems, err := s.logins(ctx, harness)
+		result.Diagnostics = append(result.Diagnostics, problems...)
+		if err != nil || ng.Stopped(problems) {
 			return result, err
 		}
 		run.spec = ng.ContainerSpec{Agent: plan.Agent, Image: image.Tag(), Memory: settings.Memory, PIDs: settings.PIDs, Logins: logins}
@@ -302,28 +302,22 @@ func startSettings(settings ng.AgentSettings, harnesses []ng.Harness) ng.StartSe
 	}
 }
 
-// logins is every stored login of the harness that has a credential's shape, each under its provider's variable.
-func (s Start) logins(ctx context.Context, harness ng.Harness) (map[string]ng.Secret, *ng.Diagnostic, error) {
+// logins is every well-formed stored login of the harness, each under its provider's variable, and what an agent could not use of the rest.
+func (s Start) logins(ctx context.Context, harness ng.Harness) (map[string]ng.Secret, []ng.Diagnostic, error) {
 	logins := map[string]ng.Secret{}
+	found := ng.HarnessFound{ID: harness.ID(), Name: harness.Name()}
 	for _, provider := range harness.Providers() {
 		secret, stored, err := s.Keychain.Get(ctx, ng.LoginAccount(harness.ID(), provider.ID))
-		switch {
-		case err != nil:
+		if err != nil {
 			return nil, nil, fmt.Errorf("read the login to %s: %w", provider.ID, err)
-		case stored && provider.Check(secret) == nil:
+		}
+		login := ng.JudgeLogin(provider, secret, stored)
+		if login.Credential == ng.CredentialStored {
 			logins[provider.Env] = secret
 		}
+		found.Logins = append(found.Logins, login)
 	}
-	if len(logins) == 0 {
-		return nil, &ng.Diagnostic{
-			Severity: ng.SeverityError,
-			Reason:   ng.ReasonNotAuthenticated,
-			Summary:  harness.Name() + " has no login, so an agent cannot use it",
-			Detail:   "the Keychain holds no login of the right shape for any of its providers",
-			Fix:      ng.LoginCommand(harness.ID(), ""),
-		}, nil
-	}
-	return logins, nil, nil
+	return logins, ng.AgentLoginProblems(found), nil
 }
 
 // removeCancelled removes the container of a cancelled start that planned to create it, whether or not it got that far.
