@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"iter"
 	"strconv"
 	"strings"
 
@@ -42,16 +43,33 @@ func writeLsText(out io.Writer, result setup.ListResult) error {
 	}
 	var rows strings.Builder
 	rows.WriteString(" \tHARNESS\tPROVIDER\tLOGGED IN\n")
-	for _, harness := range result.Harnesses {
+	for harness, login := range loginRows(result.Harnesses) {
 		if !harness.Supported() {
 			fmt.Fprintf(&rows, "%s\t%s\t-\tunsupported\n", defaultMark(harness), unsupportedID(harness.ID))
 			continue
 		}
-		for _, login := range harness.Logins {
-			fmt.Fprintf(&rows, "%s\t%s\t%s\t%s\n", defaultMark(harness), harness.ID, login.Provider, loginState(login.Credential))
-		}
+		fmt.Fprintf(&rows, "%s\t%s\t%s\t%s\n", defaultMark(harness), harness.ID, login.Provider, loginState(login.Credential))
 	}
 	return writeTable(out, rows.String())
+}
+
+// loginRows yields each provider's login of each harness, and once with no login a harness this ng does not support, whose providers it does not know.
+func loginRows(harnesses []ng.HarnessFound) iter.Seq2[ng.HarnessFound, ng.LoginFound] {
+	return func(yield func(ng.HarnessFound, ng.LoginFound) bool) {
+		for _, harness := range harnesses {
+			if !harness.Supported() {
+				if !yield(harness, ng.LoginFound{}) {
+					return
+				}
+				continue
+			}
+			for _, login := range harness.Logins {
+				if !yield(harness, login) {
+					return
+				}
+			}
+		}
+	}
 }
 
 // defaultMark is a * for the default harness, and a space for any other, so a column of marks is always one character wide.

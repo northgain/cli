@@ -186,28 +186,24 @@ func (m setupMenu) add(ctx context.Context, id string) error {
 
 func harnessRows(list setup.ListResult, color bool) string {
 	nameWidth, providerWidth := 0, 0
-	for _, harness := range list.Harnesses {
+	for harness, login := range loginRows(list.Harnesses) {
 		nameWidth = max(nameWidth, len(markDefault(shownName(harness), harness)))
-		for _, login := range harness.Logins {
-			providerWidth = max(providerWidth, len(login.Provider))
-		}
+		providerWidth = max(providerWidth, len(login.Provider))
 	}
 	for _, harness := range list.NotAdded {
 		nameWidth = max(nameWidth, len(harness.Name()))
 	}
 	var rows strings.Builder
-	for _, harness := range list.Harnesses {
+	for harness, login := range loginRows(list.Harnesses) {
+		mark, name := paint("✗", red, color), markDefault(shownName(harness), harness)
+		if login.Credential == ng.CredentialStored {
+			mark = paint("✓", green, color)
+		}
 		if !harness.Supported() {
-			fmt.Fprintf(&rows, "  %s %-*s   not supported by this ng\n", paint("✗", red, color), nameWidth, markDefault(shownName(harness), harness))
+			fmt.Fprintf(&rows, "  %s %-*s   not supported by this ng\n", mark, nameWidth, name)
 			continue
 		}
-		for _, login := range harness.Logins {
-			mark := paint("✗", red, color)
-			if login.Credential == ng.CredentialStored {
-				mark = paint("✓", green, color)
-			}
-			fmt.Fprintf(&rows, "  %s %-*s   %-*s   %s\n", mark, nameWidth, markDefault(harness.Name, harness), providerWidth, login.Provider, loginWords(login.Credential))
-		}
+		fmt.Fprintf(&rows, "  %s %-*s   %-*s   %s\n", mark, nameWidth, name, providerWidth, login.Provider, loginWords(login.Credential))
 	}
 	for _, harness := range list.NotAdded {
 		fmt.Fprintf(&rows, "  - %-*s   not added\n", nameWidth, harness.Name())
