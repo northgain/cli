@@ -64,7 +64,7 @@ type addJSON struct {
 	Harness string `json:"harness"`
 	Added   bool   `json:"added"`
 	// MadeDefault means the harness became the default because there was none.
-	MadeDefault bool `json:"made_default"`
+	MadeDefault bool   `json:"made_default"`
 	Login       string `json:"login"`
 }
 
