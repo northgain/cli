@@ -89,6 +89,8 @@ func runRepoNg(t *testing.T, repos setup.Repos, args ...string) (stdout, stderr 
 	return stdout, stderr, app.Run(t.Context(), args)
 }
 
+const monorepoMirror = setuptest.MirrorsDir + "/github.com/northgain/monorepo.git"
+
 func TestRun_SetupMenuListsTheReposAndAddsOne(t *testing.T) {
 	repos, config, git := repoMac("https://github.com/northgain/monorepo")
 	p, code := startSetupWithRepos(t, repos, config)
@@ -104,15 +106,14 @@ func TestRun_SetupMenuListsTheReposAndAddsOne(t *testing.T) {
 	screen += p.readUntil(t, menuPrompt)
 	p.typeKeys(t, "3\r")
 
-	// The monorepo has no mirror, so setup ends with that check open.
-	if got := within(t, "setup to end", func() int { return <-code }); got != exitError {
-		t.Errorf("exit code = %d, want %d", got, exitError)
+	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {
+		t.Errorf("exit code = %d, want %d", got, exitOK)
 	}
 	if want := []string{"https://github.com/northgain/monorepo", cliRepoURL}; !slices.Equal(config.Repos, want) {
 		t.Errorf("config lists %v, want %v", config.Repos, want)
 	}
-	if want := []string{cliRepoMirror}; !slices.Equal(git.Mirrored, want) {
-		t.Errorf("mirrored %v, want %v", git.Mirrored, want)
+	if want := []string{monorepoMirror, cliRepoMirror}; !slices.Equal(git.Mirrored, want) {
+		t.Errorf("mirrored %v, want setup to make the listed one's, then the add to make the new one's: %v", git.Mirrored, want)
 	}
 	golden(t, "screen", []byte(strings.ReplaceAll(screen, "\r", "")))
 }

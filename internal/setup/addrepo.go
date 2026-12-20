@@ -3,6 +3,7 @@ package setup
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -47,12 +48,10 @@ type AddRepoResult struct {
 	Repo ng.Repo
 	// Mirror is where its mirror is.
 	Mirror string
-	// WasListed means the config file listed the repo before this run, and Listed that this run listed it.
+	// WasListed means the config file listed the repo before this run.
 	WasListed bool
-	Listed    bool
-	// Mirrored means this run made the mirror, and Fetched that it brought the mirror there up to date.
-	Mirrored bool
-	Fetched  bool
+	// Actions is what the run did, in order.
+	Actions []ng.RepoAction
 	// Diagnostics is why nothing changed: an address ng cannot use, or something in the way of the mirror.
 	Diagnostics []ng.Diagnostic
 }
@@ -80,25 +79,37 @@ func (a AddRepo) Run(ctx context.Context, in AddRepoInput) (AddRepoResult, error
 	actions, diagnostics := ng.PlanRepoAdd(found, result.WasListed)
 	result.Diagnostics = diagnostics
 	for _, action := range actions {
-		switch action {
-		case ng.MirrorRepo:
-			if err := a.Git.Mirror(ctx, result.Repo.URL, result.Mirror); err != nil {
-				return result, fmt.Errorf("mirror the repo: %w", err)
-			}
-			result.Mirrored = true
-		case ng.FetchRepo:
-			if err := a.Git.Fetch(ctx, result.Mirror); err != nil {
-				return result, fmt.Errorf("fetch the mirror: %w", err)
-			}
-			result.Fetched = true
-		case ng.ListRepo:
-			if err := a.Config.AddRepo(ctx, result.Repo.URL); err != nil {
-				return result, fmt.Errorf("list the repo: %w", err)
-			}
-			result.Listed = true
+		if err := a.apply(ctx, action, result); err != nil {
+			return result, err
 		}
+		result.Actions = append(result.Actions, action)
 	}
 	return result, nil
+}
+
+func (a AddRepo) apply(ctx context.Context, action ng.RepoAction, result AddRepoResult) error {
+	switch action {
+	case ng.MirrorRepo:
+		if err := a.Git.Mirror(ctx, result.Repo.URL, result.Mirror); err != nil {
+			return fmt.Errorf("mirror the repo: %w", err)
+		}
+	case ng.FetchRepo:
+		if err := a.Git.Fetch(ctx, result.Mirror); err != nil {
+			return fmt.Errorf("fetch the mirror: %w", err)
+		}
+	case ng.ListRepo:
+		if err := a.Config.AddRepo(ctx, result.Repo.URL); err != nil {
+			return fmt.Errorf("list the repo: %w", err)
+		}
+	default:
+		panic(fmt.Sprintf("add repo: no step for action %q", action))
+	}
+	return nil
+}
+
+// Did reports whether the run took the action.
+func (r AddRepoResult) Did(action ng.RepoAction) bool {
+	return slices.Contains(r.Actions, action)
 }
 
 // unusableAddress never repeats the address, since a mistyped one is where a pasted token ends up.

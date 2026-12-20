@@ -174,7 +174,7 @@ type Check struct {
 // SetupAction is one change setup makes to this Mac.
 type SetupAction string
 
-// The changes setup makes by itself. A kind file's action is planned once for each file it is for.
+// The changes setup makes by itself. A kind file's action is planned once for each file it is for, and a mirror's once for each repo.
 const (
 	// WriteDefaultConfig writes the settings file ng ships.
 	WriteDefaultConfig SetupAction = "write-default-config"
@@ -182,6 +182,8 @@ const (
 	WriteKindFile SetupAction = "write-kind-file"
 	// UpdateKindFile replaces a kind's file an older ng wrote, and the user never edited, with the one ng ships now.
 	UpdateKindFile SetupAction = "update-kind-file"
+	// MakeMirror makes the mirror of a listed repo that has none.
+	MakeMirror SetupAction = "make-mirror"
 )
 
 // SetupPlan is the checklist, and what setup can do about it by itself.
@@ -231,6 +233,11 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 	}
 	for _, file := range found.KindFiles {
 		if action, needed := file.Action(); needed {
+			plan.Actions = append(plan.Actions, action)
+		}
+	}
+	for _, repo := range found.Repos {
+		if action, needed := repo.Action(); needed {
 			plan.Actions = append(plan.Actions, action)
 		}
 	}
@@ -519,8 +526,7 @@ func malformedLogin(found HarnessFound, login LoginFound) Diagnostic {
 func checkRepos(repos []RepoFound) []Check {
 	checks := make([]Check, 0, len(repos))
 	for _, found := range repos {
-		state, problem, _ := found.problem()
-		checks = append(checks, Check{Name: found.Repo.Name, Group: reposGroup, State: state, Diagnostic: problem})
+		checks = append(checks, found.check())
 	}
 	return checks
 }

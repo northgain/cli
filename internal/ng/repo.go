@@ -101,6 +101,9 @@ type MirrorFound struct {
 type RepoFound struct {
 	Repo   Repo
 	Mirror MirrorFound
+	// Mirrored means this run of setup made the mirror, and MirrorFailed is why it could not, empty when it did not try.
+	Mirrored     bool
+	MirrorFailed string
 }
 
 // MirrorState is where a repo's mirror stands.
@@ -129,6 +132,17 @@ func (r Repo) Is(other Repo) bool {
 	return strings.EqualFold(r.Name, other.Name)
 }
 
+// SameRepo reports whether two git addresses name one repo: by the repo each names when ng can read both, else by their text,
+// so an address ng does not name, such as a path on this Mac, still matches itself.
+func SameRepo(a, b string) bool {
+	repoA, errA := ParseRepo(a)
+	repoB, errB := ParseRepo(b)
+	if errA != nil || errB != nil {
+		return a == b
+	}
+	return repoA.Is(repoB)
+}
+
 // FindRepo returns the repo in repos that is repo, by any of its addresses.
 func FindRepo(repos []Repo, repo Repo) (Repo, bool) {
 	i := slices.IndexFunc(repos, repo.Is)
@@ -145,53 +159,86 @@ func (r RepoFound) State() MirrorState {
 		return mirrorUnknown
 	case !r.Mirror.Occupied:
 		return mirrorMissing
-	}
-	origin, err := ParseRepo(r.Mirror.Origin)
-	if err != nil || !origin.Is(r.Repo) {
+	case !SameRepo(r.Mirror.Origin, r.Repo.URL):
 		return mirrorForeign
 	}
 	return MirrorReady
 }
 
-// problem is what stands in the way of using the mirror, and false when it is ready.
-func (r RepoFound) problem() (CheckState, Diagnostic, bool) {
+// Action is what setup does about the mirror by itself: it makes a missing one, unless this run already failed to.
+func (r RepoFound) Action() (action SetupAction, needed bool) {
+	if r.State() == mirrorMissing && r.MirrorFailed == "" {
+		return MakeMirror, true
+	}
+	return "", false
+}
+
+// check is the setup check of the repo's mirror.
+func (r RepoFound) check() Check {
+	check := Check{Name: r.Repo.Name, Group: reposGroup, State: CheckOK}
 	switch state := r.State(); state {
 	case MirrorReady:
-		return CheckOK, Diagnostic{}, false
+		if r.Mirrored {
+			check.Wrote = r.Mirror.Dir
+		}
+		return check
 	case mirrorMissing:
-		return CheckMissing, Diagnostic{
+		check.State = CheckMissing
+		if r.MirrorFailed != "" {
+			// ng does not know why git failed, so there is no fix.
+			check.Diagnostic = Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonUnusable,
+				Summary:  "ng could not mirror " + r.Repo.Name,
+				Detail:   r.MirrorFailed,
+			}
+			return check
+		}
+		check.Diagnostic = Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonNotFound,
 			Summary:  r.Repo.Name + " has no mirror",
 			Detail:   r.Mirror.Dir + ": not found",
-			Fix:      "ng repo add " + r.Repo.URL,
-		}, true
+			Fix:      "ng setup",
+		}
+		return check
 	case mirrorForeign:
-		return CheckBroken, NotACopy(r.Mirror.Dir, "mirror", r.Repo.Name, r.Mirror.Origin), true
+		check.State, check.Diagnostic = CheckBroken, NotACopy(r.Mirror.Dir, CopyMirror, r.Repo.Name, r.Mirror.Origin)
+		return check
 	case mirrorUnknown:
 		// ng does not know what is wrong, so there is no fix.
-		return CheckBroken, Diagnostic{
+		check.State, check.Diagnostic = CheckBroken, Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonCheckFailed,
 			Summary:  "ng could not check the mirror of " + r.Repo.Name,
 			Detail:   r.Mirror.Problem,
-		}, true
+		}
+		return check
 	default:
-		panic(fmt.Sprintf("repo: no problem for mirror state %q", state))
+		panic(fmt.Sprintf("repo: no check for mirror state %q", state))
 	}
 }
 
-// NotACopy says what is at dir is not a copy of repo, the kind of copy wanted, such as a clone or a mirror.
+// Copy is a kind of copy of a git repo ng keeps.
+type Copy string
+
+// The copies ng keeps: the brain's clone, with a checkout, and each repo's mirror, with none.
+const (
+	CopyClone  Copy = "clone"
+	CopyMirror Copy = "mirror"
+)
+
+// NotACopy says what is at dir is not the copy wanted of repo.
 // Origin is where what is there came from, empty when it is no copy. ng never removes it, so there is no fix.
-func NotACopy(dir, kind, repo, origin string) Diagnostic {
-	detail := "it is not a " + kind + " with an origin"
+func NotACopy(dir string, kind Copy, repo, origin string) Diagnostic {
+	detail := "it is not a " + string(kind) + " with an origin"
 	if origin != "" {
-		detail = "it is a " + kind + " of " + WithoutCredentials(origin)
+		detail = "it is a " + string(kind) + " of " + WithoutCredentials(origin)
 	}
 	return Diagnostic{
 		Severity: SeverityError,
 		Reason:   ReasonUnusable,
-		Summary:  dir + " is not a " + kind + " of " + repo,
+		Summary:  dir + " is not a " + string(kind) + " of " + repo,
 		Detail:   detail,
 	}
 }
@@ -211,16 +258,16 @@ const (
 
 // PlanRepoAdd mirrors a repo that has no mirror and fetches one that has, then lists it when the config file does not.
 // The mirror comes first, so a repo that cannot be mirrored is never listed.
-// Anything else in the way of the mirror refuses the add, and nothing changes.
+// Anything else in the way of the mirror refuses the add with the setup check's diagnostic, and nothing changes.
 func PlanRepoAdd(found RepoFound, listed bool) ([]RepoAction, []Diagnostic) {
 	var actions []RepoAction
-	switch state, problem, stopped := found.problem(); {
-	case state == CheckMissing:
+	switch found.State() {
+	case mirrorMissing:
 		actions = append(actions, MirrorRepo)
-	case stopped:
-		return nil, []Diagnostic{problem}
-	default:
+	case MirrorReady:
 		actions = append(actions, FetchRepo)
+	default:
+		return nil, []Diagnostic{found.check().Diagnostic}
 	}
 	if !listed {
 		actions = append(actions, ListRepo)

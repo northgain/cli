@@ -205,8 +205,11 @@ func mirrored(m *MirrorFound) {
 }
 
 func TestPlanSetup_ChecksTheMirrorOfEachListedRepo(t *testing.T) {
-	missing, foreign, unchecked, ready := cliRepo(), cliRepo(), cliRepo(), cliRepo()
+	missing, foreign, unchecked, ready, madeNow, failed := cliRepo(), cliRepo(), cliRepo(), cliRepo(), cliRepo(), cliRepo()
 	foreign.Mirror.Occupied = true
+	mirrored(&madeNow.Mirror)
+	madeNow.Mirrored = true
+	failed.MirrorFailed = "git clone: repository not found"
 	unchecked.Mirror.Problem = "git rev-parse: killed"
 	mirrored(&ready.Mirror)
 
@@ -216,13 +219,22 @@ func TestPlanSetup_ChecksTheMirrorOfEachListedRepo(t *testing.T) {
 		want  Check
 	}{
 		{name: "a mirror is ok", found: ready, want: Check{Name: "github.com/northgain/cli", Group: "Repos", State: CheckOK}},
+		{name: "a mirror this run made says where", found: madeNow, want: Check{Name: "github.com/northgain/cli", Group: "Repos", State: CheckOK, Wrote: cliRepo().Mirror.Dir}},
+		{
+			name: "a mirror this run could not make says why, with no fix", found: failed,
+			want: Check{Name: "github.com/northgain/cli", Group: "Repos", State: CheckMissing, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonUnusable,
+				Summary: "ng could not mirror github.com/northgain/cli",
+				Detail:  "git clone: repository not found",
+			}},
+		},
 		{
 			name: "no mirror is missing, fixed by adding the repo again", found: missing,
 			want: Check{Name: "github.com/northgain/cli", Group: "Repos", State: CheckMissing, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonNotFound,
 				Summary: "github.com/northgain/cli has no mirror",
 				Detail:  "/home/dev/.cache/ng/repos/github.com/northgain/cli.git: not found",
-				Fix:     "ng repo add git@github.com:northgain/cli.git",
+				Fix:     "ng setup",
 			}},
 		},
 		{
@@ -248,6 +260,39 @@ func TestPlanSetup_ChecksTheMirrorOfEachListedRepo(t *testing.T) {
 
 			if got := checks[len(checks)-1]; !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("repo check = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPlanSetup_MakesEachMissingMirrorOnce(t *testing.T) {
+	missing, ready, failed := cliRepo(), cliRepo(), cliRepo()
+	mirrored(&ready.Mirror)
+	failed.MirrorFailed = "git clone: repository not found"
+
+	plan := PlanSetup(SetupSnapshot{Repos: []RepoFound{missing, ready, failed}})
+
+	if want := []SetupAction{WriteDefaultConfig, MakeMirror}; !slices.Equal(plan.Actions, want) {
+		t.Errorf("actions = %v, want %v: one mirror for the missing one, none for one there or one that just failed", plan.Actions, want)
+	}
+}
+
+func TestSameRepo(t *testing.T) {
+	tests := []struct {
+		name string
+		a, b string
+		want bool
+	}{
+		{name: "the https and ssh addresses of one repo", a: "https://github.com/northgain/brain.git", b: "git@github.com:northgain/brain.git", want: true},
+		{name: "two repos", a: "https://github.com/northgain/brain", b: "https://github.com/northgain/cli"},
+		{name: "a path on this Mac and itself", a: "/srv/git/brain.git", b: "/srv/git/brain.git", want: true},
+		{name: "a path on this Mac and an address", a: "/srv/git/brain.git", b: "https://github.com/northgain/brain"},
+		{name: "nothing and an address", a: "", b: "https://github.com/northgain/brain"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := SameRepo(tt.a, tt.b); got != tt.want {
+				t.Errorf("SameRepo(%q, %q) = %t, want %t", tt.a, tt.b, got, tt.want)
 			}
 		})
 	}

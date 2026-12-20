@@ -21,8 +21,7 @@ type Prober interface {
 
 // Config is ng's settings file.
 type Config interface {
-	// Find returns the path it looked at also when it fails.
-	Find(ctx context.Context) (ng.ConfigFile, error)
+	configFinder
 	// WriteDefault reports false when a file was already there, which it leaves alone.
 	WriteDefault(ctx context.Context) (written bool, err error)
 	// AddHarness adds a harness to the file, also as the default when asDefault is set, in one write, and changes no other line.
@@ -60,7 +59,7 @@ type Machine struct {
 // Setup reports whether this Mac is ready for ng, and does the part of the work that is ng's own.
 type Setup struct {
 	Machine
-	// Repos is what the repo use cases work on. Setup only looks at the mirrors.
+	// Repos is what the repo use cases work on. Setup makes a listed repo's missing mirror.
 	Repos  Repos
 	Kinds  Kinds
 	Docker Prober
@@ -83,7 +82,7 @@ type Result struct {
 	Config ng.ConfigFile
 }
 
-// Run writes a missing config file and brings the kind files up to date unless in.Check is set, and only reports the rest,
+// Run writes a missing config file, brings the kind files up to date and makes each missing mirror unless in.Check is set, and only reports the rest,
 // harnesses included, since they are optional.
 // A failure it can describe becomes a check, so one run reports everything; the error is for a run that was cancelled.
 func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
@@ -96,7 +95,10 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 	if in.Check || len(plan.Actions) == 0 {
 		return result, nil
 	}
-	done := applied{kindFiles: map[string]ng.SetupAction{}, kindProblems: map[string]string{}}
+	done := applied{
+		kindFiles: map[string]ng.SetupAction{}, kindProblems: map[string]string{},
+		mirrored: map[string]bool{}, mirrorProblems: map[string]string{},
+	}
 	if slices.Contains(plan.Actions, ng.WriteDefaultConfig) {
 		if done.wroteConfig, err = s.Config.WriteDefault(ctx); err != nil {
 			done.configProblem = fmt.Errorf("apply: %w", err).Error()
@@ -119,6 +121,17 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 			result.Applied = append(result.Applied, action)
 		}
 	}
+	for _, repo := range found.Repos {
+		if _, needed := repo.Action(); !needed {
+			continue
+		}
+		if err := s.Repos.Git.Mirror(ctx, repo.Repo.URL, repo.Mirror.Dir); err != nil {
+			done.mirrorProblems[repo.Repo.Name] = fmt.Errorf("apply: %w", err).Error()
+			continue
+		}
+		done.mirrored[repo.Repo.Name] = true
+		result.Applied = append(result.Applied, ng.MakeMirror)
+	}
 	if ctx.Err() != nil {
 		return Result{}, fmt.Errorf("apply: %w", ctx.Err())
 	}
@@ -138,6 +151,9 @@ type applied struct {
 	// kindFiles and kindProblems are keyed by the kind file's name.
 	kindFiles    map[string]ng.SetupAction
 	kindProblems map[string]string
+	// mirrored and mirrorProblems are keyed by the repo's name.
+	mirrored       map[string]bool
+	mirrorProblems map[string]string
 }
 
 // mark writes what the run did, and could not do, into the second look, so each check says it.
@@ -151,6 +167,10 @@ func (a applied) mark(found *ng.SetupSnapshot) {
 			found.KindFiles[i].Problem = problem
 		}
 		found.KindFiles[i].Applied = a.kindFiles[file.Name]
+	}
+	for i, repo := range found.Repos {
+		found.Repos[i].Mirrored = a.mirrored[repo.Repo.Name]
+		found.Repos[i].MirrorFailed = a.mirrorProblems[repo.Repo.Name]
 	}
 }
 

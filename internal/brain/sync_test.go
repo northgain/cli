@@ -98,6 +98,19 @@ func TestSync_FetchesAndFastForwardsAClone(t *testing.T) {
 	}
 }
 
+func TestSync_TakesACloneFromAnotherAddressOfTheRepo(t *testing.T) {
+	git := &fakeGit{origin: "git@example.test:northgain/brain.git", occupied: true, head: "aaa111", remote: "bbb222"}
+
+	got, err := Sync{Git: git}.Run(t.Context(), SyncInput{Repo: repo, Dir: dir})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(got.Diagnostics) > 0 || got.After != "bbb222" {
+		t.Errorf("result = %+v, want the clone fast-forwarded", got)
+	}
+}
+
 func TestSync_SecondRunChangesNothing(t *testing.T) {
 	git := &fakeGit{remote: "aaa111"}
 	sync := Sync{Git: git}

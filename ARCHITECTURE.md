@@ -151,15 +151,15 @@ A new block that more than one caller will use is added to this table in the sam
 | Drop a password or token from a git address | `ng.WithoutCredentials` | `internal/ng` |
 | Refuse a git address that reads as an option or holds a password or token | `ng.CheckAddress` | `internal/ng` |
 | Name a repo by its host and path, and place its mirror | `ng.ParseRepo`, `ng.Repo.Mirror` | `internal/ng` |
-| Know whether two addresses are one repo, or find a repo in a list | `ng.Repo.Is`, `ng.FindRepo` | `internal/ng` |
+| Know whether two addresses are one repo, or find a repo in a list | `ng.SameRepo`, `ng.Repo.Is`, `ng.FindRepo` | `internal/ng` |
 | Say where a repo's mirror stands, in ng's words, and plan a repo's add | `ng.RepoFound.State`, `ng.MirrorState.Words`, `ng.PlanRepoAdd` | `internal/ng` |
-| Say a directory holds something other than the clone or mirror wanted | `ng.NotACopy` | `internal/ng` |
+| Say a directory holds something other than the clone or mirror wanted | `ng.NotACopy`, `ng.Copy` | `internal/ng` |
 | Clone a repo, or mirror it, and say where a clone or a mirror came from | `git.CLI`: `Clone`, `Mirror`, `Origin`, `MirrorOrigin` | `internal/git` |
 | Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |
 | Find a harness's provider, or list them | `ng.FindProvider`, `ng.ProviderIDs` | `internal/ng` |
 | Check a pasted token's shape | `ng.Provider.Check` | `internal/ng` |
 | Decide what a harness menu offers | `ng.HarnessActions`, `ng.LogoutProviders` | `internal/ng` |
-| Decide what setup does to a kind file | `ng.KindFile.Action` | `internal/ng` |
+| Decide what setup does to a kind file, or to a repo's mirror | `ng.KindFile.Action`, `ng.RepoFound.Action` | `internal/ng` |
 | Say how a harness is installed and run in an agent: its commands, its files, and each login's variable | `ng.Harness.Install`, `ng.Harness.Launch`, `ng.Provider.Env` | `internal/ng` |
 | Write a harness's JSON config into an agent's home | `ng.JSONFile` | `internal/ng` |
 | Write the hook or plugin that makes a harness say it is ready | `ng.ReadyFile` | `internal/ng` |
@@ -214,7 +214,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Refuse a key ng does not know in a TOML file | `checkKeys` | `internal/config` |
 | Say which table of the settings file a bad value is in | `tableError` | `internal/config` |
 | Turn a use case's error into a command's error and exit code | `commandError` | `internal/cli` |
-| End a command: print what the run did, then return its error | `respond`, and `respondDiagnosed` for a run whose problems are diagnostics | `internal/cli` |
+| End a command: print what the run did, then return its error | `respond`, and `respondDiagnosed` for a run whose problems are diagnostics, or `respondDiagnosedAfter` when it may have changed something first | `internal/cli` |
 | Mark a row ok or not | `checkMark` | `internal/cli` |
 | Print text | `writeText` | `internal/cli` |
 | Print a diagnostic as text | `writeDiagnostic`, or `writeDiagnostics` for a run's list | `internal/cli` |

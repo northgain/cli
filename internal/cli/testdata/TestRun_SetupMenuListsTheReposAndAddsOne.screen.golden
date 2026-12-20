@@ -9,11 +9,9 @@
     ✓ Harness fake   logged in to acme
     ✓ Default        fake
   Repos
-    ✗ github.com/northgain/monorepo   missing
+    ✓ github.com/northgain/monorepo   wrote /home/dev/.cache/ng/repos/github.com/northgain/monorepo.git
 
-github.com/northgain/monorepo has no mirror
-  /home/dev/.cache/ng/repos/github.com/northgain/monorepo.git: not found
-  Fix: ng repo add https://github.com/northgain/monorepo
+Ready.
 
 What next?
   1. Harnesses
@@ -22,7 +20,7 @@ What next?
   > 2
 
 Repos
-  ✗ github.com/northgain/monorepo   missing
+  ✓ github.com/northgain/monorepo   mirrored
 
   1. Add a repo
   2. Back
@@ -35,7 +33,7 @@ Paste the repo's https or ssh address, or press Enter to go back:
 ✓ Added github.com/northgain/cli.
 
 Repos
-  ✗ github.com/northgain/monorepo   missing
+  ✓ github.com/northgain/monorepo   mirrored
   ✓ github.com/northgain/cli        mirrored
 
   1. Add a repo

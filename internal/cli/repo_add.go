@@ -28,7 +28,7 @@ func newRepoAddCommand(add setup.AddRepo) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			result, err := add.Run(cmd.Context(), setup.AddRepoInput{URL: args[0]})
 			// A mirror made before the config file failed is still said, so the user knows what is on disk.
-			return respondDiagnosed(cmd, err, result.Diagnostics, result.Mirrored || result.Fetched, errRepoNotAdded, func(out io.Writer) error {
+			return respondDiagnosedAfter(cmd, err, len(result.Actions) > 0, result.Diagnostics, errRepoNotAdded, func(out io.Writer) error {
 				if asJSON {
 					return writeRepoAddJSON(out, result)
 				}
@@ -48,14 +48,15 @@ func repoAddText(result setup.AddRepoResult) string {
 	if result.WasListed {
 		text.WriteString(name + " is already added.\n")
 	}
-	switch {
-	case result.Mirrored:
-		text.WriteString("Mirrored " + name + " into " + result.Mirror + "\n")
-	case result.Fetched:
-		text.WriteString("Fetched " + name + " into " + result.Mirror + "\n")
-	}
-	if result.Listed {
-		text.WriteString("Added " + name + ".\n")
+	for _, action := range result.Actions {
+		switch action {
+		case ng.MirrorRepo:
+			text.WriteString("Mirrored " + name + " into " + result.Mirror + "\n")
+		case ng.FetchRepo:
+			text.WriteString("Fetched " + name + " into " + result.Mirror + "\n")
+		case ng.ListRepo:
+			text.WriteString("Added " + name + ".\n")
+		}
 	}
 	return text.String()
 }
@@ -77,10 +78,10 @@ func writeRepoAddJSON(out io.Writer, result setup.AddRepoResult) error {
 		Repo:         result.Repo.Name,
 		URL:          result.Repo.URL,
 		Mirror:       result.Mirror,
-		Added:        result.Listed,
+		Added:        result.Did(ng.ListRepo),
 		AlreadyAdded: result.WasListed,
-		Mirrored:     result.Mirrored,
-		Fetched:      result.Fetched,
+		Mirrored:     result.Did(ng.MirrorRepo),
+		Fetched:      result.Did(ng.FetchRepo),
 		Diagnostics:  orEmpty(result.Diagnostics),
 	})
 }

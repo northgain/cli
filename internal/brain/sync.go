@@ -66,8 +66,8 @@ func (s Sync) Run(ctx context.Context, in SyncInput) (SyncResult, error) {
 			return SyncResult{}, fmt.Errorf("sync: %w", err)
 		}
 		result.Cloned = true
-	case origin != in.Repo:
-		result.Diagnostics = []ng.Diagnostic{ng.NotACopy(in.Dir, "clone", in.Repo, origin)}
+	case !ng.SameRepo(origin, in.Repo):
+		result.Diagnostics = []ng.Diagnostic{ng.NotACopy(in.Dir, ng.CopyClone, in.Repo, origin)}
 		return result, nil
 	default:
 		if result.Before, err = s.Git.Head(ctx, in.Dir); err != nil {

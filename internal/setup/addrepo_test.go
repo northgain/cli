@@ -38,10 +38,10 @@ func TestAddRepo_MirrorsThenListsANewRepoAndASecondRunOnlyFetches(t *testing.T) 
 	}
 
 	repo := setuptest.Repo(cliSSH)
-	if want := (AddRepoResult{Repo: repo, Mirror: cliMirror, Listed: true, Mirrored: true}); !reflect.DeepEqual(first, want) {
+	if want := (AddRepoResult{Repo: repo, Mirror: cliMirror, Actions: []ng.RepoAction{ng.MirrorRepo, ng.ListRepo}}); !reflect.DeepEqual(first, want) {
 		t.Errorf("first run = %+v, want %+v", first, want)
 	}
-	if want := (AddRepoResult{Repo: repo, Mirror: cliMirror, WasListed: true, Fetched: true}); !reflect.DeepEqual(second, want) {
+	if want := (AddRepoResult{Repo: repo, Mirror: cliMirror, WasListed: true, Actions: []ng.RepoAction{ng.FetchRepo}}); !reflect.DeepEqual(second, want) {
 		t.Errorf("second run = %+v, want %+v", second, want)
 	}
 	if !slices.Equal(config.Repos, []string{cliSSH}) || !slices.Equal(git.Mirrored, []string{cliMirror}) || !slices.Equal(git.Fetched, []string{cliMirror}) {
@@ -58,7 +58,7 @@ func TestAddRepo_AnotherAddressOfAListedRepoUsesTheListedOne(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if want := (AddRepoResult{Repo: setuptest.Repo(cliHTTPS), Mirror: cliMirror, WasListed: true, Fetched: true}); !reflect.DeepEqual(result, want) {
+	if want := (AddRepoResult{Repo: setuptest.Repo(cliHTTPS), Mirror: cliMirror, WasListed: true, Actions: []ng.RepoAction{ng.FetchRepo}}); !reflect.DeepEqual(result, want) {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
 	if !slices.Equal(config.Repos, []string{cliHTTPS}) {
@@ -74,7 +74,7 @@ func TestAddRepo_ListedRepoWithNoMirrorIsMirroredAndNotListedAgain(t *testing.T)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if !result.Mirrored || result.Listed || !slices.Equal(config.Repos, []string{cliSSH}) || !slices.Equal(git.Mirrored, []string{cliMirror}) {
+	if !slices.Equal(result.Actions, []ng.RepoAction{ng.MirrorRepo}) || !slices.Equal(config.Repos, []string{cliSSH}) || !slices.Equal(git.Mirrored, []string{cliMirror}) {
 		t.Errorf("result = %+v, listed %v, mirrored %v; want it mirrored and listed once", result, config.Repos, git.Mirrored)
 	}
 }
@@ -146,7 +146,7 @@ func TestAddRepo_ARepoThatCannotBeMirroredIsNotListed(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "repository not found") {
 		t.Errorf("error = %v, want git's complaint", err)
 	}
-	if result.Mirrored || len(config.Repos) > 0 {
+	if len(result.Actions) > 0 || len(config.Repos) > 0 {
 		t.Errorf("result = %+v, listed %v, want nothing mirrored or listed", result, config.Repos)
 	}
 }
@@ -160,7 +160,7 @@ func TestAddRepo_AListThatFailsSaysTheMirrorWasMade(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "permission denied") {
 		t.Errorf("error = %v, want the config file's", err)
 	}
-	if !result.Mirrored || result.Listed {
+	if !slices.Equal(result.Actions, []ng.RepoAction{ng.MirrorRepo}) {
 		t.Errorf("result = %+v, want it mirrored and not listed", result)
 	}
 }
@@ -226,17 +226,68 @@ func TestListRepos_ListsEachRepoWithItsMirror(t *testing.T) {
 	}
 }
 
-func TestSetup_ReportsARepoWithNoMirrorWithItsFix(t *testing.T) {
+// repoSetup is a ready Mac whose config file lists the cli repo, with no mirror.
+func repoSetup() (Setup, *setuptest.Git) {
 	setup := readyMac(&setuptest.Config{Exists: true, Harnesses: []string{"one"}, DefaultHarness: "one", Repos: []string{cliSSH}})
-	setup.Repos, _, _ = repoMac()
+	repos, _, git := repoMac()
+	setup.Repos = repos
+	return setup, git
+}
+
+func TestSetup_MakesAMissingMirrorAndASecondRunPlansNothing(t *testing.T) {
+	setup, git := repoSetup()
+
+	first, err := setup.Run(t.Context(), Input{})
+	if err != nil {
+		t.Fatalf("first Run: %v", err)
+	}
+	second, err := setup.Run(t.Context(), Input{})
+	if err != nil {
+		t.Fatalf("second Run: %v", err)
+	}
+
+	if !slices.Equal(first.Applied, []ng.SetupAction{ng.MakeMirror}) || len(second.Applied) > 0 {
+		t.Errorf("applied %v, then %v; want the mirror made once", first.Applied, second.Applied)
+	}
+	if !slices.Equal(git.Mirrored, []string{cliMirror}) {
+		t.Errorf("mirrored %v, want %v", git.Mirrored, []string{cliMirror})
+	}
+	if check := first.Checks[len(first.Checks)-1]; check.State != ng.CheckOK || check.Wrote != cliMirror {
+		t.Errorf("repo check = %+v, want ok, saying it wrote %s", check, cliMirror)
+	}
+}
+
+func TestSetup_CheckReportsAMissingMirrorAndMakesNone(t *testing.T) {
+	setup, git := repoSetup()
 
 	result, err := setup.Run(t.Context(), Input{Check: true})
 
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
+	if left := open(t, result, "github.com/northgain/cli missing"); left[0].Diagnostic.Fix != "ng setup" {
+		t.Errorf("fix = %q, want ng setup", left[0].Diagnostic.Fix)
+	}
+	if len(git.Mirrored) > 0 {
+		t.Errorf("mirrored %v, want nothing", git.Mirrored)
+	}
+}
+
+func TestSetup_AMirrorThatCannotBeMadeIsItsCheckAndTheRestIsStillDone(t *testing.T) {
+	setup, git := repoSetup()
+	setup.Kinds = kindFiles(ng.KindFileMissing, ng.KindFileCurrent)
+	git.MirrorErr = errors.New("git clone: repository not found")
+
+	result, err := setup.Run(t.Context(), Input{})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
 	left := open(t, result, "github.com/northgain/cli missing")
-	if want := "ng repo add " + cliSSH; left[0].Diagnostic.Fix != want {
-		t.Errorf("fix = %q, want %q", left[0].Diagnostic.Fix, want)
+	if want := "apply: git clone: repository not found"; left[0].Diagnostic.Detail != want {
+		t.Errorf("detail = %q, want %q", left[0].Diagnostic.Detail, want)
+	}
+	if !slices.Equal(result.Applied, []ng.SetupAction{ng.WriteKindFile}) {
+		t.Errorf("applied %v, want the missing kind file written", result.Applied)
 	}
 }

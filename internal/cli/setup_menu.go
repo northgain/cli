@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -48,12 +47,12 @@ func (m setupMenu) addRepo(ctx context.Context) error {
 		return err
 	}
 	result, err := setup.AddRepo{Repos: m.repos}.Run(ctx, setup.AddRepoInput{URL: url})
-	text := repoAddText(result)
-	switch {
-	case ng.Stopped(result.Diagnostics):
-		// The menu shows it as it shows any failure, in red, and the Repos page comes back.
-		return errors.New(strings.TrimSuffix(text, "\n"))
-	case text != "":
+	if ng.Stopped(result.Diagnostics) {
+		var why strings.Builder
+		writeDiagnostics(&why, result.Diagnostics)
+		return m.ask.failed(why.String())
+	}
+	if text := repoAddText(result); text != "" {
 		if printErr := m.ask.succeeded(text); printErr != nil {
 			return printErr
 		}

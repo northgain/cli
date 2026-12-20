@@ -24,7 +24,7 @@ The rest is kept true by a rule: a change to ng's setup or config updates this f
 | --- | --- | --- |
 | `ng setup --check` | Prints the checklist. | No |
 | `ng setup --check --json` | The same facts as JSON. Use this one. | No |
-| `ng setup` | Writes the default `config.toml` when there is none, writes each kind file that is missing, and replaces each kind file an older ng wrote and the user never edited. Then it prints the checklist, where a check says `wrote` or `updated` and the path. It never adds a harness, logs in, or makes a repo's mirror by itself. On a terminal it then offers the "What next?" menu described below. | `config.toml`, the kind files under `agents/`, and the directories above them when they are missing; through the menu, `harnesses` and `default_harness` in `config.toml`, the harnesses' Keychain entries, `[[repos]]` tables and the repos' mirrors |
+| `ng setup` | Writes the default `config.toml` when there is none, writes each kind file that is missing, replaces each kind file an older ng wrote and the user never edited, and makes the mirror of each listed repo that has none. Then it prints the checklist, where a check says `wrote` or `updated` and the path. It never adds a harness or logs in by itself. On a terminal it then offers the "What next?" menu described below. | `config.toml`, the kind files under `agents/`, the mirrors of listed repos, and the directories above them when they are missing; through the menu, `harnesses` and `default_harness` in `config.toml`, the harnesses' Keychain entries, `[[repos]]` tables and the repos' mirrors |
 | `ng setup --json` | The same, but it never asks anything, and `applied` lists what it changed. | Only `config.toml` and the kind files, as above |
 | `ng harness add <harness>` | Adds a harness ng supports to `harnesses` in `config.toml`, and makes it the default harness when there is none. On a terminal it then offers a login to one of its providers, which can be skipped. | `config.toml`'s `harnesses` and `default_harness` lines, and the login's Keychain entry when the user logs in |
 | `ng harness add <harness> --json` | Only adds, never asks, and prints the result as JSON. Use this one. | `config.toml`'s `harnesses` and `default_harness` lines |
@@ -49,7 +49,7 @@ The group ends with a check named `Default` whenever a harness is added. It is `
 The exceptions are errors: a `config.toml` ng cannot use, where the `Harnesses` check fails beside the `Config` check, and a name in `harnesses` that ng does not support.
 The fix for such a name is `ng harness rm <name>`, given only when the name is lowercase letters, digits and dashes. Any other name has no fix: the user edits the line by hand.
 Each repo `config.toml` lists is one check in the `Repos` group, named for the repo, such as `github.com/northgain/cli`. Repos are not optional once listed, so these checks are errors.
-A repo's check is `ok` when its mirror is there, and `missing` when nothing is where its mirror goes, with the fix `ng repo add <url>` and the url `config.toml` lists. It is `broken` when something other than a mirror of the repo is there, which has no fix: ng never removes it, and the user moves it away. It is also `broken`, with no fix, when git could not look at the mirror.
+A repo's check is `ok` when its mirror is there, and says `wrote` and the mirror's path when this run made it. With `--check`, it is `missing` when nothing is where its mirror goes, with the fix `ng setup`. When git could not make the mirror, it is `missing` with git's reason, "ng could not mirror" the repo, and no fix, and the rest of setup still runs. It is `broken` when something other than a mirror of the repo is there, which has no fix: ng never removes it, and the user moves it away. It is also `broken`, with no fix, when git could not look at the mirror.
 With no repo listed there is no `Repos` check.
 A Claude can add a harness with `ng harness add <harness> --json`, but cannot log in for the user. To log in, tell the user to run `ng setup` in their own terminal and pick Harnesses, or to run `ng harness login <harness>`.
 
@@ -288,7 +288,6 @@ What ng does not do yet:
 
 - No command writes a key other than `harnesses`, `default_harness` and `repos.url`. To set one, the user edits the file.
 - No command removes a repo. To remove one, the user deletes its `[[repos]]` table, and its mirror under `~/.cache/ng/repos` if they want the space back.
-- `ng setup` never makes a missing mirror by itself. `ng repo add <url>` makes it.
 
 ## Changing a setting
 
