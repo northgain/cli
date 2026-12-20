@@ -19,7 +19,7 @@ func newHarnessLsCommand(list setup.List) *cobra.Command {
 		Use:   "ls",
 		Short: "List each added harness and provider, and whether it is logged in",
 		Long: "List each harness in config.toml and each of its providers, and whether a login to it is stored.\n\n" +
-			"LOGGED IN is yes, no, malformed or unknown, as ng setup --check judges the login.\n" +
+			"LOGIN is logged in, not logged in, malformed or unknown, as ng setup --check judges the login.\n" +
 			"A * before a harness marks the default.\n" +
 			"A harness this ng does not support is listed as unsupported.",
 		Args: noArgs,
@@ -42,13 +42,13 @@ func writeLsText(out io.Writer, result setup.ListResult) error {
 		return writeText(out, "No harness added yet: run ng harness add <harness>\n")
 	}
 	var rows strings.Builder
-	rows.WriteString(" \tHARNESS\tPROVIDER\tLOGGED IN\n")
+	rows.WriteString(" \tHARNESS\tPROVIDER\tLOGIN\n")
 	for harness, login := range loginRows(result.Harnesses) {
 		if !harness.Supported() {
 			fmt.Fprintf(&rows, "%s\t%s\t-\tunsupported\n", defaultMark(harness), unsupportedID(harness.ID))
 			continue
 		}
-		fmt.Fprintf(&rows, "%s\t%s\t%s\t%s\n", defaultMark(harness), harness.ID, login.Provider, loginState(login.Credential))
+		fmt.Fprintf(&rows, "%s\t%s\t%s\t%s\n", defaultMark(harness), harness.ID, login.Provider, loginWords(login.Credential))
 	}
 	return writeTable(out, rows.String())
 }
@@ -96,15 +96,24 @@ func unsupportedID(id string) string {
 	return id
 }
 
-func loginState(credential ng.CredentialState) string {
+// loginWords is how a login stands, in the words every list of logins uses.
+func loginWords(credential ng.CredentialState) string {
 	switch credential {
 	case ng.CredentialStored:
-		return "yes"
+		return "logged in"
 	case ng.CredentialMissing:
-		return "no"
+		return "not logged in"
 	default:
 		return string(credential)
 	}
+}
+
+// credentialJSON names how a login stands for a program, by ng's own names for it.
+func credentialJSON(credential ng.CredentialState) string {
+	if credential == ng.CredentialMissing {
+		return "missing"
+	}
+	return string(credential)
 }
 
 type lsJSON struct {
@@ -129,7 +138,7 @@ func writeLsJSON(out io.Writer, result setup.ListResult) error {
 	for _, harness := range result.Harnesses {
 		one := lsHarnessJSON{Harness: harness.ID, Supported: harness.Supported(), Default: harness.Default, Logins: []lsLoginJSON{}}
 		for _, login := range harness.Logins {
-			one.Logins = append(one.Logins, lsLoginJSON{Provider: login.Provider, State: loginState(login.Credential), Reason: login.Problem})
+			one.Logins = append(one.Logins, lsLoginJSON{Provider: login.Provider, State: credentialJSON(login.Credential), Reason: login.Problem})
 		}
 		view.Harnesses = append(view.Harnesses, one)
 	}

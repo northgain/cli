@@ -7,7 +7,7 @@
       "logins": [
         {
           "provider": "acme",
-          "state": "yes",
+          "state": "stored",
           "reason": ""
         },
         {
@@ -17,7 +17,7 @@
         },
         {
           "provider": "gamma",
-          "state": "no",
+          "state": "missing",
           "reason": ""
         }
       ]

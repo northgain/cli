@@ -248,14 +248,3 @@ func providerRows(logins []ng.LoginFound) []string {
 	}
 	return rows
 }
-
-func loginWords(credential ng.CredentialState) string {
-	switch credential {
-	case ng.CredentialStored:
-		return "logged in"
-	case ng.CredentialMissing:
-		return "not logged in"
-	default:
-		return loginState(credential)
-	}
-}
