@@ -65,6 +65,19 @@ type LoginFound struct {
 	Problem string
 }
 
+// JudgeLogin says where a harness's login to provider stands, from what the Keychain holds for it.
+func JudgeLogin(provider Provider, credential Secret, stored bool) LoginFound {
+	found := LoginFound{Provider: provider.ID}
+	if !stored {
+		return found
+	}
+	found.Credential = CredentialStored
+	if err := provider.Check(credential); err != nil {
+		found.Credential, found.Problem = CredentialMalformed, err.Error()
+	}
+	return found
+}
+
 // HarnessFound is what setup found of one harness.
 type HarnessFound struct {
 	ID string
@@ -438,24 +451,42 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 		check.State = CheckOK
 		return check
 	}
-	diagnostic := Diagnostic{Severity: SeverityWarning, Reason: ReasonNotAuthenticated, Fix: LoginCommand(found.ID, "")}
-	unknown, malformed := Unchecked(found), firstLogin(found, CredentialMalformed)
-	switch {
-	case unknown != nil:
-		check.State = CheckBroken
-		diagnostic = Diagnostic{
+	if unknown := Unchecked(found); unknown != nil {
+		check.State, check.Diagnostic = CheckBroken, Diagnostic{
 			Severity: SeverityWarning,
 			Reason:   ReasonCheckFailed,
 			Summary:  "ng could not check the " + found.Name + " " + unknown.Provider + " login",
 			Detail:   unknown.Problem,
 		}
-	case malformed != nil:
-		check.State = CheckBroken
-		diagnostic.Summary, diagnostic.Detail = "the stored "+found.Name+" "+malformed.Provider+" login is malformed", malformed.Problem
-	default:
-		check.State = CheckMissing
-		diagnostic.Summary, diagnostic.Detail = found.Name+" is not logged in", "the Keychain holds no "+found.Name+" login"
+		return check
 	}
-	check.Diagnostic = diagnostic
+	check.State, check.Diagnostic = CheckMissing, notLoggedIn(found)
+	if firstLogin(found, CredentialMalformed) != nil {
+		check.State = CheckBroken
+	}
 	return check
+}
+
+// notLoggedIn warns that found holds no good login, naming a malformed one when there is one.
+func notLoggedIn(found HarnessFound) Diagnostic {
+	if malformed := firstLogin(found, CredentialMalformed); malformed != nil {
+		return malformedLogin(found, *malformed)
+	}
+	return Diagnostic{
+		Severity: SeverityWarning,
+		Reason:   ReasonNotAuthenticated,
+		Summary:  found.Name + " is not logged in",
+		Detail:   "the Keychain holds no " + found.Name + " login",
+		Fix:      LoginCommand(found.ID, ""),
+	}
+}
+
+func malformedLogin(found HarnessFound, login LoginFound) Diagnostic {
+	return Diagnostic{
+		Severity: SeverityWarning,
+		Reason:   ReasonNotAuthenticated,
+		Summary:  "the stored " + found.Name + " " + login.Provider + " login is malformed",
+		Detail:   login.Problem,
+		Fix:      providerLoginCommand(found.ID, login.Provider, len(found.Logins)),
+	}
 }

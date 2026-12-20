@@ -328,13 +328,8 @@ func (l *loginLookup) login(ctx context.Context, harnessID string, provider ng.P
 		l.gaveUpBecause = found.Problem
 	case err != nil:
 		found.Credential, found.Problem = ng.CredentialUnknown, err.Error()
-	case !stored:
-		found.Credential = ng.CredentialMissing
 	default:
-		found.Credential = ng.CredentialStored
-		if err := provider.Check(credential); err != nil {
-			found.Credential, found.Problem = ng.CredentialMalformed, err.Error()
-		}
+		found = ng.JudgeLogin(provider, credential, stored)
 	}
 	return found, nil
 }

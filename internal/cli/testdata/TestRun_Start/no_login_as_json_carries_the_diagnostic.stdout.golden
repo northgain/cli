@@ -10,8 +10,8 @@
     {
       "severity": "error",
       "reason": "NotAuthenticated",
-      "summary": "Fake has no login, so an agent cannot use it",
-      "detail": "the Keychain holds no login of the right shape for any of its providers",
+      "summary": "Fake is not logged in",
+      "detail": "the Keychain holds no Fake login",
       "fix": "ng harness login fake"
     }
   ]

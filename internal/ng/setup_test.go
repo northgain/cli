@@ -451,3 +451,27 @@ func TestLogoutProviders_CountsEveryLoginThatMayBeStored(t *testing.T) {
 		t.Errorf("LogoutProviders = %v, want %v", got, want)
 	}
 }
+
+func TestJudgeLogin(t *testing.T) {
+	provider := Provider{ID: "acme", Credential: "a test key", Prefix: "tok-"}
+	tests := []struct {
+		name   string
+		value  string
+		stored bool
+		want   LoginFound
+	}{
+		{name: "nothing stored is missing", want: LoginFound{Provider: "acme"}},
+		{name: "a login of the provider's shape is stored", value: "tok-abc", stored: true, want: LoginFound{Provider: "acme", Credential: CredentialStored}},
+		{
+			name: "a login of another shape is malformed and says why", value: "abc", stored: true,
+			want: LoginFound{Provider: "acme", Credential: CredentialMalformed, Problem: "it is not a test key, which starts with tok- and holds only letters, digits, - and _"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := JudgeLogin(provider, NewSecret(tt.value), tt.stored); got != tt.want {
+				t.Errorf("JudgeLogin = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}

@@ -33,6 +33,14 @@ func LoginCommand(harness, provider string) string {
 	return "ng harness login " + harness + " " + provider
 }
 
+// providerLoginCommand is the command that logs in to provider on a harness of that many providers, naming the provider only when there is a choice.
+func providerLoginCommand(harness, provider string, providers int) string {
+	if providers > 1 {
+		return LoginCommand(harness, provider)
+	}
+	return LoginCommand(harness, "")
+}
+
 // CheckFailed warns that the login to provider on harness could not be checked, and why.
 func CheckFailed(harness Harness, provider Provider, why string) Diagnostic {
 	return Diagnostic{
@@ -61,32 +69,74 @@ func CheckedLogins(harness Harness, model string) (providers []Provider, named b
 	if len(all) == 1 {
 		return all, true
 	}
-	if id, _, found := strings.Cut(model, "/"); found {
-		if p, ok := FindProvider(harness, id); ok {
-			return []Provider{p}, true
-		}
+	if p, ok := FindProvider(harness, modelProvider(model)); ok {
+		return []Provider{p}, true
 	}
 	return all, false
+}
+
+// modelProvider is the provider a model names before its slash, and is empty when it names none.
+func modelProvider(model string) string {
+	if provider, _, named := strings.Cut(model, "/"); named {
+		return provider
+	}
+	return ""
+}
+
+// LoginProblems says what the agent, made now, could not use of found's logins.
+// A login its model needs that is not good, or no good login at all, is an error; any other malformed login is a warning.
+func (a Agent) LoginProblems(found HarnessFound) []Diagnostic {
+	needs := modelProvider(a.Model)
+	for _, login := range found.Logins {
+		if login.Provider != needs {
+			continue
+		}
+		switch login.Credential {
+		case CredentialMissing:
+			return []Diagnostic{a.needsLogin(found.ID, found.Name, needs, len(found.Logins), "the Keychain holds no "+found.Name+" "+needs+" login")}
+		case CredentialMalformed:
+			refused := malformedLogin(found, login)
+			refused.Severity, refused.Detail = SeverityError, refused.Detail+"; the agent's model needs it"
+			return []Diagnostic{refused}
+		}
+	}
+	if !LoggedIn(found) {
+		refused := notLoggedIn(found)
+		refused.Severity = SeverityError
+		return []Diagnostic{refused}
+	}
+	var problems []Diagnostic
+	for _, login := range found.Logins {
+		if login.Credential == CredentialMalformed {
+			warning := malformedLogin(found, login)
+			warning.Detail += "; the agent is made without it, and gets it only once removed and started again"
+			problems = append(problems, warning)
+		}
+	}
+	return problems
+}
+
+// needsLogin is the error that the agent's model needs a login to provider on a harness of that many providers, which the agent lacks.
+func (a Agent) needsLogin(harnessID, harnessName, provider string, providers int, detail string) Diagnostic {
+	return Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonNotAuthenticated,
+		Summary:  a.Named() + " has no " + provider + " login for " + harnessName + ", which its model needs",
+		Detail:   detail,
+		Fix:      providerLoginCommand(harnessID, provider, providers),
+	}
 }
 
 // LoginProblem says what is wrong with the agent's login to provider on harness, from what the provider replied, and is nil when nothing is.
 // A missing login is a problem only when the agent's model needs it.
 // The container keeps the logins it was made with, so a fixed login reaches the agent only once it is removed and started again.
 func (a Agent) LoginProblem(harness Harness, provider Provider, reply LoginReply, named bool) *Diagnostic {
-	login := LoginCommand(harness.ID(), "")
-	if len(harness.Providers()) > 1 {
-		login = LoginCommand(harness.ID(), provider.ID)
-	}
+	login := providerLoginCommand(harness.ID(), provider.ID, len(harness.Providers()))
 	again := a.Named() + " keeps the logins it was made with: after logging in, remove it with " + a.RemoveCommand() + " and start it again"
 	switch {
 	case reply.Missing && named:
-		return &Diagnostic{
-			Severity: SeverityError,
-			Reason:   ReasonNotAuthenticated,
-			Summary:  a.Named() + " has no " + provider.ID + " login for " + harness.Name() + ", which its model needs",
-			Detail:   again,
-			Fix:      login,
-		}
+		missing := a.needsLogin(harness.ID(), harness.Name(), provider.ID, len(harness.Providers()), again)
+		return &missing
 	case reply.Missing, reply.Status >= 200 && reply.Status < 300:
 		return nil
 	case slices.Contains(provider.LoginCheck.Refused, reply.Status):

@@ -391,35 +391,46 @@ func stopped(docker *agenttest.Docker, status string) {
 	docker.Container, docker.Labels, docker.Status = ng.ContainerStopped, agent.Labels(), status
 }
 
-func TestStart_NoLoginOfTheRightShapeRefusesBeforeAnythingIsMade(t *testing.T) {
-	tests := []struct {
-		name     string
-		keychain agenttest.Keychain
-	}{
-		{name: "no login", keychain: agenttest.Keychain{}},
-		{name: "a login of the wrong shape", keychain: agenttest.Keychain{"fake.acme": "not-a-token"}},
+func TestStart_AMalformedLoginRefusesBeforeAnythingIsMade(t *testing.T) {
+	w := newWorld()
+	w.keychain = agenttest.Keychain{"fake.acme": "not-a-token"}
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Reason != ng.ReasonNotAuthenticated || !result.Failed() {
+		t.Errorf("Run() = %+v, %v, want one NotAuthenticated error", result.Diagnostics, err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			w := newWorld()
-			w.keychain = tt.keychain
+	if len(w.docker.Calls) != 0 {
+		t.Errorf("calls = %q, want nothing made", w.docker.Calls)
+	}
+}
 
-			result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+type twoProviders struct {
+	agenttest.Harness
+}
 
-			want := ng.Diagnostic{
-				Severity: ng.SeverityError,
-				Reason:   ng.ReasonNotAuthenticated,
-				Summary:  "Fake has no login, so an agent cannot use it",
-				Detail:   "the Keychain holds no login of the right shape for any of its providers",
-				Fix:      "ng harness login fake",
-			}
-			if err != nil || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
-				t.Errorf("Run() = %+v, %v, want %+v", result.Diagnostics, err, want)
-			}
-			if len(w.docker.Calls) != 0 {
-				t.Errorf("calls = %q, want nothing made", w.docker.Calls)
-			}
-		})
+func (h twoProviders) Providers() []ng.Provider {
+	zeta := h.Harness.Providers()[0]
+	zeta.ID, zeta.Env = "zeta", "ZETA_TOKEN"
+	return append(h.Harness.Providers(), zeta)
+}
+
+func TestStart_AMalformedLoginBesideAGoodOneWarnsAndStartsWithTheGoodOne(t *testing.T) {
+	w := newWorld()
+	w.keychain = agenttest.Keychain{"fake.acme": "tok-s3cret", "fake.zeta": "not-a-token"}
+	start := w.start()
+	start.Harnesses = []ng.Harness{twoProviders{}}
+
+	result, err := start.Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || !result.Running {
+		t.Fatalf("Run() = %+v, %v, want the agent running", result, err)
+	}
+	if len(result.Diagnostics) != 1 || result.Diagnostics[0].Severity != ng.SeverityWarning || result.Diagnostics[0].Reason != ng.ReasonNotAuthenticated {
+		t.Errorf("diagnostics = %+v, want one NotAuthenticated warning", result.Diagnostics)
+	}
+	if login := w.docker.Spec.Logins["ACME_TOKEN"]; len(w.docker.Spec.Logins) != 1 || login.Reveal() != "tok-s3cret" {
+		t.Errorf("logins = %v, want the acme login alone", w.docker.Spec.Logins)
 	}
 }
 
@@ -606,4 +617,21 @@ func (r removedAfterSnapshot) ImageExists(ctx context.Context, image ng.Image) (
 		r.KindImageThere = false
 	}
 	return r.Docker.ImageExists(ctx, image) //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
+}
+
+func TestStart_AMissingLoginTheModelNeedsRefusesBeforeAnythingIsMade(t *testing.T) {
+	w := newWorld()
+	start := w.start()
+	start.Harnesses = []ng.Harness{twoProviders{}}
+	request := scratchRequest()
+	request.Model = "zeta/large"
+
+	result, err := start.Run(t.Context(), StartInput{Request: request})
+
+	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Reason != ng.ReasonNotAuthenticated || !result.Failed() {
+		t.Errorf("Run() = %+v, %v, want one NotAuthenticated error", result.Diagnostics, err)
+	}
+	if len(w.docker.Calls) != 0 {
+		t.Errorf("calls = %q, want nothing made", w.docker.Calls)
+	}
 }

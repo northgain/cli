@@ -116,3 +116,68 @@ func TestAgentLoginProblem(t *testing.T) {
 		})
 	}
 }
+
+func TestAgent_LoginProblems(t *testing.T) {
+	good := LoginFound{Provider: "acme", Credential: CredentialStored}
+	bad := LoginFound{Provider: "zeta", Credential: CredentialMalformed, Problem: "too short"}
+	none := LoginFound{Provider: "zeta"}
+	tests := []struct {
+		name   string
+		model  string
+		logins []LoginFound
+		want   []Diagnostic
+	}{
+		{name: "a good login alone is no problem", logins: []LoginFound{good}},
+		{name: "a missing login the model does not need is no problem", model: "acme/large", logins: []LoginFound{good, none}},
+		{
+			name: "no login is an error saying there is none", logins: []LoginFound{{Provider: "acme"}},
+			want: []Diagnostic{{
+				Severity: SeverityError, Reason: ReasonNotAuthenticated,
+				Summary: "Fake is not logged in", Detail: "the Keychain holds no Fake login", Fix: "ng harness login fake",
+			}},
+		},
+		{
+			name: "a malformed login with no good one is an error naming it and its login", logins: []LoginFound{{Provider: "acme"}, bad},
+			want: []Diagnostic{{
+				Severity: SeverityError, Reason: ReasonNotAuthenticated,
+				Summary: "the stored Fake zeta login is malformed", Detail: "too short", Fix: "ng harness login fake zeta",
+			}},
+		},
+		{
+			name: "a malformed login beside a good one is a warning that the agent is made without it", logins: []LoginFound{good, bad},
+			want: []Diagnostic{{
+				Severity: SeverityWarning, Reason: ReasonNotAuthenticated,
+				Summary: "the stored Fake zeta login is malformed",
+				Detail:  "too short; the agent is made without it, and gets it only once removed and started again",
+				Fix:     "ng harness login fake zeta",
+			}},
+		},
+		{
+			name: "a malformed login the model needs is an error, even beside a good one", model: "zeta/large", logins: []LoginFound{good, bad},
+			want: []Diagnostic{{
+				Severity: SeverityError, Reason: ReasonNotAuthenticated,
+				Summary: "the stored Fake zeta login is malformed", Detail: "too short; the agent's model needs it", Fix: "ng harness login fake zeta",
+			}},
+		},
+		{
+			name: "a missing login the model needs is named, even beside a malformed one", model: "zeta/large",
+			logins: []LoginFound{{Provider: "acme", Credential: CredentialMalformed, Problem: "too short"}, none},
+			want: []Diagnostic{{
+				Severity: SeverityError, Reason: ReasonNotAuthenticated,
+				Summary: "worker scratch has no zeta login for Fake, which its model needs",
+				Detail:  "the Keychain holds no Fake zeta login", Fix: "ng harness login fake zeta",
+			}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			agent := Agent{Target: "scratch", Kind: "worker", Harness: "fake", Model: tt.model}
+
+			got := agent.LoginProblems(HarnessFound{ID: "fake", Name: "Fake", Logins: tt.logins})
+
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("LoginProblems = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
