@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-19. First code is on `main`: the linter and CI, Cobra, and the banner.
+Updated 2026-12-20. #73, the walking skeleton, is done. Next is #116.
 
 ## Where we are
 
@@ -12,6 +12,7 @@ Updated 2026-12-19. First code is on `main`: the linter and CI, Cobra, and the b
 - Merged 2026-12-15: #4 linter config and CI (`mise run check`, `architecture_test.go`, seam and ADR scripts, pre-push hook), #6 commands on Cobra (`docs/adr/0001-cobra-for-commands.md`, the Commands section of `ARCHITECTURE.md`), #8 the banner on `ng` (`v2`, built early because Nick asked).
 - `ng` today has `version`, `help` and `completion`, with golden-file tests.
 - Added 2026-12-15: a fourth review agent, `review-cleanliness` (duplicated logic and tests, dead code). `scripts/check.sh` prints one line for each step and its output only on failure.
+- Added 2026-12-20 (in pull request #118): a fifth review agent, `review-staff`, a strict staff engineer who judges a change as a whole: decisions kept, reuse validated, patterns, data structures and where code lives. It runs on Opus, and AGENTS.md step 2 runs it with the other `review-*` agents.
 - Decided 2026-12-15: ng never installs anything, and neither does an agent working here. Checklist marks are a plain `✓` and `✗`, not emoji.
 - Decided 2026-12-15, all recorded in `requirements.md` with the word "Decided":
   Go. Hub schedules and serves MCP, a Mac-side `ng run` process under launchd owns Docker and reconciles desired state, so start and stop work on command.
@@ -57,7 +58,10 @@ Updated 2026-12-19. First code is on `main`: the linter and CI, Cobra, and the b
    #65 (`v1`) merged as pull request #67. An entry that is there never passes for no login, a picked harness is never added without a checked login, one good login makes a harness ready everywhere, and `ng harness add` uses setup's one login check.
    #66 closed as not reproducible 2026-12-17 on Nick's call. #65's look without `-w` covers the symptom; a new ticket opens if `missing` shows again with a stored login.
    Never lock the Keychain in a QA step: in #56's QA it locked Nick out.
-2. #73, the walking skeleton, grilled 2026-12-17: `ng start worker <name>` starts a named agent in the sandbox. Slices #74 to #84 (#84 is `v2`), ordered on the board.
+2. Done 2026-12-20: #73, the walking skeleton, closed with every slice merged. #101 merged as pull request #118, which also fixed #100.
+   Decided 2026-12-20 (on #101): a login's state is in the setup menu's words everywhere, and `ng harness ls --json` and `ng harness add --json` use them (`requirements.md`).
+   Next: #116 `ng repo add` (Order 5.14), the first slice of #110, then #111 to #115.
+   History of #73, grilled 2026-12-17: `ng start worker <name>` starts a named agent in the sandbox. Slices #74 to #84 (#84 is `v2`), ordered on the board.
    #75 agent names, labels and the start plan is pull request #88, QA passed 2026-12-17. Merge it if it is still open.
    `PlanStart` differs from #75's text: an existing agent keeps its labelled harness and model, and the snapshot carries what the harness said of itself. The pull request says how.
    #76 config, the default harness and the worker kind is pull request #89, QA passed 2026-12-17. Merge it if it is still open.
@@ -86,7 +90,6 @@ Updated 2026-12-19. First code is on `main`: the linter and CI, Cobra, and the b
    #84 (`v2`) a kind's own `Dockerfile` is pull request #103, QA passed again 2026-12-19 after the kind's `Dockerfile` moved to `ARG BASE` / `FROM ${BASE}`. Merge it if it is still open.
    Ideated 2026-12-19: shared services as data behind a service interface, recorded in `requirements.md` (Agents). Feature #104, slices #105 to #109, Order 5.2 to 5.24. #108 also waits on agents getting the code.
    Grilled 2026-12-19: agents on a ticket get the code, feature #110. ng works on any number of repos, and a tracker is a script on the Mac with settings in each repo, so ng names no tracker. Slices #116, #111 to #115, Order 5.14 to 5.19. #108 waits on #114.
-   Next: #99 and #101 (Order 5.12, 5.13) finish #73, then #116.
    #99 a malformed login is pull request #117, QA passed again 2026-12-20. Merge it if it is still open.
    Product review 2026-12-19 (on #99): a malformed login beside a good one warns and starts with the good one, and a malformed or missing login the model needs refuses the start before anything is made.
    Decided 2026-12-19 (on #84): every `Dockerfile` ng loads starts `ARG BASE` / `FROM ${BASE}` and never names ng, and an agent's image is a chain: `ng-base`, then the kind, then each app. Apps are not shaped yet.
@@ -98,7 +101,7 @@ Updated 2026-12-19. First code is on `main`: the linter and CI, Cobra, and the b
 3. Grill what is left: the exact command tree, the `~/.config/ng` file layout, how `ng deploy` authenticates to the RackNerd box, what the review kind does in v1, launchd details for `ng run`.
 4. Write the next ADRs into `docs/adr/`: runner owns Docker, harness seam, tracker seam, desired state, config as files.
 5. Shape the epic #3 into ordered feature sub-issues on this repo. The shape-epic skill writes to Linear, so shape in a plain session and create issues with `gh`.
-6. Walking skeleton first: #73.
+6. Walking skeleton first: #73. Done 2026-12-20.
 
 ## Open issues
 
