@@ -70,6 +70,7 @@ Every line is `v1` or `v2`.
 - v1. Worker opens a draft pull request with the title format, body template and labels from `~/.config/ng/pr/`, and links the issue with a closing keyword.
   Decided 2026-12-19: the pull request's body comes from the repo's own `.github/pull_request_template.md`, not from `~/.config/ng/pr/`. ng carries no template.
   Decided 2026-12-19: the title format and labels are the repo's own rules, which the agent reads in the repo's `AGENTS.md`. ng has no `~/.config/ng/pr/`.
+  Decided 2026-12-19: the tracker's `get` also prints the text that closes the ticket on merge, such as `Closes #42` for GitHub, or nothing for a tracker that links by branch name, as Linear does. The agent puts it in the pull request's body, and ng never knows a tracker's closing rule.
 - v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.
 
 ## Harness and model
