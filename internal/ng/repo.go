@@ -11,7 +11,7 @@ import (
 
 var (
 	repoHost = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
-	repoUser = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+	repoUser = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
 	repoPort = regexp.MustCompile(`^[0-9]+$`)
 	// repoPart is one folder of a repo's path. It cannot start with a dot, so no part climbs out of the mirrors' directory.
 	repoPart = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)

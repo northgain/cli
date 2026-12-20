@@ -54,6 +54,8 @@ func TestParseRepo_RefusesAnAddressItCannotName(t *testing.T) {
 		{name: "a folder ending .git before the last", address: "ssh://git@example.test/srv/a.git/b", want: "https or ssh address"},
 		{name: "a query", address: "https://github.com/northgain/cli?x=1", want: "https or ssh address"},
 		{name: "a shell character in the user", address: "ssh://g;t@github.com/northgain/cli", want: "https or ssh address"},
+		{name: "a user that reads as an option", address: "ssh://-oProxyCommand@github.com/northgain/cli", want: "https or ssh address"},
+		{name: "an scp-style user that reads as an option", address: "-o@github.com:northgain/cli", want: "address of a git repo"},
 		{name: "a port that is not a number", address: "ssh://github.com:x/northgain/cli", want: "https or ssh address"},
 		{name: "a host with a space", address: "https://git hub.com/northgain/cli", want: "https or ssh address"},
 	}
