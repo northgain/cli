@@ -101,7 +101,7 @@ func newWorker(t *testing.T, login string) (engine docker.CLI, home, name string
 			t.Errorf("remove %s: %v", container, result.Explain(err))
 		}
 	})
-	return engine, home, name, offline(newStart(runner, engine, files, keys, filepath.Join(home, "locks")))
+	return engine, home, name, offline(newStart(engine, files, keys, filepath.Join(home, "locks")))
 }
 
 // screen is ng attach running as its own process on a pseudo-terminal, and everything it has drawn there.

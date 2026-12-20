@@ -4,58 +4,19 @@ import (
 	"archive/tar"
 	"errors"
 	"io"
-	"maps"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/ng"
 )
 
-func TestBaseImage_TagIsStableForTheSameFiles(t *testing.T) {
-	installs := []string{"RUN echo one\n", "RUN echo two\n"}
-
-	first := NewBaseImage(nil, installs).Tag()
-	second := NewBaseImage(nil, installs).Tag()
-
-	if first != second {
-		t.Errorf("tags differ for the same files: %s and %s", first, second)
-	}
-	if !regexp.MustCompile(`^ng-base:[0-9a-f]{16}$`).MatchString(first) {
-		t.Errorf("tag = %s, want ng-base: and 16 hex digits", first)
-	}
-}
-
-func TestBaseImage_TagChangesWhenOneByteChanges(t *testing.T) {
-	tests := []struct {
-		name   string
-		change func(files map[string]string)
-	}{
-		{name: "a file's content", change: func(files map[string]string) { files["boot.sh"] += "x" }},
-		{name: "a file's name", change: func(files map[string]string) {
-			files["boot.sh.renamed"] = files["boot.sh"]
-			delete(files, "boot.sh")
-		}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			image := NewBaseImage(nil, []string{"RUN echo one\n"})
-			changed := maps.Clone(image.files)
-
-			tt.change(changed)
-
-			if tagOf(changed) == image.Tag() {
-				t.Errorf("tag stayed %s", image.Tag())
-			}
-		})
-	}
-}
-
 func TestBaseImage_HoldsEachHarnessInOrder(t *testing.T) {
-	image := NewBaseImage(nil, []string{"RUN echo one\n", "RUN echo two\n"})
+	image := BaseImage([]string{"RUN echo one\n", "RUN echo two\n"})
 
-	got := image.files[dockerfile]
+	got := image.Files[ng.Dockerfile]
 
 	inOrder := regexp.MustCompile(`(?s)RUN echo one\n.*RUN echo two\n`)
 	if !inOrder.MatchString(got) {
@@ -63,8 +24,8 @@ func TestBaseImage_HoldsEachHarnessInOrder(t *testing.T) {
 	}
 }
 
-func TestBaseImage_Exists(t *testing.T) {
-	image := NewBaseImage(nil, nil)
+func TestCLI_ImageExists(t *testing.T) {
+	image := BaseImage(nil)
 	repository, tag, _ := strings.Cut(image.Tag(), ":")
 	entry := func(repository, tag string) string {
 		return `{"Containers":"0","CreatedAt":"2026-12-18 09:12:44 -0800 PST","Digest":"\u003cnone\u003e","ID":"5f1c2a9e0b7d","Repository":"` +
@@ -84,13 +45,13 @@ func TestBaseImage_Exists(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			runner := &fakeRunner{result: command.Result{Stdout: tt.stdout}}
 
-			got, err := NewBaseImage(runner, nil).Exists(t.Context())
+			got, err := New(runner).ImageExists(t.Context(), image)
 
 			if err != nil {
-				t.Fatalf("Exists: %v", err)
+				t.Fatalf("ImageExists: %v", err)
 			}
 			if got != tt.want {
-				t.Errorf("Exists = %v, want %v", got, tt.want)
+				t.Errorf("ImageExists = %v, want %v", got, tt.want)
 			}
 			want := []string{"docker", "image", "ls", "--filter", "reference=" + image.Tag(), "--format", "{{json .}}"}
 			if !slices.Equal(runner.calls[0], want) {
@@ -100,12 +61,12 @@ func TestBaseImage_Exists(t *testing.T) {
 	}
 }
 
-func TestBaseImage_BuildSendsItsFilesWithItsTagAndNgsLabel(t *testing.T) {
+func TestCLI_BuildImageSendsItsFilesWithItsTagAndNgsLabel(t *testing.T) {
 	runner := &fakeRunner{}
-	image := NewBaseImage(runner, []string{"RUN echo harness\n"})
+	image := BaseImage([]string{"RUN echo harness\n"})
 
-	if err := image.Build(t.Context(), func(string) {}); err != nil {
-		t.Fatalf("Build: %v", err)
+	if err := New(runner).BuildImage(t.Context(), image, func(string) {}); err != nil {
+		t.Fatalf("BuildImage: %v", err)
 	}
 
 	want := []string{"docker", "build", "--progress=plain", "--tag", image.Tag(), "--label", "ng=1", "-"}
@@ -121,17 +82,33 @@ func TestBaseImage_BuildSendsItsFilesWithItsTagAndNgsLabel(t *testing.T) {
 			t.Errorf("the build was not sent %s", name)
 		}
 	}
-	if tagOf(sent) != image.Tag() {
+	if (ng.Image{Repository: image.Repository, Files: sent}).Tag() != image.Tag() {
 		t.Errorf("the files sent are not the files tagged %s", image.Tag())
 	}
 }
 
-func TestBaseImage_BuildPassesOnEachLineDockerWrites(t *testing.T) {
+func TestCLI_BuildImagePassesEachArgumentInOrder(t *testing.T) {
+	runner := &fakeRunner{}
+	image := ng.Image{Repository: "ng-kind-worker", Files: map[string]string{"Dockerfile": "ARG BASE\nFROM ${BASE}\n"},
+		Args: map[string]string{"BASE": "ng-base:0123456789abcdef", "A": "1"}}
+
+	if err := New(runner).BuildImage(t.Context(), image, func(string) {}); err != nil {
+		t.Fatalf("BuildImage: %v", err)
+	}
+
+	want := []string{"docker", "build", "--progress=plain", "--tag", image.Tag(), "--label", "ng=1",
+		"--build-arg", "A=1", "--build-arg", "BASE=ng-base:0123456789abcdef", "-"}
+	if !slices.Equal(runner.calls[0], want) {
+		t.Errorf("ran %q, want %q", runner.calls[0], want)
+	}
+}
+
+func TestCLI_BuildImagePassesOnEachLineDockerWrites(t *testing.T) {
 	runner := &fakeRunner{lines: []string{"#1 [internal] load build definition from Dockerfile", "#1 DONE 0.0s"}}
 	var got []string
 
-	if err := NewBaseImage(runner, nil).Build(t.Context(), func(line string) { got = append(got, line) }); err != nil {
-		t.Fatalf("Build: %v", err)
+	if err := New(runner).BuildImage(t.Context(), BaseImage(nil), func(line string) { got = append(got, line) }); err != nil {
+		t.Fatalf("BuildImage: %v", err)
 	}
 
 	if !slices.Equal(got, runner.lines) {
@@ -139,14 +116,14 @@ func TestBaseImage_BuildPassesOnEachLineDockerWrites(t *testing.T) {
 	}
 }
 
-func TestBaseImage_BuildFailsWhenDockerDoes(t *testing.T) {
+func TestCLI_BuildImageFailsWhenDockerDoes(t *testing.T) {
 	runner := &fakeRunner{err: &command.ExitError{Name: "docker", Code: 1}}
 
-	err := NewBaseImage(runner, nil).Build(t.Context(), func(string) {})
+	err := New(runner).BuildImage(t.Context(), BaseImage(nil), func(string) {})
 
 	var exit *command.ExitError
 	if !errors.As(err, &exit) {
-		t.Errorf("Build error = %v, want docker's exit", err)
+		t.Errorf("BuildImage error = %v, want docker's exit", err)
 	}
 }
 
@@ -197,8 +174,8 @@ func (d *fakeDocker) reply(args []string) (command.Result, error) {
 	return command.Result{}, nil
 }
 
-func TestBaseImage_RemoveOlder(t *testing.T) {
-	current := tagName(NewBaseImage(nil, nil).Tag())
+func TestCLI_RemoveOlderImages(t *testing.T) {
+	current := tagName(BaseImage(nil).Tag())
 	const (
 		before = "2026-12-17T17:00:00.5Z"
 		built  = "2026-12-18T17:00:00.5Z"
@@ -240,10 +217,10 @@ func TestBaseImage_RemoveOlder(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			docker := tt.docker
 
-			err := NewBaseImage(&fakeRunner{reply: docker.reply}, nil).RemoveOlder(t.Context())
+			err := New(&fakeRunner{reply: docker.reply}).RemoveOlderImages(t.Context(), BaseImage(nil))
 
 			if err != nil {
-				t.Fatalf("RemoveOlder: %v", err)
+				t.Fatalf("RemoveOlderImages: %v", err)
 			}
 			if !slices.Equal(docker.removed, tt.want) {
 				t.Errorf("removed %q, want %q", docker.removed, tt.want)
@@ -252,38 +229,50 @@ func TestBaseImage_RemoveOlder(t *testing.T) {
 	}
 }
 
-func TestBaseImage_RemoveOlderListsOnlyNgsOwnImages(t *testing.T) {
-	runner := &fakeRunner{}
-
-	if err := NewBaseImage(runner, nil).RemoveOlder(t.Context()); err != nil {
-		t.Fatalf("RemoveOlder: %v", err)
+func TestCLI_RemoveOlderImagesListsOnlyNgsOwnImagesOfItsRepository(t *testing.T) {
+	tests := []struct {
+		name  string
+		image ng.Image
+		want  string
+	}{
+		{name: "ng-base", image: BaseImage(nil), want: "reference=ng-base"},
+		{name: "a kind's own image", image: ng.Image{Repository: "ng-kind-worker"}, want: "reference=ng-kind-worker"},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &fakeRunner{}
 
-	want := []string{"docker", "image", "ls", "--filter", "reference=ng-base", "--filter", "label=ng=1", "--format", "{{json .}}"}
-	if !slices.Equal(runner.calls[0], want) {
-		t.Errorf("listed %q, want %q", runner.calls[0], want)
+			if err := New(runner).RemoveOlderImages(t.Context(), tt.image); err != nil {
+				t.Fatalf("RemoveOlderImages: %v", err)
+			}
+
+			want := []string{"docker", "image", "ls", "--filter", tt.want, "--filter", "label=ng=1", "--format", "{{json .}}"}
+			if !slices.Equal(runner.calls[0], want) {
+				t.Errorf("listed %q, want %q", runner.calls[0], want)
+			}
+		})
 	}
 }
 
-func TestBaseImage_RemoveOlderTriesEachAndSaysWhyOneStayed(t *testing.T) {
-	current := tagName(NewBaseImage(nil, nil).Tag())
+func TestCLI_RemoveOlderImagesTriesEachAndSaysWhyOneStayed(t *testing.T) {
+	current := tagName(BaseImage(nil).Tag())
 	docker := fakeDocker{
 		images:  [][2]string{{current, "2026-12-18T17:00:00.5Z"}, {"00000000000000aa", "2026-12-16T17:00:00.5Z"}, {"00000000000000bb", "2026-12-17T17:00:00.5Z"}},
 		refused: []string{"00000000000000aa"},
 	}
 
-	err := NewBaseImage(&fakeRunner{reply: docker.reply}, nil).RemoveOlder(t.Context())
+	err := New(&fakeRunner{reply: docker.reply}).RemoveOlderImages(t.Context(), BaseImage(nil))
 
 	if err == nil || !strings.Contains(err.Error(), "remove ng-base:00000000000000aa: Error response from daemon: conflict") {
-		t.Errorf("RemoveOlder error = %v, want why ng-base:00000000000000aa stayed", err)
+		t.Errorf("RemoveOlderImages error = %v, want why ng-base:00000000000000aa stayed", err)
 	}
 	if want := []string{"00000000000000bb"}; !slices.Equal(docker.removed, want) {
 		t.Errorf("removed %q, want %q", docker.removed, want)
 	}
 }
 
-func TestBaseImage_RemoveOlderPassesOverOneAnotherNgRemovedFirst(t *testing.T) {
-	current := tagName(NewBaseImage(nil, nil).Tag())
+func TestCLI_RemoveOlderImagesPassesOverOneAnotherNgRemovedFirst(t *testing.T) {
+	current := tagName(BaseImage(nil).Tag())
 	docker := fakeDocker{images: [][2]string{{current, "2026-12-18T17:00:00.5Z"}, {"00000000000000aa", "2026-12-17T17:00:00.5Z"}}}
 	runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
 		if args[0] == "image" && args[1] == "rm" {
@@ -293,13 +282,13 @@ func TestBaseImage_RemoveOlderPassesOverOneAnotherNgRemovedFirst(t *testing.T) {
 		return docker.reply(args)
 	}}
 
-	if err := NewBaseImage(runner, nil).RemoveOlder(t.Context()); err != nil {
-		t.Errorf("RemoveOlder: %v", err)
+	if err := New(runner).RemoveOlderImages(t.Context(), BaseImage(nil)); err != nil {
+		t.Errorf("RemoveOlderImages: %v", err)
 	}
 }
 
-func TestBaseImage_RemoveOlderFailsWhenDockerCannotSay(t *testing.T) {
-	current := tagName(NewBaseImage(nil, nil).Tag())
+func TestCLI_RemoveOlderImagesFailsWhenDockerCannotSay(t *testing.T) {
+	current := tagName(BaseImage(nil).Tag())
 	tests := []struct {
 		name   string
 		docker fakeDocker
@@ -325,10 +314,10 @@ func TestBaseImage_RemoveOlderFailsWhenDockerCannotSay(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			docker := tt.docker
 
-			err := NewBaseImage(&fakeRunner{reply: docker.reply}, nil).RemoveOlder(t.Context())
+			err := New(&fakeRunner{reply: docker.reply}).RemoveOlderImages(t.Context(), BaseImage(nil))
 
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("RemoveOlder error = %v, want %q", err, tt.want)
+				t.Errorf("RemoveOlderImages error = %v, want %q", err, tt.want)
 			}
 		})
 	}

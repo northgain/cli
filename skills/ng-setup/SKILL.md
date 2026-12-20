@@ -201,6 +201,7 @@ It holds these files.
 | `config.toml` | ng's settings. | `ng setup` writes it once, with mode 0600, when it is missing. After that the user edits it, and `ng setup`, `ng harness add`, `ng harness rm` and `ng harness default` change only the `harnesses` and `default_harness` lines, when the user adds or removes a harness or picks the default. |
 | `agents/worker/agent.toml` | The settings of the `worker` kind of agent. | `ng setup`, by the rule below. |
 | `agents/worker/prompt.md` | The `worker` kind's instructions to the harness. `ng start` hands it to a new agent's harness. | `ng setup`, by the rule below. |
+| `agents/<kind>/Dockerfile` | Optional. Tools a kind's agents need, added to `ng-base`. | The user. `ng setup` never writes or checks it. |
 
 `worker` is the only kind ng ships. Each kind is a directory under `agents/`, and its two files are the kind files.
 `ng start <kind> <name>` takes any directory under `agents/` whose name is up to 31 lowercase letters, digits and dashes starting with a letter, and reads its `prompt.md`.
@@ -211,6 +212,16 @@ Any other kind file is the user's: ng never overwrites it, and does not say when
 A kind file that is a link stays a link, and the file it points to is the one that is replaced. A link to nothing, or a directory in the file's place, makes its check `broken`.
 `agent.toml` is TOML with one key, `description`, a string: what the kind is for. An edited `agent.toml` is read strictly: any other key, `description` in another letter case, a value of the wrong type, or text that is not TOML makes its check `broken`, and `detail` says what is wrong.
 ng does not check an edited `prompt.md`, so any text is accepted.
+
+A kind's `Dockerfile` is the user's own, and `ng setup` does not look at it.
+When `ng start` creates a new agent of a kind with a `Dockerfile`, it builds the image `ng-kind-<kind>:<hash>` and makes the agent's container from it. A kind without one runs on `ng-base`.
+The `Dockerfile` never names ng. Its first instruction must be `ARG BASE`, which may carry a default such as `ARG BASE=golang:1.25` for a build outside ng, and its second exactly `FROM ${BASE}` or `FROM $BASE`, with no stage name or flag. Blank lines and `#` lines may come before or between them. Anything else stops the start before anything is made, with `ng cannot use <kind>/Dockerfile` and the line it found.
+A kind whose name ends in a dash cannot have a `Dockerfile`, because an image's name cannot end in one; its start stops the same way.
+ng passes the exact `ng-base` tag of this ng as `BASE`, and the hash covers the whole file and that tag, so an edited `Dockerfile` or a new ng builds a new image on the next new agent. An unchanged one is never built twice.
+The build sees only the `Dockerfile`, never the rest of the kind's folder, so `COPY` and `ADD` of a local file fail.
+An agent keeps the image it was made from. An edit reaches only agents created after it: to move an agent to it, run `ng rm <name>` and `ng start` again.
+After a build, ng removes older `ng-kind-<kind>` images that no container was made from, and only warns when it cannot.
+ng trusts the `Dockerfile` fully, at the user's own risk. ng does not force its own boot script or user on the kind's image, so a `Dockerfile` that sets `ENTRYPOINT` or `USER` skips the firewall and keeps the boot capabilities, and one with a later `FROM` line leaves `ng-base` out of the image altogether.
 
 ng never overwrites a `config.toml` that exists, and never rewrites it to make it read.
 To add or remove a harness, ng rewrites only the `harnesses` line, keeping the file's mode, or adds the line above the first table when there is none. It sets the default harness the same way, through the `default_harness` line.

@@ -137,7 +137,10 @@ A new block that more than one caller will use is added to this table in the sam
 | --- | --- | --- |
 | Start a process | `command.Runner`: `Run`, and `RunWithOptions` for environment, input, streamed output or the user's terminal (`command.Terminal`) | `internal/command` |
 | List what Docker holds, parsed from `--format '{{json .}}'` | `list` | `internal/docker` |
-| Know whether ng-base is built, build it, name it, and remove older ones no container uses | `BaseImage`: `Exists`, `Build`, `Tag`, `RemoveOlder` | `internal/docker` |
+| Say what ng-base is built from | `docker.BaseImage` | `internal/docker` |
+| Name an image by a hash of its files and build arguments | `ng.Image.Tag` | `internal/ng` |
+| Check a kind's `Dockerfile` starts `ARG BASE` then `FROM ${BASE}`, and build its image on ng-base | `ng.KindImage` | `internal/ng` |
+| Know whether an image is built, build it, and remove older ones of its repository no container uses | `docker.CLI`: `ImageExists`, `BuildImage`, `RemoveOlderImages` | `internal/docker` |
 | Say why a process failed, in its own words | `command.Result.Complaint`, or `Explain` to keep the error | `internal/command` |
 | Hold a secret | `ng.Secret` | `internal/ng` |
 | Report a problem with its fix | `ng.Diagnostic` | `internal/ng` |
@@ -167,7 +170,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Say the command that logs in to a harness | `ng.LoginCommand` | `internal/ng` |
 | Say to run ng setup when the settings file is missing | `ng.ConfigFile.Require` | `internal/ng` |
 | Treat a docker command that failed because another ng got there first as done | `settled` | `internal/docker` |
-| Read what every agent's start needs from the settings file, or the kinds on this Mac | `config.Files.Agents`, `KindNames`, `KindPrompt` | `internal/config` |
+| Read what every agent's start needs from the settings file, or the kinds on this Mac | `config.Files.Agents`, `KindNames`, `KindPrompt`, `KindDockerfile` | `internal/config` |
 | Take one agent's lock | `lock.Dir.Take` | `internal/lock` |
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
 | Find an agent by its container, and know whether its labels are an agent's | `findAgent` | `internal/agent` |
@@ -243,6 +246,7 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
 
 - A second run changes nothing, because nothing differs. It may still plan a check that only reads, as `ng start` checks a running agent's login.
 - Nothing changes until the whole plan exists.
+- A refusal that needs what only an adapter knows comes from the use case, before anything changes: `ng start` refuses a kind's `Dockerfile` while it snapshots, because checking it needs ng-base's tag.
 - The use case holds a per-agent lock from snapshot to the end of apply.
 - Every action tolerates "already exists" and "already gone".
 - There is no rollback. An interrupted run leaves things partly done, and the next run plans and finishes what is left.

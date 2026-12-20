@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +12,9 @@ import (
 
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/cli"
+	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/config"
+	"github.com/northgain/cli/internal/docker"
 	"github.com/northgain/cli/internal/harness/claudecode"
 	"github.com/northgain/cli/internal/ng"
 )
@@ -43,6 +46,42 @@ func TestStart_WorkerReachesReadyInARealSandboxAndASecondStartChangesNothing(t *
 	}
 	if want := "worker " + name + " is already running.\n"; secondCode != 0 || !strings.HasSuffix(second.String(), want) || strings.Contains(second.String(), "Starting") {
 		t.Errorf("a second ng start exited %d and printed %q, want only its login checked and %q", secondCode, second.String(), want)
+	}
+}
+
+func TestStart_KindWithItsOwnDockerfileHasItsToolsInItsAgent(t *testing.T) {
+	const dockerfile = "ARG BASE\nFROM ${BASE}\nRUN apt-get update && apt-get install -y --no-install-recommends pandoc && rm -rf /var/lib/apt/lists/*\n"
+	image, refused := ng.KindImage("worker", dockerfile, docker.BaseImage(installs()))
+	if refused != nil {
+		t.Fatalf("KindImage refused %s", refused.Detail)
+	}
+	// Registered first, so it runs after the container made from the image is removed.
+	t.Cleanup(func() {
+		runner := command.Runner{}
+		if there, err := docker.New(runner).ImageExists(context.Background(), image); err != nil || !there {
+			return
+		}
+		if result, err := runner.Run(context.Background(), "docker", "image", "rm", image.Tag()); err != nil {
+			t.Errorf("remove %s: %v", image.Tag(), result.Explain(err))
+		}
+	})
+	_, home, name, start := newWorker(t, madeUpLogin)
+	if err := os.WriteFile(filepath.Join(home, ".config", "ng", "agents", "worker", ng.Dockerfile), []byte(dockerfile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	harness := claudecode.Harness{}.ID()
+	var out bytes.Buffer
+	app := cli.App{Stdout: &out, Stderr: &out, Start: start}
+
+	code := app.Run(t.Context(), []string{"start", "worker", name, "--harness", harness})
+
+	if code != 0 || !strings.Contains(out.String(), "Building the image of worker") {
+		t.Fatalf("ng start exited %d, want it to build the kind's image:\n%s", code, out.String())
+	}
+	container := ng.Agent{Target: name}.Container()
+	result, err := command.Runner{}.Run(t.Context(), "docker", "container", "exec", "--user", ng.AgentUser, container, "pandoc", "--version")
+	if err != nil || !strings.HasPrefix(result.Stdout, "pandoc ") {
+		t.Errorf("pandoc in the agent: %q, %v", result.Stdout, result.Explain(err))
 	}
 }
 

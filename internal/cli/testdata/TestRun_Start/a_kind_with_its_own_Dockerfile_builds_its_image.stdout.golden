@@ -1,0 +1,14 @@
+[1/6] Building the image of worker
+      #1 building ng-kind-worker
+      done in 0.3 s
+[2/6] Creating ng-scratch (0.3 s)
+[3/6] Starting the sandbox
+      ng-boot: applying the firewall
+      ng-boot: the sandbox is sealed
+      done in 0.3 s
+[4/6] Starting fake, model small (0.3 s)
+[5/6] Waiting for fake to be ready (0.3 s)
+[6/6] Checking the login of fake (0.3 s)
+
+Started worker scratch.
+Attach with: ng attach scratch

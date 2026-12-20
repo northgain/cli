@@ -66,7 +66,7 @@ func main() {
 	locks := lock.New(locksDir)
 	app := cli.App{
 		Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Terminal: terminal,
-		Setup: ready, Brain: brainCommands, Start: newStart(runner, engine, files, keys, locksDir),
+		Setup: ready, Brain: brainCommands, Start: newStart(engine, files, keys, locksDir),
 		Attach: agent.Attach{
 			Kinds: files, Containers: engine, Status: engine,
 			Terminal: docker.NewTerminal(runner, attachTo),
@@ -84,10 +84,10 @@ func harnesses() []ng.Harness {
 	return []ng.Harness{claudecode.Harness{}, opencode.Harness{}}
 }
 
-func newStart(runner command.Runner, engine docker.CLI, files config.Files, keys agent.Keychain, locksDir string) agent.Start {
+func newStart(engine docker.CLI, files config.Files, keys agent.Keychain, locksDir string) agent.Start {
 	return agent.Start{
 		Settings: files, Kinds: files, Keychain: keys, Locks: lock.New(locksDir),
-		Image: docker.NewBaseImage(runner, installs()), Docker: engine, Containers: engine, Sandbox: engine, Status: engine,
+		Base: docker.BaseImage(installs()), Images: engine, Docker: engine, Containers: engine, Sandbox: engine, Status: engine,
 		Harnesses: harnesses(),
 	}
 }

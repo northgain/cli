@@ -221,6 +221,8 @@ func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 		args = append(args, "--cap-add", capability)
 	}
 	args = append(args,
+		// An image that is gone, such as a kind's older one another start removed, fails here and is never pulled from a registry.
+		"--pull", "never",
 		"--security-opt", "no-new-privileges",
 		"--memory", spec.Memory,
 		"--pids-limit", strconv.Itoa(spec.PIDs),

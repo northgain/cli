@@ -238,7 +238,7 @@ func TestCreateContainer_SealsTheSandboxAndPassesLoginsByNameOnly(t *testing.T) 
 	want := []string{
 		"docker", "container", "create", "--name", "ng-scratch", "--init", "--cap-drop", "ALL",
 		"--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP", "--cap-add", "KILL",
-		"--security-opt", "no-new-privileges", "--memory", "4g", "--pids-limit", "1024", "--network", "ng",
+		"--pull", "never", "--security-opt", "no-new-privileges", "--memory", "4g", "--pids-limit", "1024", "--network", "ng",
 		"--add-host", "host.docker.internal:host-gateway",
 		"--label", "ng=1", "--label", "ng.agent=scratch", "--label", "ng.harness=some-harness", "--label", "ng.kind=worker", "--label", "ng.model=large",
 		"--env", "SOME_LOGIN", "ng-base:0123456789abcdef",

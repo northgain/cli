@@ -17,7 +17,9 @@ func TestRun_Start(t *testing.T) {
 		args     []string
 		docker   agenttest.Docker
 		keychain agenttest.Keychain
-		wantCode int
+		// dockerfile is the worker kind's own Dockerfile, and is none when empty.
+		dockerfile string
+		wantCode   int
 	}{
 		{name: "a new agent prints each step and its time", args: []string{"start", "worker", "scratch"}, wantCode: exitOK},
 		{name: "json prints the agent and the steps to stderr", args: []string{"start", "worker", "scratch", "--json"}, wantCode: exitOK},
@@ -47,6 +49,13 @@ func TestRun_Start(t *testing.T) {
 			docker:   agenttest.Docker{Replies: map[string]ng.LoginReply{"acme": {Saw: "curl: (6) Could not resolve host: api.acme.test"}}},
 			wantCode: exitOK,
 		},
+		{
+			name:       "a kind with its own Dockerfile builds its image",
+			args:       []string{"start", "worker", "scratch"},
+			docker:     agenttest.Docker{ImageThere: true, NetworkThere: true},
+			dockerfile: "ARG BASE\nFROM ${BASE}\nRUN apt-get install -y pandoc\n",
+			wantCode:   exitOK,
+		},
 		{name: "a harness that quits says so after its steps", args: []string{"start", "worker", "scratch"}, docker: agenttest.Docker{Harness: agenttest.Quits}, wantCode: exitError},
 		{name: "an unknown kind is misuse listing the kinds", args: []string{"start", "writer", "scratch"}, wantCode: exitError},
 		{name: "a missing name is misuse", args: []string{"start", "worker"}, wantCode: exitError},
@@ -61,9 +70,10 @@ func TestRun_Start(t *testing.T) {
 			}
 			var stdout, stderr bytes.Buffer
 			app := App{Stdout: &stdout, Stderr: &stderr, Version: "1.2.3", Now: ticking(), Start: agent.Start{
-				Settings: agenttest.AddedSettings(), Kinds: agenttest.Kinds{"worker": "Work.\n", "griller": "Grill.\n"},
+				Settings: agenttest.AddedSettings(),
+				Kinds:    agenttest.Kinds{"worker": {Prompt: "Work.\n", Dockerfile: tt.dockerfile}, "griller": {Prompt: "Grill.\n"}},
 				Keychain: keychain, Locks: &agenttest.Locks{},
-				Image: &docker, Docker: &docker, Containers: &docker, Sandbox: &docker, Status: &docker,
+				Base: agenttest.Base(), Images: &docker, Docker: &docker, Containers: &docker, Sandbox: &docker, Status: &docker,
 				Harnesses: []ng.Harness{agenttest.Harness{}}, Poll: time.Millisecond,
 			}}
 

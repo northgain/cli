@@ -251,6 +251,18 @@ func TestPlanStart_Actions(t *testing.T) {
 			want:  []StartAction{CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
+			name:  "a kind with its own Dockerfile builds its image on ng-base",
+			found: StartSnapshot{ServerArch: BaseImageArch, KindImage: true, Network: true},
+			agent: fresh,
+			want:  []StartAction{BuildBaseImage, BuildKindImage, CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin},
+		},
+		{
+			name:  "a kind whose own image is built builds nothing",
+			found: StartSnapshot{BaseImage: true, KindImage: true, KindImageBuilt: true, Network: true},
+			agent: fresh,
+			want:  []StartAction{CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin},
+		},
+		{
 			name:  "a stopped container whose network is there creates none",
 			found: StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: existing},
 			agent: existing,
