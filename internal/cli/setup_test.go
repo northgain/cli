@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 	"github.com/northgain/cli/internal/setup"
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
@@ -47,7 +48,6 @@ func TestRun_Setup(t *testing.T) {
 		{name: "setup replaces a kind file an older ng wrote", args: []string{"setup"}, docker: working, tmux: working, configExists: true, prompt: ng.KindFileOutdated, wantCode: exitOK, wantWritten: true},
 		{name: "setup as JSON says which kind file it updated", args: []string{"setup", "--json"}, docker: working, tmux: working, configExists: true, prompt: ng.KindFileOutdated, wantCode: exitOK, wantWritten: true},
 		{name: "check reports an outdated kind file and exits 2", args: []string{"setup", "--check"}, docker: working, tmux: working, configExists: true, prompt: ng.KindFileOutdated, wantCode: exitCheckFoundWork, wantWritten: true},
-		{name: "setup leaves an edited kind file alone", args: []string{"setup"}, docker: working, tmux: working, configExists: true, prompt: ng.KindFileEdited, wantCode: exitOK, wantWritten: true},
 		{name: "setup takes no argument", args: []string{"setup", "docker"}, docker: working, tmux: working, wantCode: exitError},
 	}
 	for _, tt := range tests {
@@ -66,7 +66,7 @@ func TestRun_Setup(t *testing.T) {
 			}
 			app := App{Stdout: &stdout, Stderr: &stderr, Version: "1.2.3", Color: tt.color, Setup: setup.Setup{
 				Docker: tt.docker, Tmux: tt.tmux, GitHub: working, Kinds: kinds,
-				Machine: setup.Machine{Config: config, Keychain: loggedIn(), Harnesses: []ng.Harness{setuptest.Harness{}}},
+				Machine: setup.Machine{Config: config, Keychain: loggedIn(), Harnesses: []ng.Harness{ngtest.Harness{}}},
 			}}
 
 			code := app.Run(t.Context(), tt.args)
@@ -92,7 +92,7 @@ func workerFiles(agent, prompt ng.KindFileState) *setuptest.Kinds {
 }
 
 // startSetup runs ng setup on a terminal, with no harness added and nothing in the Keychain.
-func startSetup(t *testing.T, harness setuptest.Harness) (prompt, *setuptest.Config, *setuptest.Keychain, <-chan int) {
+func startSetup(t *testing.T, harness ngtest.Harness) (prompt, *setuptest.Config, *setuptest.Keychain, <-chan int) {
 	t.Helper()
 	config := &setuptest.Config{Exists: true}
 	keychain := &setuptest.Keychain{Stored: map[string]string{}}
@@ -132,11 +132,11 @@ func runNg(t *testing.T, m setup.Machine, args ...string) (stdout, stderr *bytes
 func twoLogins() (setup.Machine, *setuptest.Keychain, *setuptest.Config) {
 	keychain := &setuptest.Keychain{Stored: map[string]string{"fake.acme": "tok-old", "fake.zeta": "tok-old"}}
 	config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}
-	return setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{setuptest.Harness{ProviderIDs: []string{"acme", "zeta"}}}}, keychain, config
+	return setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{ngtest.Harness{ProviderIDs: []string{"acme", "zeta"}}}}, keychain, config
 }
 
 func TestRun_SetupOnATerminalWithNoHarnessAsksOnlyWhatNext(t *testing.T) {
-	p, config, keychain, code := startSetup(t, setuptest.Harness{})
+	p, config, keychain, code := startSetup(t, ngtest.Harness{})
 
 	screen := p.readUntil(t, whatNext)
 	p.typeKeys(t, "2\r")

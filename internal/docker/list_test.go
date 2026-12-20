@@ -6,10 +6,11 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/command/commandtest"
 )
 
 func TestList_FailsOnALineItCannotRead(t *testing.T) {
-	runner := &fakeRunner{result: command.Result{Stdout: "Repository Tag\n"}}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: "Repository Tag\n"}, nil)}
 
 	_, err := list[imageEntry](t.Context(), runner, "image", "ls")
 
@@ -19,10 +20,7 @@ func TestList_FailsOnALineItCannotRead(t *testing.T) {
 }
 
 func TestList_SaysWhyDockerFailed(t *testing.T) {
-	runner := &fakeRunner{
-		result: command.Result{Stderr: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n"},
-		err:    &command.ExitError{Name: "docker", Code: 1},
-	}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stderr: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n"}, &command.ExitError{Name: "docker", Code: 1})}
 
 	_, err := list[imageEntry](t.Context(), runner, "image", "ls")
 

@@ -50,6 +50,15 @@ func respond(cmd *cobra.Command, runErr error, didSomething bool, write func(out
 	return nil
 }
 
+// respondDiagnosed is respond for a run whose problems are diagnostics.
+// An error among them fails the command with stopped, a one-line error beside the diagnostics, which say why.
+func respondDiagnosed(cmd *cobra.Command, runErr error, diagnostics []ng.Diagnostic, stopped error, write func(out io.Writer) error) error {
+	if runErr == nil && ng.Stopped(diagnostics) {
+		runErr = stopped
+	}
+	return respond(cmd, runErr, len(diagnostics) > 0, write)
+}
+
 // screen is where ng draws: whether it wants color, and the terminal a question is asked on, nil when there is none.
 type screen struct {
 	color    bool
@@ -63,7 +72,6 @@ func wantsJSON(cmd *cobra.Command) bool {
 }
 
 // askerFor is nil with no terminal, and with --json, because JSON is for a program, which cannot answer a question.
-// Callers set an Ask field only when it is not nil, because a nil pointer in an interface is not a nil interface.
 func askerFor(cmd *cobra.Command, s screen, asJSON bool) *terminalAsker {
 	if s.terminal == nil || asJSON {
 		return nil
@@ -95,6 +103,35 @@ func writeDiagnostic(text *strings.Builder, d ng.Diagnostic) {
 	if d.Fix != "" {
 		text.WriteString("  Fix: " + d.Fix + "\n")
 	}
+}
+
+func writeDiagnostics(text *strings.Builder, diagnostics []ng.Diagnostic) {
+	for _, d := range diagnostics {
+		writeDiagnostic(text, d)
+	}
+}
+
+// agentJSON is how JSON names an agent and its container.
+type agentJSON struct {
+	ng.Agent
+	Container string `json:"container"`
+}
+
+// newAgentJSON leaves the container empty for a name ng refused, which finds no agent.
+func newAgentJSON(a ng.Agent) agentJSON {
+	view := agentJSON{Agent: a}
+	if a.Target != "" {
+		view.Container = a.Container()
+	}
+	return view
+}
+
+// orEmpty gives an empty list rather than nil, so a program reads [] and never null.
+func orEmpty[T any](items []T) []T {
+	if items == nil {
+		return []T{}
+	}
+	return items
 }
 
 // writeJSON prints view indented, and leaves & < > as they are, so a fix such as "a && b" stays a command the user can copy.

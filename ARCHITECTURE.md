@@ -23,7 +23,9 @@ Corrected 2026-12-15: the domain sits below the adapters, because an adapter ret
 The exact imports each package may make:
 
 - `internal/ng` imports only the standard library.
+  `internal/ng/ngtest`, which holds fakes of the interfaces `internal/ng` declares for the tests of every layer, imports only `internal/ng` and the standard library.
 - `internal/command` imports only the standard library.
+  `internal/command/commandtest`, the fake `command.Runner` every adapter's tests use, imports only `internal/command` and the standard library.
   Tests alone use `github.com/creack/pty`, to run a prompt or hand a process a terminal on a pseudo-terminal; `docs/adr/0003-creack-pty-for-pseudo-terminals.md` says why.
 - An adapter imports `internal/ng` and `internal/command`, never another adapter.
   `internal/config` alone imports `github.com/BurntSushi/toml`, which reads the settings file; `docs/adr/0005-burntsushi-toml-for-settings.md` says why.
@@ -102,6 +104,7 @@ func newVersionCommand(version string) *cobra.Command {
 - `RunE` returns an error. It never prints one and never exits.
 - A use case's error becomes what `RunE` returns through `commandError` in `respond.go`: a bad name is misuse, and no one to ask exits 2, saying to pass `--yes` when the command has it, or that `--json` asks nothing.
 - `RunE` ends with `respond`: it prints what the run did, then returns the run's error, so a run that failed part way still says what it changed.
+  A run whose problems are diagnostics ends with `respondDiagnosed`, which fails the command only when one of them is an error.
   A run that failed before doing anything prints nothing.
 - JSON is printed with `writeJSON`.
 - `execute` in `cli.go` is the only place that prints an error or picks an exit code.
@@ -171,6 +174,9 @@ A new block that more than one caller will use is added to this table in the sam
 | Say the command that logs in to a harness | `ng.LoginCommand` | `internal/ng` |
 | Say to run ng setup when the settings file is missing | `ng.ConfigFile.Require` | `internal/ng` |
 | Treat a docker command that failed because another ng got there first as done | `settled` | `internal/docker` |
+| Run a command in an agent's container as the agent, with or without flags for exec | `asAgent`, `asAgentWith` | `internal/docker` |
+| Put ng's labels on what Docker makes, or match only what carries them | `labelArgs`, `labelFilters` | `internal/docker` |
+| Hand Docker files as an archive on standard input | `tarOf` | `internal/docker` |
 | Read what every agent's start needs from the settings file, or the kinds on this Mac | `config.Files.Agents`, `KindNames`, `KindPrompt`, `KindDockerfile` | `internal/config` |
 | Take one agent's lock | `lock.Dir.Take` | `internal/lock` |
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
@@ -186,7 +192,7 @@ A new block that more than one caller will use is added to this table in the sam
 | What a harness use case works on: settings file, Keychain, harnesses | `Machine`, with the `Config` and `Keychain` interfaces | `internal/setup` |
 | Read and write the files of the agent kinds | the `Kinds` interface | `internal/setup` |
 | Read the config file a command needs | `readConfig` | `internal/setup` |
-| Know which harnesses are added, or find an added one | `addedIDs`, `added` | `internal/setup` |
+| Know which harnesses are added, or find an added one | `readAdded`, `added` | `internal/setup` |
 | Find a harness ng supports by its ID | `ng.FindHarness` | `internal/ng` |
 | Refuse a name that is not an added harness | `notAdded` | `internal/setup` |
 | Look up which of a harness's logins are stored | `findLogins` | `internal/setup` |
@@ -195,29 +201,35 @@ A new block that more than one caller will use is added to this table in the sam
 | Ask for a token and store it | `login` | `internal/setup` |
 | Look up which logins are stored | `loginLookup` | `internal/setup` |
 | Change top-level lines of the user's config in one write | `editLines` | `internal/config` |
-| Write a file under `~/.config/ng` safely | `writeNew` for one that must not be there, `replaceFile`, `writeTemporary` | `internal/config` |
-| Refuse a key ng does not know in a TOML file | `isKnown`, `unknownKeysError` | `internal/config` |
+| Write a file under `~/.config/ng` safely | `writeNew` for one that must not be there, `replaceFile` through any link, `writeTemporary` | `internal/config` |
+| Know whether the files under `~/.config/ng` can be read or written now | `Files.checkUsable` | `internal/config` |
+| Refuse a key ng does not know in a TOML file | `checkKeys` | `internal/config` |
 | Say which table of the settings file a bad value is in | `tableError` | `internal/config` |
 | Turn a use case's error into a command's error and exit code | `commandError` | `internal/cli` |
-| End a command: print what the run did, then return its error | `respond` | `internal/cli` |
+| End a command: print what the run did, then return its error | `respond`, and `respondDiagnosed` for a run whose problems are diagnostics | `internal/cli` |
 | Print text | `writeText` | `internal/cli` |
-| Print a diagnostic as text | `writeDiagnostic` | `internal/cli` |
-| Print JSON | `writeJSON` | `internal/cli` |
+| Print a diagnostic as text | `writeDiagnostic`, or `writeDiagnostics` for a run's list | `internal/cli` |
+| Print what a command says after its questions | `writeAfterQuestions` | `internal/cli` |
+| Print JSON, naming an agent and its container, with a list that is never null | `writeJSON`, `agentJSON` and `newAgentJSON`, `orEmpty` | `internal/cli` |
+| Word how a login stands, to a person or a program | `ng.CredentialState.Words` | `internal/ng` |
+| List a row for each provider's login of each harness, with none for a harness ng does not support | `loginRows` | `internal/cli` |
 | Print a table | `writeTable` | `internal/cli` |
 | End `ng stop` and `ng rm`: say what they found and did, as text or JSON | `respondEnd`, `endLines`, `writeEndJSON` | `internal/cli` |
-| Ask a question on the terminal, or know there is no one to ask | `askerFor`, `terminalAsker`, `screen` | `internal/cli` |
-| Word a question, a saved login, a new default harness, or a harness ng does not support | `providerQuestion`, `removeAgentQuestion`, `savedLogin`, `madeDefaultLine`, `unsupportedID` | `internal/cli` |
+| Ask a question on the terminal, or know there is no one to ask, and hand the asker to a use case | `askerFor`, `terminalAsker`, `asker` and `orNone`, `screen` | `internal/cli` |
+| Word a question, a saved login, a new default harness, or a harness ng does not support | `providerQuestion`, `removeAgentQuestion`, `savedLogin`, `madeDefaultLine`, `unsupportedID`, `notSupported` | `internal/cli` |
 | Mark the default harness in a list | `defaultMark`, and `markDefault` after a name | `internal/cli` |
 | Know whether a command was given `--json` | `wantsJSON` | `internal/cli` |
 | Show a numbered menu | `menu`, `menuPage`, `choice` | `internal/cli` |
 | Hold subcommands | `newGroupCommand` | `internal/cli` |
-| Refuse arguments | `noArgs`, `atMostArgs`, `exactArgs` | `internal/cli` |
+| Refuse arguments, or read one the command may not have been given | `noArgs`, `atMostArgs`, `exactArgs`, `arg` | `internal/cli` |
 | Colour text | `paint` | `internal/cli` |
 | Compare a command's output to a file | `golden` | `internal/cli` tests |
 | Run ng in a test, on a terminal or with none | `startNg`, `runNg` | `internal/cli` tests |
 | Check a harness's install lines, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.File` | `internal/harness/harnesstest` |
-| Fake the settings file, the kind files, the Keychain, a harness or a prober in a test | `setuptest.Config`, `setuptest.Kinds`, `setuptest.Keychain`, `setuptest.Harness`, `setuptest.Prober` | `internal/setup/setuptest` |
-| Fake Docker, the settings, the kinds, the Keychain, the locks or a harness in a test of starting an agent | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Harness` | `internal/agent/agenttest` |
+| Fake a harness in a test | `ngtest.Harness` | `internal/ng/ngtest` |
+| Fake starting a process in an adapter's test, answering every run alike or each in turn, or run the real docker in a test | `commandtest.Runner`, `commandtest.Always`, `commandtest.InOrder`, `commandtest.Docker` | `internal/command/commandtest` |
+| Fake the settings file, the kind files, the Keychain or a prober in a test | `setuptest.Config`, `setuptest.Kinds`, `setuptest.Keychain`, `setuptest.Prober` | `internal/setup/setuptest` |
+| Fake Docker, the settings, the kinds, the Keychain or the locks in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Scratch`, `agenttest.Ready` | `internal/agent/agenttest` |
 
 ## Interfaces
 
@@ -303,6 +315,7 @@ internal/agent/agenttest/    -  fakes for tests of the agent use cases and their
 internal/epic/               3  scheduling
 internal/brain/              3  sync.go
 internal/ng/                 1  Agent, Diagnostic, plans, Harness, Tracker
+internal/ng/ngtest/          -  fakes of the interfaces internal/ng declares
 internal/brainindex/         2  the brain's local full-text index
 internal/docker/             2
 internal/tracker/github/     2
@@ -316,6 +329,7 @@ internal/store/              2
 internal/tmux/               2
 internal/git/                2
 internal/command/            0  Runner
+internal/command/commandtest/ -  the fake Runner adapter tests share
 ```
 
 - A use-case package is named for the thing it acts on, with one file per use case.
@@ -335,7 +349,7 @@ This table says what each layer must prove.
 | --- | --- | --- |
 | `ng` | Plain table tests, no fakes | Every plan: this snapshot in, these actions out |
 | Use cases | Small hand-written fakes of their own interfaces | The actions, the diagnostics, and that a second run changes nothing |
-| Adapters | A fake `command.Runner` feeding canned output | Parsing; plus tests against real Docker behind the `docker` build tag |
+| Adapters | `commandtest.Runner` feeding canned output | Parsing; plus tests against real Docker behind the `docker` build tag |
 | Commands | Golden files | Text output, `--json` output and exit codes |
 | Hub | Real HTTP and real SQLite | Tool calls, roles, and message delivery |
 | Whole system | Real containers behind the `docker` build tag | Isolation: tests that try to cross between agents and fail |

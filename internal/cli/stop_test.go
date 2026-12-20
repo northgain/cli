@@ -11,7 +11,7 @@ import (
 )
 
 func TestRun_Stop(t *testing.T) {
-	labelled := ng.Agent{Target: "scratch", Kind: "worker", Harness: "fake", Model: "small"}.Labels()
+	running := agenttest.Ready(agenttest.Scratch())
 	tests := []struct {
 		name      string
 		args      []string
@@ -23,24 +23,24 @@ func TestRun_Stop(t *testing.T) {
 		{
 			name:      "a running agent is stopped and says how to start it again",
 			args:      []string{"stop", "scratch"},
-			docker:    agenttest.Docker{Container: ng.ContainerRunning, Labels: labelled, Runs: true},
+			docker:    running,
 			wantCode:  exitOK,
 			wantCalls: []string{"stop ng-scratch"},
 		},
 		{
 			name:      "a running agent as JSON lists what was done",
 			args:      []string{"stop", "scratch", "--json"},
-			docker:    agenttest.Docker{Container: ng.ContainerRunning, Labels: labelled, Runs: true},
+			docker:    running,
 			wantCode:  exitOK,
 			wantCalls: []string{"stop ng-scratch"},
 		},
-		{name: "a stopped agent is already stopped", args: []string{"stop", "scratch"}, docker: agenttest.Docker{Container: ng.ContainerStopped, Labels: labelled}, wantCode: exitOK},
+		{name: "a stopped agent is already stopped", args: []string{"stop", "scratch"}, docker: agenttest.Docker{Container: ng.ContainerStopped, Labels: agenttest.Scratch().Labels()}, wantCode: exitOK},
 		{name: "a missing agent has nothing to stop", args: []string{"stop", "scratch"}, wantCode: exitOK},
 		{name: "a missing agent as JSON is not found", args: []string{"stop", "scratch", "--json"}, wantCode: exitOK},
 		{
 			name:     "an agent another ng is changing is refused",
 			args:     []string{"stop", "scratch"},
-			docker:   agenttest.Docker{Container: ng.ContainerRunning, Labels: labelled, Runs: true},
+			docker:   running,
 			held:     "scratch",
 			wantCode: exitError,
 		},

@@ -2,5 +2,5 @@
   "harness": "fake",
   "added": true,
   "made_default": true,
-  "logged_in": false
+  "login": "not logged in"
 }

@@ -9,16 +9,12 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-func scratchWorker() ng.Agent {
-	return ng.Agent{Target: "scratch", Kind: "worker", Harness: "fake", Model: "small"}
-}
-
 func (w *world) attach() Attach {
 	return Attach{Kinds: w.kinds, Containers: w.docker, Status: w.docker, Terminal: w.docker}
 }
 
 func TestAttach_RefusesAnAgentItCannotAttachTo(t *testing.T) {
-	labelled := scratchWorker().Labels()
+	labelled := agenttest.Scratch().Labels()
 	tests := []struct {
 		name   string
 		target string
@@ -142,15 +138,15 @@ func TestAttach_RefusesAnAgentItCannotAttachTo(t *testing.T) {
 
 func TestAttach_PutsTheTerminalOnARunningHarness(t *testing.T) {
 	w := newWorld()
-	w.docker = &agenttest.Docker{Container: ng.ContainerRunning, Labels: scratchWorker().Labels(), Status: "ready", Runs: true}
+	w.docker = ready()
 
 	result, err := w.attach().Run(t.Context(), AttachInput{Target: "scratch"})
 
 	if err != nil || len(result.Diagnostics) != 0 {
 		t.Fatalf("Run = %+v, %v; want an attach with no diagnostic", result, err)
 	}
-	if result.Agent != scratchWorker() {
-		t.Errorf("agent = %+v, want %+v", result.Agent, scratchWorker())
+	if result.Agent != agenttest.Scratch() {
+		t.Errorf("agent = %+v, want %+v", result.Agent, agenttest.Scratch())
 	}
 	if want := []string{"attach ng-scratch"}; !slices.Equal(w.docker.Calls, want) {
 		t.Errorf("calls = %v, want %v", w.docker.Calls, want)
@@ -159,7 +155,7 @@ func TestAttach_PutsTheTerminalOnARunningHarness(t *testing.T) {
 
 func TestAttach_SecondRunChangesNothing(t *testing.T) {
 	w := newWorld()
-	w.docker = &agenttest.Docker{Container: ng.ContainerRunning, Labels: scratchWorker().Labels(), Status: "ready", Runs: true}
+	w.docker = ready()
 	attach := w.attach()
 
 	for range 2 {
@@ -175,10 +171,8 @@ func TestAttach_SecondRunChangesNothing(t *testing.T) {
 
 func TestAttach_HarnessThatQuitsWhileAttachedIsAWarning(t *testing.T) {
 	w := newWorld()
-	w.docker = &agenttest.Docker{
-		Container: ng.ContainerRunning, Labels: scratchWorker().Labels(), Status: "ready", Runs: true,
-		AttachErr: errors.New("docker exited with status 137"), QuitsWhileAttached: true,
-	}
+	w.docker = ready()
+	w.docker.AttachErr, w.docker.QuitsWhileAttached = errors.New("docker exited with status 137"), true
 
 	result, err := w.attach().Run(t.Context(), AttachInput{Target: "scratch"})
 
@@ -197,7 +191,8 @@ func TestAttach_HarnessThatQuitsWhileAttachedIsAWarning(t *testing.T) {
 func TestAttach_FailedAttachToAHarnessThatStillRunsIsAnError(t *testing.T) {
 	w := newWorld()
 	failed := errors.New("docker exited with status 1")
-	w.docker = &agenttest.Docker{Container: ng.ContainerRunning, Labels: scratchWorker().Labels(), Status: "ready", Runs: true, AttachErr: failed}
+	w.docker = ready()
+	w.docker.AttachErr = failed
 
 	result, err := w.attach().Run(t.Context(), AttachInput{Target: "scratch"})
 
@@ -209,7 +204,7 @@ func TestAttach_FailedAttachToAHarnessThatStillRunsIsAnError(t *testing.T) {
 func TestAttach_HarnessThatCannotBeCheckedAfterTheAttachIsAnError(t *testing.T) {
 	w := newWorld()
 	lost := errors.New("docker exited with status 125")
-	w.docker = &agenttest.Docker{Container: ng.ContainerRunning, Labels: scratchWorker().Labels(), Status: "ready", Runs: true}
+	w.docker = ready()
 	w.docker.OnCall = func(string) { w.docker.RunsErr = lost }
 
 	result, err := w.attach().Run(t.Context(), AttachInput{Target: "scratch"})
@@ -221,7 +216,7 @@ func TestAttach_HarnessThatCannotBeCheckedAfterTheAttachIsAnError(t *testing.T) 
 
 func TestAttach_ContainerStoppingAsTheHarnessQuitsIsAWarning(t *testing.T) {
 	w := newWorld()
-	w.docker = &agenttest.Docker{Container: ng.ContainerRunning, Labels: scratchWorker().Labels(), Status: "ready", Runs: true}
+	w.docker = ready()
 	w.docker.OnCall = func(string) {
 		w.docker.Container, w.docker.RunsErr = ng.ContainerStopped, errors.New("docker exited with status 126")
 	}

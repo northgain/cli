@@ -19,23 +19,14 @@ func newHarnessLogoutCommand(logout setup.Logout, s screen) *cobra.Command {
 			"With no provider named, it asks for one when the harness has more than one, and with --yes it removes every one.",
 		Args: atMostArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			in := setup.LogoutInput{Yes: yes}
-			if len(args) > 0 {
-				in.Harness = args[0]
-			}
-			if len(args) > 1 {
-				in.Provider = args[1]
-			}
 			ask := askerFor(cmd, s, asJSON)
-			if ask != nil {
-				in.Ask = ask
-			}
+			in := setup.LogoutInput{Harness: arg(args, 0), Provider: arg(args, 1), Yes: yes, Ask: ask.orNone()}
 			result, err := logout.Run(cmd.Context(), in)
 			return respond(cmd, err, len(result.Removed) > 0, func(out io.Writer) error {
 				if asJSON {
 					return writeLogoutJSON(out, result)
 				}
-				return writeRemovalText(out, logoutLines(result.Harness, result.Removed, result.Gone), result.Declined, ask != nil && ask.wrote)
+				return writeRemovalText(out, ask, logoutLines(result.Harness, result.Removed, result.Gone), result.Declined)
 			})
 		},
 	}
@@ -46,17 +37,11 @@ func newHarnessLogoutCommand(logout setup.Logout, s screen) *cobra.Command {
 
 const nothingRemoved = "Nothing removed.\n"
 
-// writeRemovalText starts after a blank line when a question was asked, so the answer stands apart from what follows.
-func writeRemovalText(out io.Writer, lines string, declined, asked bool) error {
-	var text strings.Builder
-	if asked {
-		text.WriteString("\n")
-	}
+func writeRemovalText(out io.Writer, ask *terminalAsker, lines string, declined bool) error {
 	if declined {
-		text.WriteString(nothingRemoved)
+		lines = nothingRemoved + lines
 	}
-	text.WriteString(lines)
-	return writeText(out, text.String())
+	return writeAfterQuestions(out, ask, lines)
 }
 
 func logoutLines(harness string, removed, gone []string) string {
@@ -80,7 +65,6 @@ func writeLogoutJSON(out io.Writer, result setup.LogoutResult) error {
 	return writeJSON(out, newLogoutJSON(result.HarnessID, result.Removed, result.Gone))
 }
 
-// newLogoutJSON gives empty lists rather than nil, so a program reads [] and never null.
 func newLogoutJSON(harness string, removed, gone []string) logoutJSON {
-	return logoutJSON{Harness: harness, Removed: append([]string{}, removed...), AlreadyGone: append([]string{}, gone...)}
+	return logoutJSON{Harness: harness, Removed: orEmpty(removed), AlreadyGone: orEmpty(gone)}
 }

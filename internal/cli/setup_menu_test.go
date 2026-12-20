@@ -1,11 +1,13 @@
 package cli
 
 import (
-	"github.com/northgain/cli/internal/setup/setuptest"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/northgain/cli/internal/ng/ngtest"
+	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
 // whatNext ends the setup menu's first page, where the next key typed picks a choice.
@@ -17,7 +19,7 @@ const menuPrompt = "\r\n  > "
 func TestRun_SetupMenuLogsInToAProviderThenLooksAgain(t *testing.T) {
 	keychain := &setuptest.Keychain{Stored: map[string]string{"fake.acme": "tok-stored"}}
 	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}, keychain,
-		setuptest.Harness{ProviderIDs: []string{"acme", "zeta"}}, setuptest.Harness{HarnessID: "other"})
+		ngtest.Harness{ProviderIDs: []string{"acme", "zeta"}}, ngtest.Harness{HarnessID: "other"})
 
 	screen := p.readUntil(t, whatNext)
 	for _, key := range []string{"1", "1", "1"} {
@@ -47,7 +49,7 @@ func TestRun_SetupMenuLogsInToAProviderThenLooksAgain(t *testing.T) {
 // logOutOfFake runs ng setup with the one login of the one-provider harness stored, and walks the menu to its confirmation.
 func logOutOfFake(t *testing.T, keychain *setuptest.Keychain) (prompt, <-chan int, string) {
 	t.Helper()
-	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}, keychain, setuptest.Harness{})
+	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}, keychain, ngtest.Harness{})
 	screen := p.readUntil(t, whatNext)
 	for _, key := range []string{"1", "1"} {
 		p.typeKeys(t, key+"\r")
@@ -98,7 +100,7 @@ func TestRun_SetupMenuFailureIsShownAndTheSameMenuComesBack(t *testing.T) {
 
 func TestRun_SetupMenuAddsAHarnessNotAddedAndItsLoginCanBeSkipped(t *testing.T) {
 	config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}
-	p, code := startSetupWith(t, config, loggedIn(), setuptest.Harness{}, setuptest.Harness{HarnessID: "other"})
+	p, code := startSetupWith(t, config, loggedIn(), ngtest.Harness{}, ngtest.Harness{HarnessID: "other"})
 	p.readUntil(t, whatNext)
 	var screen string
 	for _, key := range []string{"1", "2", "1", "2"} {
@@ -121,7 +123,7 @@ func TestRun_SetupMenuAddsAHarnessNotAddedAndItsLoginCanBeSkipped(t *testing.T) 
 
 func TestRun_SetupMenuBackFromTheProviderQuestionChangesNothing(t *testing.T) {
 	keychain := &setuptest.Keychain{Stored: map[string]string{"fake.acme": "tok-stored"}}
-	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}, keychain, setuptest.Harness{ProviderIDs: []string{"acme", "zeta"}})
+	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}, keychain, ngtest.Harness{ProviderIDs: []string{"acme", "zeta"}})
 	p.readUntil(t, whatNext)
 	var screen string
 	for _, key := range []string{"1", "1", "1", "3"} {
@@ -140,7 +142,7 @@ func TestRun_SetupMenuBackFromTheProviderQuestionChangesNothing(t *testing.T) {
 }
 
 func TestRun_SetupMenuShowsAnUnsupportedHarnessWithNothingToPick(t *testing.T) {
-	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake", "codex"}}, loggedIn(), setuptest.Harness{})
+	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake", "codex"}}, loggedIn(), ngtest.Harness{})
 	p.readUntil(t, whatNext)
 
 	p.typeKeys(t, "1\r")
@@ -155,7 +157,7 @@ func TestRun_SetupMenuShowsAnUnsupportedHarnessWithNothingToPick(t *testing.T) {
 }
 
 func TestRun_SetupCtrlCAtTheMenuExits130(t *testing.T) {
-	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}, loggedIn(), setuptest.Harness{})
+	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}, loggedIn(), ngtest.Harness{})
 	p.readUntil(t, whatNext)
 
 	p.typeKeys(t, "\x03")
@@ -167,7 +169,7 @@ func TestRun_SetupCtrlCAtTheMenuExits130(t *testing.T) {
 
 func TestRun_SetupMenuAddThatCannotCheckTheLoginStillSaysItAdded(t *testing.T) {
 	config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}
-	p, code := startSetupWith(t, config, &setuptest.Keychain{Locked: true}, setuptest.Harness{}, setuptest.Harness{HarnessID: "other"})
+	p, code := startSetupWith(t, config, &setuptest.Keychain{Locked: true}, ngtest.Harness{}, ngtest.Harness{HarnessID: "other"})
 	p.readUntil(t, whatNext)
 	var screen string
 	for _, key := range []string{"1", "2", "1"} {
@@ -185,7 +187,7 @@ func TestRun_SetupMenuAddThatCannotCheckTheLoginStillSaysItAdded(t *testing.T) {
 
 func TestRun_SetupMenuPasteOfSeveralLinesAtASubmenuEndsSetup(t *testing.T) {
 	keychain := loggedIn()
-	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}, keychain, setuptest.Harness{})
+	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}, keychain, ngtest.Harness{})
 	p.readUntil(t, whatNext)
 	for _, key := range []string{"1", "1"} {
 		p.typeKeys(t, key+"\r")
@@ -204,7 +206,7 @@ func TestRun_SetupMenuPasteOfSeveralLinesAtASubmenuEndsSetup(t *testing.T) {
 
 func TestRun_SetupMenuLogInToAOneProviderHarnessCanGoBack(t *testing.T) {
 	keychain := loggedIn()
-	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}, keychain, setuptest.Harness{})
+	p, code := startSetupWith(t, &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}, keychain, ngtest.Harness{})
 	p.readUntil(t, whatNext)
 	var screen string
 	for _, key := range []string{"1", "1", "1"} {
@@ -225,7 +227,7 @@ func TestRun_SetupMenuLogInToAOneProviderHarnessCanGoBack(t *testing.T) {
 
 func TestRun_SetupMenuMakesAHarnessTheDefaultThenLooksAgain(t *testing.T) {
 	config := &setuptest.Config{Exists: true, Harnesses: []string{"fake", "other"}, DefaultHarness: "fake"}
-	p, code := startSetupWith(t, config, loggedIn(), setuptest.Harness{}, setuptest.Harness{HarnessID: "other"})
+	p, code := startSetupWith(t, config, loggedIn(), ngtest.Harness{}, ngtest.Harness{HarnessID: "other"})
 
 	screen := p.readUntil(t, whatNext)
 	for _, key := range []string{"1", "2", "2", "3", "3"} {
@@ -245,7 +247,7 @@ func TestRun_SetupMenuMakesAHarnessTheDefaultThenLooksAgain(t *testing.T) {
 }
 
 func TestRun_SetupMenuAddingTheFirstHarnessSaysItIsTheDefault(t *testing.T) {
-	p, config, _, code := startSetup(t, setuptest.Harness{})
+	p, config, _, code := startSetup(t, ngtest.Harness{})
 	p.readUntil(t, whatNext)
 	var screen string
 	for _, key := range []string{"1", "1", "1", "2"} {

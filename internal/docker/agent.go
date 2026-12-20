@@ -83,10 +83,7 @@ func (c CLI) ServerArch(ctx context.Context) (string, error) {
 
 // NetworkExists reports whether Docker holds a network named name that ng made.
 func (c CLI) NetworkExists(ctx context.Context, name string) (bool, error) {
-	args := []string{"network", "ls", "--filter", "name=" + name}
-	for _, label := range labels() {
-		args = append(args, "--filter", "label="+label)
-	}
+	args := slices.Concat([]string{"network", "ls", "--filter", "name=" + name}, labelFilters(ng.ImageLabels()))
 	networks, err := list[networkEntry](ctx, c.runner, args...)
 	if err != nil {
 		return false, fmt.Errorf("list networks: %w", err)
@@ -97,11 +94,8 @@ func (c CLI) NetworkExists(ctx context.Context, name string) (bool, error) {
 
 // CreateNetwork makes a network named name, labelled as ng's, and is done when another ng made it first.
 func (c CLI) CreateNetwork(ctx context.Context, name string) error {
-	args := []string{"network", "create"}
-	for _, label := range labels() {
-		args = append(args, "--label", label)
-	}
-	result, err := c.runner.Run(ctx, "docker", append(args, name)...)
+	args := slices.Concat([]string{"network", "create"}, labelArgs(ng.ImageLabels()), []string{name})
+	result, err := c.runner.Run(ctx, "docker", args...)
 	return settled(ctx, result, err, "create network "+name, func() (bool, error) { return c.NetworkExists(ctx, name) })
 }
 
@@ -122,11 +116,7 @@ func settled(ctx context.Context, result command.Result, err error, doing string
 // The state is ng.ContainerMissing when there is none.
 // Every later command reaches the container by its name, so a labelled container under another name is not the agent's.
 func (c CLI) FindAgent(ctx context.Context, target string) (ng.ContainerState, map[string]string, error) {
-	filters := []string{"name=^" + ng.Agent{Target: target}.Container() + "$"}
-	selector := ng.AgentSelector(target)
-	for _, name := range slices.Sorted(maps.Keys(selector)) {
-		filters = append(filters, "label="+name+"="+selector[name])
-	}
+	filters := slices.Concat([]string{"--filter", "name=^" + ng.Agent{Target: target}.Container() + "$"}, labelFilters(ng.AgentSelector(target)))
 	found, err := c.agentContainers(ctx, filters)
 	switch {
 	case err != nil:
@@ -141,10 +131,7 @@ func (c CLI) FindAgent(ctx context.Context, target string) (ng.ContainerState, m
 
 // ListAgents describes every container labelled as ng's, in one list and one inspect.
 func (c CLI) ListAgents(ctx context.Context) ([]ng.AgentContainer, error) {
-	var filters []string
-	for _, label := range labels() {
-		filters = append(filters, "label="+label)
-	}
+	filters := labelFilters(ng.ImageLabels())
 	found, err := c.agentContainers(ctx, filters)
 	if errors.Is(err, errInspect) && ctx.Err() == nil {
 		// A container removed between the list and the inspect fails the inspect of them all, so the list is read again.
@@ -159,13 +146,9 @@ func (c CLI) ListAgents(ctx context.Context) ([]ng.AgentContainer, error) {
 // errInspect marks an inspect that failed after its list succeeded.
 var errInspect = errors.New("inspect")
 
-// agentContainers lists the containers Docker's filters match, then describes them all in one inspect.
-func (c CLI) agentContainers(ctx context.Context, filters []string) ([]ng.AgentContainer, error) {
-	args := []string{"container", "ls", "--all"}
-	for _, filter := range filters {
-		args = append(args, "--filter", filter)
-	}
-	found, err := list[containerEntry](ctx, c.runner, args...)
+// agentContainers lists the containers filterArgs match, then describes them all in one inspect.
+func (c CLI) agentContainers(ctx context.Context, filterArgs []string) ([]ng.AgentContainer, error) {
+	found, err := list[containerEntry](ctx, c.runner, slices.Concat([]string{"container", "ls", "--all"}, filterArgs)...)
 	if err != nil || len(found) == 0 {
 		return nil, err
 	}
@@ -230,10 +213,7 @@ func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 		// Boot checks the firewall blocks the Mac by this name, which not every Docker defines.
 		"--add-host", "host.docker.internal:host-gateway",
 	)
-	agentLabels := spec.Agent.Labels()
-	for _, label := range slices.Sorted(maps.Keys(agentLabels)) {
-		args = append(args, "--label", label+"="+agentLabels[label])
-	}
+	args = append(args, labelArgs(spec.Agent.Labels())...)
 	secrets := map[string]command.Secret{}
 	for _, variable := range slices.Sorted(maps.Keys(spec.Logins)) {
 		args = append(args, "--env", variable)
@@ -309,7 +289,7 @@ func (c CLI) containerRuns(ctx context.Context, name string) (bool, error) {
 
 // listsContainer reports whether docker container ls, given flags, lists a container named name.
 func (c CLI) listsContainer(ctx context.Context, name string, flags ...string) (bool, error) {
-	args := append([]string{"container", "ls", "--filter", "name=^" + name + "$"}, flags...)
+	args := slices.Concat([]string{"container", "ls", "--filter", "name=^" + name + "$"}, flags)
 	found, err := list[containerEntry](ctx, c.runner, args...)
 	if err != nil {
 		return false, fmt.Errorf("list containers: %w", err)
@@ -337,44 +317,28 @@ func homeArchive(dir string, files []ng.AgentFile) (string, error) {
 	if err != nil || !strings.HasPrefix(dir, ng.AgentHome+"/") {
 		return "", fmt.Errorf("%s is not a folder under %s", dir, ng.AgentHome)
 	}
-	var archive strings.Builder
-	writer := tar.NewWriter(&archive)
+	var entries []tarEntry
 	written := map[string]bool{}
-	folder := func(name string) error {
+	folder := func(name string) {
 		var parents []string
 		for ; name != "." && !written[name]; name = path.Dir(name) {
 			parents = append(parents, name)
 		}
 		for _, parent := range slices.Backward(parents) {
 			written[parent] = true
-			if err := writer.WriteHeader(owned(tar.TypeDir, parent+"/", 0o755, 0)); err != nil {
-				return fmt.Errorf("archive %s: %w", parent, err)
-			}
+			entries = append(entries, tarEntry{header: owned(tar.TypeDir, parent+"/", 0o755)})
 		}
-		return nil
 	}
-	if err := folder(inHome); err != nil {
-		return "", err
-	}
+	folder(inHome)
 	for _, file := range files {
 		name, err := underHome(file.Path)
 		if err != nil {
 			return "", err
 		}
-		if err := folder(path.Dir(name)); err != nil {
-			return "", err
-		}
-		if err := writer.WriteHeader(owned(tar.TypeReg, name, 0o644, int64(len(file.Content)))); err != nil {
-			return "", fmt.Errorf("archive %s: %w", name, err)
-		}
-		if _, err := io.WriteString(writer, file.Content); err != nil {
-			return "", fmt.Errorf("archive %s: %w", name, err)
-		}
+		folder(path.Dir(name))
+		entries = append(entries, tarEntry{header: owned(tar.TypeReg, name, 0o644), content: file.Content})
 	}
-	if err := writer.Close(); err != nil {
-		return "", fmt.Errorf("archive: %w", err)
-	}
-	return archive.String(), nil
+	return tarOf(entries)
 }
 
 // underHome refuses a path that would leave the home, which only a harness's own code can give.
@@ -386,16 +350,23 @@ func underHome(name string) (string, error) {
 	return clean, nil
 }
 
-func owned(kind byte, name string, mode, size int64) *tar.Header {
-	return &tar.Header{
-		Typeflag: kind, Name: name, Mode: mode, Size: size, Uid: agentUID, Gid: agentUID,
-		ModTime: time.Unix(0, 0), Format: tar.FormatPAX,
-	}
+func owned(kind byte, name string, mode int64) *tar.Header {
+	return &tar.Header{Typeflag: kind, Name: name, Mode: mode, Uid: agentUID, Gid: agentUID, ModTime: time.Unix(0, 0), Format: tar.FormatPAX}
+}
+
+func asAgent(container string, command ...string) []string {
+	return asAgentWith(nil, container, command...)
+}
+
+// asAgentWith is the arguments of docker that run command in container as the agent, with flags for docker container exec.
+// asAgent is the form with no flags.
+func asAgentWith(flags []string, container string, command ...string) []string {
+	return slices.Concat([]string{"container", "exec", "--user", ng.AgentUser}, flags, []string{container}, command)
 }
 
 // StartHarness runs command in dir through ng-harness, which starts it in the harness's tmux session as the agent.
 func (c CLI) StartHarness(ctx context.Context, container, dir string, command []string) error {
-	args := append([]string{"container", "exec", "--user", ng.AgentUser, "--workdir", dir, container, "ng-harness"}, command...)
+	args := asAgentWith([]string{"--workdir", dir}, container, append([]string{"ng-harness"}, command...)...)
 	if result, err := c.runner.Run(ctx, "docker", args...); err != nil {
 		return fmt.Errorf("start the harness in %s: %w", container, result.Explain(err))
 	}
@@ -405,7 +376,7 @@ func (c CLI) StartHarness(ctx context.Context, container, dir string, command []
 // HarnessRuns reports whether the harness's tmux session is there, which it is for as long as the harness runs.
 // A container that does not run has no harness running.
 func (c CLI) HarnessRuns(ctx context.Context, container string) (bool, error) {
-	result, err := c.runner.Run(ctx, "docker", "container", "exec", "--user", ng.AgentUser, container, tmuxPath, "has-session", "-t", harnessSession)
+	result, err := c.runner.Run(ctx, "docker", asAgent(container, tmuxPath, "has-session", "-t", harnessSession)...)
 	var exit *command.ExitError
 	switch {
 	case err == nil:
@@ -445,7 +416,7 @@ func (c CLI) HarnessStatus(ctx context.Context, container string) (string, error
 
 // ClearStatus removes ng.StatusFile, which outlives a stop, so only what the harness writes next counts.
 func (c CLI) ClearStatus(ctx context.Context, container string) error {
-	result, err := c.runner.Run(ctx, "docker", "container", "exec", "--user", ng.AgentUser, container, "rm", "-f", ng.StatusFile)
+	result, err := c.runner.Run(ctx, "docker", asAgent(container, "rm", "-f", ng.StatusFile)...)
 	if err != nil {
 		return fmt.Errorf("clear the status of %s: %w", container, result.Explain(err))
 	}
@@ -454,7 +425,7 @@ func (c CLI) ClearStatus(ctx context.Context, container string) error {
 
 // Screen is the last lines the harness shows, with the blank ones below them left out.
 func (c CLI) Screen(ctx context.Context, container string, lines int) (string, error) {
-	result, err := c.runner.Run(ctx, "docker", "container", "exec", "--user", ng.AgentUser, container, tmuxPath, "capture-pane", "-p", "-t", harnessPane)
+	result, err := c.runner.Run(ctx, "docker", asAgent(container, tmuxPath, "capture-pane", "-p", "-t", harnessPane)...)
 	if err != nil {
 		return "", fmt.Errorf("read the screen of %s: %w", container, result.Explain(err))
 	}
@@ -466,13 +437,12 @@ func (c CLI) Screen(ctx context.Context, container string, lines int) (string, e
 // The credential stays in the container's environment: curl reads it from there itself, so it is never an argument.
 func (c CLI) CheckLogin(ctx context.Context, container string, provider ng.Provider) (ng.LoginReply, error) {
 	check := provider.LoginCheck
-	args := []string{
-		"container", "exec", "--user", ng.AgentUser, container, shPath, "-c", loginScript, "sh", provider.Env,
+	args := asAgent(container, shPath, "-c", loginScript, "sh", provider.Env,
 		"--silent", "--show-error", "--output", "/dev/null", "--write-out", "%{http_code}",
 		"--max-time", strconv.Itoa(int(loginTimeout.Seconds())),
-		"--variable", "%" + provider.Env,
-		"--expand-header", check.Header + ": " + check.Scheme + "{{" + provider.Env + "}}",
-	}
+		"--variable", "%"+provider.Env,
+		"--expand-header", check.Header+": "+check.Scheme+"{{"+provider.Env+"}}",
+	)
 	for _, header := range check.Fixed {
 		args = append(args, "--header", header)
 	}

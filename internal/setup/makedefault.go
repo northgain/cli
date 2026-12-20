@@ -24,11 +24,7 @@ type MakeDefaultResult struct {
 
 // Run checks the name, then names the harness as the default in the config file unless it is that already.
 func (m MakeDefault) Run(ctx context.Context, in MakeDefaultInput) (MakeDefaultResult, error) {
-	config, err := readConfig(ctx, m.Config)
-	if err != nil {
-		return MakeDefaultResult{}, err
-	}
-	harness, err := addedIn(unique(config.Harnesses), m.Harnesses, in.Harness)
+	harness, config, err := added(ctx, m.Config, m.Harnesses, in.Harness)
 	if err != nil {
 		return MakeDefaultResult{}, err
 	}

@@ -19,20 +19,13 @@ func newHarnessRmCommand(remove setup.Remove, s screen) *cobra.Command {
 			"It asks first, unless --yes is given. A name in config.toml that this ng does not support can be removed too.",
 		Args: atMostArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			in := setup.RemoveInput{Yes: yes}
-			if len(args) > 0 {
-				in.Harness = args[0]
-			}
 			ask := askerFor(cmd, s, asJSON)
-			if ask != nil {
-				in.Ask = ask
-			}
-			result, err := remove.Run(cmd.Context(), in)
+			result, err := remove.Run(cmd.Context(), setup.RemoveInput{Harness: arg(args, 0), Yes: yes, Ask: ask.orNone()})
 			return respond(cmd, err, result.HarnessID != "", func(out io.Writer) error {
 				if asJSON {
 					return writeRmJSON(out, result)
 				}
-				return writeRemovalText(out, removeLines(result), result.Declined, ask != nil && ask.wrote)
+				return writeRemovalText(out, ask, removeLines(result), result.Declined)
 			})
 		},
 	}

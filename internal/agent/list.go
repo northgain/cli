@@ -32,7 +32,7 @@ func (l List) Run(ctx context.Context, _ ListInput) (ListResult, error) {
 	if err != nil {
 		return ListResult{}, err //nolint:wrapcheck // the adapter says what it listed
 	}
-	result := ListResult{Agents: []ng.ListedAgent{}}
+	var result ListResult
 	for _, container := range containers {
 		if agent, found := container.Listed(); found {
 			result.Agents = append(result.Agents, agent)

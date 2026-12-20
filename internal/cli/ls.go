@@ -25,7 +25,7 @@ func newLsCommand(list agent.List) *cobra.Command {
 			result, err := list.Run(cmd.Context(), agent.ListInput{})
 			return respond(cmd, err, false, func(out io.Writer) error {
 				if asJSON {
-					return writeJSON(out, result.Agents)
+					return writeJSON(out, orEmpty(result.Agents))
 				}
 				return writeAgentsText(out, result)
 			})

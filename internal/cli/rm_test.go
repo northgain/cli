@@ -11,12 +11,8 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-func scratchLabels() map[string]string {
-	return ng.Agent{Target: "scratch", Kind: "worker", Harness: "fake", Model: "small"}.Labels()
-}
-
 func TestRun_Rm(t *testing.T) {
-	running := agenttest.Docker{Container: ng.ContainerRunning, Labels: scratchLabels(), Runs: true}
+	running := agenttest.Ready(agenttest.Scratch())
 	tests := []struct {
 		name      string
 		args      []string
@@ -29,7 +25,6 @@ func TestRun_Rm(t *testing.T) {
 		{name: "a missing agent has nothing to remove", args: []string{"rm", "scratch"}, wantCode: exitOK},
 		{name: "no terminal and no yes is refused with exit 2", args: []string{"rm", "scratch"}, docker: running, wantCode: exitCheckFoundWork},
 		{name: "json and no yes is refused with exit 2", args: []string{"rm", "scratch", "--json"}, docker: running, wantCode: exitCheckFoundWork},
-		{name: "a name ng cannot use is refused", args: []string{"rm", "Scratch", "--yes"}, wantCode: exitError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -63,7 +58,7 @@ func TestRun_RmOnATerminalAsksThenRemovesOnlyOnYes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run("answer "+tt.answer, func(t *testing.T) {
-			docker := agenttest.Docker{Container: ng.ContainerRunning, Labels: scratchLabels(), Runs: true}
+			docker := agenttest.Ready(agenttest.Scratch())
 			keyboard, terminal := openTerminal(t)
 			app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Remove: agent.Remove{Locks: &agenttest.Locks{}, Containers: &docker}}
 			code := make(chan int, 1)

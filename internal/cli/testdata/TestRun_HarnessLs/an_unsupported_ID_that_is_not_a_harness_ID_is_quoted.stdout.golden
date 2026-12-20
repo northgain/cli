@@ -1,2 +1,2 @@
-   HARNESS               PROVIDER  LOGGED IN
-   "x\tacme\tyes\nfake"  -         unsupported
+   HARNESS               PROVIDER  LOGIN
+   "x\tacme\tyes\nfake"  -         not supported by this ng

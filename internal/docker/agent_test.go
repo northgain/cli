@@ -11,24 +11,25 @@ import (
 	"time"
 
 	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/command/commandtest"
 	"github.com/northgain/cli/internal/ng"
 )
 
 func TestServerArch_IsReadFromDockerVersion(t *testing.T) {
-	runner := &fakeRunner{result: command.Result{Stdout: `{"Client":{"Arch":"arm64"},"Server":{"Version":"29.10.0","Arch":"amd64"}}` + "\n"}}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: `{"Client":{"Arch":"arm64"},"Server":{"Version":"29.10.0","Arch":"amd64"}}` + "\n"}, nil)}
 
 	got, err := New(runner).ServerArch(t.Context())
 
 	if err != nil || got != "amd64" {
 		t.Errorf("ServerArch() = %q, %v, want the server's amd64", got, err)
 	}
-	if want := []string{"docker", "version", "--format", "{{json .}}"}; !slices.Equal(runner.calls[0], want) {
-		t.Errorf("ran %q, want %q", runner.calls[0], want)
+	if want := []string{"docker", "version", "--format", "{{json .}}"}; !slices.Equal(runner.Calls[0].Command(), want) {
+		t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
 	}
 }
 
 func TestServerArch_NoServerIsAnError(t *testing.T) {
-	runner := &fakeRunner{result: command.Result{Stdout: `{"Client":{"Arch":"arm64"},"Server":null}` + "\n"}}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: `{"Client":{"Arch":"arm64"},"Server":null}` + "\n"}, nil)}
 
 	if _, err := New(runner).ServerArch(t.Context()); err == nil {
 		t.Error("ServerArch() found an architecture with no server")
@@ -47,7 +48,7 @@ func TestNetworkExists_IsAFilteredListMatchedByTheWholeName(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &fakeRunner{result: command.Result{Stdout: tt.stdout}}
+			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: tt.stdout}, nil)}
 
 			got, err := New(runner).NetworkExists(t.Context(), "ng")
 
@@ -55,8 +56,8 @@ func TestNetworkExists_IsAFilteredListMatchedByTheWholeName(t *testing.T) {
 				t.Errorf("NetworkExists() = %t, %v, want %t", got, err, tt.want)
 			}
 			want := []string{"docker", "network", "ls", "--filter", "name=ng", "--filter", "label=ng=1", "--format", "{{json .}}"}
-			if !slices.Equal(runner.calls[0], want) {
-				t.Errorf("ran %q, want %q", runner.calls[0], want)
+			if !slices.Equal(runner.Calls[0].Command(), want) {
+				t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
 			}
 		})
 	}
@@ -75,7 +76,8 @@ func TestCreateNetwork_LabelsItAsNgsAndToleratesOneMadeFirst(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
+			runner := &commandtest.Runner{Reply: func(call commandtest.Call) (command.Result, error) {
+				args := call.Args
 				if args[1] == "create" {
 					return command.Result{Stderr: "network with name ng already exists\n"}, tt.create
 				}
@@ -87,8 +89,8 @@ func TestCreateNetwork_LabelsItAsNgsAndToleratesOneMadeFirst(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Errorf("CreateNetwork() = %v, want error %t", err, tt.wantErr)
 			}
-			if want := []string{"docker", "network", "create", "--label", "ng=1", "ng"}; !slices.Equal(runner.calls[0], want) {
-				t.Errorf("ran %q, want %q", runner.calls[0], want)
+			if want := []string{"docker", "network", "create", "--label", "ng=1", "ng"}; !slices.Equal(runner.Calls[0].Command(), want) {
+				t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
 			}
 		})
 	}
@@ -114,7 +116,8 @@ func TestFindAgent(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
+			runner := &commandtest.Runner{Reply: func(call commandtest.Call) (command.Result, error) {
+				args := call.Args
 				if args[1] == "inspect" {
 					return command.Result{Stdout: tt.inspected}, nil
 				}
@@ -130,8 +133,8 @@ func TestFindAgent(t *testing.T) {
 				"docker", "container", "ls", "--all", "--filter", "name=^ng-scratch$",
 				"--filter", "label=ng=1", "--filter", "label=ng.agent=scratch", "--format", "{{json .}}",
 			}
-			if !slices.Equal(runner.calls[0], want) {
-				t.Errorf("ran %q, want %q", runner.calls[0], want)
+			if !slices.Equal(runner.Calls[0].Command(), want) {
+				t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
 			}
 			if !tt.wantErr && tt.inspected != "" && labels["ng.kind"] != "worker" {
 				t.Errorf("labels = %v, want the container's own", labels)
@@ -141,7 +144,8 @@ func TestFindAgent(t *testing.T) {
 }
 
 func TestListAgents_DescribesEachLabelledContainer(t *testing.T) {
-	runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
+	runner := &commandtest.Runner{Reply: func(call commandtest.Call) (command.Result, error) {
+		args := call.Args
 		if args[1] == "inspect" {
 			return command.Result{Stdout: `{"Name":"/ng-scratch","Created":"2026-12-18T09:00:00.123456789Z","State":{"Status":"exited","ExitCode":1},"Config":{"Labels":{"ng":"1","ng.agent":"scratch"}}}` + "\n" +
 				`{"Name":"/ng-notes","State":{"Status":"running","ExitCode":0},"Config":{"Labels":{"ng":"1"}}}` + "\n"}, nil
@@ -170,18 +174,18 @@ func TestListAgents_DescribesEachLabelledContainer(t *testing.T) {
 		{"docker", "container", "ls", "--all", "--filter", "label=ng=1", "--format", "{{json .}}"},
 		{"docker", "container", "inspect", "c1", "c2", "--format", "{{json .}}"},
 	}
-	if !slices.EqualFunc(runner.calls, wantCalls, slices.Equal) {
-		t.Errorf("ran %q, want %q", runner.calls, wantCalls)
+	if !slices.EqualFunc(runner.Commands(), wantCalls, slices.Equal) {
+		t.Errorf("ran %q, want %q", runner.Commands(), wantCalls)
 	}
 }
 
 func TestListAgents_NoContainerInspectsNothing(t *testing.T) {
-	runner := &fakeRunner{}
+	runner := &commandtest.Runner{}
 
 	got, err := New(runner).ListAgents(t.Context())
 
-	if err != nil || len(got) != 0 || len(runner.calls) != 1 {
-		t.Errorf("ListAgents() = %v, %v after %q, want nothing after one list", got, err, runner.calls)
+	if err != nil || len(got) != 0 || len(runner.Calls) != 1 {
+		t.Errorf("ListAgents() = %v, %v after %q, want nothing after one list", got, err, runner.Commands())
 	}
 }
 
@@ -201,7 +205,8 @@ func TestListAgents_ReadsAgainOnlyWhenTheInspectFails(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			inspects := 0
-			runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
+			runner := &commandtest.Runner{Reply: func(call commandtest.Call) (command.Result, error) {
+				args := call.Args
 				if args[1] != "inspect" {
 					if tt.listFails {
 						return command.Result{Stderr: "Cannot connect to the Docker daemon"}, failed
@@ -217,15 +222,15 @@ func TestListAgents_ReadsAgainOnlyWhenTheInspectFails(t *testing.T) {
 
 			got, err := New(runner).ListAgents(t.Context())
 
-			if (err != nil) != tt.wantErr || len(runner.calls) != tt.wantCalls || (err == nil && len(got) != 1) {
-				t.Errorf("ListAgents() = %v, %v after %q, want error %t after %d calls", got, err, runner.calls, tt.wantErr, tt.wantCalls)
+			if (err != nil) != tt.wantErr || len(runner.Calls) != tt.wantCalls || (err == nil && len(got) != 1) {
+				t.Errorf("ListAgents() = %v, %v after %q, want error %t after %d calls", got, err, runner.Commands(), tt.wantErr, tt.wantCalls)
 			}
 		})
 	}
 }
 
 func TestCreateContainer_SealsTheSandboxAndPassesLoginsByNameOnly(t *testing.T) {
-	runner := &fakeRunner{}
+	runner := &commandtest.Runner{}
 	spec := ng.ContainerSpec{
 		Agent: ng.Agent{Target: "scratch", Kind: "worker", Harness: "some-harness", Model: "large"}, Image: "ng-base:0123456789abcdef", Memory: "4g", PIDs: 1024,
 		Logins: map[string]ng.Secret{"SOME_LOGIN": ng.NewSecret("tok-s3cret")},
@@ -243,21 +248,22 @@ func TestCreateContainer_SealsTheSandboxAndPassesLoginsByNameOnly(t *testing.T) 
 		"--label", "ng=1", "--label", "ng.agent=scratch", "--label", "ng.harness=some-harness", "--label", "ng.kind=worker", "--label", "ng.model=large",
 		"--env", "SOME_LOGIN", "ng-base:0123456789abcdef",
 	}
-	if !slices.Equal(runner.calls[0], want) {
-		t.Errorf("ran %q,\nwant %q", runner.calls[0], want)
+	if !slices.Equal(runner.Calls[0].Command(), want) {
+		t.Errorf("ran %q,\nwant %q", runner.Calls[0].Command(), want)
 	}
-	for _, arg := range runner.calls[0] {
+	for _, arg := range runner.Calls[0].Command() {
 		if strings.Contains(arg, "s3cret") {
 			t.Errorf("an argument holds the login: %q", arg)
 		}
 	}
-	if got := runner.opts[0].Secrets["SOME_LOGIN"]; got == nil || got.Reveal() != "tok-s3cret" {
+	if got := runner.Calls[0].Options.Secrets["SOME_LOGIN"]; got == nil || got.Reveal() != "tok-s3cret" {
 		t.Errorf("the login reached docker as %v, want it in SOME_LOGIN", got)
 	}
 }
 
 func TestCreateContainer_ToleratesTheContainerMadeFirst(t *testing.T) {
-	runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
+	runner := &commandtest.Runner{Reply: func(call commandtest.Call) (command.Result, error) {
+		args := call.Args
 		switch args[1] {
 		case "create":
 			return command.Result{Stderr: "Conflict.\n"}, &command.ExitError{Name: "docker", Code: 1}
@@ -296,7 +302,8 @@ func TestBoot(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &fakeRunner{lines: tt.logged, reply: func(args []string) (command.Result, error) {
+			runner := &commandtest.Runner{Lines: tt.logged, Reply: func(call commandtest.Call) (command.Result, error) {
+				args := call.Args
 				if args[1] == "inspect" {
 					return command.Result{Stdout: `{"State":{"Status":"running","StartedAt":"2026-12-18T10:00:00.123456789Z"}}` + "\n"}, nil
 				}
@@ -313,8 +320,8 @@ func TestBoot(t *testing.T) {
 				t.Errorf("output = %q, want %q", lines, tt.wantLines)
 			}
 			want := []string{"docker", "container", "logs", "--follow", "--since", "2026-12-18T10:00:00.123456789Z", "ng-scratch"}
-			if !slices.Equal(runner.calls[2], want) {
-				t.Errorf("ran %q, want %q", runner.calls[2], want)
+			if !slices.Equal(runner.Calls[2].Command(), want) {
+				t.Errorf("ran %q, want %q", runner.Calls[2].Command(), want)
 			}
 		})
 	}
@@ -331,7 +338,8 @@ func TestStopContainer_ToleratesOneAlreadyStoppedOrGone(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
+			runner := &commandtest.Runner{Reply: func(call commandtest.Call) (command.Result, error) {
+				args := call.Args
 				if args[1] == "stop" {
 					return command.Result{Stderr: "Error response from daemon\n"}, &command.ExitError{Name: "docker", Code: 1}
 				}
@@ -343,11 +351,11 @@ func TestStopContainer_ToleratesOneAlreadyStoppedOrGone(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Errorf("StopContainer() = %v, want error %t", err, tt.wantErr)
 			}
-			if want := []string{"docker", "container", "stop", "ng-scratch"}; !slices.Equal(runner.calls[0], want) {
-				t.Errorf("ran %q, want %q", runner.calls[0], want)
+			if want := []string{"docker", "container", "stop", "ng-scratch"}; !slices.Equal(runner.Calls[0].Command(), want) {
+				t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
 			}
-			if slices.Contains(runner.calls[1], "--all") {
-				t.Errorf("looked with %q, want only running containers", runner.calls[1])
+			if slices.Contains(runner.Calls[1].Command(), "--all") {
+				t.Errorf("looked with %q, want only running containers", runner.Calls[1].Command())
 			}
 		})
 	}
@@ -364,7 +372,8 @@ func TestRemoveContainer_ToleratesOneAlreadyGone(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
+			runner := &commandtest.Runner{Reply: func(call commandtest.Call) (command.Result, error) {
+				args := call.Args
 				if args[1] == "rm" {
 					return command.Result{Stderr: "Error response from daemon\n"}, &command.ExitError{Name: "docker", Code: 1}
 				}
@@ -376,15 +385,15 @@ func TestRemoveContainer_ToleratesOneAlreadyGone(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Errorf("RemoveContainer() = %v, want error %t", err, tt.wantErr)
 			}
-			if want := []string{"docker", "container", "rm", "--force", "ng-scratch"}; !slices.Equal(runner.calls[0], want) {
-				t.Errorf("ran %q, want %q", runner.calls[0], want)
+			if want := []string{"docker", "container", "rm", "--force", "ng-scratch"}; !slices.Equal(runner.Calls[0].Command(), want) {
+				t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
 			}
 		})
 	}
 }
 
 func TestWriteHome_SendsTheFilesAndTheirFoldersOwnedByTheAgent(t *testing.T) {
-	runner := &fakeRunner{}
+	runner := &commandtest.Runner{}
 	files := []ng.AgentFile{
 		{Path: ".harness/settings.json", Content: "{}\n"},
 		{Path: ".harness/prompt.md", Content: "Work.\n"},
@@ -395,11 +404,11 @@ func TestWriteHome_SendsTheFilesAndTheirFoldersOwnedByTheAgent(t *testing.T) {
 		t.Fatalf("WriteHome: %v", err)
 	}
 
-	if want := []string{"docker", "container", "cp", "--archive", "-", "ng-scratch:/home/agent"}; !slices.Equal(runner.calls[0], want) {
-		t.Errorf("ran %q, want %q", runner.calls[0], want)
+	if want := []string{"docker", "container", "cp", "--archive", "-", "ng-scratch:/home/agent"}; !slices.Equal(runner.Calls[0].Command(), want) {
+		t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
 	}
 	var got []string
-	archive := tar.NewReader(strings.NewReader(runner.input))
+	archive := tar.NewReader(strings.NewReader(runner.Calls[0].Options.Input))
 	for {
 		header, err := archive.Next()
 		if errors.Is(err, io.EOF) {
@@ -433,25 +442,25 @@ func TestWriteHome_RefusesAPathOutsideTheHome(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &fakeRunner{}
+			runner := &commandtest.Runner{}
 
 			err := New(runner).WriteHome(t.Context(), "ng-scratch", tt.dir, tt.files)
 
-			if err == nil || len(runner.calls) != 0 {
-				t.Errorf("WriteHome() = %v after %d calls, want it refused before docker ran", err, len(runner.calls))
+			if err == nil || len(runner.Calls) != 0 {
+				t.Errorf("WriteHome() = %v after %d calls, want it refused before docker ran", err, len(runner.Calls))
 			}
 		})
 	}
 }
 
 func TestStartHarness_RunsEachWordAsItsOwnArgumentAsTheAgent(t *testing.T) {
-	runner := &fakeRunner{}
+	runner := &commandtest.Runner{}
 
 	err := New(runner).StartHarness(t.Context(), "ng-scratch", "/home/agent/scratch", []string{"harness", "--model", "large"})
 
 	want := []string{"docker", "container", "exec", "--user", "agent", "--workdir", "/home/agent/scratch", "ng-scratch", "ng-harness", "harness", "--model", "large"}
-	if err != nil || !slices.Equal(runner.calls[0], want) {
-		t.Errorf("StartHarness() = %v after running %q, want %q", err, runner.calls[0], want)
+	if err != nil || !slices.Equal(runner.Calls[0].Command(), want) {
+		t.Errorf("StartHarness() = %v after running %q, want %q", err, runner.Calls[0].Command(), want)
 	}
 }
 
@@ -468,7 +477,7 @@ func TestHarnessRuns(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &fakeRunner{err: tt.err}
+			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{}, tt.err)}
 
 			got, err := New(runner).HarnessRuns(t.Context(), "ng-scratch")
 
@@ -476,8 +485,8 @@ func TestHarnessRuns(t *testing.T) {
 				t.Errorf("HarnessRuns() = %t, %v, want %t and error %t", got, err, tt.want, tt.wantErr)
 			}
 			want := []string{"docker", "container", "exec", "--user", "agent", "ng-scratch", "/usr/bin/tmux", "has-session", "-t", "=agent"}
-			if !slices.Equal(runner.calls[0], want) {
-				t.Errorf("ran %q, want %q", runner.calls[0], want)
+			if !slices.Equal(runner.Calls[0].Command(), want) {
+				t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
 			}
 		})
 	}
@@ -507,22 +516,22 @@ func TestHarnessStatus(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &fakeRunner{result: command.Result{Stdout: tt.folder}}
+			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: tt.folder}, nil)}
 
 			got, err := New(runner).HarnessStatus(t.Context(), "ng-scratch")
 
 			if err != nil || got != tt.want {
 				t.Errorf("HarnessStatus() = %q, %v, want %q", got, err, tt.want)
 			}
-			if want := []string{"docker", "container", "cp", "ng-scratch:/var/lib/ng", "-"}; !slices.Equal(runner.calls[0], want) {
-				t.Errorf("ran %q, want %q", runner.calls[0], want)
+			if want := []string{"docker", "container", "cp", "ng-scratch:/var/lib/ng", "-"}; !slices.Equal(runner.Calls[0].Command(), want) {
+				t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
 			}
 		})
 	}
 }
 
 func TestScreen_IsTheLastLinesShownWithoutTheBlankOnesBelow(t *testing.T) {
-	runner := &fakeRunner{result: command.Result{Stdout: "one\ntwo\nthree\n\n\n   \n"}}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: "one\ntwo\nthree\n\n\n   \n"}, nil)}
 
 	got, err := New(runner).Screen(t.Context(), "ng-scratch", 2)
 
@@ -530,13 +539,13 @@ func TestScreen_IsTheLastLinesShownWithoutTheBlankOnesBelow(t *testing.T) {
 		t.Errorf("Screen() = %q, %v, want the last two lines shown", got, err)
 	}
 	want := []string{"docker", "container", "exec", "--user", "agent", "ng-scratch", "/usr/bin/tmux", "capture-pane", "-p", "-t", "=agent:"}
-	if !slices.Equal(runner.calls[0], want) {
-		t.Errorf("ran %q, want %q", runner.calls[0], want)
+	if !slices.Equal(runner.Calls[0].Command(), want) {
+		t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
 	}
 }
 
 func TestCheckLogin_ReadsTheLoginFromTheContainerNeverFromAnArgument(t *testing.T) {
-	runner := &fakeRunner{result: command.Result{Stdout: "200"}}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: "200"}, nil)}
 	provider := ng.Provider{ID: "acme", Env: "ACME_TOKEN", LoginCheck: ng.LoginCheck{
 		URL: "https://api.acme.test/v1/models", Header: "Authorization", Scheme: "Bearer ", Fixed: []string{"acme-version: 1"},
 	}}
@@ -551,8 +560,8 @@ func TestCheckLogin_ReadsTheLoginFromTheContainerNeverFromAnArgument(t *testing.
 		"--variable", "%ACME_TOKEN", "--expand-header", "Authorization: Bearer {{ACME_TOKEN}}",
 		"--header", "acme-version: 1", "https://api.acme.test/v1/models",
 	}
-	if !slices.Equal(runner.calls[0], want) {
-		t.Errorf("ran %q,\nwant %q", runner.calls[0], want)
+	if !slices.Equal(runner.Calls[0].Command(), want) {
+		t.Errorf("ran %q,\nwant %q", runner.Calls[0].Command(), want)
 	}
 }
 
@@ -582,7 +591,7 @@ func TestCheckLogin(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &fakeRunner{result: tt.result, err: tt.err}
+			runner := &commandtest.Runner{Reply: commandtest.Always(tt.result, tt.err)}
 
 			got, err := New(runner).CheckLogin(t.Context(), "ng-scratch", ng.Provider{ID: "acme", Env: "ACME_TOKEN"})
 

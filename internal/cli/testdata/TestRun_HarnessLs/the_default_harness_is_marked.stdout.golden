@@ -1,5 +1,5 @@
-   HARNESS  PROVIDER  LOGGED IN
-   gone     -         unsupported
-*  fake     acme      no
-*  fake     beta      no
-*  fake     gamma     no
+   HARNESS  PROVIDER  LOGIN
+   gone     -         not supported by this ng
+*  fake     acme      not logged in
+*  fake     beta      not logged in
+*  fake     gamma     not logged in

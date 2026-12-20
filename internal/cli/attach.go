@@ -36,14 +36,9 @@ func newAttachCommand(attach agent.Attach, s screen) *cobra.Command {
 			if restoreErr := term.Restore(fd, before); restoreErr != nil {
 				err = errors.Join(err, fmt.Errorf("put the terminal back: %w", restoreErr))
 			}
-			if err == nil && result.Failed() {
-				err = errNotAttached
-			}
-			return respond(cmd, err, len(result.Diagnostics) > 0, func(out io.Writer) error {
+			return respondDiagnosed(cmd, err, result.Diagnostics, errNotAttached, func(out io.Writer) error {
 				var text strings.Builder
-				for _, d := range result.Diagnostics {
-					writeDiagnostic(&text, d)
-				}
+				writeDiagnostics(&text, result.Diagnostics)
 				return writeText(out, text.String())
 			})
 		},

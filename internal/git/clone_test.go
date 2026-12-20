@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/command/commandtest"
 )
 
 type remote struct {
@@ -113,15 +114,15 @@ func TestClone_OfARepoThatIsNotThereFailsAndLeavesNothing(t *testing.T) {
 }
 
 func TestClone_NeverLetsTheAddressBeReadAsAnOption(t *testing.T) {
-	runner := &fakeRunner{}
+	runner := &commandtest.Runner{}
 	dir := filepath.Join(t.TempDir(), "brain")
 
 	if err := New(runner).Clone(t.Context(), "--upload-pack=evil", dir); err != nil {
 		t.Fatalf("Clone: %v", err)
 	}
 
-	if want := []string{"git", "clone", "--quiet", "--", "--upload-pack=evil"}; !slices.Equal(runner.ran[:len(runner.ran)-1], want) {
-		t.Errorf("ran %q, want it to start %q and end with the directory", runner.ran, want)
+	if want := []string{"git", "clone", "--quiet", "--", "--upload-pack=evil"}; !slices.Equal(runner.Last().Command()[:len(runner.Last().Command())-1], want) {
+		t.Errorf("ran %q, want it to start %q and end with the directory", runner.Last().Command(), want)
 	}
 }
 
@@ -271,7 +272,10 @@ func TestFastForward_ChangesNothingWhenItCannot(t *testing.T) {
 }
 
 func TestFastForward_CancelledWhileLookingForLocalWorkIsCancelled(t *testing.T) {
-	runner := &fakeRunner{errs: []error{&command.ExitError{Name: "git", Code: 1}, context.Canceled}}
+	runner := &commandtest.Runner{Reply: commandtest.InOrder(
+		commandtest.Response{Err: &command.ExitError{Name: "git", Code: 1}},
+		commandtest.Response{Err: context.Canceled},
+	)}
 
 	_, err := New(runner).FastForward(t.Context(), "/srv/brain")
 
@@ -346,13 +350,13 @@ func TestOrigin_ReturnsAFailureItCannotExplain(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "notes.txt"), "mine")
 	tests := []struct {
 		name   string
-		runner *fakeRunner
+		runner *commandtest.Runner
 	}{
-		{name: "git is not installed", runner: &fakeRunner{errs: []error{command.ErrNotFound}}},
-		{name: "git cannot read the clone's config", runner: &fakeRunner{
-			results: []command.Result{{Stdout: ".git\n"}, {Stderr: "fatal: bad config line 3\n"}},
-			errs:    []error{nil, &command.ExitError{Name: "git", Code: 128}},
-		}},
+		{name: "git is not installed", runner: &commandtest.Runner{Reply: commandtest.Always(command.Result{}, command.ErrNotFound)}},
+		{name: "git cannot read the clone's config", runner: &commandtest.Runner{Reply: commandtest.InOrder(
+			commandtest.Response{Result: command.Result{Stdout: ".git\n"}},
+			commandtest.Response{Result: command.Result{Stderr: "fatal: bad config line 3\n"}, Err: &command.ExitError{Name: "git", Code: 128}},
+		)}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -366,10 +370,7 @@ func TestOrigin_ReturnsAFailureItCannotExplain(t *testing.T) {
 }
 
 func TestHead_FailureCarriesGitsOwnComplaint(t *testing.T) {
-	runner := &fakeRunner{
-		results: []command.Result{{Stderr: "fatal: Needed a single revision\n"}},
-		errs:    []error{&command.ExitError{Name: "git", Code: 128}},
-	}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stderr: "fatal: Needed a single revision\n"}, &command.ExitError{Name: "git", Code: 128})}
 
 	_, err := New(runner).Head(t.Context(), "/srv/brain")
 
@@ -379,34 +380,9 @@ func TestHead_FailureCarriesGitsOwnComplaint(t *testing.T) {
 }
 
 func TestFetch_ThatCannotStartGitKeepsTheCause(t *testing.T) {
-	err := New(&fakeRunner{errs: []error{command.ErrNotFound}}).Fetch(t.Context(), "/srv/brain")
+	err := New(&commandtest.Runner{Reply: commandtest.Always(command.Result{}, command.ErrNotFound)}).Fetch(t.Context(), "/srv/brain")
 
 	if !errors.Is(err, command.ErrNotFound) {
 		t.Errorf("error = %v, want command.ErrNotFound", err)
 	}
-}
-
-// fakeRunner answers each run in turn, and succeeds with nothing once its answers run out.
-type fakeRunner struct {
-	results []command.Result
-	errs    []error
-	runs    int
-	ran     []string
-	opts    []command.Options
-}
-
-func (f *fakeRunner) RunWithOptions(_ context.Context, opts command.Options, name string, args ...string) (command.Result, error) {
-	f.ran = append([]string{name}, args...)
-	f.opts = append(f.opts, opts)
-	run := f.runs
-	f.runs++
-	var result command.Result
-	var err error
-	if run < len(f.results) {
-		result = f.results[run]
-	}
-	if run < len(f.errs) {
-		err = f.errs[run]
-	}
-	return result, err
 }

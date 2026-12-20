@@ -31,10 +31,7 @@ func newBrainSyncCommand(b Brain) *cobra.Command {
 				return commandError(cmd, b.Problem)
 			}
 			result, err := b.Sync.Run(cmd.Context(), brain.SyncInput{Repo: b.Repo, Dir: b.Dir})
-			if err == nil && len(result.Diagnostics) > 0 {
-				err = errNotSynced
-			}
-			return respond(cmd, err, len(result.Diagnostics) > 0, func(out io.Writer) error {
+			return respondDiagnosed(cmd, err, result.Diagnostics, errNotSynced, func(out io.Writer) error {
 				if asJSON {
 					return writeBrainSyncJSON(out, result)
 				}
@@ -48,11 +45,9 @@ func newBrainSyncCommand(b Brain) *cobra.Command {
 
 func writeBrainSyncText(out io.Writer, result brain.SyncResult) error {
 	var text strings.Builder
+	writeDiagnostics(&text, result.Diagnostics)
 	switch {
-	case len(result.Diagnostics) > 0:
-		for _, d := range result.Diagnostics {
-			writeDiagnostic(&text, d)
-		}
+	case result.Failed():
 	case result.Cloned:
 		text.WriteString("Cloned " + result.Repo + " into " + result.Dir + "\nNow at " + shortCommit(result.After) + ".\n")
 	case result.Before == result.After:
@@ -79,12 +74,12 @@ type brainSyncJSON struct {
 
 func writeBrainSyncJSON(out io.Writer, result brain.SyncResult) error {
 	return writeJSON(out, brainSyncJSON{
-		Synced:      len(result.Diagnostics) == 0,
+		Synced:      !result.Failed(),
 		Repo:        result.Repo,
 		Dir:         result.Dir,
 		Cloned:      result.Cloned,
 		Before:      result.Before,
 		After:       result.After,
-		Diagnostics: append([]ng.Diagnostic{}, result.Diagnostics...),
+		Diagnostics: orEmpty(result.Diagnostics),
 	})
 }

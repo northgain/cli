@@ -83,8 +83,8 @@ Skip exits 0. Ctrl-C exits 130. A failed login exits 1.
 With no terminal it only adds, prints "Added", the harness's name, and exits 0.
 A harness already added changes nothing, prints its name and "is already added.", offers no login, and exits 0.
 Whenever the harness ends with no stored login, the last line is "Not logged in yet: run ng harness login <harness>".
-`--json` never asks. It prints `{"harness": "<id>", "added": <bool>, "made_default": <bool>, "logged_in": <bool>}`, where `added` is false for a harness already added and `made_default` is true when this run added it and made it the default, and exits 0.
-When no provider has a good login and the Keychain could not be read for one, it exits 1 after the add, prints no "Not logged in yet" line, and leaves `logged_in` out of the JSON. A good login to any provider is enough to say it is logged in.
+`--json` never asks. It prints `{"harness": "<id>", "added": <bool>, "made_default": <bool>, "login": "logged in|not logged in|unknown"}`, where `added` is false for a harness already added and `made_default` is true when this run added it and made it the default, and exits 0.
+When no provider has a good login and the Keychain could not be read for one, it exits 1 after the add, prints no "Not logged in yet" line, and its JSON says `"login": "unknown"`. A good login to any provider is enough to say it is logged in.
 With no `config.toml` it exits 1 and says to run `ng setup`. A `config.toml` ng cannot read exits 1 with the path and the reason.
 
 `ng harness default <harness>` makes an added harness the default: it sets `default_harness` in `config.toml` to its ID, changing no other line.
@@ -128,12 +128,12 @@ The logins go first. When `config.toml` cannot be changed by one line it exits 1
 A name that is not in `harnesses` exits 1 and the error lists the names that are. Ctrl-C at the question exits 130 and removes nothing.
 Run it only when the user asks for the removal, and name the harness you are about to remove first.
 
-`ng harness ls` prints one row for each harness in `harnesses` and each of its providers, in the file's order, under `HARNESS`, `PROVIDER` and `LOGGED IN`.
-`LOGGED IN` is `yes` for a well-formed stored login, `no` for none, `malformed` for one the harness rejects, and `unknown` when the Keychain did not answer.
-A harness in `harnesses` that ng does not support is one row with provider `-` and `unsupported`. An ID that is not lowercase letters, digits and dashes is shown in double quotes, with escapes.
+`ng harness ls` prints one row for each harness in `harnesses` and each of its providers, in the file's order, under `HARNESS`, `PROVIDER` and `LOGIN`.
+`LOGIN` is `logged in` for a well-formed stored login, `not logged in` for none, `malformed` for one the harness rejects, and `unknown` when the Keychain did not answer.
+A harness in `harnesses` that ng does not support is one row with provider `-` and `not supported by this ng`. An ID that is not lowercase letters, digits and dashes is shown in double quotes, with escapes.
 Before `HARNESS` is a column one character wide with no heading: it holds `*` on each row of the default harness, and a space on every other row.
 With no harness added it prints "No harness added yet: run ng harness add <harness>".
-`--json` prints `{"harnesses": [{"harness": "<id>", "supported": <bool>, "default": <bool>, "logins": [{"provider": "<id>", "state": "yes|no|malformed|unknown", "reason": "..."}]}]}`.
+`--json` prints `{"harnesses": [{"harness": "<id>", "supported": <bool>, "default": <bool>, "logins": [{"provider": "<id>", "state": "logged in|not logged in|malformed|unknown", "reason": "..."}]}]}`.
 `reason` says why a login is `malformed` or `unknown`, and is empty otherwise. An unsupported harness has an empty `logins`.
 It exits 0, also when a login is `unknown`.
 Once the Keychain gives no answer for 10 seconds, ng asks it about no more logins in that look, and every login after it is `unknown`. `ng setup` looks up logins the same way, and looks again after a login, when it asks the Keychain anew.

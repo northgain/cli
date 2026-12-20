@@ -92,10 +92,7 @@ func (c CLI) BuildImage(ctx context.Context, image ng.Image, output func(string)
 	if err != nil {
 		return fmt.Errorf("build %s: %w", tag, err)
 	}
-	args := []string{"build", "--progress=plain", "--tag", tag}
-	for _, label := range labels() {
-		args = append(args, "--label", label)
-	}
+	args := slices.Concat([]string{"build", "--progress=plain", "--tag", tag}, labelArgs(ng.ImageLabels()))
 	for _, name := range slices.Sorted(maps.Keys(image.Args)) {
 		args = append(args, "--build-arg", name+"="+image.Args[name])
 	}
@@ -110,11 +107,8 @@ func (c CLI) BuildImage(ctx context.Context, image ng.Image, output func(string)
 // A newer one is kept, because the newer ng or Dockerfile that built it may be about to be used.
 func (c CLI) RemoveOlderImages(ctx context.Context, image ng.Image) error {
 	tag := image.Tag()
-	filters := []string{"image", "ls", "--filter", "reference=" + image.Repository}
-	for _, label := range labels() {
-		filters = append(filters, "--filter", "label="+label)
-	}
-	images, err := list[imageEntry](ctx, c.runner, filters...)
+	args := slices.Concat([]string{"image", "ls", "--filter", "reference=" + image.Repository}, labelFilters(ng.ImageLabels()))
+	images, err := list[imageEntry](ctx, c.runner, args...)
 	if err != nil {
 		return fmt.Errorf("list %s images: %w", image.Repository, err)
 	}
@@ -175,30 +169,10 @@ func (c CLI) removeUnused(ctx context.Context, reference string) error {
 	})
 }
 
-// labels are ng's image labels as name=value, in order.
-func labels() []string {
-	var all []string
-	for name, value := range ng.ImageLabels() {
-		all = append(all, name+"="+value)
-	}
-	slices.Sort(all)
-	return all
-}
-
 func archiveOf(files map[string]string) (string, error) {
-	var archive strings.Builder
-	writer := tar.NewWriter(&archive)
+	entries := make([]tarEntry, 0, len(files))
 	for _, name := range slices.Sorted(maps.Keys(files)) {
-		header := &tar.Header{Name: name, Mode: 0o644, Size: int64(len(files[name])), Format: tar.FormatPAX}
-		if err := writer.WriteHeader(header); err != nil {
-			return "", fmt.Errorf("archive %s: %w", name, err)
-		}
-		if _, err := writer.Write([]byte(files[name])); err != nil {
-			return "", fmt.Errorf("archive %s: %w", name, err)
-		}
+		entries = append(entries, tarEntry{header: &tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: 0o644, Format: tar.FormatPAX}, content: files[name]})
 	}
-	if err := writer.Close(); err != nil {
-		return "", fmt.Errorf("archive: %w", err)
-	}
-	return archive.String(), nil
+	return tarOf(entries)
 }

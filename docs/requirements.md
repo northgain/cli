@@ -182,6 +182,7 @@ So the first requirement is about how setup feels, not what it checks.
   Decided 2026-12-16: answering no to `ng harness logout`'s question prints "Nothing removed." and exits 0.
   Decided 2026-12-16: `ng harness ls` prints one row per harness and provider with whether it is logged in, and `--json` gives the same.
   Decided 2026-12-16: `ng harness ls`'s `LOGGED IN` column is one of `yes`, `no`, `malformed` and `unknown`, the states `ng setup --check` already tells apart. `--json` adds the reason for `malformed` and `unknown`.
+  Superseded 2026-12-20 on Nick's call (#101): a login's state is in the setup menu's words everywhere, text and `--json` alike. The column is `LOGIN`, and it and `--json`'s `state` are one of `logged in`, `not logged in`, `malformed` and `unknown`. An unsupported harness's row says `not supported by this ng`, as in the menu. This supersedes the `LOGGED IN` column, the `unsupported` row and the `state` values below.
   Decided 2026-12-16: `ng harness ls` with no `config.toml` fails with exit 1 and says to run `ng setup`. A broken file fails with its path and the parse error, as `ng harness add` does.
   Decided 2026-12-16: `ng harness ls` lists a harness in `config.toml` that ng does not support as one row, with provider `-` and `LOGGED IN` `unsupported`. `--json` gives it `"supported": false`.
   Decided 2026-12-16: `ng harness ls` exits 0 when the Keychain does not answer for a login, and that row shows `unknown`.
@@ -192,6 +193,7 @@ So the first requirement is about how setup feels, not what it checks.
   Decided 2026-12-16: ng supports a fixed set of harnesses, built into the binary: `claude-code` and `opencode`. `ng harness add <harness>` takes only a name from that set, records it in `config.toml`, then offers to log in. Any other name is misuse, and the error lists the supported ones. Adding one already added changes nothing and says so.
   Decided 2026-12-16: the supported set is the harnesses `cmd/ng` builds into the binary, and no list of names is written anywhere else. Today that is `claude-code` and `opencode`.
   Decided 2026-12-16: `ng harness add` has `--json`. It never asks: it adds the harness, offers no login, reports whether it was added or already there, and exits 0.
+  Decided 2026-12-20 on Nick's call (#101): `ng harness add --json` says whether the harness is logged in as `login`, in the same words as `ng harness ls --json`'s `state`, in place of the `logged_in` bool.
   Decided 2026-12-16: `ng harness add` with no terminal adds the harness and exits 0. Its last line says the login is still missing and names `ng harness login <harness>`.
   Decided 2026-12-16: a harness `ng harness add` added stays added whatever the login after it does. Skipping the login exits 0, Ctrl-C exits 130, and a failed login exits 1. Each prints the add first, and the two with no login end by naming `ng harness login <harness>`.
   Decided 2026-12-16: `ng harness add`'s login offer always lists the harness's providers then Skip, even when it has one provider: Claude Code shows `1. anthropic  2. Skip`. `ng setup`'s own first login keeps no Skip.

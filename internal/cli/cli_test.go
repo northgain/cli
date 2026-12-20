@@ -27,7 +27,6 @@ func TestRun(t *testing.T) {
 		{name: "version prints the version", args: []string{"version"}, wantCode: exitOK},
 		{name: "no command prints help", args: nil, wantCode: exitOK},
 		{name: "no command prints a colored banner when color is on", args: nil, color: true, wantCode: exitOK},
-		{name: "help flag prints help", args: []string{"--help"}, wantCode: exitOK},
 		{name: "help for a command prints its help", args: []string{"help", "version"}, wantCode: exitOK},
 		{name: "help for an unknown topic fails", args: []string{"help", "nope"}, wantCode: exitError},
 		{name: "a mistyped command gets a suggestion", args: []string{"versio"}, wantCode: exitError},

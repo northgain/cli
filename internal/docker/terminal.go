@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/northgain/cli/internal/command"
-	"github.com/northgain/cli/internal/ng"
 )
 
 const (
@@ -28,9 +27,9 @@ func NewTerminal(r runner, files command.Terminal) Terminal {
 
 // Attach shows the harness in container on the terminal, as the agent, until the user detaches or the harness quits.
 func (t Terminal) Attach(ctx context.Context, container string) error {
+	flags := []string{"--interactive", "--tty", "--detach-keys", detachKeys, "--env", "TERM=" + attachTerm}
 	result, err := t.runner.RunWithOptions(ctx, command.Options{Terminal: t.files}, "docker",
-		"container", "exec", "--interactive", "--tty", "--detach-keys", detachKeys,
-		"--user", ng.AgentUser, "--env", "TERM="+attachTerm, container, tmuxPath, "attach-session", "-t", harnessSession)
+		asAgentWith(flags, container, tmuxPath, "attach-session", "-t", harnessSession)...)
 	if err != nil {
 		return fmt.Errorf("show the harness of %s: %w", container, result.Explain(err))
 	}

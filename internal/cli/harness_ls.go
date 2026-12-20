@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -18,9 +17,9 @@ func newHarnessLsCommand(list setup.List) *cobra.Command {
 		Use:   "ls",
 		Short: "List each added harness and provider, and whether it is logged in",
 		Long: "List each harness in config.toml and each of its providers, and whether a login to it is stored.\n\n" +
-			"LOGGED IN is yes, no, malformed or unknown, as ng setup --check judges the login.\n" +
+			"LOGIN is one of: " + loginStates() + ", as ng setup --check judges the login.\n" +
 			"A * before a harness marks the default.\n" +
-			"A harness this ng does not support is listed as unsupported.",
+			"A harness this ng does not support is listed as " + notSupported + ".",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			result, err := list.Run(cmd.Context(), setup.ListInput{})
@@ -36,57 +35,29 @@ func newHarnessLsCommand(list setup.List) *cobra.Command {
 	return cmd
 }
 
+// loginStates is every way a login can stand, in the words the LOGIN column shows them in.
+func loginStates() string {
+	var words []string
+	for _, state := range ng.CredentialStates() {
+		words = append(words, state.Words())
+	}
+	return strings.Join(words, ", ")
+}
+
 func writeLsText(out io.Writer, result setup.ListResult) error {
 	if len(result.Harnesses) == 0 {
 		return writeText(out, "No harness added yet: run ng harness add <harness>\n")
 	}
 	var rows strings.Builder
-	rows.WriteString(" \tHARNESS\tPROVIDER\tLOGGED IN\n")
-	for _, harness := range result.Harnesses {
-		if !harness.Supported() {
-			fmt.Fprintf(&rows, "%s\t%s\t-\tunsupported\n", defaultMark(harness), unsupportedID(harness.ID))
+	rows.WriteString(" \tHARNESS\tPROVIDER\tLOGIN\n")
+	for _, row := range loginRows(result.Harnesses) {
+		if row.Login == nil {
+			fmt.Fprintf(&rows, "%s\t%s\t-\t%s\n", defaultMark(row.Harness), unsupportedID(row.Harness.ID), notSupported)
 			continue
 		}
-		for _, login := range harness.Logins {
-			fmt.Fprintf(&rows, "%s\t%s\t%s\t%s\n", defaultMark(harness), harness.ID, login.Provider, loginState(login.Credential))
-		}
+		fmt.Fprintf(&rows, "%s\t%s\t%s\t%s\n", defaultMark(row.Harness), row.Harness.ID, row.Login.Provider, row.Login.Credential.Words())
 	}
 	return writeTable(out, rows.String())
-}
-
-// defaultMark is a * for the default harness, and a space for any other, so a column of marks is always one character wide.
-func defaultMark(harness ng.HarnessFound) string {
-	if harness.Default {
-		return "*"
-	}
-	return " "
-}
-
-// markDefault puts the default harness's mark after its name, for a list with no column for it.
-func markDefault(name string, harness ng.HarnessFound) string {
-	if harness.Default {
-		return name + " " + defaultMark(harness)
-	}
-	return name
-}
-
-// unsupportedID is the ID config.toml holds, quoted unless it is a plain ID, because a tab or line end in it would fake a row.
-func unsupportedID(id string) string {
-	if !ng.IsHarnessID(id) {
-		return strconv.Quote(id)
-	}
-	return id
-}
-
-func loginState(credential ng.CredentialState) string {
-	switch credential {
-	case ng.CredentialStored:
-		return "yes"
-	case ng.CredentialMissing:
-		return "no"
-	default:
-		return string(credential)
-	}
 }
 
 type lsJSON struct {
@@ -111,7 +82,7 @@ func writeLsJSON(out io.Writer, result setup.ListResult) error {
 	for _, harness := range result.Harnesses {
 		one := lsHarnessJSON{Harness: harness.ID, Supported: harness.Supported(), Default: harness.Default, Logins: []lsLoginJSON{}}
 		for _, login := range harness.Logins {
-			one.Logins = append(one.Logins, lsLoginJSON{Provider: login.Provider, State: loginState(login.Credential), Reason: login.Problem})
+			one.Logins = append(one.Logins, lsLoginJSON{Provider: login.Provider, State: login.Credential.Words(), Reason: login.Problem})
 		}
 		view.Harnesses = append(view.Harnesses, one)
 	}

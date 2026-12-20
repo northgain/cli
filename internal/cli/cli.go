@@ -190,3 +190,11 @@ func noArgs(cmd *cobra.Command, args []string) error {
 	}
 	return usageError{command: cmd.CommandPath(), err: errors.New(message)}
 }
+
+// arg is the argument at i, or empty when the command was given fewer, for a use case that asks for what is missing.
+func arg(args []string, i int) string {
+	if i < len(args) {
+		return args[i]
+	}
+	return ""
+}

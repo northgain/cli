@@ -60,11 +60,10 @@ type RemoveResult struct {
 // The logins go first, then the default when the harness is it, so a run that stops part way leaves the harness added, and the next run finishes it.
 // It never makes another harness the default.
 func (r Remove) Run(ctx context.Context, in RemoveInput) (RemoveResult, error) {
-	config, err := readConfig(ctx, r.Config)
+	config, ids, err := readAdded(ctx, r.Config)
 	if err != nil {
 		return RemoveResult{}, err
 	}
-	ids := unique(config.Harnesses)
 	if in.Harness == "" || !slices.Contains(ids, in.Harness) {
 		return RemoveResult{}, notAdded(in.Harness, ids)
 	}

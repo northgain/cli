@@ -9,18 +9,14 @@ import (
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
-// defaultMac adds "one", the default, "two", and "gone", which ng does not support. ng also has "three".
-func defaultMac() (MakeDefault, *setuptest.Config) {
-	config := &setuptest.Config{Exists: true, Harnesses: []string{"one", "two", "gone"}, DefaultHarness: "one"}
-	return MakeDefault{Machine{
-		Config:    config,
-		Keychain:  &setuptest.Keychain{},
-		Harnesses: []ng.Harness{&setuptest.Harness{HarnessID: "one"}, &setuptest.Harness{HarnessID: "two"}, &setuptest.Harness{HarnessID: "three"}},
-	}}, config
+// defaultMac adds "one", the default, "two", and "gone", which ng does not support. ng also has "many".
+func defaultMac() (MakeDefault, mac) {
+	m := newMac(setuptest.Config{Exists: true, Harnesses: []string{"one", "two", "gone"}, DefaultHarness: "one"})
+	return MakeDefault{m.machine}, m
 }
 
 func TestMakeDefault_NamesTheHarnessAsTheDefault(t *testing.T) {
-	makeDefault, config := defaultMac()
+	makeDefault, m := defaultMac()
 
 	result, err := makeDefault.Run(t.Context(), MakeDefaultInput{Harness: "two"})
 
@@ -30,18 +26,18 @@ func TestMakeDefault_NamesTheHarnessAsTheDefault(t *testing.T) {
 	if want := (MakeDefaultResult{HarnessID: "two", Harness: "Harness two", Changed: true}); result != want {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
-	if config.DefaultHarness != "two" {
-		t.Errorf("default harness = %q, want two", config.DefaultHarness)
+	if m.config.DefaultHarness != "two" {
+		t.Errorf("default harness = %q, want two", m.config.DefaultHarness)
 	}
 }
 
 func TestMakeDefault_SecondRunChangesNothing(t *testing.T) {
-	makeDefault, config := defaultMac()
+	makeDefault, m := defaultMac()
 	if _, err := makeDefault.Run(t.Context(), MakeDefaultInput{Harness: "two"}); err != nil {
 		t.Fatal(err)
 	}
 	// A write would fail, so a second run that passes wrote nothing.
-	config.SetDefaultErr = errors.New("written twice")
+	m.config.SetDefaultErr = errors.New("written twice")
 
 	result, err := makeDefault.Run(t.Context(), MakeDefaultInput{Harness: "two"})
 
@@ -56,12 +52,12 @@ func TestMakeDefault_RefusesAHarnessThatIsNotAddedAndSupported(t *testing.T) {
 		harness string
 	}{
 		{name: "no harness named", harness: ""},
-		{name: "a harness ng has that is not added", harness: "three"},
+		{name: "a harness ng has that is not added", harness: "many"},
 		{name: "an added name ng does not support", harness: "gone"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			makeDefault, config := defaultMac()
+			makeDefault, m := defaultMac()
 
 			_, err := makeDefault.Run(t.Context(), MakeDefaultInput{Harness: tt.harness})
 
@@ -70,16 +66,16 @@ func TestMakeDefault_RefusesAHarnessThatIsNotAddedAndSupported(t *testing.T) {
 			if !errors.As(err, &got) || !reflect.DeepEqual(got, want) {
 				t.Errorf("error = %v, want %+v", err, want)
 			}
-			if config.DefaultHarness != "one" {
-				t.Errorf("default harness = %q, want it left as one", config.DefaultHarness)
+			if m.config.DefaultHarness != "one" {
+				t.Errorf("default harness = %q, want it left as one", m.config.DefaultHarness)
 			}
 		})
 	}
 }
 
 func TestMakeDefault_AFileThatCannotBeChangedIsAnError(t *testing.T) {
-	makeDefault, config := defaultMac()
-	config.SetDefaultErr = errors.New("config.toml: read-only")
+	makeDefault, m := defaultMac()
+	m.config.SetDefaultErr = errors.New("m.config.toml: read-only")
 
 	result, err := makeDefault.Run(t.Context(), MakeDefaultInput{Harness: "two"})
 

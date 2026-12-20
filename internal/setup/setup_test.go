@@ -8,23 +8,39 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
-// fakeAsker picks the provider at provider, returns each error in rejected, gives each token in refused and then token, and records what it was told.
+// fakeAsker answers every question setup asks. It picks the provider at provider, returns each error in rejected,
+// gives each token in refused and then token, answers yes to a confirmation when yes is set, and records what it was asked.
 type fakeAsker struct {
-	provider  int
-	token     string
-	refused   []string
-	rejected  []error
-	tokenErr  error
-	providers []string
-	asked     []TokenRequest
+	provider   int
+	token      string
+	refused    []string
+	rejected   []error
+	tokenErr   error
+	yes        bool
+	confirmErr error
+	picked     *ProviderQuestion
+	asked      []TokenRequest
+	confirmed  string
+	removal    *RemoveQuestion
 }
 
 func (f *fakeAsker) PickProvider(_ context.Context, q ProviderQuestion) (int, error) {
-	f.providers = q.Providers
+	f.picked = &q
 	return f.provider, nil
+}
+
+func (f *fakeAsker) ConfirmLogout(_ context.Context, _ string, provider string) (bool, error) {
+	f.confirmed = provider
+	return f.yes, f.confirmErr
+}
+
+func (f *fakeAsker) ConfirmRemove(_ context.Context, question RemoveQuestion) (bool, error) {
+	f.removal = &question
+	return f.yes, f.confirmErr
 }
 
 func (f *fakeAsker) AskToken(_ context.Context, req TokenRequest) (ng.Secret, error) {
@@ -45,6 +61,15 @@ func (f *fakeAsker) AskToken(_ context.Context, req TokenRequest) (ng.Secret, er
 	return ng.NewSecret(f.token), nil
 }
 
+// removalAsked is the removal question the asker was asked, and fails the test when there was none.
+func (f *fakeAsker) removalAsked(t *testing.T) RemoveQuestion {
+	t.Helper()
+	if f.removal == nil {
+		t.Fatal("the removal was never confirmed")
+	}
+	return *f.removal
+}
+
 // started returns the provider of each login started for the named harness.
 func (f *fakeAsker) started(harness string) []string {
 	var providers []string
@@ -60,13 +85,41 @@ func working() setuptest.Prober {
 	return setuptest.Prober{Found: ng.Probe{State: ng.ProbeWorking, Saw: "1.2.3"}}
 }
 
+// newMac is a Mac where ng has the harness "one", "many", with acme and zeta, and "two".
+// config is its config.toml, and the Keychain holds a login for each account in stored, as "harness.provider".
+func newMac(config setuptest.Config, stored ...string) mac {
+	harnesses := map[string]*ngtest.Harness{
+		"one":  {HarnessID: "one"},
+		"many": {HarnessID: "many", ProviderIDs: []string{"acme", "zeta"}},
+		"two":  {HarnessID: "two"},
+	}
+	keychain := &setuptest.Keychain{Stored: map[string]string{}}
+	for _, account := range stored {
+		keychain.Stored[account] = "tok-old"
+	}
+	return mac{
+		machine:   Machine{Config: &config, Keychain: keychain, Harnesses: []ng.Harness{harnesses["one"], harnesses["many"], harnesses["two"]}},
+		keychain:  keychain,
+		config:    &config,
+		harnesses: harnesses,
+	}
+}
+
+// mac is a Mac newMac made, and the fakes in it a test looks at.
+type mac struct {
+	machine   Machine
+	keychain  *setuptest.Keychain
+	config    *setuptest.Config
+	harnesses map[string]*ngtest.Harness
+}
+
 // readyMac is a Mac whose programs work and whose Keychain holds a good login for the harness "one".
 // Whether the config file is there, and what it adds, is up to config.
 func readyMac(config *setuptest.Config) Setup {
 	return Setup{
 		Docker: working(), Tmux: working(), GitHub: working(), Config: config, Kinds: &setuptest.Kinds{},
 		Keychain:  &setuptest.Keychain{Stored: map[string]string{"one.acme": "tok-good"}},
-		Harnesses: []ng.Harness{&setuptest.Harness{HarnessID: "one"}, &setuptest.Harness{HarnessID: "two"}},
+		Harnesses: []ng.Harness{&ngtest.Harness{HarnessID: "one"}, &ngtest.Harness{HarnessID: "two"}},
 	}
 }
 
@@ -420,4 +473,30 @@ func TestSetup_SaysWhatItAppliedWhenTheSecondLookFails(t *testing.T) {
 		t.Errorf("applied %v, want %v", result.Applied, want)
 	}
 	open(t, result, "Agents broken")
+}
+
+func TestReadConfig(t *testing.T) {
+	broken := errors.New("config.toml: line 3: expected a value")
+	tests := []struct {
+		name   string
+		config setuptest.Config
+		want   func(error) bool
+	}{
+		{name: "a file that is there is read", config: setuptest.Config{Exists: true}, want: func(err error) bool { return err == nil }},
+		{name: "a missing file says to run ng setup", want: func(err error) bool {
+			return err != nil && err.Error() == "/home/dev/.config/ng/config.toml does not exist: run ng setup"
+		}},
+		{name: "a file that cannot be read says why", config: setuptest.Config{Exists: true, FindErr: broken}, want: func(err error) bool {
+			return errors.Is(err, broken)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := readConfig(t.Context(), &tt.config)
+
+			if !tt.want(err) {
+				t.Errorf("err = %v", err)
+			}
+		})
+	}
 }

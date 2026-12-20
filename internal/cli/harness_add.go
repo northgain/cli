@@ -22,19 +22,13 @@ func newHarnessAddCommand(add setup.Add, s screen) *cobra.Command {
 			"With no terminal, or with --json, it only adds.",
 		Args: atMostArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			in := setup.AddInput{}
-			if len(args) > 0 {
-				in.Harness = args[0]
-			}
-			if ask := askerFor(cmd, s, asJSON); ask != nil {
-				in.Ask = ask
-			}
-			result, err := add.Run(cmd.Context(), in)
+			ask := askerFor(cmd, s, asJSON)
+			result, err := add.Run(cmd.Context(), setup.AddInput{Harness: arg(args, 0), Ask: ask.orNone()})
 			return respond(cmd, err, result.HarnessID != "", func(out io.Writer) error {
 				if asJSON {
 					return writeAddJSON(out, result)
 				}
-				return writeAddText(out, result)
+				return writeAfterQuestions(out, ask, addText(result))
 			})
 		},
 	}
@@ -42,7 +36,7 @@ func newHarnessAddCommand(add setup.Add, s screen) *cobra.Command {
 	return cmd
 }
 
-func writeAddText(out io.Writer, result setup.AddResult) error {
+func addText(result setup.AddResult) string {
 	var text strings.Builder
 	if !result.Offered {
 		text.WriteString(addedLine(result))
@@ -56,15 +50,7 @@ func writeAddText(out io.Writer, result setup.AddResult) error {
 	case result.Login == ng.CredentialMissing:
 		fmt.Fprintf(&text, "Not logged in yet: run ng harness login %s\n", result.HarnessID)
 	}
-	if text.Len() == 0 {
-		return nil
-	}
-	printed := text.String()
-	// The offer already said the harness was added, so what follows it starts after a blank line.
-	if result.Offered {
-		printed = "\n" + printed
-	}
-	return writeText(out, printed)
+	return text.String()
 }
 
 func addedLine(result setup.AddResult) string {
@@ -78,16 +64,10 @@ type addJSON struct {
 	Harness string `json:"harness"`
 	Added   bool   `json:"added"`
 	// MadeDefault means the harness became the default because there was none.
-	MadeDefault bool `json:"made_default"`
-	// LoggedIn is left out when the Keychain did not answer, rather than claim there is no login.
-	LoggedIn *bool `json:"logged_in,omitempty"`
+	MadeDefault bool   `json:"made_default"`
+	Login       string `json:"login"`
 }
 
 func writeAddJSON(out io.Writer, result setup.AddResult) error {
-	view := addJSON{Harness: result.HarnessID, Added: result.Added, MadeDefault: result.MadeDefault}
-	if result.Login != ng.CredentialUnknown {
-		loggedIn := result.Login == ng.CredentialStored
-		view.LoggedIn = &loggedIn
-	}
-	return writeJSON(out, view)
+	return writeJSON(out, addJSON{Harness: result.HarnessID, Added: result.Added, MadeDefault: result.MadeDefault, Login: result.Login.Words()})
 }

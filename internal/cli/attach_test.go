@@ -11,11 +11,13 @@ import (
 
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/agent/agenttest"
-	"github.com/northgain/cli/internal/ng"
 )
 
 func TestRun_Attach(t *testing.T) {
-	labelled := ng.Agent{Target: "scratch", Kind: "worker", Harness: "fake", Model: "small"}.Labels()
+	running := agenttest.Ready(agenttest.Scratch())
+	quits, fails := running, running
+	quits.QuitsWhileAttached, quits.AttachErr = true, errors.New("docker exited with status 137")
+	fails.AttachErr = errors.New("show the harness of ng-scratch: Error response from daemon: no such exec")
 	tests := []struct {
 		name       string
 		args       []string
@@ -27,27 +29,21 @@ func TestRun_Attach(t *testing.T) {
 		{
 			name:       "a running agent attaches and prints nothing",
 			args:       []string{"attach", "scratch"},
-			docker:     agenttest.Docker{Container: ng.ContainerRunning, Labels: labelled, Status: "ready", Runs: true},
+			docker:     running,
 			wantCode:   exitOK,
 			wantAttach: true,
 		},
 		{
-			name: "a harness that quits while attached says how to start it again",
-			args: []string{"attach", "scratch"},
-			docker: agenttest.Docker{
-				Container: ng.ContainerRunning, Labels: labelled, Status: "ready", Runs: true,
-				QuitsWhileAttached: true, AttachErr: errors.New("docker exited with status 137"),
-			},
+			name:       "a harness that quits while attached says how to start it again",
+			args:       []string{"attach", "scratch"},
+			docker:     quits,
 			wantCode:   exitOK,
 			wantAttach: true,
 		},
 		{
-			name: "an attach that fails says why",
-			args: []string{"attach", "scratch"},
-			docker: agenttest.Docker{
-				Container: ng.ContainerRunning, Labels: labelled, Status: "ready", Runs: true,
-				AttachErr: errors.New("show the harness of ng-scratch: Error response from daemon: no such exec"),
-			},
+			name:       "an attach that fails says why",
+			args:       []string{"attach", "scratch"},
+			docker:     fails,
 			wantCode:   exitError,
 			wantAttach: true,
 		},
@@ -55,7 +51,7 @@ func TestRun_Attach(t *testing.T) {
 		{
 			name:       "no terminal is refused with exit 2",
 			args:       []string{"attach", "scratch"},
-			docker:     agenttest.Docker{Container: ng.ContainerRunning, Labels: labelled, Status: "ready", Runs: true},
+			docker:     running,
 			noTerminal: true,
 			wantCode:   exitCheckFoundWork,
 		},
@@ -94,7 +90,7 @@ func TestRun_AttachPutsBackATerminalTheAttachLeftRaw(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	docker := agenttest.Docker{Container: ng.ContainerRunning, Labels: ng.Agent{Target: "scratch", Kind: "worker", Harness: "fake"}.Labels(), Runs: true}
+	docker := agenttest.Ready(agenttest.Scratch())
 	app := App{Terminal: terminal, Attach: agent.Attach{
 		Kinds: agenttest.Kinds{}, Containers: &docker, Status: &docker, Terminal: killedAttach{terminal: terminal},
 	}}

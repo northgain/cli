@@ -142,14 +142,46 @@ func (a *terminalAsker) AskToken(ctx context.Context, req setup.TokenRequest) (n
 
 // paragraph writes text after a blank line, unless it is the first thing on the screen.
 func (a *terminalAsker) paragraph(text string) error {
+	return a.write(a.nextParagraph(text))
+}
+
+// nextParagraph marks the screen as written and returns text after a blank line when something was on it already,
+// as every paragraph is. The caller prints what it returns.
+func (a *terminalAsker) nextParagraph(text string) string {
 	if a.wrote {
 		text = "\n" + text
 	}
-	return a.write(text)
+	a.wrote = true
+	return text
 }
 
 func (a *terminalAsker) write(text string) error {
 	a.wrote = true
 	_, err := io.WriteString(a.out, text)
 	return err //nolint:wrapcheck // the use case says what was being shown or asked
+}
+
+// asker is every asker a command hands a use case, so the compiler checks the terminal asker answers them all.
+type asker interface {
+	setup.AddAsker
+	setup.LoginAsker
+	setup.LogoutAsker
+	setup.RemoveAsker
+	agent.RemoveAsker
+}
+
+// orNone is a as a use case's asker, and a nil interface when a is nil, because a nil pointer in an interface is not nil.
+func (a *terminalAsker) orNone() asker {
+	if a == nil {
+		return nil
+	}
+	return a
+}
+
+// writeAfterQuestions prints text after what ask put on the screen, with a blank line between. ask is nil when nothing was asked.
+func writeAfterQuestions(out io.Writer, ask *terminalAsker, text string) error {
+	if ask != nil && text != "" {
+		text = ask.nextParagraph(text)
+	}
+	return writeText(out, text)
 }

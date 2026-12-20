@@ -8,11 +8,12 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/command/commandtest"
 )
 
 func TestAttach_HandsTheTerminalToTmuxInTheAgentsSession(t *testing.T) {
 	files := terminalFiles(t)
-	runner := &fakeRunner{}
+	runner := &commandtest.Runner{}
 
 	err := NewTerminal(runner, files).Attach(t.Context(), "ng-scratch")
 
@@ -20,22 +21,19 @@ func TestAttach_HandsTheTerminalToTmuxInTheAgentsSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"docker", "container", "exec", "--interactive", "--tty", "--detach-keys", "ctrl-^,ctrl-^",
-		"--user", "agent", "--env", "TERM=xterm-256color", "ng-scratch", "/usr/bin/tmux", "attach-session", "-t", "=agent",
+		"docker", "container", "exec", "--user", "agent", "--interactive", "--tty", "--detach-keys", "ctrl-^,ctrl-^",
+		"--env", "TERM=xterm-256color", "ng-scratch", "/usr/bin/tmux", "attach-session", "-t", "=agent",
 	}
-	if !slices.Equal(runner.calls[0], want) {
-		t.Errorf("ran %q, want %q", runner.calls[0], want)
+	if !slices.Equal(runner.Calls[0].Command(), want) {
+		t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
 	}
-	if runner.opts[0].Terminal != files {
-		t.Errorf("the terminal handed to docker is %+v, want %+v", runner.opts[0].Terminal, files)
+	if runner.Calls[0].Options.Terminal != files {
+		t.Errorf("the terminal handed to docker is %+v, want %+v", runner.Calls[0].Options.Terminal, files)
 	}
 }
 
 func TestAttach_FailureSaysWhyInDockersWords(t *testing.T) {
-	runner := &fakeRunner{
-		err:    &command.ExitError{Name: "docker", Code: 1},
-		result: command.Result{Stderr: "Error response from daemon: container is not running\n"},
-	}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stderr: "Error response from daemon: container is not running\n"}, &command.ExitError{Name: "docker", Code: 1})}
 
 	err := NewTerminal(runner, terminalFiles(t)).Attach(t.Context(), "ng-scratch")
 
