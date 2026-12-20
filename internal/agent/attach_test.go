@@ -9,11 +9,6 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-func ready() *agenttest.Docker {
-	docker := agenttest.Ready(agenttest.Scratch())
-	return &docker
-}
-
 func (w *world) attach() Attach {
 	return Attach{Kinds: w.kinds, Containers: w.docker, Status: w.docker, Terminal: w.docker}
 }

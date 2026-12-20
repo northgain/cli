@@ -19,7 +19,7 @@ func newRmCommand(remove agent.Remove, s screen) *cobra.Command {
 		Args: exactArgs("an agent's name", 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ask := askerFor(cmd, s, asJSON)
-			result, err := remove.Run(cmd.Context(), agent.RemoveInput{Target: args[0], Yes: yes, Ask: askerAs[agent.RemoveAsker](ask, ask)})
+			result, err := remove.Run(cmd.Context(), agent.RemoveInput{Target: args[0], Yes: yes, Ask: ask.orNone()})
 			return respondEnd(cmd, result, err, asJSON, func(out io.Writer) error {
 				return writeRemovalText(out, ask, endLines(result, "remove", "removed"), result.Declined)
 			})

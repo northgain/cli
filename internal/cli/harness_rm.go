@@ -20,7 +20,7 @@ func newHarnessRmCommand(remove setup.Remove, s screen) *cobra.Command {
 		Args: atMostArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ask := askerFor(cmd, s, asJSON)
-			result, err := remove.Run(cmd.Context(), setup.RemoveInput{Harness: arg(args, 0), Yes: yes, Ask: askerAs[setup.RemoveAsker](ask, ask)})
+			result, err := remove.Run(cmd.Context(), setup.RemoveInput{Harness: arg(args, 0), Yes: yes, Ask: ask.orNone()})
 			return respond(cmd, err, result.HarnessID != "", func(out io.Writer) error {
 				if asJSON {
 					return writeRmJSON(out, result)

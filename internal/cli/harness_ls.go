@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/setup"
 )
 
@@ -16,7 +17,7 @@ func newHarnessLsCommand(list setup.List) *cobra.Command {
 		Use:   "ls",
 		Short: "List each added harness and provider, and whether it is logged in",
 		Long: "List each harness in config.toml and each of its providers, and whether a login to it is stored.\n\n" +
-			"LOGIN is one of: logged in, not logged in, malformed or unknown, as ng setup --check judges the login.\n" +
+			"LOGIN is one of: " + loginStates() + ", as ng setup --check judges the login.\n" +
 			"A * before a harness marks the default.\n" +
 			"A harness this ng does not support is listed as " + notSupported + ".",
 		Args: noArgs,
@@ -32,6 +33,15 @@ func newHarnessLsCommand(list setup.List) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the list as JSON")
 	return cmd
+}
+
+// loginStates is every way a login can stand, in the words the LOGIN column shows them in.
+func loginStates() string {
+	var words []string
+	for _, state := range ng.CredentialStates() {
+		words = append(words, state.Words())
+	}
+	return strings.Join(words, ", ")
 }
 
 func writeLsText(out io.Writer, result setup.ListResult) error {

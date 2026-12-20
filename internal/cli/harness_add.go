@@ -23,7 +23,7 @@ func newHarnessAddCommand(add setup.Add, s screen) *cobra.Command {
 		Args: atMostArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ask := askerFor(cmd, s, asJSON)
-			result, err := add.Run(cmd.Context(), setup.AddInput{Harness: arg(args, 0), Ask: askerAs[setup.AddAsker](ask, ask)})
+			result, err := add.Run(cmd.Context(), setup.AddInput{Harness: arg(args, 0), Ask: ask.orNone()})
 			return respond(cmd, err, result.HarnessID != "", func(out io.Writer) error {
 				if asJSON {
 					return writeAddJSON(out, result)

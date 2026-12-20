@@ -142,12 +142,12 @@ func (a *terminalAsker) AskToken(ctx context.Context, req setup.TokenRequest) (n
 
 // paragraph writes text after a blank line, unless it is the first thing on the screen.
 func (a *terminalAsker) paragraph(text string) error {
-	return a.write(a.spaced(text))
+	return a.write(a.nextParagraph(text))
 }
 
-// spaced is text after a blank line when something is on the screen already, as every paragraph is.
-// It marks the screen as written, so the caller must print what it returns.
-func (a *terminalAsker) spaced(text string) string {
+// nextParagraph marks the screen as written and returns text after a blank line when something was on it already,
+// as every paragraph is. The caller prints what it returns.
+func (a *terminalAsker) nextParagraph(text string) string {
 	if a.wrote {
 		text = "\n" + text
 	}
@@ -161,20 +161,27 @@ func (a *terminalAsker) write(text string) error {
 	return err //nolint:wrapcheck // the use case says what was being shown or asked
 }
 
-// askerAs is as when there is an asker, and a nil interface when there is none, because a nil pointer in an interface is not nil.
-// The caller passes ask as as, so the compiler checks the terminal asker is an A.
-func askerAs[A any](ask *terminalAsker, as A) A {
-	if ask == nil {
-		var none A
-		return none
+// asker is every asker a command hands a use case, so the compiler checks the terminal asker answers them all.
+type asker interface {
+	setup.AddAsker
+	setup.LoginAsker
+	setup.LogoutAsker
+	setup.RemoveAsker
+	agent.RemoveAsker
+}
+
+// orNone is a as a use case's asker, and a nil interface when a is nil, because a nil pointer in an interface is not nil.
+func (a *terminalAsker) orNone() asker {
+	if a == nil {
+		return nil
 	}
-	return as
+	return a
 }
 
 // writeAfterQuestions prints text after what ask put on the screen, with a blank line between. ask is nil when nothing was asked.
 func writeAfterQuestions(out io.Writer, ask *terminalAsker, text string) error {
 	if ask != nil && text != "" {
-		text = ask.spaced(text)
+		text = ask.nextParagraph(text)
 	}
 	return writeText(out, text)
 }

@@ -35,6 +35,12 @@ func newWorld() *world {
 	}
 }
 
+// ready is a world's Docker holding scratch, running and ready.
+func ready() *agenttest.Docker {
+	docker := agenttest.Ready(agenttest.Scratch())
+	return &docker
+}
+
 func (w *world) start() Start {
 	return Start{
 		Settings: w.settings, Kinds: w.kinds, Keychain: w.keychain, Locks: w.locks,

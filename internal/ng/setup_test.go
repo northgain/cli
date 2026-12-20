@@ -13,9 +13,12 @@ func TestCredentialState_Words(t *testing.T) {
 		CredentialMalformed: "malformed",
 		CredentialUnknown:   "unknown",
 	}
-	for state, want := range tests {
-		if got := state.Words(); got != want {
-			t.Errorf("CredentialState(%q).Words() = %q, want %q", state, got, want)
+	if len(CredentialStates()) != len(tests) {
+		t.Fatalf("CredentialStates() = %q, want the %d states this test words", CredentialStates(), len(tests))
+	}
+	for _, state := range CredentialStates() {
+		if got := state.Words(); got != tests[state] {
+			t.Errorf("CredentialState(%q).Words() = %q, want %q", state, got, tests[state])
 		}
 	}
 }

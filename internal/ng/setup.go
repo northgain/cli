@@ -57,6 +57,11 @@ const (
 	CredentialUnknown CredentialState = "unknown"
 )
 
+// CredentialStates is every state a login can be in, in the order ng lists them.
+func CredentialStates() []CredentialState {
+	return []CredentialState{CredentialStored, CredentialMissing, CredentialMalformed, CredentialUnknown}
+}
+
 // Words is how the login stands, in the words ng shows it in, to a person and to a program alike.
 func (c CredentialState) Words() string {
 	switch c {

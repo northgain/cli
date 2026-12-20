@@ -51,7 +51,7 @@ func respond(cmd *cobra.Command, runErr error, didSomething bool, write func(out
 }
 
 // respondDiagnosed is respond for a run whose problems are diagnostics.
-// An error among them fails the command with stopped, which only sets the exit code, because the diagnostic already says what went wrong.
+// An error among them fails the command with stopped, a one-line error beside the diagnostics, which say why.
 func respondDiagnosed(cmd *cobra.Command, runErr error, diagnostics []ng.Diagnostic, stopped error, write func(out io.Writer) error) error {
 	if runErr == nil && ng.Stopped(diagnostics) {
 		runErr = stopped
