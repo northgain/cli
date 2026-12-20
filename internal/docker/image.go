@@ -6,7 +6,6 @@ import (
 	"embed"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -93,7 +92,7 @@ func (c CLI) BuildImage(ctx context.Context, image ng.Image, output func(string)
 	if err != nil {
 		return fmt.Errorf("build %s: %w", tag, err)
 	}
-	args := append([]string{"build", "--progress=plain", "--tag", tag}, labelArgs(ng.ImageLabels())...)
+	args := slices.Concat([]string{"build", "--progress=plain", "--tag", tag}, labelArgs(ng.ImageLabels()))
 	for _, name := range slices.Sorted(maps.Keys(image.Args)) {
 		args = append(args, "--build-arg", name+"="+image.Args[name])
 	}
@@ -108,7 +107,7 @@ func (c CLI) BuildImage(ctx context.Context, image ng.Image, output func(string)
 // A newer one is kept, because the newer ng or Dockerfile that built it may be about to be used.
 func (c CLI) RemoveOlderImages(ctx context.Context, image ng.Image) error {
 	tag := image.Tag()
-	args := append([]string{"image", "ls", "--filter", "reference=" + image.Repository}, labelFilters(ng.ImageLabels())...)
+	args := slices.Concat([]string{"image", "ls", "--filter", "reference=" + image.Repository}, labelFilters(ng.ImageLabels()))
 	images, err := list[imageEntry](ctx, c.runner, args...)
 	if err != nil {
 		return fmt.Errorf("list %s images: %w", image.Repository, err)
@@ -170,57 +169,10 @@ func (c CLI) removeUnused(ctx context.Context, reference string) error {
 	})
 }
 
-// labelArgs is the arguments that put every label in labels on what Docker makes.
-func labelArgs(labels map[string]string) []string {
-	return labelPairs("--label", "", labels)
-}
-
-// labelFilters is the arguments that match only what carries every label in labels.
-func labelFilters(labels map[string]string) []string {
-	return labelPairs("--filter", "label=", labels)
-}
-
-// labelPairs is flag before each label, as prefix then name=value, in the order of their names.
-func labelPairs(flag, prefix string, labels map[string]string) []string {
-	args := make([]string, 0, 2*len(labels))
-	for _, name := range slices.Sorted(maps.Keys(labels)) {
-		args = append(args, flag, prefix+name+"="+labels[name])
-	}
-	return args
-}
-
 func archiveOf(files map[string]string) (string, error) {
 	entries := make([]tarEntry, 0, len(files))
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		entries = append(entries, tarEntry{header: &tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: 0o644, Format: tar.FormatPAX}, content: files[name]})
 	}
 	return tarOf(entries)
-}
-
-// tarEntry is one header of an archive, and a file's content.
-type tarEntry struct {
-	header  *tar.Header
-	content string
-}
-
-// tarOf writes entries, in order, as one archive, sizing each file by its content.
-func tarOf(entries []tarEntry) (string, error) {
-	var archive strings.Builder
-	writer := tar.NewWriter(&archive)
-	for _, entry := range entries {
-		header := *entry.header
-		if header.Typeflag == tar.TypeReg {
-			header.Size = int64(len(entry.content))
-		}
-		if err := writer.WriteHeader(&header); err != nil {
-			return "", fmt.Errorf("archive %s: %w", entry.header.Name, err)
-		}
-		if _, err := io.WriteString(writer, entry.content); err != nil {
-			return "", fmt.Errorf("archive %s: %w", entry.header.Name, err)
-		}
-	}
-	if err := writer.Close(); err != nil {
-		return "", fmt.Errorf("archive: %w", err)
-	}
-	return archive.String(), nil
 }

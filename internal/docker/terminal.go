@@ -29,7 +29,7 @@ func NewTerminal(r runner, files command.Terminal) Terminal {
 func (t Terminal) Attach(ctx context.Context, container string) error {
 	flags := []string{"--interactive", "--tty", "--detach-keys", detachKeys, "--env", "TERM=" + attachTerm}
 	result, err := t.runner.RunWithOptions(ctx, command.Options{Terminal: t.files}, "docker",
-		asAgent(container, flags, tmuxPath, "attach-session", "-t", harnessSession)...)
+		asAgentWith(flags, container, tmuxPath, "attach-session", "-t", harnessSession)...)
 	if err != nil {
 		return fmt.Errorf("show the harness of %s: %w", container, result.Explain(err))
 	}

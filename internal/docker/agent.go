@@ -83,7 +83,7 @@ func (c CLI) ServerArch(ctx context.Context) (string, error) {
 
 // NetworkExists reports whether Docker holds a network named name that ng made.
 func (c CLI) NetworkExists(ctx context.Context, name string) (bool, error) {
-	args := append([]string{"network", "ls", "--filter", "name=" + name}, labelFilters(ng.ImageLabels())...)
+	args := slices.Concat([]string{"network", "ls", "--filter", "name=" + name}, labelFilters(ng.ImageLabels()))
 	networks, err := list[networkEntry](ctx, c.runner, args...)
 	if err != nil {
 		return false, fmt.Errorf("list networks: %w", err)
@@ -116,7 +116,7 @@ func settled(ctx context.Context, result command.Result, err error, doing string
 // The state is ng.ContainerMissing when there is none.
 // Every later command reaches the container by its name, so a labelled container under another name is not the agent's.
 func (c CLI) FindAgent(ctx context.Context, target string) (ng.ContainerState, map[string]string, error) {
-	filters := append([]string{"--filter", "name=^" + ng.Agent{Target: target}.Container() + "$"}, labelFilters(ng.AgentSelector(target))...)
+	filters := slices.Concat([]string{"--filter", "name=^" + ng.Agent{Target: target}.Container() + "$"}, labelFilters(ng.AgentSelector(target)))
 	found, err := c.agentContainers(ctx, filters)
 	switch {
 	case err != nil:
@@ -148,7 +148,7 @@ var errInspect = errors.New("inspect")
 
 // agentContainers lists the containers filterArgs match, then describes them all in one inspect.
 func (c CLI) agentContainers(ctx context.Context, filterArgs []string) ([]ng.AgentContainer, error) {
-	found, err := list[containerEntry](ctx, c.runner, append([]string{"container", "ls", "--all"}, filterArgs...)...)
+	found, err := list[containerEntry](ctx, c.runner, slices.Concat([]string{"container", "ls", "--all"}, filterArgs)...)
 	if err != nil || len(found) == 0 {
 		return nil, err
 	}
@@ -292,7 +292,7 @@ func (c CLI) containerRuns(ctx context.Context, name string) (bool, error) {
 
 // listsContainer reports whether docker container ls, given flags, lists a container named name.
 func (c CLI) listsContainer(ctx context.Context, name string, flags ...string) (bool, error) {
-	args := append([]string{"container", "ls", "--filter", "name=^" + name + "$"}, flags...)
+	args := slices.Concat([]string{"container", "ls", "--filter", "name=^" + name + "$"}, flags)
 	found, err := list[containerEntry](ctx, c.runner, args...)
 	if err != nil {
 		return false, fmt.Errorf("list containers: %w", err)
@@ -357,13 +357,18 @@ func owned(kind byte, name string, mode int64) *tar.Header {
 	return &tar.Header{Typeflag: kind, Name: name, Mode: mode, Uid: agentUID, Gid: agentUID, ModTime: time.Unix(0, 0), Format: tar.FormatPAX}
 }
 
-func asAgent(container string, flags []string, command ...string) []string {
+func asAgent(container string, command ...string) []string {
+	return asAgentWith(nil, container, command...)
+}
+
+// asAgentWith is asAgent with flags for docker container exec.
+func asAgentWith(flags []string, container string, command ...string) []string {
 	return slices.Concat([]string{"container", "exec", "--user", ng.AgentUser}, flags, []string{container}, command)
 }
 
 // StartHarness runs command in dir through ng-harness, which starts it in the harness's tmux session as the agent.
 func (c CLI) StartHarness(ctx context.Context, container, dir string, command []string) error {
-	args := asAgent(container, []string{"--workdir", dir}, append([]string{"ng-harness"}, command...)...)
+	args := asAgentWith([]string{"--workdir", dir}, container, append([]string{"ng-harness"}, command...)...)
 	if result, err := c.runner.Run(ctx, "docker", args...); err != nil {
 		return fmt.Errorf("start the harness in %s: %w", container, result.Explain(err))
 	}
@@ -373,7 +378,7 @@ func (c CLI) StartHarness(ctx context.Context, container, dir string, command []
 // HarnessRuns reports whether the harness's tmux session is there, which it is for as long as the harness runs.
 // A container that does not run has no harness running.
 func (c CLI) HarnessRuns(ctx context.Context, container string) (bool, error) {
-	result, err := c.runner.Run(ctx, "docker", asAgent(container, nil, tmuxPath, "has-session", "-t", harnessSession)...)
+	result, err := c.runner.Run(ctx, "docker", asAgent(container, tmuxPath, "has-session", "-t", harnessSession)...)
 	var exit *command.ExitError
 	switch {
 	case err == nil:
@@ -413,7 +418,7 @@ func (c CLI) HarnessStatus(ctx context.Context, container string) (string, error
 
 // ClearStatus removes ng.StatusFile, which outlives a stop, so only what the harness writes next counts.
 func (c CLI) ClearStatus(ctx context.Context, container string) error {
-	result, err := c.runner.Run(ctx, "docker", asAgent(container, nil, "rm", "-f", ng.StatusFile)...)
+	result, err := c.runner.Run(ctx, "docker", asAgent(container, "rm", "-f", ng.StatusFile)...)
 	if err != nil {
 		return fmt.Errorf("clear the status of %s: %w", container, result.Explain(err))
 	}
@@ -422,7 +427,7 @@ func (c CLI) ClearStatus(ctx context.Context, container string) error {
 
 // Screen is the last lines the harness shows, with the blank ones below them left out.
 func (c CLI) Screen(ctx context.Context, container string, lines int) (string, error) {
-	result, err := c.runner.Run(ctx, "docker", asAgent(container, nil, tmuxPath, "capture-pane", "-p", "-t", harnessPane)...)
+	result, err := c.runner.Run(ctx, "docker", asAgent(container, tmuxPath, "capture-pane", "-p", "-t", harnessPane)...)
 	if err != nil {
 		return "", fmt.Errorf("read the screen of %s: %w", container, result.Explain(err))
 	}
@@ -434,7 +439,7 @@ func (c CLI) Screen(ctx context.Context, container string, lines int) (string, e
 // The credential stays in the container's environment: curl reads it from there itself, so it is never an argument.
 func (c CLI) CheckLogin(ctx context.Context, container string, provider ng.Provider) (ng.LoginReply, error) {
 	check := provider.LoginCheck
-	args := asAgent(container, nil, shPath, "-c", loginScript, "sh", provider.Env,
+	args := asAgent(container, shPath, "-c", loginScript, "sh", provider.Env,
 		"--silent", "--show-error", "--output", "/dev/null", "--write-out", "%{http_code}",
 		"--max-time", strconv.Itoa(int(loginTimeout.Seconds())),
 		"--variable", "%"+provider.Env,

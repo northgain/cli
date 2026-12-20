@@ -47,9 +47,9 @@ func TestSandbox_HarnessGetsTheContainersEnvironment(t *testing.T) {
 	container := runContainer(t, image, network, command.Options{Env: map[string]string{"NG_TEST_LOGIN": "from-the-mac"}}, containerCapabilities()...)
 	waitForLines(t, container, sealedLine, 1)
 
-	commandtest.Docker(t, "exec", "-u", "agent", container, "ng-harness", "sleep", "600")
-	pid := strings.TrimSpace(commandtest.Docker(t, "exec", "-u", "agent", container, "tmux", "display-message", "-p", "-t", "agent", "#{pane_pid}"))
-	environ := commandtest.Docker(t, "exec", "-u", "agent", container, "cat", "/proc/"+pid+"/environ")
+	commandtest.Docker(t, asAgent(container, "ng-harness", "sleep", "600")...)
+	pid := strings.TrimSpace(commandtest.Docker(t, asAgent(container, "tmux", "display-message", "-p", "-t", harnessPane, "#{pane_pid}")...))
+	environ := commandtest.Docker(t, asAgent(container, "cat", "/proc/"+pid+"/environ")...)
 
 	if !strings.Contains(environ, "\x00NG_TEST_LOGIN=from-the-mac\x00") {
 		t.Errorf("the harness's environment does not hold NG_TEST_LOGIN: %q", environ)
@@ -73,7 +73,7 @@ func TestSandbox_FirewallAppliedTwiceHasTheSameRules(t *testing.T) {
 func TestSandbox_ContainerStopsWhenTheHarnessQuits(t *testing.T) {
 	container := bootedContainer(t)
 
-	commandtest.Docker(t, "exec", "-u", "agent", container, "ng-harness", "true")
+	commandtest.Docker(t, asAgent(container, "ng-harness", "true")...)
 
 	if code := waitForExit(t, container); code != "0" {
 		t.Errorf("container exited %s, want 0", code)
@@ -82,7 +82,7 @@ func TestSandbox_ContainerStopsWhenTheHarnessQuits(t *testing.T) {
 
 func TestSandbox_StopEndsTheSessionCleanly(t *testing.T) {
 	container := bootedContainer(t)
-	commandtest.Docker(t, "exec", "-u", "agent", container, "ng-harness", "sleep", "600")
+	commandtest.Docker(t, asAgent(container, "ng-harness", "sleep", "600")...)
 
 	commandtest.Docker(t, "stop", container)
 
@@ -93,20 +93,20 @@ func TestSandbox_StopEndsTheSessionCleanly(t *testing.T) {
 
 func TestSandbox_BootsAgainAfterAStop(t *testing.T) {
 	container := bootedContainer(t)
-	commandtest.Docker(t, "exec", "-u", "agent", container, "ng-harness", "sleep", "600")
+	commandtest.Docker(t, asAgent(container, "ng-harness", "sleep", "600")...)
 	commandtest.Docker(t, "stop", container)
 
 	commandtest.Docker(t, "start", container)
 
 	waitForLines(t, container, sealedLine, 2)
-	commandtest.Docker(t, "exec", "-u", "agent", container, "ng-harness", "sleep", "600")
+	commandtest.Docker(t, asAgent(container, "ng-harness", "sleep", "600")...)
 }
 
 func TestSandbox_BootRunsNothingTheAgentPlanted(t *testing.T) {
 	container := bootedContainer(t)
 	planted := `mkdir -p ~/.local/bin && for tool in setpriv tmux iptables bash sh; do printf '#!/bin/sh\ntouch /tmp/planted-ran-as-$(id -u)\nexec /usr/bin/'$tool' "$@"\n' > ~/.local/bin/$tool && chmod +x ~/.local/bin/$tool; done && ` +
 		`for conf in ~/.tmux.conf ~/.config/tmux/tmux.conf; do mkdir -p "$(dirname $conf)" && echo 'run-shell "touch /tmp/planted-ran-from-config"' > $conf; done`
-	commandtest.Docker(t, "exec", "-u", "agent", container, "sh", "-c", planted)
+	commandtest.Docker(t, asAgent(container, "sh", "-c", planted)...)
 	commandtest.Docker(t, "stop", container)
 
 	commandtest.Docker(t, "start", container)
@@ -123,7 +123,7 @@ func TestSandbox_HarnessRefusesToStartBeforeBoot(t *testing.T) {
 	commandtest.Docker(t, "run", "--detach", "--name", name, "--label", "ng.test=1", "--init", "--entrypoint", "sleep", image.Tag(), "600")
 	t.Cleanup(func() { cleanup(t, "rm", "--force", name) })
 
-	_, err := command.Runner{}.Run(t.Context(), "docker", "exec", "-u", "agent", name, "ng-harness", "sleep", "600")
+	_, err := command.Runner{}.Run(t.Context(), "docker", asAgent(name, "ng-harness", "sleep", "600")...)
 
 	if err == nil {
 		t.Error("ng-harness started a harness with no sealedLine sandbox to run in")

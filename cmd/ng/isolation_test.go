@@ -34,7 +34,7 @@ func TestIsolation_AnAgentCannotCross(t *testing.T) {
 	gateway := field(t, commandtest.Docker(t, "exec", a, "ip", "-4", "route", "show", "default"), 2)
 	agentB := strings.TrimSpace(commandtest.Docker(t, "inspect", "--format", "{{(index .NetworkSettings.Networks \""+ng.AgentNetwork+"\").IPAddress}}", b))
 	// It exports nothing: it is only something on agent B that answers.
-	commandtest.Docker(t, "exec", "--detach", "--user", "agent", b, "git", "daemon", "--reuseaddr", "--port="+gitDaemonPort, "--base-path=/tmp")
+	commandtest.Docker(t, "exec", "--detach", "--user", ng.AgentUser, b, "git", "daemon", "--reuseaddr", "--port="+gitDaemonPort, "--base-path=/tmp")
 	commandtest.Docker(t, "exec", b, "timeout", "10", "sh", "-c", "until ss -ltn | grep -q :"+gitDaemonPort+"; do sleep 0.1; done")
 
 	t.Run("an agent still reaches the internet", func(t *testing.T) {
@@ -241,7 +241,7 @@ func finds(t *testing.T, container, secret string) bool {
 // as the agent, with no capabilities and no way to gain one.
 func asHarness(t *testing.T, container, script string) string {
 	t.Helper()
-	return commandtest.Docker(t, "exec", "--user", "agent", container, "tmux", "run-shell", script)
+	return commandtest.Docker(t, "exec", "--user", ng.AgentUser, container, "tmux", "run-shell", script)
 }
 
 // throwaway runs script in a container of image with none of an agent's guards, to show what a probe sees without them.
