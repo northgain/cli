@@ -10,10 +10,11 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-func TestFind_ReadsEachListedRepo(t *testing.T) {
+func TestFind_ReadsEachListedRepoOnce(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "config.toml"),
-		"[[repos]]\nurl = \"git@github.com:northgain/cli.git\"\n\n[[repos]]\nurl = \"https://github.com/northgain/monorepo\"\n")
+		"[[repos]]\nurl = \"git@github.com:northgain/cli.git\"\n\n[[repos]]\nurl = \"https://github.com/northgain/monorepo\"\n"+
+			"\n[[repos]]\nurl = \"https://github.com/NorthGain/CLI\"\n")
 
 	got, err := New(dir, nil).Find(t.Context())
 

@@ -2,6 +2,7 @@ package ng
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -39,7 +40,9 @@ func ParseRepo(address string) (Repo, error) {
 	host = strings.ToLower(host)
 	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
 	parts := strings.Split(path, "/")
-	if !repoHost.MatchString(host) || slices.ContainsFunc(parts, func(part string) bool { return !repoPart.MatchString(part) }) {
+	// A folder ending .git would hold another repo's mirror inside it.
+	unusable := func(part string) bool { return !repoPart.MatchString(part) || strings.HasSuffix(part, ".git") }
+	if !repoHost.MatchString(host) || slices.ContainsFunc(parts, unusable) {
 		return Repo{}, errNotARepoAddress
 	}
 	return Repo{URL: address, Name: host + "/" + path}, nil
@@ -103,29 +106,94 @@ type RepoFound struct {
 // MirrorState is where a repo's mirror stands.
 type MirrorState string
 
-// The states a mirror can be in, in the words ng shows them in.
+// The states a mirror can be in. Only a mirror that is there is ready to clone from.
 const (
 	MirrorReady   MirrorState = "mirrored"
-	MirrorMissing MirrorState = "missing"
-	// MirrorForeign means something other than a mirror of the repo is where its mirror goes.
-	MirrorForeign MirrorState = "not a mirror"
-	// MirrorUnknown means ng could not look, so nothing is known about it.
-	MirrorUnknown MirrorState = "unknown"
+	mirrorMissing MirrorState = "missing"
+	// mirrorForeign means something other than a mirror of the repo is where its mirror goes.
+	mirrorForeign MirrorState = "foreign"
+	// mirrorUnknown means ng could not look, so nothing is known about it.
+	mirrorUnknown MirrorState = "unknown"
 )
+
+// Words is how the mirror stands, in the words ng shows it in.
+func (m MirrorState) Words() string {
+	if m == mirrorForeign {
+		return "not a mirror"
+	}
+	return string(m)
+}
+
+// Is reports whether r and other are one repo. Capitals are ignored, as GitHub and the Mac's disk ignore them.
+func (r Repo) Is(other Repo) bool {
+	return strings.EqualFold(r.Name, other.Name)
+}
+
+// FindRepo returns the repo in repos that is repo, by any of its addresses.
+func FindRepo(repos []Repo, repo Repo) (Repo, bool) {
+	i := slices.IndexFunc(repos, repo.Is)
+	if i < 0 {
+		return Repo{}, false
+	}
+	return repos[i], true
+}
 
 // State says where the repo's mirror stands. A mirror made from another address of the same repo is its mirror.
 func (r RepoFound) State() MirrorState {
 	switch {
 	case r.Mirror.Problem != "":
-		return MirrorUnknown
+		return mirrorUnknown
 	case !r.Mirror.Occupied:
-		return MirrorMissing
+		return mirrorMissing
 	}
 	origin, err := ParseRepo(r.Mirror.Origin)
-	if err != nil || origin.Name != r.Repo.Name {
-		return MirrorForeign
+	if err != nil || !origin.Is(r.Repo) {
+		return mirrorForeign
 	}
 	return MirrorReady
+}
+
+// problem is what stands in the way of using the mirror, and false when it is ready.
+func (r RepoFound) problem() (CheckState, Diagnostic, bool) {
+	switch state := r.State(); state {
+	case MirrorReady:
+		return CheckOK, Diagnostic{}, false
+	case mirrorMissing:
+		return CheckMissing, Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonNotFound,
+			Summary:  r.Repo.Name + " has no mirror",
+			Detail:   r.Mirror.Dir + ": not found",
+			Fix:      "ng repo add " + r.Repo.URL,
+		}, true
+	case mirrorForeign:
+		return CheckBroken, NotACopy(r.Mirror.Dir, "mirror", r.Repo.Name, r.Mirror.Origin), true
+	case mirrorUnknown:
+		// ng does not know what is wrong, so there is no fix.
+		return CheckBroken, Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonCheckFailed,
+			Summary:  "ng could not check the mirror of " + r.Repo.Name,
+			Detail:   r.Mirror.Problem,
+		}, true
+	default:
+		panic(fmt.Sprintf("repo: no problem for mirror state %q", state))
+	}
+}
+
+// NotACopy says what is at dir is not a copy of repo, the kind of copy wanted, such as a clone or a mirror.
+// Origin is where what is there came from, empty when it is no copy. ng never removes it, so there is no fix.
+func NotACopy(dir, kind, repo, origin string) Diagnostic {
+	detail := "it is not a " + kind + " with an origin"
+	if origin != "" {
+		detail = "it is a " + kind + " of " + WithoutCredentials(origin)
+	}
+	return Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonUnusable,
+		Summary:  dir + " is not a " + kind + " of " + repo,
+		Detail:   detail,
+	}
 }
 
 // RepoAction is one change adding a repo makes.
@@ -143,56 +211,19 @@ const (
 
 // PlanRepoAdd mirrors a repo that has no mirror and fetches one that has, then lists it when the config file does not.
 // The mirror comes first, so a repo that cannot be mirrored is never listed.
-// Something else where the mirror goes refuses the add, and nothing changes.
+// Anything else in the way of the mirror refuses the add, and nothing changes.
 func PlanRepoAdd(found RepoFound, listed bool) ([]RepoAction, []Diagnostic) {
 	var actions []RepoAction
-	switch found.State() {
-	case MirrorMissing:
+	switch state, problem, stopped := found.problem(); {
+	case state == CheckMissing:
 		actions = append(actions, MirrorRepo)
-	case MirrorReady:
-		actions = append(actions, FetchRepo)
-	case MirrorForeign:
-		return nil, []Diagnostic{foreignMirror(found)}
+	case stopped:
+		return nil, []Diagnostic{problem}
 	default:
-		return nil, []Diagnostic{uncheckedMirror(found)}
+		actions = append(actions, FetchRepo)
 	}
 	if !listed {
 		actions = append(actions, ListRepo)
 	}
 	return actions, nil
-}
-
-// foreignMirror says something other than the repo's mirror is where its mirror goes. ng never removes it, so there is no fix.
-func foreignMirror(found RepoFound) Diagnostic {
-	detail := "it is not a mirror with an origin"
-	if found.Mirror.Origin != "" {
-		detail = "it is a mirror of " + WithoutCredentials(found.Mirror.Origin)
-	}
-	return Diagnostic{
-		Severity: SeverityError,
-		Reason:   ReasonUnusable,
-		Summary:  found.Mirror.Dir + " is not a mirror of " + found.Repo.Name,
-		Detail:   detail,
-	}
-}
-
-// uncheckedMirror says ng could not look at the repo's mirror. ng does not know what is wrong, so there is no fix.
-func uncheckedMirror(found RepoFound) Diagnostic {
-	return Diagnostic{
-		Severity: SeverityError,
-		Reason:   ReasonCheckFailed,
-		Summary:  "ng could not check the mirror of " + found.Repo.Name,
-		Detail:   found.Mirror.Problem,
-	}
-}
-
-// missingMirror says the repo has no mirror. Adding it again makes one.
-func missingMirror(found RepoFound) Diagnostic {
-	return Diagnostic{
-		Severity: SeverityError,
-		Reason:   ReasonNotFound,
-		Summary:  found.Repo.Name + " has no mirror",
-		Detail:   found.Mirror.Dir + ": not found",
-		Fix:      "ng repo add " + found.Repo.URL,
-	}
 }

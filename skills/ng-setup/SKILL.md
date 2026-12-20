@@ -74,7 +74,7 @@ On a terminal, after the checklist and the items that are not ok, `ng setup` ask
 3. Picking a harness not added offers Add and Back. Add runs `ng harness add`'s steps, so its login can be skipped.
 4. After each action the result is printed with a green `✓`, or a failure with a red `✗`, and the same harness's menu comes back with its states read again. A failure never ends setup. A paste of more than one line at a menu ends setup with exit 1, so the rest of the paste is never taken as answers.
 5. Repos lists each repo `config.toml` lists, once, in its order, with `mirrored`, `missing`, `not a mirror` or `unknown`, or "No repo is added yet." It then offers Add a repo and Back.
-   Add a repo asks for the repo's https or ssh address, shown as it is typed. An empty answer goes back. An address runs `ng repo add`'s steps and prints what they did, and the Repos page comes back. An address ng cannot use is shown with why, and nothing changes.
+   Add a repo asks for the repo's https or ssh address, shown as it is typed. An empty answer goes back. An address runs `ng repo add`'s steps and prints what they did, and the Repos page comes back. An address ng cannot use, or a mirror in the way, is shown with why after a red `✗`, and nothing changes.
 6. Picking Exit makes setup check everything again. When anything changed, it prints the checklist again. The exit code comes from that second check.
 
 Ctrl-C at any question or menu stops setup with exit 130, and keeps whatever was already done. Back is the only way up a level.
@@ -157,15 +157,16 @@ Exit codes:
 
 `ng repo add <url>` adds a repo agents work on.
 `<url>` is the repo's https address, such as `https://github.com/northgain/cli`, or its ssh address, such as `git@github.com:northgain/cli.git` or `ssh://git@github.com/northgain/cli.git`. A port in an ssh URL is allowed.
-ng names a repo by its host and path, so every address of one repo names the same repo: `github.com/northgain/cli`. The host is read in lowercase, the path keeps its case, and a `.git` or `/` at the end is dropped.
-ng refuses an address that is empty, has a space at either end, starts with `-`, holds a password or token, is a path on this Mac, uses any scheme but `https` or `ssh`, or has a part that is not letters, digits, `.`, `_` and `-`, or that starts with `.`. Its refusal never repeats the address. It prints "ng cannot use that address as a repo" and why, and exits 1.
+ng names a repo by its host and path, so every address of one repo names the same repo: `github.com/northgain/cli`. The host is read in lowercase, the path keeps its case, and a `.git` or `/` at the end is dropped. Two names that differ only in capitals are one repo, as GitHub and the Mac's disk treat them.
+ng refuses an address that is empty, has a space at either end, starts with `-`, holds a password or token, is a path on this Mac, uses any scheme but `https` or `ssh`, or has a part that is not letters, digits, `.`, `_` and `-`, that starts with `.`, or that ends `.git` before the last part. Its refusal never repeats the address. It prints "ng cannot use that address as a repo" and why, and exits 1.
 The mirror is a bare copy of every branch and tag, made with git's `--mirror` under `~/.cache/ng/repos/<host>/<path>.git`, such as `~/.cache/ng/repos/github.com/northgain/cli.git`, with the directories above it mode 0700. git uses the user's own credential helper and never asks for a password.
 A new repo is mirrored first, then listed, so a repo git cannot clone is never listed. It prints "Mirrored", the repo's name, "into" and the mirror's path, then "Added", the repo's name and ".".
 A repo already listed, by any of its addresses, is not listed again, and keeps the address it was listed with. It prints the repo's name and "is already added.", then fetches the mirror, deleting branches the remote deleted, and prints "Fetched", the name, "into" and the path. When its mirror is missing it makes it, and prints "Mirrored" in place of "Fetched".
 A mirror that is there for a repo not listed is fetched, then the repo is listed.
 When something other than a mirror of the repo is where its mirror goes, ng changes nothing, prints that the path "is not a mirror of" the repo and what it is, and exits 1.
+When git cannot look at the mirror, or the home directory is not known, ng changes nothing, prints "ng could not check the mirror of" the repo and why, and exits 1.
 When the mirror is made and `config.toml` then cannot be changed, it still prints the "Mirrored" line, then exits 1 with the reason. A rerun fetches the mirror and lists the repo.
-`--json` prints `{"repo": "<name>", "url": "<url>", "mirror": "<path>", "added": <bool>, "mirrored": <bool>, "fetched": <bool>, "diagnostics": [...]}`, where `added` is true when this run listed the repo. A refused address leaves `repo`, `url` and `mirror` empty, and has the diagnostic.
+`--json` prints `{"repo": "<name>", "url": "<url>", "mirror": "<path>", "added": <bool>, "already_added": <bool>, "mirrored": <bool>, "fetched": <bool>, "diagnostics": [...]}`, where `added` is true when this run listed the repo, and `already_added` when it was listed before. A refused address leaves `repo`, `url` and `mirror` empty, and has the diagnostic.
 It asks nothing, with or without a terminal. With no `config.toml` it exits 1 and says to run `ng setup`. A `config.toml` ng cannot read exits 1 with the path and the reason.
 
 ## Reading the JSON

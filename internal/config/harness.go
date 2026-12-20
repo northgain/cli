@@ -23,10 +23,15 @@ var (
 )
 
 // keyLine is the new line of one key above the first table of the settings file.
-// With no key, line is a table added to the end of the file.
 type keyLine struct {
 	key  *regexp.Regexp
 	line string
+}
+
+// edit is one change to the settings file: the keys whose lines it replaces or adds, and the tables it adds to its end.
+type edit struct {
+	keys   []keyLine
+	tables []string
 }
 
 // AddHarness adds id to the harnesses key of the settings file, names it in the default_harness key when asDefault is set,
@@ -36,29 +41,29 @@ func (f Files) AddHarness(ctx context.Context, id string, asDefault bool) error 
 	if !ng.IsHarnessID(id) {
 		return fmt.Errorf("add the harness: %q is not a harness name", id)
 	}
-	return f.editLines(ctx, "add the harness", func(s *settings) []keyLine {
-		var lines []keyLine
+	return f.editLines(ctx, "add the harness", func(s *settings) (edit, error) {
+		var change edit
 		if !slices.Contains(s.Harnesses, id) {
 			s.Harnesses = append(slices.Clone(s.Harnesses), id)
-			lines = append(lines, keyLine{harnessesKey, harnessesLine(s.Harnesses)})
+			change.keys = append(change.keys, keyLine{harnessesKey, harnessesLine(s.Harnesses)})
 		}
 		if asDefault && s.DefaultHarness != id {
 			s.DefaultHarness = id
-			lines = append(lines, defaultHarnessLine(id))
+			change.keys = append(change.keys, defaultHarnessLine(id))
 		}
-		return lines
+		return change, nil
 	})
 }
 
 // RemoveHarness takes every copy of id out of the harnesses key of the settings file, and changes no other line.
 // Any ID the file holds can be removed, also one ng does not support. An ID the file does not hold changes nothing.
 func (f Files) RemoveHarness(ctx context.Context, id string) error {
-	return f.editLines(ctx, "remove the harness", func(s *settings) []keyLine {
+	return f.editLines(ctx, "remove the harness", func(s *settings) (edit, error) {
 		if !slices.Contains(s.Harnesses, id) {
-			return nil
+			return edit{}, nil
 		}
 		s.Harnesses = slices.DeleteFunc(slices.Clone(s.Harnesses), func(listed string) bool { return listed == id })
-		return []keyLine{{harnessesKey, harnessesLine(s.Harnesses)}}
+		return edit{keys: []keyLine{{harnessesKey, harnessesLine(s.Harnesses)}}}, nil
 	})
 }
 
@@ -68,19 +73,20 @@ func (f Files) SetDefaultHarness(ctx context.Context, id string) error {
 	if id != "" && !ng.IsHarnessID(id) {
 		return fmt.Errorf("set the default harness: %q is not a harness name", id)
 	}
-	return f.editLines(ctx, "set the default harness", func(s *settings) []keyLine {
+	return f.editLines(ctx, "set the default harness", func(s *settings) (edit, error) {
 		if s.DefaultHarness == id {
-			return nil
+			return edit{}, nil
 		}
 		s.DefaultHarness = id
-		return []keyLine{defaultHarnessLine(id)}
+		return edit{keys: []keyLine{defaultHarnessLine(id)}}, nil
 	})
 }
 
 // editLines changes keys above the first table of the settings file by replacing each one's line, or adding it,
 // and adds tables to its end, in one write.
-// Change makes the edit in the settings it is given and returns each changed key's new line, or none when it leaves them as they were, and then nothing is written.
-func (f Files) editLines(ctx context.Context, doing string, change func(s *settings) []keyLine) error {
+// Change makes the edit in the settings it is given and returns the edit to the file, which is empty when it leaves them as they were,
+// and then nothing is written.
+func (f Files) editLines(ctx context.Context, doing string, change func(s *settings) (edit, error)) error {
 	if err := f.checkUsable(ctx); err != nil {
 		return fmt.Errorf("%s: %w", doing, err)
 	}
@@ -93,18 +99,24 @@ func (f Files) editLines(ctx context.Context, doing string, change func(s *setti
 	if err != nil {
 		return err
 	}
-	lines := change(&want)
-	if len(lines) == 0 {
+	wanted, err := change(&want)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%s: %w", doing, err)
+	case len(wanted.keys) == 0 && len(wanted.tables) == 0:
 		return nil
 	}
 	changed := string(data)
-	for _, edit := range lines {
-		changed = withLine(changed, edit.key, edit.line)
+	for _, key := range wanted.keys {
+		changed = withLine(changed, key.key, key.line)
+	}
+	for _, table := range wanted.tables {
+		changed = withEnd(changed) + "\n" + table
 	}
 	// Reading the change back is what proves only those lines changed, whatever else the user wrote.
 	after, err := f.parse(path, []byte(changed))
 	if err != nil || !reflect.DeepEqual(want, after) {
-		return fmt.Errorf("%s: ng could not %s by %s", path, doing, byHand(lines))
+		return fmt.Errorf("%s: ng could not %s by %s", path, doing, wanted.byHand())
 	}
 	if err := replaceFile(path, []byte(changed)); err != nil {
 		return fmt.Errorf("%s: %w", doing, err)
@@ -112,16 +124,20 @@ func (f Files) editLines(ctx context.Context, doing string, change func(s *setti
 	return nil
 }
 
-// byHand is how the change was to be made, and how the user can make it instead.
-func byHand(lines []keyLine) string {
-	if lines[0].key == nil {
-		return "adding one table; add it at the end: " + strings.Join(strings.Fields(lines[0].line), " ")
+// byHand is how the edit was to be made, and how the user can make it instead.
+func (e edit) byHand() string {
+	var ways []string
+	if len(e.keys) > 0 {
+		lines := make([]string, 0, len(e.keys))
+		for _, key := range e.keys {
+			lines = append(lines, strings.TrimSpace(key.line))
+		}
+		ways = append(ways, "changing one line; set this line above the first table: "+strings.Join(lines, " and "))
 	}
-	wanted := make([]string, 0, len(lines))
-	for _, edit := range lines {
-		wanted = append(wanted, strings.TrimSpace(edit.line))
+	for _, table := range e.tables {
+		ways = append(ways, "adding one table; add it at the end: "+strings.Join(strings.Fields(table), " "))
 	}
-	return "changing one line; set this line above the first table: " + strings.Join(wanted, " and ")
+	return strings.Join(ways, ", and ")
 }
 
 func defaultHarnessLine(id string) keyLine {
@@ -138,11 +154,7 @@ func harnessesLine(ids []string) string {
 
 // withLine puts line in the place of the line key matches.
 // A file with no such line gets it above the comments that introduce its first table, where a reader finds it.
-// With no key, line is added to the end of the file.
 func withLine(data string, key *regexp.Regexp, line string) string {
-	if key == nil {
-		return withEnd(data) + line
-	}
 	lines := strings.SplitAfter(data, "\n")
 	at := len(lines)
 	for i, l := range lines {

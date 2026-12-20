@@ -26,29 +26,31 @@ func repoMac(urls ...string) (setup.Repos, *setuptest.Config, *setuptest.Git) {
 }
 
 func TestRun_RepoAdd(t *testing.T) {
-	added := func() (setup.Repos, *setuptest.Config, *setuptest.Git) {
-		repos, config, git := repoMac(cliRepoURL)
-		git.Origins = map[string]string{cliRepoMirror: cliRepoURL}
-		return repos, config, git
-	}
 	tests := []struct {
-		name     string
-		args     []string
-		mac      func() (setup.Repos, *setuptest.Config, *setuptest.Git)
+		name string
+		args []string
+		// added means the config file lists the cli repo, and its mirror is there.
+		added    bool
 		wantCode int
 	}{
-		{name: "a new repo is mirrored then added", args: []string{"repo", "add", cliRepoURL}, mac: func() (setup.Repos, *setuptest.Config, *setuptest.Git) { return repoMac() }, wantCode: exitOK},
-		{name: "a new repo as JSON", args: []string{"repo", "add", cliRepoURL, "--json"}, mac: func() (setup.Repos, *setuptest.Config, *setuptest.Git) { return repoMac() }, wantCode: exitOK},
-		{name: "an added repo by another address is fetched", args: []string{"repo", "add", "https://github.com/northgain/cli"}, mac: added, wantCode: exitOK},
-		{name: "an added repo as JSON", args: []string{"repo", "add", cliRepoURL, "--json"}, mac: added, wantCode: exitOK},
-		{name: "an address holding a token is refused and not repeated", args: []string{"repo", "add", "https://ghp_abc123@github.com/northgain/cli"}, mac: func() (setup.Repos, *setuptest.Config, *setuptest.Git) { return repoMac() }, wantCode: exitError},
-		{name: "a refused address as JSON has the diagnostic", args: []string{"repo", "add", "/srv/git/cli.git", "--json"}, mac: func() (setup.Repos, *setuptest.Config, *setuptest.Git) { return repoMac() }, wantCode: exitError},
-		{name: "add needs a url", args: []string{"repo", "add"}, mac: func() (setup.Repos, *setuptest.Config, *setuptest.Git) { return repoMac() }, wantCode: exitError},
-		{name: "repo with no subcommand prints its help", args: []string{"repo"}, mac: func() (setup.Repos, *setuptest.Config, *setuptest.Git) { return repoMac() }, wantCode: exitOK},
+		{name: "a new repo is mirrored then added", args: []string{"repo", "add", cliRepoURL}, wantCode: exitOK},
+		{name: "a new repo as JSON", args: []string{"repo", "add", cliRepoURL, "--json"}, wantCode: exitOK},
+		{name: "an added repo by another address is fetched", args: []string{"repo", "add", "https://github.com/northgain/cli"}, added: true, wantCode: exitOK},
+		{name: "an added repo as JSON", args: []string{"repo", "add", cliRepoURL, "--json"}, added: true, wantCode: exitOK},
+		{name: "an address holding a token is refused and not repeated", args: []string{"repo", "add", "https://ghp_abc123@github.com/northgain/cli"}, wantCode: exitError},
+		{name: "a refused address as JSON has the diagnostic", args: []string{"repo", "add", "/srv/git/cli.git", "--json"}, wantCode: exitError},
+		{name: "add needs a url", args: []string{"repo", "add"}, wantCode: exitError},
+		{name: "repo with no subcommand prints its help", args: []string{"repo"}, wantCode: exitOK},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repos, _, _ := tt.mac()
+			repos, _, _ := repoMac()
+			if tt.added {
+				var git *setuptest.Git
+				repos, _, git = repoMac(cliRepoURL)
+				git.Origins = map[string]string{cliRepoMirror: cliRepoURL}
+			}
+
 			stdout, stderr, code := runRepoNg(t, repos, tt.args...)
 
 			if code != tt.wantCode {

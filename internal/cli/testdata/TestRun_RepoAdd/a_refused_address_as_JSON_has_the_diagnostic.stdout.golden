@@ -3,6 +3,7 @@
   "url": "",
   "mirror": "",
   "added": false,
+  "already_added": false,
   "mirrored": false,
   "fetched": false,
   "diagnostics": [

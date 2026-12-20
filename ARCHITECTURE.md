@@ -151,7 +151,9 @@ A new block that more than one caller will use is added to this table in the sam
 | Drop a password or token from a git address | `ng.WithoutCredentials` | `internal/ng` |
 | Refuse a git address that reads as an option or holds a password or token | `ng.CheckAddress` | `internal/ng` |
 | Name a repo by its host and path, and place its mirror | `ng.ParseRepo`, `ng.Repo.Mirror` | `internal/ng` |
-| Say where a repo's mirror stands, and plan a repo's add | `ng.RepoFound.State`, `ng.PlanRepoAdd` | `internal/ng` |
+| Know whether two addresses are one repo, or find a repo in a list | `ng.Repo.Is`, `ng.FindRepo` | `internal/ng` |
+| Say where a repo's mirror stands, in ng's words, and plan a repo's add | `ng.RepoFound.State`, `ng.MirrorState.Words`, `ng.PlanRepoAdd` | `internal/ng` |
+| Say a directory holds something other than the clone or mirror wanted | `ng.NotACopy` | `internal/ng` |
 | Clone a repo, or mirror it, and say where a clone or a mirror came from | `git.CLI`: `Clone`, `Mirror`, `Origin`, `MirrorOrigin` | `internal/git` |
 | Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |
 | Find a harness's provider, or list them | `ng.FindProvider`, `ng.ProviderIDs` | `internal/ng` |
@@ -213,6 +215,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Say which table of the settings file a bad value is in | `tableError` | `internal/config` |
 | Turn a use case's error into a command's error and exit code | `commandError` | `internal/cli` |
 | End a command: print what the run did, then return its error | `respond`, and `respondDiagnosed` for a run whose problems are diagnostics | `internal/cli` |
+| Mark a row ok or not | `checkMark` | `internal/cli` |
 | Print text | `writeText` | `internal/cli` |
 | Print a diagnostic as text | `writeDiagnostic`, or `writeDiagnostics` for a run's list | `internal/cli` |
 | Print what a command says after its questions | `writeAfterQuestions` | `internal/cli` |

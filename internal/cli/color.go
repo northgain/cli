@@ -17,3 +17,11 @@ func paint(text, code string, color bool) string {
 	}
 	return code + text + "\x1b[0m"
 }
+
+// checkMark is a green ✓ for something that is ok, and a red ✗ for something that is not.
+func checkMark(ok, color bool) string {
+	if ok {
+		return paint("✓", green, color)
+	}
+	return paint("✗", red, color)
+}

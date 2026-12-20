@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -50,7 +51,8 @@ func (m setupMenu) addRepo(ctx context.Context) error {
 	text := repoAddText(result)
 	switch {
 	case ng.Stopped(result.Diagnostics):
-		return m.ask.paragraph(text)
+		// The menu shows it as it shows any failure, in red, and the Repos page comes back.
+		return errors.New(strings.TrimSuffix(text, "\n"))
 	case text != "":
 		if printErr := m.ask.succeeded(text); printErr != nil {
 			return printErr
@@ -69,11 +71,8 @@ func repoRows(repos []ng.RepoFound, color bool) string {
 	}
 	var rows strings.Builder
 	for _, found := range repos {
-		mark := paint("✗", red, color)
-		if found.State() == ng.MirrorReady {
-			mark = paint("✓", green, color)
-		}
-		fmt.Fprintf(&rows, "  %s %-*s   %s\n", mark, width, found.Repo.Name, found.State())
+		state := found.State()
+		fmt.Fprintf(&rows, "  %s %-*s   %s\n", checkMark(state == ng.MirrorReady, color), width, found.Repo.Name, state.Words())
 	}
 	return rows.String()
 }
@@ -192,7 +191,7 @@ func (m setupMenu) makeDefault(ctx context.Context, id string) error {
 	return m.ask.succeeded(madeDefaultLine(result.Harness))
 }
 
-// stay runs an action that leaves the harness's page up, to show what the action changed.
+// stay runs an action that leaves its page up, to show what the action changed.
 func stay(run func(ctx context.Context) error) func(ctx context.Context) (bool, error) {
 	return func(ctx context.Context) (bool, error) { return false, run(ctx) }
 }
@@ -254,13 +253,10 @@ func harnessRows(list setup.ListResult, color bool) string {
 	for _, row := range logins {
 		name := markDefault(shownName(row.Harness), row.Harness)
 		if row.Login == nil {
-			fmt.Fprintf(&rows, "  %s %-*s   %s\n", paint("✗", red, color), nameWidth, name, notSupported)
+			fmt.Fprintf(&rows, "  %s %-*s   %s\n", checkMark(false, color), nameWidth, name, notSupported)
 			continue
 		}
-		mark := paint("✗", red, color)
-		if row.Login.Credential == ng.CredentialStored {
-			mark = paint("✓", green, color)
-		}
+		mark := checkMark(row.Login.Credential == ng.CredentialStored, color)
 		fmt.Fprintf(&rows, "  %s %-*s   %-*s   %s\n", mark, nameWidth, name, providerWidth, row.Login.Provider, row.Login.Credential.Words())
 	}
 	for _, harness := range list.NotAdded {

@@ -81,11 +81,10 @@ func TestAddRepo_ListedRepoWithNoMirrorIsMirroredAndNotListedAgain(t *testing.T)
 
 func TestAddRepo_RefusesAndChangesNothing(t *testing.T) {
 	tests := []struct {
-		name    string
-		url     string
-		origin  string
-		want    ng.Diagnostic
-		secrets []string
+		name   string
+		url    string
+		origin string
+		want   ng.Diagnostic
 	}{
 		{
 			name: "an address holding a token, which is never repeated",
@@ -166,27 +165,41 @@ func TestAddRepo_AListThatFailsSaysTheMirrorWasMade(t *testing.T) {
 	}
 }
 
-func TestAddRepo_FailsBeforeChangingAnything(t *testing.T) {
+func TestAddRepo_WithNoConfigFileSaysToRunSetup(t *testing.T) {
+	repos, config, git := repoMac()
+	config.Exists = false
+
+	_, err := AddRepo{repos}.Run(t.Context(), AddRepoInput{URL: cliSSH})
+
+	if err == nil || !strings.Contains(err.Error(), "run ng setup") {
+		t.Errorf("error = %v, want one saying to run ng setup", err)
+	}
+	if len(git.Mirrored) > 0 {
+		t.Errorf("mirrored %v, want nothing", git.Mirrored)
+	}
+}
+
+func TestAddRepo_AMirrorThatCannotBeLookedAtIsADiagnosticAndChangesNothing(t *testing.T) {
 	tests := []struct {
-		name    string
-		change  func(*Repos, *setuptest.Config, *setuptest.Git)
-		wantErr string
+		name       string
+		change     func(*Repos, *setuptest.Git)
+		wantDetail string
 	}{
-		{name: "no config file", change: func(_ *Repos, c *setuptest.Config, _ *setuptest.Git) { c.Exists = false }, wantErr: "run ng setup"},
-		{name: "a mirror git cannot look at", change: func(_ *Repos, _ *setuptest.Config, g *setuptest.Git) {
-			g.OriginErr = errors.New("git rev-parse: killed")
-		}, wantErr: "killed"},
-		{name: "no home directory", change: func(r *Repos, _ *setuptest.Config, _ *setuptest.Git) { r.Dir = "" }, wantErr: "home directory is not known"},
+		{name: "git fails", change: func(_ *Repos, g *setuptest.Git) { g.OriginErr = errors.New("git rev-parse: killed") }, wantDetail: "git rev-parse: killed"},
+		{name: "no home directory", change: func(r *Repos, _ *setuptest.Git) { r.Dir = "" }, wantDetail: "the home directory is not known, so ng has nowhere to keep the mirrors"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repos, config, git := repoMac()
-			tt.change(&repos, config, git)
+			tt.change(&repos, git)
 
-			_, err := AddRepo{repos}.Run(t.Context(), AddRepoInput{URL: cliSSH})
+			result, err := AddRepo{repos}.Run(t.Context(), AddRepoInput{URL: cliSSH})
 
-			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-				t.Errorf("error = %v, want one saying %q", err, tt.wantErr)
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			if len(result.Diagnostics) != 1 || result.Diagnostics[0].Reason != ng.ReasonCheckFailed || result.Diagnostics[0].Detail != tt.wantDetail {
+				t.Errorf("diagnostics = %+v, want one saying ng could not check, with %q", result.Diagnostics, tt.wantDetail)
 			}
 			if len(config.Repos) > 0 || len(git.Mirrored) > 0 {
 				t.Errorf("listed %v, mirrored %v, want nothing changed", config.Repos, git.Mirrored)
@@ -195,8 +208,8 @@ func TestAddRepo_FailsBeforeChangingAnything(t *testing.T) {
 	}
 }
 
-func TestListRepos_ListsEachRepoOnceWithItsMirror(t *testing.T) {
-	repos, _, git := repoMac(cliHTTPS, "https://github.com/northgain/monorepo", cliSSH)
+func TestListRepos_ListsEachRepoWithItsMirror(t *testing.T) {
+	repos, _, git := repoMac(cliHTTPS, "https://github.com/northgain/monorepo")
 	git.Origins = map[string]string{cliMirror: cliHTTPS}
 
 	result, err := ListRepos{repos}.Run(t.Context(), ListReposInput{})

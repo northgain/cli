@@ -27,12 +27,8 @@ func newRepoAddCommand(add setup.AddRepo) *cobra.Command {
 		Args: exactArgs("a repo's url", 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			result, err := add.Run(cmd.Context(), setup.AddRepoInput{URL: args[0]})
-			if err == nil && ng.Stopped(result.Diagnostics) {
-				err = errRepoNotAdded
-			}
 			// A mirror made before the config file failed is still said, so the user knows what is on disk.
-			didSomething := result.Mirrored || result.Fetched || len(result.Diagnostics) > 0
-			return respond(cmd, err, didSomething, func(out io.Writer) error {
+			return respondDiagnosed(cmd, err, result.Diagnostics, result.Mirrored || result.Fetched, errRepoNotAdded, func(out io.Writer) error {
 				if asJSON {
 					return writeRepoAddJSON(out, result)
 				}
@@ -68,21 +64,23 @@ type repoAddJSON struct {
 	Repo   string `json:"repo"`
 	URL    string `json:"url"`
 	Mirror string `json:"mirror"`
-	// Added means this run listed the repo in config.toml.
-	Added       bool            `json:"added"`
-	Mirrored    bool            `json:"mirrored"`
-	Fetched     bool            `json:"fetched"`
-	Diagnostics []ng.Diagnostic `json:"diagnostics"`
+	// Added means this run listed the repo in config.toml, and AlreadyAdded that it was listed before.
+	Added        bool            `json:"added"`
+	AlreadyAdded bool            `json:"already_added"`
+	Mirrored     bool            `json:"mirrored"`
+	Fetched      bool            `json:"fetched"`
+	Diagnostics  []ng.Diagnostic `json:"diagnostics"`
 }
 
 func writeRepoAddJSON(out io.Writer, result setup.AddRepoResult) error {
 	return writeJSON(out, repoAddJSON{
-		Repo:        result.Repo.Name,
-		URL:         result.Repo.URL,
-		Mirror:      result.Mirror,
-		Added:       result.Listed,
-		Mirrored:    result.Mirrored,
-		Fetched:     result.Fetched,
-		Diagnostics: orEmpty(result.Diagnostics),
+		Repo:         result.Repo.Name,
+		URL:          result.Repo.URL,
+		Mirror:       result.Mirror,
+		Added:        result.Listed,
+		AlreadyAdded: result.WasListed,
+		Mirrored:     result.Mirrored,
+		Fetched:      result.Fetched,
+		Diagnostics:  orEmpty(result.Diagnostics),
 	})
 }

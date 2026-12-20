@@ -126,17 +126,17 @@ func writeChecklist(text *strings.Builder, checks []ng.Check, color bool) {
 		width := widths[check.Group]
 		switch {
 		case check.State != ng.CheckOK:
-			fmt.Fprintf(text, "%s%s %-*s   %s\n", indent, paint("✗", red, color), width, check.Name, check.State)
+			fmt.Fprintf(text, "%s%s %-*s   %s\n", indent, checkMark(false, color), width, check.Name, check.State)
 		case check.Wrote != "":
-			fmt.Fprintf(text, "%s%s %-*s   wrote %s\n", indent, paint("✓", green, color), width, check.Name, check.Wrote)
+			fmt.Fprintf(text, "%s%s %-*s   wrote %s\n", indent, checkMark(true, color), width, check.Name, check.Wrote)
 		case check.Updated != "":
-			fmt.Fprintf(text, "%s%s %-*s   updated %s\n", indent, paint("✓", green, color), width, check.Name, check.Updated)
+			fmt.Fprintf(text, "%s%s %-*s   updated %s\n", indent, checkMark(true, color), width, check.Name, check.Updated)
 		case len(check.LoggedIn) > 0:
-			fmt.Fprintf(text, "%s%s %-*s   logged in to %s\n", indent, paint("✓", green, color), width, check.Name, strings.Join(check.LoggedIn, ", "))
+			fmt.Fprintf(text, "%s%s %-*s   logged in to %s\n", indent, checkMark(true, color), width, check.Name, strings.Join(check.LoggedIn, ", "))
 		case check.Default != "":
-			fmt.Fprintf(text, "%s%s %-*s   %s\n", indent, paint("✓", green, color), width, check.Name, unsupportedID(check.Default))
+			fmt.Fprintf(text, "%s%s %-*s   %s\n", indent, checkMark(true, color), width, check.Name, unsupportedID(check.Default))
 		default:
-			text.WriteString(indent + paint("✓", green, color) + " " + check.Name + "\n")
+			text.WriteString(indent + checkMark(true, color) + " " + check.Name + "\n")
 		}
 	}
 }

@@ -3,7 +3,6 @@ package setup
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -54,12 +53,12 @@ type AddRepoResult struct {
 	// Mirrored means this run made the mirror, and Fetched that it brought the mirror there up to date.
 	Mirrored bool
 	Fetched  bool
-	// Diagnostics is why nothing changed.
+	// Diagnostics is why nothing changed: an address ng cannot use, or something in the way of the mirror.
 	Diagnostics []ng.Diagnostic
 }
 
 // Run mirrors the repo, or fetches its mirror when it has one, then lists it in the config file when it is not listed.
-// An address ng cannot use, or something other than the repo's mirror where its mirror goes, is a diagnostic, and nothing changes.
+// An address ng cannot use, or a mirror that is not the repo's or that git could not look at, is a diagnostic, and nothing changes.
 func (a AddRepo) Run(ctx context.Context, in AddRepoInput) (AddRepoResult, error) {
 	repo, err := ng.ParseRepo(in.URL)
 	if err != nil {
@@ -70,15 +69,12 @@ func (a AddRepo) Run(ctx context.Context, in AddRepoInput) (AddRepoResult, error
 		return AddRepoResult{}, err
 	}
 	result := AddRepoResult{Repo: repo}
-	if i := slices.IndexFunc(config.Repos, func(listed ng.Repo) bool { return listed.Name == repo.Name }); i >= 0 {
-		result.Repo, result.WasListed = config.Repos[i], true
+	if listed, found := ng.FindRepo(config.Repos, repo); found {
+		result.Repo, result.WasListed = listed, true
 	}
 	found, err := a.findMirror(ctx, result.Repo)
-	switch {
-	case err != nil:
+	if err != nil {
 		return AddRepoResult{}, err
-	case found.Mirror.Problem != "":
-		return AddRepoResult{}, fmt.Errorf("look at the mirror: %s", found.Mirror.Problem)
 	}
 	result.Mirror = found.Mirror.Dir
 	actions, diagnostics := ng.PlanRepoAdd(found, result.WasListed)
@@ -134,13 +130,10 @@ func (r Repos) findMirror(ctx context.Context, repo ng.Repo) (ng.RepoFound, erro
 	return found, nil
 }
 
-// findRepos looks at the mirror of each repo the config file lists, each once, since a repo listed twice is still one repo.
+// findRepos looks at the mirror of each repo the config file lists.
 func (r Repos) findRepos(ctx context.Context, config ng.ConfigFile) ([]ng.RepoFound, error) {
-	var found []ng.RepoFound
+	found := make([]ng.RepoFound, 0, len(config.Repos))
 	for _, repo := range config.Repos {
-		if slices.ContainsFunc(found, func(seen ng.RepoFound) bool { return seen.Repo.Name == repo.Name }) {
-			continue
-		}
 		one, err := r.findMirror(ctx, repo)
 		if err != nil {
 			return nil, err

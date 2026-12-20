@@ -519,16 +519,8 @@ func malformedLogin(found HarnessFound, login LoginFound) Diagnostic {
 func checkRepos(repos []RepoFound) []Check {
 	checks := make([]Check, 0, len(repos))
 	for _, found := range repos {
-		check := Check{Name: found.Repo.Name, Group: reposGroup, State: CheckOK}
-		switch found.State() {
-		case MirrorMissing:
-			check.State, check.Diagnostic = CheckMissing, missingMirror(found)
-		case MirrorForeign:
-			check.State, check.Diagnostic = CheckBroken, foreignMirror(found)
-		case MirrorUnknown:
-			check.State, check.Diagnostic = CheckBroken, uncheckedMirror(found)
-		}
-		checks = append(checks, check)
+		state, problem, _ := found.problem()
+		checks = append(checks, Check{Name: found.Repo.Name, Group: reposGroup, State: state, Diagnostic: problem})
 	}
 	return checks
 }

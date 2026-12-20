@@ -47,15 +47,13 @@ type settings struct {
 	Repos          []repoSettings             `toml:"repos"`
 }
 
-// reposTable is the array of tables that lists the repos, one table each.
 const reposTable = "repos"
 
-// repoSettings is one [[repos]] table as the settings file writes it.
 type repoSettings struct {
 	URL string `toml:"url"`
 }
 
-// repos reads the address of each repo the settings list.
+// repos reads each repo the settings list, once, by the first of its addresses, since a repo listed twice is one repo.
 func (s settings) repos() ([]ng.Repo, error) {
 	var repos []ng.Repo
 	for _, listed := range s.Repos {
@@ -63,7 +61,9 @@ func (s settings) repos() ([]ng.Repo, error) {
 		if err != nil {
 			return nil, fmt.Errorf("url %w", err)
 		}
-		repos = append(repos, repo)
+		if _, found := ng.FindRepo(repos, repo); !found {
+			repos = append(repos, repo)
+		}
 	}
 	return repos, nil
 }

@@ -126,7 +126,7 @@ func TestSync_RefusesADirectoryThatIsNotACloneOfTheRepo(t *testing.T) {
 	}{
 		{name: "a clone of another repo", origin: "https://example.test/other.git", wantDetail: "it is a clone of https://example.test/other.git"},
 		{name: "a clone whose address holds a password", origin: "https://dev:hunter2@example.test/other.git", wantDetail: "it is a clone of https://example.test/other.git"},
-		{name: "a directory that is no clone", origin: "", wantDetail: "it is not a git clone with an origin"},
+		{name: "a directory that is no clone", origin: "", wantDetail: "it is not a clone with an origin"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

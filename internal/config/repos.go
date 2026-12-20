@@ -16,12 +16,15 @@ func (f Files) AddRepo(ctx context.Context, url string) error {
 	if err != nil {
 		return fmt.Errorf("add the repo: its address %w", err)
 	}
-	return f.editLines(ctx, "add the repo", func(s *settings) []keyLine {
+	return f.editLines(ctx, "add the repo", func(s *settings) (edit, error) {
 		listed, err := s.repos()
-		if err != nil || slices.ContainsFunc(listed, func(r ng.Repo) bool { return r.Name == repo.Name }) {
-			return nil
+		if err != nil {
+			return edit{}, err
+		}
+		if _, found := ng.FindRepo(listed, repo); found {
+			return edit{}, nil
 		}
 		s.Repos = append(slices.Clone(s.Repos), repoSettings{URL: url})
-		return []keyLine{{line: "\n[[" + reposTable + "]]\nurl = " + strconv.Quote(url) + "\n"}}
+		return edit{tables: []string{"[[" + reposTable + "]]\nurl = " + strconv.Quote(url) + "\n"}}, nil
 	})
 }

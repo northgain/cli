@@ -16,7 +16,7 @@ var errNotChanged = errors.New("the agent was not changed")
 
 // respondEnd ends ng stop and ng rm: it prints what the run found and did, as JSON or as text.
 func respondEnd(cmd *cobra.Command, result agent.EndResult, err error, asJSON bool, text func(out io.Writer) error) error {
-	return respondDiagnosed(cmd, err, result.Diagnostics, errNotChanged, func(out io.Writer) error {
+	return respondDiagnosed(cmd, err, result.Diagnostics, false, errNotChanged, func(out io.Writer) error {
 		if asJSON {
 			return writeEndJSON(out, result)
 		}
