@@ -68,6 +68,7 @@ Every line is `v1` or `v2`.
 - v1. Status from Claude Code hooks: working, blocked with the question, waiting, done. Atomic files in the container, reported to the hub.
 - v1. Agents get the repo's own `CLAUDE.md`, skills and agents from their checkout, plus the prompts, skills and rules from `~/.config/ng/` (see Configuration). ng hard-codes no prompt text.
 - v1. Worker opens a draft pull request with the title format, body template and labels from `~/.config/ng/pr/`, and links the issue with a closing keyword.
+  Decided 2026-12-19: the pull request's body comes from the repo's own `.github/pull_request_template.md`, not from `~/.config/ng/pr/`. ng carries no template.
 - v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.
 
 ## Harness and model
@@ -243,6 +244,7 @@ ng ships defaults but every one of them is a file the user owns.
 - v1. `prompts/<kind>.md` is the system prompt appended for each agent kind: worker, named, orchestrator, review. Placeholders for issue, branch, app and hub are documented at the top of each file.
 - v1. `prompts/first-<kind>.md` is the first message each kind gets.
 - v1. `pr/template.md` and `pr/title.txt` set the pull request body and title format. `pr/labels.toml` says which labels a worker adds.
+  Superseded in part 2026-12-19: the body template is the repo's own, not `pr/template.md` (see Agents).
 - v1. `skills/` holds skills ng installs into every agent, such as how to open a pull request; the user edits or replaces them.
 - v1. `rules.md` is free text appended to every prompt, for the user's own standing instructions.
 - v1. `ng config show` prints the effective value of any setting with where it came from. `ng config diff` shows every file that differs from ng's default. `ng config reset <file>` restores one default.
