@@ -197,7 +197,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		run.progress = silent{}
 	}
 	if slices.Contains(plan.Actions, ng.CreateContainer) {
-		logins, problems, err := s.logins(ctx, harness, plan.Agent.Model)
+		logins, problems, err := s.logins(ctx, harness, plan.Agent)
 		result.Diagnostics = append(result.Diagnostics, problems...)
 		if err != nil || ng.Stopped(problems) {
 			return result, err
@@ -303,7 +303,7 @@ func startSettings(settings ng.AgentSettings, harnesses []ng.Harness) ng.StartSe
 }
 
 // logins is every well-formed stored login of the harness, each under its provider's variable, and what an agent could not use of the rest.
-func (s Start) logins(ctx context.Context, harness ng.Harness, model string) (map[string]ng.Secret, []ng.Diagnostic, error) {
+func (s Start) logins(ctx context.Context, harness ng.Harness, agent ng.Agent) (map[string]ng.Secret, []ng.Diagnostic, error) {
 	logins := map[string]ng.Secret{}
 	found := ng.HarnessFound{ID: harness.ID(), Name: harness.Name()}
 	for _, provider := range harness.Providers() {
@@ -317,11 +317,7 @@ func (s Start) logins(ctx context.Context, harness ng.Harness, model string) (ma
 		}
 		found.Logins = append(found.Logins, login)
 	}
-	var needs string
-	if checked, named := ng.CheckedLogins(harness, model); named {
-		needs = checked[0].ID
-	}
-	return logins, ng.AgentLoginProblems(found, needs), nil
+	return logins, agent.LoginProblems(found), nil
 }
 
 // removeCancelled removes the container of a cancelled start that planned to create it, whether or not it got that far.
