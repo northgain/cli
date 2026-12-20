@@ -81,6 +81,13 @@ func splitAddress(address string) (host, path string, ok bool) {
 	return hostPart, path, true
 }
 
+// RepoFile is one file read from a repo.
+type RepoFile struct {
+	// Path is where it is, from the repo's root, with slashes.
+	Path string
+	Data []byte
+}
+
 // Mirror is where the repo's mirror lives among the mirrors kept in dir.
 func (r Repo) Mirror(dir string) string {
 	return filepath.Join(dir, filepath.FromSlash(r.Name)+".git")

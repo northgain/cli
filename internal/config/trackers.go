@@ -7,28 +7,24 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/BurntSushi/toml"
 
 	"github.com/northgain/cli/internal/ng"
 )
 
-// trackersDir holds one folder for each tracker on this Mac: its script, and any settings files it reads by default.
-const trackersDir = "trackers"
-
 // trackerSettings is the one key ng reads of a tracker settings file. Every other key is the tracker script's.
 type trackerSettings struct {
 	Prefix string `toml:"prefix"`
 }
 
-// TrackerFiles reads each tracker settings file on this Mac, <tracker>/<name>.toml under the trackers folder, with its prefix.
+// TrackerFiles reads each tracker settings file on this Mac, <tracker>/<name>.toml in the trackers folder, with its prefix.
 // A folder or file whose name cannot name a tracker is not one.
 func (f Files) TrackerFiles(ctx context.Context) ([]ng.TrackerFile, error) {
 	if err := f.checkUsable(ctx); err != nil {
 		return nil, fmt.Errorf("find tracker files: %w", err)
 	}
-	root := filepath.Join(f.dir, trackersDir)
+	root := filepath.Join(f.dir, ng.TrackersDir)
 	trackers, err := os.ReadDir(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -37,26 +33,24 @@ func (f Files) TrackerFiles(ctx context.Context) ([]ng.TrackerFile, error) {
 		return nil, fmt.Errorf("find tracker files: %w", err)
 	}
 	var found []ng.TrackerFile
-	for _, tracker := range trackers {
-		if !tracker.IsDir() || !ng.IsTrackerName(tracker.Name()) {
+	for _, folder := range trackers {
+		if !folder.IsDir() {
 			continue
 		}
-		entries, err := os.ReadDir(filepath.Join(root, tracker.Name()))
+		entries, err := os.ReadDir(filepath.Join(root, folder.Name()))
 		if err != nil {
 			return nil, fmt.Errorf("find tracker files: %w", err)
 		}
 		for _, entry := range entries {
-			name, isTOML := strings.CutSuffix(entry.Name(), ".toml")
-			if entry.IsDir() || !isTOML || !ng.IsTrackerName(name) {
+			tracker, ok := ng.TrackerOf(folder.Name() + "/" + entry.Name())
+			if entry.IsDir() || !ok {
 				continue
 			}
-			file := ng.TrackerFile{
-				Tracker: tracker.Name(), Name: name, Path: filepath.Join(root, tracker.Name(), entry.Name()), Level: ng.TrackerOnMac,
-			}
+			file := ng.TrackerFile{Tracker: tracker, Path: filepath.Join(root, folder.Name(), entry.Name()), Level: ng.TrackerOnMac}
 			if file.Settings, err = os.ReadFile(file.Path); err != nil {
 				return nil, fmt.Errorf("find tracker files: %w", err)
 			}
-			if file.Prefix, err = f.TrackerPrefix(file); err != nil {
+			if file.Prefix, err = trackerPrefix(file); err != nil {
 				return nil, err
 			}
 			found = append(found, file)
@@ -65,8 +59,21 @@ func (f Files) TrackerFiles(ctx context.Context) ([]ng.TrackerFile, error) {
 	return found, nil
 }
 
-// TrackerPrefix reads the prefix of a tracker settings file, from a repo or this Mac. Every other key is left to the script.
-func (Files) TrackerPrefix(file ng.TrackerFile) (string, error) {
+// RepoTrackerFiles picks the tracker settings files out of files read from repo, each with its prefix.
+func (Files) RepoTrackerFiles(repo ng.Repo, files []ng.RepoFile) ([]ng.TrackerFile, error) {
+	found := ng.TrackerFilesIn(repo, files)
+	for i := range found {
+		prefix, err := trackerPrefix(found[i])
+		if err != nil {
+			return nil, err
+		}
+		found[i].Prefix = prefix
+	}
+	return found, nil
+}
+
+// trackerPrefix reads the prefix of a tracker settings file, and leaves every other key to the script.
+func trackerPrefix(file ng.TrackerFile) (string, error) {
 	var typed trackerSettings
 	meta, err := toml.Decode(string(file.Settings), &typed)
 	if err != nil {

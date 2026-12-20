@@ -15,7 +15,7 @@ import (
 const settings = "prefix = \"api\"\nowner = \"northgain\"\n"
 
 func apiFile() ng.TrackerFile {
-	return ng.TrackerFile{Tracker: "github-projects", Name: "api", Prefix: "api", Settings: []byte(settings)}
+	return ng.TrackerFile{Tracker: "github-projects", Level: ng.TrackerOnMac, Prefix: "api", Settings: []byte(settings)}
 }
 
 func api42() ng.Ticket {
@@ -26,7 +26,7 @@ func TestGet_RunsTheScriptWithTheSettingsAndReadsItsReply(t *testing.T) {
 	reply := `{"title": "Fix login", "body": "", "repo": "https://github.com/northgain/cli", "branch": "42-fix-login", "closing": "Closes northgain/cli#42"}`
 	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: reply}, nil)}
 
-	got, err := New(runner, "/m/trackers").Get(t.Context(), apiFile(), api42())
+	got, err := New(runner, "/m").Get(t.Context(), apiFile(), api42())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,9 +50,9 @@ func TestGet_RunsTheScriptWithTheSettingsAndReadsItsReply(t *testing.T) {
 func TestGet_SaysWhichScriptPrintedAReplyNgCannotUse(t *testing.T) {
 	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: "not json"}, nil)}
 
-	_, err := New(runner, "/m/trackers").Get(t.Context(), apiFile(), api42())
+	_, err := New(runner, "/m").Get(t.Context(), apiFile(), api42())
 
-	if err == nil || !strings.HasPrefix(err.Error(), "github-projects get api-42 printed not the JSON object ng reads") {
+	if err == nil || !strings.HasPrefix(err.Error(), "github-projects get api-42: the reply is not one JSON object") {
 		t.Errorf("Get = %v, want an error naming the script and the ticket", err)
 	}
 }
@@ -60,7 +60,7 @@ func TestGet_SaysWhichScriptPrintedAReplyNgCannotUse(t *testing.T) {
 func TestStart_RunsTheScriptWithTheSettings(t *testing.T) {
 	runner := &commandtest.Runner{}
 
-	if err := New(runner, "/m/trackers").Start(t.Context(), apiFile(), api42()); err != nil {
+	if err := New(runner, "/m").Start(t.Context(), apiFile(), api42()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -76,7 +76,7 @@ func TestStart_SaysWhyTheScriptFailedInItsOwnWords(t *testing.T) {
 	failed := &command.ExitError{Name: "ng-tracker", Code: 1}
 	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stderr: "no issue 42\nmore\n"}, failed)}
 
-	err := New(runner, "/m/trackers").Start(t.Context(), apiFile(), api42())
+	err := New(runner, "/m").Start(t.Context(), apiFile(), api42())
 
 	if err == nil || err.Error() != "github-projects start api-42: no issue 42" {
 		t.Errorf("Start = %v, want the script's first line", err)
@@ -96,9 +96,9 @@ func TestRun_RefusesWhatCannotBecomeAPathOrAnArgument(t *testing.T) {
 		want   string
 	}{
 		{name: "no home directory", file: apiFile(), ticket: api42(), want: "the home directory is not known"},
-		{name: "a tracker that climbs out of its folder", dir: "/m/trackers", file: ng.TrackerFile{Tracker: ".."}, ticket: api42(), want: `".." cannot name a tracker`},
-		{name: "a ticket that reads as an option", dir: "/m/trackers", file: apiFile(), ticket: ng.Ticket{Prefix: "-x", Number: 1}, want: `"-x-1" is not a ticket`},
-		{name: "a ticket with no number", dir: "/m/trackers", file: apiFile(), ticket: ng.Ticket{Prefix: "api"}, want: `"api-0" is not a ticket`},
+		{name: "a tracker that climbs out of its folder", dir: "/m", file: ng.TrackerFile{Tracker: ".."}, ticket: api42(), want: `".." cannot name a tracker`},
+		{name: "a ticket that reads as an option", dir: "/m", file: apiFile(), ticket: ng.Ticket{Prefix: "-x", Number: 1}, want: `"-x-1" is not a ticket`},
+		{name: "a ticket with no number", dir: "/m", file: apiFile(), ticket: ng.Ticket{Prefix: "api"}, want: `"api-0" is not a ticket`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

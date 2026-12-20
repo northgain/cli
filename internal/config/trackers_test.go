@@ -12,7 +12,7 @@ import (
 
 func writeTrackerFile(t *testing.T, dir, name, content string) string {
 	t.Helper()
-	path := filepath.Join(dir, "trackers", filepath.FromSlash(name))
+	path := filepath.Join(dir, ng.TrackersDir, filepath.FromSlash(name))
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestTrackerFiles_ReadsEachFileWithItsPrefix(t *testing.T) {
 	}
 
 	want := []ng.TrackerFile{{
-		Tracker: "github-projects", Name: "api", Path: path, Level: ng.TrackerOnMac, Prefix: "api", Settings: []byte(settings),
+		Tracker: "github-projects", Path: path, Level: ng.TrackerOnMac, Prefix: "api", Settings: []byte(settings),
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("TrackerFiles = %+v, want %+v", got, want)
@@ -49,25 +49,51 @@ func TestTrackerFiles_NoTrackersFolderIsNoFiles(t *testing.T) {
 	}
 }
 
-func TestTrackerPrefix_RefusesAFileWithNoUsablePrefix(t *testing.T) {
+func TestRepoTrackerFiles_ReadsEachPrefix(t *testing.T) {
+	repo, err := ng.ParseRepo("https://github.com/northgain/cli")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := []ng.RepoFile{
+		{Path: ".ng/trackers/linear/web.toml", Data: []byte("prefix = \"web\"\nteam = \"WEB\"\n")},
+		{Path: "README.md", Data: []byte("# cli\n")},
+	}
+
+	got, err := Files{}.RepoTrackerFiles(repo, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []ng.TrackerFile{{
+		Tracker: "linear", Repo: repo, Path: ".ng/trackers/linear/web.toml", Level: ng.TrackerInRoot, Prefix: "web", Settings: files[0].Data,
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("RepoTrackerFiles = %+v, want %+v", got, want)
+	}
+}
+
+func TestRepoTrackerFiles_RefusesAFileWithNoUsablePrefix(t *testing.T) {
+	repo, err := ng.ParseRepo("https://github.com/northgain/cli")
+	if err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
 		name     string
 		settings string
 		want     string
 	}{
-		{name: "not TOML", settings: "prefix = \n", want: "/m/api.toml: "},
-		{name: "no prefix", settings: "owner = \"northgain\"\n", want: "/m/api.toml: has no prefix"},
-		{name: "a prefix that is not text", settings: "prefix = 3\n", want: "/m/api.toml: "},
-		{name: "a prefix a ticket cannot start with", settings: "prefix = \"my-app\"\n", want: `/m/api.toml: prefix "my-app" must be`},
+		{name: "not TOML", settings: "prefix = \n", want: "github.com/northgain/cli/.ng/trackers/linear/web.toml: "},
+		{name: "no prefix", settings: "team = \"WEB\"\n", want: "github.com/northgain/cli/.ng/trackers/linear/web.toml: has no prefix"},
+		{name: "a prefix that is not text", settings: "prefix = 3\n", want: "github.com/northgain/cli/.ng/trackers/linear/web.toml: "},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			file := ng.TrackerFile{Path: "/m/api.toml", Level: ng.TrackerOnMac, Settings: []byte(tt.settings)}
+			files := []ng.RepoFile{{Path: ".ng/trackers/linear/web.toml", Data: []byte(tt.settings)}}
 
-			_, err := Files{}.TrackerPrefix(file)
+			_, err := Files{}.RepoTrackerFiles(repo, files)
 
 			if err == nil || !strings.HasPrefix(err.Error(), tt.want) {
-				t.Errorf("TrackerPrefix = %v, want an error starting %q", err, tt.want)
+				t.Errorf("RepoTrackerFiles = %v, want an error starting %q", err, tt.want)
 			}
 		})
 	}

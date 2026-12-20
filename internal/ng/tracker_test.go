@@ -23,9 +23,9 @@ func TestTrackerFilesIn(t *testing.T) {
 		want *TrackerFile
 	}{
 		{name: "a file in the root", path: ".ng/trackers/github-projects/api.toml",
-			want: &TrackerFile{Tracker: "github-projects", Name: "api", Path: ".ng/trackers/github-projects/api.toml", Level: TrackerInRoot}},
+			want: &TrackerFile{Tracker: "github-projects", Path: ".ng/trackers/github-projects/api.toml", Level: TrackerInRoot}},
 		{name: "a file in an app", path: "apps/api/.ng/trackers/linear/web.toml",
-			want: &TrackerFile{Tracker: "linear", Name: "web", Path: "apps/api/.ng/trackers/linear/web.toml", Level: TrackerInApp}},
+			want: &TrackerFile{Tracker: "linear", Path: "apps/api/.ng/trackers/linear/web.toml", Level: TrackerInApp}},
 		{name: "a folder whose name only ends .ng", path: "apps/api.ng/trackers/linear/web.toml"},
 		{name: "a file below a tracker's folder", path: ".ng/trackers/linear/sub/web.toml"},
 		{name: "a file that is not TOML", path: ".ng/trackers/linear/web.json"},
@@ -72,57 +72,79 @@ func TestCheckPrefix(t *testing.T) {
 	}
 }
 
-func TestFindTracker(t *testing.T) {
+func TestIndexTrackers(t *testing.T) {
 	cli := mustRepo(t, "https://github.com/northgain/cli")
 	mono := mustRepo(t, "git@github.com:northgain/monorepo.git")
 	monoAgain := mustRepo(t, "https://github.com/NorthGain/monorepo")
-	mac := TrackerFile{Tracker: "linear", Name: "api", Path: "/Users/me/.config/ng/trackers/linear/api.toml", Level: TrackerOnMac, Prefix: "api"}
-	otherMac := TrackerFile{Tracker: "jira", Name: "api", Path: "/Users/me/.config/ng/trackers/jira/api.toml", Level: TrackerOnMac, Prefix: "api"}
-	root := TrackerFile{Tracker: "github-projects", Name: "api", Repo: mono, Path: ".ng/trackers/github-projects/api.toml", Level: TrackerInRoot, Prefix: "api"}
-	app := TrackerFile{Tracker: "github-projects", Name: "api", Repo: monoAgain, Path: "apps/api/.ng/trackers/github-projects/api.toml", Level: TrackerInApp, Prefix: "api"}
-	otherApp := TrackerFile{Tracker: "github-projects", Name: "api", Repo: mono, Path: "apps/web/.ng/trackers/github-projects/api.toml", Level: TrackerInApp, Prefix: "api"}
-	otherRepo := TrackerFile{Tracker: "github-projects", Name: "api", Repo: cli, Path: ".ng/trackers/github-projects/api.toml", Level: TrackerInRoot, Prefix: "api"}
-	web := TrackerFile{Tracker: "github-projects", Name: "web", Repo: cli, Path: ".ng/trackers/github-projects/web.toml", Level: TrackerInRoot, Prefix: "web"}
+	mac := TrackerFile{Tracker: "linear", Path: "/Users/me/.config/ng/trackers/linear/api.toml", Level: TrackerOnMac, Prefix: "api"}
+	otherMac := TrackerFile{Tracker: "jira", Path: "/Users/me/.config/ng/trackers/jira/api.toml", Level: TrackerOnMac, Prefix: "api"}
+	root := TrackerFile{Tracker: "github-projects", Repo: mono, Path: ".ng/trackers/github-projects/api.toml", Level: TrackerInRoot, Prefix: "api"}
+	app := TrackerFile{Tracker: "github-projects", Repo: monoAgain, Path: "apps/api/.ng/trackers/github-projects/api.toml", Level: TrackerInApp, Prefix: "api"}
+	otherApp := TrackerFile{Tracker: "github-projects", Repo: mono, Path: "apps/web/.ng/trackers/github-projects/api.toml", Level: TrackerInApp, Prefix: "api"}
+	otherRepo := TrackerFile{Tracker: "github-projects", Repo: cli, Path: ".ng/trackers/github-projects/api.toml", Level: TrackerInRoot, Prefix: "api"}
+	web := TrackerFile{Tracker: "github-projects", Repo: cli, Path: ".ng/trackers/github-projects/web.toml", Level: TrackerInRoot, Prefix: "web"}
 
 	tests := []struct {
 		name  string
 		files []TrackerFile
+		// want is the file that defines api, and is the zero file when none does.
 		want  TrackerFile
-		found bool
 		clash string
 	}{
 		{name: "no file defines the prefix", files: []TrackerFile{web}},
-		{name: "only the Mac defines it", files: []TrackerFile{mac, web}, want: mac, found: true},
-		{name: "a repo's root beats the Mac", files: []TrackerFile{mac, root}, want: root, found: true},
-		{name: "an app beats its repo's root, by any address of the repo", files: []TrackerFile{root, app, mac}, want: app, found: true},
-		{name: "two files on the Mac clash", files: []TrackerFile{mac, otherMac}, found: true,
+		{name: "only the Mac defines it", files: []TrackerFile{mac, web}, want: mac},
+		{name: "a repo's root beats the Mac", files: []TrackerFile{mac, root}, want: root},
+		{name: "an app beats its repo's root, by any address of the repo", files: []TrackerFile{root, app, mac}, want: app},
+		{name: "two files on the Mac clash", files: []TrackerFile{mac, otherMac},
 			clash: "/Users/me/.config/ng/trackers/jira/api.toml and /Users/me/.config/ng/trackers/linear/api.toml"},
-		{name: "two repos clash", files: []TrackerFile{root, otherRepo}, found: true,
+		{name: "two repos clash", files: []TrackerFile{root, otherRepo},
 			clash: "github.com/northgain/cli/.ng/trackers/github-projects/api.toml and github.com/northgain/monorepo/.ng/trackers/github-projects/api.toml"},
-		{name: "two repos clash though one has an app's file", files: []TrackerFile{app, otherRepo}, found: true,
+		{name: "two repos clash though one has an app's file", files: []TrackerFile{app, otherRepo},
 			clash: "github.com/NorthGain/monorepo/apps/api/.ng/trackers/github-projects/api.toml and github.com/northgain/cli/.ng/trackers/github-projects/api.toml"},
-		{name: "two apps in one repo clash", files: []TrackerFile{app, otherApp, root}, found: true,
+		{name: "two apps in one repo clash", files: []TrackerFile{app, otherApp, root},
 			clash: "github.com/NorthGain/monorepo/apps/api/.ng/trackers/github-projects/api.toml and github.com/northgain/monorepo/apps/web/.ng/trackers/github-projects/api.toml"},
-		{name: "two files on the Mac do not clash when a repo defines it", files: []TrackerFile{mac, otherMac, root}, want: root, found: true},
+		{name: "two files on the Mac do not clash when a repo defines it", files: []TrackerFile{mac, otherMac, root}, want: root},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, found, diagnostics := FindTracker(tt.files, "api")
+			index := IndexTrackers(tt.files)
 
-			var want []Diagnostic
-			if tt.clash != "" {
-				want = []Diagnostic{{
-					Severity: SeverityError, Reason: ReasonAlreadyExists,
-					Summary: `two tracker files define the prefix "api"`, Detail: tt.clash,
-				}}
+			if got := index.Winners["api"]; !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Winners[api] = %+v, want %+v", got, tt.want)
 			}
-			if !reflect.DeepEqual(diagnostics, want) {
-				t.Errorf("diagnostics = %+v, want %+v", diagnostics, want)
+			got, clashed := index.Clashes["api"]
+			want := Diagnostic{
+				Severity: SeverityError, Reason: ReasonAlreadyExists,
+				Summary: `two tracker files define the prefix "api"`, Detail: tt.clash,
 			}
-			if found != tt.found || !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("FindTracker = %+v, %t, want %+v, %t", got, found, tt.want, tt.found)
+			if clashed != (tt.clash != "") || (clashed && got != want) {
+				t.Errorf("Clashes[api] = %+v, %t, want %+v when %q", got, clashed, want, tt.clash)
 			}
 		})
+	}
+}
+
+func TestIndexTrackers_IndexesEveryPrefix(t *testing.T) {
+	cli := mustRepo(t, "https://github.com/northgain/cli")
+	web := TrackerFile{Tracker: "linear", Repo: cli, Path: ".ng/trackers/linear/web.toml", Level: TrackerInRoot, Prefix: "web"}
+	api := TrackerFile{Tracker: "linear", Repo: cli, Path: ".ng/trackers/linear/api.toml", Level: TrackerInRoot, Prefix: "api"}
+	apiAgain := TrackerFile{Tracker: "jira", Repo: cli, Path: ".ng/trackers/jira/api.toml", Level: TrackerInRoot, Prefix: "api"}
+
+	index := IndexTrackers([]TrackerFile{web, api, apiAgain})
+
+	if len(index.Winners) != 1 || !reflect.DeepEqual(index.Winners["web"], web) {
+		t.Errorf("Winners = %+v, want only web", index.Winners)
+	}
+	if _, clashed := index.Clashes["api"]; len(index.Clashes) != 1 || !clashed {
+		t.Errorf("Clashes = %+v, want only api", index.Clashes)
+	}
+}
+
+func TestWhere_DropsWhatWouldDriveTheTerminal(t *testing.T) {
+	file := TrackerFile{Repo: mustRepo(t, "https://github.com/northgain/cli"), Path: "apps/\x1b]0;x\x07a/.ng/trackers/linear/api.toml", Level: TrackerInApp}
+
+	if got, want := file.Where(), "github.com/northgain/cli/apps/]0;xa/.ng/trackers/linear/api.toml"; got != want {
+		t.Errorf("Where() = %q, want %q", got, want)
 	}
 }
 
@@ -207,21 +229,21 @@ func TestParseTicketReply_RefusesWhatItCannotUse(t *testing.T) {
 		reply string
 		want  string
 	}{
-		{name: "not JSON", reply: "Fix login", want: "not the JSON object ng reads"},
+		{name: "not JSON", reply: "Fix login", want: "is not one JSON object"},
 		{name: "a key ng does not read", reply: strings.TrimSuffix(with("", ""), "}") + `, "url": "x"}`, want: `unknown field "url"`},
-		{name: "two objects", reply: with("", "") + with("", ""), want: "more than one JSON object"},
-		{name: "no closing", reply: with("closing", ""), want: "no closing"},
-		{name: "a title that is null", reply: with("title", "null"), want: "no title"},
-		{name: "a blank title", reply: with("title", `" "`), want: "an empty title"},
-		{name: "a repo that reads as an option", reply: with("repo", `"--upload-pack=x"`), want: "repo must be the address of a git repo"},
+		{name: "two objects", reply: with("", "") + with("", ""), want: "holds more than one JSON object"},
+		{name: "no closing", reply: with("closing", ""), want: "has no closing"},
+		{name: "a title that is null", reply: with("title", "null"), want: "has no title"},
+		{name: "a blank title", reply: with("title", `" "`), want: "has an empty title"},
+		{name: "a repo that reads as an option", reply: with("repo", `"--upload-pack=x"`), want: "has a repo that must be the address of a git repo"},
 		{name: "a repo with a token", reply: with("repo", `"https://ghp_x@github.com/northgain/cli"`), want: "password or token"},
-		{name: "a branch that reads as an option", reply: with("branch", `"-f"`), want: `branch "-f"`},
-		{name: "a branch that climbs", reply: with("branch", `"a/../b"`), want: `branch "a/../b"`},
-		{name: "a branch naming a revision", reply: with("branch", `"main@{1}"`), want: `branch "main@{1}"`},
-		{name: "a branch ending .lock", reply: with("branch", `"fix.lock"`), want: `branch "fix.lock"`},
-		{name: "a branch ending in a slash", reply: with("branch", `"fix/"`), want: `branch "fix/"`},
-		{name: "a hidden folder in a branch", reply: with("branch", `"fix/.x"`), want: `branch "fix/.x"`},
-		{name: "a branch with a line end", reply: with("branch", `"fix\nx"`), want: `branch "fix\nx"`},
+		{name: "a branch that reads as an option", reply: with("branch", `"-f"`), want: `has a branch, "-f",`},
+		{name: "a branch that climbs", reply: with("branch", `"a/../b"`), want: `has a branch, "a/../b",`},
+		{name: "a branch naming a revision", reply: with("branch", `"main@{1}"`), want: `has a branch, "main@{1}",`},
+		{name: "a branch ending .lock", reply: with("branch", `"fix.lock"`), want: `has a branch, "fix.lock",`},
+		{name: "a branch ending in a slash", reply: with("branch", `"fix/"`), want: `has a branch, "fix/",`},
+		{name: "a hidden folder in a branch", reply: with("branch", `"fix/.x"`), want: `has a branch, "fix/.x",`},
+		{name: "a branch with a line end", reply: with("branch", `"fix\nx"`), want: `has a branch, "fix\nx",`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

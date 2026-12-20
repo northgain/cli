@@ -44,7 +44,7 @@ func TestReadFiles_ReadsTheTrackerFilesOnTheDefaultBranch(t *testing.T) {
 	run(t, r.work, "push", "--quiet", "origin", "other")
 	dir := mirrored(t, r)
 
-	got, err := New(command.Runner{}).ReadFiles(t.Context(), dir, ng.TrackerFiles)
+	got, err := New(command.Runner{}).ReadFiles(t.Context(), dir, ng.TrackerPathspec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestReadFiles_RefusesAFileTooLargeToBeSettings(t *testing.T) {
 	commitFiles(t, r, map[string]string{".ng/trackers/github-projects/api.toml": strings.Repeat("#", maxRepoFile+1)})
 	dir := mirrored(t, r)
 
-	_, err := New(command.Runner{}).ReadFiles(t.Context(), dir, ng.TrackerFiles)
+	_, err := New(command.Runner{}).ReadFiles(t.Context(), dir, ng.TrackerPathspec)
 
 	if err == nil || !strings.Contains(err.Error(), "api.toml: larger than") {
 		t.Errorf("ReadFiles = %v, want an error saying api.toml is too large", err)
@@ -75,7 +75,7 @@ func TestReadFiles_OfAnEmptyMirrorFails(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "empty.git")
 	run(t, t.TempDir(), "init", "--quiet", "--bare", dir)
 
-	_, err := New(command.Runner{}).ReadFiles(t.Context(), dir, ng.TrackerFiles)
+	_, err := New(command.Runner{}).ReadFiles(t.Context(), dir, ng.TrackerPathspec)
 
 	if err == nil {
 		t.Error("ReadFiles returned no error")

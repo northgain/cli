@@ -3,12 +3,13 @@ package git
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/northgain/cli/internal/ng"
 )
 
-// maxRepoFile is the largest file ReadFiles reads; ng reads only settings, which are far smaller.
+// maxRepoFile keeps a repo from making ng hold a large file; ng reads only settings, which are far smaller.
 const maxRepoFile = 64 << 10
 
 // ReadFiles reads each file the pathspec matches on the default branch of the mirror at dir.
@@ -28,22 +29,48 @@ func (c CLI) ReadFiles(ctx context.Context, dir, pathspec string) ([]ng.RepoFile
 	if err != nil {
 		return nil, failure("diff-tree", listed, err)
 	}
-	var files []ng.RepoFile
+	var paths, objects []string
 	fields := strings.Split(strings.TrimSuffix(listed.Stdout, "\x00"), "\x00")
 	for i := 0; i+1 < len(fields); i += 2 {
 		// Each file is ":<old mode> <new mode> <old object> <new object> <status>", then its path.
-		about, path := strings.Fields(fields[i]), fields[i+1]
-		if len(about) != 5 || (about[1] != "100644" && about[1] != "100755") {
-			continue
+		about := strings.Fields(fields[i])
+		if len(about) == 5 && (about[1] == "100644" || about[1] == "100755") {
+			paths, objects = append(paths, fields[i+1]), append(objects, about[3])
 		}
-		blob, err := c.run(ctx, "-C", dir, "cat-file", "blob", about[3])
-		if err != nil {
-			return nil, failure("cat-file", blob, err)
+	}
+	if len(objects) == 0 {
+		return nil, nil
+	}
+	return c.readObjects(ctx, dir, paths, objects)
+}
+
+// readObjects reads every object in two runs of git: one to refuse a file too large before it is read, and one to read them all.
+func (c CLI) readObjects(ctx context.Context, dir string, paths, objects []string) ([]ng.RepoFile, error) {
+	input := strings.Join(objects, "\n") + "\n"
+	sizes, err := c.runWithInput(ctx, input, "-C", dir, "cat-file", "--batch-check=%(objectsize)")
+	if err != nil {
+		return nil, failure("cat-file --batch-check", sizes, err)
+	}
+	for i, line := range strings.Fields(sizes.Stdout) {
+		if size, err := strconv.Atoi(line); err != nil || size > maxRepoFile {
+			return nil, fmt.Errorf("read %s: larger than %d bytes", paths[i], maxRepoFile)
 		}
-		if len(blob.Stdout) > maxRepoFile {
-			return nil, fmt.Errorf("read %s: larger than %d bytes", path, maxRepoFile)
+	}
+	read, err := c.runWithInput(ctx, input, "-C", dir, "cat-file", "--batch=%(objectsize)")
+	if err != nil {
+		return nil, failure("cat-file --batch", read, err)
+	}
+	files := make([]ng.RepoFile, 0, len(paths))
+	rest := read.Stdout
+	for _, path := range paths {
+		// Each object is its size on a line, then that many bytes, then a line end.
+		header, after, _ := strings.Cut(rest, "\n")
+		size, err := strconv.Atoi(header)
+		if err != nil || size+1 > len(after) {
+			return nil, fmt.Errorf("read %s: git cat-file printed less than it said", path)
 		}
-		files = append(files, ng.RepoFile{Path: path, Data: []byte(blob.Stdout)})
+		files = append(files, ng.RepoFile{Path: path, Data: []byte(after[:size])})
+		rest = after[size+1:]
 	}
 	return files, nil
 }

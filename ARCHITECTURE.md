@@ -155,9 +155,10 @@ A new block that more than one caller will use is added to this table in the sam
 | Say where a repo's mirror stands, in ng's words, and plan a repo's add | `ng.RepoFound.State`, `ng.MirrorState.Words`, `ng.PlanRepoAdd` | `internal/ng` |
 | Say a directory holds something other than the clone or mirror wanted | `ng.NotACopy`, `ng.Copy` | `internal/ng` |
 | Clone a repo, or mirror it, and say where a clone or a mirror came from | `git.CLI`: `Clone`, `Mirror`, `Origin`, `MirrorOrigin` | `internal/git` |
-| Read the files a pathspec matches on a mirror's default branch | `git.CLI.ReadFiles`, `ng.RepoFile` | `internal/git` |
-| Pick the tracker files out of a repo's files, and read the ones on this Mac with their prefixes | `ng.TrackerFilesIn`, `config.Files`: `TrackerFiles`, `TrackerPrefix` | `internal/ng`, `internal/config` |
-| Find the tracker file that defines a prefix, or refuse a prefix two files define | `ng.FindTracker` | `internal/ng` |
+| Read the files a pathspec matches on a mirror's default branch, in a fixed number of git runs | `git.CLI.ReadFiles`, `ng.RepoFile` | `internal/git` |
+| Know a tracker's folder or settings file by its name and place, and name the file to the user | `ng.IsTrackerName`, `ng.TrackerOf`, `ng.TrackerFile.Where` | `internal/ng` |
+| Read the tracker files, from a repo's files or on this Mac, each with its prefix | `config.Files`: `RepoTrackerFiles`, `TrackerFiles`, with `ng.TrackerFilesIn` and `ng.CheckPrefix` | `internal/config`, `internal/ng` |
+| Decide which file defines each prefix, and which prefixes two files define | `ng.IndexTrackers`, `ng.TrackerIndex` | `internal/ng` |
 | Read a ticket, and check what a tracker's script says of it | `ng.ParseTicket`, `ng.ParseTicketReply` | `internal/ng` |
 | Run a tracker's script, handing it its settings file | `tracker.Scripts`: `Get`, `Start` | `internal/tracker` |
 | Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |

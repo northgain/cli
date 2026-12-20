@@ -17,12 +17,13 @@ type runner interface {
 // Scripts are the trackers' scripts on this Mac, each in its tracker's folder.
 type Scripts struct {
 	runner runner
-	dir    string
+	// configDir is ng's config directory, which holds the trackers folder.
+	configDir string
 }
 
-// New returns the scripts in the tracker folders under dir, run through r. An empty dir means the home directory is not known.
-func New(r runner, dir string) Scripts {
-	return Scripts{runner: r, dir: dir}
+// New returns the scripts in the trackers folder of configDir, run through r. An empty configDir means the home directory is not known.
+func New(r runner, configDir string) Scripts {
+	return Scripts{runner: r, configDir: configDir}
 }
 
 // Get asks the tracker whose settings file is file about ticket.
@@ -33,7 +34,7 @@ func (s Scripts) Get(ctx context.Context, file ng.TrackerFile, ticket ng.Ticket)
 	}
 	details, err := ng.ParseTicketReply([]byte(result.Stdout))
 	if err != nil {
-		return ng.TicketDetails{}, fmt.Errorf("%s get %s printed %w", file.Tracker, ticket, err)
+		return ng.TicketDetails{}, fmt.Errorf("%s get %s: the reply %w", file.Tracker, ticket, err)
 	}
 	return details, nil
 }
@@ -44,10 +45,10 @@ func (s Scripts) Start(ctx context.Context, file ng.TrackerFile, ticket ng.Ticke
 	return err
 }
 
-// run hands the script the settings file as it is written, on its standard input, so ng never reads more of it than the prefix.
+// run hands the script its settings file unread, so ng never reads more of it than the prefix.
 func (s Scripts) run(ctx context.Context, file ng.TrackerFile, verb string, ticket ng.Ticket) (command.Result, error) {
 	switch {
-	case s.dir == "":
+	case s.configDir == "":
 		return command.Result{}, fmt.Errorf("%s %s: the home directory is not known, so ng cannot find the tracker", verb, ticket)
 	case !ng.IsTrackerName(file.Tracker):
 		return command.Result{}, fmt.Errorf("%s %s: %q cannot name a tracker", verb, ticket, file.Tracker)
@@ -55,7 +56,7 @@ func (s Scripts) run(ctx context.Context, file ng.TrackerFile, verb string, tick
 	if parsed, ok := ng.ParseTicket(ticket.String()); !ok || parsed != ticket {
 		return command.Result{}, fmt.Errorf("%s: %q is not a ticket", verb, ticket)
 	}
-	script := filepath.Join(s.dir, file.Tracker, ng.TrackerScript)
+	script := filepath.Join(s.configDir, ng.TrackersDir, file.Tracker, ng.TrackerScript)
 	result, err := s.runner.RunWithOptions(ctx, command.Options{Input: string(file.Settings)}, script, verb, ticket.String())
 	if err != nil {
 		return result, fmt.Errorf("%s %s %s: %w", file.Tracker, verb, ticket, result.Explain(err))
