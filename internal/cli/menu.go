@@ -30,7 +30,7 @@ func (a *terminalAsker) menu(ctx context.Context, show func(ctx context.Context)
 			if endsTheRun(ctx, err) {
 				return err
 			}
-			return a.failed(err)
+			return a.failed(err.Error())
 		}
 		labels := make([]string, 0, len(page.choices))
 		for _, c := range page.choices {
@@ -45,7 +45,7 @@ func (a *terminalAsker) menu(ctx context.Context, show func(ctx context.Context)
 		case err != nil && endsTheRun(ctx, err):
 			return err
 		case err != nil:
-			if err := a.failed(err); err != nil {
+			if err := a.failed(err.Error()); err != nil {
 				return err
 			}
 		case finished:
@@ -88,6 +88,7 @@ func (a *terminalAsker) succeeded(lines string) error {
 	return a.paragraph(text.String())
 }
 
-func (a *terminalAsker) failed(err error) error {
-	return a.paragraph(paint("✗ "+err.Error(), red, a.color) + "\n")
+// failed marks only the first line, because the lines after it say why.
+func (a *terminalAsker) failed(lines string) error {
+	return a.paragraph(paint("✗ "+strings.TrimSuffix(lines, "\n"), red, a.color) + "\n")
 }

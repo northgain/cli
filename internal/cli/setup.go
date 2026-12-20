@@ -17,7 +17,7 @@ import (
 // errCheckFoundWork ends `setup --check` with its own exit code; the checklist already said what is open.
 var errCheckFoundWork = errors.New("setup --check found work to do")
 
-func newSetupCommand(ready setup.Setup, scr screen) *cobra.Command {
+func newSetupCommand(ready setup.Setup, repos setup.Repos, scr screen) *cobra.Command {
 	var check, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "setup",
@@ -26,7 +26,8 @@ func newSetupCommand(ready setup.Setup, scr screen) *cobra.Command {
 			"Setup looks for the programs ng needs, writes ng's default config file and the files of its agent kinds, and prints a checklist.\n" +
 			"A kind file an older ng wrote is replaced with the newer one, unless it was edited.\n" +
 			"It never installs anything: for each open item it prints the command that fixes it, when it knows one.\n" +
-			"Harnesses are optional, so it only reports them. On a terminal it then offers a menu to manage them, and looks again when you pick Exit.",
+			"Harnesses are optional, so it only reports them. It makes the mirror of each added repo that has none.\n" +
+			"On a terminal it then offers a menu to manage the harnesses and the repos, and looks again when you pick Exit.",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			result, err := ready.Run(cmd.Context(), setup.Input{Check: check})
@@ -41,7 +42,7 @@ func newSetupCommand(ready setup.Setup, scr screen) *cobra.Command {
 				return err
 			}
 			if ask != nil {
-				if result, err = runSetupMenu(cmd.Context(), ready, setupMenu{ask: ask, machine: ready.Machine}, result); err != nil {
+				if result, err = runSetupMenu(cmd.Context(), ready, setupMenu{ask: ask, machine: ready.Machine, repos: repos}, result); err != nil {
 					return err
 				}
 			}
@@ -125,17 +126,17 @@ func writeChecklist(text *strings.Builder, checks []ng.Check, color bool) {
 		width := widths[check.Group]
 		switch {
 		case check.State != ng.CheckOK:
-			fmt.Fprintf(text, "%s%s %-*s   %s\n", indent, paint("✗", red, color), width, check.Name, check.State)
+			fmt.Fprintf(text, "%s%s %-*s   %s\n", indent, checkMark(false, color), width, check.Name, check.State)
 		case check.Wrote != "":
-			fmt.Fprintf(text, "%s%s %-*s   wrote %s\n", indent, paint("✓", green, color), width, check.Name, check.Wrote)
+			fmt.Fprintf(text, "%s%s %-*s   wrote %s\n", indent, checkMark(true, color), width, check.Name, check.Wrote)
 		case check.Updated != "":
-			fmt.Fprintf(text, "%s%s %-*s   updated %s\n", indent, paint("✓", green, color), width, check.Name, check.Updated)
+			fmt.Fprintf(text, "%s%s %-*s   updated %s\n", indent, checkMark(true, color), width, check.Name, check.Updated)
 		case len(check.LoggedIn) > 0:
-			fmt.Fprintf(text, "%s%s %-*s   logged in to %s\n", indent, paint("✓", green, color), width, check.Name, strings.Join(check.LoggedIn, ", "))
+			fmt.Fprintf(text, "%s%s %-*s   logged in to %s\n", indent, checkMark(true, color), width, check.Name, strings.Join(check.LoggedIn, ", "))
 		case check.Default != "":
-			fmt.Fprintf(text, "%s%s %-*s   %s\n", indent, paint("✓", green, color), width, check.Name, unsupportedID(check.Default))
+			fmt.Fprintf(text, "%s%s %-*s   %s\n", indent, checkMark(true, color), width, check.Name, unsupportedID(check.Default))
 		default:
-			text.WriteString(indent + paint("✓", green, color) + " " + check.Name + "\n")
+			text.WriteString(indent + checkMark(true, color) + " " + check.Name + "\n")
 		}
 	}
 }

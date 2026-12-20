@@ -31,7 +31,7 @@ func newBrainSyncCommand(b Brain) *cobra.Command {
 				return commandError(cmd, b.Problem)
 			}
 			result, err := b.Sync.Run(cmd.Context(), brain.SyncInput{Repo: b.Repo, Dir: b.Dir})
-			return respondDiagnosed(cmd, err, result.Diagnostics, errNotSynced, func(out io.Writer) error {
+			return respondDiagnosed(cmd, err, false, result.Diagnostics, errNotSynced, func(out io.Writer) error {
 				if asJSON {
 					return writeBrainSyncJSON(out, result)
 				}

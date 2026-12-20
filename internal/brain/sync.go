@@ -66,8 +66,8 @@ func (s Sync) Run(ctx context.Context, in SyncInput) (SyncResult, error) {
 			return SyncResult{}, fmt.Errorf("sync: %w", err)
 		}
 		result.Cloned = true
-	case origin != in.Repo:
-		result.Diagnostics = []ng.Diagnostic{notAClone(in, origin)}
+	case !ng.SameRepo(origin, in.Repo):
+		result.Diagnostics = []ng.Diagnostic{ng.NotACopy(in.Dir, ng.CopyClone, in.Repo, origin)}
 		return result, nil
 	default:
 		if result.Before, err = s.Git.Head(ctx, in.Dir); err != nil {
@@ -90,19 +90,6 @@ func (s Sync) Run(ctx context.Context, in SyncInput) (SyncResult, error) {
 		return SyncResult{}, fmt.Errorf("sync: %w", err)
 	}
 	return result, nil
-}
-
-func notAClone(in SyncInput, origin string) ng.Diagnostic {
-	detail := "it is not a git clone with an origin"
-	if origin != "" {
-		detail = "it is a clone of " + ng.WithoutCredentials(origin)
-	}
-	return ng.Diagnostic{
-		Severity: ng.SeverityError,
-		Reason:   ng.ReasonUnusable,
-		Summary:  in.Dir + " is not a clone of " + in.Repo,
-		Detail:   detail,
-	}
 }
 
 func localWorkInTheWay(dir, refusal string) ng.Diagnostic {

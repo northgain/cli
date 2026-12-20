@@ -24,8 +24,8 @@ The rest is kept true by a rule: a change to ng's setup or config updates this f
 | --- | --- | --- |
 | `ng setup --check` | Prints the checklist. | No |
 | `ng setup --check --json` | The same facts as JSON. Use this one. | No |
-| `ng setup` | Writes the default `config.toml` when there is none, writes each kind file that is missing, and replaces each kind file an older ng wrote and the user never edited. Then it prints the checklist, where a check says `wrote` or `updated` and the path. It never adds a harness or logs in by itself. On a terminal it then offers the "What next?" menu described below. | `config.toml`, the kind files under `agents/`, and the directories above them when they are missing; through the menu, `harnesses` and `default_harness` in `config.toml` and the harnesses' Keychain entries |
-| `ng setup --json` | The same, but it never asks anything, and `applied` lists what it changed. | Only `config.toml` and the kind files, as above |
+| `ng setup` | Writes the default `config.toml` when there is none, writes each kind file that is missing, replaces each kind file an older ng wrote and the user never edited, and makes the mirror of each listed repo that has none. Then it prints the checklist, where a check says `wrote` or `updated` and the path. It never adds a harness or logs in by itself. On a terminal it then offers the "What next?" menu described below. | `config.toml`, the kind files under `agents/`, the mirrors of listed repos, and the directories above them when they are missing; through the menu, `harnesses` and `default_harness` in `config.toml`, the harnesses' Keychain entries, `[[repos]]` tables and the repos' mirrors |
+| `ng setup --json` | The same, but it never asks anything, and `applied` lists what it changed. | Only `config.toml`, the kind files and the mirrors of listed repos, as above |
 | `ng harness add <harness>` | Adds a harness ng supports to `harnesses` in `config.toml`, and makes it the default harness when there is none. On a terminal it then offers a login to one of its providers, which can be skipped. | `config.toml`'s `harnesses` and `default_harness` lines, and the login's Keychain entry when the user logs in |
 | `ng harness add <harness> --json` | Only adds, never asks, and prints the result as JSON. Use this one. | `config.toml`'s `harnesses` and `default_harness` lines |
 | `ng harness default <harness>` | Makes an added harness the default harness. | `config.toml`'s `default_harness` line |
@@ -37,6 +37,8 @@ The rest is kept true by a rule: a change to ng's setup or config updates this f
 | `ng harness logout <harness> [provider] --yes --json` | The same without the confirmation, and the result as JSON. Use this one. | As above |
 | `ng harness rm <harness>` | Logs out of every provider of an added harness, then takes it out of `harnesses` in `config.toml`, after a confirmation. Removing the default harness empties `default_harness`. | The harness's Keychain entries, and `config.toml`'s `harnesses` and `default_harness` lines |
 | `ng harness rm <harness> --yes --json` | The same without the confirmation, and the result as JSON. Use this one. | As above |
+| `ng repo add <url>` | Makes a mirror of the repo under `~/.cache/ng/repos`, or fetches the mirror it has, then adds a `[[repos]]` table to `config.toml` when the repo is not listed. | The repo's mirror, and a `[[repos]]` table at the end of `config.toml` |
+| `ng repo add <url> --json` | The same, and the result as JSON. Use this one. | As above |
 
 `ng setup` takes no arguments and has no other flags besides `--help`.
 
@@ -46,6 +48,9 @@ Harnesses are optional. Every check in the `Harnesses` group, and the `Harnesses
 The group ends with a check named `Default` whenever a harness is added. It is `ok` and names the default harness when `default_harness` is an added harness, `missing` when `default_harness` is empty, and `broken` when it names a harness that `harnesses` does not hold or that ng does not support. Its fix is `ng harness default <harness>`.
 The exceptions are errors: a `config.toml` ng cannot use, where the `Harnesses` check fails beside the `Config` check, and a name in `harnesses` that ng does not support.
 The fix for such a name is `ng harness rm <name>`, given only when the name is lowercase letters, digits and dashes. Any other name has no fix: the user edits the line by hand.
+Each repo `config.toml` lists is one check in the `Repos` group, named for the repo, such as `github.com/northgain/cli`. Repos are not optional once listed, so these checks are errors.
+A repo's check is `ok` when its mirror is there, and says `wrote` and the mirror's path when this run made it. With `--check`, it is `missing` when nothing is where its mirror goes, with the fix `ng setup`. When git could not make the mirror, it is `missing` with git's reason, "ng could not mirror" the repo, and no fix, and the rest of setup still runs. It is `broken` when something other than a mirror of the repo is there, which has no fix: ng never removes it, and the user moves it away. It is also `broken`, with no fix, when git could not look at the mirror.
+With no repo listed there is no `Repos` check.
 A Claude can add a harness with `ng harness add <harness> --json`, but cannot log in for the user. To log in, tell the user to run `ng setup` in their own terminal and pick Harnesses, or to run `ng harness login <harness>`.
 
 A login goes like this, from the menu or from `ng harness login` or `ng harness add`:
@@ -57,7 +62,7 @@ A login goes like this, from the menu or from `ng harness login` or `ng harness 
 5. A token of the wrong shape is refused with what was expected, and asked for again. Claude Code takes only a token `claude setup-token` gives, which starts with `sk-ant-oat`. OpenCode takes an API key: `sk-ant-api` for `anthropic`, `sk-` for `openai`, `xai-` for `xai`.
 6. ng stores the login in the Keychain, replacing the one stored only once the new one is in hand.
 
-On a terminal, after the checklist and the items that are not ok, `ng setup` asks "What next?" with 1. Harnesses and 2. Exit. It asks whether or not checks are open.
+On a terminal, after the checklist and the items that are not ok, `ng setup` asks "What next?" with 1. Harnesses, 2. Repos and 3. Exit. It asks whether or not checks are open.
 `--check`, `--json` and a run with no terminal never show this menu.
 
 1. Harnesses lists every harness ng supports, added or not. An added harness shows one row for each provider, with `logged in`, `not logged in`, `malformed` or `unknown`. The default harness has a `*` after its name. A harness not added shows one row marked `not added`. A harness in `config.toml` that ng does not support shows as "not supported by this ng" and cannot be picked.
@@ -68,7 +73,9 @@ On a terminal, after the checklist and the items that are not ok, `ng setup` ask
    After a removal the menu goes back to the Harnesses list, where the harness shows as not added. Answering no stays on the harness's menu.
 3. Picking a harness not added offers Add and Back. Add runs `ng harness add`'s steps, so its login can be skipped.
 4. After each action the result is printed with a green `✓`, or a failure with a red `✗`, and the same harness's menu comes back with its states read again. A failure never ends setup. A paste of more than one line at a menu ends setup with exit 1, so the rest of the paste is never taken as answers.
-5. Picking Exit makes setup check everything again. When anything changed, it prints the checklist again. The exit code comes from that second check.
+5. Repos lists each repo `config.toml` lists, once, in its order, with `mirrored`, `missing`, `not a mirror` or `unknown`, or "No repo is added yet." It then offers Add a repo and Back.
+   Add a repo asks for the repo's https or ssh address, shown as it is typed. An empty answer goes back. An address runs `ng repo add`'s steps and prints what they did, and the Repos page comes back. An address ng cannot use, or a mirror in the way, is shown with why after a red `✗`, and nothing changes.
+6. Picking Exit makes setup check everything again. When anything changed, it prints the checklist again. The exit code comes from that second check.
 
 Ctrl-C at any question or menu stops setup with exit 130, and keeps whatever was already done. Back is the only way up a level.
 
@@ -148,6 +155,20 @@ Exit codes:
 | 2 | Checks are open and this run could not ask about them: `--check`, `--json`, or no terminal. |
 | 130 | Cancelled with Ctrl-C. |
 
+`ng repo add <url>` adds a repo agents work on.
+`<url>` is the repo's https address, such as `https://github.com/northgain/cli`, or its ssh address, such as `git@github.com:northgain/cli.git` or `ssh://git@github.com/northgain/cli.git`. A port in an ssh URL is allowed.
+ng names a repo by its host and path, so every address of one repo names the same repo: `github.com/northgain/cli`. The host is read in lowercase, the path keeps its case, and a `.git` or `/` at the end is dropped. Two names that differ only in capitals are one repo, as GitHub and the Mac's disk treat them.
+ng refuses an address that is empty, has a space at either end, starts with `-`, holds a password or token, is a path on this Mac, uses any scheme but `https` or `ssh`, or has a part that is not letters, digits, `.`, `_` and `-`, that starts with `.`, or that ends `.git` before the last part. Its refusal never repeats the address. It prints "ng cannot use that address as a repo" and why, and exits 1.
+The mirror is a bare copy of every branch and tag, made with git's `--mirror` under `~/.cache/ng/repos/<host>/<path>.git`, such as `~/.cache/ng/repos/github.com/northgain/cli.git`, with the directories above it mode 0700. git uses the user's own credential helper and never asks for a password.
+A new repo is mirrored first, then listed, so a repo git cannot clone is never listed. It prints "Mirrored", the repo's name, "into" and the mirror's path, then "Added", the repo's name and ".".
+A repo already listed, by any of its addresses, is not listed again, and keeps the address it was listed with. It prints the repo's name and "is already added.", then fetches the mirror, deleting branches the remote deleted, and prints "Fetched", the name, "into" and the path. When its mirror is missing it makes it, and prints "Mirrored" in place of "Fetched".
+A mirror that is there for a repo not listed is fetched, then the repo is listed.
+When something other than a mirror of the repo is where its mirror goes, ng changes nothing, prints that the path "is not a mirror of" the repo and what it is, and exits 1.
+When git cannot look at the mirror, or the home directory is not known, ng changes nothing, prints "ng could not check the mirror of" the repo and why, and exits 1.
+When the mirror is made and `config.toml` then cannot be changed, it still prints the "Mirrored" line, then exits 1 with the reason. A rerun fetches the mirror and lists the repo.
+`--json` prints `{"name": "<name>", "url": "<url>", "mirror": "<path>", "added": <bool>, "already_added": <bool>, "mirrored": <bool>, "fetched": <bool>, "diagnostics": [...]}`, where `added` is true when this run listed the repo, and `already_added` when it was listed before. A refused address leaves `name`, `url` and `mirror` empty, and has the diagnostic.
+It asks nothing, with or without a terminal. With no `config.toml` it exits 1 and says to run `ng setup`. A `config.toml` ng cannot read exits 1 with the path and the reason.
+
 ## Reading the JSON
 
 ```json
@@ -170,14 +191,15 @@ Exit codes:
 }
 ```
 
-- `applied` is a list of what this run changed, in order. `write-default-config` means it wrote `config.toml`. `write-kind-file` means it wrote a kind file that was missing, and `update-kind-file` that it replaced one an older ng wrote, each once for each file. What the menu changes is not in `applied`.
+- `applied` is a list of what this run changed, in order. `write-default-config` means it wrote `config.toml`. `write-kind-file` means it wrote a kind file that was missing, and `update-kind-file` that it replaced one an older ng wrote, each once for each file. `make-mirror` means it made the mirror of a listed repo, once for each repo. What the menu changes is not in `applied`.
 - `state` is `ok`, `missing`, `broken` or `outdated`. Only a kind file is `outdated`: an older ng wrote it, the user never edited it, and a run of `ng setup` replaces it.
-- `wrote` is on the `Config` check and on a kind file's check, only in the run that wrote the file, and holds its path. `updated` is on a kind file's check only in the run that replaced it, and holds its path.
+- `wrote` is on the `Config` check, a kind file's check and a repo's check, only in the run that wrote the file or made the mirror, and holds its path. `updated` is on a kind file's check only in the run that replaced it, and holds its path.
 - Each kind file is one check, named for the file, such as `worker/prompt.md`, with `"group": "Agents"`. When ng cannot look for the kind files there is instead one check named `Agents` with no group.
 - `default` is on the `Default` check when it is `ok`, and holds the ID of the default harness.
 - `diagnostic` is present only when the state is not `ok`.
 - Each added harness is one check, named for the harness, with `"group": "Harnesses"`. Its `logged_in` lists the providers it has a stored login to, when there are any.
   With no harness added, or a config file ng cannot use, there is instead one check named `Harnesses` with no group.
+- Each listed repo is one check, named for the repo, with `"group": "Repos"`.
 - `fix` is a command for the user to run. When it is empty, ng knows no command that fixes it: show `detail` and do not guess one.
 - The checks and their fixes are whatever the command prints. Do not list them from memory.
 
@@ -198,7 +220,7 @@ It holds these files.
 
 | File | What it is | Who writes it |
 | --- | --- | --- |
-| `config.toml` | ng's settings. | `ng setup` writes it once, with mode 0600, when it is missing. After that the user edits it, and `ng setup`, `ng harness add`, `ng harness rm` and `ng harness default` change only the `harnesses` and `default_harness` lines, when the user adds or removes a harness or picks the default. |
+| `config.toml` | ng's settings. | `ng setup` writes it once, with mode 0600, when it is missing. After that the user edits it, and `ng setup`, `ng harness add`, `ng harness rm` and `ng harness default` change only the `harnesses` and `default_harness` lines, when the user adds or removes a harness or picks the default. `ng repo add` and the menu's Repos add a `[[repos]]` table at its end. |
 | `agents/worker/agent.toml` | The settings of the `worker` kind of agent. | `ng setup`, by the rule below. |
 | `agents/worker/prompt.md` | The `worker` kind's instructions to the harness. `ng start` hands it to a new agent's harness. | `ng setup`, by the rule below. |
 | `agents/<kind>/Dockerfile` | Optional. Tools a kind's agents need, added to `ng-base`. | The user. `ng setup` never writes or checks it. |
@@ -225,9 +247,10 @@ ng trusts the `Dockerfile` fully, at the user's own risk. ng does not force its 
 
 ng never overwrites a `config.toml` that exists, and never rewrites it to make it read.
 To add or remove a harness, ng rewrites only the `harnesses` line, keeping the file's mode, or adds the line above the first table when there is none. It sets the default harness the same way, through the `default_harness` line.
-It writes nothing when that would change any other setting, and then says which line to add by hand.
+To add a repo, ng adds a blank line, `[[repos]]` and `url = "<url>"` at the end of the file, after a line end when the file has none.
+It writes nothing when that would change any other setting, and then says which line, or which table, to add by hand.
 A `config.toml` that is a link stays a link, and the file it points to is the one that changes.
-The file ng writes sets `harnesses` to `[]`, `default_harness` to `""`, and every key of the `[harness.claude-code]`, `[harness.opencode]`, `[agents]` and `[brain]` tables to its default, except `agents.ready_seconds`, and no other key.
+The file ng writes sets `harnesses` to `[]`, `default_harness` to `""`, and every key of the `[harness.claude-code]`, `[harness.opencode]`, `[agents]` and `[brain]` tables to its default, except `agents.ready_seconds`, and no other key. It lists no repo.
 A setting with a sensible default, such as `agents.ready_seconds`, is left out of the file ng writes: ng uses its default when the key is missing, and the user's value when they add it.
 ng does not check the mode of a file that exists.
 
@@ -236,6 +259,7 @@ ng does not check the mode of a file that exists.
 The file is TOML and is read strictly.
 A key not in this table, a known key in another letter case, a value of the wrong type, a value that breaks a rule in the table, or text that is not TOML makes the `Config` check `broken`, and `detail` says what is wrong.
 A key written as `brain.repo` is the key `repo` inside the `[brain]` table, and `harness.<id>.default_model` is the key `default_model` inside the table `[harness.<id>]`, where `<id>` is `claude-code` or `opencode`.
+`repos.url` is the key `url` inside each `[[repos]]` table. `repos` is an array of tables, one for each repo, so `repos = [...]` makes the `Config` check `broken`.
 A `[harness.<id>]` table for any other ID makes the `Config` check `broken`, and `detail` names the line of the table and the harnesses ng has.
 A key the file leaves out keeps its default, also inside a `[harness.<id>]` table.
 ng checks the value of a `brain`, `agents` or `harness` key by the rules in the table.
@@ -257,11 +281,13 @@ Do not tell the user any other value is valid or invalid.
 | `brain.fetch_minutes` | int | Reserved for how often a command fetches the brain. Default 5. 1 or more. ng checks it and does not use it yet. |
 | `brain.fade_min_days` | int | Reserved for how many days a card at score 1 lasts unchecked. Default 90. Not negative, and not greater than `brain.fade_max_days`. ng checks it and does not use it yet. |
 | `brain.fade_max_days` | int | Reserved for how many days a card at score 10 lasts unchecked. Default 730. Not less than `brain.fade_min_days`. ng checks it and does not use it yet. |
+| `repos.url` | string | The https or ssh address of one repo agents work on, in its own `[[repos]]` table. No default: the file ng writes lists no repo. `ng repo add` adds one. The rules are those of `ng repo add <url>`'s address. A repo listed twice, by any of its addresses, is one repo. |
 <!-- keys:end -->
 
 What ng does not do yet:
 
-- No command writes a key other than `harnesses`. To set one, the user edits the file.
+- No command writes a key other than `harnesses`, `default_harness` and `repos.url`. To set one, the user edits the file.
+- No command removes a repo. To remove one, the user deletes its `[[repos]]` table, and its mirror under `~/.cache/ng/repos` if they want the space back.
 
 ## Changing a setting
 

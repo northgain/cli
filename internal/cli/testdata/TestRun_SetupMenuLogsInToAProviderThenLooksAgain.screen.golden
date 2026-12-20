@@ -13,7 +13,8 @@ Ready.
 
 What next?
   1. Harnesses
-  2. Exit
+  2. Repos
+  3. Exit
   > 1
 
 Harnesses
@@ -64,8 +65,9 @@ Harnesses
 
 What next?
   1. Harnesses
-  2. Exit
-  > 2
+  2. Repos
+  3. Exit
+  > 3
 
   ✓ Docker
   ✓ tmux

@@ -33,8 +33,10 @@ type App struct {
 	Color bool
 	// Terminal is where ng may ask a question, and is nil unless both standard input and Stdout are a terminal.
 	Terminal *os.File
-	// Setup is the setup use case, and its Machine is what the harness commands work on.
-	Setup  setup.Setup
+	// Setup is the setup use case. Its Machine is what the harness commands work on.
+	Setup setup.Setup
+	// Repos is what the repo commands work on, and the same settings file and mirrors as Setup's.
+	Repos  setup.Repos
 	Brain  Brain
 	Start  agent.Start
 	Attach agent.Attach
@@ -65,8 +67,8 @@ func newRootCommand(a App) *cobra.Command {
 		now = time.Now
 	}
 	root := newGroupCommand("ng", "NorthGain's engineering CLI",
-		newAttachCommand(a.Attach, scr), newBrainCommand(a.Brain), newHarnessCommand(a.Setup.Machine, scr), newSetupCommand(a.Setup, scr),
-		newLsCommand(a.List), newRmCommand(a.Remove, scr), newStartCommand(a.Start, scr, now), newStopCommand(a.Stop), newVersionCommand(a.Version))
+		newAttachCommand(a.Attach, scr), newBrainCommand(a.Brain), newHarnessCommand(a.Setup.Machine, scr), newSetupCommand(a.Setup, a.Repos, scr),
+		newLsCommand(a.List), newRepoCommand(a.Repos), newRmCommand(a.Remove, scr), newStartCommand(a.Start, scr, now), newStopCommand(a.Stop), newVersionCommand(a.Version))
 	root.Long = newBanner(a.Color) + "\n" + root.Short
 	// execute prints every error once, in one format, and picks the exit code.
 	root.SilenceErrors = true

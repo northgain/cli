@@ -9,19 +9,71 @@ import (
 	"github.com/northgain/cli/internal/setup"
 )
 
-// setupMenu runs the use case of the matching ng harness command for each choice, so the menu and the commands cannot drift.
+// setupMenu runs the use case of the matching ng harness or ng repo command for each choice, so the menu and the commands cannot drift.
 type setupMenu struct {
 	ask     *terminalAsker
 	machine setup.Machine
+	repos   setup.Repos
 }
 
 func (m setupMenu) run(ctx context.Context) error {
 	return m.ask.menu(ctx, func(context.Context) (menuPage, error) {
 		return menuPage{heading: "What next?", choices: []choice{
 			{label: "Harnesses", run: m.harnessesPage},
+			{label: "Repos", run: m.reposPage},
 			{label: "Exit", run: finish},
 		}}, nil
 	})
+}
+
+// reposPage lists the repos again each time, so it shows the repo an add just made.
+func (m setupMenu) reposPage(ctx context.Context) (bool, error) {
+	return false, m.ask.menu(ctx, func(ctx context.Context) (menuPage, error) {
+		list, err := setup.ListRepos{Repos: m.repos}.Run(ctx, setup.ListReposInput{})
+		if err != nil {
+			return menuPage{}, fmt.Errorf("list the repos: %w", err)
+		}
+		return menuPage{heading: "Repos\n" + repoRows(list.Repos, m.ask.color), choices: []choice{
+			{label: "Add a repo", run: stay(m.addRepo)},
+			{label: "Back", run: finish},
+		}}, nil
+	})
+}
+
+// addRepo takes an empty answer as Back, since a typed address has no list to offer Back in.
+func (m setupMenu) addRepo(ctx context.Context) error {
+	url, err := m.ask.askText(ctx, "Paste the repo's https or ssh address, or press Enter to go back:")
+	if err != nil || url == "" {
+		return err
+	}
+	result, err := setup.AddRepo{Repos: m.repos}.Run(ctx, setup.AddRepoInput{URL: url})
+	if ng.Stopped(result.Diagnostics) {
+		var why strings.Builder
+		writeDiagnostics(&why, result.Diagnostics)
+		return m.ask.failed(why.String())
+	}
+	if text := repoAddText(result); text != "" {
+		if printErr := m.ask.succeeded(text); printErr != nil {
+			return printErr
+		}
+	}
+	return err //nolint:wrapcheck // the use case says what failed, and the menu shows it as it is
+}
+
+func repoRows(repos []ng.RepoFound, color bool) string {
+	if len(repos) == 0 {
+		return "  No repo is added yet.\n"
+	}
+	width := 0
+	for _, found := range repos {
+		width = max(width, len(found.Repo.Name))
+	}
+	var rows strings.Builder
+	for _, found := range repos {
+		state := found.State()
+		fmt.Fprintf(&rows, "  %s %-*s   %s\n", checkMark(state == ng.MirrorReady, color), width, found.Repo.Name, state.Words())
+	}
+	return rows.String()
 }
 
 // harnessesPage lists every harness ng supports, added or not, because each is optional and each is managed from here.
@@ -138,7 +190,7 @@ func (m setupMenu) makeDefault(ctx context.Context, id string) error {
 	return m.ask.succeeded(madeDefaultLine(result.Harness))
 }
 
-// stay runs an action that leaves the harness's page up, to show what the action changed.
+// stay runs an action that leaves its page up, to show what the action changed.
 func stay(run func(ctx context.Context) error) func(ctx context.Context) (bool, error) {
 	return func(ctx context.Context) (bool, error) { return false, run(ctx) }
 }
@@ -200,13 +252,10 @@ func harnessRows(list setup.ListResult, color bool) string {
 	for _, row := range logins {
 		name := markDefault(shownName(row.Harness), row.Harness)
 		if row.Login == nil {
-			fmt.Fprintf(&rows, "  %s %-*s   %s\n", paint("✗", red, color), nameWidth, name, notSupported)
+			fmt.Fprintf(&rows, "  %s %-*s   %s\n", checkMark(false, color), nameWidth, name, notSupported)
 			continue
 		}
-		mark := paint("✗", red, color)
-		if row.Login.Credential == ng.CredentialStored {
-			mark = paint("✓", green, color)
-		}
+		mark := checkMark(row.Login.Credential == ng.CredentialStored, color)
 		fmt.Fprintf(&rows, "  %s %-*s   %-*s   %s\n", mark, nameWidth, name, providerWidth, row.Login.Provider, row.Login.Credential.Words())
 	}
 	for _, harness := range list.NotAdded {

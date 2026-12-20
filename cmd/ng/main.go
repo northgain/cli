@@ -31,17 +31,21 @@ func main() {
 	// The first signal cancels; handing signals back lets a second one kill a command that will not stop.
 	context.AfterFunc(ctx, stop)
 
-	// Only setup, the brain and the agents need the home directory, so a Mac with none still runs every other command.
-	home, configDir, locksDir := "", "", ""
+	// Only setup, the brain, the repos and the agents need the home directory, so a Mac with none still runs every other command.
+	home, configDir, locksDir, mirrorsDir := "", "", "", ""
 	if found, err := os.UserHomeDir(); err == nil {
-		home, configDir, locksDir = found, filepath.Join(found, ".config", "ng"), filepath.Join(found, ".local", "state", "ng", "locks")
+		home, configDir = found, filepath.Join(found, ".config", "ng")
+		locksDir, mirrorsDir = filepath.Join(found, ".local", "state", "ng", "locks"), filepath.Join(found, ".cache", "ng", "repos")
 	}
 	runner := command.Runner{}
 	files := config.New(configDir, ng.HarnessIDs(harnesses()))
 	keys := keychain.New(runner)
 	engine := docker.New(runner)
+	gitCLI := git.New(runner)
+	mirrors := setup.Mirrors{Git: gitCLI, Dir: mirrorsDir}
 	ready := setup.Setup{
 		Machine: setup.Machine{Config: files, Keychain: keys, Harnesses: harnesses()},
+		Mirrors: mirrors,
 		Kinds:   files,
 		Docker:  engine,
 		Tmux:    tmux.New(runner),
@@ -50,7 +54,7 @@ func main() {
 	// Settings ng cannot read stop only the commands that need them, which report the problem.
 	brainSettings, brainSettingsErr := files.Brain(ctx, home)
 	brainCommands := cli.Brain{
-		Sync:    brain.Sync{Git: git.New(runner)},
+		Sync:    brain.Sync{Git: gitCLI},
 		Repo:    brainSettings.Repo,
 		Dir:     brainSettings.Dir,
 		Problem: brainSettingsErr,
@@ -66,7 +70,7 @@ func main() {
 	locks := lock.New(locksDir)
 	app := cli.App{
 		Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Terminal: terminal,
-		Setup: ready, Brain: brainCommands, Start: newStart(engine, files, keys, locksDir),
+		Setup: ready, Repos: setup.Repos{Config: files, Mirrors: mirrors}, Brain: brainCommands, Start: newStart(engine, files, keys, locksDir),
 		Attach: agent.Attach{
 			Kinds: files, Containers: engine, Status: engine,
 			Terminal: docker.NewTerminal(runner, attachTo),

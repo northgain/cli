@@ -70,11 +70,10 @@ func (f Files) settings() (source string, typed settings, err error) {
 
 // check never repeats a value it refuses: a mistyped address is where a pasted token ends up.
 func (b brainSettings) check() error {
+	if err := ng.CheckAddress(b.Repo); err != nil {
+		return fmt.Errorf("repo %w", err)
+	}
 	switch {
-	case b.Repo == "" || b.Repo != strings.TrimSpace(b.Repo) || strings.HasPrefix(b.Repo, "-"):
-		return errors.New("repo must be the address of a git repo")
-	case ng.WithoutCredentials(b.Repo) != b.Repo:
-		return errors.New("repo must not hold a password or token; git's credential helper supplies them")
 	// Git records a relative path as an absolute one, so the clone would never match its own setting again.
 	case !strings.Contains(b.Repo, ":") && !filepath.IsAbs(b.Repo):
 		return errors.New("repo must be a URL, an ssh address or an absolute path")

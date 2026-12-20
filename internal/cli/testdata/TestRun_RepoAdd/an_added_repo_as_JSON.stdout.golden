@@ -1,0 +1,10 @@
+{
+  "name": "github.com/northgain/cli",
+  "url": "git@github.com:northgain/cli.git",
+  "mirror": "/home/dev/.cache/ng/repos/github.com/northgain/cli.git",
+  "added": false,
+  "already_added": true,
+  "mirrored": false,
+  "fetched": true,
+  "diagnostics": []
+}

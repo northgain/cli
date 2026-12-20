@@ -98,6 +98,19 @@ func TestSync_FetchesAndFastForwardsAClone(t *testing.T) {
 	}
 }
 
+func TestSync_TakesACloneFromAnotherAddressOfTheRepo(t *testing.T) {
+	git := &fakeGit{origin: "git@example.test:northgain/brain.git", occupied: true, head: "aaa111", remote: "bbb222"}
+
+	got, err := Sync{Git: git}.Run(t.Context(), SyncInput{Repo: repo, Dir: dir})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(got.Diagnostics) > 0 || got.After != "bbb222" {
+		t.Errorf("result = %+v, want the clone fast-forwarded", got)
+	}
+}
+
 func TestSync_SecondRunChangesNothing(t *testing.T) {
 	git := &fakeGit{remote: "aaa111"}
 	sync := Sync{Git: git}
@@ -126,7 +139,7 @@ func TestSync_RefusesADirectoryThatIsNotACloneOfTheRepo(t *testing.T) {
 	}{
 		{name: "a clone of another repo", origin: "https://example.test/other.git", wantDetail: "it is a clone of https://example.test/other.git"},
 		{name: "a clone whose address holds a password", origin: "https://dev:hunter2@example.test/other.git", wantDetail: "it is a clone of https://example.test/other.git"},
-		{name: "a directory that is no clone", origin: "", wantDetail: "it is not a git clone with an origin"},
+		{name: "a directory that is no clone", origin: "", wantDetail: "it is not a clone with an origin"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
