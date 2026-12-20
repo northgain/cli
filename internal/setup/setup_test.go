@@ -421,3 +421,29 @@ func TestSetup_SaysWhatItAppliedWhenTheSecondLookFails(t *testing.T) {
 	}
 	open(t, result, "Agents broken")
 }
+
+func TestReadConfig(t *testing.T) {
+	broken := errors.New("config.toml: line 3: expected a value")
+	tests := []struct {
+		name   string
+		config setuptest.Config
+		want   func(error) bool
+	}{
+		{name: "a file that is there is read", config: setuptest.Config{Exists: true}, want: func(err error) bool { return err == nil }},
+		{name: "a missing file says to run ng setup", want: func(err error) bool {
+			return err != nil && err.Error() == "/home/dev/.config/ng/config.toml does not exist: run ng setup"
+		}},
+		{name: "a file that cannot be read says why", config: setuptest.Config{Exists: true, FindErr: broken}, want: func(err error) bool {
+			return errors.Is(err, broken)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := readConfig(t.Context(), &tt.config)
+
+			if !tt.want(err) {
+				t.Errorf("err = %v", err)
+			}
+		})
+	}
+}

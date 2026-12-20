@@ -475,3 +475,27 @@ func TestJudgeLogin(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigFile_Require(t *testing.T) {
+	tests := []struct {
+		name string
+		file ConfigFile
+		want string
+	}{
+		{name: "a file that is there is all it needs", file: ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: true}},
+		{name: "a missing file says to run ng setup", file: ConfigFile{Path: "/home/dev/.config/ng/config.toml"}, want: "/home/dev/.config/ng/config.toml does not exist: run ng setup"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.file.Require()
+
+			got := ""
+			if err != nil {
+				got = err.Error()
+			}
+			if got != tt.want {
+				t.Errorf("err = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

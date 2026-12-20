@@ -5,7 +5,6 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
@@ -202,29 +201,5 @@ func TestLogin_ConfigThatCannotBeReadIsAnError(t *testing.T) {
 	var name ng.NameError
 	if err == nil || errors.As(err, &name) {
 		t.Errorf("err = %v, want an error that is not a NameError", err)
-	}
-}
-
-func TestLoginAndLogout_WithNoConfigFileSayToRunSetup(t *testing.T) {
-	login, _, _ := loginMac()
-	login.Config = &setuptest.Config{}
-	runs := map[string]func() error{
-		"login": func() error {
-			_, err := login.Run(t.Context(), LoginInput{Harness: "one", Ask: &fakeAsker{}})
-			return err
-		},
-		"logout": func() error {
-			_, err := Logout(login).Run(t.Context(), LogoutInput{Harness: "one", Yes: true})
-			return err
-		},
-	}
-	for name, run := range runs {
-		t.Run(name, func(t *testing.T) {
-			err := run()
-
-			if err == nil || !strings.Contains(err.Error(), "does not exist: run ng setup") {
-				t.Errorf("err = %v, want it to say the config file does not exist and to run ng setup", err)
-			}
-		})
 	}
 }

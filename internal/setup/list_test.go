@@ -59,16 +59,6 @@ func TestList_AKeychainThatDoesNotAnswerLeavesTheLoginUnknown(t *testing.T) {
 	}
 }
 
-func TestList_NoConfigFileSaysToRunSetup(t *testing.T) {
-	list := List{Config: &setuptest.Config{}, Keychain: &setuptest.Keychain{}}
-
-	_, err := list.Run(t.Context(), ListInput{})
-
-	if want := "/home/dev/.config/ng/config.toml does not exist: run ng setup"; err == nil || err.Error() != want {
-		t.Errorf("error = %v, want %q", err, want)
-	}
-}
-
 func TestList_AKeychainThatTimesOutIsAskedOnce(t *testing.T) {
 	keychain := &setuptest.Keychain{GetErr: fmt.Errorf("keychain: %w", context.DeadlineExceeded)}
 	list := List{

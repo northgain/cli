@@ -229,32 +229,6 @@ func TestAdd_TakesOnlyAHarnessNgSupports(t *testing.T) {
 	}
 }
 
-func TestAdd_NeedsAConfigFileItCanRead(t *testing.T) {
-	tests := []struct {
-		name   string
-		config *setuptest.Config
-		want   string
-	}{
-		{name: "no file", config: &setuptest.Config{}, want: "/home/dev/.config/ng/config.toml does not exist: run ng setup"},
-		{name: "a broken file", config: &setuptest.Config{Exists: true, FindErr: errors.New("config.toml: bad key")}, want: "config.toml: bad key"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			add, _, _, _ := addMac()
-			add.Config = tt.config
-
-			_, err := add.Run(t.Context(), AddInput{Harness: "two", Ask: &fakeAddAsker{}})
-
-			if err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Fatalf("err = %v, want it to say %q", err, tt.want)
-			}
-			if tt.config.Harnesses != nil {
-				t.Errorf("harnesses = %v, want nothing added", tt.config.Harnesses)
-			}
-		})
-	}
-}
-
 func TestAdd_AHarnessAddedWithNoDefaultBecomesTheDefault(t *testing.T) {
 	add, _, _, _ := addMac()
 	config := &setuptest.Config{Exists: true}
