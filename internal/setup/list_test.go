@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
@@ -19,7 +20,7 @@ func TestList_ReportsEachAddedHarnessAndEveryLoginInTheFilesOrder(t *testing.T) 
 			"many.acme": "tok-good",
 			"many.beta": "not-a-token",
 		}},
-		Harnesses: []ng.Harness{&setuptest.Harness{HarnessID: "one"}, &setuptest.Harness{HarnessID: "many", ProviderIDs: []string{"acme", "beta", "gamma"}}},
+		Harnesses: []ng.Harness{&ngtest.Harness{HarnessID: "one"}, &ngtest.Harness{HarnessID: "many", ProviderIDs: []string{"acme", "beta", "gamma"}}},
 	}
 
 	result, err := list.Run(t.Context(), ListInput{})
@@ -45,7 +46,7 @@ func TestList_AKeychainThatDoesNotAnswerLeavesTheLoginUnknown(t *testing.T) {
 	list := List{
 		Config:    &setuptest.Config{Exists: true, Harnesses: []string{"one"}},
 		Keychain:  &setuptest.Keychain{GetErr: errors.New("keychain locked")},
-		Harnesses: []ng.Harness{&setuptest.Harness{HarnessID: "one"}},
+		Harnesses: []ng.Harness{&ngtest.Harness{HarnessID: "one"}},
 	}
 
 	result, err := list.Run(t.Context(), ListInput{})
@@ -64,7 +65,7 @@ func TestList_AKeychainThatTimesOutIsAskedOnce(t *testing.T) {
 	list := List{
 		Config:    &setuptest.Config{Exists: true, Harnesses: []string{"many", "one"}},
 		Keychain:  keychain,
-		Harnesses: []ng.Harness{&setuptest.Harness{HarnessID: "one"}, &setuptest.Harness{HarnessID: "many", ProviderIDs: []string{"acme", "beta"}}},
+		Harnesses: []ng.Harness{&ngtest.Harness{HarnessID: "one"}, &ngtest.Harness{HarnessID: "many", ProviderIDs: []string{"acme", "beta"}}},
 	}
 
 	result, err := list.Run(t.Context(), ListInput{})
@@ -89,7 +90,7 @@ func TestList_NamesEachSupportedHarnessTheFileDoesNotAddInNgsOrder(t *testing.T)
 	list := List{
 		Config:    &setuptest.Config{Exists: true, Harnesses: []string{"two", "gone"}},
 		Keychain:  &setuptest.Keychain{},
-		Harnesses: []ng.Harness{&setuptest.Harness{HarnessID: "three"}, &setuptest.Harness{HarnessID: "two"}, &setuptest.Harness{HarnessID: "one"}},
+		Harnesses: []ng.Harness{&ngtest.Harness{HarnessID: "three"}, &ngtest.Harness{HarnessID: "two"}, &ngtest.Harness{HarnessID: "one"}},
 	}
 
 	result, err := list.Run(t.Context(), ListInput{})
@@ -110,7 +111,7 @@ func TestList_MarksOnlyTheDefaultHarness(t *testing.T) {
 	list := List{Machine{
 		Config:    &setuptest.Config{Exists: true, Harnesses: []string{"one", "two"}, DefaultHarness: "two"},
 		Keychain:  &setuptest.Keychain{},
-		Harnesses: []ng.Harness{&setuptest.Harness{HarnessID: "one"}, &setuptest.Harness{HarnessID: "two"}},
+		Harnesses: []ng.Harness{&ngtest.Harness{HarnessID: "one"}, &ngtest.Harness{HarnessID: "two"}},
 	}}
 
 	result, err := list.Run(t.Context(), ListInput{})

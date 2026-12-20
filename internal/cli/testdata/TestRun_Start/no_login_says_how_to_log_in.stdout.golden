@@ -1,3 +1,3 @@
-Fake is not logged in
-  the Keychain holds no Fake login
+Harness fake is not logged in
+  the Keychain holds no Harness fake login
   Fix: ng harness login fake

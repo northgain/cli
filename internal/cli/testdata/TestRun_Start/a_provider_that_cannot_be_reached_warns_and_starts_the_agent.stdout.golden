@@ -10,7 +10,7 @@
 [5/6] Waiting for fake to be ready (0.3 s)
 [6/6] Checking the login of fake (0.3 s)
 
-The acme login of Fake could not be checked
+The acme login of Harness fake could not be checked
   curl: (6) Could not resolve host: api.acme.test, so the agent may work once acme can be reached
 Started worker scratch.
 Attach with: ng attach scratch

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 	"github.com/northgain/cli/internal/setup"
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
@@ -37,7 +38,7 @@ func TestRun_HarnessLs(t *testing.T) {
 			if keychain == nil {
 				keychain = &setuptest.Keychain{}
 			}
-			stdout, stderr, code := runNg(t, setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{setuptest.Harness{ProviderIDs: []string{"acme", "beta", "gamma"}}}}, tt.args...)
+			stdout, stderr, code := runNg(t, setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{ngtest.Harness{ProviderIDs: []string{"acme", "beta", "gamma"}}}}, tt.args...)
 
 			if code != tt.wantCode {
 				t.Errorf("exit code = %d, want %d", code, tt.wantCode)

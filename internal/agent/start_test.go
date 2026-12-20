@@ -10,6 +10,7 @@ import (
 
 	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 )
 
 func scratchRequest() ng.StartRequest {
@@ -38,7 +39,7 @@ func (w *world) start() Start {
 	return Start{
 		Settings: w.settings, Kinds: w.kinds, Keychain: w.keychain, Locks: w.locks,
 		Base: agenttest.Base(), Images: w.docker, Docker: w.docker, Containers: w.docker, Sandbox: w.docker, Status: w.docker,
-		Harnesses: []ng.Harness{agenttest.Harness{}},
+		Harnesses: []ng.Harness{ngtest.Harness{}},
 		Poll:      time.Millisecond,
 	}
 }
@@ -405,21 +406,11 @@ func TestStart_AMalformedLoginRefusesBeforeAnythingIsMade(t *testing.T) {
 	}
 }
 
-type twoProviders struct {
-	agenttest.Harness
-}
-
-func (h twoProviders) Providers() []ng.Provider {
-	zeta := h.Harness.Providers()[0]
-	zeta.ID, zeta.Env = "zeta", "ZETA_TOKEN"
-	return append(h.Harness.Providers(), zeta)
-}
-
 func TestStart_AMalformedLoginBesideAGoodOneWarnsAndStartsWithTheGoodOne(t *testing.T) {
 	w := newWorld()
 	w.keychain = agenttest.Keychain{"fake.acme": "tok-s3cret", "fake.zeta": "not-a-token"}
 	start := w.start()
-	start.Harnesses = []ng.Harness{twoProviders{}}
+	start.Harnesses = []ng.Harness{ngtest.Harness{ProviderIDs: []string{"acme", "zeta"}}}
 
 	result, err := start.Run(t.Context(), StartInput{Request: scratchRequest()})
 
@@ -622,7 +613,7 @@ func (r removedAfterSnapshot) ImageExists(ctx context.Context, image ng.Image) (
 func TestStart_AMissingLoginTheModelNeedsRefusesBeforeAnythingIsMade(t *testing.T) {
 	w := newWorld()
 	start := w.start()
-	start.Harnesses = []ng.Harness{twoProviders{}}
+	start.Harnesses = []ng.Harness{ngtest.Harness{ProviderIDs: []string{"acme", "zeta"}}}
 	request := scratchRequest()
 	request.Model = "zeta/large"
 

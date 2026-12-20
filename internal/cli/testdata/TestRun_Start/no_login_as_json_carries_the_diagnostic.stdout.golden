@@ -10,8 +10,8 @@
     {
       "severity": "error",
       "reason": "NotAuthenticated",
-      "summary": "Fake is not logged in",
-      "detail": "the Keychain holds no Fake login",
+      "summary": "Harness fake is not logged in",
+      "detail": "the Keychain holds no Harness fake login",
       "fix": "ng harness login fake"
     }
   ]

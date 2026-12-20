@@ -53,6 +53,7 @@ func layers() []layer {
 		{dir: "internal/store", internal: adapter},
 		{dir: "internal/tmux", internal: adapter},
 		{dir: "internal/git", internal: adapter},
+		{dir: "internal/ng/ngtest", internal: []string{"internal/ng"}, stdOnly: true, pure: true},
 		{dir: "internal/ng", stdOnly: true, pure: true},
 		{dir: "internal/command", stdOnly: true},
 	}

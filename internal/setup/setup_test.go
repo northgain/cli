@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
@@ -79,8 +80,8 @@ func working() setuptest.Prober {
 
 // newMac is a Mac where ng has the harness "one", "many", with acme and zeta, and "two".
 // config is its config.toml, and the Keychain holds a login for each account in stored, as "harness.provider".
-func newMac(config setuptest.Config, stored ...string) (Machine, *setuptest.Keychain, *setuptest.Config, map[string]*setuptest.Harness) {
-	harnesses := map[string]*setuptest.Harness{
+func newMac(config setuptest.Config, stored ...string) (Machine, *setuptest.Keychain, *setuptest.Config, map[string]*ngtest.Harness) {
+	harnesses := map[string]*ngtest.Harness{
 		"one":  {HarnessID: "one"},
 		"many": {HarnessID: "many", ProviderIDs: []string{"acme", "zeta"}},
 		"two":  {HarnessID: "two"},
@@ -102,7 +103,7 @@ func readyMac(config *setuptest.Config) Setup {
 	return Setup{
 		Docker: working(), Tmux: working(), GitHub: working(), Config: config, Kinds: &setuptest.Kinds{},
 		Keychain:  &setuptest.Keychain{Stored: map[string]string{"one.acme": "tok-good"}},
-		Harnesses: []ng.Harness{&setuptest.Harness{HarnessID: "one"}, &setuptest.Harness{HarnessID: "two"}},
+		Harnesses: []ng.Harness{&ngtest.Harness{HarnessID: "one"}, &ngtest.Harness{HarnessID: "two"}},
 	}
 }
 

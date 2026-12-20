@@ -1,0 +1,55 @@
+// Package ngtest holds fakes of the interfaces internal/ng declares, for the tests of every layer.
+package ngtest
+
+import (
+	"strings"
+
+	"github.com/northgain/cli/internal/ng"
+)
+
+// Harness is a harness that is never built into an image.
+type Harness struct {
+	HarnessID   string
+	ProviderIDs []string
+}
+
+// ID is HarnessID, or "fake" when it is empty.
+func (h Harness) ID() string {
+	if h.HarnessID == "" {
+		return "fake"
+	}
+	return h.HarnessID
+}
+
+// Name is "Harness " followed by the ID.
+func (h Harness) Name() string { return "Harness " + h.ID() }
+
+// Providers are the providers in ProviderIDs, or "acme" alone.
+// Each takes tokens that start tok-, from a variable named for it, and refuses a login with 401.
+func (h Harness) Providers() []ng.Provider {
+	ids := h.ProviderIDs
+	if ids == nil {
+		ids = []string{"acme"}
+	}
+	providers := make([]ng.Provider, 0, len(ids))
+	for _, id := range ids {
+		providers = append(providers, ng.Provider{
+			ID: id, Env: strings.ToUpper(id) + "_TOKEN", Directions: "Make a " + id + " token.\n", Credential: "a fake token", Prefix: "tok-",
+			LoginCheck: ng.BearerCheck("https://api."+id+".test/v1/models", nil, 401),
+		})
+	}
+	return providers
+}
+
+// Install is no Dockerfile lines.
+func (Harness) Install() string { return "" }
+
+// Launch starts fake with the model, resumes it with --continue, and writes the prompt into its folder.
+func (Harness) Launch(input ng.LaunchInput) ng.Launch {
+	return ng.Launch{
+		Dir:    input.Dir,
+		Start:  []string{"fake", "--model", input.Model},
+		Resume: []string{"fake", "--continue"},
+		Files:  []ng.AgentFile{{Path: ".fake/prompt.md", Content: input.Prompt}},
+	}
+}

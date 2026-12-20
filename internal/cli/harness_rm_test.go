@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 	"github.com/northgain/cli/internal/setup"
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
@@ -39,7 +40,7 @@ func TestRun_HarnessRm(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			keychain := loggedIn()
 			config := &setuptest.Config{Exists: true, Harnesses: slices.Clone(added), DefaultHarness: "fake", RemoveErr: tt.removeErr}
-			stdout, stderr, code := runNg(t, setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{setuptest.Harness{}}}, tt.args...)
+			stdout, stderr, code := runNg(t, setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{ngtest.Harness{}}}, tt.args...)
 
 			if code != tt.wantCode {
 				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
@@ -120,7 +121,7 @@ func TestRemoveQuestion_NamesTheLoginsAndWhetherItIsTheOnlyHarness(t *testing.T)
 func TestRun_SetupMenuRemoveGoesBackToTheListWithTheHarnessNotAdded(t *testing.T) {
 	keychain := loggedIn()
 	config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}
-	p, code := startSetupWith(t, config, keychain, setuptest.Harness{})
+	p, code := startSetupWith(t, config, keychain, ngtest.Harness{})
 	p.readUntil(t, whatNext)
 	for _, key := range []string{"1", "1"} {
 		p.typeKeys(t, key+"\r")
@@ -146,7 +147,7 @@ func TestRun_SetupMenuRemoveGoesBackToTheListWithTheHarnessNotAdded(t *testing.T
 
 func TestRun_SetupMenuRemoveAnsweredNoStaysOnTheHarness(t *testing.T) {
 	config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}
-	p, code := startSetupWith(t, config, loggedIn(), setuptest.Harness{})
+	p, code := startSetupWith(t, config, loggedIn(), ngtest.Harness{})
 	p.readUntil(t, whatNext)
 	for _, key := range []string{"1", "1"} {
 		p.typeKeys(t, key+"\r")

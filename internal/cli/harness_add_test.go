@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 	"github.com/northgain/cli/internal/setup"
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
@@ -40,7 +41,7 @@ func TestRun_HarnessAdd(t *testing.T) {
 			if tt.stored != nil {
 				keychain.Stored = maps.Clone(tt.stored)
 			}
-			stdout, stderr, code := runNg(t, setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{setuptest.Harness{}}}, tt.args...)
+			stdout, stderr, code := runNg(t, setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{ngtest.Harness{}}}, tt.args...)
 
 			if code != tt.wantCode {
 				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
@@ -59,7 +60,7 @@ func TestRun_HarnessAdd(t *testing.T) {
 
 func TestRun_HarnessAddOnATerminalOffersTheLoginThenSavesIt(t *testing.T) {
 	config, keychain := &setuptest.Config{Exists: true}, &setuptest.Keychain{}
-	p, code := startNg(t, setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{setuptest.Harness{}}}, "harness", "add", "fake")
+	p, code := startNg(t, setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{ngtest.Harness{}}}, "harness", "add", "fake")
 
 	screen := p.readUntil(t, "  > ")
 	p.typeKeys(t, "1\r")
@@ -91,7 +92,7 @@ func TestRun_HarnessAddSkippingOrCancellingTheLoginKeepsTheHarnessAdded(t *testi
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			config, keychain := &setuptest.Config{Exists: true}, &setuptest.Keychain{}
-			p, code := startNg(t, setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{setuptest.Harness{}}}, "harness", "add", "fake")
+			p, code := startNg(t, setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{ngtest.Harness{}}}, "harness", "add", "fake")
 			p.readUntil(t, "  > ")
 
 			p.typeKeys(t, tt.keys)

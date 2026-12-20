@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 	"github.com/northgain/cli/internal/setup"
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
@@ -35,7 +36,7 @@ func TestRun_HarnessDefault(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			config := &setuptest.Config{Exists: true, Harnesses: []string{"fake", "other"}, DefaultHarness: "fake", SetDefaultErr: tt.setErr}
-			harnesses := []ng.Harness{setuptest.Harness{}, setuptest.Harness{HarnessID: "other"}, setuptest.Harness{HarnessID: "third"}}
+			harnesses := []ng.Harness{ngtest.Harness{}, ngtest.Harness{HarnessID: "other"}, ngtest.Harness{HarnessID: "third"}}
 
 			stdout, stderr, code := runNg(t, setup.Machine{Config: config, Keychain: &setuptest.Keychain{}, Harnesses: harnesses}, tt.args...)
 

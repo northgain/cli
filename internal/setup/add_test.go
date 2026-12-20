@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
@@ -27,7 +28,7 @@ func (f *fakeAddAsker) OfferLogin(_ context.Context, harness string, providers [
 }
 
 // addMac adds the harness "one", which is the default. The Keychain is empty.
-func addMac() (Add, *setuptest.Keychain, *setuptest.Config, map[string]*setuptest.Harness) {
+func addMac() (Add, *setuptest.Keychain, *setuptest.Config, map[string]*ngtest.Harness) {
 	machine, keychain, config, harnesses := newMac(setuptest.Config{Exists: true, Harnesses: []string{"one"}, DefaultHarness: "one"})
 	return Add{machine}, keychain, config, harnesses
 }

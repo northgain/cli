@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 	"github.com/northgain/cli/internal/setup"
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
@@ -24,7 +25,7 @@ func TestRun_HarnessLogin(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			keychain := loggedIn()
-			stdout, stderr, code := runNg(t, setup.Machine{Config: &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}, Keychain: keychain, Harnesses: []ng.Harness{setuptest.Harness{}}}, tt.args...)
+			stdout, stderr, code := runNg(t, setup.Machine{Config: &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}, Keychain: keychain, Harnesses: []ng.Harness{ngtest.Harness{}}}, tt.args...)
 
 			if code != tt.wantCode {
 				t.Errorf("exit code = %d, want %d", code, tt.wantCode)

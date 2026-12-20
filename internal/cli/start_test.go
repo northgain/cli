@@ -8,6 +8,7 @@ import (
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 )
 
 func TestRun_Start(t *testing.T) {
@@ -81,7 +82,7 @@ func TestRun_Start(t *testing.T) {
 				Kinds:    agenttest.Kinds{"worker": {Prompt: "Work.\n", Dockerfile: tt.dockerfile}, "griller": {Prompt: "Grill.\n"}},
 				Keychain: keychain, Locks: &agenttest.Locks{},
 				Base: agenttest.Base(), Images: &docker, Docker: &docker, Containers: &docker, Sandbox: &docker, Status: &docker,
-				Harnesses: []ng.Harness{agenttest.Harness{}}, Poll: time.Millisecond,
+				Harnesses: []ng.Harness{ngtest.Harness{}}, Poll: time.Millisecond,
 			}}
 
 			code := app.Run(t.Context(), tt.args)

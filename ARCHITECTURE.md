@@ -23,6 +23,7 @@ Corrected 2026-12-15: the domain sits below the adapters, because an adapter ret
 The exact imports each package may make:
 
 - `internal/ng` imports only the standard library.
+  `internal/ng/ngtest`, which holds fakes of the interfaces `internal/ng` declares for the tests of every layer, imports only `internal/ng` and the standard library.
 - `internal/command` imports only the standard library.
   Tests alone use `github.com/creack/pty`, to run a prompt or hand a process a terminal on a pseudo-terminal; `docs/adr/0003-creack-pty-for-pseudo-terminals.md` says why.
 - An adapter imports `internal/ng` and `internal/command`, never another adapter.
@@ -216,8 +217,9 @@ A new block that more than one caller will use is added to this table in the sam
 | Compare a command's output to a file | `golden` | `internal/cli` tests |
 | Run ng in a test, on a terminal or with none | `startNg`, `runNg` | `internal/cli` tests |
 | Check a harness's install lines, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.File` | `internal/harness/harnesstest` |
-| Fake the settings file, the kind files, the Keychain, a harness or a prober in a test | `setuptest.Config`, `setuptest.Kinds`, `setuptest.Keychain`, `setuptest.Harness`, `setuptest.Prober` | `internal/setup/setuptest` |
-| Fake Docker, the settings, the kinds, the Keychain, the locks or a harness in a test of starting an agent | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Harness` | `internal/agent/agenttest` |
+| Fake a harness in a test | `ngtest.Harness` | `internal/ng/ngtest` |
+| Fake the settings file, the kind files, the Keychain or a prober in a test | `setuptest.Config`, `setuptest.Kinds`, `setuptest.Keychain`, `setuptest.Prober` | `internal/setup/setuptest` |
+| Fake Docker, the settings, the kinds, the Keychain or the locks in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Scratch`, `agenttest.Ready` | `internal/agent/agenttest` |
 
 ## Interfaces
 
@@ -303,6 +305,7 @@ internal/agent/agenttest/    -  fakes for tests of the agent use cases and their
 internal/epic/               3  scheduling
 internal/brain/              3  sync.go
 internal/ng/                 1  Agent, Diagnostic, plans, Harness, Tracker
+internal/ng/ngtest/          -  fakes of the interfaces internal/ng declares
 internal/brainindex/         2  the brain's local full-text index
 internal/docker/             2
 internal/tracker/github/     2

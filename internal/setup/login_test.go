@@ -8,11 +8,12 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
 // loginMac adds the harness "one", with one provider, and "many", with two. "two" is offered and not added.
-func loginMac() (Login, *setuptest.Keychain, map[string]*setuptest.Harness) {
+func loginMac() (Login, *setuptest.Keychain, map[string]*ngtest.Harness) {
 	machine, keychain, _, harnesses := newMac(setuptest.Config{Exists: true, Harnesses: []string{"one", "many"}}, "one.acme")
 	return Login{machine}, keychain, harnesses
 }

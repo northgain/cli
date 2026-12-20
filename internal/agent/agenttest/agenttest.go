@@ -317,36 +317,6 @@ func (r release) Close() error {
 	return nil
 }
 
-// Harness is the harness fake, with one provider, acme, whose login travels in ACME_TOKEN.
-type Harness struct{}
-
-// ID is fake.
-func (Harness) ID() string { return "fake" }
-
-// Name is Fake.
-func (Harness) Name() string { return "Fake" }
-
-// Providers is acme alone, whose tokens start tok- and which refuses a login with 401.
-func (Harness) Providers() []ng.Provider {
-	return []ng.Provider{{
-		ID: "acme", Env: "ACME_TOKEN", Credential: "a fake token", Prefix: "tok-",
-		LoginCheck: ng.BearerCheck("https://api.acme.test/v1/models", nil, 401),
-	}}
-}
-
-// Install is no Dockerfile lines.
-func (Harness) Install() string { return "" }
-
-// Launch starts fake with the model, resumes it with --continue, and writes the prompt into its folder.
-func (Harness) Launch(input ng.LaunchInput) ng.Launch {
-	return ng.Launch{
-		Dir:    input.Dir,
-		Start:  []string{"fake", "--model", input.Model},
-		Resume: []string{"fake", "--continue"},
-		Files:  []ng.AgentFile{{Path: ".fake/prompt.md", Content: input.Prompt}},
-	}
-}
-
 // Base is a fake ng-base.
 func Base() ng.Image {
 	return ng.Image{Repository: ng.BaseRepository, Files: map[string]string{ng.Dockerfile: "FROM scratch\n"}}
