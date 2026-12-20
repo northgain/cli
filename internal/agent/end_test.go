@@ -1,28 +1,75 @@
 package agent
 
 import (
+	"context"
+	"slices"
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
 )
 
-func TestEnding_ANameNgCannotUseChangesNothing(t *testing.T) {
-	w := newWorld()
-	w.docker.Container, w.docker.Labels = ng.ContainerRunning, scratchWorker().Labels()
-
-	result, err := ending{plan: ng.PlanRemove}.run(t.Context(), w.locks, w.docker, "-rf")
-
-	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Reason != ng.ReasonUnusable {
-		t.Errorf("run() = %+v, %v, want one diagnostic with reason %q", result.Diagnostics, err, ng.ReasonUnusable)
+func TestEnding_RefusesAndChangesNothing(t *testing.T) {
+	refuse := func(ng.Agent, ng.ContainerState) ([]ng.EndAction, *ng.Diagnostic) {
+		return nil, &ng.Diagnostic{Severity: ng.SeverityError, Reason: ng.ReasonNotRunning}
 	}
-	if len(w.docker.Calls) != 0 {
-		t.Errorf("calls = %v, want none", w.docker.Calls)
+	tests := []struct {
+		name       string
+		target     string
+		plan       func(ng.Agent, ng.ContainerState) ([]ng.EndAction, *ng.Diagnostic)
+		wantReason ng.Reason
+	}{
+		{name: "a name ng cannot use", target: "-rf", plan: ng.PlanRemove, wantReason: ng.ReasonUnusable},
+		{name: "a plan that refuses", target: "scratch", plan: refuse, wantReason: ng.ReasonNotRunning},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld()
+			w.docker = ready()
+
+			result, err := ending{plan: tt.plan}.run(t.Context(), w.locks, w.docker, tt.target)
+
+			if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Reason != tt.wantReason {
+				t.Errorf("run() = %+v, %v, want one diagnostic with reason %q", result.Diagnostics, err, tt.wantReason)
+			}
+			if len(w.docker.Calls) != 0 {
+				t.Errorf("calls = %v, want none", w.docker.Calls)
+			}
+		})
+	}
+}
+
+func TestEnding_MissingAgentConfirmsAndPlansNothing(t *testing.T) {
+	w := newWorld()
+	confirmed := false
+	end := ending{plan: ng.PlanRemove, confirm: func(context.Context, ng.Agent, ng.ContainerState) (bool, error) {
+		confirmed = true
+		return true, nil
+	}}
+
+	result, err := end.run(t.Context(), w.locks, w.docker, "scratch")
+
+	if err != nil || result.Found || len(result.Actions) != 0 || result.Agent != (ng.Agent{Target: "scratch"}) {
+		t.Errorf("run() = %+v, %v, want scratch not found and nothing planned", result, err)
+	}
+	if confirmed || len(w.docker.Calls) != 0 {
+		t.Errorf("confirmed %t with calls %v, want nothing asked or changed", confirmed, w.docker.Calls)
+	}
+}
+
+func TestEnding_ContainerWhoseLabelsAreNotAnAgentsIsFoundByItsName(t *testing.T) {
+	w := newWorld()
+	w.docker.Container, w.docker.Labels = ng.ContainerRunning, ng.AgentSelector("scratch")
+
+	result, err := ending{plan: ng.PlanStop}.run(t.Context(), w.locks, w.docker, "scratch")
+
+	if err != nil || result.Agent != (ng.Agent{Target: "scratch"}) || !slices.Equal(w.docker.Calls, []string{"stop ng-scratch"}) {
+		t.Errorf("run() = %+v, %v with calls %v, want ng-scratch stopped", result, err, w.docker.Calls)
 	}
 }
 
 func TestEnding_UnknownActionIsAnError(t *testing.T) {
 	w := newWorld()
-	w.docker.Container, w.docker.Labels = ng.ContainerRunning, scratchWorker().Labels()
+	w.docker = ready()
 	unknown := ending{plan: func(ng.Agent, ng.ContainerState) ([]ng.EndAction, *ng.Diagnostic) {
 		return []ng.EndAction{"pause-container"}, nil
 	}}

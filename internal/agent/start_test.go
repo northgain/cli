@@ -71,7 +71,7 @@ func TestStart_FreshStartRunsThePlanInOrder(t *testing.T) {
 	if !slices.Equal(w.docker.Calls, wantCalls) {
 		t.Errorf("calls = %q,\nwant %q", w.docker.Calls, wantCalls)
 	}
-	wantAgent := ng.Agent{Target: "scratch", Kind: "worker", Harness: "fake", Model: "small"}
+	wantAgent := agenttest.Scratch()
 	if result.Agent != wantAgent || !result.Created {
 		t.Errorf("result = %+v, want %+v created", result, wantAgent)
 	}
@@ -147,7 +147,7 @@ func TestStart_StoppedAgentResumesItsHarnessAndWritesNothing(t *testing.T) {
 
 func TestStart_RunningAgentWhoseHarnessComesUpIsNotStartedTwice(t *testing.T) {
 	w := newWorld()
-	agent := ng.Agent{Target: "scratch", Kind: "worker", Harness: "fake", Model: "small"}
+	agent := agenttest.Scratch()
 	w.docker.ImageThere, w.docker.NetworkThere = true, true
 	w.docker.Container, w.docker.Labels, w.docker.Runs = ng.ContainerRunning, agent.Labels(), true
 	start := w.start()
@@ -386,7 +386,7 @@ func TestStart_FailingToResumeAnAgentSaysToStartItAgainNotToRemoveIt(t *testing.
 
 // stopped makes the agent's container there and stopped, with the harness's status as given.
 func stopped(docker *agenttest.Docker, status string) {
-	agent := ng.Agent{Target: "scratch", Kind: "worker", Harness: "fake", Model: "small"}
+	agent := agenttest.Scratch()
 	docker.ImageThere, docker.NetworkThere = true, true
 	docker.Container, docker.Labels, docker.Status = ng.ContainerStopped, agent.Labels(), status
 }

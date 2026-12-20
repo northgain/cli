@@ -11,7 +11,10 @@ import (
 )
 
 func TestRun_Start(t *testing.T) {
-	running := ng.Agent{Target: "scratch", Kind: "worker", Harness: "fake", Model: "small"}
+	running := agenttest.Ready(agenttest.Scratch())
+	running.ImageThere, running.NetworkThere = true, true
+	stopped := running
+	stopped.Container, stopped.Runs = ng.ContainerStopped, false
 	tests := []struct {
 		name     string
 		args     []string
@@ -26,13 +29,13 @@ func TestRun_Start(t *testing.T) {
 		{
 			name:     "a running agent is already running",
 			args:     []string{"start", "worker", "scratch"},
-			docker:   agenttest.Docker{ImageThere: true, NetworkThere: true, Container: ng.ContainerRunning, Labels: running.Labels(), Status: "ready", Runs: true},
+			docker:   running,
 			wantCode: exitOK,
 		},
 		{
 			name:     "a stopped agent resumes its harness",
 			args:     []string{"start", "worker", "scratch"},
-			docker:   agenttest.Docker{ImageThere: true, NetworkThere: true, Container: ng.ContainerStopped, Labels: running.Labels(), Status: "ready"},
+			docker:   stopped,
 			wantCode: exitOK,
 		},
 		{name: "no login says how to log in", args: []string{"start", "worker", "scratch"}, keychain: agenttest.Keychain{}, wantCode: exitError},

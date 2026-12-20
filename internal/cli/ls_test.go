@@ -11,7 +11,7 @@ import (
 )
 
 func TestRun_Ls(t *testing.T) {
-	scratch := ng.Agent{Target: "scratch", Kind: "worker", Harness: "fake", Model: "small"}
+	scratch := agenttest.Scratch()
 	notes := ng.Agent{Target: "notes", Kind: "worker", Harness: "other"}
 	broken := ng.Agent{Target: "42", Kind: "worker", Harness: "fake", Model: "large"}
 	agents := []ng.AgentContainer{

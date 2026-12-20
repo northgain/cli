@@ -52,6 +52,16 @@ type Docker struct {
 	Files  []ng.AgentFile
 }
 
+// Scratch is the agent the tests work on: a worker named scratch on the fake harness.
+func Scratch() ng.Agent {
+	return ng.Agent{Target: "scratch", Kind: "worker", Harness: "fake", Model: "small"}
+}
+
+// Ready is Docker holding the agent's container, running, with its harness ready.
+func Ready(agent ng.Agent) Docker {
+	return Docker{Container: ng.ContainerRunning, Labels: agent.Labels(), Status: "ready", Runs: true}
+}
+
 // HarnessBehaviour is what a harness does once it is started.
 type HarnessBehaviour int
 

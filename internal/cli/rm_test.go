@@ -11,12 +11,8 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-func scratchLabels() map[string]string {
-	return ng.Agent{Target: "scratch", Kind: "worker", Harness: "fake", Model: "small"}.Labels()
-}
-
 func TestRun_Rm(t *testing.T) {
-	running := agenttest.Docker{Container: ng.ContainerRunning, Labels: scratchLabels(), Runs: true}
+	running := agenttest.Ready(agenttest.Scratch())
 	tests := []struct {
 		name      string
 		args      []string
@@ -62,7 +58,7 @@ func TestRun_RmOnATerminalAsksThenRemovesOnlyOnYes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run("answer "+tt.answer, func(t *testing.T) {
-			docker := agenttest.Docker{Container: ng.ContainerRunning, Labels: scratchLabels(), Runs: true}
+			docker := agenttest.Ready(agenttest.Scratch())
 			keyboard, terminal := openTerminal(t)
 			app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Remove: agent.Remove{Locks: &agenttest.Locks{}, Containers: &docker}}
 			code := make(chan int, 1)

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/ng"
 )
 
@@ -26,12 +27,12 @@ func (a *asker) ConfirmRemoveAgent(_ context.Context, question RemoveQuestion) (
 
 func TestRemove_YesRemovesAndASecondRunPlansNothing(t *testing.T) {
 	w := newWorld()
-	w.docker.Container, w.docker.Labels, w.docker.Status, w.docker.Runs = ng.ContainerRunning, scratchWorker().Labels(), "ready", true
+	w.docker = ready()
 
 	first, firstErr := w.remove().Run(t.Context(), RemoveInput{Target: "scratch", Yes: true})
 	second, secondErr := w.remove().Run(t.Context(), RemoveInput{Target: "scratch", Yes: true})
 
-	if firstErr != nil || first.Agent != scratchWorker() || !first.Found || !slices.Equal(first.Actions, []ng.EndAction{ng.RemoveContainer}) {
+	if firstErr != nil || first.Agent != agenttest.Scratch() || !first.Found || !slices.Equal(first.Actions, []ng.EndAction{ng.RemoveContainer}) {
 		t.Errorf("first Run() = %+v, %v, want worker scratch found and removed", first, firstErr)
 	}
 	if secondErr != nil || second.Found || len(second.Actions) != 0 {
@@ -57,12 +58,12 @@ func TestRemove_AsksWhetherTheAgentRunsThenRemovesOnYes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld()
-			w.docker.Container, w.docker.Labels = tt.container, scratchWorker().Labels()
+			w.docker.Container, w.docker.Labels = tt.container, agenttest.Scratch().Labels()
 			ask := &asker{yes: true}
 
 			result, err := w.remove().Run(t.Context(), RemoveInput{Target: "scratch", Ask: ask})
 
-			want := []RemoveQuestion{{Agent: scratchWorker(), Running: tt.wantRunning}}
+			want := []RemoveQuestion{{Agent: agenttest.Scratch(), Running: tt.wantRunning}}
 			if !slices.Equal(ask.asked, want) {
 				t.Errorf("asked %+v, want %+v", ask.asked, want)
 			}
@@ -75,7 +76,7 @@ func TestRemove_AsksWhetherTheAgentRunsThenRemovesOnYes(t *testing.T) {
 
 func TestRemove_DeclinedRemovesNothing(t *testing.T) {
 	w := newWorld()
-	w.docker.Container, w.docker.Labels = ng.ContainerRunning, scratchWorker().Labels()
+	w.docker = ready()
 
 	result, err := w.remove().Run(t.Context(), RemoveInput{Target: "scratch", Ask: &asker{}})
 
@@ -86,22 +87,11 @@ func TestRemove_DeclinedRemovesNothing(t *testing.T) {
 
 func TestRemove_NoOneToAskAndNoYesRemovesNothing(t *testing.T) {
 	w := newWorld()
-	w.docker.Container, w.docker.Labels = ng.ContainerRunning, scratchWorker().Labels()
+	w.docker = ready()
 
 	_, err := w.remove().Run(t.Context(), RemoveInput{Target: "scratch"})
 
 	if !errors.Is(err, ng.ErrNoOneToAsk) || len(w.docker.Calls) != 0 {
 		t.Errorf("Run() = %v with calls %v, want ErrNoOneToAsk and nothing removed", err, w.docker.Calls)
-	}
-}
-
-func TestRemove_MissingAgentAsksNothing(t *testing.T) {
-	w := newWorld()
-	ask := &asker{yes: true}
-
-	result, err := w.remove().Run(t.Context(), RemoveInput{Target: "scratch", Ask: ask})
-
-	if err != nil || result.Found || len(ask.asked) != 0 || len(w.docker.Calls) != 0 {
-		t.Errorf("Run() = %+v, %v, asked %v, want nothing asked or removed", result, err, ask.asked)
 	}
 }
