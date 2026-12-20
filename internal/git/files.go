@@ -51,8 +51,17 @@ func (c CLI) readObjects(ctx context.Context, dir string, paths, objects []strin
 	if err != nil {
 		return nil, failure("cat-file --batch-check", sizes, err)
 	}
-	for i, line := range strings.Fields(sizes.Stdout) {
-		if size, err := strconv.Atoi(line); err != nil || size > maxRepoFile {
+	lines := strings.Split(strings.TrimSuffix(sizes.Stdout, "\n"), "\n")
+	if len(lines) != len(paths) {
+		return nil, fmt.Errorf("git cat-file --batch-check: %d lines for %d files", len(lines), len(paths))
+	}
+	for i, line := range lines {
+		size, err := strconv.Atoi(line)
+		switch {
+		case err != nil:
+			// git prints the object and "missing" for one the mirror does not hold.
+			return nil, fmt.Errorf("read %s: git cat-file says %q", paths[i], line)
+		case size > maxRepoFile:
 			return nil, fmt.Errorf("read %s: larger than %d bytes", paths[i], maxRepoFile)
 		}
 	}
