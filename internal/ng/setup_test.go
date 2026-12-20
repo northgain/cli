@@ -6,6 +6,20 @@ import (
 	"testing"
 )
 
+func TestCredentialState_Words(t *testing.T) {
+	tests := map[CredentialState]string{
+		CredentialMissing:   "not logged in",
+		CredentialStored:    "logged in",
+		CredentialMalformed: "malformed",
+		CredentialUnknown:   "unknown",
+	}
+	for state, want := range tests {
+		if got := state.Words(); got != want {
+			t.Errorf("CredentialState(%q).Words() = %q, want %q", state, got, want)
+		}
+	}
+}
+
 func TestPlanSetup(t *testing.T) {
 	working := Probe{State: ProbeWorking, Saw: "1.2.3"}
 	ready := SetupSnapshot{

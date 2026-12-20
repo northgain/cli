@@ -57,6 +57,19 @@ const (
 	CredentialUnknown CredentialState = "unknown"
 )
 
+// Words is how the login stands, in the words ng shows it in, to a person and to a program alike.
+func (c CredentialState) Words() string {
+	switch c {
+	case CredentialMissing:
+		return "not logged in"
+	case CredentialStored:
+		return "logged in"
+	case CredentialMalformed, CredentialUnknown:
+		return string(c)
+	}
+	panic("no words for the credential state " + string(c))
+}
+
 // LoginFound is what setup found of a harness's login to one provider.
 type LoginFound struct {
 	Provider   string

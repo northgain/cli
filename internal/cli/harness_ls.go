@@ -19,9 +19,9 @@ func newHarnessLsCommand(list setup.List) *cobra.Command {
 		Use:   "ls",
 		Short: "List each added harness and provider, and whether it is logged in",
 		Long: "List each harness in config.toml and each of its providers, and whether a login to it is stored.\n\n" +
-			"LOGIN is logged in, not logged in, malformed or unknown, as ng setup --check judges the login.\n" +
+			"LOGIN is one of: logged in, not logged in, malformed or unknown, as ng setup --check judges the login.\n" +
 			"A * before a harness marks the default.\n" +
-			"A harness this ng does not support is listed as unsupported.",
+			"A harness this ng does not support is listed as " + notSupported + ".",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			result, err := list.Run(cmd.Context(), setup.ListInput{})
@@ -45,10 +45,10 @@ func writeLsText(out io.Writer, result setup.ListResult) error {
 	rows.WriteString(" \tHARNESS\tPROVIDER\tLOGIN\n")
 	for harness, login := range loginRows(result.Harnesses) {
 		if !harness.Supported() {
-			fmt.Fprintf(&rows, "%s\t%s\t-\tunsupported\n", defaultMark(harness), unsupportedID(harness.ID))
+			fmt.Fprintf(&rows, "%s\t%s\t-\t%s\n", defaultMark(harness), unsupportedID(harness.ID), notSupported)
 			continue
 		}
-		fmt.Fprintf(&rows, "%s\t%s\t%s\t%s\n", defaultMark(harness), harness.ID, login.Provider, loginWords(login.Credential))
+		fmt.Fprintf(&rows, "%s\t%s\t%s\t%s\n", defaultMark(harness), harness.ID, login.Provider, login.Credential.Words())
 	}
 	return writeTable(out, rows.String())
 }
@@ -88,32 +88,15 @@ func markDefault(name string, harness ng.HarnessFound) string {
 	return name
 }
 
+// notSupported is what every list shows for a harness this ng does not support.
+const notSupported = "not supported by this ng"
+
 // unsupportedID is the ID config.toml holds, quoted unless it is a plain ID, because a tab or line end in it would fake a row.
 func unsupportedID(id string) string {
 	if !ng.IsHarnessID(id) {
 		return strconv.Quote(id)
 	}
 	return id
-}
-
-// loginWords is how a login stands, in the words every list of logins uses.
-func loginWords(credential ng.CredentialState) string {
-	switch credential {
-	case ng.CredentialStored:
-		return "logged in"
-	case ng.CredentialMissing:
-		return "not logged in"
-	default:
-		return string(credential)
-	}
-}
-
-// credentialJSON names how a login stands for a program, by ng's own names for it.
-func credentialJSON(credential ng.CredentialState) string {
-	if credential == ng.CredentialMissing {
-		return "missing"
-	}
-	return string(credential)
 }
 
 type lsJSON struct {
@@ -138,7 +121,7 @@ func writeLsJSON(out io.Writer, result setup.ListResult) error {
 	for _, harness := range result.Harnesses {
 		one := lsHarnessJSON{Harness: harness.ID, Supported: harness.Supported(), Default: harness.Default, Logins: []lsLoginJSON{}}
 		for _, login := range harness.Logins {
-			one.Logins = append(one.Logins, lsLoginJSON{Provider: login.Provider, State: credentialJSON(login.Credential), Reason: login.Problem})
+			one.Logins = append(one.Logins, lsLoginJSON{Provider: login.Provider, State: login.Credential.Words(), Reason: login.Problem})
 		}
 		view.Harnesses = append(view.Harnesses, one)
 	}

@@ -13,17 +13,17 @@
       "logins": [
         {
           "provider": "acme",
-          "state": "missing",
+          "state": "not logged in",
           "reason": ""
         },
         {
           "provider": "beta",
-          "state": "missing",
+          "state": "not logged in",
           "reason": ""
         },
         {
           "provider": "gamma",
-          "state": "missing",
+          "state": "not logged in",
           "reason": ""
         }
       ]

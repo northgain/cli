@@ -200,10 +200,10 @@ func harnessRows(list setup.ListResult, color bool) string {
 			mark = paint("✓", green, color)
 		}
 		if !harness.Supported() {
-			fmt.Fprintf(&rows, "  %s %-*s   not supported by this ng\n", mark, nameWidth, name)
+			fmt.Fprintf(&rows, "  %s %-*s   %s\n", mark, nameWidth, name, notSupported)
 			continue
 		}
-		fmt.Fprintf(&rows, "  %s %-*s   %-*s   %s\n", mark, nameWidth, name, providerWidth, login.Provider, loginWords(login.Credential))
+		fmt.Fprintf(&rows, "  %s %-*s   %-*s   %s\n", mark, nameWidth, name, providerWidth, login.Provider, login.Credential.Words())
 	}
 	for _, harness := range list.NotAdded {
 		fmt.Fprintf(&rows, "  - %-*s   not added\n", nameWidth, harness.Name())
@@ -242,7 +242,7 @@ func providerRows(logins []ng.LoginFound) []string {
 	for _, login := range logins {
 		row := login.Provider
 		if login.Credential != ng.CredentialMissing {
-			row = fmt.Sprintf("%-*s   %s", width, login.Provider, loginWords(login.Credential))
+			row = fmt.Sprintf("%-*s   %s", width, login.Provider, login.Credential.Words())
 		}
 		rows = append(rows, row)
 	}
