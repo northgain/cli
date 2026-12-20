@@ -35,7 +35,7 @@ func newHarnessLogoutCommand(logout setup.Logout, s screen) *cobra.Command {
 				if asJSON {
 					return writeLogoutJSON(out, result)
 				}
-				return writeRemovalText(out, logoutLines(result.Harness, result.Removed, result.Gone), result.Declined, ask != nil && ask.wrote)
+				return writeRemovalText(out, ask, logoutLines(result.Harness, result.Removed, result.Gone), result.Declined)
 			})
 		},
 	}
@@ -46,17 +46,11 @@ func newHarnessLogoutCommand(logout setup.Logout, s screen) *cobra.Command {
 
 const nothingRemoved = "Nothing removed.\n"
 
-// writeRemovalText starts after a blank line when a question was asked, so the answer stands apart from what follows.
-func writeRemovalText(out io.Writer, lines string, declined, asked bool) error {
-	var text strings.Builder
-	if asked {
-		text.WriteString("\n")
-	}
+func writeRemovalText(out io.Writer, ask *terminalAsker, lines string, declined bool) error {
 	if declined {
-		text.WriteString(nothingRemoved)
+		lines = nothingRemoved + lines
 	}
-	text.WriteString(lines)
-	return writeText(out, text.String())
+	return writeAfterQuestions(out, ask, lines)
 }
 
 func logoutLines(harness string, removed, gone []string) string {

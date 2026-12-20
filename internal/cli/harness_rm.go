@@ -32,7 +32,7 @@ func newHarnessRmCommand(remove setup.Remove, s screen) *cobra.Command {
 				if asJSON {
 					return writeRmJSON(out, result)
 				}
-				return writeRemovalText(out, removeLines(result), result.Declined, ask != nil && ask.wrote)
+				return writeRemovalText(out, ask, removeLines(result), result.Declined)
 			})
 		},
 	}

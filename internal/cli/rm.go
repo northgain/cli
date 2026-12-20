@@ -25,7 +25,7 @@ func newRmCommand(remove agent.Remove, s screen) *cobra.Command {
 			}
 			result, err := remove.Run(cmd.Context(), in)
 			return respondEnd(cmd, result, err, asJSON, func(out io.Writer) error {
-				return writeRemovalText(out, endLines(result, "remove", "removed"), result.Declined, ask != nil && ask.wrote)
+				return writeRemovalText(out, ask, endLines(result, "remove", "removed"), result.Declined)
 			})
 		},
 	}

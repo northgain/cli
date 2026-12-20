@@ -84,6 +84,15 @@ func commandName(cmd *cobra.Command) string {
 	return strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
 }
 
+// writeAfterQuestions prints text after what ask put on the screen, with a blank line between, as every paragraph is.
+// ask is nil when nothing was asked.
+func writeAfterQuestions(out io.Writer, ask *terminalAsker, text string) error {
+	if ask == nil || text == "" {
+		return writeText(out, text)
+	}
+	return ask.paragraph(text)
+}
+
 func writeText(out io.Writer, text string) error {
 	_, err := io.WriteString(out, text)
 	return err //nolint:wrapcheck // the caller says what was being printed

@@ -26,7 +26,8 @@ func newHarnessAddCommand(add setup.Add, s screen) *cobra.Command {
 			if len(args) > 0 {
 				in.Harness = args[0]
 			}
-			if ask := askerFor(cmd, s, asJSON); ask != nil {
+			ask := askerFor(cmd, s, asJSON)
+			if ask != nil {
 				in.Ask = ask
 			}
 			result, err := add.Run(cmd.Context(), in)
@@ -34,7 +35,7 @@ func newHarnessAddCommand(add setup.Add, s screen) *cobra.Command {
 				if asJSON {
 					return writeAddJSON(out, result)
 				}
-				return writeAddText(out, result)
+				return writeAfterQuestions(out, ask, addText(result))
 			})
 		},
 	}
@@ -42,7 +43,7 @@ func newHarnessAddCommand(add setup.Add, s screen) *cobra.Command {
 	return cmd
 }
 
-func writeAddText(out io.Writer, result setup.AddResult) error {
+func addText(result setup.AddResult) string {
 	var text strings.Builder
 	if !result.Offered {
 		text.WriteString(addedLine(result))
@@ -56,15 +57,7 @@ func writeAddText(out io.Writer, result setup.AddResult) error {
 	case result.Login == ng.CredentialMissing:
 		fmt.Fprintf(&text, "Not logged in yet: run ng harness login %s\n", result.HarnessID)
 	}
-	if text.Len() == 0 {
-		return nil
-	}
-	printed := text.String()
-	// The offer already said the harness was added, so what follows it starts after a blank line.
-	if result.Offered {
-		printed = "\n" + printed
-	}
-	return writeText(out, printed)
+	return text.String()
 }
 
 func addedLine(result setup.AddResult) string {

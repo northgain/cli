@@ -25,12 +25,13 @@ func newHarnessLoginCommand(login setup.Login, s screen) *cobra.Command {
 			if len(args) > 1 {
 				in.Provider = args[1]
 			}
-			if ask := askerFor(cmd, s, false); ask != nil {
+			ask := askerFor(cmd, s, false)
+			if ask != nil {
 				in.Ask = ask
 			}
 			result, err := login.Run(cmd.Context(), in)
 			return respond(cmd, err, false, func(out io.Writer) error {
-				return writeText(out, "\n"+savedLogin(result.Harness, result.Provider))
+				return writeAfterQuestions(out, ask, savedLogin(result.Harness, result.Provider))
 			})
 		},
 	}
