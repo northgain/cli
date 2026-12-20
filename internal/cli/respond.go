@@ -112,6 +112,29 @@ func writeDiagnostics(text *strings.Builder, diagnostics []ng.Diagnostic) {
 	}
 }
 
+// agentJSON is how JSON names an agent and its container.
+type agentJSON struct {
+	ng.Agent
+	Container string `json:"container"`
+}
+
+// newAgentJSON leaves the container empty for a name ng refused, which finds no agent.
+func newAgentJSON(a ng.Agent) agentJSON {
+	view := agentJSON{Agent: a}
+	if a.Target != "" {
+		view.Container = a.Container()
+	}
+	return view
+}
+
+// orEmpty gives an empty list rather than nil, so a program reads [] and never null.
+func orEmpty[T any](items []T) []T {
+	if items == nil {
+		return []T{}
+	}
+	return items
+}
+
 // writeJSON prints view indented, and leaves & < > as they are, so a fix such as "a && b" stays a command the user can copy.
 func writeJSON(out io.Writer, view any) error {
 	encoder := json.NewEncoder(out)

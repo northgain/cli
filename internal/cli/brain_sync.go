@@ -80,6 +80,6 @@ func writeBrainSyncJSON(out io.Writer, result brain.SyncResult) error {
 		Cloned:      result.Cloned,
 		Before:      result.Before,
 		After:       result.After,
-		Diagnostics: append([]ng.Diagnostic{}, result.Diagnostics...),
+		Diagnostics: orEmpty(result.Diagnostics),
 	})
 }

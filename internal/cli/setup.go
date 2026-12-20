@@ -165,7 +165,7 @@ type checkJSON struct {
 func writeSetupJSON(out io.Writer, result setup.Result) error {
 	view := setupJSON{
 		Ready:   len(ng.OpenChecks(result.Checks)) == 0,
-		Applied: append([]ng.SetupAction{}, result.Applied...),
+		Applied: orEmpty(result.Applied),
 		Checks:  make([]checkJSON, 0, len(result.Checks)),
 	}
 	for _, check := range result.Checks {

@@ -86,19 +86,16 @@ func writeStartText(out io.Writer, result agent.StartResult, afterSteps bool) er
 }
 
 type startJSON struct {
-	ng.Agent
-	Container   string          `json:"container"`
+	agentJSON
 	Created     bool            `json:"created"`
 	Running     bool            `json:"running"`
 	Diagnostics []ng.Diagnostic `json:"diagnostics"`
 }
 
 func writeStartJSON(out io.Writer, result agent.StartResult) error {
-	view := startJSON{Agent: result.Agent, Created: result.Created, Running: result.Running, Diagnostics: append([]ng.Diagnostic{}, result.Diagnostics...)}
-	if result.Agent.Target != "" {
-		view.Container = result.Agent.Container()
-	}
-	return writeJSON(out, view)
+	return writeJSON(out, startJSON{
+		agentJSON: newAgentJSON(result.Agent), Created: result.Created, Running: result.Running, Diagnostics: orEmpty(result.Diagnostics),
+	})
 }
 
 // stepPrinter prints each step of a start as it runs, its output beneath it, and how long it took.

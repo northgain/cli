@@ -42,8 +42,7 @@ func endLines(result agent.EndResult, verb, done string) string {
 }
 
 type endJSON struct {
-	ng.Agent
-	Container string `json:"container"`
+	agentJSON
 	// Found means the agent had a container when the run began.
 	Found       bool            `json:"found"`
 	Actions     []ng.EndAction  `json:"actions"`
@@ -51,13 +50,8 @@ type endJSON struct {
 }
 
 func writeEndJSON(out io.Writer, result agent.EndResult) error {
-	view := endJSON{
-		Agent: result.Agent, Found: result.Found,
-		Actions: append([]ng.EndAction{}, result.Actions...), Diagnostics: append([]ng.Diagnostic{}, result.Diagnostics...),
-	}
-	// A name ng refused finds no agent, so it has no container.
-	if result.Agent.Target != "" {
-		view.Container = result.Agent.Container()
-	}
-	return writeJSON(out, view)
+	return writeJSON(out, endJSON{
+		agentJSON: newAgentJSON(result.Agent), Found: result.Found,
+		Actions: orEmpty(result.Actions), Diagnostics: orEmpty(result.Diagnostics),
+	})
 }

@@ -80,7 +80,6 @@ func writeLogoutJSON(out io.Writer, result setup.LogoutResult) error {
 	return writeJSON(out, newLogoutJSON(result.HarnessID, result.Removed, result.Gone))
 }
 
-// newLogoutJSON gives empty lists rather than nil, so a program reads [] and never null.
 func newLogoutJSON(harness string, removed, gone []string) logoutJSON {
-	return logoutJSON{Harness: harness, Removed: append([]string{}, removed...), AlreadyGone: append([]string{}, gone...)}
+	return logoutJSON{Harness: harness, Removed: orEmpty(removed), AlreadyGone: orEmpty(gone)}
 }
