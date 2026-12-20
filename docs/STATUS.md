@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-20. #73, the walking skeleton, is done. Next is #116.
+Updated 2026-12-20. #116 passed QA. Next is #111.
 
 ## Where we are
 
@@ -60,7 +60,10 @@ Updated 2026-12-20. #73, the walking skeleton, is done. Next is #116.
    Never lock the Keychain in a QA step: in #56's QA it locked Nick out.
 2. Done 2026-12-20: #73, the walking skeleton, closed with every slice merged. #101 merged as pull request #118, which also fixed #100.
    Decided 2026-12-20 (on #101): a login's state is in the setup menu's words everywhere, and `ng harness ls --json` and `ng harness add --json` use them (`requirements.md`).
-   Next: #116 `ng repo add` (Order 5.14), the first slice of #110, then #111 to #115.
+   #116 `ng repo add` is pull request #119, QA passed 2026-12-20. Merge it if it is still open.
+   Decided 2026-12-20 (on #116): a repo is named by its host and path, and `config.toml` lists each as a `[[repos]]` table holding `url`.
+   It also makes `git fetch` prune, for the brain too, and `ng setup` reports a missing mirror without making it.
+   Next: #111 trackers are files, then #112 to #115.
    History of #73, grilled 2026-12-17: `ng start worker <name>` starts a named agent in the sandbox. Slices #74 to #84 (#84 is `v2`), ordered on the board.
    #75 agent names, labels and the start plan is pull request #88, QA passed 2026-12-17. Merge it if it is still open.
    `PlanStart` differs from #75's text: an existing agent keeps its labelled harness and model, and the snapshot carries what the harness said of itself. The pull request says how.
@@ -107,6 +110,7 @@ Updated 2026-12-20. #73, the walking skeleton, is done. Next is #116.
 
 Known problems with no ticket yet. Each one says when it has to be dealt with.
 
+- Two edits of `config.toml` a moment apart can lose one, since nothing locks the file between its read and its write. Found by the review of #116. Deal with it before the runner or the hub writes the file.
 - ng builds with the user's active buildx builder, so a builder that is not the docker driver breaks `ng-base` and kind builds. Found by the code review of #84; a note, not a ticket, on Nick's call 2026-12-19. Deal with it if anyone switches Docker's builder.
 
 ## How to work here
