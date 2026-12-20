@@ -87,6 +87,8 @@ Updated 2026-12-19. First code is on `main`: the linter and CI, Cobra, and the b
    Ideated 2026-12-19: shared services as data behind a service interface, recorded in `requirements.md` (Agents). Feature #104, slices #105 to #109, Order 5.2 to 5.24. #108 also waits on agents getting the code.
    Grilled 2026-12-19: agents on a ticket get the code, feature #110. ng works on any number of repos, and a tracker is a script on the Mac with settings in each repo, so ng names no tracker. Slices #116, #111 to #115, Order 5.14 to 5.19. #108 waits on #114.
    Next: #99 and #101 (Order 5.12, 5.13) finish #73, then #116.
+   #99 a malformed login is pull request #117, QA passed 2026-12-19. Merge it if it is still open.
+   Product review 2026-12-19 (on #99): a malformed login beside a good one warns and starts with the good one, and one the model needs refuses the start. A missing login the model needs still fails only after the container is made.
    Decided 2026-12-19 (on #84): every `Dockerfile` ng loads starts `ARG BASE` / `FROM ${BASE}` and never names ng, and an agent's image is a chain: `ng-base`, then the kind, then each app. Apps are not shaped yet.
    Product review 2026-12-19 (on #84): a kind's `Dockerfile` is trusted fully at the user's own risk, an agent keeps the image it was made from, and the build sees only the `Dockerfile`. ng-base and kind images share `ng.Image` and one set of image methods on `docker.CLI`.
    #74 runner environment and streaming is pull request #85, QA passed 2026-12-17. Merge it if it is still open. It also fixes git obeying an inherited `GIT_DIR`.
