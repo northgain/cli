@@ -15,15 +15,6 @@ import (
 	"github.com/northgain/cli/internal/setup"
 )
 
-// The asker of each use case a command hands one to, so a missing method fails the build and askerAs never panics.
-var (
-	_ setup.AddAsker    = (*terminalAsker)(nil)
-	_ setup.LoginAsker  = (*terminalAsker)(nil)
-	_ setup.LogoutAsker = (*terminalAsker)(nil)
-	_ setup.RemoveAsker = (*terminalAsker)(nil)
-	_ agent.RemoveAsker = (*terminalAsker)(nil)
-)
-
 // terminalAsker asks the person at the terminal what a use case cannot find out by itself.
 type terminalAsker struct {
 	in    *os.File
@@ -151,14 +142,38 @@ func (a *terminalAsker) AskToken(ctx context.Context, req setup.TokenRequest) (n
 
 // paragraph writes text after a blank line, unless it is the first thing on the screen.
 func (a *terminalAsker) paragraph(text string) error {
+	return a.write(a.spaced(text))
+}
+
+// spaced is text after a blank line when something is on the screen already, as every paragraph is.
+func (a *terminalAsker) spaced(text string) string {
 	if a.wrote {
 		text = "\n" + text
 	}
-	return a.write(text)
+	a.wrote = true
+	return text
 }
 
 func (a *terminalAsker) write(text string) error {
 	a.wrote = true
 	_, err := io.WriteString(a.out, text)
 	return err //nolint:wrapcheck // the use case says what was being shown or asked
+}
+
+// askerAs is as when there is an asker, and a nil interface when there is none, because a nil pointer in an interface is not nil.
+// The caller passes ask as as, so the compiler checks the terminal asker is an A.
+func askerAs[A any](ask *terminalAsker, as A) A {
+	if ask == nil {
+		var none A
+		return none
+	}
+	return as
+}
+
+// writeAfterQuestions prints text after what ask put on the screen, with a blank line between. ask is nil when nothing was asked.
+func writeAfterQuestions(out io.Writer, ask *terminalAsker, text string) error {
+	if ask != nil && text != "" {
+		text = ask.spaced(text)
+	}
+	return writeText(out, text)
 }

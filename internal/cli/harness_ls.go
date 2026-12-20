@@ -3,13 +3,10 @@ package cli
 import (
 	"fmt"
 	"io"
-	"iter"
-	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
 
-	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/setup"
 )
 
@@ -43,60 +40,14 @@ func writeLsText(out io.Writer, result setup.ListResult) error {
 	}
 	var rows strings.Builder
 	rows.WriteString(" \tHARNESS\tPROVIDER\tLOGIN\n")
-	for harness, login := range loginRows(result.Harnesses) {
-		if !harness.Supported() {
-			fmt.Fprintf(&rows, "%s\t%s\t-\t%s\n", defaultMark(harness), unsupportedID(harness.ID), notSupported)
+	for _, row := range loginRows(result.Harnesses) {
+		if row.Login == nil {
+			fmt.Fprintf(&rows, "%s\t%s\t-\t%s\n", defaultMark(row.Harness), unsupportedID(row.Harness.ID), notSupported)
 			continue
 		}
-		fmt.Fprintf(&rows, "%s\t%s\t%s\t%s\n", defaultMark(harness), harness.ID, login.Provider, login.Credential.Words())
+		fmt.Fprintf(&rows, "%s\t%s\t%s\t%s\n", defaultMark(row.Harness), row.Harness.ID, row.Login.Provider, row.Login.Credential.Words())
 	}
 	return writeTable(out, rows.String())
-}
-
-// loginRows yields each provider's login of each harness, and once with no login a harness this ng does not support, whose providers it does not know.
-func loginRows(harnesses []ng.HarnessFound) iter.Seq2[ng.HarnessFound, ng.LoginFound] {
-	return func(yield func(ng.HarnessFound, ng.LoginFound) bool) {
-		for _, harness := range harnesses {
-			if !harness.Supported() {
-				if !yield(harness, ng.LoginFound{}) {
-					return
-				}
-				continue
-			}
-			for _, login := range harness.Logins {
-				if !yield(harness, login) {
-					return
-				}
-			}
-		}
-	}
-}
-
-// defaultMark is a * for the default harness, and a space for any other, so a column of marks is always one character wide.
-func defaultMark(harness ng.HarnessFound) string {
-	if harness.Default {
-		return "*"
-	}
-	return " "
-}
-
-// markDefault puts the default harness's mark after its name, for a list with no column for it.
-func markDefault(name string, harness ng.HarnessFound) string {
-	if harness.Default {
-		return name + " " + defaultMark(harness)
-	}
-	return name
-}
-
-// notSupported is what every list shows for a harness this ng does not support.
-const notSupported = "not supported by this ng"
-
-// unsupportedID is the ID config.toml holds, quoted unless it is a plain ID, because a tab or line end in it would fake a row.
-func unsupportedID(id string) string {
-	if !ng.IsHarnessID(id) {
-		return strconv.Quote(id)
-	}
-	return id
 }
 
 type lsJSON struct {

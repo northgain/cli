@@ -79,38 +79,8 @@ func askerFor(cmd *cobra.Command, s screen, asJSON bool) *terminalAsker {
 	return &terminalAsker{in: s.terminal, out: cmd.OutOrStdout(), color: s.color}
 }
 
-// askerAs is ask as the asker interface a use case takes, and a nil interface when ask is nil, because a nil pointer in an interface is not nil.
-func askerAs[A any](ask *terminalAsker) A {
-	var none A
-	if ask == nil {
-		return none
-	}
-	asker, ok := any(ask).(A)
-	if !ok {
-		panic(fmt.Sprintf("the terminal asker is not a %T", &none))
-	}
-	return asker
-}
-
-// arg is the argument at i, or empty when the command was given fewer, for a use case that asks for what is missing.
-func arg(args []string, i int) string {
-	if i < len(args) {
-		return args[i]
-	}
-	return ""
-}
-
 func commandName(cmd *cobra.Command) string {
 	return strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
-}
-
-// writeAfterQuestions prints text after what ask put on the screen, with a blank line between, as every paragraph is.
-// ask is nil when nothing was asked.
-func writeAfterQuestions(out io.Writer, ask *terminalAsker, text string) error {
-	if ask == nil || text == "" {
-		return writeText(out, text)
-	}
-	return ask.paragraph(text)
 }
 
 func writeText(out io.Writer, text string) error {

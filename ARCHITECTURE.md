@@ -212,11 +212,11 @@ A new block that more than one caller will use is added to this table in the sam
 | Print what a command says after its questions | `writeAfterQuestions` | `internal/cli` |
 | Print JSON, naming an agent and its container, with a list that is never null | `writeJSON`, `agentJSON` and `newAgentJSON`, `orEmpty` | `internal/cli` |
 | Word how a login stands, to a person or a program | `ng.CredentialState.Words` | `internal/ng` |
-| Walk each provider's login of each harness | `loginRows` | `internal/cli` |
+| List a row for each provider's login of each harness, with none for a harness ng does not support | `loginRows` | `internal/cli` |
 | Print a table | `writeTable` | `internal/cli` |
 | End `ng stop` and `ng rm`: say what they found and did, as text or JSON | `respondEnd`, `endLines`, `writeEndJSON` | `internal/cli` |
 | Ask a question on the terminal, or know there is no one to ask, and hand the asker to a use case | `askerFor`, `askerAs`, `terminalAsker`, `screen` | `internal/cli` |
-| Word a question, a saved login, a new default harness, or a harness ng does not support | `providerQuestion`, `removeAgentQuestion`, `savedLogin`, `madeDefaultLine`, `unsupportedID` | `internal/cli` |
+| Word a question, a saved login, a new default harness, or a harness ng does not support | `providerQuestion`, `removeAgentQuestion`, `savedLogin`, `madeDefaultLine`, `unsupportedID`, `notSupported` | `internal/cli` |
 | Mark the default harness in a list | `defaultMark`, and `markDefault` after a name | `internal/cli` |
 | Know whether a command was given `--json` | `wantsJSON` | `internal/cli` |
 | Show a numbered menu | `menu`, `menuPage`, `choice` | `internal/cli` |

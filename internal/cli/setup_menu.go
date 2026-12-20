@@ -186,24 +186,28 @@ func (m setupMenu) add(ctx context.Context, id string) error {
 
 func harnessRows(list setup.ListResult, color bool) string {
 	nameWidth, providerWidth := 0, 0
-	for harness, login := range loginRows(list.Harnesses) {
-		nameWidth = max(nameWidth, len(markDefault(shownName(harness), harness)))
-		providerWidth = max(providerWidth, len(login.Provider))
+	logins := loginRows(list.Harnesses)
+	for _, row := range logins {
+		nameWidth = max(nameWidth, len(markDefault(shownName(row.Harness), row.Harness)))
+		if row.Login != nil {
+			providerWidth = max(providerWidth, len(row.Login.Provider))
+		}
 	}
 	for _, harness := range list.NotAdded {
 		nameWidth = max(nameWidth, len(harness.Name()))
 	}
 	var rows strings.Builder
-	for harness, login := range loginRows(list.Harnesses) {
-		mark, name := paint("✗", red, color), markDefault(shownName(harness), harness)
-		if login.Credential == ng.CredentialStored {
-			mark = paint("✓", green, color)
-		}
-		if !harness.Supported() {
-			fmt.Fprintf(&rows, "  %s %-*s   %s\n", mark, nameWidth, name, notSupported)
+	for _, row := range logins {
+		name := markDefault(shownName(row.Harness), row.Harness)
+		if row.Login == nil {
+			fmt.Fprintf(&rows, "  %s %-*s   %s\n", paint("✗", red, color), nameWidth, name, notSupported)
 			continue
 		}
-		fmt.Fprintf(&rows, "  %s %-*s   %-*s   %s\n", mark, nameWidth, name, providerWidth, login.Provider, login.Credential.Words())
+		mark := paint("✗", red, color)
+		if row.Login.Credential == ng.CredentialStored {
+			mark = paint("✓", green, color)
+		}
+		fmt.Fprintf(&rows, "  %s %-*s   %-*s   %s\n", mark, nameWidth, name, providerWidth, row.Login.Provider, row.Login.Credential.Words())
 	}
 	for _, harness := range list.NotAdded {
 		fmt.Fprintf(&rows, "  - %-*s   not added\n", nameWidth, harness.Name())
@@ -224,13 +228,6 @@ func harnessInList(list setup.ListResult, id string) (harness ng.HarnessFound, a
 		}
 	}
 	return ng.HarnessFound{}, false, fmt.Errorf("ng has no harness %s", id)
-}
-
-func shownName(harness ng.HarnessFound) string {
-	if !harness.Supported() {
-		return unsupportedID(harness.ID)
-	}
-	return harness.Name
 }
 
 func providerRows(logins []ng.LoginFound) []string {

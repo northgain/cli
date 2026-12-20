@@ -20,7 +20,7 @@ func newHarnessLogoutCommand(logout setup.Logout, s screen) *cobra.Command {
 		Args: atMostArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ask := askerFor(cmd, s, asJSON)
-			in := setup.LogoutInput{Harness: arg(args, 0), Provider: arg(args, 1), Yes: yes, Ask: askerAs[setup.LogoutAsker](ask)}
+			in := setup.LogoutInput{Harness: arg(args, 0), Provider: arg(args, 1), Yes: yes, Ask: askerAs[setup.LogoutAsker](ask, ask)}
 			result, err := logout.Run(cmd.Context(), in)
 			return respond(cmd, err, len(result.Removed) > 0, func(out io.Writer) error {
 				if asJSON {
