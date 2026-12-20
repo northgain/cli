@@ -104,6 +104,7 @@ func newVersionCommand(version string) *cobra.Command {
 - `RunE` returns an error. It never prints one and never exits.
 - A use case's error becomes what `RunE` returns through `commandError` in `respond.go`: a bad name is misuse, and no one to ask exits 2, saying to pass `--yes` when the command has it, or that `--json` asks nothing.
 - `RunE` ends with `respond`: it prints what the run did, then returns the run's error, so a run that failed part way still says what it changed.
+  A run whose problems are diagnostics ends with `respondDiagnosed`, which fails the command only when one of them is an error.
   A run that failed before doing anything prints nothing.
 - JSON is printed with `writeJSON`.
 - `execute` in `cli.go` is the only place that prints an error or picks an exit code.
@@ -205,19 +206,21 @@ A new block that more than one caller will use is added to this table in the sam
 | Refuse a key ng does not know in a TOML file | `checkKeys` | `internal/config` |
 | Say which table of the settings file a bad value is in | `tableError` | `internal/config` |
 | Turn a use case's error into a command's error and exit code | `commandError` | `internal/cli` |
-| End a command: print what the run did, then return its error | `respond` | `internal/cli` |
+| End a command: print what the run did, then return its error | `respond`, and `respondDiagnosed` for a run whose problems are diagnostics | `internal/cli` |
 | Print text | `writeText` | `internal/cli` |
-| Print a diagnostic as text | `writeDiagnostic` | `internal/cli` |
-| Print JSON | `writeJSON` | `internal/cli` |
+| Print a diagnostic as text | `writeDiagnostic`, or `writeDiagnostics` for a run's list | `internal/cli` |
+| Print what a command says after its questions | `writeAfterQuestions` | `internal/cli` |
+| Print JSON, naming an agent and its container, with a list that is never null | `writeJSON`, `agentJSON`, `orEmpty` | `internal/cli` |
+| Show how a login stands, in a list or as JSON, and walk each provider's login of each harness | `loginWords`, `credentialJSON`, `loginRows` | `internal/cli` |
 | Print a table | `writeTable` | `internal/cli` |
 | End `ng stop` and `ng rm`: say what they found and did, as text or JSON | `respondEnd`, `endLines`, `writeEndJSON` | `internal/cli` |
-| Ask a question on the terminal, or know there is no one to ask | `askerFor`, `terminalAsker`, `screen` | `internal/cli` |
+| Ask a question on the terminal, or know there is no one to ask, and hand the asker to a use case | `askerFor`, `askerAs`, `terminalAsker`, `screen` | `internal/cli` |
 | Word a question, a saved login, a new default harness, or a harness ng does not support | `providerQuestion`, `removeAgentQuestion`, `savedLogin`, `madeDefaultLine`, `unsupportedID` | `internal/cli` |
 | Mark the default harness in a list | `defaultMark`, and `markDefault` after a name | `internal/cli` |
 | Know whether a command was given `--json` | `wantsJSON` | `internal/cli` |
 | Show a numbered menu | `menu`, `menuPage`, `choice` | `internal/cli` |
 | Hold subcommands | `newGroupCommand` | `internal/cli` |
-| Refuse arguments | `noArgs`, `atMostArgs`, `exactArgs` | `internal/cli` |
+| Refuse arguments, or read one the command may not have been given | `noArgs`, `atMostArgs`, `exactArgs`, `arg` | `internal/cli` |
 | Colour text | `paint` | `internal/cli` |
 | Compare a command's output to a file | `golden` | `internal/cli` tests |
 | Run ng in a test, on a terminal or with none | `startNg`, `runNg` | `internal/cli` tests |
