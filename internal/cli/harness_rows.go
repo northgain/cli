@@ -54,6 +54,7 @@ func unsupportedID(id string) string {
 	return id
 }
 
+// shownName is how a list of harness names shows one: its name, or for a harness ng does not support, its ID.
 func shownName(harness ng.HarnessFound) string {
 	if !harness.Supported() {
 		return unsupportedID(harness.ID)

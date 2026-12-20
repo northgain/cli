@@ -273,8 +273,8 @@ func TestFastForward_ChangesNothingWhenItCannot(t *testing.T) {
 
 func TestFastForward_CancelledWhileLookingForLocalWorkIsCancelled(t *testing.T) {
 	runner := &commandtest.Runner{Reply: commandtest.InOrder(
-		commandtest.Reply{Err: &command.ExitError{Name: "git", Code: 1}},
-		commandtest.Reply{Err: context.Canceled},
+		commandtest.Response{Err: &command.ExitError{Name: "git", Code: 1}},
+		commandtest.Response{Err: context.Canceled},
 	)}
 
 	_, err := New(runner).FastForward(t.Context(), "/srv/brain")
@@ -354,8 +354,8 @@ func TestOrigin_ReturnsAFailureItCannotExplain(t *testing.T) {
 	}{
 		{name: "git is not installed", runner: &commandtest.Runner{Reply: commandtest.Always(command.Result{}, command.ErrNotFound)}},
 		{name: "git cannot read the clone's config", runner: &commandtest.Runner{Reply: commandtest.InOrder(
-			commandtest.Reply{Result: command.Result{Stdout: ".git\n"}},
-			commandtest.Reply{Result: command.Result{Stderr: "fatal: bad config line 3\n"}, Err: &command.ExitError{Name: "git", Code: 128}},
+			commandtest.Response{Result: command.Result{Stdout: ".git\n"}},
+			commandtest.Response{Result: command.Result{Stderr: "fatal: bad config line 3\n"}, Err: &command.ExitError{Name: "git", Code: 128}},
 		)}},
 	}
 	for _, tt := range tests {

@@ -49,19 +49,19 @@ func TestGet_NotFoundIsConfirmedWithoutReadingTheSecret(t *testing.T) {
 		read = "find-generic-password -s ng -a some-harness.acme -w\n"
 		look = "find-generic-password -s ng -a some-harness.acme\n"
 	)
-	lookFails := commandtest.Reply{Result: command.Result{Stderr: "security: User interaction is not allowed.\n"}, Err: &command.ExitError{Name: "/usr/bin/security", Code: 1}}
+	lookFails := commandtest.Response{Result: command.Result{Stderr: "security: User interaction is not allowed.\n"}, Err: &command.ExitError{Name: "/usr/bin/security", Code: 1}}
 	tests := []struct {
 		name      string
-		replies   []commandtest.Reply
+		replies   []commandtest.Response
 		wantFound bool
 		wantErr   string
 		wantRan   []string
 	}{
-		{name: "no entry either way is no login", replies: []commandtest.Reply{{Err: noEntry()}, {Err: noEntry()}}, wantRan: []string{read, look}},
-		{name: "a look that fails is an error, not no login", replies: []commandtest.Reply{{Err: noEntry()}, lookFails}, wantErr: "keychain: look for some-harness.acme: security: User interaction is not allowed.", wantRan: []string{read, look}},
-		{name: "an entry whose secret cannot be read twice is an error, not no login", replies: []commandtest.Reply{{Err: noEntry()}, {}, {Err: noEntry()}, {}}, wantErr: "keychain: read some-harness.acme: the entry is there but its secret could not be read", wantRan: []string{read, look, read, look}},
-		{name: "an entry removed between the look and the second read is no login", replies: []commandtest.Reply{{Err: noEntry()}, {}, {Err: noEntry()}, {Err: noEntry()}}, wantRan: []string{read, look, read, look}},
-		{name: "an entry stored between the read and the look is returned", replies: []commandtest.Reply{{Err: noEntry()}, {}, {Result: command.Result{Stdout: "tok\n"}}}, wantFound: true, wantRan: []string{read, look, read}},
+		{name: "no entry either way is no login", replies: []commandtest.Response{{Err: noEntry()}, {Err: noEntry()}}, wantRan: []string{read, look}},
+		{name: "a look that fails is an error, not no login", replies: []commandtest.Response{{Err: noEntry()}, lookFails}, wantErr: "keychain: look for some-harness.acme: security: User interaction is not allowed.", wantRan: []string{read, look}},
+		{name: "an entry whose secret cannot be read twice is an error, not no login", replies: []commandtest.Response{{Err: noEntry()}, {}, {Err: noEntry()}, {}}, wantErr: "keychain: read some-harness.acme: the entry is there but its secret could not be read", wantRan: []string{read, look, read, look}},
+		{name: "an entry removed between the look and the second read is no login", replies: []commandtest.Response{{Err: noEntry()}, {}, {Err: noEntry()}, {Err: noEntry()}}, wantRan: []string{read, look, read, look}},
+		{name: "an entry stored between the read and the look is returned", replies: []commandtest.Response{{Err: noEntry()}, {}, {Result: command.Result{Stdout: "tok\n"}}}, wantFound: true, wantRan: []string{read, look, read}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

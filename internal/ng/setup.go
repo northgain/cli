@@ -64,10 +64,8 @@ func (c CredentialState) Words() string {
 		return "not logged in"
 	case CredentialStored:
 		return "logged in"
-	case CredentialMalformed, CredentialUnknown:
-		return string(c)
 	}
-	panic("no words for the credential state " + string(c))
+	return string(c)
 }
 
 // LoginFound is what setup found of a harness's login to one provider.

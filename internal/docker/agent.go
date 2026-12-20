@@ -213,10 +213,7 @@ func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 		// Boot checks the firewall blocks the Mac by this name, which not every Docker defines.
 		"--add-host", "host.docker.internal:host-gateway",
 	)
-	agentLabels := spec.Agent.Labels()
-	for _, label := range slices.Sorted(maps.Keys(agentLabels)) {
-		args = append(args, "--label", label+"="+agentLabels[label])
-	}
+	args = append(args, labelArgs(spec.Agent.Labels())...)
 	secrets := map[string]command.Secret{}
 	for _, variable := range slices.Sorted(maps.Keys(spec.Logins)) {
 		args = append(args, "--env", variable)
@@ -361,7 +358,8 @@ func asAgent(container string, command ...string) []string {
 	return asAgentWith(nil, container, command...)
 }
 
-// asAgentWith is asAgent with flags for docker container exec.
+// asAgentWith is the arguments of docker that run command in container as the agent, with flags for docker container exec.
+// asAgent is the form with no flags.
 func asAgentWith(flags []string, container string, command ...string) []string {
 	return slices.Concat([]string{"container", "exec", "--user", ng.AgentUser}, flags, []string{container}, command)
 }

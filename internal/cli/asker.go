@@ -146,6 +146,7 @@ func (a *terminalAsker) paragraph(text string) error {
 }
 
 // spaced is text after a blank line when something is on the screen already, as every paragraph is.
+// It marks the screen as written, so the caller must print what it returns.
 func (a *terminalAsker) spaced(text string) string {
 	if a.wrote {
 		text = "\n" + text

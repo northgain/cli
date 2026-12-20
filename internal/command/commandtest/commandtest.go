@@ -21,8 +21,8 @@ func (c Call) Command() []string {
 	return append([]string{c.Name}, c.Args...)
 }
 
-// Reply is what one run gives back.
-type Reply struct {
+// Response is what one run gives back.
+type Response struct {
 	Result command.Result
 	Err    error
 }
@@ -41,7 +41,7 @@ func Always(result command.Result, err error) func(Call) (command.Result, error)
 }
 
 // InOrder answers each run with the next of replies, and fails a run when none is left.
-func InOrder(replies ...Reply) func(Call) (command.Result, error) {
+func InOrder(replies ...Response) func(Call) (command.Result, error) {
 	return func(call Call) (command.Result, error) {
 		if len(replies) == 0 {
 			return command.Result{}, fmt.Errorf("commandtest: no reply left for %s", strings.Join(call.Command(), " "))
