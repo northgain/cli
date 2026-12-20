@@ -83,8 +83,8 @@ Skip exits 0. Ctrl-C exits 130. A failed login exits 1.
 With no terminal it only adds, prints "Added", the harness's name, and exits 0.
 A harness already added changes nothing, prints its name and "is already added.", offers no login, and exits 0.
 Whenever the harness ends with no stored login, the last line is "Not logged in yet: run ng harness login <harness>".
-`--json` never asks. It prints `{"harness": "<id>", "added": <bool>, "made_default": <bool>, "logged_in": <bool>}`, where `added` is false for a harness already added and `made_default` is true when this run added it and made it the default, and exits 0.
-When no provider has a good login and the Keychain could not be read for one, it exits 1 after the add, prints no "Not logged in yet" line, and leaves `logged_in` out of the JSON. A good login to any provider is enough to say it is logged in.
+`--json` never asks. It prints `{"harness": "<id>", "added": <bool>, "made_default": <bool>, "login": "logged in|not logged in|unknown"}`, where `added` is false for a harness already added and `made_default` is true when this run added it and made it the default, and exits 0.
+When no provider has a good login and the Keychain could not be read for one, it exits 1 after the add, prints no "Not logged in yet" line, and its JSON says `"login": "unknown"`. A good login to any provider is enough to say it is logged in.
 With no `config.toml` it exits 1 and says to run `ng setup`. A `config.toml` ng cannot read exits 1 with the path and the reason.
 
 `ng harness default <harness>` makes an added harness the default: it sets `default_harness` in `config.toml` to its ID, changing no other line.

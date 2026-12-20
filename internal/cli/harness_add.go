@@ -65,15 +65,9 @@ type addJSON struct {
 	Added   bool   `json:"added"`
 	// MadeDefault means the harness became the default because there was none.
 	MadeDefault bool `json:"made_default"`
-	// LoggedIn is left out when the Keychain did not answer, rather than claim there is no login.
-	LoggedIn *bool `json:"logged_in,omitempty"`
+	Login       string `json:"login"`
 }
 
 func writeAddJSON(out io.Writer, result setup.AddResult) error {
-	view := addJSON{Harness: result.HarnessID, Added: result.Added, MadeDefault: result.MadeDefault}
-	if result.Login != ng.CredentialUnknown {
-		loggedIn := result.Login == ng.CredentialStored
-		view.LoggedIn = &loggedIn
-	}
-	return writeJSON(out, view)
+	return writeJSON(out, addJSON{Harness: result.HarnessID, Added: result.Added, MadeDefault: result.MadeDefault, Login: result.Login.Words()})
 }
