@@ -590,10 +590,10 @@ func PlanStop(found Agent, state ContainerState) ([]EndAction, *Diagnostic) {
 	}
 }
 
-// PlanRemove removes a container that is there, whatever its state, so it never refuses. A missing agent plans nothing.
-func PlanRemove(state ContainerState) []EndAction {
+// PlanRemove removes a container that is there, whatever its state. A missing agent plans nothing.
+func PlanRemove(_ Agent, state ContainerState) ([]EndAction, *Diagnostic) {
 	if state == ContainerMissing {
-		return nil
+		return nil, nil
 	}
-	return []EndAction{RemoveContainer}
+	return []EndAction{RemoveContainer}, nil
 }
