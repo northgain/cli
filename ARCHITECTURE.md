@@ -227,7 +227,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Run ng in a test, on a terminal or with none | `startNg`, `runNg` | `internal/cli` tests |
 | Check a harness's install lines, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.File` | `internal/harness/harnesstest` |
 | Fake a harness in a test | `ngtest.Harness` | `internal/ng/ngtest` |
-| Fake starting a process in an adapter's test | `commandtest.Runner` | `internal/command/commandtest` |
+| Fake starting a process in an adapter's test, answering every run alike or each in turn, or run the real docker in a test | `commandtest.Runner`, `commandtest.Always`, `commandtest.InOrder`, `commandtest.Docker` | `internal/command/commandtest` |
 | Fake the settings file, the kind files, the Keychain or a prober in a test | `setuptest.Config`, `setuptest.Kinds`, `setuptest.Keychain`, `setuptest.Prober` | `internal/setup/setuptest` |
 | Fake Docker, the settings, the kinds, the Keychain or the locks in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Scratch`, `agenttest.Ready` | `internal/agent/agenttest` |
 

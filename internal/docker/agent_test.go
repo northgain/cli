@@ -16,7 +16,7 @@ import (
 )
 
 func TestServerArch_IsReadFromDockerVersion(t *testing.T) {
-	runner := &commandtest.Runner{Result: command.Result{Stdout: `{"Client":{"Arch":"arm64"},"Server":{"Version":"29.10.0","Arch":"amd64"}}` + "\n"}}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: `{"Client":{"Arch":"arm64"},"Server":{"Version":"29.10.0","Arch":"amd64"}}` + "\n"}, nil)}
 
 	got, err := New(runner).ServerArch(t.Context())
 
@@ -29,7 +29,7 @@ func TestServerArch_IsReadFromDockerVersion(t *testing.T) {
 }
 
 func TestServerArch_NoServerIsAnError(t *testing.T) {
-	runner := &commandtest.Runner{Result: command.Result{Stdout: `{"Client":{"Arch":"arm64"},"Server":null}` + "\n"}}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: `{"Client":{"Arch":"arm64"},"Server":null}` + "\n"}, nil)}
 
 	if _, err := New(runner).ServerArch(t.Context()); err == nil {
 		t.Error("ServerArch() found an architecture with no server")
@@ -48,7 +48,7 @@ func TestNetworkExists_IsAFilteredListMatchedByTheWholeName(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &commandtest.Runner{Result: command.Result{Stdout: tt.stdout}}
+			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: tt.stdout}, nil)}
 
 			got, err := New(runner).NetworkExists(t.Context(), "ng")
 
@@ -76,7 +76,8 @@ func TestCreateNetwork_LabelsItAsNgsAndToleratesOneMadeFirst(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &commandtest.Runner{Reply: func(args []string) (command.Result, error) {
+			runner := &commandtest.Runner{Reply: func(call commandtest.Call) (command.Result, error) {
+				args := call.Args
 				if args[1] == "create" {
 					return command.Result{Stderr: "network with name ng already exists\n"}, tt.create
 				}
@@ -115,7 +116,8 @@ func TestFindAgent(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &commandtest.Runner{Reply: func(args []string) (command.Result, error) {
+			runner := &commandtest.Runner{Reply: func(call commandtest.Call) (command.Result, error) {
+				args := call.Args
 				if args[1] == "inspect" {
 					return command.Result{Stdout: tt.inspected}, nil
 				}
@@ -142,7 +144,8 @@ func TestFindAgent(t *testing.T) {
 }
 
 func TestListAgents_DescribesEachLabelledContainer(t *testing.T) {
-	runner := &commandtest.Runner{Reply: func(args []string) (command.Result, error) {
+	runner := &commandtest.Runner{Reply: func(call commandtest.Call) (command.Result, error) {
+		args := call.Args
 		if args[1] == "inspect" {
 			return command.Result{Stdout: `{"Name":"/ng-scratch","Created":"2026-12-18T09:00:00.123456789Z","State":{"Status":"exited","ExitCode":1},"Config":{"Labels":{"ng":"1","ng.agent":"scratch"}}}` + "\n" +
 				`{"Name":"/ng-notes","State":{"Status":"running","ExitCode":0},"Config":{"Labels":{"ng":"1"}}}` + "\n"}, nil
@@ -202,7 +205,8 @@ func TestListAgents_ReadsAgainOnlyWhenTheInspectFails(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			inspects := 0
-			runner := &commandtest.Runner{Reply: func(args []string) (command.Result, error) {
+			runner := &commandtest.Runner{Reply: func(call commandtest.Call) (command.Result, error) {
+				args := call.Args
 				if args[1] != "inspect" {
 					if tt.listFails {
 						return command.Result{Stderr: "Cannot connect to the Docker daemon"}, failed
@@ -258,7 +262,8 @@ func TestCreateContainer_SealsTheSandboxAndPassesLoginsByNameOnly(t *testing.T) 
 }
 
 func TestCreateContainer_ToleratesTheContainerMadeFirst(t *testing.T) {
-	runner := &commandtest.Runner{Reply: func(args []string) (command.Result, error) {
+	runner := &commandtest.Runner{Reply: func(call commandtest.Call) (command.Result, error) {
+		args := call.Args
 		switch args[1] {
 		case "create":
 			return command.Result{Stderr: "Conflict.\n"}, &command.ExitError{Name: "docker", Code: 1}
@@ -297,7 +302,8 @@ func TestBoot(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &commandtest.Runner{Lines: tt.logged, Reply: func(args []string) (command.Result, error) {
+			runner := &commandtest.Runner{Lines: tt.logged, Reply: func(call commandtest.Call) (command.Result, error) {
+				args := call.Args
 				if args[1] == "inspect" {
 					return command.Result{Stdout: `{"State":{"Status":"running","StartedAt":"2026-12-18T10:00:00.123456789Z"}}` + "\n"}, nil
 				}
@@ -332,7 +338,8 @@ func TestStopContainer_ToleratesOneAlreadyStoppedOrGone(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &commandtest.Runner{Reply: func(args []string) (command.Result, error) {
+			runner := &commandtest.Runner{Reply: func(call commandtest.Call) (command.Result, error) {
+				args := call.Args
 				if args[1] == "stop" {
 					return command.Result{Stderr: "Error response from daemon\n"}, &command.ExitError{Name: "docker", Code: 1}
 				}
@@ -365,7 +372,8 @@ func TestRemoveContainer_ToleratesOneAlreadyGone(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &commandtest.Runner{Reply: func(args []string) (command.Result, error) {
+			runner := &commandtest.Runner{Reply: func(call commandtest.Call) (command.Result, error) {
+				args := call.Args
 				if args[1] == "rm" {
 					return command.Result{Stderr: "Error response from daemon\n"}, &command.ExitError{Name: "docker", Code: 1}
 				}
@@ -469,7 +477,7 @@ func TestHarnessRuns(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &commandtest.Runner{Err: tt.err}
+			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{}, tt.err)}
 
 			got, err := New(runner).HarnessRuns(t.Context(), "ng-scratch")
 
@@ -508,7 +516,7 @@ func TestHarnessStatus(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &commandtest.Runner{Result: command.Result{Stdout: tt.folder}}
+			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: tt.folder}, nil)}
 
 			got, err := New(runner).HarnessStatus(t.Context(), "ng-scratch")
 
@@ -523,7 +531,7 @@ func TestHarnessStatus(t *testing.T) {
 }
 
 func TestScreen_IsTheLastLinesShownWithoutTheBlankOnesBelow(t *testing.T) {
-	runner := &commandtest.Runner{Result: command.Result{Stdout: "one\ntwo\nthree\n\n\n   \n"}}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: "one\ntwo\nthree\n\n\n   \n"}, nil)}
 
 	got, err := New(runner).Screen(t.Context(), "ng-scratch", 2)
 
@@ -537,7 +545,7 @@ func TestScreen_IsTheLastLinesShownWithoutTheBlankOnesBelow(t *testing.T) {
 }
 
 func TestCheckLogin_ReadsTheLoginFromTheContainerNeverFromAnArgument(t *testing.T) {
-	runner := &commandtest.Runner{Result: command.Result{Stdout: "200"}}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: "200"}, nil)}
 	provider := ng.Provider{ID: "acme", Env: "ACME_TOKEN", LoginCheck: ng.LoginCheck{
 		URL: "https://api.acme.test/v1/models", Header: "Authorization", Scheme: "Bearer ", Fixed: []string{"acme-version: 1"},
 	}}
@@ -583,7 +591,7 @@ func TestCheckLogin(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &commandtest.Runner{Result: tt.result, Err: tt.err}
+			runner := &commandtest.Runner{Reply: commandtest.Always(tt.result, tt.err)}
 
 			got, err := New(runner).CheckLogin(t.Context(), "ng-scratch", ng.Provider{ID: "acme", Env: "ACME_TOKEN"})
 

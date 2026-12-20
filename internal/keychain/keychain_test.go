@@ -29,7 +29,7 @@ func noEntry() *command.ExitError {
 }
 
 func TestGet_ReturnsAStoredSecretWithoutItsLineEnd(t *testing.T) {
-	runner := &commandtest.Runner{Result: command.Result{Stdout: "sk-value\n"}}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: "sk-value\n"}, nil)}
 
 	got, found, err := New(runner).Get(t.Context(), "some-harness.acme")
 
@@ -65,7 +65,7 @@ func TestGet_NotFoundIsConfirmedWithoutReadingTheSecret(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &commandtest.Runner{Replies: tt.replies}
+			runner := &commandtest.Runner{Reply: commandtest.InOrder(tt.replies...)}
 
 			_, found, err := New(runner).Get(t.Context(), "some-harness.acme")
 
@@ -91,10 +91,7 @@ func TestGet_NotFoundIsConfirmedWithoutReadingTheSecret(t *testing.T) {
 }
 
 func TestGet_FailureSaysWhatSecurityComplained(t *testing.T) {
-	runner := &commandtest.Runner{
-		Result: command.Result{Stderr: "security: SecKeychainSearchCopyNext: User interaction is not allowed.\n"},
-		Err:    &command.ExitError{Name: "/usr/bin/security", Code: 1},
-	}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stderr: "security: SecKeychainSearchCopyNext: User interaction is not allowed.\n"}, &command.ExitError{Name: "/usr/bin/security", Code: 1})}
 
 	_, _, err := New(runner).Get(t.Context(), "some-harness.acme")
 
@@ -165,10 +162,7 @@ func TestSet_RefusesWhatSecurityCannotCarryAndRunsNothing(t *testing.T) {
 }
 
 func TestSet_FailureNeverHoldsTheSecret(t *testing.T) {
-	runner := &commandtest.Runner{
-		Result: command.Result{Stderr: "security: unknown command \"sk-secret\"\n"},
-		Err:    &command.ExitError{Name: "/usr/bin/security", Code: 1},
-	}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stderr: "security: unknown command \"sk-secret\"\n"}, &command.ExitError{Name: "/usr/bin/security", Code: 1})}
 
 	err := New(runner).Set(t.Context(), "some-harness.acme", ng.NewSecret("sk-secret"))
 
@@ -185,9 +179,9 @@ func TestHas(t *testing.T) {
 		wantFound bool
 		wantErr   bool
 	}{
-		{name: "a stored secret is found", runner: commandtest.Runner{Result: command.Result{Stdout: "keychain: \"login.keychain-db\"\n"}}, wantFound: true},
-		{name: "no entry is not found and not an error", runner: commandtest.Runner{Err: noEntry()}},
-		{name: "any other failure is an error", runner: commandtest.Runner{Err: &command.ExitError{Name: "/usr/bin/security", Code: 1}}, wantErr: true},
+		{name: "a stored secret is found", runner: commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: "keychain: \"login.keychain-db\"\n"}, nil)}, wantFound: true},
+		{name: "no entry is not found and not an error", runner: commandtest.Runner{Reply: commandtest.Always(command.Result{}, noEntry())}},
+		{name: "any other failure is an error", runner: commandtest.Runner{Reply: commandtest.Always(command.Result{}, &command.ExitError{Name: "/usr/bin/security", Code: 1})}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -212,8 +206,8 @@ func TestDelete(t *testing.T) {
 		wantErr     bool
 	}{
 		{name: "a stored secret is removed", runner: commandtest.Runner{}, wantRemoved: true},
-		{name: "no entry is already gone, not an error", runner: commandtest.Runner{Err: noEntry()}},
-		{name: "any other failure is an error", runner: commandtest.Runner{Err: &command.ExitError{Name: "/usr/bin/security", Code: 1}}, wantErr: true},
+		{name: "no entry is already gone, not an error", runner: commandtest.Runner{Reply: commandtest.Always(command.Result{}, noEntry())}},
+		{name: "any other failure is an error", runner: commandtest.Runner{Reply: commandtest.Always(command.Result{}, &command.ExitError{Name: "/usr/bin/security", Code: 1})}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -230,7 +224,7 @@ func TestDelete(t *testing.T) {
 }
 
 func TestGet_ProcessThatCannotStartIsAnError(t *testing.T) {
-	runner := &commandtest.Runner{Err: command.ErrNotFound}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{}, command.ErrNotFound)}
 
 	_, _, err := New(runner).Get(t.Context(), "some-harness.acme")
 

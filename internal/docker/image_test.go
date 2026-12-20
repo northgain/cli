@@ -44,7 +44,7 @@ func TestCLI_ImageExists(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &commandtest.Runner{Result: command.Result{Stdout: tt.stdout}}
+			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: tt.stdout}, nil)}
 
 			got, err := New(runner).ImageExists(t.Context(), image)
 
@@ -118,7 +118,7 @@ func TestCLI_BuildImagePassesOnEachLineDockerWrites(t *testing.T) {
 }
 
 func TestCLI_BuildImageFailsWhenDockerDoes(t *testing.T) {
-	runner := &commandtest.Runner{Err: &command.ExitError{Name: "docker", Code: 1}}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{}, &command.ExitError{Name: "docker", Code: 1})}
 
 	err := New(runner).BuildImage(t.Context(), BaseImage(nil), func(string) {})
 
@@ -138,7 +138,8 @@ type fakeDocker struct {
 	failing string
 }
 
-func (d *fakeDocker) reply(args []string) (command.Result, error) {
+func (d *fakeDocker) reply(call commandtest.Call) (command.Result, error) {
+	args := call.Args
 	switch {
 	case args[0] == d.failing:
 		return command.Result{Stderr: "Cannot connect to the Docker daemon\n"}, &command.ExitError{Name: "docker", Code: 1}
@@ -275,12 +276,13 @@ func TestCLI_RemoveOlderImagesTriesEachAndSaysWhyOneStayed(t *testing.T) {
 func TestCLI_RemoveOlderImagesPassesOverOneAnotherNgRemovedFirst(t *testing.T) {
 	current := tagName(BaseImage(nil).Tag())
 	docker := fakeDocker{images: [][2]string{{current, "2026-12-18T17:00:00.5Z"}, {"00000000000000aa", "2026-12-17T17:00:00.5Z"}}}
-	runner := &commandtest.Runner{Reply: func(args []string) (command.Result, error) {
+	runner := &commandtest.Runner{Reply: func(call commandtest.Call) (command.Result, error) {
+		args := call.Args
 		if args[0] == "image" && args[1] == "rm" {
 			docker.removed = append(docker.removed, "00000000000000aa")
 			return command.Result{Stderr: "Error response from daemon: No such image: ng-base:00000000000000aa\n"}, &command.ExitError{Name: "docker", Code: 1}
 		}
-		return docker.reply(args)
+		return docker.reply(call)
 	}}
 
 	if err := New(runner).RemoveOlderImages(t.Context(), BaseImage(nil)); err != nil {

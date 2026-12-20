@@ -37,7 +37,7 @@ func TestProbe(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &commandtest.Runner{Result: tt.result, Err: tt.err}
+			runner := &commandtest.Runner{Reply: commandtest.Always(tt.result, tt.err)}
 
 			got, err := New(runner).Probe(t.Context())
 
@@ -55,7 +55,7 @@ func TestProbe(t *testing.T) {
 }
 
 func TestProbe_ReturnsAnErrorItCannotExplain(t *testing.T) {
-	_, err := New(&commandtest.Runner{Err: errors.New("fork failed")}).Probe(t.Context())
+	_, err := New(&commandtest.Runner{Reply: commandtest.Always(command.Result{}, errors.New("fork failed"))}).Probe(t.Context())
 
 	if err == nil {
 		t.Error("Probe returned no error")

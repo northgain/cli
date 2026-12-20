@@ -272,7 +272,10 @@ func TestFastForward_ChangesNothingWhenItCannot(t *testing.T) {
 }
 
 func TestFastForward_CancelledWhileLookingForLocalWorkIsCancelled(t *testing.T) {
-	runner := &commandtest.Runner{Replies: []commandtest.Reply{{Err: &command.ExitError{Name: "git", Code: 1}}, {Err: context.Canceled}}}
+	runner := &commandtest.Runner{Reply: commandtest.InOrder(
+		commandtest.Reply{Err: &command.ExitError{Name: "git", Code: 1}},
+		commandtest.Reply{Err: context.Canceled},
+	)}
 
 	_, err := New(runner).FastForward(t.Context(), "/srv/brain")
 
@@ -349,11 +352,11 @@ func TestOrigin_ReturnsAFailureItCannotExplain(t *testing.T) {
 		name   string
 		runner *commandtest.Runner
 	}{
-		{name: "git is not installed", runner: &commandtest.Runner{Err: command.ErrNotFound}},
-		{name: "git cannot read the clone's config", runner: &commandtest.Runner{Replies: []commandtest.Reply{
-			{Result: command.Result{Stdout: ".git\n"}},
-			{Result: command.Result{Stderr: "fatal: bad config line 3\n"}, Err: &command.ExitError{Name: "git", Code: 128}},
-		}}},
+		{name: "git is not installed", runner: &commandtest.Runner{Reply: commandtest.Always(command.Result{}, command.ErrNotFound)}},
+		{name: "git cannot read the clone's config", runner: &commandtest.Runner{Reply: commandtest.InOrder(
+			commandtest.Reply{Result: command.Result{Stdout: ".git\n"}},
+			commandtest.Reply{Result: command.Result{Stderr: "fatal: bad config line 3\n"}, Err: &command.ExitError{Name: "git", Code: 128}},
+		)}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -367,10 +370,7 @@ func TestOrigin_ReturnsAFailureItCannotExplain(t *testing.T) {
 }
 
 func TestHead_FailureCarriesGitsOwnComplaint(t *testing.T) {
-	runner := &commandtest.Runner{
-		Result: command.Result{Stderr: "fatal: Needed a single revision\n"},
-		Err:    &command.ExitError{Name: "git", Code: 128},
-	}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stderr: "fatal: Needed a single revision\n"}, &command.ExitError{Name: "git", Code: 128})}
 
 	_, err := New(runner).Head(t.Context(), "/srv/brain")
 
@@ -380,7 +380,7 @@ func TestHead_FailureCarriesGitsOwnComplaint(t *testing.T) {
 }
 
 func TestFetch_ThatCannotStartGitKeepsTheCause(t *testing.T) {
-	err := New(&commandtest.Runner{Err: command.ErrNotFound}).Fetch(t.Context(), "/srv/brain")
+	err := New(&commandtest.Runner{Reply: commandtest.Always(command.Result{}, command.ErrNotFound)}).Fetch(t.Context(), "/srv/brain")
 
 	if !errors.Is(err, command.ErrNotFound) {
 		t.Errorf("error = %v, want command.ErrNotFound", err)

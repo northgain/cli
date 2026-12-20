@@ -33,10 +33,7 @@ func TestAttach_HandsTheTerminalToTmuxInTheAgentsSession(t *testing.T) {
 }
 
 func TestAttach_FailureSaysWhyInDockersWords(t *testing.T) {
-	runner := &commandtest.Runner{
-		Err:    &command.ExitError{Name: "docker", Code: 1},
-		Result: command.Result{Stderr: "Error response from daemon: container is not running\n"},
-	}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stderr: "Error response from daemon: container is not running\n"}, &command.ExitError{Name: "docker", Code: 1})}
 
 	err := NewTerminal(runner, terminalFiles(t)).Attach(t.Context(), "ng-scratch")
 
