@@ -25,6 +25,7 @@ The exact imports each package may make:
 - `internal/ng` imports only the standard library.
   `internal/ng/ngtest`, which holds fakes of the interfaces `internal/ng` declares for the tests of every layer, imports only `internal/ng` and the standard library.
 - `internal/command` imports only the standard library.
+  `internal/command/commandtest`, the fake `command.Runner` every adapter's tests use, imports only `internal/command` and the standard library.
   Tests alone use `github.com/creack/pty`, to run a prompt or hand a process a terminal on a pseudo-terminal; `docs/adr/0003-creack-pty-for-pseudo-terminals.md` says why.
 - An adapter imports `internal/ng` and `internal/command`, never another adapter.
   `internal/config` alone imports `github.com/BurntSushi/toml`, which reads the settings file; `docs/adr/0005-burntsushi-toml-for-settings.md` says why.
@@ -218,6 +219,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Run ng in a test, on a terminal or with none | `startNg`, `runNg` | `internal/cli` tests |
 | Check a harness's install lines, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.File` | `internal/harness/harnesstest` |
 | Fake a harness in a test | `ngtest.Harness` | `internal/ng/ngtest` |
+| Fake starting a process in an adapter's test | `commandtest.Runner` | `internal/command/commandtest` |
 | Fake the settings file, the kind files, the Keychain or a prober in a test | `setuptest.Config`, `setuptest.Kinds`, `setuptest.Keychain`, `setuptest.Prober` | `internal/setup/setuptest` |
 | Fake Docker, the settings, the kinds, the Keychain or the locks in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Scratch`, `agenttest.Ready` | `internal/agent/agenttest` |
 
@@ -319,6 +321,7 @@ internal/store/              2
 internal/tmux/               2
 internal/git/                2
 internal/command/            0  Runner
+internal/command/commandtest/ -  the fake Runner adapter tests share
 ```
 
 - A use-case package is named for the thing it acts on, with one file per use case.
@@ -338,7 +341,7 @@ This table says what each layer must prove.
 | --- | --- | --- |
 | `ng` | Plain table tests, no fakes | Every plan: this snapshot in, these actions out |
 | Use cases | Small hand-written fakes of their own interfaces | The actions, the diagnostics, and that a second run changes nothing |
-| Adapters | A fake `command.Runner` feeding canned output | Parsing; plus tests against real Docker behind the `docker` build tag |
+| Adapters | `commandtest.Runner` feeding canned output | Parsing; plus tests against real Docker behind the `docker` build tag |
 | Commands | Golden files | Text output, `--json` output and exit codes |
 | Hub | Real HTTP and real SQLite | Tool calls, roles, and message delivery |
 | Whole system | Real containers behind the `docker` build tag | Isolation: tests that try to cross between agents and fail |

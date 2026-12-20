@@ -1,26 +1,15 @@
 package github
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"slices"
 	"testing"
 
 	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/command/commandtest"
 	"github.com/northgain/cli/internal/ng"
 )
-
-type fakeRunner struct {
-	result command.Result
-	err    error
-	ran    []string
-}
-
-func (f *fakeRunner) Run(_ context.Context, name string, args ...string) (command.Result, error) {
-	f.ran = append([]string{name}, args...)
-	return f.result, f.err
-}
 
 func TestProbe(t *testing.T) {
 	failed := &command.ExitError{Name: "gh", Code: 1}
@@ -76,7 +65,7 @@ func TestProbe(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &fakeRunner{result: tt.result, err: tt.err}
+			runner := &commandtest.Runner{Result: tt.result, Err: tt.err}
 
 			got, err := New(runner).Probe(t.Context())
 
@@ -87,8 +76,8 @@ func TestProbe(t *testing.T) {
 				t.Errorf("probe = %+v, want %+v", got, tt.want)
 			}
 			want := []string{"gh", "auth", "status", "--active", "--hostname", "github.com", "--no-refresh", "--json", "hosts"}
-			if !slices.Equal(runner.ran, want) {
-				t.Errorf("ran %q, want %q", runner.ran, want)
+			if !slices.Equal(runner.Last().Command(), want) {
+				t.Errorf("ran %q, want %q", runner.Last().Command(), want)
 			}
 		})
 	}
@@ -105,7 +94,7 @@ func TestProbe_ReturnsAnErrorItCannotExplain(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := New(&fakeRunner{result: tt.result, err: tt.err}).Probe(t.Context())
+			_, err := New(&commandtest.Runner{Result: tt.result, Err: tt.err}).Probe(t.Context())
 
 			if err == nil {
 				t.Error("Probe returned no error")

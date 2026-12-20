@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/command/commandtest"
 	"github.com/northgain/cli/internal/ng"
 )
 
@@ -43,7 +44,7 @@ func TestCLI_ImageExists(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &fakeRunner{result: command.Result{Stdout: tt.stdout}}
+			runner := &commandtest.Runner{Result: command.Result{Stdout: tt.stdout}}
 
 			got, err := New(runner).ImageExists(t.Context(), image)
 
@@ -54,15 +55,15 @@ func TestCLI_ImageExists(t *testing.T) {
 				t.Errorf("ImageExists = %v, want %v", got, tt.want)
 			}
 			want := []string{"docker", "image", "ls", "--filter", "reference=" + image.Tag(), "--format", "{{json .}}"}
-			if !slices.Equal(runner.calls[0], want) {
-				t.Errorf("ran %q, want %q", runner.calls[0], want)
+			if !slices.Equal(runner.Calls[0].Command(), want) {
+				t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
 			}
 		})
 	}
 }
 
 func TestCLI_BuildImageSendsItsFilesWithItsTagAndNgsLabel(t *testing.T) {
-	runner := &fakeRunner{}
+	runner := &commandtest.Runner{}
 	image := BaseImage([]string{"RUN echo harness\n"})
 
 	if err := New(runner).BuildImage(t.Context(), image, func(string) {}); err != nil {
@@ -70,10 +71,10 @@ func TestCLI_BuildImageSendsItsFilesWithItsTagAndNgsLabel(t *testing.T) {
 	}
 
 	want := []string{"docker", "build", "--progress=plain", "--tag", image.Tag(), "--label", "ng=1", "-"}
-	if !slices.Equal(runner.calls[0], want) {
-		t.Errorf("ran %q, want %q", runner.calls[0], want)
+	if !slices.Equal(runner.Calls[0].Command(), want) {
+		t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
 	}
-	sent := unarchive(t, runner.input)
+	sent := unarchive(t, runner.Calls[0].Options.Input)
 	if !strings.Contains(sent["Dockerfile"], "RUN echo harness\n") || !strings.Contains(sent["Dockerfile"], "ENTRYPOINT") {
 		t.Errorf("the Dockerfile sent is not ng-base with the harness:\n%s", sent["Dockerfile"])
 	}
@@ -88,7 +89,7 @@ func TestCLI_BuildImageSendsItsFilesWithItsTagAndNgsLabel(t *testing.T) {
 }
 
 func TestCLI_BuildImagePassesEachArgumentInOrder(t *testing.T) {
-	runner := &fakeRunner{}
+	runner := &commandtest.Runner{}
 	image := ng.Image{Repository: "ng-kind-worker", Files: map[string]string{"Dockerfile": "ARG BASE\nFROM ${BASE}\n"},
 		Args: map[string]string{"BASE": "ng-base:0123456789abcdef", "A": "1"}}
 
@@ -98,26 +99,26 @@ func TestCLI_BuildImagePassesEachArgumentInOrder(t *testing.T) {
 
 	want := []string{"docker", "build", "--progress=plain", "--tag", image.Tag(), "--label", "ng=1",
 		"--build-arg", "A=1", "--build-arg", "BASE=ng-base:0123456789abcdef", "-"}
-	if !slices.Equal(runner.calls[0], want) {
-		t.Errorf("ran %q, want %q", runner.calls[0], want)
+	if !slices.Equal(runner.Calls[0].Command(), want) {
+		t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
 	}
 }
 
 func TestCLI_BuildImagePassesOnEachLineDockerWrites(t *testing.T) {
-	runner := &fakeRunner{lines: []string{"#1 [internal] load build definition from Dockerfile", "#1 DONE 0.0s"}}
+	runner := &commandtest.Runner{Lines: []string{"#1 [internal] load build definition from Dockerfile", "#1 DONE 0.0s"}}
 	var got []string
 
 	if err := New(runner).BuildImage(t.Context(), BaseImage(nil), func(line string) { got = append(got, line) }); err != nil {
 		t.Fatalf("BuildImage: %v", err)
 	}
 
-	if !slices.Equal(got, runner.lines) {
-		t.Errorf("output got %q, want %q", got, runner.lines)
+	if !slices.Equal(got, runner.Lines) {
+		t.Errorf("output got %q, want %q", got, runner.Lines)
 	}
 }
 
 func TestCLI_BuildImageFailsWhenDockerDoes(t *testing.T) {
-	runner := &fakeRunner{err: &command.ExitError{Name: "docker", Code: 1}}
+	runner := &commandtest.Runner{Err: &command.ExitError{Name: "docker", Code: 1}}
 
 	err := New(runner).BuildImage(t.Context(), BaseImage(nil), func(string) {})
 
@@ -217,7 +218,7 @@ func TestCLI_RemoveOlderImages(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			docker := tt.docker
 
-			err := New(&fakeRunner{reply: docker.reply}).RemoveOlderImages(t.Context(), BaseImage(nil))
+			err := New(&commandtest.Runner{Reply: docker.reply}).RemoveOlderImages(t.Context(), BaseImage(nil))
 
 			if err != nil {
 				t.Fatalf("RemoveOlderImages: %v", err)
@@ -240,15 +241,15 @@ func TestCLI_RemoveOlderImagesListsOnlyNgsOwnImagesOfItsRepository(t *testing.T)
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &fakeRunner{}
+			runner := &commandtest.Runner{}
 
 			if err := New(runner).RemoveOlderImages(t.Context(), tt.image); err != nil {
 				t.Fatalf("RemoveOlderImages: %v", err)
 			}
 
 			want := []string{"docker", "image", "ls", "--filter", tt.want, "--filter", "label=ng=1", "--format", "{{json .}}"}
-			if !slices.Equal(runner.calls[0], want) {
-				t.Errorf("listed %q, want %q", runner.calls[0], want)
+			if !slices.Equal(runner.Calls[0].Command(), want) {
+				t.Errorf("listed %q, want %q", runner.Calls[0].Command(), want)
 			}
 		})
 	}
@@ -261,7 +262,7 @@ func TestCLI_RemoveOlderImagesTriesEachAndSaysWhyOneStayed(t *testing.T) {
 		refused: []string{"00000000000000aa"},
 	}
 
-	err := New(&fakeRunner{reply: docker.reply}).RemoveOlderImages(t.Context(), BaseImage(nil))
+	err := New(&commandtest.Runner{Reply: docker.reply}).RemoveOlderImages(t.Context(), BaseImage(nil))
 
 	if err == nil || !strings.Contains(err.Error(), "remove ng-base:00000000000000aa: Error response from daemon: conflict") {
 		t.Errorf("RemoveOlderImages error = %v, want why ng-base:00000000000000aa stayed", err)
@@ -274,7 +275,7 @@ func TestCLI_RemoveOlderImagesTriesEachAndSaysWhyOneStayed(t *testing.T) {
 func TestCLI_RemoveOlderImagesPassesOverOneAnotherNgRemovedFirst(t *testing.T) {
 	current := tagName(BaseImage(nil).Tag())
 	docker := fakeDocker{images: [][2]string{{current, "2026-12-18T17:00:00.5Z"}, {"00000000000000aa", "2026-12-17T17:00:00.5Z"}}}
-	runner := &fakeRunner{reply: func(args []string) (command.Result, error) {
+	runner := &commandtest.Runner{Reply: func(args []string) (command.Result, error) {
 		if args[0] == "image" && args[1] == "rm" {
 			docker.removed = append(docker.removed, "00000000000000aa")
 			return command.Result{Stderr: "Error response from daemon: No such image: ng-base:00000000000000aa\n"}, &command.ExitError{Name: "docker", Code: 1}
@@ -314,7 +315,7 @@ func TestCLI_RemoveOlderImagesFailsWhenDockerCannotSay(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			docker := tt.docker
 
-			err := New(&fakeRunner{reply: docker.reply}).RemoveOlderImages(t.Context(), BaseImage(nil))
+			err := New(&commandtest.Runner{Reply: docker.reply}).RemoveOlderImages(t.Context(), BaseImage(nil))
 
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("RemoveOlderImages error = %v, want %q", err, tt.want)

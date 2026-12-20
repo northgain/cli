@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/northgain/cli/internal/command/commandtest"
 )
 
 // TestMain clears the variables that pick a repo, so a test that starts git by hand cannot reach another repo.
@@ -45,7 +47,7 @@ func TestLocalEnv_NamesEveryVariableGitSaysPicksTheRepo(t *testing.T) {
 }
 
 func TestCLI_RunsGitWithNoPasswordPrompt(t *testing.T) {
-	runner := &fakeRunner{}
+	runner := &commandtest.Runner{}
 	git := New(runner)
 
 	if err := git.Fetch(t.Context(), "/srv/brain"); err != nil {
@@ -55,10 +57,11 @@ func TestCLI_RunsGitWithNoPasswordPrompt(t *testing.T) {
 		t.Fatalf("Head: %v", err)
 	}
 
-	if len(runner.opts) != 2 {
-		t.Fatalf("git ran %d times, want 2", len(runner.opts))
+	if len(runner.Calls) != 2 {
+		t.Fatalf("git ran %d times, want 2", len(runner.Calls))
 	}
-	for _, opts := range runner.opts {
+	for _, call := range runner.Calls {
+		opts := call.Options
 		if opts.Env["GIT_TERMINAL_PROMPT"] != "0" {
 			t.Errorf("env = %v, want GIT_TERMINAL_PROMPT=0", opts.Env)
 		}
