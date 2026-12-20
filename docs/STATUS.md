@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-20. #116 passed QA. Next is #111.
+Updated 2026-12-20. #111 is pull request #122. Next is #112.
 
 ## Where we are
 
@@ -63,7 +63,10 @@ Updated 2026-12-20. #116 passed QA. Next is #111.
    #116 `ng repo add` is pull request #119, QA passed 2026-12-20. Merge it if it is still open.
    Decided 2026-12-20 (on #116): a repo is named by its host and path, and `config.toml` lists each as a `[[repos]]` table holding `url`.
    It also makes `git fetch` prune, for the brain too, and `ng setup` makes a missing mirror. Follow-ups #120 and #121 came from its staff review.
-   Next: #111 trackers are files, then #112 to #115.
+   #111 trackers are files is pull request #122, approved by review-staff; QA skipped on Nick's call 2026-12-20. Merge it once CI passes.
+   Decided 2026-12-20 (on #111): ng hands a tracker's script its settings file unread on standard input, and two apps in one repo that share a prefix are refused. The script's contract is in `skills/ng-setup/SKILL.md`.
+   The `Tracker` Go interface is gone; `internal/tracker` runs a tracker's script and `internal/gh` holds setup's `gh` check.
+   Next: #112 the `github-projects` seed, then #113 to #115.
    History of #73, grilled 2026-12-17: `ng start worker <name>` starts a named agent in the sandbox. Slices #74 to #84 (#84 is `v2`), ordered on the board.
    #75 agent names, labels and the start plan is pull request #88, QA passed 2026-12-17. Merge it if it is still open.
    `PlanStart` differs from #75's text: an existing agent keeps its labelled harness and model, and the snapshot carries what the harness said of itself. The pull request says how.
