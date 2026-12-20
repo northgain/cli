@@ -128,12 +128,12 @@ The logins go first. When `config.toml` cannot be changed by one line it exits 1
 A name that is not in `harnesses` exits 1 and the error lists the names that are. Ctrl-C at the question exits 130 and removes nothing.
 Run it only when the user asks for the removal, and name the harness you are about to remove first.
 
-`ng harness ls` prints one row for each harness in `harnesses` and each of its providers, in the file's order, under `HARNESS`, `PROVIDER` and `LOGGED IN`.
-`LOGGED IN` is `yes` for a well-formed stored login, `no` for none, `malformed` for one the harness rejects, and `unknown` when the Keychain did not answer.
+`ng harness ls` prints one row for each harness in `harnesses` and each of its providers, in the file's order, under `HARNESS`, `PROVIDER` and `LOGIN`.
+`LOGIN` is `logged in` for a well-formed stored login, `not logged in` for none, `malformed` for one the harness rejects, and `unknown` when the Keychain did not answer.
 A harness in `harnesses` that ng does not support is one row with provider `-` and `unsupported`. An ID that is not lowercase letters, digits and dashes is shown in double quotes, with escapes.
 Before `HARNESS` is a column one character wide with no heading: it holds `*` on each row of the default harness, and a space on every other row.
 With no harness added it prints "No harness added yet: run ng harness add <harness>".
-`--json` prints `{"harnesses": [{"harness": "<id>", "supported": <bool>, "default": <bool>, "logins": [{"provider": "<id>", "state": "yes|no|malformed|unknown", "reason": "..."}]}]}`.
+`--json` prints `{"harnesses": [{"harness": "<id>", "supported": <bool>, "default": <bool>, "logins": [{"provider": "<id>", "state": "stored|missing|malformed|unknown", "reason": "..."}]}]}`.
 `reason` says why a login is `malformed` or `unknown`, and is empty otherwise. An unsupported harness has an empty `logins`.
 It exits 0, also when a login is `unknown`.
 Once the Keychain gives no answer for 10 seconds, ng asks it about no more logins in that look, and every login after it is `unknown`. `ng setup` looks up logins the same way, and looks again after a login, when it asks the Keychain anew.

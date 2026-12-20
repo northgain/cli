@@ -93,7 +93,7 @@ func (c CLI) BuildImage(ctx context.Context, image ng.Image, output func(string)
 	if err != nil {
 		return fmt.Errorf("build %s: %w", tag, err)
 	}
-	args := append([]string{"build", "--progress=plain", "--tag", tag}, pairs("--label", "", ng.ImageLabels())...)
+	args := append([]string{"build", "--progress=plain", "--tag", tag}, labelArgs(ng.ImageLabels())...)
 	for _, name := range slices.Sorted(maps.Keys(image.Args)) {
 		args = append(args, "--build-arg", name+"="+image.Args[name])
 	}
@@ -170,14 +170,18 @@ func (c CLI) removeUnused(ctx context.Context, reference string) error {
 	})
 }
 
-// labels are ng's image labels as name=value, in order.
-// labelFilters is the arguments that match only what carries every label in labels.
-func labelFilters(labels map[string]string) []string {
-	return pairs("--filter", "label=", labels)
+// labelArgs is the arguments that put every label in labels on what Docker makes.
+func labelArgs(labels map[string]string) []string {
+	return labelPairs("--label", "", labels)
 }
 
-// labelArgs is flag before each of labels, as prefix then name=value, in the order of their names.
-func pairs(flag, prefix string, labels map[string]string) []string {
+// labelFilters is the arguments that match only what carries every label in labels.
+func labelFilters(labels map[string]string) []string {
+	return labelPairs("--filter", "label=", labels)
+}
+
+// labelPairs is flag before each label, as prefix then name=value, in the order of their names.
+func labelPairs(flag, prefix string, labels map[string]string) []string {
 	args := make([]string, 0, 2*len(labels))
 	for _, name := range slices.Sorted(maps.Keys(labels)) {
 		args = append(args, flag, prefix+name+"="+labels[name])
@@ -204,10 +208,11 @@ func tarOf(entries []tarEntry) (string, error) {
 	var archive strings.Builder
 	writer := tar.NewWriter(&archive)
 	for _, entry := range entries {
-		if entry.header.Typeflag == tar.TypeReg {
-			entry.header.Size = int64(len(entry.content))
+		header := *entry.header
+		if header.Typeflag == tar.TypeReg {
+			header.Size = int64(len(entry.content))
 		}
-		if err := writer.WriteHeader(entry.header); err != nil {
+		if err := writer.WriteHeader(&header); err != nil {
 			return "", fmt.Errorf("archive %s: %w", entry.header.Name, err)
 		}
 		if _, err := io.WriteString(writer, entry.content); err != nil {

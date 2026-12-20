@@ -94,7 +94,7 @@ func (c CLI) NetworkExists(ctx context.Context, name string) (bool, error) {
 
 // CreateNetwork makes a network named name, labelled as ng's, and is done when another ng made it first.
 func (c CLI) CreateNetwork(ctx context.Context, name string) error {
-	args := slices.Concat([]string{"network", "create"}, pairs("--label", "", ng.ImageLabels()), []string{name})
+	args := slices.Concat([]string{"network", "create"}, labelArgs(ng.ImageLabels()), []string{name})
 	result, err := c.runner.Run(ctx, "docker", args...)
 	return settled(ctx, result, err, "create network "+name, func() (bool, error) { return c.NetworkExists(ctx, name) })
 }
@@ -146,9 +146,9 @@ func (c CLI) ListAgents(ctx context.Context) ([]ng.AgentContainer, error) {
 // errInspect marks an inspect that failed after its list succeeded.
 var errInspect = errors.New("inspect")
 
-// agentContainers lists the containers filters match, then describes them all in one inspect. filters are --filter arguments.
-func (c CLI) agentContainers(ctx context.Context, filters []string) ([]ng.AgentContainer, error) {
-	found, err := list[containerEntry](ctx, c.runner, append([]string{"container", "ls", "--all"}, filters...)...)
+// agentContainers lists the containers filterArgs match, then describes them all in one inspect.
+func (c CLI) agentContainers(ctx context.Context, filterArgs []string) ([]ng.AgentContainer, error) {
+	found, err := list[containerEntry](ctx, c.runner, append([]string{"container", "ls", "--all"}, filterArgs...)...)
 	if err != nil || len(found) == 0 {
 		return nil, err
 	}
@@ -357,7 +357,6 @@ func owned(kind byte, name string, mode int64) *tar.Header {
 	return &tar.Header{Typeflag: kind, Name: name, Mode: mode, Uid: agentUID, Gid: agentUID, ModTime: time.Unix(0, 0), Format: tar.FormatPAX}
 }
 
-// asAgent is the arguments of docker that run command in container as the agent, with flags for docker container exec.
 func asAgent(container string, flags []string, command ...string) []string {
 	return slices.Concat([]string{"container", "exec", "--user", ng.AgentUser}, flags, []string{container}, command)
 }

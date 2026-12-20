@@ -15,16 +15,15 @@ import (
 // fakeAsker answers every question setup asks. It picks the provider at provider, returns each error in rejected,
 // gives each token in refused and then token, answers yes to a confirmation when yes is set, and records what it was asked.
 type fakeAsker struct {
-	provider   int
-	token      string
-	refused    []string
-	rejected   []error
-	tokenErr   error
-	yes        bool
-	confirmErr error
-	picked     *ProviderQuestion
-	asked      []TokenRequest
-	// confirmed is the provider whose logout was confirmed.
+	provider    int
+	token       string
+	refused     []string
+	rejected    []error
+	tokenErr    error
+	yes         bool
+	confirmErr  error
+	picked      *ProviderQuestion
+	asked       []TokenRequest
 	confirmed   string
 	removeAsked bool
 	removal     RemoveQuestion

@@ -9,7 +9,6 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// ready is a world's Docker holding scratch, running and ready.
 func ready() *agenttest.Docker {
 	docker := agenttest.Ready(agenttest.Scratch())
 	return &docker

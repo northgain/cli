@@ -15,6 +15,15 @@ import (
 	"github.com/northgain/cli/internal/setup"
 )
 
+// The asker of each use case a command hands one to, so a missing method fails the build and askerAs never panics.
+var (
+	_ setup.AddAsker    = (*terminalAsker)(nil)
+	_ setup.LoginAsker  = (*terminalAsker)(nil)
+	_ setup.LogoutAsker = (*terminalAsker)(nil)
+	_ setup.RemoveAsker = (*terminalAsker)(nil)
+	_ agent.RemoveAsker = (*terminalAsker)(nil)
+)
+
 // terminalAsker asks the person at the terminal what a use case cannot find out by itself.
 type terminalAsker struct {
 	in    *os.File

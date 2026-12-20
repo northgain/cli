@@ -210,7 +210,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Print text | `writeText` | `internal/cli` |
 | Print a diagnostic as text | `writeDiagnostic`, or `writeDiagnostics` for a run's list | `internal/cli` |
 | Print what a command says after its questions | `writeAfterQuestions` | `internal/cli` |
-| Print JSON, naming an agent and its container, with a list that is never null | `writeJSON`, `agentJSON`, `orEmpty` | `internal/cli` |
+| Print JSON, naming an agent and its container, with a list that is never null | `writeJSON`, `agentJSON` and `newAgentJSON`, `orEmpty` | `internal/cli` |
 | Show how a login stands, in a list or as JSON, and walk each provider's login of each harness | `loginWords`, `credentialJSON`, `loginRows` | `internal/cli` |
 | Print a table | `writeTable` | `internal/cli` |
 | End `ng stop` and `ng rm`: say what they found and did, as text or JSON | `respondEnd`, `endLines`, `writeEndJSON` | `internal/cli` |
