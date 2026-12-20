@@ -149,6 +149,10 @@ A new block that more than one caller will use is added to this table in the sam
 | Report a problem with its fix | `ng.Diagnostic` | `internal/ng` |
 | Know whether a run's diagnostics stopped it | `ng.Stopped` | `internal/ng` |
 | Drop a password or token from a git address | `ng.WithoutCredentials` | `internal/ng` |
+| Refuse a git address that reads as an option or holds a password or token | `ng.CheckAddress` | `internal/ng` |
+| Name a repo by its host and path, and place its mirror | `ng.ParseRepo`, `ng.Repo.Mirror` | `internal/ng` |
+| Say where a repo's mirror stands, and plan a repo's add | `ng.RepoFound.State`, `ng.PlanRepoAdd` | `internal/ng` |
+| Clone a repo, or mirror it, and say where a clone or a mirror came from | `git.CLI`: `Clone`, `Mirror`, `Origin`, `MirrorOrigin` | `internal/git` |
 | Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |
 | Find a harness's provider, or list them | `ng.FindProvider`, `ng.ProviderIDs` | `internal/ng` |
 | Check a pasted token's shape | `ng.Provider.Check` | `internal/ng` |
@@ -192,6 +196,8 @@ A new block that more than one caller will use is added to this table in the sam
 | What a harness use case works on: settings file, Keychain, harnesses | `Machine`, with the `Config` and `Keychain` interfaces | `internal/setup` |
 | Read and write the files of the agent kinds | the `Kinds` interface | `internal/setup` |
 | Read the config file a command needs | `readConfig` | `internal/setup` |
+| What a repo use case works on: settings file, git, the mirrors' directory | `Repos`, with the `RepoConfig` and `Git` interfaces | `internal/setup` |
+| Look at the mirror of one repo, or of every listed repo | `Repos.findMirror`, `Repos.findRepos` | `internal/setup` |
 | Know which harnesses are added, or find an added one | `readAdded`, `added` | `internal/setup` |
 | Find a harness ng supports by its ID | `ng.FindHarness` | `internal/ng` |
 | Refuse a name that is not an added harness | `notAdded` | `internal/setup` |
@@ -200,7 +206,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Refuse a pick that was not offered | `offered` | `internal/setup` |
 | Ask for a token and store it | `login` | `internal/setup` |
 | Look up which logins are stored | `loginLookup` | `internal/setup` |
-| Change top-level lines of the user's config in one write | `editLines` | `internal/config` |
+| Change top-level lines of the user's config, or add a table at its end, in one write | `editLines` | `internal/config` |
 | Write a file under `~/.config/ng` safely | `writeNew` for one that must not be there, `replaceFile` through any link, `writeTemporary` | `internal/config` |
 | Know whether the files under `~/.config/ng` can be read or written now | `Files.checkUsable` | `internal/config` |
 | Refuse a key ng does not know in a TOML file | `checkKeys` | `internal/config` |
@@ -216,6 +222,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Print a table | `writeTable` | `internal/cli` |
 | End `ng stop` and `ng rm`: say what they found and did, as text or JSON | `respondEnd`, `endLines`, `writeEndJSON` | `internal/cli` |
 | Ask a question on the terminal, or know there is no one to ask, and hand the asker to a use case | `askerFor`, `terminalAsker`, `asker` and `orNone`, `screen` | `internal/cli` |
+| Ask for one line of text in a menu | `terminalAsker.askText` | `internal/cli` |
 | Word a question, a saved login, a new default harness, or a harness ng does not support | `providerQuestion`, `removeAgentQuestion`, `savedLogin`, `madeDefaultLine`, `unsupportedID`, `notSupported` | `internal/cli` |
 | Mark the default harness in a list | `defaultMark`, and `markDefault` after a name | `internal/cli` |
 | Know whether a command was given `--json` | `wantsJSON` | `internal/cli` |
@@ -228,7 +235,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Check a harness's install lines, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.File` | `internal/harness/harnesstest` |
 | Fake a harness in a test | `ngtest.Harness` | `internal/ng/ngtest` |
 | Fake starting a process in an adapter's test, answering every run alike or each in turn, or run the real docker in a test | `commandtest.Runner`, `commandtest.Always`, `commandtest.InOrder`, `commandtest.Docker` | `internal/command/commandtest` |
-| Fake the settings file, the kind files, the Keychain or a prober in a test | `setuptest.Config`, `setuptest.Kinds`, `setuptest.Keychain`, `setuptest.Prober` | `internal/setup/setuptest` |
+| Fake the settings file, the kind files, the Keychain, a prober or git's mirrors in a test | `setuptest.Config`, `setuptest.Kinds`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git` | `internal/setup/setuptest` |
 | Fake Docker, the settings, the kinds, the Keychain or the locks in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Scratch`, `agenttest.Ready` | `internal/agent/agenttest` |
 
 ## Interfaces
@@ -309,7 +316,7 @@ internal/cli/                4  commands
 internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
 internal/agent/              3  start.go, stop.go, remove.go, list.go
-internal/setup/              3  setup, doctor and harness login
+internal/setup/              3  setup, doctor, harness login and repos
 internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/agent/agenttest/    -  fakes for tests of the agent use cases and their commands
 internal/epic/               3  scheduling

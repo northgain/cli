@@ -1,0 +1,2 @@
+ng cannot use that address as a repo
+  a repo's address must not hold a password or token; git's credential helper supplies them

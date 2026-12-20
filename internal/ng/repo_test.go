@@ -1,0 +1,213 @@
+package ng
+
+import (
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestParseRepo(t *testing.T) {
+	tests := []struct {
+		name    string
+		address string
+		want    string
+	}{
+		{name: "an https URL", address: "https://github.com/northgain/cli", want: "github.com/northgain/cli"},
+		{name: "an https URL ending .git and a slash", address: "https://github.com/northgain/cli.git/", want: "github.com/northgain/cli"},
+		{name: "an ssh address", address: "git@github.com:northgain/cli.git", want: "github.com/northgain/cli"},
+		{name: "an ssh URL with a port", address: "ssh://git@GitHub.com:2222/northgain/cli.git", want: "github.com/northgain/cli"},
+		{name: "a path of more than two parts", address: "https://gitlab.example.test/team/sub/app", want: "gitlab.example.test/team/sub/app"},
+		{name: "a path whose case is kept", address: "https://github.com/NorthGain/CLI", want: "github.com/NorthGain/CLI"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseRepo(tt.address)
+			if err != nil {
+				t.Fatalf("ParseRepo(%q): %v", tt.address, err)
+			}
+			if want := (Repo{URL: tt.address, Name: tt.want}); got != want {
+				t.Errorf("ParseRepo(%q) = %+v, want %+v", tt.address, got, want)
+			}
+		})
+	}
+}
+
+func TestParseRepo_RefusesAnAddressItCannotName(t *testing.T) {
+	tests := []struct {
+		name    string
+		address string
+		want    string
+	}{
+		{name: "nothing", address: "", want: "must be the address of a git repo"},
+		{name: "an option", address: "--upload-pack=evil", want: "must be the address of a git repo"},
+		{name: "a space before it", address: " https://github.com/northgain/cli", want: "must be the address of a git repo"},
+		{name: "a token", address: "https://ghp_abc123@github.com/northgain/cli", want: "password or token"},
+		{name: "a password", address: "https://dev:hunter2@github.com/northgain/cli", want: "password or token"},
+		{name: "a path on this Mac", address: "/srv/git/cli.git", want: "https or ssh address"},
+		{name: "a file URL", address: "file:///srv/git/cli.git", want: "https or ssh address"},
+		{name: "an http URL", address: "http://github.com/northgain/cli", want: "https or ssh address"},
+		{name: "no path", address: "https://github.com", want: "https or ssh address"},
+		{name: "a path that climbs", address: "https://github.com/northgain/../cli", want: "https or ssh address"},
+		{name: "a hidden folder", address: "git@github.com:northgain/.cli", want: "https or ssh address"},
+		{name: "an empty folder", address: "https://github.com/northgain//cli", want: "https or ssh address"},
+		{name: "a query", address: "https://github.com/northgain/cli?x=1", want: "https or ssh address"},
+		{name: "a shell character in the user", address: "ssh://g;t@github.com/northgain/cli", want: "https or ssh address"},
+		{name: "a port that is not a number", address: "ssh://github.com:x/northgain/cli", want: "https or ssh address"},
+		{name: "a host with a space", address: "https://git hub.com/northgain/cli", want: "https or ssh address"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := ParseRepo(tt.address)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("ParseRepo(%q) = %v, want an error saying %q", tt.address, err, tt.want)
+			}
+			for _, secret := range []string{"ghp_abc123", "hunter2"} {
+				if strings.Contains(err.Error(), secret) {
+					t.Errorf("error = %q, want it not to repeat %q", err, secret)
+				}
+			}
+		})
+	}
+}
+
+func TestRepo_MirrorIsUnderItsHostAndPath(t *testing.T) {
+	repo := Repo{URL: "git@github.com:northgain/cli.git", Name: "github.com/northgain/cli"}
+
+	if got, want := repo.Mirror("/home/dev/.cache/ng/repos"), "/home/dev/.cache/ng/repos/github.com/northgain/cli.git"; got != want {
+		t.Errorf("Mirror = %q, want %q", got, want)
+	}
+}
+
+// cliRepo is a repo found with nothing at its mirror.
+func cliRepo() RepoFound {
+	return RepoFound{
+		Repo:   Repo{URL: "git@github.com:northgain/cli.git", Name: "github.com/northgain/cli"},
+		Mirror: MirrorFound{Dir: "/home/dev/.cache/ng/repos/github.com/northgain/cli.git"},
+	}
+}
+
+func TestRepoFound_State(t *testing.T) {
+	tests := []struct {
+		name   string
+		mirror func(*MirrorFound)
+		want   MirrorState
+	}{
+		{name: "nothing there is missing", mirror: func(*MirrorFound) {}, want: MirrorMissing},
+		{name: "a mirror from the same address is mirrored", mirror: func(m *MirrorFound) { m.Occupied, m.Origin = true, "git@github.com:northgain/cli.git" }, want: MirrorReady},
+		{name: "a mirror from another address of the same repo is mirrored", mirror: func(m *MirrorFound) { m.Occupied, m.Origin = true, "https://github.com/northgain/cli" }, want: MirrorReady},
+		{name: "a mirror of another repo is not a mirror", mirror: func(m *MirrorFound) { m.Occupied, m.Origin = true, "https://github.com/northgain/brain" }, want: MirrorForeign},
+		{name: "something that is no mirror is not a mirror", mirror: func(m *MirrorFound) { m.Occupied = true }, want: MirrorForeign},
+		{name: "a look that failed is unknown", mirror: func(m *MirrorFound) { m.Problem = "git rev-parse: killed" }, want: MirrorUnknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			found := cliRepo()
+			tt.mirror(&found.Mirror)
+			if got := found.State(); got != tt.want {
+				t.Errorf("State() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPlanRepoAdd(t *testing.T) {
+	tests := []struct {
+		name            string
+		mirror          func(*MirrorFound)
+		listed          bool
+		wantActions     []RepoAction
+		wantDiagnostics []Diagnostic
+	}{
+		{name: "a new repo is mirrored, then listed", mirror: func(*MirrorFound) {}, wantActions: []RepoAction{MirrorRepo, ListRepo}},
+		{name: "a listed repo with its mirror is only fetched", mirror: mirrored, listed: true, wantActions: []RepoAction{FetchRepo}},
+		{name: "a listed repo with no mirror is mirrored again", mirror: func(*MirrorFound) {}, listed: true, wantActions: []RepoAction{MirrorRepo}},
+		{name: "a mirror left by a repo not listed is fetched, then listed", mirror: mirrored, wantActions: []RepoAction{FetchRepo, ListRepo}},
+		{
+			name:   "a mirror of another repo refuses the add",
+			mirror: func(m *MirrorFound) { m.Occupied, m.Origin = true, "https://dev:hunter2@github.com/northgain/brain" },
+			wantDiagnostics: []Diagnostic{{
+				Severity: SeverityError, Reason: ReasonUnusable,
+				Summary: "/home/dev/.cache/ng/repos/github.com/northgain/cli.git is not a mirror of github.com/northgain/cli",
+				Detail:  "it is a mirror of https://github.com/northgain/brain",
+			}},
+		},
+		{
+			name:   "something that is no mirror refuses the add",
+			mirror: func(m *MirrorFound) { m.Occupied = true },
+			wantDiagnostics: []Diagnostic{{
+				Severity: SeverityError, Reason: ReasonUnusable,
+				Summary: "/home/dev/.cache/ng/repos/github.com/northgain/cli.git is not a mirror of github.com/northgain/cli",
+				Detail:  "it is not a mirror with an origin",
+			}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			found := cliRepo()
+			tt.mirror(&found.Mirror)
+
+			actions, diagnostics := PlanRepoAdd(found, tt.listed)
+
+			if !slices.Equal(actions, tt.wantActions) {
+				t.Errorf("actions = %v, want %v", actions, tt.wantActions)
+			}
+			if !reflect.DeepEqual(diagnostics, tt.wantDiagnostics) {
+				t.Errorf("diagnostics = %+v, want %+v", diagnostics, tt.wantDiagnostics)
+			}
+		})
+	}
+}
+
+func mirrored(m *MirrorFound) {
+	m.Occupied, m.Origin = true, "https://github.com/northgain/cli"
+}
+
+func TestPlanSetup_ChecksTheMirrorOfEachListedRepo(t *testing.T) {
+	missing, foreign, unchecked, ready := cliRepo(), cliRepo(), cliRepo(), cliRepo()
+	foreign.Mirror.Occupied = true
+	unchecked.Mirror.Problem = "git rev-parse: killed"
+	mirrored(&ready.Mirror)
+
+	tests := []struct {
+		name  string
+		found RepoFound
+		want  Check
+	}{
+		{name: "a mirror is ok", found: ready, want: Check{Name: "github.com/northgain/cli", Group: "Repos", State: CheckOK}},
+		{
+			name: "no mirror is missing, fixed by adding the repo again", found: missing,
+			want: Check{Name: "github.com/northgain/cli", Group: "Repos", State: CheckMissing, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonNotFound,
+				Summary: "github.com/northgain/cli has no mirror",
+				Detail:  "/home/dev/.cache/ng/repos/github.com/northgain/cli.git: not found",
+				Fix:     "ng repo add git@github.com:northgain/cli.git",
+			}},
+		},
+		{
+			name: "something else is broken", found: foreign,
+			want: Check{Name: "github.com/northgain/cli", Group: "Repos", State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonUnusable,
+				Summary: "/home/dev/.cache/ng/repos/github.com/northgain/cli.git is not a mirror of github.com/northgain/cli",
+				Detail:  "it is not a mirror with an origin",
+			}},
+		},
+		{
+			name: "a look that failed is broken, with no fix", found: unchecked,
+			want: Check{Name: "github.com/northgain/cli", Group: "Repos", State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonCheckFailed,
+				Summary: "ng could not check the mirror of github.com/northgain/cli",
+				Detail:  "git rev-parse: killed",
+			}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			checks := PlanSetup(SetupSnapshot{Repos: []RepoFound{tt.found}}).Checks
+
+			if got := checks[len(checks)-1]; !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("repo check = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}

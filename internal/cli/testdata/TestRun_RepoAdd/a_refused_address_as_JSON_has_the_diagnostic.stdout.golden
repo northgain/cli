@@ -1,0 +1,17 @@
+{
+  "repo": "",
+  "url": "",
+  "mirror": "",
+  "added": false,
+  "mirrored": false,
+  "fetched": false,
+  "diagnostics": [
+    {
+      "severity": "error",
+      "reason": "Unusable",
+      "summary": "ng cannot use that address as a repo",
+      "detail": "a repo's address must be an https or ssh address that names a host and a path, such as https://github.com/northgain/cli",
+      "fix": ""
+    }
+  ]
+}

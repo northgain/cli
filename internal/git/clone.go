@@ -50,6 +50,15 @@ func (c CLI) run(ctx context.Context, args ...string) (command.Result, error) {
 // Origin reports whether anything is at dir, and the address the clone there came from.
 // The address is empty when what is there is not the top of a clone with an origin.
 func (c CLI) Origin(ctx context.Context, dir string) (origin string, occupied bool, err error) {
+	return c.origin(ctx, dir, false)
+}
+
+// MirrorOrigin is Origin for a mirror, which is a bare repo with no checkout.
+func (c CLI) MirrorOrigin(ctx context.Context, dir string) (origin string, occupied bool, err error) {
+	return c.origin(ctx, dir, true)
+}
+
+func (c CLI) origin(ctx context.Context, dir string, bare bool) (origin string, occupied bool, err error) {
 	entries, err := os.ReadDir(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -63,15 +72,20 @@ func (c CLI) Origin(ctx context.Context, dir string) (origin string, occupied bo
 		return "", false, nil
 	}
 
-	// Inside another repo git answers for that repo; only the top of a clone has its .git right here.
+	// Inside another repo git answers for that repo; only the top of a clone has its .git right here,
+	// and only the top of a bare repo is its own git directory.
+	want := ".git\nfalse"
+	if bare {
+		want = ".\ntrue"
+	}
 	var exit *command.ExitError
-	result, err := c.run(ctx, "-C", dir, "rev-parse", "--git-dir")
+	result, err := c.run(ctx, "-C", dir, "rev-parse", "--git-dir", "--is-bare-repository")
 	switch {
 	case errors.As(err, &exit):
 		return "", true, nil
 	case err != nil:
 		return "", false, fmt.Errorf("git rev-parse: %w", err)
-	case strings.TrimSpace(result.Stdout) != ".git":
+	case strings.TrimSpace(result.Stdout) != want:
 		return "", true, nil
 	}
 
@@ -86,7 +100,16 @@ func (c CLI) Origin(ctx context.Context, dir string) (origin string, occupied bo
 }
 
 // Clone copies repo into dir, which must hold nothing. The clone is the user's alone to read.
-func (c CLI) Clone(ctx context.Context, repo, dir string) (err error) {
+func (c CLI) Clone(ctx context.Context, repo, dir string) error {
+	return c.clone(ctx, repo, dir)
+}
+
+// Mirror is Clone for a mirror: a bare copy of every branch and tag, with no checkout, that agents clone from.
+func (c CLI) Mirror(ctx context.Context, repo, dir string) error {
+	return c.clone(ctx, repo, dir, "--mirror")
+}
+
+func (c CLI) clone(ctx context.Context, repo, dir string, flags ...string) (err error) {
 	// A link to an empty directory is cloned into where it points, and the link stays.
 	if target, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = target
@@ -105,7 +128,8 @@ func (c CLI) Clone(ctx context.Context, repo, dir string) (err error) {
 			_ = os.RemoveAll(unfinished) //nolint:errcheck // the clone's own failure is the one worth reporting
 		}
 	}()
-	if result, err := c.run(ctx, "clone", "--quiet", "--", repo, unfinished); err != nil {
+	args := slices.Concat([]string{"clone", "--quiet"}, flags, []string{"--", repo, unfinished})
+	if result, err := c.run(ctx, args...); err != nil {
 		return failure("clone", result, err)
 	}
 	// Rename refuses a directory that is there, and removing it fails unless it is empty.
@@ -118,9 +142,9 @@ func (c CLI) Clone(ctx context.Context, repo, dir string) (err error) {
 	return nil
 }
 
-// Fetch downloads what origin has and leaves the checkout alone.
+// Fetch downloads what origin has and leaves the checkout alone. A branch origin deleted is deleted here too.
 func (c CLI) Fetch(ctx context.Context, dir string) error {
-	result, err := c.run(ctx, "-C", dir, "fetch", "--quiet", "origin")
+	result, err := c.run(ctx, "-C", dir, "fetch", "--quiet", "--prune", "origin")
 	if err != nil {
 		return failure("fetch", result, err)
 	}

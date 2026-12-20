@@ -140,6 +140,19 @@ func (a *terminalAsker) AskToken(ctx context.Context, req setup.TokenRequest) (n
 	return ng.NewSecret(strings.TrimSpace(token.Reveal())), nil
 }
 
+// askText asks for one line, shown as it is typed, without the spaces at either end.
+// A question that fails ends the menus, as a failed pick does.
+func (a *terminalAsker) askText(ctx context.Context, question string) (string, error) {
+	if err := a.paragraph(question + "\n"); err != nil {
+		return "", err
+	}
+	line, err := askLine(ctx, a.in, a.out, "  > ")
+	if err != nil {
+		return "", askFailed{err: err}
+	}
+	return strings.TrimSpace(line), nil
+}
+
 // paragraph writes text after a blank line, unless it is the first thing on the screen.
 func (a *terminalAsker) paragraph(text string) error {
 	return a.write(a.nextParagraph(text))

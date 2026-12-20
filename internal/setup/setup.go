@@ -60,6 +60,8 @@ type Machine struct {
 // Setup reports whether this Mac is ready for ng, and does the part of the work that is ng's own.
 type Setup struct {
 	Machine
+	// Repos is what the repo use cases work on. Setup only looks at the mirrors.
+	Repos  Repos
 	Kinds  Kinds
 	Docker Prober
 	Tmux   Prober
@@ -173,13 +175,17 @@ func (s Setup) snapshot(ctx context.Context) (ng.SetupSnapshot, error) {
 	return found, nil
 }
 
-// lookAgain reads the config file, the harnesses it adds and the kind files into found, the part of the snapshot setup changes.
+// lookAgain reads the config file, the harnesses it adds, the mirrors of the repos it lists and the kind files into found,
+// the part of the snapshot setup changes.
 func (s Setup) lookAgain(ctx context.Context, found *ng.SetupSnapshot) error {
 	var err error
 	if found.Config, err = s.findConfig(ctx); err != nil {
 		return err
 	}
 	if found.Harnesses, err = findHarnesses(ctx, s.Keychain, s.Harnesses, found.Config); err != nil {
+		return err
+	}
+	if found.Repos, err = s.Repos.findRepos(ctx, found.Config); err != nil {
 		return err
 	}
 	found.KindFiles, err = s.Kinds.KindFiles(ctx)
@@ -209,8 +215,14 @@ func probe(ctx context.Context, prober Prober) (ng.Probe, error) {
 	}
 }
 
+// configFinder is the one method of the settings file that reading it needs.
+type configFinder interface {
+	// Find returns the path it looked at also when it fails.
+	Find(ctx context.Context) (ng.ConfigFile, error)
+}
+
 // A missing file is an error, not an empty config, because only ng setup creates it.
-func readConfig(ctx context.Context, settings Config) (ng.ConfigFile, error) {
+func readConfig(ctx context.Context, settings configFinder) (ng.ConfigFile, error) {
 	config, err := settings.Find(ctx)
 	if err != nil {
 		return ng.ConfigFile{}, fmt.Errorf("read config: %w", err)

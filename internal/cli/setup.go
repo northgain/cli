@@ -26,7 +26,8 @@ func newSetupCommand(ready setup.Setup, scr screen) *cobra.Command {
 			"Setup looks for the programs ng needs, writes ng's default config file and the files of its agent kinds, and prints a checklist.\n" +
 			"A kind file an older ng wrote is replaced with the newer one, unless it was edited.\n" +
 			"It never installs anything: for each open item it prints the command that fixes it, when it knows one.\n" +
-			"Harnesses are optional, so it only reports them. On a terminal it then offers a menu to manage them, and looks again when you pick Exit.",
+			"Harnesses are optional, so it only reports them. It reports each added repo whose mirror is missing, with the command that makes it.\n" +
+			"On a terminal it then offers a menu to manage the harnesses and the repos, and looks again when you pick Exit.",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			result, err := ready.Run(cmd.Context(), setup.Input{Check: check})
@@ -41,7 +42,7 @@ func newSetupCommand(ready setup.Setup, scr screen) *cobra.Command {
 				return err
 			}
 			if ask != nil {
-				if result, err = runSetupMenu(cmd.Context(), ready, setupMenu{ask: ask, machine: ready.Machine}, result); err != nil {
+				if result, err = runSetupMenu(cmd.Context(), ready, setupMenu{ask: ask, machine: ready.Machine, repos: ready.Repos}, result); err != nil {
 					return err
 				}
 			}

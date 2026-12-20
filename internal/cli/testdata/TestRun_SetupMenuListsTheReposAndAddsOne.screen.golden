@@ -1,0 +1,49 @@
+  ✓ Docker
+  ✓ tmux
+  ✓ GitHub
+  ✓ Config
+  Agents
+    ✓ worker/agent.toml
+    ✓ worker/prompt.md
+  Harnesses
+    ✓ Harness fake   logged in to acme
+    ✓ Default        fake
+  Repos
+    ✗ github.com/northgain/monorepo   missing
+
+github.com/northgain/monorepo has no mirror
+  /home/dev/.cache/ng/repos/github.com/northgain/monorepo.git: not found
+  Fix: ng repo add https://github.com/northgain/monorepo
+
+What next?
+  1. Harnesses
+  2. Repos
+  3. Exit
+  > 2
+
+Repos
+  ✗ github.com/northgain/monorepo   missing
+
+  1. Add a repo
+  2. Back
+  > 1
+
+Paste the repo's https or ssh address, or press Enter to go back:
+  > git@github.com:northgain/cli.git
+
+✓ Mirrored github.com/northgain/cli into /home/dev/.cache/ng/repos/github.com/northgain/cli.git
+✓ Added github.com/northgain/cli.
+
+Repos
+  ✗ github.com/northgain/monorepo   missing
+  ✓ github.com/northgain/cli        mirrored
+
+  1. Add a repo
+  2. Back
+  > 2
+
+What next?
+  1. Harnesses
+  2. Repos
+  3. Exit
+  > 

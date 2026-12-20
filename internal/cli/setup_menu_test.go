@@ -11,7 +11,7 @@ import (
 )
 
 // whatNext ends the setup menu's first page, where the next key typed picks a choice.
-const whatNext = "What next?\r\n  1. Harnesses\r\n  2. Exit\r\n  > "
+const whatNext = "What next?\r\n  1. Harnesses\r\n  2. Repos\r\n  3. Exit\r\n  > "
 
 // menuPrompt ends every page of the menu, and is read in one piece with what came before it.
 const menuPrompt = "\r\n  > "
@@ -34,7 +34,7 @@ func TestRun_SetupMenuLogsInToAProviderThenLooksAgain(t *testing.T) {
 		p.typeKeys(t, key+"\r")
 		screen += p.readUntil(t, menuPrompt)
 	}
-	p.typeKeys(t, "2\r")
+	p.typeKeys(t, "3\r")
 	screen += p.readUntil(t, "Ready.\r\n")
 
 	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {
@@ -69,7 +69,7 @@ func TestRun_SetupMenuLogsOutAndExitPrintsTheChecklistAgain(t *testing.T) {
 		p.typeKeys(t, key+"\r")
 		screen += p.readUntil(t, menuPrompt)
 	}
-	p.typeKeys(t, "2\r")
+	p.typeKeys(t, "3\r")
 	screen += p.readUntil(t, "Ready.\r\n")
 
 	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {
@@ -234,7 +234,7 @@ func TestRun_SetupMenuMakesAHarnessTheDefaultThenLooksAgain(t *testing.T) {
 		p.typeKeys(t, key+"\r")
 		screen += p.readUntil(t, menuPrompt)
 	}
-	p.typeKeys(t, "2\r")
+	p.typeKeys(t, "3\r")
 	screen += p.readUntil(t, "Ready.\r\n")
 
 	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {

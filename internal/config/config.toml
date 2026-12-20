@@ -1,5 +1,6 @@
 # ng settings.
 # ng wrote this file once. After that it changes only the harnesses and default_harness lines, when you add or remove a harness or pick the default in ng setup, or with ng harness add, ng harness rm or ng harness default.
+# It also adds a [[repos]] table at the end when you add a repo in ng setup or with ng repo add.
 
 # The harnesses ng runs agents with. Empty until you add one in ng setup or with ng harness add.
 harnesses = []
@@ -33,3 +34,6 @@ fetch_minutes = 5
 # How many days a card lasts unchecked, at score 1 and at score 10.
 fade_min_days = 90
 fade_max_days = 730
+
+# The repos agents work on, one [[repos]] table each, each holding the repo's url. ng adds them below.
+# ng keeps a mirror of each under ~/.cache/ng/repos, which agents clone from.

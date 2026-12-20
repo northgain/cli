@@ -23,6 +23,7 @@ var (
 )
 
 // keyLine is the new line of one key above the first table of the settings file.
+// With no key, line is a table added to the end of the file.
 type keyLine struct {
 	key  *regexp.Regexp
 	line string
@@ -76,7 +77,8 @@ func (f Files) SetDefaultHarness(ctx context.Context, id string) error {
 	})
 }
 
-// editLines changes keys above the first table of the settings file by replacing each one's line, or adding it, in one write.
+// editLines changes keys above the first table of the settings file by replacing each one's line, or adding it,
+// and adds tables to its end, in one write.
 // Change makes the edit in the settings it is given and returns each changed key's new line, or none when it leaves them as they were, and then nothing is written.
 func (f Files) editLines(ctx context.Context, doing string, change func(s *settings) []keyLine) error {
 	if err := f.checkUsable(ctx); err != nil {
@@ -96,20 +98,30 @@ func (f Files) editLines(ctx context.Context, doing string, change func(s *setti
 		return nil
 	}
 	changed := string(data)
-	wanted := make([]string, 0, len(lines))
 	for _, edit := range lines {
 		changed = withLine(changed, edit.key, edit.line)
-		wanted = append(wanted, strings.TrimSpace(edit.line))
 	}
 	// Reading the change back is what proves only those lines changed, whatever else the user wrote.
 	after, err := f.parse(path, []byte(changed))
 	if err != nil || !reflect.DeepEqual(want, after) {
-		return fmt.Errorf("%s: ng could not %s by changing one line; set this line above the first table: %s", path, doing, strings.Join(wanted, " and "))
+		return fmt.Errorf("%s: ng could not %s by %s", path, doing, byHand(lines))
 	}
 	if err := replaceFile(path, []byte(changed)); err != nil {
 		return fmt.Errorf("%s: %w", doing, err)
 	}
 	return nil
+}
+
+// byHand is how the change was to be made, and how the user can make it instead.
+func byHand(lines []keyLine) string {
+	if lines[0].key == nil {
+		return "adding one table; add it at the end: " + strings.Join(strings.Fields(lines[0].line), " ")
+	}
+	wanted := make([]string, 0, len(lines))
+	for _, edit := range lines {
+		wanted = append(wanted, strings.TrimSpace(edit.line))
+	}
+	return "changing one line; set this line above the first table: " + strings.Join(wanted, " and ")
 }
 
 func defaultHarnessLine(id string) keyLine {
@@ -126,7 +138,11 @@ func harnessesLine(ids []string) string {
 
 // withLine puts line in the place of the line key matches.
 // A file with no such line gets it above the comments that introduce its first table, where a reader finds it.
+// With no key, line is added to the end of the file.
 func withLine(data string, key *regexp.Regexp, line string) string {
+	if key == nil {
+		return withEnd(data) + line
+	}
 	lines := strings.SplitAfter(data, "\n")
 	at := len(lines)
 	for i, l := range lines {
@@ -140,15 +156,20 @@ func withLine(data string, key *regexp.Regexp, line string) string {
 		}
 	}
 	if at == len(lines) {
-		if data != "" && !strings.HasSuffix(data, "\n") {
-			data += "\n"
-		}
-		return data + line
+		return withEnd(data) + line
 	}
 	for at > 0 && strings.HasPrefix(strings.TrimSpace(lines[at-1]), "#") {
 		at--
 	}
 	return strings.Join(lines[:at], "") + line + "\n" + strings.Join(lines[at:], "")
+}
+
+// withEnd ends data with a line end, so what is added after it starts a line of its own.
+func withEnd(data string) string {
+	if data != "" && !strings.HasSuffix(data, "\n") {
+		return data + "\n"
+	}
+	return data
 }
 
 // withComment keeps the comment the user wrote after the value on the line it replaces.

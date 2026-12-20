@@ -33,6 +33,8 @@ type ConfigFile struct {
 	Harnesses []string
 	// DefaultHarness is the ID of the harness an agent starts with when none is named, and is empty when the file names none.
 	DefaultHarness string
+	// Repos is each repo the file lists, in its order.
+	Repos []Repo
 	// Problem says why the file can be neither read nor written, and is empty when it can.
 	Problem string
 }
@@ -126,6 +128,8 @@ type SetupSnapshot struct {
 	KindFiles []KindFile
 	// KindsProblem says why ng could not look for the kind files, and is empty when it could.
 	KindsProblem string
+	// Repos holds one entry for each repo the config file lists.
+	Repos []RepoFound
 }
 
 // CheckState is where one item of the setup checklist stands.
@@ -142,6 +146,9 @@ const (
 
 // harnessesGroup heads the checks of the added harnesses, and names the one check that stands for them all when there are none to list.
 const harnessesGroup = "Harnesses"
+
+// reposGroup heads the checks of the repos the config file lists.
+const reposGroup = "Repos"
 
 // defaultHarness names the check of which added harness is the default.
 const defaultHarness = "Default"
@@ -218,6 +225,7 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 	}}
 	plan.Checks = append(plan.Checks, checkKindFiles(found)...)
 	plan.Checks = append(plan.Checks, checkHarnesses(found)...)
+	plan.Checks = append(plan.Checks, checkRepos(found.Repos)...)
 	if !found.Config.Exists && found.Config.Problem == "" {
 		plan.Actions = append(plan.Actions, WriteDefaultConfig)
 	}
@@ -505,4 +513,22 @@ func malformedLogin(found HarnessFound, login LoginFound) Diagnostic {
 		Detail:   login.Problem,
 		Fix:      providerLoginCommand(found.ID, login.Provider, len(found.Logins)),
 	}
+}
+
+// checkRepos checks the mirror of each listed repo. A repo is listed only when it is added, so a mirror it lacks is an error.
+func checkRepos(repos []RepoFound) []Check {
+	checks := make([]Check, 0, len(repos))
+	for _, found := range repos {
+		check := Check{Name: found.Repo.Name, Group: reposGroup, State: CheckOK}
+		switch found.State() {
+		case MirrorMissing:
+			check.State, check.Diagnostic = CheckMissing, missingMirror(found)
+		case MirrorForeign:
+			check.State, check.Diagnostic = CheckBroken, foreignMirror(found)
+		case MirrorUnknown:
+			check.State, check.Diagnostic = CheckBroken, uncheckedMirror(found)
+		}
+		checks = append(checks, check)
+	}
+	return checks
 }

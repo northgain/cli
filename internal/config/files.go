@@ -44,6 +44,28 @@ type settings struct {
 	Harness        map[string]harnessSettings `toml:"harness"`
 	Agents         agentSettings              `toml:"agents"`
 	Brain          brainSettings              `toml:"brain"`
+	Repos          []repoSettings             `toml:"repos"`
+}
+
+// reposTable is the array of tables that lists the repos, one table each.
+const reposTable = "repos"
+
+// repoSettings is one [[repos]] table as the settings file writes it.
+type repoSettings struct {
+	URL string `toml:"url"`
+}
+
+// repos reads the address of each repo the settings list.
+func (s settings) repos() ([]ng.Repo, error) {
+	var repos []ng.Repo
+	for _, listed := range s.Repos {
+		repo, err := ng.ParseRepo(listed.URL)
+		if err != nil {
+			return nil, fmt.Errorf("url %w", err)
+		}
+		repos = append(repos, repo)
+	}
+	return repos, nil
 }
 
 // Files is ng's config directory.
@@ -77,6 +99,10 @@ func (f Files) Find(ctx context.Context) (ng.ConfigFile, error) {
 		return found, err
 	}
 	found.Harnesses, found.DefaultHarness = typed.Harnesses, typed.DefaultHarness
+	found.Repos, err = typed.repos()
+	if err != nil {
+		return found, tableError(found.Path, reposTable, err)
+	}
 	return found, nil
 }
 
@@ -142,6 +168,9 @@ func (f Files) parse(path string, data []byte) (settings, error) {
 	}
 	if err := typed.Brain.check(); err != nil {
 		return settings{}, tableError(path, "brain", err)
+	}
+	if _, err := typed.repos(); err != nil {
+		return settings{}, tableError(path, reposTable, err)
 	}
 	return typed, nil
 }
@@ -233,11 +262,14 @@ func keys() map[string]reflect.Kind {
 func addKeys(known map[string]reflect.Kind, table string, fields reflect.Type) {
 	for field := range fields.Fields() {
 		name := table + field.Tag.Get("toml")
-		switch field.Type.Kind() {
-		case reflect.Struct:
+		kind := field.Type.Kind()
+		switch {
+		case kind == reflect.Struct:
 			addKeys(known, name+".", field.Type)
-		case reflect.Map:
+		case kind == reflect.Map:
 			addKeys(known, name+"."+anyHarness+".", field.Type.Elem())
+		case kind == reflect.Slice && field.Type.Elem().Kind() == reflect.Struct:
+			addKeys(known, name+".", field.Type.Elem())
 		default:
 			known[name] = field.Type.Kind()
 		}

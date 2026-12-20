@@ -152,6 +152,7 @@ func TestOrigin(t *testing.T) {
 		{name: "a file is no clone", dir: filepath.Join(files, "notes.txt"), wantOccupied: true},
 		{name: "a folder inside a clone is not itself a clone", dir: inside, wantOccupied: true},
 		{name: "a repo with no origin is no clone", dir: local, wantOccupied: true},
+		{name: "a mirror is no clone", dir: mirrored(t, r), wantOccupied: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -354,7 +355,7 @@ func TestOrigin_ReturnsAFailureItCannotExplain(t *testing.T) {
 	}{
 		{name: "git is not installed", runner: &commandtest.Runner{Reply: commandtest.Always(command.Result{}, command.ErrNotFound)}},
 		{name: "git cannot read the clone's config", runner: &commandtest.Runner{Reply: commandtest.InOrder(
-			commandtest.Response{Result: command.Result{Stdout: ".git\n"}},
+			commandtest.Response{Result: command.Result{Stdout: ".git\nfalse\n"}},
 			commandtest.Response{Result: command.Result{Stderr: "fatal: bad config line 3\n"}, Err: &command.ExitError{Name: "git", Code: 128}},
 		)}},
 	}
@@ -384,5 +385,64 @@ func TestFetch_ThatCannotStartGitKeepsTheCause(t *testing.T) {
 
 	if !errors.Is(err, command.ErrNotFound) {
 		t.Errorf("error = %v, want command.ErrNotFound", err)
+	}
+}
+
+func mirrored(t *testing.T, r remote) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "repos", "example.test", "team", "brain.git")
+	if err := New(command.Runner{}).Mirror(t.Context(), r.address, dir); err != nil {
+		t.Fatalf("Mirror: %v", err)
+	}
+	return dir
+}
+
+func TestMirrorOrigin(t *testing.T) {
+	r := newRemote(t)
+	git, clone := cloned(t, r)
+	mirror := mirrored(t, r)
+	tests := []struct {
+		name         string
+		dir          string
+		wantOrigin   string
+		wantOccupied bool
+	}{
+		{name: "a missing directory holds nothing", dir: filepath.Join(t.TempDir(), "gone")},
+		{name: "a mirror has the address it was made from", dir: mirror, wantOrigin: r.address, wantOccupied: true},
+		{name: "a clone with a checkout is no mirror", dir: clone, wantOccupied: true},
+		{name: "the git directory of a clone with a checkout is no mirror", dir: filepath.Join(clone, ".git"), wantOccupied: true},
+		{name: "a folder inside a mirror is not itself a mirror", dir: filepath.Join(mirror, "refs"), wantOccupied: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			origin, occupied, err := git.MirrorOrigin(t.Context(), tt.dir)
+
+			if err != nil {
+				t.Fatalf("MirrorOrigin: %v", err)
+			}
+			if origin != tt.wantOrigin || occupied != tt.wantOccupied {
+				t.Errorf("origin = %q, occupied = %t, want %q and %t", origin, occupied, tt.wantOrigin, tt.wantOccupied)
+			}
+		})
+	}
+}
+
+func TestMirror_HoldsEveryBranchAndFetchKeepsItInStep(t *testing.T) {
+	r := newRemote(t)
+	run(t, r.work, "push", "--quiet", "origin", "HEAD:old")
+	mirror := mirrored(t, r)
+	newest := r.commit(t, "card.md", "a card\n")
+	run(t, r.work, "push", "--quiet", "origin", "HEAD:new", ":old")
+
+	if err := New(command.Runner{}).Fetch(t.Context(), mirror); err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+
+	branches := strings.Fields(run(t, mirror, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads"))
+	if want := []string{"main", newest, "new", newest}; !slices.Equal(branches, want) {
+		t.Errorf("branches = %q, want main and new at %s, and old gone", branches, newest)
+	}
+	if bare := strings.TrimSpace(run(t, mirror, "rev-parse", "--is-bare-repository")); bare != "true" {
+		t.Errorf("is bare = %q, want true", bare)
 	}
 }

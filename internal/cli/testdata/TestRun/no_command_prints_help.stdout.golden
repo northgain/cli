@@ -15,6 +15,7 @@ Available Commands:
   harness     Manage the harnesses ng runs agents with
   help        Help about any command
   ls          List every agent and how its container is doing
+  repo        Manage the repos agents work on
   rm          Remove an agent and its container
   setup       Ready this Mac for ng
   start       Start an agent in its own sandbox

@@ -31,17 +31,20 @@ func main() {
 	// The first signal cancels; handing signals back lets a second one kill a command that will not stop.
 	context.AfterFunc(ctx, stop)
 
-	// Only setup, the brain and the agents need the home directory, so a Mac with none still runs every other command.
-	home, configDir, locksDir := "", "", ""
+	// Only setup, the brain, the repos and the agents need the home directory, so a Mac with none still runs every other command.
+	home, configDir, locksDir, mirrorsDir := "", "", "", ""
 	if found, err := os.UserHomeDir(); err == nil {
-		home, configDir, locksDir = found, filepath.Join(found, ".config", "ng"), filepath.Join(found, ".local", "state", "ng", "locks")
+		home, configDir = found, filepath.Join(found, ".config", "ng")
+		locksDir, mirrorsDir = filepath.Join(found, ".local", "state", "ng", "locks"), filepath.Join(found, ".cache", "ng", "repos")
 	}
 	runner := command.Runner{}
 	files := config.New(configDir, ng.HarnessIDs(harnesses()))
 	keys := keychain.New(runner)
 	engine := docker.New(runner)
+	gitCLI := git.New(runner)
 	ready := setup.Setup{
 		Machine: setup.Machine{Config: files, Keychain: keys, Harnesses: harnesses()},
+		Repos:   setup.Repos{Config: files, Git: gitCLI, Dir: mirrorsDir},
 		Kinds:   files,
 		Docker:  engine,
 		Tmux:    tmux.New(runner),
@@ -50,7 +53,7 @@ func main() {
 	// Settings ng cannot read stop only the commands that need them, which report the problem.
 	brainSettings, brainSettingsErr := files.Brain(ctx, home)
 	brainCommands := cli.Brain{
-		Sync:    brain.Sync{Git: git.New(runner)},
+		Sync:    brain.Sync{Git: gitCLI},
 		Repo:    brainSettings.Repo,
 		Dir:     brainSettings.Dir,
 		Problem: brainSettingsErr,

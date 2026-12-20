@@ -9,11 +9,13 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// Config is a settings file at /home/dev/.config/ng/config.toml that adds Harnesses, and names DefaultHarness, once it Exists.
+// Config is a settings file at /home/dev/.config/ng/config.toml that adds Harnesses, names DefaultHarness, and lists Repos, once it Exists.
 type Config struct {
 	Exists         bool
 	Harnesses      []string
 	DefaultHarness string
+	// Repos holds the address of each listed repo.
+	Repos []string
 	// AppearsBeforeWrite stands for another run writing the file after the snapshot.
 	AppearsBeforeWrite bool
 	Writes             int
@@ -22,6 +24,7 @@ type Config struct {
 	AddErr             error
 	RemoveErr          error
 	SetDefaultErr      error
+	AddRepoErr         error
 }
 
 // Find returns the file, and its harnesses only once it exists.
@@ -29,8 +32,29 @@ func (f *Config) Find(context.Context) (ng.ConfigFile, error) {
 	found := ng.ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: f.Exists}
 	if f.Exists {
 		found.Harnesses, found.DefaultHarness = slices.Clone(f.Harnesses), f.DefaultHarness
+		for _, url := range f.Repos {
+			found.Repos = append(found.Repos, Repo(url))
+		}
 	}
 	return found, f.FindErr
+}
+
+// AddRepo appends url, unless AddRepoErr says it cannot. Unlike the real file, it lists a repo again when asked to.
+func (f *Config) AddRepo(_ context.Context, url string) error {
+	if f.AddRepoErr != nil {
+		return f.AddRepoErr
+	}
+	f.Repos = append(f.Repos, url)
+	return nil
+}
+
+// Repo is the repo at url, which a test gives as an address ng can use.
+func Repo(url string) ng.Repo {
+	repo, err := ng.ParseRepo(url)
+	if err != nil {
+		panic("setuptest: " + url + " " + err.Error())
+	}
+	return repo
 }
 
 // WriteDefault makes the file exist, unless WriteErr says it cannot.
@@ -192,3 +216,49 @@ type Prober struct {
 
 // Probe returns Found and Err.
 func (p Prober) Probe(context.Context) (ng.Probe, error) { return p.Found, p.Err }
+
+// MirrorsDir is where the tests keep the mirrors.
+const MirrorsDir = "/home/dev/.cache/ng/repos"
+
+// Git holds a mirror for each directory in Origins, made from the address it maps to, or something that is no mirror when that is empty.
+type Git struct {
+	Origins map[string]string
+	// OriginErr is returned by every MirrorOrigin.
+	OriginErr error
+	MirrorErr error
+	FetchErr  error
+	// Mirrored and Fetched are the directories each was asked of, in order.
+	Mirrored []string
+	Fetched  []string
+}
+
+// MirrorOrigin returns the address of the mirror at dir.
+func (g *Git) MirrorOrigin(_ context.Context, dir string) (string, bool, error) {
+	if g.OriginErr != nil {
+		return "", false, g.OriginErr
+	}
+	origin, occupied := g.Origins[dir]
+	return origin, occupied, nil
+}
+
+// Mirror makes a mirror of repo at dir, unless MirrorErr says it cannot.
+func (g *Git) Mirror(_ context.Context, repo, dir string) error {
+	if g.MirrorErr != nil {
+		return g.MirrorErr
+	}
+	if g.Origins == nil {
+		g.Origins = map[string]string{}
+	}
+	g.Origins[dir] = repo
+	g.Mirrored = append(g.Mirrored, dir)
+	return nil
+}
+
+// Fetch brings the mirror at dir up to date, unless FetchErr says it cannot.
+func (g *Git) Fetch(_ context.Context, dir string) error {
+	if g.FetchErr != nil {
+		return g.FetchErr
+	}
+	g.Fetched = append(g.Fetched, dir)
+	return nil
+}

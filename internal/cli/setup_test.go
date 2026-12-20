@@ -109,11 +109,20 @@ func startSetupWith(t *testing.T, config *setuptest.Config, keychain *setuptest.
 // startNg runs ng with args on a terminal, against m and with every program working, and sends its exit code when it ends.
 func startNg(t *testing.T, m setup.Machine, args ...string) (prompt, <-chan int) {
 	t.Helper()
+	return startNgWith(t, m, setup.Repos{}, args...)
+}
+
+// startNgWith is startNg with repos.
+func startNgWith(t *testing.T, m setup.Machine, repos setup.Repos, args ...string) (prompt, <-chan int) {
+	t.Helper()
 	keyboard, terminal := openTerminal(t)
 	working := setuptest.Prober{Found: ng.Probe{State: ng.ProbeWorking, Saw: "1.2.3"}}
 	app := App{
 		Stdout: terminal, Stderr: terminal, Terminal: terminal,
-		Setup: setup.Setup{Machine: m, Kinds: workerFiles(ng.KindFileCurrent, ng.KindFileCurrent), Docker: working, Tmux: working, GitHub: working},
+		Setup: setup.Setup{
+			Machine: m, Repos: repos, Kinds: workerFiles(ng.KindFileCurrent, ng.KindFileCurrent),
+			Docker: working, Tmux: working, GitHub: working,
+		},
 	}
 	code := make(chan int, 1)
 	go func() { code <- app.Run(t.Context(), args) }()
@@ -139,7 +148,7 @@ func TestRun_SetupOnATerminalWithNoHarnessAsksOnlyWhatNext(t *testing.T) {
 	p, config, keychain, code := startSetup(t, ngtest.Harness{})
 
 	screen := p.readUntil(t, whatNext)
-	p.typeKeys(t, "2\r")
+	p.typeKeys(t, "3\r")
 
 	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {
 		t.Errorf("exit code = %d, want %d", got, exitOK)

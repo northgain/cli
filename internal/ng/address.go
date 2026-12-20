@@ -1,6 +1,7 @@
 package ng
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 )
@@ -21,4 +22,16 @@ func WithoutCredentials(address string) string {
 		return address
 	}
 	return prefix + rest[at+1:]
+}
+
+// CheckAddress refuses a git address that could be read as an option, or that holds a password or token.
+// It never repeats the address, since a mistyped one is where a pasted token ends up.
+func CheckAddress(address string) error {
+	switch {
+	case address == "" || address != strings.TrimSpace(address) || strings.HasPrefix(address, "-"):
+		return errors.New("must be the address of a git repo")
+	case WithoutCredentials(address) != address:
+		return errors.New("must not hold a password or token; git's credential helper supplies them")
+	}
+	return nil
 }
