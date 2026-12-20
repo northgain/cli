@@ -761,13 +761,13 @@ func TestPlanStopAndPlanRemove(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			stop, refused := PlanStop(worker, tt.state)
-			remove, removeRefused := PlanRemove(worker, tt.state)
+			remove := PlanRemove(tt.state)
 
 			if !slices.Equal(stop, tt.wantStop) || (refused != nil) != tt.wantRefused {
 				t.Errorf("PlanStop(%q) = %v, %+v, want %v and refused %t", tt.state, stop, refused, tt.wantStop, tt.wantRefused)
 			}
-			if !slices.Equal(remove, tt.wantRemove) || removeRefused != nil {
-				t.Errorf("PlanRemove(%q) = %v, %+v, want %v", tt.state, remove, removeRefused, tt.wantRemove)
+			if !slices.Equal(remove, tt.wantRemove) {
+				t.Errorf("PlanRemove(%q) = %v, want %v", tt.state, remove, tt.wantRemove)
 			}
 		})
 	}
