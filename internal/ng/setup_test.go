@@ -482,6 +482,7 @@ func TestAgentLoginProblems(t *testing.T) {
 	tests := []struct {
 		name   string
 		logins []LoginFound
+		needs  string
 		want   []Diagnostic
 	}{
 		{name: "a good login alone is no problem", logins: []LoginFound{good}},
@@ -508,10 +509,26 @@ func TestAgentLoginProblems(t *testing.T) {
 				Fix:     "ng harness login fake zeta",
 			}},
 		},
+		{
+			name: "a malformed login the model needs is an error, even beside a good one", logins: []LoginFound{good, bad}, needs: "zeta",
+			want: []Diagnostic{{
+				Severity: SeverityError, Reason: ReasonNotAuthenticated,
+				Summary: "the stored Fake zeta login is malformed", Detail: "too short; the agent's model needs it", Fix: "ng harness login fake zeta",
+			}},
+		},
+		{
+			name: "a malformed login beside a good one the model needs is a warning", logins: []LoginFound{good, bad}, needs: "acme",
+			want: []Diagnostic{{
+				Severity: SeverityWarning, Reason: ReasonNotAuthenticated,
+				Summary: "the stored Fake zeta login is malformed",
+				Detail:  "too short; the agent is made without it, and gets it only once removed and started again",
+				Fix:     "ng harness login fake zeta",
+			}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := AgentLoginProblems(HarnessFound{ID: "fake", Name: "Fake", Logins: tt.logins})
+			got := AgentLoginProblems(HarnessFound{ID: "fake", Name: "Fake", Logins: tt.logins}, tt.needs)
 
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("AgentLoginProblems = %+v, want %+v", got, tt.want)

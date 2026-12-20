@@ -467,9 +467,9 @@ func checkHarness(path string, offered []string, found HarnessFound) Check {
 	return check
 }
 
-// AgentLoginProblems says what an agent made now could not use of found's logins.
-// With no good login it is one error, as no agent can use the harness; beside a good one, each malformed login is a warning.
-func AgentLoginProblems(found HarnessFound) []Diagnostic {
+// AgentLoginProblems says what an agent made now could not use of found's logins, when its model needs the login to provider needs, or any when needs is empty.
+// With no good login, or a malformed one the model needs, it is an error; any other malformed login is a warning.
+func AgentLoginProblems(found HarnessFound, needs string) []Diagnostic {
 	if !LoggedIn(found) {
 		refused := notLoggedIn(found)
 		refused.Severity = SeverityError
@@ -477,11 +477,16 @@ func AgentLoginProblems(found HarnessFound) []Diagnostic {
 	}
 	var problems []Diagnostic
 	for _, login := range found.Logins {
-		if login.Credential == CredentialMalformed {
-			warning := malformedLogin(found, login)
-			warning.Detail += "; the agent is made without it, and gets it only once removed and started again"
-			problems = append(problems, warning)
+		if login.Credential != CredentialMalformed {
+			continue
 		}
+		problem := malformedLogin(found, login)
+		if login.Provider == needs {
+			problem.Severity, problem.Detail = SeverityError, problem.Detail+"; the agent's model needs it"
+		} else {
+			problem.Detail += "; the agent is made without it, and gets it only once removed and started again"
+		}
+		problems = append(problems, problem)
 	}
 	return problems
 }
