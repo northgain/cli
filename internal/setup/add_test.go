@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
-	"github.com/northgain/cli/internal/ng/ngtest"
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
@@ -28,13 +27,13 @@ func (f *fakeAddAsker) OfferLogin(_ context.Context, harness string, providers [
 }
 
 // addMac adds the harness "one", which is the default. The Keychain is empty.
-func addMac() (Add, *setuptest.Keychain, *setuptest.Config, map[string]*ngtest.Harness) {
+func addMac() (Add, mac) {
 	m := newMac(setuptest.Config{Exists: true, Harnesses: []string{"one"}, DefaultHarness: "one"})
-	return Add{m.machine}, m.keychain, m.config, m.harnesses
+	return Add{m.machine}, m
 }
 
 func TestAdd_AddsTheHarnessThenLogsInToTheProviderPicked(t *testing.T) {
-	add, keychain, config, _ := addMac()
+	add, m := addMac()
 	ask := &fakeAddAsker{fakeAsker: fakeAsker{token: "tok-new"}, pick: 1}
 
 	result, err := add.Run(t.Context(), AddInput{Harness: "many", Ask: ask})
@@ -46,14 +45,14 @@ func TestAdd_AddsTheHarnessThenLogsInToTheProviderPicked(t *testing.T) {
 	if result != want {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
-	if !slices.Equal(config.Harnesses, []string{"one", "many"}) {
-		t.Errorf("harnesses = %v, want many added after one", config.Harnesses)
+	if !slices.Equal(m.config.Harnesses, []string{"one", "many"}) {
+		t.Errorf("harnesses = %v, want many added after one", m.config.Harnesses)
 	}
 	if want := []string{"Harness many", "acme", "zeta"}; !slices.Equal(ask.offered, want) {
 		t.Errorf("offered %v, want %v", ask.offered, want)
 	}
-	if want := map[string]string{"many.zeta": "tok-new"}; !maps.Equal(keychain.Stored, want) {
-		t.Errorf("the Keychain holds %v, want %v", keychain.Stored, want)
+	if want := map[string]string{"many.zeta": "tok-new"}; !maps.Equal(m.keychain.Stored, want) {
+		t.Errorf("the Keychain holds %v, want %v", m.keychain.Stored, want)
 	}
 }
 
@@ -69,8 +68,8 @@ func TestAdd_SkippingTheLoginKeepsTheHarnessAddedAndSaysWhetherALoginIsStored(t 
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			add, keychain, config, _ := addMac()
-			keychain.Stored = tt.stored
+			add, m := addMac()
+			m.keychain.Stored = tt.stored
 			ask := &fakeAddAsker{skip: true}
 
 			result, err := add.Run(t.Context(), AddInput{Harness: "many", Ask: ask})
@@ -82,15 +81,15 @@ func TestAdd_SkippingTheLoginKeepsTheHarnessAddedAndSaysWhetherALoginIsStored(t 
 			if result != want {
 				t.Errorf("result = %+v, want %+v", result, want)
 			}
-			if !slices.Contains(config.Harnesses, "many") || ask.asked != nil {
-				t.Errorf("harnesses = %v and asked for %+v, want many added and no login", config.Harnesses, ask.asked)
+			if !slices.Contains(m.config.Harnesses, "many") || ask.asked != nil {
+				t.Errorf("harnesses = %v and asked for %+v, want many added and no login", m.config.Harnesses, ask.asked)
 			}
 		})
 	}
 }
 
 func TestAdd_WithNoOneToAskOnlyAdds(t *testing.T) {
-	add, _, config, _ := addMac()
+	add, m := addMac()
 
 	result, err := add.Run(t.Context(), AddInput{Harness: "two"})
 
@@ -100,13 +99,13 @@ func TestAdd_WithNoOneToAskOnlyAdds(t *testing.T) {
 	if want := (AddResult{HarnessID: "two", Harness: "Harness two", Added: true, Login: ng.CredentialMissing}); result != want {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
-	if !slices.Equal(config.Harnesses, []string{"one", "two"}) {
-		t.Errorf("harnesses = %v, want two added", config.Harnesses)
+	if !slices.Equal(m.config.Harnesses, []string{"one", "two"}) {
+		t.Errorf("harnesses = %v, want two added", m.config.Harnesses)
 	}
 }
 
 func TestAdd_SecondRunChangesNothingAndOffersNoLogin(t *testing.T) {
-	add, _, config, _ := addMac()
+	add, m := addMac()
 	if _, err := add.Run(t.Context(), AddInput{Harness: "two", Ask: &fakeAddAsker{fakeAsker: fakeAsker{token: "tok-new"}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -120,13 +119,13 @@ func TestAdd_SecondRunChangesNothingAndOffersNoLogin(t *testing.T) {
 	if want := (AddResult{HarnessID: "two", Harness: "Harness two", Login: ng.CredentialStored}); result != want {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
-	if ask.offered != nil || !slices.Equal(config.Harnesses, []string{"one", "two"}) {
-		t.Errorf("offered %v and harnesses = %v, want nothing offered and two added once", ask.offered, config.Harnesses)
+	if ask.offered != nil || !slices.Equal(m.config.Harnesses, []string{"one", "two"}) {
+		t.Errorf("offered %v and harnesses = %v, want nothing offered and two added once", ask.offered, m.config.Harnesses)
 	}
 }
 
 func TestAdd_AnAddedHarnessWithNoLoginSaysSo(t *testing.T) {
-	add, _, _, _ := addMac()
+	add, _ := addMac()
 
 	result, err := add.Run(t.Context(), AddInput{Harness: "one", Ask: &fakeAddAsker{}})
 
@@ -139,28 +138,28 @@ func TestAdd_AnAddedHarnessWithNoLoginSaysSo(t *testing.T) {
 }
 
 func TestAdd_AKeychainThatDoesNotAnswerLeavesTheLoginUnknown(t *testing.T) {
-	add, keychain, config, _ := addMac()
-	keychain.GetErr = errors.New("keychain: locked")
+	add, m := addMac()
+	m.keychain.GetErr = errors.New("m.keychain: locked")
 	ask := &fakeAddAsker{}
 
 	result, err := add.Run(t.Context(), AddInput{Harness: "two", Ask: ask})
 
-	if err == nil || !strings.Contains(err.Error(), "keychain: locked") {
+	if err == nil || !strings.Contains(err.Error(), "m.keychain: locked") {
 		t.Fatalf("err = %v, want the Keychain's error", err)
 	}
 	if want := (AddResult{HarnessID: "two", Harness: "Harness two", Added: true, Login: ng.CredentialUnknown}); result != want {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
-	if ask.offered != nil || !slices.Contains(config.Harnesses, "two") {
-		t.Errorf("offered %v and harnesses = %v, want two added and nothing offered", ask.offered, config.Harnesses)
+	if ask.offered != nil || !slices.Contains(m.config.Harnesses, "two") {
+		t.Errorf("offered %v and harnesses = %v, want two added and nothing offered", ask.offered, m.config.Harnesses)
 	}
 }
 
 func TestAdd_AnUnreadableProviderDoesNotHideALoginToAnother(t *testing.T) {
-	add, keychain, config, _ := addMac()
-	config.Harnesses = []string{"many"}
-	keychain.Stored["many.zeta"] = "tok-good"
-	keychain.GetErr, keychain.GetErrFor = errors.New("keychain: locked"), 1
+	add, m := addMac()
+	m.config.Harnesses = []string{"many"}
+	m.keychain.Stored["many.zeta"] = "tok-good"
+	m.keychain.GetErr, m.keychain.GetErrFor = errors.New("m.keychain: locked"), 1
 
 	result, err := add.Run(t.Context(), AddInput{Harness: "many"})
 
@@ -184,8 +183,8 @@ func TestAdd_ALoginThatDoesNotFinishKeepsTheHarnessAdded(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			add, keychain, config, _ := addMac()
-			keychain.SetErr = tt.storeErr
+			add, m := addMac()
+			m.keychain.SetErr = tt.storeErr
 
 			result, err := add.Run(t.Context(), AddInput{Harness: "two", Ask: &fakeAddAsker{fakeAsker: fakeAsker{token: "tok-abc", tokenErr: tt.tokenErr}}})
 
@@ -195,8 +194,8 @@ func TestAdd_ALoginThatDoesNotFinishKeepsTheHarnessAdded(t *testing.T) {
 			if want := (AddResult{HarnessID: "two", Harness: "Harness two", Added: true, Offered: true, Login: ng.CredentialMissing}); result != want {
 				t.Errorf("result = %+v, want %+v", result, want)
 			}
-			if !slices.Contains(config.Harnesses, "two") || len(keychain.Stored) != 0 {
-				t.Errorf("harnesses = %v and the Keychain holds %v, want two added and no login", config.Harnesses, keychain.Stored)
+			if !slices.Contains(m.config.Harnesses, "two") || len(m.keychain.Stored) != 0 {
+				t.Errorf("harnesses = %v and the Keychain holds %v, want two added and no login", m.config.Harnesses, m.keychain.Stored)
 			}
 		})
 	}
@@ -205,7 +204,7 @@ func TestAdd_ALoginThatDoesNotFinishKeepsTheHarnessAdded(t *testing.T) {
 func TestAdd_TakesOnlyAHarnessNgSupports(t *testing.T) {
 	for _, name := range []string{"", "nope"} {
 		t.Run(name, func(t *testing.T) {
-			add, _, config, _ := addMac()
+			add, m := addMac()
 
 			_, err := add.Run(t.Context(), AddInput{Harness: name, Ask: &fakeAddAsker{}})
 
@@ -213,15 +212,15 @@ func TestAdd_TakesOnlyAHarnessNgSupports(t *testing.T) {
 			if !errors.As(err, &nameErr) || nameErr.Name != name || !slices.Equal(nameErr.Valid, []string{"one", "many", "two"}) {
 				t.Fatalf("err = %v, want a ng.NameError for %q listing every harness ng supports", err, name)
 			}
-			if !slices.Equal(config.Harnesses, []string{"one"}) {
-				t.Errorf("harnesses = %v, want nothing added", config.Harnesses)
+			if !slices.Equal(m.config.Harnesses, []string{"one"}) {
+				t.Errorf("harnesses = %v, want nothing added", m.config.Harnesses)
 			}
 		})
 	}
 }
 
 func TestAdd_AHarnessAddedWithNoDefaultBecomesTheDefault(t *testing.T) {
-	add, _, _, _ := addMac()
+	add, _ := addMac()
 	config := &setuptest.Config{Exists: true}
 	add.Config = config
 
@@ -243,7 +242,7 @@ func TestAdd_AHarnessAddedWithNoDefaultBecomesTheDefault(t *testing.T) {
 }
 
 func TestAdd_AHarnessAlreadyAddedIsNeverMadeTheDefault(t *testing.T) {
-	add, _, _, _ := addMac()
+	add, _ := addMac()
 	config := &setuptest.Config{Exists: true, Harnesses: []string{"two"}}
 	add.Config = config
 
@@ -258,14 +257,14 @@ func TestAdd_AHarnessAlreadyAddedIsNeverMadeTheDefault(t *testing.T) {
 }
 
 func TestAdd_AHarnessAddedBesideADefaultLeavesTheDefault(t *testing.T) {
-	add, _, config, _ := addMac()
+	add, m := addMac()
 
 	result, err := add.Run(t.Context(), AddInput{Harness: "two"})
 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.MadeDefault || config.DefaultHarness != "one" {
-		t.Errorf("made default = %t and the default is %q, want one left as the default", result.MadeDefault, config.DefaultHarness)
+	if result.MadeDefault || m.config.DefaultHarness != "one" {
+		t.Errorf("made default = %t and the default is %q, want one left as the default", result.MadeDefault, m.config.DefaultHarness)
 	}
 }

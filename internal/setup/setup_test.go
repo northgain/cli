@@ -15,18 +15,17 @@ import (
 // fakeAsker answers every question setup asks. It picks the provider at provider, returns each error in rejected,
 // gives each token in refused and then token, answers yes to a confirmation when yes is set, and records what it was asked.
 type fakeAsker struct {
-	provider    int
-	token       string
-	refused     []string
-	rejected    []error
-	tokenErr    error
-	yes         bool
-	confirmErr  error
-	picked      *ProviderQuestion
-	asked       []TokenRequest
-	confirmed   string
-	removeAsked bool
-	removal     RemoveQuestion
+	provider   int
+	token      string
+	refused    []string
+	rejected   []error
+	tokenErr   error
+	yes        bool
+	confirmErr error
+	picked     *ProviderQuestion
+	asked      []TokenRequest
+	confirmed  string
+	removal    *RemoveQuestion
 }
 
 func (f *fakeAsker) PickProvider(_ context.Context, q ProviderQuestion) (int, error) {
@@ -40,7 +39,7 @@ func (f *fakeAsker) ConfirmLogout(_ context.Context, _ string, provider string) 
 }
 
 func (f *fakeAsker) ConfirmRemove(_ context.Context, question RemoveQuestion) (bool, error) {
-	f.removeAsked, f.removal = true, question
+	f.removal = &question
 	return f.yes, f.confirmErr
 }
 
@@ -60,6 +59,15 @@ func (f *fakeAsker) AskToken(_ context.Context, req TokenRequest) (ng.Secret, er
 		return ng.NewSecret(token), nil
 	}
 	return ng.NewSecret(f.token), nil
+}
+
+// removalAsked is the removal question the asker was asked, and fails the test when there was none.
+func (f *fakeAsker) removalAsked(t *testing.T) RemoveQuestion {
+	t.Helper()
+	if f.removal == nil {
+		t.Fatal("the removal was never confirmed")
+	}
+	return *f.removal
 }
 
 // started returns the provider of each login started for the named harness.
