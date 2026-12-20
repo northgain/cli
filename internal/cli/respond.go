@@ -72,12 +72,32 @@ func wantsJSON(cmd *cobra.Command) bool {
 }
 
 // askerFor is nil with no terminal, and with --json, because JSON is for a program, which cannot answer a question.
-// Callers set an Ask field only when it is not nil, because a nil pointer in an interface is not a nil interface.
 func askerFor(cmd *cobra.Command, s screen, asJSON bool) *terminalAsker {
 	if s.terminal == nil || asJSON {
 		return nil
 	}
 	return &terminalAsker{in: s.terminal, out: cmd.OutOrStdout(), color: s.color}
+}
+
+// askerAs is ask as the asker interface a use case takes, and a nil interface when ask is nil, because a nil pointer in an interface is not nil.
+func askerAs[A any](ask *terminalAsker) A {
+	var none A
+	if ask == nil {
+		return none
+	}
+	asker, ok := any(ask).(A)
+	if !ok {
+		panic(fmt.Sprintf("the terminal asker is not a %T", &none))
+	}
+	return asker
+}
+
+// arg is the argument at i, or empty when the command was given fewer, for a use case that asks for what is missing.
+func arg(args []string, i int) string {
+	if i < len(args) {
+		return args[i]
+	}
+	return ""
 }
 
 func commandName(cmd *cobra.Command) string {

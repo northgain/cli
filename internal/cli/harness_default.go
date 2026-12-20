@@ -18,11 +18,7 @@ func newHarnessDefaultCommand(makeDefault setup.MakeDefault) *cobra.Command {
 			"The first harness added becomes the default by itself. ng harness ls marks the default with a * before it.",
 		Args: atMostArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			in := setup.MakeDefaultInput{}
-			if len(args) > 0 {
-				in.Harness = args[0]
-			}
-			result, err := makeDefault.Run(cmd.Context(), in)
+			result, err := makeDefault.Run(cmd.Context(), setup.MakeDefaultInput{Harness: arg(args, 0)})
 			return respond(cmd, err, false, func(out io.Writer) error {
 				if asJSON {
 					return writeJSON(out, defaultJSON{Harness: result.HarnessID, Changed: result.Changed})

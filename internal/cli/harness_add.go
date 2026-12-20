@@ -22,15 +22,8 @@ func newHarnessAddCommand(add setup.Add, s screen) *cobra.Command {
 			"With no terminal, or with --json, it only adds.",
 		Args: atMostArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			in := setup.AddInput{}
-			if len(args) > 0 {
-				in.Harness = args[0]
-			}
 			ask := askerFor(cmd, s, asJSON)
-			if ask != nil {
-				in.Ask = ask
-			}
-			result, err := add.Run(cmd.Context(), in)
+			result, err := add.Run(cmd.Context(), setup.AddInput{Harness: arg(args, 0), Ask: askerAs[setup.AddAsker](ask)})
 			return respond(cmd, err, result.HarnessID != "", func(out io.Writer) error {
 				if asJSON {
 					return writeAddJSON(out, result)

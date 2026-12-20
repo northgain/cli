@@ -18,12 +18,8 @@ func newRmCommand(remove agent.Remove, s screen) *cobra.Command {
 			"It asks first, unless --yes is given. Removing an agent that is missing changes nothing.",
 		Args: exactArgs("an agent's name", 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			in := agent.RemoveInput{Target: args[0], Yes: yes}
 			ask := askerFor(cmd, s, asJSON)
-			if ask != nil {
-				in.Ask = ask
-			}
-			result, err := remove.Run(cmd.Context(), in)
+			result, err := remove.Run(cmd.Context(), agent.RemoveInput{Target: args[0], Yes: yes, Ask: askerAs[agent.RemoveAsker](ask)})
 			return respondEnd(cmd, result, err, asJSON, func(out io.Writer) error {
 				return writeRemovalText(out, ask, endLines(result, "remove", "removed"), result.Declined)
 			})

@@ -18,17 +18,8 @@ func newHarnessLoginCommand(login setup.Login, s screen) *cobra.Command {
 			"The stored login is replaced only once the new one is in hand, so a login that fails or is cancelled keeps the old one.",
 		Args: atMostArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			in := setup.LoginInput{}
-			if len(args) > 0 {
-				in.Harness = args[0]
-			}
-			if len(args) > 1 {
-				in.Provider = args[1]
-			}
 			ask := askerFor(cmd, s, false)
-			if ask != nil {
-				in.Ask = ask
-			}
+			in := setup.LoginInput{Harness: arg(args, 0), Provider: arg(args, 1), Ask: askerAs[setup.LoginAsker](ask)}
 			result, err := login.Run(cmd.Context(), in)
 			return respond(cmd, err, false, func(out io.Writer) error {
 				return writeAfterQuestions(out, ask, savedLogin(result.Harness, result.Provider))

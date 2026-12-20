@@ -19,17 +19,8 @@ func newHarnessLogoutCommand(logout setup.Logout, s screen) *cobra.Command {
 			"With no provider named, it asks for one when the harness has more than one, and with --yes it removes every one.",
 		Args: atMostArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			in := setup.LogoutInput{Yes: yes}
-			if len(args) > 0 {
-				in.Harness = args[0]
-			}
-			if len(args) > 1 {
-				in.Provider = args[1]
-			}
 			ask := askerFor(cmd, s, asJSON)
-			if ask != nil {
-				in.Ask = ask
-			}
+			in := setup.LogoutInput{Harness: arg(args, 0), Provider: arg(args, 1), Yes: yes, Ask: askerAs[setup.LogoutAsker](ask)}
 			result, err := logout.Run(cmd.Context(), in)
 			return respond(cmd, err, len(result.Removed) > 0, func(out io.Writer) error {
 				if asJSON {
