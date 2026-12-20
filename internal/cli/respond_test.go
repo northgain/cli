@@ -42,7 +42,7 @@ func TestRespondDiagnosed_OnlyAnErrorStopsTheRun(t *testing.T) {
 				t.Errorf("exit code = %d, want %d; stderr %q", code, tt.wantCode, stderr.String())
 			}
 			if stdout.String() != "printed\n" {
-				t.Errorf("stdout = %q, want the diagnostics printed", stdout.String())
+				t.Errorf("stdout = %q, want what the command printed", stdout.String())
 			}
 		})
 	}

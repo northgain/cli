@@ -13,8 +13,8 @@ import (
 // removeMac adds "one", with one provider and the default, "many", with acme and zeta, and "gone", which ng does not support.
 // The Keychain holds a login for one.acme and many.zeta.
 func removeMac() (Remove, *setuptest.Keychain, *setuptest.Config) {
-	machine, keychain, config, _ := newMac(setuptest.Config{Exists: true, Harnesses: []string{"one", "many", "gone"}, DefaultHarness: "one"}, "one.acme", "many.zeta")
-	return Remove{machine}, keychain, config
+	m := newMac(setuptest.Config{Exists: true, Harnesses: []string{"one", "many", "gone"}, DefaultHarness: "one"}, "one.acme", "many.zeta")
+	return Remove{m.machine}, m.keychain, m.config
 }
 
 func TestRemove_LogsOutOfEachProviderThenTakesTheHarnessOut(t *testing.T) {

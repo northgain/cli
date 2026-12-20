@@ -9,10 +9,10 @@ import (
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
-// defaultMac adds "one", the default, "two", and "gone", which ng does not support. ng also has "three".
+// defaultMac adds "one", the default, "two", and "gone", which ng does not support. ng also has "many".
 func defaultMac() (MakeDefault, *setuptest.Config) {
-	machine, _, config, _ := newMac(setuptest.Config{Exists: true, Harnesses: []string{"one", "two", "gone"}, DefaultHarness: "one"})
-	return MakeDefault{machine}, config
+	m := newMac(setuptest.Config{Exists: true, Harnesses: []string{"one", "two", "gone"}, DefaultHarness: "one"})
+	return MakeDefault{m.machine}, m.config
 }
 
 func TestMakeDefault_NamesTheHarnessAsTheDefault(t *testing.T) {

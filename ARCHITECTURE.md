@@ -202,7 +202,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Look up which logins are stored | `loginLookup` | `internal/setup` |
 | Change top-level lines of the user's config in one write | `editLines` | `internal/config` |
 | Write a file under `~/.config/ng` safely | `writeNew` for one that must not be there, `replaceFile` through any link, `writeTemporary` | `internal/config` |
-| Know whether the files under `~/.config/ng` can be read or written now | `Files.usable` | `internal/config` |
+| Know whether the files under `~/.config/ng` can be read or written now | `Files.checkUsable` | `internal/config` |
 | Refuse a key ng does not know in a TOML file | `checkKeys` | `internal/config` |
 | Say which table of the settings file a bad value is in | `tableError` | `internal/config` |
 | Turn a use case's error into a command's error and exit code | `commandError` | `internal/cli` |

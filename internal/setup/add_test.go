@@ -29,8 +29,8 @@ func (f *fakeAddAsker) OfferLogin(_ context.Context, harness string, providers [
 
 // addMac adds the harness "one", which is the default. The Keychain is empty.
 func addMac() (Add, *setuptest.Keychain, *setuptest.Config, map[string]*ngtest.Harness) {
-	machine, keychain, config, harnesses := newMac(setuptest.Config{Exists: true, Harnesses: []string{"one"}, DefaultHarness: "one"})
-	return Add{machine}, keychain, config, harnesses
+	m := newMac(setuptest.Config{Exists: true, Harnesses: []string{"one"}, DefaultHarness: "one"})
+	return Add{m.machine}, m.keychain, m.config, m.harnesses
 }
 
 func TestAdd_AddsTheHarnessThenLogsInToTheProviderPicked(t *testing.T) {

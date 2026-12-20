@@ -79,7 +79,7 @@ func (f Files) SetDefaultHarness(ctx context.Context, id string) error {
 // editLines changes keys above the first table of the settings file by replacing each one's line, or adding it, in one write.
 // Change makes the edit in the settings it is given and returns each changed key's new line, or none when it leaves them as they were, and then nothing is written.
 func (f Files) editLines(ctx context.Context, doing string, change func(s *settings) []keyLine) error {
-	if err := f.usable(ctx); err != nil {
+	if err := f.checkUsable(ctx); err != nil {
 		return fmt.Errorf("%s: %w", doing, err)
 	}
 	path := filepath.Join(f.dir, settingsName)

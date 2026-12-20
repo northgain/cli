@@ -14,8 +14,8 @@ import (
 // logoutMac adds the harness "one", with one provider, and "many", with acme and zeta.
 // The Keychain holds a login for one.acme, many.acme and many.zeta.
 func logoutMac() (Logout, *setuptest.Keychain, *setuptest.Config) {
-	machine, keychain, config, _ := newMac(setuptest.Config{Exists: true, Harnesses: []string{"one", "many"}}, "one.acme", "many.acme", "many.zeta")
-	return Logout{machine}, keychain, config
+	m := newMac(setuptest.Config{Exists: true, Harnesses: []string{"one", "many"}}, "one.acme", "many.acme", "many.zeta")
+	return Logout{m.machine}, m.keychain, m.config
 }
 
 func TestLogout_RemovesTheConfirmedLoginAndKeepsTheHarnessAdded(t *testing.T) {

@@ -79,7 +79,7 @@ func working() setuptest.Prober {
 
 // newMac is a Mac where ng has the harness "one", "many", with acme and zeta, and "two".
 // config is its config.toml, and the Keychain holds a login for each account in stored, as "harness.provider".
-func newMac(config setuptest.Config, stored ...string) (Machine, *setuptest.Keychain, *setuptest.Config, map[string]*ngtest.Harness) {
+func newMac(config setuptest.Config, stored ...string) mac {
 	harnesses := map[string]*ngtest.Harness{
 		"one":  {HarnessID: "one"},
 		"many": {HarnessID: "many", ProviderIDs: []string{"acme", "zeta"}},
@@ -89,11 +89,20 @@ func newMac(config setuptest.Config, stored ...string) (Machine, *setuptest.Keyc
 	for _, account := range stored {
 		keychain.Stored[account] = "tok-old"
 	}
-	return Machine{
-		Config:    &config,
-		Keychain:  keychain,
-		Harnesses: []ng.Harness{harnesses["one"], harnesses["many"], harnesses["two"]},
-	}, keychain, &config, harnesses
+	return mac{
+		machine:   Machine{Config: &config, Keychain: keychain, Harnesses: []ng.Harness{harnesses["one"], harnesses["many"], harnesses["two"]}},
+		keychain:  keychain,
+		config:    &config,
+		harnesses: harnesses,
+	}
+}
+
+// mac is a Mac newMac made, and the fakes in it a test looks at.
+type mac struct {
+	machine   Machine
+	keychain  *setuptest.Keychain
+	config    *setuptest.Config
+	harnesses map[string]*ngtest.Harness
 }
 
 // readyMac is a Mac whose programs work and whose Keychain holds a good login for the harness "one".

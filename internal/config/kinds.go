@@ -41,7 +41,7 @@ type kindSettings struct {
 // KindFiles reports, for each file of each agent kind ng ships, where it is on this Mac and how it compares to ng's own.
 // A file ng cannot use is reported with its problem, and is not an error.
 func (f Files) KindFiles(ctx context.Context) ([]ng.KindFile, error) {
-	if err := f.usable(ctx); err != nil {
+	if err := f.checkUsable(ctx); err != nil {
 		return nil, fmt.Errorf("find kind files: %w", err)
 	}
 	names, err := f.kindFileNames()
@@ -70,7 +70,7 @@ func (f Files) KindFiles(ctx context.Context) ([]ng.KindFile, error) {
 // WriteKindFile brings one kind file to the text ng ships: it writes a missing one, and replaces one an older ng wrote.
 // It reports false, and changes nothing, when the file is current or the user edited it.
 func (f Files) WriteKindFile(ctx context.Context, name string) (written bool, err error) {
-	if err := f.usable(ctx); err != nil {
+	if err := f.checkUsable(ctx); err != nil {
 		return false, fmt.Errorf("write %s: %w", name, err)
 	}
 	current, err := fs.ReadFile(f.kinds, path.Join(kindsDir, name))
@@ -102,7 +102,7 @@ func (f Files) WriteKindFile(ctx context.Context, name string) (written bool, er
 
 // KindNames is each kind on this Mac: each folder under the agents directory whose name can name a kind, in order.
 func (f Files) KindNames(ctx context.Context) ([]string, error) {
-	if err := f.usable(ctx); err != nil {
+	if err := f.checkUsable(ctx); err != nil {
 		return nil, fmt.Errorf("list kinds: %w", err)
 	}
 	entries, err := os.ReadDir(filepath.Join(f.dir, kindsDir))
@@ -163,7 +163,7 @@ func (f Files) KindDockerfile(ctx context.Context, kind string) (dockerfile stri
 
 // kindFolder is the folder of kind, and is empty when there is none.
 func (f Files) kindFolder(ctx context.Context, kind string) (string, error) {
-	if err := f.usable(ctx); err != nil {
+	if err := f.checkUsable(ctx); err != nil {
 		return "", err
 	}
 	if !ng.IsAgentKind(kind) {

@@ -14,8 +14,8 @@ import (
 
 // loginMac adds the harness "one", with one provider, and "many", with two. "two" is offered and not added.
 func loginMac() (Login, *setuptest.Keychain, map[string]*ngtest.Harness) {
-	machine, keychain, _, harnesses := newMac(setuptest.Config{Exists: true, Harnesses: []string{"one", "many"}}, "one.acme")
-	return Login{machine}, keychain, harnesses
+	m := newMac(setuptest.Config{Exists: true, Harnesses: []string{"one", "many"}}, "one.acme")
+	return Login{m.machine}, m.keychain, m.harnesses
 }
 
 func TestLogin_ReplacesTheStoredLoginWithTheNewOne(t *testing.T) {

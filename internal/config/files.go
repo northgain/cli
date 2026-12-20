@@ -63,7 +63,7 @@ func New(dir string, harnesses []string) Files {
 // Find reports where the settings file is and whether it is there, and returns the path also with an error.
 // A file that is not TOML, or that has a key ng does not know, is an error.
 func (f Files) Find(ctx context.Context) (ng.ConfigFile, error) {
-	if err := f.usable(ctx); err != nil {
+	if err := f.checkUsable(ctx); err != nil {
 		return ng.ConfigFile{}, fmt.Errorf("find config: %w", err)
 	}
 	found := ng.ConfigFile{Path: filepath.Join(f.dir, settingsName)}
@@ -162,8 +162,8 @@ func (f Files) unknownHarness(path string, data []byte, id string) error {
 		where, harnessTable, id, strings.Join(f.harnesses, ", "))
 }
 
-// usable is why f can be neither read nor written now: the run was cancelled, or the home directory is not known.
-func (f Files) usable(ctx context.Context) error {
+// checkUsable is why f can be neither read nor written now: the run was cancelled, or the home directory is not known.
+func (f Files) checkUsable(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err //nolint:wrapcheck // each caller says what it was doing
 	}
@@ -246,7 +246,7 @@ func addKeys(known map[string]reflect.Kind, table string, fields reflect.Type) {
 
 // WriteDefault writes the settings file ng ships. It reports false, and changes nothing, when a file is already there.
 func (f Files) WriteDefault(ctx context.Context) (written bool, err error) {
-	if err := f.usable(ctx); err != nil {
+	if err := f.checkUsable(ctx); err != nil {
 		return false, fmt.Errorf("write default config: %w", err)
 	}
 	written, err = writeNew(filepath.Join(f.dir, settingsName), defaultSettings)
