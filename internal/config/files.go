@@ -63,11 +63,8 @@ func New(dir string, harnesses []string) Files {
 // Find reports where the settings file is and whether it is there, and returns the path also with an error.
 // A file that is not TOML, or that has a key ng does not know, is an error.
 func (f Files) Find(ctx context.Context) (ng.ConfigFile, error) {
-	if err := ctx.Err(); err != nil {
+	if err := f.usable(ctx); err != nil {
 		return ng.ConfigFile{}, fmt.Errorf("find config: %w", err)
-	}
-	if f.dir == "" {
-		return ng.ConfigFile{}, errNoHome
 	}
 	found := ng.ConfigFile{Path: filepath.Join(f.dir, settingsName)}
 	exists, err := isThere(found.Path)
@@ -127,22 +124,13 @@ func (f Files) parse(path string, data []byte) (settings, error) {
 			typed.Harness[id] = harness
 		}
 	}
-	known := keys()
-	var unknown []string
 	for _, key := range meta.Keys() {
-		name := key.String()
-		if len(key) > 1 && key[0] == harnessTable {
-			if !slices.Contains(f.harnesses, key[1]) {
-				return settings{}, f.unknownHarness(path, data, key[1])
-			}
-			name = strings.Join(slices.Concat([]string{harnessTable, anyHarness}, key[2:]), ".")
-		}
-		if !isKnown(known, name) {
-			unknown = append(unknown, key.String())
+		if len(key) > 1 && key[0] == harnessTable && !slices.Contains(f.harnesses, key[1]) {
+			return settings{}, f.unknownHarness(path, data, key[1])
 		}
 	}
-	if len(unknown) > 0 {
-		return settings{}, unknownKeysError(path, unknown)
+	if err := checkKeys(path, meta.Keys(), keys(), knownAs); err != nil {
+		return settings{}, err
 	}
 	for id, harness := range typed.Harness {
 		if err := harness.check(); err != nil {
@@ -174,6 +162,39 @@ func (f Files) unknownHarness(path string, data []byte, id string) error {
 		where, harnessTable, id, strings.Join(f.harnesses, ", "))
 }
 
+// usable is why f can be neither read nor written now: the run was cancelled, or the home directory is not known.
+func (f Files) usable(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err //nolint:wrapcheck // each caller says what it was doing
+	}
+	if f.dir == "" {
+		return errNoHome
+	}
+	return nil
+}
+
+// knownAs is the name a settings key is known by: a harness's own table stands for every harness's.
+func knownAs(key toml.Key) string {
+	if len(key) > 1 && key[0] == harnessTable {
+		return strings.Join(slices.Concat([]string{harnessTable, anyHarness}, key[2:]), ".")
+	}
+	return key.String()
+}
+
+// checkKeys is an error naming each of keys that known does not hold under the name as gives it.
+func checkKeys(source string, keys []toml.Key, known map[string]reflect.Kind, as func(toml.Key) string) error {
+	var unknown []string
+	for _, key := range keys {
+		if !isKnown(known, as(key)) {
+			unknown = append(unknown, key.String())
+		}
+	}
+	if len(unknown) > 0 {
+		return fmt.Errorf("%s: ng does not know the key %s", source, strings.Join(unknown, ", "))
+	}
+	return nil
+}
+
 // isKnown reports whether name is a key in known or a table of one.
 // The module matches a key to a field whatever its case, so the name is compared here, exactly.
 func isKnown(known map[string]reflect.Kind, name string) bool {
@@ -186,10 +207,6 @@ func isKnown(known map[string]reflect.Kind, name string) bool {
 		}
 	}
 	return false
-}
-
-func unknownKeysError(source string, unknown []string) error {
-	return fmt.Errorf("%s: ng does not know the key %s", source, strings.Join(unknown, ", "))
 }
 
 // shipped is the settings file ng writes, over the defaults of the keys it leaves out.
@@ -229,11 +246,8 @@ func addKeys(known map[string]reflect.Kind, table string, fields reflect.Type) {
 
 // WriteDefault writes the settings file ng ships. It reports false, and changes nothing, when a file is already there.
 func (f Files) WriteDefault(ctx context.Context) (written bool, err error) {
-	if err := ctx.Err(); err != nil {
+	if err := f.usable(ctx); err != nil {
 		return false, fmt.Errorf("write default config: %w", err)
-	}
-	if f.dir == "" {
-		return false, errNoHome
 	}
 	written, err = writeNew(filepath.Join(f.dir, settingsName), defaultSettings)
 	if err != nil {

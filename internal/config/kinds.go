@@ -41,11 +41,8 @@ type kindSettings struct {
 // KindFiles reports, for each file of each agent kind ng ships, where it is on this Mac and how it compares to ng's own.
 // A file ng cannot use is reported with its problem, and is not an error.
 func (f Files) KindFiles(ctx context.Context) ([]ng.KindFile, error) {
-	if err := ctx.Err(); err != nil {
+	if err := f.usable(ctx); err != nil {
 		return nil, fmt.Errorf("find kind files: %w", err)
-	}
-	if f.dir == "" {
-		return nil, errNoHome
 	}
 	names, err := f.kindFileNames()
 	if err != nil {
@@ -73,11 +70,8 @@ func (f Files) KindFiles(ctx context.Context) ([]ng.KindFile, error) {
 // WriteKindFile brings one kind file to the text ng ships: it writes a missing one, and replaces one an older ng wrote.
 // It reports false, and changes nothing, when the file is current or the user edited it.
 func (f Files) WriteKindFile(ctx context.Context, name string) (written bool, err error) {
-	if err := ctx.Err(); err != nil {
+	if err := f.usable(ctx); err != nil {
 		return false, fmt.Errorf("write %s: %w", name, err)
-	}
-	if f.dir == "" {
-		return false, errNoHome
 	}
 	current, err := fs.ReadFile(f.kinds, path.Join(kindsDir, name))
 	if err != nil {
@@ -99,17 +93,8 @@ func (f Files) WriteKindFile(ctx context.Context, name string) (written bool, er
 	case file.State != ng.KindFileOutdated:
 		return false, nil
 	}
-	// A link is followed, as for the settings file, so the file it points to is the one that changes.
 	// An edit saved between the read above and the rename below would be lost; a rename cannot compare first.
-	target, err := filepath.EvalSymlinks(file.Path)
-	if err != nil {
-		return false, fmt.Errorf("write %s: %w", name, err)
-	}
-	info, err := os.Stat(target)
-	if err != nil {
-		return false, fmt.Errorf("write %s: %w", name, err)
-	}
-	if err := replaceFile(target, current, info.Mode().Perm()); err != nil {
+	if err := replaceFile(file.Path, current); err != nil {
 		return false, fmt.Errorf("write %s: %w", name, err)
 	}
 	return true, nil
@@ -117,11 +102,8 @@ func (f Files) WriteKindFile(ctx context.Context, name string) (written bool, er
 
 // KindNames is each kind on this Mac: each folder under the agents directory whose name can name a kind, in order.
 func (f Files) KindNames(ctx context.Context) ([]string, error) {
-	if err := ctx.Err(); err != nil {
+	if err := f.usable(ctx); err != nil {
 		return nil, fmt.Errorf("list kinds: %w", err)
-	}
-	if f.dir == "" {
-		return nil, errNoHome
 	}
 	entries, err := os.ReadDir(filepath.Join(f.dir, kindsDir))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -181,11 +163,8 @@ func (f Files) KindDockerfile(ctx context.Context, kind string) (dockerfile stri
 
 // kindFolder is the folder of kind, and is empty when there is none.
 func (f Files) kindFolder(ctx context.Context, kind string) (string, error) {
-	if err := ctx.Err(); err != nil {
-		return "", err //nolint:wrapcheck // each caller says what it was reading
-	}
-	if f.dir == "" {
-		return "", errNoHome
+	if err := f.usable(ctx); err != nil {
+		return "", err
 	}
 	if !ng.IsAgentKind(kind) {
 		return "", fmt.Errorf("%q cannot name a kind", kind)
@@ -234,16 +213,7 @@ func checkKindSettings(source string, data []byte) error {
 	}
 	known := map[string]reflect.Kind{}
 	addKeys(known, "", reflect.TypeFor[kindSettings]())
-	var unknown []string
-	for _, key := range meta.Keys() {
-		if !isKnown(known, key.String()) {
-			unknown = append(unknown, key.String())
-		}
-	}
-	if len(unknown) > 0 {
-		return unknownKeysError(source, unknown)
-	}
-	return nil
+	return checkKeys(source, meta.Keys(), known, toml.Key.String)
 }
 
 // kindFileNames is every kind file ng ships, named from the agents directory with slashes, in order.

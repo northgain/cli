@@ -79,22 +79,11 @@ func (f Files) SetDefaultHarness(ctx context.Context, id string) error {
 // editLines changes keys above the first table of the settings file by replacing each one's line, or adding it, in one write.
 // Change makes the edit in the settings it is given and returns each changed key's new line, or none when it leaves them as they were, and then nothing is written.
 func (f Files) editLines(ctx context.Context, doing string, change func(s *settings) []keyLine) error {
-	if err := ctx.Err(); err != nil {
+	if err := f.usable(ctx); err != nil {
 		return fmt.Errorf("%s: %w", doing, err)
-	}
-	if f.dir == "" {
-		return errNoHome
 	}
 	path := filepath.Join(f.dir, settingsName)
-	target, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return fmt.Errorf("%s: %w", doing, err)
-	}
-	info, err := os.Stat(target)
-	if err != nil {
-		return fmt.Errorf("%s: %w", doing, err)
-	}
-	data, err := os.ReadFile(target)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("%s: %w", doing, err)
 	}
@@ -117,7 +106,7 @@ func (f Files) editLines(ctx context.Context, doing string, change func(s *setti
 	if err != nil || !reflect.DeepEqual(want, after) {
 		return fmt.Errorf("%s: ng could not %s by changing one line; set this line above the first table: %s", path, doing, strings.Join(wanted, " and "))
 	}
-	if err := replaceFile(target, []byte(changed), info.Mode().Perm()); err != nil {
+	if err := replaceFile(path, []byte(changed)); err != nil {
 		return fmt.Errorf("%s: %w", doing, err)
 	}
 	return nil
@@ -175,13 +164,22 @@ func withComment(line, replaced string) string {
 	return strings.TrimSuffix(line, "\n") + rest + "\n"
 }
 
-// replaceFile puts data at path through a temporary file, so an interrupted write never leaves half a file.
-func replaceFile(path string, data []byte, mode os.FileMode) error {
-	temporary, err := writeTemporary(path, data, mode)
+// replaceFile replaces the file path leads to, through any link, and keeps its mode, so a link the user made stays a link.
+// It writes through a temporary file, so an interrupted write never leaves half a file.
+func replaceFile(path string, data []byte) error {
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err //nolint:wrapcheck // the caller says what was being written
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		return err //nolint:wrapcheck // the caller says what was being written
+	}
+	temporary, err := writeTemporary(target, data, info.Mode().Perm())
 	if err != nil {
 		return err
 	}
-	if err := os.Rename(temporary, path); err != nil {
+	if err := os.Rename(temporary, target); err != nil {
 		_ = os.Remove(temporary) //nolint:errcheck // the rename's own failure is the one worth reporting
 		return err               //nolint:wrapcheck // the caller says what was being written
 	}
