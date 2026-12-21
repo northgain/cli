@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-20. #111 is pull request #122. Next is #112.
+Updated 2026-12-21. #113 is pull request #126, QA passed and approved by review-staff. Next is #114.
 
 ## Where we are
 
@@ -66,7 +66,10 @@ Updated 2026-12-20. #111 is pull request #122. Next is #112.
    #111 trackers are files is pull request #122, approved by review-staff; QA skipped on Nick's call 2026-12-20. Merge it once CI passes.
    Decided 2026-12-20 (on #111): ng hands a tracker's script its settings file unread on standard input, and two apps in one repo that share a prefix are refused. The script's contract is in `skills/ng-setup/SKILL.md`.
    The `Tracker` Go interface is gone; `internal/tracker` runs a tracker's script and `internal/gh` holds setup's `gh` check.
-   Next: #112 the `github-projects` seed, then #113 to #115.
+   #112 the `github-projects` seed merged as pull request #124.
+   #113 `ng start` takes a ticket is pull request #126, QA passed 2026-12-21. Merge it once CI passes.
+   Decided 2026-12-21 (on #113): every decision is in `docs/requirements.md`, Shape. #125 makes fetches of one mirror take turns, before the hub starts agents side by side.
+   Next: #114 the clone and the branch, then #115.
    History of #73, grilled 2026-12-17: `ng start worker <name>` starts a named agent in the sandbox. Slices #74 to #84 (#84 is `v2`), ordered on the board.
    #75 agent names, labels and the start plan is pull request #88, QA passed 2026-12-17. Merge it if it is still open.
    `PlanStart` differs from #75's text: an existing agent keeps its labelled harness and model, and the snapshot carries what the harness said of itself. The pull request says how.
