@@ -870,8 +870,8 @@ func TestStart_AStartFinishesACloneAnEarlierStartLeftUndone(t *testing.T) {
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
 
-	if err != nil || result.Failed() || !slices.Equal(result.Actions, []ng.StartAction{ng.CloneRepo, ng.StartHarness, ng.WaitForReady, ng.CheckLogin}) {
-		t.Errorf("Run() = %+v, %v, want the clone finished and the harness started", result, err)
+	if err != nil || result.Failed() || !slices.Equal(result.Actions, []ng.StartAction{ng.CloneRepo, ng.StartHarness, ng.WaitForReady, ng.CheckLogin, ng.StartTicket}) {
+		t.Errorf("Run() = %+v, %v, want the clone finished, the harness started and the tracker told", result, err)
 	}
 	if !slices.Contains(w.docker.Calls, "clone-repo ng-api-42 /home/agent/api-42 github.com/northgain/monorepo api-42") {
 		t.Errorf("calls = %q, want the agent's own repo and branch cloned", w.docker.Calls)
@@ -894,7 +894,7 @@ func TestStart_ANewAgentOnATicketIsHandedItsTicketInItsPrompt(t *testing.T) {
 	}
 }
 
-func TestStart_AnAgentOnATicketWhoseHarnessNeverCameUpGetsItsTicketAgain(t *testing.T) {
+func TestStart_AnAgentOnATicketWhoseHarnessNeverCameUpGetsItsTicketAgainAndTellsTheTracker(t *testing.T) {
 	w := newWorld()
 	w.kinds = agenttest.Kinds{"worker": {Prompt: "{{.Ticket.Title}}"}}
 	w.tracker.Details.Title = "Fix it now"
@@ -911,7 +911,7 @@ func TestStart_AnAgentOnATicketWhoseHarnessNeverCameUpGetsItsTicketAgain(t *test
 		t.Errorf("files = %+v, want %+v", w.docker.Files, want)
 	}
 	mirror := monorepo().Mirror(mirrorsDir)
-	if want := []string{"fetch " + mirror, "read " + mirror, "get fake api-42"}; !slices.Equal(w.tracker.Calls, want) {
+	if want := []string{"fetch " + mirror, "read " + mirror, "get fake api-42", "start fake api-42"}; !slices.Equal(w.tracker.Calls, want) {
 		t.Errorf("tracker calls = %q, want %q", w.tracker.Calls, want)
 	}
 }

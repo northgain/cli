@@ -374,7 +374,8 @@ const (
 type StartPlan struct {
 	Agent   Agent
 	Actions []StartAction
-	// Ticket is the ticket a new agent is started on, and is nil for one started on a name or one that exists.
+	// Ticket is the ticket whose tracker is told work has begun once the agent is ready: a new agent's, or that of one whose harness never came up,
+	// since its first start ended before the tracker was told. It is nil for an agent started on a name, and for any other start.
 	Ticket  *TicketOn
 	Refused *Diagnostic
 }
@@ -418,9 +419,11 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 		return StartPlan{Refused: refused}
 	}
 	if found.RereadsTicket() {
-		if refused := lostTicket(found.Existing, found.Prefixes); refused != nil {
+		ticket, refused := rereadTicket(found.Existing, found.Prefixes)
+		if refused != nil {
 			return StartPlan{Refused: refused}
 		}
+		plan.Ticket = ticket
 	}
 	switch {
 	case found.Harness != HarnessNeverReady:
@@ -432,6 +435,9 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 		plan.Actions = append(plan.Actions, StartHarness)
 	}
 	plan.Actions = append(plan.Actions, WaitForReady, CheckLogin)
+	if plan.Ticket != nil {
+		plan.Actions = append(plan.Actions, StartTicket)
+	}
 	return plan
 }
 
@@ -498,17 +504,15 @@ func unlistedRepo(ticket Ticket, repo Repo) *Diagnostic {
 	}
 }
 
-// lostTicket refuses to hand an agent on a ticket its prompt when no one tracker file defines the ticket's prefix any more.
-func lostTicket(agent Agent, prefixes TrackerIndex) *Diagnostic {
+// rereadTicket is the ticket of an agent on one whose harness never came up, read again from the tracker files.
+// It is refused when no one tracker file defines the ticket's prefix any more, since the agent's prompt needs its ticket.
+func rereadTicket(agent Agent, prefixes TrackerIndex) (*TicketOn, *Diagnostic) {
 	on, refused := prefixes.TicketOf(agent.Target)
-	if refused != nil {
-		return refused
-	}
-	if on != nil {
-		return nil
+	if on != nil || refused != nil {
+		return on, refused
 	}
 	ticket, _ := agent.Ticket()
-	return &Diagnostic{
+	return nil, &Diagnostic{
 		Severity: SeverityError,
 		Reason:   ReasonNotFound,
 		Summary:  agent.Named() + " cannot be handed its ticket, because no tracker file defines the prefix " + ticket.Prefix,

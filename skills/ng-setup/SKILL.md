@@ -244,7 +244,7 @@ Its placeholders are `{{.Ticket.ID}}`, `{{.Ticket.Title}}`, `{{.Ticket.Body}}`, 
 `.Ticket` is empty for an agent started on a name, so its placeholders go inside `{{if .Ticket}} ... {{end}}`.
 `{{.Ticket.Repo}}` is the repo the agent cloned, named by its host and path, `{{.Ticket.Branch}}` the branch it works on, and the rest what the tracker's `get` said.
 A prompt with any other placeholder, a `.Ticket` placeholder outside `{{if .Ticket}}` on an agent started on a name, or a template error stops the start before anything is made, with `ng cannot fill the placeholders of <kind>/prompt.md` and what Go's template said.
-An agent on a ticket whose harness never came up asks the tracker's `get` again, so its prompt holds the ticket as it stands; a start whose ticket's prefix no tracker file defines any more stops, and says to define it again or remove the agent.
+An agent on a ticket whose harness never came up asks the tracker's `get` again, so its prompt holds the ticket as it stands, and runs `start` once it is ready, since its first start ended before the tracker was told. A start whose ticket's prefix no tracker file defines any more stops, and says to define it again or remove the agent.
 
 A kind's `Dockerfile` is the user's own, and `ng setup` does not look at it.
 When `ng start` creates a new agent of a kind with a `Dockerfile`, it builds the image `ng-kind-<kind>:<hash>` and makes the agent's container from it. A kind without one runs on `ng-base`.
@@ -268,7 +268,7 @@ A tracker's script is any program, and ng holds it to this contract:
 - Its standard input is the settings file that defined the prefix, exactly as written.
 - It exits 0 when it did the work. Otherwise the first line it wrote to standard error is what the user sees.
 - Each command is an event ng tells the tracker about, and what the script does about it is its own business.
-  `start` says work on the ticket has begun. It prints nothing ng reads.
+  `start` says work on the ticket has begun. It prints nothing ng reads. It may run more than once for one ticket, as when an agent's harness stopped before it came up and a start begins it afresh, so a second run changes nothing the first did.
 - `get` prints one JSON object and nothing else, holding exactly these string keys, all required:
   `title`, which is not blank;
   `body`, which may be empty;

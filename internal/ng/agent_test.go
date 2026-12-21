@@ -918,18 +918,20 @@ func TestPlanStart_Ticket(t *testing.T) {
 			want:   []StartAction{StartContainer, ResumeHarness, WaitForReady, CheckLogin},
 		},
 		{
-			name:   "an agent on a ticket whose harness never came up finishes its clone first",
+			name:   "an agent on a ticket whose harness never came up finishes its clone first, and tells its tracker last",
 			target: "api-42",
 			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: cloning, Prefixes: defined},
 			agent:  cloning,
-			want:   []StartAction{StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin},
+			ticket: ticket,
+			want:   []StartAction{StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
 		},
 		{
 			name:   "a running agent on a ticket whose harness never came up finishes its clone first",
 			target: "api-42",
 			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning, Prefixes: defined},
 			agent:  cloning,
-			want:   []StartAction{CloneRepo, StartHarness, WaitForReady, CheckLogin},
+			ticket: ticket,
+			want:   []StartAction{CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
 		},
 		{
 			name:   "an agent on a ticket whose harness came up never clones",
@@ -943,7 +945,8 @@ func TestPlanStart_Ticket(t *testing.T) {
 			target: "api-42",
 			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: onTicket, Prefixes: defined},
 			agent:  onTicket,
-			want:   []StartAction{StartContainer, StartHarness, WaitForReady, CheckLogin},
+			ticket: ticket,
+			want:   []StartAction{StartContainer, StartHarness, WaitForReady, CheckLogin, StartTicket},
 		},
 		{
 			name:   "a stopped agent on a ticket is started again without its tracker",
