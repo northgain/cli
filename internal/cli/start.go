@@ -31,13 +31,16 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 		request ng.StartRequest
 	)
 	cmd := &cobra.Command{
-		Use:   "start <kind> <name>",
+		Use:   "start <kind> <ticket-or-name>",
 		Short: "Start an agent in its own sandbox",
 		Long: "Start an agent of a kind in its own sandboxed container, running a harness in tmux.\n\n" +
 			"The kind is a folder under ~/.config/ng/agents/.\n" +
 			"A new agent runs on --harness, or on default_harness in config.toml, with --model or the harness's default_model.\n" +
-			"An agent keeps its harness and model. A stopped agent is started again on the conversation it had.",
-		Args: exactArgs("a kind and a name", 2),
+			"An agent keeps its harness and model. A stopped agent is started again on the conversation it had.\n\n" +
+			"A target written <prefix>-<number>, such as api-42, whose prefix a tracker file defines, is a ticket.\n" +
+			"A new agent on a ticket asks its tracker for it before anything is built, and tells the tracker once the agent is ready.\n" +
+			"Anything else is a name. An agent keeps what it was started on.",
+		Args: exactArgs("a kind and a ticket or a name", 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			request.Kind, request.Target = args[0], args[1]
 			progress := cmd.OutOrStdout()
@@ -100,10 +103,11 @@ func writeStartJSON(out io.Writer, result agent.StartResult) error {
 
 // stepPrinter prints each step of a start as it runs, its output beneath it, and how long it took.
 type stepPrinter struct {
-	out   io.Writer
-	color bool
-	now   func() time.Time
-	agent ng.Agent
+	out    io.Writer
+	color  bool
+	now    func() time.Time
+	agent  ng.Agent
+	ticket *ng.TicketOn
 	// numbers is each action's step. Creating the network is part of creating the container, so both are one step.
 	numbers map[ng.StartAction]int
 	// lasts is each step's last action, which ends it.
@@ -118,7 +122,7 @@ type stepPrinter struct {
 }
 
 func (p *stepPrinter) Planned(plan ng.StartPlan) {
-	p.agent = plan.Agent
+	p.agent, p.ticket = plan.Agent, plan.Ticket
 	p.numbers, p.lasts = map[ng.StartAction]int{}, map[int]ng.StartAction{}
 	for i, action := range plan.Actions {
 		if i == 0 || action != ng.CreateContainer || plan.Actions[i-1] != ng.CreateNetwork {
@@ -177,6 +181,8 @@ func (p *stepPrinter) name(action ng.StartAction) string {
 		return "Waiting for " + harness + " to be ready"
 	case ng.CheckLogin:
 		return "Checking the login of " + harness
+	case ng.StartTicket:
+		return "Telling " + p.ticket.Tracker.Tracker + " work on " + p.ticket.Ticket.String() + " has begun"
 	}
 	return string(action)
 }

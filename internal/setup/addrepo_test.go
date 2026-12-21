@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
@@ -37,7 +38,7 @@ func TestAddRepo_MirrorsThenListsANewRepoAndASecondRunOnlyFetches(t *testing.T) 
 		t.Fatalf("second Run: %v", err)
 	}
 
-	repo := setuptest.Repo(cliSSH)
+	repo := ngtest.Repo(cliSSH)
 	if want := (AddRepoResult{Repo: repo, Mirror: cliMirror, Actions: []ng.RepoAction{ng.MirrorRepo, ng.ListRepo}}); !reflect.DeepEqual(first, want) {
 		t.Errorf("first run = %+v, want %+v", first, want)
 	}
@@ -58,7 +59,7 @@ func TestAddRepo_AnotherAddressOfAListedRepoUsesTheListedOne(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if want := (AddRepoResult{Repo: setuptest.Repo(cliHTTPS), Mirror: cliMirror, WasListed: true, Actions: []ng.RepoAction{ng.FetchRepo}}); !reflect.DeepEqual(result, want) {
+	if want := (AddRepoResult{Repo: ngtest.Repo(cliHTTPS), Mirror: cliMirror, WasListed: true, Actions: []ng.RepoAction{ng.FetchRepo}}); !reflect.DeepEqual(result, want) {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
 	if !slices.Equal(config.Repos, []string{cliHTTPS}) {
@@ -218,8 +219,8 @@ func TestListRepos_ListsEachRepoWithItsMirror(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 	want := []ng.RepoFound{
-		{Repo: setuptest.Repo(cliHTTPS), Mirror: ng.MirrorFound{Dir: cliMirror, Occupied: true, Origin: cliHTTPS}},
-		{Repo: setuptest.Repo("https://github.com/northgain/monorepo"), Mirror: ng.MirrorFound{Dir: setuptest.MirrorsDir + "/github.com/northgain/monorepo.git"}},
+		{Repo: ngtest.Repo(cliHTTPS), Mirror: ng.MirrorFound{Dir: cliMirror, Occupied: true, Origin: cliHTTPS}},
+		{Repo: ngtest.Repo("https://github.com/northgain/monorepo"), Mirror: ng.MirrorFound{Dir: setuptest.MirrorsDir + "/github.com/northgain/monorepo.git"}},
 	}
 	if !reflect.DeepEqual(result.Repos, want) {
 		t.Errorf("repos = %+v, want %+v", result.Repos, want)

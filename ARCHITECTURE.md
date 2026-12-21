@@ -152,14 +152,15 @@ A new block that more than one caller will use is added to this table in the sam
 | Refuse a git address that reads as an option or holds a password or token | `ng.CheckAddress` | `internal/ng` |
 | Name a repo by its host and path, and place its mirror | `ng.ParseRepo`, `ng.Repo.Mirror` | `internal/ng` |
 | Know whether two addresses are one repo, or find a repo in a list | `ng.SameRepo`, `ng.Repo.Is`, `ng.FindRepo` | `internal/ng` |
-| Say where a repo's mirror stands, in ng's words, and plan a repo's add | `ng.RepoFound.State`, `ng.MirrorState.Words`, `ng.PlanRepoAdd` | `internal/ng` |
+| Say where a repo's mirror stands, in ng's words, refuse one that cannot be read from, and plan a repo's add | `ng.FoundMirror`, `ng.RepoFound.State`, `ng.MirrorState.Words`, `ng.RepoFound.Unready`, `ng.PlanRepoAdd` | `internal/ng` |
 | Say a directory holds something other than the clone or mirror wanted | `ng.NotACopy`, `ng.Copy` | `internal/ng` |
 | Clone a repo, or mirror it, and say where a clone or a mirror came from | `git.CLI`: `Clone`, `Mirror`, `Origin`, `MirrorOrigin` | `internal/git` |
 | Read the files a pathspec matches on a mirror's default branch, in a fixed number of git runs | `git.CLI.ReadFiles`, `ng.RepoFile` | `internal/git` |
 | Know a tracker's folder or settings file by its name and place, and name the file to the user | `ng.IsTrackerName`, `ng.TrackerOf`, `ng.TrackerFile.Where` | `internal/ng` |
 | Read the tracker files, from a repo's files or on this Mac, each with its prefix | `config.Files`: `RepoTrackerFiles`, `TrackerFiles`, with `ng.TrackerFilesIn` and `ng.CheckPrefix` | `internal/config`, `internal/ng` |
 | Decide which file defines each prefix, and which prefixes two files define | `ng.IndexTrackers`, `ng.TrackerIndex` | `internal/ng` |
-| Read a ticket, and check what a tracker's script says of it | `ng.ParseTicket`, `ng.ParseTicketReply` | `internal/ng` |
+| Read a ticket, decide whether a target is a ticket and on which tracker, and check what a tracker's script says of it | `ng.ParseTicket`, `ng.TrackerIndex.TicketOf`, `ng.ParseTicketReply` | `internal/ng` |
+| Know whether an agent was started on a ticket, and which | `ng.Agent.Ticket` | `internal/ng` |
 | Run a tracker's script, handing it its settings file | `tracker.Scripts`: `Get`, `Start` | `internal/tracker` |
 | Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |
 | Find a harness's provider, or list them | `ng.FindProvider`, `ng.ProviderIDs` | `internal/ng` |
@@ -249,7 +250,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Fake a harness in a test | `ngtest.Harness` | `internal/ng/ngtest` |
 | Fake starting a process in an adapter's test, answering every run alike or each in turn, or run the real docker in a test | `commandtest.Runner`, `commandtest.Always`, `commandtest.InOrder`, `commandtest.Docker` | `internal/command/commandtest` |
 | Fake the settings file, the files ng ships, the Keychain, a prober or git's mirrors in a test | `setuptest.Config`, `setuptest.Shipped`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git` | `internal/setup/setuptest` |
-| Fake Docker, the settings, the kinds, the Keychain or the locks in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Scratch`, `agenttest.Ready` | `internal/agent/agenttest` |
+| Fake Docker, the settings, the kinds, the Keychain, the locks, or the mirrors, tracker files and trackers' scripts in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Tracker`, `agenttest.APIFile`, `agenttest.Scratch`, `agenttest.Ready` | `internal/agent/agenttest` |
+| Name a repo in a test | `ngtest.Repo` | `internal/ng/ngtest` |
 
 ## Interfaces
 

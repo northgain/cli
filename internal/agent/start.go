@@ -113,6 +113,7 @@ type Start struct {
 	Sandbox    Sandbox
 	Status     Status
 	Harnesses  []ng.Harness
+	Tickets    Tickets
 	// Poll is how often the start looks for the harness's status while it waits. Zero means every quarter second.
 	Poll time.Duration
 	// BootLimit is how long the sandbox may take to be sealed. Zero means a minute.
@@ -164,15 +165,15 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	}
 	defer unlock(release, &err)
 
-	found, image, refused, err := s.snapshot(ctx, asked)
-	if err != nil || refused != nil {
-		return StartResult{Diagnostics: listed(refused)}, err
+	found, image, problems, err := s.snapshot(ctx, asked, settings.File.Repos)
+	if err != nil || ng.Stopped(problems) {
+		return StartResult{Diagnostics: problems}, err
 	}
 	plan := ng.PlanStart(asked, startSettings(settings, s.Harnesses), found)
 	if plan.Refused != nil {
-		return StartResult{Diagnostics: []ng.Diagnostic{*plan.Refused}}, nil
+		return StartResult{Diagnostics: append(problems, *plan.Refused)}, nil
 	}
-	result = StartResult{Agent: plan.Agent, Actions: plan.Actions}
+	result = StartResult{Agent: plan.Agent, Actions: plan.Actions, Diagnostics: problems}
 	if len(plan.Actions) == 0 {
 		return result, nil
 	}
@@ -235,7 +236,8 @@ func (s Start) prompt(ctx context.Context, kind string) (string, error) {
 
 // snapshot is what a start finds, and the image a new agent would run on: its kind's own when the kind has a Dockerfile, else ng-base.
 // A Dockerfile ng cannot build on ng-base is refused here, because checking it needs the base's tag.
-func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSnapshot, ng.Image, *ng.Diagnostic, error) {
+// Only a new agent whose target has a ticket's shape reads the tracker files, since one that exists keeps what it was started on.
+func (s Start) snapshot(ctx context.Context, asked ng.StartRequest, repos []ng.Repo) (ng.StartSnapshot, ng.Image, []ng.Diagnostic, error) {
 	var found ng.StartSnapshot
 	var err error
 	target := asked.Target
@@ -256,7 +258,14 @@ func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSna
 	}
 	found.Container = state
 	if state == ng.ContainerMissing {
-		return s.kindImage(ctx, asked.Kind, found)
+		var problems []ng.Diagnostic
+		if _, ok := ng.ParseTicket(target); ok {
+			if found.Prefixes, problems, err = s.Tickets.find(ctx, target, repos); err != nil || ng.Stopped(problems) {
+				return ng.StartSnapshot{}, ng.Image{}, problems, err
+			}
+		}
+		withImage, image, refused, err := s.kindImage(ctx, asked.Kind, found)
+		return withImage, image, append(problems, listed(refused)...), err
 	}
 	// Labels that are not an agent's leave Existing empty, and the plan refuses it.
 	if labelled {
@@ -406,8 +415,24 @@ func (r starting) step(ctx context.Context, action ng.StartAction, container str
 		return r.waitForReady(ctx, container, result)
 	case ng.CheckLogin:
 		return r.checkLogin(ctx, container, result)
+	case ng.StartTicket:
+		return false, r.startTicket(ctx, result)
 	}
 	return false, nil
+}
+
+// startTicket only warns when the tracker cannot be told: the agent is ready and works whatever the tracker shows.
+func (r starting) startTicket(ctx context.Context, result *StartResult) error {
+	on := r.plan.Ticket
+	failed, err := trackerFailed(ctx, r.Tickets.Trackers.Start(ctx, on.Tracker, on.Ticket), ng.Diagnostic{
+		Severity: ng.SeverityWarning,
+		Summary:  r.plan.Agent.Named() + " is running, but " + on.Tracker.Tracker + " was not told work on " + on.Ticket.String() + " has begun",
+		Fix:      "mark " + on.Ticket.String() + " as begun in its tracker yourself",
+	})
+	if failed != nil {
+		result.Diagnostics = append(result.Diagnostics, *failed)
+	}
+	return err
 }
 
 // build builds image, then removes its older ones, which only warns when it cannot.

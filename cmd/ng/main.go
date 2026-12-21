@@ -24,6 +24,7 @@ import (
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/setup"
 	"github.com/northgain/cli/internal/tmux"
+	"github.com/northgain/cli/internal/tracker"
 )
 
 func main() {
@@ -68,9 +69,11 @@ func main() {
 		terminal, attachTo = os.Stdin, command.Terminal{In: os.Stdin, Out: os.Stdout}
 	}
 	locks := lock.New(locksDir)
+	start := newStart(engine, files, keys, locksDir)
+	start.Tickets = agent.Tickets{Git: gitCLI, MirrorsDir: mirrorsDir, Files: files, Trackers: tracker.New(runner, configDir)}
 	app := cli.App{
 		Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Terminal: terminal,
-		Setup: ready, Repos: setup.Repos{Config: files, Mirrors: mirrors}, Seeds: files.Trackers(), Brain: brainCommands, Start: newStart(engine, files, keys, locksDir),
+		Setup: ready, Repos: setup.Repos{Config: files, Mirrors: mirrors}, Seeds: files.Trackers(), Brain: brainCommands, Start: start,
 		Attach: agent.Attach{
 			Kinds: files, Containers: engine, Status: engine,
 			Terminal: docker.NewTerminal(runner, attachTo),

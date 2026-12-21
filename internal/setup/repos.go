@@ -37,21 +37,18 @@ type Mirrors struct {
 
 // findMirror looks at the repo's mirror. A look git could not make is the mirror's Problem; the error is for a run that was cancelled.
 func (m Mirrors) findMirror(ctx context.Context, repo ng.Repo) (ng.RepoFound, error) {
-	found := ng.RepoFound{Repo: repo}
-	if m.Dir == "" {
-		found.Mirror.Problem = "the home directory is not known, so ng has nowhere to keep the mirrors"
-		return found, nil
+	var (
+		origin   string
+		occupied bool
+		err      error
+	)
+	if m.Dir != "" {
+		origin, occupied, err = m.Git.MirrorOrigin(ctx, repo.Mirror(m.Dir))
 	}
-	found.Mirror.Dir = repo.Mirror(m.Dir)
-	origin, occupied, err := m.Git.MirrorOrigin(ctx, found.Mirror.Dir)
-	switch {
-	case ctx.Err() != nil:
+	if ctx.Err() != nil {
 		return ng.RepoFound{}, fmt.Errorf("look at the mirror: %w", ctx.Err())
-	case err != nil:
-		found.Mirror.Problem = err.Error()
 	}
-	found.Mirror.Origin, found.Mirror.Occupied = origin, occupied
-	return found, nil
+	return ng.FoundMirror(repo, m.Dir, origin, occupied, err), nil
 }
 
 // findRepos looks at the mirror of each repo the config file lists.

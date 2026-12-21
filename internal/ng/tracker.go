@@ -172,6 +172,41 @@ func (t Ticket) String() string {
 	return t.Prefix + "-" + strconv.Itoa(t.Number)
 }
 
+// UnknownTarget refuses a target in a ticket's shape while the tracker files of repo could not be read:
+// it may be that repo's ticket, and a repo's file beats this Mac's. why says what stopped the read, and fix what mends it.
+func UnknownTarget(target string, repo Repo, why, fix string) Diagnostic {
+	return Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonCheckFailed,
+		Summary:  "ng cannot tell whether " + target + " is a ticket, since the tracker files of " + Printable(repo.Name) + " could not be read",
+		Detail:   Printable(why),
+		Fix:      fix,
+	}
+}
+
+// TicketOn is a ticket, and the settings file of the tracker it is on.
+type TicketOn struct {
+	Ticket  Ticket
+	Tracker TrackerFile
+}
+
+// TicketOf reads target as a ticket of a prefix a tracker file defines, and is nil for a name.
+// A prefix two files define is refused, since ng cannot know which tracker the ticket is on.
+func (i TrackerIndex) TicketOf(target string) (*TicketOn, *Diagnostic) {
+	ticket, ok := ParseTicket(target)
+	if !ok {
+		return nil, nil
+	}
+	if clash, clashes := i.Clashes[ticket.Prefix]; clashes {
+		return nil, &clash
+	}
+	file, defined := i.Winners[ticket.Prefix]
+	if !defined {
+		return nil, nil
+	}
+	return &TicketOn{Ticket: ticket, Tracker: file}, nil
+}
+
 // ParseTicket reads a ticket written as <prefix>-<number>, and reports false for anything else.
 func ParseTicket(text string) (Ticket, bool) {
 	prefix, digits, ok := strings.Cut(text, "-")

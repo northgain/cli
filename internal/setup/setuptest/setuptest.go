@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 )
 
 // Config is a settings file at /home/dev/.config/ng/config.toml that adds Harnesses, names DefaultHarness, and lists Repos, once it Exists.
@@ -33,7 +34,7 @@ func (f *Config) Find(context.Context) (ng.ConfigFile, error) {
 	if f.Exists {
 		found.Harnesses, found.DefaultHarness = slices.Clone(f.Harnesses), f.DefaultHarness
 		for _, url := range f.Repos {
-			found.Repos = append(found.Repos, Repo(url))
+			found.Repos = append(found.Repos, ngtest.Repo(url))
 		}
 	}
 	return found, f.FindErr
@@ -46,15 +47,6 @@ func (f *Config) AddRepo(_ context.Context, url string) error {
 	}
 	f.Repos = append(f.Repos, url)
 	return nil
-}
-
-// Repo is the repo at url, which a test gives as an address ng can use.
-func Repo(url string) ng.Repo {
-	repo, err := ng.ParseRepo(url)
-	if err != nil {
-		panic("setuptest: " + url + " " + err.Error())
-	}
-	return repo
 }
 
 // WriteDefault makes the file exist, unless WriteErr says it cannot.

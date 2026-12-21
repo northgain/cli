@@ -4,13 +4,26 @@
     "kind": "worker",
     "harness": "fake",
     "model": "large",
+    "ticket": "",
+    "container": "ng-42",
     "state": "failed"
+  },
+  {
+    "agent": "api-42",
+    "kind": "worker",
+    "harness": "fake",
+    "model": "small",
+    "ticket": "api-42",
+    "container": "ng-api-42",
+    "state": "running"
   },
   {
     "agent": "notes",
     "kind": "worker",
     "harness": "other",
     "model": "",
+    "ticket": "",
+    "container": "ng-notes",
     "state": "stopped"
   },
   {
@@ -18,6 +31,8 @@
     "kind": "worker",
     "harness": "fake",
     "model": "small",
+    "ticket": "",
+    "container": "ng-scratch",
     "state": "running"
   }
 ]

@@ -1,4 +1,4 @@
-// Package ngtest holds fakes of the interfaces internal/ng declares, for the tests of every layer.
+// Package ngtest holds fakes of the interfaces internal/ng declares, and values built from internal/ng, for the tests of every layer.
 package ngtest
 
 import (
@@ -52,4 +52,13 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 		Resume: []string{"fake", "--continue"},
 		Files:  []ng.AgentFile{{Path: ".fake/prompt.md", Content: input.Prompt}},
 	}
+}
+
+// Repo is the repo at url, which a test knows ng can name.
+func Repo(url string) ng.Repo {
+	repo, err := ng.ParseRepo(url)
+	if err != nil {
+		panic("ngtest: " + url + " " + err.Error())
+	}
+	return repo
 }

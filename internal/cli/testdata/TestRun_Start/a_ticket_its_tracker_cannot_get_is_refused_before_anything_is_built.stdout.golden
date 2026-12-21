@@ -1,0 +1,3 @@
+fake could not get api-42
+  fake get api-42: no issue 42 in northgain/monorepo
+  Fix: check api-42 exists, and the settings in /home/dev/.config/ng/trackers/fake/api.toml

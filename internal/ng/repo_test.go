@@ -299,3 +299,20 @@ func TestSameRepo(t *testing.T) {
 		})
 	}
 }
+
+func TestRepoFound_Unready(t *testing.T) {
+	repo := mustRepo(t, "https://github.com/northgain/monorepo")
+	ready := FoundMirror(repo, "/cache", "git@github.com:northgain/monorepo.git", true, nil)
+	missing := FoundMirror(repo, "/cache", "", false, nil)
+	noHome := FoundMirror(repo, "", "", false, nil)
+
+	if got := ready.Unready(); got != nil {
+		t.Errorf("Unready() of a ready mirror = %+v, want nil", got)
+	}
+	if got := missing.Unready(); got == nil || got.Summary != "github.com/northgain/monorepo has no mirror" || got.Fix != "ng setup" {
+		t.Errorf("Unready() of a missing mirror = %+v, want setup's words and fix", got)
+	}
+	if got := noHome.Unready(); got == nil || got.Detail != NoMirrorsDir {
+		t.Errorf("Unready() with no home = %+v, want it to say so", got)
+	}
+}

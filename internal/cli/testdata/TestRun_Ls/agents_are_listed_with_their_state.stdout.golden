@@ -1,4 +1,5 @@
-NAME     KIND    HARNESS  MODEL  STATE
-42       worker  fake     large  failed
-notes    worker  other    -      stopped
-scratch  worker  fake     small  running
+NAME     KIND    HARNESS  MODEL  TICKET  STATE
+42       worker  fake     large  -       failed
+api-42   worker  fake     small  api-42  running
+notes    worker  other    -      -       stopped
+scratch  worker  fake     small  -       running
