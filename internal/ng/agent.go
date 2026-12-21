@@ -334,16 +334,12 @@ type StartSnapshot struct {
 	Harness    HarnessState
 	// Existing is the agent the container's labels record, and is empty when they record none.
 	Existing Agent
-	// Prefixes is read only for a new agent whose target has a ticket's shape, and when RereadsTicket, since an agent keeps what it was started on.
-	Prefixes TrackerIndex
-	// Ticket is what the tracker said of the ticket when Prefixes was read, and is nil when the tracker was not asked.
+	// TicketRead means Prefixes was read, and the tracker asked for the target when it is a ticket.
+	// That is done only for a new agent whose target has a ticket's shape, and when the plan asks to ReadTicket, since an agent keeps what it was started on.
+	TicketRead bool
+	Prefixes   TrackerIndex
+	// Ticket is what the tracker said of the ticket, and is nil when the tracker was not asked.
 	Ticket *TicketDetails
-}
-
-// RereadsTicket reports whether an agent on a ticket is yet to be handed its prompt, because its harness never came up,
-// so the start asks the tracker for its ticket again.
-func (s StartSnapshot) RereadsTicket() bool {
-	return s.Container != ContainerMissing && s.Harness == HarnessNeverReady && s.Existing.OnTicket
 }
 
 // StartAction is one step of starting an agent.
@@ -374,6 +370,8 @@ const (
 type StartPlan struct {
 	Agent   Agent
 	Actions []StartAction
+	// ReadTicket means the plan stopped short: the start reads the agent's ticket from its tracker, then plans again.
+	ReadTicket bool
 	// Ticket is the ticket whose tracker is told work has begun once the agent is ready: a new agent's, or that of one whose harness never came up,
 	// since its first start ended before the tracker was told. It is nil for an agent started on a name, and for any other start.
 	Ticket  *TicketOn
@@ -418,8 +416,12 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 		}
 		return StartPlan{Refused: refused}
 	}
-	if found.RereadsTicket() {
-		ticket, refused := rereadTicket(found.Existing, found.Prefixes)
+	// An agent on a ticket whose harness never came up is yet to be handed its prompt, which needs its ticket.
+	if found.Harness == HarnessNeverReady && found.Existing.OnTicket {
+		if !found.TicketRead {
+			return StartPlan{Agent: found.Existing, ReadTicket: true}
+		}
+		ticket, refused := rereadTicket(found.Existing, found)
 		if refused != nil {
 			return StartPlan{Refused: refused}
 		}
@@ -504,20 +506,32 @@ func unlistedRepo(ticket Ticket, repo Repo) *Diagnostic {
 	}
 }
 
-// rereadTicket is the ticket of an agent on one whose harness never came up, read again from the tracker files.
-// It is refused when no one tracker file defines the ticket's prefix any more, since the agent's prompt needs its ticket.
-func rereadTicket(agent Agent, prefixes TrackerIndex) (*TicketOn, *Diagnostic) {
-	on, refused := prefixes.TicketOf(agent.Target)
-	if on != nil || refused != nil {
-		return on, refused
-	}
+// rereadTicket is the ticket of an agent on one whose harness never came up, as found again.
+// It is refused when no one tracker file defines the ticket's prefix any more, or when the ticket is now in another repo than the one the agent cloned,
+// since the agent's prompt needs its own ticket.
+func rereadTicket(agent Agent, found StartSnapshot) (*TicketOn, *Diagnostic) {
 	ticket, _ := agent.Ticket()
-	return nil, &Diagnostic{
-		Severity: SeverityError,
-		Reason:   ReasonNotFound,
-		Summary:  agent.Named() + " cannot be handed its ticket, because no tracker file defines the prefix " + ticket.Prefix,
-		Fix:      "define " + ticket.Prefix + " in a tracker file again, or " + agent.RemoveCommand(),
+	on, refused := found.Prefixes.TicketOf(agent.Target)
+	switch {
+	case refused != nil:
+		return nil, refused
+	case on == nil:
+		return nil, &Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonNotFound,
+			Summary:  agent.Named() + " cannot be handed its ticket, because no tracker file defines the prefix " + ticket.Prefix,
+			Fix:      "define " + ticket.Prefix + " in a tracker file again, or " + agent.RemoveCommand(),
+		}
+	case agent.Checkout != (Checkout{}) && !found.Ticket.Repo.Is(agent.Checkout.Repo):
+		return nil, &Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonUnusable,
+			Summary:  ticket.String() + " is now in " + found.Ticket.Repo.Name + ", but " + agent.Named() + " cloned " + agent.Checkout.Repo.Name,
+			Detail:   on.Tracker.Where() + " defines the prefix " + ticket.Prefix,
+			Fix:      agent.RemoveCommand() + ", then start it again",
+		}
 	}
+	return on, nil
 }
 
 func pickHarness(asked string, settings StartSettings) (string, *Diagnostic) {

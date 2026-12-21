@@ -882,6 +882,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 		agent   Agent
 		ticket  *TicketOn
 		want    []StartAction
+		read    bool
 		refused *Diagnostic
 	}{
 		{
@@ -920,7 +921,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 		{
 			name:   "an agent on a ticket whose harness never came up finishes its clone first, and tells its tracker last",
 			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: cloning, Prefixes: defined},
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: cloning, TicketRead: true, Prefixes: defined, Ticket: &got},
 			agent:  cloning,
 			ticket: ticket,
 			want:   []StartAction{StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
@@ -928,10 +929,29 @@ func TestPlanStart_Ticket(t *testing.T) {
 		{
 			name:   "a running agent on a ticket whose harness never came up finishes its clone first",
 			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning, Prefixes: defined},
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning, TicketRead: true, Prefixes: defined, Ticket: &got},
 			agent:  cloning,
 			ticket: ticket,
 			want:   []StartAction{CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
+		},
+		{
+			name:   "an agent on a ticket whose harness never came up asks for its ticket first",
+			target: "api-42",
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning},
+			agent:  cloning,
+			read:   true,
+		},
+		{
+			name:   "an agent on a ticket whose harness never came up is refused when its ticket is now in another repo",
+			target: "api-42",
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning, TicketRead: true, Prefixes: defined, Ticket: &unlisted},
+			refused: &Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonUnusable,
+				Summary:  "api-42 is now in github.com/northgain/web, but worker api-42 cloned github.com/northgain/api",
+				Detail:   "/config/trackers/github-projects/api.toml defines the prefix api",
+				Fix:      "ng rm api-42, then start it again",
+			},
 		},
 		{
 			name:   "an agent on a ticket whose harness came up never clones",
@@ -943,7 +963,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 		{
 			name:   "an agent on a ticket made before agents cloned starts its harness with no clone",
 			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: onTicket, Prefixes: defined},
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: onTicket, TicketRead: true, Prefixes: defined, Ticket: &got},
 			agent:  onTicket,
 			ticket: ticket,
 			want:   []StartAction{StartContainer, StartHarness, WaitForReady, CheckLogin, StartTicket},
@@ -965,7 +985,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 		{
 			name:   "an agent on a ticket whose harness never came up is refused when no file defines its prefix any more",
 			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning},
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning, TicketRead: true},
 			refused: &Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonNotFound,
@@ -976,7 +996,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 		{
 			name:    "an agent on a ticket whose harness never came up is refused when two files define its prefix",
 			target:  "api-42",
-			found:   StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning, Prefixes: TrackerIndex{Clashes: map[string]Diagnostic{"api": clash}}},
+			found:   StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning, TicketRead: true, Prefixes: TrackerIndex{Clashes: map[string]Diagnostic{"api": clash}}},
 			refused: &clash,
 		},
 		{
@@ -990,8 +1010,8 @@ func TestPlanStart_Ticket(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker"}, settings, tt.found)
 
-			if plan.Agent != tt.agent || !slices.Equal(plan.Actions, tt.want) || !reflect.DeepEqual(plan.Ticket, tt.ticket) || !reflect.DeepEqual(plan.Refused, tt.refused) {
-				t.Errorf("PlanStart() = %+v, want %+v on %+v with actions %v, refused %+v", plan, tt.agent, tt.ticket, tt.want, tt.refused)
+			if plan.Agent != tt.agent || !slices.Equal(plan.Actions, tt.want) || !reflect.DeepEqual(plan.Ticket, tt.ticket) || plan.ReadTicket != tt.read || !reflect.DeepEqual(plan.Refused, tt.refused) {
+				t.Errorf("PlanStart() = %+v, want %+v on %+v with actions %v, read %v, refused %+v", plan, tt.agent, tt.ticket, tt.want, tt.read, tt.refused)
 			}
 		})
 	}

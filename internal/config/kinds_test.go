@@ -243,7 +243,7 @@ func TestShippedKinds_EveryPromptFillsForAnAgentOnATicketAndOnAName(t *testing.T
 			name:   "on a ticket",
 			agent:  onTicket,
 			ticket: ticket,
-			holds:  []string{"# Worker", "api-42", "github.com/northgain/monorepo", "`42-fix-login`", "Title: Fix login", "Login fails on Safari.", "draft pull request", "\n  Closes #42\n"},
+			holds:  []string{"# Worker", "api-42", "github.com/northgain/monorepo", "`42-fix-login`", "<ticket>\nTitle: Fix login\n\nLogin fails on Safari.\n</ticket>", "draft pull request", "\n  Closes #42\n"},
 			lacks:  []string{"{{", "placeholders"},
 		},
 		{

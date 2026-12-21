@@ -177,6 +177,16 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		return StartResult{Diagnostics: problems}, err
 	}
 	plan := ng.PlanStart(asked, startSettings(settings, s.Harnesses), found)
+	if plan.ReadTicket {
+		var more []ng.Diagnostic
+		found.Prefixes, found.Ticket, more, err = s.Tickets.find(ctx, asked.Target, settings.File.Repos)
+		problems = append(problems, more...)
+		if err != nil || ng.Stopped(problems) {
+			return StartResult{Diagnostics: problems}, err
+		}
+		found.TicketRead = true
+		plan = ng.PlanStart(asked, startSettings(settings, s.Harnesses), found)
+	}
 	if plan.Refused != nil {
 		return StartResult{Diagnostics: append(problems, *plan.Refused)}, nil
 	}
@@ -248,8 +258,7 @@ func (s Start) prompt(ctx context.Context, kind string) (string, error) {
 
 // snapshot is what a start finds, and the image a new agent would run on: its kind's own when the kind has a Dockerfile, else ng-base.
 // A Dockerfile ng cannot build on ng-base is refused here, because checking it needs the base's tag.
-// Only a new agent whose target has a ticket's shape reads the tracker files, and an agent that RereadsTicket,
-// since one that exists keeps what it was started on.
+// Only a new agent whose target has a ticket's shape reads the tracker files here, since one that exists keeps what it was started on.
 func (s Start) snapshot(ctx context.Context, asked ng.StartRequest, repos []ng.Repo) (ng.StartSnapshot, ng.Image, []ng.Diagnostic, error) {
 	var found ng.StartSnapshot
 	var err error
@@ -276,6 +285,7 @@ func (s Start) snapshot(ctx context.Context, asked ng.StartRequest, repos []ng.R
 			if found.Prefixes, found.Ticket, problems, err = s.Tickets.find(ctx, target, repos); err != nil || ng.Stopped(problems) {
 				return ng.StartSnapshot{}, ng.Image{}, problems, err
 			}
+			found.TicketRead = true
 		}
 		withImage, image, refused, err := s.kindImage(ctx, asked.Kind, found)
 		return withImage, image, append(problems, listed(refused)...), err
@@ -296,12 +306,7 @@ func (s Start) snapshot(ctx context.Context, asked ng.StartRequest, repos []ng.R
 		}
 	}
 	found.Harness = ng.HarnessStateOf(status, runs)
-	if !found.RereadsTicket() {
-		return found, s.Base, nil, nil
-	}
-	var problems []ng.Diagnostic
-	found.Prefixes, found.Ticket, problems, err = s.Tickets.find(ctx, target, repos)
-	return found, s.Base, problems, err
+	return found, s.Base, nil, nil
 }
 
 func (s Start) kindImage(ctx context.Context, kind string, found ng.StartSnapshot) (ng.StartSnapshot, ng.Image, *ng.Diagnostic, error) {
