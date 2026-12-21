@@ -28,6 +28,7 @@ const (
 	labelKind    = "ng.kind"
 	labelHarness = "ng.harness"
 	labelModel   = "ng.model"
+	labelTicket  = "ng.ticket"
 
 	owned = "1"
 )
@@ -63,6 +64,8 @@ type Agent struct {
 	Harness string `json:"harness"`
 	// Model is passed to the harness as it is. Empty means the harness's own default.
 	Model string `json:"model"`
+	// Ticket is the ticket the agent was started on, which is its target, and is the zero Ticket for an agent started on a name.
+	Ticket Ticket `json:"ticket"`
 }
 
 // Container names the agent's container.
@@ -105,6 +108,7 @@ func (a Agent) Labels() map[string]string {
 	labels[labelKind] = a.Kind
 	labels[labelHarness] = a.Harness
 	labels[labelModel] = a.Model
+	labels[labelTicket] = a.Ticket.String()
 	return labels
 }
 
@@ -120,6 +124,7 @@ func ImageLabels() map[string]string {
 
 // AgentFromLabels reads an agent back from its container's labels.
 // It finds none on a container ng did not make, or whose labels do not have an agent's shape.
+// A container with no ticket label was made before agents took tickets, so its agent was started on a name.
 func AgentFromLabels(labels map[string]string) (Agent, bool) {
 	agent := Agent{
 		Target:  labels[labelAgent],
@@ -129,6 +134,13 @@ func AgentFromLabels(labels map[string]string) (Agent, bool) {
 	}
 	if labels[labelOwned] != owned || !IsAgentTarget(agent.Target) || !IsAgentKind(agent.Kind) || !IsHarnessID(agent.Harness) || !IsModel(agent.Model) {
 		return Agent{}, false
+	}
+	if recorded := labels[labelTicket]; recorded != "" {
+		ticket, ok := ParseTicket(recorded)
+		if !ok || recorded != agent.Target {
+			return Agent{}, false
+		}
+		agent.Ticket = ticket
 	}
 	return agent, true
 }
@@ -279,6 +291,8 @@ type StartSnapshot struct {
 	Harness    HarnessState
 	// Existing is the agent the container's labels record, and is empty when they record none.
 	Existing Agent
+	// Trackers is read only for a new agent whose target has a ticket's shape, since an agent keeps what it was started on.
+	Trackers TrackerIndex
 }
 
 // StartAction is one step of starting an agent.
@@ -298,6 +312,10 @@ const (
 	WaitForReady  StartAction = "wait-for-ready"
 	// CheckLogin asks each provider the agent may use whether it accepts the agent's login.
 	CheckLogin StartAction = "check-login"
+	// GetTicket asks the tracker for a new agent's ticket, before anything is built, so a ticket it cannot give changes nothing.
+	GetTicket StartAction = "get-ticket"
+	// StartTicket tells the tracker work on the ticket has begun, once the agent is ready and its login accepted.
+	StartTicket StartAction = "start-ticket"
 )
 
 // StartPlan is the agent a start ends with, and what it does to get there.
@@ -305,6 +323,8 @@ const (
 type StartPlan struct {
 	Agent   Agent
 	Actions []StartAction
+	// Tracker is the settings file of the ticket's tracker, for a new agent on a ticket.
+	Tracker TrackerFile
 	Refused *Diagnostic
 }
 
@@ -367,6 +387,15 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		}
 	}
 	plan := StartPlan{Agent: Agent{Target: asked.Target, Kind: asked.Kind, Harness: harness, Model: model}}
+	if ticket, ok := ParseTicket(asked.Target); ok {
+		if clash, clashes := found.Trackers.Clashes[ticket.Prefix]; clashes {
+			return StartPlan{Refused: &clash}
+		}
+		if file, defined := found.Trackers.Winners[ticket.Prefix]; defined {
+			plan.Agent.Ticket, plan.Tracker = ticket, file
+			plan.Actions = append(plan.Actions, GetTicket)
+		}
+	}
 	if !found.BaseImage {
 		if found.ServerArch != BaseImageArch {
 			return StartPlan{Refused: &Diagnostic{
@@ -385,6 +414,9 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		plan.Actions = append(plan.Actions, CreateNetwork)
 	}
 	plan.Actions = append(plan.Actions, CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin)
+	if plan.Agent.Ticket != (Ticket{}) {
+		plan.Actions = append(plan.Actions, StartTicket)
+	}
 	return plan
 }
 

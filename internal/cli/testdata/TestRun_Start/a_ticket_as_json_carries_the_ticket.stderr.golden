@@ -1,0 +1,13 @@
+[1/8] Getting api-42 from fake (0.3 s)
+[2/8] Building ng-base
+      #1 building ng-base
+      done in 0.3 s
+[3/8] Creating ng-api-42 (0.3 s)
+[4/8] Starting the sandbox
+      ng-boot: applying the firewall
+      ng-boot: the sandbox is sealed
+      done in 0.3 s
+[5/8] Starting fake, model small (0.3 s)
+[6/8] Waiting for fake to be ready (0.3 s)
+[7/8] Checking the login of fake (0.3 s)
+[8/8] Telling fake work on api-42 has begun (0.3 s)

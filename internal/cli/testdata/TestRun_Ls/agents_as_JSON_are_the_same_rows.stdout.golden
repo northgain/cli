@@ -4,13 +4,23 @@
     "kind": "worker",
     "harness": "fake",
     "model": "large",
+    "ticket": "",
     "state": "failed"
+  },
+  {
+    "agent": "api-42",
+    "kind": "worker",
+    "harness": "fake",
+    "model": "small",
+    "ticket": "api-42",
+    "state": "running"
   },
   {
     "agent": "notes",
     "kind": "worker",
     "harness": "other",
     "model": "",
+    "ticket": "",
     "state": "stopped"
   },
   {
@@ -18,6 +28,7 @@
     "kind": "worker",
     "harness": "fake",
     "model": "small",
+    "ticket": "",
     "state": "running"
   }
 ]

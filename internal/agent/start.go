@@ -113,6 +113,7 @@ type Start struct {
 	Sandbox    Sandbox
 	Status     Status
 	Harnesses  []ng.Harness
+	Tickets    Tickets
 	// Poll is how often the start looks for the harness's status while it waits. Zero means every quarter second.
 	Poll time.Duration
 	// BootLimit is how long the sandbox may take to be sealed. Zero means a minute.
@@ -164,7 +165,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	}
 	defer unlock(release, &err)
 
-	found, image, refused, err := s.snapshot(ctx, asked)
+	found, image, refused, err := s.snapshot(ctx, asked, settings.File.Repos)
 	if err != nil || refused != nil {
 		return StartResult{Diagnostics: listed(refused)}, err
 	}
@@ -235,7 +236,8 @@ func (s Start) prompt(ctx context.Context, kind string) (string, error) {
 
 // snapshot is what a start finds, and the image a new agent would run on: its kind's own when the kind has a Dockerfile, else ng-base.
 // A Dockerfile ng cannot build on ng-base is refused here, because checking it needs the base's tag.
-func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSnapshot, ng.Image, *ng.Diagnostic, error) {
+// Only a new agent whose target has a ticket's shape reads the tracker files, since one that exists keeps what it was started on.
+func (s Start) snapshot(ctx context.Context, asked ng.StartRequest, repos []ng.Repo) (ng.StartSnapshot, ng.Image, *ng.Diagnostic, error) {
 	var found ng.StartSnapshot
 	var err error
 	target := asked.Target
@@ -256,6 +258,12 @@ func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSna
 	}
 	found.Container = state
 	if state == ng.ContainerMissing {
+		if _, ok := ng.ParseTicket(target); ok {
+			var refused *ng.Diagnostic
+			if found.Trackers, refused, err = s.Tickets.index(ctx, repos); err != nil || refused != nil {
+				return ng.StartSnapshot{}, ng.Image{}, refused, err
+			}
+		}
 		return s.kindImage(ctx, asked.Kind, found)
 	}
 	// Labels that are not an agent's leave Existing empty, and the plan refuses it.
@@ -406,8 +414,51 @@ func (r starting) step(ctx context.Context, action ng.StartAction, container str
 		return r.waitForReady(ctx, container, result)
 	case ng.CheckLogin:
 		return r.checkLogin(ctx, container, result)
+	case ng.GetTicket:
+		return r.getTicket(ctx, result)
+	case ng.StartTicket:
+		return false, r.startTicket(ctx, result)
 	}
 	return false, nil
+}
+
+// getTicket proves the tracker has the ticket before anything is built.
+// What the tracker says comes from whoever wrote the ticket, so none of it may drive the terminal.
+func (r starting) getTicket(ctx context.Context, result *StartResult) (stopped bool, err error) {
+	ticket, file := r.plan.Agent.Ticket, r.plan.Tracker
+	if _, err := r.Tickets.Trackers.Get(ctx, file, ticket); err != nil {
+		if ctx.Err() != nil {
+			return false, err //nolint:wrapcheck // the adapter names the tracker and the ticket
+		}
+		result.Diagnostics = append(result.Diagnostics, ng.Diagnostic{
+			Severity: ng.SeverityError,
+			Reason:   ng.ReasonCheckFailed,
+			Summary:  file.Tracker + " could not get " + ticket.String(),
+			Detail:   ng.Printable(err.Error()),
+			Fix:      "check " + ticket.String() + " exists, and the settings in " + file.Where(),
+		})
+		return true, nil
+	}
+	return false, nil
+}
+
+// startTicket only warns when the tracker cannot be told: the agent is ready and works whatever the tracker shows.
+func (r starting) startTicket(ctx context.Context, result *StartResult) error {
+	ticket, file := r.plan.Agent.Ticket, r.plan.Tracker
+	err := r.Tickets.Trackers.Start(ctx, file, ticket)
+	switch {
+	case err == nil:
+		return nil
+	case ctx.Err() != nil:
+		return err //nolint:wrapcheck // the adapter names the tracker and the ticket
+	}
+	result.Diagnostics = append(result.Diagnostics, ng.Diagnostic{
+		Severity: ng.SeverityWarning,
+		Reason:   ng.ReasonCheckFailed,
+		Summary:  r.plan.Agent.Named() + " is running, but " + file.Tracker + " was not told work on " + ticket.String() + " has begun",
+		Detail:   ng.Printable(err.Error()),
+	})
+	return nil
 }
 
 // build builds image, then removes its older ones, which only warns when it cannot.

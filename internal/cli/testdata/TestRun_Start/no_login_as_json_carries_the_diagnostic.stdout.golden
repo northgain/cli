@@ -3,6 +3,7 @@
   "kind": "worker",
   "harness": "fake",
   "model": "small",
+  "ticket": "",
   "container": "ng-scratch",
   "created": false,
   "running": false,

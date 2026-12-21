@@ -162,14 +162,37 @@ func prefixClash(prefix string, a, b TrackerFile) Diagnostic {
 	}
 }
 
-// Ticket is one ticket of a tracker: its prefix, then its number, as in api-42.
+// Ticket is one ticket of a tracker: its prefix, then its number, as in api-42. The zero Ticket is none.
 type Ticket struct {
 	Prefix string
 	Number int
 }
 
+// String is the ticket as it is typed, and is empty for the zero Ticket.
 func (t Ticket) String() string {
+	if t == (Ticket{}) {
+		return ""
+	}
 	return t.Prefix + "-" + strconv.Itoa(t.Number)
+}
+
+// MarshalText writes the ticket as it is typed, so JSON shows "api-42", or "" for none.
+func (t Ticket) MarshalText() ([]byte, error) {
+	return []byte(t.String()), nil
+}
+
+// UnmarshalText reads a ticket as MarshalText writes it, so a program reads back what ng printed.
+func (t *Ticket) UnmarshalText(text []byte) error {
+	if len(text) == 0 {
+		*t = Ticket{}
+		return nil
+	}
+	ticket, ok := ParseTicket(string(text))
+	if !ok {
+		return fmt.Errorf("%q is not a ticket", text)
+	}
+	*t = ticket
+	return nil
 }
 
 // ParseTicket reads a ticket written as <prefix>-<number>, and reports false for anything else.

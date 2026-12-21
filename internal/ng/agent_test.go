@@ -2,6 +2,7 @@ package ng
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -90,19 +91,35 @@ func TestAgentContainer_IsNamedForTheTarget(t *testing.T) {
 }
 
 func TestAgentLabels_CarryTheWholeAgent(t *testing.T) {
-	agent := Agent{Target: "scratch", Kind: "worker", Harness: "alpha", Model: "sonnet"}
-	want := map[string]string{
-		"ng":         "1",
-		"ng.agent":   "scratch",
-		"ng.kind":    "worker",
-		"ng.harness": "alpha",
-		"ng.model":   "sonnet",
+	tests := []struct {
+		name   string
+		agent  Agent
+		ticket string
+	}{
+		{name: "an agent on a name", agent: Agent{Target: "scratch", Kind: "worker", Harness: "alpha", Model: "sonnet"}},
+		{
+			name:   "an agent on a ticket",
+			agent:  Agent{Target: "api-42", Kind: "worker", Harness: "alpha", Model: "sonnet", Ticket: Ticket{Prefix: "api", Number: 42}},
+			ticket: "api-42",
+		},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			want := map[string]string{
+				"ng":         "1",
+				"ng.agent":   tt.agent.Target,
+				"ng.kind":    "worker",
+				"ng.harness": "alpha",
+				"ng.model":   "sonnet",
+				"ng.ticket":  tt.ticket,
+			}
 
-	got := agent.Labels()
+			got := tt.agent.Labels()
 
-	if !maps.Equal(got, want) {
-		t.Errorf("Labels() = %v, want %v", got, want)
+			if !maps.Equal(got, want) {
+				t.Errorf("Labels() = %v, want %v", got, want)
+			}
+		})
 	}
 }
 
@@ -120,6 +137,14 @@ func TestAgentFromLabels(t *testing.T) {
 	}
 	noModel := whole
 	noModel.Model = ""
+	onTicket := Agent{Target: "api-42", Kind: "worker", Harness: "alpha", Model: "sonnet", Ticket: Ticket{Prefix: "api", Number: 42}}
+	ticketWith := func(key, value string) map[string]string {
+		labels := onTicket.Labels()
+		labels[key] = value
+		return labels
+	}
+	asName := onTicket
+	asName.Ticket = Ticket{}
 	tests := []struct {
 		name   string
 		labels map[string]string
@@ -137,6 +162,11 @@ func TestAgentFromLabels(t *testing.T) {
 		{name: "a kind that is no kind", labels: with("ng.kind", "../worker")},
 		{name: "a harness that is no harness ID", labels: with("ng.harness", "Not An ID")},
 		{name: "a model a harness would read as a flag", labels: with("ng.model", "--flag")},
+		{name: "an agent on a ticket", labels: onTicket.Labels(), want: onTicket, found: true},
+		{name: "a ticket's shape started on a name", labels: ticketWith("ng.ticket", ""), want: asName, found: true},
+		{name: "made before agents took tickets", labels: without("ng.ticket"), want: whole, found: true},
+		{name: "a ticket that is not its target", labels: ticketWith("ng.ticket", "api-43")},
+		{name: "a ticket that is no ticket", labels: ticketWith("ng.ticket", "api-042")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -786,4 +816,86 @@ func TestPlanStop_RefusalSaysToRemoveTheAgent(t *testing.T) {
 	if refused == nil || *refused != want {
 		t.Errorf("PlanStop() refused %+v, want %+v", refused, want)
 	}
+}
+
+func TestPlanStart_Ticket(t *testing.T) {
+	settings := StartSettings{Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"}}
+	api := TrackerFile{Tracker: "github-projects", Path: "/config/trackers/github-projects/api.toml", Level: TrackerOnMac, Prefix: "api"}
+	defined := TrackerIndex{Winners: map[string]TrackerFile{"api": api}}
+	ticket := Ticket{Prefix: "api", Number: 42}
+	onTicket := Agent{Target: "api-42", Kind: "worker", Harness: "alpha", Ticket: ticket}
+	asName := Agent{Target: "api-42", Kind: "worker", Harness: "alpha"}
+	built := StartSnapshot{BaseImage: true, Network: true, Trackers: defined}
+	tests := []struct {
+		name    string
+		target  string
+		found   StartSnapshot
+		agent   Agent
+		tracker TrackerFile
+		want    []StartAction
+	}{
+		{
+			name:    "a new agent on a defined prefix gets its ticket first and starts it last",
+			target:  "api-42",
+			found:   built,
+			agent:   onTicket,
+			tracker: api,
+			want:    []StartAction{GetTicket, CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin, StartTicket},
+		},
+		{
+			name:    "the ticket is got before anything is built",
+			target:  "api-42",
+			found:   StartSnapshot{ServerArch: BaseImageArch, Trackers: defined},
+			agent:   onTicket,
+			tracker: api,
+			want:    []StartAction{GetTicket, BuildBaseImage, CreateNetwork, CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin, StartTicket},
+		},
+		{
+			name:   "a ticket's shape whose prefix no file defines is a name",
+			target: "web-1",
+			found:  built,
+			agent:  Agent{Target: "web-1", Kind: "worker", Harness: "alpha"},
+			want:   []StartAction{CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin},
+		},
+		{
+			name:   "an agent started on a name stays one after its prefix is defined",
+			target: "api-42",
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: asName, Trackers: defined},
+			agent:  asName,
+			want:   []StartAction{StartContainer, ResumeHarness, WaitForReady, CheckLogin},
+		},
+		{
+			name:   "a stopped agent on a ticket is started again without its tracker",
+			target: "api-42",
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: onTicket},
+			agent:  onTicket,
+			want:   []StartAction{StartContainer, ResumeHarness, WaitForReady, CheckLogin},
+		},
+		{
+			name:   "a ready agent on a ticket only checks its login",
+			target: "api-42",
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, Existing: onTicket},
+			agent:  onTicket,
+			want:   []StartAction{CheckLogin},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker"}, settings, tt.found)
+
+			if plan.Agent != tt.agent || !slices.Equal(plan.Actions, tt.want) || !reflect.DeepEqual(plan.Tracker, tt.tracker) || plan.Refused != nil {
+				t.Errorf("PlanStart() = %+v, want %+v on %+v with actions %v and nothing refused", plan, tt.agent, tt.tracker, tt.want)
+			}
+		})
+	}
+}
+
+func TestPlanStart_RefusesATicketTwoFilesDefine(t *testing.T) {
+	settings := StartSettings{Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"}}
+	clash := Diagnostic{Severity: SeverityError, Reason: ReasonAlreadyExists, Summary: `two tracker files define the prefix "api"`, Detail: "a and b"}
+	found := StartSnapshot{BaseImage: true, Network: true, Trackers: TrackerIndex{Clashes: map[string]Diagnostic{"api": clash}}}
+
+	plan := PlanStart(StartRequest{Target: "api-42", Kind: "worker"}, settings, found)
+
+	assertRefused(t, plan, clash)
 }
