@@ -72,6 +72,10 @@ Every line is `v1` or `v2`.
   Decided 2026-12-19: the title format and labels are the repo's own rules, which the agent reads in the repo's `AGENTS.md`. ng has no `~/.config/ng/pr/`.
   Decided 2026-12-19: the tracker's `get` also prints the text that closes the ticket on merge, such as `Closes #42` for GitHub, or nothing for a tracker that links by branch name, as Linear does. The agent puts it in the pull request's body, and ng never knows a tracker's closing rule.
   Decided 2026-12-19: `ng start <kind> <target>` treats `<prefix>-<number>` as a ticket when a tracker defines the prefix, and anything else as a name. A new name in a ticket's shape is refused (superseded 2026-12-21 on #113: nothing is refused; a defined prefix and an issue number is a ticket, and the worker soon shows whether the ticket exists). The agent's labels record whether it was started on a ticket or a name, so an agent named `web-1` keeps working as a name after a repo defines the prefix `web`.
+  Decided 2026-12-21 (on #113): ng runs the tracker's `get` and `start` only for a start that creates a new agent. A restart or a second run leaves the tracker alone.
+  Decided 2026-12-21 (on #113): `get` runs before anything is built, so a ticket the tracker cannot give changes nothing. `start` runs once the agent is ready and its login accepted, so a failed or cancelled start never marks the ticket begun.
+  Decided 2026-12-21 (on #113): before a new agent whose target has a ticket's shape, ng fetches each listed repo's mirror, so a prefix pushed minutes ago is known.
+  Decided 2026-12-21 (on #113): `ng ls` has a TICKET column holding the ticket, or `-` for an agent started on a name, and `--json` carries the same field. It shows no title, so `ng ls` never asks a tracker.
 - v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.
 
 ## Harness and model
