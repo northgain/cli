@@ -82,11 +82,47 @@ func TestRepo_MirrorIsUnderItsHostAndPath(t *testing.T) {
 	}
 }
 
-func TestRepo_AnSSHAddressIsFetchedOverHTTPSOnItsHost(t *testing.T) {
-	repo := Repo{URL: "git@github.com:northgain/cli.git", Name: "github.com/northgain/cli"}
+func TestRepo_RemoteIsHTTPSOnTheRepoSite(t *testing.T) {
+	tests := []struct {
+		name    string
+		address string
+		site    string
+		remote  string
+	}{
+		{name: "an ssh address", address: "git@github.com:northgain/cli.git", site: "https://github.com", remote: "https://github.com/northgain/cli.git"},
+		{name: "an https address", address: "https://github.com/northgain/cli", site: "https://github.com", remote: "https://github.com/northgain/cli.git"},
+		{
+			name:    "an https address with its own port keeps it",
+			address: "https://git.example.com:8443/org/api.git",
+			site:    "https://git.example.com:8443",
+			remote:  "https://git.example.com:8443/org/api.git",
+		},
+		{
+			name:    "an ssh address's port is ssh's, so it is not kept",
+			address: "ssh://git@git.example.com:2222/org/api.git",
+			site:    "https://git.example.com",
+			remote:  "https://git.example.com/org/api.git",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, err := ParseRepo(tt.address)
+			if err != nil {
+				t.Fatalf("ParseRepo: %v", err)
+			}
 
-	if host, remote := repo.Host(), repo.Remote(); host != "github.com" || remote != "https://github.com/northgain/cli.git" {
-		t.Errorf("Host, Remote = %q, %q, want github.com, https://github.com/northgain/cli.git", host, remote)
+			if site, remote := repo.Site(), repo.Remote(); site != tt.site || remote != tt.remote {
+				t.Errorf("Site, Remote = %q, %q, want %q, %q", site, remote, tt.site, tt.remote)
+			}
+		})
+	}
+}
+
+func TestRepo_HostIsTheHostOfItsName(t *testing.T) {
+	repo := Repo{URL: "https://github.com:8443/northgain/cli", Name: "github.com/northgain/cli"}
+
+	if host := repo.Host(); host != "github.com" {
+		t.Errorf("Host = %q, want github.com", host)
 	}
 }
 

@@ -16,26 +16,28 @@ const cloneDir = "/home/agent/api-42"
 
 func TestClone_IsOnTheTicketsBranchWhenTheRemoteHasItElseNewFromTheDefaultBranch(t *testing.T) {
 	tests := []struct {
-		name string
-		// pushed is whether the remote has the ticket's branch.
+		name   string
+		branch string
+		// pushed is whether the remote has the branch api-42.
 		pushed bool
 		// want is the ref of the remote whose commit the clone is on.
 		want string
 	}{
-		{name: "the remote has the branch", pushed: true, want: "refs/heads/api-42"},
-		{name: "the remote lacks the branch", pushed: false, want: "refs/heads/main"},
+		{name: "the remote has the branch", branch: "api-42", pushed: true, want: "refs/heads/api-42"},
+		{name: "the remote lacks the branch", branch: "api-42", pushed: false, want: "refs/heads/main"},
+		{name: "the branch is the default branch, which the clone already made", branch: "main", want: "refs/heads/main"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			container := clonedContainer(t, tt.pushed)
 
-			clone(t, container)
+			cloneOn(t, container, tt.branch)
 
 			branch := asAgentOutput(t, container, "git", "-C", cloneDir, "symbolic-ref", "--short", "HEAD")
 			head := asAgentOutput(t, container, "git", "-C", cloneDir, "rev-parse", "HEAD")
 			want := asAgentOutput(t, container, "git", "-C", "/home/agent/remote.git", "rev-parse", tt.want)
-			if branch != "api-42" || head != want {
-				t.Errorf("clone is on %s at %s, want api-42 at %s, the remote's %s", branch, head, want, tt.want)
+			if branch != tt.branch || head != want {
+				t.Errorf("clone is on %s at %s, want %s at %s, the remote's %s", branch, head, tt.branch, want, tt.want)
 			}
 		})
 	}
@@ -129,7 +131,13 @@ func mirrorOnTheMac(t *testing.T) string {
 // clone runs the clone script as CloneRepo does, but from the remote inside the container, and returns what it said.
 func clone(t *testing.T, container string) string {
 	t.Helper()
-	return asAgentOutput(t, container, clonePath, mirrorPath, cloneDir, "file:///home/agent/remote.git", "example.com", "api-42")
+	return cloneOn(t, container, "api-42")
+}
+
+// cloneOn is clone onto branch.
+func cloneOn(t *testing.T, container, branch string) string {
+	t.Helper()
+	return asAgentOutput(t, container, clonePath, mirrorPath, cloneDir, "file:///home/agent/remote.git", "https://example.com", branch)
 }
 
 func asAgentOutput(t *testing.T, container string, command ...string) string {

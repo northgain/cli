@@ -94,9 +94,24 @@ func (r Repo) Host() string {
 	return host
 }
 
+// Site is the https address of the server the repo is on, such as https://github.com, which the user's gh token is given to.
+// An https address's own port is kept; an ssh address's port is ssh's, so the https default is used.
+func (r Repo) Site() string {
+	site := "https://" + r.Host()
+	if rest, ok := strings.CutPrefix(r.URL, "https://"); ok {
+		// ParseRepo refuses a user in an https address, so the authority is the host and any port.
+		authority, _, _ := strings.Cut(rest, "/")
+		if _, port, hasPort := strings.Cut(authority, ":"); hasPort {
+			site += ":" + port
+		}
+	}
+	return site
+}
+
 // Remote is the https address an agent fetches and pushes the repo at, signed in with the user's gh token.
 func (r Repo) Remote() string {
-	return "https://" + r.Name + ".git"
+	_, path, _ := strings.Cut(r.Name, "/")
+	return r.Site() + "/" + path + ".git"
 }
 
 // Mirror is where the repo's mirror lives among the mirrors kept in dir.

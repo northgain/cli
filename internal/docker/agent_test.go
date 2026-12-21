@@ -317,7 +317,7 @@ func TestCloneRepo_RunsTheCloneAsTheAgentAndPassesOnItsLines(t *testing.T) {
 
 	want := []string{
 		"docker", "container", "exec", "--user", "agent", "ng-api-42",
-		"/usr/local/lib/ng/clone", "/mirror", "/home/agent/api-42", "https://github.com/northgain/api.git", "github.com", "api-42",
+		"/usr/local/lib/ng/clone", "/mirror", "/home/agent/api-42", "https://github.com/northgain/api.git", "https://github.com", "api-42",
 	}
 	if err != nil || !slices.Equal(runner.Calls[0].Command(), want) || !slices.Equal(lines, []string{"ng-clone: fetching"}) {
 		t.Errorf("CloneRepo() = %v, ran %q passing on %q, want %q passing on its line", err, runner.Calls[0].Command(), lines, want)
