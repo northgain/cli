@@ -706,7 +706,7 @@ func TestStart_ATicketsPrefixInARepoIsReadAfterItsMirrorIsFetched(t *testing.T) 
 	}
 }
 
-func TestStart_AMirrorThatCannotBeFetchedRefusesATicketBeforeAnythingIsMade(t *testing.T) {
+func TestStart_AMirrorThatCannotBeFetchedIsReadAsLastFetchedWithAWarning(t *testing.T) {
 	w := newWorld()
 	repo := ngtest.Repo("https://github.com/northgain/monorepo")
 	w.settings.Held.File.Repos = []ng.Repo{repo}
@@ -716,17 +716,16 @@ func TestStart_AMirrorThatCannotBeFetchedRefusesATicketBeforeAnythingIsMade(t *t
 	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
 
 	want := ng.Diagnostic{
-		Severity: ng.SeverityError,
+		Severity: ng.SeverityWarning,
 		Reason:   ng.ReasonCheckFailed,
-		Summary:  "The tracker files of github.com/northgain/monorepo could not be read",
+		Summary:  "github.com/northgain/monorepo could not be fetched, so its tracker files are read as last fetched",
 		Detail:   "git fetch: could not read from remote[2J",
-		Fix:      "run this again; if it fails the same way, ng setup checks each repo's mirror",
 	}
-	if err != nil || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
-		t.Errorf("Run() = %+v, %v, want %+v", result, err, want)
+	if err != nil || result.Failed() || !result.Running || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
+		t.Errorf("Run() = %+v, %v, want it started with %+v", result, err, want)
 	}
-	if len(w.docker.Calls) != 0 {
-		t.Errorf("calls = %q, want none", w.docker.Calls)
+	if !slices.Contains(w.tracker.Calls, "read "+repo.Mirror(mirrorsDir)) {
+		t.Errorf("tracker calls = %q, want the mirror read", w.tracker.Calls)
 	}
 }
 
@@ -783,10 +782,11 @@ func TestStart_ARefusedLoginLeavesTheTicketUnstarted(t *testing.T) {
 	}
 }
 
-func TestStart_AMissingMirrorRefusesATicketInSetupsWords(t *testing.T) {
+func TestStart_AMissingMirrorRefusesATargetThatMayBeItsTicketInSetupsWords(t *testing.T) {
 	w := newWorld()
 	repo := ngtest.Repo("https://github.com/northgain/monorepo")
 	w.settings.Held.File.Repos = []ng.Repo{repo}
+	w.tracker.OnMac = nil
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
 
@@ -796,5 +796,19 @@ func TestStart_AMissingMirrorRefusesATicketInSetupsWords(t *testing.T) {
 	}
 	if len(w.tracker.Calls) != 0 || len(w.docker.Calls) != 0 {
 		t.Errorf("calls = %q and %q, want none", w.tracker.Calls, w.docker.Calls)
+	}
+}
+
+func TestStart_AMissingMirrorOnlyWarnsWhenTheTicketsPrefixIsKnown(t *testing.T) {
+	w := newWorld()
+	repo := ngtest.Repo("https://github.com/northgain/monorepo")
+	w.settings.Held.File.Repos = []ng.Repo{repo}
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	want := *ng.FoundMirror(repo, mirrorsDir, "", false, nil).Unready()
+	want.Severity = ng.SeverityWarning
+	if err != nil || result.Failed() || !result.Agent.OnTicket || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
+		t.Errorf("Run() = %+v, %v, want it started on its ticket with %+v", result, err, want)
 	}
 }

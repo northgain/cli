@@ -127,7 +127,9 @@ func (r RepoFound) Unready() *Diagnostic {
 	if r.State() == MirrorReady {
 		return nil
 	}
+	// What git said of the mirror's folder is shown in a start, which keeps it from driving the terminal.
 	refused := r.check().Diagnostic
+	refused.Summary, refused.Detail = Printable(refused.Summary), Printable(refused.Detail)
 	return &refused
 }
 

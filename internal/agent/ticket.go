@@ -38,23 +38,30 @@ type Tickets struct {
 
 // find decides which file defines each prefix, and asks the tracker for target when it is a ticket,
 // so a ticket the tracker cannot give is refused before anything is built.
-func (t Tickets) find(ctx context.Context, target string, repos []ng.Repo) (ng.TrackerIndex, *ng.Diagnostic, error) {
-	prefixes, refused, err := t.index(ctx, repos)
-	if err != nil || refused != nil {
-		return ng.TrackerIndex{}, refused, err
+// A repo ng could not read only stops a target that may be its ticket: one whose prefix no file ng read defines.
+func (t Tickets) find(ctx context.Context, target string, repos []ng.Repo) (ng.TrackerIndex, []ng.Diagnostic, error) {
+	prefixes, problems, err := t.index(ctx, repos)
+	if err != nil {
+		return ng.TrackerIndex{}, nil, err
 	}
 	// A prefix two files define is the plan's to refuse.
 	on, _ := prefixes.TicketOf(target)
 	if on == nil {
-		return prefixes, nil, nil
+		return prefixes, problems, nil
+	}
+	for i := range problems {
+		problems[i].Severity = ng.SeverityWarning
 	}
 	_, err = t.Trackers.Get(ctx, on.Tracker, on.Ticket)
-	refused, err = trackerFailed(ctx, err, ng.Diagnostic{
+	refused, err := trackerFailed(ctx, err, ng.Diagnostic{
 		Severity: ng.SeverityError,
 		Summary:  on.Tracker.Tracker + " could not get " + on.Ticket.String(),
 		Fix:      "check " + on.Ticket.String() + " exists, and the settings in " + on.Tracker.Where(),
 	})
-	return prefixes, refused, err
+	if refused != nil {
+		problems = append(problems, *refused)
+	}
+	return prefixes, problems, err
 }
 
 // trackerFailed is failed, with the script's own words, when err is the tracker's, or err itself when the run was cancelled.
@@ -70,27 +77,29 @@ func trackerFailed(ctx context.Context, err error, failed ng.Diagnostic) (*ng.Di
 	return &failed, nil
 }
 
-// index decides which file defines each prefix, from every listed repo and this Mac.
-// Each mirror is fetched first, so a prefix pushed a minute ago is known. A repo ng cannot read is refused,
-// since the prefix may be its own.
-func (t Tickets) index(ctx context.Context, repos []ng.Repo) (ng.TrackerIndex, *ng.Diagnostic, error) {
-	var files []ng.TrackerFile
+// index decides which file defines each prefix, from every repo ng could read and this Mac, and says which repos it could not.
+func (t Tickets) index(ctx context.Context, repos []ng.Repo) (ng.TrackerIndex, []ng.Diagnostic, error) {
+	var (
+		files    []ng.TrackerFile
+		problems []ng.Diagnostic
+	)
 	for _, repo := range repos {
-		found, refused, err := t.repoFiles(ctx, repo)
-		if err != nil || refused != nil {
-			return ng.TrackerIndex{}, refused, err
+		found, problem, err := t.repoFiles(ctx, repo)
+		if err != nil {
+			return ng.TrackerIndex{}, nil, err
 		}
-		files = append(files, found...)
+		files, problems = append(files, found...), append(problems, problem...)
 	}
 	onMac, err := t.Files.TrackerFiles(ctx)
 	if err != nil {
 		return ng.TrackerIndex{}, nil, fmt.Errorf("read the tracker files: %w", err)
 	}
-	return ng.IndexTrackers(append(files, onMac...)), nil, nil
+	return ng.IndexTrackers(append(files, onMac...)), problems, nil
 }
 
-// repoFiles reads the repo's tracker files from its mirror, once it is known to be the repo's and is fetched.
-func (t Tickets) repoFiles(ctx context.Context, repo ng.Repo) ([]ng.TrackerFile, *ng.Diagnostic, error) {
+// repoFiles reads the repo's tracker files from its mirror, once it is known to be the repo's.
+// The mirror is fetched first, so a prefix pushed a minute ago is known; one that cannot be fetched, as offline, is read as it was.
+func (t Tickets) repoFiles(ctx context.Context, repo ng.Repo) ([]ng.TrackerFile, []ng.Diagnostic, error) {
 	var (
 		origin   string
 		occupied bool
@@ -104,30 +113,37 @@ func (t Tickets) repoFiles(ctx context.Context, repo ng.Repo) ([]ng.TrackerFile,
 	}
 	mirror := ng.FoundMirror(repo, t.MirrorsDir, origin, occupied, err)
 	if refused := mirror.Unready(); refused != nil {
-		return nil, refused, nil
+		return nil, []ng.Diagnostic{*refused}, nil
+	}
+	var problems []ng.Diagnostic
+	if err := t.Git.Fetch(ctx, mirror.Mirror.Dir); err != nil {
+		if ctx.Err() != nil {
+			return nil, nil, fmt.Errorf("fetch the mirror of %s: %w", repo.Name, ctx.Err())
+		}
+		problems = append(problems, ng.Diagnostic{
+			Severity: ng.SeverityWarning,
+			Reason:   ng.ReasonCheckFailed,
+			Summary:  ng.Printable(repo.Name) + " could not be fetched, so its tracker files are read as last fetched",
+			Detail:   ng.Printable(err.Error()),
+		})
 	}
 	unread := ng.Diagnostic{
 		Severity: ng.SeverityError,
 		Reason:   ng.ReasonCheckFailed,
 		Summary:  "The tracker files of " + ng.Printable(repo.Name) + " could not be read",
 	}
-	err = t.Git.Fetch(ctx, mirror.Mirror.Dir)
-	var read []ng.RepoFile
-	if err == nil {
-		read, err = t.Git.ReadFiles(ctx, mirror.Mirror.Dir, ng.TrackerPathspec)
-	}
+	read, err := t.Git.ReadFiles(ctx, mirror.Mirror.Dir, ng.TrackerPathspec)
 	switch {
 	case ctx.Err() != nil:
 		return nil, nil, fmt.Errorf("read the tracker files of %s: %w", repo.Name, ctx.Err())
 	case err != nil:
-		unread.Detail = ng.Printable(err.Error())
-		unread.Fix = "run this again; if it fails the same way, ng setup checks each repo's mirror"
-		return nil, &unread, nil
+		unread.Detail, unread.Fix = ng.Printable(err.Error()), "ng setup"
+		return nil, append(problems, unread), nil
 	}
 	found, err := t.Files.RepoTrackerFiles(repo, read)
 	if err != nil {
 		unread.Detail = ng.Printable(err.Error())
-		return nil, &unread, nil
+		return nil, append(problems, unread), nil
 	}
-	return found, nil, nil
+	return found, problems, nil
 }
