@@ -162,3 +162,18 @@ func orSaid(saw string) string {
 	}
 	return saw
 }
+
+// GhLoginCommand logs gh in to host, which gives ng the token an agent fetches and pushes with.
+func GhLoginCommand(host string) string {
+	return "gh auth login --hostname " + host
+}
+
+// NoGitToken says gh gave no token for the repo's host, which an agent that clones it needs.
+func NoGitToken(repo Repo) Diagnostic {
+	return Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonNotAuthenticated,
+		Summary:  "gh has no token for " + repo.Host() + ", which the agent needs to fetch " + repo.Name,
+		Fix:      GhLoginCommand(repo.Host()),
+	}
+}

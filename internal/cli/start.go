@@ -38,7 +38,8 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 			"A new agent runs on --harness, or on default_harness in config.toml, with --model or the harness's default_model.\n" +
 			"An agent keeps its harness and model. A stopped agent is started again on the conversation it had.\n\n" +
 			"A target written <prefix>-<number>, such as api-42, whose prefix a tracker file defines, is a ticket.\n" +
-			"A new agent on a ticket asks its tracker for it before anything is built, and tells the tracker once the agent is ready.\n" +
+			"A new agent on a ticket asks its tracker for it before anything is built, clones the ticket's repo from its mirror\n" +
+			"onto the ticket's branch, and tells the tracker once the agent is ready.\n" +
 			"Anything else is a name. An agent keeps what it was started on.",
 		Args: exactArgs("a kind and a ticket or a name", 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -173,6 +174,8 @@ func (p *stepPrinter) name(action ng.StartAction) string {
 		return "Creating " + p.agent.Container()
 	case ng.StartContainer:
 		return "Starting the sandbox"
+	case ng.CloneRepo:
+		return "Cloning " + p.agent.Checkout.Repo.Name + " on " + p.agent.Checkout.Branch
 	case ng.StartHarness:
 		return "Starting " + harness + withModel(p.agent.Model)
 	case ng.ResumeHarness:

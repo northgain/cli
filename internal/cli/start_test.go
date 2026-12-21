@@ -31,7 +31,7 @@ func TestRun_Start(t *testing.T) {
 		{name: "a new agent on a ticket gets it first and tells its tracker last", args: []string{"start", "worker", "api-42"}, wantCode: exitOK},
 		{
 			name: "a ticket its tracker cannot get is refused before anything is built", args: []string{"start", "worker", "api-42"},
-			tracker:  &agenttest.Tracker{OnMac: []ng.TrackerFile{agenttest.APIFile()}, GetErr: errors.New("fake get api-42: no issue 42 in northgain/monorepo")},
+			tracker:  failingGet(),
 			wantCode: exitError,
 		},
 		{name: "a new agent prints each step and its time", args: []string{"start", "worker", "scratch"}, wantCode: exitOK},
@@ -87,7 +87,7 @@ func TestRun_Start(t *testing.T) {
 			}
 			tracker := tt.tracker
 			if tracker == nil {
-				tracker = &agenttest.Tracker{OnMac: []ng.TrackerFile{agenttest.APIFile()}}
+				tracker = agenttest.TicketTracker()
 			}
 			var stdout, stderr bytes.Buffer
 			app := App{Stdout: &stdout, Stderr: &stderr, Version: "1.2.3", Now: ticking(), Start: agent.Start{
@@ -96,7 +96,7 @@ func TestRun_Start(t *testing.T) {
 				Keychain: keychain, Locks: &agenttest.Locks{},
 				Base: agenttest.Base(), Images: &docker, Docker: &docker, Containers: &docker, Sandbox: &docker, Status: &docker,
 				Harnesses: []ng.Harness{ngtest.Harness{}}, Poll: time.Millisecond,
-				Tickets: agent.Tickets{Git: tracker, MirrorsDir: "/home/dev/.cache/ng/repos", Files: tracker, Trackers: tracker},
+				Tickets: agent.Tickets{Git: tracker, MirrorsDir: agenttest.MirrorsDir, Files: tracker, Trackers: tracker, Tokens: &agenttest.Tokens{}},
 			}}
 
 			code := app.Run(t.Context(), tt.args)
@@ -111,6 +111,13 @@ func TestRun_Start(t *testing.T) {
 			golden(t, "stderr", stderr.Bytes())
 		})
 	}
+}
+
+// failingGet is a tracker whose get fails.
+func failingGet() *agenttest.Tracker {
+	tracker := agenttest.TicketTracker()
+	tracker.GetErr = errors.New("fake get api-42: no issue 42 in northgain/monorepo")
+	return tracker
 }
 
 // ticking is a clock that moves on 0.3 s each time it is read, so every step's time is known.

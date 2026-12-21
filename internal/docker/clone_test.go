@@ -1,0 +1,162 @@
+//go:build docker
+
+package docker
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/command/commandtest"
+)
+
+const cloneDir = "/home/agent/api-42"
+
+func TestClone_IsOnTheTicketsBranchWhenTheRemoteHasItElseNewFromTheDefaultBranch(t *testing.T) {
+	tests := []struct {
+		name   string
+		branch string
+		// pushed is whether the remote has the branch api-42.
+		pushed bool
+		// want is the ref of the remote whose commit the clone is on.
+		want string
+	}{
+		{name: "the remote has the branch", branch: "api-42", pushed: true, want: "refs/heads/api-42"},
+		{name: "the remote lacks the branch", branch: "api-42", pushed: false, want: "refs/heads/main"},
+		{name: "the branch is the default branch, which the clone already made", branch: "main", want: "refs/heads/main"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			container := clonedContainer(t, tt.pushed)
+
+			cloneOn(t, container, tt.branch)
+
+			branch := asAgentOutput(t, container, "git", "-C", cloneDir, "symbolic-ref", "--short", "HEAD")
+			head := asAgentOutput(t, container, "git", "-C", cloneDir, "rev-parse", "HEAD")
+			want := asAgentOutput(t, container, "git", "-C", "/home/agent/remote.git", "rev-parse", tt.want)
+			if branch != tt.branch || head != want {
+				t.Errorf("clone is on %s at %s, want %s at %s, the remote's %s", branch, head, tt.branch, want, tt.want)
+			}
+		})
+	}
+}
+
+func TestClone_TheAgentCannotWriteToTheMirror(t *testing.T) {
+	mirror := mirrorOnTheMac(t)
+	container := clonedContainerOf(t, mirror, false)
+
+	_, err := command.Runner{}.Run(t.Context(), "docker", asAgent(container, "touch", "/mirror/planted")...)
+
+	if err == nil {
+		t.Error("the agent wrote to the mirror")
+	}
+	if _, statErr := os.Stat(filepath.Join(mirror, "planted")); statErr == nil {
+		t.Error("the agent's file is in the mirror on the Mac")
+	}
+}
+
+func TestClone_ReadsAMirrorThatBelongsToAnotherUser(t *testing.T) {
+	mount, err := readOnlyMount(mirrorOnTheMac(t), "/source")
+	if err != nil {
+		t.Fatalf("readOnlyMount: %v", err)
+	}
+	// Docker Desktop shows a mount as owned by whoever reads it, so root copies the mirror to /mirror as its own, as Linux would show it.
+	script := `cp -r /source /mirror && chown -R root:root /mirror &&
+		su agent -c "git clone --quiet --bare /mirror ~/remote.git && ` + clonePath + ` /mirror ` + cloneDir + ` file:///home/agent/remote.git https://example.com api-42"`
+
+	said := commandtest.Docker(t, "run", "--rm", "--label", "ng.test=1", "--mount", mount, "--entrypoint", "bash", baseImage(t).Tag(), "-c", script)
+
+	if !strings.Contains(said, "ng-clone: on api-42") {
+		t.Errorf("the clone said %q, want it on api-42", said)
+	}
+}
+
+func TestClone_ARestartKeepsTheCloneAndTheHome(t *testing.T) {
+	container := clonedContainer(t, false)
+	clone(t, container)
+	commandtest.Docker(t, asAgent(container, "sh", "-c", "echo work > "+cloneDir+"/unsaved && echo said > ~/conversation")...)
+	commandtest.Docker(t, "stop", container)
+	commandtest.Docker(t, "start", container)
+	waitForLines(t, container, sealedLine, 2)
+
+	said := clone(t, container)
+
+	if !strings.Contains(said, "already cloned") || strings.Count(said, "\n") != 0 {
+		t.Errorf("the clone said %q, want it to leave the clone alone", said)
+	}
+	if kept := asAgentOutput(t, container, "cat", cloneDir+"/unsaved", "/home/agent/conversation"); kept != "work\nsaid" {
+		t.Errorf("after a restart the agent has %q, want its work and its conversation", kept)
+	}
+}
+
+func TestClone_ACloneCutShortIsMadeAgainWhole(t *testing.T) {
+	container := clonedContainer(t, false)
+	commandtest.Docker(t, asAgent(container, "sh", "-c", "mkdir -p "+cloneDir+".partial/.git && echo junk > "+cloneDir+".partial/.git/HEAD")...)
+
+	clone(t, container)
+
+	if got := asAgentOutput(t, container, "git", "-C", cloneDir, "status", "--porcelain", "--branch"); got != "## api-42" {
+		t.Errorf("git status = %q, want a whole clone on api-42 with nothing changed", got)
+	}
+}
+
+// clonedContainer is a booted agent's container holding a mirror of a repo, and a remote that has moved on since the mirror was made.
+// The remote is inside the container, since the firewall lets no test reach a git server on the Mac.
+func clonedContainer(t *testing.T, pushed bool) string {
+	t.Helper()
+	return clonedContainerOf(t, mirrorOnTheMac(t), pushed)
+}
+
+func clonedContainerOf(t *testing.T, mirror string, pushed bool) string {
+	t.Helper()
+	mount, err := readOnlyMount(mirror, mirrorPath)
+	if err != nil {
+		t.Fatalf("readOnlyMount: %v", err)
+	}
+	container := runContainerWith(t, baseImage(t), testNetwork(t), command.Options{}, []string{"--mount", mount}, containerCapabilities()...)
+	waitForLines(t, container, sealedLine, 1)
+	moveOn := `git clone --quiet --bare /mirror ~/remote.git && cd ~/remote.git &&
+		newer() { git -c user.name=ng -c user.email=ng@example.com commit-tree -p main -m "$1" "main^{tree}"; } &&
+		git update-ref refs/heads/main "$(newer newer)"`
+	if pushed {
+		moveOn += ` && git update-ref refs/heads/api-42 "$(newer pushed)"`
+	}
+	commandtest.Docker(t, asAgent(container, "bash", "-c", moveOn)...)
+	return container
+}
+
+// mirrorOnTheMac is a mirror, made by the Mac's git, of a repo with one commit on main.
+func mirrorOnTheMac(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	source, mirror := filepath.Join(dir, "source"), filepath.Join(dir, "api.git")
+	git := func(args ...string) {
+		t.Helper()
+		if result, err := (command.Runner{}).Run(t.Context(), "git", args...); err != nil {
+			t.Fatalf("git %s: %v", strings.Join(args, " "), result.Explain(err))
+		}
+	}
+	git("init", "--quiet", "--initial-branch", "main", source)
+	git("-C", source, "-c", "user.name=ng", "-c", "user.email=ng@example.com", "commit", "--quiet", "--allow-empty", "-m", "first")
+	git("clone", "--quiet", "--mirror", source, mirror)
+	return mirror
+}
+
+// clone runs the clone script as CloneRepo does, but from the remote inside the container, and returns what it said.
+func clone(t *testing.T, container string) string {
+	t.Helper()
+	return cloneOn(t, container, "api-42")
+}
+
+// cloneOn is clone onto branch.
+func cloneOn(t *testing.T, container, branch string) string {
+	t.Helper()
+	return asAgentOutput(t, container, clonePath, mirrorPath, cloneDir, "file:///home/agent/remote.git", "https://example.com", branch)
+}
+
+func asAgentOutput(t *testing.T, container string, command ...string) string {
+	t.Helper()
+	return strings.TrimSpace(commandtest.Docker(t, asAgent(container, command...)...))
+}

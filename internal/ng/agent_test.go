@@ -95,12 +95,19 @@ func TestAgentLabels_CarryTheWholeAgent(t *testing.T) {
 		name   string
 		agent  Agent
 		ticket string
+		repo   string
+		branch string
 	}{
 		{name: "an agent on a name", agent: Agent{Target: "scratch", Kind: "worker", Harness: "alpha", Model: "sonnet"}},
 		{
-			name:   "an agent on a ticket",
-			agent:  Agent{Target: "api-42", Kind: "worker", Harness: "alpha", Model: "sonnet", OnTicket: true},
+			name: "an agent on a ticket, with the repo it clones as ng lists it",
+			agent: Agent{
+				Target: "api-42", Kind: "worker", Harness: "alpha", Model: "sonnet", OnTicket: true,
+				Checkout: Checkout{Repo: Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"}, Branch: "api-42"},
+			},
 			ticket: "1",
+			repo:   "git@github.com:northgain/api.git",
+			branch: "api-42",
 		},
 	}
 	for _, tt := range tests {
@@ -112,6 +119,8 @@ func TestAgentLabels_CarryTheWholeAgent(t *testing.T) {
 				"ng.harness": "alpha",
 				"ng.model":   "sonnet",
 				"ng.ticket":  tt.ticket,
+				"ng.repo":    tt.repo,
+				"ng.branch":  tt.branch,
 			}
 
 			got := tt.agent.Labels()
@@ -156,6 +165,13 @@ func TestAgentFromLabels(t *testing.T) {
 	}
 	asName := onTicket
 	asName.OnTicket = false
+	cloning := onTicket
+	cloning.Checkout = Checkout{Repo: Repo{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api", Site: "https://github.com"}, Branch: "api-42"}
+	cloningWith := func(key, value string) map[string]string {
+		labels := cloning.Labels()
+		labels[key] = value
+		return labels
+	}
 	tests := []struct {
 		name   string
 		labels map[string]string
@@ -178,6 +194,13 @@ func TestAgentFromLabels(t *testing.T) {
 		{name: "made before agents took tickets", labels: without("ng.ticket"), want: whole, found: true},
 		{name: "another value for the ticket", labels: ticketWith("ng.ticket", "api-42")},
 		{name: "a ticket on a target that is no ticket", labels: with("ng.ticket", "1")},
+		{name: "an agent that clones a repo", labels: cloning.Labels(), want: cloning, found: true},
+		{name: "made on a ticket before agents cloned", labels: withoutKeys(onTicket.Labels(), "ng.repo", "ng.branch"), want: onTicket, found: true},
+		{name: "a repo that is no address", labels: cloningWith("ng.repo", "--upload-pack=x")},
+		{name: "a branch git would refuse", labels: cloningWith("ng.branch", "../main")},
+		{name: "a repo with no branch", labels: cloningWith("ng.branch", "")},
+		{name: "a branch with no repo", labels: cloningWith("ng.repo", "")},
+		{name: "a repo on an agent started on a name", labels: cloningWith("ng.ticket", "")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -188,6 +211,13 @@ func TestAgentFromLabels(t *testing.T) {
 			}
 		})
 	}
+}
+
+func withoutKeys(labels map[string]string, keys ...string) map[string]string {
+	for _, key := range keys {
+		delete(labels, key)
+	}
+	return labels
 }
 
 func TestAgentContainer_Listed(t *testing.T) {
@@ -830,13 +860,20 @@ func TestPlanStop_RefusalSaysToRemoveTheAgent(t *testing.T) {
 }
 
 func TestPlanStart_Ticket(t *testing.T) {
-	settings := StartSettings{Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"}}
+	listed := Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"}
+	settings := StartSettings{Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"}, Repos: []Repo{listed}}
 	api := TrackerFile{Tracker: "github-projects", Path: "/config/trackers/github-projects/api.toml", Level: TrackerOnMac, Prefix: "api"}
 	defined := TrackerIndex{Winners: map[string]TrackerFile{"api": api}}
 	ticket := &TicketOn{Ticket: Ticket{Prefix: "api", Number: 42}, Tracker: api}
 	onTicket := Agent{Target: "api-42", Kind: "worker", Harness: "alpha", OnTicket: true}
 	asName := Agent{Target: "api-42", Kind: "worker", Harness: "alpha"}
-	built := StartSnapshot{BaseImage: true, Network: true, Prefixes: defined}
+	cloning := onTicket
+	cloning.Checkout = Checkout{Repo: listed, Branch: "api-42"}
+	// The tracker names the repo by another of its addresses, and the agent clones the one ng lists.
+	got := TicketDetails{Title: "Fix it", Repo: Repo{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api", Site: "https://github.com"}, Branch: "api-42"}
+	built := StartSnapshot{BaseImage: true, Network: true, Prefixes: defined, Ticket: got}
+	unlisted := got
+	unlisted.Repo = Repo{URL: "https://github.com/northgain/web", Name: "github.com/northgain/web", Site: "https://github.com"}
 	clash := Diagnostic{Severity: SeverityError, Reason: ReasonAlreadyExists, Summary: `two tracker files define the prefix "api"`, Detail: "a and b"}
 	tests := []struct {
 		name    string
@@ -848,12 +885,23 @@ func TestPlanStart_Ticket(t *testing.T) {
 		refused *Diagnostic
 	}{
 		{
-			name:   "a new agent on a defined prefix tells its tracker last",
+			name:   "a new agent on a defined prefix clones the repo ng lists, and tells its tracker last",
 			target: "api-42",
 			found:  built,
-			agent:  onTicket,
+			agent:  cloning,
 			ticket: ticket,
-			want:   []StartAction{CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin, StartTicket},
+			want:   []StartAction{CreateContainer, StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
+		},
+		{
+			name:   "a new agent on a ticket in a repo ng does not list is refused",
+			target: "api-42",
+			found:  StartSnapshot{BaseImage: true, Network: true, Prefixes: defined, Ticket: unlisted},
+			refused: &Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonNotFound,
+				Summary:  "api-42 is in github.com/northgain/web, which is not one of the repos ng works on",
+				Fix:      "ng repo add https://github.com/northgain/web",
+			},
 		},
 		{
 			name:   "a ticket's shape whose prefix no file defines is a name",
@@ -868,6 +916,34 @@ func TestPlanStart_Ticket(t *testing.T) {
 			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: asName, Prefixes: defined},
 			agent:  asName,
 			want:   []StartAction{StartContainer, ResumeHarness, WaitForReady, CheckLogin},
+		},
+		{
+			name:   "an agent on a ticket whose harness never came up finishes its clone first",
+			target: "api-42",
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: cloning},
+			agent:  cloning,
+			want:   []StartAction{StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin},
+		},
+		{
+			name:   "a running agent on a ticket whose harness never came up finishes its clone first",
+			target: "api-42",
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning},
+			agent:  cloning,
+			want:   []StartAction{CloneRepo, StartHarness, WaitForReady, CheckLogin},
+		},
+		{
+			name:   "an agent on a ticket whose harness came up never clones",
+			target: "api-42",
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: cloning},
+			agent:  cloning,
+			want:   []StartAction{StartContainer, ResumeHarness, WaitForReady, CheckLogin},
+		},
+		{
+			name:   "an agent on a ticket made before agents cloned starts its harness with no clone",
+			target: "api-42",
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: onTicket},
+			agent:  onTicket,
+			want:   []StartAction{StartContainer, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:   "a stopped agent on a ticket is started again without its tracker",

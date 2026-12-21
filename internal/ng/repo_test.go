@@ -12,13 +12,27 @@ func TestParseRepo(t *testing.T) {
 		name    string
 		address string
 		want    string
+		site    string
 	}{
-		{name: "an https URL", address: "https://github.com/northgain/cli", want: "github.com/northgain/cli"},
-		{name: "an https URL ending .git and a slash", address: "https://github.com/northgain/cli.git/", want: "github.com/northgain/cli"},
-		{name: "an ssh address", address: "git@github.com:northgain/cli.git", want: "github.com/northgain/cli"},
-		{name: "an ssh URL with a port", address: "ssh://git@GitHub.com:2222/northgain/cli.git", want: "github.com/northgain/cli"},
-		{name: "a path of more than two parts", address: "https://gitlab.example.test/team/sub/app", want: "gitlab.example.test/team/sub/app"},
-		{name: "a path whose case is kept", address: "https://github.com/NorthGain/CLI", want: "github.com/NorthGain/CLI"},
+		{name: "an https URL", address: "https://github.com/northgain/cli", want: "github.com/northgain/cli", site: "https://github.com"},
+		{
+			name: "an https URL ending .git and a slash", address: "https://github.com/northgain/cli.git/",
+			want: "github.com/northgain/cli", site: "https://github.com",
+		},
+		{name: "an ssh address", address: "git@github.com:northgain/cli.git", want: "github.com/northgain/cli", site: "https://github.com"},
+		{
+			name: "an ssh URL with a port, which is ssh's and not the site's", address: "ssh://git@GitHub.com:2222/northgain/cli.git",
+			want: "github.com/northgain/cli", site: "https://github.com",
+		},
+		{
+			name: "an https URL with a port, which is the site's", address: "https://git.example.com:8443/org/api.git",
+			want: "git.example.com/org/api", site: "https://git.example.com:8443",
+		},
+		{
+			name: "a path of more than two parts", address: "https://gitlab.example.test/team/sub/app",
+			want: "gitlab.example.test/team/sub/app", site: "https://gitlab.example.test",
+		},
+		{name: "a path whose case is kept", address: "https://github.com/NorthGain/CLI", want: "github.com/NorthGain/CLI", site: "https://github.com"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -26,7 +40,7 @@ func TestParseRepo(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ParseRepo(%q): %v", tt.address, err)
 			}
-			if want := (Repo{URL: tt.address, Name: tt.want}); got != want {
+			if want := (Repo{URL: tt.address, Name: tt.want, Site: tt.site}); got != want {
 				t.Errorf("ParseRepo(%q) = %+v, want %+v", tt.address, got, want)
 			}
 		})
@@ -75,17 +89,33 @@ func TestParseRepo_RefusesAnAddressItCannotName(t *testing.T) {
 }
 
 func TestRepo_MirrorIsUnderItsHostAndPath(t *testing.T) {
-	repo := Repo{URL: "git@github.com:northgain/cli.git", Name: "github.com/northgain/cli"}
+	repo := Repo{URL: "git@github.com:northgain/cli.git", Name: "github.com/northgain/cli", Site: "https://github.com"}
 
 	if got, want := repo.Mirror("/home/dev/.cache/ng/repos"), "/home/dev/.cache/ng/repos/github.com/northgain/cli.git"; got != want {
 		t.Errorf("Mirror = %q, want %q", got, want)
 	}
 }
 
+func TestRepo_RemoteIsItsPathOnItsSite(t *testing.T) {
+	repo := Repo{URL: "https://git.example.com:8443/org/api", Name: "git.example.com/org/api", Site: "https://git.example.com:8443"}
+
+	if remote := repo.Remote(); remote != "https://git.example.com:8443/org/api.git" {
+		t.Errorf("Remote = %q, want https://git.example.com:8443/org/api.git", remote)
+	}
+}
+
+func TestRepo_HostIsTheHostOfItsName(t *testing.T) {
+	repo := Repo{URL: "https://github.com:8443/northgain/cli", Name: "github.com/northgain/cli", Site: "https://github.com:8443"}
+
+	if host := repo.Host(); host != "github.com" {
+		t.Errorf("Host = %q, want github.com", host)
+	}
+}
+
 // cliRepo is a repo found with nothing at its mirror.
 func cliRepo() RepoFound {
 	return RepoFound{
-		Repo:   Repo{URL: "git@github.com:northgain/cli.git", Name: "github.com/northgain/cli"},
+		Repo:   Repo{URL: "git@github.com:northgain/cli.git", Name: "github.com/northgain/cli", Site: "https://github.com"},
 		Mirror: MirrorFound{Dir: "/home/dev/.cache/ng/repos/github.com/northgain/cli.git"},
 	}
 }
@@ -125,15 +155,15 @@ func TestMirrorState_Words(t *testing.T) {
 }
 
 func TestFindRepo_FindsARepoByAnyOfItsAddresses(t *testing.T) {
-	listed := []Repo{{URL: "https://github.com/northgain/monorepo", Name: "github.com/northgain/monorepo"}, {URL: "https://github.com/northgain/cli", Name: "github.com/northgain/cli"}}
+	listed := []Repo{{URL: "https://github.com/northgain/monorepo", Name: "github.com/northgain/monorepo", Site: "https://github.com"}, {URL: "https://github.com/northgain/cli", Name: "github.com/northgain/cli", Site: "https://github.com"}}
 	tests := []struct {
 		name  string
 		repo  Repo
 		found bool
 	}{
-		{name: "another address", repo: Repo{URL: "git@github.com:northgain/cli.git", Name: "github.com/northgain/cli"}, found: true},
-		{name: "a name that differs only in capitals", repo: Repo{URL: "https://github.com/NorthGain/CLI", Name: "github.com/NorthGain/CLI"}, found: true},
-		{name: "another repo", repo: Repo{URL: "https://github.com/northgain/brain", Name: "github.com/northgain/brain"}},
+		{name: "another address", repo: Repo{URL: "git@github.com:northgain/cli.git", Name: "github.com/northgain/cli", Site: "https://github.com"}, found: true},
+		{name: "a name that differs only in capitals", repo: Repo{URL: "https://github.com/NorthGain/CLI", Name: "github.com/NorthGain/CLI", Site: "https://github.com"}, found: true},
+		{name: "another repo", repo: Repo{URL: "https://github.com/northgain/brain", Name: "github.com/northgain/brain", Site: "https://github.com"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

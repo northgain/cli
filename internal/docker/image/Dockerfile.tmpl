@@ -12,11 +12,15 @@ RUN apt-get update \
 RUN useradd --create-home --key HOME_MODE=0755 --shell /bin/bash --uid 1000 agent
 # The harness writes its status here. ng copies the folder out of a stopped container, so the agent may not remove it.
 RUN install -d -m 1777 /var/lib/ng
+# The mirror an agent clones from belongs to the Mac's user. Git drops a -c setting before it reads another repo, so only a system setting lets the agent read it.
+RUN git config --system --add safe.directory /mirror
 {{range .}}
 {{.}}{{end}}
 COPY --chmod=0644 tmux.conf /etc/tmux.conf
 COPY --chmod=0755 firewall.sh /usr/local/lib/ng/firewall
 COPY --chmod=0755 session.sh /usr/local/lib/ng/session
 COPY --chmod=0755 harness.sh /usr/local/bin/ng-harness
+COPY --chmod=0755 clone.sh /usr/local/lib/ng/clone
+COPY --chmod=0755 git-credential.sh /usr/local/lib/ng/git-credential
 COPY --chmod=0755 boot.sh /usr/local/bin/ng-boot
 ENTRYPOINT ["/usr/local/bin/ng-boot"]

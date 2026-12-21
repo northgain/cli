@@ -22,8 +22,8 @@ func TestFind_ReadsEachListedRepoOnce(t *testing.T) {
 		t.Fatalf("Find: %v", err)
 	}
 	want := []ng.Repo{
-		{URL: "git@github.com:northgain/cli.git", Name: "github.com/northgain/cli"},
-		{URL: "https://github.com/northgain/monorepo", Name: "github.com/northgain/monorepo"},
+		{URL: "git@github.com:northgain/cli.git", Name: "github.com/northgain/cli", Site: "https://github.com"},
+		{URL: "https://github.com/northgain/monorepo", Name: "github.com/northgain/monorepo", Site: "https://github.com"},
 	}
 	if !reflect.DeepEqual(got.Repos, want) {
 		t.Errorf("repos = %+v, want %+v", got.Repos, want)

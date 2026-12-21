@@ -1,15 +1,18 @@
-[1/7] Building ng-base
+[1/8] Building ng-base
       #1 building ng-base
       done in 0.3 s
-[2/7] Creating ng-api-42 (0.3 s)
-[3/7] Starting the sandbox
+[2/8] Creating ng-api-42 (0.3 s)
+[3/8] Starting the sandbox
       ng-boot: applying the firewall
       ng-boot: the sandbox is sealed
       done in 0.3 s
-[4/7] Starting fake, model small (0.3 s)
-[5/7] Waiting for fake to be ready (0.3 s)
-[6/7] Checking the login of fake (0.3 s)
-[7/7] Telling fake work on api-42 has begun (0.3 s)
+[4/8] Cloning github.com/northgain/monorepo on api-42
+      ng-clone: fetching
+      done in 0.3 s
+[5/8] Starting fake, model small (0.3 s)
+[6/8] Waiting for fake to be ready (0.3 s)
+[7/8] Checking the login of fake (0.3 s)
+[8/8] Telling fake work on api-42 has begun (0.3 s)
 
 Started worker api-42.
 Attach with: ng attach api-42
