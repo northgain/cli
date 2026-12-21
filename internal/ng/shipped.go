@@ -24,7 +24,7 @@ const (
 	ShippedUpdate ShippedAction = "update"
 )
 
-// KindSetupAction is the setup action that does a to a kind file, in the words setup reports.
+// KindSetupAction is the setup action that does what a says to a kind file, in the words setup reports.
 func (a ShippedAction) KindSetupAction() SetupAction {
 	if a == ShippedUpdate {
 		return UpdateKindFile
