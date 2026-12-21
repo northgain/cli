@@ -21,9 +21,8 @@ fi
 partial=$dir.partial
 rm -rf "$partial"
 echo "ng-clone: copying $remote from its mirror"
-# The mirror belongs to the Mac's user, which git refuses to read unless told it is safe.
 # --no-local copies objects as git sends them, never the Mac's own files, which a newer git may have written.
-git -c safe.directory="$mirror" clone --quiet --no-local --no-checkout "$mirror" "$partial"
+git clone --quiet --no-local --no-checkout "$mirror" "$partial"
 cd "$partial"
 git remote set-url origin "$remote"
 git config "credential.$site.helper" /usr/local/lib/ng/git-credential

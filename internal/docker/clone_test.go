@@ -57,6 +57,22 @@ func TestClone_TheAgentCannotWriteToTheMirror(t *testing.T) {
 	}
 }
 
+func TestClone_ReadsAMirrorThatBelongsToAnotherUser(t *testing.T) {
+	mount, err := readOnlyMount(mirrorOnTheMac(t), "/source")
+	if err != nil {
+		t.Fatalf("readOnlyMount: %v", err)
+	}
+	// Docker Desktop shows a mount as owned by whoever reads it, so root copies the mirror to /mirror as its own, as Linux would show it.
+	script := `cp -r /source /mirror && chown -R root:root /mirror &&
+		su agent -c "git clone --quiet --bare /mirror ~/remote.git && ` + clonePath + ` /mirror ` + cloneDir + ` file:///home/agent/remote.git https://example.com api-42"`
+
+	said := commandtest.Docker(t, "run", "--rm", "--label", "ng.test=1", "--mount", mount, "--entrypoint", "bash", baseImage(t).Tag(), "-c", script)
+
+	if !strings.Contains(said, "ng-clone: on api-42") {
+		t.Errorf("the clone said %q, want it on api-42", said)
+	}
+}
+
 func TestClone_ARestartKeepsTheCloneAndTheHome(t *testing.T) {
 	container := clonedContainer(t, false)
 	clone(t, container)
@@ -101,7 +117,7 @@ func clonedContainerOf(t *testing.T, mirror string, pushed bool) string {
 	}
 	container := runContainerWith(t, baseImage(t), testNetwork(t), command.Options{}, []string{"--mount", mount}, containerCapabilities()...)
 	waitForLines(t, container, sealedLine, 1)
-	moveOn := `git -c safe.directory=/mirror clone --quiet --bare /mirror ~/remote.git && cd ~/remote.git &&
+	moveOn := `git clone --quiet --bare /mirror ~/remote.git && cd ~/remote.git &&
 		newer() { git -c user.name=ng -c user.email=ng@example.com commit-tree -p main -m "$1" "main^{tree}"; } &&
 		git update-ref refs/heads/main "$(newer newer)"`
 	if pushed {
