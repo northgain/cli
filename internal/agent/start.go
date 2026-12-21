@@ -78,8 +78,8 @@ type Containers interface {
 
 // Sandbox is what a start changes inside an agent's container, as the agent.
 type Sandbox interface {
-	// CloneRepo clones the container's repo into dir, on its branch, and does nothing when dir is already a clone.
-	CloneRepo(ctx context.Context, container, dir string, output func(string)) error
+	// CloneRepo clones checkout's repo into dir, on its branch, from the mirror the container was made with, and does nothing when dir is already a clone.
+	CloneRepo(ctx context.Context, container, dir string, checkout ng.Checkout, output func(string)) error
 	WriteHome(ctx context.Context, container, dir string, files []ng.AgentFile) error
 	StartHarness(ctx context.Context, container, dir string, command []string) error
 	ClearStatus(ctx context.Context, container string) error
@@ -205,21 +205,12 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		run.progress = silent{}
 	}
 	if slices.Contains(plan.Actions, ng.CreateContainer) {
-		logins, problems, err := s.logins(ctx, harness, plan.Agent)
+		spec, problems, specErr := s.containerSpec(ctx, harness, plan.Agent, image, settings)
 		result.Diagnostics = append(result.Diagnostics, problems...)
-		if err != nil || ng.Stopped(problems) {
-			return result, err
+		if specErr != nil || ng.Stopped(problems) {
+			return result, specErr
 		}
-		run.spec = ng.ContainerSpec{Agent: plan.Agent, Image: image.Tag(), Memory: settings.Memory, PIDs: settings.PIDs, Logins: logins}
-		if plan.Checkout != nil {
-			token, refused, err := s.Tickets.token(ctx, *plan.Checkout)
-			result.Diagnostics = append(result.Diagnostics, listed(refused)...)
-			if err != nil || refused != nil {
-				return result, err
-			}
-			logins[ng.GitTokenEnv] = token
-			run.spec.Checkout, run.spec.Mirror = plan.Checkout, plan.Checkout.Repo.Mirror(s.Tickets.MirrorsDir)
-		}
+		run.spec = spec
 	}
 	run.progress.Planned(plan)
 	cameUp, err := run.apply(ctx, &result)
@@ -326,6 +317,24 @@ func startSettings(settings ng.AgentSettings, harnesses []ng.Harness) ng.StartSe
 		DefaultModels:  settings.DefaultModels,
 		Repos:          settings.File.Repos,
 	}
+}
+
+// containerSpec is the container a new agent is made in, with every credential it gets, read before anything is made.
+func (s Start) containerSpec(ctx context.Context, harness ng.Harness, agent ng.Agent, image ng.Image, settings ng.AgentSettings) (ng.ContainerSpec, []ng.Diagnostic, error) {
+	logins, problems, err := s.logins(ctx, harness, agent)
+	if err != nil || ng.Stopped(problems) {
+		return ng.ContainerSpec{}, problems, err
+	}
+	spec := ng.ContainerSpec{Agent: agent, Image: image.Tag(), Memory: settings.Memory, PIDs: settings.PIDs, Logins: logins}
+	if agent.Checkout == (ng.Checkout{}) {
+		return spec, problems, nil
+	}
+	token, refused, err := s.Tickets.token(ctx, agent.Checkout.Repo)
+	if err != nil || refused != nil {
+		return ng.ContainerSpec{}, append(problems, listed(refused)...), err
+	}
+	spec.MirrorsDir, spec.GitToken = s.Tickets.MirrorsDir, token
+	return spec, problems, nil
 }
 
 // logins is every well-formed stored login of the harness, each under its provider's variable, and what an agent could not use of the rest.
@@ -443,7 +452,7 @@ func (r starting) step(ctx context.Context, action ng.StartAction, container str
 // startTicket only warns when the tracker cannot be told: the agent is ready and works whatever the tracker shows.
 func (r starting) startTicket(ctx context.Context, result *StartResult) error {
 	on := r.plan.Ticket
-	failed, err := trackerFailed(ctx, r.Tickets.Trackers.Start(ctx, on.Tracker, on.Ticket), ng.Diagnostic{
+	failed, err := failedWith(ctx, r.Tickets.Trackers.Start(ctx, on.Tracker, on.Ticket), ng.Diagnostic{
 		Severity: ng.SeverityWarning,
 		Summary:  r.plan.Agent.Named() + " is running, but " + on.Tracker.Tracker + " was not told work on " + on.Ticket.String() + " has begun",
 		Fix:      "mark " + on.Ticket.String() + " as begun in its tracker yourself",
@@ -472,17 +481,13 @@ func (r starting) build(ctx context.Context, image ng.Image, result *StartResult
 
 // boot starts the sandbox, and gives up on one that is not sealed in time.
 func (r starting) boot(ctx context.Context, container string, result *StartResult) (stopped bool, err error) {
-	limit := r.BootLimit
-	if limit == 0 {
-		limit = defaultBootLimit
-	}
-	booting, cancel := context.WithTimeout(ctx, limit)
+	booting, limit, cancel := withLimit(ctx, r.BootLimit, defaultBootLimit)
 	defer cancel()
 	sealed, last, err := r.Containers.Boot(booting, container, r.progress.Output)
 	switch {
 	case sealed:
 		return false, nil
-	case booting.Err() != nil && ctx.Err() == nil:
+	case gaveUp(ctx, booting):
 		result.Diagnostics = append(result.Diagnostics, r.notRunning(
 			"The sandbox of "+r.plan.Agent.Named()+" was not sealed after "+seconds(limit),
 			orNothing(ng.Printable(last), "boot wrote nothing")))
@@ -496,26 +501,36 @@ func (r starting) boot(ctx context.Context, container string, result *StartResul
 	return true, nil
 }
 
-// clone gives up on a clone that is not done in time. The container keeps running, so the next start clones again.
+// clone gives up on a clone that is not done in time.
 func (r starting) clone(ctx context.Context, container string, result *StartResult) (stopped bool, err error) {
-	limit := r.CloneLimit
-	if limit == 0 {
-		limit = defaultCloneLimit
-	}
-	cloning, cancel := context.WithTimeout(ctx, limit)
+	cloning, limit, cancel := withLimit(ctx, r.CloneLimit, defaultCloneLimit)
 	defer cancel()
-	err = r.Sandbox.CloneRepo(cloning, container, r.plan.Agent.Dir(), r.progress.Output)
+	err = r.Sandbox.CloneRepo(cloning, container, r.plan.Agent.Dir(), r.plan.Agent.Checkout, r.progress.Output)
 	switch {
 	case err == nil:
 		return false, nil
-	case ctx.Err() != nil:
-		return false, err //nolint:wrapcheck // the adapter names the container
-	case cloning.Err() != nil:
+	case gaveUp(ctx, cloning):
 		err = errors.New("it was given up on after " + seconds(limit))
+	case ctx.Err() != nil:
+		return false, err
 	}
-	result.Diagnostics = append(result.Diagnostics, r.plan.Agent.NotRunning(
+	result.Diagnostics = append(result.Diagnostics, r.notRunning(
 		"The code of "+r.plan.Agent.Named()+" could not be cloned", ng.Printable(err.Error())))
 	return true, nil
+}
+
+// withLimit is ctx ended after limit, or after fallback when limit is zero, and the limit it ends after.
+func withLimit(ctx context.Context, limit, fallback time.Duration) (context.Context, time.Duration, context.CancelFunc) {
+	if limit == 0 {
+		limit = fallback
+	}
+	limited, cancel := context.WithTimeout(ctx, limit)
+	return limited, limit, cancel
+}
+
+// gaveUp reports whether limited ended at its own limit, not because ctx, the run it is part of, was cancelled.
+func gaveUp(ctx, limited context.Context) bool {
+	return limited.Err() != nil && ctx.Err() == nil
 }
 
 // startHarness leaves a harness that already runs alone, as one still coming up does.

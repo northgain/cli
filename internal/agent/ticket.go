@@ -55,7 +55,7 @@ func (t Tickets) find(ctx context.Context, target string, repos []ng.Repo) (ng.T
 		return prefixes, ng.TicketDetails{}, problems, nil
 	}
 	details, err := t.Trackers.Get(ctx, on.Tracker, on.Ticket)
-	refused, err := trackerFailed(ctx, err, ng.Diagnostic{
+	refused, err := failedWith(ctx, err, ng.Diagnostic{
 		Severity: ng.SeverityError,
 		Summary:  on.Tracker.Tracker + " could not get " + on.Ticket.String(),
 		Fix:      "check " + on.Ticket.String() + " exists, and the settings in " + on.Tracker.Where(),
@@ -66,36 +66,27 @@ func (t Tickets) find(ctx context.Context, target string, repos []ng.Repo) (ng.T
 	return prefixes, details, problems, err
 }
 
-// token is the user's gh token for the checkout's host, which the agent fetches and pushes with.
+// token is the user's gh token for repo's host, which the agent fetches and pushes with.
 // One gh cannot give refuses the start before anything is made, as a missing login does.
-func (t Tickets) token(ctx context.Context, checkout ng.Checkout) (ng.Secret, *ng.Diagnostic, error) {
-	host := checkout.Repo.Host()
-	token, err := t.Tokens.Token(ctx, host)
-	switch {
-	case err == nil:
-		return token, nil, nil
-	case ctx.Err() != nil:
-		return ng.Secret{}, nil, fmt.Errorf("read the gh token: %w", ctx.Err())
-	}
-	return ng.Secret{}, &ng.Diagnostic{
-		Severity: ng.SeverityError,
-		Reason:   ng.ReasonNotAuthenticated,
-		Summary:  "gh has no token for " + host + ", which the agent needs to fetch " + checkout.Repo.Name,
-		Detail:   ng.Printable(err.Error()),
-		Fix:      "gh auth login --hostname " + host,
-	}, nil
+func (t Tickets) token(ctx context.Context, repo ng.Repo) (ng.Secret, *ng.Diagnostic, error) {
+	token, err := t.Tokens.Token(ctx, repo.Host())
+	refused, err := failedWith(ctx, err, ng.NoGitToken(repo))
+	return token, refused, err
 }
 
-// trackerFailed is failed, with the script's own words, when err is the tracker's, or err itself when the run was cancelled.
-// The script's words may be what a ticket's author wrote, so none of them may drive the terminal.
-func trackerFailed(ctx context.Context, err error, failed ng.Diagnostic) (*ng.Diagnostic, error) {
+// failedWith is failed, with the program's own words, when err is the program's, or err itself when the run was cancelled.
+// failed's Reason is CheckFailed when it names none. The words may be what a ticket's author wrote, so none of them may drive the terminal.
+func failedWith(ctx context.Context, err error, failed ng.Diagnostic) (*ng.Diagnostic, error) {
 	switch {
 	case err == nil:
 		return nil, nil
 	case ctx.Err() != nil:
 		return nil, err
 	}
-	failed.Reason, failed.Detail = ng.ReasonCheckFailed, ng.Printable(err.Error())
+	if failed.Reason == "" {
+		failed.Reason = ng.ReasonCheckFailed
+	}
+	failed.Detail = ng.Printable(err.Error())
 	return &failed, nil
 }
 

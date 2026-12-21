@@ -130,10 +130,13 @@ func TestSandbox_HarnessRefusesToStartBeforeBoot(t *testing.T) {
 	}
 }
 
+// testBaseRepository names the test's ng-base, so a real ng start in another package, which removes older ng-base images, leaves it alone.
+const testBaseRepository = "ng-test-base"
+
 // baseImage builds ng-base with no harness, which is all the sandbox needs, and reuses it while its files are unchanged.
 func baseImage(t *testing.T) ng.Image {
 	t.Helper()
-	image := BaseImage(nil)
+	image := testBase(nil)
 	exists, err := New(command.Runner{}).ImageExists(t.Context(), image)
 	if err != nil {
 		t.Fatalf("ImageExists: %v", err)
@@ -258,7 +261,7 @@ func TestCLI_RemoveOlderImagesKeepsAnImageInUse(t *testing.T) {
 			t.Errorf("build %s again: %v", older.Tag(), err)
 		}
 	})
-	newer := BaseImage([]string{"RUN true\n"})
+	newer := testBase([]string{"RUN true\n"})
 	t.Cleanup(func() { cleanup(t, "image", "rm", "--force", newer.Tag()) })
 	name := uniqueName(t)
 	commandtest.Docker(t, "create", "--name", name, "--label", "ng.test=1", older.Tag())
@@ -276,6 +279,12 @@ func TestCLI_RemoveOlderImagesKeepsAnImageInUse(t *testing.T) {
 	if goneErr != nil || gone {
 		t.Errorf("%s is still there with no container made from it (%v)", older.Tag(), goneErr)
 	}
+}
+
+func testBase(installs []string) ng.Image {
+	image := BaseImage(installs)
+	image.Repository = testBaseRepository
+	return image
 }
 
 func removeOlder(t *testing.T, image ng.Image) {

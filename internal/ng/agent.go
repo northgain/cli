@@ -29,6 +29,8 @@ const (
 	labelHarness = "ng.harness"
 	labelModel   = "ng.model"
 	labelTicket  = "ng.ticket"
+	labelRepo    = "ng.repo"
+	labelBranch  = "ng.branch"
 
 	owned    = "1"
 	onTicket = "1"
@@ -67,6 +69,14 @@ type Agent struct {
 	Model string `json:"model"`
 	// OnTicket means the agent was started on a ticket, which its target names, and not on a name.
 	OnTicket bool `json:"-"`
+	// Checkout is the code an agent on a ticket clones, and is empty for one that clones none.
+	Checkout Checkout `json:"-"`
+}
+
+// Checkout is the repo an agent on a ticket clones, and the branch it works on.
+type Checkout struct {
+	Repo   Repo
+	Branch string
 }
 
 // Ticket is the ticket the agent was started on, and reports false for an agent started on a name.
@@ -121,6 +131,7 @@ func (a Agent) Labels() map[string]string {
 	if a.OnTicket {
 		labels[labelTicket] = onTicket
 	}
+	labels[labelRepo], labels[labelBranch] = a.Checkout.Repo.URL, a.Checkout.Branch
 	return labels
 }
 
@@ -156,6 +167,14 @@ func AgentFromLabels(labels map[string]string) (Agent, bool) {
 		}
 	default:
 		return Agent{}, false
+	}
+	// A container with no repo label clones nothing: it was started on a name, or made before agents cloned.
+	if address := labels[labelRepo]; address != "" || labels[labelBranch] != "" {
+		repo, err := ParseRepo(address)
+		if err != nil || !isBranch(labels[labelBranch]) || !agent.OnTicket {
+			return Agent{}, false
+		}
+		agent.Checkout = Checkout{Repo: repo, Branch: labels[labelBranch]}
 	}
 	return agent, true
 }
@@ -277,22 +296,16 @@ type ContainerSpec struct {
 	Image  string
 	Memory string
 	PIDs   int
-	// Logins are the agent's credentials, each under the variable its provider's Env names, or GitTokenEnv for the git token.
+	// Logins are the agent's credentials, each under the variable its provider's Env names.
 	Logins map[string]Secret
-	// Checkout is the code an agent on a ticket clones, and is nil for one started on a name.
-	Checkout *Checkout
-	// Mirror is where the mirror of the checkout's repo is on this Mac.
-	Mirror string
+	// MirrorsDir holds the mirror of the repo the agent clones, and GitToken is what it fetches and pushes the repo with.
+	// Both are empty for an agent that clones nothing.
+	MirrorsDir string
+	GitToken   Secret
 }
 
-// GitTokenEnv is the variable that holds the user's gh token in an agent on a ticket, which fetches and pushes its repo with it.
+// GitTokenEnv is the variable that holds the user's gh token in an agent that clones a repo.
 const GitTokenEnv = "GH_TOKEN"
-
-// Checkout is the repo an agent on a ticket clones, and the branch it works on.
-type Checkout struct {
-	Repo   Repo
-	Branch string
-}
 
 // HarnessStateOf is how far a harness got, from the status it wrote and whether it runs now.
 func HarnessStateOf(status string, runs bool) HarnessState {
@@ -337,7 +350,7 @@ const (
 	CreateNetwork   StartAction = "create-network"
 	CreateContainer StartAction = "create-container"
 	StartContainer  StartAction = "start-container"
-	// CloneRepo clones an agent on a ticket's repo, on its branch, before its harness first starts, and does nothing once it is cloned.
+	// CloneRepo clones the agent's repo, on its branch, before its harness first starts, and does nothing once it is cloned.
 	CloneRepo StartAction = "clone-repo"
 	// StartHarness does nothing when the harness already runs, as one still coming up does.
 	StartHarness StartAction = "start-harness"
@@ -355,10 +368,9 @@ const (
 type StartPlan struct {
 	Agent   Agent
 	Actions []StartAction
-	// Ticket is the ticket a new agent is started on, and Checkout the code it clones. Both are nil for one started on a name or one that exists.
-	Ticket   *TicketOn
-	Checkout *Checkout
-	Refused  *Diagnostic
+	// Ticket is the ticket a new agent is started on, and is nil for one started on a name or one that exists.
+	Ticket  *TicketOn
+	Refused *Diagnostic
 }
 
 // PlanStart compares what was asked for to what a start found.
@@ -402,8 +414,8 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 	switch {
 	case found.Harness != HarnessNeverReady:
 		plan.Actions = append(plan.Actions, ResumeHarness)
-	case found.Existing.OnTicket:
-		// A harness that never came up may never have had its code: a clone cut short is finished first.
+	case found.Existing.Checkout != (Checkout{}):
+		// A harness that never came up may never have had its code: a clone an earlier start left undone is finished first.
 		plan.Actions = append(plan.Actions, CloneRepo, StartHarness)
 	default:
 		plan.Actions = append(plan.Actions, StartHarness)
@@ -435,7 +447,7 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		if !listed {
 			return StartPlan{Refused: unlistedRepo(ticket.Ticket, found.Ticket.Repo)}
 		}
-		plan.Checkout = &Checkout{Repo: repo, Branch: found.Ticket.Branch}
+		plan.Agent.Checkout = Checkout{Repo: repo, Branch: found.Ticket.Branch}
 	}
 	if !found.BaseImage {
 		if found.ServerArch != BaseImageArch {
@@ -455,7 +467,7 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		plan.Actions = append(plan.Actions, CreateNetwork)
 	}
 	plan.Actions = append(plan.Actions, CreateContainer, StartContainer)
-	if plan.Checkout != nil {
+	if plan.Agent.Checkout != (Checkout{}) {
 		plan.Actions = append(plan.Actions, CloneRepo)
 	}
 	plan.Actions = append(plan.Actions, StartHarness, WaitForReady, CheckLogin)

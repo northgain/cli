@@ -104,12 +104,11 @@ func writeStartJSON(out io.Writer, result agent.StartResult) error {
 
 // stepPrinter prints each step of a start as it runs, its output beneath it, and how long it took.
 type stepPrinter struct {
-	out      io.Writer
-	color    bool
-	now      func() time.Time
-	agent    ng.Agent
-	ticket   *ng.TicketOn
-	checkout *ng.Checkout
+	out    io.Writer
+	color  bool
+	now    func() time.Time
+	agent  ng.Agent
+	ticket *ng.TicketOn
 	// numbers is each action's step. Creating the network is part of creating the container, so both are one step.
 	numbers map[ng.StartAction]int
 	// lasts is each step's last action, which ends it.
@@ -124,7 +123,7 @@ type stepPrinter struct {
 }
 
 func (p *stepPrinter) Planned(plan ng.StartPlan) {
-	p.agent, p.ticket, p.checkout = plan.Agent, plan.Ticket, plan.Checkout
+	p.agent, p.ticket = plan.Agent, plan.Ticket
 	p.numbers, p.lasts = map[ng.StartAction]int{}, map[int]ng.StartAction{}
 	for i, action := range plan.Actions {
 		if i == 0 || action != ng.CreateContainer || plan.Actions[i-1] != ng.CreateNetwork {
@@ -176,11 +175,7 @@ func (p *stepPrinter) name(action ng.StartAction) string {
 	case ng.StartContainer:
 		return "Starting the sandbox"
 	case ng.CloneRepo:
-		// An agent that exists finishes the clone it was made for, which the start no longer knows.
-		if p.checkout == nil {
-			return "Cloning the code"
-		}
-		return "Cloning " + p.checkout.Repo.Name + " on " + p.checkout.Branch
+		return "Cloning " + p.agent.Checkout.Repo.Name + " on " + p.agent.Checkout.Branch
 	case ng.StartHarness:
 		return "Starting " + harness + withModel(p.agent.Model)
 	case ng.ResumeHarness:

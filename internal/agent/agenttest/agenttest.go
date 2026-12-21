@@ -185,8 +185,8 @@ func (d *Docker) RemoveContainer(_ context.Context, container string) error {
 }
 
 // CloneRepo returns CloneErr, or waits until it is given up on when CloneHangs.
-func (d *Docker) CloneRepo(ctx context.Context, container, dir string, output func(string)) error {
-	d.record("clone-repo " + container + " " + dir)
+func (d *Docker) CloneRepo(ctx context.Context, container, dir string, checkout ng.Checkout, output func(string)) error {
+	d.record("clone-repo " + container + " " + dir + " " + checkout.Repo.Name + " " + checkout.Branch)
 	if d.CloneHangs {
 		<-ctx.Done()
 		return ctx.Err() //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
@@ -352,8 +352,6 @@ type Tracker struct {
 	StartErr error
 	// Details is what get says of every ticket.
 	Details ng.TicketDetails
-	// TokenErr is what reading the gh token fails with.
-	TokenErr error
 	// OnCall is told each call as it is recorded, so a test can cancel a start part way.
 	OnCall func(call string)
 	Calls  []string
@@ -367,8 +365,8 @@ func Monorepo() ng.Repo {
 	return ng.Repo{URL: "https://github.com/northgain/monorepo", Name: "github.com/northgain/monorepo"}
 }
 
-// OnMac is a Tracker that defines the prefix api on this Mac, with Monorepo mirrored, and puts every ticket in Monorepo on a branch named for it.
-func OnMac() *Tracker {
+// TicketTracker is a Tracker that defines the prefix api on this Mac, with Monorepo mirrored, and puts every ticket in Monorepo on a branch named for it.
+func TicketTracker() *Tracker {
 	return &Tracker{
 		OnMac:   []ng.TrackerFile{APIFile()},
 		Origins: map[string]string{Monorepo().Mirror(MirrorsDir): Monorepo().URL},
@@ -428,10 +426,20 @@ func (t *Tracker) Get(_ context.Context, file ng.TrackerFile, ticket ng.Ticket) 
 	return t.Details, nil
 }
 
-// Token is a fake gh token, or TokenErr.
-func (t *Tracker) Token(_ context.Context, host string) (ng.Secret, error) {
-	t.record("token " + host)
-	return ng.NewSecret("gho_fake"), t.TokenErr
+// Tokens is the gh tokens of this Mac, each host's the same fake one. Each read is recorded in Calls.
+type Tokens struct {
+	// Err is what reading a token fails with.
+	Err   error
+	Calls []string
+}
+
+// Token is a fake gh token, or Err.
+func (t *Tokens) Token(_ context.Context, host string) (ng.Secret, error) {
+	t.Calls = append(t.Calls, "token "+host)
+	if t.Err != nil {
+		return ng.Secret{}, t.Err
+	}
+	return ng.NewSecret("gho_fake"), nil
 }
 
 // Start returns StartErr.

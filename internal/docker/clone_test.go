@@ -29,9 +29,7 @@ func TestClone_IsOnTheTicketsBranchWhenTheRemoteHasItElseNewFromTheDefaultBranch
 		t.Run(tt.name, func(t *testing.T) {
 			container := clonedContainer(t, tt.pushed)
 
-			if err := New(command.Runner{}).CloneRepo(t.Context(), container, cloneDir, func(string) {}); err != nil {
-				t.Fatalf("CloneRepo: %v", err)
-			}
+			clone(t, container)
 
 			branch := asAgentOutput(t, container, "git", "-C", cloneDir, "symbolic-ref", "--short", "HEAD")
 			head := asAgentOutput(t, container, "git", "-C", cloneDir, "rev-parse", "HEAD")
@@ -59,20 +57,16 @@ func TestClone_TheAgentCannotWriteToTheMirror(t *testing.T) {
 
 func TestClone_ARestartKeepsTheCloneAndTheHome(t *testing.T) {
 	container := clonedContainer(t, false)
-	clone := New(command.Runner{})
-	if err := clone.CloneRepo(t.Context(), container, cloneDir, func(string) {}); err != nil {
-		t.Fatalf("CloneRepo: %v", err)
-	}
+	clone(t, container)
 	commandtest.Docker(t, asAgent(container, "sh", "-c", "echo work > "+cloneDir+"/unsaved && echo said > ~/conversation")...)
 	commandtest.Docker(t, "stop", container)
 	commandtest.Docker(t, "start", container)
 	waitForLines(t, container, sealedLine, 2)
 
-	var lines []string
-	err := clone.CloneRepo(t.Context(), container, cloneDir, func(line string) { lines = append(lines, line) })
+	said := clone(t, container)
 
-	if err != nil || len(lines) != 1 || !strings.Contains(lines[0], "already cloned") {
-		t.Errorf("CloneRepo() = %v saying %q, want it to leave the clone alone", err, lines)
+	if !strings.Contains(said, "already cloned") || strings.Count(said, "\n") != 0 {
+		t.Errorf("the clone said %q, want it to leave the clone alone", said)
 	}
 	if kept := asAgentOutput(t, container, "cat", cloneDir+"/unsaved", "/home/agent/conversation"); kept != "work\nsaid" {
 		t.Errorf("after a restart the agent has %q, want its work and its conversation", kept)
@@ -83,9 +77,7 @@ func TestClone_ACloneCutShortIsMadeAgainWhole(t *testing.T) {
 	container := clonedContainer(t, false)
 	commandtest.Docker(t, asAgent(container, "sh", "-c", "mkdir -p "+cloneDir+".partial/.git && echo junk > "+cloneDir+".partial/.git/HEAD")...)
 
-	if err := New(command.Runner{}).CloneRepo(t.Context(), container, cloneDir, func(string) {}); err != nil {
-		t.Fatalf("CloneRepo: %v", err)
-	}
+	clone(t, container)
 
 	if got := asAgentOutput(t, container, "git", "-C", cloneDir, "status", "--porcelain", "--branch"); got != "## api-42" {
 		t.Errorf("git status = %q, want a whole clone on api-42 with nothing changed", got)
@@ -105,8 +97,7 @@ func clonedContainerOf(t *testing.T, mirror string, pushed bool) string {
 	if err != nil {
 		t.Fatalf("readOnlyMount: %v", err)
 	}
-	opts := command.Options{Env: map[string]string{"NG_REMOTE": "file:///home/agent/remote.git", "NG_BRANCH": "api-42"}}
-	container := runContainerWith(t, baseImage(t), testNetwork(t), opts, []string{"--mount", mount}, containerCapabilities()...)
+	container := runContainerWith(t, baseImage(t), testNetwork(t), command.Options{}, []string{"--mount", mount}, containerCapabilities()...)
 	waitForLines(t, container, sealedLine, 1)
 	moveOn := `git -c safe.directory=/mirror clone --quiet --bare /mirror ~/remote.git && cd ~/remote.git &&
 		newer() { git -c user.name=ng -c user.email=ng@example.com commit-tree -p main -m "$1" "main^{tree}"; } &&
@@ -133,6 +124,12 @@ func mirrorOnTheMac(t *testing.T) string {
 	git("-C", source, "-c", "user.name=ng", "-c", "user.email=ng@example.com", "commit", "--quiet", "--allow-empty", "-m", "first")
 	git("clone", "--quiet", "--mirror", source, mirror)
 	return mirror
+}
+
+// clone runs the clone script as CloneRepo does, but from the remote inside the container, and returns what it said.
+func clone(t *testing.T, container string) string {
+	t.Helper()
+	return asAgentOutput(t, container, clonePath, mirrorPath, cloneDir, "file:///home/agent/remote.git", "example.com", "api-42")
 }
 
 func asAgentOutput(t *testing.T, container string, command ...string) string {

@@ -221,7 +221,7 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 			asked:         "gh auth status",
 			brokenReason:  ReasonNotAuthenticated,
 			brokenSummary: "gh has no working login for github.com",
-			repair:        "gh auth login --hostname github.com",
+			repair:        GhLoginCommand("github.com"),
 		}),
 		checkConfig(found.Config, found.WroteConfig),
 	}}
