@@ -43,7 +43,12 @@ func New(r runner) CLI {
 
 // run starts git on only the repo its arguments name, and never lets it stop to ask for an HTTPS password.
 func (c CLI) run(ctx context.Context, args ...string) (command.Result, error) {
-	opts := command.Options{Env: map[string]string{"GIT_TERMINAL_PROMPT": "0"}, Unset: localEnv()}
+	return c.runWithInput(ctx, "", args...)
+}
+
+// runWithInput is run with input written to git's standard input.
+func (c CLI) runWithInput(ctx context.Context, input string, args ...string) (command.Result, error) {
+	opts := command.Options{Env: map[string]string{"GIT_TERMINAL_PROMPT": "0"}, Unset: localEnv(), Input: input}
 	return c.runner.RunWithOptions(ctx, opts, "git", args...) //nolint:wrapcheck // each caller says which git command failed
 }
 

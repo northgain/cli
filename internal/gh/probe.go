@@ -1,5 +1,5 @@
-// Package github drives the gh command line.
-package github
+// Package gh drives the gh command line.
+package gh
 
 import (
 	"context"

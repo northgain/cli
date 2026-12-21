@@ -22,8 +22,8 @@ var ErrNotFound = errors.New("not found on PATH")
 const (
 	// A child that leaves a grandchild holding its pipes would otherwise keep a cancelled Run waiting.
 	waitDelay = 5 * time.Second
-	// A chatty child must not grow ng without limit.
-	maxCapture = 1 << 20
+	// MaxCapture is how much of each stream Run keeps, so a chatty child cannot grow ng without limit.
+	MaxCapture = 1 << 20
 	// A line longer than this is passed on in pieces, so a child that never ends a line cannot grow ng.
 	maxLine = 64 << 10
 )
@@ -230,7 +230,7 @@ type capture struct {
 
 // Write accepts everything, so the child never blocks or fails on a full pipe, and keeps only what fits.
 func (c *capture) Write(p []byte) (int, error) {
-	if room := maxCapture - c.kept.Len(); room > 0 {
+	if room := MaxCapture - c.kept.Len(); room > 0 {
 		c.kept.Write(p[:min(room, len(p))])
 	}
 	return len(p), nil

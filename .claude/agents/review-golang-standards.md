@@ -41,7 +41,7 @@ Where `ARCHITECTURE.md` or `CODING_STANDARDS.md` is more specific than this file
 - Flat Go, under 15k lines in v1.
   Logic lives in `internal/`; `cmd/ng` holds startup wiring only.
 - Nothing outside `internal/harness/claudecode` names Claude Code, its files or its flags.
-  Nothing outside `internal/tracker/github` names GitHub's issue, project or dependency APIs.
+  No Go code names a tracker or GitHub's issue, project or dependency APIs; a tracker's script does.
   A leak across either seam is a blocker.
 - Every process ng starts goes through the one `command.Runner` seam.
   A direct `exec.Command` elsewhere is a finding.
@@ -148,11 +148,11 @@ Doc comments on exported identifiers are the exception: audit their style, not t
      ```
 
      Count the entries and judge every one.
-   - Every mention of the harness or the tracker outside its package:
+   - Every mention of the harness outside its package, and of a tracker's API anywhere:
 
      ```sh
      grep -rniE 'claude|anthropic' --include='*.go' . | grep -v '^./internal/harness/claudecode/'
-     grep -rniE 'api\.github|graphql|sub_issues|projectv2' --include='*.go' . | grep -v '^./internal/tracker/github/'
+     grep -rniE 'api\.github|graphql|sub_issues|projectv2' --include='*.go' .
      ```
 4. For a finding that depends on how a standard library API behaves, check `go doc` rather than memory.
    If you cannot verify it, downgrade it to `nit` and say it is unverified.

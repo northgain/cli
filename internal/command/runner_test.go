@@ -42,8 +42,8 @@ func TestRun_KeepsOnlyTheFirstMebibyteOfAStream(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if len(got.Stdout) != maxCapture {
-		t.Errorf("kept %d bytes of stdout, want %d", len(got.Stdout), maxCapture)
+	if len(got.Stdout) != MaxCapture {
+		t.Errorf("kept %d bytes of stdout, want %d", len(got.Stdout), MaxCapture)
 	}
 }
 

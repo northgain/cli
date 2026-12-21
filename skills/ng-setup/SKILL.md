@@ -224,6 +224,8 @@ It holds these files.
 | `agents/worker/agent.toml` | The settings of the `worker` kind of agent. | `ng setup`, by the rule below. |
 | `agents/worker/prompt.md` | The `worker` kind's instructions to the harness. `ng start` hands it to a new agent's harness. | `ng setup`, by the rule below. |
 | `agents/<kind>/Dockerfile` | Optional. Tools a kind's agents need, added to `ng-base`. | The user. `ng setup` never writes or checks it. |
+| `trackers/<tracker>/ng-tracker` | Optional. A tracker's script: the program that talks to the tracker, by the contract below. No command runs it yet. | The user. |
+| `trackers/<tracker>/<name>.toml` | Optional. Default settings for the tracker in that folder, used when no repo defines the same prefix. No command reads it yet. | The user. |
 
 `worker` is the only kind ng ships. Each kind is a directory under `agents/`, and its two files are the kind files.
 `ng start <kind> <name>` takes any directory under `agents/` whose name is up to 31 lowercase letters, digits and dashes starting with a letter, and reads its `prompt.md`.
@@ -244,6 +246,26 @@ The build sees only the `Dockerfile`, never the rest of the kind's folder, so `C
 An agent keeps the image it was made from. An edit reaches only agents created after it: to move an agent to it, run `ng rm <name>` and `ng start` again.
 After a build, ng removes older `ng-kind-<kind>` images that no container was made from, and only warns when it cannot.
 ng trusts the `Dockerfile` fully, at the user's own risk. ng does not force its own boot script or user on the kind's image, so a `Dockerfile` that sets `ENTRYPOINT` or `USER` skips the firewall and keeps the boot capabilities, and one with a later `FROM` line leaves `ng-base` out of the image altogether.
+
+A tracker settings file is TOML. ng reads only its `prefix`, a lowercase letter followed by at most 20 lowercase letters and digits, such as `api`; every other key is the script's, and ng hands the script the whole file, as written, on its standard input.
+A file with no `prefix`, a `prefix` that breaks that rule, or text that is not TOML is an error naming the file.
+A tracker's folder and a settings file's name, without `.toml`, are up to 31 lowercase letters, digits and dashes starting with a letter; ng skips any other.
+A repo's `.ng/trackers/<tracker>/<name>.toml`, at its root or in an app's `.ng/`, beats this Mac's file for the same prefix, and an app's beats the root's.
+A prefix that two repos define, or two files at the level that wins, such as two apps of one repo or two files on this Mac, is refused, naming both files.
+
+A tracker's script is any program, and ng holds it to this contract:
+
+- ng runs `ng-tracker get <ticket>` or `ng-tracker start <ticket>`, where `<ticket>` is the prefix, a dash and the ticket's number, such as `api-42`.
+- Its standard input is the settings file that defined the prefix, exactly as written.
+- It exits 0 when it did the work. Otherwise the first line it wrote to standard error is what the user sees.
+- `start` links the branch to the ticket and marks it in progress, and prints nothing ng reads.
+- `get` prints one JSON object and nothing else, holding exactly these string keys, all required:
+  `title`, which is not blank;
+  `body`, which may be empty;
+  `repo`, the https or ssh address of the repo the ticket's code is in, by the rules of `ng repo add <url>`'s address;
+  `branch`, the branch the work goes on: letters, digits and `. _ / -`, starting with a letter or digit, up to 200 characters, with no `..`, `//` or `/.`, and not ending in `/`, `.` or `.lock`;
+  `closing`, the text that closes the ticket when a merged pull request's body holds it, empty for a tracker that needs none.
+  Any other key, or a reply that breaks these rules, is an error naming the script and the ticket.
 
 ng never overwrites a `config.toml` that exists, and never rewrites it to make it read.
 To add or remove a harness, ng rewrites only the `harnesses` line, keeping the file's mode, or adds the line above the first table when there is none. It sets the default harness the same way, through the `default_harness` line.
