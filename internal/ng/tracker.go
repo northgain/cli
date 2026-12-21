@@ -162,37 +162,37 @@ func prefixClash(prefix string, a, b TrackerFile) Diagnostic {
 	}
 }
 
-// Ticket is one ticket of a tracker: its prefix, then its number, as in api-42. The zero Ticket is none.
+// Ticket is one ticket of a tracker: its prefix, then its number, as in api-42.
 type Ticket struct {
 	Prefix string
 	Number int
 }
 
-// String is the ticket as it is typed, and is empty for the zero Ticket.
 func (t Ticket) String() string {
-	if t == (Ticket{}) {
-		return ""
-	}
 	return t.Prefix + "-" + strconv.Itoa(t.Number)
 }
 
-// MarshalText writes the ticket as it is typed, so JSON shows "api-42", or "" for none.
-func (t Ticket) MarshalText() ([]byte, error) {
-	return []byte(t.String()), nil
+// TicketOn is a ticket, and the settings file of the tracker it is on.
+type TicketOn struct {
+	Ticket  Ticket
+	Tracker TrackerFile
 }
 
-// UnmarshalText reads a ticket as MarshalText writes it, so a program reads back what ng printed.
-func (t *Ticket) UnmarshalText(text []byte) error {
-	if len(text) == 0 {
-		*t = Ticket{}
-		return nil
-	}
-	ticket, ok := ParseTicket(string(text))
+// TicketOf reads target as a ticket of a prefix a tracker file defines, and is nil for a name.
+// A prefix two files define is refused, since ng cannot know which tracker the ticket is on.
+func (i TrackerIndex) TicketOf(target string) (*TicketOn, *Diagnostic) {
+	ticket, ok := ParseTicket(target)
 	if !ok {
-		return fmt.Errorf("%q is not a ticket", text)
+		return nil, nil
 	}
-	*t = ticket
-	return nil
+	if clash, clashes := i.Clashes[ticket.Prefix]; clashes {
+		return nil, &clash
+	}
+	file, defined := i.Winners[ticket.Prefix]
+	if !defined {
+		return nil, nil
+	}
+	return &TicketOn{Ticket: ticket, Tracker: file}, nil
 }
 
 // ParseTicket reads a ticket written as <prefix>-<number>, and reports false for anything else.

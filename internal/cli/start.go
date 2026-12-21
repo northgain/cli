@@ -38,7 +38,7 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 			"A new agent runs on --harness, or on default_harness in config.toml, with --model or the harness's default_model.\n" +
 			"An agent keeps its harness and model. A stopped agent is started again on the conversation it had.\n\n" +
 			"A target written <prefix>-<number>, such as api-42, whose prefix a tracker file defines, is a ticket.\n" +
-			"A new agent on a ticket gets it from its tracker before anything is built, and tells the tracker once the agent is ready.\n" +
+			"A new agent on a ticket asks its tracker for it before anything is built, and tells the tracker once the agent is ready.\n" +
 			"Anything else is a name. An agent keeps what it was started on.",
 		Args: exactArgs("a kind and a ticket or a name", 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -103,13 +103,12 @@ func writeStartJSON(out io.Writer, result agent.StartResult) error {
 
 // stepPrinter prints each step of a start as it runs, its output beneath it, and how long it took.
 type stepPrinter struct {
-	out   io.Writer
-	color bool
-	now   func() time.Time
-	agent ng.Agent
+	out    io.Writer
+	color  bool
+	now    func() time.Time
+	agent  ng.Agent
+	ticket *ng.TicketOn
 	// numbers is each action's step. Creating the network is part of creating the container, so both are one step.
-	// tracker is the tracker of a new agent's ticket.
-	tracker string
 	numbers map[ng.StartAction]int
 	// lasts is each step's last action, which ends it.
 	lasts map[int]ng.StartAction
@@ -123,7 +122,7 @@ type stepPrinter struct {
 }
 
 func (p *stepPrinter) Planned(plan ng.StartPlan) {
-	p.agent, p.tracker = plan.Agent, plan.Tracker.Tracker
+	p.agent, p.ticket = plan.Agent, plan.Ticket
 	p.numbers, p.lasts = map[ng.StartAction]int{}, map[int]ng.StartAction{}
 	for i, action := range plan.Actions {
 		if i == 0 || action != ng.CreateContainer || plan.Actions[i-1] != ng.CreateNetwork {
@@ -182,10 +181,8 @@ func (p *stepPrinter) name(action ng.StartAction) string {
 		return "Waiting for " + harness + " to be ready"
 	case ng.CheckLogin:
 		return "Checking the login of " + harness
-	case ng.GetTicket:
-		return "Getting " + p.agent.Ticket.String() + " from " + p.tracker
 	case ng.StartTicket:
-		return "Telling " + p.tracker + " work on " + p.agent.Ticket.String() + " has begun"
+		return "Telling " + p.ticket.Tracker.Tracker + " work on " + p.ticket.Ticket.String() + " has begun"
 	}
 	return string(action)
 }

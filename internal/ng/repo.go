@@ -104,6 +104,33 @@ type MirrorFound struct {
 	Problem string
 }
 
+// NoMirrorsDir is why ng cannot look at any mirror on a Mac whose home directory it does not know.
+const NoMirrorsDir = "the home directory is not known, so ng has nowhere to keep the mirrors"
+
+// FoundMirror is what a look at repo's mirror in mirrorsDir found, from what git said was at it.
+// lookErr is why git could not look; an empty mirrorsDir means ng could not look at all.
+func FoundMirror(repo Repo, mirrorsDir, origin string, occupied bool, lookErr error) RepoFound {
+	found := RepoFound{Repo: repo}
+	switch {
+	case mirrorsDir == "":
+		found.Mirror.Problem = NoMirrorsDir
+		return found
+	case lookErr != nil:
+		found.Mirror.Problem = lookErr.Error()
+	}
+	found.Mirror.Dir, found.Mirror.Origin, found.Mirror.Occupied = repo.Mirror(mirrorsDir), origin, occupied
+	return found
+}
+
+// Unready says why the mirror cannot be read from, in setup's words, and is nil for a mirror that can.
+func (r RepoFound) Unready() *Diagnostic {
+	if r.State() == MirrorReady {
+		return nil
+	}
+	refused := r.check().Diagnostic
+	return &refused
+}
+
 // RepoFound is a repo the config file lists, and what is at its mirror.
 type RepoFound struct {
 	Repo   Repo

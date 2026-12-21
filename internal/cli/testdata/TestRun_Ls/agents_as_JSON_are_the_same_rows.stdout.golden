@@ -5,6 +5,7 @@
     "harness": "fake",
     "model": "large",
     "ticket": "",
+    "container": "ng-42",
     "state": "failed"
   },
   {
@@ -13,6 +14,7 @@
     "harness": "fake",
     "model": "small",
     "ticket": "api-42",
+    "container": "ng-api-42",
     "state": "running"
   },
   {
@@ -21,6 +23,7 @@
     "harness": "other",
     "model": "",
     "ticket": "",
+    "container": "ng-notes",
     "state": "stopped"
   },
   {
@@ -29,6 +32,7 @@
     "harness": "fake",
     "model": "small",
     "ticket": "",
+    "container": "ng-scratch",
     "state": "running"
   }
 ]

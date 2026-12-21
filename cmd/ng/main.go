@@ -70,7 +70,7 @@ func main() {
 	}
 	locks := lock.New(locksDir)
 	start := newStart(engine, files, keys, locksDir)
-	start.Tickets = agent.Tickets{Mirrors: gitCLI, MirrorsDir: mirrorsDir, Files: files, Trackers: tracker.New(runner, configDir)}
+	start.Tickets = agent.Tickets{Git: gitCLI, MirrorsDir: mirrorsDir, Files: files, Trackers: tracker.New(runner, configDir)}
 	app := cli.App{
 		Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Terminal: terminal,
 		Setup: ready, Repos: setup.Repos{Config: files, Mirrors: mirrors}, Seeds: files.Trackers(), Brain: brainCommands, Start: start,

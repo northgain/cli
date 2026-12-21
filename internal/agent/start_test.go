@@ -54,7 +54,7 @@ func (w *world) start() Start {
 		Settings: w.settings, Kinds: w.kinds, Keychain: w.keychain, Locks: w.locks,
 		Base: agenttest.Base(), Images: w.docker, Docker: w.docker, Containers: w.docker, Sandbox: w.docker, Status: w.docker,
 		Harnesses: []ng.Harness{ngtest.Harness{}},
-		Tickets:   Tickets{Mirrors: w.tracker, MirrorsDir: mirrorsDir, Files: w.tracker, Trackers: w.tracker},
+		Tickets:   Tickets{Git: w.tracker, MirrorsDir: mirrorsDir, Files: w.tracker, Trackers: w.tracker},
 		Poll:      time.Millisecond,
 	}
 }
@@ -642,30 +642,36 @@ func TestStart_AMissingLoginTheModelNeedsRefusesBeforeAnythingIsMade(t *testing.
 	}
 }
 
-func TestStart_OnATicketGetsItFirstAndTellsTheTrackerOnceReady(t *testing.T) {
+func TestStart_OnATicketGetsItBeforeAnythingAndTellsTheTrackerOnceReady(t *testing.T) {
 	w := newWorld()
 	progress := &recorder{}
+	w.tracker.OnCall = func(call string) {
+		if call == "get fake api-42" && len(w.docker.Calls) > 0 {
+			t.Errorf("get ran after %q", w.docker.Calls)
+		}
+	}
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest(), Progress: progress})
 
 	if err != nil || result.Failed() || !result.Created {
 		t.Fatalf("Run() = %+v, %v, want it started", result, err)
 	}
-	if want := (ng.Ticket{Prefix: "api", Number: 42}); result.Agent.Ticket != want || w.docker.Labels["ng.ticket"] != "api-42" {
-		t.Errorf("agent = %+v labelled %v, want it on %v", result.Agent, w.docker.Labels, want)
+	if !result.Agent.OnTicket || w.docker.Labels["ng.ticket"] != "1" {
+		t.Errorf("agent = %+v labelled %v, want it on its ticket", result.Agent, w.docker.Labels)
 	}
 	if want := []string{"get fake api-42", "start fake api-42"}; !slices.Equal(w.tracker.Calls, want) {
 		t.Errorf("tracker calls = %q, want %q", w.tracker.Calls, want)
 	}
-	began := slices.DeleteFunc(slices.Clone(progress.events), func(e string) bool { return !strings.HasPrefix(e, "began ") })
-	if first, last := began[0], began[len(began)-1]; first != "began get-ticket" || last != "began start-ticket" {
-		t.Errorf("steps began %q, want get-ticket first and start-ticket last", began)
+	if events := progress.events; events[len(events)-1] != "ended start-ticket" || !slices.Contains(events, "ended check-login") {
+		t.Errorf("progress = %q, want start-ticket last, after the login check", events)
 	}
 }
 
 func TestStart_SecondRunOnATicketLeavesTheTrackerAndTheMirrorsAlone(t *testing.T) {
 	w := newWorld()
-	w.settings.Held.File.Repos = []ng.Repo{mustRepo(t, "https://github.com/northgain/monorepo")}
+	repo := ngtest.Repo("https://github.com/northgain/monorepo")
+	w.settings.Held.File.Repos = []ng.Repo{repo}
+	w.tracker.Origins = map[string]string{repo.Mirror(mirrorsDir): "https://github.com/northgain/monorepo"}
 	if _, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()}); err != nil {
 		t.Fatalf("first Run: %v", err)
 	}
@@ -683,17 +689,18 @@ func TestStart_SecondRunOnATicketLeavesTheTrackerAndTheMirrorsAlone(t *testing.T
 
 func TestStart_ATicketsPrefixInARepoIsReadAfterItsMirrorIsFetched(t *testing.T) {
 	w := newWorld()
-	repo := mustRepo(t, "https://github.com/northgain/monorepo")
+	repo := ngtest.Repo("https://github.com/northgain/monorepo")
 	w.settings.Held.File.Repos = []ng.Repo{repo}
 	inRepo := ng.TrackerFile{Tracker: "fake", Repo: repo, Path: ".ng/trackers/fake/api.toml", Level: ng.TrackerInRoot, Prefix: "api"}
 	w.tracker.OnMac, w.tracker.InRepos = nil, map[string][]ng.TrackerFile{repo.Name: {inRepo}}
+	w.tracker.Origins = map[string]string{repo.Mirror(mirrorsDir): "git@github.com:northgain/monorepo.git"}
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
 
 	if err != nil || result.Failed() {
 		t.Fatalf("Run() = %+v, %v, want it started", result, err)
 	}
-	want := []string{"fetch " + repo.Mirror(mirrorsDir), "get fake api-42", "start fake api-42"}
+	want := []string{"fetch " + repo.Mirror(mirrorsDir), "read " + repo.Mirror(mirrorsDir), "get fake api-42", "start fake api-42"}
 	if !slices.Equal(w.tracker.Calls, want) {
 		t.Errorf("tracker calls = %q, want %q", w.tracker.Calls, want)
 	}
@@ -701,7 +708,9 @@ func TestStart_ATicketsPrefixInARepoIsReadAfterItsMirrorIsFetched(t *testing.T) 
 
 func TestStart_AMirrorThatCannotBeFetchedRefusesATicketBeforeAnythingIsMade(t *testing.T) {
 	w := newWorld()
-	w.settings.Held.File.Repos = []ng.Repo{mustRepo(t, "https://github.com/northgain/monorepo")}
+	repo := ngtest.Repo("https://github.com/northgain/monorepo")
+	w.settings.Held.File.Repos = []ng.Repo{repo}
+	w.tracker.Origins = map[string]string{repo.Mirror(mirrorsDir): "https://github.com/northgain/monorepo"}
 	w.tracker.FetchErr = errors.New("git fetch: could not read from remote\x1b[2J")
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
@@ -711,7 +720,7 @@ func TestStart_AMirrorThatCannotBeFetchedRefusesATicketBeforeAnythingIsMade(t *t
 		Reason:   ng.ReasonCheckFailed,
 		Summary:  "The tracker files of github.com/northgain/monorepo could not be read",
 		Detail:   "git fetch: could not read from remote[2J",
-		Fix:      "ng setup",
+		Fix:      "run this again; if it fails the same way, ng setup checks each repo's mirror",
 	}
 	if err != nil || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
 		t.Errorf("Run() = %+v, %v, want %+v", result, err, want)
@@ -753,6 +762,7 @@ func TestStart_ATrackerThatCannotBeToldWorkBeganOnlyWarns(t *testing.T) {
 		Reason:   ng.ReasonCheckFailed,
 		Summary:  "worker api-42 is running, but fake was not told work on api-42 has begun",
 		Detail:   "fake start api-42: rate limited",
+		Fix:      "mark api-42 as begun in its tracker yourself",
 	}
 	if err != nil || result.Failed() || !result.Running || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
 		t.Errorf("Run() = %+v, %v, want it running with %+v", result, err, want)
@@ -773,21 +783,18 @@ func TestStart_ARefusedLoginLeavesTheTicketUnstarted(t *testing.T) {
 	}
 }
 
-func TestStart_ATicketsShapeWhosePrefixNoFileDefinesIsAName(t *testing.T) {
+func TestStart_AMissingMirrorRefusesATicketInSetupsWords(t *testing.T) {
 	w := newWorld()
+	repo := ngtest.Repo("https://github.com/northgain/monorepo")
+	w.settings.Held.File.Repos = []ng.Repo{repo}
 
-	result, err := w.start().Run(t.Context(), StartInput{Request: ng.StartRequest{Target: "web-1", Kind: "worker"}})
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
 
-	if err != nil || result.Failed() || result.Agent.Ticket != (ng.Ticket{}) || len(w.tracker.Calls) != 0 {
-		t.Errorf("Run() = %+v, %v with tracker calls %q, want a name started and no tracker asked", result, err, w.tracker.Calls)
+	want := ng.FoundMirror(repo, mirrorsDir, "", false, nil).Unready()
+	if err != nil || !slices.Equal(result.Diagnostics, []ng.Diagnostic{*want}) {
+		t.Errorf("Run() = %+v, %v, want %+v", result, err, *want)
 	}
-}
-
-func mustRepo(t *testing.T, address string) ng.Repo {
-	t.Helper()
-	repo, err := ng.ParseRepo(address)
-	if err != nil {
-		t.Fatal(err)
+	if len(w.tracker.Calls) != 0 || len(w.docker.Calls) != 0 {
+		t.Errorf("calls = %q and %q, want none", w.tracker.Calls, w.docker.Calls)
 	}
-	return repo
 }

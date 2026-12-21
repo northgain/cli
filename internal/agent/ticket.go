@@ -7,8 +7,10 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// Mirrors is git, acting on the mirror of a repo the settings file lists.
-type Mirrors interface {
+// Git is the git program, acting on the mirror of a repo the settings file lists.
+type Git interface {
+	// MirrorOrigin reports whether anything is at dir, and the address the mirror there came from, empty when it is no mirror.
+	MirrorOrigin(ctx context.Context, dir string) (origin string, occupied bool, err error)
 	Fetch(ctx context.Context, dir string) error
 	ReadFiles(ctx context.Context, dir, pathspec string) ([]ng.RepoFile, error)
 }
@@ -27,11 +29,45 @@ type Trackers interface {
 
 // Tickets is what a start on a ticket works on: the repos' mirrors, the tracker files, and the trackers' scripts.
 type Tickets struct {
-	Mirrors Mirrors
+	Git Git
 	// MirrorsDir holds the mirrors, and is empty when the home directory is not known.
 	MirrorsDir string
 	Files      TrackerFiles
 	Trackers   Trackers
+}
+
+// find decides which file defines each prefix, and asks the tracker for target when it is a ticket,
+// so a ticket the tracker cannot give is refused before anything is built.
+func (t Tickets) find(ctx context.Context, target string, repos []ng.Repo) (ng.TrackerIndex, *ng.Diagnostic, error) {
+	prefixes, refused, err := t.index(ctx, repos)
+	if err != nil || refused != nil {
+		return ng.TrackerIndex{}, refused, err
+	}
+	// A prefix two files define is the plan's to refuse.
+	on, _ := prefixes.TicketOf(target)
+	if on == nil {
+		return prefixes, nil, nil
+	}
+	_, err = t.Trackers.Get(ctx, on.Tracker, on.Ticket)
+	refused, err = trackerFailed(ctx, err, ng.Diagnostic{
+		Severity: ng.SeverityError,
+		Summary:  on.Tracker.Tracker + " could not get " + on.Ticket.String(),
+		Fix:      "check " + on.Ticket.String() + " exists, and the settings in " + on.Tracker.Where(),
+	})
+	return prefixes, refused, err
+}
+
+// trackerFailed is failed, with the script's own words, when err is the tracker's, or err itself when the run was cancelled.
+// The script's words may be what a ticket's author wrote, so none of them may drive the terminal.
+func trackerFailed(ctx context.Context, err error, failed ng.Diagnostic) (*ng.Diagnostic, error) {
+	switch {
+	case err == nil:
+		return nil, nil
+	case ctx.Err() != nil:
+		return nil, err
+	}
+	failed.Reason, failed.Detail = ng.ReasonCheckFailed, ng.Printable(err.Error())
+	return &failed, nil
 }
 
 // index decides which file defines each prefix, from every listed repo and this Mac.
@@ -53,34 +89,44 @@ func (t Tickets) index(ctx context.Context, repos []ng.Repo) (ng.TrackerIndex, *
 	return ng.IndexTrackers(append(files, onMac...)), nil, nil
 }
 
+// repoFiles reads the repo's tracker files from its mirror, once it is known to be the repo's and is fetched.
 func (t Tickets) repoFiles(ctx context.Context, repo ng.Repo) ([]ng.TrackerFile, *ng.Diagnostic, error) {
+	var (
+		origin   string
+		occupied bool
+		err      error
+	)
+	if t.MirrorsDir != "" {
+		origin, occupied, err = t.Git.MirrorOrigin(ctx, repo.Mirror(t.MirrorsDir))
+	}
+	if ctx.Err() != nil {
+		return nil, nil, fmt.Errorf("look at the mirror: %w", ctx.Err())
+	}
+	mirror := ng.FoundMirror(repo, t.MirrorsDir, origin, occupied, err)
+	if refused := mirror.Unready(); refused != nil {
+		return nil, refused, nil
+	}
 	unread := ng.Diagnostic{
 		Severity: ng.SeverityError,
 		Reason:   ng.ReasonCheckFailed,
 		Summary:  "The tracker files of " + ng.Printable(repo.Name) + " could not be read",
-		Fix:      "ng setup",
 	}
-	if t.MirrorsDir == "" {
-		unread.Detail = "the home directory is not known, so ng has no mirrors"
-		return nil, &unread, nil
-	}
-	dir := repo.Mirror(t.MirrorsDir)
-	err := t.Mirrors.Fetch(ctx, dir)
+	err = t.Git.Fetch(ctx, mirror.Mirror.Dir)
 	var read []ng.RepoFile
 	if err == nil {
-		read, err = t.Mirrors.ReadFiles(ctx, dir, ng.TrackerPathspec)
+		read, err = t.Git.ReadFiles(ctx, mirror.Mirror.Dir, ng.TrackerPathspec)
 	}
 	switch {
 	case ctx.Err() != nil:
 		return nil, nil, fmt.Errorf("read the tracker files of %s: %w", repo.Name, ctx.Err())
 	case err != nil:
 		unread.Detail = ng.Printable(err.Error())
+		unread.Fix = "run this again; if it fails the same way, ng setup checks each repo's mirror"
 		return nil, &unread, nil
 	}
 	found, err := t.Files.RepoTrackerFiles(repo, read)
 	if err != nil {
-		// Only the repo can fix a file it holds, so ng setup would not help.
-		unread.Detail, unread.Fix = ng.Printable(err.Error()), ""
+		unread.Detail = ng.Printable(err.Error())
 		return nil, &unread, nil
 	}
 	return found, nil, nil

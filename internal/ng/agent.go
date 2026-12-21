@@ -30,7 +30,8 @@ const (
 	labelModel   = "ng.model"
 	labelTicket  = "ng.ticket"
 
-	owned = "1"
+	owned    = "1"
+	onTicket = "1"
 )
 
 // IsAgentTarget reports whether target can name an agent: an issue number, or a name ng does not keep for itself.
@@ -64,8 +65,16 @@ type Agent struct {
 	Harness string `json:"harness"`
 	// Model is passed to the harness as it is. Empty means the harness's own default.
 	Model string `json:"model"`
-	// Ticket is the ticket the agent was started on, which is its target, and is the zero Ticket for an agent started on a name.
-	Ticket Ticket `json:"ticket"`
+	// OnTicket means the agent was started on a ticket, which its target names, and not on a name.
+	OnTicket bool `json:"-"`
+}
+
+// Ticket is the ticket the agent was started on, and reports false for an agent started on a name.
+func (a Agent) Ticket() (Ticket, bool) {
+	if !a.OnTicket {
+		return Ticket{}, false
+	}
+	return ParseTicket(a.Target)
 }
 
 // Container names the agent's container.
@@ -108,7 +117,10 @@ func (a Agent) Labels() map[string]string {
 	labels[labelKind] = a.Kind
 	labels[labelHarness] = a.Harness
 	labels[labelModel] = a.Model
-	labels[labelTicket] = a.Ticket.String()
+	labels[labelTicket] = ""
+	if a.OnTicket {
+		labels[labelTicket] = onTicket
+	}
 	return labels
 }
 
@@ -135,12 +147,15 @@ func AgentFromLabels(labels map[string]string) (Agent, bool) {
 	if labels[labelOwned] != owned || !IsAgentTarget(agent.Target) || !IsAgentKind(agent.Kind) || !IsHarnessID(agent.Harness) || !IsModel(agent.Model) {
 		return Agent{}, false
 	}
-	if recorded := labels[labelTicket]; recorded != "" {
-		ticket, ok := ParseTicket(recorded)
-		if !ok || recorded != agent.Target {
+	switch labels[labelTicket] {
+	case "":
+	case onTicket:
+		agent.OnTicket = true
+		if _, ok := agent.Ticket(); !ok {
 			return Agent{}, false
 		}
-		agent.Ticket = ticket
+	default:
+		return Agent{}, false
 	}
 	return agent, true
 }
@@ -291,8 +306,8 @@ type StartSnapshot struct {
 	Harness    HarnessState
 	// Existing is the agent the container's labels record, and is empty when they record none.
 	Existing Agent
-	// Trackers is read only for a new agent whose target has a ticket's shape, since an agent keeps what it was started on.
-	Trackers TrackerIndex
+	// Prefixes is read only for a new agent whose target has a ticket's shape, since an agent keeps what it was started on.
+	Prefixes TrackerIndex
 }
 
 // StartAction is one step of starting an agent.
@@ -312,8 +327,6 @@ const (
 	WaitForReady  StartAction = "wait-for-ready"
 	// CheckLogin asks each provider the agent may use whether it accepts the agent's login.
 	CheckLogin StartAction = "check-login"
-	// GetTicket asks the tracker for a new agent's ticket, before anything is built, so a ticket it cannot give changes nothing.
-	GetTicket StartAction = "get-ticket"
 	// StartTicket tells the tracker work on the ticket has begun, once the agent is ready and its login accepted.
 	StartTicket StartAction = "start-ticket"
 )
@@ -323,8 +336,8 @@ const (
 type StartPlan struct {
 	Agent   Agent
 	Actions []StartAction
-	// Tracker is the settings file of the ticket's tracker, for a new agent on a ticket.
-	Tracker TrackerFile
+	// Ticket is the ticket a new agent is started on, and is nil for one started on a name or one that exists.
+	Ticket  *TicketOn
 	Refused *Diagnostic
 }
 
@@ -387,15 +400,11 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		}
 	}
 	plan := StartPlan{Agent: Agent{Target: asked.Target, Kind: asked.Kind, Harness: harness, Model: model}}
-	if ticket, ok := ParseTicket(asked.Target); ok {
-		if clash, clashes := found.Trackers.Clashes[ticket.Prefix]; clashes {
-			return StartPlan{Refused: &clash}
-		}
-		if file, defined := found.Trackers.Winners[ticket.Prefix]; defined {
-			plan.Agent.Ticket, plan.Tracker = ticket, file
-			plan.Actions = append(plan.Actions, GetTicket)
-		}
+	ticket, refused := found.Prefixes.TicketOf(asked.Target)
+	if refused != nil {
+		return StartPlan{Refused: refused}
 	}
+	plan.Ticket, plan.Agent.OnTicket = ticket, ticket != nil
 	if !found.BaseImage {
 		if found.ServerArch != BaseImageArch {
 			return StartPlan{Refused: &Diagnostic{
@@ -414,7 +423,7 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		plan.Actions = append(plan.Actions, CreateNetwork)
 	}
 	plan.Actions = append(plan.Actions, CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin)
-	if plan.Agent.Ticket != (Ticket{}) {
+	if plan.Ticket != nil {
 		plan.Actions = append(plan.Actions, StartTicket)
 	}
 	return plan

@@ -1,7 +1,6 @@
 package ng
 
 import (
-	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -268,22 +267,5 @@ func TestParseTicketReply_RefusesWhatItCannotUse(t *testing.T) {
 				t.Errorf("ParseTicketReply(%s) = %v, want an error holding %q", tt.reply, err, tt.want)
 			}
 		})
-	}
-}
-
-func TestTicket_JSONReadsBackWhatItWrites(t *testing.T) {
-	for _, ticket := range []Ticket{{Prefix: "api", Number: 42}, {}} {
-		written, err := json.Marshal(ticket)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var read Ticket
-		if err := json.Unmarshal(written, &read); err != nil || read != ticket {
-			t.Errorf("Unmarshal(%s) = %+v, %v, want %+v", written, read, err, ticket)
-		}
-	}
-	var read Ticket
-	if err := json.Unmarshal([]byte(`"api-042"`), &read); err == nil {
-		t.Errorf("Unmarshal(%q) = %+v, want an error", "api-042", read)
 	}
 }

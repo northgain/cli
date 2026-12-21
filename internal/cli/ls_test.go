@@ -14,7 +14,7 @@ func TestRun_Ls(t *testing.T) {
 	scratch := agenttest.Scratch()
 	notes := ng.Agent{Target: "notes", Kind: "worker", Harness: "other"}
 	broken := ng.Agent{Target: "42", Kind: "worker", Harness: "fake", Model: "large"}
-	onTicket := ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", Ticket: ng.Ticket{Prefix: "api", Number: 42}}
+	onTicket := ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", OnTicket: true}
 	agents := []ng.AgentContainer{
 		{Name: "ng-api-42", Labels: onTicket.Labels(), State: ng.ContainerRunning},
 		{Name: "ng-scratch", Labels: scratch.Labels(), State: ng.ContainerRunning},

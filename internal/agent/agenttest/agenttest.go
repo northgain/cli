@@ -325,6 +325,8 @@ func Base() ng.Image {
 // Tracker is the repos' mirrors, the tracker files and the trackers' scripts, as a start on a ticket sees them.
 // Each call that reaches git or a script is recorded in Calls.
 type Tracker struct {
+	// Origins is the address each mirror, by its directory, was made from. A directory not in it holds nothing.
+	Origins map[string]string
 	// InRepos is the tracker files of each repo's mirror, by the repo's name, and OnMac those on this Mac.
 	InRepos map[string][]ng.TrackerFile
 	OnMac   []ng.TrackerFile
@@ -349,17 +351,29 @@ func (t *Tracker) record(call string) {
 	}
 }
 
+// MirrorOrigin reports the mirror at dir by Origins.
+func (t *Tracker) MirrorOrigin(_ context.Context, dir string) (string, bool, error) {
+	origin, occupied := t.Origins[dir]
+	return origin, occupied, nil
+}
+
 // Fetch returns FetchErr.
 func (t *Tracker) Fetch(_ context.Context, dir string) error {
 	t.record("fetch " + dir)
 	return t.FetchErr
 }
 
-// ReadFiles reads nothing; RepoTrackerFiles finds a repo's files by its name.
-func (t *Tracker) ReadFiles(context.Context, string, string) ([]ng.RepoFile, error) { return nil, nil }
+// ReadFiles reads one file, which names the mirror, so RepoTrackerFiles can tell it was read.
+func (t *Tracker) ReadFiles(_ context.Context, dir, _ string) ([]ng.RepoFile, error) {
+	t.record("read " + dir)
+	return []ng.RepoFile{{Path: dir}}, nil
+}
 
-// RepoTrackerFiles is the repo's InRepos.
-func (t *Tracker) RepoTrackerFiles(repo ng.Repo, _ []ng.RepoFile) ([]ng.TrackerFile, error) {
+// RepoTrackerFiles is the repo's InRepos, once its mirror was read.
+func (t *Tracker) RepoTrackerFiles(repo ng.Repo, files []ng.RepoFile) ([]ng.TrackerFile, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
 	return slices.Clone(t.InRepos[repo.Name]), nil
 }
 
@@ -368,13 +382,10 @@ func (t *Tracker) TrackerFiles(context.Context) ([]ng.TrackerFile, error) {
 	return slices.Clone(t.OnMac), nil
 }
 
-// Get returns GetErr, or a ticket.
+// Get returns GetErr.
 func (t *Tracker) Get(_ context.Context, file ng.TrackerFile, ticket ng.Ticket) (ng.TicketDetails, error) {
 	t.record("get " + file.Tracker + " " + ticket.String())
-	if t.GetErr != nil {
-		return ng.TicketDetails{}, t.GetErr
-	}
-	return ng.TicketDetails{Title: "Fix the login", Branch: ticket.String()}, nil
+	return ng.TicketDetails{}, t.GetErr
 }
 
 // Start returns StartErr.

@@ -112,15 +112,20 @@ func writeDiagnostics(text *strings.Builder, diagnostics []ng.Diagnostic) {
 	}
 }
 
-// agentJSON is how JSON names an agent and its container.
+// agentJSON is how JSON names an agent, its ticket and its container.
 type agentJSON struct {
 	ng.Agent
+	// Ticket is empty for an agent started on a name.
+	Ticket    string `json:"ticket"`
 	Container string `json:"container"`
 }
 
 // newAgentJSON leaves the container empty for a name ng refused, which finds no agent.
 func newAgentJSON(a ng.Agent) agentJSON {
 	view := agentJSON{Agent: a}
+	if ticket, ok := a.Ticket(); ok {
+		view.Ticket = ticket.String()
+	}
 	if a.Target != "" {
 		view.Container = a.Container()
 	}
