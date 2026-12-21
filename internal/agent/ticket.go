@@ -42,16 +42,16 @@ type Tickets struct {
 	Tokens     Tokens
 }
 
-// find decides which file defines each prefix, and asks the tracker for target when it is a ticket,
+// find decides which file defines each prefix, and asks the tracker for target when it is a ticket and read wants its details,
 // so a ticket the tracker cannot give is refused before anything is built.
-func (t Tickets) find(ctx context.Context, target string, repos []ng.Repo) (ng.TicketLookup, []ng.Diagnostic, error) {
+func (t Tickets) find(ctx context.Context, target string, repos []ng.Repo, read ng.TicketRead) (ng.TicketLookup, []ng.Diagnostic, error) {
 	prefixes, problems, err := t.index(ctx, target, repos)
 	if err != nil || ng.Stopped(problems) {
 		return ng.TicketLookup{}, problems, err
 	}
 	// A prefix two files define is the plan's to refuse.
 	on, _ := prefixes.TicketOf(target)
-	if on == nil {
+	if on == nil || read != ng.ReadTicketDetails {
 		return ng.TicketLookup{Prefixes: prefixes}, problems, nil
 	}
 	details, err := t.Trackers.Get(ctx, on.Tracker, on.Ticket)

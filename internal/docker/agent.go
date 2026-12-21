@@ -34,6 +34,7 @@ const (
 	// mostStatus is more than any status a harness writes, so a file the agent filled is not read whole.
 	mostStatus = 64
 	shPath     = "/bin/sh"
+	touchPath  = "/usr/bin/touch"
 	// loginScript writes loginMissing for a login the container lacks, so it is told apart from one the provider refuses.
 	// curl's -q comes first so it ignores ~/.curlrc, which the agent could fill to print or redirect the login.
 	loginScript  = `/usr/bin/printenv "$1" >/dev/null || { echo ` + loginMissing + `; exit 0; }; shift; exec /usr/bin/curl -q "$@"`
@@ -430,31 +431,44 @@ func (c CLI) HarnessRuns(ctx context.Context, container string) (bool, error) {
 	return false, fmt.Errorf("look for the harness in %s: %w", container, result.Explain(err))
 }
 
-// HarnessStatus is what the harness last wrote to ng.StatusFile, and is empty when it wrote nothing.
+// AgentStatus is what the harness last wrote to ng.StatusFile, and whether ng.TicketStartedFile is there, read in one copy of their folder.
 // It reads a container that does not run too.
-func (c CLI) HarnessStatus(ctx context.Context, container string) (string, error) {
+func (c CLI) AgentStatus(ctx context.Context, container string) (ng.AgentStatus, error) {
 	result, err := c.runner.Run(ctx, "docker", "container", "cp", container+":"+statusFolder, "-")
 	if err != nil {
-		return "", fmt.Errorf("read the status of %s: %w", container, result.Explain(err))
+		return ng.AgentStatus{}, fmt.Errorf("read the status of %s: %w", container, result.Explain(err))
 	}
-	want := path.Join(path.Base(statusFolder), path.Base(ng.StatusFile))
+	inFolder := func(file string) string { return path.Join(path.Base(statusFolder), path.Base(file)) }
+	var status ng.AgentStatus
 	archive := tar.NewReader(strings.NewReader(result.Stdout))
 	for {
 		header, err := archive.Next()
 		switch {
 		case errors.Is(err, io.EOF):
-			return "", nil
+			return status, nil
 		case err != nil:
-			return "", fmt.Errorf("read the status of %s: %w", container, err)
-		case header.Name != want || header.Typeflag != tar.TypeReg:
+			return ng.AgentStatus{}, fmt.Errorf("read the status of %s: %w", container, err)
+		case header.Typeflag != tar.TypeReg:
 			continue
+		case header.Name == inFolder(ng.TicketStartedFile):
+			status.TicketStarted = true
+		case header.Name == inFolder(ng.StatusFile):
+			written, err := io.ReadAll(io.LimitReader(archive, mostStatus))
+			if err != nil {
+				return ng.AgentStatus{}, fmt.Errorf("read the status of %s: %w", container, err)
+			}
+			status.Harness = strings.TrimSpace(string(written))
 		}
-		status, err := io.ReadAll(io.LimitReader(archive, mostStatus))
-		if err != nil {
-			return "", fmt.Errorf("read the status of %s: %w", container, err)
-		}
-		return strings.TrimSpace(string(status)), nil
 	}
+}
+
+// MarkTicketStarted makes ng.TicketStartedFile, which outlives a stop, so no later start tells the tracker again.
+func (c CLI) MarkTicketStarted(ctx context.Context, container string) error {
+	result, err := c.runner.Run(ctx, "docker", asAgent(container, touchPath, ng.TicketStartedFile)...)
+	if err != nil {
+		return fmt.Errorf("record that the ticket of %s was started: %w", container, result.Explain(err))
+	}
+	return nil
 }
 
 // ClearStatus removes ng.StatusFile, which outlives a stop, so only what the harness writes next counts.

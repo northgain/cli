@@ -83,13 +83,13 @@ type Sandbox interface {
 	WriteHome(ctx context.Context, container, dir string, files []ng.AgentFile) error
 	StartHarness(ctx context.Context, container, dir string, command []string) error
 	ClearStatus(ctx context.Context, container string) error
+	MarkTicketStarted(ctx context.Context, container string) error
 }
 
 // Status is what a start reads of the harness in an agent's container.
 type Status interface {
 	HarnessRuns(ctx context.Context, container string) (bool, error)
-	// HarnessStatus is empty when the harness wrote nothing.
-	HarnessStatus(ctx context.Context, container string) (string, error)
+	AgentStatus(ctx context.Context, container string) (ng.AgentStatus, error)
 	Screen(ctx context.Context, container string, lines int) (string, error)
 	CheckLogin(ctx context.Context, container string, provider ng.Provider) (ng.LoginReply, error)
 }
@@ -177,11 +177,16 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		return StartResult{Diagnostics: problems}, err
 	}
 	plan := ng.PlanStart(asked, startSettings(settings, s.Harnesses), found)
-	if plan.ReadTicket {
-		lookup, more, err := s.Tickets.find(ctx, asked.Target, settings.File.Repos)
-		problems = append(problems, more...)
-		if err != nil || ng.Stopped(problems) {
-			return StartResult{Diagnostics: problems}, err
+	if plan.ReadTicket != ng.ReadNoTicket {
+		lookup, more, err := s.Tickets.find(ctx, asked.Target, settings.File.Repos, plan.ReadTicket)
+		if err != nil {
+			return StartResult{Diagnostics: append(problems, more...)}, err
+		}
+		if plan.ReadTicket == ng.ReadTicketTracker && ng.Stopped(more) {
+			more, lookup = trackerUnknown(plan.Agent, more), ng.TicketLookup{Unread: true}
+		}
+		if problems = append(problems, more...); ng.Stopped(problems) {
+			return StartResult{Diagnostics: problems}, nil
 		}
 		found.Lookup = &lookup
 		plan = ng.PlanStart(asked, startSettings(settings, s.Harnesses), found)
@@ -189,7 +194,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	if plan.Refused != nil {
 		return StartResult{Diagnostics: append(problems, *plan.Refused)}, nil
 	}
-	result = StartResult{Agent: plan.Agent, Actions: plan.Actions, Diagnostics: problems}
+	result = StartResult{Agent: plan.Agent, Actions: plan.Actions, Diagnostics: append(problems, plan.Warnings...)}
 	if len(plan.Actions) == 0 {
 		return result, nil
 	}
@@ -286,17 +291,18 @@ func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSna
 		found.Existing = existing
 	}
 	container := ng.Agent{Target: target}.Container()
-	status, err := s.Status.HarnessStatus(ctx, container)
+	status, err := s.Status.AgentStatus(ctx, container)
 	if err != nil {
 		return ng.StartSnapshot{}, ng.Image{}, nil, fmt.Errorf("snapshot: %w", err)
 	}
+	found.TicketStarted = status.TicketStarted
 	runs := false
 	if state == ng.ContainerRunning {
 		if runs, err = s.Status.HarnessRuns(ctx, container); err != nil {
 			return ng.StartSnapshot{}, ng.Image{}, nil, fmt.Errorf("snapshot: %w", err)
 		}
 	}
-	found.Harness = ng.HarnessStateOf(status, runs)
+	found.Harness = ng.HarnessStateOf(status.Harness, runs)
 	return found, s.Base, nil, nil
 }
 
@@ -451,23 +457,42 @@ func (r starting) step(ctx context.Context, action ng.StartAction, container str
 	case ng.CheckLogin:
 		return r.checkLogin(ctx, container, result)
 	case ng.StartTicket:
-		return false, r.startTicket(ctx, result)
+		return false, r.startTicket(ctx, container, result)
 	}
 	return false, nil
 }
 
-// startTicket only warns when the tracker cannot be told: the agent is ready and works whatever the tracker shows.
-func (r starting) startTicket(ctx context.Context, result *StartResult) error {
+// startTicket only warns when the tracker cannot be told: the agent is ready and works whatever the tracker shows, and the next start tells it.
+// Once it is told, the agent's container records it, so no later start tells it again.
+func (r starting) startTicket(ctx context.Context, container string, result *StartResult) error {
 	on := r.plan.Ticket
 	failed, err := failedWith(ctx, r.Tickets.Trackers.Start(ctx, on.Tracker, on.Ticket), ng.Diagnostic{
 		Severity: ng.SeverityWarning,
 		Summary:  r.plan.Agent.Named() + " is running, but " + on.Tracker.Tracker + " was not told work on " + on.Ticket.String() + " has begun",
-		Fix:      "mark " + on.Ticket.String() + " as begun in its tracker yourself",
+		Fix:      r.plan.Agent.StartCommand() + " tells it again",
 	})
+	if failed == nil && err == nil {
+		failed, err = failedWith(ctx, r.Sandbox.MarkTicketStarted(ctx, container), ng.Diagnostic{
+			Severity: ng.SeverityWarning,
+			Summary:  on.Tracker.Tracker + " was told work on " + on.Ticket.String() + " has begun, but the next start of " + r.plan.Agent.Named() + " may tell it again",
+		})
+	}
 	if failed != nil {
 		result.Diagnostics = append(result.Diagnostics, *failed)
 	}
 	return err
+}
+
+// trackerUnknown turns what kept ng from reading the tracker files into warnings, for a start that only tells the tracker.
+func trackerUnknown(agent ng.Agent, problems []ng.Diagnostic) []ng.Diagnostic {
+	warned := make([]ng.Diagnostic, 0, len(problems))
+	for _, problem := range problems {
+		if problem.Severity == ng.SeverityError {
+			problem = agent.TrackerUnknown(&problem)
+		}
+		warned = append(warned, problem)
+	}
+	return warned
 }
 
 // build builds image, then removes its older ones, which only warns when it cannot.
@@ -569,8 +594,8 @@ func (r starting) waitForReady(ctx context.Context, container string, result *St
 	ticker := time.NewTicker(poll)
 	defer ticker.Stop()
 	for {
-		status, err := r.Status.HarnessStatus(waiting, container)
-		if err == nil && status == string(ng.HarnessReady) {
+		status, err := r.Status.AgentStatus(waiting, container)
+		if err == nil && status.Harness == string(ng.HarnessReady) {
 			return false, nil
 		}
 		runs := false
