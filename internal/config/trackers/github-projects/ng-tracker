@@ -30,7 +30,8 @@ setting() {
 	printf '%s' "$value"
 }
 
-# read_issue prints the issue's title and body as one line of JSON, then its address, then each branch linked to it.
+# read_issue prints the issue's title and body as one line of JSON, then its address, then each branch of its own repo linked to it.
+# A branch linked from another repo, such as a fork, is not one the issue's repo has.
 read_issue() {
 	gh api graphql \
 		-f query='query($owner: String!, $name: String!, $number: Int!) {
@@ -39,12 +40,14 @@ read_issue() {
       title
       body
       url
-      linkedBranches(first: 20) { nodes { ref { name } } }
+      repository { nameWithOwner }
+      linkedBranches(first: 20) { nodes { ref { name repository { nameWithOwner } } } }
     }
   }
 }' \
 		-f owner="${repo%%/*}" -f name="${repo#*/}" -F number="$number" \
-		--jq '.data.repository.issue | ({title, body} | tojson), .url, (.linkedBranches.nodes[].ref.name // empty)'
+		--jq '.data.repository.issue | .repository.nameWithOwner as $repo | ({title, body} | tojson), .url,
+			(.linkedBranches.nodes[].ref | select(. != null and .repository.nameWithOwner == $repo) | .name)'
 }
 
 # branch_name names the branch the ticket's work goes on: the branch already linked to the issue, else the ticket itself.
@@ -93,7 +96,8 @@ start() {
 	local url branch project_id item_id options field_id='' option_id='' id option name
 	url=$(printf '%s\n' "$issue" | sed -n 2p)
 	branch=$(branch_name)
-	if [[ -z $(printf '%s\n' "$issue" | sed -n 3p) ]]; then
+	# gh issue develop makes the branch, so it cannot link one that is already there, such as one pushed by hand.
+	if [[ -z $(printf '%s\n' "$issue" | sed -n 3p) ]] && ! gh api "repos/$repo/git/ref/heads/$branch" --silent 2>/dev/null; then
 		gh issue develop "$number" --repo "$repo" --name "$branch" >/dev/null
 	fi
 

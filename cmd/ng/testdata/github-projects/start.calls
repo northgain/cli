@@ -1,4 +1,5 @@
 gh api graphql -f query=<query> -f owner=northgain -f name=monorepo -F number=42 --jq <jq>
+gh api repos/northgain/monorepo/git/ref/heads/api-42 --silent
 gh issue develop 42 --repo northgain/monorepo --name api-42
 gh project view 2 --owner northgain --format json --jq <jq>
 gh project item-add 2 --owner northgain --url https://github.com/northgain/monorepo/issues/42 --format json --jq <jq>

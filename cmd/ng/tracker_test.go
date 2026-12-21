@@ -110,18 +110,23 @@ func TestGithubProjects_GetDescribesTheIssueAndNamesItsBranch(t *testing.T) {
 	}
 }
 
-func TestGithubProjects_StartLinksABranchOnlyWhenNoneIsAndSetsInProgress(t *testing.T) {
+func TestGithubProjects_StartMakesABranchOnlyWhenThereIsNoneAndSetsInProgress(t *testing.T) {
 	tests := []struct {
 		name, linked, wantCalls string
+		branchExists            bool
 	}{
 		{name: "an issue with no linked branch gets one named for the ticket", wantCalls: "start.calls"},
 		{name: "an issue with a linked branch keeps it", linked: "42-speed-up", wantCalls: "start-linked.calls"},
+		{name: "a branch named for the ticket that is there already is not made again", branchExists: true, wantCalls: "start-existing.calls"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			scripts, gh := githubProjects(t)
 			if tt.linked != "" {
 				gh.linkBranch(t, tt.linked)
+			}
+			if tt.branchExists {
+				gh.answer(t, "branch", "")
 			}
 
 			err := scripts.Start(t.Context(), settingsFile(githubProjectsSettings), ng.Ticket{Prefix: "api", Number: 42})

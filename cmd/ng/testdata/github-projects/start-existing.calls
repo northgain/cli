@@ -1,0 +1,6 @@
+gh api graphql -f query=<query> -f owner=northgain -f name=monorepo -F number=42 --jq <jq>
+gh api repos/northgain/monorepo/git/ref/heads/api-42 --silent
+gh project view 2 --owner northgain --format json --jq <jq>
+gh project item-add 2 --owner northgain --url https://github.com/northgain/monorepo/issues/42 --format json --jq <jq>
+gh project field-list 2 --owner northgain --format json --limit 100 --jq <jq>
+gh project item-edit --id PVTI_7 --project-id PVT_1 --field-id PVTSSF_9 --single-select-option-id 47f

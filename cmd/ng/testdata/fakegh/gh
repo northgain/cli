@@ -16,6 +16,13 @@ done
 printf '%s\n' "$line" >>"$FAKE_GH/calls"
 
 case "$1 $2" in
+"api repos/"*)
+	if [[ -f $FAKE_GH/branch ]]; then
+		exit 0
+	fi
+	echo "gh: Not Found (HTTP 404)" >&2
+	exit 1
+	;;
 "api graphql")
 	if [[ -f $FAKE_GH/refuse ]]; then
 		cat "$FAKE_GH/refuse" >&2
