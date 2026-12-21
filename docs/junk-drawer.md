@@ -12,3 +12,10 @@ Over an SSH remote, ssh asks on the terminal itself: a key passphrase when the k
 With no one to answer, git waits until it is cancelled.
 The usual fix is `ssh -o BatchMode=yes` for background runs only, so a prompt becomes a failure.
 It overrides the user's own `core.sshCommand` or `GIT_SSH_COMMAND`, so it needs care.
+
+## A new agent on a ticket starts with no memory of the last one
+
+Raised 2026-12-21 while shaping #131.
+`ng rm` takes an agent's conversation with it, so a new agent on the same ticket keeps only the branch, the pull request and the ticket.
+What the last agent learned, and why it chose what it did, is lost.
+The brain, or the tracker's planned "append decision", could carry it forward.
