@@ -172,19 +172,18 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	}
 	defer unlock(release, &err)
 
-	found, image, problems, err := s.snapshot(ctx, asked, settings.File.Repos)
+	found, image, problems, err := s.snapshot(ctx, asked)
 	if err != nil || ng.Stopped(problems) {
 		return StartResult{Diagnostics: problems}, err
 	}
 	plan := ng.PlanStart(asked, startSettings(settings, s.Harnesses), found)
 	if plan.ReadTicket {
-		var more []ng.Diagnostic
-		found.Prefixes, found.Ticket, more, err = s.Tickets.find(ctx, asked.Target, settings.File.Repos)
+		lookup, more, err := s.Tickets.find(ctx, asked.Target, settings.File.Repos)
 		problems = append(problems, more...)
 		if err != nil || ng.Stopped(problems) {
 			return StartResult{Diagnostics: problems}, err
 		}
-		found.TicketRead = true
+		found.Lookup = &lookup
 		plan = ng.PlanStart(asked, startSettings(settings, s.Harnesses), found)
 	}
 	if plan.Refused != nil {
@@ -202,7 +201,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 			return StartResult{}, err
 		}
 		var unfilled *ng.Diagnostic
-		if prompt, unfilled = plan.Agent.Prompt(text, found.Ticket); unfilled != nil {
+		if prompt, unfilled = plan.Agent.Prompt(text, plan.Details); unfilled != nil {
 			return StartResult{Diagnostics: append(problems, *unfilled)}, nil
 		}
 	}
@@ -258,8 +257,7 @@ func (s Start) prompt(ctx context.Context, kind string) (string, error) {
 
 // snapshot is what a start finds, and the image a new agent would run on: its kind's own when the kind has a Dockerfile, else ng-base.
 // A Dockerfile ng cannot build on ng-base is refused here, because checking it needs the base's tag.
-// Only a new agent whose target has a ticket's shape reads the tracker files here, since one that exists keeps what it was started on.
-func (s Start) snapshot(ctx context.Context, asked ng.StartRequest, repos []ng.Repo) (ng.StartSnapshot, ng.Image, []ng.Diagnostic, error) {
+func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSnapshot, ng.Image, []ng.Diagnostic, error) {
 	var found ng.StartSnapshot
 	var err error
 	target := asked.Target
@@ -280,15 +278,8 @@ func (s Start) snapshot(ctx context.Context, asked ng.StartRequest, repos []ng.R
 	}
 	found.Container = state
 	if state == ng.ContainerMissing {
-		var problems []ng.Diagnostic
-		if _, ok := ng.ParseTicket(target); ok {
-			if found.Prefixes, found.Ticket, problems, err = s.Tickets.find(ctx, target, repos); err != nil || ng.Stopped(problems) {
-				return ng.StartSnapshot{}, ng.Image{}, problems, err
-			}
-			found.TicketRead = true
-		}
 		withImage, image, refused, err := s.kindImage(ctx, asked.Kind, found)
-		return withImage, image, append(problems, listed(refused)...), err
+		return withImage, image, listed(refused), err
 	}
 	// Labels that are not an agent's leave Existing empty, and the plan refuses it.
 	if labelled {

@@ -871,7 +871,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 	cloning.Checkout = Checkout{Repo: listed, Branch: "api-42"}
 	// The tracker names the repo by another of its addresses, and the agent clones the one ng lists.
 	got := TicketDetails{Title: "Fix it", Repo: Repo{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api", Site: "https://github.com"}, Branch: "api-42"}
-	built := StartSnapshot{BaseImage: true, Network: true, Prefixes: defined, Ticket: &got}
+	built := StartSnapshot{BaseImage: true, Network: true, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got}}
 	unlisted := got
 	unlisted.Repo = Repo{URL: "https://github.com/northgain/web", Name: "github.com/northgain/web", Site: "https://github.com"}
 	clash := Diagnostic{Severity: SeverityError, Reason: ReasonAlreadyExists, Summary: `two tracker files define the prefix "api"`, Detail: "a and b"}
@@ -894,9 +894,16 @@ func TestPlanStart_Ticket(t *testing.T) {
 			want:   []StartAction{CreateContainer, StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
 		},
 		{
+			name:   "a new agent on a ticket's shape asks for its ticket first",
+			target: "api-42",
+			found:  StartSnapshot{BaseImage: true, Network: true},
+			agent:  Agent{Target: "api-42", Kind: "worker", Harness: "alpha"},
+			read:   true,
+		},
+		{
 			name:   "a new agent on a ticket in a repo ng does not list is refused",
 			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Prefixes: defined, Ticket: &unlisted},
+			found:  StartSnapshot{BaseImage: true, Network: true, Lookup: &TicketLookup{Prefixes: defined, Ticket: &unlisted}},
 			refused: &Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonNotFound,
@@ -914,14 +921,14 @@ func TestPlanStart_Ticket(t *testing.T) {
 		{
 			name:   "an agent started on a name stays one after its prefix is defined",
 			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: asName, Prefixes: defined},
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: asName, Lookup: &TicketLookup{Prefixes: defined}},
 			agent:  asName,
 			want:   []StartAction{StartContainer, ResumeHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:   "an agent on a ticket whose harness never came up finishes its clone first, and tells its tracker last",
 			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: cloning, TicketRead: true, Prefixes: defined, Ticket: &got},
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: cloning, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got}},
 			agent:  cloning,
 			ticket: ticket,
 			want:   []StartAction{StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
@@ -929,7 +936,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 		{
 			name:   "a running agent on a ticket whose harness never came up finishes its clone first",
 			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning, TicketRead: true, Prefixes: defined, Ticket: &got},
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got}},
 			agent:  cloning,
 			ticket: ticket,
 			want:   []StartAction{CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
@@ -944,7 +951,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 		{
 			name:   "an agent on a ticket whose harness never came up is refused when its ticket is now in another repo",
 			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning, TicketRead: true, Prefixes: defined, Ticket: &unlisted},
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning, Lookup: &TicketLookup{Prefixes: defined, Ticket: &unlisted}},
 			refused: &Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonUnusable,
@@ -963,7 +970,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 		{
 			name:   "an agent on a ticket made before agents cloned starts its harness with no clone",
 			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: onTicket, TicketRead: true, Prefixes: defined, Ticket: &got},
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: onTicket, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got}},
 			agent:  onTicket,
 			ticket: ticket,
 			want:   []StartAction{StartContainer, StartHarness, WaitForReady, CheckLogin, StartTicket},
@@ -985,7 +992,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 		{
 			name:   "an agent on a ticket whose harness never came up is refused when no file defines its prefix any more",
 			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning, TicketRead: true},
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning, Lookup: &TicketLookup{}},
 			refused: &Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonNotFound,
@@ -996,13 +1003,13 @@ func TestPlanStart_Ticket(t *testing.T) {
 		{
 			name:    "an agent on a ticket whose harness never came up is refused when two files define its prefix",
 			target:  "api-42",
-			found:   StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning, TicketRead: true, Prefixes: TrackerIndex{Clashes: map[string]Diagnostic{"api": clash}}},
+			found:   StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning, Lookup: &TicketLookup{Prefixes: TrackerIndex{Clashes: map[string]Diagnostic{"api": clash}}}},
 			refused: &clash,
 		},
 		{
 			name:    "a new agent on a prefix two files define is refused",
 			target:  "api-42",
-			found:   StartSnapshot{BaseImage: true, Network: true, Prefixes: TrackerIndex{Clashes: map[string]Diagnostic{"api": clash}}},
+			found:   StartSnapshot{BaseImage: true, Network: true, Lookup: &TicketLookup{Prefixes: TrackerIndex{Clashes: map[string]Diagnostic{"api": clash}}}},
 			refused: &clash,
 		},
 	}
@@ -1010,7 +1017,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker"}, settings, tt.found)
 
-			if plan.Agent != tt.agent || !slices.Equal(plan.Actions, tt.want) || !reflect.DeepEqual(plan.Ticket, tt.ticket) || plan.ReadTicket != tt.read || !reflect.DeepEqual(plan.Refused, tt.refused) {
+			if plan.Agent != tt.agent || !slices.Equal(plan.Actions, tt.want) || !reflect.DeepEqual(plan.Ticket, tt.ticket) || plan.ReadTicket != tt.read || (plan.Details == nil) != (tt.ticket == nil) || !reflect.DeepEqual(plan.Refused, tt.refused) {
 				t.Errorf("PlanStart() = %+v, want %+v on %+v with actions %v, read %v, refused %+v", plan, tt.agent, tt.ticket, tt.want, tt.read, tt.refused)
 			}
 		})

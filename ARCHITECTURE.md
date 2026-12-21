@@ -291,7 +291,7 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
   The one exception: Ctrl-C during `ng start` removes the container when the plan held `create-container` and the harness was not yet ready, so a cancelled start never leaves a login in a container no one asked for. Once the harness is ready the agent is the user's, and Ctrl-C keeps it. A cancelled restart keeps its container, and with it the conversation.
 - The per-agent lock is an operating-system lock on a file in `~/.local/state/ng/locks`, taken without waiting. A second run that finds it held changes nothing and says so. The lock ends with the process, however it ends.
 - `--check`, and the "why" in `ng ls`, are the plan, printed.
-- A snapshot that is costly and that only some plans need is read when a first plan asks for it, then the run plans again: `ng start` reads the ticket of an agent whose harness never came up only once the plan has refused nothing else, with `ng.StartPlan.ReadTicket`.
+- A snapshot that is costly and that only some plans need is read when a first plan asks for it, then the run plans again: `ng start` looks a ticket up, fetching every mirror and asking its tracker, only once the plan has refused nothing else, with `ng.StartPlan.ReadTicket`.
 
 ## Errors
 

@@ -916,6 +916,21 @@ func TestStart_AnAgentOnATicketWhoseHarnessNeverCameUpGetsItsTicketAgainAndTells
 	}
 }
 
+func TestStart_ARefusedNewAgentOnATicketLeavesTheTrackerAlone(t *testing.T) {
+	w := newWorld()
+	request := ticketRequest()
+	request.Harness = "missing"
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: request})
+
+	if err != nil || len(result.Diagnostics) != 1 || !result.Failed() || strings.Contains(result.Diagnostics[0].Summary, "could not get") {
+		t.Errorf("Run() = %+v, %v, want only the harness refused", result.Diagnostics, err)
+	}
+	if len(w.tracker.Calls) != 0 {
+		t.Errorf("tracker calls = %q, want none", w.tracker.Calls)
+	}
+}
+
 func TestStart_ARefusedRestartOfAnAgentOnATicketLeavesTheTrackerAlone(t *testing.T) {
 	w := newWorld()
 	cloning := ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", OnTicket: true,
