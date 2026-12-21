@@ -224,7 +224,7 @@ It holds these files.
 | --- | --- | --- |
 | `config.toml` | ng's settings. | `ng setup` writes it once, with mode 0600, when it is missing. After that the user edits it, and `ng setup`, `ng harness add`, `ng harness rm` and `ng harness default` change only the `harnesses` and `default_harness` lines, when the user adds or removes a harness or picks the default. `ng repo add` and the menu's Repos add a `[[repos]]` table at its end. |
 | `agents/worker/agent.toml` | The settings of the `worker` kind of agent. | `ng setup`, by the rule below. |
-| `agents/worker/prompt.md` | The `worker` kind's instructions to the harness. `ng start` hands it to a new agent's harness. | `ng setup`, by the rule below. |
+| `agents/worker/prompt.md` | The `worker` kind's instructions to the harness, with placeholders for the agent's ticket. `ng start` fills them and hands the text to a new agent's harness. | `ng setup`, by the rule below. |
 | `agents/<kind>/Dockerfile` | Optional. Tools a kind's agents need, added to `ng-base`. | The user. `ng setup` never writes or checks it. |
 | `trackers/<tracker>/ng-tracker` | Optional. A tracker's script: the program that talks to the tracker, by the contract below. No command runs it yet. | The menu's Install tracker, with mode 0700, for a tracker ng ships, by the rule below. Otherwise the user. |
 | `trackers/<tracker>/<name>.toml` | Optional. Default settings for the tracker in that folder, used when no repo defines the same prefix. No command reads it yet. | The user. |
@@ -238,7 +238,13 @@ One that matches an older text was never edited, so `ng setup` replaces it with 
 Any other kind file is the user's: ng never overwrites it, and does not say when the text it ships has changed since. To get ng's text again, the user deletes the file and runs `ng setup`.
 A kind file that is a link stays a link, and the file it points to is the one that is replaced. A link to nothing, or a directory in the file's place, makes its check `broken`.
 `agent.toml` is TOML with one key, `description`, a string: what the kind is for. An edited `agent.toml` is read strictly: any other key, `description` in another letter case, a value of the wrong type, or text that is not TOML makes its check `broken`, and `detail` says what is wrong.
-ng does not check an edited `prompt.md`, so any text is accepted.
+`ng setup` does not check an edited `prompt.md`.
+`ng start` reads a kind's `prompt.md` as a Go template when it first starts an agent's harness: on a new agent, and on an agent whose harness never came up.
+Its placeholders are `{{.Ticket.ID}}`, `{{.Ticket.Title}}`, `{{.Ticket.Body}}`, `{{.Ticket.Repo}}`, `{{.Ticket.Branch}}` and `{{.Ticket.Closing}}`, listed in a `{{/* */}}` comment at the top of the shipped prompt, which the agent never sees.
+`.Ticket` is empty for an agent started on a name, so its placeholders go inside `{{if .Ticket}} ... {{end}}`.
+`{{.Ticket.Repo}}` is the repo the agent cloned, named by its host and path, `{{.Ticket.Branch}}` the branch it works on, and the rest what the tracker's `get` said.
+A prompt with any other placeholder, a `.Ticket` placeholder outside `{{if .Ticket}}` on an agent started on a name, or a template error stops the start before anything is made, with `ng cannot fill the placeholders of <kind>/prompt.md` and what Go's template said.
+An agent on a ticket whose harness never came up asks the tracker's `get` again, so its prompt holds the ticket as it stands, and runs `start` once it is ready, since its first start ended before the tracker was told. It asks only once nothing else stops the start. A start whose ticket's prefix no tracker file defines any more stops, and says to define it again or remove the agent; so does one whose ticket `get` now places in another repo than the one the agent cloned, naming both repos and saying to remove the agent.
 
 A kind's `Dockerfile` is the user's own, and `ng setup` does not look at it.
 When `ng start` creates a new agent of a kind with a `Dockerfile`, it builds the image `ng-kind-<kind>:<hash>` and makes the agent's container from it. A kind without one runs on `ng-base`.
@@ -262,7 +268,7 @@ A tracker's script is any program, and ng holds it to this contract:
 - Its standard input is the settings file that defined the prefix, exactly as written.
 - It exits 0 when it did the work. Otherwise the first line it wrote to standard error is what the user sees.
 - Each command is an event ng tells the tracker about, and what the script does about it is its own business.
-  `start` says work on the ticket has begun. It prints nothing ng reads.
+  `start` says work on the ticket has begun. It prints nothing ng reads. It may run more than once for one ticket, as when an agent's harness stopped before it came up and a start begins it afresh, so a second run changes nothing the first did.
 - `get` prints one JSON object and nothing else, holding exactly these string keys, all required:
   `title`, which is not blank;
   `body`, which may be empty;

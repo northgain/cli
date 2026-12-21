@@ -870,14 +870,96 @@ func TestStart_AStartFinishesACloneAnEarlierStartLeftUndone(t *testing.T) {
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
 
-	if err != nil || result.Failed() || !slices.Equal(result.Actions, []ng.StartAction{ng.CloneRepo, ng.StartHarness, ng.WaitForReady, ng.CheckLogin}) {
-		t.Errorf("Run() = %+v, %v, want the clone finished and the harness started", result, err)
+	if err != nil || result.Failed() || !slices.Equal(result.Actions, []ng.StartAction{ng.CloneRepo, ng.StartHarness, ng.WaitForReady, ng.CheckLogin, ng.StartTicket}) {
+		t.Errorf("Run() = %+v, %v, want the clone finished, the harness started and the tracker told", result, err)
 	}
 	if !slices.Contains(w.docker.Calls, "clone-repo ng-api-42 /home/agent/api-42 github.com/northgain/monorepo api-42") {
 		t.Errorf("calls = %q, want the agent's own repo and branch cloned", w.docker.Calls)
 	}
-	if len(w.tracker.Calls) != 0 || len(w.tokens.Calls) != 0 {
-		t.Errorf("tracker calls %q and token reads %q, want neither", w.tracker.Calls, w.tokens.Calls)
+	if len(w.tokens.Calls) != 0 {
+		t.Errorf("token reads %q, want none", w.tokens.Calls)
+	}
+}
+
+func TestStart_ANewAgentOnATicketIsHandedItsTicketInItsPrompt(t *testing.T) {
+	w := newWorld()
+	w.kinds = agenttest.Kinds{"worker": {Prompt: "{{if .Ticket}}{{.Ticket.ID}} on {{.Ticket.Branch}}: {{.Ticket.Title}}{{end}}"}}
+
+	if _, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if want := []ng.AgentFile{{Path: ".fake/prompt.md", Content: "api-42 on api-42: Fix it"}}; !slices.Equal(w.docker.Files, want) {
+		t.Errorf("files = %+v, want %+v", w.docker.Files, want)
+	}
+}
+
+func TestStart_AnAgentOnATicketWhoseHarnessNeverCameUpGetsItsTicketAgainAndTellsTheTracker(t *testing.T) {
+	w := newWorld()
+	w.kinds = agenttest.Kinds{"worker": {Prompt: "{{.Ticket.Title}}"}}
+	w.tracker.Details.Title = "Fix it now"
+	cloning := ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", OnTicket: true,
+		Checkout: ng.Checkout{Repo: monorepo(), Branch: "api-42"}}
+	w.docker.Container, w.docker.Labels = ng.ContainerRunning, cloning.Labels()
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	if err != nil || result.Failed() {
+		t.Fatalf("Run() = %+v, %v, want it started", result, err)
+	}
+	if want := []ng.AgentFile{{Path: ".fake/prompt.md", Content: "Fix it now"}}; !slices.Equal(w.docker.Files, want) {
+		t.Errorf("files = %+v, want %+v", w.docker.Files, want)
+	}
+	mirror := monorepo().Mirror(mirrorsDir)
+	if want := []string{"fetch " + mirror, "read " + mirror, "get fake api-42", "start fake api-42"}; !slices.Equal(w.tracker.Calls, want) {
+		t.Errorf("tracker calls = %q, want %q", w.tracker.Calls, want)
+	}
+}
+
+func TestStart_ARefusedNewAgentOnATicketLeavesTheTrackerAlone(t *testing.T) {
+	w := newWorld()
+	request := ticketRequest()
+	request.Harness = "missing"
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: request})
+
+	if err != nil || len(result.Diagnostics) != 1 || !result.Failed() || strings.Contains(result.Diagnostics[0].Summary, "could not get") {
+		t.Errorf("Run() = %+v, %v, want only the harness refused", result.Diagnostics, err)
+	}
+	if len(w.tracker.Calls) != 0 {
+		t.Errorf("tracker calls = %q, want none", w.tracker.Calls)
+	}
+}
+
+func TestStart_ARefusedRestartOfAnAgentOnATicketLeavesTheTrackerAlone(t *testing.T) {
+	w := newWorld()
+	cloning := ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", OnTicket: true,
+		Checkout: ng.Checkout{Repo: monorepo(), Branch: "api-42"}}
+	w.docker.Container, w.docker.Labels = ng.ContainerRunning, cloning.Labels()
+	request := ticketRequest()
+	request.Model = "large"
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: request})
+
+	if err != nil || len(result.Diagnostics) != 1 || !result.Failed() || strings.Contains(result.Diagnostics[0].Summary, "could not get") {
+		t.Errorf("Run() = %+v, %v, want only the model refused", result.Diagnostics, err)
+	}
+	if len(w.tracker.Calls) != 0 {
+		t.Errorf("tracker calls = %q, want none", w.tracker.Calls)
+	}
+}
+
+func TestStart_APromptItCannotFillIsRefusedBeforeAnythingIsMade(t *testing.T) {
+	w := newWorld()
+	w.kinds = agenttest.Kinds{"worker": {Prompt: "{{.Ticket.Owner}}"}}
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Reason != ng.ReasonUnusable || !result.Failed() {
+		t.Errorf("Run() = %+v, %v, want one Unusable error", result.Diagnostics, err)
+	}
+	if len(w.docker.Calls) != 0 {
+		t.Errorf("calls = %q, want nothing made", w.docker.Calls)
 	}
 }
 

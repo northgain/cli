@@ -19,7 +19,6 @@ const (
 	// kindsDir holds one directory for each agent kind, in ng and under the config directory alike.
 	kindsDir         = "agents"
 	kindSettingsName = "agent.toml"
-	kindPromptName   = "prompt.md"
 )
 
 type kindSettings struct {
@@ -56,7 +55,7 @@ func (f Files) KindPrompt(ctx context.Context, kind string) (prompt string, foun
 	if folder == "" {
 		return "", false, nil
 	}
-	data, err := os.ReadFile(filepath.Join(folder, kindPromptName))
+	data, err := os.ReadFile(filepath.Join(folder, ng.PromptName))
 	if err != nil {
 		return "", true, fmt.Errorf("read the prompt of %s: %w", kind, err)
 	}

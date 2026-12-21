@@ -201,6 +201,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Show an agent's harness on the user's terminal | `docker.Terminal.Attach` | `internal/docker` |
 | Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
+| Fill the placeholders of a kind's prompt, for an agent on a ticket or on a name | `ng.Agent.Prompt` | `internal/ng` |
+| Fill a Go template, failing on a placeholder its data lacks | `fill` | `internal/ng` |
 | Prove a provider takes an agent's login, and pick which logins a start checks | `ng.LoginCheck`, `ng.BearerCheck`, `ng.CheckedLogins`, `ng.Agent.LoginProblem`, `ng.CheckFailed` | `internal/ng` |
 | Plan an agent's stop or removal | `ng.PlanStop`, `ng.PlanRemove` | `internal/ng` |
 | Stop or remove an agent: lock, find, plan, confirm, apply | `ending`, `EndResult` | `internal/agent` |
@@ -289,6 +291,7 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
   The one exception: Ctrl-C during `ng start` removes the container when the plan held `create-container` and the harness was not yet ready, so a cancelled start never leaves a login in a container no one asked for. Once the harness is ready the agent is the user's, and Ctrl-C keeps it. A cancelled restart keeps its container, and with it the conversation.
 - The per-agent lock is an operating-system lock on a file in `~/.local/state/ng/locks`, taken without waiting. A second run that finds it held changes nothing and says so. The lock ends with the process, however it ends.
 - `--check`, and the "why" in `ng ls`, are the plan, printed.
+- A snapshot that is costly and that only some plans need is read when a first plan asks for it, then the run plans again: `ng start` looks a ticket up, fetching every mirror and asking its tracker, only once the plan has refused nothing else, with `ng.StartPlan.ReadTicket`.
 
 ## Errors
 

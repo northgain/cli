@@ -44,15 +44,15 @@ type Tickets struct {
 
 // find decides which file defines each prefix, and asks the tracker for target when it is a ticket,
 // so a ticket the tracker cannot give is refused before anything is built.
-func (t Tickets) find(ctx context.Context, target string, repos []ng.Repo) (ng.TrackerIndex, ng.TicketDetails, []ng.Diagnostic, error) {
+func (t Tickets) find(ctx context.Context, target string, repos []ng.Repo) (ng.TicketLookup, []ng.Diagnostic, error) {
 	prefixes, problems, err := t.index(ctx, target, repos)
 	if err != nil || ng.Stopped(problems) {
-		return ng.TrackerIndex{}, ng.TicketDetails{}, problems, err
+		return ng.TicketLookup{}, problems, err
 	}
 	// A prefix two files define is the plan's to refuse.
 	on, _ := prefixes.TicketOf(target)
 	if on == nil {
-		return prefixes, ng.TicketDetails{}, problems, nil
+		return ng.TicketLookup{Prefixes: prefixes}, problems, nil
 	}
 	details, err := t.Trackers.Get(ctx, on.Tracker, on.Ticket)
 	refused, err := failedWith(ctx, err, ng.Diagnostic{
@@ -63,7 +63,7 @@ func (t Tickets) find(ctx context.Context, target string, repos []ng.Repo) (ng.T
 	if refused != nil {
 		problems = append(problems, *refused)
 	}
-	return prefixes, details, problems, err
+	return ng.TicketLookup{Prefixes: prefixes, Ticket: &details}, problems, err
 }
 
 // token is the user's gh token for repo's host, which the agent fetches and pushes with.

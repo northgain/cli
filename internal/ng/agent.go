@@ -334,10 +334,15 @@ type StartSnapshot struct {
 	Harness    HarnessState
 	// Existing is the agent the container's labels record, and is empty when they record none.
 	Existing Agent
-	// Prefixes is read only for a new agent whose target has a ticket's shape, since an agent keeps what it was started on.
+	// Lookup is nil until a plan asks to ReadTicket.
+	Lookup *TicketLookup
+}
+
+// TicketLookup is which file defines each prefix, and what the tracker said of the target when it is a ticket.
+type TicketLookup struct {
 	Prefixes TrackerIndex
-	// Ticket is what the tracker said of a new agent's ticket, and is empty for any other start.
-	Ticket TicketDetails
+	// Ticket is nil when the target is not a ticket.
+	Ticket *TicketDetails
 }
 
 // StartAction is one step of starting an agent.
@@ -368,8 +373,14 @@ const (
 type StartPlan struct {
 	Agent   Agent
 	Actions []StartAction
-	// Ticket is the ticket a new agent is started on, and is nil for one started on a name or one that exists.
-	Ticket  *TicketOn
+	// ReadTicket means the plan stopped short, once it refused nothing else: the start looks the target's ticket up, then plans again.
+	// Only a new agent whose target has a ticket's shape, and an agent on a ticket whose harness never came up, asks, since an agent keeps what it was started on.
+	ReadTicket bool
+	// Ticket is the ticket whose tracker is told work has begun once the agent is ready: a new agent's, or that of one whose harness never came up,
+	// since its first start ended before the tracker was told. It is nil for an agent started on a name, and for any other start.
+	Ticket *TicketOn
+	// Details is what the tracker said of Ticket, for the agent's prompt, and is nil when Ticket is.
+	Details *TicketDetails
 	Refused *Diagnostic
 }
 
@@ -411,6 +422,17 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 		}
 		return StartPlan{Refused: refused}
 	}
+	// An agent on a ticket whose harness never came up is yet to be handed its prompt, which needs its ticket.
+	if found.Harness == HarnessNeverReady && found.Existing.OnTicket {
+		if found.Lookup == nil {
+			return StartPlan{Agent: found.Existing, ReadTicket: true}
+		}
+		ticket, refused := rereadTicket(found.Existing, *found.Lookup)
+		if refused != nil {
+			return StartPlan{Refused: refused}
+		}
+		plan.Ticket, plan.Details = ticket, found.Lookup.Ticket
+	}
 	switch {
 	case found.Harness != HarnessNeverReady:
 		plan.Actions = append(plan.Actions, ResumeHarness)
@@ -421,6 +443,9 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 		plan.Actions = append(plan.Actions, StartHarness)
 	}
 	plan.Actions = append(plan.Actions, WaitForReady, CheckLogin)
+	if plan.Ticket != nil {
+		plan.Actions = append(plan.Actions, StartTicket)
+	}
 	return plan
 }
 
@@ -437,17 +462,26 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		}
 	}
 	plan := StartPlan{Agent: Agent{Target: asked.Target, Kind: asked.Kind, Harness: harness, Model: model}}
-	ticket, refused := found.Prefixes.TicketOf(asked.Target)
+	if _, shaped := ParseTicket(asked.Target); shaped && found.Lookup == nil {
+		return StartPlan{Agent: plan.Agent, ReadTicket: true}
+	}
+	var lookup TicketLookup
+	if found.Lookup != nil {
+		lookup = *found.Lookup
+	}
+	ticket, refused := lookup.Prefixes.TicketOf(asked.Target)
 	if refused != nil {
 		return StartPlan{Refused: refused}
 	}
 	plan.Ticket, plan.Agent.OnTicket = ticket, ticket != nil
 	if ticket != nil {
-		repo, listed := FindRepo(settings.Repos, found.Ticket.Repo)
+		details := lookup.Ticket
+		repo, listed := FindRepo(settings.Repos, details.Repo)
 		if !listed {
-			return StartPlan{Refused: unlistedRepo(ticket.Ticket, found.Ticket.Repo)}
+			return StartPlan{Refused: unlistedRepo(ticket.Ticket, details.Repo)}
 		}
-		plan.Agent.Checkout = Checkout{Repo: repo, Branch: found.Ticket.Branch}
+		plan.Details = details
+		plan.Agent.Checkout = Checkout{Repo: repo, Branch: details.Branch}
 	}
 	if !found.BaseImage {
 		if found.ServerArch != BaseImageArch {
@@ -485,6 +519,34 @@ func unlistedRepo(ticket Ticket, repo Repo) *Diagnostic {
 		Summary:  ticket.String() + " is in " + repo.Name + ", which is not one of the repos ng works on",
 		Fix:      "ng repo add " + repo.URL,
 	}
+}
+
+// rereadTicket is the ticket of an agent on one whose harness never came up, as found again.
+// It is refused when no one tracker file defines the ticket's prefix any more, or when the ticket is now in another repo than the one the agent cloned,
+// since the agent's prompt needs its own ticket.
+func rereadTicket(agent Agent, found TicketLookup) (*TicketOn, *Diagnostic) {
+	ticket, _ := agent.Ticket()
+	on, refused := found.Prefixes.TicketOf(agent.Target)
+	switch {
+	case refused != nil:
+		return nil, refused
+	case on == nil:
+		return nil, &Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonNotFound,
+			Summary:  agent.Named() + " cannot be handed its ticket, because no tracker file defines the prefix " + ticket.Prefix,
+			Fix:      "define " + ticket.Prefix + " in a tracker file again, or " + agent.RemoveCommand(),
+		}
+	case agent.Checkout != (Checkout{}) && !found.Ticket.Repo.Is(agent.Checkout.Repo):
+		return nil, &Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonUnusable,
+			Summary:  ticket.String() + " is now in " + found.Ticket.Repo.Name + ", but " + agent.Named() + " cloned " + agent.Checkout.Repo.Name,
+			Detail:   on.Tracker.Where() + " defines the prefix " + ticket.Prefix,
+			Fix:      agent.RemoveCommand() + ", then start it again",
+		}
+	}
+	return on, nil
 }
 
 func pickHarness(asked string, settings StartSettings) (string, *Diagnostic) {
