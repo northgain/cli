@@ -117,12 +117,12 @@ func ready(t *testing.T, files config.Files) {
 	if err := files.AddHarness(t.Context(), claudecode.Harness{}.ID(), true); err != nil {
 		t.Fatal(err)
 	}
-	kindFiles, err := files.KindFiles(t.Context())
+	kindFiles, err := files.Kinds().Find(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, file := range kindFiles {
-		if _, err := files.WriteKindFile(t.Context(), file.Name); err != nil {
+		if _, err := files.Kinds().Write(t.Context(), file.Name); err != nil {
 			t.Fatal(err)
 		}
 	}

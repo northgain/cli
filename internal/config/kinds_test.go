@@ -58,7 +58,7 @@ func TestKindFiles_ComparesEachFileToTheOneNgShips(t *testing.T) {
 				writeKindFile(t, dir, "helper/prompt.md", tt.prompt)
 			}
 
-			got, err := shippedTwice(dir).KindFiles(t.Context())
+			got, err := shippedTwice(dir).Kinds().Find(t.Context())
 
 			if err != nil {
 				t.Fatalf("KindFiles: %v", err)
@@ -91,7 +91,7 @@ func TestKindFiles_ReadsAnEditedAgentFileStrictly(t *testing.T) {
 			dir := t.TempDir()
 			path := writeKindFile(t, dir, "helper/agent.toml", tt.content)
 
-			found, err := shippedTwice(dir).KindFiles(t.Context())
+			found, err := shippedTwice(dir).Kinds().Find(t.Context())
 
 			if err != nil {
 				t.Fatalf("KindFiles: %v", err)
@@ -116,7 +116,7 @@ func TestKindFiles_ADirectoryInAFilesPlaceIsItsProblem(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	found, err := shippedTwice(dir).KindFiles(t.Context())
+	found, err := shippedTwice(dir).Kinds().Find(t.Context())
 
 	if err != nil {
 		t.Fatalf("KindFiles: %v", err)
@@ -130,7 +130,7 @@ func TestWriteKindFile_WritesAMissingFilePrivately(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "ng")
 	files := shippedTwice(dir)
 
-	written, err := files.WriteKindFile(t.Context(), "helper/prompt.md")
+	written, err := files.Kinds().Write(t.Context(), "helper/prompt.md")
 
 	if err != nil || !written {
 		t.Fatalf("WriteKindFile = %t, %v, want the file written", written, err)
@@ -167,7 +167,7 @@ func TestWriteKindFile_ReplacesOnlyAFileTheUserNeverEdited(t *testing.T) {
 			}
 			files := shippedTwice(dir)
 
-			written, err := files.WriteKindFile(t.Context(), "helper/prompt.md")
+			written, err := files.Kinds().Write(t.Context(), "helper/prompt.md")
 
 			if err != nil || written != tt.wantWritten {
 				t.Errorf("WriteKindFile = %t, %v, want %t and no error", written, err, tt.wantWritten)
@@ -176,7 +176,7 @@ func TestWriteKindFile_ReplacesOnlyAFileTheUserNeverEdited(t *testing.T) {
 				t.Errorf("the file holds %q, want %q", got, tt.want)
 			}
 			assertMode(t, path, 0o640)
-			if again, err := files.WriteKindFile(t.Context(), "helper/prompt.md"); err != nil || again {
+			if again, err := files.Kinds().Write(t.Context(), "helper/prompt.md"); err != nil || again {
 				t.Errorf("a second WriteKindFile = %t, %v, want nothing written", again, err)
 			}
 		})
@@ -186,7 +186,7 @@ func TestWriteKindFile_ReplacesOnlyAFileTheUserNeverEdited(t *testing.T) {
 func TestWriteKindFile_AFileNgDoesNotShipIsAnError(t *testing.T) {
 	dir := t.TempDir()
 
-	_, err := shippedTwice(dir).WriteKindFile(t.Context(), "../config.toml")
+	_, err := shippedTwice(dir).Kinds().Write(t.Context(), "../config.toml")
 
 	if err == nil {
 		t.Error("WriteKindFile returned no error")
@@ -197,10 +197,10 @@ func TestWriteKindFile_AFileNgDoesNotShipIsAnError(t *testing.T) {
 }
 
 func TestShippedKinds_WorkerHasItsAgentFileAndPrompt(t *testing.T) {
-	names, err := New(t.TempDir(), nil).shippedNames(kindsDir)
+	names, err := New(t.TempDir(), nil).Kinds().names()
 
 	if err != nil {
-		t.Fatalf("shippedNames: %v", err)
+		t.Fatalf("names: %v", err)
 	}
 	if want := []string{"worker/agent.toml", "worker/prompt.md"}; !slices.Equal(names, want) {
 		t.Errorf("ng ships %v, want %v", names, want)
@@ -209,7 +209,7 @@ func TestShippedKinds_WorkerHasItsAgentFileAndPrompt(t *testing.T) {
 
 func TestShippedKinds_EveryAgentFileIsOneNgCanRead(t *testing.T) {
 	files := New(t.TempDir(), nil)
-	names, err := files.shippedNames(kindsDir)
+	names, err := files.Kinds().names()
 	if err != nil {
 		t.Fatal(err)
 	}

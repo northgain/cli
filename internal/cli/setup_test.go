@@ -84,8 +84,8 @@ func TestRun_Setup(t *testing.T) {
 }
 
 // workerFiles is the worker's two kind files, each in the state given.
-func workerFiles(agent, prompt ng.ShippedState) *setuptest.Kinds {
-	return &setuptest.Kinds{Files: []ng.ShippedFile{
+func workerFiles(agent, prompt ng.ShippedState) *setuptest.Shipped {
+	return &setuptest.Shipped{Files: []ng.ShippedFile{
 		{Name: "worker/agent.toml", Path: "/home/dev/.config/ng/agents/worker/agent.toml", State: agent},
 		{Name: "worker/prompt.md", Path: "/home/dev/.config/ng/agents/worker/prompt.md", State: prompt},
 	}}
@@ -113,7 +113,7 @@ func startNg(t *testing.T, m setup.Machine, args ...string) (prompt, <-chan int)
 }
 
 // startNgWith is startNg with repos and the trackers ng ships.
-func startNgWith(t *testing.T, m setup.Machine, repos setup.Repos, seeds setup.Seeds, args ...string) (prompt, <-chan int) {
+func startNgWith(t *testing.T, m setup.Machine, repos setup.Repos, seeds setup.Shipped, args ...string) (prompt, <-chan int) {
 	t.Helper()
 	keyboard, terminal := openTerminal(t)
 	working := setuptest.Prober{Found: ng.Probe{State: ng.ProbeWorking, Saw: "1.2.3"}}

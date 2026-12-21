@@ -26,27 +26,56 @@ const shippedHashesName = "shipped.sha256"
 //go:embed agents trackers
 var shippedTree embed.FS
 
-// findShipped reports, for each file ng ships under folder, where it is on this Mac and how it compares to ng's own.
-// A file ng cannot use is reported with its problem, and is not an error.
-func (f Files) findShipped(ctx context.Context, folder string) ([]ng.ShippedFile, error) {
-	if err := f.checkUsable(ctx); err != nil {
-		return nil, err
+// Shipped is one folder of the files ng ships for the user to edit, and their copies on this Mac.
+type Shipped struct {
+	files Files
+	// folder holds the files, in ng and under the config directory alike.
+	folder string
+	// check reads a file the user edited strictly, and is nil when ng takes any text.
+	check func(name, path string, data []byte) error
+	// mode is the mode of a file ng writes new.
+	mode func(name string) fs.FileMode
+}
+
+// Kinds is the files of the agent kinds ng ships, each under its kind's folder.
+func (f Files) Kinds() Shipped {
+	return Shipped{files: f, folder: kindsDir, check: checkKindFile, mode: func(string) fs.FileMode { return 0o600 }}
+}
+
+// Trackers is the files of the trackers ng ships, each under its tracker's folder.
+func (f Files) Trackers() Shipped {
+	return Shipped{files: f, folder: ng.TrackersDir, mode: trackerMode}
+}
+
+// trackerMode lets a tracker's script run, and keeps every other file private.
+func trackerMode(name string) fs.FileMode {
+	if path.Base(name) == ng.TrackerScript {
+		return 0o700
 	}
-	names, err := f.shippedNames(folder)
+	return 0o600
+}
+
+// Find reports, for each file ng ships in the folder, where it is on this Mac and how it compares to ng's own.
+// A file ng cannot use is reported with its problem, and is not an error.
+func (s Shipped) Find(ctx context.Context) ([]ng.ShippedFile, error) {
+	if err := s.files.checkUsable(ctx); err != nil {
+		return nil, fmt.Errorf("find the files ng ships in %s: %w", s.folder, err)
+	}
+	names, err := s.names()
 	if err != nil {
 		return nil, err
 	}
-	shipped, err := f.shippedHashes(folder)
+	shipped, err := s.hashes()
 	if err != nil {
 		return nil, err
 	}
 	found := make([]ng.ShippedFile, 0, len(names))
 	for _, name := range names {
-		current, err := fs.ReadFile(f.ships, path.Join(folder, name))
+		current, err := fs.ReadFile(s.files.ships, path.Join(s.folder, name))
 		if err != nil {
-			return nil, err //nolint:wrapcheck // the caller says what it was finding
+			return nil, fmt.Errorf("find the files ng ships in %s: %w", s.folder, err)
 		}
-		file, err := f.shippedFile(folder, name, current, shipped[name])
+		file, err := s.file(name, current, shipped[name])
 		if err != nil {
 			file.Problem = err.Error()
 		}
@@ -55,26 +84,26 @@ func (f Files) findShipped(ctx context.Context, folder string) ([]ng.ShippedFile
 	return found, nil
 }
 
-// writeShipped brings one file ng ships under folder to its text: it writes a missing one, and replaces one an older ng wrote.
+// Write brings one file ng ships in the folder to its text: it writes a missing one, and replaces one an older ng wrote.
 // It reports false, and changes nothing, when the file is current or the user edited it.
-func (f Files) writeShipped(ctx context.Context, folder, name string) (written bool, err error) {
-	if err := f.checkUsable(ctx); err != nil {
+func (s Shipped) Write(ctx context.Context, name string) (written bool, err error) {
+	if err := s.files.checkUsable(ctx); err != nil {
 		return false, fmt.Errorf("write %s: %w", name, err)
 	}
-	current, err := fs.ReadFile(f.ships, path.Join(folder, name))
+	current, err := fs.ReadFile(s.files.ships, path.Join(s.folder, name))
 	if err != nil {
 		return false, fmt.Errorf("write %s: ng ships no such file: %w", name, err)
 	}
-	shipped, err := f.shippedHashes(folder)
+	shipped, err := s.hashes()
 	if err != nil {
 		return false, err
 	}
-	file, err := f.shippedFile(folder, name, current, shipped[name])
+	file, err := s.file(name, current, shipped[name])
 	switch {
 	case err != nil:
 		return false, err
 	case file.State == ng.ShippedMissing:
-		if written, err = writeNew(file.Path, current, shippedMode(name)); err != nil {
+		if written, err = writeNew(file.Path, current, s.mode(name)); err != nil {
 			return false, fmt.Errorf("write %s: %w", name, err)
 		}
 		return written, nil
@@ -88,18 +117,10 @@ func (f Files) writeShipped(ctx context.Context, folder, name string) (written b
 	return true, nil
 }
 
-// shippedMode lets a tracker's script run, and keeps every other file private.
-func shippedMode(name string) fs.FileMode {
-	if path.Base(name) == ng.TrackerScript {
-		return 0o700
-	}
-	return 0o600
-}
-
-// shippedFile finds the file name under folder on this Mac and compares it to current, the text ng ships, and to the hashes of the texts it shipped before.
+// file finds the file name on this Mac and compares it to current, the text ng ships, and to the hashes of the texts it shipped before.
 // The error is why ng cannot use the file, which is returned with it. A file the user edited must still be one ng can read.
-func (f Files) shippedFile(folder, name string, current []byte, shipped []string) (ng.ShippedFile, error) {
-	file := ng.ShippedFile{Name: name, Path: filepath.Join(f.dir, folder, filepath.FromSlash(name))}
+func (s Shipped) file(name string, current []byte, shipped []string) (ng.ShippedFile, error) {
+	file := ng.ShippedFile{Name: name, Path: filepath.Join(s.files.dir, s.folder, filepath.FromSlash(name))}
 	exists, err := isThere(file.Path)
 	if err != nil || !exists {
 		return file, err
@@ -114,43 +135,43 @@ func (f Files) shippedFile(folder, name string, current []byte, shipped []string
 		file.State = ng.ShippedOutdated
 	default:
 		file.State = ng.ShippedEdited
-		if folder == kindsDir && path.Base(name) == kindSettingsName {
-			return file, checkKindSettings(file.Path, data)
+		if s.check != nil {
+			return file, s.check(name, file.Path, data)
 		}
 	}
 	return file, nil
 }
 
-// shippedNames is every file ng ships under folder, named from it with slashes, in order.
-func (f Files) shippedNames(folder string) ([]string, error) {
+// names is every file ng ships in the folder, named from it with slashes, in order.
+func (s Shipped) names() ([]string, error) {
 	var names []string
-	err := fs.WalkDir(f.ships, folder, func(file string, entry fs.DirEntry, err error) error {
+	err := fs.WalkDir(s.files.ships, s.folder, func(file string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		name := strings.TrimPrefix(file, folder+"/")
+		name := strings.TrimPrefix(file, s.folder+"/")
 		if !entry.IsDir() && name != shippedHashesName {
 			names = append(names, name)
 		}
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list the files ng ships in %s: %w", folder, err)
+		return nil, fmt.Errorf("list the files ng ships in %s: %w", s.folder, err)
 	}
 	return names, nil
 }
 
-// shippedHashes reads the list of hashes in folder, written as shasum writes them: a hash, two spaces, and the file's name.
-func (f Files) shippedHashes(folder string) (map[string][]string, error) {
-	list, err := fs.ReadFile(f.ships, path.Join(folder, shippedHashesName))
+// hashes reads the list of hashes in the folder, written as shasum writes them: a hash, two spaces, and the file's name.
+func (s Shipped) hashes() (map[string][]string, error) {
+	list, err := fs.ReadFile(s.files.ships, path.Join(s.folder, shippedHashesName))
 	if err != nil {
-		return nil, fmt.Errorf("read the hashes of the files ng shipped in %s: %w", folder, err)
+		return nil, fmt.Errorf("read the hashes of the files ng shipped in %s: %w", s.folder, err)
 	}
 	hashes := map[string][]string{}
 	for line := range strings.Lines(string(list)) {
 		hash, name, found := strings.Cut(strings.TrimSpace(line), "  ")
 		if !found {
-			return nil, fmt.Errorf("the hashes of the files ng shipped in %s: a line is not a hash, two spaces and a name", folder)
+			return nil, fmt.Errorf("the hashes of the files ng shipped in %s: a line is not a hash, two spaces and a name", s.folder)
 		}
 		hashes[name] = append(hashes[name], hash)
 	}

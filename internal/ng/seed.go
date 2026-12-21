@@ -1,10 +1,44 @@
 package ng
 
+import (
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
 // TrackerSeed is a tracker ng ships, and how each of its files stands on this Mac.
 type TrackerSeed struct {
 	// Name is the tracker's folder, the same in ng and on this Mac.
-	Name  string
+	Name string
+	// Dir is the tracker's folder on this Mac.
+	Dir   string
 	Files []ShippedFile
+}
+
+// TrackerSeeds groups the files ng ships for its trackers, each named from the trackers folder, into one seed for each tracker's folder, in order.
+// A file outside any tracker's folder belongs to no tracker.
+func TrackerSeeds(files []ShippedFile) []TrackerSeed {
+	var seeds []TrackerSeed
+	for _, file := range files {
+		name, _, inFolder := strings.Cut(file.Name, "/")
+		if !inFolder {
+			continue
+		}
+		i := slices.IndexFunc(seeds, func(seed TrackerSeed) bool { return seed.Name == name })
+		if i < 0 {
+			trackers := strings.TrimSuffix(file.Path, filepath.FromSlash(file.Name))
+			seeds = append(seeds, TrackerSeed{Name: name, Dir: filepath.Join(trackers, name)})
+			i = len(seeds) - 1
+		}
+		seeds[i].Files = append(seeds[i].Files, file)
+	}
+	return seeds
+}
+
+// SettingsWhere says where a settings file for the tracker goes: in a repo, from its root, and on this Mac.
+func (s TrackerSeed) SettingsWhere() (inRepo, onMac string) {
+	file := "<name>" + trackerExt
+	return repoTrackersDir + "/" + s.Name + "/" + file, filepath.Join(s.Dir, file)
 }
 
 // SeedState is where a tracker seed stands on this Mac, in the words ng shows it in.

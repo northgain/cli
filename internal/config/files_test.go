@@ -225,10 +225,10 @@ func TestFiles_WithNoHomeDirectoryFailInsteadOfWritingSomewhereElse(t *testing.T
 	if _, err := files.WriteDefault(t.Context()); err == nil {
 		t.Error("WriteDefault returned no error")
 	}
-	if _, err := files.KindFiles(t.Context()); err == nil {
+	if _, err := files.Kinds().Find(t.Context()); err == nil {
 		t.Error("KindFiles returned no error")
 	}
-	if _, err := files.WriteKindFile(t.Context(), "worker/prompt.md"); err == nil {
+	if _, err := files.Kinds().Write(t.Context(), "worker/prompt.md"); err == nil {
 		t.Error("WriteKindFile returned no error")
 	}
 }

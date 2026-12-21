@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 
@@ -23,22 +24,6 @@ const (
 
 type kindSettings struct {
 	Description string `toml:"description"`
-}
-
-// KindFiles reports, for each file of each agent kind ng ships, where it is on this Mac and how it compares to ng's own.
-// A file ng cannot use is reported with its problem, and is not an error.
-func (f Files) KindFiles(ctx context.Context) ([]ng.ShippedFile, error) {
-	found, err := f.findShipped(ctx, kindsDir)
-	if err != nil {
-		return nil, fmt.Errorf("find kind files: %w", err)
-	}
-	return found, nil
-}
-
-// WriteKindFile brings one kind file to the text ng ships: it writes a missing one, and replaces one an older ng wrote.
-// It reports false, and changes nothing, when the file is current or the user edited it.
-func (f Files) WriteKindFile(ctx context.Context, name string) (written bool, err error) {
-	return f.writeShipped(ctx, kindsDir, name)
 }
 
 // KindNames is each kind on this Mac: each folder under the agents directory whose name can name a kind, in order.
@@ -119,6 +104,14 @@ func (f Files) kindFolder(ctx context.Context, kind string) (string, error) {
 		return "", err //nolint:wrapcheck // each caller says what it was reading
 	}
 	return folder, nil
+}
+
+// checkKindFile reads an edited agent.toml strictly, and takes any other kind file as it is.
+func checkKindFile(name, source string, data []byte) error {
+	if path.Base(name) != kindSettingsName {
+		return nil
+	}
+	return checkKindSettings(source, data)
 }
 
 func checkKindSettings(source string, data []byte) error {

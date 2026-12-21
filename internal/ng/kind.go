@@ -50,9 +50,9 @@ func checkKindFile(file ShippedFile) Check {
 			Detail:   file.Path + ": ng ships a newer one, and this one was never edited",
 			Fix:      "ng setup",
 		}
-	case file.Applied == WriteShippedFile:
+	case file.Applied == ShippedWrite:
 		check.Wrote = file.Path
-	case file.Applied == UpdateShippedFile:
+	case file.Applied == ShippedUpdate:
 		check.Updated = file.Path
 	}
 	return check

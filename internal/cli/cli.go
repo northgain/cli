@@ -38,7 +38,7 @@ type App struct {
 	// Repos is what the repo commands work on, and the same settings file and mirrors as Setup's.
 	Repos setup.Repos
 	// Seeds is the trackers ng ships, which the setup menu installs.
-	Seeds  setup.Seeds
+	Seeds  setup.Shipped
 	Brain  Brain
 	Start  agent.Start
 	Attach agent.Attach

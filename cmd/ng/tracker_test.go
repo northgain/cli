@@ -22,10 +22,11 @@ const githubProjectsData = "testdata/github-projects"
 type fakeGH string
 
 // githubProjects installs the github-projects seed as the setup menu does, and puts a fake gh first on the path.
+// These tests prove the script ng ships against ng's own reading of its reply, so they alone name that tracker.
 func githubProjects(t *testing.T) (tracker.Scripts, fakeGH) {
 	t.Helper()
 	configDir := filepath.Join(t.TempDir(), "ng")
-	if _, err := config.New(configDir, nil).WriteSeedFile(t.Context(), "github-projects/ng-tracker"); err != nil {
+	if _, err := config.New(configDir, nil).Trackers().Write(t.Context(), "github-projects/ng-tracker"); err != nil {
 		t.Fatal(err)
 	}
 	gh := fakeGH(t.TempDir())
@@ -197,5 +198,24 @@ func TestGithubProjects_FailureOfGhIsShownAsGhSaysIt(t *testing.T) {
 
 	if want := strings.TrimSuffix(refused, "\n"); err == nil || !strings.HasSuffix(err.Error(), want) {
 		t.Errorf("err = %v, want it to end %q", err, want)
+	}
+}
+
+// A moved issue has a new number in its new repo, so closing it by the ticket's number would close another issue.
+func TestGithubProjects_AMovedIssueIsRefused(t *testing.T) {
+	for _, start := range []bool{false, true} {
+		scripts, gh := githubProjects(t)
+		gh.answer(t, "issue", readData(t, "moved"))
+
+		var err error
+		if start {
+			err = scripts.Start(t.Context(), settingsFile(githubProjectsSettings), ng.Ticket{Prefix: "api", Number: 42})
+		} else {
+			_, err = scripts.Get(t.Context(), settingsFile(githubProjectsSettings), ng.Ticket{Prefix: "api", Number: 42})
+		}
+
+		if err == nil || !strings.HasSuffix(err.Error(), "so api-42 no longer names it") {
+			t.Errorf("start %t: err = %v, want it refused as moved", start, err)
+		}
 	}
 }

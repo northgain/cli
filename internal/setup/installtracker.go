@@ -9,7 +9,8 @@ import (
 
 // InstallTracker copies a tracker ng ships into the trackers folder on this Mac.
 type InstallTracker struct {
-	Seeds Seeds
+	// Seeds is the files of the trackers ng ships.
+	Seeds Shipped
 }
 
 // InstallTrackerInput names the tracker.
@@ -26,11 +27,11 @@ type InstallTrackerResult struct {
 // Run writes each file of the seed that is missing and updates each an older ng wrote, leaving a file the user edited alone.
 // A file ng cannot use stops it before it changes anything.
 func (i InstallTracker) Run(ctx context.Context, in InstallTrackerInput) (InstallTrackerResult, error) {
-	seeds, err := i.Seeds.TrackerSeeds(ctx)
+	files, err := i.Seeds.Find(ctx)
 	if err != nil {
 		return InstallTrackerResult{}, fmt.Errorf("install %s: %w", in.Tracker, err)
 	}
-	seed, err := findSeed(seeds, in.Tracker)
+	seed, err := findSeed(ng.TrackerSeeds(files), in.Tracker)
 	if err != nil {
 		return InstallTrackerResult{}, err
 	}
@@ -45,7 +46,7 @@ func (i InstallTracker) Run(ctx context.Context, in InstallTrackerInput) (Instal
 		if !needed {
 			continue
 		}
-		written, err := i.Seeds.WriteSeedFile(ctx, file.Name)
+		written, err := i.Seeds.Write(ctx, file.Name)
 		if err != nil {
 			return result, fmt.Errorf("install %s: %w", seed.Name, err)
 		}

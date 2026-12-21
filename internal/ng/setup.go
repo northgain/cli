@@ -178,10 +178,10 @@ type SetupAction string
 const (
 	// WriteDefaultConfig writes the settings file ng ships.
 	WriteDefaultConfig SetupAction = "write-default-config"
-	// WriteShippedFile writes a file ng ships that is missing. Its words name a kind file, the only kind setup writes.
-	WriteShippedFile SetupAction = "write-kind-file"
-	// UpdateShippedFile replaces a file an older ng wrote, and the user never edited, with the one ng ships now.
-	UpdateShippedFile SetupAction = "update-kind-file"
+	// WriteKindFile writes a kind's file that is missing.
+	WriteKindFile SetupAction = "write-kind-file"
+	// UpdateKindFile replaces a kind's file an older ng wrote, and the user never edited, with the one ng ships now.
+	UpdateKindFile SetupAction = "update-kind-file"
 	// MakeMirror makes the mirror of a listed repo that has none.
 	MakeMirror SetupAction = "make-mirror"
 )
@@ -233,7 +233,7 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 	}
 	for _, file := range found.KindFiles {
 		if action, needed := file.Action(); needed {
-			plan.Actions = append(plan.Actions, action)
+			plan.Actions = append(plan.Actions, action.KindSetupAction())
 		}
 	}
 	for _, repo := range found.Repos {

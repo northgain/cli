@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/northgain/cli/internal/ng"
@@ -15,7 +14,7 @@ type setupMenu struct {
 	ask     *terminalAsker
 	machine setup.Machine
 	repos   setup.Repos
-	seeds   setup.Seeds
+	seeds   setup.Shipped
 }
 
 func (m setupMenu) run(ctx context.Context) error {
@@ -64,19 +63,34 @@ func (m setupMenu) addRepo(ctx context.Context) error {
 }
 
 func repoRows(repos []ng.RepoFound, color bool) string {
-	if len(repos) == 0 {
-		return "  No repo is added yet.\n"
-	}
-	width := 0
-	for _, found := range repos {
-		width = max(width, len(found.Repo.Name))
-	}
-	var rows strings.Builder
+	rows := make([]stateRow, 0, len(repos))
 	for _, found := range repos {
 		state := found.State()
-		fmt.Fprintf(&rows, "  %s %-*s   %s\n", checkMark(state == ng.MirrorReady, color), width, found.Repo.Name, state.Words())
+		rows = append(rows, stateRow{ok: state == ng.MirrorReady, name: found.Repo.Name, words: state.Words()})
 	}
-	return rows.String()
+	return stateRows("No repo is added yet.", rows, color)
+}
+
+// stateRow is one row of a menu's list: a mark, a name, and how the thing named stands.
+type stateRow struct {
+	ok          bool
+	name, words string
+}
+
+// stateRows lines up the rows under a menu's heading, or says empty when there are none.
+func stateRows(empty string, rows []stateRow, color bool) string {
+	if len(rows) == 0 {
+		return "  " + empty + "\n"
+	}
+	width := 0
+	for _, row := range rows {
+		width = max(width, len(row.name))
+	}
+	var text strings.Builder
+	for _, row := range rows {
+		fmt.Fprintf(&text, "  %s %-*s   %s\n", checkMark(row.ok, color), width, row.name, row.words)
+	}
+	return text.String()
 }
 
 // trackersPage lists the trackers ng ships again each time, so it shows what an install just did.
@@ -101,9 +115,9 @@ func (m setupMenu) installTracker(ctx context.Context, name string) error {
 	var wrote, kept strings.Builder
 	for _, file := range result.Seed.Files {
 		switch {
-		case file.Applied == ng.WriteShippedFile:
+		case file.Applied == ng.ShippedWrite:
 			fmt.Fprintf(&wrote, "Wrote %s\n", file.Path)
-		case file.Applied == ng.UpdateShippedFile:
+		case file.Applied == ng.ShippedUpdate:
 			fmt.Fprintf(&wrote, "Updated %s to this ng's text\n", file.Path)
 		case file.State == ng.ShippedEdited:
 			fmt.Fprintf(&kept, "Left %s as you edited it. To get this ng's text, delete it and install %s again.\n", file.Path, name)
@@ -125,23 +139,17 @@ func (m setupMenu) installTracker(ctx context.Context, name string) error {
 			return printErr
 		}
 	}
-	return m.ask.paragraph(fmt.Sprintf("Its settings go in .ng/%s/%s/<name>.toml in a repo, or in %s/<name>.toml on this Mac.\n", ng.TrackersDir, name, filepath.Dir(result.Seed.Files[0].Path)))
+	inRepo, onMac := result.Seed.SettingsWhere()
+	return m.ask.paragraph(fmt.Sprintf("Its settings go in %s in a repo, or in %s on this Mac.\n", inRepo, onMac))
 }
 
 func seedRows(seeds []ng.TrackerSeed, color bool) string {
-	if len(seeds) == 0 {
-		return "  This ng ships no tracker.\n"
-	}
-	width := 0
-	for _, seed := range seeds {
-		width = max(width, len(seed.Name))
-	}
-	var rows strings.Builder
+	rows := make([]stateRow, 0, len(seeds))
 	for _, seed := range seeds {
 		state := seed.State()
-		fmt.Fprintf(&rows, "  %s %-*s   %s\n", checkMark(state.Installed(), color), width, seed.Name, state)
+		rows = append(rows, stateRow{ok: state.Installed(), name: seed.Name, words: string(state)})
 	}
-	return rows.String()
+	return stateRows("This ng ships no tracker.", rows, color)
 }
 
 // harnessesPage lists every harness ng supports, added or not, because each is optional and each is managed from here.

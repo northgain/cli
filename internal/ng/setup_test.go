@@ -274,7 +274,7 @@ func TestPlanSetup(t *testing.T) {
 				Severity: SeverityError, Reason: ReasonNotFound,
 				Summary: "ng has no worker/prompt.md", Detail: "/home/dev/.config/ng/agents/worker/prompt.md: not found", Fix: "ng setup",
 			}}},
-			wantActions: []SetupAction{WriteShippedFile},
+			wantActions: []SetupAction{WriteKindFile},
 		},
 		{
 			name:   "a kind file an older ng wrote is updated",
@@ -284,7 +284,7 @@ func TestPlanSetup(t *testing.T) {
 				Summary: "worker/agent.toml is from an older ng",
 				Detail:  "/home/dev/.config/ng/agents/worker/agent.toml: ng ships a newer one, and this one was never edited", Fix: "ng setup",
 			}}},
-			wantActions: []SetupAction{UpdateShippedFile},
+			wantActions: []SetupAction{UpdateKindFile},
 		},
 		{
 			name: "every kind file that needs it gets its own action, in order",
@@ -312,7 +312,7 @@ func TestPlanSetup(t *testing.T) {
 					Summary: "no harness is added, so no agent can start yet", Detail: "/home/dev/.config/ng/config.toml: harnesses is empty", Fix: "ng harness add <harness>",
 				}},
 			},
-			wantActions: []SetupAction{WriteDefaultConfig, UpdateShippedFile, WriteShippedFile},
+			wantActions: []SetupAction{WriteDefaultConfig, UpdateKindFile, WriteKindFile},
 		},
 		{
 			name: "a kind file ng cannot use is an error, and setup leaves it alone",
@@ -402,8 +402,8 @@ func TestPlanSetup_ConfigWrittenInThisRunIsOkAndSaysWhere(t *testing.T) {
 
 func TestPlanSetup_KindFileChangedInThisRunIsOkAndSaysWhere(t *testing.T) {
 	found := SetupSnapshot{KindFiles: []ShippedFile{
-		{Name: "worker/agent.toml", Path: "/agents/worker/agent.toml", State: ShippedCurrent, Applied: WriteShippedFile},
-		{Name: "worker/prompt.md", Path: "/agents/worker/prompt.md", State: ShippedCurrent, Applied: UpdateShippedFile},
+		{Name: "worker/agent.toml", Path: "/agents/worker/agent.toml", State: ShippedCurrent, Applied: ShippedWrite},
+		{Name: "worker/prompt.md", Path: "/agents/worker/prompt.md", State: ShippedCurrent, Applied: ShippedUpdate},
 	}}
 
 	plan := PlanSetup(found)

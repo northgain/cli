@@ -278,6 +278,7 @@ Its settings, beside `prefix`, are top-level keys written on one line each:
 `repo`, the repo whose issues the tickets are, as owner and name, such as `"northgain/monorepo"`.
 A missing or malformed key is an error naming it.
 Its `get` prints the issue's title and body, the issue's repo as an https address, and `Closes <owner>/<repo>#<number>` as the closing text.
+An issue moved to another repo is refused by both commands, because GitHub gives it a new number there.
 It names the branch in one function, `branch_name`: the branch already linked to the issue, else the ticket as typed, such as `api-42`.
 Its `start` links that branch to the issue with `gh issue develop` when none is linked, which makes it on GitHub from the default branch, then adds the issue to the Project and sets its Status to `In Progress`, a name written in the script.
 `start` needs `gh` logged in with the `project` scope, which `gh auth refresh -s project` adds.

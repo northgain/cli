@@ -166,9 +166,9 @@ A new block that more than one caller will use is added to this table in the sam
 | Check a pasted token's shape | `ng.Provider.Check` | `internal/ng` |
 | Decide what a harness menu offers | `ng.HarnessActions`, `ng.LogoutProviders` | `internal/ng` |
 | Decide what setup does to a kind file, or to a repo's mirror | `ng.ShippedFile.Action`, `ng.RepoFound.Action` | `internal/ng` |
-| Say how a file ng ships for the user to edit stands on this Mac, a kind file or a tracker seed's | `ng.ShippedFile`, `ng.ShippedState` | `internal/ng` |
-| Read and write the files ng ships for the user to edit, keeping what the user edited | `config.Files`: `findShipped`, `writeShipped` | `internal/config` |
-| Say how a tracker ng ships stands on this Mac | `ng.TrackerSeed.State`, `ng.SeedState.Installed` | `internal/ng` |
+| Say how a file ng ships for the user to edit stands on this Mac, a kind file or a tracker's, and what ng does to it | `ng.ShippedFile`, `ng.ShippedState`, `ng.ShippedAction`, and `ng.ShippedAction.KindSetupAction` for setup's words | `internal/ng` |
+| Read and write one folder of the files ng ships for the user to edit, keeping what the user edited | `config.Shipped`: `Find`, `Write`, from `config.Files.Kinds` or `config.Files.Trackers` | `internal/config` |
+| Group the trackers ng ships, say how each stands on this Mac, and where its settings go | `ng.TrackerSeeds`, `ng.TrackerSeed.State`, `ng.SeedState.Installed`, `ng.TrackerSeed.SettingsWhere` | `internal/ng` |
 | Say how a harness is installed and run in an agent: its commands, its files, and each login's variable | `ng.Harness.Install`, `ng.Harness.Launch`, `ng.Provider.Env` | `internal/ng` |
 | Write a harness's JSON config into an agent's home | `ng.JSONFile` | `internal/ng` |
 | Write the hook or plugin that makes a harness say it is ready | `ng.ReadyFile` | `internal/ng` |
@@ -205,8 +205,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Stop or remove an agent: lock, find, plan, confirm, apply | `ending`, `EndResult` | `internal/agent` |
 | Say a run needed an answer and had no one to ask | `ng.ErrNoOneToAsk` | `internal/ng` |
 | What a harness use case works on: settings file, Keychain, harnesses | `Machine`, with the `Config` and `Keychain` interfaces | `internal/setup` |
-| Read and write the files of the agent kinds | the `Kinds` interface | `internal/setup` |
-| Read and write the trackers ng ships | the `Seeds` interface | `internal/setup` |
+| Read and write the files of the agent kinds, or of the trackers ng ships | the `Shipped` interface | `internal/setup` |
 | Read the config file a command needs | `readConfig` | `internal/setup` |
 | What a repo use case works on: settings file, git, the mirrors' directory | `Repos`, with the `RepoConfig` interface, and `Mirrors`, with the `Git` interface, which setup uses alone | `internal/setup` |
 | Look at the mirror of one repo, or of every listed repo | `Mirrors.findMirror`, `Mirrors.findRepos` | `internal/setup` |
@@ -226,6 +225,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Turn a use case's error into a command's error and exit code | `commandError` | `internal/cli` |
 | End a command: print what the run did, then return its error | `respond`, and `respondDiagnosed` for a run whose problems are diagnostics | `internal/cli` |
 | Mark a row ok or not | `checkMark` | `internal/cli` |
+| List rows under a menu's heading, each a mark, a name and how it stands | `stateRows`, `stateRow` | `internal/cli` |
 | Print text | `writeText` | `internal/cli` |
 | Print a diagnostic as text | `writeDiagnostic`, or `writeDiagnostics` for a run's list | `internal/cli` |
 | Print what a command says after its questions | `writeAfterQuestions` | `internal/cli` |
@@ -248,7 +248,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Check a harness's install lines, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.File` | `internal/harness/harnesstest` |
 | Fake a harness in a test | `ngtest.Harness` | `internal/ng/ngtest` |
 | Fake starting a process in an adapter's test, answering every run alike or each in turn, or run the real docker in a test | `commandtest.Runner`, `commandtest.Always`, `commandtest.InOrder`, `commandtest.Docker` | `internal/command/commandtest` |
-| Fake the settings file, the kind files, the tracker seeds, the Keychain, a prober or git's mirrors in a test | `setuptest.Config`, `setuptest.Kinds`, `setuptest.Seeds`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git` | `internal/setup/setuptest` |
+| Fake the settings file, the files ng ships, the Keychain, a prober or git's mirrors in a test | `setuptest.Config`, `setuptest.Shipped`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git` | `internal/setup/setuptest` |
 | Fake Docker, the settings, the kinds, the Keychain or the locks in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Scratch`, `agenttest.Ready` | `internal/agent/agenttest` |
 
 ## Interfaces

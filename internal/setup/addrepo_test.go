@@ -287,7 +287,7 @@ func TestSetup_AMirrorThatCannotBeMadeIsItsCheckAndTheRestIsStillDone(t *testing
 	if want := "apply: git clone: repository not found"; left[0].Diagnostic.Detail != want {
 		t.Errorf("detail = %q, want %q", left[0].Diagnostic.Detail, want)
 	}
-	if !slices.Equal(result.Applied, []ng.SetupAction{ng.WriteShippedFile}) {
+	if !slices.Equal(result.Applied, []ng.SetupAction{ng.WriteKindFile}) {
 		t.Errorf("applied %v, want the missing kind file written", result.Applied)
 	}
 }

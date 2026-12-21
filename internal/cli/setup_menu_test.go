@@ -268,11 +268,11 @@ func TestRun_SetupMenuAddingTheFirstHarnessSaysItIsTheDefault(t *testing.T) {
 }
 
 // startSetupWithSeeds runs ng setup on a terminal with one harness logged in, and ng shipping one tracker, github-projects, whose script stands as given.
-func startSetupWithSeeds(t *testing.T, script ng.ShippedState) (prompt, *setuptest.Seeds, <-chan int) {
+func startSetupWithSeeds(t *testing.T, script ng.ShippedState) (prompt, *setuptest.Shipped, <-chan int) {
 	t.Helper()
-	seeds := &setuptest.Seeds{Shipped: []ng.TrackerSeed{{Name: "github-projects", Files: []ng.ShippedFile{
+	seeds := &setuptest.Shipped{Files: []ng.ShippedFile{
 		{Name: "github-projects/ng-tracker", Path: "/home/dev/.config/ng/trackers/github-projects/ng-tracker", State: script},
-	}}}}
+	}}
 	config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}
 	p, code := startNgWith(t, setup.Machine{Config: config, Keychain: loggedIn(), Harnesses: []ng.Harness{ngtest.Harness{}}}, setup.Repos{}, seeds, "setup")
 	return p, seeds, code
