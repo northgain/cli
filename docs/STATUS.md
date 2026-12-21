@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-21. #113 is pull request #126, QA passed and approved by review-staff. Next is #114.
+Updated 2026-12-21. #114 is pull request #128, QA passed and approved by review-staff. Next is #115.
 
 ## Where we are
 
@@ -69,7 +69,10 @@ Updated 2026-12-21. #113 is pull request #126, QA passed and approved by review-
    #112 the `github-projects` seed merged as pull request #124.
    #113 `ng start` takes a ticket is pull request #126, QA passed 2026-12-21. Merge it once CI passes.
    Decided 2026-12-21 (on #113): every decision is in `docs/requirements.md`, Shape. #125 makes fetches of one mirror take turns, before the hub starts agents side by side.
-   Next: #114 the clone and the branch, then #115.
+   #114 the clone and the branch is pull request #128, QA passed 2026-12-21. Merge it once CI passes.
+   Decided 2026-12-21 (on #114): the clone is its own start step, and a start whose harness never came up finishes a clone an earlier start left undone. ADR 0007 names the one read-only mount, the mirror at `/mirror`.
+   Decided 2026-12-21: an app that needs another repo's app runs it inside its own sandbox, feature #127, not shaped yet.
+   Next: #115.
    History of #73, grilled 2026-12-17: `ng start worker <name>` starts a named agent in the sandbox. Slices #74 to #84 (#84 is `v2`), ordered on the board.
    #75 agent names, labels and the start plan is pull request #88, QA passed 2026-12-17. Merge it if it is still open.
    `PlanStart` differs from #75's text: an existing agent keeps its labelled harness and model, and the snapshot carries what the harness said of itself. The pull request says how.
