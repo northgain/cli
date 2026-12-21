@@ -22,8 +22,8 @@ const (
 	cleanupTimeout = 30 * time.Second
 	// defaultBootLimit is far more than boot's checks take, each of which gives up after five seconds.
 	defaultBootLimit = time.Minute
-	// markTimeout bounds recording that the tracker was told, which no longer has the run's context to end it.
-	markTimeout = 10 * time.Second
+	// defaultMarkLimit bounds recording that the tracker was told, which no longer has the run's context to end it.
+	defaultMarkLimit = 10 * time.Second
 	// defaultCloneLimit is far more than copying a mirror and fetching what it lacks takes, so only a stalled fetch reaches it.
 	defaultCloneLimit = 10 * time.Minute
 )
@@ -125,6 +125,8 @@ type Start struct {
 	Poll time.Duration
 	// BootLimit is how long the sandbox may take to be sealed. Zero means a minute.
 	BootLimit time.Duration
+	// MarkLimit is how long recording that the tracker was told may take. Zero means ten seconds.
+	MarkLimit time.Duration
 	// CloneLimit is how long an agent on a ticket may take to clone its repo. Zero means ten minutes.
 	CloneLimit time.Duration
 }
@@ -472,7 +474,7 @@ func (r starting) startTicket(ctx context.Context, container string, result *Sta
 	})
 	if failed == nil && err == nil {
 		// The tracker was told, so a Ctrl-C now must not keep it from being recorded.
-		marking, cancel := context.WithTimeout(context.WithoutCancel(ctx), markTimeout)
+		marking, _, cancel := withLimit(context.WithoutCancel(ctx), r.MarkLimit, defaultMarkLimit)
 		defer cancel()
 		failed, err = failedWith(ctx, r.Sandbox.MarkTicketStarted(marking, container), ng.Diagnostic{
 			Severity: ng.SeverityWarning,

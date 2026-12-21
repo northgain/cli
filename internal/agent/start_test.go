@@ -869,6 +869,19 @@ func TestStart_CtrlCOnceTheTrackerIsToldStillRecordsIt(t *testing.T) {
 	}
 }
 
+func TestStart_ATicketToldButNotRecordedInTimeOnlyWarns(t *testing.T) {
+	w := newWorld()
+	w.docker.MarkHangs = true
+	start := w.start()
+	start.MarkLimit = time.Millisecond
+
+	result, err := start.Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	if err != nil || result.Failed() || !result.Running || len(result.Diagnostics) != 1 || result.Diagnostics[0].Severity != ng.SeverityWarning {
+		t.Errorf("Run() = %+v, %v, want it running with one warning", result, err)
+	}
+}
+
 func TestStart_ATicketToldButNotRecordedOnlyWarns(t *testing.T) {
 	w := newWorld()
 	w.docker.MarkErr = errors.New("docker exec: container is not running")

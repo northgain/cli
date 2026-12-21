@@ -28,8 +28,10 @@ type Docker struct {
 	Runs    bool
 	RunsErr error
 	// TicketStarted means a start told the tracker work on the agent's ticket has begun, and MarkErr is what recording it fails with.
+	// MarkHangs makes recording it wait until it is given up on.
 	TicketStarted bool
 	MarkErr       error
+	MarkHangs     bool
 	// Harness is what the harness does once it is started.
 	Harness HarnessBehaviour
 	// BootFails is boot's last line when it stops before the sandbox is sealed.
@@ -232,6 +234,9 @@ func (d *Docker) MarkTicketStarted(ctx context.Context, container string) error 
 	d.record("mark-ticket-started " + container)
 	if d.MarkErr != nil {
 		return d.MarkErr
+	}
+	if d.MarkHangs {
+		<-ctx.Done()
 	}
 	if err := ctx.Err(); err != nil {
 		return err //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
