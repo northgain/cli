@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-21. #114 is pull request #128, QA passed and approved by review-staff. Next is #115.
+Updated 2026-12-21. #115 is pull request #130, QA passed and approved by review-staff. Next is #129, the prompt from the nearest `.ng/`, which needs grilling first.
 
 ## Where we are
 
