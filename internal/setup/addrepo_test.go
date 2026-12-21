@@ -275,7 +275,7 @@ func TestSetup_CheckReportsAMissingMirrorAndMakesNone(t *testing.T) {
 
 func TestSetup_AMirrorThatCannotBeMadeIsItsCheckAndTheRestIsStillDone(t *testing.T) {
 	setup, git := repoSetup()
-	setup.Kinds = kindFiles(ng.KindFileMissing, ng.KindFileCurrent)
+	setup.Kinds = kindFiles(ng.ShippedMissing, ng.ShippedCurrent)
 	git.MirrorErr = errors.New("git clone: repository not found")
 
 	result, err := setup.Run(t.Context(), Input{})

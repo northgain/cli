@@ -101,21 +101,21 @@ func (f *Config) SetDefaultHarness(_ context.Context, id string) error {
 	return nil
 }
 
-// Kinds is the kind files in Files, each of which a write brings to ng.KindFileCurrent.
-type Kinds struct {
-	Files []ng.KindFile
-	// FindErr is returned by every KindFiles, or by those after the first FindErrAfter of them when FindErrAfter is above zero.
+// Shipped is one folder of the files ng ships, in Files, each of which a write brings to ng.ShippedCurrent.
+type Shipped struct {
+	Files []ng.ShippedFile
+	// FindErr is returned by every Find, or by those after the first FindErrAfter of them when FindErrAfter is above zero.
 	FindErr      error
 	FindErrAfter int
 	finds        int
-	// WriteErr is returned by the WriteKindFile of the file FailWrite.
+	// WriteErr is returned by the Write of the file FailWrite.
 	WriteErr  error
 	FailWrite string
 	Writes    int
 }
 
-// KindFiles returns Files as they stand.
-func (f *Kinds) KindFiles(context.Context) ([]ng.KindFile, error) {
+// Find returns Files as they stand.
+func (f *Shipped) Find(context.Context) ([]ng.ShippedFile, error) {
 	f.finds++
 	if f.FindErr != nil && f.finds > f.FindErrAfter {
 		return nil, f.FindErr
@@ -123,14 +123,14 @@ func (f *Kinds) KindFiles(context.Context) ([]ng.KindFile, error) {
 	return slices.Clone(f.Files), nil
 }
 
-// WriteKindFile makes a missing or outdated file current, and leaves any other alone.
-func (f *Kinds) WriteKindFile(_ context.Context, name string) (bool, error) {
+// Write makes a missing or outdated file current, and leaves any other alone.
+func (f *Shipped) Write(_ context.Context, name string) (bool, error) {
 	if name == f.FailWrite {
 		return false, f.WriteErr
 	}
 	for i, file := range f.Files {
 		if _, needed := file.Action(); file.Name == name && needed {
-			f.Files[i].State = ng.KindFileCurrent
+			f.Files[i].State = ng.ShippedCurrent
 			f.Writes++
 			return true, nil
 		}

@@ -36,7 +36,9 @@ type App struct {
 	// Setup is the setup use case. Its Machine is what the harness commands work on.
 	Setup setup.Setup
 	// Repos is what the repo commands work on, and the same settings file and mirrors as Setup's.
-	Repos  setup.Repos
+	Repos setup.Repos
+	// Seeds is the trackers ng ships, which the setup menu installs.
+	Seeds  setup.Shipped
 	Brain  Brain
 	Start  agent.Start
 	Attach agent.Attach
@@ -67,7 +69,7 @@ func newRootCommand(a App) *cobra.Command {
 		now = time.Now
 	}
 	root := newGroupCommand("ng", "NorthGain's engineering CLI",
-		newAttachCommand(a.Attach, scr), newBrainCommand(a.Brain), newHarnessCommand(a.Setup.Machine, scr), newSetupCommand(a.Setup, a.Repos, scr),
+		newAttachCommand(a.Attach, scr), newBrainCommand(a.Brain), newHarnessCommand(a.Setup.Machine, scr), newSetupCommand(a.Setup, a.Repos, a.Seeds, scr),
 		newLsCommand(a.List), newRepoCommand(a.Repos), newRmCommand(a.Remove, scr), newStartCommand(a.Start, scr, now), newStopCommand(a.Stop), newVersionCommand(a.Version))
 	root.Long = newBanner(a.Color) + "\n" + root.Short
 	// execute prints every error once, in one format, and picks the exit code.

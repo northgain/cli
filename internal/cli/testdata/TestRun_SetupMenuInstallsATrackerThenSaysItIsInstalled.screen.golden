@@ -1,0 +1,55 @@
+  ✓ Docker
+  ✓ tmux
+  ✓ GitHub
+  ✓ Config
+  Agents
+    ✓ worker/agent.toml
+    ✓ worker/prompt.md
+  Harnesses
+    ✓ Harness fake   logged in to acme
+    ✓ Default        fake
+
+Ready.
+
+What next?
+  1. Harnesses
+  2. Repos
+  3. Install tracker
+  4. Exit
+  > 3
+
+Install tracker
+  ✗ github-projects   not installed
+
+  1. github-projects
+  2. Back
+  > 1
+
+✓ Wrote /home/dev/.config/ng/trackers/github-projects/ng-tracker
+
+Its settings go in .ng/trackers/github-projects/<name>.toml in a repo, or in /home/dev/.config/ng/trackers/github-projects/<name>.toml on this Mac.
+
+Install tracker
+  ✓ github-projects   installed
+
+  1. github-projects
+  2. Back
+  > 1
+
+github-projects is installed already.
+
+Its settings go in .ng/trackers/github-projects/<name>.toml in a repo, or in /home/dev/.config/ng/trackers/github-projects/<name>.toml on this Mac.
+
+Install tracker
+  ✓ github-projects   installed
+
+  1. github-projects
+  2. Back
+  > 2
+
+What next?
+  1. Harnesses
+  2. Repos
+  3. Install tracker
+  4. Exit
+  > 

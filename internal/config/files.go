@@ -73,13 +73,13 @@ type Files struct {
 	dir string
 	// harnesses is the ID of each harness ng has, the only ones the settings file may hold settings for.
 	harnesses []string
-	// kinds holds the kind files ng ships, under the agents directory.
-	kinds fs.FS
+	// ships holds the files ng ships for the user to edit, in a folder for each kind of file.
+	ships fs.FS
 }
 
 // New returns the config files kept in dir, for an ng that has harnesses. An empty dir means the home directory is not known.
 func New(dir string, harnesses []string) Files {
-	return Files{dir: dir, harnesses: harnesses, kinds: shippedKinds}
+	return Files{dir: dir, harnesses: harnesses, ships: shippedTree}
 }
 
 // Find reports where the settings file is and whether it is there, and returns the path also with an error.
@@ -281,20 +281,20 @@ func (f Files) WriteDefault(ctx context.Context) (written bool, err error) {
 	if err := f.checkUsable(ctx); err != nil {
 		return false, fmt.Errorf("write default config: %w", err)
 	}
-	written, err = writeNew(filepath.Join(f.dir, settingsName), defaultSettings)
+	written, err = writeNew(filepath.Join(f.dir, settingsName), defaultSettings, 0o600)
 	if err != nil {
 		return false, fmt.Errorf("write default config: %w", err)
 	}
 	return written, nil
 }
 
-// writeNew writes data to a new file at path, mode 0600, making the directories above it.
+// writeNew writes data to a new file at path with mode, making the directories above it.
 // It reports false, and changes nothing, when something is already there.
-func writeNew(path string, data []byte) (written bool, err error) {
+func writeNew(path string, data []byte, mode fs.FileMode) (written bool, err error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return false, err //nolint:wrapcheck // the caller says what was being written
 	}
-	temporary, err := writeTemporary(path, data, 0o600)
+	temporary, err := writeTemporary(path, data, mode)
 	if err != nil {
 		return false, err
 	}

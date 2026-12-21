@@ -125,7 +125,7 @@ type SetupSnapshot struct {
 	// Harnesses holds one entry for each harness the config file adds, and one for a harness whose login failed as it was added.
 	Harnesses []HarnessFound
 	// KindFiles holds one entry for each file of each agent kind ng ships.
-	KindFiles []KindFile
+	KindFiles []ShippedFile
 	// KindsProblem says why ng could not look for the kind files, and is empty when it could.
 	KindsProblem string
 	// Repos holds one entry for each repo the config file lists.
@@ -233,7 +233,7 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 	}
 	for _, file := range found.KindFiles {
 		if action, needed := file.Action(); needed {
-			plan.Actions = append(plan.Actions, action)
+			plan.Actions = append(plan.Actions, action.KindSetupAction())
 		}
 	}
 	for _, repo := range found.Repos {

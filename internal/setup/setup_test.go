@@ -117,7 +117,7 @@ type mac struct {
 // Whether the config file is there, and what it adds, is up to config.
 func readyMac(config *setuptest.Config) Setup {
 	return Setup{
-		Docker: working(), Tmux: working(), GitHub: working(), Config: config, Kinds: &setuptest.Kinds{},
+		Docker: working(), Tmux: working(), GitHub: working(), Config: config, Kinds: &setuptest.Shipped{},
 		Keychain:  &setuptest.Keychain{Stored: map[string]string{"one.acme": "tok-good"}},
 		Harnesses: []ng.Harness{&ngtest.Harness{HarnessID: "one"}, &ngtest.Harness{HarnessID: "two"}},
 	}
@@ -342,15 +342,15 @@ func TestSetup_HarnessListedTwiceIsOneCheck(t *testing.T) {
 }
 
 // kindFiles is the worker's two files, each in the state given.
-func kindFiles(agent, prompt ng.KindFileState) *setuptest.Kinds {
-	return &setuptest.Kinds{Files: []ng.KindFile{
+func kindFiles(agent, prompt ng.ShippedState) *setuptest.Shipped {
+	return &setuptest.Shipped{Files: []ng.ShippedFile{
 		{Name: "worker/agent.toml", Path: "/home/dev/.config/ng/agents/worker/agent.toml", State: agent},
 		{Name: "worker/prompt.md", Path: "/home/dev/.config/ng/agents/worker/prompt.md", State: prompt},
 	}}
 }
 
 func TestSetup_WritesMissingKindFilesAndUpdatesOutdatedOnes(t *testing.T) {
-	kinds := kindFiles(ng.KindFileMissing, ng.KindFileOutdated)
+	kinds := kindFiles(ng.ShippedMissing, ng.ShippedOutdated)
 	setup := readyMac(&setuptest.Config{Exists: true})
 	setup.Kinds = kinds
 
@@ -371,7 +371,7 @@ func TestSetup_WritesMissingKindFilesAndUpdatesOutdatedOnes(t *testing.T) {
 }
 
 func TestSetup_SecondRunPlansNothingForKindFiles(t *testing.T) {
-	kinds := kindFiles(ng.KindFileMissing, ng.KindFileOutdated)
+	kinds := kindFiles(ng.ShippedMissing, ng.ShippedOutdated)
 	setup := readyMac(&setuptest.Config{Exists: true})
 	setup.Kinds = kinds
 	if _, err := setup.Run(t.Context(), Input{}); err != nil {
@@ -392,7 +392,7 @@ func TestSetup_SecondRunPlansNothingForKindFiles(t *testing.T) {
 }
 
 func TestSetup_CheckLeavesKindFilesAsTheyAreAndReportsThem(t *testing.T) {
-	kinds := kindFiles(ng.KindFileMissing, ng.KindFileOutdated)
+	kinds := kindFiles(ng.ShippedMissing, ng.ShippedOutdated)
 	setup := readyMac(&setuptest.Config{Exists: true})
 	setup.Kinds = kinds
 
@@ -408,7 +408,7 @@ func TestSetup_CheckLeavesKindFilesAsTheyAreAndReportsThem(t *testing.T) {
 }
 
 func TestSetup_LeavesAnEditedKindFileAlone(t *testing.T) {
-	kinds := kindFiles(ng.KindFileCurrent, ng.KindFileEdited)
+	kinds := kindFiles(ng.ShippedCurrent, ng.ShippedEdited)
 	setup := readyMac(&setuptest.Config{Exists: true})
 	setup.Kinds = kinds
 
@@ -424,7 +424,7 @@ func TestSetup_LeavesAnEditedKindFileAlone(t *testing.T) {
 }
 
 func TestSetup_AKindFileThatCannotBeWrittenIsItsCheckAndTheRestIsStillDone(t *testing.T) {
-	kinds := kindFiles(ng.KindFileMissing, ng.KindFileMissing)
+	kinds := kindFiles(ng.ShippedMissing, ng.ShippedMissing)
 	kinds.FailWrite, kinds.WriteErr = "worker/agent.toml", errors.New("permission denied")
 	setup := readyMac(&setuptest.Config{})
 	setup.Kinds = kinds
@@ -445,7 +445,7 @@ func TestSetup_AKindFileThatCannotBeWrittenIsItsCheckAndTheRestIsStillDone(t *te
 
 func TestSetup_KindFilesThatCannotBeLookedForAreOneCheck(t *testing.T) {
 	setup := readyMac(&setuptest.Config{Exists: true})
-	setup.Kinds = &setuptest.Kinds{FindErr: errors.New("the home directory is not known")}
+	setup.Kinds = &setuptest.Shipped{FindErr: errors.New("the home directory is not known")}
 
 	result, err := setup.Run(t.Context(), Input{})
 
@@ -459,7 +459,7 @@ func TestSetup_KindFilesThatCannotBeLookedForAreOneCheck(t *testing.T) {
 }
 
 func TestSetup_SaysWhatItAppliedWhenTheSecondLookFails(t *testing.T) {
-	kinds := kindFiles(ng.KindFileCurrent, ng.KindFileOutdated)
+	kinds := kindFiles(ng.ShippedCurrent, ng.ShippedOutdated)
 	kinds.FindErr, kinds.FindErrAfter = errors.New("permission denied"), 1
 	setup := readyMac(&setuptest.Config{Exists: true})
 	setup.Kinds = kinds

@@ -1,0 +1,42 @@
+#!/bin/bash
+# A fake gh for the tests of the github-projects tracker.
+# It logs each call on one line, with the GraphQL query and each jq filter shortened, and answers from the files in $FAKE_GH.
+set -eu
+line=gh
+for arg in "$@"; do
+	case ${previous:-} in
+	--jq) arg='<jq>' ;;
+	esac
+	case $arg in
+	query=*) arg='query=<query>' ;;
+	esac
+	line="$line $arg"
+	previous=$arg
+done
+printf '%s\n' "$line" >>"$FAKE_GH/calls"
+
+case "$1 $2" in
+"api repos/"*)
+	if [[ -f $FAKE_GH/branch ]]; then
+		exit 0
+	fi
+	echo "gh: Not Found (HTTP 404)" >&2
+	exit 1
+	;;
+"api graphql")
+	if [[ -f $FAKE_GH/refuse ]]; then
+		cat "$FAKE_GH/refuse" >&2
+		exit 1
+	fi
+	cat "$FAKE_GH/issue"
+	;;
+"issue develop") echo "https://github.com/northgain/monorepo/tree/api-42" ;;
+"project view") echo PVT_1 ;;
+"project item-add") echo PVTI_7 ;;
+"project field-list") cat "$FAKE_GH/options" ;;
+"project item-edit") ;;
+*)
+	echo "fake gh: no answer for $*" >&2
+	exit 1
+	;;
+esac

@@ -17,7 +17,7 @@ import (
 // errCheckFoundWork ends `setup --check` with its own exit code; the checklist already said what is open.
 var errCheckFoundWork = errors.New("setup --check found work to do")
 
-func newSetupCommand(ready setup.Setup, repos setup.Repos, scr screen) *cobra.Command {
+func newSetupCommand(ready setup.Setup, repos setup.Repos, seeds setup.Shipped, scr screen) *cobra.Command {
 	var check, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "setup",
@@ -27,7 +27,7 @@ func newSetupCommand(ready setup.Setup, repos setup.Repos, scr screen) *cobra.Co
 			"A kind file an older ng wrote is replaced with the newer one, unless it was edited.\n" +
 			"It never installs anything: for each open item it prints the command that fixes it, when it knows one.\n" +
 			"Harnesses are optional, so it only reports them. It makes the mirror of each added repo that has none.\n" +
-			"On a terminal it then offers a menu to manage the harnesses and the repos, and looks again when you pick Exit.",
+			"On a terminal it then offers a menu to manage the harnesses and the repos and to install a tracker, and looks again when you pick Exit.",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			result, err := ready.Run(cmd.Context(), setup.Input{Check: check})
@@ -42,7 +42,7 @@ func newSetupCommand(ready setup.Setup, repos setup.Repos, scr screen) *cobra.Co
 				return err
 			}
 			if ask != nil {
-				if result, err = runSetupMenu(cmd.Context(), ready, setupMenu{ask: ask, machine: ready.Machine, repos: repos}, result); err != nil {
+				if result, err = runSetupMenu(cmd.Context(), ready, setupMenu{ask: ask, machine: ready.Machine, repos: repos, seeds: seeds}, result); err != nil {
 					return err
 				}
 			}

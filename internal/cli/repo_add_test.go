@@ -104,7 +104,7 @@ func TestRun_SetupMenuListsTheReposAndAddsOne(t *testing.T) {
 	screen += p.readUntil(t, menuPrompt)
 	p.typeKeys(t, "2\r")
 	screen += p.readUntil(t, menuPrompt)
-	p.typeKeys(t, "3\r")
+	p.typeKeys(t, "4\r")
 
 	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {
 		t.Errorf("exit code = %d, want %d", got, exitOK)
@@ -153,5 +153,5 @@ func startSetupWithRepos(t *testing.T, repos setup.Repos, config *setuptest.Conf
 	t.Helper()
 	keychain := &setuptest.Keychain{Stored: map[string]string{"fake.acme": "tok-stored"}}
 	config.Harnesses, config.DefaultHarness = []string{"fake"}, "fake"
-	return startNgWith(t, setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{ngtest.Harness{}}}, repos, "setup")
+	return startNgWith(t, setup.Machine{Config: config, Keychain: keychain, Harnesses: []ng.Harness{ngtest.Harness{}}}, repos, nil, "setup")
 }

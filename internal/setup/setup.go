@@ -32,11 +32,11 @@ type Config interface {
 	SetDefaultHarness(ctx context.Context, id string) error
 }
 
-// Kinds is the files of the agent kinds ng ships, as they are on this Mac.
-type Kinds interface {
-	KindFiles(ctx context.Context) ([]ng.KindFile, error)
-	// WriteKindFile writes a missing file, or replaces one an older ng wrote. It reports false when it left the file alone.
-	WriteKindFile(ctx context.Context, name string) (written bool, err error)
+// Shipped is one folder of the files ng ships for the user to edit, such as the agent kinds' or the trackers', as they are on this Mac.
+type Shipped interface {
+	Find(ctx context.Context) ([]ng.ShippedFile, error)
+	// Write writes a missing file, or replaces one an older ng wrote. It reports false when it left the file alone.
+	Write(ctx context.Context, name string) (written bool, err error)
 }
 
 // Keychain holds each login under the account ng.LoginAccount names.
@@ -61,10 +61,11 @@ type Setup struct {
 	Machine
 	// Mirrors is where setup makes a listed repo's missing mirror.
 	Mirrors Mirrors
-	Kinds   Kinds
-	Docker  Prober
-	Tmux    Prober
-	GitHub  Prober
+	// Kinds is the files of the agent kinds.
+	Kinds  Shipped
+	Docker Prober
+	Tmux   Prober
+	GitHub Prober
 }
 
 // Input is how one run of setup was asked for.
@@ -96,7 +97,7 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 		return result, nil
 	}
 	done := applied{
-		kindFiles: map[string]ng.SetupAction{}, kindProblems: map[string]string{},
+		kindFiles: map[string]ng.ShippedAction{}, kindProblems: map[string]string{},
 		mirrored: map[string]bool{}, mirrorProblems: map[string]string{},
 	}
 	if slices.Contains(plan.Actions, ng.WriteDefaultConfig) {
@@ -112,13 +113,13 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 		if !needed {
 			continue
 		}
-		written, err := s.Kinds.WriteKindFile(ctx, file.Name)
+		written, err := s.Kinds.Write(ctx, file.Name)
 		switch {
 		case err != nil:
 			done.kindProblems[file.Name] = fmt.Errorf("apply: %w", err).Error()
 		case written:
 			done.kindFiles[file.Name] = action
-			result.Applied = append(result.Applied, action)
+			result.Applied = append(result.Applied, action.KindSetupAction())
 		}
 	}
 	for _, repo := range found.Repos {
@@ -149,7 +150,7 @@ type applied struct {
 	wroteConfig   bool
 	configProblem string
 	// kindFiles and kindProblems are keyed by the kind file's name.
-	kindFiles    map[string]ng.SetupAction
+	kindFiles    map[string]ng.ShippedAction
 	kindProblems map[string]string
 	// mirrored and mirrorProblems are keyed by the repo's name.
 	mirrored       map[string]bool
@@ -208,7 +209,7 @@ func (s Setup) lookAgain(ctx context.Context, found *ng.SetupSnapshot) error {
 	if found.Repos, err = s.Mirrors.findRepos(ctx, found.Config); err != nil {
 		return err
 	}
-	found.KindFiles, err = s.Kinds.KindFiles(ctx)
+	found.KindFiles, err = s.Kinds.Find(ctx)
 	found.KindsProblem = ""
 	switch {
 	case ctx.Err() != nil:

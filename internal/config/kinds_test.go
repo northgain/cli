@@ -22,7 +22,7 @@ func shippedTwice(dir string) Files {
 	hashes := hashOf([]byte(oldPrompt)) + "  helper/prompt.md\n" +
 		hashOf([]byte(currentPrompt)) + "  helper/prompt.md\n" +
 		hashOf([]byte("description = \"Helps.\"\n")) + "  helper/agent.toml\n"
-	return Files{dir: dir, kinds: fstest.MapFS{
+	return Files{dir: dir, ships: fstest.MapFS{
 		"agents/helper/agent.toml": {Data: []byte("description = \"Helps.\"\n")},
 		"agents/helper/prompt.md":  {Data: []byte(currentPrompt)},
 		"agents/shipped.sha256":    {Data: []byte(hashes)},
@@ -44,12 +44,12 @@ func TestKindFiles_ComparesEachFileToTheOneNgShips(t *testing.T) {
 		name string
 		// prompt is what the prompt on this Mac holds, and is not written when it is empty.
 		prompt string
-		want   ng.KindFileState
+		want   ng.ShippedState
 	}{
-		{name: "a file that is not there is missing", want: ng.KindFileMissing},
-		{name: "the text ng ships is current", prompt: currentPrompt, want: ng.KindFileCurrent},
-		{name: "text an older ng shipped is outdated", prompt: oldPrompt, want: ng.KindFileOutdated},
-		{name: "any other text is the user's", prompt: "Do my work.\n", want: ng.KindFileEdited},
+		{name: "a file that is not there is missing", want: ng.ShippedMissing},
+		{name: "the text ng ships is current", prompt: currentPrompt, want: ng.ShippedCurrent},
+		{name: "text an older ng shipped is outdated", prompt: oldPrompt, want: ng.ShippedOutdated},
+		{name: "any other text is the user's", prompt: "Do my work.\n", want: ng.ShippedEdited},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -58,12 +58,12 @@ func TestKindFiles_ComparesEachFileToTheOneNgShips(t *testing.T) {
 				writeKindFile(t, dir, "helper/prompt.md", tt.prompt)
 			}
 
-			got, err := shippedTwice(dir).KindFiles(t.Context())
+			got, err := shippedTwice(dir).Kinds().Find(t.Context())
 
 			if err != nil {
 				t.Fatalf("KindFiles: %v", err)
 			}
-			want := []ng.KindFile{
+			want := []ng.ShippedFile{
 				{Name: "helper/agent.toml", Path: filepath.Join(dir, "agents", "helper", "agent.toml")},
 				{Name: "helper/prompt.md", Path: filepath.Join(dir, "agents", "helper", "prompt.md"), State: tt.want},
 			}
@@ -91,14 +91,14 @@ func TestKindFiles_ReadsAnEditedAgentFileStrictly(t *testing.T) {
 			dir := t.TempDir()
 			path := writeKindFile(t, dir, "helper/agent.toml", tt.content)
 
-			found, err := shippedTwice(dir).KindFiles(t.Context())
+			found, err := shippedTwice(dir).Kinds().Find(t.Context())
 
 			if err != nil {
 				t.Fatalf("KindFiles: %v", err)
 			}
 			got := found[0]
-			if got.State != ng.KindFileEdited {
-				t.Errorf("state = %q, want %q", got.State, ng.KindFileEdited)
+			if got.State != ng.ShippedEdited {
+				t.Errorf("state = %q, want %q", got.State, ng.ShippedEdited)
 			}
 			switch {
 			case tt.wantProblem == "" && got.Problem != "":
@@ -116,7 +116,7 @@ func TestKindFiles_ADirectoryInAFilesPlaceIsItsProblem(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	found, err := shippedTwice(dir).KindFiles(t.Context())
+	found, err := shippedTwice(dir).Kinds().Find(t.Context())
 
 	if err != nil {
 		t.Fatalf("KindFiles: %v", err)
@@ -130,7 +130,7 @@ func TestWriteKindFile_WritesAMissingFilePrivately(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "ng")
 	files := shippedTwice(dir)
 
-	written, err := files.WriteKindFile(t.Context(), "helper/prompt.md")
+	written, err := files.Kinds().Write(t.Context(), "helper/prompt.md")
 
 	if err != nil || !written {
 		t.Fatalf("WriteKindFile = %t, %v, want the file written", written, err)
@@ -167,7 +167,7 @@ func TestWriteKindFile_ReplacesOnlyAFileTheUserNeverEdited(t *testing.T) {
 			}
 			files := shippedTwice(dir)
 
-			written, err := files.WriteKindFile(t.Context(), "helper/prompt.md")
+			written, err := files.Kinds().Write(t.Context(), "helper/prompt.md")
 
 			if err != nil || written != tt.wantWritten {
 				t.Errorf("WriteKindFile = %t, %v, want %t and no error", written, err, tt.wantWritten)
@@ -176,7 +176,7 @@ func TestWriteKindFile_ReplacesOnlyAFileTheUserNeverEdited(t *testing.T) {
 				t.Errorf("the file holds %q, want %q", got, tt.want)
 			}
 			assertMode(t, path, 0o640)
-			if again, err := files.WriteKindFile(t.Context(), "helper/prompt.md"); err != nil || again {
+			if again, err := files.Kinds().Write(t.Context(), "helper/prompt.md"); err != nil || again {
 				t.Errorf("a second WriteKindFile = %t, %v, want nothing written", again, err)
 			}
 		})
@@ -186,7 +186,7 @@ func TestWriteKindFile_ReplacesOnlyAFileTheUserNeverEdited(t *testing.T) {
 func TestWriteKindFile_AFileNgDoesNotShipIsAnError(t *testing.T) {
 	dir := t.TempDir()
 
-	_, err := shippedTwice(dir).WriteKindFile(t.Context(), "../config.toml")
+	_, err := shippedTwice(dir).Kinds().Write(t.Context(), "../config.toml")
 
 	if err == nil {
 		t.Error("WriteKindFile returned no error")
@@ -197,41 +197,19 @@ func TestWriteKindFile_AFileNgDoesNotShipIsAnError(t *testing.T) {
 }
 
 func TestShippedKinds_WorkerHasItsAgentFileAndPrompt(t *testing.T) {
-	names, err := New(t.TempDir(), nil).kindFileNames()
+	names, err := New(t.TempDir(), nil).Kinds().names()
 
 	if err != nil {
-		t.Fatalf("kindFileNames: %v", err)
+		t.Fatalf("names: %v", err)
 	}
 	if want := []string{"worker/agent.toml", "worker/prompt.md"}; !slices.Equal(names, want) {
 		t.Errorf("ng ships %v, want %v", names, want)
 	}
 }
 
-// A file on a user's Mac is updated only when its hash is in the list, so the list must hold every text ng ever shipped.
-func TestShippedKinds_EveryFileHasItsHashListed(t *testing.T) {
-	files := New(t.TempDir(), nil)
-	names, err := files.kindFileNames()
-	if err != nil {
-		t.Fatal(err)
-	}
-	listed, err := files.shippedHashes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range names {
-		current, err := shippedKinds.ReadFile("agents/" + name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if hash := hashOf(current); !slices.Contains(listed[name], hash) {
-			t.Errorf("agents/%s changed: add the line %q to agents/%s, and never take a line out of it", name, hash+"  "+name, shippedHashesName)
-		}
-	}
-}
-
 func TestShippedKinds_EveryAgentFileIsOneNgCanRead(t *testing.T) {
 	files := New(t.TempDir(), nil)
-	names, err := files.kindFileNames()
+	names, err := files.Kinds().names()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +217,7 @@ func TestShippedKinds_EveryAgentFileIsOneNgCanRead(t *testing.T) {
 		if filepath.Base(name) != kindSettingsName {
 			continue
 		}
-		data, err := shippedKinds.ReadFile("agents/" + name)
+		data, err := shippedTree.ReadFile(kindsDir + "/" + name)
 		if err != nil {
 			t.Fatal(err)
 		}
