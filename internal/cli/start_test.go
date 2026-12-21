@@ -31,7 +31,11 @@ func TestRun_Start(t *testing.T) {
 		{name: "a new agent on a ticket gets it first and tells its tracker last", args: []string{"start", "worker", "api-42"}, wantCode: exitOK},
 		{
 			name: "a ticket its tracker cannot get is refused before anything is built", args: []string{"start", "worker", "api-42"},
-			tracker:  &agenttest.Tracker{OnMac: []ng.TrackerFile{agenttest.APIFile()}, GetErr: errors.New("fake get api-42: no issue 42 in northgain/monorepo")},
+			tracker: func() *agenttest.Tracker {
+				tracker := agenttest.OnMac()
+				tracker.GetErr = errors.New("fake get api-42: no issue 42 in northgain/monorepo")
+				return tracker
+			}(),
 			wantCode: exitError,
 		},
 		{name: "a new agent prints each step and its time", args: []string{"start", "worker", "scratch"}, wantCode: exitOK},
@@ -87,7 +91,7 @@ func TestRun_Start(t *testing.T) {
 			}
 			tracker := tt.tracker
 			if tracker == nil {
-				tracker = &agenttest.Tracker{OnMac: []ng.TrackerFile{agenttest.APIFile()}}
+				tracker = agenttest.OnMac()
 			}
 			var stdout, stderr bytes.Buffer
 			app := App{Stdout: &stdout, Stderr: &stderr, Version: "1.2.3", Now: ticking(), Start: agent.Start{
@@ -96,7 +100,7 @@ func TestRun_Start(t *testing.T) {
 				Keychain: keychain, Locks: &agenttest.Locks{},
 				Base: agenttest.Base(), Images: &docker, Docker: &docker, Containers: &docker, Sandbox: &docker, Status: &docker,
 				Harnesses: []ng.Harness{ngtest.Harness{}}, Poll: time.Millisecond,
-				Tickets: agent.Tickets{Git: tracker, MirrorsDir: "/home/dev/.cache/ng/repos", Files: tracker, Trackers: tracker},
+				Tickets: agent.Tickets{Git: tracker, MirrorsDir: agenttest.MirrorsDir, Files: tracker, Trackers: tracker, Tokens: tracker},
 			}}
 
 			code := app.Run(t.Context(), tt.args)

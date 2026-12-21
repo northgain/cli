@@ -88,6 +88,17 @@ type RepoFile struct {
 	Data []byte
 }
 
+// Host is the host the repo is on, such as github.com.
+func (r Repo) Host() string {
+	host, _, _ := strings.Cut(r.Name, "/")
+	return host
+}
+
+// Remote is the https address an agent fetches and pushes the repo at, signed in with the user's gh token.
+func (r Repo) Remote() string {
+	return "https://" + r.Name + ".git"
+}
+
 // Mirror is where the repo's mirror lives among the mirrors kept in dir.
 func (r Repo) Mirror(dir string) string {
 	return filepath.Join(dir, filepath.FromSlash(r.Name)+".git")

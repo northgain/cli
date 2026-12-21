@@ -82,6 +82,14 @@ func TestRepo_MirrorIsUnderItsHostAndPath(t *testing.T) {
 	}
 }
 
+func TestRepo_AnSSHAddressIsFetchedOverHTTPSOnItsHost(t *testing.T) {
+	repo := Repo{URL: "git@github.com:northgain/cli.git", Name: "github.com/northgain/cli"}
+
+	if host, remote := repo.Host(), repo.Remote(); host != "github.com" || remote != "https://github.com/northgain/cli.git" {
+		t.Errorf("Host, Remote = %q, %q, want github.com, https://github.com/northgain/cli.git", host, remote)
+	}
+}
+
 // cliRepo is a repo found with nothing at its mirror.
 func cliRepo() RepoFound {
 	return RepoFound{

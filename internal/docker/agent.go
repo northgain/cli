@@ -3,6 +3,7 @@ package docker
 import (
 	"archive/tar"
 	"context"
+	"encoding/csv"
 	"errors"
 	"fmt"
 	"io"
@@ -38,6 +39,9 @@ const (
 	loginMissing = "missing"
 	// loginTimeout bounds each provider's answer, and a start may check several in turn.
 	loginTimeout = 10 * time.Second
+	// mirrorPath is where an agent on a ticket finds its repo's mirror, read-only, and clonePath the script that clones from it.
+	mirrorPath = "/mirror"
+	clonePath  = "/usr/local/lib/ng/clone"
 )
 
 // containerCapabilities are what ng-boot needs to apply the firewall and become the agent, all dropped before the harness runs,
@@ -214,6 +218,14 @@ func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 		"--add-host", "host.docker.internal:host-gateway",
 	)
 	args = append(args, labelArgs(spec.Agent.Labels())...)
+	if spec.Checkout != nil {
+		mount, err := readOnlyMount(spec.Mirror, mirrorPath)
+		if err != nil {
+			return fmt.Errorf("create %s: %w", name, err)
+		}
+		args = append(args, "--mount", mount,
+			"--env", "NG_REMOTE="+spec.Checkout.Repo.Remote(), "--env", "NG_BRANCH="+spec.Checkout.Branch)
+	}
 	secrets := map[string]command.Secret{}
 	for _, variable := range slices.Sorted(maps.Keys(spec.Logins)) {
 		args = append(args, "--env", variable)
@@ -225,6 +237,31 @@ func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 		state, _, err := c.FindAgent(ctx, spec.Agent.Target)
 		return state != ng.ContainerMissing, err
 	})
+}
+
+// readOnlyMount is docker's --mount of source at target, read-only.
+// The value is a line of CSV, so a comma or a quote in a folder's name stays in the name.
+func readOnlyMount(source, target string) (string, error) {
+	var line strings.Builder
+	writer := csv.NewWriter(&line)
+	if err := writer.Write([]string{"type=bind", "source=" + source, "target=" + target, "readonly"}); err != nil {
+		return "", fmt.Errorf("mount %s: %w", source, err)
+	}
+	writer.Flush()
+	if err := writer.Error(); err != nil {
+		return "", fmt.Errorf("mount %s: %w", source, err)
+	}
+	return strings.TrimSuffix(line.String(), "\n"), nil
+}
+
+// CloneRepo clones the repo the container was made for into dir, as the agent, passing each line the clone writes to output.
+// It does nothing when dir is already a clone.
+func (c CLI) CloneRepo(ctx context.Context, container, dir string, output func(string)) error {
+	opts := command.Options{Output: func(line command.Line) { output(line.Text) }}
+	if result, err := c.runner.RunWithOptions(ctx, opts, "docker", asAgent(container, clonePath, mirrorPath, dir)...); err != nil {
+		return fmt.Errorf("clone the repo in %s: %w", container, result.Explain(err))
+	}
+	return nil
 }
 
 // Boot starts the container and passes each line ng-boot logs to output, until it says the sandbox is sealed.

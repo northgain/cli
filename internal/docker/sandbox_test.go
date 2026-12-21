@@ -155,6 +155,12 @@ func testNetwork(t *testing.T) string {
 // An empty network leaves the container on Docker's default one.
 func runContainer(t *testing.T, image ng.Image, network string, opts command.Options, caps ...string) string {
 	t.Helper()
+	return runContainerWith(t, image, network, opts, nil, caps...)
+}
+
+// runContainerWith is runContainer with more flags for docker run, such as a mount.
+func runContainerWith(t *testing.T, image ng.Image, network string, opts command.Options, flags []string, caps ...string) string {
+	t.Helper()
 	name := uniqueName(t)
 	args := []string{
 		"run", "--detach", "--name", name, "--label", "ng.test=1", "--init",
@@ -162,6 +168,7 @@ func runContainer(t *testing.T, image ng.Image, network string, opts command.Opt
 		// Docker Desktop names the Mac this way; elsewhere the test does the same.
 		"--add-host", "host.docker.internal:host-gateway",
 	}
+	args = append(args, flags...)
 	for _, c := range caps {
 		args = append(args, "--cap-add", c)
 	}

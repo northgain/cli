@@ -261,6 +261,55 @@ func TestCreateContainer_SealsTheSandboxAndPassesLoginsByNameOnly(t *testing.T) 
 	}
 }
 
+func TestCreateContainer_AnAgentOnATicketGetsItsMirrorReadOnlyAndItsRepo(t *testing.T) {
+	runner := &commandtest.Runner{}
+	agent := ng.Agent{Target: "api-42", Kind: "worker", Harness: "some-harness", OnTicket: true}
+	spec := ng.ContainerSpec{
+		Agent: agent, Image: "ng-base:0123456789abcdef", Memory: "4g", PIDs: 1024,
+		Logins:   map[string]ng.Secret{ng.GitTokenEnv: ng.NewSecret("gho_s3cret")},
+		Checkout: &ng.Checkout{Repo: ng.Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api"}, Branch: "api-42"},
+		Mirror:   "/Users/dev, home/.cache/ng/repos/github.com/northgain/api.git",
+	}
+
+	if err := New(runner).CreateContainer(t.Context(), spec); err != nil {
+		t.Fatalf("CreateContainer: %v", err)
+	}
+
+	args := runner.Calls[0].Command()
+	want := []string{
+		"--mount", `type=bind,"source=/Users/dev, home/.cache/ng/repos/github.com/northgain/api.git",target=/mirror,readonly`,
+		"--env", "NG_REMOTE=https://github.com/northgain/api.git", "--env", "NG_BRANCH=api-42", "--env", "GH_TOKEN",
+	}
+	if !slices.Equal(args[len(args)-len(want)-1:len(args)-1], want) {
+		t.Errorf("ran %q,\nwant it to end %q", args, want)
+	}
+	if got := runner.Calls[0].Options.Secrets[ng.GitTokenEnv]; got == nil || got.Reveal() != "gho_s3cret" {
+		t.Errorf("the token reached docker as %v, want it in %s", got, ng.GitTokenEnv)
+	}
+}
+
+func TestCloneRepo_RunsTheCloneAsTheAgentAndPassesOnItsLines(t *testing.T) {
+	runner := &commandtest.Runner{Lines: []string{"ng-clone: fetching"}}
+	var lines []string
+
+	err := New(runner).CloneRepo(t.Context(), "ng-api-42", "/home/agent/api-42", func(line string) { lines = append(lines, line) })
+
+	want := []string{"docker", "container", "exec", "--user", "agent", "ng-api-42", "/usr/local/lib/ng/clone", "/mirror", "/home/agent/api-42"}
+	if err != nil || !slices.Equal(runner.Calls[0].Command(), want) || !slices.Equal(lines, []string{"ng-clone: fetching"}) {
+		t.Errorf("CloneRepo() = %v, ran %q passing on %q, want %q passing on its line", err, runner.Calls[0].Command(), lines, want)
+	}
+}
+
+func TestCloneRepo_SaysWhyTheCloneFailed(t *testing.T) {
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stderr: "fatal: could not read Username\n"}, &command.ExitError{Name: "docker", Code: 128})}
+
+	err := New(runner).CloneRepo(t.Context(), "ng-api-42", "/home/agent/api-42", func(string) {})
+
+	if err == nil || !strings.Contains(err.Error(), "fatal: could not read Username") {
+		t.Errorf("CloneRepo() = %v, want git's own words", err)
+	}
+}
+
 func TestCreateContainer_ToleratesTheContainerMadeFirst(t *testing.T) {
 	runner := &commandtest.Runner{Reply: func(call commandtest.Call) (command.Result, error) {
 		args := call.Args

@@ -830,30 +830,48 @@ func TestPlanStop_RefusalSaysToRemoveTheAgent(t *testing.T) {
 }
 
 func TestPlanStart_Ticket(t *testing.T) {
-	settings := StartSettings{Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"}}
+	listed := Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api"}
+	settings := StartSettings{Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"}, Repos: []Repo{listed}}
 	api := TrackerFile{Tracker: "github-projects", Path: "/config/trackers/github-projects/api.toml", Level: TrackerOnMac, Prefix: "api"}
 	defined := TrackerIndex{Winners: map[string]TrackerFile{"api": api}}
 	ticket := &TicketOn{Ticket: Ticket{Prefix: "api", Number: 42}, Tracker: api}
 	onTicket := Agent{Target: "api-42", Kind: "worker", Harness: "alpha", OnTicket: true}
 	asName := Agent{Target: "api-42", Kind: "worker", Harness: "alpha"}
-	built := StartSnapshot{BaseImage: true, Network: true, Prefixes: defined}
+	// The tracker names the repo by another of its addresses, and the agent clones the one ng lists.
+	got := TicketDetails{Title: "Fix it", Repo: Repo{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api"}, Branch: "api-42"}
+	built := StartSnapshot{BaseImage: true, Network: true, Prefixes: defined, Ticket: got}
+	unlisted := got
+	unlisted.Repo = Repo{URL: "https://github.com/northgain/web", Name: "github.com/northgain/web"}
 	clash := Diagnostic{Severity: SeverityError, Reason: ReasonAlreadyExists, Summary: `two tracker files define the prefix "api"`, Detail: "a and b"}
 	tests := []struct {
-		name    string
-		target  string
-		found   StartSnapshot
-		agent   Agent
-		ticket  *TicketOn
-		want    []StartAction
-		refused *Diagnostic
+		name     string
+		target   string
+		found    StartSnapshot
+		agent    Agent
+		ticket   *TicketOn
+		checkout *Checkout
+		want     []StartAction
+		refused  *Diagnostic
 	}{
 		{
-			name:   "a new agent on a defined prefix tells its tracker last",
+			name:     "a new agent on a defined prefix clones its repo, and tells its tracker last",
+			target:   "api-42",
+			found:    built,
+			agent:    onTicket,
+			ticket:   ticket,
+			checkout: &Checkout{Repo: listed, Branch: "api-42"},
+			want:     []StartAction{CreateContainer, StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
+		},
+		{
+			name:   "a new agent on a ticket in a repo ng does not list is refused",
 			target: "api-42",
-			found:  built,
-			agent:  onTicket,
-			ticket: ticket,
-			want:   []StartAction{CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin, StartTicket},
+			found:  StartSnapshot{BaseImage: true, Network: true, Prefixes: defined, Ticket: unlisted},
+			refused: &Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonNotFound,
+				Summary:  "api-42 is in github.com/northgain/web, which is not one of the repos ng works on",
+				Fix:      "ng repo add https://github.com/northgain/web",
+			},
 		},
 		{
 			name:   "a ticket's shape whose prefix no file defines is a name",
@@ -868,6 +886,20 @@ func TestPlanStart_Ticket(t *testing.T) {
 			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: asName, Prefixes: defined},
 			agent:  asName,
 			want:   []StartAction{StartContainer, ResumeHarness, WaitForReady, CheckLogin},
+		},
+		{
+			name:   "an agent on a ticket whose harness never came up finishes its clone first",
+			target: "api-42",
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: onTicket},
+			agent:  onTicket,
+			want:   []StartAction{StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin},
+		},
+		{
+			name:   "a running agent on a ticket whose harness never came up finishes its clone first",
+			target: "api-42",
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: onTicket},
+			agent:  onTicket,
+			want:   []StartAction{CloneRepo, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:   "a stopped agent on a ticket is started again without its tracker",
@@ -894,8 +926,9 @@ func TestPlanStart_Ticket(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker"}, settings, tt.found)
 
-			if plan.Agent != tt.agent || !slices.Equal(plan.Actions, tt.want) || !reflect.DeepEqual(plan.Ticket, tt.ticket) || !reflect.DeepEqual(plan.Refused, tt.refused) {
-				t.Errorf("PlanStart() = %+v, want %+v on %+v with actions %v, refused %+v", plan, tt.agent, tt.ticket, tt.want, tt.refused)
+			if plan.Agent != tt.agent || !slices.Equal(plan.Actions, tt.want) || !reflect.DeepEqual(plan.Ticket, tt.ticket) ||
+				!reflect.DeepEqual(plan.Checkout, tt.checkout) || !reflect.DeepEqual(plan.Refused, tt.refused) {
+				t.Errorf("PlanStart() = %+v, want %+v on %+v cloning %+v with actions %v, refused %+v", plan, tt.agent, tt.ticket, tt.checkout, tt.want, tt.refused)
 			}
 		})
 	}

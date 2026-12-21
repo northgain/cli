@@ -27,28 +27,34 @@ type Trackers interface {
 	Start(ctx context.Context, file ng.TrackerFile, ticket ng.Ticket) error
 }
 
-// Tickets is what a start on a ticket works on: the repos' mirrors, the tracker files, and the trackers' scripts.
+// Tokens is the user's git token for each host, as gh holds it.
+type Tokens interface {
+	Token(ctx context.Context, host string) (ng.Secret, error)
+}
+
+// Tickets is what a start on a ticket works on: the repos' mirrors, the tracker files, the trackers' scripts, and the token the agent fetches with.
 type Tickets struct {
 	Git Git
 	// MirrorsDir holds the mirrors, and is empty when the home directory is not known.
 	MirrorsDir string
 	Files      TrackerFiles
 	Trackers   Trackers
+	Tokens     Tokens
 }
 
 // find decides which file defines each prefix, and asks the tracker for target when it is a ticket,
 // so a ticket the tracker cannot give is refused before anything is built.
-func (t Tickets) find(ctx context.Context, target string, repos []ng.Repo) (ng.TrackerIndex, []ng.Diagnostic, error) {
+func (t Tickets) find(ctx context.Context, target string, repos []ng.Repo) (ng.TrackerIndex, ng.TicketDetails, []ng.Diagnostic, error) {
 	prefixes, problems, err := t.index(ctx, target, repos)
 	if err != nil || ng.Stopped(problems) {
-		return ng.TrackerIndex{}, problems, err
+		return ng.TrackerIndex{}, ng.TicketDetails{}, problems, err
 	}
 	// A prefix two files define is the plan's to refuse.
 	on, _ := prefixes.TicketOf(target)
 	if on == nil {
-		return prefixes, problems, nil
+		return prefixes, ng.TicketDetails{}, problems, nil
 	}
-	_, err = t.Trackers.Get(ctx, on.Tracker, on.Ticket)
+	details, err := t.Trackers.Get(ctx, on.Tracker, on.Ticket)
 	refused, err := trackerFailed(ctx, err, ng.Diagnostic{
 		Severity: ng.SeverityError,
 		Summary:  on.Tracker.Tracker + " could not get " + on.Ticket.String(),
@@ -57,7 +63,27 @@ func (t Tickets) find(ctx context.Context, target string, repos []ng.Repo) (ng.T
 	if refused != nil {
 		problems = append(problems, *refused)
 	}
-	return prefixes, problems, err
+	return prefixes, details, problems, err
+}
+
+// token is the user's gh token for the checkout's host, which the agent fetches and pushes with.
+// One gh cannot give refuses the start before anything is made, as a missing login does.
+func (t Tickets) token(ctx context.Context, checkout ng.Checkout) (ng.Secret, *ng.Diagnostic, error) {
+	host := checkout.Repo.Host()
+	token, err := t.Tokens.Token(ctx, host)
+	switch {
+	case err == nil:
+		return token, nil, nil
+	case ctx.Err() != nil:
+		return ng.Secret{}, nil, fmt.Errorf("read the gh token: %w", ctx.Err())
+	}
+	return ng.Secret{}, &ng.Diagnostic{
+		Severity: ng.SeverityError,
+		Reason:   ng.ReasonNotAuthenticated,
+		Summary:  "gh has no token for " + host + ", which the agent needs to fetch " + checkout.Repo.Name,
+		Detail:   ng.Printable(err.Error()),
+		Fix:      "gh auth login --hostname " + host,
+	}, nil
 }
 
 // trackerFailed is failed, with the script's own words, when err is the tracker's, or err itself when the run was cancelled.

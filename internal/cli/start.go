@@ -38,7 +38,8 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 			"A new agent runs on --harness, or on default_harness in config.toml, with --model or the harness's default_model.\n" +
 			"An agent keeps its harness and model. A stopped agent is started again on the conversation it had.\n\n" +
 			"A target written <prefix>-<number>, such as api-42, whose prefix a tracker file defines, is a ticket.\n" +
-			"A new agent on a ticket asks its tracker for it before anything is built, and tells the tracker once the agent is ready.\n" +
+			"A new agent on a ticket asks its tracker for it before anything is built, clones the ticket's repo from its mirror\n" +
+			"onto the ticket's branch, and tells the tracker once the agent is ready.\n" +
 			"Anything else is a name. An agent keeps what it was started on.",
 		Args: exactArgs("a kind and a ticket or a name", 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -103,11 +104,12 @@ func writeStartJSON(out io.Writer, result agent.StartResult) error {
 
 // stepPrinter prints each step of a start as it runs, its output beneath it, and how long it took.
 type stepPrinter struct {
-	out    io.Writer
-	color  bool
-	now    func() time.Time
-	agent  ng.Agent
-	ticket *ng.TicketOn
+	out      io.Writer
+	color    bool
+	now      func() time.Time
+	agent    ng.Agent
+	ticket   *ng.TicketOn
+	checkout *ng.Checkout
 	// numbers is each action's step. Creating the network is part of creating the container, so both are one step.
 	numbers map[ng.StartAction]int
 	// lasts is each step's last action, which ends it.
@@ -122,7 +124,7 @@ type stepPrinter struct {
 }
 
 func (p *stepPrinter) Planned(plan ng.StartPlan) {
-	p.agent, p.ticket = plan.Agent, plan.Ticket
+	p.agent, p.ticket, p.checkout = plan.Agent, plan.Ticket, plan.Checkout
 	p.numbers, p.lasts = map[ng.StartAction]int{}, map[int]ng.StartAction{}
 	for i, action := range plan.Actions {
 		if i == 0 || action != ng.CreateContainer || plan.Actions[i-1] != ng.CreateNetwork {
@@ -173,6 +175,12 @@ func (p *stepPrinter) name(action ng.StartAction) string {
 		return "Creating " + p.agent.Container()
 	case ng.StartContainer:
 		return "Starting the sandbox"
+	case ng.CloneRepo:
+		// An agent that exists finishes the clone it was made for, which the start no longer knows.
+		if p.checkout == nil {
+			return "Cloning the code"
+		}
+		return "Cloning " + p.checkout.Repo.Name + " on " + p.checkout.Branch
 	case ng.StartHarness:
 		return "Starting " + harness + withModel(p.agent.Model)
 	case ng.ResumeHarness:

@@ -3,6 +3,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -21,6 +22,8 @@ const (
 	cleanupTimeout = 30 * time.Second
 	// defaultBootLimit is far more than boot's checks take, each of which gives up after five seconds.
 	defaultBootLimit = time.Minute
+	// defaultCloneLimit is far more than copying a mirror and fetching what it lacks takes, so only a stalled fetch reaches it.
+	defaultCloneLimit = 10 * time.Minute
 )
 
 // Settings is ng's settings file.
@@ -75,6 +78,8 @@ type Containers interface {
 
 // Sandbox is what a start changes inside an agent's container, as the agent.
 type Sandbox interface {
+	// CloneRepo clones the container's repo into dir, on its branch, and does nothing when dir is already a clone.
+	CloneRepo(ctx context.Context, container, dir string, output func(string)) error
 	WriteHome(ctx context.Context, container, dir string, files []ng.AgentFile) error
 	StartHarness(ctx context.Context, container, dir string, command []string) error
 	ClearStatus(ctx context.Context, container string) error
@@ -118,6 +123,8 @@ type Start struct {
 	Poll time.Duration
 	// BootLimit is how long the sandbox may take to be sealed. Zero means a minute.
 	BootLimit time.Duration
+	// CloneLimit is how long an agent on a ticket may take to clone its repo. Zero means ten minutes.
+	CloneLimit time.Duration
 }
 
 // StartInput is the agent asked for, and who is told how its start goes.
@@ -204,6 +211,15 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 			return result, err
 		}
 		run.spec = ng.ContainerSpec{Agent: plan.Agent, Image: image.Tag(), Memory: settings.Memory, PIDs: settings.PIDs, Logins: logins}
+		if plan.Checkout != nil {
+			token, refused, err := s.Tickets.token(ctx, *plan.Checkout)
+			result.Diagnostics = append(result.Diagnostics, listed(refused)...)
+			if err != nil || refused != nil {
+				return result, err
+			}
+			logins[ng.GitTokenEnv] = token
+			run.spec.Checkout, run.spec.Mirror = plan.Checkout, plan.Checkout.Repo.Mirror(s.Tickets.MirrorsDir)
+		}
 	}
 	run.progress.Planned(plan)
 	cameUp, err := run.apply(ctx, &result)
@@ -260,7 +276,7 @@ func (s Start) snapshot(ctx context.Context, asked ng.StartRequest, repos []ng.R
 	if state == ng.ContainerMissing {
 		var problems []ng.Diagnostic
 		if _, ok := ng.ParseTicket(target); ok {
-			if found.Prefixes, problems, err = s.Tickets.find(ctx, target, repos); err != nil || ng.Stopped(problems) {
+			if found.Prefixes, found.Ticket, problems, err = s.Tickets.find(ctx, target, repos); err != nil || ng.Stopped(problems) {
 				return ng.StartSnapshot{}, ng.Image{}, problems, err
 			}
 		}
@@ -308,6 +324,7 @@ func startSettings(settings ng.AgentSettings, harnesses []ng.Harness) ng.StartSe
 		Supported:      ng.HarnessIDs(harnesses),
 		Added:          settings.File.Harnesses,
 		DefaultModels:  settings.DefaultModels,
+		Repos:          settings.File.Repos,
 	}
 }
 
@@ -407,6 +424,8 @@ func (r starting) step(ctx context.Context, action ng.StartAction, container str
 		result.Created = true
 	case ng.StartContainer:
 		return r.boot(ctx, container, result)
+	case ng.CloneRepo:
+		return r.clone(ctx, container, result)
 	case ng.StartHarness:
 		return false, r.startHarness(ctx, container, r.launch.Start, true)
 	case ng.ResumeHarness:
@@ -474,6 +493,28 @@ func (r starting) boot(ctx context.Context, container string, result *StartResul
 	result.Diagnostics = append(result.Diagnostics, r.notRunning(
 		"The sandbox of "+r.plan.Agent.Named()+" stopped before it was sealed",
 		orNothing(ng.Printable(last), "boot wrote nothing")))
+	return true, nil
+}
+
+// clone gives up on a clone that is not done in time. The container keeps running, so the next start clones again.
+func (r starting) clone(ctx context.Context, container string, result *StartResult) (stopped bool, err error) {
+	limit := r.CloneLimit
+	if limit == 0 {
+		limit = defaultCloneLimit
+	}
+	cloning, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	err = r.Sandbox.CloneRepo(cloning, container, r.plan.Agent.Dir(), r.progress.Output)
+	switch {
+	case err == nil:
+		return false, nil
+	case ctx.Err() != nil:
+		return false, err //nolint:wrapcheck // the adapter names the container
+	case cloning.Err() != nil:
+		err = errors.New("it was given up on after " + seconds(limit))
+	}
+	result.Diagnostics = append(result.Diagnostics, r.plan.Agent.NotRunning(
+		"The code of "+r.plan.Agent.Named()+" could not be cloned", ng.Printable(err.Error())))
 	return true, nil
 }
 

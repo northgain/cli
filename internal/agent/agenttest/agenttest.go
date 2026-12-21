@@ -32,7 +32,10 @@ type Docker struct {
 	// BootFails is boot's last line when it stops before the sandbox is sealed.
 	BootFails string
 	// BootHangs makes boot wait until it is given up on.
-	BootHangs      bool
+	BootHangs bool
+	// CloneErr is what cloning the agent's repo fails with, and CloneHangs makes it wait until it is given up on.
+	CloneErr       error
+	CloneHangs     bool
 	BuildErr       error
 	RemoveOlderErr error
 	RemoveErr      error
@@ -181,6 +184,17 @@ func (d *Docker) RemoveContainer(_ context.Context, container string) error {
 	return nil
 }
 
+// CloneRepo returns CloneErr, or waits until it is given up on when CloneHangs.
+func (d *Docker) CloneRepo(ctx context.Context, container, dir string, output func(string)) error {
+	d.record("clone-repo " + container + " " + dir)
+	if d.CloneHangs {
+		<-ctx.Done()
+		return ctx.Err() //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
+	}
+	output("ng-clone: fetching")
+	return d.CloneErr
+}
+
 // WriteHome keeps the files.
 func (d *Docker) WriteHome(_ context.Context, container, dir string, files []ng.AgentFile) error {
 	d.record("write-home " + container + " " + dir)
@@ -247,10 +261,12 @@ type Settings struct {
 // Agents returns Held.
 func (s Settings) Agents(context.Context) (ng.AgentSettings, error) { return s.Held, nil }
 
-// AddedSettings is a settings file at /home/dev/.config/ng/config.toml that adds the fake harness as the default.
+// AddedSettings is a settings file at /home/dev/.config/ng/config.toml that adds the fake harness as the default, and lists Monorepo.
 func AddedSettings() Settings {
 	return Settings{Held: ng.AgentSettings{
-		File:          ng.ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"},
+		File: ng.ConfigFile{
+			Path: "/home/dev/.config/ng/config.toml", Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake", Repos: []ng.Repo{Monorepo()},
+		},
 		DefaultModels: map[string]string{"fake": "small"},
 		Memory:        "4g",
 		PIDs:          1024,
@@ -334,9 +350,30 @@ type Tracker struct {
 	FetchErr error
 	GetErr   error
 	StartErr error
+	// Details is what get says of every ticket.
+	Details ng.TicketDetails
+	// TokenErr is what reading the gh token fails with.
+	TokenErr error
 	// OnCall is told each call as it is recorded, so a test can cancel a start part way.
 	OnCall func(call string)
 	Calls  []string
+}
+
+// MirrorsDir is where the tests keep the mirrors.
+const MirrorsDir = "/home/dev/.cache/ng/repos"
+
+// Monorepo is the repo AddedSettings lists, which holds every ticket's code.
+func Monorepo() ng.Repo {
+	return ng.Repo{URL: "https://github.com/northgain/monorepo", Name: "github.com/northgain/monorepo"}
+}
+
+// OnMac is a Tracker that defines the prefix api on this Mac, with Monorepo mirrored, and puts every ticket in Monorepo on a branch named for it.
+func OnMac() *Tracker {
+	return &Tracker{
+		OnMac:   []ng.TrackerFile{APIFile()},
+		Origins: map[string]string{Monorepo().Mirror(MirrorsDir): Monorepo().URL},
+		Details: ng.TicketDetails{Title: "Fix it", Repo: Monorepo(), Branch: "api-42"},
+	}
 }
 
 // APIFile is a tracker settings file on this Mac that defines the prefix api for the fake tracker.
@@ -382,10 +419,19 @@ func (t *Tracker) TrackerFiles(context.Context) ([]ng.TrackerFile, error) {
 	return slices.Clone(t.OnMac), nil
 }
 
-// Get returns GetErr.
+// Get returns Details, or GetErr.
 func (t *Tracker) Get(_ context.Context, file ng.TrackerFile, ticket ng.Ticket) (ng.TicketDetails, error) {
 	t.record("get " + file.Tracker + " " + ticket.String())
-	return ng.TicketDetails{}, t.GetErr
+	if t.GetErr != nil {
+		return ng.TicketDetails{}, t.GetErr
+	}
+	return t.Details, nil
+}
+
+// Token is a fake gh token, or TokenErr.
+func (t *Tracker) Token(_ context.Context, host string) (ng.Secret, error) {
+	t.record("token " + host)
+	return ng.NewSecret("gho_fake"), t.TokenErr
 }
 
 // Start returns StartErr.

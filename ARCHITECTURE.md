@@ -150,7 +150,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Know whether a run's diagnostics stopped it | `ng.Stopped` | `internal/ng` |
 | Drop a password or token from a git address | `ng.WithoutCredentials` | `internal/ng` |
 | Refuse a git address that reads as an option or holds a password or token | `ng.CheckAddress` | `internal/ng` |
-| Name a repo by its host and path, and place its mirror | `ng.ParseRepo`, `ng.Repo.Mirror` | `internal/ng` |
+| Name a repo by its host and path, place its mirror, and say the https address an agent fetches it at | `ng.ParseRepo`, `ng.Repo.Mirror`, `ng.Repo.Host`, `ng.Repo.Remote` | `internal/ng` |
 | Know whether two addresses are one repo, or find a repo in a list | `ng.SameRepo`, `ng.Repo.Is`, `ng.FindRepo` | `internal/ng` |
 | Say where a repo's mirror stands, in ng's words, refuse one that cannot be read from, and plan a repo's add | `ng.FoundMirror`, `ng.RepoFound.State`, `ng.MirrorState.Words`, `ng.RepoFound.Unready`, `ng.PlanRepoAdd` | `internal/ng` |
 | Say a directory holds something other than the clone or mirror wanted | `ng.NotACopy`, `ng.Copy` | `internal/ng` |
@@ -197,7 +197,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Take one agent's lock | `lock.Dir.Take` | `internal/lock` |
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
 | Find an agent by its container, and know whether its labels are an agent's | `findAgent` | `internal/agent` |
-| Make, boot, find and remove an agent's container, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `ListAgents`, `StopContainer`, `RemoveContainer`, `WriteHome`, `StartHarness`, `HarnessRuns`, `HarnessStatus`, `ClearStatus`, `Screen`, `CheckLogin` | `internal/docker` |
+| Make, boot, find and remove an agent's container, clone its ticket's repo, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `ListAgents`, `StopContainer`, `RemoveContainer`, `CloneRepo`, `WriteHome`, `StartHarness`, `HarnessRuns`, `HarnessStatus`, `ClearStatus`, `Screen`, `CheckLogin` | `internal/docker` |
 | Show an agent's harness on the user's terminal | `docker.Terminal.Attach` | `internal/docker` |
 | Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
@@ -250,7 +250,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Fake a harness in a test | `ngtest.Harness` | `internal/ng/ngtest` |
 | Fake starting a process in an adapter's test, answering every run alike or each in turn, or run the real docker in a test | `commandtest.Runner`, `commandtest.Always`, `commandtest.InOrder`, `commandtest.Docker` | `internal/command/commandtest` |
 | Fake the settings file, the files ng ships, the Keychain, a prober or git's mirrors in a test | `setuptest.Config`, `setuptest.Shipped`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git` | `internal/setup/setuptest` |
-| Fake Docker, the settings, the kinds, the Keychain, the locks, or the mirrors, tracker files and trackers' scripts in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Tracker`, `agenttest.APIFile`, `agenttest.Scratch`, `agenttest.Ready` | `internal/agent/agenttest` |
+| Fake Docker, the settings, the kinds, the Keychain, the locks, or the mirrors, tracker files and trackers' scripts in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Tracker`, `agenttest.OnMac`, `agenttest.Monorepo`, `agenttest.APIFile`, `agenttest.Scratch`, `agenttest.Ready` | `internal/agent/agenttest` |
 | Name a repo in a test | `ngtest.Repo` | `internal/ng/ngtest` |
 
 ## Interfaces
@@ -342,7 +342,7 @@ internal/ng/ngtest/          -  fakes of the interfaces internal/ng declares
 internal/brainindex/         2  the brain's local full-text index
 internal/docker/             2
 internal/tracker/            2  runs a tracker's script
-internal/gh/                 2  the gh program, which setup checks
+internal/gh/                 2  the gh program, which setup checks and which gives an agent on a ticket its token
 internal/harness/harnesstest/ -  what the tests of every harness share
 internal/harness/claudecode/ 2
 internal/harness/opencode/   2

@@ -235,6 +235,8 @@ type StartSettings struct {
 	Added     []string
 	// DefaultModels is each harness's default model, by harness ID.
 	DefaultModels map[string]string
+	// Repos is every repo the settings file lists, the only ones an agent may clone.
+	Repos []Repo
 }
 
 // ContainerState is whether an agent's container is there, and whether it runs. The zero value is ContainerMissing.
@@ -275,8 +277,21 @@ type ContainerSpec struct {
 	Image  string
 	Memory string
 	PIDs   int
-	// Logins are the agent's credentials, each under the variable its provider's Env names.
+	// Logins are the agent's credentials, each under the variable its provider's Env names, or GitTokenEnv for the git token.
 	Logins map[string]Secret
+	// Checkout is the code an agent on a ticket clones, and is nil for one started on a name.
+	Checkout *Checkout
+	// Mirror is where the mirror of the checkout's repo is on this Mac.
+	Mirror string
+}
+
+// GitTokenEnv is the variable that holds the user's gh token in an agent on a ticket, which fetches and pushes its repo with it.
+const GitTokenEnv = "GH_TOKEN"
+
+// Checkout is the repo an agent on a ticket clones, and the branch it works on.
+type Checkout struct {
+	Repo   Repo
+	Branch string
 }
 
 // HarnessStateOf is how far a harness got, from the status it wrote and whether it runs now.
@@ -308,6 +323,8 @@ type StartSnapshot struct {
 	Existing Agent
 	// Prefixes is read only for a new agent whose target has a ticket's shape, since an agent keeps what it was started on.
 	Prefixes TrackerIndex
+	// Ticket is what the tracker said of a new agent's ticket, and is empty for any other start.
+	Ticket TicketDetails
 }
 
 // StartAction is one step of starting an agent.
@@ -320,6 +337,8 @@ const (
 	CreateNetwork   StartAction = "create-network"
 	CreateContainer StartAction = "create-container"
 	StartContainer  StartAction = "start-container"
+	// CloneRepo clones an agent on a ticket's repo, on its branch, before its harness first starts, and does nothing once it is cloned.
+	CloneRepo StartAction = "clone-repo"
 	// StartHarness does nothing when the harness already runs, as one still coming up does.
 	StartHarness StartAction = "start-harness"
 	// ResumeHarness starts the harness on the conversation it had when it last ran, and does nothing when it already runs.
@@ -336,9 +355,10 @@ const (
 type StartPlan struct {
 	Agent   Agent
 	Actions []StartAction
-	// Ticket is the ticket a new agent is started on, and is nil for one started on a name or one that exists.
-	Ticket  *TicketOn
-	Refused *Diagnostic
+	// Ticket is the ticket a new agent is started on, and Checkout the code it clones. Both are nil for one started on a name or one that exists.
+	Ticket   *TicketOn
+	Checkout *Checkout
+	Refused  *Diagnostic
 }
 
 // PlanStart compares what was asked for to what a start found.
@@ -379,11 +399,16 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 		}
 		return StartPlan{Refused: refused}
 	}
-	harness := ResumeHarness
-	if found.Harness == HarnessNeverReady {
-		harness = StartHarness
+	switch {
+	case found.Harness != HarnessNeverReady:
+		plan.Actions = append(plan.Actions, ResumeHarness)
+	case found.Existing.OnTicket:
+		// A harness that never came up may never have had its code: a clone cut short is finished first.
+		plan.Actions = append(plan.Actions, CloneRepo, StartHarness)
+	default:
+		plan.Actions = append(plan.Actions, StartHarness)
 	}
-	plan.Actions = append(plan.Actions, harness, WaitForReady, CheckLogin)
+	plan.Actions = append(plan.Actions, WaitForReady, CheckLogin)
 	return plan
 }
 
@@ -405,6 +430,13 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		return StartPlan{Refused: refused}
 	}
 	plan.Ticket, plan.Agent.OnTicket = ticket, ticket != nil
+	if ticket != nil {
+		repo, listed := FindRepo(settings.Repos, found.Ticket.Repo)
+		if !listed {
+			return StartPlan{Refused: unlistedRepo(ticket.Ticket, found.Ticket.Repo)}
+		}
+		plan.Checkout = &Checkout{Repo: repo, Branch: found.Ticket.Branch}
+	}
 	if !found.BaseImage {
 		if found.ServerArch != BaseImageArch {
 			return StartPlan{Refused: &Diagnostic{
@@ -422,11 +454,25 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 	if !found.Network {
 		plan.Actions = append(plan.Actions, CreateNetwork)
 	}
-	plan.Actions = append(plan.Actions, CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin)
+	plan.Actions = append(plan.Actions, CreateContainer, StartContainer)
+	if plan.Checkout != nil {
+		plan.Actions = append(plan.Actions, CloneRepo)
+	}
+	plan.Actions = append(plan.Actions, StartHarness, WaitForReady, CheckLogin)
 	if plan.Ticket != nil {
 		plan.Actions = append(plan.Actions, StartTicket)
 	}
 	return plan
+}
+
+// unlistedRepo refuses a ticket whose code is in a repo ng has no mirror of to clone it from.
+func unlistedRepo(ticket Ticket, repo Repo) *Diagnostic {
+	return &Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonNotFound,
+		Summary:  ticket.String() + " is in " + repo.Name + ", which is not one of the repos ng works on",
+		Fix:      "ng repo add " + repo.URL,
+	}
 }
 
 func pickHarness(asked string, settings StartSettings) (string, *Diagnostic) {
