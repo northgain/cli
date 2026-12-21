@@ -65,6 +65,8 @@ Every line is `v1` or `v2`.
 - v1. Mirror clone with `--reference --dissociate`, idempotent boot script, `--continue` on restart, supervised dev server with backoff, seed once.
   Decided 2026-12-19: ng mounts the repo's mirror into the agent read-only. Boot clones from it, then fetches the newest commits from the remote with the user's `gh` token, so a clone takes seconds and the agent cannot write to the mirror.
   Decided 2026-12-19: the agent starts on the ticket's branch when the remote has it, so a restarted or replaced agent picks up pushed work, and otherwise on a new branch from the default branch.
+  Decided 2026-12-21 (on #114): the clone is its own step of the start's plan, run as the agent after the sandbox is sealed and before the harness starts afresh, so it shows in the start's progress, has its own time limit, and a restart never runs it.
+  Decided 2026-12-21: an app that needs another repo's app, such as a frontend calling an API, gets that app inside its own sandbox. ng clones the other repo too, on the branch of the same name when its remote has one and otherwise its default branch, installs what it needs and runs it. Agents stay apart, and one agent can change both repos. Not shaped yet: #127.
 - v1. Status from Claude Code hooks: working, blocked with the question, waiting, done. Atomic files in the container, reported to the hub.
 - v1. Agents get the repo's own `CLAUDE.md`, skills and agents from their checkout, plus the prompts, skills and rules from `~/.config/ng/` (see Configuration). ng hard-codes no prompt text.
 - v1. Worker opens a draft pull request with the title format, body template and labels from `~/.config/ng/pr/`, and links the issue with a closing keyword.
