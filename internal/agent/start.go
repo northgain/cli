@@ -187,13 +187,13 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	// A harness started afresh is handed its kind's prompt; one resumed already has it, so its kind may be gone.
 	var prompt string
 	if slices.Contains(plan.Actions, ng.StartHarness) {
-		text, err := s.prompt(ctx, plan.Agent.Kind)
-		if err != nil {
+		var text string
+		if text, err = s.prompt(ctx, plan.Agent.Kind); err != nil {
 			return StartResult{}, err
 		}
-		var refused *ng.Diagnostic
-		if prompt, refused = plan.Agent.Prompt(text, found.Ticket); refused != nil {
-			return StartResult{Diagnostics: append(problems, *refused)}, nil
+		var unfilled *ng.Diagnostic
+		if prompt, unfilled = plan.Agent.Prompt(text, found.Ticket); unfilled != nil {
+			return StartResult{Diagnostics: append(problems, *unfilled)}, nil
 		}
 	}
 	harness, _ := ng.FindHarness(s.Harnesses, plan.Agent.Harness) // The plan refuses a harness ng does not have.
@@ -248,7 +248,7 @@ func (s Start) prompt(ctx context.Context, kind string) (string, error) {
 
 // snapshot is what a start finds, and the image a new agent would run on: its kind's own when the kind has a Dockerfile, else ng-base.
 // A Dockerfile ng cannot build on ng-base is refused here, because checking it needs the base's tag.
-// Only a new agent whose target has a ticket's shape, or an agent on a ticket whose harness never came up, reads the tracker files,
+// Only a new agent whose target has a ticket's shape reads the tracker files, and an agent that RereadsTicket,
 // since one that exists keeps what it was started on.
 func (s Start) snapshot(ctx context.Context, asked ng.StartRequest, repos []ng.Repo) (ng.StartSnapshot, ng.Image, []ng.Diagnostic, error) {
 	var found ng.StartSnapshot
@@ -296,10 +296,9 @@ func (s Start) snapshot(ctx context.Context, asked ng.StartRequest, repos []ng.R
 		}
 	}
 	found.Harness = ng.HarnessStateOf(status, runs)
-	if found.Harness != ng.HarnessNeverReady || !found.Existing.OnTicket {
+	if !found.RereadsTicket() {
 		return found, s.Base, nil, nil
 	}
-	// A harness that never came up is yet to be handed its prompt, which tells the agent what its ticket says.
 	var problems []ng.Diagnostic
 	found.Prefixes, found.Ticket, problems, err = s.Tickets.find(ctx, target, repos)
 	return found, s.Base, problems, err

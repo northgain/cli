@@ -202,6 +202,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
 | Fill the placeholders of a kind's prompt, for an agent on a ticket or on a name | `ng.Agent.Prompt` | `internal/ng` |
+| Fill a Go template, failing on a placeholder its data lacks | `fill` | `internal/ng` |
+| Know whether a start asks the tracker again for an agent on a ticket whose harness never came up | `ng.StartSnapshot.RereadsTicket` | `internal/ng` |
 | Prove a provider takes an agent's login, and pick which logins a start checks | `ng.LoginCheck`, `ng.BearerCheck`, `ng.CheckedLogins`, `ng.Agent.LoginProblem`, `ng.CheckFailed` | `internal/ng` |
 | Plan an agent's stop or removal | `ng.PlanStop`, `ng.PlanRemove` | `internal/ng` |
 | Stop or remove an agent: lock, find, plan, confirm, apply | `ending`, `EndResult` | `internal/agent` |

@@ -334,11 +334,16 @@ type StartSnapshot struct {
 	Harness    HarnessState
 	// Existing is the agent the container's labels record, and is empty when they record none.
 	Existing Agent
-	// Prefixes is read only for a new agent whose target has a ticket's shape, and for an agent on a ticket whose harness never came up,
-	// since only a harness started afresh is handed its prompt and an agent keeps what it was started on.
+	// Prefixes is read only for a new agent whose target has a ticket's shape, and when RereadsTicket, since an agent keeps what it was started on.
 	Prefixes TrackerIndex
-	// Ticket is what the tracker said of the ticket when Prefixes was read, and is empty for any other start.
-	Ticket TicketDetails
+	// Ticket is what the tracker said of the ticket when Prefixes was read, and is nil when the tracker was not asked.
+	Ticket *TicketDetails
+}
+
+// RereadsTicket reports whether an agent on a ticket is yet to be handed its prompt, because its harness never came up,
+// so the start asks the tracker for its ticket again.
+func (s StartSnapshot) RereadsTicket() bool {
+	return s.Container != ContainerMissing && s.Harness == HarnessNeverReady && s.Existing.OnTicket
 }
 
 // StartAction is one step of starting an agent.
@@ -412,7 +417,7 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 		}
 		return StartPlan{Refused: refused}
 	}
-	if found.Harness == HarnessNeverReady && found.Existing.OnTicket {
+	if found.RereadsTicket() {
 		if refused := lostTicket(found.Existing, found.Prefixes); refused != nil {
 			return StartPlan{Refused: refused}
 		}
@@ -496,8 +501,11 @@ func unlistedRepo(ticket Ticket, repo Repo) *Diagnostic {
 // lostTicket refuses to hand an agent on a ticket its prompt when no one tracker file defines the ticket's prefix any more.
 func lostTicket(agent Agent, prefixes TrackerIndex) *Diagnostic {
 	on, refused := prefixes.TicketOf(agent.Target)
-	if on != nil || refused != nil {
+	if refused != nil {
 		return refused
+	}
+	if on != nil {
+		return nil
 	}
 	ticket, _ := agent.Ticket()
 	return &Diagnostic{

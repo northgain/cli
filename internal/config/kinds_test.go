@@ -10,6 +10,7 @@ import (
 	"testing/fstest"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 )
 
 const (
@@ -228,13 +229,13 @@ func TestShippedKinds_EveryAgentFileIsOneNgCanRead(t *testing.T) {
 }
 
 func TestShippedKinds_EveryPromptFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
-	repo := ng.Repo{URL: "git@github.com:northgain/monorepo.git", Name: "github.com/northgain/monorepo", Site: "https://github.com"}
+	repo := ngtest.Repo("git@github.com:northgain/monorepo.git")
 	onTicket := ng.Agent{Target: "api-42", Kind: "worker", OnTicket: true, Checkout: ng.Checkout{Repo: repo, Branch: "42-fix-login"}}
-	ticket := ng.TicketDetails{Title: "Fix login", Body: "Login fails on Safari.", Repo: repo, Branch: "42-fix-login", Closing: "Closes #42"}
+	ticket := &ng.TicketDetails{Title: "Fix login", Body: "Login fails on Safari.", Closing: "Closes #42"}
 	tests := []struct {
 		name   string
 		agent  ng.Agent
-		ticket ng.TicketDetails
+		ticket *ng.TicketDetails
 		holds  []string
 		lacks  []string
 	}{
@@ -248,7 +249,7 @@ func TestShippedKinds_EveryPromptFillsForAnAgentOnATicketAndOnAName(t *testing.T
 		{
 			name:   "on a ticket whose tracker needs no closing text",
 			agent:  onTicket,
-			ticket: ng.TicketDetails{Title: "Fix login", Repo: repo, Branch: "42-fix-login"},
+			ticket: &ng.TicketDetails{Title: "Fix login"},
 			holds:  []string{"draft pull request"},
 			lacks:  []string{"{{", "closes the ticket"},
 		},

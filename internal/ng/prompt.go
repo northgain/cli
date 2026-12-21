@@ -1,9 +1,6 @@
 package ng
 
-import (
-	"strings"
-	"text/template"
-)
+import "fmt"
 
 // PromptName is the file in a kind's folder that holds its prompt.
 const PromptName = "prompt.md"
@@ -28,14 +25,13 @@ type promptTicket struct {
 
 // Prompt is the agent's kind's prompt with its placeholders filled: for an agent on a ticket, from the agent and what its tracker said of the ticket.
 // The ticket's text is data and is never read as a placeholder. A prompt ng cannot fill is refused, naming the file.
-func (a Agent) Prompt(prompt string, ticket TicketDetails) (string, *Diagnostic) {
-	name := a.Kind + "/" + PromptName
-	parsed, err := template.New(name).Option("missingkey=error").Parse(prompt)
-	if err != nil {
-		return "", unusablePrompt(name, err)
-	}
+// It panics when an agent on a ticket is given no ticket, since its prompt would quietly lack it.
+func (a Agent) Prompt(prompt string, ticket *TicketDetails) (string, *Diagnostic) {
 	var data promptData
 	if id, on := a.Ticket(); on {
+		if ticket == nil {
+			panic(fmt.Sprintf("ng: the prompt of %s was filled with no ticket", a.Named()))
+		}
 		data.Ticket = &promptTicket{
 			ID:      id.String(),
 			Title:   ticket.Title,
@@ -45,11 +41,12 @@ func (a Agent) Prompt(prompt string, ticket TicketDetails) (string, *Diagnostic)
 			Closing: ticket.Closing,
 		}
 	}
-	var filled strings.Builder
-	if err := parsed.Execute(&filled, data); err != nil {
+	name := a.Kind + "/" + PromptName
+	filled, err := fill(name, prompt, data)
+	if err != nil {
 		return "", unusablePrompt(name, err)
 	}
-	return filled.String(), nil
+	return filled, nil
 }
 
 func unusablePrompt(name string, err error) *Diagnostic {

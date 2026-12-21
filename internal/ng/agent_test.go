@@ -871,7 +871,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 	cloning.Checkout = Checkout{Repo: listed, Branch: "api-42"}
 	// The tracker names the repo by another of its addresses, and the agent clones the one ng lists.
 	got := TicketDetails{Title: "Fix it", Repo: Repo{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api", Site: "https://github.com"}, Branch: "api-42"}
-	built := StartSnapshot{BaseImage: true, Network: true, Prefixes: defined, Ticket: got}
+	built := StartSnapshot{BaseImage: true, Network: true, Prefixes: defined, Ticket: &got}
 	unlisted := got
 	unlisted.Repo = Repo{URL: "https://github.com/northgain/web", Name: "github.com/northgain/web", Site: "https://github.com"}
 	clash := Diagnostic{Severity: SeverityError, Reason: ReasonAlreadyExists, Summary: `two tracker files define the prefix "api"`, Detail: "a and b"}
@@ -895,7 +895,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 		{
 			name:   "a new agent on a ticket in a repo ng does not list is refused",
 			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Prefixes: defined, Ticket: unlisted},
+			found:  StartSnapshot{BaseImage: true, Network: true, Prefixes: defined, Ticket: &unlisted},
 			refused: &Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonNotFound,

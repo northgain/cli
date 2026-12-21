@@ -6,7 +6,7 @@ func TestAgent_Prompt(t *testing.T) {
 	repo := Repo{URL: "git@github.com:northgain/monorepo.git", Name: "github.com/northgain/monorepo", Site: "https://github.com"}
 	onTicket := Agent{Target: "api-42", Kind: "worker", OnTicket: true, Checkout: Checkout{Repo: repo, Branch: "42-fix-login"}}
 	onName := Agent{Target: "scratch", Kind: "worker"}
-	ticket := TicketDetails{Title: "Fix login", Body: "It fails.", Repo: repo, Branch: "api-42", Closing: "Closes #42"}
+	ticket := &TicketDetails{Title: "Fix login", Body: "It fails.", Closing: "Closes #42"}
 	tests := []struct {
 		name   string
 		agent  Agent
@@ -57,7 +57,7 @@ func TestAgent_Prompt(t *testing.T) {
 func TestAgent_PromptLeavesPlaceholdersInTheTicketsTextAlone(t *testing.T) {
 	agent := Agent{Target: "api-42", Kind: "worker", OnTicket: true}
 
-	got, refused := agent.Prompt("{{.Ticket.Body}}", TicketDetails{Body: "{{.Ticket.ID}} {{template \"x\"}}"})
+	got, refused := agent.Prompt("{{.Ticket.Body}}", &TicketDetails{Body: "{{.Ticket.ID}} {{template \"x\"}}"})
 
 	if want := "{{.Ticket.ID}} {{template \"x\"}}"; refused != nil || got != want {
 		t.Errorf("Prompt() = %q, %+v, want %q", got, refused, want)
@@ -76,10 +76,20 @@ func TestAgent_PromptRefusesAPromptItCannotFill(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, refused := tt.agent.Prompt(tt.prompt, TicketDetails{})
+			got, refused := tt.agent.Prompt(tt.prompt, &TicketDetails{})
 			if refused == nil || got != "" || refused.Reason != ReasonUnusable || refused.Summary != "ng cannot fill the placeholders of worker/prompt.md" {
 				t.Errorf("Prompt() = %q, %+v, want it refused as unusable", got, refused)
 			}
 		})
 	}
+}
+
+func TestAgent_PromptPanicsForAnAgentOnATicketGivenNoTicket(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("Prompt() did not panic")
+		}
+	}()
+
+	_, _ = Agent{Target: "api-42", Kind: "worker", OnTicket: true}.Prompt("Work.", nil)
 }
