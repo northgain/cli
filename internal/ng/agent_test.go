@@ -103,7 +103,7 @@ func TestAgentLabels_CarryTheWholeAgent(t *testing.T) {
 			name: "an agent on a ticket, with the repo it clones as ng lists it",
 			agent: Agent{
 				Target: "api-42", Kind: "worker", Harness: "alpha", Model: "sonnet", OnTicket: true,
-				Checkout: Checkout{Repo: Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api"}, Branch: "api-42"},
+				Checkout: Checkout{Repo: Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"}, Branch: "api-42"},
 			},
 			ticket: "1",
 			repo:   "git@github.com:northgain/api.git",
@@ -166,7 +166,7 @@ func TestAgentFromLabels(t *testing.T) {
 	asName := onTicket
 	asName.OnTicket = false
 	cloning := onTicket
-	cloning.Checkout = Checkout{Repo: Repo{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api"}, Branch: "api-42"}
+	cloning.Checkout = Checkout{Repo: Repo{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api", Site: "https://github.com"}, Branch: "api-42"}
 	cloningWith := func(key, value string) map[string]string {
 		labels := cloning.Labels()
 		labels[key] = value
@@ -860,7 +860,7 @@ func TestPlanStop_RefusalSaysToRemoveTheAgent(t *testing.T) {
 }
 
 func TestPlanStart_Ticket(t *testing.T) {
-	listed := Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api"}
+	listed := Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"}
 	settings := StartSettings{Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"}, Repos: []Repo{listed}}
 	api := TrackerFile{Tracker: "github-projects", Path: "/config/trackers/github-projects/api.toml", Level: TrackerOnMac, Prefix: "api"}
 	defined := TrackerIndex{Winners: map[string]TrackerFile{"api": api}}
@@ -870,10 +870,10 @@ func TestPlanStart_Ticket(t *testing.T) {
 	cloning := onTicket
 	cloning.Checkout = Checkout{Repo: listed, Branch: "api-42"}
 	// The tracker names the repo by another of its addresses, and the agent clones the one ng lists.
-	got := TicketDetails{Title: "Fix it", Repo: Repo{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api"}, Branch: "api-42"}
+	got := TicketDetails{Title: "Fix it", Repo: Repo{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api", Site: "https://github.com"}, Branch: "api-42"}
 	built := StartSnapshot{BaseImage: true, Network: true, Prefixes: defined, Ticket: got}
 	unlisted := got
-	unlisted.Repo = Repo{URL: "https://github.com/northgain/web", Name: "github.com/northgain/web"}
+	unlisted.Repo = Repo{URL: "https://github.com/northgain/web", Name: "github.com/northgain/web", Site: "https://github.com"}
 	clash := Diagnostic{Severity: SeverityError, Reason: ReasonAlreadyExists, Summary: `two tracker files define the prefix "api"`, Detail: "a and b"}
 	tests := []struct {
 		name    string

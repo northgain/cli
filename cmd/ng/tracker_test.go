@@ -99,7 +99,7 @@ func TestGithubProjects_GetDescribesTheIssueAndNamesItsBranch(t *testing.T) {
 			}
 			want := ng.TicketDetails{
 				Title: "Speed up the API", Body: "Make it \"fast\".\n",
-				Repo:   ng.Repo{URL: "https://github.com/northgain/monorepo", Name: "github.com/northgain/monorepo"},
+				Repo:   ng.Repo{URL: "https://github.com/northgain/monorepo", Name: "github.com/northgain/monorepo", Site: "https://github.com"},
 				Branch: tt.wantBranch, Closing: "Closes northgain/monorepo#42",
 			}
 			if got != want {

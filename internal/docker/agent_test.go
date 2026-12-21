@@ -266,7 +266,7 @@ func TestCreateContainer_AnAgentOnATicketGetsItsMirrorReadOnlyAndItsRepo(t *test
 	runner := &commandtest.Runner{}
 	agent := ng.Agent{
 		Target: "api-42", Kind: "worker", Harness: "some-harness", OnTicket: true,
-		Checkout: ng.Checkout{Repo: ng.Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api"}, Branch: "api-42"},
+		Checkout: ng.Checkout{Repo: ng.Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"}, Branch: "api-42"},
 	}
 	spec := ng.ContainerSpec{
 		Agent: agent, Image: "ng-base:0123456789abcdef", Memory: "4g", PIDs: 1024,
@@ -311,7 +311,7 @@ func TestCloneRepo_RunsTheCloneAsTheAgentAndPassesOnItsLines(t *testing.T) {
 	runner := &commandtest.Runner{Lines: []string{"ng-clone: fetching"}}
 	var lines []string
 
-	checkout := ng.Checkout{Repo: ng.Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api"}, Branch: "api-42"}
+	checkout := ng.Checkout{Repo: ng.Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"}, Branch: "api-42"}
 
 	err := New(runner).CloneRepo(t.Context(), "ng-api-42", "/home/agent/api-42", checkout, func(line string) { lines = append(lines, line) })
 

@@ -25,6 +25,9 @@ type Repo struct {
 	URL string
 	// Name is its host and path, such as github.com/northgain/cli, the same whichever address names it.
 	Name string
+	// Site is the https address of the server it is on, such as https://github.com, which an agent fetches it from with the user's gh token.
+	// An https address's own port is kept; an ssh address's port is ssh's, so the https default is used.
+	Site string
 }
 
 // ParseRepo reads a repo's address: an https or ssh URL, or an ssh address such as git@github.com:northgain/cli.git.
@@ -33,52 +36,62 @@ func ParseRepo(address string) (Repo, error) {
 	if err := CheckAddress(address); err != nil {
 		return Repo{}, err
 	}
-	host, path, ok := splitAddress(address)
+	parts, ok := splitAddress(address)
 	if !ok {
 		return Repo{}, errNotARepoAddress
 	}
-	host = strings.ToLower(host)
-	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
-	parts := strings.Split(path, "/")
+	host := strings.ToLower(parts.host)
+	path := strings.TrimSuffix(strings.Trim(parts.path, "/"), ".git")
+	folders := strings.Split(path, "/")
 	// A folder ending .git would hold another repo's mirror inside it.
 	unusable := func(part string) bool { return !repoPart.MatchString(part) || strings.HasSuffix(part, ".git") }
-	if !repoHost.MatchString(host) || slices.ContainsFunc(parts, unusable) {
+	if !repoHost.MatchString(host) || slices.ContainsFunc(folders, unusable) {
 		return Repo{}, errNotARepoAddress
 	}
-	return Repo{URL: address, Name: host + "/" + path}, nil
+	site := "https://" + host
+	if parts.https && parts.port != "" {
+		site += ":" + parts.port
+	}
+	return Repo{URL: address, Name: host + "/" + path, Site: site}, nil
 }
 
-// splitAddress returns the host and path of a URL, or of an ssh address in git's user@host:path form.
-func splitAddress(address string) (host, path string, ok bool) {
+// addressParts is what an address names: the host, the port when it gives one, and the path.
+type addressParts struct {
+	host, port, path string
+	https            bool
+}
+
+// splitAddress reads a URL, or an ssh address in git's user@host:path form.
+func splitAddress(address string) (addressParts, bool) {
 	scheme, rest, isURL := strings.Cut(address, "://")
 	if isURL {
 		if scheme != "https" && scheme != "ssh" {
-			return "", "", false
+			return addressParts{}, false
 		}
 		authority, path, _ := strings.Cut(rest, "/")
 		user, hostPort, hasUser := strings.Cut(authority, "@")
 		if !hasUser {
 			hostPort = user
 		} else if !repoUser.MatchString(user) {
-			return "", "", false
+			return addressParts{}, false
 		}
 		host, port, hasPort := strings.Cut(hostPort, ":")
 		if hasPort && !repoPort.MatchString(port) {
-			return "", "", false
+			return addressParts{}, false
 		}
-		return host, path, true
+		return addressParts{host: host, port: port, path: path, https: scheme == "https"}, true
 	}
 	hostPart, path, isSSH := strings.Cut(address, ":")
 	if !isSSH || strings.Contains(hostPart, "/") {
-		return "", "", false
+		return addressParts{}, false
 	}
 	if user, host, hasUser := strings.Cut(hostPart, "@"); hasUser {
 		if !repoUser.MatchString(user) {
-			return "", "", false
+			return addressParts{}, false
 		}
 		hostPart = host
 	}
-	return hostPart, path, true
+	return addressParts{host: hostPart, path: path}, true
 }
 
 // RepoFile is one file read from a repo.
@@ -94,24 +107,10 @@ func (r Repo) Host() string {
 	return host
 }
 
-// Site is the https address of the server the repo is on, such as https://github.com, which the user's gh token is given to.
-// An https address's own port is kept; an ssh address's port is ssh's, so the https default is used.
-func (r Repo) Site() string {
-	site := "https://" + r.Host()
-	if rest, ok := strings.CutPrefix(r.URL, "https://"); ok {
-		// ParseRepo refuses a user in an https address, so the authority is the host and any port.
-		authority, _, _ := strings.Cut(rest, "/")
-		if _, port, hasPort := strings.Cut(authority, ":"); hasPort {
-			site += ":" + port
-		}
-	}
-	return site
-}
-
 // Remote is the https address an agent fetches and pushes the repo at, signed in with the user's gh token.
 func (r Repo) Remote() string {
 	_, path, _ := strings.Cut(r.Name, "/")
-	return r.Site() + "/" + path + ".git"
+	return r.Site + "/" + path + ".git"
 }
 
 // Mirror is where the repo's mirror lives among the mirrors kept in dir.

@@ -263,7 +263,7 @@ func readOnlyMount(source, target string) (string, error) {
 func (c CLI) CloneRepo(ctx context.Context, container, dir string, checkout ng.Checkout, output func(string)) error {
 	opts := command.Options{Output: func(line command.Line) { output(line.Text) }}
 	repo := checkout.Repo
-	args := asAgent(container, clonePath, mirrorPath, dir, repo.Remote(), repo.Site(), checkout.Branch)
+	args := asAgent(container, clonePath, mirrorPath, dir, repo.Remote(), repo.Site, checkout.Branch)
 	if result, err := c.runner.RunWithOptions(ctx, opts, "docker", args...); err != nil {
 		return fmt.Errorf("clone the repo in %s: %w", container, result.Explain(err))
 	}

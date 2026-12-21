@@ -362,7 +362,7 @@ const MirrorsDir = "/home/dev/.cache/ng/repos"
 
 // Monorepo is the repo AddedSettings lists, which holds every ticket's code.
 func Monorepo() ng.Repo {
-	return ng.Repo{URL: "https://github.com/northgain/monorepo", Name: "github.com/northgain/monorepo"}
+	return ng.Repo{URL: "https://github.com/northgain/monorepo", Name: "github.com/northgain/monorepo", Site: "https://github.com"}
 }
 
 // TicketTracker is a Tracker that defines the prefix api on this Mac, with Monorepo mirrored, and puts every ticket in Monorepo on a branch named for it.
