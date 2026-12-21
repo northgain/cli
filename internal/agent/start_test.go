@@ -782,33 +782,24 @@ func TestStart_ARefusedLoginLeavesTheTicketUnstarted(t *testing.T) {
 	}
 }
 
-func TestStart_AMissingMirrorRefusesATargetThatMayBeItsTicketInSetupsWords(t *testing.T) {
+func TestStart_AMissingMirrorRefusesATicketEvenWhenTheMacDefinesItsPrefix(t *testing.T) {
 	w := newWorld()
 	repo := ngtest.Repo("https://github.com/northgain/monorepo")
 	w.settings.Held.File.Repos = []ng.Repo{repo}
-	w.tracker.OnMac = nil
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
 
-	want := ng.FoundMirror(repo, mirrorsDir, "", false, nil).Unready()
-	if err != nil || !slices.Equal(result.Diagnostics, []ng.Diagnostic{*want}) {
-		t.Errorf("Run() = %+v, %v, want %+v", result, err, *want)
+	want := ng.Diagnostic{
+		Severity: ng.SeverityError,
+		Reason:   ng.ReasonCheckFailed,
+		Summary:  "ng cannot tell whether api-42 is a ticket, since the tracker files of github.com/northgain/monorepo could not be read",
+		Detail:   "github.com/northgain/monorepo has no mirror: /home/dev/.cache/ng/repos/github.com/northgain/monorepo.git: not found",
+		Fix:      "ng setup",
+	}
+	if err != nil || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
+		t.Errorf("Run() = %+v, %v, want %+v", result, err, want)
 	}
 	if len(w.tracker.Calls) != 0 || len(w.docker.Calls) != 0 {
 		t.Errorf("calls = %q and %q, want none", w.tracker.Calls, w.docker.Calls)
-	}
-}
-
-func TestStart_AMissingMirrorOnlyWarnsWhenTheTicketsPrefixIsKnown(t *testing.T) {
-	w := newWorld()
-	repo := ngtest.Repo("https://github.com/northgain/monorepo")
-	w.settings.Held.File.Repos = []ng.Repo{repo}
-
-	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
-
-	want := *ng.FoundMirror(repo, mirrorsDir, "", false, nil).Unready()
-	want.Severity = ng.SeverityWarning
-	if err != nil || result.Failed() || !result.Agent.OnTicket || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
-		t.Errorf("Run() = %+v, %v, want it started on its ticket with %+v", result, err, want)
 	}
 }

@@ -38,19 +38,15 @@ type Tickets struct {
 
 // find decides which file defines each prefix, and asks the tracker for target when it is a ticket,
 // so a ticket the tracker cannot give is refused before anything is built.
-// A repo ng could not read only stops a target that may be its ticket: one whose prefix no file ng read defines.
 func (t Tickets) find(ctx context.Context, target string, repos []ng.Repo) (ng.TrackerIndex, []ng.Diagnostic, error) {
-	prefixes, problems, err := t.index(ctx, repos)
-	if err != nil {
-		return ng.TrackerIndex{}, nil, err
+	prefixes, problems, err := t.index(ctx, target, repos)
+	if err != nil || ng.Stopped(problems) {
+		return ng.TrackerIndex{}, problems, err
 	}
 	// A prefix two files define is the plan's to refuse.
 	on, _ := prefixes.TicketOf(target)
 	if on == nil {
 		return prefixes, problems, nil
-	}
-	for i := range problems {
-		problems[i].Severity = ng.SeverityWarning
 	}
 	_, err = t.Trackers.Get(ctx, on.Tracker, on.Ticket)
 	refused, err := trackerFailed(ctx, err, ng.Diagnostic{
@@ -77,14 +73,15 @@ func trackerFailed(ctx context.Context, err error, failed ng.Diagnostic) (*ng.Di
 	return &failed, nil
 }
 
-// index decides which file defines each prefix, from every repo ng could read and this Mac, and says which repos it could not.
-func (t Tickets) index(ctx context.Context, repos []ng.Repo) (ng.TrackerIndex, []ng.Diagnostic, error) {
+// index decides which file defines each prefix, from every listed repo and this Mac.
+// A repo whose tracker files cannot be read refuses target, which may be its ticket.
+func (t Tickets) index(ctx context.Context, target string, repos []ng.Repo) (ng.TrackerIndex, []ng.Diagnostic, error) {
 	var (
 		files    []ng.TrackerFile
 		problems []ng.Diagnostic
 	)
 	for _, repo := range repos {
-		found, problem, err := t.repoFiles(ctx, repo)
+		found, problem, err := t.repoFiles(ctx, target, repo)
 		if err != nil {
 			return ng.TrackerIndex{}, nil, err
 		}
@@ -99,7 +96,7 @@ func (t Tickets) index(ctx context.Context, repos []ng.Repo) (ng.TrackerIndex, [
 
 // repoFiles reads the repo's tracker files from its mirror, once it is known to be the repo's.
 // The mirror is fetched first, so a prefix pushed a minute ago is known; one that cannot be fetched, as offline, is read as it was.
-func (t Tickets) repoFiles(ctx context.Context, repo ng.Repo) ([]ng.TrackerFile, []ng.Diagnostic, error) {
+func (t Tickets) repoFiles(ctx context.Context, target string, repo ng.Repo) ([]ng.TrackerFile, []ng.Diagnostic, error) {
 	var (
 		origin   string
 		occupied bool
@@ -112,8 +109,8 @@ func (t Tickets) repoFiles(ctx context.Context, repo ng.Repo) ([]ng.TrackerFile,
 		return nil, nil, fmt.Errorf("look at the mirror: %w", ctx.Err())
 	}
 	mirror := ng.FoundMirror(repo, t.MirrorsDir, origin, occupied, err)
-	if refused := mirror.Unready(); refused != nil {
-		return nil, []ng.Diagnostic{*refused}, nil
+	if unready := mirror.Unready(); unready != nil {
+		return nil, []ng.Diagnostic{ng.UnknownTarget(target, repo, unready.Summary+": "+unready.Detail, unready.Fix)}, nil
 	}
 	var problems []ng.Diagnostic
 	if err := t.Git.Fetch(ctx, mirror.Mirror.Dir); err != nil {
@@ -127,23 +124,17 @@ func (t Tickets) repoFiles(ctx context.Context, repo ng.Repo) ([]ng.TrackerFile,
 			Detail:   ng.Printable(err.Error()),
 		})
 	}
-	unread := ng.Diagnostic{
-		Severity: ng.SeverityError,
-		Reason:   ng.ReasonCheckFailed,
-		Summary:  "The tracker files of " + ng.Printable(repo.Name) + " could not be read",
-	}
 	read, err := t.Git.ReadFiles(ctx, mirror.Mirror.Dir, ng.TrackerPathspec)
 	switch {
 	case ctx.Err() != nil:
 		return nil, nil, fmt.Errorf("read the tracker files of %s: %w", repo.Name, ctx.Err())
 	case err != nil:
-		unread.Detail, unread.Fix = ng.Printable(err.Error()), "ng setup"
-		return nil, append(problems, unread), nil
+		return nil, append(problems, ng.UnknownTarget(target, repo, err.Error(), "ng setup")), nil
 	}
 	found, err := t.Files.RepoTrackerFiles(repo, read)
 	if err != nil {
-		unread.Detail = ng.Printable(err.Error())
-		return nil, append(problems, unread), nil
+		// Only the repo can mend a file it holds.
+		return nil, append(problems, ng.UnknownTarget(target, repo, err.Error(), "")), nil
 	}
 	return found, problems, nil
 }

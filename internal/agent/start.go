@@ -264,8 +264,8 @@ func (s Start) snapshot(ctx context.Context, asked ng.StartRequest, repos []ng.R
 				return ng.StartSnapshot{}, ng.Image{}, problems, err
 			}
 		}
-		found, image, refused, err := s.kindImage(ctx, asked.Kind, found)
-		return found, image, append(problems, listed(refused)...), err
+		withImage, image, refused, err := s.kindImage(ctx, asked.Kind, found)
+		return withImage, image, append(problems, listed(refused)...), err
 	}
 	// Labels that are not an agent's leave Existing empty, and the plan refuses it.
 	if labelled {

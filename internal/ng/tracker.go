@@ -172,6 +172,18 @@ func (t Ticket) String() string {
 	return t.Prefix + "-" + strconv.Itoa(t.Number)
 }
 
+// UnknownTarget refuses a target in a ticket's shape while the tracker files of repo could not be read:
+// it may be that repo's ticket, and a repo's file beats this Mac's. why says what stopped the read, and fix what mends it.
+func UnknownTarget(target string, repo Repo, why, fix string) Diagnostic {
+	return Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonCheckFailed,
+		Summary:  "ng cannot tell whether " + target + " is a ticket, since the tracker files of " + Printable(repo.Name) + " could not be read",
+		Detail:   Printable(why),
+		Fix:      fix,
+	}
+}
+
 // TicketOn is a ticket, and the settings file of the tracker it is on.
 type TicketOn struct {
 	Ticket  Ticket
