@@ -110,6 +110,11 @@ func (a Agent) NotRunning(summary, detail string) Diagnostic {
 	return Diagnostic{Severity: SeverityError, Reason: ReasonNotRunning, Summary: summary, Detail: detail, Fix: a.StartCommand()}
 }
 
+// TellAgain says the next start tells the agent's tracker work has begun, for when this one could not.
+func (a Agent) TellAgain() string {
+	return a.StartCommand() + " tells it again"
+}
+
 // RemoveCommand removes the agent and its container.
 func (a Agent) RemoveCommand() string {
 	return "ng rm " + a.Target
@@ -345,8 +350,8 @@ type TicketLookup struct {
 	Prefixes TrackerIndex
 	// Ticket is nil when the target is not a ticket, and when only its tracker was looked for.
 	Ticket *TicketDetails
-	// Unread means the tracker files could not all be read, so a start that only tells the tracker tells none.
-	Unread bool
+	// Unread is why the tracker files could not all be read, by a start that only tells the tracker, which then tells none.
+	Unread []Diagnostic
 }
 
 // StartAction is one step of starting an agent.
@@ -525,23 +530,18 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 }
 
 // tellTracker ends the plan of an agent on a ticket by telling its tracker work has begun, once its login is accepted, when no start told it before.
-// An agent whose ticket was not read asks for its tracker, and one ng cannot find a tracker for starts with a warning, since the agent works whatever the tracker shows.
-// One whose tracker files could not be read was warned of as they were read.
 func tellTracker(plan StartPlan, found StartSnapshot) StartPlan {
 	if !plan.Agent.OnTicket || found.TicketStarted || !slices.Contains(plan.Actions, CheckLogin) {
 		plan.Ticket = nil
 		return plan
 	}
 	if plan.Ticket == nil {
-		switch {
-		case found.Lookup == nil:
+		if found.Lookup == nil {
 			return StartPlan{Agent: plan.Agent, ReadTicket: ReadTicketTracker}
-		case found.Lookup.Unread:
-			return plan
 		}
-		on, refused := found.Lookup.Prefixes.TicketOf(plan.Agent.Target)
+		on, unknown := trackerOf(plan.Agent, *found.Lookup)
 		if on == nil {
-			plan.Warnings = append(plan.Warnings, plan.Agent.TrackerUnknown(refused))
+			plan.Warnings = append(plan.Warnings, unknown)
 			return plan
 		}
 		plan.Ticket = on
@@ -550,28 +550,43 @@ func tellTracker(plan StartPlan, found StartSnapshot) StartPlan {
 	return plan
 }
 
-// TrackerUnknown warns that the tracker of the agent's ticket will not be told work on it has begun, since ng cannot tell which it is.
-// why is what kept ng from telling, and is nil when no tracker file defines the ticket's prefix.
-func (a Agent) TrackerUnknown(why *Diagnostic) Diagnostic {
-	ticket, _ := a.Ticket()
+// trackerOf is the tracker of the agent's ticket, or a warning that ng cannot tell which it is, so it tells none: the agent works whatever the tracker shows.
+func trackerOf(agent Agent, found TicketLookup) (*TicketOn, Diagnostic) {
+	ticket, _ := agent.Ticket()
 	unknown := Diagnostic{
 		Severity: SeverityWarning,
 		Reason:   ReasonNotFound,
 		Summary:  "No tracker will be told work on " + ticket.String() + " has begun, since ng cannot tell which tracker it is on",
 		Detail:   "no tracker file defines the prefix " + ticket.Prefix,
-		Fix:      a.StartCommand() + " again tells it, once ng can",
+		Fix:      agent.TellAgain(),
 	}
-	if why == nil {
-		return unknown
+	why := found.Unread
+	if len(why) == 0 {
+		on, refused := found.Prefixes.TicketOf(agent.Target)
+		if on != nil {
+			return on, Diagnostic{}
+		}
+		if refused != nil {
+			why = []Diagnostic{*refused}
+		}
 	}
-	unknown.Reason, unknown.Detail = why.Reason, why.Summary
-	if why.Detail != "" {
-		unknown.Detail += ": " + why.Detail
+	if len(why) == 0 {
+		return nil, unknown
 	}
-	if why.Fix != "" {
-		unknown.Fix = why.Fix + ", then " + a.StartCommand()
+	unknown.Reason = why[0].Reason
+	details := make([]string, 0, len(why))
+	for _, problem := range why {
+		detail := problem.Summary
+		if problem.Detail != "" {
+			detail += ": " + problem.Detail
+		}
+		details = append(details, detail)
 	}
-	return unknown
+	unknown.Detail = strings.Join(details, "; ")
+	if why[0].Fix != "" {
+		unknown.Fix = why[0].Fix + ", then " + agent.StartCommand()
+	}
+	return nil, unknown
 }
 
 // unlistedRepo refuses a ticket whose code is in a repo ng has no mirror of to clone it from.

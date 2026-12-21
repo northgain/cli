@@ -751,7 +751,7 @@ func TestStart_ATicketTheTrackerCannotGetIsRefusedBeforeAnythingIsMade(t *testin
 	}
 }
 
-func TestStart_ATrackerThatCannotBeToldWorkBeganOnlyWarnsAndIsToldByTheNextStart(t *testing.T) {
+func TestStart_ATrackerThatCannotBeToldWorkBeganOnlyWarnsAndRecordsNothing(t *testing.T) {
 	w := newWorld()
 	w.tracker.StartErr = errors.New("fake start api-42: rate limited")
 
@@ -767,14 +767,8 @@ func TestStart_ATrackerThatCannotBeToldWorkBeganOnlyWarnsAndIsToldByTheNextStart
 	if err != nil || result.Failed() || !result.Running || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
 		t.Errorf("Run() = %+v, %v, want it running with %+v", result, err, want)
 	}
-	w.tracker.StartErr, w.tracker.Calls = nil, nil
-
-	if _, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()}); err != nil {
-		t.Fatalf("second Run: %v", err)
-	}
-
-	if !slices.Contains(w.tracker.Calls, "start fake api-42") || !w.docker.TicketStarted {
-		t.Errorf("second run's tracker calls = %q, ticket started %v, want the tracker told and it recorded", w.tracker.Calls, w.docker.TicketStarted)
+	if w.docker.TicketStarted {
+		t.Error("ticket recorded as started, want the next start to tell the tracker")
 	}
 }
 
@@ -810,26 +804,68 @@ func TestStart_ALaterStartWhoseLoginPassesTellsTheTrackerOnce(t *testing.T) {
 }
 
 func TestStart_TrackerFilesThatCannotBeReadOnlyWarnWhenTheStartOnlyTellsTheTracker(t *testing.T) {
+	tests := []struct {
+		name   string
+		breaks func(*agenttest.Tracker)
+		detail string
+		fix    string
+	}{
+		{
+			name:   "a missing mirror",
+			breaks: func(tracker *agenttest.Tracker) { tracker.Origins = nil },
+			detail: "ng cannot tell whether api-42 is a ticket, since the tracker files of github.com/northgain/monorepo could not be read: " +
+				"github.com/northgain/monorepo has no mirror: /home/dev/.cache/ng/repos/github.com/northgain/monorepo.git: not found",
+			fix: "ng setup, then ng start worker api-42",
+		},
+		{
+			name:   "a tracker file on this Mac ng cannot read",
+			breaks: func(tracker *agenttest.Tracker) { tracker.FilesErr = errors.New("parse api.toml: bad key") },
+			detail: "The tracker files could not be read: read the tracker files: parse api.toml: bad key",
+			fix:    "ng start worker api-42 tells it again",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld()
+			agent := ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", OnTicket: true}
+			w.docker.Container, w.docker.Labels, w.docker.Status, w.docker.Runs = ng.ContainerRunning, agent.Labels(), string(ng.HarnessReady), true
+			tt.breaks(w.tracker)
+
+			result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+			want := ng.Diagnostic{
+				Severity: ng.SeverityWarning,
+				Reason:   ng.ReasonCheckFailed,
+				Summary:  "No tracker will be told work on api-42 has begun, since ng cannot tell which tracker it is on",
+				Detail:   tt.detail,
+				Fix:      tt.fix,
+			}
+			if err != nil || result.Failed() || !slices.Equal(result.Actions, []ng.StartAction{ng.CheckLogin}) || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
+				t.Errorf("Run() = %+v, %v,\nwant only the login checked, with %+v", result, err, want)
+			}
+			if w.docker.TicketStarted {
+				t.Error("ticket recorded as started, want it told by a later start")
+			}
+		})
+	}
+}
+
+func TestStart_CtrlCOnceTheTrackerIsToldStillRecordsIt(t *testing.T) {
 	w := newWorld()
-	agent := ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", OnTicket: true}
-	w.docker.Container, w.docker.Labels, w.docker.Status, w.docker.Runs = ng.ContainerRunning, agent.Labels(), string(ng.HarnessReady), true
-	w.tracker.Origins = nil
-
-	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
-
-	want := ng.Diagnostic{
-		Severity: ng.SeverityWarning,
-		Reason:   ng.ReasonCheckFailed,
-		Summary:  "No tracker will be told work on api-42 has begun, since ng cannot tell which tracker it is on",
-		Detail: "ng cannot tell whether api-42 is a ticket, since the tracker files of github.com/northgain/monorepo could not be read: " +
-			"github.com/northgain/monorepo has no mirror: /home/dev/.cache/ng/repos/github.com/northgain/monorepo.git: not found",
-		Fix: "ng setup, then ng start worker api-42",
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	w.tracker.OnCall = func(call string) {
+		if call == "start fake api-42" {
+			cancel()
+		}
 	}
-	if err != nil || result.Failed() || !slices.Equal(result.Actions, []ng.StartAction{ng.CheckLogin}) || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
-		t.Errorf("Run() = %+v, %v, want only the login checked, with %+v", result, err, want)
+
+	if _, err := w.start().Run(ctx, StartInput{Request: ticketRequest()}); err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run: %v", err)
 	}
-	if w.docker.TicketStarted {
-		t.Error("ticket recorded as started, want it told by a later start")
+
+	if !w.docker.TicketStarted {
+		t.Error("ticket not recorded as started, want it recorded, since the tracker was told")
 	}
 }
 

@@ -22,6 +22,8 @@ const (
 	cleanupTimeout = 30 * time.Second
 	// defaultBootLimit is far more than boot's checks take, each of which gives up after five seconds.
 	defaultBootLimit = time.Minute
+	// markTimeout bounds recording that the tracker was told, which no longer has the run's context to end it.
+	markTimeout = 10 * time.Second
 	// defaultCloneLimit is far more than copying a mirror and fetching what it lacks takes, so only a stalled fetch reaches it.
 	defaultCloneLimit = 10 * time.Minute
 )
@@ -179,14 +181,11 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	plan := ng.PlanStart(asked, startSettings(settings, s.Harnesses), found)
 	if plan.ReadTicket != ng.ReadNoTicket {
 		lookup, more, err := s.Tickets.find(ctx, asked.Target, settings.File.Repos, plan.ReadTicket)
-		if err != nil {
-			return StartResult{Diagnostics: append(problems, more...)}, err
+		if plan.ReadTicket == ng.ReadTicketTracker {
+			lookup, more, err = unread(ctx, lookup, more, err)
 		}
-		if plan.ReadTicket == ng.ReadTicketTracker && ng.Stopped(more) {
-			more, lookup = trackerUnknown(plan.Agent, more), ng.TicketLookup{Unread: true}
-		}
-		if problems = append(problems, more...); ng.Stopped(problems) {
-			return StartResult{Diagnostics: problems}, nil
+		if problems = append(problems, more...); err != nil || ng.Stopped(problems) {
+			return StartResult{Diagnostics: problems}, err
 		}
 		found.Lookup = &lookup
 		plan = ng.PlanStart(asked, startSettings(settings, s.Harnesses), found)
@@ -469,10 +468,13 @@ func (r starting) startTicket(ctx context.Context, container string, result *Sta
 	failed, err := failedWith(ctx, r.Tickets.Trackers.Start(ctx, on.Tracker, on.Ticket), ng.Diagnostic{
 		Severity: ng.SeverityWarning,
 		Summary:  r.plan.Agent.Named() + " is running, but " + on.Tracker.Tracker + " was not told work on " + on.Ticket.String() + " has begun",
-		Fix:      r.plan.Agent.StartCommand() + " tells it again",
+		Fix:      r.plan.Agent.TellAgain(),
 	})
 	if failed == nil && err == nil {
-		failed, err = failedWith(ctx, r.Sandbox.MarkTicketStarted(ctx, container), ng.Diagnostic{
+		// The tracker was told, so a Ctrl-C now must not keep it from being recorded.
+		marking, cancel := context.WithTimeout(context.WithoutCancel(ctx), markTimeout)
+		defer cancel()
+		failed, err = failedWith(marking, r.Sandbox.MarkTicketStarted(marking, container), ng.Diagnostic{
 			Severity: ng.SeverityWarning,
 			Summary:  on.Tracker.Tracker + " was told work on " + on.Ticket.String() + " has begun, but the next start of " + r.plan.Agent.Named() + " may tell it again",
 		})
@@ -483,16 +485,25 @@ func (r starting) startTicket(ctx context.Context, container string, result *Sta
 	return err
 }
 
-// trackerUnknown turns what kept ng from reading the tracker files into warnings, for a start that only tells the tracker.
-func trackerUnknown(agent ng.Agent, problems []ng.Diagnostic) []ng.Diagnostic {
-	warned := make([]ng.Diagnostic, 0, len(problems))
+// unread moves what kept a start that only tells the tracker from reading the tracker files into its lookup, for the plan to warn of,
+// so no tracker file ng cannot read stops an agent that works whatever the tracker shows.
+func unread(ctx context.Context, lookup ng.TicketLookup, problems []ng.Diagnostic, err error) (ng.TicketLookup, []ng.Diagnostic, error) {
+	failed, err := failedWith(ctx, err, ng.Diagnostic{Severity: ng.SeverityError, Summary: "The tracker files could not be read"})
+	if err != nil {
+		return lookup, problems, err
+	}
+	if failed != nil {
+		problems = append(problems, *failed)
+	}
+	kept := problems[:0:0]
 	for _, problem := range problems {
 		if problem.Severity == ng.SeverityError {
-			problem = agent.TrackerUnknown(&problem)
+			lookup.Unread = append(lookup.Unread, problem)
+		} else {
+			kept = append(kept, problem)
 		}
-		warned = append(warned, problem)
 	}
-	return warned
+	return lookup, kept, nil
 }
 
 // build builds image, then removes its older ones, which only warns when it cannot.

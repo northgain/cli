@@ -1037,11 +1037,24 @@ func TestPlanStart_Ticket(t *testing.T) {
 			agent:  Agent{Target: "api-42", Kind: "worker", Harness: "gone", OnTicket: true},
 		},
 		{
-			name:   "an agent whose tracker files could not be read tells no tracker, and adds no warning to theirs",
+			name:   "an agent whose tracker files could not be read starts, and warns once why its tracker is not told",
 			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, Existing: onTicket, Lookup: &TicketLookup{Unread: true}},
-			agent:  onTicket,
-			want:   []StartAction{CheckLogin},
+			found: StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, Existing: onTicket, Lookup: &TicketLookup{
+				Prefixes: defined,
+				Unread: []Diagnostic{
+					{Severity: SeverityError, Reason: ReasonCheckFailed, Summary: "web could not be read", Detail: "no mirror", Fix: "ng setup"},
+					{Severity: SeverityError, Reason: ReasonCheckFailed, Summary: "docs could not be read"},
+				},
+			}},
+			agent: onTicket,
+			want:  []StartAction{CheckLogin},
+			warnings: []Diagnostic{{
+				Severity: SeverityWarning,
+				Reason:   ReasonCheckFailed,
+				Summary:  "No tracker will be told work on api-42 has begun, since ng cannot tell which tracker it is on",
+				Detail:   "web could not be read: no mirror; docs could not be read",
+				Fix:      "ng setup, then ng start worker api-42",
+			}},
 		},
 		{
 			name:   "an agent whose prefix no file defines any more starts, and warns its tracker is not told",
@@ -1054,7 +1067,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 				Reason:   ReasonNotFound,
 				Summary:  "No tracker will be told work on api-42 has begun, since ng cannot tell which tracker it is on",
 				Detail:   "no tracker file defines the prefix api",
-				Fix:      "ng start worker api-42 again tells it, once ng can",
+				Fix:      "ng start worker api-42 tells it again",
 			}},
 		},
 		{
@@ -1068,7 +1081,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 				Reason:   ReasonAlreadyExists,
 				Summary:  "No tracker will be told work on api-42 has begun, since ng cannot tell which tracker it is on",
 				Detail:   `two tracker files define the prefix "api": a and b`,
-				Fix:      "ng start worker api-42 again tells it, once ng can",
+				Fix:      "ng start worker api-42 tells it again",
 			}},
 		},
 		{

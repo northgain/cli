@@ -186,7 +186,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Refuse a name a use case cannot take, listing the ones it can | `ng.NameError` | `internal/ng` |
 | Show text from inside a container without its control characters | `ng.Printable` | `internal/ng` |
 | Name an agent to the user | `ng.Agent.Named` | `internal/ng` |
-| Say the command that starts or removes an agent | `ng.Agent.StartCommand`, `ng.Agent.RemoveCommand` | `internal/ng` |
+| Say the command that starts or removes an agent, or that the next start tells its tracker | `ng.Agent.StartCommand`, `ng.Agent.RemoveCommand`, `ng.Agent.TellAgain` | `internal/ng` |
 | Say the command that logs in to a harness, or logs gh in to a host, and refuse a start gh has no token for | `ng.LoginCommand`, `ng.GhLoginCommand`, `ng.NoGitToken` | `internal/ng` |
 | Say to run ng setup when the settings file is missing | `ng.ConfigFile.Require` | `internal/ng` |
 | Treat a docker command that failed because another ng got there first as done | `settled` | `internal/docker` |

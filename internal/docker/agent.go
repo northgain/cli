@@ -35,6 +35,7 @@ const (
 	mostStatus = 64
 	shPath     = "/bin/sh"
 	touchPath  = "/usr/bin/touch"
+	rmPath     = "/usr/bin/rm"
 	// loginScript writes loginMissing for a login the container lacks, so it is told apart from one the provider refuses.
 	// curl's -q comes first so it ignores ~/.curlrc, which the agent could fill to print or redirect the login.
 	loginScript  = `/usr/bin/printenv "$1" >/dev/null || { echo ` + loginMissing + `; exit 0; }; shift; exec /usr/bin/curl -q "$@"`
@@ -473,7 +474,7 @@ func (c CLI) MarkTicketStarted(ctx context.Context, container string) error {
 
 // ClearStatus removes ng.StatusFile, which outlives a stop, so only what the harness writes next counts.
 func (c CLI) ClearStatus(ctx context.Context, container string) error {
-	result, err := c.runner.Run(ctx, "docker", asAgent(container, "rm", "-f", ng.StatusFile)...)
+	result, err := c.runner.Run(ctx, "docker", asAgent(container, rmPath, "-f", ng.StatusFile)...)
 	if err != nil {
 		return fmt.Errorf("clear the status of %s: %w", container, result.Explain(err))
 	}
