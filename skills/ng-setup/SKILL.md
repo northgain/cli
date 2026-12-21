@@ -24,7 +24,7 @@ The rest is kept true by a rule: a change to ng's setup or config updates this f
 | --- | --- | --- |
 | `ng setup --check` | Prints the checklist. | No |
 | `ng setup --check --json` | The same facts as JSON. Use this one. | No |
-| `ng setup` | Writes the default `config.toml` when there is none, writes each kind file that is missing, replaces each kind file an older ng wrote and the user never edited, and makes the mirror of each listed repo that has none. Then it prints the checklist, where a check says `wrote` or `updated` and the path. It never adds a harness or logs in by itself. On a terminal it then offers the "What next?" menu described below. | `config.toml`, the kind files under `agents/`, the mirrors of listed repos, and the directories above them when they are missing; through the menu, `harnesses` and `default_harness` in `config.toml`, the harnesses' Keychain entries, `[[repos]]` tables and the repos' mirrors |
+| `ng setup` | Writes the default `config.toml` when there is none, writes each kind file that is missing, replaces each kind file an older ng wrote and the user never edited, and makes the mirror of each listed repo that has none. Then it prints the checklist, where a check says `wrote` or `updated` and the path. It never adds a harness or logs in by itself. On a terminal it then offers the "What next?" menu described below. | `config.toml`, the kind files under `agents/`, the mirrors of listed repos, and the directories above them when they are missing; through the menu, `harnesses` and `default_harness` in `config.toml`, the harnesses' Keychain entries, `[[repos]]` tables, the repos' mirrors and the files of a tracker ng ships under `trackers/` |
 | `ng setup --json` | The same, but it never asks anything, and `applied` lists what it changed. | Only `config.toml`, the kind files and the mirrors of listed repos, as above |
 | `ng harness add <harness>` | Adds a harness ng supports to `harnesses` in `config.toml`, and makes it the default harness when there is none. On a terminal it then offers a login to one of its providers, which can be skipped. | `config.toml`'s `harnesses` and `default_harness` lines, and the login's Keychain entry when the user logs in |
 | `ng harness add <harness> --json` | Only adds, never asks, and prints the result as JSON. Use this one. | `config.toml`'s `harnesses` and `default_harness` lines |
@@ -62,7 +62,7 @@ A login goes like this, from the menu or from `ng harness login` or `ng harness 
 5. A token of the wrong shape is refused with what was expected, and asked for again. Claude Code takes only a token `claude setup-token` gives, which starts with `sk-ant-oat`. OpenCode takes an API key: `sk-ant-api` for `anthropic`, `sk-` for `openai`, `xai-` for `xai`.
 6. ng stores the login in the Keychain, replacing the one stored only once the new one is in hand.
 
-On a terminal, after the checklist and the items that are not ok, `ng setup` asks "What next?" with 1. Harnesses, 2. Repos and 3. Exit. It asks whether or not checks are open.
+On a terminal, after the checklist and the items that are not ok, `ng setup` asks "What next?" with 1. Harnesses, 2. Repos, 3. Install tracker and 4. Exit. It asks whether or not checks are open.
 `--check`, `--json` and a run with no terminal never show this menu.
 
 1. Harnesses lists every harness ng supports, added or not. An added harness shows one row for each provider, with `logged in`, `not logged in`, `malformed` or `unknown`. The default harness has a `*` after its name. A harness not added shows one row marked `not added`. A harness in `config.toml` that ng does not support shows as "not supported by this ng" and cannot be picked.
@@ -75,7 +75,9 @@ On a terminal, after the checklist and the items that are not ok, `ng setup` ask
 4. After each action the result is printed with a green `✓`, or a failure with a red `✗`, and the same harness's menu comes back with its states read again. A failure never ends setup. A paste of more than one line at a menu ends setup with exit 1, so the rest of the paste is never taken as answers.
 5. Repos lists each repo `config.toml` lists, once, in its order, with `mirrored`, `missing`, `not a mirror` or `unknown`, or "No repo is added yet." It then offers Add a repo and Back.
    Add a repo asks for the repo's https or ssh address, shown as it is typed. An empty answer goes back. An address runs `ng repo add`'s steps and prints what they did, and the Repos page comes back. An address ng cannot use, or a mirror in the way, is shown with why after a red `✗`, and nothing changes.
-6. Picking Exit makes setup check everything again. When anything changed, it prints the checklist again. The exit code comes from that second check.
+6. Install tracker lists each tracker ng ships, with `installed`, `edited`, `not installed`, `outdated` or `broken`, then each by number, then Back. ng ships one, `github-projects`.
+   Picking one copies its files into `trackers/<tracker>/`, by the rule under Files, prints each file it wrote and each it left because the user edited it, and says where the tracker's settings go. The page then comes back. A file ng cannot use, such as a folder in its place, is shown after a red `✗`, and nothing changes.
+7. Picking Exit makes setup check everything again. When anything changed, it prints the checklist again. The exit code comes from that second check.
 
 Ctrl-C at any question or menu stops setup with exit 130, and keeps whatever was already done. Back is the only way up a level.
 
@@ -224,12 +226,13 @@ It holds these files.
 | `agents/worker/agent.toml` | The settings of the `worker` kind of agent. | `ng setup`, by the rule below. |
 | `agents/worker/prompt.md` | The `worker` kind's instructions to the harness. `ng start` hands it to a new agent's harness. | `ng setup`, by the rule below. |
 | `agents/<kind>/Dockerfile` | Optional. Tools a kind's agents need, added to `ng-base`. | The user. `ng setup` never writes or checks it. |
-| `trackers/<tracker>/ng-tracker` | Optional. A tracker's script: the program that talks to the tracker, by the contract below. No command runs it yet. | The user. |
+| `trackers/<tracker>/ng-tracker` | Optional. A tracker's script: the program that talks to the tracker, by the contract below. No command runs it yet. | The menu's Install tracker, with mode 0700, for a tracker ng ships, by the rule below. Otherwise the user. |
 | `trackers/<tracker>/<name>.toml` | Optional. Default settings for the tracker in that folder, used when no repo defines the same prefix. No command reads it yet. | The user. |
 
 `worker` is the only kind ng ships. Each kind is a directory under `agents/`, and its two files are the kind files.
 `ng start <kind> <name>` takes any directory under `agents/` whose name is up to 31 lowercase letters, digits and dashes starting with a letter, and reads its `prompt.md`.
 `ng setup` writes a kind file that is missing, with mode 0600, and creates the directories above it with mode 0700.
+Install tracker writes the files of a tracker ng ships the same way, but makes `ng-tracker` mode 0700 so it can run, and follows the same rule below for a file an older ng wrote or the user edited. `ng setup` itself never writes or checks a tracker's files.
 ng holds the hash of every text it ever shipped for each kind file. A kind file that matches the text ng ships now is left alone.
 One that matches an older text was never edited, so `ng setup` replaces it with the text ng ships now, keeps its mode, and says `updated` and the path on its check. `ng setup --check` reports it as `outdated` with the fix `ng setup`, and changes nothing.
 Any other kind file is the user's: ng never overwrites it, and does not say when the text it ships has changed since. To get ng's text again, the user deletes the file and runs `ng setup`.
@@ -258,7 +261,8 @@ A tracker's script is any program, and ng holds it to this contract:
 - ng runs `ng-tracker get <ticket>` or `ng-tracker start <ticket>`, where `<ticket>` is the prefix, a dash and the ticket's number, such as `api-42`.
 - Its standard input is the settings file that defined the prefix, exactly as written.
 - It exits 0 when it did the work. Otherwise the first line it wrote to standard error is what the user sees.
-- `start` links the branch to the ticket and marks it in progress, and prints nothing ng reads.
+- Each command is an event ng tells the tracker about, and what the script does about it is its own business.
+  `start` says work on the ticket has begun. It prints nothing ng reads.
 - `get` prints one JSON object and nothing else, holding exactly these string keys, all required:
   `title`, which is not blank;
   `body`, which may be empty;
@@ -266,6 +270,17 @@ A tracker's script is any program, and ng holds it to this contract:
   `branch`, the branch the work goes on: letters, digits and `. _ / -`, starting with a letter or digit, up to 200 characters, with no `..`, `//` or `/.`, and not ending in `/`, `.` or `.lock`;
   `closing`, the text that closes the ticket when a merged pull request's body holds it, empty for a tracker that needs none.
   Any other key, or a reply that breaks these rules, is an error naming the script and the ticket.
+
+The `github-projects` tracker that ng ships treats a ticket's number as a GitHub issue's number, and reaches GitHub only through the user's `gh`.
+Its settings, beside `prefix`, are top-level keys written on one line each:
+`owner`, the user or organization that owns the GitHub Project, such as `"northgain"`;
+`project`, the Project's number, such as `2`;
+`repo`, the repo whose issues the tickets are, as owner and name, such as `"northgain/monorepo"`.
+A missing or malformed key is an error naming it.
+Its `get` prints the issue's title and body, the issue's repo as an https address, and `Closes <owner>/<repo>#<number>` as the closing text.
+It names the branch in one function, `branch_name`: the branch already linked to the issue, else the ticket as typed, such as `api-42`.
+Its `start` links that branch to the issue with `gh issue develop` when none is linked, which makes it on GitHub from the default branch, then adds the issue to the Project and sets its Status to `In Progress`, a name written in the script.
+`start` needs `gh` logged in with the `project` scope, which `gh auth refresh -s project` adds.
 
 ng never overwrites a `config.toml` that exists, and never rewrites it to make it read.
 To add or remove a harness, ng rewrites only the `harnesses` line, keeping the file's mode, or adds the line above the first table when there is none. It sets the default harness the same way, through the `default_harness` line.

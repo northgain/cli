@@ -125,7 +125,7 @@ type SetupSnapshot struct {
 	// Harnesses holds one entry for each harness the config file adds, and one for a harness whose login failed as it was added.
 	Harnesses []HarnessFound
 	// KindFiles holds one entry for each file of each agent kind ng ships.
-	KindFiles []KindFile
+	KindFiles []ShippedFile
 	// KindsProblem says why ng could not look for the kind files, and is empty when it could.
 	KindsProblem string
 	// Repos holds one entry for each repo the config file lists.
@@ -178,10 +178,10 @@ type SetupAction string
 const (
 	// WriteDefaultConfig writes the settings file ng ships.
 	WriteDefaultConfig SetupAction = "write-default-config"
-	// WriteKindFile writes a kind's file that is missing.
-	WriteKindFile SetupAction = "write-kind-file"
-	// UpdateKindFile replaces a kind's file an older ng wrote, and the user never edited, with the one ng ships now.
-	UpdateKindFile SetupAction = "update-kind-file"
+	// WriteShippedFile writes a file ng ships that is missing. Its words name a kind file, the only kind setup writes.
+	WriteShippedFile SetupAction = "write-kind-file"
+	// UpdateShippedFile replaces a file an older ng wrote, and the user never edited, with the one ng ships now.
+	UpdateShippedFile SetupAction = "update-kind-file"
 	// MakeMirror makes the mirror of a listed repo that has none.
 	MakeMirror SetupAction = "make-mirror"
 )

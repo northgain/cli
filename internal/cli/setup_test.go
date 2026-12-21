@@ -31,7 +31,7 @@ func TestRun_Setup(t *testing.T) {
 		// unadded leaves the config file adding no harness.
 		unadded bool
 		// prompt is the state of the worker's prompt. Empty means both kind files are there just when the config file is.
-		prompt      ng.KindFileState
+		prompt      ng.ShippedState
 		color       bool
 		wantCode    int
 		wantWritten bool
@@ -45,9 +45,9 @@ func TestRun_Setup(t *testing.T) {
 		{name: "setup as JSON says what it applied", args: []string{"setup", "--json"}, docker: working, tmux: working, wantCode: exitOK, wantWritten: true},
 		{name: "an item ng could not check has no fix line", args: []string{"setup", "--check"}, docker: silent, tmux: working, configExists: true, wantCode: exitCheckFoundWork, wantWritten: true},
 		{name: "marks are green and red when color is on", args: []string{"setup", "--check"}, docker: stopped, tmux: working, configExists: true, color: true, wantCode: exitCheckFoundWork, wantWritten: true},
-		{name: "setup replaces a kind file an older ng wrote", args: []string{"setup"}, docker: working, tmux: working, configExists: true, prompt: ng.KindFileOutdated, wantCode: exitOK, wantWritten: true},
-		{name: "setup as JSON says which kind file it updated", args: []string{"setup", "--json"}, docker: working, tmux: working, configExists: true, prompt: ng.KindFileOutdated, wantCode: exitOK, wantWritten: true},
-		{name: "check reports an outdated kind file and exits 2", args: []string{"setup", "--check"}, docker: working, tmux: working, configExists: true, prompt: ng.KindFileOutdated, wantCode: exitCheckFoundWork, wantWritten: true},
+		{name: "setup replaces a kind file an older ng wrote", args: []string{"setup"}, docker: working, tmux: working, configExists: true, prompt: ng.ShippedOutdated, wantCode: exitOK, wantWritten: true},
+		{name: "setup as JSON says which kind file it updated", args: []string{"setup", "--json"}, docker: working, tmux: working, configExists: true, prompt: ng.ShippedOutdated, wantCode: exitOK, wantWritten: true},
+		{name: "check reports an outdated kind file and exits 2", args: []string{"setup", "--check"}, docker: working, tmux: working, configExists: true, prompt: ng.ShippedOutdated, wantCode: exitCheckFoundWork, wantWritten: true},
 		{name: "setup takes no argument", args: []string{"setup", "docker"}, docker: working, tmux: working, wantCode: exitError},
 	}
 	for _, tt := range tests {
@@ -57,12 +57,12 @@ func TestRun_Setup(t *testing.T) {
 			if tt.unadded {
 				config.Harnesses, config.DefaultHarness = nil, ""
 			}
-			kinds := workerFiles(ng.KindFileMissing, ng.KindFileMissing)
+			kinds := workerFiles(ng.ShippedMissing, ng.ShippedMissing)
 			switch {
 			case tt.prompt != "":
-				kinds = workerFiles(ng.KindFileCurrent, tt.prompt)
+				kinds = workerFiles(ng.ShippedCurrent, tt.prompt)
 			case tt.configExists:
-				kinds = workerFiles(ng.KindFileCurrent, ng.KindFileCurrent)
+				kinds = workerFiles(ng.ShippedCurrent, ng.ShippedCurrent)
 			}
 			app := App{Stdout: &stdout, Stderr: &stderr, Version: "1.2.3", Color: tt.color, Setup: setup.Setup{
 				Docker: tt.docker, Tmux: tt.tmux, GitHub: working, Kinds: kinds,
@@ -84,8 +84,8 @@ func TestRun_Setup(t *testing.T) {
 }
 
 // workerFiles is the worker's two kind files, each in the state given.
-func workerFiles(agent, prompt ng.KindFileState) *setuptest.Kinds {
-	return &setuptest.Kinds{Files: []ng.KindFile{
+func workerFiles(agent, prompt ng.ShippedState) *setuptest.Kinds {
+	return &setuptest.Kinds{Files: []ng.ShippedFile{
 		{Name: "worker/agent.toml", Path: "/home/dev/.config/ng/agents/worker/agent.toml", State: agent},
 		{Name: "worker/prompt.md", Path: "/home/dev/.config/ng/agents/worker/prompt.md", State: prompt},
 	}}
@@ -109,21 +109,22 @@ func startSetupWith(t *testing.T, config *setuptest.Config, keychain *setuptest.
 // startNg runs ng with args on a terminal, against m and with every program working, and sends its exit code when it ends.
 func startNg(t *testing.T, m setup.Machine, args ...string) (prompt, <-chan int) {
 	t.Helper()
-	return startNgWith(t, m, setup.Repos{}, args...)
+	return startNgWith(t, m, setup.Repos{}, nil, args...)
 }
 
-// startNgWith is startNg with repos.
-func startNgWith(t *testing.T, m setup.Machine, repos setup.Repos, args ...string) (prompt, <-chan int) {
+// startNgWith is startNg with repos and the trackers ng ships.
+func startNgWith(t *testing.T, m setup.Machine, repos setup.Repos, seeds setup.Seeds, args ...string) (prompt, <-chan int) {
 	t.Helper()
 	keyboard, terminal := openTerminal(t)
 	working := setuptest.Prober{Found: ng.Probe{State: ng.ProbeWorking, Saw: "1.2.3"}}
 	app := App{
 		Stdout: terminal, Stderr: terminal, Terminal: terminal,
 		Setup: setup.Setup{
-			Machine: m, Mirrors: repos.Mirrors, Kinds: workerFiles(ng.KindFileCurrent, ng.KindFileCurrent),
+			Machine: m, Mirrors: repos.Mirrors, Kinds: workerFiles(ng.ShippedCurrent, ng.ShippedCurrent),
 			Docker: working, Tmux: working, GitHub: working,
 		},
 		Repos: repos,
+		Seeds: seeds,
 	}
 	code := make(chan int, 1)
 	go func() { code <- app.Run(t.Context(), args) }()
@@ -149,7 +150,7 @@ func TestRun_SetupOnATerminalWithNoHarnessAsksOnlyWhatNext(t *testing.T) {
 	p, config, keychain, code := startSetup(t, ngtest.Harness{})
 
 	screen := p.readUntil(t, whatNext)
-	p.typeKeys(t, "3\r")
+	p.typeKeys(t, "4\r")
 
 	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {
 		t.Errorf("exit code = %d, want %d", got, exitOK)

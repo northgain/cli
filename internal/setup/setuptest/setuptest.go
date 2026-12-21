@@ -101,9 +101,9 @@ func (f *Config) SetDefaultHarness(_ context.Context, id string) error {
 	return nil
 }
 
-// Kinds is the kind files in Files, each of which a write brings to ng.KindFileCurrent.
+// Kinds is the kind files in Files, each of which a write brings to ng.ShippedCurrent.
 type Kinds struct {
-	Files []ng.KindFile
+	Files []ng.ShippedFile
 	// FindErr is returned by every KindFiles, or by those after the first FindErrAfter of them when FindErrAfter is above zero.
 	FindErr      error
 	FindErrAfter int
@@ -115,7 +115,7 @@ type Kinds struct {
 }
 
 // KindFiles returns Files as they stand.
-func (f *Kinds) KindFiles(context.Context) ([]ng.KindFile, error) {
+func (f *Kinds) KindFiles(context.Context) ([]ng.ShippedFile, error) {
 	f.finds++
 	if f.FindErr != nil && f.finds > f.FindErrAfter {
 		return nil, f.FindErr
@@ -130,9 +130,49 @@ func (f *Kinds) WriteKindFile(_ context.Context, name string) (bool, error) {
 	}
 	for i, file := range f.Files {
 		if _, needed := file.Action(); file.Name == name && needed {
-			f.Files[i].State = ng.KindFileCurrent
+			f.Files[i].State = ng.ShippedCurrent
 			f.Writes++
 			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// Seeds is the trackers ng ships in Shipped, each of whose files a write brings to ng.ShippedCurrent.
+type Seeds struct {
+	Shipped []ng.TrackerSeed
+	// FindErr is returned by every TrackerSeeds.
+	FindErr error
+	// WriteErr is returned by the WriteSeedFile of the file FailWrite.
+	WriteErr  error
+	FailWrite string
+	Writes    int
+}
+
+// TrackerSeeds returns Shipped as it stands.
+func (f *Seeds) TrackerSeeds(context.Context) ([]ng.TrackerSeed, error) {
+	if f.FindErr != nil {
+		return nil, f.FindErr
+	}
+	seeds := slices.Clone(f.Shipped)
+	for i := range seeds {
+		seeds[i].Files = slices.Clone(seeds[i].Files)
+	}
+	return seeds, nil
+}
+
+// WriteSeedFile makes a missing or outdated file current, and leaves any other alone.
+func (f *Seeds) WriteSeedFile(_ context.Context, name string) (bool, error) {
+	if name == f.FailWrite {
+		return false, f.WriteErr
+	}
+	for _, seed := range f.Shipped {
+		for i, file := range seed.Files {
+			if _, needed := file.Action(); file.Name == name && needed {
+				seed.Files[i].State = ng.ShippedCurrent
+				f.Writes++
+				return true, nil
+			}
 		}
 	}
 	return false, nil

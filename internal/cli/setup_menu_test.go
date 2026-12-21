@@ -6,12 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/ng/ngtest"
+	"github.com/northgain/cli/internal/setup"
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
 // whatNext ends the setup menu's first page, where the next key typed picks a choice.
-const whatNext = "What next?\r\n  1. Harnesses\r\n  2. Repos\r\n  3. Exit\r\n  > "
+const whatNext = "What next?\r\n  1. Harnesses\r\n  2. Repos\r\n  3. Install tracker\r\n  4. Exit\r\n  > "
 
 // menuPrompt ends every page of the menu, and is read in one piece with what came before it.
 const menuPrompt = "\r\n  > "
@@ -34,7 +36,7 @@ func TestRun_SetupMenuLogsInToAProviderThenLooksAgain(t *testing.T) {
 		p.typeKeys(t, key+"\r")
 		screen += p.readUntil(t, menuPrompt)
 	}
-	p.typeKeys(t, "3\r")
+	p.typeKeys(t, "4\r")
 	screen += p.readUntil(t, "Ready.\r\n")
 
 	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {
@@ -69,7 +71,7 @@ func TestRun_SetupMenuLogsOutAndExitPrintsTheChecklistAgain(t *testing.T) {
 		p.typeKeys(t, key+"\r")
 		screen += p.readUntil(t, menuPrompt)
 	}
-	p.typeKeys(t, "3\r")
+	p.typeKeys(t, "4\r")
 	screen += p.readUntil(t, "Ready.\r\n")
 
 	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {
@@ -234,7 +236,7 @@ func TestRun_SetupMenuMakesAHarnessTheDefaultThenLooksAgain(t *testing.T) {
 		p.typeKeys(t, key+"\r")
 		screen += p.readUntil(t, menuPrompt)
 	}
-	p.typeKeys(t, "3\r")
+	p.typeKeys(t, "4\r")
 	screen += p.readUntil(t, "Ready.\r\n")
 
 	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {
@@ -260,6 +262,53 @@ func TestRun_SetupMenuAddingTheFirstHarnessSaysItIsTheDefault(t *testing.T) {
 	}
 	if config.DefaultHarness != "fake" {
 		t.Errorf("default harness = %q, want fake", config.DefaultHarness)
+	}
+	p.typeKeys(t, "\x03")
+	within(t, "setup to end", func() int { return <-code })
+}
+
+// startSetupWithSeeds runs ng setup on a terminal with one harness logged in, and ng shipping one tracker, github-projects, whose script stands as given.
+func startSetupWithSeeds(t *testing.T, script ng.ShippedState) (prompt, *setuptest.Seeds, <-chan int) {
+	t.Helper()
+	seeds := &setuptest.Seeds{Shipped: []ng.TrackerSeed{{Name: "github-projects", Files: []ng.ShippedFile{
+		{Name: "github-projects/ng-tracker", Path: "/home/dev/.config/ng/trackers/github-projects/ng-tracker", State: script},
+	}}}}
+	config := &setuptest.Config{Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"}
+	p, code := startNgWith(t, setup.Machine{Config: config, Keychain: loggedIn(), Harnesses: []ng.Harness{ngtest.Harness{}}}, setup.Repos{}, seeds, "setup")
+	return p, seeds, code
+}
+
+func TestRun_SetupMenuInstallsATrackerThenSaysItIsInstalled(t *testing.T) {
+	p, seeds, code := startSetupWithSeeds(t, ng.ShippedMissing)
+
+	screen := p.readUntil(t, whatNext)
+	for _, key := range []string{"3", "1", "1", "2"} {
+		p.typeKeys(t, key+"\r")
+		screen += p.readUntil(t, menuPrompt)
+	}
+	p.typeKeys(t, "4\r")
+
+	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {
+		t.Errorf("exit code = %d, want %d", got, exitOK)
+	}
+	if seeds.Writes != 1 {
+		t.Errorf("writes = %d, want the script written once", seeds.Writes)
+	}
+	golden(t, "screen", []byte(strings.ReplaceAll(screen, "\r", "")))
+}
+
+func TestRun_SetupMenuInstallLeavesAnEditedScriptAndSaysHowToGetNgs(t *testing.T) {
+	p, seeds, code := startSetupWithSeeds(t, ng.ShippedEdited)
+	p.readUntil(t, whatNext)
+	var screen string
+	for _, key := range []string{"3", "1"} {
+		p.typeKeys(t, key+"\r")
+		screen = p.readUntil(t, menuPrompt)
+	}
+
+	want := "Left /home/dev/.config/ng/trackers/github-projects/ng-tracker as you edited it. To get this ng's text, delete it and install github-projects again.\r\n"
+	if !strings.Contains(screen, want) || seeds.Writes != 0 {
+		t.Errorf("screen = %q with %d writes, want %q and no write", screen, seeds.Writes, want)
 	}
 	p.typeKeys(t, "\x03")
 	within(t, "setup to end", func() int { return <-code })

@@ -342,15 +342,15 @@ func TestSetup_HarnessListedTwiceIsOneCheck(t *testing.T) {
 }
 
 // kindFiles is the worker's two files, each in the state given.
-func kindFiles(agent, prompt ng.KindFileState) *setuptest.Kinds {
-	return &setuptest.Kinds{Files: []ng.KindFile{
+func kindFiles(agent, prompt ng.ShippedState) *setuptest.Kinds {
+	return &setuptest.Kinds{Files: []ng.ShippedFile{
 		{Name: "worker/agent.toml", Path: "/home/dev/.config/ng/agents/worker/agent.toml", State: agent},
 		{Name: "worker/prompt.md", Path: "/home/dev/.config/ng/agents/worker/prompt.md", State: prompt},
 	}}
 }
 
 func TestSetup_WritesMissingKindFilesAndUpdatesOutdatedOnes(t *testing.T) {
-	kinds := kindFiles(ng.KindFileMissing, ng.KindFileOutdated)
+	kinds := kindFiles(ng.ShippedMissing, ng.ShippedOutdated)
 	setup := readyMac(&setuptest.Config{Exists: true})
 	setup.Kinds = kinds
 
@@ -359,7 +359,7 @@ func TestSetup_WritesMissingKindFilesAndUpdatesOutdatedOnes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if want := []ng.SetupAction{ng.WriteKindFile, ng.UpdateKindFile}; !slices.Equal(result.Applied, want) {
+	if want := []ng.SetupAction{ng.WriteShippedFile, ng.UpdateShippedFile}; !slices.Equal(result.Applied, want) {
 		t.Errorf("applied %v, want %v", result.Applied, want)
 	}
 	if want := []string{"Docker ok", "tmux ok", "GitHub ok", "Config ok", "worker/agent.toml ok", "worker/prompt.md ok", "Harnesses missing"}; !slices.Equal(states(result.Checks), want) {
@@ -371,7 +371,7 @@ func TestSetup_WritesMissingKindFilesAndUpdatesOutdatedOnes(t *testing.T) {
 }
 
 func TestSetup_SecondRunPlansNothingForKindFiles(t *testing.T) {
-	kinds := kindFiles(ng.KindFileMissing, ng.KindFileOutdated)
+	kinds := kindFiles(ng.ShippedMissing, ng.ShippedOutdated)
 	setup := readyMac(&setuptest.Config{Exists: true})
 	setup.Kinds = kinds
 	if _, err := setup.Run(t.Context(), Input{}); err != nil {
@@ -392,7 +392,7 @@ func TestSetup_SecondRunPlansNothingForKindFiles(t *testing.T) {
 }
 
 func TestSetup_CheckLeavesKindFilesAsTheyAreAndReportsThem(t *testing.T) {
-	kinds := kindFiles(ng.KindFileMissing, ng.KindFileOutdated)
+	kinds := kindFiles(ng.ShippedMissing, ng.ShippedOutdated)
 	setup := readyMac(&setuptest.Config{Exists: true})
 	setup.Kinds = kinds
 
@@ -408,7 +408,7 @@ func TestSetup_CheckLeavesKindFilesAsTheyAreAndReportsThem(t *testing.T) {
 }
 
 func TestSetup_LeavesAnEditedKindFileAlone(t *testing.T) {
-	kinds := kindFiles(ng.KindFileCurrent, ng.KindFileEdited)
+	kinds := kindFiles(ng.ShippedCurrent, ng.ShippedEdited)
 	setup := readyMac(&setuptest.Config{Exists: true})
 	setup.Kinds = kinds
 
@@ -424,7 +424,7 @@ func TestSetup_LeavesAnEditedKindFileAlone(t *testing.T) {
 }
 
 func TestSetup_AKindFileThatCannotBeWrittenIsItsCheckAndTheRestIsStillDone(t *testing.T) {
-	kinds := kindFiles(ng.KindFileMissing, ng.KindFileMissing)
+	kinds := kindFiles(ng.ShippedMissing, ng.ShippedMissing)
 	kinds.FailWrite, kinds.WriteErr = "worker/agent.toml", errors.New("permission denied")
 	setup := readyMac(&setuptest.Config{})
 	setup.Kinds = kinds
@@ -434,7 +434,7 @@ func TestSetup_AKindFileThatCannotBeWrittenIsItsCheckAndTheRestIsStillDone(t *te
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if want := []ng.SetupAction{ng.WriteDefaultConfig, ng.WriteKindFile}; !slices.Equal(result.Applied, want) {
+	if want := []ng.SetupAction{ng.WriteDefaultConfig, ng.WriteShippedFile}; !slices.Equal(result.Applied, want) {
 		t.Errorf("applied %v, want %v", result.Applied, want)
 	}
 	left := open(t, result, "worker/agent.toml broken")
@@ -459,7 +459,7 @@ func TestSetup_KindFilesThatCannotBeLookedForAreOneCheck(t *testing.T) {
 }
 
 func TestSetup_SaysWhatItAppliedWhenTheSecondLookFails(t *testing.T) {
-	kinds := kindFiles(ng.KindFileCurrent, ng.KindFileOutdated)
+	kinds := kindFiles(ng.ShippedCurrent, ng.ShippedOutdated)
 	kinds.FindErr, kinds.FindErrAfter = errors.New("permission denied"), 1
 	setup := readyMac(&setuptest.Config{Exists: true})
 	setup.Kinds = kinds
@@ -469,7 +469,7 @@ func TestSetup_SaysWhatItAppliedWhenTheSecondLookFails(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if want := []ng.SetupAction{ng.UpdateKindFile}; !slices.Equal(result.Applied, want) {
+	if want := []ng.SetupAction{ng.UpdateShippedFile}; !slices.Equal(result.Applied, want) {
 		t.Errorf("applied %v, want %v", result.Applied, want)
 	}
 	open(t, result, "Agents broken")

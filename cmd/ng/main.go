@@ -70,7 +70,7 @@ func main() {
 	locks := lock.New(locksDir)
 	app := cli.App{
 		Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Terminal: terminal,
-		Setup: ready, Repos: setup.Repos{Config: files, Mirrors: mirrors}, Brain: brainCommands, Start: newStart(engine, files, keys, locksDir),
+		Setup: ready, Repos: setup.Repos{Config: files, Mirrors: mirrors}, Seeds: files, Brain: brainCommands, Start: newStart(engine, files, keys, locksDir),
 		Attach: agent.Attach{
 			Kinds: files, Containers: engine, Status: engine,
 			Terminal: docker.NewTerminal(runner, attachTo),

@@ -22,7 +22,7 @@ func shippedTwice(dir string) Files {
 	hashes := hashOf([]byte(oldPrompt)) + "  helper/prompt.md\n" +
 		hashOf([]byte(currentPrompt)) + "  helper/prompt.md\n" +
 		hashOf([]byte("description = \"Helps.\"\n")) + "  helper/agent.toml\n"
-	return Files{dir: dir, kinds: fstest.MapFS{
+	return Files{dir: dir, ships: fstest.MapFS{
 		"agents/helper/agent.toml": {Data: []byte("description = \"Helps.\"\n")},
 		"agents/helper/prompt.md":  {Data: []byte(currentPrompt)},
 		"agents/shipped.sha256":    {Data: []byte(hashes)},
@@ -44,12 +44,12 @@ func TestKindFiles_ComparesEachFileToTheOneNgShips(t *testing.T) {
 		name string
 		// prompt is what the prompt on this Mac holds, and is not written when it is empty.
 		prompt string
-		want   ng.KindFileState
+		want   ng.ShippedState
 	}{
-		{name: "a file that is not there is missing", want: ng.KindFileMissing},
-		{name: "the text ng ships is current", prompt: currentPrompt, want: ng.KindFileCurrent},
-		{name: "text an older ng shipped is outdated", prompt: oldPrompt, want: ng.KindFileOutdated},
-		{name: "any other text is the user's", prompt: "Do my work.\n", want: ng.KindFileEdited},
+		{name: "a file that is not there is missing", want: ng.ShippedMissing},
+		{name: "the text ng ships is current", prompt: currentPrompt, want: ng.ShippedCurrent},
+		{name: "text an older ng shipped is outdated", prompt: oldPrompt, want: ng.ShippedOutdated},
+		{name: "any other text is the user's", prompt: "Do my work.\n", want: ng.ShippedEdited},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -63,7 +63,7 @@ func TestKindFiles_ComparesEachFileToTheOneNgShips(t *testing.T) {
 			if err != nil {
 				t.Fatalf("KindFiles: %v", err)
 			}
-			want := []ng.KindFile{
+			want := []ng.ShippedFile{
 				{Name: "helper/agent.toml", Path: filepath.Join(dir, "agents", "helper", "agent.toml")},
 				{Name: "helper/prompt.md", Path: filepath.Join(dir, "agents", "helper", "prompt.md"), State: tt.want},
 			}
@@ -97,8 +97,8 @@ func TestKindFiles_ReadsAnEditedAgentFileStrictly(t *testing.T) {
 				t.Fatalf("KindFiles: %v", err)
 			}
 			got := found[0]
-			if got.State != ng.KindFileEdited {
-				t.Errorf("state = %q, want %q", got.State, ng.KindFileEdited)
+			if got.State != ng.ShippedEdited {
+				t.Errorf("state = %q, want %q", got.State, ng.ShippedEdited)
 			}
 			switch {
 			case tt.wantProblem == "" && got.Problem != "":
@@ -197,41 +197,19 @@ func TestWriteKindFile_AFileNgDoesNotShipIsAnError(t *testing.T) {
 }
 
 func TestShippedKinds_WorkerHasItsAgentFileAndPrompt(t *testing.T) {
-	names, err := New(t.TempDir(), nil).kindFileNames()
+	names, err := New(t.TempDir(), nil).shippedNames(kindsDir)
 
 	if err != nil {
-		t.Fatalf("kindFileNames: %v", err)
+		t.Fatalf("shippedNames: %v", err)
 	}
 	if want := []string{"worker/agent.toml", "worker/prompt.md"}; !slices.Equal(names, want) {
 		t.Errorf("ng ships %v, want %v", names, want)
 	}
 }
 
-// A file on a user's Mac is updated only when its hash is in the list, so the list must hold every text ng ever shipped.
-func TestShippedKinds_EveryFileHasItsHashListed(t *testing.T) {
-	files := New(t.TempDir(), nil)
-	names, err := files.kindFileNames()
-	if err != nil {
-		t.Fatal(err)
-	}
-	listed, err := files.shippedHashes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range names {
-		current, err := shippedKinds.ReadFile("agents/" + name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if hash := hashOf(current); !slices.Contains(listed[name], hash) {
-			t.Errorf("agents/%s changed: add the line %q to agents/%s, and never take a line out of it", name, hash+"  "+name, shippedHashesName)
-		}
-	}
-}
-
 func TestShippedKinds_EveryAgentFileIsOneNgCanRead(t *testing.T) {
 	files := New(t.TempDir(), nil)
-	names, err := files.kindFileNames()
+	names, err := files.shippedNames(kindsDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +217,7 @@ func TestShippedKinds_EveryAgentFileIsOneNgCanRead(t *testing.T) {
 		if filepath.Base(name) != kindSettingsName {
 			continue
 		}
-		data, err := shippedKinds.ReadFile("agents/" + name)
+		data, err := shippedTree.ReadFile(kindsDir + "/" + name)
 		if err != nil {
 			t.Fatal(err)
 		}

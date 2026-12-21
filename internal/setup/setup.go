@@ -34,7 +34,7 @@ type Config interface {
 
 // Kinds is the files of the agent kinds ng ships, as they are on this Mac.
 type Kinds interface {
-	KindFiles(ctx context.Context) ([]ng.KindFile, error)
+	KindFiles(ctx context.Context) ([]ng.ShippedFile, error)
 	// WriteKindFile writes a missing file, or replaces one an older ng wrote. It reports false when it left the file alone.
 	WriteKindFile(ctx context.Context, name string) (written bool, err error)
 }

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/northgain/cli/internal/ng"
@@ -14,6 +15,7 @@ type setupMenu struct {
 	ask     *terminalAsker
 	machine setup.Machine
 	repos   setup.Repos
+	seeds   setup.Seeds
 }
 
 func (m setupMenu) run(ctx context.Context) error {
@@ -21,6 +23,7 @@ func (m setupMenu) run(ctx context.Context) error {
 		return menuPage{heading: "What next?", choices: []choice{
 			{label: "Harnesses", run: m.harnessesPage},
 			{label: "Repos", run: m.reposPage},
+			{label: "Install tracker", run: m.trackersPage},
 			{label: "Exit", run: finish},
 		}}, nil
 	})
@@ -72,6 +75,71 @@ func repoRows(repos []ng.RepoFound, color bool) string {
 	for _, found := range repos {
 		state := found.State()
 		fmt.Fprintf(&rows, "  %s %-*s   %s\n", checkMark(state == ng.MirrorReady, color), width, found.Repo.Name, state.Words())
+	}
+	return rows.String()
+}
+
+// trackersPage lists the trackers ng ships again each time, so it shows what an install just did.
+func (m setupMenu) trackersPage(ctx context.Context) (bool, error) {
+	return false, m.ask.menu(ctx, func(ctx context.Context) (menuPage, error) {
+		list, err := setup.ListSeeds{Seeds: m.seeds}.Run(ctx, setup.ListSeedsInput{})
+		if err != nil {
+			return menuPage{}, fmt.Errorf("list the trackers ng ships: %w", err)
+		}
+		page := menuPage{heading: "Install tracker\n" + seedRows(list.Seeds, m.ask.color)}
+		for _, seed := range list.Seeds {
+			page.choices = append(page.choices, choice{label: seed.Name, run: stay(func(ctx context.Context) error { return m.installTracker(ctx, seed.Name) })})
+		}
+		page.choices = append(page.choices, choice{label: "Back", run: finish})
+		return page, nil
+	})
+}
+
+// installTracker shows what it wrote also before a failure, so the user knows what is already there.
+func (m setupMenu) installTracker(ctx context.Context, name string) error {
+	result, err := setup.InstallTracker{Seeds: m.seeds}.Run(ctx, setup.InstallTrackerInput{Tracker: name})
+	var wrote, kept strings.Builder
+	for _, file := range result.Seed.Files {
+		switch {
+		case file.Applied == ng.WriteShippedFile:
+			fmt.Fprintf(&wrote, "Wrote %s\n", file.Path)
+		case file.Applied == ng.UpdateShippedFile:
+			fmt.Fprintf(&wrote, "Updated %s to this ng's text\n", file.Path)
+		case file.State == ng.ShippedEdited:
+			fmt.Fprintf(&kept, "Left %s as you edited it. To get this ng's text, delete it and install %s again.\n", file.Path, name)
+		}
+	}
+	if wrote.Len() > 0 {
+		if printErr := m.ask.succeeded(wrote.String()); printErr != nil {
+			return printErr
+		}
+	}
+	if err != nil {
+		return err //nolint:wrapcheck // the use case says what failed, and the menu shows it as it is
+	}
+	if kept.Len() == 0 && wrote.Len() == 0 {
+		kept.WriteString(name + " is installed already.\n")
+	}
+	if kept.Len() > 0 {
+		if printErr := m.ask.paragraph(kept.String()); printErr != nil {
+			return printErr
+		}
+	}
+	return m.ask.paragraph(fmt.Sprintf("Its settings go in .ng/%s/%s/<name>.toml in a repo, or in %s/<name>.toml on this Mac.\n", ng.TrackersDir, name, filepath.Dir(result.Seed.Files[0].Path)))
+}
+
+func seedRows(seeds []ng.TrackerSeed, color bool) string {
+	if len(seeds) == 0 {
+		return "  This ng ships no tracker.\n"
+	}
+	width := 0
+	for _, seed := range seeds {
+		width = max(width, len(seed.Name))
+	}
+	var rows strings.Builder
+	for _, seed := range seeds {
+		state := seed.State()
+		fmt.Fprintf(&rows, "  %s %-*s   %s\n", checkMark(state.Installed(), color), width, seed.Name, state)
 	}
 	return rows.String()
 }

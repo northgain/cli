@@ -1,0 +1,128 @@
+#!/bin/bash
+# The github-projects tracker: tickets are GitHub issues on a GitHub Project, reached through gh alone.
+# ng runs it as `ng-tracker get <ticket>` or `ng-tracker start <ticket>`, with the settings file that
+# defined the ticket's prefix on standard input. The contract is in ng's ng-setup skill.
+#
+# The settings it reads, beside ng's prefix:
+#   owner   = "northgain"            the user or organization that owns the Project
+#   project = 2                      the Project's number
+#   repo    = "northgain/monorepo"   the repo whose issues the tickets are
+set -euo pipefail
+
+# The Project's Status option that start sets. Change it here for a board that names it otherwise.
+in_progress="In Progress"
+
+fail() {
+	printf 'github-projects: %s\n' "$1" >&2
+	exit 1
+}
+
+# setting prints the value of a top-level key of the settings, without its quotes.
+# ng has already read the settings as TOML, so each key is there at most once.
+setting() {
+	local value
+	value=$(printf '%s\n' "$settings" | sed -n -e '/^[[:space:]]*\[/q' -e "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p")
+	case $value in
+	\"*) value=${value#\"} && value=${value%%\"*} ;;
+	\'*) value=${value#\'} && value=${value%%\'*} ;;
+	*) value=${value%%#*} && value=${value%"${value##*[![:space:]]}"} ;;
+	esac
+	printf '%s' "$value"
+}
+
+# read_issue prints the issue's title and body as one line of JSON, then its address, then each branch linked to it.
+read_issue() {
+	gh api graphql \
+		-f query='query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      title
+      body
+      url
+      linkedBranches(first: 20) { nodes { ref { name } } }
+    }
+  }
+}' \
+		-f owner="${repo%%/*}" -f name="${repo#*/}" -F number="$number" \
+		--jq '.data.repository.issue | ({title, body} | tojson), .url, (.linkedBranches.nodes[].ref.name // empty)'
+}
+
+# branch_name names the branch the ticket's work goes on: the branch already linked to the issue, else the ticket itself.
+branch_name() {
+	local linked
+	linked=$(printf '%s\n' "$issue" | sed -n 3p)
+	if [[ -z $linked ]]; then
+		printf '%s' "$ticket"
+		return
+	fi
+	# The same rule ng holds a branch to, so the name is also safe to print inside JSON.
+	if [[ ! $linked =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$ || $linked == *..* || $linked == *//* || $linked == */.* || $linked == */ || $linked == *. || $linked == *.lock ]]; then
+		fail "the branch linked to $ticket is not one ng can use: $linked"
+	fi
+	printf '%s' "$linked"
+}
+
+get() {
+	local fields url address branch
+	fields=$(printf '%s\n' "$issue" | sed -n 1p)
+	url=$(printf '%s\n' "$issue" | sed -n 2p)
+	# A transferred issue is in another repo now, and its address says which.
+	address=${url%/issues/*}
+	if [[ ! $address =~ ^https://[A-Za-z0-9.-]+/[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ || $fields != '{'*'}' ]]; then
+		fail "gh did not describe issue $number of $repo"
+	fi
+	branch=$(branch_name)
+	printf '%s,"repo":"%s","branch":"%s","closing":"Closes %s#%s"}\n' \
+		"${fields%\}}" "$address" "$branch" "${address#https://*/}" "$number"
+}
+
+start() {
+	local url branch project_id item_id options field_id='' option_id='' id option name
+	url=$(printf '%s\n' "$issue" | sed -n 2p)
+	branch=$(branch_name)
+	if [[ -z $(printf '%s\n' "$issue" | sed -n 3p) ]]; then
+		gh issue develop "$number" --repo "$repo" --name "$branch" >/dev/null
+	fi
+
+	project_id=$(gh project view "$project" --owner "$owner" --format json --jq .id)
+	# Adding an issue the Project already holds returns the item it has.
+	item_id=$(gh project item-add "$project" --owner "$owner" --url "$url" --format json --jq .id)
+	options=$(gh project field-list "$project" --owner "$owner" --format json --limit 100 \
+		--jq '.fields[] | select(.name == "Status") | .id as $field | .options[] | [$field, .id, .name] | @tsv')
+	while IFS=$'\t' read -r id option name; do
+		if [[ $name == "$in_progress" ]]; then
+			field_id=$id
+			option_id=$option
+		fi
+	done <<<"$options"
+	if [[ -z $option_id ]]; then
+		fail "Project $project of $owner has no Status option named $in_progress"
+	fi
+	gh project item-edit --id "$item_id" --project-id "$project_id" --field-id "$field_id" --single-select-option-id "$option_id" >/dev/null
+}
+
+if [[ $# -ne 2 || ($1 != get && $1 != start) ]]; then
+	fail "usage: ng-tracker get|start <ticket>"
+fi
+ticket=$2
+if [[ ! $ticket =~ ^[a-z][a-z0-9]{0,20}-([1-9][0-9]{0,8})$ ]]; then
+	fail "$ticket is not a ticket"
+fi
+number=${BASH_REMATCH[1]}
+
+settings=$(cat)
+owner=$(setting owner)
+project=$(setting project)
+repo=$(setting repo)
+if [[ ! $owner =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]]; then
+	fail 'the settings need owner, the user or organization that owns the Project, such as owner = "northgain"'
+fi
+if [[ ! $project =~ ^[1-9][0-9]{0,8}$ ]]; then
+	fail 'the settings need project, the number of the Project, such as project = 2'
+fi
+if [[ ! $repo =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$ ]]; then
+	fail 'the settings need repo, the repo whose issues the tickets are, such as repo = "northgain/monorepo"'
+fi
+
+issue=$(read_issue)
+"$1"
