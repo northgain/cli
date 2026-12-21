@@ -75,6 +75,7 @@ Every line is `v1` or `v2`.
   Decided 2026-12-21 (on #113): ng runs the tracker's `get` and `start` only for a start that creates a new agent. A restart or a second run leaves the tracker alone.
   Decided 2026-12-21 (on #113): `get` runs before anything is built, so a ticket the tracker cannot give changes nothing. `start` runs once the agent is ready and its login accepted, so a failed or cancelled start never marks the ticket begun.
   Decided 2026-12-21 (on #113): before a new agent whose target has a ticket's shape, ng fetches each listed repo's mirror, so a prefix pushed minutes ago is known.
+  Decided 2026-12-21 (on #113): a mirror ng cannot fetch, as offline, is read as it was last fetched, with a warning. A mirror that is missing or broken, or whose tracker files cannot be read, refuses every new target in a ticket's shape, with a fix, since it may be that repo's ticket and a repo's file beats the Mac's.
   Decided 2026-12-21 (on #113): `ng ls` has a TICKET column holding the ticket, or `-` for an agent started on a name, and `--json` carries the same field. It shows no title, so `ng ls` never asks a tracker.
 - v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.
 
