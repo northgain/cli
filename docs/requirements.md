@@ -95,6 +95,7 @@ Every line is `v1` or `v2`.
   Decided 2026-12-17: `[harness.<id>]` is read strictly: a table for a harness ng does not have is an error that names its line. `[agents] memory` and `pids` are the limits of every agent's container.
   Decided 2026-12-17: an agent gets every stored login of its harness, and the model's name picks the provider. There is no `--provider` flag on `ng start`.
   Decided 2026-12-17: the kind's prompt is written into an agent once, when the agent is created. An edit to `prompt.md` reaches only agents created after it; a restart never rewrites the prompt.
+  Decided 2026-12-21 on #115: an agent on a ticket whose harness never came up was never handed its prompt, so the next start asks the tracker's `get` again and fills the prompt with the ticket as it stands. A ticket whose prefix no tracker file defines any more stops that start.
   Decided 2026-12-17: `ready` means the harness came up, not that its login works. An expired or revoked token fails at the first prompt. A login check at start is its own `v1` ticket.
   Decided 2026-12-19 (#90): `ng start` checks the login from inside the agent, after the harness is ready, with a provider call that spends no tokens, such as listing models. It tests the route the agent will use, firewall included, and the token stays in the container's environment.
   Decided 2026-12-19 (#90): `ng harness ls` and `ng setup --check` keep showing only whether a login is stored and well formed. `ng start` is the one place that checks a login works, so neither starts a container.
@@ -261,6 +262,7 @@ ng ships defaults but every one of them is a file the user owns.
 - v1. `config.toml` holds settings: ports, epic cap, default model, branch pattern, labels, tmux prefix, diff command. Strict keys, comments preserved, ng rewrites only the keys it owns.
   Decided 2026-12-18: `config.toml` stays lean. A setting with a sensible default, such as a limit or a timeout, is not written into the file; ng uses its own default when the key is missing, and a value the user adds wins. `skills/ng-setup/SKILL.md` lists every such key with its default.
 - v1. `prompts/<kind>.md` is the system prompt appended for each agent kind: worker, named, orchestrator, review. Placeholders for issue, branch, app and hub are documented at the top of each file.
+  Decided 2026-12-21 on #115: the placeholders are Go template syntax, such as `{{.Ticket.Title}}`, so a section only an agent on a ticket needs sits inside `{{if .Ticket}} ... {{end}}`. The ticket's text is data, never read as a placeholder.
 - v1. `prompts/first-<kind>.md` is the first message each kind gets.
 - v1. `pr/template.md` and `pr/title.txt` set the pull request body and title format. `pr/labels.toml` says which labels a worker adds.
   Superseded 2026-12-19: ng has no `pr/`. The body template, title format and labels are the repo's own (see Agents).

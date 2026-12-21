@@ -920,14 +920,14 @@ func TestPlanStart_Ticket(t *testing.T) {
 		{
 			name:   "an agent on a ticket whose harness never came up finishes its clone first",
 			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: cloning},
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: cloning, Prefixes: defined},
 			agent:  cloning,
 			want:   []StartAction{StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:   "a running agent on a ticket whose harness never came up finishes its clone first",
 			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning},
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning, Prefixes: defined},
 			agent:  cloning,
 			want:   []StartAction{CloneRepo, StartHarness, WaitForReady, CheckLogin},
 		},
@@ -941,7 +941,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 		{
 			name:   "an agent on a ticket made before agents cloned starts its harness with no clone",
 			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: onTicket},
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: onTicket, Prefixes: defined},
 			agent:  onTicket,
 			want:   []StartAction{StartContainer, StartHarness, WaitForReady, CheckLogin},
 		},
@@ -958,6 +958,23 @@ func TestPlanStart_Ticket(t *testing.T) {
 			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, Existing: onTicket},
 			agent:  onTicket,
 			want:   []StartAction{CheckLogin},
+		},
+		{
+			name:   "an agent on a ticket whose harness never came up is refused when no file defines its prefix any more",
+			target: "api-42",
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning},
+			refused: &Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonNotFound,
+				Summary:  "worker api-42 cannot be handed its ticket, because no tracker file defines the prefix api",
+				Fix:      "define api in a tracker file again, or ng rm api-42",
+			},
+		},
+		{
+			name:    "an agent on a ticket whose harness never came up is refused when two files define its prefix",
+			target:  "api-42",
+			found:   StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning, Prefixes: TrackerIndex{Clashes: map[string]Diagnostic{"api": clash}}},
+			refused: &clash,
 		},
 		{
 			name:    "a new agent on a prefix two files define is refused",

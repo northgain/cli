@@ -227,6 +227,71 @@ func TestShippedKinds_EveryAgentFileIsOneNgCanRead(t *testing.T) {
 	}
 }
 
+func TestShippedKinds_EveryPromptFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
+	repo := ng.Repo{URL: "git@github.com:northgain/monorepo.git", Name: "github.com/northgain/monorepo", Site: "https://github.com"}
+	onTicket := ng.Agent{Target: "api-42", Kind: "worker", OnTicket: true, Checkout: ng.Checkout{Repo: repo, Branch: "42-fix-login"}}
+	ticket := ng.TicketDetails{Title: "Fix login", Body: "Login fails on Safari.", Repo: repo, Branch: "42-fix-login", Closing: "Closes #42"}
+	tests := []struct {
+		name   string
+		agent  ng.Agent
+		ticket ng.TicketDetails
+		holds  []string
+		lacks  []string
+	}{
+		{
+			name:   "on a ticket",
+			agent:  onTicket,
+			ticket: ticket,
+			holds:  []string{"# Worker", "api-42", "github.com/northgain/monorepo", "`42-fix-login`", "Title: Fix login", "Login fails on Safari.", "draft pull request", "\n  Closes #42\n"},
+			lacks:  []string{"{{", "placeholders"},
+		},
+		{
+			name:   "on a ticket whose tracker needs no closing text",
+			agent:  onTicket,
+			ticket: ng.TicketDetails{Title: "Fix login", Repo: repo, Branch: "42-fix-login"},
+			holds:  []string{"draft pull request"},
+			lacks:  []string{"{{", "closes the ticket"},
+		},
+		{
+			name:  "on a name",
+			agent: ng.Agent{Target: "scratch", Kind: "worker"},
+			holds: []string{"# Worker"},
+			lacks: []string{"{{", "placeholders", "ticket", "pull request"},
+		},
+	}
+	names, err := New(t.TempDir(), nil).Kinds().names()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if filepath.Base(name) != ng.PromptName {
+			continue
+		}
+		prompt, err := shippedTree.ReadFile(kindsDir + "/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tt := range tests {
+			t.Run(name+" "+tt.name, func(t *testing.T) {
+				filled, refused := tt.agent.Prompt(string(prompt), tt.ticket)
+				if refused != nil {
+					t.Fatalf("Prompt() refused: %+v", refused)
+				}
+				for _, want := range tt.holds {
+					if !strings.Contains(filled, want) {
+						t.Errorf("the prompt lacks %q:\n%s", want, filled)
+					}
+				}
+				for _, unwanted := range tt.lacks {
+					if strings.Contains(strings.ToLower(filled), unwanted) {
+						t.Errorf("the prompt holds %q:\n%s", unwanted, filled)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestKindNames_IsEachFolderThatCanNameAKind(t *testing.T) {
 	dir := t.TempDir()
 	writeKindFile(t, dir, "worker/prompt.md", "Work.\n")
