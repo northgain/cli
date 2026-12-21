@@ -495,7 +495,7 @@ func unread(ctx context.Context, lookup ng.TicketLookup, problems []ng.Diagnosti
 	if failed != nil {
 		problems = append(problems, *failed)
 	}
-	kept := problems[:0:0]
+	var kept []ng.Diagnostic
 	for _, problem := range problems {
 		if problem.Severity == ng.SeverityError {
 			lookup.Unread = append(lookup.Unread, problem)
