@@ -474,7 +474,7 @@ func (r starting) startTicket(ctx context.Context, container string, result *Sta
 		// The tracker was told, so a Ctrl-C now must not keep it from being recorded.
 		marking, cancel := context.WithTimeout(context.WithoutCancel(ctx), markTimeout)
 		defer cancel()
-		failed, err = failedWith(marking, r.Sandbox.MarkTicketStarted(marking, container), ng.Diagnostic{
+		failed, err = failedWith(ctx, r.Sandbox.MarkTicketStarted(marking, container), ng.Diagnostic{
 			Severity: ng.SeverityWarning,
 			Summary:  on.Tracker.Tracker + " was told work on " + on.Ticket.String() + " has begun, but the next start of " + r.plan.Agent.Named() + " may tell it again",
 		})
