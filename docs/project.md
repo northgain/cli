@@ -15,7 +15,7 @@ Agents
 1. Start an agent on a GitHub issue, on a name with no issue, on a pull request for review, or on an epic, which gets an orchestrator.
 2. Every worker runs the whole stack from its own checkout: API, web, its own Postgres database and Redis user.
 3. See every agent with its actual and desired state. Start, stop and remove any agent or whole epic on command. Stop keeps the container and the conversation.
-4. Attach to an agent's live session, read its logs, run a command in its checkout, open a diff.
+4. One screen lists every agent and what it is doing, shows at once which one has a question, and lets you type to any of them beside the list. Attach to an agent's live session from the command line too, read its logs, run a command in its checkout, open a diff.
 5. Reach any agent's app from the Mac at `http://<app>.<id>.ng.localhost`.
 6. Stop everything and resume everything with two commands.
 
@@ -42,7 +42,7 @@ Setup and configuration
 1. Security: no Docker socket or Mac mount in any container. An agent holds the Claude token and the user's `gh auth` token, by env only. The hub's MCP server holds only agent tokens. Agents run with every capability dropped behind a fail-closed firewall. Secrets never appear on a command line or in chat.
 2. Isolation: an agent reaches only its own database, Redis keys and ticket's apps. Verified by tests that try to cross.
 3. Robustness: every start, stop and setup step is idempotent and safe to rerun. The scheduler works from GitHub and desired state, never from memory.
-4. Simplicity: one service interface, one harness interface, one tracker interface. No TUI beyond a list.
+4. Simplicity: one service interface, one harness interface, one tracker interface. No TUI beyond the list of agents and their live sessions.
 5. Testability: one process seam faked in unit tests, Docker-tagged tests for the real thing, a base-image shell test, and the hub tested over real HTTP and SQLite.
 6. Reviewability: flat Go, comments only for why, prompts as Markdown templates, every decision an ADR.
 7. Portability of intent: Claude Code is the only harness and GitHub Issues and Projects the only tracker in v1, each behind an interface. Nothing outside their packages names them, CI enforces it, and Linear or another tracker is a new adapter, not a change to the hub or runner.

@@ -26,18 +26,20 @@ The exact imports each package may make:
   `internal/ng/ngtest`, which holds fakes of the interfaces `internal/ng` declares for the tests of every layer, imports only `internal/ng` and the standard library.
 - `internal/command` imports only the standard library.
   `internal/command/commandtest`, the fake `command.Runner` every adapter's tests use, imports only `internal/command` and the standard library.
-  Tests alone use `github.com/creack/pty`, to run a prompt or hand a process a terminal on a pseudo-terminal; `docs/adr/0003-creack-pty-for-pseudo-terminals.md` says why.
 - An adapter imports `internal/ng` and `internal/command`, never another adapter.
   `internal/config` alone imports `github.com/BurntSushi/toml`, which reads the settings file; `docs/adr/0005-burntsushi-toml-for-settings.md` says why.
   `internal/brainindex` alone imports `modernc.org/sqlite`, which is the full-text engine behind the brain's index; `docs/adr/0006-modernc-sqlite-for-the-brain-index.md` says why.
   The tests of a harness alone import `internal/harness/harnesstest`, which holds what every harness's tests share.
 - A use-case package imports `internal/ng`, never an adapter and never another use-case package. It reaches both through the interfaces it declares.
-- `internal/cli`, `internal/hub` and `internal/runner` import use-case packages and `internal/ng`, never each other.
+- `internal/cli`, `internal/screen`, `internal/hub` and `internal/runner` import use-case packages and `internal/ng`, never each other.
   `internal/cli` alone imports `golang.org/x/term`, which reads a secret from the terminal without showing it; `docs/adr/0004-x-term-for-reading-a-secret.md` says why.
+  `internal/screen` alone imports `charm.land/bubbletea/v2`, which runs the screen, `charm.land/lipgloss/v2`, which styles it, and `charm.land/cvt`, which emulates the terminal an agent's session is drawn from; `docs/adr/0008-bubble-tea-for-the-screen.md`, `0009-lip-gloss-for-styling-the-screen.md` and `0010-cvt-for-a-live-session.md` say why.
+  Outside tests it alone imports `github.com/creack/pty`, which opens the pseudo-terminal a session runs on; any package's tests may import it, to hand a process a terminal. `docs/adr/0003-creack-pty-for-pseudo-terminals.md` says why.
 - `cmd/ng` imports anything; it is where adapters are built and handed down.
 
-The hub's MCP server and the `ng run` loop are edges at layer 4, beside the commands.
+The screen, the hub's MCP server and the `ng run` loop are edges at layer 4, beside the commands.
 They call the same use cases.
+The screen owns drawing, keys, and the pseudo-terminal a session runs on.
 
 ## Use cases
 
@@ -340,6 +342,7 @@ Terraform's layout is the closest model.
 ```
 cmd/ng/                      5  wiring
 internal/cli/                4  commands
+internal/screen/             4  the full-screen list of agents and their live sessions; holds only tests of its libraries so far
 internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
 internal/agent/              3  start.go, stop.go, remove.go, list.go
