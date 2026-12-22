@@ -12,7 +12,7 @@ type Git interface {
 	// MirrorOrigin reports whether anything is at dir, and the address the mirror there came from, empty when it is no mirror.
 	MirrorOrigin(ctx context.Context, dir string) (origin string, occupied bool, err error)
 	Fetch(ctx context.Context, dir string) error
-	ReadFiles(ctx context.Context, dir, pathspec string) ([]ng.RepoFile, error)
+	ReadFiles(ctx context.Context, dir string, pathspecs ...string) ([]ng.RepoFile, error)
 }
 
 // TrackerFiles reads the tracker settings files, from a repo's files or on this Mac, each with its prefix.
@@ -154,4 +154,20 @@ func (t Tickets) repoFiles(ctx context.Context, target string, repo ng.Repo) ([]
 		return nil, append(problems, ng.UnknownTarget(target, repo, err.Error(), "")), nil
 	}
 	return found, problems, nil
+}
+
+// readPrompts reads the files at paths in the mirror of repo, which the start fetched as it looked the agent's ticket up.
+// A mirror that cannot be read refuses the start, since its agent would quietly work by another prompt.
+func (t Tickets) readPrompts(ctx context.Context, kind string, repo ng.Repo, paths []string) ([]ng.RepoFile, *ng.Diagnostic, error) {
+	pathspecs := make([]string, 0, len(paths))
+	for _, path := range paths {
+		pathspecs = append(pathspecs, ng.LiteralPathspec(path))
+	}
+	read, err := t.Git.ReadFiles(ctx, repo.Mirror(t.MirrorsDir), pathspecs...)
+	refused, err := failedWith(ctx, err, ng.Diagnostic{
+		Severity: ng.SeverityError,
+		Summary:  "ng could not read the " + kind + " prompt of " + ng.Printable(repo.Name),
+		Fix:      "ng setup",
+	})
+	return read, refused, err
 }

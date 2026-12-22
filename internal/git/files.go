@@ -13,9 +13,13 @@ import (
 // maxRepoFile keeps a repo from making ng hold a large file; ng reads only settings, which are far smaller.
 const maxRepoFile = 64 << 10
 
-// ReadFiles reads each file the pathspec matches on the default branch of the mirror at dir.
+// ReadFiles reads each file the pathspecs match on the default branch of the mirror at dir.
 // A link or a submodule is not a file. Every file is read from the one commit, so a fetch while it reads changes nothing.
-func (c CLI) ReadFiles(ctx context.Context, dir, pathspec string) ([]ng.RepoFile, error) {
+func (c CLI) ReadFiles(ctx context.Context, dir string, pathspecs ...string) ([]ng.RepoFile, error) {
+	// git takes no pathspec as every file.
+	if len(pathspecs) == 0 {
+		return nil, nil
+	}
 	result, err := c.run(ctx, "-C", dir, "rev-parse", "--verify", "--end-of-options", "HEAD^{commit}")
 	if err != nil {
 		return nil, failure("rev-parse HEAD", result, err)
@@ -26,13 +30,14 @@ func (c CLI) ReadFiles(ctx context.Context, dir, pathspec string) ([]ng.RepoFile
 	if err != nil {
 		return nil, failure("hash-object", empty, err)
 	}
-	listed, err := c.run(ctx, "-C", dir, "diff-tree", "-r", "-z", "--no-renames", strings.TrimSpace(empty.Stdout), commit, "--", pathspec)
+	args := append([]string{"-C", dir, "diff-tree", "-r", "-z", "--no-renames", strings.TrimSpace(empty.Stdout), commit, "--"}, pathspecs...)
+	listed, err := c.run(ctx, args...)
 	if err != nil {
 		return nil, failure("diff-tree", listed, err)
 	}
 	// A listing as long as what ng keeps of it may have been cut short, and a file left off it would go unread without a word.
 	if len(listed.Stdout) >= command.MaxCapture {
-		return nil, fmt.Errorf("list %s in %s: more files match than ng can read", pathspec, dir)
+		return nil, fmt.Errorf("list %s in %s: more files match than ng can read", strings.Join(pathspecs, " "), dir)
 	}
 	var paths, objects []string
 	fields := strings.Split(strings.TrimSuffix(listed.Stdout, "\x00"), "\x00")

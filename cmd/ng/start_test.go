@@ -126,7 +126,7 @@ func ready(t *testing.T, files config.Files) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(kindFiles[0].Path), "prompt.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(filepath.Dir(kindFiles[0].Path), "agent.toml")); err != nil {
 		t.Fatal(err)
 	}
 }

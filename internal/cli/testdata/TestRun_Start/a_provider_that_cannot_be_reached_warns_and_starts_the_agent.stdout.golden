@@ -13,4 +13,5 @@
 The acme login of Harness fake could not be checked
   curl: (6) Could not resolve host: api.acme.test, so the agent may work once acme can be reached
 Started worker scratch.
+Prompt from: /home/dev/.config/ng/agents/worker/prompt.md
 Attach with: ng attach scratch

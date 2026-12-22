@@ -1,0 +1,12 @@
+  ✓ Docker
+  ✓ tmux
+  ✓ GitHub
+  ✓ Config
+  Agents
+    ✓ worker/agent.toml
+    ✓ worker/prompt.md    removed /home/dev/.config/ng/agents/worker/prompt.md, which ng no longer uses
+  Harnesses
+    ✓ Harness fake   logged in to acme
+    ✓ Default        fake
+
+Ready.

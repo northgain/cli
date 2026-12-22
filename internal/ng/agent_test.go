@@ -875,6 +875,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 	unlisted := got
 	unlisted.Repo = Repo{URL: "https://github.com/northgain/web", Name: "github.com/northgain/web", Site: "https://github.com"}
 	clash := Diagnostic{Severity: SeverityError, Reason: ReasonAlreadyExists, Summary: `two tracker files define the prefix "api"`, Detail: "a and b"}
+	inRoot := []string{".ng/agents/worker/prompt.md"}
 	told := func(found StartSnapshot) StartSnapshot {
 		found.TicketStarted = true
 		return found
@@ -886,6 +887,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 		agent    Agent
 		ticket   *TicketOn
 		details  *TicketDetails
+		prompts  []string
 		want     []StartAction
 		read     TicketRead
 		warnings []Diagnostic
@@ -898,6 +900,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 			agent:   cloning,
 			ticket:  ticket,
 			details: &got,
+			prompts: inRoot,
 			want:    []StartAction{CreateContainer, StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
 		},
 		{
@@ -939,6 +942,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 			agent:   cloning,
 			ticket:  ticket,
 			details: &got,
+			prompts: inRoot,
 			want:    []StartAction{StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
 		},
 		{
@@ -948,6 +952,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 			agent:   cloning,
 			ticket:  ticket,
 			details: &got,
+			prompts: inRoot,
 			want:    []StartAction{CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
 		},
 		{
@@ -1028,6 +1033,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 			found:   told(StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: cloning, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got}}),
 			agent:   cloning,
 			details: &got,
+			prompts: inRoot,
 			want:    []StartAction{StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
@@ -1113,9 +1119,9 @@ func TestPlanStart_Ticket(t *testing.T) {
 			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker"}, settings, tt.found)
 
 			if plan.Agent != tt.agent || !slices.Equal(plan.Actions, tt.want) || !reflect.DeepEqual(plan.Ticket, tt.ticket) || plan.ReadTicket != tt.read ||
-				plan.Details != tt.details || !slices.Equal(plan.Warnings, tt.warnings) || !reflect.DeepEqual(plan.Refused, tt.refused) {
-				t.Errorf("PlanStart() = %+v,\nwant %+v on %+v with details %+v, actions %v, read %q, warnings %+v, refused %+v",
-					plan, tt.agent, tt.ticket, tt.details, tt.want, tt.read, tt.warnings, tt.refused)
+				plan.Details != tt.details || !slices.Equal(plan.Prompts, tt.prompts) || !slices.Equal(plan.Warnings, tt.warnings) || !reflect.DeepEqual(plan.Refused, tt.refused) {
+				t.Errorf("PlanStart() = %+v,\nwant %+v on %+v with details %+v, prompts %q, actions %v, read %q, warnings %+v, refused %+v",
+					plan, tt.agent, tt.ticket, tt.details, tt.prompts, tt.want, tt.read, tt.warnings, tt.refused)
 			}
 		})
 	}

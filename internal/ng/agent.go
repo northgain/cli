@@ -403,6 +403,8 @@ type StartPlan struct {
 	Ticket *TicketOn
 	// Details is what the tracker said of the ticket, for the prompt of an agent whose harness starts afresh.
 	Details *TicketDetails
+	// Prompts is where in the repo the agent cloned its prompt may be, nearest first, for an agent on a ticket whose harness starts afresh.
+	Prompts []string
 	// Warnings is what the start will not do, and why, though it may do the rest.
 	Warnings []Diagnostic
 	Refused  *Diagnostic
@@ -455,7 +457,7 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 		if refused != nil {
 			return StartPlan{Refused: refused}
 		}
-		plan.Ticket, plan.Details = ticket, found.Lookup.Ticket
+		plan.Ticket, plan.Details, plan.Prompts = ticket, found.Lookup.Ticket, found.Existing.PromptPaths(ticket.Tracker)
 	}
 	switch {
 	case found.Harness != HarnessNeverReady:
@@ -503,6 +505,7 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		}
 		plan.Details = details
 		plan.Agent.Checkout = Checkout{Repo: repo, Branch: details.Branch}
+		plan.Prompts = plan.Agent.PromptPaths(ticket.Tracker)
 	}
 	if !found.BaseImage {
 		if found.ServerArch != BaseImageArch {

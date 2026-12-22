@@ -16,12 +16,12 @@ type TrackerSeed struct {
 }
 
 // TrackerSeeds groups the files ng ships for its trackers, each named from the trackers folder, into one seed for each tracker's folder, in order.
-// A file outside any tracker's folder belongs to no tracker.
+// A file outside any tracker's folder belongs to no tracker, and one gone from ng and from this Mac to none.
 func TrackerSeeds(files []ShippedFile) []TrackerSeed {
 	var seeds []TrackerSeed
 	for _, file := range files {
 		name, _, inFolder := strings.Cut(file.Name, "/")
-		if !inFolder {
+		if !inFolder || file.Gone() {
 			continue
 		}
 		i := slices.IndexFunc(seeds, func(seed TrackerSeed) bool { return seed.Name == name })

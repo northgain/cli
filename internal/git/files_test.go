@@ -59,6 +59,33 @@ func TestReadFiles_ReadsTheTrackerFilesOnTheDefaultBranch(t *testing.T) {
 	}
 }
 
+func TestReadFiles_ReadsEachLiteralPathThatIsThere(t *testing.T) {
+	r := newRemote(t)
+	commitFiles(t, r, map[string]string{
+		"apps/a*/.ng/agents/worker/prompt.md": "star\n",
+		"apps/ab/.ng/agents/worker/prompt.md": "ab\n",
+		".ng/agents/worker/prompt.md":         "root\n",
+		".ng/agents/worker/agent.toml":        "description = \"x\"\n",
+	})
+	dir := mirrored(t, r)
+
+	got, err := New(command.Runner{}).ReadFiles(t.Context(), dir,
+		ng.LiteralPathspec("apps/a*/.ng/agents/worker/prompt.md"),
+		ng.LiteralPathspec("apps/missing/.ng/agents/worker/prompt.md"),
+		ng.LiteralPathspec(".ng/agents/worker/prompt.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []ng.RepoFile{
+		{Path: ".ng/agents/worker/prompt.md", Data: []byte("root\n")},
+		{Path: "apps/a*/.ng/agents/worker/prompt.md", Data: []byte("star\n")},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ReadFiles = %q, want %q", got, want)
+	}
+}
+
 func TestReadFiles_RefusesAFileTooLargeToBeSettings(t *testing.T) {
 	r := newRemote(t)
 	commitFiles(t, r, map[string]string{".ng/trackers/github-projects/api.toml": strings.Repeat("#", maxRepoFile+1)})

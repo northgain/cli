@@ -33,11 +33,13 @@ type Settings interface {
 	Agents(ctx context.Context) (ng.AgentSettings, error)
 }
 
-// Kinds is the kinds of agent on this Mac.
+// Kinds is the kinds of agent on this Mac and built into ng.
 type Kinds interface {
 	KindNames(ctx context.Context) ([]string, error)
-	// KindPrompt reports false when the kind has no folder.
-	KindPrompt(ctx context.Context, kind string) (prompt string, found bool, err error)
+	// KindPrompt reports false when this Mac has no prompt of the kind.
+	KindPrompt(ctx context.Context, kind string) (prompt ng.KindPrompt, found bool, err error)
+	// BuiltInPrompt reports false when ng builds no prompt of the kind in.
+	BuiltInPrompt(kind string) (prompt ng.KindPrompt, found bool, err error)
 	// KindDockerfile reports false when the kind has no Dockerfile of its own.
 	KindDockerfile(ctx context.Context, kind string) (dockerfile string, found bool, err error)
 }
@@ -145,6 +147,8 @@ type StartResult struct {
 	Actions []ng.StartAction
 	// Created means this run made the agent's container.
 	Created bool
+	// Prompt names where the prompt for a harness started afresh came from, and is empty when the start reached none.
+	Prompt string
 	// Running means the harness came up and is kept, even when a diagnostic after it failed the start.
 	Running bool
 	// Diagnostics is why the start stopped, and any warning on the way. The start failed when one is an error.
@@ -202,14 +206,15 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	// A harness started afresh is handed its kind's prompt; one resumed already has it, so its kind may be gone.
 	var prompt string
 	if slices.Contains(plan.Actions, ng.StartHarness) {
-		var text string
-		if text, err = s.prompt(ctx, plan.Agent.Kind); err != nil {
-			return StartResult{}, err
+		nearest, refused, err := s.prompt(ctx, plan)
+		if err != nil || refused != nil {
+			return StartResult{Diagnostics: append(problems, listed(refused)...)}, err
 		}
 		var unfilled *ng.Diagnostic
-		if prompt, unfilled = plan.Agent.Prompt(text, plan.Details); unfilled != nil {
+		if prompt, unfilled = plan.Agent.Prompt(nearest, plan.Details); unfilled != nil {
 			return StartResult{Diagnostics: append(problems, *unfilled)}, nil
 		}
+		result.Prompt = nearest.Where
 	}
 	harness, _ := ng.FindHarness(s.Harnesses, plan.Agent.Harness) // The plan refuses a harness ng does not have.
 	run := starting{
@@ -249,16 +254,48 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	return result, err
 }
 
-func (s Start) prompt(ctx context.Context, kind string) (string, error) {
-	prompt, found, err := s.Kinds.KindPrompt(ctx, kind)
-	if err != nil || found {
-		return prompt, err //nolint:wrapcheck // Kinds says which kind it was reading
-	}
+// prompt is the nearest prompt of the agent's kind: in the repo it cloned, on this Mac, or built into ng.
+// A kind neither this Mac nor ng has is refused before any repo is read.
+func (s Start) prompt(ctx context.Context, plan ng.StartPlan) (ng.KindPrompt, *ng.Diagnostic, error) {
+	kind := plan.Agent.Kind
 	names, err := s.Kinds.KindNames(ctx)
 	if err != nil {
-		return "", fmt.Errorf("list kinds: %w", err)
+		return ng.KindPrompt{}, nil, fmt.Errorf("list kinds: %w", err)
 	}
-	return "", ng.NameError{What: "a kind", Name: kind, Valid: names, Empty: "there is none: run ng setup"}
+	if !slices.Contains(names, kind) {
+		return ng.KindPrompt{}, nil, ng.NameError{What: "a kind", Name: kind, Valid: names, Empty: "there is none: run ng setup"}
+	}
+	found := ng.PromptsFound{Repo: plan.Agent.Checkout.Repo, Paths: plan.Prompts}
+	if len(plan.Prompts) > 0 {
+		var refused *ng.Diagnostic
+		if found.Read, refused, err = s.Tickets.readPrompts(ctx, kind, found.Repo, plan.Prompts); err != nil || refused != nil {
+			return ng.KindPrompt{}, refused, err
+		}
+	}
+	mac, onMac, err := s.Kinds.KindPrompt(ctx, kind)
+	if err != nil {
+		return ng.KindPrompt{}, nil, err //nolint:wrapcheck // Kinds says which kind it was reading
+	}
+	if onMac {
+		found.Mac = &mac
+	}
+	builtIn, built, err := s.Kinds.BuiltInPrompt(kind)
+	if err != nil {
+		return ng.KindPrompt{}, nil, err //nolint:wrapcheck // Kinds says which kind it was reading
+	}
+	if built {
+		found.BuiltIn = &builtIn
+	}
+	if nearest, ok := found.Nearest(); ok {
+		return nearest, nil, nil
+	}
+	return ng.KindPrompt{}, &ng.Diagnostic{
+		Severity: ng.SeverityError,
+		Reason:   ng.ReasonNotFound,
+		Summary:  "ng has no prompt for the kind " + kind,
+		Detail:   "neither the repo the agent clones, this Mac's agents folder nor ng has a " + ng.PromptName + " for " + kind,
+		Fix:      "write a " + ng.PromptName + " in the " + kind + " folder of ~/.config/ng/agents",
+	}, nil
 }
 
 // snapshot is what a start finds, and the image a new agent would run on: its kind's own when the kind has a Dockerfile, else ng-base.

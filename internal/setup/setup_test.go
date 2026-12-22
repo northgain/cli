@@ -370,6 +370,35 @@ func TestSetup_WritesMissingKindFilesAndUpdatesOutdatedOnes(t *testing.T) {
 	}
 }
 
+func TestSetup_RemovesAKindFileNgNoLongerShipsThatWasNeverEdited(t *testing.T) {
+	kinds := kindFiles(ng.ShippedCurrent, ng.ShippedOutdated)
+	kinds.Files[1].Retired = true
+	setup := readyMac(&setuptest.Config{Exists: true})
+	setup.Kinds = kinds
+
+	result, err := setup.Run(t.Context(), Input{})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if want := []ng.SetupAction{ng.RemoveKindFile}; !slices.Equal(result.Applied, want) {
+		t.Errorf("applied %v, want %v", result.Applied, want)
+	}
+	if got := result.Checks[5]; got.Name != "worker/prompt.md" || got.State != ng.CheckOK || got.Removed != kinds.Files[1].Path {
+		t.Errorf("the prompt's check is %+v, want it ok and saying it was removed", got)
+	}
+
+	again, err := setup.Run(t.Context(), Input{})
+
+	if err != nil {
+		t.Fatalf("second Run: %v", err)
+	}
+	want := []string{"Docker ok", "tmux ok", "GitHub ok", "Config ok", "worker/agent.toml ok", "Harnesses missing"}
+	if len(again.Applied) != 0 || kinds.Writes != 1 || !slices.Equal(states(again.Checks), want) {
+		t.Errorf("second run applied %v, wrote %d times, checks %v, want nothing new and no check of the prompt", again.Applied, kinds.Writes, states(again.Checks))
+	}
+}
+
 func TestSetup_SecondRunPlansNothingForKindFiles(t *testing.T) {
 	kinds := kindFiles(ng.ShippedMissing, ng.ShippedOutdated)
 	setup := readyMac(&setuptest.Config{Exists: true})

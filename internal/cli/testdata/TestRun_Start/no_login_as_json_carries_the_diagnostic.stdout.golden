@@ -7,6 +7,7 @@
   "container": "ng-scratch",
   "created": false,
   "running": false,
+  "prompt": "/home/dev/.config/ng/agents/worker/prompt.md",
   "diagnostics": [
     {
       "severity": "error",

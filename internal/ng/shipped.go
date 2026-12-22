@@ -8,6 +8,7 @@ const (
 	ShippedMissing ShippedState = ""
 	ShippedCurrent ShippedState = "current"
 	// ShippedOutdated means the file is one an older ng shipped, and the user never edited it.
+	// A retired file in this state is one ng no longer ships.
 	ShippedOutdated ShippedState = "outdated"
 	// ShippedEdited means the user changed the file, so it is theirs and ng leaves it alone.
 	ShippedEdited ShippedState = "edited"
@@ -22,12 +23,17 @@ const (
 	ShippedWrite ShippedAction = "write"
 	// ShippedUpdate replaces a file an older ng wrote, and the user never edited, with the one ng ships now.
 	ShippedUpdate ShippedAction = "update"
+	// ShippedRemove removes a file an older ng wrote, and the user never edited, that ng no longer ships.
+	ShippedRemove ShippedAction = "remove"
 )
 
 // KindSetupAction is the setup action that does what a says to a kind file, in the words setup reports.
 func (a ShippedAction) KindSetupAction() SetupAction {
-	if a == ShippedUpdate {
+	switch a {
+	case ShippedUpdate:
 		return UpdateKindFile
+	case ShippedRemove:
+		return RemoveKindFile
 	}
 	return WriteKindFile
 }
@@ -38,22 +44,31 @@ type ShippedFile struct {
 	Name  string
 	Path  string
 	State ShippedState
+	// Retired means ng shipped the file once and ships it no more, so a copy the user never edited is removed.
+	Retired bool
 	// Problem says why ng cannot use the file, and is empty when it can.
 	Problem string
 	// Applied is what this run did to the file, and is empty when it did nothing.
 	Applied ShippedAction
 }
 
-// Action is what ng does to the file by itself: it writes a missing one and updates an outdated one.
+// Action is what ng does to the file by itself: it writes a missing one, updates an outdated one, and removes an outdated one it no longer ships.
 // A file the user edited, or one ng cannot use, is left alone.
 func (f ShippedFile) Action() (action ShippedAction, needed bool) {
 	switch {
-	case f.Problem != "":
+	case f.Problem != "" || f.Gone():
 		return "", false
+	case f.Retired && f.State == ShippedOutdated:
+		return ShippedRemove, true
 	case f.State == ShippedMissing:
 		return ShippedWrite, true
 	case f.State == ShippedOutdated:
 		return ShippedUpdate, true
 	}
 	return "", false
+}
+
+// Gone reports whether the file is one ng no longer ships, and this Mac has no copy, so there is nothing to say of it.
+func (f ShippedFile) Gone() bool {
+	return f.Retired && f.State == ShippedMissing
 }

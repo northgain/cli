@@ -6,8 +6,10 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -21,9 +23,10 @@ import (
 // A file on this Mac that matches one was never edited, so ng may replace it with the current text.
 const shippedHashesName = "shipped.sha256"
 
-// shippedTree holds the files ng ships for the user to edit: the kind files under agents, and the tracker seeds under trackers.
+// shippedTree holds the files ng ships: for the user to edit, the kind files under agents and the tracker seeds under trackers,
+// and under builtin the kind files ng uses itself when no other has one.
 //
-//go:embed agents trackers
+//go:embed agents trackers builtin
 var shippedTree embed.FS
 
 // Shipped is one folder of the files ng ships for the user to edit, and their copies on this Mac.
@@ -55,7 +58,7 @@ func trackerMode(name string) fs.FileMode {
 	return 0o600
 }
 
-// Find reports, for each file ng ships in the folder, where it is on this Mac and how it compares to ng's own.
+// Find reports, for each file ng ships in the folder, and each it shipped once and ships no more, where it is on this Mac and how it compares to ng's own.
 // A file ng cannot use is reported with its problem, and is not an error.
 func (s Shipped) Find(ctx context.Context) ([]ng.ShippedFile, error) {
 	if err := s.files.checkUsable(ctx); err != nil {
@@ -69,13 +72,16 @@ func (s Shipped) Find(ctx context.Context) ([]ng.ShippedFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	found := make([]ng.ShippedFile, 0, len(names))
-	for _, name := range names {
-		current, err := fs.ReadFile(s.files.ships, path.Join(s.folder, name))
+	ever := slices.Concat(names, slices.Collect(maps.Keys(shipped)))
+	slices.Sort(ever)
+	ever = slices.Compact(ever)
+	found := make([]ng.ShippedFile, 0, len(ever))
+	for _, name := range ever {
+		current, retired, err := s.current(name, names)
 		if err != nil {
 			return nil, fmt.Errorf("find the files ng ships in %s: %w", s.folder, err)
 		}
-		file, err := s.file(name, current, shipped[name])
+		file, err := s.file(name, current, retired, shipped[name])
 		if err != nil {
 			file.Problem = err.Error()
 		}
@@ -84,24 +90,40 @@ func (s Shipped) Find(ctx context.Context) ([]ng.ShippedFile, error) {
 	return found, nil
 }
 
-// Write brings one file ng ships in the folder to its text: it writes a missing one, and replaces one an older ng wrote.
+// Write brings one file ng ships in the folder to its text: it writes a missing one, replaces one an older ng wrote,
+// and removes one an older ng wrote that ng no longer ships.
 // It reports false, and changes nothing, when the file is current or the user edited it.
 func (s Shipped) Write(ctx context.Context, name string) (written bool, err error) {
 	if err := s.files.checkUsable(ctx); err != nil {
 		return false, fmt.Errorf("write %s: %w", name, err)
 	}
-	current, err := fs.ReadFile(s.files.ships, path.Join(s.folder, name))
+	names, err := s.names()
 	if err != nil {
-		return false, fmt.Errorf("write %s: ng ships no such file: %w", name, err)
+		return false, err
 	}
 	shipped, err := s.hashes()
 	if err != nil {
 		return false, err
 	}
-	file, err := s.file(name, current, shipped[name])
+	if _, once := shipped[name]; !once && !slices.Contains(names, name) {
+		return false, fmt.Errorf("write %s: ng ships no such file", name)
+	}
+	current, retired, err := s.current(name, names)
+	if err != nil {
+		return false, fmt.Errorf("write %s: %w", name, err)
+	}
+	file, err := s.file(name, current, retired, shipped[name])
 	switch {
 	case err != nil:
 		return false, err
+	case file.Retired && file.State == ng.ShippedOutdated:
+		// An edit saved between the read above and the removal below would be lost, as with a replace.
+		if err := os.Remove(file.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, fmt.Errorf("remove %s: %w", name, err)
+		}
+		return true, nil
+	case file.Retired:
+		return false, nil
 	case file.State == ng.ShippedMissing:
 		if written, err = writeNew(file.Path, current, s.mode(name)); err != nil {
 			return false, fmt.Errorf("write %s: %w", name, err)
@@ -117,10 +139,23 @@ func (s Shipped) Write(ctx context.Context, name string) (written bool, err erro
 	return true, nil
 }
 
+// current is the text ng ships for name, and reports retired when name is not one of names, the files ng ships now.
+func (s Shipped) current(name string, names []string) (current []byte, retired bool, err error) {
+	if !slices.Contains(names, name) {
+		return nil, true, nil
+	}
+	current, err = fs.ReadFile(s.files.ships, path.Join(s.folder, name))
+	if err != nil {
+		return nil, false, fmt.Errorf("read the %s ng ships: %w", name, err)
+	}
+	return current, false, nil
+}
+
 // file finds the file name on this Mac and compares it to current, the text ng ships, and to the hashes of the texts it shipped before.
+// A retired file has no current text, so a copy on this Mac is outdated or the user's.
 // The error is why ng cannot use the file, which is returned with it. A file the user edited must still be one ng can read.
-func (s Shipped) file(name string, current []byte, shipped []string) (ng.ShippedFile, error) {
-	file := ng.ShippedFile{Name: name, Path: filepath.Join(s.files.dir, s.folder, filepath.FromSlash(name))}
+func (s Shipped) file(name string, current []byte, retired bool, shipped []string) (ng.ShippedFile, error) {
+	file := ng.ShippedFile{Name: name, Path: filepath.Join(s.files.dir, s.folder, filepath.FromSlash(name)), Retired: retired}
 	exists, err := isThere(file.Path)
 	if err != nil || !exists {
 		return file, err
@@ -129,7 +164,7 @@ func (s Shipped) file(name string, current []byte, shipped []string) (ng.Shipped
 	switch {
 	case err != nil:
 		return file, fmt.Errorf("read %s: %w", name, err)
-	case bytes.Equal(data, current):
+	case !file.Retired && bytes.Equal(data, current):
 		file.State = ng.ShippedCurrent
 	case slices.Contains(shipped, hashOf(data)):
 		file.State = ng.ShippedOutdated

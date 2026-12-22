@@ -297,9 +297,10 @@ func AddedSettings() Settings {
 	}}
 }
 
-// Kind is the files of one kind. An empty Dockerfile is none.
+// Kind is the files of one kind: its prompt on this Mac, the one built into ng, and its Dockerfile. An empty one is none.
 type Kind struct {
 	Prompt     string
+	BuiltIn    string
 	Dockerfile string
 }
 
@@ -311,10 +312,16 @@ func (k Kinds) KindNames(context.Context) ([]string, error) {
 	return slices.Sorted(maps.Keys(k)), nil
 }
 
-// KindPrompt returns the kind's prompt.
-func (k Kinds) KindPrompt(_ context.Context, kind string) (string, bool, error) {
-	files, found := k[kind]
-	return files.Prompt, found, nil
+// KindPrompt returns the kind's prompt on this Mac, in its agents folder.
+func (k Kinds) KindPrompt(_ context.Context, kind string) (ng.KindPrompt, bool, error) {
+	prompt := k[kind].Prompt
+	return ng.KindPrompt{Text: prompt, Where: "/home/dev/.config/ng/agents/" + kind + "/prompt.md"}, prompt != "", nil
+}
+
+// BuiltInPrompt returns the kind's prompt built into ng.
+func (k Kinds) BuiltInPrompt(kind string) (ng.KindPrompt, bool, error) {
+	prompt := k[kind].BuiltIn
+	return ng.BuiltInPrompt(kind, prompt), prompt != "", nil
 }
 
 // KindDockerfile returns the kind's Dockerfile, when it has one.
@@ -369,9 +376,13 @@ type Tracker struct {
 	// InRepos is the tracker files of each repo's mirror, by the repo's name, and OnMac those on this Mac.
 	InRepos map[string][]ng.TrackerFile
 	OnMac   []ng.TrackerFile
-	// FetchErr, FilesErr, GetErr and StartErr are what fetching a mirror, reading the tracker files on this Mac, get and start fail with.
+	// RepoFiles is the other files of each mirror, by its directory.
+	RepoFiles map[string][]ng.RepoFile
+	// FetchErr, FilesErr, ReadErr, GetErr and StartErr are what fetching a mirror, reading the tracker files on this Mac,
+	// reading a mirror's other files, get and start fail with.
 	FetchErr error
 	FilesErr error
+	ReadErr  error
 	GetErr   error
 	StartErr error
 	// Details is what get says of every ticket.
@@ -422,10 +433,24 @@ func (t *Tracker) Fetch(_ context.Context, dir string) error {
 	return t.FetchErr
 }
 
-// ReadFiles reads one file, which names the mirror, so RepoTrackerFiles can tell it was read.
-func (t *Tracker) ReadFiles(_ context.Context, dir, _ string) ([]ng.RepoFile, error) {
-	t.record("read " + dir)
-	return []ng.RepoFile{{Path: dir}}, nil
+// ReadFiles reads the tracker files as one file, which names the mirror, so RepoTrackerFiles can tell it was read.
+// Any other pathspecs read the files of RepoFiles they name.
+func (t *Tracker) ReadFiles(_ context.Context, dir string, pathspecs ...string) ([]ng.RepoFile, error) {
+	if slices.Equal(pathspecs, []string{ng.TrackerPathspec}) {
+		t.record("read " + dir)
+		return []ng.RepoFile{{Path: dir}}, nil
+	}
+	t.record("read " + dir + " " + strings.Join(pathspecs, " "))
+	if t.ReadErr != nil {
+		return nil, t.ReadErr
+	}
+	var read []ng.RepoFile
+	for _, file := range t.RepoFiles[dir] {
+		if slices.Contains(pathspecs, ng.LiteralPathspec(file.Path)) {
+			read = append(read, file)
+		}
+	}
+	return read, nil
 }
 
 // RepoTrackerFiles is the repo's InRepos, once its mirror was read.

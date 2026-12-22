@@ -34,7 +34,9 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 		Use:   "start <kind> <ticket-or-name>",
 		Short: "Start an agent in its own sandbox",
 		Long: "Start an agent of a kind in its own sandboxed container, running a harness in tmux.\n\n" +
-			"The kind is a folder under ~/.config/ng/agents/.\n" +
+			"The kind is a folder under ~/.config/ng/agents/, or one built into ng, such as worker.\n" +
+			"Its prompt.md comes from the nearest .ng/agents/<kind>/ of the repo an agent on a ticket clones: first the app's\n" +
+			"whose tracker file defines the ticket's prefix, then the repo's root. Else it is this Mac's, else the one built into ng.\n" +
 			"A new agent runs on --harness, or on default_harness in config.toml, with --model or the harness's default_model.\n" +
 			"An agent keeps its harness and model. A stopped agent is started again on the conversation it had.\n\n" +
 			"A target written <prefix>-<number>, such as api-42, whose prefix a tracker file defines, is a ticket.\n" +
@@ -84,6 +86,9 @@ func writeStartText(out io.Writer, result agent.StartResult, afterSteps bool) er
 		text.WriteString(named + " is already running.\n")
 	default:
 		text.WriteString("Started " + named + ".\n")
+		if result.Prompt != "" {
+			text.WriteString("Prompt from: " + result.Prompt + "\n")
+		}
 		text.WriteString("Attach with: ng attach " + result.Agent.Target + "\n")
 	}
 	return writeText(out, text.String())
@@ -93,12 +98,13 @@ type startJSON struct {
 	agentJSON
 	Created     bool            `json:"created"`
 	Running     bool            `json:"running"`
+	Prompt      string          `json:"prompt,omitempty"`
 	Diagnostics []ng.Diagnostic `json:"diagnostics"`
 }
 
 func writeStartJSON(out io.Writer, result agent.StartResult) error {
 	return writeJSON(out, startJSON{
-		agentJSON: newAgentJSON(result.Agent), Created: result.Created, Running: result.Running, Diagnostics: orEmpty(result.Diagnostics),
+		agentJSON: newAgentJSON(result.Agent), Created: result.Created, Running: result.Running, Prompt: result.Prompt, Diagnostics: orEmpty(result.Diagnostics),
 	})
 }
 
