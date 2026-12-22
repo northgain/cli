@@ -66,7 +66,11 @@ func TestStart_KindWithItsOwnDockerfileHasItsToolsInItsAgent(t *testing.T) {
 		}
 	})
 	_, home, name, start := newWorker(t, madeUpLogin)
-	if err := os.WriteFile(filepath.Join(home, ".config", "ng", "agents", "worker", ng.Dockerfile), []byte(dockerfile), 0o600); err != nil {
+	kind := filepath.Join(home, ".config", "ng", "agents", "worker")
+	if err := os.MkdirAll(kind, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kind, ng.Dockerfile), []byte(dockerfile), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	harness := claudecode.Harness{}.ID()
@@ -108,25 +112,13 @@ func (h offlineHarness) Providers() []ng.Provider {
 	return providers
 }
 
-// ready writes the settings file and the worker kind as ng setup does, with the harness added.
+// ready writes the settings file as ng setup does, with the harness added.
 func ready(t *testing.T, files config.Files) {
 	t.Helper()
 	if _, err := files.WriteDefault(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if err := files.AddHarness(t.Context(), claudecode.Harness{}.ID(), true); err != nil {
-		t.Fatal(err)
-	}
-	kindFiles, err := files.Kinds().Find(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range kindFiles {
-		if _, err := files.Kinds().Apply(t.Context(), file.Name); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(kindFiles[0].Path), "agent.toml")); err != nil {
 		t.Fatal(err)
 	}
 }

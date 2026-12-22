@@ -23,8 +23,8 @@ func newSetupCommand(ready setup.Setup, repos setup.Repos, seeds setup.Shipped, 
 		Use:   "setup",
 		Short: "Ready this Mac for ng",
 		Long: "Ready this Mac for ng.\n\n" +
-			"Setup looks for the programs ng needs, writes ng's default config file and the files of its agent kinds, and prints a checklist.\n" +
-			"A kind file an older ng wrote is replaced with the newer one, unless it was edited.\n" +
+			"Setup looks for the programs ng needs, writes ng's default config file, and prints a checklist.\n" +
+			"A kind file an older ng wrote is removed, unless it was edited, since ng now has its own built in.\n" +
 			"It never installs anything: for each open item it prints the command that fixes it, when it knows one.\n" +
 			"Harnesses are optional, so it only reports them. It makes the mirror of each added repo that has none.\n" +
 			"On a terminal it then offers a menu to manage the harnesses and the repos and to install a tracker, and looks again when you pick Exit.",

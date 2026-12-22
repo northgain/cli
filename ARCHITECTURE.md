@@ -183,7 +183,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Read an agent and how it is doing from its container, as Docker describes it | `ng.AgentContainer.Listed` | `internal/ng` |
 | Find an agent's container by its labels | `ng.AgentSelector` | `internal/ng` |
 | Say how far a harness got, from its status and whether it runs | `ng.HarnessStateOf` | `internal/ng` |
-| Refuse a name a use case cannot take, listing the ones it can | `ng.NameError` | `internal/ng` |
+| Refuse a name a use case cannot take, listing the ones it can and where ng looked | `ng.NameError` | `internal/ng` |
 | Show text from inside a container without its control characters | `ng.Printable` | `internal/ng` |
 | Name an agent to the user | `ng.Agent.Named` | `internal/ng` |
 | Say the command that starts or removes an agent, or that the next start tells its tracker | `ng.Agent.StartCommand`, `ng.Agent.RemoveCommand`, `ng.Agent.TellAgain` | `internal/ng` |
@@ -193,7 +193,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Run a command in an agent's container as the agent, with or without flags for exec | `asAgent`, `asAgentWith` | `internal/docker` |
 | Put ng's labels on what Docker makes, or match only what carries them | `labelArgs`, `labelFilters` | `internal/docker` |
 | Hand Docker files as an archive on standard input | `tarOf` | `internal/docker` |
-| Read what every agent's start needs from the settings file, or the kinds on this Mac and built into ng | `config.Files.Agents`, `KindNames`, `KindFile`, `BuiltInKindFile` | `internal/config` |
+| Read what every agent's start needs from the settings file, or the kinds on this Mac and built into ng | `config.Files.Agents`, `KindNames`, `KindFile`, `BuiltInKindFile`, `CheckKindSettings` | `internal/config` |
 | Take one agent's lock | `lock.Dir.Take` | `internal/lock` |
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
 | Find an agent by its container, and know whether its labels are an agent's | `findAgent` | `internal/agent` |
@@ -202,6 +202,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
 | Pick a file of a kind, such as its prompt, for an agent: the kind's folders in the repo it clones, then the nearest of the app's, the root's, this Mac's and the one built into ng, and name it | `ng.Agent.KindDirs`, `ng.KindFilesFound.Nearest`, `ng.KindFile`, `ng.KindFile.Where`, `ng.KindLevel` | `internal/ng` |
+| Know whether an agent's kind exists, or refuse it naming every place ng looked | `ng.Agent.Unknown` | `internal/ng` |
 | Name a file in a repo to the user | `ng.Repo.FileWhere` | `internal/ng` |
 | Fill the placeholders of a kind's prompt, for an agent on a ticket or on a name | `ng.Agent.Prompt` | `internal/ng` |
 | Fill a Go template, failing on a placeholder its data lacks | `fill` | `internal/ng` |

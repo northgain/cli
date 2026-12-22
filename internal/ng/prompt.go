@@ -3,6 +3,7 @@ package ng
 import (
 	"errors"
 	"fmt"
+	"path"
 	"reflect"
 	"slices"
 	"strings"
@@ -10,8 +11,13 @@ import (
 	"text/template/parse"
 )
 
-// PromptName is the file in a kind's folder that holds its prompt.
-const PromptName = "prompt.md"
+// The files in a kind's folder that a start reads for a harness it starts afresh.
+const (
+	// PromptName holds the kind's prompt.
+	PromptName = "prompt.md"
+	// KindSettingsName holds the kind's settings.
+	KindSettingsName = "agent.toml"
+)
 
 // repoKindsDir holds one folder for each kind in a repo's .ng, in its root and in each app's.
 const repoKindsDir = ".ng/agents"
@@ -79,6 +85,8 @@ type KindFilesFound struct {
 	// Mac and BuiltIn are nil when this Mac, or ng, has none.
 	Mac     *KindFile
 	BuiltIn *KindFile
+	// MacPath is where this Mac's copy goes, whether there is one or not.
+	MacPath string
 }
 
 // Nearest is the copy the agent takes. It reports false when there is none.
@@ -96,6 +104,35 @@ func (f KindFilesFound) Nearest() (KindFile, bool) {
 		}
 	}
 	return KindFile{}, false
+}
+
+// Unknown refuses a kind found nowhere, naming every place ng looked, and is nil for a kind that exists.
+// A kind exists when this Mac or ng has it, as names lists, or when the repo the agent clones holds one of the files.
+func (a Agent) Unknown(names []string, files ...KindFilesFound) error {
+	if slices.Contains(names, a.Kind) {
+		return nil
+	}
+	var looked []string
+	for _, file := range files {
+		if _, found := file.Nearest(); found {
+			return nil
+		}
+		for _, where := range file.looked() {
+			if !slices.Contains(looked, where) {
+				looked = append(looked, where)
+			}
+		}
+	}
+	return NameError{What: "a kind", Name: a.Kind, Valid: names, Looked: looked}
+}
+
+// looked names each folder the file was looked for in, nearest first.
+func (f KindFilesFound) looked() []string {
+	places := make([]string, 0, len(f.Dirs)+2)
+	for _, dir := range f.Dirs {
+		places = append(places, f.Repo.FileWhere(dir.Path))
+	}
+	return append(places, path.Dir(f.MacPath)+"/", "the kinds built into ng")
 }
 
 // promptData is what a kind's prompt may name, in Go's template syntax, such as {{.Ticket.Title}}.

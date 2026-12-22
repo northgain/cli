@@ -19,8 +19,7 @@ import (
 
 const (
 	// kindsDir holds one directory for each agent kind, in ng and under the config directory alike.
-	kindsDir         = "agents"
-	kindSettingsName = "agent.toml"
+	kindsDir = "agents"
 	// builtInDir holds one directory for each kind built into ng, with the files ng uses when no other has one, and never copies.
 	builtInDir = "builtin"
 )
@@ -96,10 +95,15 @@ func (f Files) BuiltInKindFile(kind, name string) (file ng.KindFile, found bool,
 
 // checkKindFile reads an edited agent.toml strictly, and takes any other kind file as it is.
 func checkKindFile(name, source string, data []byte) error {
-	if path.Base(name) != kindSettingsName {
+	if path.Base(name) != ng.KindSettingsName {
 		return nil
 	}
 	return checkKindSettings(source, data)
+}
+
+// CheckKindSettings reads an agent.toml strictly, wherever it was found, and says what is wrong with one ng cannot use.
+func (f Files) CheckKindSettings(file ng.KindFile) error {
+	return checkKindSettings(file.Where(), []byte(file.Text))
 }
 
 func checkKindSettings(source string, data []byte) error {

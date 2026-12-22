@@ -262,6 +262,51 @@ func TestKindFilesFound_Nearest(t *testing.T) {
 	}
 }
 
+func TestAgent_Unknown(t *testing.T) {
+	repo := Repo{Name: "github.com/northgain/monorepo"}
+	dirs := []KindDir{{Level: KindInApp, Path: "apps/api/.ng/agents/reviewer/"}, {Level: KindInRoot, Path: ".ng/agents/reviewer/"}}
+	const macDir = "/home/dev/.config/ng/agents/reviewer/"
+	onTicket := func(read ...RepoFile) []KindFilesFound {
+		return []KindFilesFound{
+			{Repo: repo, Dirs: dirs, Name: KindSettingsName, Read: read, MacPath: macDir + KindSettingsName},
+			{Repo: repo, Dirs: dirs, Name: PromptName, Read: read, MacPath: macDir + PromptName},
+		}
+	}
+	tests := []struct {
+		name  string
+		names []string
+		files []KindFilesFound
+		// want is empty for a kind that exists.
+		want string
+	}{
+		{name: "a prompt in the app makes the kind", names: []string{"worker"}, files: onTicket(RepoFile{Path: "apps/api/.ng/agents/reviewer/prompt.md"})},
+		{name: "an agent.toml in the root makes the kind", names: []string{"worker"}, files: onTicket(RepoFile{Path: ".ng/agents/reviewer/agent.toml"})},
+		{name: "a kind this Mac or ng has exists, whatever files it holds", names: []string{"reviewer", "worker"}, files: onTicket()},
+		{
+			name: "found nowhere for a ticket names every place once", names: []string{"worker"}, files: onTicket(),
+			want: `"reviewer" is not a kind; ng looked in github.com/northgain/monorepo/apps/api/.ng/agents/reviewer/, github.com/northgain/monorepo/.ng/agents/reviewer/, ` +
+				macDir + `, the kinds built into ng: pick from worker`,
+		},
+		{
+			name: "found nowhere for a name looks in no repo", names: []string{"worker"}, files: []KindFilesFound{{Name: PromptName, MacPath: macDir + PromptName}},
+			want: `"reviewer" is not a kind; ng looked in ` + macDir + `, the kinds built into ng: pick from worker`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := Agent{Target: "api-42", Kind: "reviewer"}.Unknown(tt.names, tt.files...)
+
+			got := ""
+			if err != nil {
+				got = err.Error()
+			}
+			if got != tt.want {
+				t.Errorf("Unknown() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestKindFile_WhereNamesItForTheUser(t *testing.T) {
 	repo := Repo{Name: "github.com/northgain/monorepo"}
 	tests := []struct {

@@ -24,8 +24,8 @@ The rest is kept true by a rule: a change to ng's setup or config updates this f
 | --- | --- | --- |
 | `ng setup --check` | Prints the checklist. | No |
 | `ng setup --check --json` | The same facts as JSON. Use this one. | No |
-| `ng setup` | Writes the default `config.toml` when there is none, writes each kind file that is missing, replaces each kind file an older ng wrote and the user never edited, and makes the mirror of each listed repo that has none. Then it prints the checklist, where a check says `wrote` or `updated` and the path. It never adds a harness or logs in by itself. On a terminal it then offers the "What next?" menu described below. | `config.toml`, the kind files under `agents/`, the mirrors of listed repos, and the directories above them when they are missing; through the menu, `harnesses` and `default_harness` in `config.toml`, the harnesses' Keychain entries, `[[repos]]` tables, the repos' mirrors and the files of a tracker ng ships under `trackers/` |
-| `ng setup --json` | The same, but it never asks anything, and `applied` lists what it changed. | Only `config.toml`, the kind files and the mirrors of listed repos, as above |
+| `ng setup` | Writes the default `config.toml` when there is none, removes each kind file an older ng wrote and the user never edited, and makes the mirror of each listed repo that has none. Then it prints the checklist, where a check says `wrote` or `removed` and the path. It never adds a harness or logs in by itself. On a terminal it then offers the "What next?" menu described below. | `config.toml`, unedited kind files an older ng wrote under `agents/`, the mirrors of listed repos, and the directories above them when they are missing; through the menu, `harnesses` and `default_harness` in `config.toml`, the harnesses' Keychain entries, `[[repos]]` tables, the repos' mirrors and the files of a tracker ng ships under `trackers/` |
+| `ng setup --json` | The same, but it never asks anything, and `applied` lists what it changed. | Only `config.toml`, the kind files an older ng wrote and the mirrors of listed repos, as above |
 | `ng harness add <harness>` | Adds a harness ng supports to `harnesses` in `config.toml`, and makes it the default harness when there is none. On a terminal it then offers a login to one of its providers, which can be skipped. | `config.toml`'s `harnesses` and `default_harness` lines, and the login's Keychain entry when the user logs in |
 | `ng harness add <harness> --json` | Only adds, never asks, and prints the result as JSON. Use this one. | `config.toml`'s `harnesses` and `default_harness` lines |
 | `ng harness default <harness>` | Makes an added harness the default harness. | `config.toml`'s `default_harness` line |
@@ -193,10 +193,10 @@ It asks nothing, with or without a terminal. With no `config.toml` it exits 1 an
 }
 ```
 
-- `applied` is a list of what this run changed, in order. `write-default-config` means it wrote `config.toml`. `write-kind-file` means it wrote a kind file that was missing, `update-kind-file` that it replaced one an older ng wrote, and `remove-kind-file` that it removed one an older ng wrote that ng no longer ships, each once for each file. `make-mirror` means it made the mirror of a listed repo, once for each repo. What the menu changes is not in `applied`.
-- `state` is `ok`, `missing`, `broken` or `outdated`. Only a kind file is `outdated`: an older ng wrote it, the user never edited it, and a run of `ng setup` replaces it, or removes it when ng no longer ships it.
-- `wrote` is on the `Config` check, a kind file's check and a repo's check, only in the run that wrote the file or made the mirror, and holds its path. `updated` is on a kind file's check only in the run that replaced it, and `removed` only in the run that removed it, and each holds its path.
-- Each kind file is one check, named for the file, such as `worker/agent.toml`, with `"group": "Agents"`. A kind file ng no longer ships has a check only while this Mac holds a copy, and in the run that removed it. When ng cannot look for the kind files there is instead one check named `Agents` with no group.
+- `applied` is a list of what this run changed, in order. `write-default-config` means it wrote `config.toml`. `remove-kind-file` means it removed a kind file an older ng wrote, once for each file. `make-mirror` means it made the mirror of a listed repo, once for each repo. What the menu changes is not in `applied`.
+- `state` is `ok`, `missing`, `broken` or `outdated`. Only a kind file is `outdated`: an older ng wrote it, the user never edited it, and a run of `ng setup` removes it.
+- `wrote` is on the `Config` check and a repo's check, only in the run that wrote the file or made the mirror, and holds its path. `removed` is on a kind file's check, only in the run that removed it, and holds its path.
+- Each of the `worker` kind's files an older ng wrote, `worker/agent.toml` and `worker/prompt.md`, is one check, named for the file, with `"group": "Agents"`, only while this Mac holds a copy, and in the run that removed it. When ng cannot look for the kind files there is instead one check named `Agents` with no group.
 - `default` is on the `Default` check when it is `ok`, and holds the ID of the default harness.
 - `diagnostic` is present only when the state is not `ok`.
 - Each added harness is one check, named for the harness, with `"group": "Harnesses"`. Its `logged_in` lists the providers it has a stored login to, when there are any.
@@ -223,35 +223,42 @@ It holds these files.
 | File | What it is | Who writes it |
 | --- | --- | --- |
 | `config.toml` | ng's settings. | `ng setup` writes it once, with mode 0600, when it is missing. After that the user edits it, and `ng setup`, `ng harness add`, `ng harness rm` and `ng harness default` change only the `harnesses` and `default_harness` lines, when the user adds or removes a harness or picks the default. `ng repo add` and the menu's Repos add a `[[repos]]` table at its end. |
-| `agents/worker/agent.toml` | The settings of the `worker` kind of agent. | `ng setup`, by the rule below. |
+| `agents/<kind>/agent.toml` | Optional. A kind's settings on this Mac, used when the repo has none. | The user. `ng setup` no longer writes the `worker` kind's, and removes a copy an older ng wrote that the user never edited. |
 | `agents/<kind>/prompt.md` | Optional. A kind's instructions to the harness on this Mac, with placeholders for the agent's ticket, used when the repo has none. `ng start` fills them and hands the text to a new agent's harness. | The user. `ng setup` no longer writes the `worker` kind's, and removes a copy an older ng wrote that the user never edited. |
 | `agents/<kind>/Dockerfile` | Optional. Tools a kind's agents need, added to `ng-base`. | The user. `ng setup` never writes or checks it. |
 | `trackers/<tracker>/ng-tracker` | Optional. A tracker's script: the program that talks to the tracker, by the contract below. No command runs it yet. | The menu's Install tracker, with mode 0700, for a tracker ng ships, by the rule below. Otherwise the user. |
 | `trackers/<tracker>/<name>.toml` | Optional. Default settings for the tracker in that folder, used when no repo defines the same prefix. No command reads it yet. | The user. |
 
-`worker` is the only kind ng ships, and the only one built into ng. Each kind is a directory under `agents/`, or one built into ng, and `agent.toml` is the one kind file `ng setup` writes.
-`ng start <kind> <name>` takes `worker`, and any directory under `agents/` whose name is up to 31 lowercase letters, digits and dashes starting with a letter.
-`ng setup` writes a kind file that is missing, with mode 0600, and creates the directories above it with mode 0700.
-Install tracker writes the files of a tracker ng ships the same way, but makes `ng-tracker` mode 0700 so it can run, and follows the same rule below for a file an older ng wrote or the user edited. `ng setup` itself never writes or checks a tracker's files.
-ng holds the hash of every text it ever shipped for each kind file. A kind file that matches the text ng ships now is left alone.
-One that matches an older text was never edited, so `ng setup` replaces it with the text ng ships now, keeps its mode, and says `updated` and the path on its check. `ng setup --check` reports it as `outdated` with the fix `ng setup`, and changes nothing.
-Any other kind file is the user's: ng never overwrites it, and does not say when the text it ships has changed since. To get ng's text again, the user deletes the file and runs `ng setup`.
-A kind file that is a link stays a link, and the file it points to is the one that is replaced. A link to a kind file ng no longer ships is the user's, and is kept. A link to nothing, or a directory in the file's place, makes its check `broken`.
-`agent.toml` is TOML with one key, `description`, a string: what the kind is for. An edited `agent.toml` is read strictly: any other key, `description` in another letter case, a value of the wrong type, or text that is not TOML makes its check `broken`, and `detail` says what is wrong.
-`ng setup` does not check a `prompt.md`, except a copy an older ng wrote.
-An older ng wrote `agents/worker/prompt.md`. `ng setup` removes a copy the user never edited, says `removed` and the path on its check, and `ng setup --check` reports it as `outdated` with the fix `ng setup`. A copy the user edited is theirs, and `ng start` uses it.
+`worker` is the only kind ng ships, and the only one built into ng. `ng setup` writes no kind file.
+`ng start <kind> <target>` takes a kind that is one of these, whose name is up to 31 lowercase letters, digits and dashes starting with a letter:
 
-`ng start` takes a kind's `prompt.md` from the first of these that has one, and says which in a `Prompt from:` line.
+- `worker`, built into ng;
+- a directory under `~/.config/ng/agents/` on this Mac;
+- for an agent on a ticket, a kind whose `agent.toml` or `prompt.md` is in one of the repo's folders listed below. An agent on a name never sees these.
+
+A kind found nowhere stops the start before anything is made, naming every folder ng looked in and the kinds on this Mac and built into ng.
+
+An older ng wrote `agents/worker/agent.toml` and `agents/worker/prompt.md`. ng holds the hash of every text it ever wrote for each, so it knows a copy the user never edited.
+`ng setup` removes such a copy, says `removed` and the path on its check, and `ng setup --check` reports it as `outdated` with the fix `ng setup`, and changes nothing.
+A copy the user edited is theirs: `ng setup` keeps it, and `ng start` uses it. A link is the user's too, and is kept. A link to nothing, or a directory in the file's place, makes its check `broken`. `ng setup` checks no other kind file.
+
+Install tracker writes a file of a tracker ng ships that is missing, with mode 0600, or 0700 for `ng-tracker` so it can run, and creates the directories above it with mode 0700. It replaces one an older ng wrote and the user never edited, keeping its mode, and never overwrites one the user edited. `ng setup` itself never writes or checks a tracker's files.
+
+`agent.toml` is optional. It is TOML with one key, `description`, a string: what the kind is for.
+It is read strictly: any other key, `description` in another letter case, a value of the wrong type, or text that is not TOML is refused, and `detail` says what is wrong.
+`ng start` reads the nearest one when it first starts an agent's harness, and a bad one stops the start before anything is made, with `ng cannot use` and the file, in the repo or on this Mac. One that a nearer copy hides is not checked. An edited `agents/worker/agent.toml` ng cannot read also makes its `ng setup` check `broken`.
+
+`ng start` takes a kind's `agent.toml` and its `prompt.md` each from the first of these that has one, and says which prompt it took in a `Prompt from:` line.
 In `--json` it is `prompt`: `from` is `app`, `root`, `mac` or `built-in`, `repo` names the repo for `app` and `root`, and `path` is the file's path from the repo's root, on this Mac, or among the files built into ng, such as `worker/prompt.md`.
 `prompt` is left out when the start handed no harness a prompt.
 
-1. `<app>/.ng/agents/<kind>/prompt.md`, for an agent on a ticket, when the tracker file that defines the ticket's prefix is in that app's `.ng/` in the repo the agent clones;
-2. `.ng/agents/<kind>/prompt.md` at the root of the repo the agent clones, for an agent on a ticket;
-3. `~/.config/ng/agents/<kind>/prompt.md` on this Mac;
-4. the prompt built into ng, for `worker`.
+1. `<app>/.ng/agents/<kind>/`, for an agent on a ticket, when the tracker file that defines the ticket's prefix is in that app's `.ng/` in the repo the agent clones;
+2. `.ng/agents/<kind>/` at the root of the repo the agent clones, for an agent on a ticket;
+3. `~/.config/ng/agents/<kind>/` on this Mac;
+4. the files built into ng, for `worker`.
 
 A repo's files are read from its mirror's default branch, after the fetch that looked the ticket up, as tracker files are; where `ng` was run from does not matter.
-A file larger than 64 KiB, or a mirror ng cannot read, stops the start before anything is made, and so does a prompt that fills to more than 256 KiB. A link in a repo is not a file. A `prompt.md` on this Mac that links to nothing stops the start.
+A file larger than 64 KiB, or a mirror ng cannot read, stops the start before anything is made, and so does a prompt that fills to more than 256 KiB. A link in a repo is not a file. An `agent.toml` or `prompt.md` on this Mac that links to nothing stops the start.
 An agent started on a name clones no repo, so it starts at this Mac's file. A kind none of them has a prompt for stops the start, saying to write this Mac's.
 Each kind file is looked up on its own, so an app's prompt and this Mac's `Dockerfile` are used together.
 `ng start` reads the prompt it takes as a Go template when it first starts an agent's harness: on a new agent, and on an agent whose harness never came up.

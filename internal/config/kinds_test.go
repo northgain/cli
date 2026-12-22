@@ -199,7 +199,7 @@ func TestWriteKindFile_AFileNgDoesNotShipIsAnError(t *testing.T) {
 	}
 }
 
-func TestShippedKinds_WorkerHasItsAgentFileAndNoLongerItsPrompt(t *testing.T) {
+func TestShippedKinds_NgNoLongerWritesTheWorkersFiles(t *testing.T) {
 	found, err := New(t.TempDir(), nil).Kinds().Find(t.Context())
 
 	if err != nil {
@@ -213,31 +213,40 @@ func TestShippedKinds_WorkerHasItsAgentFileAndNoLongerItsPrompt(t *testing.T) {
 			names = append(names, file.Name)
 		}
 	}
-	if want := []string{"worker/agent.toml"}; !slices.Equal(names, want) {
-		t.Errorf("ng ships %v, want %v", names, want)
+	if len(names) != 0 {
+		t.Errorf("ng writes %v, want no kind file", names)
 	}
-	if want := []string{"worker/prompt.md"}; !slices.Equal(retired, want) {
+	if want := []string{"worker/agent.toml", "worker/prompt.md"}; !slices.Equal(retired, want) {
 		t.Errorf("ng no longer ships %v, want %v", retired, want)
 	}
 }
 
-func TestShippedKinds_EveryAgentFileIsOneNgCanRead(t *testing.T) {
+func TestBuiltInKinds_EachHasAnAgentFileNgCanRead(t *testing.T) {
 	files := New(t.TempDir(), nil)
-	names, err := files.Kinds().names()
+	kinds, err := shippedTree.ReadDir(builtInDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range names {
-		if filepath.Base(name) != kindSettingsName {
-			continue
+	for _, kind := range kinds {
+		file, found, err := files.BuiltInKindFile(kind.Name(), ng.KindSettingsName)
+		if err != nil || !found {
+			t.Fatalf("BuiltInKindFile(%s) = %t, %v, want its agent.toml", kind.Name(), found, err)
 		}
-		data, err := shippedTree.ReadFile(kindsDir + "/" + name)
-		if err != nil {
-			t.Fatal(err)
+		if err := files.CheckKindSettings(file); err != nil {
+			t.Errorf("CheckKindSettings: %v", err)
 		}
-		if err := checkKindSettings(name, data); err != nil {
-			t.Errorf("checkKindSettings: %v", err)
-		}
+	}
+}
+
+func TestCheckKindSettings_ABadFileInARepoIsNamedByItsPlaceThere(t *testing.T) {
+	file := ng.KindFile{
+		Level: ng.KindInRoot, Repo: ngtest.Repo("git@github.com:northgain/monorepo.git"), Path: ".ng/agents/reviewer/agent.toml", Text: "model = \"big\"\n",
+	}
+
+	err := New(t.TempDir(), nil).CheckKindSettings(file)
+
+	if err == nil || !strings.Contains(err.Error(), "github.com/northgain/monorepo/.ng/agents/reviewer/agent.toml") || !strings.Contains(err.Error(), "ng does not know the key model") {
+		t.Errorf("CheckKindSettings() = %v, want the file and the key named", err)
 	}
 }
 

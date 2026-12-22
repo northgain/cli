@@ -132,7 +132,7 @@ func (a Attach) missing(ctx context.Context, target string) (*ng.Diagnostic, err
 		Severity: ng.SeverityError,
 		Reason:   ng.ReasonNotFound,
 		Summary:  "No agent is named " + target,
-		Detail:   "the kinds ng can start are " + strings.Join(kinds, ", "),
+		Detail:   "the kinds on this Mac and built into ng are " + strings.Join(kinds, ", "),
 		Fix:      ng.Agent{Kind: "<kind>", Target: target}.StartCommand(),
 	}
 	if len(kinds) == 1 {

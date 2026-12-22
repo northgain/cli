@@ -41,8 +41,11 @@ func newWorld() *world {
 
 const mirrorsDir = agenttest.MirrorsDir
 
-// rootPrompt is the pathspec of the worker's prompt in a repo's root .ng.
-const rootPrompt = ":(literal).ng/agents/worker/prompt.md"
+// The pathspecs of the worker's files in a repo's root .ng.
+const (
+	rootSettings = ":(literal).ng/agents/worker/agent.toml"
+	rootPrompt   = ":(literal).ng/agents/worker/prompt.md"
+)
 
 func monorepo() ng.Repo {
 	return agenttest.Monorepo()
@@ -489,7 +492,10 @@ func TestStart_UnknownKindIsANameErrorListingTheKinds(t *testing.T) {
 
 	_, err := w.start().Run(t.Context(), StartInput{Request: ng.StartRequest{Target: "scratch", Kind: "writer"}})
 
-	want := ng.NameError{What: "a kind", Name: "writer", Valid: []string{"griller", "worker"}}
+	want := ng.NameError{
+		What: "a kind", Name: "writer", Valid: []string{"griller", "worker"},
+		Looked: []string{"/home/dev/.config/ng/agents/writer/", "the kinds built into ng"},
+	}
 	var got ng.NameError
 	if !errors.As(err, &got) || got.Error() != want.Error() {
 		t.Errorf("err = %v, want %v", err, want)
@@ -669,7 +675,7 @@ func TestStart_OnATicketGetsItBeforeAnythingAndTellsTheTrackerOnceReady(t *testi
 		t.Errorf("agent = %+v labelled %v, want it on its ticket", result.Agent, w.docker.Labels)
 	}
 	mirror := monorepo().Mirror(mirrorsDir)
-	if want := []string{"fetch " + mirror, "read " + mirror, "get fake api-42", "read " + mirror + " " + rootPrompt, "start fake api-42"}; !slices.Equal(w.tracker.Calls, want) {
+	if want := []string{"fetch " + mirror, "read " + mirror, "get fake api-42", "read " + mirror + " " + rootSettings, "read " + mirror + " " + rootPrompt, "start fake api-42"}; !slices.Equal(w.tracker.Calls, want) {
 		t.Errorf("tracker calls = %q, want %q", w.tracker.Calls, want)
 	}
 	if events := progress.events; events[len(events)-1] != "ended start-ticket" || !slices.Contains(events, "ended check-login") {
@@ -707,7 +713,7 @@ func TestStart_ATicketsPrefixInARepoIsReadAfterItsMirrorIsFetched(t *testing.T) 
 		t.Fatalf("Run() = %+v, %v, want it started", result, err)
 	}
 	mirror := repo.Mirror(mirrorsDir)
-	want := []string{"fetch " + mirror, "read " + mirror, "get fake api-42", "read " + mirror + " " + rootPrompt, "start fake api-42"}
+	want := []string{"fetch " + mirror, "read " + mirror, "get fake api-42", "read " + mirror + " " + rootSettings, "read " + mirror + " " + rootPrompt, "start fake api-42"}
 	if !slices.Equal(w.tracker.Calls, want) {
 		t.Errorf("tracker calls = %q, want %q", w.tracker.Calls, want)
 	}
@@ -1045,7 +1051,7 @@ func TestStart_AnAgentOnATicketWhoseHarnessNeverCameUpGetsItsTicketAgainAndTells
 		t.Errorf("files = %+v, want %+v", w.docker.Files, want)
 	}
 	mirror := monorepo().Mirror(mirrorsDir)
-	if want := []string{"fetch " + mirror, "read " + mirror, "get fake api-42", "read " + mirror + " " + rootPrompt, "start fake api-42"}; !slices.Equal(w.tracker.Calls, want) {
+	if want := []string{"fetch " + mirror, "read " + mirror, "get fake api-42", "read " + mirror + " " + rootSettings, "read " + mirror + " " + rootPrompt, "start fake api-42"}; !slices.Equal(w.tracker.Calls, want) {
 		t.Errorf("tracker calls = %q, want %q", w.tracker.Calls, want)
 	}
 }
@@ -1083,12 +1089,16 @@ func TestStart_ARefusedRestartOfAnAgentOnATicketLeavesTheTrackerAlone(t *testing
 	}
 }
 
+// apiInApp is a tracker file in the monorepo's app apps/api that defines the prefix api.
+func apiInApp() ng.TrackerFile {
+	return ng.TrackerFile{Tracker: "fake", Repo: monorepo(), Path: "apps/api/.ng/trackers/fake/api.toml", App: "apps/api/", Level: ng.TrackerInApp, Prefix: "api"}
+}
+
 func TestStart_ATicketInAnAppGetsTheAppsPromptReadFromTheMirror(t *testing.T) {
 	w := newWorld()
 	repo := monorepo()
 	mirror := repo.Mirror(mirrorsDir)
-	inApp := ng.TrackerFile{Tracker: "fake", Repo: repo, Path: "apps/api/.ng/trackers/fake/api.toml", App: "apps/api/", Level: ng.TrackerInApp, Prefix: "api"}
-	w.tracker.OnMac, w.tracker.InRepos = nil, map[string][]ng.TrackerFile{repo.Name: {inApp}}
+	w.tracker.OnMac, w.tracker.InRepos = nil, map[string][]ng.TrackerFile{repo.Name: {apiInApp()}}
 	w.tracker.RepoFiles = map[string][]ng.RepoFile{mirror: {
 		{Path: ".ng/agents/worker/prompt.md", Data: []byte("The root's.\n")},
 		{Path: "apps/api/.ng/agents/worker/prompt.md", Data: []byte("The app's, on {{.Ticket.ID}}.\n")},
@@ -1128,7 +1138,7 @@ func TestStart_AnAgentOnANameIsHandedTheNearestPromptAndReadsNoRepo(t *testing.T
 	}
 }
 
-func TestStart_APromptTheMirrorCannotGiveIsRefusedBeforeAnythingIsMade(t *testing.T) {
+func TestStart_AKindsFilesTheMirrorCannotGiveIsRefusedBeforeAnythingIsMade(t *testing.T) {
 	w := newWorld()
 	w.tracker.RepoFilesErr = errors.New("git cat-file: bad object")
 
@@ -1136,7 +1146,7 @@ func TestStart_APromptTheMirrorCannotGiveIsRefusedBeforeAnythingIsMade(t *testin
 
 	want := ng.Diagnostic{
 		Severity: ng.SeverityError, Reason: ng.ReasonCheckFailed,
-		Summary: "ng could not read prompt.md from github.com/northgain/monorepo",
+		Summary: "ng could not read agent.toml from github.com/northgain/monorepo",
 		Detail:  "git cat-file: bad object",
 	}
 	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0] != want {
@@ -1144,6 +1154,94 @@ func TestStart_APromptTheMirrorCannotGiveIsRefusedBeforeAnythingIsMade(t *testin
 	}
 	if len(w.docker.Calls) != 0 || slices.Contains(w.tracker.Calls, "start fake api-42") {
 		t.Errorf("calls = %q and %q, want nothing made and no tracker told", w.docker.Calls, w.tracker.Calls)
+	}
+}
+
+// reviewerInApp gives the world's tracker an app that defines the prefix api and the kind reviewer, whose agent.toml holds settings.
+func reviewerInApp(w *world, settings string) {
+	repo := monorepo()
+	w.tracker.OnMac, w.tracker.InRepos = nil, map[string][]ng.TrackerFile{repo.Name: {apiInApp()}}
+	w.tracker.RepoFiles = map[string][]ng.RepoFile{repo.Mirror(mirrorsDir): {
+		{Path: "apps/api/.ng/agents/reviewer/agent.toml", Data: []byte(settings)},
+		{Path: "apps/api/.ng/agents/reviewer/prompt.md", Data: []byte("Review {{.Ticket.ID}}.\n")},
+	}}
+}
+
+func TestStart_AKindOnlyTheTicketsAppDefinesStartsTheAgentAndASecondRunChangesNothing(t *testing.T) {
+	w := newWorld()
+	reviewerInApp(w, "description = \"Reviews.\"\n")
+	request := StartInput{Request: ng.StartRequest{Target: "api-42", Kind: "reviewer"}}
+
+	result, err := w.start().Run(t.Context(), request)
+
+	if err != nil || result.Failed() || result.Agent.Kind != "reviewer" {
+		t.Fatalf("Run() = %+v, %v, want a reviewer started", result, err)
+	}
+	if want := []ng.AgentFile{{Path: ".fake/prompt.md", Content: "Review api-42.\n"}}; !slices.Equal(w.docker.Files, want) {
+		t.Errorf("files = %+v, want %+v", w.docker.Files, want)
+	}
+
+	w.docker.Calls = nil
+	again, err := w.start().Run(t.Context(), request)
+
+	if err != nil || again.Failed() || !slices.Equal(w.docker.Calls, []string{"check-login ng-api-42 acme"}) {
+		t.Errorf("second Run() = %+v, %v with calls %q, want only the login checked", again, err, w.docker.Calls)
+	}
+}
+
+func TestStart_AKindOnlyARepoDefinesIsUnknownToAnAgentOnAName(t *testing.T) {
+	w := newWorld()
+	reviewerInApp(w, "")
+
+	_, err := w.start().Run(t.Context(), StartInput{Request: ng.StartRequest{Target: "scratch", Kind: "reviewer"}})
+
+	var unknown ng.NameError
+	if !errors.As(err, &unknown) || len(w.tracker.Calls) != 0 || len(w.docker.Calls) != 0 {
+		t.Errorf("err = %v with calls %q and %q, want the kind unknown, and no repo read", err, w.tracker.Calls, w.docker.Calls)
+	}
+}
+
+func TestStart_TheNearestAgentFileMustBeOneNgCanUse(t *testing.T) {
+	tests := []struct {
+		name     string
+		inApp    string
+		onMac    string
+		builtIn  string
+		wantFile string
+	}{
+		{name: "a bad one in the repo is refused by its place there", inApp: agenttest.BadSettings, onMac: "good", wantFile: "github.com/northgain/monorepo/apps/api/.ng/agents/reviewer/agent.toml"},
+		{name: "a good one in the repo hides a bad one on this Mac", inApp: "good", onMac: agenttest.BadSettings},
+		{name: "a bad one on this Mac is refused by its path", onMac: agenttest.BadSettings, builtIn: "good", wantFile: "/home/dev/.config/ng/agents/reviewer/agent.toml"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld()
+			reviewerInApp(w, tt.inApp)
+			if tt.inApp == "" {
+				mirror := monorepo().Mirror(mirrorsDir)
+				w.tracker.RepoFiles[mirror] = w.tracker.RepoFiles[mirror][1:]
+			}
+			w.kinds["reviewer"] = agenttest.Kind{Settings: tt.onMac, BuiltInSettings: tt.builtIn}
+
+			result, err := w.start().Run(t.Context(), StartInput{Request: ng.StartRequest{Target: "api-42", Kind: "reviewer"}})
+
+			if tt.wantFile == "" {
+				if err != nil || result.Failed() {
+					t.Errorf("Run() = %+v, %v, want it started", result, err)
+				}
+				return
+			}
+			want := ng.Diagnostic{
+				Severity: ng.SeverityError, Reason: ng.ReasonUnusable,
+				Summary: "ng cannot use " + tt.wantFile, Detail: tt.wantFile + ": ng does not know the key nope",
+			}
+			if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0] != want {
+				t.Errorf("Run() = %+v, %v, want %+v", result.Diagnostics, err, want)
+			}
+			if len(w.docker.Calls) != 0 {
+				t.Errorf("calls = %q, want nothing made", w.docker.Calls)
+			}
+		})
 	}
 }
 
