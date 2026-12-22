@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"errors"
 	"io"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -17,7 +18,7 @@ import (
 func TestBaseImage_HoldsEachHarnessInOrder(t *testing.T) {
 	image := BaseImage([]string{"RUN echo one\n", "RUN echo two\n"})
 
-	got := image.Files[ng.Dockerfile]
+	got := image.Files[ng.Dockerfile].Text
 
 	inOrder := regexp.MustCompile(`(?s)RUN echo one\n.*RUN echo two\n`)
 	if !inOrder.MatchString(got) {
@@ -75,11 +76,11 @@ func TestCLI_BuildImageSendsItsFilesWithItsTagAndNgsLabel(t *testing.T) {
 		t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
 	}
 	sent := unarchive(t, runner.Calls[0].Options.Input)
-	if !strings.Contains(sent["Dockerfile"], "RUN echo harness\n") || !strings.Contains(sent["Dockerfile"], "ENTRYPOINT") {
-		t.Errorf("the Dockerfile sent is not ng-base with the harness:\n%s", sent["Dockerfile"])
+	if !strings.Contains(sent["Dockerfile"].Text, "RUN echo harness\n") || !strings.Contains(sent["Dockerfile"].Text, "ENTRYPOINT") {
+		t.Errorf("the Dockerfile sent is not ng-base with the harness:\n%s", sent["Dockerfile"].Text)
 	}
 	for _, name := range []string{"boot.sh", "firewall.sh", "session.sh", "tmux.conf"} {
-		if sent[name] == "" {
+		if sent[name].Text == "" {
 			t.Errorf("the build was not sent %s", name)
 		}
 	}
@@ -90,7 +91,7 @@ func TestCLI_BuildImageSendsItsFilesWithItsTagAndNgsLabel(t *testing.T) {
 
 func TestCLI_BuildImagePassesEachArgumentInOrder(t *testing.T) {
 	runner := &commandtest.Runner{}
-	image := ng.Image{Repository: "ng-kind-worker", Files: map[string]string{"Dockerfile": "ARG BASE\nFROM ${BASE}\n"},
+	image := ng.Image{Repository: "ng-kind-worker", Files: map[string]ng.ImageFile{"Dockerfile": {Text: "ARG BASE\nFROM ${BASE}\n"}},
 		Args: map[string]string{"BASE": "ng-base:0123456789abcdef", "A": "1"}}
 
 	if err := New(runner).BuildImage(t.Context(), image, func(string) {}); err != nil {
@@ -101,6 +102,19 @@ func TestCLI_BuildImagePassesEachArgumentInOrder(t *testing.T) {
 		"--build-arg", "A=1", "--build-arg", "BASE=ng-base:0123456789abcdef", "-"}
 	if !slices.Equal(runner.Calls[0].Command(), want) {
 		t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
+	}
+}
+
+func TestCLI_BuildImageSendsAScriptThatCanRun(t *testing.T) {
+	runner := &commandtest.Runner{}
+	files := map[string]ng.ImageFile{"Dockerfile": {Text: "FROM scratch\n"}, "tools/lint": {Text: "#!/bin/sh\n", Executable: true}}
+
+	if err := New(runner).BuildImage(t.Context(), ng.Image{Repository: "ng-kind-worker", Files: files}, func(string) {}); err != nil {
+		t.Fatalf("BuildImage: %v", err)
+	}
+
+	if sent := unarchive(t, runner.Calls[0].Options.Input); !maps.Equal(sent, files) {
+		t.Errorf("sent %v, want %v", sent, files)
 	}
 }
 
@@ -331,9 +345,9 @@ func tagName(tag string) string {
 	return name
 }
 
-func unarchive(t *testing.T, archive string) map[string]string {
+func unarchive(t *testing.T, archive string) map[string]ng.ImageFile {
 	t.Helper()
-	files := map[string]string{}
+	files := map[string]ng.ImageFile{}
 	reader := tar.NewReader(strings.NewReader(archive))
 	for {
 		header, err := reader.Next()
@@ -347,6 +361,6 @@ func unarchive(t *testing.T, archive string) map[string]string {
 		if err != nil {
 			t.Fatalf("read %s from the archive sent: %v", header.Name, err)
 		}
-		files[header.Name] = string(content)
+		files[header.Name] = ng.ImageFile{Text: string(content), Executable: header.Mode == 0o755}
 	}
 }

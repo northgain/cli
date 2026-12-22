@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"path"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -13,6 +14,8 @@ type Git interface {
 	MirrorOrigin(ctx context.Context, dir string) (origin string, occupied bool, err error)
 	Fetch(ctx context.Context, dir string) error
 	ReadFiles(ctx context.Context, dir string, pathspecs ...string) ([]ng.RepoFile, error)
+	// ReadFolder reads every file under folder, each by its path there.
+	ReadFolder(ctx context.Context, dir, folder string) (map[string]ng.ImageFile, error)
 }
 
 // TrackerFiles reads the tracker settings files, from a repo's files or on this Mac, each with its prefix.
@@ -175,4 +178,9 @@ func (t Tickets) readKindFiles(ctx context.Context, plan ng.StartPlan, names []s
 		Summary:  "ng could not read the files of the kind " + plan.Agent.Kind + " from " + ng.Printable(repo.Name),
 	})
 	return read, refused, err
+}
+
+// readKindFolder reads the folder dockerfile was found in, from the mirror of its repo.
+func (t Tickets) readKindFolder(ctx context.Context, dockerfile ng.KindFile) (map[string]ng.ImageFile, error) {
+	return t.Git.ReadFolder(ctx, dockerfile.Repo.Mirror(t.MirrorsDir), path.Dir(dockerfile.Path)+"/") //nolint:wrapcheck // kindImage says what was being read
 }

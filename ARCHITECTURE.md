@@ -138,11 +138,11 @@ A new block that more than one caller will use is added to this table in the sam
 
 | Job | Block | Where |
 | --- | --- | --- |
-| Start a process | `command.Runner`: `Run`, and `RunWithOptions` for environment, input, streamed output or the user's terminal (`command.Terminal`) | `internal/command` |
+| Start a process | `command.Runner`: `Run`, and `RunWithOptions` for environment, input, streamed output, output kept whole or the user's terminal (`command.Terminal`) | `internal/command` |
 | List what Docker holds, parsed from `--format '{{json .}}'` | `list` | `internal/docker` |
 | Say what ng-base is built from | `docker.BaseImage` | `internal/docker` |
-| Name an image by a hash of its files and build arguments | `ng.Image.Tag` | `internal/ng` |
-| Check a kind's `Dockerfile` starts `ARG BASE` then `FROM ${BASE}`, and build its image on ng-base | `ng.KindImage` | `internal/ng` |
+| Name an image by a hash of its files and build arguments | `ng.Image.Tag`, with `ng.ImageFile` | `internal/ng` |
+| Check a kind's `Dockerfile` starts `ARG BASE` then `FROM ${BASE}`, and build its image on ng-base from the `Dockerfile`'s folder | `ng.KindImage` | `internal/ng` |
 | Know whether an image is built, build it, and remove older ones of its repository no container uses | `docker.CLI`: `ImageExists`, `BuildImage`, `RemoveOlderImages` | `internal/docker` |
 | Say why a process failed, in its own words | `command.Result.Complaint`, or `Explain` to keep the error | `internal/command` |
 | Hold a secret | `ng.Secret` | `internal/ng` |
@@ -156,6 +156,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Say a directory holds something other than the clone or mirror wanted | `ng.NotACopy`, `ng.Copy` | `internal/ng` |
 | Clone a repo, or mirror it, and say where a clone or a mirror came from | `git.CLI`: `Clone`, `Mirror`, `Origin`, `MirrorOrigin` | `internal/git` |
 | Read the files pathspecs match on a mirror's default branch, in a fixed number of git runs, and match a path alone | `git.CLI.ReadFiles`, `ng.RepoFile`, `ng.LiteralPathspec` | `internal/git`, `internal/ng` |
+| Read every file of a kind's folder, of any size, for its image to be built from, refusing a link | `git.CLI.ReadFolder` on a mirror, `config.Files.KindFolder` on this Mac, with `ng.NotAFile` | `internal/git`, `internal/config`, `internal/ng` |
 | Know a tracker's folder or settings file by its name and place, and name the file to the user | `ng.IsTrackerName`, `ng.TrackerOf`, `ng.TrackerFile.Where` | `internal/ng` |
 | Read the tracker files, from a repo's files or on this Mac, each with its prefix | `config.Files`: `RepoTrackerFiles`, `TrackerFiles`, with `ng.TrackerFilesIn` and `ng.CheckPrefix` | `internal/config`, `internal/ng` |
 | Decide which file defines each prefix, and which prefixes two files define | `ng.IndexTrackers`, `ng.TrackerIndex` | `internal/ng` |
@@ -203,6 +204,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
 | Pick a file of a kind, such as its prompt, for an agent: the kind's folders in the repo it clones, then the nearest of the app's, the root's, this Mac's and the one built into ng, and name it | `ng.Agent.KindDirs`, `ng.KindFilesFound.Nearest`, `ng.KindFile`, `ng.KindFile.Where`, `ng.KindLevel` | `internal/ng` |
 | Know whether an agent's kind exists, or refuse it naming every place ng looked | `ng.Agent.CheckKind` | `internal/ng` |
+| List the files ng reads in a kind's folder | `ng.KindFileNames` | `internal/ng` |
 | Name a file in a repo to the user | `ng.Repo.FileWhere` | `internal/ng` |
 | Fill the placeholders of a kind's prompt, for an agent on a ticket or on a name | `ng.Agent.Prompt` | `internal/ng` |
 | Fill a Go template, failing on a placeholder its data lacks | `fill` | `internal/ng` |
@@ -289,7 +291,7 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
 
 - A second run changes nothing, because nothing differs. It may still plan a check that only reads, as `ng start` checks a running agent's login.
 - Nothing changes until the whole plan exists.
-- A refusal that needs what only an adapter knows comes from the use case, before anything changes: `ng start` refuses a kind's `Dockerfile` while it snapshots, because checking it needs ng-base's tag.
+- A refusal that needs what only an adapter knows comes from the use case, before anything changes: `ng start` refuses a kind's `Dockerfile` as it reads the kind's files, because building it needs ng-base's tag.
 - The use case holds a per-agent lock from snapshot to the end of apply.
 - Every action tolerates "already exists" and "already gone".
 - There is no rollback. An interrupted run leaves things partly done, and the next run plans and finishes what is left.
@@ -297,6 +299,7 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
 - The per-agent lock is an operating-system lock on a file in `~/.local/state/ng/locks`, taken without waiting. A second run that finds it held changes nothing and says so. The lock ends with the process, however it ends.
 - `--check`, and the "why" in `ng ls`, are the plan, printed.
 - A snapshot that is costly and that only some plans need is read when a first plan asks for it, then the run plans again: `ng start` looks a ticket up, fetching every mirror and asking its tracker, only once the plan has refused nothing else, with `ng.StartPlan.ReadTicket`, which says whether the plan needs the ticket's details or only its tracker.
+  It reads a new agent's kind files, and looks for its kind's image, only once a plan says which repo the agent clones, then plans again.
 
 ## Errors
 

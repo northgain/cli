@@ -3,6 +3,7 @@ package ng
 import (
 	"errors"
 	"fmt"
+	"path"
 	"reflect"
 	"slices"
 	"strings"
@@ -17,6 +18,11 @@ const (
 	// KindSettingsName holds the kind's settings.
 	KindSettingsName = "agent.toml"
 )
+
+// KindFileNames is every file ng itself reads in a kind's folder. Any other is there for the kind's Dockerfile to copy.
+func KindFileNames() []string {
+	return []string{KindSettingsName, PromptName, Dockerfile}
+}
 
 // repoKindsDir holds one folder for each kind in a repo's .ng, in its root and in each app's.
 const repoKindsDir = ".ng/agents"
@@ -47,6 +53,11 @@ type KindFile struct {
 	// Path is from the repo's root, on this Mac, or among the files built into ng, such as worker/prompt.md.
 	Path string
 	Text string
+}
+
+// InRepo means the file is in the repo the agent clones, in an app or at its root.
+func (f KindFile) InRepo() bool {
+	return f.Level == KindInApp || f.Level == KindInRoot
 }
 
 // Where names the file to the user.
@@ -105,9 +116,10 @@ func (f KindFilesFound) Nearest(name string) (KindFile, bool) {
 }
 
 // CheckKind refuses a kind found nowhere, naming every place ng looked.
-// A kind exists when this Mac or ng has it, as known lists, or when the repo the agent clones holds one of its files.
+// A kind exists when this Mac or ng has it, as known lists, or when the repo the agent clones holds its agent.toml or its prompt.
 func (a Agent) CheckKind(known []string, found KindFilesFound) error {
-	if slices.Contains(known, a.Kind) || len(found.Read) > 0 {
+	inRepo := slices.ContainsFunc(found.Read, func(file RepoFile) bool { return path.Base(file.Path) != Dockerfile })
+	if slices.Contains(known, a.Kind) || inRepo {
 		return nil
 	}
 	looked := make([]string, 0, len(found.Dirs)+2)
@@ -127,7 +139,7 @@ func (f KindFile) Unusable(err error) *Diagnostic {
 		Detail:   Printable(err.Error()),
 		Fix:      "edit " + f.Where(),
 	}
-	if f.Level == KindInApp || f.Level == KindInRoot {
+	if f.InRepo() {
 		refused.Fix = "correct it on the default branch of " + Printable(f.Repo.Name)
 	}
 	return &refused

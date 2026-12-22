@@ -39,6 +39,8 @@ type Kinds interface {
 	KindNames(ctx context.Context) ([]string, error)
 	// KindFile reports false when this Mac has no such file of the kind, and its Path is where it looked.
 	KindFile(ctx context.Context, kind, name string) (file ng.KindFile, found bool, err error)
+	// KindFolder reads every file in the kind's folder on this Mac, each by its path there.
+	KindFolder(ctx context.Context, kind string) (map[string]ng.ImageFile, error)
 	// BuiltInKindFile reports false when ng builds no such file of the kind in.
 	BuiltInKindFile(kind, name string) (file ng.KindFile, found bool, err error)
 	// CheckKindSettings says what is wrong with an agent.toml ng cannot use.
@@ -181,11 +183,13 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	}
 	defer unlock(release, &err)
 
-	found, image, problems, err := s.snapshot(ctx, asked)
-	if err != nil || ng.Stopped(problems) {
-		return StartResult{Diagnostics: problems}, err
+	found, err := s.snapshot(ctx, asked)
+	if err != nil {
+		return StartResult{}, err
 	}
-	plan := ng.PlanStart(asked, startSettings(settings, s.Harnesses), found)
+	var problems []ng.Diagnostic
+	wanted := startSettings(settings, s.Harnesses)
+	plan := ng.PlanStart(asked, wanted, found)
 	if plan.ReadTicket != ng.ReadNoTicket {
 		lookup, more, err := s.Tickets.find(ctx, asked.Target, settings.File.Repos, plan.ReadTicket)
 		if plan.ReadTicket == ng.ReadTicketTracker {
@@ -195,7 +199,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 			return StartResult{Diagnostics: problems}, err
 		}
 		found.Lookup = &lookup
-		plan = ng.PlanStart(asked, startSettings(settings, s.Harnesses), found)
+		plan = ng.PlanStart(asked, wanted, found)
 	}
 	if plan.Refused != nil {
 		return StartResult{Diagnostics: append(problems, *plan.Refused)}, nil
@@ -206,13 +210,29 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	}
 	// A harness started afresh is handed its kind's prompt; one resumed already has it, so its kind may be gone.
 	var prompt string
+	image := s.Base
 	if slices.Contains(plan.Actions, ng.StartHarness) {
-		var refused *ng.Diagnostic
-		if result.Prompt, refused, err = s.checkedPrompt(ctx, plan); err != nil || refused != nil {
+		files, refused, err := s.findKindFiles(ctx, plan)
+		if err != nil || refused != nil {
+			return StartResult{Diagnostics: append(problems, listed(refused)...)}, err
+		}
+		if result.Prompt, refused, err = s.checkedPrompt(ctx, plan.Agent, files); err != nil || refused != nil {
 			return StartResult{Diagnostics: append(problems, listed(refused)...)}, err
 		}
 		if prompt, refused = plan.Agent.Prompt(result.Prompt, plan.Details); refused != nil {
 			return StartResult{Diagnostics: append(problems, *refused)}, nil
+		}
+		// Only the plan says which repo may hold the kind's Dockerfile, so its image is looked for now, then the start is planned again.
+		if dockerfile, has := files.Nearest(ng.Dockerfile); has {
+			if image, refused, err = s.kindImage(ctx, plan.Agent, dockerfile); err != nil || refused != nil {
+				return StartResult{Diagnostics: append(problems, listed(refused)...)}, err
+			}
+			found.KindImage = true
+			if found.KindImageBuilt, err = s.Images.ImageExists(ctx, image); err != nil {
+				return StartResult{Diagnostics: problems}, fmt.Errorf("look for the image of %s: %w", plan.Agent.Kind, err)
+			}
+			plan = ng.PlanStart(asked, wanted, found)
+			result.Actions = plan.Actions
 		}
 	}
 	harness, _ := ng.FindHarness(s.Harnesses, plan.Agent.Harness) // The plan refuses a harness ng does not have.
@@ -253,16 +273,12 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	return result, err
 }
 
-func (s Start) checkedPrompt(ctx context.Context, plan ng.StartPlan) (ng.KindFile, *ng.Diagnostic, error) {
+func (s Start) checkedPrompt(ctx context.Context, agent ng.Agent, found ng.KindFilesFound) (ng.KindFile, *ng.Diagnostic, error) {
 	known, err := s.Kinds.KindNames(ctx)
 	if err != nil {
 		return ng.KindFile{}, nil, fmt.Errorf("list kinds: %w", err)
 	}
-	found, refused, err := s.findKindFiles(ctx, plan, ng.KindSettingsName, ng.PromptName)
-	if err != nil || refused != nil {
-		return ng.KindFile{}, refused, err
-	}
-	if err := plan.Agent.CheckKind(known, found); err != nil {
+	if err := agent.CheckKind(known, found); err != nil {
 		return ng.KindFile{}, nil, err //nolint:wrapcheck // it already says what was wrong with the name
 	}
 	// A kind needs no agent.toml.
@@ -277,13 +293,18 @@ func (s Start) checkedPrompt(ctx context.Context, plan ng.StartPlan) (ng.KindFil
 	return ng.KindFile{}, &ng.Diagnostic{
 		Severity: ng.SeverityError,
 		Reason:   ng.ReasonNotFound,
-		Summary:  "ng has no prompt for the kind " + plan.Agent.Kind,
-		Detail:   "neither the repo the agent clones, this Mac nor ng has a " + ng.PromptName + " for " + plan.Agent.Kind,
+		Summary:  "ng has no prompt for the kind " + agent.Kind,
+		Detail:   "neither the repo the agent clones, this Mac nor ng has a " + ng.PromptName + " for " + agent.Kind,
 		Fix:      "write " + found.MacDir + ng.PromptName,
 	}, nil
 }
 
-func (s Start) findKindFiles(ctx context.Context, plan ng.StartPlan, names ...string) (ng.KindFilesFound, *ng.Diagnostic, error) {
+// findKindFiles finds every copy of each file of the agent's kind. Only a new agent's image is built, so only its start looks for a Dockerfile.
+func (s Start) findKindFiles(ctx context.Context, plan ng.StartPlan) (ng.KindFilesFound, *ng.Diagnostic, error) {
+	names := ng.KindFileNames()
+	if !slices.Contains(plan.Actions, ng.CreateContainer) {
+		names = slices.DeleteFunc(names, func(name string) bool { return name == ng.Dockerfile })
+	}
 	kind := plan.Agent.Kind
 	found := ng.KindFilesFound{Repo: plan.Agent.Checkout.Repo, Dirs: plan.KindDirs, Mac: map[string]ng.KindFile{}, BuiltIn: map[string]ng.KindFile{}}
 	var refused *ng.Diagnostic
@@ -311,31 +332,28 @@ func (s Start) findKindFiles(ctx context.Context, plan ng.StartPlan, names ...st
 	return found, nil, nil
 }
 
-// snapshot is what a start finds, and the image a new agent would run on: its kind's own when the kind has a Dockerfile, else ng-base.
-// A Dockerfile ng cannot build on ng-base is refused here, because checking it needs the base's tag.
-func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSnapshot, ng.Image, []ng.Diagnostic, error) {
+func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSnapshot, error) {
 	var found ng.StartSnapshot
 	var err error
 	target := asked.Target
 	if found.BaseImage, err = s.Images.ImageExists(ctx, s.Base); err != nil {
-		return ng.StartSnapshot{}, ng.Image{}, nil, fmt.Errorf("snapshot: %w", err)
+		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
 	}
 	if !found.BaseImage {
 		if found.ServerArch, err = s.Docker.ServerArch(ctx); err != nil {
-			return ng.StartSnapshot{}, ng.Image{}, nil, fmt.Errorf("snapshot: %w", err)
+			return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
 		}
 	}
 	if found.Network, err = s.Docker.NetworkExists(ctx, ng.AgentNetwork); err != nil {
-		return ng.StartSnapshot{}, ng.Image{}, nil, fmt.Errorf("snapshot: %w", err)
+		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
 	}
 	existing, labelled, state, err := findAgent(ctx, s.Containers, target)
 	if err != nil {
-		return ng.StartSnapshot{}, ng.Image{}, nil, fmt.Errorf("snapshot: %w", err)
+		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
 	}
 	found.Container = state
 	if state == ng.ContainerMissing {
-		withImage, image, refused, err := s.kindImage(ctx, asked.Kind, found)
-		return withImage, image, listed(refused), err
+		return found, nil
 	}
 	// Labels that are not an agent's leave Existing empty, and the plan refuses it.
 	if labelled {
@@ -344,33 +362,36 @@ func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSna
 	container := ng.Agent{Target: target}.Container()
 	status, err := s.Status.AgentStatus(ctx, container)
 	if err != nil {
-		return ng.StartSnapshot{}, ng.Image{}, nil, fmt.Errorf("snapshot: %w", err)
+		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
 	}
 	found.TicketStarted = status.TicketStarted
 	runs := false
 	if state == ng.ContainerRunning {
 		if runs, err = s.Status.HarnessRuns(ctx, container); err != nil {
-			return ng.StartSnapshot{}, ng.Image{}, nil, fmt.Errorf("snapshot: %w", err)
+			return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
 		}
 	}
 	found.Harness = ng.HarnessStateOf(status.Harness, runs)
-	return found, s.Base, nil, nil
+	return found, nil
 }
 
-func (s Start) kindImage(ctx context.Context, kind string, found ng.StartSnapshot) (ng.StartSnapshot, ng.Image, *ng.Diagnostic, error) {
-	dockerfile, has, err := s.Kinds.KindFile(ctx, kind, ng.Dockerfile)
-	if err != nil || !has {
-		return found, s.Base, nil, err //nolint:wrapcheck // Kinds says which kind it was reading
+func (s Start) kindImage(ctx context.Context, agent ng.Agent, dockerfile ng.KindFile) (ng.Image, *ng.Diagnostic, error) {
+	var files map[string]ng.ImageFile
+	var err error
+	if dockerfile.InRepo() {
+		files, err = s.Tickets.readKindFolder(ctx, dockerfile)
+	} else {
+		files, err = s.Kinds.KindFolder(ctx, agent.Kind)
 	}
-	image, refused := ng.KindImage(kind, dockerfile.Text, s.Base)
-	if refused != nil {
-		return found, ng.Image{}, refused, nil
+	refused, err := failedWith(ctx, err, ng.Diagnostic{
+		Severity: ng.SeverityError,
+		Summary:  "ng could not read the folder of " + dockerfile.Where() + ", which its image is built from",
+	})
+	if err != nil || refused != nil {
+		return ng.Image{}, refused, err
 	}
-	found.KindImage = true
-	if found.KindImageBuilt, err = s.Images.ImageExists(ctx, image); err != nil {
-		return ng.StartSnapshot{}, ng.Image{}, nil, fmt.Errorf("snapshot: %w", err)
-	}
-	return found, image, nil, nil
+	image, refused := ng.KindImage(agent.Kind, dockerfile, files, s.Base)
+	return image, refused, nil
 }
 
 func startSettings(settings ng.AgentSettings, harnesses []ng.Harness) ng.StartSettings {

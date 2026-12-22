@@ -7,7 +7,7 @@ import (
 )
 
 func TestImage_TagIsStableForTheSameFiles(t *testing.T) {
-	files := map[string]string{"Dockerfile": "FROM scratch\n", "boot.sh": "exit 0\n"}
+	files := map[string]ImageFile{"Dockerfile": {Text: "FROM scratch\n"}, "boot.sh": {Text: "exit 0\n"}}
 
 	first := Image{Repository: "ng-base", Files: files}.Tag()
 	second := Image{Repository: "ng-base", Files: maps.Clone(files)}.Tag()
@@ -23,21 +23,24 @@ func TestImage_TagIsStableForTheSameFiles(t *testing.T) {
 func TestImage_TagChangesWhenOneByteChanges(t *testing.T) {
 	tests := []struct {
 		name   string
-		change func(files map[string]string)
+		change func(files map[string]ImageFile)
 	}{
-		{name: "a file's content", change: func(files map[string]string) { files["boot.sh"] += "x" }},
-		{name: "a file's name", change: func(files map[string]string) {
+		{name: "a file's content", change: func(files map[string]ImageFile) { files["boot.sh"] = ImageFile{Text: "exit 0\nx"} }},
+		{name: "a file's name", change: func(files map[string]ImageFile) {
 			files["boot.sh.renamed"] = files["boot.sh"]
 			delete(files, "boot.sh")
 		}},
-		{name: "a byte moved from a name to its content", change: func(files map[string]string) {
-			files["boot.s"] = "h" + files["boot.sh"]
+		{name: "a byte moved from a name to its content", change: func(files map[string]ImageFile) {
+			files["boot.s"] = ImageFile{Text: "h" + files["boot.sh"].Text}
 			delete(files, "boot.sh")
+		}},
+		{name: "a file made executable", change: func(files map[string]ImageFile) {
+			files["boot.sh"] = ImageFile{Text: files["boot.sh"].Text, Executable: true}
 		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			image := Image{Repository: "ng-base", Files: map[string]string{"Dockerfile": "FROM scratch\n", "boot.sh": "exit 0\n"}}
+			image := Image{Repository: "ng-base", Files: map[string]ImageFile{"Dockerfile": {Text: "FROM scratch\n"}, "boot.sh": {Text: "exit 0\n"}}}
 			changed := Image{Repository: image.Repository, Files: maps.Clone(image.Files)}
 
 			tt.change(changed.Files)
@@ -50,7 +53,7 @@ func TestImage_TagChangesWhenOneByteChanges(t *testing.T) {
 }
 
 func TestImage_TagChangesWithAnArgument(t *testing.T) {
-	files := map[string]string{"Dockerfile": "ARG BASE\nFROM ${BASE}\n"}
+	files := map[string]ImageFile{"Dockerfile": {Text: "ARG BASE\nFROM ${BASE}\n"}}
 	tests := []struct {
 		name string
 		args map[string]string
@@ -69,17 +72,21 @@ func TestImage_TagChangesWithAnArgument(t *testing.T) {
 	}
 }
 
-func TestKindImage_BuildsTheFileAsItIsOnTheExactBaseTag(t *testing.T) {
+func TestKindImage_IsBuiltFromEveryFileOfTheFolderOnTheExactBaseTag(t *testing.T) {
 	base := testBase("FROM scratch\n")
-	const dockerfile = "ARG BASE\nFROM ${BASE}\nRUN apt-get install -y pandoc\n"
+	files := map[string]ImageFile{
+		Dockerfile:   {Text: "ARG BASE\nFROM ${BASE}\nCOPY tools/lint /usr/local/bin/\n"},
+		"tools/lint": {Text: "#!/bin/sh\n", Executable: true},
+		PromptName:   {Text: "Work.\n"},
+	}
 
-	image, refused := KindImage("worker", dockerfile, base)
+	image, refused := KindImage("worker", onMac("worker"), files, base)
 
 	if refused != nil {
 		t.Fatalf("KindImage refused %s", refused.Detail)
 	}
-	if image.Files[Dockerfile] != dockerfile || len(image.Files) != 1 {
-		t.Errorf("files = %q, want the Dockerfile alone and unchanged", image.Files)
+	if !maps.Equal(image.Files, files) {
+		t.Errorf("files = %v, want the folder's %v", image.Files, files)
 	}
 	if want := map[string]string{"BASE": base.Tag()}; !maps.Equal(image.Args, want) {
 		t.Errorf("args = %v, want %v", image.Args, want)
@@ -91,9 +98,9 @@ func TestKindImage_BuildsTheFileAsItIsOnTheExactBaseTag(t *testing.T) {
 
 func TestKindImage_ANewBaseChangesItsTag(t *testing.T) {
 	const dockerfile = "ARG BASE\nFROM ${BASE}\n"
-	before, _ := KindImage("worker", dockerfile, testBase("FROM scratch\n"))
+	before, _ := KindImage("worker", onMac("worker"), dockerfileOnly(dockerfile), testBase("FROM scratch\n"))
 
-	after, _ := KindImage("worker", dockerfile, testBase("FROM scratch\nRUN true\n"))
+	after, _ := KindImage("worker", onMac("worker"), dockerfileOnly(dockerfile), testBase("FROM scratch\nRUN true\n"))
 
 	if after.Tag() == before.Tag() {
 		t.Errorf("tag stayed %s on a new base", after.Tag())
@@ -112,7 +119,7 @@ func TestKindImage_AcceptsEachWayToBuildOnBase(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, refused := KindImage("worker", tt.dockerfile, testBase("FROM scratch\n")); refused != nil {
+			if _, refused := KindImage("worker", onMac("worker"), dockerfileOnly(tt.dockerfile), testBase("FROM scratch\n")); refused != nil {
 				t.Errorf("KindImage refused %s", refused.Detail)
 			}
 		})
@@ -138,13 +145,14 @@ func TestKindImage_RefusesADockerfileThatDoesNotBuildOnBase(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, refused := KindImage("worker", tt.dockerfile, testBase("FROM scratch\n"))
+			_, refused := KindImage("worker", onMac("worker"), dockerfileOnly(tt.dockerfile), testBase("FROM scratch\n"))
 
 			want := Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonUnusable,
-				Summary:  "ng cannot use worker/Dockerfile",
+				Summary:  "ng cannot use /home/dev/.config/ng/agents/worker/Dockerfile",
 				Detail:   tt.want + ", and a Dockerfile ng loads must start with ARG BASE, then FROM ${BASE}",
+				Fix:      "edit /home/dev/.config/ng/agents/worker/Dockerfile",
 			}
 			if refused == nil || *refused != want {
 				t.Errorf("KindImage refused %+v, want %+v", refused, want)
@@ -153,14 +161,32 @@ func TestKindImage_RefusesADockerfileThatDoesNotBuildOnBase(t *testing.T) {
 	}
 }
 
-func TestKindImage_RefusesAKindEndingInADash(t *testing.T) {
-	_, refused := KindImage("worker-", "ARG BASE\nFROM ${BASE}\n", testBase("FROM scratch\n"))
+func TestKindImage_RefusesAFolderWhoseDockerfileIsSpelledAnotherWay(t *testing.T) {
+	files := map[string]ImageFile{"dockerfile": {Text: "ARG BASE\nFROM ${BASE}\n"}}
 
-	if refused == nil || refused.Summary != "ng cannot use worker-/Dockerfile" {
-		t.Errorf("KindImage refused %+v, want worker-/Dockerfile refused", refused)
+	_, refused := KindImage("worker", onMac("worker"), files, testBase("FROM scratch\n"))
+
+	if refused == nil || refused.Detail != "its folder holds no file named exactly Dockerfile" {
+		t.Errorf("KindImage refused %+v, want the spelling named", refused)
+	}
+}
+
+func TestKindImage_RefusesAKindEndingInADash(t *testing.T) {
+	_, refused := KindImage("worker-", onMac("worker-"), dockerfileOnly("ARG BASE\nFROM ${BASE}\n"), testBase("FROM scratch\n"))
+
+	if refused == nil || refused.Summary != "ng cannot use /home/dev/.config/ng/agents/worker-/Dockerfile" || refused.Fix != "rename the kind worker-" {
+		t.Errorf("KindImage refused %+v, want its Dockerfile refused, and the kind to be renamed", refused)
 	}
 }
 
 func testBase(dockerfile string) Image {
-	return Image{Repository: BaseRepository, Files: map[string]string{Dockerfile: dockerfile}}
+	return Image{Repository: BaseRepository, Files: dockerfileOnly(dockerfile)}
+}
+
+func dockerfileOnly(text string) map[string]ImageFile {
+	return map[string]ImageFile{Dockerfile: {Text: text}}
+}
+
+func onMac(kind string) KindFile {
+	return KindFile{Level: KindOnMac, Path: "/home/dev/.config/ng/agents/" + kind + "/" + Dockerfile}
 }

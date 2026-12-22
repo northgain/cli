@@ -269,6 +269,10 @@ func TestAgent_CheckKind(t *testing.T) {
 	onTicket := KindFilesFound{Repo: Repo{Name: "github.com/northgain/monorepo"}, Dirs: dirs, MacDir: macDir}
 	inRepo := onTicket
 	inRepo.Read = []RepoFile{{Path: ".ng/agents/reviewer/agent.toml"}}
+	onlyDockerfile := onTicket
+	onlyDockerfile.Read = []RepoFile{{Path: ".ng/agents/reviewer/Dockerfile"}}
+	const nowhere = `"reviewer" is not a kind: pick from worker; ng looked in github.com/northgain/monorepo/apps/api/.ng/agents/reviewer/, ` +
+		`github.com/northgain/monorepo/.ng/agents/reviewer/, ` + macDir + `, the kinds built into ng`
 	tests := []struct {
 		name  string
 		known []string
@@ -278,11 +282,8 @@ func TestAgent_CheckKind(t *testing.T) {
 	}{
 		{name: "a file in the repo makes the kind", known: []string{"worker"}, found: inRepo},
 		{name: "a kind this Mac or ng has exists, whatever files it holds", known: []string{"reviewer", "worker"}, found: onTicket},
-		{
-			name: "found nowhere for a ticket names every place", known: []string{"worker"}, found: onTicket,
-			want: `"reviewer" is not a kind: pick from worker; ng looked in github.com/northgain/monorepo/apps/api/.ng/agents/reviewer/, ` +
-				`github.com/northgain/monorepo/.ng/agents/reviewer/, ` + macDir + `, the kinds built into ng`,
-		},
+		{name: "found nowhere for a ticket names every place", known: []string{"worker"}, found: onTicket, want: nowhere},
+		{name: "a Dockerfile alone in the repo makes no kind", known: []string{"worker"}, found: onlyDockerfile, want: nowhere},
 		{
 			name: "found nowhere for a name looks in no repo", known: []string{"worker"}, found: KindFilesFound{MacDir: macDir},
 			want: `"reviewer" is not a kind: pick from worker; ng looked in ` + macDir + `, the kinds built into ng`,
