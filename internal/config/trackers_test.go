@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 )
 
 func writeTrackerFile(t *testing.T, dir, name, content string) string {
@@ -124,5 +125,16 @@ func TestTrackerFiles_StopsAtAFileWithNoUsablePrefix(t *testing.T) {
 
 	if err == nil || err.Error() != path+": has no prefix" {
 		t.Errorf("TrackerFiles = %v, want %s has no prefix", err, path)
+	}
+}
+
+func TestRepoTrackerFiles_ALargeFileIsRefusedBeforeItIsDecoded(t *testing.T) {
+	repo := ngtest.Repo("git@github.com:northgain/monorepo.git")
+	large := ng.RepoFile{Path: ".ng/trackers/fake/api.toml", Data: []byte("prefix = \"api\"\n#" + strings.Repeat("a", maxSmallTOML))}
+
+	_, err := New(t.TempDir(), nil).RepoTrackerFiles(repo, []ng.RepoFile{large})
+
+	if err == nil || err.Error() != "github.com/northgain/monorepo/.ng/trackers/fake/api.toml: larger than 4096 bytes" {
+		t.Errorf("RepoTrackerFiles() = %v, want it refused for its size", err)
 	}
 }

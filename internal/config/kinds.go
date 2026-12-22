@@ -18,9 +18,8 @@ import (
 )
 
 const (
-	// kindsDir holds one directory for each agent kind, in ng and under the config directory alike.
-	kindsDir         = "agents"
-	kindSettingsName = "agent.toml"
+	// kindsDir holds one directory for each agent kind on this Mac. In ng it holds only the hashes of the kind files an older ng wrote there.
+	kindsDir = "agents"
 	// builtInDir holds one directory for each kind built into ng, with the files ng uses when no other has one, and never copies.
 	builtInDir = "builtin"
 )
@@ -29,7 +28,7 @@ type kindSettings struct {
 	Description string `toml:"description"`
 }
 
-// KindNames is each kind ng can start: each folder under the agents directory whose name can name a kind, and each kind built into ng, in order.
+// KindNames is each kind on this Mac or built into ng: each folder under the agents directory whose name can name a kind, and each kind built into ng, in order.
 func (f Files) KindNames(ctx context.Context) ([]string, error) {
 	if err := f.checkUsable(ctx); err != nil {
 		return nil, fmt.Errorf("list kinds: %w", err)
@@ -96,17 +95,22 @@ func (f Files) BuiltInKindFile(kind, name string) (file ng.KindFile, found bool,
 
 // checkKindFile reads an edited agent.toml strictly, and takes any other kind file as it is.
 func checkKindFile(name, source string, data []byte) error {
-	if path.Base(name) != kindSettingsName {
+	if path.Base(name) != ng.KindSettingsName {
 		return nil
 	}
 	return checkKindSettings(source, data)
 }
 
+// CheckKindSettings reads an agent.toml strictly, wherever it was found, and says what is wrong with one ng cannot use.
+func (f Files) CheckKindSettings(file ng.KindFile) error {
+	return checkKindSettings(file.Where(), []byte(file.Text))
+}
+
 func checkKindSettings(source string, data []byte) error {
 	var typed kindSettings
-	meta, err := toml.Decode(string(data), &typed)
+	meta, err := decodeSmall(source, data, &typed)
 	if err != nil {
-		return fmt.Errorf("%s: %w", source, err)
+		return err
 	}
 	known := map[string]reflect.Kind{}
 	addKeys(known, "", reflect.TypeFor[kindSettings]())

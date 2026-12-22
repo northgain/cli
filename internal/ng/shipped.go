@@ -1,7 +1,5 @@
 package ng
 
-import "fmt"
-
 // ShippedState is how a file ng ships compares to its copy on this Mac.
 type ShippedState string
 
@@ -29,21 +27,7 @@ const (
 	ShippedRemove ShippedAction = "remove"
 )
 
-// KindSetupAction is the setup action that does what a says to a kind file, in the words setup reports.
-// It panics on an action ng does not have, since that is a programmer error.
-func (a ShippedAction) KindSetupAction() SetupAction {
-	switch a {
-	case ShippedWrite:
-		return WriteKindFile
-	case ShippedUpdate:
-		return UpdateKindFile
-	case ShippedRemove:
-		return RemoveKindFile
-	}
-	panic(fmt.Sprintf("ng: no setup action for the shipped action %q", a))
-}
-
-// ShippedFile is one file ng ships for the user to edit, such as the worker's prompt or a tracker's script.
+// ShippedFile is one file ng ships for the user to edit, such as a tracker's script, or shipped once, such as the worker's prompt.
 type ShippedFile struct {
 	// Name is the file under the folder ng copies it to, written with slashes, such as worker/prompt.md under agents.
 	Name  string

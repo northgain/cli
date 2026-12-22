@@ -40,30 +40,6 @@
       }
     },
     {
-      "name": "worker/agent.toml",
-      "group": "Agents",
-      "state": "missing",
-      "diagnostic": {
-        "severity": "error",
-        "reason": "NotFound",
-        "summary": "ng has no worker/agent.toml",
-        "detail": "/home/dev/.config/ng/agents/worker/agent.toml: not found",
-        "fix": "ng setup"
-      }
-    },
-    {
-      "name": "worker/prompt.md",
-      "group": "Agents",
-      "state": "missing",
-      "diagnostic": {
-        "severity": "error",
-        "reason": "NotFound",
-        "summary": "ng has no worker/prompt.md",
-        "detail": "/home/dev/.config/ng/agents/worker/prompt.md: not found",
-        "fix": "ng setup"
-      }
-    },
-    {
       "name": "Harnesses",
       "state": "missing",
       "diagnostic": {

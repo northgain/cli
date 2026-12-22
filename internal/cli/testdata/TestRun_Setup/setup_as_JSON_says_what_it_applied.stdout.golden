@@ -1,9 +1,7 @@
 {
   "ready": true,
   "applied": [
-    "write-default-config",
-    "write-kind-file",
-    "write-kind-file"
+    "write-default-config"
   ],
   "checks": [
     {
@@ -22,18 +20,6 @@
       "name": "Config",
       "state": "ok",
       "wrote": "/home/dev/.config/ng/config.toml"
-    },
-    {
-      "name": "worker/agent.toml",
-      "group": "Agents",
-      "state": "ok",
-      "wrote": "/home/dev/.config/ng/agents/worker/agent.toml"
-    },
-    {
-      "name": "worker/prompt.md",
-      "group": "Agents",
-      "state": "ok",
-      "wrote": "/home/dev/.config/ng/agents/worker/prompt.md"
     },
     {
       "name": "Harness fake",

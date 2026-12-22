@@ -156,20 +156,23 @@ func (t Tickets) repoFiles(ctx context.Context, target string, repo ng.Repo) ([]
 	return found, problems, nil
 }
 
-// readKindFiles reads the file found looks for in each of its folders, from the mirror the start fetched as it looked the ticket up.
+// readKindFiles reads the files names of the agent's kind in one read, so they are all from one commit of the mirror the start fetched as it looked the ticket up.
 // A mirror that cannot be read refuses the start, since its agent would quietly work from another file.
-func (t Tickets) readKindFiles(ctx context.Context, found ng.KindFilesFound) ([]ng.RepoFile, *ng.Diagnostic, error) {
-	if len(found.Dirs) == 0 {
+func (t Tickets) readKindFiles(ctx context.Context, plan ng.StartPlan, names []string) ([]ng.RepoFile, *ng.Diagnostic, error) {
+	if len(plan.KindDirs) == 0 {
 		return nil, nil, nil
 	}
-	pathspecs := make([]string, 0, len(found.Dirs))
-	for _, dir := range found.Dirs {
-		pathspecs = append(pathspecs, ng.LiteralPathspec(dir.Path+found.Name))
+	pathspecs := make([]string, 0, len(plan.KindDirs)*len(names))
+	for _, dir := range plan.KindDirs {
+		for _, name := range names {
+			pathspecs = append(pathspecs, ng.LiteralPathspec(dir.Path+name))
+		}
 	}
-	read, err := t.Git.ReadFiles(ctx, found.Repo.Mirror(t.MirrorsDir), pathspecs...)
+	repo := plan.Agent.Checkout.Repo
+	read, err := t.Git.ReadFiles(ctx, repo.Mirror(t.MirrorsDir), pathspecs...)
 	refused, err := failedWith(ctx, err, ng.Diagnostic{
 		Severity: ng.SeverityError,
-		Summary:  "ng could not read " + found.Name + " from " + ng.Printable(found.Repo.Name),
+		Summary:  "ng could not read the files of the kind " + plan.Agent.Kind + " from " + ng.Printable(repo.Name),
 	})
 	return read, refused, err
 }

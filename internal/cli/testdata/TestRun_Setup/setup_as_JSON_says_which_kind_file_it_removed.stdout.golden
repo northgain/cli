@@ -21,11 +21,6 @@
       "state": "ok"
     },
     {
-      "name": "worker/agent.toml",
-      "group": "Agents",
-      "state": "ok"
-    },
-    {
       "name": "worker/prompt.md",
       "group": "Agents",
       "state": "ok",

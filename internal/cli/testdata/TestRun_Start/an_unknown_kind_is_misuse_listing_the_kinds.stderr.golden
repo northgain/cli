@@ -1,2 +1,2 @@
-ng: "writer" is not a kind: pick from griller, worker
+ng: "writer" is not a kind: pick from griller, worker; ng looked in /home/dev/.config/ng/agents/writer/, the kinds built into ng
 Run 'ng start --help' for usage.

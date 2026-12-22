@@ -23,11 +23,20 @@ type NameError struct {
 	Name string
 	// Valid is every name it takes.
 	Valid []string
+	// Looked is each place the name was looked for, and is empty when there is only one place it could be.
+	Looked []string
 	// Empty says why Valid is empty and what to do, as in "none is added: run ng setup".
 	Empty string
 }
 
 func (e NameError) Error() string {
+	if len(e.Looked) == 0 {
+		return e.refusal()
+	}
+	return e.refusal() + "; ng looked in " + strings.Join(e.Looked, ", ")
+}
+
+func (e NameError) refusal() string {
 	given := "name " + e.What
 	if e.Name != "" {
 		given = fmt.Sprintf("%q is not %s", e.Name, e.What)

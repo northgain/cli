@@ -3,6 +3,7 @@ package agenttest
 
 import (
 	"context"
+	"errors"
 	"io"
 	"maps"
 	"slices"
@@ -297,12 +298,16 @@ func AddedSettings() Settings {
 	}}
 }
 
-// Kind is the files of one kind: its prompt on this Mac, the one built into ng, and its Dockerfile. An empty one is none.
+// Kind is the files of one kind: its prompt on this Mac and the one built into ng, and its agent.toml and Dockerfile on this Mac. An empty one is none.
 type Kind struct {
-	Prompt     string
-	BuiltIn    string
-	Dockerfile string
+	Prompt        string
+	BuiltInPrompt string
+	Settings      string
+	Dockerfile    string
 }
+
+// BadSettings is an agent.toml CheckKindSettings refuses.
+const BadSettings = "nope = true\n"
 
 // Kinds maps each kind to its files.
 type Kinds map[string]Kind
@@ -312,22 +317,24 @@ func (k Kinds) KindNames(context.Context) ([]string, error) {
 	return slices.Sorted(maps.Keys(k)), nil
 }
 
-// KindFile returns the kind's prompt or Dockerfile on this Mac, in its agents folder. Any other file is not there.
+// KindFile returns the kind's file on this Mac, in its agents folder.
 func (k Kinds) KindFile(_ context.Context, kind, name string) (ng.KindFile, bool, error) {
-	var text string
-	switch name {
-	case ng.PromptName:
-		text = k[kind].Prompt
-	case ng.Dockerfile:
-		text = k[kind].Dockerfile
-	}
+	text := map[string]string{ng.PromptName: k[kind].Prompt, ng.KindSettingsName: k[kind].Settings, ng.Dockerfile: k[kind].Dockerfile}[name]
 	return ng.KindFile{Level: ng.KindOnMac, Path: "/home/dev/.config/ng/agents/" + kind + "/" + name, Text: text}, text != "", nil
 }
 
 // BuiltInKindFile returns the kind's prompt built into ng.
 func (k Kinds) BuiltInKindFile(kind, name string) (ng.KindFile, bool, error) {
-	text := k[kind].BuiltIn
+	text := k[kind].BuiltInPrompt
 	return ng.KindFile{Level: ng.KindBuiltIn, Path: kind + "/" + name, Text: text}, name == ng.PromptName && text != "", nil
+}
+
+// CheckKindSettings refuses BadSettings.
+func (k Kinds) CheckKindSettings(file ng.KindFile) error {
+	if file.Text == BadSettings {
+		return errors.New(file.Where() + ": ng does not know the key nope")
+	}
+	return nil
 }
 
 // Keychain maps each account to its login.

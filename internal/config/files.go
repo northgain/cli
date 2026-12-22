@@ -210,6 +210,21 @@ func knownAs(key toml.Key) string {
 	return key.String()
 }
 
+// maxSmallTOML bounds a settings file a repo may ship. The decoder's memory grows with the square of a key's dotted parts, so 64 KiB could take gigabytes.
+const maxSmallTOML = 4 << 10
+
+// decodeSmall decodes a settings file a repo may ship, wherever this one is from, and names source in its error.
+func decodeSmall(source string, data []byte, typed any) (toml.MetaData, error) {
+	if len(data) > maxSmallTOML {
+		return toml.MetaData{}, fmt.Errorf("%s: larger than %d bytes", source, maxSmallTOML)
+	}
+	meta, err := toml.Decode(string(data), typed)
+	if err != nil {
+		return toml.MetaData{}, fmt.Errorf("%s: %w", source, err)
+	}
+	return meta, nil
+}
+
 // checkKeys is an error naming each of keys that known does not hold under the name as gives it.
 func checkKeys(source string, keys []toml.Key, known map[string]reflect.Kind, as func(toml.Key) string) error {
 	var unknown []string
