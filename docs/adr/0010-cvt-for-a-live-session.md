@@ -50,5 +50,7 @@ The times are at 120 frames a second, Bubble Tea's default being 60, with a scri
   A test in `internal/screen` asks cvt for both protocols and pins what it sends, so an upgrade that adds either fails the test.
   The workaround can go then, once the tmux in the container is also set to ask for them.
 - What cvt sends goes through a pipe with no buffer. The screen must always be reading it, or a write of the harness's output blocks at the first question the harness asks its terminal.
-- The harness's output arrives on one goroutine and is drawn on another, so the screen uses `cvt.SafeEmulator`, which locks writing, drawing, resizing and sending keys, but not `String`, `Focus` or `Blur`.
+- The harness's output arrives on one goroutine and is drawn on another, so the screen uses `cvt.SafeEmulator`, which locks.
+  It leaves some methods of the plain emulator unlocked, among them `WriteString`, `SendKeys`, `String`, `Focus` and `Blur`, so the screen never calls those.
+  `io.WriteString` picks `WriteString` by itself, so the screen writes with `Write`.
 - Bubble Tea, Lip Gloss and cvt are upgraded together, since the three share `ultraviolet`.
