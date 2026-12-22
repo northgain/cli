@@ -312,10 +312,13 @@ func (k Kinds) KindNames(context.Context) ([]string, error) {
 	return slices.Sorted(maps.Keys(k)), nil
 }
 
-// KindFile returns the kind's prompt or Dockerfile on this Mac, in its agents folder.
+// KindFile returns the kind's prompt or Dockerfile on this Mac, in its agents folder. Any other file is not there.
 func (k Kinds) KindFile(_ context.Context, kind, name string) (ng.KindFile, bool, error) {
-	text := k[kind].Prompt
-	if name == ng.Dockerfile {
+	var text string
+	switch name {
+	case ng.PromptName:
+		text = k[kind].Prompt
+	case ng.Dockerfile:
 		text = k[kind].Dockerfile
 	}
 	return ng.KindFile{Level: ng.KindOnMac, Path: "/home/dev/.config/ng/agents/" + kind + "/" + name, Text: text}, text != "", nil

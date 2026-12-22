@@ -113,6 +113,8 @@ func (s Shipped) Apply(ctx context.Context, name string) (changed bool, err erro
 		if errors.Is(err, fs.ErrNotExist) {
 			changed, err = false, nil
 		}
+	default:
+		panic(fmt.Sprintf("config: no way to apply the shipped action %q", action))
 	}
 	if err != nil {
 		return false, fmt.Errorf("apply %s: %w", name, err)

@@ -175,7 +175,7 @@ func fill(name, text string, data any) (string, error) {
 // maxFilled keeps a template from a repo, which may loop, from filling the Mac's memory; ng's own fill far less.
 const maxFilled = 256 << 10
 
-var errTooLong = fmt.Errorf("it fills to more than %d bytes", maxFilled)
+var errTooLong = errors.New("it fills to more than 256 KiB")
 
 // capped is a builder that fails once it would hold more than limit bytes.
 type capped struct {
