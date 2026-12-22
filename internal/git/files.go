@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,7 +17,7 @@ const maxRepoFile = 64 << 10
 // ReadFiles reads each file the pathspecs match on the default branch of the mirror at dir.
 // A link or a submodule is not a file. Every file is read from the one commit, so a fetch while it reads changes nothing.
 func (c CLI) ReadFiles(ctx context.Context, dir string, pathspecs ...string) ([]ng.RepoFile, error) {
-	// git takes no pathspec as every file.
+	// An empty list would make git list every file.
 	if len(pathspecs) == 0 {
 		return nil, nil
 	}
@@ -30,7 +31,7 @@ func (c CLI) ReadFiles(ctx context.Context, dir string, pathspecs ...string) ([]
 	if err != nil {
 		return nil, failure("hash-object", empty, err)
 	}
-	args := append([]string{"-C", dir, "diff-tree", "-r", "-z", "--no-renames", strings.TrimSpace(empty.Stdout), commit, "--"}, pathspecs...)
+	args := slices.Concat([]string{"-C", dir, "diff-tree", "-r", "-z", "--no-renames", strings.TrimSpace(empty.Stdout), commit, "--"}, pathspecs)
 	listed, err := c.run(ctx, args...)
 	if err != nil {
 		return nil, failure("diff-tree", listed, err)

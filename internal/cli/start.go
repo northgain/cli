@@ -86,8 +86,8 @@ func writeStartText(out io.Writer, result agent.StartResult, afterSteps bool) er
 		text.WriteString(named + " is already running.\n")
 	default:
 		text.WriteString("Started " + named + ".\n")
-		if result.Prompt != "" {
-			text.WriteString("Prompt from: " + result.Prompt + "\n")
+		if result.Prompt.Level != "" {
+			text.WriteString("Prompt from: " + result.Prompt.Where() + "\n")
 		}
 		text.WriteString("Attach with: ng attach " + result.Agent.Target + "\n")
 	}
@@ -98,14 +98,23 @@ type startJSON struct {
 	agentJSON
 	Created     bool            `json:"created"`
 	Running     bool            `json:"running"`
-	Prompt      string          `json:"prompt,omitempty"`
+	Prompt      *promptJSON     `json:"prompt,omitempty"`
 	Diagnostics []ng.Diagnostic `json:"diagnostics"`
 }
 
+// promptJSON says where a prompt came from: its level, and its path from the root of repo, on this Mac, or among the files built into ng.
+type promptJSON struct {
+	From ng.KindLevel `json:"from"`
+	Repo string       `json:"repo,omitempty"`
+	Path string       `json:"path"`
+}
+
 func writeStartJSON(out io.Writer, result agent.StartResult) error {
-	return writeJSON(out, startJSON{
-		agentJSON: newAgentJSON(result.Agent), Created: result.Created, Running: result.Running, Prompt: result.Prompt, Diagnostics: orEmpty(result.Diagnostics),
-	})
+	view := startJSON{agentJSON: newAgentJSON(result.Agent), Created: result.Created, Running: result.Running, Diagnostics: orEmpty(result.Diagnostics)}
+	if prompt := result.Prompt; prompt.Level != "" {
+		view.Prompt = &promptJSON{From: prompt.Level, Repo: prompt.Repo.Name, Path: prompt.Path}
+	}
+	return writeJSON(out, view)
 }
 
 // stepPrinter prints each step of a start as it runs, its output beneath it, and how long it took.

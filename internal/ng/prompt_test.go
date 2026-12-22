@@ -2,6 +2,7 @@ package ng
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -49,7 +50,7 @@ func TestAgent_Prompt(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, refused := tt.agent.Prompt(KindPrompt{Text: tt.prompt}, ticket)
+			got, refused := tt.agent.Prompt(KindFile{Text: tt.prompt}, ticket)
 			if refused != nil || got != tt.want {
 				t.Errorf("Prompt() = %q, %+v, want %q", got, refused, tt.want)
 			}
@@ -60,7 +61,7 @@ func TestAgent_Prompt(t *testing.T) {
 func TestAgent_PromptLeavesPlaceholdersInTheTicketsTextAlone(t *testing.T) {
 	agent := Agent{Target: "api-42", Kind: "worker", OnTicket: true}
 
-	got, refused := agent.Prompt(KindPrompt{Text: "{{.Ticket.Body}}"}, &TicketDetails{Body: "{{.Ticket.ID}} {{template \"x\"}}"})
+	got, refused := agent.Prompt(KindFile{Text: "{{.Ticket.Body}}"}, &TicketDetails{Body: "{{.Ticket.ID}} {{template \"x\"}}"})
 
 	if want := "{{.Ticket.ID}} {{template \"x\"}}"; refused != nil || got != want {
 		t.Errorf("Prompt() = %q, %+v, want %q", got, refused, want)
@@ -79,7 +80,7 @@ func TestAgent_PromptRefusesAPromptItCannotFill(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, refused := tt.agent.Prompt(KindPrompt{Text: tt.prompt, Where: "github.com/northgain/monorepo/.ng/agents/worker/prompt.md"}, &TicketDetails{})
+			got, refused := tt.agent.Prompt(KindFile{Level: KindInRoot, Repo: Repo{Name: "github.com/northgain/monorepo"}, Path: ".ng/agents/worker/prompt.md", Text: tt.prompt}, &TicketDetails{})
 			want := "ng cannot fill the placeholders of github.com/northgain/monorepo/.ng/agents/worker/prompt.md"
 			fix := "use only {{.Ticket.ID}}, {{.Ticket.Title}}, {{.Ticket.Body}}, {{.Ticket.Repo}}, {{.Ticket.Branch}}, {{.Ticket.Closing}}, each inside {{if .Ticket}} ... {{end}}"
 			if refused == nil || got != "" || refused.Reason != ReasonUnusable || refused.Summary != want || refused.Fix != fix {
@@ -96,42 +97,52 @@ func TestAgent_PromptPanicsForAnAgentOnATicketGivenNoTicket(t *testing.T) {
 		}
 	}()
 
-	_, _ = Agent{Target: "api-42", Kind: "worker", OnTicket: true}.Prompt(KindPrompt{Text: "Work."}, nil)
+	_, _ = Agent{Target: "api-42", Kind: "worker", OnTicket: true}.Prompt(KindFile{Text: "Work."}, nil)
 }
 
-func TestAgent_PromptPaths(t *testing.T) {
+func TestAgent_PromptRefusesAPromptThatFillsTooMuch(t *testing.T) {
+	_, refused := Agent{Target: "scratch", Kind: "worker"}.Prompt(KindFile{Text: "{{range 1000000}}{{range 1000000}}x{{end}}{{end}}"}, nil)
+
+	if refused == nil || refused.Reason != ReasonUnusable || !strings.Contains(refused.Detail, "fills to more than") {
+		t.Errorf("Prompt() refused %+v, want it unusable for filling too much", refused)
+	}
+}
+
+func TestAgent_KindDirs(t *testing.T) {
 	repo := Repo{URL: "git@github.com:northgain/monorepo.git", Name: "github.com/northgain/monorepo", Site: "https://github.com"}
 	other := Repo{URL: "git@github.com:northgain/web.git", Name: "github.com/northgain/web", Site: "https://github.com"}
 	onTicket := Agent{Target: "api-42", Kind: "worker", OnTicket: true, Checkout: Checkout{Repo: repo, Branch: "42-fix-login"}}
+	app := KindDir{Level: KindInApp, Path: "apps/api/.ng/agents/worker/"}
+	root := KindDir{Level: KindInRoot, Path: ".ng/agents/worker/"}
 	tests := []struct {
 		name    string
 		agent   Agent
 		tracker TrackerFile
-		want    []string
+		want    []KindDir
 	}{
 		{
 			name:    "an app's tracker file in the cloned repo looks in the app, then the root",
 			agent:   onTicket,
 			tracker: TrackerFile{Repo: repo, Path: "apps/api/.ng/trackers/fake/api.toml", App: "apps/api/", Level: TrackerInApp},
-			want:    []string{"apps/api/.ng/agents/worker/prompt.md", ".ng/agents/worker/prompt.md"},
+			want:    []KindDir{app, root},
 		},
 		{
 			name:    "a root tracker file looks in the root",
 			agent:   onTicket,
 			tracker: TrackerFile{Repo: repo, Path: ".ng/trackers/fake/api.toml", Level: TrackerInRoot},
-			want:    []string{".ng/agents/worker/prompt.md"},
+			want:    []KindDir{root},
 		},
 		{
 			name:    "an app's tracker file in another repo looks only in the cloned repo's root",
 			agent:   onTicket,
 			tracker: TrackerFile{Repo: other, Path: "apps/api/.ng/trackers/fake/api.toml", App: "apps/api/", Level: TrackerInApp},
-			want:    []string{".ng/agents/worker/prompt.md"},
+			want:    []KindDir{root},
 		},
 		{
 			name:    "a tracker file on this Mac looks in the cloned repo's root",
 			agent:   onTicket,
 			tracker: TrackerFile{Path: "/home/dev/.config/ng/trackers/fake/api.toml", Level: TrackerOnMac},
-			want:    []string{".ng/agents/worker/prompt.md"},
+			want:    []KindDir{root},
 		},
 		{
 			name:  "an agent on a name looks in no repo",
@@ -140,65 +151,66 @@ func TestAgent_PromptPaths(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.agent.PromptPaths(tt.tracker); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("PromptPaths() = %q, want %q", got, tt.want)
+			if got := tt.agent.KindDirs(tt.tracker); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("KindDirs() = %+v, want %+v", got, tt.want)
 			}
 		})
 	}
 }
 
-func TestPromptsFound_Nearest(t *testing.T) {
+func TestKindFilesFound_Nearest(t *testing.T) {
 	repo := Repo{Name: "github.com/northgain/monorepo"}
-	paths := []string{"apps/api/.ng/agents/worker/prompt.md", ".ng/agents/worker/prompt.md"}
-	app := RepoFile{Path: paths[0], Data: []byte("app")}
-	root := RepoFile{Path: paths[1], Data: []byte("root")}
-	mac := &KindPrompt{Text: "mac", Where: "/home/dev/.config/ng/agents/worker/prompt.md"}
-	builtIn := &KindPrompt{Text: "built in", Where: "the worker prompt built into ng"}
+	dirs := []KindDir{{Level: KindInApp, Path: "apps/api/.ng/agents/worker/"}, {Level: KindInRoot, Path: ".ng/agents/worker/"}}
+	app := RepoFile{Path: "apps/api/.ng/agents/worker/prompt.md", Data: []byte("app")}
+	root := RepoFile{Path: ".ng/agents/worker/prompt.md", Data: []byte("root")}
+	other := RepoFile{Path: ".ng/agents/worker/agent.toml", Data: []byte("other")}
+	mac := &KindFile{Level: KindOnMac, Path: "/home/dev/.config/ng/agents/worker/prompt.md", Text: "mac"}
+	builtIn := &KindFile{Level: KindBuiltIn, Path: "worker/prompt.md", Text: "built in"}
 	tests := []struct {
 		name  string
-		found PromptsFound
-		want  KindPrompt
+		found KindFilesFound
+		want  KindFile
 		ok    bool
 	}{
 		{
 			name:  "the app's beats the root's",
-			found: PromptsFound{Repo: repo, Paths: paths, Read: []RepoFile{root, app}, Mac: mac, BuiltIn: builtIn},
-			want:  KindPrompt{Text: "app", Where: "github.com/northgain/monorepo/apps/api/.ng/agents/worker/prompt.md"},
+			found: KindFilesFound{Repo: repo, Dirs: dirs, Name: PromptName, Read: []RepoFile{root, app}, Mac: mac, BuiltIn: builtIn},
+			want:  KindFile{Level: KindInApp, Repo: repo, Path: app.Path, Text: "app"},
 			ok:    true,
 		},
 		{
 			name:  "the root's beats this Mac's",
-			found: PromptsFound{Repo: repo, Paths: paths, Read: []RepoFile{root}, Mac: mac, BuiltIn: builtIn},
-			want:  KindPrompt{Text: "root", Where: "github.com/northgain/monorepo/.ng/agents/worker/prompt.md"},
+			found: KindFilesFound{Repo: repo, Dirs: dirs, Name: PromptName, Read: []RepoFile{root}, Mac: mac, BuiltIn: builtIn},
+			want:  KindFile{Level: KindInRoot, Repo: repo, Path: root.Path, Text: "root"},
 			ok:    true,
 		},
 		{
 			name:  "this Mac's beats the one built in",
-			found: PromptsFound{Repo: repo, Paths: paths, Mac: mac, BuiltIn: builtIn},
+			found: KindFilesFound{Repo: repo, Dirs: dirs, Name: PromptName, Mac: mac, BuiltIn: builtIn},
 			want:  *mac,
 			ok:    true,
 		},
 		{
 			name:  "the one built in when nothing else has one",
-			found: PromptsFound{Repo: repo, Paths: paths, BuiltIn: builtIn},
+			found: KindFilesFound{Repo: repo, Dirs: dirs, Name: PromptName, Read: []RepoFile{other}, BuiltIn: builtIn},
 			want:  *builtIn,
 			ok:    true,
 		},
 		{
-			name:  "a file read from a path not looked in is not a prompt",
-			found: PromptsFound{Repo: repo, Paths: paths[1:], Read: []RepoFile{app}, BuiltIn: builtIn},
+			name:  "a file read from a folder not looked in is not the file",
+			found: KindFilesFound{Repo: repo, Dirs: dirs[1:], Name: PromptName, Read: []RepoFile{app}, BuiltIn: builtIn},
 			want:  *builtIn,
 			ok:    true,
 		},
 		{
 			name:  "an agent on a name takes this Mac's",
-			found: PromptsFound{Mac: mac, BuiltIn: builtIn},
+			found: KindFilesFound{Name: PromptName, Mac: mac, BuiltIn: builtIn},
 			want:  *mac,
 			ok:    true,
 		},
 		{
 			name:  "none anywhere",
-			found: PromptsFound{Repo: repo, Paths: paths},
+			found: KindFilesFound{Repo: repo, Dirs: dirs, Name: PromptName},
 		},
 	}
 	for _, tt := range tests {
@@ -206,6 +218,26 @@ func TestPromptsFound_Nearest(t *testing.T) {
 			got, ok := tt.found.Nearest()
 			if got != tt.want || ok != tt.ok {
 				t.Errorf("Nearest() = %+v, %v, want %+v, %v", got, ok, tt.want, tt.ok)
+			}
+		})
+	}
+}
+
+func TestKindFile_WhereNamesItForTheUser(t *testing.T) {
+	repo := Repo{Name: "github.com/northgain/monorepo"}
+	tests := []struct {
+		file KindFile
+		want string
+	}{
+		{file: KindFile{Level: KindInApp, Repo: repo, Path: "apps/api/.ng/agents/worker/prompt.md"}, want: "github.com/northgain/monorepo/apps/api/.ng/agents/worker/prompt.md"},
+		{file: KindFile{Level: KindInRoot, Repo: repo, Path: ".ng/agents/w\x1b]0;x\x07/prompt.md"}, want: "github.com/northgain/monorepo/.ng/agents/w]0;x/prompt.md"},
+		{file: KindFile{Level: KindOnMac, Path: "/home/dev/.config/ng/agents/worker/prompt.md"}, want: "/home/dev/.config/ng/agents/worker/prompt.md"},
+		{file: KindFile{Level: KindBuiltIn, Path: "worker/prompt.md"}, want: "the worker/prompt.md built into ng"},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.file.Level), func(t *testing.T) {
+			if got := tt.file.Where(); got != tt.want {
+				t.Errorf("Where() = %q, want %q", got, tt.want)
 			}
 		})
 	}

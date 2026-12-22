@@ -394,8 +394,8 @@ func TestSetup_RemovesAKindFileNgNoLongerShipsThatWasNeverEdited(t *testing.T) {
 		t.Fatalf("second Run: %v", err)
 	}
 	want := []string{"Docker ok", "tmux ok", "GitHub ok", "Config ok", "worker/agent.toml ok", "Harnesses missing"}
-	if len(again.Applied) != 0 || kinds.Writes != 1 || !slices.Equal(states(again.Checks), want) {
-		t.Errorf("second run applied %v, wrote %d times, checks %v, want nothing new and no check of the prompt", again.Applied, kinds.Writes, states(again.Checks))
+	if len(again.Applied) != 0 || kinds.Applies != 1 || !slices.Equal(states(again.Checks), want) {
+		t.Errorf("second run applied %v, wrote %d times, checks %v, want nothing new and no check of the prompt", again.Applied, kinds.Applies, states(again.Checks))
 	}
 }
 
@@ -412,8 +412,8 @@ func TestSetup_SecondRunPlansNothingForKindFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second Run: %v", err)
 	}
-	if len(result.Applied) != 0 || kinds.Writes != 2 {
-		t.Errorf("second run applied %v and kind files were written %d times, want nothing new", result.Applied, kinds.Writes)
+	if len(result.Applied) != 0 || kinds.Applies != 2 {
+		t.Errorf("second run applied %v and kind files were written %d times, want nothing new", result.Applied, kinds.Applies)
 	}
 	if got := result.Checks[4]; got.Wrote != "" {
 		t.Errorf("the second run says it wrote %q, want nothing", got.Wrote)
@@ -430,8 +430,8 @@ func TestSetup_CheckLeavesKindFilesAsTheyAreAndReportsThem(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if kinds.Writes != 0 || len(result.Applied) != 0 {
-		t.Errorf("a check wrote %d kind files and applied %v, want nothing", kinds.Writes, result.Applied)
+	if kinds.Applies != 0 || len(result.Applied) != 0 {
+		t.Errorf("a check wrote %d kind files and applied %v, want nothing", kinds.Applies, result.Applied)
 	}
 	open(t, result, "worker/agent.toml missing", "worker/prompt.md outdated")
 }
@@ -446,15 +446,15 @@ func TestSetup_LeavesAnEditedKindFileAlone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if kinds.Writes != 0 || len(result.Applied) != 0 {
-		t.Errorf("wrote %d kind files and applied %v, want nothing", kinds.Writes, result.Applied)
+	if kinds.Applies != 0 || len(result.Applied) != 0 {
+		t.Errorf("wrote %d kind files and applied %v, want nothing", kinds.Applies, result.Applied)
 	}
 	open(t, result)
 }
 
 func TestSetup_AKindFileThatCannotBeWrittenIsItsCheckAndTheRestIsStillDone(t *testing.T) {
 	kinds := kindFiles(ng.ShippedMissing, ng.ShippedMissing)
-	kinds.FailWrite, kinds.WriteErr = "worker/agent.toml", errors.New("permission denied")
+	kinds.FailApply, kinds.ApplyErr = "worker/agent.toml", errors.New("permission denied")
 	setup := readyMac(&setuptest.Config{})
 	setup.Kinds = kinds
 

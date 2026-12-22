@@ -132,7 +132,7 @@ func writeChecklist(text *strings.Builder, checks []ng.Check, color bool) {
 		case check.Updated != "":
 			fmt.Fprintf(text, "%s%s %-*s   updated %s\n", indent, checkMark(true, color), width, check.Name, check.Updated)
 		case check.Removed != "":
-			fmt.Fprintf(text, "%s%s %-*s   removed %s, which ng no longer uses\n", indent, checkMark(true, color), width, check.Name, check.Removed)
+			fmt.Fprintf(text, "%s%s %-*s   removed %s, which ng no longer ships\n", indent, checkMark(true, color), width, check.Name, check.Removed)
 		case len(check.LoggedIn) > 0:
 			fmt.Fprintf(text, "%s%s %-*s   logged in to %s\n", indent, checkMark(true, color), width, check.Name, strings.Join(check.LoggedIn, ", "))
 		case check.Default != "":

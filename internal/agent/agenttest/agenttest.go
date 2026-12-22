@@ -312,22 +312,19 @@ func (k Kinds) KindNames(context.Context) ([]string, error) {
 	return slices.Sorted(maps.Keys(k)), nil
 }
 
-// KindPrompt returns the kind's prompt on this Mac, in its agents folder.
-func (k Kinds) KindPrompt(_ context.Context, kind string) (ng.KindPrompt, bool, error) {
-	prompt := k[kind].Prompt
-	return ng.KindPrompt{Text: prompt, Where: "/home/dev/.config/ng/agents/" + kind + "/prompt.md"}, prompt != "", nil
+// KindFile returns the kind's prompt or Dockerfile on this Mac, in its agents folder.
+func (k Kinds) KindFile(_ context.Context, kind, name string) (ng.KindFile, bool, error) {
+	text := k[kind].Prompt
+	if name == ng.Dockerfile {
+		text = k[kind].Dockerfile
+	}
+	return ng.KindFile{Level: ng.KindOnMac, Path: "/home/dev/.config/ng/agents/" + kind + "/" + name, Text: text}, text != "", nil
 }
 
-// BuiltInPrompt returns the kind's prompt built into ng.
-func (k Kinds) BuiltInPrompt(kind string) (ng.KindPrompt, bool, error) {
-	prompt := k[kind].BuiltIn
-	return ng.BuiltInPrompt(kind, prompt), prompt != "", nil
-}
-
-// KindDockerfile returns the kind's Dockerfile, when it has one.
-func (k Kinds) KindDockerfile(_ context.Context, kind string) (string, bool, error) {
-	dockerfile := k[kind].Dockerfile
-	return dockerfile, dockerfile != "", nil
+// BuiltInKindFile returns the kind's prompt built into ng.
+func (k Kinds) BuiltInKindFile(kind, name string) (ng.KindFile, bool, error) {
+	text := k[kind].BuiltIn
+	return ng.KindFile{Level: ng.KindBuiltIn, Path: kind + "/" + name, Text: text}, name == ng.PromptName && text != "", nil
 }
 
 // Keychain maps each account to its login.
@@ -376,15 +373,15 @@ type Tracker struct {
 	// InRepos is the tracker files of each repo's mirror, by the repo's name, and OnMac those on this Mac.
 	InRepos map[string][]ng.TrackerFile
 	OnMac   []ng.TrackerFile
-	// RepoFiles is the other files of each mirror, by its directory.
+	// RepoFiles is the files of each mirror, by its directory, that a read of anything but its tracker files finds.
 	RepoFiles map[string][]ng.RepoFile
-	// FetchErr, FilesErr, ReadErr, GetErr and StartErr are what fetching a mirror, reading the tracker files on this Mac,
-	// reading a mirror's other files, get and start fail with.
-	FetchErr error
-	FilesErr error
-	ReadErr  error
-	GetErr   error
-	StartErr error
+	// FetchErr, FilesErr, RepoFilesErr, GetErr and StartErr are what fetching a mirror, reading the tracker files on this Mac,
+	// reading RepoFiles, get and start fail with.
+	FetchErr     error
+	FilesErr     error
+	RepoFilesErr error
+	GetErr       error
+	StartErr     error
 	// Details is what get says of every ticket.
 	Details ng.TicketDetails
 	// OnCall is told each call as it is recorded, so a test can cancel a start part way.
@@ -441,8 +438,8 @@ func (t *Tracker) ReadFiles(_ context.Context, dir string, pathspecs ...string) 
 		return []ng.RepoFile{{Path: dir}}, nil
 	}
 	t.record("read " + dir + " " + strings.Join(pathspecs, " "))
-	if t.ReadErr != nil {
-		return nil, t.ReadErr
+	if t.RepoFilesErr != nil {
+		return nil, t.RepoFilesErr
 	}
 	var read []ng.RepoFile
 	for _, file := range t.RepoFiles[dir] {

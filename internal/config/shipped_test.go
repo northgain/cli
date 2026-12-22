@@ -96,7 +96,7 @@ func TestTrackersWrite_MakesOnlyTheScriptRunnable(t *testing.T) {
 	trackers := twoTrackers(dir)
 
 	for _, name := range []string{"alpha/ng-tracker", "alpha/README.md"} {
-		if written, err := trackers.Write(t.Context(), name); err != nil || !written {
+		if written, err := trackers.Apply(t.Context(), name); err != nil || !written {
 			t.Fatalf("Write(%s) = %t, %v, want it written", name, written, err)
 		}
 	}

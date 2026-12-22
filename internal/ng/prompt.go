@@ -12,58 +12,86 @@ const PromptName = "prompt.md"
 // repoKindsDir holds one folder for each kind in a repo's .ng, in its root and in each app's.
 const repoKindsDir = ".ng/agents"
 
-// KindPrompt is the text of a kind's prompt, and where it came from, named for the user.
-type KindPrompt struct {
-	Text  string
-	Where string
+// KindLevel is where a file of a kind was found. For one file, the nearest level wins.
+type KindLevel string
+
+// The levels a file of a kind can be found at, nearest first.
+const (
+	KindInApp   KindLevel = "app"
+	KindInRoot  KindLevel = "root"
+	KindOnMac   KindLevel = "mac"
+	KindBuiltIn KindLevel = "built-in"
+)
+
+// KindDir is a folder of a kind in a repo, at its level.
+type KindDir struct {
+	Level KindLevel
+	// Path is from the repo's root, and ends in a slash.
+	Path string
 }
 
-// BuiltInPrompt is the prompt of kind built into ng, whose text is text.
-func BuiltInPrompt(kind, text string) KindPrompt {
-	return KindPrompt{Text: text, Where: "the " + kind + " prompt built into ng"}
+// KindFile is one file of a kind, such as its prompt, and where it was found.
+type KindFile struct {
+	Level KindLevel
+	// Repo is the repo of a file found in an app or a repo's root.
+	Repo Repo
+	// Path is from the repo's root, on this Mac, or among the files built into ng, such as worker/prompt.md.
+	Path string
+	Text string
 }
 
-// PromptPaths is where in the repo the agent cloned its kind's prompt may be, nearest first:
-// the app whose tracker file defines its ticket's prefix, when that file is in the same repo, then the repo's root.
+// Where names the file to the user.
+func (f KindFile) Where() string {
+	switch f.Level {
+	case KindInApp, KindInRoot:
+		return f.Repo.FileWhere(f.Path)
+	case KindBuiltIn:
+		return "the " + f.Path + " built into ng"
+	}
+	return f.Path
+}
+
+// KindDirs is the folders of the agent's kind in the repo it cloned, nearest first:
+// the app's whose tracker file defines its ticket's prefix, when that file is in the same repo, then the repo root's.
 // An agent on a name has no repo, so it has none.
-func (a Agent) PromptPaths(tracker TrackerFile) []string {
+func (a Agent) KindDirs(tracker TrackerFile) []KindDir {
 	if a.Checkout == (Checkout{}) {
 		return nil
 	}
-	inRoot := repoKindsDir + "/" + a.Kind + "/" + PromptName
-	if tracker.App == "" || !tracker.Repo.Is(a.Checkout.Repo) {
-		return []string{inRoot}
+	root := KindDir{Level: KindInRoot, Path: repoKindsDir + "/" + a.Kind + "/"}
+	if tracker.Level != TrackerInApp || !tracker.Repo.Is(a.Checkout.Repo) {
+		return []KindDir{root}
 	}
-	return []string{tracker.App + inRoot, inRoot}
+	return []KindDir{{Level: KindInApp, Path: tracker.App + root.Path}, root}
 }
 
-// PromptsFound is every prompt of a kind a start found for an agent.
-type PromptsFound struct {
-	// Repo is the repo the agent cloned, Paths where in it to look, nearest first, and Read the files read from them.
-	Repo  Repo
-	Paths []string
-	Read  []RepoFile
-	// Mac and BuiltIn are nil when this Mac, or ng, has no prompt of the kind.
-	Mac     *KindPrompt
-	BuiltIn *KindPrompt
+// KindFilesFound is every copy of one file of a kind that a start found for an agent.
+type KindFilesFound struct {
+	// Repo is the repo the agent cloned, and Read what was read of Name in each of Dirs.
+	Repo Repo
+	Dirs []KindDir
+	Name string
+	Read []RepoFile
+	// Mac and BuiltIn are nil when this Mac, or ng, has none.
+	Mac     *KindFile
+	BuiltIn *KindFile
 }
 
-// Nearest is the prompt the agent is handed: the first of Paths the repo holds, else this Mac's, else the one built into ng.
-// It reports false when there is none.
-func (f PromptsFound) Nearest() (KindPrompt, bool) {
-	for _, path := range f.Paths {
+// Nearest is the copy the agent takes. It reports false when there is none.
+func (f KindFilesFound) Nearest() (KindFile, bool) {
+	for _, dir := range f.Dirs {
 		for _, file := range f.Read {
-			if file.Path == path {
-				return KindPrompt{Text: string(file.Data), Where: Printable(f.Repo.Name + "/" + path)}, true
+			if file.Path == dir.Path+f.Name {
+				return KindFile{Level: dir.Level, Repo: f.Repo, Path: file.Path, Text: string(file.Data)}, true
 			}
 		}
 	}
-	for _, prompt := range []*KindPrompt{f.Mac, f.BuiltIn} {
-		if prompt != nil {
-			return *prompt, true
+	for _, file := range []*KindFile{f.Mac, f.BuiltIn} {
+		if file != nil {
+			return *file, true
 		}
 	}
-	return KindPrompt{}, false
+	return KindFile{}, false
 }
 
 // promptData is what a kind's prompt may name, in Go's template syntax, such as {{.Ticket.Title}}.
@@ -87,7 +115,7 @@ type promptTicket struct {
 // Prompt is the agent's kind's prompt with its placeholders filled: for an agent on a ticket, from the agent and what its tracker said of the ticket.
 // The ticket's text is data and is never read as a placeholder. A prompt ng cannot fill is refused, naming where it came from.
 // It panics when an agent on a ticket is given no ticket, since its prompt would quietly lack it.
-func (a Agent) Prompt(prompt KindPrompt, ticket *TicketDetails) (string, *Diagnostic) {
+func (a Agent) Prompt(prompt KindFile, ticket *TicketDetails) (string, *Diagnostic) {
 	var data promptData
 	if id, on := a.Ticket(); on {
 		if ticket == nil {
@@ -104,7 +132,7 @@ func (a Agent) Prompt(prompt KindPrompt, ticket *TicketDetails) (string, *Diagno
 	}
 	filled, err := fill(a.Kind+"/"+PromptName, prompt.Text, data)
 	if err != nil {
-		return "", unusablePrompt(prompt.Where, err)
+		return "", unusablePrompt(prompt.Where(), err)
 	}
 	return filled, nil
 }

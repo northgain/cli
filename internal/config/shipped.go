@@ -64,24 +64,14 @@ func (s Shipped) Find(ctx context.Context) ([]ng.ShippedFile, error) {
 	if err := s.files.checkUsable(ctx); err != nil {
 		return nil, fmt.Errorf("find the files ng ships in %s: %w", s.folder, err)
 	}
-	names, err := s.names()
+	shipped, err := s.catalog()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("find the files ng ships in %s: %w", s.folder, err)
 	}
-	shipped, err := s.hashes()
-	if err != nil {
-		return nil, err
-	}
-	ever := slices.Concat(names, slices.Collect(maps.Keys(shipped)))
-	slices.Sort(ever)
-	ever = slices.Compact(ever)
-	found := make([]ng.ShippedFile, 0, len(ever))
-	for _, name := range ever {
-		current, retired, err := s.current(name, names)
-		if err != nil {
-			return nil, fmt.Errorf("find the files ng ships in %s: %w", s.folder, err)
-		}
-		file, err := s.file(name, current, retired, shipped[name])
+	names := shipped.names()
+	found := make([]ng.ShippedFile, 0, len(names))
+	for _, name := range names {
+		file, err := s.file(name, shipped)
 		if err != nil {
 			file.Problem = err.Error()
 		}
@@ -90,83 +80,98 @@ func (s Shipped) Find(ctx context.Context) ([]ng.ShippedFile, error) {
 	return found, nil
 }
 
-// Write brings one file ng ships in the folder to its text: it writes a missing one, replaces one an older ng wrote,
-// and removes one an older ng wrote that ng no longer ships.
-// It reports false, and changes nothing, when the file is current or the user edited it.
-func (s Shipped) Write(ctx context.Context, name string) (written bool, err error) {
+// Apply does to one file ng ships, or shipped once, what ng.ShippedFile.Action says: it writes a missing one, replaces one an older ng wrote,
+// and removes one an older ng wrote that ng ships no more.
+// It reports false, and changes nothing, when there is nothing to do.
+func (s Shipped) Apply(ctx context.Context, name string) (changed bool, err error) {
 	if err := s.files.checkUsable(ctx); err != nil {
-		return false, fmt.Errorf("write %s: %w", name, err)
+		return false, fmt.Errorf("apply %s: %w", name, err)
 	}
+	shipped, err := s.catalog()
+	if err != nil {
+		return false, fmt.Errorf("apply %s: %w", name, err)
+	}
+	if !slices.Contains(shipped.names(), name) {
+		return false, fmt.Errorf("apply %s: ng ships no such file", name)
+	}
+	file, err := s.file(name, shipped)
+	if err != nil {
+		return false, err
+	}
+	action, needed := file.Action()
+	if !needed {
+		return false, nil
+	}
+	// An edit saved between the read above and the change below would be lost; a rename or a removal cannot compare first.
+	switch action {
+	case ng.ShippedWrite:
+		changed, err = writeNew(file.Path, shipped.now[name], s.mode(name))
+	case ng.ShippedUpdate:
+		changed, err = true, replaceFile(file.Path, shipped.now[name])
+	case ng.ShippedRemove:
+		changed, err = true, os.Remove(file.Path)
+		if errors.Is(err, fs.ErrNotExist) {
+			changed, err = false, nil
+		}
+	}
+	if err != nil {
+		return false, fmt.Errorf("apply %s: %w", name, err)
+	}
+	return changed, nil
+}
+
+// catalog is what ng ships in one folder: the text of each file it ships now, and the hash of every text it ever shipped, each by the file's name.
+type catalog struct {
+	now    map[string][]byte
+	hashes map[string][]string
+}
+
+func (s Shipped) catalog() (catalog, error) {
 	names, err := s.names()
 	if err != nil {
-		return false, err
+		return catalog{}, err
 	}
-	shipped, err := s.hashes()
+	hashes, err := s.hashes()
 	if err != nil {
-		return false, err
+		return catalog{}, err
 	}
-	if _, once := shipped[name]; !once && !slices.Contains(names, name) {
-		return false, fmt.Errorf("write %s: ng ships no such file", name)
-	}
-	current, retired, err := s.current(name, names)
-	if err != nil {
-		return false, fmt.Errorf("write %s: %w", name, err)
-	}
-	file, err := s.file(name, current, retired, shipped[name])
-	switch {
-	case err != nil:
-		return false, err
-	case file.Retired && file.State == ng.ShippedOutdated:
-		// An edit saved between the read above and the removal below would be lost, as with a replace.
-		if err := os.Remove(file.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return false, fmt.Errorf("remove %s: %w", name, err)
+	now := make(map[string][]byte, len(names))
+	for _, name := range names {
+		if now[name], err = fs.ReadFile(s.files.ships, path.Join(s.folder, name)); err != nil {
+			return catalog{}, fmt.Errorf("read the %s ng ships: %w", name, err)
 		}
-		return true, nil
-	case file.Retired:
-		return false, nil
-	case file.State == ng.ShippedMissing:
-		if written, err = writeNew(file.Path, current, s.mode(name)); err != nil {
-			return false, fmt.Errorf("write %s: %w", name, err)
-		}
-		return written, nil
-	case file.State != ng.ShippedOutdated:
-		return false, nil
 	}
-	// An edit saved between the read above and the rename below would be lost; a rename cannot compare first.
-	if err := replaceFile(file.Path, current); err != nil {
-		return false, fmt.Errorf("write %s: %w", name, err)
-	}
-	return true, nil
+	return catalog{now: now, hashes: hashes}, nil
 }
 
-// current is the text ng ships for name, and reports retired when name is not one of names, the files ng ships now.
-func (s Shipped) current(name string, names []string) (current []byte, retired bool, err error) {
-	if !slices.Contains(names, name) {
-		return nil, true, nil
-	}
-	current, err = fs.ReadFile(s.files.ships, path.Join(s.folder, name))
-	if err != nil {
-		return nil, false, fmt.Errorf("read the %s ng ships: %w", name, err)
-	}
-	return current, false, nil
+// names is every file ng ships now or shipped once, in order.
+func (c catalog) names() []string {
+	names := slices.Concat(slices.Collect(maps.Keys(c.now)), slices.Collect(maps.Keys(c.hashes)))
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
-// file finds the file name on this Mac and compares it to current, the text ng ships, and to the hashes of the texts it shipped before.
-// A retired file has no current text, so a copy on this Mac is outdated or the user's.
+// file finds the file name on this Mac and compares it to the text ng ships, and to the hashes of the texts it shipped before.
+// A copy of a file ng ships no more is outdated or the user's, and a link the user made to one is theirs, since removing it would undo their choice.
 // The error is why ng cannot use the file, which is returned with it. A file the user edited must still be one ng can read.
-func (s Shipped) file(name string, current []byte, retired bool, shipped []string) (ng.ShippedFile, error) {
-	file := ng.ShippedFile{Name: name, Path: filepath.Join(s.files.dir, s.folder, filepath.FromSlash(name)), Retired: retired}
+func (s Shipped) file(name string, shipped catalog) (ng.ShippedFile, error) {
+	current, shipping := shipped.now[name]
+	file := ng.ShippedFile{Name: name, Path: filepath.Join(s.files.dir, s.folder, filepath.FromSlash(name)), Retired: !shipping}
 	exists, err := isThere(file.Path)
 	if err != nil || !exists {
 		return file, err
 	}
 	data, err := os.ReadFile(file.Path)
+	if err != nil {
+		return file, fmt.Errorf("read %s: %w", name, err)
+	}
+	link, err := isLink(file.Path)
 	switch {
 	case err != nil:
 		return file, fmt.Errorf("read %s: %w", name, err)
-	case !file.Retired && bytes.Equal(data, current):
+	case shipping && bytes.Equal(data, current):
 		file.State = ng.ShippedCurrent
-	case slices.Contains(shipped, hashOf(data)):
+	case (shipping || !link) && slices.Contains(shipped.hashes[name], hashOf(data)):
 		file.State = ng.ShippedOutdated
 	default:
 		file.State = ng.ShippedEdited
@@ -175,6 +180,14 @@ func (s Shipped) file(name string, current []byte, retired bool, shipped []strin
 		}
 	}
 	return file, nil
+}
+
+func isLink(file string) (bool, error) {
+	info, err := os.Lstat(file)
+	if err != nil {
+		return false, err //nolint:wrapcheck // the caller names the file
+	}
+	return info.Mode()&fs.ModeSymlink != 0, nil
 }
 
 // names is every file ng ships in the folder, named from it with slashes, in order.

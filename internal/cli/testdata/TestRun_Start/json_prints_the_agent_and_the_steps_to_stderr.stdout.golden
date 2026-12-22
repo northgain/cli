@@ -7,6 +7,9 @@
   "container": "ng-scratch",
   "created": true,
   "running": true,
-  "prompt": "/home/dev/.config/ng/agents/worker/prompt.md",
+  "prompt": {
+    "from": "mac",
+    "path": "/home/dev/.config/ng/agents/worker/prompt.md"
+  },
   "diagnostics": []
 }

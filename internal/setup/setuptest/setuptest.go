@@ -100,10 +100,10 @@ type Shipped struct {
 	FindErr      error
 	FindErrAfter int
 	finds        int
-	// WriteErr is returned by the Write of the file FailWrite.
-	WriteErr  error
-	FailWrite string
-	Writes    int
+	// ApplyErr is returned by the Apply of the file FailApply.
+	ApplyErr  error
+	FailApply string
+	Applies   int
 }
 
 // Find returns Files as they stand.
@@ -115,10 +115,10 @@ func (f *Shipped) Find(context.Context) ([]ng.ShippedFile, error) {
 	return slices.Clone(f.Files), nil
 }
 
-// Write makes a missing or outdated file current, removes an outdated one ng no longer ships, and leaves any other alone.
-func (f *Shipped) Write(_ context.Context, name string) (bool, error) {
-	if name == f.FailWrite {
-		return false, f.WriteErr
+// Apply makes a missing or outdated file current, removes an outdated one ng no longer ships, and leaves any other alone.
+func (f *Shipped) Apply(_ context.Context, name string) (bool, error) {
+	if name == f.FailApply {
+		return false, f.ApplyErr
 	}
 	for i, file := range f.Files {
 		if action, needed := file.Action(); file.Name == name && needed {
@@ -126,7 +126,7 @@ func (f *Shipped) Write(_ context.Context, name string) (bool, error) {
 			if action == ng.ShippedRemove {
 				f.Files[i].State = ng.ShippedMissing
 			}
-			f.Writes++
+			f.Applies++
 			return true, nil
 		}
 	}

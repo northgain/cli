@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"syscall"
 
 	"github.com/BurntSushi/toml"
 
@@ -51,77 +52,46 @@ func (f Files) KindNames(ctx context.Context) ([]string, error) {
 	return slices.Compact(names), nil
 }
 
-// KindPrompt reads the prompt of kind on this Mac, and reports false when there is none.
-func (f Files) KindPrompt(ctx context.Context, kind string) (prompt ng.KindPrompt, found bool, err error) {
-	data, file, found, err := f.readKindFile(ctx, kind, ng.PromptName)
-	if err != nil {
-		return ng.KindPrompt{}, false, fmt.Errorf("read the prompt of %s: %w", kind, err)
+// KindFile reads the file name, such as prompt.md, of kind on this Mac, and reports false when there is none.
+// Its Path is where ng looked, whether it found the file or not.
+func (f Files) KindFile(ctx context.Context, kind, name string) (file ng.KindFile, found bool, err error) {
+	if err := f.checkUsable(ctx); err != nil {
+		return ng.KindFile{}, false, fmt.Errorf("read the %s of %s: %w", name, kind, err)
 	}
-	return ng.KindPrompt{Text: string(data), Where: file}, found, nil
-}
-
-// BuiltInPrompt is the prompt of kind built into ng, and reports false when ng builds none in.
-func (f Files) BuiltInPrompt(kind string) (prompt ng.KindPrompt, found bool, err error) {
 	if !ng.IsAgentKind(kind) {
-		return ng.KindPrompt{}, false, fmt.Errorf("read the prompt of %s built into ng: %q cannot name a kind", kind, kind)
+		return ng.KindFile{}, false, fmt.Errorf("read the %s of %s: %q cannot name a kind", name, kind, kind)
 	}
-	data, err := fs.ReadFile(f.ships, path.Join(builtInDir, kind, ng.PromptName))
+	file = ng.KindFile{Level: ng.KindOnMac, Path: filepath.Join(f.dir, kindsDir, kind, name)}
+	data, err := os.ReadFile(file.Path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return ng.KindPrompt{}, false, nil
-	case err != nil:
-		return ng.KindPrompt{}, false, fmt.Errorf("read the prompt of %s built into ng: %w", kind, err)
-	}
-	return ng.BuiltInPrompt(kind, string(data)), true, nil
-}
-
-// KindDockerfile reads the Dockerfile of kind, and reports false when the kind has no folder or the folder no Dockerfile.
-func (f Files) KindDockerfile(ctx context.Context, kind string) (dockerfile string, found bool, err error) {
-	data, _, found, err := f.readKindFile(ctx, kind, ng.Dockerfile)
-	if err != nil {
-		return "", false, fmt.Errorf("read the Dockerfile of %s: %w", kind, err)
-	}
-	return string(data), found, nil
-}
-
-// readKindFile reads the file name in the folder of kind on this Mac, and where it is, and reports false when either is missing.
-func (f Files) readKindFile(ctx context.Context, kind, name string) (data []byte, file string, found bool, err error) {
-	folder, err := f.kindFolder(ctx, kind)
-	if err != nil || folder == "" {
-		return nil, "", false, err
-	}
-	file = filepath.Join(folder, name)
-	data, err = os.ReadFile(file)
-	if errors.Is(err, fs.ErrNotExist) {
 		// A link to nothing is a file the user meant to have, so it is an error and never none.
-		if _, linkErr := os.Lstat(file); linkErr == nil {
-			return nil, "", false, fmt.Errorf("%s links to nothing", file)
+		if _, linkErr := os.Lstat(file.Path); linkErr == nil {
+			return ng.KindFile{}, false, fmt.Errorf("read the %s of %s: %s links to nothing", name, kind, file.Path)
 		}
-		return nil, "", false, nil
+		return file, false, nil
+	case errors.Is(err, syscall.ENOTDIR):
+		return file, false, nil
+	case err != nil:
+		return ng.KindFile{}, false, fmt.Errorf("read the %s of %s: %w", name, kind, err)
 	}
-	if err != nil {
-		return nil, "", false, err //nolint:wrapcheck // each caller says what it was reading, and the error names the file
-	}
-	return data, file, true, nil
+	file.Text = string(data)
+	return file, true, nil
 }
 
-// kindFolder is the folder of kind, and is empty when there is none.
-func (f Files) kindFolder(ctx context.Context, kind string) (string, error) {
-	if err := f.checkUsable(ctx); err != nil {
-		return "", err
-	}
+// BuiltInKindFile is the file name of kind built into ng, and reports false when ng builds none in.
+func (f Files) BuiltInKindFile(kind, name string) (file ng.KindFile, found bool, err error) {
 	if !ng.IsAgentKind(kind) {
-		return "", fmt.Errorf("%q cannot name a kind", kind)
+		return ng.KindFile{}, false, fmt.Errorf("read the %s of %s built into ng: %q cannot name a kind", name, kind, kind)
 	}
-	folder := filepath.Join(f.dir, kindsDir, kind)
-	info, err := os.Stat(folder)
+	data, err := fs.ReadFile(f.ships, path.Join(builtInDir, kind, name))
 	switch {
-	case errors.Is(err, fs.ErrNotExist) || (err == nil && !info.IsDir()):
-		return "", nil
+	case errors.Is(err, fs.ErrNotExist):
+		return ng.KindFile{}, false, nil
 	case err != nil:
-		return "", err //nolint:wrapcheck // each caller says what it was reading
+		return ng.KindFile{}, false, fmt.Errorf("read the %s of %s built into ng: %w", name, kind, err)
 	}
-	return folder, nil
+	return ng.KindFile{Level: ng.KindBuiltIn, Path: kind + "/" + name, Text: string(data)}, true, nil
 }
 
 // checkKindFile reads an edited agent.toml strictly, and takes any other kind file as it is.

@@ -26,6 +26,7 @@ func checkKindFiles(found SetupSnapshot) []Check {
 
 func checkKindFile(file ShippedFile) Check {
 	check := Check{Name: file.Name, State: CheckOK}
+	action, _ := file.Action()
 	switch {
 	case file.Problem != "":
 		check.State = CheckBroken
@@ -46,13 +47,13 @@ func checkKindFile(file ShippedFile) Check {
 			Detail:   file.Path + ": not found",
 			Fix:      "ng setup",
 		}
-	case file.Retired && file.State == ShippedOutdated:
+	case action == ShippedRemove:
 		check.State = CheckOutdated
 		check.Diagnostic = Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonOutdated,
-			Summary:  file.Name + " is a copy ng no longer uses",
-			Detail:   file.Path + ": an older ng wrote it, and it was never edited, so it hides the one built into ng",
+			Summary:  file.Name + " is a copy ng no longer ships",
+			Detail:   file.Path + ": an older ng wrote it, and it was never edited",
 			Fix:      "ng setup",
 		}
 	case file.State == ShippedOutdated:

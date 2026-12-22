@@ -9,6 +9,6 @@
     ✓ Harness fake   logged in to acme
     ✓ Default        fake
 
-worker/prompt.md is a copy ng no longer uses
-  /home/dev/.config/ng/agents/worker/prompt.md: an older ng wrote it, and it was never edited, so it hides the one built into ng
+worker/prompt.md is a copy ng no longer ships
+  /home/dev/.config/ng/agents/worker/prompt.md: an older ng wrote it, and it was never edited
   Fix: ng setup

@@ -155,7 +155,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Say where a repo's mirror stands, in ng's words, refuse one that cannot be read from, and plan a repo's add | `ng.FoundMirror`, `ng.RepoFound.State`, `ng.MirrorState.Words`, `ng.RepoFound.Unready`, `ng.PlanRepoAdd` | `internal/ng` |
 | Say a directory holds something other than the clone or mirror wanted | `ng.NotACopy`, `ng.Copy` | `internal/ng` |
 | Clone a repo, or mirror it, and say where a clone or a mirror came from | `git.CLI`: `Clone`, `Mirror`, `Origin`, `MirrorOrigin` | `internal/git` |
-| Read the files pathspecs match on a mirror's default branch, in a fixed number of git runs, and match a path alone | `git.CLI.ReadFiles`, `ng.RepoFile`, `ng.LiteralPathspec` | `internal/git` |
+| Read the files pathspecs match on a mirror's default branch, in a fixed number of git runs, and match a path alone | `git.CLI.ReadFiles`, `ng.RepoFile`, `ng.LiteralPathspec` | `internal/git`, `internal/ng` |
 | Know a tracker's folder or settings file by its name and place, and name the file to the user | `ng.IsTrackerName`, `ng.TrackerOf`, `ng.TrackerFile.Where` | `internal/ng` |
 | Read the tracker files, from a repo's files or on this Mac, each with its prefix | `config.Files`: `RepoTrackerFiles`, `TrackerFiles`, with `ng.TrackerFilesIn` and `ng.CheckPrefix` | `internal/config`, `internal/ng` |
 | Decide which file defines each prefix, and which prefixes two files define | `ng.IndexTrackers`, `ng.TrackerIndex` | `internal/ng` |
@@ -168,7 +168,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Decide what a harness menu offers | `ng.HarnessActions`, `ng.LogoutProviders` | `internal/ng` |
 | Decide what setup does to a kind file, or to a repo's mirror | `ng.ShippedFile.Action`, `ng.RepoFound.Action` | `internal/ng` |
 | Say how a file ng ships for the user to edit, or shipped once and ships no more, stands on this Mac, a kind file or a tracker's, and what ng does to it | `ng.ShippedFile`, `ng.ShippedFile.Gone`, `ng.ShippedState`, `ng.ShippedAction`, and `ng.ShippedAction.KindSetupAction` for setup's words | `internal/ng` |
-| Read and write one folder of the files ng ships for the user to edit, keeping what the user edited and removing an unedited copy of one it ships no more | `config.Shipped`: `Find`, `Write`, from `config.Files.Kinds` or `config.Files.Trackers` | `internal/config` |
+| Read and write one folder of the files ng ships for the user to edit, keeping what the user edited and removing an unedited copy of one it ships no more | `config.Shipped`: `Find`, `Apply`, from `config.Files.Kinds` or `config.Files.Trackers` | `internal/config` |
 | Group the trackers ng ships, say how each stands on this Mac, and where its settings go | `ng.TrackerSeeds`, `ng.TrackerSeed.State`, `ng.SeedState.Installed`, `ng.TrackerSeed.SettingsWhere` | `internal/ng` |
 | Say how a harness is installed and run in an agent: its commands, its files, and each login's variable | `ng.Harness.Install`, `ng.Harness.Launch`, `ng.Provider.Env` | `internal/ng` |
 | Write a harness's JSON config into an agent's home | `ng.JSONFile` | `internal/ng` |
@@ -193,7 +193,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Run a command in an agent's container as the agent, with or without flags for exec | `asAgent`, `asAgentWith` | `internal/docker` |
 | Put ng's labels on what Docker makes, or match only what carries them | `labelArgs`, `labelFilters` | `internal/docker` |
 | Hand Docker files as an archive on standard input | `tarOf` | `internal/docker` |
-| Read what every agent's start needs from the settings file, or the kinds on this Mac and built into ng | `config.Files.Agents`, `KindNames`, `KindPrompt`, `BuiltInPrompt`, `KindDockerfile`, and `readKindFile` for a file of a kind on this Mac | `internal/config` |
+| Read what every agent's start needs from the settings file, or the kinds on this Mac and built into ng | `config.Files.Agents`, `KindNames`, `KindFile`, `BuiltInKindFile` | `internal/config` |
 | Take one agent's lock | `lock.Dir.Take` | `internal/lock` |
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
 | Find an agent by its container, and know whether its labels are an agent's | `findAgent` | `internal/agent` |
@@ -201,7 +201,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Show an agent's harness on the user's terminal | `docker.Terminal.Attach` | `internal/docker` |
 | Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
-| Pick a kind's prompt for an agent: where in the repo it clones to look, then the nearest of the repo's, this Mac's and the one built into ng | `ng.Agent.PromptPaths`, `ng.PromptsFound.Nearest`, `ng.KindPrompt`, `ng.BuiltInPrompt` | `internal/ng` |
+| Pick a file of a kind, such as its prompt, for an agent: the kind's folders in the repo it clones, then the nearest of the app's, the root's, this Mac's and the one built into ng, and name it | `ng.Agent.KindDirs`, `ng.KindFilesFound.Nearest`, `ng.KindFile`, `ng.KindFile.Where`, `ng.KindLevel` | `internal/ng` |
+| Name a file in a repo to the user | `ng.Repo.FileWhere` | `internal/ng` |
 | Fill the placeholders of a kind's prompt, for an agent on a ticket or on a name | `ng.Agent.Prompt` | `internal/ng` |
 | Fill a Go template, failing on a placeholder its data lacks | `fill` | `internal/ng` |
 | Prove a provider takes an agent's login, and pick which logins a start checks | `ng.LoginCheck`, `ng.BearerCheck`, `ng.CheckedLogins`, `ng.Agent.LoginProblem`, `ng.CheckFailed` | `internal/ng` |

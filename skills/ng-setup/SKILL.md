@@ -236,12 +236,14 @@ Install tracker writes the files of a tracker ng ships the same way, but makes `
 ng holds the hash of every text it ever shipped for each kind file. A kind file that matches the text ng ships now is left alone.
 One that matches an older text was never edited, so `ng setup` replaces it with the text ng ships now, keeps its mode, and says `updated` and the path on its check. `ng setup --check` reports it as `outdated` with the fix `ng setup`, and changes nothing.
 Any other kind file is the user's: ng never overwrites it, and does not say when the text it ships has changed since. To get ng's text again, the user deletes the file and runs `ng setup`.
-A kind file that is a link stays a link, and the file it points to is the one that is replaced. A link to nothing, or a directory in the file's place, makes its check `broken`.
+A kind file that is a link stays a link, and the file it points to is the one that is replaced. A link to a kind file ng no longer ships is the user's, and is kept. A link to nothing, or a directory in the file's place, makes its check `broken`.
 `agent.toml` is TOML with one key, `description`, a string: what the kind is for. An edited `agent.toml` is read strictly: any other key, `description` in another letter case, a value of the wrong type, or text that is not TOML makes its check `broken`, and `detail` says what is wrong.
-`ng setup` does not check a `prompt.md`.
+`ng setup` does not check a `prompt.md`, except a copy an older ng wrote.
 An older ng wrote `agents/worker/prompt.md`. `ng setup` removes a copy the user never edited, says `removed` and the path on its check, and `ng setup --check` reports it as `outdated` with the fix `ng setup`. A copy the user edited is theirs, and `ng start` uses it.
 
-`ng start` takes a kind's `prompt.md` from the first of these that has one, and says which in a `Prompt from:` line, or `prompt` in `--json`:
+`ng start` takes a kind's `prompt.md` from the first of these that has one, and says which in a `Prompt from:` line.
+In `--json` it is `prompt`: `from` is `app`, `root`, `mac` or `built-in`, `repo` names the repo for `app` and `root`, and `path` is the file's path from the repo's root, on this Mac, or among the files built into ng, such as `worker/prompt.md`.
+`prompt` is left out when the start handed no harness a prompt.
 
 1. `<app>/.ng/agents/<kind>/prompt.md`, for an agent on a ticket, when the tracker file that defines the ticket's prefix is in that app's `.ng/` in the repo the agent clones;
 2. `.ng/agents/<kind>/prompt.md` at the root of the repo the agent clones, for an agent on a ticket;
@@ -249,8 +251,8 @@ An older ng wrote `agents/worker/prompt.md`. `ng setup` removes a copy the user 
 4. the prompt built into ng, for `worker`.
 
 A repo's files are read from its mirror's default branch, after the fetch that looked the ticket up, as tracker files are; where `ng` was run from does not matter.
-A file larger than 64 KiB, or a mirror ng cannot read, stops the start before anything is made. A link in a repo is not a file. A `prompt.md` on this Mac that links to nothing stops the start.
-An agent started on a name clones no repo, so it starts at this Mac's file. A kind none of them has a prompt for stops the start.
+A file larger than 64 KiB, or a mirror ng cannot read, stops the start before anything is made, and so does a prompt that fills to more than 256 KiB. A link in a repo is not a file. A `prompt.md` on this Mac that links to nothing stops the start.
+An agent started on a name clones no repo, so it starts at this Mac's file. A kind none of them has a prompt for stops the start, saying to write this Mac's.
 Each kind file is looked up on its own, so an app's prompt and this Mac's `Dockerfile` are used together.
 `ng start` reads the prompt it takes as a Go template when it first starts an agent's harness: on a new agent, and on an agent whose harness never came up.
 Its placeholders are `{{.Ticket.ID}}`, `{{.Ticket.Title}}`, `{{.Ticket.Body}}`, `{{.Ticket.Repo}}`, `{{.Ticket.Branch}}` and `{{.Ticket.Closing}}`, listed in a `{{/* */}}` comment at the top of the prompt built into ng, which the agent never sees.

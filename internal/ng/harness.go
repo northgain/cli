@@ -165,11 +165,29 @@ func fill(name, text string, data any) (string, error) {
 	if err != nil {
 		return "", err //nolint:wrapcheck // the template's error names the file and the line
 	}
-	var filled strings.Builder
+	filled := capped{limit: maxFilled}
 	if err := parsed.Execute(&filled, data); err != nil {
 		return "", err //nolint:wrapcheck // the template's error names the file and the line
 	}
 	return filled.String(), nil
+}
+
+// maxFilled keeps a template from a repo, which may loop, from filling the Mac's memory; ng's own fill far less.
+const maxFilled = 256 << 10
+
+var errTooLong = fmt.Errorf("it fills to more than %d bytes", maxFilled)
+
+// capped is a builder that fails once it would hold more than limit bytes.
+type capped struct {
+	strings.Builder
+	limit int
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	if c.Len()+len(p) > c.limit {
+		return 0, errTooLong
+	}
+	return c.Builder.Write(p) //nolint:wrapcheck // a Builder never fails, so there is nothing to wrap
 }
 
 // HarnessIDs is the ID of each harness, in order.

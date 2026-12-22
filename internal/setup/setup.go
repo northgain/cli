@@ -35,8 +35,9 @@ type Config interface {
 // Shipped is one folder of the files ng ships for the user to edit, such as the agent kinds' or the trackers', as they are on this Mac.
 type Shipped interface {
 	Find(ctx context.Context) ([]ng.ShippedFile, error)
-	// Write writes a missing file, or replaces one an older ng wrote. It reports false when it left the file alone.
-	Write(ctx context.Context, name string) (written bool, err error)
+	// Apply does what the file's Action says: it writes a missing file, replaces one an older ng wrote, or removes one ng ships no more.
+	// It reports false when it left the file alone.
+	Apply(ctx context.Context, name string) (changed bool, err error)
 }
 
 // Keychain holds each login under the account ng.LoginAccount names.
@@ -113,7 +114,7 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 		if !needed {
 			continue
 		}
-		written, err := s.Kinds.Write(ctx, file.Name)
+		written, err := s.Kinds.Apply(ctx, file.Name)
 		switch {
 		case err != nil:
 			done.kindProblems[file.Name] = fmt.Errorf("apply: %w", err).Error()

@@ -489,7 +489,7 @@ func TestStart_UnknownKindIsANameErrorListingTheKinds(t *testing.T) {
 
 	_, err := w.start().Run(t.Context(), StartInput{Request: ng.StartRequest{Target: "scratch", Kind: "writer"}})
 
-	want := ng.NameError{What: "a kind", Name: "writer", Valid: []string{"griller", "worker"}, Empty: "there is none: run ng setup"}
+	want := ng.NameError{What: "a kind", Name: "writer", Valid: []string{"griller", "worker"}}
 	var got ng.NameError
 	if !errors.As(err, &got) || got.Error() != want.Error() {
 		t.Errorf("err = %v, want %v", err, want)
@@ -1102,8 +1102,8 @@ func TestStart_ATicketInAnAppGetsTheAppsPromptReadFromTheMirror(t *testing.T) {
 	if want := []ng.AgentFile{{Path: ".fake/prompt.md", Content: "The app's, on api-42.\n"}}; !slices.Equal(w.docker.Files, want) {
 		t.Errorf("files = %+v, want %+v", w.docker.Files, want)
 	}
-	if want := "github.com/northgain/monorepo/apps/api/.ng/agents/worker/prompt.md"; result.Prompt != want {
-		t.Errorf("prompt from %q, want %q", result.Prompt, want)
+	if want := (ng.KindFile{Level: ng.KindInApp, Repo: repo, Path: "apps/api/.ng/agents/worker/prompt.md", Text: "The app's, on {{.Ticket.ID}}.\n"}); result.Prompt != want {
+		t.Errorf("prompt = %+v, want %+v", result.Prompt, want)
 	}
 	read := "read " + mirror + " :(literal)apps/api/.ng/agents/worker/prompt.md " + rootPrompt
 	if !slices.Contains(w.tracker.Calls, read) {
@@ -1111,46 +1111,33 @@ func TestStart_ATicketInAnAppGetsTheAppsPromptReadFromTheMirror(t *testing.T) {
 	}
 }
 
-func TestStart_AnAgentOnANameTakesThisMacsPromptElseTheOneBuiltIn(t *testing.T) {
-	tests := []struct {
-		name      string
-		kind      agenttest.Kind
-		want      string
-		wantWhere string
-	}{
-		{name: "this Mac's beats the one built in", kind: agenttest.Kind{Prompt: "Mine.\n", BuiltIn: "Built in.\n"}, want: "Mine.\n", wantWhere: "/home/dev/.config/ng/agents/worker/prompt.md"},
-		{name: "the one built in when this Mac has none", kind: agenttest.Kind{BuiltIn: "Built in.\n"}, want: "Built in.\n", wantWhere: "the worker prompt built into ng"},
+func TestStart_AnAgentOnANameIsHandedTheNearestPromptAndReadsNoRepo(t *testing.T) {
+	w := newWorld()
+	w.kinds = agenttest.Kinds{"worker": {BuiltIn: "Built in.\n"}}
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || result.Failed() {
+		t.Fatalf("Run() = %+v, %v, want it started", result, err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			w := newWorld()
-			w.kinds = agenttest.Kinds{"worker": tt.kind}
-
-			result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
-
-			if err != nil || result.Failed() {
-				t.Fatalf("Run() = %+v, %v, want it started", result, err)
-			}
-			if want := []ng.AgentFile{{Path: ".fake/prompt.md", Content: tt.want}}; !slices.Equal(w.docker.Files, want) || result.Prompt != tt.wantWhere {
-				t.Errorf("files = %+v from %q, want %+v from %q", w.docker.Files, result.Prompt, want, tt.wantWhere)
-			}
-			if len(w.tracker.Calls) != 0 {
-				t.Errorf("tracker calls = %q, want no repo read", w.tracker.Calls)
-			}
-		})
+	if want := []ng.AgentFile{{Path: ".fake/prompt.md", Content: "Built in.\n"}}; !slices.Equal(w.docker.Files, want) || result.Prompt.Level != ng.KindBuiltIn {
+		t.Errorf("files = %+v from %+v, want %+v from the one built in", w.docker.Files, result.Prompt, want)
+	}
+	if len(w.tracker.Calls) != 0 {
+		t.Errorf("tracker calls = %q, want no repo read", w.tracker.Calls)
 	}
 }
 
 func TestStart_APromptTheMirrorCannotGiveIsRefusedBeforeAnythingIsMade(t *testing.T) {
 	w := newWorld()
-	w.tracker.ReadErr = errors.New("git cat-file: bad object")
+	w.tracker.RepoFilesErr = errors.New("git cat-file: bad object")
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
 
 	want := ng.Diagnostic{
 		Severity: ng.SeverityError, Reason: ng.ReasonCheckFailed,
-		Summary: "ng could not read the worker prompt of github.com/northgain/monorepo",
-		Detail:  "git cat-file: bad object", Fix: "ng setup",
+		Summary: "ng could not read prompt.md from github.com/northgain/monorepo",
+		Detail:  "git cat-file: bad object",
 	}
 	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0] != want {
 		t.Errorf("Run() = %+v, %v, want %+v", result.Diagnostics, err, want)
@@ -1166,7 +1153,8 @@ func TestStart_AKindWithNoPromptAnywhereIsRefusedBeforeAnythingIsMade(t *testing
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
 
-	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Reason != ng.ReasonNotFound || result.Diagnostics[0].Summary != "ng has no prompt for the kind worker" {
+	got := result.Diagnostics
+	if err != nil || len(got) != 1 || got[0].Summary != "ng has no prompt for the kind worker" || got[0].Fix != "write /home/dev/.config/ng/agents/worker/prompt.md" {
 		t.Errorf("Run() = %+v, %v, want the kind refused for its prompt", result.Diagnostics, err)
 	}
 	if len(w.docker.Calls) != 0 {

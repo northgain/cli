@@ -46,7 +46,7 @@ func (i InstallTracker) Run(ctx context.Context, in InstallTrackerInput) (Instal
 		if !needed {
 			continue
 		}
-		written, err := i.Seeds.Write(ctx, file.Name)
+		written, err := i.Seeds.Apply(ctx, file.Name)
 		if err != nil {
 			return result, fmt.Errorf("install %s: %w", seed.Name, err)
 		}
