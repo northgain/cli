@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-22. #131 merged as pull request #133: a later start whose login check passes tells the tracker once, recorded in the agent's container. Next is #129, the prompt from the nearest `.ng/`, which needs grilling first.
+Updated 2026-12-22. #129 merged as pull request #136. #134, a repo's own kinds and `agent.toml`, is pull request #137, QA passed 2026-12-22. Merge it if it is still open. Next is #135, a kind's `Dockerfile` from the repo.
 
 ## Where we are
 
