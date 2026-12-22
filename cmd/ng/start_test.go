@@ -49,9 +49,12 @@ func TestStart_WorkerReachesReadyInARealSandboxAndASecondStartChangesNothing(t *
 	}
 }
 
-func TestStart_KindWithItsOwnDockerfileHasItsToolsInItsAgent(t *testing.T) {
-	const dockerfile = "ARG BASE\nFROM ${BASE}\nRUN apt-get update && apt-get install -y --no-install-recommends pandoc && rm -rf /var/lib/apt/lists/*\n"
-	image, refused := ng.KindImage("worker", dockerfile, docker.BaseImage(installs()))
+func TestStart_KindWithItsOwnDockerfileHasTheFilesBesideItInItsAgent(t *testing.T) {
+	folder := map[string]ng.ImageFile{
+		ng.Dockerfile: {Text: "ARG BASE\nFROM ${BASE}\nCOPY tools/hello /usr/local/bin/hello\n"},
+		"tools/hello": {Text: "#!/bin/sh\necho hello from the kind\n", Executable: true},
+	}
+	image, refused := ng.KindImage("worker", ng.KindFile{}, folder, docker.BaseImage(installs()))
 	if refused != nil {
 		t.Fatalf("KindImage refused %s", refused.Detail)
 	}
@@ -67,11 +70,17 @@ func TestStart_KindWithItsOwnDockerfileHasItsToolsInItsAgent(t *testing.T) {
 	})
 	_, home, name, start := newWorker(t, madeUpLogin)
 	kind := filepath.Join(home, ".config", "ng", "agents", "worker")
-	if err := os.MkdirAll(kind, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(kind, ng.Dockerfile), []byte(dockerfile), 0o600); err != nil {
-		t.Fatal(err)
+	for name, file := range folder {
+		path, mode := filepath.Join(kind, name), os.FileMode(0o600)
+		if file.Executable {
+			mode = 0o700
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(file.Text), mode); err != nil {
+			t.Fatal(err)
+		}
 	}
 	harness := claudecode.Harness{}.ID()
 	var out bytes.Buffer
@@ -83,9 +92,9 @@ func TestStart_KindWithItsOwnDockerfileHasItsToolsInItsAgent(t *testing.T) {
 		t.Fatalf("ng start exited %d, want it to build the kind's image:\n%s", code, out.String())
 	}
 	container := ng.Agent{Target: name}.Container()
-	result, err := command.Runner{}.Run(t.Context(), "docker", "container", "exec", "--user", ng.AgentUser, container, "pandoc", "--version")
-	if err != nil || !strings.HasPrefix(result.Stdout, "pandoc ") {
-		t.Errorf("pandoc in the agent: %q, %v", result.Stdout, result.Explain(err))
+	result, err := command.Runner{}.Run(t.Context(), "docker", "container", "exec", "--user", ng.AgentUser, container, "hello")
+	if err != nil || result.Stdout != "hello from the kind\n" {
+		t.Errorf("hello in the agent: %q, %v", result.Stdout, result.Explain(err))
 	}
 }
 

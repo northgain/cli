@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -412,5 +413,47 @@ func TestApplyKindFile_RemovesOnlyAFileNgNoLongerShipsThatTheUserNeverEdited(t *
 				t.Errorf("a second Write = %t, %v, want nothing done", again, err)
 			}
 		})
+	}
+}
+
+func TestKindFolder_ReadsEveryFileInTheKindsFolder(t *testing.T) {
+	dir := t.TempDir()
+	writeKindFile(t, dir, "worker/prompt.md", "Work.\n")
+	writeKindFile(t, dir, "worker/.DS_Store", "Finder's")
+	writeKindFile(t, dir, "worker/.git/index", "git's")
+	writeKindFile(t, dir, "worker/tools/.git", "gitdir: elsewhere\n")
+	writeKindFile(t, dir, "griller/prompt.md", "Grill.\n")
+	if err := os.Chmod(writeKindFile(t, dir, "worker/tools/lint", "#!/bin/sh\n"), 0o700); err != nil { //nolint:gosec // the test needs a script that can run
+		t.Fatal(err)
+	}
+	elsewhere := filepath.Join(t.TempDir(), "worker.Dockerfile")
+	writeFile(t, elsewhere, "ARG BASE\n")
+	if err := os.Symlink(elsewhere, filepath.Join(dir, "agents", "worker", ng.Dockerfile)); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := New(dir, nil).KindFolder(t.Context(), "worker")
+
+	want := map[string]ng.ImageFile{
+		ng.Dockerfile: {Text: "ARG BASE\n"},
+		ng.PromptName: {Text: "Work.\n"},
+		"tools/lint":  {Text: "#!/bin/sh\n", Executable: true},
+	}
+	if err != nil || !maps.Equal(got, want) {
+		t.Errorf("KindFolder() = %v, %v, want %v", got, err, want)
+	}
+}
+
+func TestKindFolder_RefusesALinkBesideTheKindsOwnFiles(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(filepath.Dir(writeKindFile(t, dir, "worker/Dockerfile", "ARG BASE\n")), "hosts")
+	if err := os.Symlink("/etc/hosts", path); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := New(dir, nil).KindFolder(t.Context(), "worker")
+
+	if err == nil || !strings.Contains(err.Error(), path+" is a link") {
+		t.Errorf("KindFolder() = %v, want %s refused as a link", err, path)
 	}
 }

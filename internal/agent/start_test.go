@@ -41,8 +41,10 @@ func newWorld() *world {
 
 const mirrorsDir = agenttest.MirrorsDir
 
-// rootKind is the pathspecs of the worker's files in a repo's root .ng, as one read names them.
+// rootKind is the pathspecs of the worker's files in a repo's root .ng, as one read names them, and rootDockerfile the one only a new agent's start adds.
 const rootKind = ":(literal).ng/agents/worker/agent.toml :(literal).ng/agents/worker/prompt.md"
+
+const rootDockerfile = " :(literal).ng/agents/worker/Dockerfile"
 
 func monorepo() ng.Repo {
 	return agenttest.Monorepo()
@@ -567,7 +569,11 @@ func TestStart_KindWithItsOwnDockerfileRunsOnItsOwnImageAndASecondKindStartBuild
 		t.Fatalf("Run: %v", err)
 	}
 
-	image, _ := ng.KindImage("worker", w.kinds["worker"].Dockerfile, agenttest.Base())
+	files, err := w.kinds.KindFolder(t.Context(), "worker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	image, _ := ng.KindImage("worker", ng.KindFile{}, files, agenttest.Base())
 	if want := []string{"build ng-kind-worker", "remove-older ng-kind-worker", "create ng-scratch"}; !slices.Equal(built[:3], want) {
 		t.Errorf("calls = %q, want them to start %q", built, want)
 	}
@@ -585,7 +591,7 @@ func TestStart_KindDockerfileNgCannotBuildOnIsRefusedBeforeAnythingIsMade(t *tes
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
 
-	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Summary != "ng cannot use worker/Dockerfile" {
+	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Summary != "ng cannot use /home/dev/.config/ng/agents/worker/Dockerfile" {
 		t.Errorf("Run() = %+v, %v, want the Dockerfile refused", result, err)
 	}
 	if len(w.docker.Calls) != 0 {
@@ -672,7 +678,7 @@ func TestStart_OnATicketGetsItBeforeAnythingAndTellsTheTrackerOnceReady(t *testi
 		t.Errorf("agent = %+v labelled %v, want it on its ticket", result.Agent, w.docker.Labels)
 	}
 	mirror := monorepo().Mirror(mirrorsDir)
-	if want := []string{"fetch " + mirror, "read " + mirror, "get fake api-42", "read " + mirror + " " + rootKind, "start fake api-42"}; !slices.Equal(w.tracker.Calls, want) {
+	if want := []string{"fetch " + mirror, "read " + mirror, "get fake api-42", "read " + mirror + " " + rootKind + rootDockerfile, "start fake api-42"}; !slices.Equal(w.tracker.Calls, want) {
 		t.Errorf("tracker calls = %q, want %q", w.tracker.Calls, want)
 	}
 	if events := progress.events; events[len(events)-1] != "ended start-ticket" || !slices.Contains(events, "ended check-login") {
@@ -710,7 +716,7 @@ func TestStart_ATicketsPrefixInARepoIsReadAfterItsMirrorIsFetched(t *testing.T) 
 		t.Fatalf("Run() = %+v, %v, want it started", result, err)
 	}
 	mirror := repo.Mirror(mirrorsDir)
-	want := []string{"fetch " + mirror, "read " + mirror, "get fake api-42", "read " + mirror + " " + rootKind, "start fake api-42"}
+	want := []string{"fetch " + mirror, "read " + mirror, "get fake api-42", "read " + mirror + " " + rootKind + rootDockerfile, "start fake api-42"}
 	if !slices.Equal(w.tracker.Calls, want) {
 		t.Errorf("tracker calls = %q, want %q", w.tracker.Calls, want)
 	}
@@ -1111,7 +1117,7 @@ func TestStart_ATicketInAnAppGetsTheAppsPromptReadFromTheMirror(t *testing.T) {
 	if want := (ng.KindFile{Level: ng.KindInApp, Repo: repo, Path: "apps/api/.ng/agents/worker/prompt.md", Text: "The app's, on {{.Ticket.ID}}.\n"}); result.Prompt != want {
 		t.Errorf("prompt = %+v, want %+v", result.Prompt, want)
 	}
-	read := "read " + mirror + " :(literal)apps/api/.ng/agents/worker/agent.toml :(literal)apps/api/.ng/agents/worker/prompt.md " + rootKind
+	read := "read " + mirror + " :(literal)apps/api/.ng/agents/worker/agent.toml :(literal)apps/api/.ng/agents/worker/prompt.md :(literal)apps/api/.ng/agents/worker/Dockerfile " + rootKind + rootDockerfile
 	if !slices.Contains(w.tracker.Calls, read) {
 		t.Errorf("tracker calls = %q, want %q among them", w.tracker.Calls, read)
 	}
@@ -1179,6 +1185,78 @@ func TestStart_AKindOnlyTheTicketsAppDefinesStartsTheAgentAndASecondRunChangesNo
 
 	if err != nil || again.Failed() || !slices.Equal(w.docker.Calls, []string{"check-login ng-api-42 acme"}) {
 		t.Errorf("second Run() = %+v, %v with calls %q, want only the login checked", again, err, w.docker.Calls)
+	}
+}
+
+func TestStart_ATicketInAnAppRunsOnTheImageBuiltFromTheAppsFolder(t *testing.T) {
+	w := newWorld()
+	const folder = "apps/api/.ng/agents/reviewer/"
+	reviewerInApp(w,
+		ng.RepoFile{Path: folder + ng.Dockerfile, Data: []byte("ARG BASE\nFROM ${BASE}\nCOPY tools/lint /usr/local/bin/\n")},
+		ng.RepoFile{Path: folder + "tools/lint", Data: []byte("#!/bin/sh\n")},
+		ng.RepoFile{Path: ".ng/agents/reviewer/" + ng.Dockerfile, Data: []byte("FROM debian\n")})
+	w.docker.ImageThere, w.docker.NetworkThere = true, true
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ng.StartRequest{Target: "api-42", Kind: "reviewer"}})
+
+	if err != nil || result.Failed() {
+		t.Fatalf("Run() = %+v, %v, want it started", result, err)
+	}
+	image := ng.Image{Repository: "ng-kind-reviewer", Args: map[string]string{"BASE": agenttest.Base().Tag()}, Files: map[string]ng.ImageFile{
+		ng.Dockerfile: {Text: "ARG BASE\nFROM ${BASE}\nCOPY tools/lint /usr/local/bin/\n"},
+		ng.PromptName: {Text: "Review {{.Ticket.ID}}.\n"},
+		"tools/lint":  {Text: "#!/bin/sh\n"},
+	}}
+	if w.docker.Calls[0] != "build ng-kind-reviewer" || w.docker.Spec.Image != image.Tag() {
+		t.Errorf("made from %s after %q, want %s built first from the app's folder", w.docker.Spec.Image, w.docker.Calls, image.Tag())
+	}
+}
+
+func TestStart_ARepoDockerfileNgCannotBuildIsRefusedBeforeAnythingIsMade(t *testing.T) {
+	const path = "apps/api/.ng/agents/reviewer/Dockerfile"
+	const where = "github.com/northgain/monorepo/" + path
+	tests := []struct {
+		name       string
+		dockerfile string
+		folderErr  error
+		want       ng.Diagnostic
+	}{
+		{
+			name:       "one that does not build on the base",
+			dockerfile: "FROM debian\n",
+			want: ng.Diagnostic{
+				Severity: ng.SeverityError, Reason: ng.ReasonUnusable,
+				Summary: "ng cannot use " + where,
+				Detail:  `line 1 is "FROM debian", and a Dockerfile ng loads must start with ARG BASE, then FROM ${BASE}`,
+				Fix:     "correct it on the default branch of github.com/northgain/monorepo",
+			},
+		},
+		{
+			name:       "one whose folder cannot be read",
+			dockerfile: "ARG BASE\nFROM ${BASE}\n",
+			folderErr:  errors.New("hosts is a link"),
+			want: ng.Diagnostic{
+				Severity: ng.SeverityError, Reason: ng.ReasonCheckFailed,
+				Summary: "ng could not read the folder of " + where + ", which its image is built from",
+				Detail:  "hosts is a link",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld()
+			reviewerInApp(w, ng.RepoFile{Path: path, Data: []byte(tt.dockerfile)})
+			w.tracker.FolderErr = tt.folderErr
+
+			result, err := w.start().Run(t.Context(), StartInput{Request: ng.StartRequest{Target: "api-42", Kind: "reviewer"}})
+
+			if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0] != tt.want {
+				t.Errorf("Run() = %+v, %v, want %+v", result.Diagnostics, err, tt.want)
+			}
+			if len(w.docker.Calls) != 0 {
+				t.Errorf("calls = %q, want nothing made", w.docker.Calls)
+			}
+		})
 	}
 }
 

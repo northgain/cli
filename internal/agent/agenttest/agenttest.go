@@ -323,6 +323,21 @@ func (k Kinds) KindFile(_ context.Context, kind, name string) (ng.KindFile, bool
 	return ng.KindFile{Level: ng.KindOnMac, Path: "/home/dev/.config/ng/agents/" + kind + "/" + name, Text: text}, text != "", nil
 }
 
+// KindFolder returns the kind's files on this Mac.
+func (k Kinds) KindFolder(ctx context.Context, kind string) (map[string]ng.ImageFile, error) {
+	files := map[string]ng.ImageFile{}
+	for _, name := range ng.KindFileNames() {
+		file, found, err := k.KindFile(ctx, kind, name)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			files[name] = ng.ImageFile{Text: file.Text}
+		}
+	}
+	return files, nil
+}
+
 // BuiltInKindFile returns the kind's prompt built into ng.
 func (k Kinds) BuiltInKindFile(kind, name string) (ng.KindFile, bool, error) {
 	text := k[kind].BuiltInPrompt
@@ -372,7 +387,7 @@ func (r release) Close() error {
 
 // Base is a fake ng-base.
 func Base() ng.Image {
-	return ng.Image{Repository: ng.BaseRepository, Files: map[string]string{ng.Dockerfile: "FROM scratch\n"}}
+	return ng.Image{Repository: ng.BaseRepository, Files: map[string]ng.ImageFile{ng.Dockerfile: {Text: "FROM scratch\n"}}}
 }
 
 // Tracker is the repos' mirrors, the tracker files and the trackers' scripts, as a start on a ticket sees them.
@@ -385,11 +400,12 @@ type Tracker struct {
 	OnMac   []ng.TrackerFile
 	// RepoFiles is the files of each mirror, by its directory, that a read of anything but its tracker files finds.
 	RepoFiles map[string][]ng.RepoFile
-	// FetchErr, FilesErr, RepoFilesErr, GetErr and StartErr are what fetching a mirror, reading the tracker files on this Mac,
-	// reading RepoFiles, get and start fail with.
+	// FetchErr, FilesErr, RepoFilesErr, FolderErr, GetErr and StartErr are what fetching a mirror, reading the tracker files on this Mac,
+	// reading RepoFiles by name or by folder, get and start fail with.
 	FetchErr     error
 	FilesErr     error
 	RepoFilesErr error
+	FolderErr    error
 	GetErr       error
 	StartErr     error
 	// Details is what get says of every ticket.
@@ -458,6 +474,21 @@ func (t *Tracker) ReadFiles(_ context.Context, dir string, pathspecs ...string) 
 		}
 	}
 	return read, nil
+}
+
+// ReadFolder reads the files of RepoFiles under folder, or returns FolderErr.
+func (t *Tracker) ReadFolder(_ context.Context, dir, folder string) (map[string]ng.ImageFile, error) {
+	t.record("read-folder " + dir + " " + folder)
+	if t.FolderErr != nil {
+		return nil, t.FolderErr
+	}
+	files := map[string]ng.ImageFile{}
+	for _, file := range t.RepoFiles[dir] {
+		if name, under := strings.CutPrefix(file.Path, folder); under {
+			files[name] = ng.ImageFile{Text: string(file.Data)}
+		}
+	}
+	return files, nil
 }
 
 // RepoTrackerFiles is the repo's InRepos, once its mirror was read.

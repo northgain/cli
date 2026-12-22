@@ -2,13 +2,16 @@ package git
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/command/commandtest"
 	"github.com/northgain/cli/internal/ng"
 )
 
@@ -98,7 +101,7 @@ func TestReadFiles_RefusesAFileTooLargeToBeSettings(t *testing.T) {
 	}
 }
 
-func TestReadFiles_ReadsMoreThanOneRunOfGitCanHold(t *testing.T) {
+func TestReadFiles_ReadsMoreThanARunKeepsByDefault(t *testing.T) {
 	r := newRemote(t)
 	files := map[string]string{}
 	for i := range 20 {
@@ -131,5 +134,81 @@ func TestReadFiles_OfAnEmptyMirrorFails(t *testing.T) {
 
 	if err == nil {
 		t.Error("ReadFiles returned no error")
+	}
+}
+
+func TestReadFiles_RefusesALinkNamedAloneRatherThanTakeItForMissing(t *testing.T) {
+	r := newRemote(t)
+	commitFiles(t, r, map[string]string{".ng/agents/worker/prompt.md": "Work.\n"})
+	if err := os.Symlink("prompt.md", filepath.Join(r.work, ".ng/agents/worker/Dockerfile")); err != nil {
+		t.Fatal(err)
+	}
+	commitFiles(t, r, nil)
+	dir := mirrored(t, r)
+
+	_, err := New(command.Runner{}).ReadFiles(t.Context(), dir, ng.LiteralPathspec(".ng/agents/worker/Dockerfile"), ng.LiteralPathspec(".ng/agents/worker/prompt.md"))
+
+	if err == nil || !strings.Contains(err.Error(), ".ng/agents/worker/Dockerfile is a link") {
+		t.Errorf("ReadFiles = %v, want the link refused by name", err)
+	}
+}
+
+func TestReadFiles_RefusesAPatternThatMatchesMoreFilesThanARunKeeps(t *testing.T) {
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: strings.Repeat("x", command.MaxCapture)}, nil)}
+
+	_, err := New(runner).ReadFiles(t.Context(), "/mirror", ng.TrackerPathspec)
+
+	if err == nil || !strings.Contains(err.Error(), "more files match than ng can read") {
+		t.Errorf("ReadFiles = %v, want the listing refused", err)
+	}
+	if runner.Last().Options.KeepAll {
+		t.Error("the listing was kept whole, want it capped")
+	}
+}
+
+func TestReadFolder_ReadsEveryFileOfTheFolderWhateverItsSize(t *testing.T) {
+	r := newRemote(t)
+	large := strings.Repeat("\x00large\n", command.MaxCapture/4)
+	commitFiles(t, r, map[string]string{
+		"a*/.ng/agents/worker/Dockerfile":  "ARG BASE\n",
+		"a*/.ng/agents/worker/large.bin":   large,
+		"a*/.ng/agents/worker/tools/lint":  "#!/bin/sh\n",
+		"a*/.ng/agents/worker-2/other.txt": "another kind\n",
+		"ab/.ng/agents/worker/other.txt":   "another app\n",
+	})
+	if err := os.Chmod(filepath.Join(r.work, "a*/.ng/agents/worker/tools/lint"), 0o700); err != nil { //nolint:gosec // the test commits a script
+		t.Fatal(err)
+	}
+	commitFiles(t, r, nil)
+	dir := mirrored(t, r)
+
+	got, err := New(command.Runner{}).ReadFolder(t.Context(), dir, "a*/.ng/agents/worker/")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]ng.ImageFile{
+		"Dockerfile": {Text: "ARG BASE\n"},
+		"large.bin":  {Text: large},
+		"tools/lint": {Text: "#!/bin/sh\n", Executable: true},
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("ReadFolder read %d files %v, want the folder's %d as committed", len(got), slices.Sorted(maps.Keys(got)), len(want))
+	}
+}
+
+func TestReadFolder_RefusesALinkByName(t *testing.T) {
+	r := newRemote(t)
+	commitFiles(t, r, map[string]string{".ng/agents/worker/Dockerfile": "ARG BASE\n"})
+	if err := os.Symlink("/etc/hosts", filepath.Join(r.work, ".ng/agents/worker/hosts")); err != nil {
+		t.Fatal(err)
+	}
+	commitFiles(t, r, nil)
+	dir := mirrored(t, r)
+
+	_, err := New(command.Runner{}).ReadFolder(t.Context(), dir, ".ng/agents/worker/")
+
+	if err == nil || !strings.Contains(err.Error(), ".ng/agents/worker/hosts is a link") {
+		t.Errorf("ReadFolder = %v, want the link refused by name", err)
 	}
 }

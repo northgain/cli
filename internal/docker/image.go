@@ -28,15 +28,15 @@ func BaseImage(installs []string) ng.Image {
 	if err != nil {
 		panic(fmt.Sprintf("docker: list the embedded image files: %v", err))
 	}
-	files := map[string]string{}
+	files := map[string]ng.ImageFile{}
 	for _, entry := range entries {
 		content, err := imageFiles.ReadFile("image/" + entry.Name())
 		if err != nil {
 			panic(fmt.Sprintf("docker: read the embedded %s: %v", entry.Name(), err))
 		}
-		files[entry.Name()] = string(content)
+		files[entry.Name()] = ng.ImageFile{Text: string(content)}
 	}
-	files[ng.Dockerfile] = withInstalls(files[template], installs)
+	files[ng.Dockerfile] = ng.ImageFile{Text: withInstalls(files[template].Text, installs)}
 	delete(files, template)
 	return ng.Image{Repository: ng.BaseRepository, Files: files}
 }
@@ -169,10 +169,14 @@ func (c CLI) removeUnused(ctx context.Context, reference string) error {
 	})
 }
 
-func archiveOf(files map[string]string) (string, error) {
+func archiveOf(files map[string]ng.ImageFile) (string, error) {
 	entries := make([]tarEntry, 0, len(files))
 	for _, name := range slices.Sorted(maps.Keys(files)) {
-		entries = append(entries, tarEntry{header: &tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: 0o644, Format: tar.FormatPAX}, content: files[name]})
+		mode := int64(0o644)
+		if files[name].Executable {
+			mode = 0o755
+		}
+		entries = append(entries, tarEntry{header: &tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: mode, Format: tar.FormatPAX}, content: files[name].Text})
 	}
 	return tarOf(entries)
 }

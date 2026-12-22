@@ -47,6 +47,17 @@ func TestRun_KeepsOnlyTheFirstMebibyteOfAStream(t *testing.T) {
 	}
 }
 
+func TestRunWithOptions_KeepAllKeepsEveryByteOfStdout(t *testing.T) {
+	got, err := Runner{}.RunWithOptions(t.Context(), Options{KeepAll: true}, "sh", "-c", "head -c 3000000 /dev/zero")
+	if err != nil {
+		t.Fatalf("RunWithOptions: %v", err)
+	}
+
+	if len(got.Stdout) != 3000000 {
+		t.Errorf("kept %d bytes of stdout, want 3000000", len(got.Stdout))
+	}
+}
+
 func TestRun_MissingProgramIsErrNotFound(t *testing.T) {
 	_, err := Runner{}.Run(t.Context(), "ng-test-no-such-program")
 

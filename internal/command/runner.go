@@ -60,6 +60,8 @@ type Options struct {
 	Output func(Line)
 	// Input is written to the process's standard input, which is how a secret reaches it.
 	Input string
+	// KeepAll keeps all the process writes to its standard output, however much that is, for a caller that needs a file whole.
+	KeepAll bool
 	// Terminal is handed to the process as its standard input and output, so it draws on the user's terminal itself.
 	// Its stderr is still kept, so a failure can be explained. The zero value hands it no terminal.
 	Terminal Terminal
@@ -179,7 +181,7 @@ func run(ctx context.Context, opts Options, name string, args []string) (Result,
 	if err := opts.check(); err != nil {
 		return Result{}, fmt.Errorf("run %s: %w", name, err)
 	}
-	var stdout, stderr capture
+	stdout, stderr := capture{all: opts.KeepAll}, capture{}
 	cmd := exec.CommandContext(ctx, name, args...)
 	env, err := opts.environ(cmd.Environ())
 	if err != nil {
@@ -226,10 +228,14 @@ func failure(name string, err, cancelled error) error {
 
 type capture struct {
 	kept bytes.Buffer
+	all  bool
 }
 
-// Write accepts everything, so the child never blocks or fails on a full pipe, and keeps only what fits.
+// Write accepts everything, so the child never blocks or fails on a full pipe, and keeps only what fits unless it keeps all.
 func (c *capture) Write(p []byte) (int, error) {
+	if c.all {
+		return c.kept.Write(p) //nolint:wrapcheck // a bytes.Buffer never fails
+	}
 	if room := MaxCapture - c.kept.Len(); room > 0 {
 		c.kept.Write(p[:min(room, len(p))])
 	}

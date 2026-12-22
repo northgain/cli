@@ -51,14 +51,21 @@ func (f Files) KindNames(ctx context.Context) ([]string, error) {
 	return slices.Compact(names), nil
 }
 
+func checkKindName(kind string) error {
+	if !ng.IsAgentKind(kind) {
+		return fmt.Errorf("%q cannot name a kind", kind)
+	}
+	return nil
+}
+
 // KindFile reads the file name, such as prompt.md, of kind on this Mac, and reports false when there is none.
 // Its Path is where ng looked, whether it found the file or not.
 func (f Files) KindFile(ctx context.Context, kind, name string) (file ng.KindFile, found bool, err error) {
 	if err := f.checkUsable(ctx); err != nil {
 		return ng.KindFile{}, false, fmt.Errorf("read the %s of %s: %w", name, kind, err)
 	}
-	if !ng.IsAgentKind(kind) {
-		return ng.KindFile{}, false, fmt.Errorf("read the %s of %s: %q cannot name a kind", name, kind, kind)
+	if err := checkKindName(kind); err != nil {
+		return ng.KindFile{}, false, fmt.Errorf("read the %s of %s: %w", name, kind, err)
 	}
 	file = ng.KindFile{Level: ng.KindOnMac, Path: filepath.Join(f.dir, kindsDir, kind, name)}
 	data, err := os.ReadFile(file.Path)
@@ -78,10 +85,58 @@ func (f Files) KindFile(ctx context.Context, kind, name string) (file ng.KindFil
 	return file, true, nil
 }
 
+// KindFolder reads every file in kind's folder on this Mac, each by its path there with slashes, for its image to be built from.
+// A link is refused, except in place of a file of the kind itself, which KindFile reads through a link too.
+func (f Files) KindFolder(ctx context.Context, kind string) (map[string]ng.ImageFile, error) {
+	if err := f.checkUsable(ctx); err != nil {
+		return nil, fmt.Errorf("read the folder of %s: %w", kind, err)
+	}
+	if err := checkKindName(kind); err != nil {
+		return nil, fmt.Errorf("read the folder of %s: %w", kind, err)
+	}
+	dir := filepath.Join(f.dir, kindsDir, kind)
+	folder := os.DirFS(dir)
+	files := map[string]ng.ImageFile{}
+	err := fs.WalkDir(folder, ".", func(name string, entry fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case ctx.Err() != nil:
+			return ctx.Err()
+		// Git rewrites its own files as it runs, which would build the image again, and a repo's folder never holds them.
+		case entry.Name() == ".git" && entry.IsDir():
+			return fs.SkipDir
+		case entry.Name() == ".git":
+			return nil
+		// Finder writes one into any folder it shows, which would build the image again.
+		case entry.IsDir(), entry.Name() == ".DS_Store":
+			return nil
+		}
+		linked := entry.Type() == fs.ModeSymlink && slices.Contains(ng.KindFileNames(), name)
+		if !entry.Type().IsRegular() && !linked {
+			return ng.NotAFile(filepath.Join(dir, filepath.FromSlash(name)))
+		}
+		info, err := fs.Stat(folder, name)
+		if err != nil {
+			return err //nolint:wrapcheck // wrapped below
+		}
+		data, err := fs.ReadFile(folder, name)
+		if err != nil {
+			return err //nolint:wrapcheck // wrapped below
+		}
+		files[name] = ng.ImageFile{Text: string(data), Executable: info.Mode()&0o100 != 0}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read the folder of %s: %w", kind, err)
+	}
+	return files, nil
+}
+
 // BuiltInKindFile is the file name of kind built into ng, and reports false when ng builds none in.
 func (f Files) BuiltInKindFile(kind, name string) (file ng.KindFile, found bool, err error) {
-	if !ng.IsAgentKind(kind) {
-		return ng.KindFile{}, false, fmt.Errorf("read the %s of %s built into ng: %q cannot name a kind", name, kind, kind)
+	if err := checkKindName(kind); err != nil {
+		return ng.KindFile{}, false, fmt.Errorf("read the %s of %s built into ng: %w", name, kind, err)
 	}
 	data, err := fs.ReadFile(f.ships, path.Join(builtInDir, kind, name))
 	switch {
