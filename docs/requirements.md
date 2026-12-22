@@ -96,6 +96,7 @@ Every line is `v1` or `v2`.
   Decided 2026-12-22 (#139): tmux stays in the container, because it keeps the harness running after a detach. It hides the signal from Claude Code, so a helper between tmux and the harness answers for it.
   Decided 2026-12-22 (on #141): the helper is Go source inside ng, compiled in a build stage of `ng-base`, so a plain `go run` or `go build` of ng still carries it and the finished image holds no Go. pf packs a ready-made Linux binary into itself, which a plain `go build` leaves out.
   Decided 2026-12-22 (on #141): an agent that has not worked yet is waiting, and one that finished is done. Done stays until the agent works again; opening the agent never changes it.
+  Decided 2026-12-22 (on #141): an agent whose harness reports an error, such as a usage limit, is blocked, with the error where the question goes, since it stays there until someone steps in. ng keeps which of the two it is, because the screen words them differently. Failed still means only that the container ended with an error.
   Decided 2026-12-22 (#139): changes are pushed, from Docker's event stream and each agent's status, and a burst becomes one read. No read runs on the drawing path.
   Decided 2026-12-22 (#139): a row never moves because a status changed, and a dialog is drawn in the same program, never by another process.
   Not in #139: the Orchestrators panel, the hub's health and the cap, which need the hub, a pull request's state on a row, and the update notice.
