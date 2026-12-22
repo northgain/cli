@@ -30,12 +30,16 @@ type NameError struct {
 }
 
 func (e NameError) Error() string {
+	if len(e.Looked) == 0 {
+		return e.refusal()
+	}
+	return e.refusal() + "; ng looked in " + strings.Join(e.Looked, ", ")
+}
+
+func (e NameError) refusal() string {
 	given := "name " + e.What
 	if e.Name != "" {
 		given = fmt.Sprintf("%q is not %s", e.Name, e.What)
-	}
-	if len(e.Looked) > 0 {
-		given += "; ng looked in " + strings.Join(e.Looked, ", ")
 	}
 	if len(e.Valid) == 0 {
 		if e.Empty == "" {

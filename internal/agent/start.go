@@ -8,6 +8,7 @@ import (
 	"io"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/northgain/cli/internal/ng"
@@ -207,7 +208,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	var prompt string
 	if slices.Contains(plan.Actions, ng.StartHarness) {
 		var refused *ng.Diagnostic
-		if result.Prompt, refused, err = s.kind(ctx, plan); err != nil || refused != nil {
+		if result.Prompt, refused, err = s.checkedPrompt(ctx, plan); err != nil || refused != nil {
 			return StartResult{Diagnostics: append(problems, listed(refused)...)}, err
 		}
 		if prompt, refused = plan.Agent.Prompt(result.Prompt, plan.Details); refused != nil {
@@ -252,71 +253,61 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	return result, err
 }
 
-// kind is the nearest prompt of the agent's kind, once the kind is known to exist and its nearest agent.toml to be one ng can use.
-// The kind is looked for in the repo the agent clones too, so one only the repo defines is found.
-func (s Start) kind(ctx context.Context, plan ng.StartPlan) (ng.KindFile, *ng.Diagnostic, error) {
-	kind := plan.Agent.Kind
-	names, err := s.Kinds.KindNames(ctx)
+// checkedPrompt is the nearest prompt of the agent's kind, once the kind is known to exist and its nearest agent.toml to be one ng can use.
+func (s Start) checkedPrompt(ctx context.Context, plan ng.StartPlan) (ng.KindFile, *ng.Diagnostic, error) {
+	known, err := s.Kinds.KindNames(ctx)
 	if err != nil {
 		return ng.KindFile{}, nil, fmt.Errorf("list kinds: %w", err)
 	}
-	settings, refused, err := s.kindFile(ctx, plan, ng.KindSettingsName)
+	found, refused, err := s.findKindFiles(ctx, plan, ng.KindSettingsName, ng.PromptName)
 	if err != nil || refused != nil {
 		return ng.KindFile{}, refused, err
 	}
-	prompt, refused, err := s.kindFile(ctx, plan, ng.PromptName)
-	if err != nil || refused != nil {
-		return ng.KindFile{}, refused, err
-	}
-	if err := plan.Agent.Unknown(names, settings, prompt); err != nil {
+	if err := plan.Agent.CheckKind(known, found); err != nil {
 		return ng.KindFile{}, nil, err //nolint:wrapcheck // it already says what was wrong with the name
 	}
 	// A kind needs no agent.toml.
-	if nearest, ok := settings.Nearest(); ok {
-		if err := s.Kinds.CheckKindSettings(nearest); err != nil {
-			return ng.KindFile{}, &ng.Diagnostic{
-				Severity: ng.SeverityError,
-				Reason:   ng.ReasonUnusable,
-				Summary:  "ng cannot use " + nearest.Where(),
-				Detail:   ng.Printable(err.Error()),
-			}, nil
+	if settings, ok := found.Nearest(ng.KindSettingsName); ok {
+		if err := s.Kinds.CheckKindSettings(settings); err != nil {
+			return ng.KindFile{}, settings.Unusable(err), nil
 		}
 	}
-	if nearest, ok := prompt.Nearest(); ok {
-		return nearest, nil, nil
+	if prompt, ok := found.Nearest(ng.PromptName); ok {
+		return prompt, nil, nil
 	}
 	return ng.KindFile{}, &ng.Diagnostic{
 		Severity: ng.SeverityError,
 		Reason:   ng.ReasonNotFound,
-		Summary:  "ng has no prompt for the kind " + kind,
-		Detail:   "neither the repo the agent clones, this Mac nor ng has a " + ng.PromptName + " for " + kind,
-		Fix:      "write " + prompt.MacPath,
+		Summary:  "ng has no prompt for the kind " + plan.Agent.Kind,
+		Detail:   "neither the repo the agent clones, this Mac nor ng has a " + ng.PromptName + " for " + plan.Agent.Kind,
+		Fix:      "write " + found.MacDir + ng.PromptName,
 	}, nil
 }
 
-// kindFile is every copy of the file name of the agent's kind: in the repo the agent clones, on this Mac and built into ng.
-func (s Start) kindFile(ctx context.Context, plan ng.StartPlan, name string) (ng.KindFilesFound, *ng.Diagnostic, error) {
+func (s Start) findKindFiles(ctx context.Context, plan ng.StartPlan, names ...string) (ng.KindFilesFound, *ng.Diagnostic, error) {
 	kind := plan.Agent.Kind
-	found := ng.KindFilesFound{Repo: plan.Agent.Checkout.Repo, Dirs: plan.KindDirs, Name: name}
+	found := ng.KindFilesFound{Repo: plan.Agent.Checkout.Repo, Dirs: plan.KindDirs, Mac: map[string]ng.KindFile{}, BuiltIn: map[string]ng.KindFile{}}
 	var refused *ng.Diagnostic
 	var err error
-	if found.Read, refused, err = s.Tickets.readKindFiles(ctx, found); err != nil || refused != nil {
+	if found.Read, refused, err = s.Tickets.readKindFiles(ctx, plan, names); err != nil || refused != nil {
 		return ng.KindFilesFound{}, refused, err
 	}
-	mac, onMac, err := s.Kinds.KindFile(ctx, kind, name)
-	if err != nil {
-		return ng.KindFilesFound{}, nil, err //nolint:wrapcheck // Kinds says which kind it was reading
-	}
-	found.MacPath = mac.Path
-	if onMac {
-		found.Mac = &mac
-	}
-	builtIn, built, err := s.Kinds.BuiltInKindFile(kind, name)
-	if err != nil {
-		return ng.KindFilesFound{}, nil, err //nolint:wrapcheck // Kinds says which kind it was reading
-	}
-	if built {
-		found.BuiltIn = &builtIn
+	for _, name := range names {
+		mac, onMac, err := s.Kinds.KindFile(ctx, kind, name)
+		if err != nil {
+			return ng.KindFilesFound{}, nil, err //nolint:wrapcheck // Kinds says which kind it was reading
+		}
+		found.MacDir = strings.TrimSuffix(mac.Path, name)
+		if onMac {
+			found.Mac[name] = mac
+		}
+		builtIn, built, err := s.Kinds.BuiltInKindFile(kind, name)
+		if err != nil {
+			return ng.KindFilesFound{}, nil, err //nolint:wrapcheck // Kinds says which kind it was reading
+		}
+		if built {
+			found.BuiltIn[name] = builtIn
+		}
 	}
 	return found, nil, nil
 }

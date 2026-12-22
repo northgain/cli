@@ -3,8 +3,7 @@
   ✓ GitHub
   ✓ Config
   Agents
-    ✓ worker/agent.toml
-    ✗ worker/prompt.md    outdated
+    ✗ worker/prompt.md   outdated
   Harnesses
     ✓ Harness fake   logged in to acme
     ✓ Default        fake

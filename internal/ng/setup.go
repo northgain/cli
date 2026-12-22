@@ -124,7 +124,7 @@ type SetupSnapshot struct {
 	Offered []string
 	// Harnesses holds one entry for each harness the config file adds, and one for a harness whose login failed as it was added.
 	Harnesses []HarnessFound
-	// KindFiles holds one entry for each file of each agent kind ng ships.
+	// KindFiles holds one entry for each file of an agent kind an older ng wrote.
 	KindFiles []ShippedFile
 	// KindsProblem says why ng could not look for the kind files, and is empty when it could.
 	KindsProblem string
@@ -140,7 +140,7 @@ const (
 	CheckOK      CheckState = "ok"
 	CheckMissing CheckState = "missing"
 	CheckBroken  CheckState = "broken"
-	// CheckOutdated means the thing is there and works, and setup has a newer one to put in its place.
+	// CheckOutdated means an older ng wrote the thing, and setup removes it.
 	CheckOutdated CheckState = "outdated"
 )
 
@@ -163,10 +163,8 @@ type Check struct {
 	State CheckState
 	// LoggedIn is each provider a harness check has a stored login to.
 	LoggedIn []string
-	// Wrote is the file this run wrote to make the check ok, Updated the one it replaced with ng's newer text,
-	// and Removed the one it removed because ng no longer ships it.
+	// Wrote is the file this run wrote to make the check ok, and Removed the one it removed because ng no longer ships it.
 	Wrote   string
-	Updated string
 	Removed string
 	// Default is the ID of the default harness, on the check of which harness that is.
 	Default    string
@@ -180,10 +178,6 @@ type SetupAction string
 const (
 	// WriteDefaultConfig writes the settings file ng ships.
 	WriteDefaultConfig SetupAction = "write-default-config"
-	// WriteKindFile writes a kind's file that is missing.
-	WriteKindFile SetupAction = "write-kind-file"
-	// UpdateKindFile replaces a kind's file an older ng wrote, and the user never edited, with the one ng ships now.
-	UpdateKindFile SetupAction = "update-kind-file"
 	// RemoveKindFile removes a kind's file an older ng wrote, and the user never edited, that ng no longer ships.
 	RemoveKindFile SetupAction = "remove-kind-file"
 	// MakeMirror makes the mirror of a listed repo that has none.
@@ -236,8 +230,8 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 		plan.Actions = append(plan.Actions, WriteDefaultConfig)
 	}
 	for _, file := range found.KindFiles {
-		if action, needed := file.Action(); needed {
-			plan.Actions = append(plan.Actions, action.KindSetupAction())
+		if action, _ := file.Action(); action == ShippedRemove {
+			plan.Actions = append(plan.Actions, RemoveKindFile)
 		}
 	}
 	for _, repo := range found.Repos {

@@ -167,7 +167,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Check a pasted token's shape | `ng.Provider.Check` | `internal/ng` |
 | Decide what a harness menu offers | `ng.HarnessActions`, `ng.LogoutProviders` | `internal/ng` |
 | Decide what setup does to a kind file, or to a repo's mirror | `ng.ShippedFile.Action`, `ng.RepoFound.Action` | `internal/ng` |
-| Say how a file ng ships for the user to edit, or shipped once and ships no more, stands on this Mac, a kind file or a tracker's, and what ng does to it | `ng.ShippedFile`, `ng.ShippedFile.Gone`, `ng.ShippedState`, `ng.ShippedAction`, and `ng.ShippedAction.KindSetupAction` for setup's words | `internal/ng` |
+| Say how a file ng ships for the user to edit, or shipped once and ships no more, stands on this Mac, a kind file or a tracker's, and what ng does to it | `ng.ShippedFile`, `ng.ShippedFile.Gone`, `ng.ShippedState`, `ng.ShippedAction` | `internal/ng` |
 | Read and write one folder of the files ng ships for the user to edit, keeping what the user edited and removing an unedited copy of one it ships no more | `config.Shipped`: `Find`, `Apply`, from `config.Files.Kinds` or `config.Files.Trackers` | `internal/config` |
 | Group the trackers ng ships, say how each stands on this Mac, and where its settings go | `ng.TrackerSeeds`, `ng.TrackerSeed.State`, `ng.SeedState.Installed`, `ng.TrackerSeed.SettingsWhere` | `internal/ng` |
 | Say how a harness is installed and run in an agent: its commands, its files, and each login's variable | `ng.Harness.Install`, `ng.Harness.Launch`, `ng.Provider.Env` | `internal/ng` |
@@ -202,7 +202,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
 | Pick a file of a kind, such as its prompt, for an agent: the kind's folders in the repo it clones, then the nearest of the app's, the root's, this Mac's and the one built into ng, and name it | `ng.Agent.KindDirs`, `ng.KindFilesFound.Nearest`, `ng.KindFile`, `ng.KindFile.Where`, `ng.KindLevel` | `internal/ng` |
-| Know whether an agent's kind exists, or refuse it naming every place ng looked | `ng.Agent.Unknown` | `internal/ng` |
+| Know whether an agent's kind exists, or refuse it naming every place ng looked | `ng.Agent.CheckKind` | `internal/ng` |
 | Name a file in a repo to the user | `ng.Repo.FileWhere` | `internal/ng` |
 | Fill the placeholders of a kind's prompt, for an agent on a ticket or on a name | `ng.Agent.Prompt` | `internal/ng` |
 | Fill a Go template, failing on a placeholder its data lacks | `fill` | `internal/ng` |
@@ -226,6 +226,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Change top-level lines of the user's config, or add a table at its end, in one write | `editLines` | `internal/config` |
 | Write a file under `~/.config/ng` safely | `writeNew` for one that must not be there, with its mode, `replaceFile` through any link, `writeTemporary` | `internal/config` |
 | Know whether the files under `~/.config/ng` can be read or written now | `Files.checkUsable` | `internal/config` |
+| Refuse a kind's file ng cannot use, wherever it was found | `ng.KindFile.Unusable` | `internal/ng` |
+| Decode a TOML file a repo may ship, refusing one too large to decode safely | `decodeSmall` | `internal/config` |
 | Refuse a key ng does not know in a TOML file | `checkKeys` | `internal/config` |
 | Say which table of the settings file a bad value is in | `tableError` | `internal/config` |
 | Turn a use case's error into a command's error and exit code | `commandError` | `internal/cli` |

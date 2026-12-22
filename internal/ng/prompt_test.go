@@ -203,8 +203,9 @@ func TestKindFilesFound_Nearest(t *testing.T) {
 	app := RepoFile{Path: "apps/api/.ng/agents/worker/prompt.md", Data: []byte("app")}
 	root := RepoFile{Path: ".ng/agents/worker/prompt.md", Data: []byte("root")}
 	other := RepoFile{Path: ".ng/agents/worker/agent.toml", Data: []byte("other")}
-	mac := &KindFile{Level: KindOnMac, Path: "/home/dev/.config/ng/agents/worker/prompt.md", Text: "mac"}
-	builtIn := &KindFile{Level: KindBuiltIn, Path: "worker/prompt.md", Text: "built in"}
+	mac := KindFile{Level: KindOnMac, Path: "/home/dev/.config/ng/agents/worker/prompt.md", Text: "mac"}
+	builtIn := KindFile{Level: KindBuiltIn, Path: "worker/prompt.md", Text: "built in"}
+	onMac, inNg := map[string]KindFile{PromptName: mac}, map[string]KindFile{PromptName: builtIn}
 	tests := []struct {
 		name  string
 		found KindFilesFound
@@ -213,48 +214,48 @@ func TestKindFilesFound_Nearest(t *testing.T) {
 	}{
 		{
 			name:  "the app's beats the root's",
-			found: KindFilesFound{Repo: repo, Dirs: dirs, Name: PromptName, Read: []RepoFile{root, app}, Mac: mac, BuiltIn: builtIn},
+			found: KindFilesFound{Repo: repo, Dirs: dirs, Read: []RepoFile{root, app}, Mac: onMac, BuiltIn: inNg},
 			want:  KindFile{Level: KindInApp, Repo: repo, Path: app.Path, Text: "app"},
 			ok:    true,
 		},
 		{
 			name:  "the root's beats this Mac's",
-			found: KindFilesFound{Repo: repo, Dirs: dirs, Name: PromptName, Read: []RepoFile{root}, Mac: mac, BuiltIn: builtIn},
+			found: KindFilesFound{Repo: repo, Dirs: dirs, Read: []RepoFile{root}, Mac: onMac, BuiltIn: inNg},
 			want:  KindFile{Level: KindInRoot, Repo: repo, Path: root.Path, Text: "root"},
 			ok:    true,
 		},
 		{
 			name:  "this Mac's beats the one built in",
-			found: KindFilesFound{Repo: repo, Dirs: dirs, Name: PromptName, Mac: mac, BuiltIn: builtIn},
-			want:  *mac,
+			found: KindFilesFound{Repo: repo, Dirs: dirs, Mac: onMac, BuiltIn: inNg},
+			want:  mac,
 			ok:    true,
 		},
 		{
-			name:  "the one built in when nothing else has one",
-			found: KindFilesFound{Repo: repo, Dirs: dirs, Name: PromptName, Read: []RepoFile{other}, BuiltIn: builtIn},
-			want:  *builtIn,
+			name:  "the one built in when the repo has only another file",
+			found: KindFilesFound{Repo: repo, Dirs: dirs, Read: []RepoFile{other}, BuiltIn: inNg},
+			want:  builtIn,
 			ok:    true,
 		},
 		{
 			name:  "a file read from a folder not looked in is not the file",
-			found: KindFilesFound{Repo: repo, Dirs: dirs[1:], Name: PromptName, Read: []RepoFile{app}, BuiltIn: builtIn},
-			want:  *builtIn,
+			found: KindFilesFound{Repo: repo, Dirs: dirs[1:], Read: []RepoFile{app}, BuiltIn: inNg},
+			want:  builtIn,
 			ok:    true,
 		},
 		{
 			name:  "an agent on a name takes this Mac's",
-			found: KindFilesFound{Name: PromptName, Mac: mac, BuiltIn: builtIn},
-			want:  *mac,
+			found: KindFilesFound{Mac: onMac, BuiltIn: inNg},
+			want:  mac,
 			ok:    true,
 		},
 		{
 			name:  "none anywhere",
-			found: KindFilesFound{Repo: repo, Dirs: dirs, Name: PromptName},
+			found: KindFilesFound{Repo: repo, Dirs: dirs},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := tt.found.Nearest()
+			got, ok := tt.found.Nearest(PromptName)
 			if got != tt.want || ok != tt.ok {
 				t.Errorf("Nearest() = %+v, %v, want %+v, %v", got, ok, tt.want, tt.ok)
 			}
@@ -262,46 +263,39 @@ func TestKindFilesFound_Nearest(t *testing.T) {
 	}
 }
 
-func TestAgent_Unknown(t *testing.T) {
-	repo := Repo{Name: "github.com/northgain/monorepo"}
-	dirs := []KindDir{{Level: KindInApp, Path: "apps/api/.ng/agents/reviewer/"}, {Level: KindInRoot, Path: ".ng/agents/reviewer/"}}
+func TestAgent_CheckKind(t *testing.T) {
 	const macDir = "/home/dev/.config/ng/agents/reviewer/"
-	onTicket := func(read ...RepoFile) []KindFilesFound {
-		return []KindFilesFound{
-			{Repo: repo, Dirs: dirs, Name: KindSettingsName, Read: read, MacPath: macDir + KindSettingsName},
-			{Repo: repo, Dirs: dirs, Name: PromptName, Read: read, MacPath: macDir + PromptName},
-		}
-	}
+	dirs := []KindDir{{Level: KindInApp, Path: "apps/api/.ng/agents/reviewer/"}, {Level: KindInRoot, Path: ".ng/agents/reviewer/"}}
+	onTicket := KindFilesFound{Repo: Repo{Name: "github.com/northgain/monorepo"}, Dirs: dirs, MacDir: macDir}
+	inRepo := onTicket
+	inRepo.Read = []RepoFile{{Path: ".ng/agents/reviewer/agent.toml"}}
 	tests := []struct {
 		name  string
-		names []string
-		files []KindFilesFound
+		known []string
+		found KindFilesFound
 		// want is empty for a kind that exists.
 		want string
 	}{
-		{name: "a prompt in the app makes the kind", names: []string{"worker"}, files: onTicket(RepoFile{Path: "apps/api/.ng/agents/reviewer/prompt.md"})},
-		{name: "an agent.toml in the root makes the kind", names: []string{"worker"}, files: onTicket(RepoFile{Path: ".ng/agents/reviewer/agent.toml"})},
-		{name: "a kind this Mac or ng has exists, whatever files it holds", names: []string{"reviewer", "worker"}, files: onTicket()},
+		{name: "a file in the repo makes the kind", known: []string{"worker"}, found: inRepo},
+		{name: "a kind this Mac or ng has exists, whatever files it holds", known: []string{"reviewer", "worker"}, found: onTicket},
 		{
-			name: "found nowhere for a ticket names every place once", names: []string{"worker"}, files: onTicket(),
-			want: `"reviewer" is not a kind; ng looked in github.com/northgain/monorepo/apps/api/.ng/agents/reviewer/, github.com/northgain/monorepo/.ng/agents/reviewer/, ` +
-				macDir + `, the kinds built into ng: pick from worker`,
+			name: "found nowhere for a ticket names every place", known: []string{"worker"}, found: onTicket,
+			want: `"reviewer" is not a kind: pick from worker; ng looked in github.com/northgain/monorepo/apps/api/.ng/agents/reviewer/, ` +
+				`github.com/northgain/monorepo/.ng/agents/reviewer/, ` + macDir + `, the kinds built into ng`,
 		},
 		{
-			name: "found nowhere for a name looks in no repo", names: []string{"worker"}, files: []KindFilesFound{{Name: PromptName, MacPath: macDir + PromptName}},
-			want: `"reviewer" is not a kind; ng looked in ` + macDir + `, the kinds built into ng: pick from worker`,
+			name: "found nowhere for a name looks in no repo", known: []string{"worker"}, found: KindFilesFound{MacDir: macDir},
+			want: `"reviewer" is not a kind: pick from worker; ng looked in ` + macDir + `, the kinds built into ng`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := Agent{Target: "api-42", Kind: "reviewer"}.Unknown(tt.names, tt.files...)
-
 			got := ""
-			if err != nil {
+			if err := (Agent{Target: "api-42", Kind: "reviewer"}).CheckKind(tt.known, tt.found); err != nil {
 				got = err.Error()
 			}
 			if got != tt.want {
-				t.Errorf("Unknown() = %q, want %q", got, tt.want)
+				t.Errorf("CheckKind() = %q, want %q", got, tt.want)
 			}
 		})
 	}

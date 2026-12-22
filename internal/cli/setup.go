@@ -86,7 +86,7 @@ func runSetupMenu(ctx context.Context, s setup.Setup, menu setupMenu, first setu
 	return again, nil
 }
 
-// sameChecks leaves out Wrote and Updated, which say what the first run did and which a second look never repeats.
+// sameChecks leaves out Wrote and Removed, which say what the first run did and which a second look never repeats.
 func sameChecks(a, b []ng.Check) bool {
 	return slices.EqualFunc(a, b, func(x, y ng.Check) bool {
 		return x.Name == y.Name && x.Group == y.Group && x.State == y.State && slices.Equal(x.LoggedIn, y.LoggedIn) &&
@@ -129,8 +129,6 @@ func writeChecklist(text *strings.Builder, checks []ng.Check, color bool) {
 			fmt.Fprintf(text, "%s%s %-*s   %s\n", indent, checkMark(false, color), width, check.Name, check.State)
 		case check.Wrote != "":
 			fmt.Fprintf(text, "%s%s %-*s   wrote %s\n", indent, checkMark(true, color), width, check.Name, check.Wrote)
-		case check.Updated != "":
-			fmt.Fprintf(text, "%s%s %-*s   updated %s\n", indent, checkMark(true, color), width, check.Name, check.Updated)
 		case check.Removed != "":
 			fmt.Fprintf(text, "%s%s %-*s   removed %s, which ng no longer ships\n", indent, checkMark(true, color), width, check.Name, check.Removed)
 		case len(check.LoggedIn) > 0:
@@ -155,7 +153,6 @@ type checkJSON struct {
 	State      ng.CheckState  `json:"state"`
 	LoggedIn   []string       `json:"logged_in,omitempty"`
 	Wrote      string         `json:"wrote,omitempty"`
-	Updated    string         `json:"updated,omitempty"`
 	Removed    string         `json:"removed,omitempty"`
 	Default    string         `json:"default,omitempty"`
 	Diagnostic *ng.Diagnostic `json:"diagnostic,omitempty"`
@@ -170,7 +167,7 @@ func writeSetupJSON(out io.Writer, result setup.Result) error {
 	for _, check := range result.Checks {
 		item := checkJSON{
 			Name: check.Name, Group: check.Group, State: check.State,
-			LoggedIn: check.LoggedIn, Wrote: check.Wrote, Updated: check.Updated, Removed: check.Removed, Default: check.Default,
+			LoggedIn: check.LoggedIn, Wrote: check.Wrote, Removed: check.Removed, Default: check.Default,
 		}
 		if check.State != ng.CheckOK {
 			item.Diagnostic = &check.Diagnostic

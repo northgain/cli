@@ -3,7 +3,6 @@ package ng
 import (
 	"errors"
 	"fmt"
-	"path"
 	"reflect"
 	"slices"
 	"strings"
@@ -75,64 +74,63 @@ func (a Agent) KindDirs(tracker TrackerFile) []KindDir {
 	return []KindDir{{Level: KindInApp, Path: tracker.App + root.Path}, root}
 }
 
-// KindFilesFound is every copy of one file of a kind that a start found for an agent.
+// KindFilesFound is every copy of a kind's files that a start found for an agent.
 type KindFilesFound struct {
-	// Repo is the repo the agent cloned, and Read what was read of Name in each of Dirs.
+	// Repo is the repo the agent cloned, and Read every one of the kind's files in Dirs, all from one commit.
 	Repo Repo
 	Dirs []KindDir
-	Name string
 	Read []RepoFile
-	// Mac and BuiltIn are nil when this Mac, or ng, has none.
-	Mac     *KindFile
-	BuiltIn *KindFile
-	// MacPath is where this Mac's copy goes, whether there is one or not.
-	MacPath string
+	// MacDir is this Mac's folder of the kind, whether it is there or not, and ends in a slash.
+	MacDir string
+	// Mac and BuiltIn hold each file this Mac and ng have, by its name.
+	Mac     map[string]KindFile
+	BuiltIn map[string]KindFile
 }
 
-// Nearest is the copy the agent takes. It reports false when there is none.
-func (f KindFilesFound) Nearest() (KindFile, bool) {
+// Nearest is the copy of the file name, such as prompt.md, that the agent takes. It reports false when there is none.
+func (f KindFilesFound) Nearest(name string) (KindFile, bool) {
 	for _, dir := range f.Dirs {
 		for _, file := range f.Read {
-			if file.Path == dir.Path+f.Name {
+			if file.Path == dir.Path+name {
 				return KindFile{Level: dir.Level, Repo: f.Repo, Path: file.Path, Text: string(file.Data)}, true
 			}
 		}
 	}
-	for _, file := range []*KindFile{f.Mac, f.BuiltIn} {
-		if file != nil {
-			return *file, true
+	for _, files := range []map[string]KindFile{f.Mac, f.BuiltIn} {
+		if file, found := files[name]; found {
+			return file, true
 		}
 	}
 	return KindFile{}, false
 }
 
-// Unknown refuses a kind found nowhere, naming every place ng looked, and is nil for a kind that exists.
-// A kind exists when this Mac or ng has it, as names lists, or when the repo the agent clones holds one of the files.
-func (a Agent) Unknown(names []string, files ...KindFilesFound) error {
-	if slices.Contains(names, a.Kind) {
+// CheckKind refuses a kind found nowhere, naming every place ng looked.
+// A kind exists when this Mac or ng has it, as known lists, or when the repo the agent clones holds one of its files.
+func (a Agent) CheckKind(known []string, found KindFilesFound) error {
+	if slices.Contains(known, a.Kind) || len(found.Read) > 0 {
 		return nil
 	}
-	var looked []string
-	for _, file := range files {
-		if _, found := file.Nearest(); found {
-			return nil
-		}
-		for _, where := range file.looked() {
-			if !slices.Contains(looked, where) {
-				looked = append(looked, where)
-			}
-		}
+	looked := make([]string, 0, len(found.Dirs)+2)
+	for _, dir := range found.Dirs {
+		looked = append(looked, found.Repo.FileWhere(dir.Path))
 	}
-	return NameError{What: "a kind", Name: a.Kind, Valid: names, Looked: looked}
+	return NameError{What: "a kind", Name: a.Kind, Valid: known, Looked: append(looked, found.MacDir, "the kinds built into ng")}
 }
 
-// looked names each folder the file was looked for in, nearest first.
-func (f KindFilesFound) looked() []string {
-	places := make([]string, 0, len(f.Dirs)+2)
-	for _, dir := range f.Dirs {
-		places = append(places, f.Repo.FileWhere(dir.Path))
+// Unusable refuses a kind's file for what err says is wrong with it.
+// A repo's copy is read from its mirror, so an edit counts only once it is on the default branch.
+func (f KindFile) Unusable(err error) *Diagnostic {
+	refused := Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonUnusable,
+		Summary:  "ng cannot use " + f.Where(),
+		Detail:   Printable(err.Error()),
+		Fix:      "edit " + f.Where(),
 	}
-	return append(places, path.Dir(f.MacPath)+"/", "the kinds built into ng")
+	if f.Level == KindInApp || f.Level == KindInRoot {
+		refused.Fix = "correct it on the default branch of " + Printable(f.Repo.Name)
+	}
+	return &refused
 }
 
 // promptData is what a kind's prompt may name, in Go's template syntax, such as {{.Ticket.Title}}.

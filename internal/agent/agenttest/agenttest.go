@@ -301,7 +301,7 @@ func AddedSettings() Settings {
 // Kind is the files of one kind: its prompt on this Mac and the one built into ng, its agent.toml on each, and its Dockerfile. An empty one is none.
 type Kind struct {
 	Prompt          string
-	BuiltIn         string
+	BuiltInPrompt   string
 	Settings        string
 	BuiltInSettings string
 	Dockerfile      string
@@ -326,7 +326,7 @@ func (k Kinds) KindFile(_ context.Context, kind, name string) (ng.KindFile, bool
 
 // BuiltInKindFile returns the kind's prompt or agent.toml built into ng.
 func (k Kinds) BuiltInKindFile(kind, name string) (ng.KindFile, bool, error) {
-	text := map[string]string{ng.PromptName: k[kind].BuiltIn, ng.KindSettingsName: k[kind].BuiltInSettings}[name]
+	text := map[string]string{ng.PromptName: k[kind].BuiltInPrompt, ng.KindSettingsName: k[kind].BuiltInSettings}[name]
 	return ng.KindFile{Level: ng.KindBuiltIn, Path: kind + "/" + name, Text: text}, text != "", nil
 }
 

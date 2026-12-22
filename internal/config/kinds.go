@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	// kindsDir holds one directory for each agent kind, in ng and under the config directory alike.
+	// kindsDir holds one directory for each agent kind on this Mac. In ng it holds only the hashes of the kind files an older ng wrote there.
 	kindsDir = "agents"
 	// builtInDir holds one directory for each kind built into ng, with the files ng uses when no other has one, and never copies.
 	builtInDir = "builtin"
@@ -28,7 +28,7 @@ type kindSettings struct {
 	Description string `toml:"description"`
 }
 
-// KindNames is each kind ng can start: each folder under the agents directory whose name can name a kind, and each kind built into ng, in order.
+// KindNames is each kind on this Mac or built into ng: each folder under the agents directory whose name can name a kind, and each kind built into ng, in order.
 func (f Files) KindNames(ctx context.Context) ([]string, error) {
 	if err := f.checkUsable(ctx); err != nil {
 		return nil, fmt.Errorf("list kinds: %w", err)
@@ -93,6 +93,21 @@ func (f Files) BuiltInKindFile(kind, name string) (file ng.KindFile, found bool,
 	return ng.KindFile{Level: ng.KindBuiltIn, Path: kind + "/" + name, Text: string(data)}, true, nil
 }
 
+// maxSmallTOML bounds a settings file a repo may ship. The decoder's memory grows with the square of a key's dotted parts, so 64 KiB could take gigabytes.
+const maxSmallTOML = 4 << 10
+
+// decodeSmall decodes a settings file a repo may ship, wherever this one is from, and names source in its error.
+func decodeSmall(source string, data []byte, typed any) (toml.MetaData, error) {
+	if len(data) > maxSmallTOML {
+		return toml.MetaData{}, fmt.Errorf("%s: larger than %d bytes", source, maxSmallTOML)
+	}
+	meta, err := toml.Decode(string(data), typed)
+	if err != nil {
+		return toml.MetaData{}, fmt.Errorf("%s: %w", source, err)
+	}
+	return meta, nil
+}
+
 // checkKindFile reads an edited agent.toml strictly, and takes any other kind file as it is.
 func checkKindFile(name, source string, data []byte) error {
 	if path.Base(name) != ng.KindSettingsName {
@@ -108,9 +123,9 @@ func (f Files) CheckKindSettings(file ng.KindFile) error {
 
 func checkKindSettings(source string, data []byte) error {
 	var typed kindSettings
-	meta, err := toml.Decode(string(data), &typed)
+	meta, err := decodeSmall(source, data, &typed)
 	if err != nil {
-		return fmt.Errorf("%s: %w", source, err)
+		return err
 	}
 	known := map[string]reflect.Kind{}
 	addKeys(known, "", reflect.TypeFor[kindSettings]())

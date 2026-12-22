@@ -62,7 +62,7 @@ type Setup struct {
 	Machine
 	// Mirrors is where setup makes a listed repo's missing mirror.
 	Mirrors Mirrors
-	// Kinds is the files of the agent kinds.
+	// Kinds is the kind files an older ng wrote.
 	Kinds  Shipped
 	Docker Prober
 	Tmux   Prober
@@ -84,7 +84,7 @@ type Result struct {
 	Config ng.ConfigFile
 }
 
-// Run writes a missing config file, brings the kind files up to date and makes each missing mirror unless in.Check is set, and only reports the rest,
+// Run writes a missing config file, removes the kind files an older ng wrote and makes each missing mirror unless in.Check is set, and only reports the rest,
 // harnesses included, since they are optional.
 // A failure it can describe becomes a check, so one run reports everything; the error is for a run that was cancelled.
 func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
@@ -110,17 +110,17 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 		}
 	}
 	for _, file := range found.KindFiles {
-		action, needed := file.Action()
-		if !needed {
+		action, _ := file.Action()
+		if action != ng.ShippedRemove {
 			continue
 		}
-		written, err := s.Kinds.Apply(ctx, file.Name)
+		removed, err := s.Kinds.Apply(ctx, file.Name)
 		switch {
 		case err != nil:
 			done.kindProblems[file.Name] = fmt.Errorf("apply: %w", err).Error()
-		case written:
+		case removed:
 			done.kindFiles[file.Name] = action
-			result.Applied = append(result.Applied, action.KindSetupAction())
+			result.Applied = append(result.Applied, ng.RemoveKindFile)
 		}
 	}
 	for _, repo := range found.Repos {

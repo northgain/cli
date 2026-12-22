@@ -276,7 +276,7 @@ func TestSetup_CheckReportsAMissingMirrorAndMakesNone(t *testing.T) {
 
 func TestSetup_AMirrorThatCannotBeMadeIsItsCheckAndTheRestIsStillDone(t *testing.T) {
 	setup, git := repoSetup()
-	setup.Kinds = kindFiles(ng.ShippedMissing, ng.ShippedCurrent)
+	setup.Kinds = kindFiles(ng.ShippedMissing, ng.ShippedOutdated)
 	git.MirrorErr = errors.New("git clone: repository not found")
 
 	result, err := setup.Run(t.Context(), Input{})
@@ -288,7 +288,7 @@ func TestSetup_AMirrorThatCannotBeMadeIsItsCheckAndTheRestIsStillDone(t *testing
 	if want := "apply: git clone: repository not found"; left[0].Diagnostic.Detail != want {
 		t.Errorf("detail = %q, want %q", left[0].Diagnostic.Detail, want)
 	}
-	if !slices.Equal(result.Applied, []ng.SetupAction{ng.WriteKindFile}) {
-		t.Errorf("applied %v, want the missing kind file written", result.Applied)
+	if !slices.Equal(result.Applied, []ng.SetupAction{ng.RemoveKindFile}) {
+		t.Errorf("applied %v, want the outdated kind file removed", result.Applied)
 	}
 }

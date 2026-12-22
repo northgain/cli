@@ -23,8 +23,8 @@ import (
 // A file on this Mac that matches one was never edited, so ng may replace it with the current text.
 const shippedHashesName = "shipped.sha256"
 
-// shippedTree holds the files ng ships: for the user to edit, the kind files under agents and the tracker seeds under trackers,
-// and under builtin the kind files ng uses itself when no other has one.
+// shippedTree holds the files ng ships: for the user to edit, the tracker seeds under trackers, and under builtin the kind files
+// ng uses itself when no other has one. Under agents are only the hashes of the kind files an older ng wrote.
 //
 //go:embed agents trackers builtin
 var shippedTree embed.FS
@@ -36,22 +36,20 @@ type Shipped struct {
 	folder string
 	// check reads a file the user edited strictly, and is nil when ng takes any text.
 	check func(name, path string, data []byte) error
-	// mode is the mode of a file ng writes new.
-	mode func(name string) fs.FileMode
 }
 
-// Kinds is the files of the agent kinds ng ships, each under its kind's folder.
+// Kinds is the kind files an older ng wrote, each under its kind's folder. ng ships none for the user to edit now.
 func (f Files) Kinds() Shipped {
-	return Shipped{files: f, folder: kindsDir, check: checkKindFile, mode: func(string) fs.FileMode { return 0o600 }}
+	return Shipped{files: f, folder: kindsDir, check: checkKindFile}
 }
 
 // Trackers is the files of the trackers ng ships, each under its tracker's folder.
 func (f Files) Trackers() Shipped {
-	return Shipped{files: f, folder: ng.TrackersDir, mode: trackerMode}
+	return Shipped{files: f, folder: ng.TrackersDir}
 }
 
-// trackerMode lets a tracker's script run, and keeps every other file private.
-func trackerMode(name string) fs.FileMode {
+// shippedMode lets a tracker's script run, and keeps every other file ng writes private.
+func shippedMode(name string) fs.FileMode {
 	if path.Base(name) == ng.TrackerScript {
 		return 0o700
 	}
@@ -105,7 +103,7 @@ func (s Shipped) Apply(ctx context.Context, name string) (changed bool, err erro
 	// An edit saved between the read above and the change below would be lost; a rename or a removal cannot compare first.
 	switch action {
 	case ng.ShippedWrite:
-		changed, err = writeNew(file.Path, shipped.now[name], s.mode(name))
+		changed, err = writeNew(file.Path, shipped.now[name], shippedMode(name))
 	case ng.ShippedUpdate:
 		changed, err = true, replaceFile(file.Path, shipped.now[name])
 	case ng.ShippedRemove:

@@ -246,7 +246,7 @@ Install tracker writes a file of a tracker ng ships that is missing, with mode 0
 
 `agent.toml` is optional. It is TOML with one key, `description`, a string: what the kind is for.
 It is read strictly: any other key, `description` in another letter case, a value of the wrong type, or text that is not TOML is refused, and `detail` says what is wrong.
-`ng start` reads the nearest one when it first starts an agent's harness, and a bad one stops the start before anything is made, with `ng cannot use` and the file, in the repo or on this Mac. One that a nearer copy hides is not checked. An edited `agents/worker/agent.toml` ng cannot read also makes its `ng setup` check `broken`.
+`ng start` reads the nearest one when it first starts an agent's harness, and a bad one stops the start before anything is made, with `ng cannot use` and the file, in the repo or on this Mac. A repo's is corrected on its default branch, since ng reads it from there. One that a nearer copy hides is not checked. An edited `agents/worker/agent.toml` ng cannot read also makes its `ng setup` check `broken`.
 
 `ng start` takes a kind's `agent.toml` and its `prompt.md` each from the first of these that has one, and says which prompt it took in a `Prompt from:` line.
 In `--json` it is `prompt`: `from` is `app`, `root`, `mac` or `built-in`, `repo` names the repo for `app` and `root`, and `path` is the file's path from the repo's root, on this Mac, or among the files built into ng, such as `worker/prompt.md`.
@@ -258,7 +258,7 @@ In `--json` it is `prompt`: `from` is `app`, `root`, `mac` or `built-in`, `repo`
 4. the files built into ng, for `worker`.
 
 A repo's files are read from its mirror's default branch, after the fetch that looked the ticket up, as tracker files are; where `ng` was run from does not matter.
-A file larger than 64 KiB, or a mirror ng cannot read, stops the start before anything is made, and so does a prompt that fills to more than 256 KiB. A link in a repo is not a file. An `agent.toml` or `prompt.md` on this Mac that links to nothing stops the start.
+A `prompt.md` larger than 64 KiB, an `agent.toml` larger than 4 KiB, or a mirror ng cannot read, stops the start before anything is made, and so does a prompt that fills to more than 256 KiB. A link in a repo is not a file. An `agent.toml` or `prompt.md` on this Mac that links to nothing stops the start.
 An agent started on a name clones no repo, so it starts at this Mac's file. A kind none of them has a prompt for stops the start, saying to write this Mac's.
 Each kind file is looked up on its own, so an app's prompt and this Mac's `Dockerfile` are used together.
 `ng start` reads the prompt it takes as a Go template when it first starts an agent's harness: on a new agent, and on an agent whose harness never came up.
@@ -279,7 +279,7 @@ An agent keeps the image it was made from. An edit reaches only agents created a
 After a build, ng removes older `ng-kind-<kind>` images that no container was made from, and only warns when it cannot.
 ng trusts the `Dockerfile` fully, at the user's own risk. ng does not force its own boot script or user on the kind's image, so a `Dockerfile` that sets `ENTRYPOINT` or `USER` skips the firewall and keeps the boot capabilities, and one with a later `FROM` line leaves `ng-base` out of the image altogether.
 
-A tracker settings file is TOML. ng reads only its `prefix`, a lowercase letter followed by at most 20 lowercase letters and digits, such as `api`; every other key is the script's, and ng hands the script the whole file, as written, on its standard input.
+A tracker settings file is TOML of at most 4 KiB. ng reads only its `prefix`, a lowercase letter followed by at most 20 lowercase letters and digits, such as `api`; every other key is the script's, and ng hands the script the whole file, as written, on its standard input.
 A file with no `prefix`, a `prefix` that breaks that rule, or text that is not TOML is an error naming the file.
 A tracker's folder and a settings file's name, without `.toml`, are up to 31 lowercase letters, digits and dashes starting with a letter; ng skips any other.
 A repo's `.ng/trackers/<tracker>/<name>.toml`, at its root or in an app's `.ng/`, beats this Mac's file for the same prefix, and an app's beats the root's.

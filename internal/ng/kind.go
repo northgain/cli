@@ -38,15 +38,6 @@ func checkKindFile(file ShippedFile) Check {
 		}
 	case file.Applied == ShippedRemove:
 		check.Removed = file.Path
-	case file.State == ShippedMissing:
-		check.State = CheckMissing
-		check.Diagnostic = Diagnostic{
-			Severity: SeverityError,
-			Reason:   ReasonNotFound,
-			Summary:  "ng has no " + file.Name,
-			Detail:   file.Path + ": not found",
-			Fix:      "ng setup",
-		}
 	case action == ShippedRemove:
 		check.State = CheckOutdated
 		check.Diagnostic = Diagnostic{
@@ -56,19 +47,6 @@ func checkKindFile(file ShippedFile) Check {
 			Detail:   file.Path + ": an older ng wrote it, and it was never edited",
 			Fix:      "ng setup",
 		}
-	case file.State == ShippedOutdated:
-		check.State = CheckOutdated
-		check.Diagnostic = Diagnostic{
-			Severity: SeverityError,
-			Reason:   ReasonOutdated,
-			Summary:  file.Name + " is from an older ng",
-			Detail:   file.Path + ": ng ships a newer one, and this one was never edited",
-			Fix:      "ng setup",
-		}
-	case file.Applied == ShippedWrite:
-		check.Wrote = file.Path
-	case file.Applied == ShippedUpdate:
-		check.Updated = file.Path
 	}
 	return check
 }

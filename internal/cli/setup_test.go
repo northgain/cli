@@ -30,10 +30,8 @@ func TestRun_Setup(t *testing.T) {
 		configExists bool
 		// unadded leaves the config file adding no harness.
 		unadded bool
-		// prompt is the state of the worker's prompt. Empty means both kind files are there just when the config file is.
-		prompt ng.ShippedState
-		// retired makes the worker's prompt a file ng no longer ships.
-		retired     bool
+		// prompt is the state of the worker's prompt an older ng wrote. Empty means this Mac has no copy.
+		prompt      ng.ShippedState
 		color       bool
 		wantCode    int
 		wantWritten bool
@@ -47,12 +45,9 @@ func TestRun_Setup(t *testing.T) {
 		{name: "setup as JSON says what it applied", args: []string{"setup", "--json"}, docker: working, tmux: working, wantCode: exitOK, wantWritten: true},
 		{name: "an item ng could not check has no fix line", args: []string{"setup", "--check"}, docker: silent, tmux: working, configExists: true, wantCode: exitCheckFoundWork, wantWritten: true},
 		{name: "marks are green and red when color is on", args: []string{"setup", "--check"}, docker: stopped, tmux: working, configExists: true, color: true, wantCode: exitCheckFoundWork, wantWritten: true},
-		{name: "setup replaces a kind file an older ng wrote", args: []string{"setup"}, docker: working, tmux: working, configExists: true, prompt: ng.ShippedOutdated, wantCode: exitOK, wantWritten: true},
-		{name: "setup as JSON says which kind file it updated", args: []string{"setup", "--json"}, docker: working, tmux: working, configExists: true, prompt: ng.ShippedOutdated, wantCode: exitOK, wantWritten: true},
-		{name: "check reports an outdated kind file and exits 2", args: []string{"setup", "--check"}, docker: working, tmux: working, configExists: true, prompt: ng.ShippedOutdated, wantCode: exitCheckFoundWork, wantWritten: true},
-		{name: "setup removes a copy of a kind file ng no longer ships", args: []string{"setup"}, docker: working, tmux: working, configExists: true, prompt: ng.ShippedOutdated, retired: true, wantCode: exitOK, wantWritten: true},
-		{name: "setup as JSON says which kind file it removed", args: []string{"setup", "--json"}, docker: working, tmux: working, configExists: true, prompt: ng.ShippedOutdated, retired: true, wantCode: exitOK, wantWritten: true},
-		{name: "check reports a copy of a kind file ng no longer ships and exits 2", args: []string{"setup", "--check"}, docker: working, tmux: working, configExists: true, prompt: ng.ShippedOutdated, retired: true, wantCode: exitCheckFoundWork, wantWritten: true},
+		{name: "setup removes a copy of a kind file ng no longer ships", args: []string{"setup"}, docker: working, tmux: working, configExists: true, prompt: ng.ShippedOutdated, wantCode: exitOK, wantWritten: true},
+		{name: "setup as JSON says which kind file it removed", args: []string{"setup", "--json"}, docker: working, tmux: working, configExists: true, prompt: ng.ShippedOutdated, wantCode: exitOK, wantWritten: true},
+		{name: "check reports a copy of a kind file ng no longer ships and exits 2", args: []string{"setup", "--check"}, docker: working, tmux: working, configExists: true, prompt: ng.ShippedOutdated, wantCode: exitCheckFoundWork, wantWritten: true},
 		{name: "setup takes no argument", args: []string{"setup", "docker"}, docker: working, tmux: working, wantCode: exitError},
 	}
 	for _, tt := range tests {
@@ -62,16 +57,8 @@ func TestRun_Setup(t *testing.T) {
 			if tt.unadded {
 				config.Harnesses, config.DefaultHarness = nil, ""
 			}
-			kinds := workerFiles(ng.ShippedMissing, ng.ShippedMissing)
-			switch {
-			case tt.prompt != "":
-				kinds = workerFiles(ng.ShippedCurrent, tt.prompt)
-			case tt.configExists:
-				kinds = workerFiles(ng.ShippedCurrent, ng.ShippedCurrent)
-			}
-			kinds.Files[1].Retired = tt.retired
 			app := App{Stdout: &stdout, Stderr: &stderr, Version: "1.2.3", Color: tt.color, Setup: setup.Setup{
-				Docker: tt.docker, Tmux: tt.tmux, GitHub: working, Kinds: kinds,
+				Docker: tt.docker, Tmux: tt.tmux, GitHub: working, Kinds: workerFiles(ng.ShippedMissing, tt.prompt),
 				Machine: setup.Machine{Config: config, Keychain: loggedIn(), Harnesses: []ng.Harness{ngtest.Harness{}}},
 			}}
 
@@ -89,11 +76,11 @@ func TestRun_Setup(t *testing.T) {
 	}
 }
 
-// workerFiles is the worker's two kind files, each in the state given.
+// workerFiles is the worker's two kind files an older ng wrote, each in the state given.
 func workerFiles(agent, prompt ng.ShippedState) *setuptest.Shipped {
 	return &setuptest.Shipped{Files: []ng.ShippedFile{
-		{Name: "worker/agent.toml", Path: "/home/dev/.config/ng/agents/worker/agent.toml", State: agent},
-		{Name: "worker/prompt.md", Path: "/home/dev/.config/ng/agents/worker/prompt.md", State: prompt},
+		{Name: "worker/agent.toml", Path: "/home/dev/.config/ng/agents/worker/agent.toml", Retired: true, State: agent},
+		{Name: "worker/prompt.md", Path: "/home/dev/.config/ng/agents/worker/prompt.md", Retired: true, State: prompt},
 	}}
 }
 
@@ -126,7 +113,7 @@ func startNgWith(t *testing.T, m setup.Machine, repos setup.Repos, seeds setup.S
 	app := App{
 		Stdout: terminal, Stderr: terminal, Terminal: terminal,
 		Setup: setup.Setup{
-			Machine: m, Mirrors: repos.Mirrors, Kinds: workerFiles(ng.ShippedCurrent, ng.ShippedCurrent),
+			Machine: m, Mirrors: repos.Mirrors, Kinds: workerFiles(ng.ShippedMissing, ng.ShippedMissing),
 			Docker: working, Tmux: working, GitHub: working,
 		},
 		Repos: repos,

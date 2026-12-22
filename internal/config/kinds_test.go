@@ -15,22 +15,7 @@ import (
 	"github.com/northgain/cli/internal/ng/ngtest"
 )
 
-const (
-	oldPrompt     = "Do the work.\n"
-	currentPrompt = "Do the work, and test it.\n"
-)
-
-// shippedTwice is an ng that ships a kind named helper, whose prompt it shipped once before with other text.
-func shippedTwice(dir string) Files {
-	hashes := hashOf([]byte(oldPrompt)) + "  helper/prompt.md\n" +
-		hashOf([]byte(currentPrompt)) + "  helper/prompt.md\n" +
-		hashOf([]byte("description = \"Helps.\"\n")) + "  helper/agent.toml\n"
-	return Files{dir: dir, ships: fstest.MapFS{
-		"agents/helper/agent.toml": {Data: []byte("description = \"Helps.\"\n")},
-		"agents/helper/prompt.md":  {Data: []byte(currentPrompt)},
-		"agents/shipped.sha256":    {Data: []byte(hashes)},
-	}}
-}
+const oldPrompt = "Do the work.\n"
 
 func writeKindFile(t *testing.T, dir, name, content string) string {
 	t.Helper()
@@ -40,41 +25,6 @@ func writeKindFile(t *testing.T, dir, name, content string) string {
 	}
 	writeFile(t, path, content)
 	return path
-}
-
-func TestKindFiles_ComparesEachFileToTheOneNgShips(t *testing.T) {
-	tests := []struct {
-		name string
-		// prompt is what the prompt on this Mac holds, and is not written when it is empty.
-		prompt string
-		want   ng.ShippedState
-	}{
-		{name: "a file that is not there is missing", want: ng.ShippedMissing},
-		{name: "the text ng ships is current", prompt: currentPrompt, want: ng.ShippedCurrent},
-		{name: "text an older ng shipped is outdated", prompt: oldPrompt, want: ng.ShippedOutdated},
-		{name: "any other text is the user's", prompt: "Do my work.\n", want: ng.ShippedEdited},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
-			if tt.prompt != "" {
-				writeKindFile(t, dir, "helper/prompt.md", tt.prompt)
-			}
-
-			got, err := shippedTwice(dir).Kinds().Find(t.Context())
-
-			if err != nil {
-				t.Fatalf("KindFiles: %v", err)
-			}
-			want := []ng.ShippedFile{
-				{Name: "helper/agent.toml", Path: filepath.Join(dir, "agents", "helper", "agent.toml")},
-				{Name: "helper/prompt.md", Path: filepath.Join(dir, "agents", "helper", "prompt.md"), State: tt.want},
-			}
-			if !reflect.DeepEqual(got, want) {
-				t.Errorf("kind files = %+v, want %+v", got, want)
-			}
-		})
-	}
 }
 
 func TestKindFiles_ReadsAnEditedAgentFileStrictly(t *testing.T) {
@@ -94,7 +44,7 @@ func TestKindFiles_ReadsAnEditedAgentFileStrictly(t *testing.T) {
 			dir := t.TempDir()
 			path := writeKindFile(t, dir, "helper/agent.toml", tt.content)
 
-			found, err := shippedTwice(dir).Kinds().Find(t.Context())
+			found, err := shippedOnce(dir).Kinds().Find(t.Context())
 
 			if err != nil {
 				t.Fatalf("KindFiles: %v", err)
@@ -110,92 +60,6 @@ func TestKindFiles_ReadsAnEditedAgentFileStrictly(t *testing.T) {
 				t.Errorf("problem = %q, want it to hold %q and the path", got.Problem, tt.wantProblem)
 			}
 		})
-	}
-}
-
-func TestKindFiles_ADirectoryInAFilesPlaceIsItsProblem(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "agents", "helper", "prompt.md"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-
-	found, err := shippedTwice(dir).Kinds().Find(t.Context())
-
-	if err != nil {
-		t.Fatalf("KindFiles: %v", err)
-	}
-	if found[1].Problem == "" {
-		t.Errorf("the prompt has no problem, want one: %+v", found[1])
-	}
-}
-
-func TestWriteKindFile_WritesAMissingFilePrivately(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "ng")
-	files := shippedTwice(dir)
-
-	written, err := files.Kinds().Apply(t.Context(), "helper/prompt.md")
-
-	if err != nil || !written {
-		t.Fatalf("WriteKindFile = %t, %v, want the file written", written, err)
-	}
-	path := filepath.Join(dir, "agents", "helper", "prompt.md")
-	if got := readFile(t, path); got != currentPrompt {
-		t.Errorf("wrote %q, want %q", got, currentPrompt)
-	}
-	assertMode(t, path, 0o600)
-	assertMode(t, filepath.Dir(path), 0o700)
-	assertMode(t, filepath.Join(dir, "agents"), 0o700)
-	if entries, err := os.ReadDir(filepath.Dir(path)); err != nil || len(entries) != 1 {
-		t.Errorf("the directory holds %d entries (%v), want only prompt.md", len(entries), err)
-	}
-}
-
-func TestWriteKindFile_ReplacesOnlyAFileTheUserNeverEdited(t *testing.T) {
-	tests := []struct {
-		name        string
-		content     string
-		wantWritten bool
-		want        string
-	}{
-		{name: "text an older ng shipped is replaced", content: oldPrompt, wantWritten: true, want: currentPrompt},
-		{name: "an edited file is never overwritten", content: "Do my work.\n", want: "Do my work.\n"},
-		{name: "the current text is left alone", content: currentPrompt, want: currentPrompt},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
-			path := writeKindFile(t, dir, "helper/prompt.md", tt.content)
-			if err := os.Chmod(path, 0o640); err != nil {
-				t.Fatal(err)
-			}
-			files := shippedTwice(dir)
-
-			written, err := files.Kinds().Apply(t.Context(), "helper/prompt.md")
-
-			if err != nil || written != tt.wantWritten {
-				t.Errorf("WriteKindFile = %t, %v, want %t and no error", written, err, tt.wantWritten)
-			}
-			if got := readFile(t, path); got != tt.want {
-				t.Errorf("the file holds %q, want %q", got, tt.want)
-			}
-			assertMode(t, path, 0o640)
-			if again, err := files.Kinds().Apply(t.Context(), "helper/prompt.md"); err != nil || again {
-				t.Errorf("a second WriteKindFile = %t, %v, want nothing written", again, err)
-			}
-		})
-	}
-}
-
-func TestWriteKindFile_AFileNgDoesNotShipIsAnError(t *testing.T) {
-	dir := t.TempDir()
-
-	_, err := shippedTwice(dir).Kinds().Apply(t.Context(), "../config.toml")
-
-	if err == nil {
-		t.Error("WriteKindFile returned no error")
-	}
-	if entries, readErr := os.ReadDir(dir); readErr != nil || len(entries) != 0 {
-		t.Errorf("the directory holds %d entries (%v), want nothing written", len(entries), readErr)
 	}
 }
 
@@ -429,6 +293,16 @@ func TestKindFile(t *testing.T) {
 	})
 }
 
+func TestCheckKindSettings_ALargeFileIsRefusedBeforeItIsDecoded(t *testing.T) {
+	text := "description = \"" + strings.Repeat("a", maxSmallTOML) + "\"\n"
+
+	err := New(t.TempDir(), nil).CheckKindSettings(ng.KindFile{Level: ng.KindOnMac, Path: "/agents/worker/agent.toml", Text: text})
+
+	if err == nil || err.Error() != "/agents/worker/agent.toml: larger than 4096 bytes" {
+		t.Errorf("CheckKindSettings() = %v, want it refused for its size", err)
+	}
+}
+
 func TestBuiltInKindFile(t *testing.T) {
 	files := New(t.TempDir(), nil)
 	files.ships = fstest.MapFS{"builtin/worker/prompt.md": {Data: []byte("Work.\n")}}
@@ -455,14 +329,11 @@ func TestBuiltInKindFile(t *testing.T) {
 	})
 }
 
-// shippedOnce is an ng that ships a kind named helper, whose prompt it shipped once and ships no more.
+// shippedOnce is an ng that once wrote the files of a kind named helper, and ships them no more.
 func shippedOnce(dir string) Files {
 	hashes := hashOf([]byte(oldPrompt)) + "  helper/prompt.md\n" +
 		hashOf([]byte("description = \"Helps.\"\n")) + "  helper/agent.toml\n"
-	return Files{dir: dir, ships: fstest.MapFS{
-		"agents/helper/agent.toml": {Data: []byte("description = \"Helps.\"\n")},
-		"agents/shipped.sha256":    {Data: []byte(hashes)},
-	}}
+	return Files{dir: dir, ships: fstest.MapFS{"agents/shipped.sha256": {Data: []byte(hashes)}}}
 }
 
 func TestKindFiles_AFileNgNoLongerShipsIsRetired(t *testing.T) {
@@ -489,7 +360,7 @@ func TestKindFiles_AFileNgNoLongerShipsIsRetired(t *testing.T) {
 				t.Fatalf("Find: %v", err)
 			}
 			want := []ng.ShippedFile{
-				{Name: "helper/agent.toml", Path: filepath.Join(dir, "agents", "helper", "agent.toml")},
+				{Name: "helper/agent.toml", Path: filepath.Join(dir, "agents", "helper", "agent.toml"), Retired: true},
 				{Name: "helper/prompt.md", Path: filepath.Join(dir, "agents", "helper", "prompt.md"), State: tt.want, Retired: true},
 			}
 			if !reflect.DeepEqual(got, want) {

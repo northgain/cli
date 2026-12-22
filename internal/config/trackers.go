@@ -8,8 +8,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/BurntSushi/toml"
-
 	"github.com/northgain/cli/internal/ng"
 )
 
@@ -76,9 +74,9 @@ func (Files) RepoTrackerFiles(repo ng.Repo, files []ng.RepoFile) ([]ng.TrackerFi
 // trackerPrefix reads the prefix of a tracker settings file, and leaves every other key to the script.
 func trackerPrefix(file ng.TrackerFile) (string, error) {
 	var typed trackerSettings
-	meta, err := toml.Decode(string(file.Settings), &typed)
+	meta, err := decodeSmall(file.Where(), file.Settings, &typed)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", file.Where(), err)
+		return "", err
 	}
 	if !meta.IsDefined("prefix") {
 		return "", fmt.Errorf("%s: has no prefix", file.Where())

@@ -3,8 +3,7 @@
   ✓ GitHub
   ✓ Config
   Agents
-    ✓ worker/agent.toml
-    ✓ worker/prompt.md    removed /home/dev/.config/ng/agents/worker/prompt.md, which ng no longer ships
+    ✓ worker/prompt.md   removed /home/dev/.config/ng/agents/worker/prompt.md, which ng no longer ships
   Harnesses
     ✓ Harness fake   logged in to acme
     ✓ Default        fake
