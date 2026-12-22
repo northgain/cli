@@ -134,75 +134,76 @@ func (a Agent) Prompt(prompt KindFile, ticket *TicketDetails) (string, *Diagnost
 			Closing: ticket.Closing,
 		}
 	}
-	name := a.Kind + "/" + PromptName
-	if err := checkPlain(name, prompt.Text); err != nil {
-		return "", unusablePrompt(prompt.Where(), err)
-	}
-	filled, err := fill(name, prompt.Text, data)
+	filled, err := fill(a.Kind+"/"+PromptName, prompt.Text, data, checkPlain)
 	if err != nil {
 		return "", unusablePrompt(prompt.Where(), err)
 	}
 	return filled, nil
 }
 
-// plainFuncs is every function a prompt may call: each answers at once, and none can build a large text.
-func plainFuncs() []string {
-	return []string{"and", "or", "not", "eq", "ne"}
-}
-
-// checkPlain refuses a prompt that loops, calls a template or calls any other function.
-// A repo's prompt is filled on the Mac, and any of those could run for ever or fill its memory.
-func checkPlain(name, text string) error {
-	parsed, err := template.New(name).Parse(text)
-	if err != nil {
-		return err //nolint:wrapcheck // the template's error names the file and the line
-	}
+// checkPlain refuses a prompt that does more than print and test its placeholders: a loop, a template, or a function beyond a few tests.
+// A repo's prompt is filled on the Mac, where any of those could run for ever or fill its memory, so what it does not know it refuses.
+func checkPlain(parsed *template.Template) error {
 	if len(parsed.Templates()) > 1 {
 		return errors.New("it defines a template, which a prompt may not")
 	}
 	if parsed.Tree == nil {
 		return nil
 	}
-	return checkNode(parsed.Root)
+	return plain{funcs: []string{"and", "or", "not", "eq", "ne"}}.check(parsed.Root)
 }
 
-func checkNode(node parse.Node) error {
+// plain walks a prompt's steps, and funcs is every function it may call: each answers at once, and none can build a large text.
+type plain struct {
+	funcs []string
+}
+
+func (p plain) check(node parse.Node) error {
 	switch n := node.(type) {
 	case *parse.ListNode:
 		if n == nil {
 			return nil
 		}
-		for _, child := range n.Nodes {
-			if err := checkNode(child); err != nil {
-				return err
-			}
-		}
+		return p.all(n.Nodes)
 	case *parse.ActionNode:
-		return checkNode(n.Pipe)
+		return p.check(n.Pipe)
 	case *parse.IfNode:
-		return errors.Join(checkNode(n.Pipe), checkNode(n.List), checkNode(n.ElseList))
+		return p.all([]parse.Node{n.Pipe, n.List, n.ElseList})
 	case *parse.WithNode:
-		return errors.Join(checkNode(n.Pipe), checkNode(n.List), checkNode(n.ElseList))
+		return p.all([]parse.Node{n.Pipe, n.List, n.ElseList})
 	case *parse.PipeNode:
+		if n == nil {
+			return nil
+		}
 		for _, command := range n.Cmds {
-			if err := checkNode(command); err != nil {
+			if err := p.check(command); err != nil {
 				return err
 			}
 		}
+		return nil
 	case *parse.CommandNode:
-		for _, arg := range n.Args {
-			if err := checkNode(arg); err != nil {
-				return err
-			}
-		}
+		return p.all(n.Args)
 	case *parse.IdentifierNode:
-		if !slices.Contains(plainFuncs(), n.Ident) {
-			return fmt.Errorf("it calls %s, and a prompt may call only %s", n.Ident, strings.Join(plainFuncs(), ", "))
+		if !slices.Contains(p.funcs, n.Ident) {
+			return fmt.Errorf("it calls %s, and a prompt may call only %s", n.Ident, strings.Join(p.funcs, ", "))
 		}
+		return nil
+	case *parse.TextNode, *parse.CommentNode, *parse.FieldNode, *parse.DotNode, *parse.NilNode,
+		*parse.BoolNode, *parse.NumberNode, *parse.StringNode, *parse.VariableNode:
+		return nil
 	case *parse.RangeNode:
 		return errors.New("it loops with range, which a prompt may not")
 	case *parse.TemplateNode:
 		return errors.New("it calls a template, which a prompt may not")
+	}
+	return fmt.Errorf("it holds %s, which a prompt may not", node)
+}
+
+func (p plain) all(nodes []parse.Node) error {
+	for _, node := range nodes {
+		if err := p.check(node); err != nil {
+			return err
+		}
 	}
 	return nil
 }

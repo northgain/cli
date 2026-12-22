@@ -151,19 +151,24 @@ func JSONFile(filePath string, content any) AgentFile {
 // It panics on a template that cannot be filled, which only a harness's own code can pass.
 func ReadyFile(filePath, text string) AgentFile {
 	status := map[string]string{"StatusFile": StatusFile, "StatusDir": path.Dir(StatusFile), "Ready": string(HarnessReady)}
-	content, err := fill(filePath, text, status)
+	content, err := fill(filePath, text, status, nil)
 	if err != nil {
 		panic(fmt.Sprintf("ng: %s cannot be filled: %v", filePath, err))
 	}
 	return AgentFile{Path: filePath, Content: content}
 }
 
-// fill fills the placeholders of text, a Go template named name, from data.
+// fill fills the placeholders of text, a Go template named name, from data, once check, when it is not nil, accepts the parsed template.
 // A placeholder data lacks is an error: a struct's own fields already fail, and missingkey makes a map's fail too.
-func fill(name, text string, data any) (string, error) {
+func fill(name, text string, data any, check func(*template.Template) error) (string, error) {
 	parsed, err := template.New(name).Option("missingkey=error").Parse(text)
 	if err != nil {
 		return "", err //nolint:wrapcheck // the template's error names the file and the line
+	}
+	if check != nil {
+		if err := check(parsed); err != nil {
+			return "", err
+		}
 	}
 	filled := capped{limit: maxFilled}
 	if err := parsed.Execute(&filled, data); err != nil {

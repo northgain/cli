@@ -123,6 +123,7 @@ func TestAgent_PromptRefusesAPromptThatIsNotPlain(t *testing.T) {
 		{name: "a block", prompt: `{{block "a" .}}x{{end}}`, want: "it defines a template"},
 		{name: "a function that builds text", prompt: `{{printf "%0900000000d" 1}}`, want: "it calls printf"},
 		{name: "a function inside a test", prompt: `{{if eq (len "x") 1}}x{{end}}`, want: "it calls len"},
+		{name: "a function in a chain", prompt: `{{(printf "%0900000000d" 1).X}}`, want: "which a prompt may not"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
