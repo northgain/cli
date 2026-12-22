@@ -1,6 +1,7 @@
 # Status
 
-Updated 2026-12-22. #134 merged as pull request #137: a repo can ship a kind's `agent.toml`, and kinds of its own. Next is #135: a kind's image is built from its `Dockerfile`'s folder, which a repo can ship.
+Updated 2026-12-22. #135 is pull request #138, QA passed 2026-12-22: a kind's image is built from its `Dockerfile`'s folder, which a repo can ship. Merge it once CI passes.
+Decided 2026-12-22 (on #135): on this Mac a kind's own `Dockerfile`, `prompt.md` and `agent.toml` may be links, and `.DS_Store` and `.git` are left out of its image.
 
 ## Where we are
 
