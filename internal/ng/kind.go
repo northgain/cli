@@ -14,6 +14,9 @@ func checkKindFiles(found SetupSnapshot) []Check {
 	}
 	checks := make([]Check, 0, len(found.KindFiles))
 	for _, file := range found.KindFiles {
+		if file.Gone() && file.Applied == "" {
+			continue
+		}
 		check := checkKindFile(file)
 		check.Group = agentsGroup
 		checks = append(checks, check)
@@ -23,6 +26,7 @@ func checkKindFiles(found SetupSnapshot) []Check {
 
 func checkKindFile(file ShippedFile) Check {
 	check := Check{Name: file.Name, State: CheckOK}
+	action, _ := file.Action()
 	switch {
 	case file.Problem != "":
 		check.State = CheckBroken
@@ -32,6 +36,8 @@ func checkKindFile(file ShippedFile) Check {
 			Summary:  "ng cannot use " + file.Name,
 			Detail:   file.Problem,
 		}
+	case file.Applied == ShippedRemove:
+		check.Removed = file.Path
 	case file.State == ShippedMissing:
 		check.State = CheckMissing
 		check.Diagnostic = Diagnostic{
@@ -39,6 +45,15 @@ func checkKindFile(file ShippedFile) Check {
 			Reason:   ReasonNotFound,
 			Summary:  "ng has no " + file.Name,
 			Detail:   file.Path + ": not found",
+			Fix:      "ng setup",
+		}
+	case action == ShippedRemove:
+		check.State = CheckOutdated
+		check.Diagnostic = Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonOutdated,
+			Summary:  file.Name + " is a copy ng no longer ships",
+			Detail:   file.Path + ": an older ng wrote it, and it was never edited",
 			Fix:      "ng setup",
 		}
 	case file.State == ShippedOutdated:

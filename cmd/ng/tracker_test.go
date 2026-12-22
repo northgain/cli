@@ -26,7 +26,7 @@ type fakeGH string
 func githubProjects(t *testing.T) (tracker.Scripts, fakeGH) {
 	t.Helper()
 	configDir := filepath.Join(t.TempDir(), "ng")
-	if _, err := config.New(configDir, nil).Trackers().Write(t.Context(), "github-projects/ng-tracker"); err != nil {
+	if _, err := config.New(configDir, nil).Trackers().Apply(t.Context(), "github-projects/ng-tracker"); err != nil {
 		t.Fatal(err)
 	}
 	gh := fakeGH(t.TempDir())

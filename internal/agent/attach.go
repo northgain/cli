@@ -122,7 +122,7 @@ func (a Attach) find(ctx context.Context, target string) (ng.Agent, *ng.Diagnost
 	return found, nil, nil
 }
 
-// missing says how to start the agent, with the kinds this Mac has.
+// missing says how to start the agent, with the kinds ng can start.
 func (a Attach) missing(ctx context.Context, target string) (*ng.Diagnostic, error) {
 	kinds, err := a.Kinds.KindNames(ctx)
 	if err != nil {
@@ -132,13 +132,10 @@ func (a Attach) missing(ctx context.Context, target string) (*ng.Diagnostic, err
 		Severity: ng.SeverityError,
 		Reason:   ng.ReasonNotFound,
 		Summary:  "No agent is named " + target,
-		Detail:   "the kinds on this Mac are " + strings.Join(kinds, ", "),
+		Detail:   "the kinds ng can start are " + strings.Join(kinds, ", "),
 		Fix:      ng.Agent{Kind: "<kind>", Target: target}.StartCommand(),
 	}
-	switch len(kinds) {
-	case 0:
-		missing.Detail, missing.Fix = "there is no kind of agent on this Mac", "ng setup"
-	case 1:
+	if len(kinds) == 1 {
 		missing.Fix = ng.Agent{Kind: kinds[0], Target: target}.StartCommand()
 	}
 	return &missing, nil

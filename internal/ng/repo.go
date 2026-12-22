@@ -101,6 +101,17 @@ type RepoFile struct {
 	Data []byte
 }
 
+// LiteralPathspec is a pathspec git matches against path alone, so a character in it that git reads as a wildcard matches only itself.
+func LiteralPathspec(path string) string {
+	return ":(literal)" + path
+}
+
+// FileWhere names a file of the repo to the user, by its path from the repo's root.
+// A repo's folders can hold any character, and one that drives the terminal must not reach it.
+func (r Repo) FileWhere(path string) string {
+	return Printable(r.Name + "/" + path)
+}
+
 // Host is the host the repo is on, such as github.com.
 func (r Repo) Host() string {
 	host, _, _ := strings.Cut(r.Name, "/")

@@ -15,4 +15,5 @@
 [8/8] Telling fake work on api-42 has begun (0.3 s)
 
 Started worker api-42.
+Prompt from: /home/dev/.config/ng/agents/worker/prompt.md
 Attach with: ng attach api-42

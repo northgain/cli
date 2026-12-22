@@ -119,6 +119,8 @@ func (m setupMenu) installTracker(ctx context.Context, name string) error {
 			fmt.Fprintf(&wrote, "Wrote %s\n", file.Path)
 		case file.Applied == ng.ShippedUpdate:
 			fmt.Fprintf(&wrote, "Updated %s to this ng's text\n", file.Path)
+		case file.Applied == ng.ShippedRemove:
+			fmt.Fprintf(&wrote, "Removed %s, which ng no longer ships\n", file.Path)
 		case file.State == ng.ShippedEdited:
 			fmt.Fprintf(&kept, "Left %s as you edited it. To get this ng's text, delete it and install %s again.\n", file.Path, name)
 		}

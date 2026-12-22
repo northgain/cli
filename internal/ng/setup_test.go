@@ -287,6 +287,34 @@ func TestPlanSetup(t *testing.T) {
 			wantActions: []SetupAction{UpdateKindFile},
 		},
 		{
+			name:   "a copy of a kind file ng no longer ships is removed when it was never edited",
+			change: func(s *SetupSnapshot) { s.KindFiles[1].Retired, s.KindFiles[1].State = true, ShippedOutdated },
+			wantNotOK: []Check{{Name: "worker/prompt.md", Group: "Agents", State: CheckOutdated, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonOutdated,
+				Summary: "worker/prompt.md is a copy ng no longer ships",
+				Detail:  "/home/dev/.config/ng/agents/worker/prompt.md: an older ng wrote it, and it was never edited",
+				Fix:     "ng setup",
+			}}},
+			wantActions: []SetupAction{RemoveKindFile},
+		},
+		{
+			name:   "a kind file ng no longer ships is left as the user edited it",
+			change: func(s *SetupSnapshot) { s.KindFiles[1].Retired = true },
+		},
+		{
+			name:   "a kind file ng no longer ships and this Mac lacks is nothing to do",
+			change: func(s *SetupSnapshot) { s.KindFiles[1].Retired, s.KindFiles[1].State = true, ShippedMissing },
+		},
+		{
+			name: "a kind file ng no longer ships that ng cannot read is broken",
+			change: func(s *SetupSnapshot) {
+				s.KindFiles[1].Retired, s.KindFiles[1].State, s.KindFiles[1].Problem = true, ShippedMissing, "it links to nothing"
+			},
+			wantNotOK: []Check{{Name: "worker/prompt.md", Group: "Agents", State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonUnusable, Summary: "ng cannot use worker/prompt.md", Detail: "it links to nothing",
+			}}},
+		},
+		{
 			name: "every kind file that needs it gets its own action, in order",
 			change: func(s *SetupSnapshot) {
 				s.KindFiles[0].State, s.KindFiles[1].State = ShippedOutdated, ShippedMissing
@@ -404,6 +432,7 @@ func TestPlanSetup_KindFileChangedInThisRunIsOkAndSaysWhere(t *testing.T) {
 	found := SetupSnapshot{KindFiles: []ShippedFile{
 		{Name: "worker/agent.toml", Path: "/agents/worker/agent.toml", State: ShippedCurrent, Applied: ShippedWrite},
 		{Name: "worker/prompt.md", Path: "/agents/worker/prompt.md", State: ShippedCurrent, Applied: ShippedUpdate},
+		{Name: "worker/old.md", Path: "/agents/worker/old.md", Retired: true, State: ShippedMissing, Applied: ShippedRemove},
 	}}
 
 	plan := PlanSetup(found)
@@ -411,8 +440,9 @@ func TestPlanSetup_KindFileChangedInThisRunIsOkAndSaysWhere(t *testing.T) {
 	want := []Check{
 		{Name: "worker/agent.toml", Group: "Agents", State: CheckOK, Wrote: "/agents/worker/agent.toml"},
 		{Name: "worker/prompt.md", Group: "Agents", State: CheckOK, Updated: "/agents/worker/prompt.md"},
+		{Name: "worker/old.md", Group: "Agents", State: CheckOK, Removed: "/agents/worker/old.md"},
 	}
-	if got := plan.Checks[4:6]; !reflect.DeepEqual(got, want) {
+	if got := plan.Checks[4:7]; !reflect.DeepEqual(got, want) {
 		t.Errorf("kind file checks = %+v, want %+v", got, want)
 	}
 	if len(plan.Actions) != 1 || plan.Actions[0] != WriteDefaultConfig {

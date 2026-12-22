@@ -23,39 +23,27 @@ func TestAttach_RefusesAnAgentItCannotAttachTo(t *testing.T) {
 		want   ng.Diagnostic
 	}{
 		{
-			name:   "a missing agent lists the kinds on this Mac",
+			name:   "a missing agent lists the kinds ng can start",
 			target: "scratch",
 			kinds:  agenttest.Kinds{"worker": {}, "griller": {}},
 			want: ng.Diagnostic{
 				Severity: ng.SeverityError,
 				Reason:   ng.ReasonNotFound,
 				Summary:  "No agent is named scratch",
-				Detail:   "the kinds on this Mac are griller, worker",
+				Detail:   "the kinds ng can start are griller, worker",
 				Fix:      "ng start <kind> scratch",
 			},
 		},
 		{
-			name:   "a missing agent with one kind on this Mac names it in the fix",
+			name:   "a missing agent with one kind ng can start names it in the fix",
 			target: "scratch",
 			kinds:  agenttest.Kinds{"worker": {}},
 			want: ng.Diagnostic{
 				Severity: ng.SeverityError,
 				Reason:   ng.ReasonNotFound,
 				Summary:  "No agent is named scratch",
-				Detail:   "the kinds on this Mac are worker",
+				Detail:   "the kinds ng can start are worker",
 				Fix:      "ng start worker scratch",
-			},
-		},
-		{
-			name:   "a missing agent with no kind on this Mac says to run setup",
-			target: "scratch",
-			kinds:  agenttest.Kinds{},
-			want: ng.Diagnostic{
-				Severity: ng.SeverityError,
-				Reason:   ng.ReasonNotFound,
-				Summary:  "No agent is named scratch",
-				Detail:   "there is no kind of agent on this Mac",
-				Fix:      "ng setup",
 			},
 		},
 		{

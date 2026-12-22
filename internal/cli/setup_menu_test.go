@@ -291,8 +291,8 @@ func TestRun_SetupMenuInstallsATrackerThenSaysItIsInstalled(t *testing.T) {
 	if got := within(t, "setup to end", func() int { return <-code }); got != exitOK {
 		t.Errorf("exit code = %d, want %d", got, exitOK)
 	}
-	if seeds.Writes != 1 {
-		t.Errorf("writes = %d, want the script written once", seeds.Writes)
+	if seeds.Applies != 1 {
+		t.Errorf("writes = %d, want the script written once", seeds.Applies)
 	}
 	golden(t, "screen", []byte(strings.ReplaceAll(screen, "\r", "")))
 }
@@ -307,8 +307,8 @@ func TestRun_SetupMenuInstallLeavesAnEditedScriptAndSaysHowToGetNgs(t *testing.T
 	}
 
 	want := "Left /home/dev/.config/ng/trackers/github-projects/ng-tracker as you edited it. To get this ng's text, delete it and install github-projects again.\r\n"
-	if !strings.Contains(screen, want) || seeds.Writes != 0 {
-		t.Errorf("screen = %q with %d writes, want %q and no write", screen, seeds.Writes, want)
+	if !strings.Contains(screen, want) || seeds.Applies != 0 {
+		t.Errorf("screen = %q with %d writes, want %q and no write", screen, seeds.Applies, want)
 	}
 	p.typeKeys(t, "\x03")
 	within(t, "setup to end", func() int { return <-code })

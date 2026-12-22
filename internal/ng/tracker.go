@@ -49,7 +49,9 @@ type TrackerFile struct {
 	// Repo is the repo it is in, and is the zero Repo on this Mac.
 	Repo Repo
 	// Path is where it is: from the repo's root, or on this Mac.
-	Path  string
+	Path string
+	// App is the folder, ending in a slash, of the app whose .ng holds a file at TrackerInApp.
+	App   string
 	Level TrackerLevel
 	// Prefix is the one setting ng reads. The rest of Settings is the script's.
 	Prefix   string
@@ -57,12 +59,11 @@ type TrackerFile struct {
 }
 
 // Where names the file to the user: its path on this Mac, or its repo and its path in the repo.
-// A repo's folders can hold any character, and one that drives the terminal must not reach it.
 func (f TrackerFile) Where() string {
 	if f.Level == TrackerOnMac {
 		return f.Path
 	}
-	return Printable(f.Repo.Name + "/" + f.Path)
+	return f.Repo.FileWhere(f.Path)
 }
 
 // IsTrackerName reports whether name can name a tracker's folder or a settings file in it.
@@ -107,7 +108,7 @@ func TrackerFilesIn(repo Repo, files []RepoFile) []TrackerFile {
 		if app != "" {
 			level = TrackerInApp
 		}
-		found = append(found, TrackerFile{Tracker: tracker, Repo: repo, Path: file.Path, Level: level, Settings: file.Data})
+		found = append(found, TrackerFile{Tracker: tracker, Repo: repo, Path: file.Path, App: app, Level: level, Settings: file.Data})
 	}
 	return found
 }

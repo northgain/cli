@@ -11,4 +11,5 @@
 [6/6] Checking the login of fake (0.3 s)
 
 Started worker scratch.
+Prompt from: /home/dev/.config/ng/agents/worker/prompt.md
 Attach with: ng attach scratch

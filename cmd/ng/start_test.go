@@ -122,11 +122,11 @@ func ready(t *testing.T, files config.Files) {
 		t.Fatal(err)
 	}
 	for _, file := range kindFiles {
-		if _, err := files.Kinds().Write(t.Context(), file.Name); err != nil {
+		if _, err := files.Kinds().Apply(t.Context(), file.Name); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(kindFiles[0].Path), "prompt.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(filepath.Dir(kindFiles[0].Path), "agent.toml")); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -131,6 +131,8 @@ func writeChecklist(text *strings.Builder, checks []ng.Check, color bool) {
 			fmt.Fprintf(text, "%s%s %-*s   wrote %s\n", indent, checkMark(true, color), width, check.Name, check.Wrote)
 		case check.Updated != "":
 			fmt.Fprintf(text, "%s%s %-*s   updated %s\n", indent, checkMark(true, color), width, check.Name, check.Updated)
+		case check.Removed != "":
+			fmt.Fprintf(text, "%s%s %-*s   removed %s, which ng no longer ships\n", indent, checkMark(true, color), width, check.Name, check.Removed)
 		case len(check.LoggedIn) > 0:
 			fmt.Fprintf(text, "%s%s %-*s   logged in to %s\n", indent, checkMark(true, color), width, check.Name, strings.Join(check.LoggedIn, ", "))
 		case check.Default != "":
@@ -154,6 +156,7 @@ type checkJSON struct {
 	LoggedIn   []string       `json:"logged_in,omitempty"`
 	Wrote      string         `json:"wrote,omitempty"`
 	Updated    string         `json:"updated,omitempty"`
+	Removed    string         `json:"removed,omitempty"`
 	Default    string         `json:"default,omitempty"`
 	Diagnostic *ng.Diagnostic `json:"diagnostic,omitempty"`
 }
@@ -167,7 +170,7 @@ func writeSetupJSON(out io.Writer, result setup.Result) error {
 	for _, check := range result.Checks {
 		item := checkJSON{
 			Name: check.Name, Group: check.Group, State: check.State,
-			LoggedIn: check.LoggedIn, Wrote: check.Wrote, Updated: check.Updated, Default: check.Default,
+			LoggedIn: check.LoggedIn, Wrote: check.Wrote, Updated: check.Updated, Removed: check.Removed, Default: check.Default,
 		}
 		if check.State != ng.CheckOK {
 			item.Diagnostic = &check.Diagnostic

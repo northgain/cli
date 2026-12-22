@@ -1,9 +1,102 @@
 package ng
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+	"text/template"
+	"text/template/parse"
+)
 
 // PromptName is the file in a kind's folder that holds its prompt.
 const PromptName = "prompt.md"
+
+// repoKindsDir holds one folder for each kind in a repo's .ng, in its root and in each app's.
+const repoKindsDir = ".ng/agents"
+
+// KindLevel is where a file of a kind was found. For one file, the nearest level wins.
+type KindLevel string
+
+// The levels a file of a kind can be found at, nearest first.
+const (
+	KindInApp   KindLevel = "app"
+	KindInRoot  KindLevel = "root"
+	KindOnMac   KindLevel = "mac"
+	KindBuiltIn KindLevel = "built-in"
+)
+
+// KindDir is a folder of a kind in a repo, at its level.
+type KindDir struct {
+	Level KindLevel
+	// Path is from the repo's root, and ends in a slash.
+	Path string
+}
+
+// KindFile is one file of a kind, such as its prompt, and where it was found.
+type KindFile struct {
+	Level KindLevel
+	// Repo is the repo of a file found in an app or a repo's root.
+	Repo Repo
+	// Path is from the repo's root, on this Mac, or among the files built into ng, such as worker/prompt.md.
+	Path string
+	Text string
+}
+
+// Where names the file to the user.
+func (f KindFile) Where() string {
+	switch f.Level {
+	case KindInApp, KindInRoot:
+		return f.Repo.FileWhere(f.Path)
+	case KindBuiltIn:
+		return "the " + f.Path + " built into ng"
+	}
+	return f.Path
+}
+
+// KindDirs is the folders of the agent's kind in the repo it cloned, nearest first:
+// the app's whose tracker file defines its ticket's prefix, when that file is in the same repo, then the repo root's.
+// An agent on a name has no repo, so it has none.
+func (a Agent) KindDirs(tracker TrackerFile) []KindDir {
+	if a.Checkout == (Checkout{}) {
+		return nil
+	}
+	root := KindDir{Level: KindInRoot, Path: repoKindsDir + "/" + a.Kind + "/"}
+	if tracker.Level != TrackerInApp || !tracker.Repo.Is(a.Checkout.Repo) {
+		return []KindDir{root}
+	}
+	return []KindDir{{Level: KindInApp, Path: tracker.App + root.Path}, root}
+}
+
+// KindFilesFound is every copy of one file of a kind that a start found for an agent.
+type KindFilesFound struct {
+	// Repo is the repo the agent cloned, and Read what was read of Name in each of Dirs.
+	Repo Repo
+	Dirs []KindDir
+	Name string
+	Read []RepoFile
+	// Mac and BuiltIn are nil when this Mac, or ng, has none.
+	Mac     *KindFile
+	BuiltIn *KindFile
+}
+
+// Nearest is the copy the agent takes. It reports false when there is none.
+func (f KindFilesFound) Nearest() (KindFile, bool) {
+	for _, dir := range f.Dirs {
+		for _, file := range f.Read {
+			if file.Path == dir.Path+f.Name {
+				return KindFile{Level: dir.Level, Repo: f.Repo, Path: file.Path, Text: string(file.Data)}, true
+			}
+		}
+	}
+	for _, file := range []*KindFile{f.Mac, f.BuiltIn} {
+		if file != nil {
+			return *file, true
+		}
+	}
+	return KindFile{}, false
+}
 
 // promptData is what a kind's prompt may name, in Go's template syntax, such as {{.Ticket.Title}}.
 // Its fields are the placeholders the shipped prompt lists at its top, so a field renamed here breaks a user's prompt.
@@ -24,9 +117,9 @@ type promptTicket struct {
 }
 
 // Prompt is the agent's kind's prompt with its placeholders filled: for an agent on a ticket, from the agent and what its tracker said of the ticket.
-// The ticket's text is data and is never read as a placeholder. A prompt ng cannot fill is refused, naming the file.
+// The ticket's text is data and is never read as a placeholder. A prompt ng cannot fill is refused, naming where it came from.
 // It panics when an agent on a ticket is given no ticket, since its prompt would quietly lack it.
-func (a Agent) Prompt(prompt string, ticket *TicketDetails) (string, *Diagnostic) {
+func (a Agent) Prompt(prompt KindFile, ticket *TicketDetails) (string, *Diagnostic) {
 	var data promptData
 	if id, on := a.Ticket(); on {
 		if ticket == nil {
@@ -41,20 +134,96 @@ func (a Agent) Prompt(prompt string, ticket *TicketDetails) (string, *Diagnostic
 			Closing: ticket.Closing,
 		}
 	}
-	name := a.Kind + "/" + PromptName
-	filled, err := fill(name, prompt, data)
+	filled, err := fill(a.Kind+"/"+PromptName, prompt.Text, data, checkPlain)
 	if err != nil {
-		return "", unusablePrompt(name, err)
+		return "", unusablePrompt(prompt.Where(), err)
 	}
 	return filled, nil
 }
 
-func unusablePrompt(name string, err error) *Diagnostic {
+// checkPlain refuses a prompt that does more than print and test its placeholders: a loop, a template, or a function beyond a few tests.
+// A repo's prompt is filled on the Mac, where any of those could run for ever or fill its memory, so what it does not know it refuses.
+func checkPlain(parsed *template.Template) error {
+	if len(parsed.Templates()) > 1 {
+		return errors.New("it defines a template, which a prompt may not")
+	}
+	if parsed.Tree == nil {
+		return nil
+	}
+	return plain{funcs: []string{"and", "or", "not", "eq", "ne"}}.check(parsed.Root)
+}
+
+// plain walks a prompt's steps, and funcs is every function it may call: each answers at once, and none can build a large text.
+type plain struct {
+	funcs []string
+}
+
+func (p plain) check(node parse.Node) error {
+	switch n := node.(type) {
+	case *parse.ListNode:
+		if n == nil {
+			return nil
+		}
+		return p.all(n.Nodes)
+	case *parse.ActionNode:
+		return p.check(n.Pipe)
+	case *parse.IfNode:
+		return p.all([]parse.Node{n.Pipe, n.List, n.ElseList})
+	case *parse.WithNode:
+		return p.all([]parse.Node{n.Pipe, n.List, n.ElseList})
+	case *parse.PipeNode:
+		if n == nil {
+			return nil
+		}
+		for _, command := range n.Cmds {
+			if err := p.check(command); err != nil {
+				return err
+			}
+		}
+		return nil
+	case *parse.CommandNode:
+		return p.all(n.Args)
+	case *parse.IdentifierNode:
+		if !slices.Contains(p.funcs, n.Ident) {
+			return fmt.Errorf("it calls %s, and a prompt may call only %s", n.Ident, strings.Join(p.funcs, ", "))
+		}
+		return nil
+	case *parse.TextNode, *parse.CommentNode, *parse.FieldNode, *parse.DotNode, *parse.NilNode,
+		*parse.BoolNode, *parse.NumberNode, *parse.StringNode, *parse.VariableNode:
+		return nil
+	case *parse.RangeNode:
+		return errors.New("it loops with range, which a prompt may not")
+	case *parse.TemplateNode:
+		return errors.New("it calls a template, which a prompt may not")
+	}
+	return fmt.Errorf("it holds %s, which a prompt may not", node)
+}
+
+func (p plain) all(nodes []parse.Node) error {
+	for _, node := range nodes {
+		if err := p.check(node); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func unusablePrompt(where string, err error) *Diagnostic {
 	return &Diagnostic{
 		Severity: SeverityError,
 		Reason:   ReasonUnusable,
-		Summary:  "ng cannot fill the placeholders of " + name,
+		Summary:  "ng cannot fill the placeholders of " + where,
 		Detail:   Printable(err.Error()),
-		Fix:      "use only the placeholders listed at the top of the " + PromptName + " ng ships",
+		Fix:      "use only " + placeholders() + ", each inside {{if .Ticket}} ... {{end}}",
 	}
+}
+
+// placeholders lists every placeholder a prompt may name, read from what fills them so the list cannot fall behind.
+func placeholders() string {
+	ticket := reflect.TypeFor[promptTicket]()
+	names := make([]string, 0, ticket.NumField())
+	for field := range ticket.Fields() {
+		names = append(names, "{{.Ticket."+field.Name+"}}")
+	}
+	return strings.Join(names, ", ")
 }

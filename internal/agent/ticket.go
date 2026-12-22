@@ -12,7 +12,7 @@ type Git interface {
 	// MirrorOrigin reports whether anything is at dir, and the address the mirror there came from, empty when it is no mirror.
 	MirrorOrigin(ctx context.Context, dir string) (origin string, occupied bool, err error)
 	Fetch(ctx context.Context, dir string) error
-	ReadFiles(ctx context.Context, dir, pathspec string) ([]ng.RepoFile, error)
+	ReadFiles(ctx context.Context, dir string, pathspecs ...string) ([]ng.RepoFile, error)
 }
 
 // TrackerFiles reads the tracker settings files, from a repo's files or on this Mac, each with its prefix.
@@ -154,4 +154,22 @@ func (t Tickets) repoFiles(ctx context.Context, target string, repo ng.Repo) ([]
 		return nil, append(problems, ng.UnknownTarget(target, repo, err.Error(), "")), nil
 	}
 	return found, problems, nil
+}
+
+// readKindFiles reads the file found looks for in each of its folders, from the mirror the start fetched as it looked the ticket up.
+// A mirror that cannot be read refuses the start, since its agent would quietly work from another file.
+func (t Tickets) readKindFiles(ctx context.Context, found ng.KindFilesFound) ([]ng.RepoFile, *ng.Diagnostic, error) {
+	if len(found.Dirs) == 0 {
+		return nil, nil, nil
+	}
+	pathspecs := make([]string, 0, len(found.Dirs))
+	for _, dir := range found.Dirs {
+		pathspecs = append(pathspecs, ng.LiteralPathspec(dir.Path+found.Name))
+	}
+	read, err := t.Git.ReadFiles(ctx, found.Repo.Mirror(t.MirrorsDir), pathspecs...)
+	refused, err := failedWith(ctx, err, ng.Diagnostic{
+		Severity: ng.SeverityError,
+		Summary:  "ng could not read " + found.Name + " from " + ng.Printable(found.Repo.Name),
+	})
+	return read, refused, err
 }

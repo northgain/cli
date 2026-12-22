@@ -17,6 +17,7 @@ func TestTrackerSeed_StateIsTheOneThatMostNeedsTheUser(t *testing.T) {
 		{name: "a file an older ng wrote is outdated", files: []ShippedFile{{State: ShippedEdited}, {State: ShippedOutdated}}, want: SeedOutdated},
 		{name: "an edited file is edited, and installed", files: []ShippedFile{{State: ShippedCurrent}, {State: ShippedEdited}}, want: SeedEdited, wantInstalled: true},
 		{name: "every file current is installed", files: []ShippedFile{{State: ShippedCurrent}, {State: ShippedCurrent}}, want: SeedInstalled, wantInstalled: true},
+		{name: "a file ng no longer ships left unedited is outdated", files: []ShippedFile{{State: ShippedCurrent}, {State: ShippedOutdated, Retired: true}}, want: SeedOutdated},
 		{name: "a file ng cannot use is broken", files: []ShippedFile{{}, {State: ShippedEdited, Problem: "a directory"}}, want: SeedBroken},
 	}
 	for _, tt := range tests {
@@ -36,13 +37,15 @@ func TestTrackerSeeds_GroupsFilesByTheirTrackersFolder(t *testing.T) {
 		{Name: "alpha/ng-tracker", Path: "/c/trackers/alpha/ng-tracker"},
 		{Name: "notes.md", Path: "/c/trackers/notes.md"},
 		{Name: "beta/ng-tracker", Path: "/c/trackers/beta/ng-tracker"},
+		{Name: "beta/old.md", Path: "/c/trackers/beta/old.md", Retired: true},
+		{Name: "gamma/ng-tracker", Path: "/c/trackers/gamma/ng-tracker", Retired: true},
 	}
 
 	got := TrackerSeeds(files)
 
 	want := []TrackerSeed{
 		{Name: "alpha", Dir: "/c/trackers/alpha", Files: files[:2]},
-		{Name: "beta", Dir: "/c/trackers/beta", Files: files[3:]},
+		{Name: "beta", Dir: "/c/trackers/beta", Files: files[3:4]},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("TrackerSeeds = %+v, want %+v", got, want)

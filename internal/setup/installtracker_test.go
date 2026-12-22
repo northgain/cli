@@ -60,8 +60,8 @@ func TestInstallTracker_SecondRunChangesNothing(t *testing.T) {
 
 	result, err := install.Run(t.Context(), InstallTrackerInput{Tracker: "github-projects"})
 
-	if err != nil || seeds.Writes != 2 || slices.ContainsFunc(seedApplied(result.Seed), func(a ng.ShippedAction) bool { return a != "" }) {
-		t.Errorf("second run = %+v, %v, with %d writes in all, want nothing applied and only the first run's 2 writes", result, err, seeds.Writes)
+	if err != nil || seeds.Applies != 2 || slices.ContainsFunc(seedApplied(result.Seed), func(a ng.ShippedAction) bool { return a != "" }) {
+		t.Errorf("second run = %+v, %v, with %d writes in all, want nothing applied and only the first run's 2 writes", result, err, seeds.Applies)
 	}
 }
 
@@ -74,8 +74,8 @@ func TestInstallTracker_RefusesATrackerNgDoesNotShip(t *testing.T) {
 	if !errors.As(err, &named) || !slices.Equal(named.Valid, []string{"github-projects"}) {
 		t.Errorf("err = %v, want a name error offering github-projects", err)
 	}
-	if seeds.Writes != 0 {
-		t.Errorf("writes = %d, want none", seeds.Writes)
+	if seeds.Applies != 0 {
+		t.Errorf("writes = %d, want none", seeds.Applies)
 	}
 }
 
@@ -85,18 +85,18 @@ func TestInstallTracker_AFileNgCannotUseStopsItBeforeAnyWrite(t *testing.T) {
 
 	_, err := InstallTracker{Seeds: seeds}.Run(t.Context(), InstallTrackerInput{Tracker: "github-projects"})
 
-	if err == nil || seeds.Writes != 0 {
-		t.Errorf("err = %v with %d writes, want an error and no write", err, seeds.Writes)
+	if err == nil || seeds.Applies != 0 {
+		t.Errorf("err = %v with %d writes, want an error and no write", err, seeds.Applies)
 	}
 }
 
 func TestInstallTracker_AFailedWriteKeepsWhatWasWrittenBeforeIt(t *testing.T) {
 	seeds := trackerSeeds(ng.ShippedMissing, ng.ShippedMissing)
-	seeds.FailWrite, seeds.WriteErr = "github-projects/ng-tracker", errors.New("disk full")
+	seeds.FailApply, seeds.ApplyErr = "github-projects/ng-tracker", errors.New("disk full")
 
 	result, err := InstallTracker{Seeds: seeds}.Run(t.Context(), InstallTrackerInput{Tracker: "github-projects"})
 
-	if !errors.Is(err, seeds.WriteErr) {
+	if !errors.Is(err, seeds.ApplyErr) {
 		t.Errorf("err = %v, want the write's", err)
 	}
 	if got, want := seedApplied(result.Seed), []ng.ShippedAction{ng.ShippedWrite, ""}; !slices.Equal(got, want) {
@@ -110,8 +110,8 @@ func TestInstallTracker_FilesThatCannotBeFoundStopItBeforeAnyWrite(t *testing.T)
 
 	_, err := InstallTracker{Seeds: seeds}.Run(t.Context(), InstallTrackerInput{Tracker: "github-projects"})
 
-	if !errors.Is(err, seeds.FindErr) || seeds.Writes != 0 {
-		t.Errorf("err = %v with %d writes, want the find's error and no write", err, seeds.Writes)
+	if !errors.Is(err, seeds.FindErr) || seeds.Applies != 0 {
+		t.Errorf("err = %v with %d writes, want the find's error and no write", err, seeds.Applies)
 	}
 }
 

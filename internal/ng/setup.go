@@ -163,9 +163,11 @@ type Check struct {
 	State CheckState
 	// LoggedIn is each provider a harness check has a stored login to.
 	LoggedIn []string
-	// Wrote is the file this run wrote to make the check ok, and Updated the one it replaced with ng's newer text.
+	// Wrote is the file this run wrote to make the check ok, Updated the one it replaced with ng's newer text,
+	// and Removed the one it removed because ng no longer ships it.
 	Wrote   string
 	Updated string
+	Removed string
 	// Default is the ID of the default harness, on the check of which harness that is.
 	Default    string
 	Diagnostic Diagnostic
@@ -182,6 +184,8 @@ const (
 	WriteKindFile SetupAction = "write-kind-file"
 	// UpdateKindFile replaces a kind's file an older ng wrote, and the user never edited, with the one ng ships now.
 	UpdateKindFile SetupAction = "update-kind-file"
+	// RemoveKindFile removes a kind's file an older ng wrote, and the user never edited, that ng no longer ships.
+	RemoveKindFile SetupAction = "remove-kind-file"
 	// MakeMirror makes the mirror of a listed repo that has none.
 	MakeMirror SetupAction = "make-mirror"
 )

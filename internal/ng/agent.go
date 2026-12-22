@@ -403,6 +403,8 @@ type StartPlan struct {
 	Ticket *TicketOn
 	// Details is what the tracker said of the ticket, for the prompt of an agent whose harness starts afresh.
 	Details *TicketDetails
+	// KindDirs is set for an agent on a ticket whose harness starts afresh.
+	KindDirs []KindDir
 	// Warnings is what the start will not do, and why, though it may do the rest.
 	Warnings []Diagnostic
 	Refused  *Diagnostic
@@ -455,7 +457,7 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 		if refused != nil {
 			return StartPlan{Refused: refused}
 		}
-		plan.Ticket, plan.Details = ticket, found.Lookup.Ticket
+		plan.handTicket(ticket, found.Lookup.Ticket)
 	}
 	switch {
 	case found.Harness != HarnessNeverReady:
@@ -494,15 +496,15 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 	if refused != nil {
 		return StartPlan{Refused: refused}
 	}
-	plan.Ticket, plan.Agent.OnTicket = ticket, ticket != nil
+	plan.Agent.OnTicket = ticket != nil
 	if ticket != nil {
 		details := lookup.Ticket
 		repo, listed := FindRepo(settings.Repos, details.Repo)
 		if !listed {
 			return StartPlan{Refused: unlistedRepo(ticket.Ticket, details.Repo)}
 		}
-		plan.Details = details
 		plan.Agent.Checkout = Checkout{Repo: repo, Branch: details.Branch}
+		plan.handTicket(ticket, details)
 	}
 	if !found.BaseImage {
 		if found.ServerArch != BaseImageArch {
@@ -527,6 +529,11 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 	}
 	plan.Actions = append(plan.Actions, StartHarness, WaitForReady, CheckLogin)
 	return tellTracker(plan, found)
+}
+
+// handTicket gives the plan what its agent's harness, started afresh, is handed of its ticket: the ticket's details, and where its kind's files are in the repo.
+func (p *StartPlan) handTicket(ticket *TicketOn, details *TicketDetails) {
+	p.Ticket, p.Details, p.KindDirs = ticket, details, p.Agent.KindDirs(ticket.Tracker)
 }
 
 // tellTracker ends the plan of an agent on a ticket by telling its tracker work has begun, once its login is accepted, when no start told it before.
