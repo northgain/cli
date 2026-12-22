@@ -173,7 +173,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Say how a harness is installed and run in an agent: its commands, its files, and each login's variable | `ng.Harness.Install`, `ng.Harness.Launch`, `ng.Provider.Env` | `internal/ng` |
 | Write a harness's JSON config into an agent's home | `ng.JSONFile` | `internal/ng` |
 | Write the hook or plugin that makes a harness say it is ready | `ng.ReadyFile` | `internal/ng` |
-| Name an agent's home, its working folder and its status file | `ng.AgentHome`, `ng.Agent.Dir`, `ng.StatusFile` | `internal/ng` |
+| Name an agent's home, its working folder, its status file and the file that says its tracker was told, and read them as one | `ng.AgentHome`, `ng.Agent.Dir`, `ng.StatusFile`, `ng.TicketStartedFile`, `ng.AgentStatus` | `internal/ng` |
 | List the IDs of harnesses | `ng.HarnessIDs` | `internal/ng` |
 | Say whether a harness is logged in, or why ng could not tell | `ng.LoggedIn`, `ng.Unchecked` | `internal/ng` |
 | Say whether a stored login is missing, stored or malformed, and what an agent made now could not use of a harness's logins | `ng.JudgeLogin`, `ng.Agent.LoginProblems` | `internal/ng` |
@@ -186,7 +186,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Refuse a name a use case cannot take, listing the ones it can | `ng.NameError` | `internal/ng` |
 | Show text from inside a container without its control characters | `ng.Printable` | `internal/ng` |
 | Name an agent to the user | `ng.Agent.Named` | `internal/ng` |
-| Say the command that starts or removes an agent | `ng.Agent.StartCommand`, `ng.Agent.RemoveCommand` | `internal/ng` |
+| Say the command that starts or removes an agent, or that the next start tells its tracker | `ng.Agent.StartCommand`, `ng.Agent.RemoveCommand`, `ng.Agent.TellAgain` | `internal/ng` |
 | Say the command that logs in to a harness, or logs gh in to a host, and refuse a start gh has no token for | `ng.LoginCommand`, `ng.GhLoginCommand`, `ng.NoGitToken` | `internal/ng` |
 | Say to run ng setup when the settings file is missing | `ng.ConfigFile.Require` | `internal/ng` |
 | Treat a docker command that failed because another ng got there first as done | `settled` | `internal/docker` |
@@ -197,7 +197,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Take one agent's lock | `lock.Dir.Take` | `internal/lock` |
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
 | Find an agent by its container, and know whether its labels are an agent's | `findAgent` | `internal/agent` |
-| Make, boot, find and remove an agent's container, clone its ticket's repo, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `ListAgents`, `StopContainer`, `RemoveContainer`, `CloneRepo`, `WriteHome`, `StartHarness`, `HarnessRuns`, `HarnessStatus`, `ClearStatus`, `Screen`, `CheckLogin` | `internal/docker` |
+| Make, boot, find and remove an agent's container, clone its ticket's repo, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `ListAgents`, `StopContainer`, `RemoveContainer`, `CloneRepo`, `WriteHome`, `StartHarness`, `HarnessRuns`, `AgentStatus`, `ClearStatus`, `MarkTicketStarted`, `Screen`, `CheckLogin` | `internal/docker` |
 | Show an agent's harness on the user's terminal | `docker.Terminal.Attach` | `internal/docker` |
 | Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
@@ -291,7 +291,7 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
   The one exception: Ctrl-C during `ng start` removes the container when the plan held `create-container` and the harness was not yet ready, so a cancelled start never leaves a login in a container no one asked for. Once the harness is ready the agent is the user's, and Ctrl-C keeps it. A cancelled restart keeps its container, and with it the conversation.
 - The per-agent lock is an operating-system lock on a file in `~/.local/state/ng/locks`, taken without waiting. A second run that finds it held changes nothing and says so. The lock ends with the process, however it ends.
 - `--check`, and the "why" in `ng ls`, are the plan, printed.
-- A snapshot that is costly and that only some plans need is read when a first plan asks for it, then the run plans again: `ng start` looks a ticket up, fetching every mirror and asking its tracker, only once the plan has refused nothing else, with `ng.StartPlan.ReadTicket`.
+- A snapshot that is costly and that only some plans need is read when a first plan asks for it, then the run plans again: `ng start` looks a ticket up, fetching every mirror and asking its tracker, only once the plan has refused nothing else, with `ng.StartPlan.ReadTicket`, which says whether the plan needs the ticket's details or only its tracker.
 
 ## Errors
 

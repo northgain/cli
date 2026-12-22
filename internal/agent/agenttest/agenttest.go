@@ -27,6 +27,11 @@ type Docker struct {
 	Status  string
 	Runs    bool
 	RunsErr error
+	// TicketStarted means a start told the tracker work on the agent's ticket has begun, and MarkErr is what recording it fails with.
+	// MarkHangs makes recording it wait until it is given up on.
+	TicketStarted bool
+	MarkErr       error
+	MarkHangs     bool
 	// Harness is what the harness does once it is started.
 	Harness HarnessBehaviour
 	// BootFails is boot's last line when it stops before the sandbox is sealed.
@@ -180,7 +185,7 @@ func (d *Docker) RemoveContainer(_ context.Context, container string) error {
 	if d.RemoveErr != nil {
 		return d.RemoveErr
 	}
-	d.Container, d.Labels, d.Status, d.Runs = ng.ContainerMissing, nil, "", false
+	d.Container, d.Labels, d.Status, d.Runs, d.TicketStarted = ng.ContainerMissing, nil, "", false, false
 	return nil
 }
 
@@ -219,8 +224,26 @@ func (d *Docker) StartHarness(_ context.Context, container, dir string, command 
 // HarnessRuns reports Runs, or RunsErr.
 func (d *Docker) HarnessRuns(context.Context, string) (bool, error) { return d.Runs, d.RunsErr }
 
-// HarnessStatus reports Status.
-func (d *Docker) HarnessStatus(context.Context, string) (string, error) { return d.Status, nil }
+// AgentStatus reports Status and TicketStarted.
+func (d *Docker) AgentStatus(context.Context, string) (ng.AgentStatus, error) {
+	return ng.AgentStatus{Harness: d.Status, TicketStarted: d.TicketStarted}, nil
+}
+
+// MarkTicketStarted sets TicketStarted, unless MarkErr fails it or ctx is cancelled, as docker dies with it.
+func (d *Docker) MarkTicketStarted(ctx context.Context, container string) error {
+	d.record("mark-ticket-started " + container)
+	if d.MarkErr != nil {
+		return d.MarkErr
+	}
+	if d.MarkHangs {
+		<-ctx.Done()
+	}
+	if err := ctx.Err(); err != nil {
+		return err //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
+	}
+	d.TicketStarted = true
+	return nil
+}
 
 // ClearStatus empties Status.
 func (d *Docker) ClearStatus(_ context.Context, container string) error {
@@ -346,8 +369,9 @@ type Tracker struct {
 	// InRepos is the tracker files of each repo's mirror, by the repo's name, and OnMac those on this Mac.
 	InRepos map[string][]ng.TrackerFile
 	OnMac   []ng.TrackerFile
-	// FetchErr, GetErr and StartErr are what fetching a mirror, get and start fail with.
+	// FetchErr, FilesErr, GetErr and StartErr are what fetching a mirror, reading the tracker files on this Mac, get and start fail with.
 	FetchErr error
+	FilesErr error
 	GetErr   error
 	StartErr error
 	// Details is what get says of every ticket.
@@ -412,9 +436,9 @@ func (t *Tracker) RepoTrackerFiles(repo ng.Repo, files []ng.RepoFile) ([]ng.Trac
 	return slices.Clone(t.InRepos[repo.Name]), nil
 }
 
-// TrackerFiles is OnMac.
+// TrackerFiles is OnMac, or FilesErr.
 func (t *Tracker) TrackerFiles(context.Context) ([]ng.TrackerFile, error) {
-	return slices.Clone(t.OnMac), nil
+	return slices.Clone(t.OnMac), t.FilesErr
 }
 
 // Get returns Details, or GetErr.

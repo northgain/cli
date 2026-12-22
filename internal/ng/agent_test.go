@@ -875,30 +875,37 @@ func TestPlanStart_Ticket(t *testing.T) {
 	unlisted := got
 	unlisted.Repo = Repo{URL: "https://github.com/northgain/web", Name: "github.com/northgain/web", Site: "https://github.com"}
 	clash := Diagnostic{Severity: SeverityError, Reason: ReasonAlreadyExists, Summary: `two tracker files define the prefix "api"`, Detail: "a and b"}
+	told := func(found StartSnapshot) StartSnapshot {
+		found.TicketStarted = true
+		return found
+	}
 	tests := []struct {
-		name    string
-		target  string
-		found   StartSnapshot
-		agent   Agent
-		ticket  *TicketOn
-		want    []StartAction
-		read    bool
-		refused *Diagnostic
+		name     string
+		target   string
+		found    StartSnapshot
+		agent    Agent
+		ticket   *TicketOn
+		details  *TicketDetails
+		want     []StartAction
+		read     TicketRead
+		warnings []Diagnostic
+		refused  *Diagnostic
 	}{
 		{
-			name:   "a new agent on a defined prefix clones the repo ng lists, and tells its tracker last",
-			target: "api-42",
-			found:  built,
-			agent:  cloning,
-			ticket: ticket,
-			want:   []StartAction{CreateContainer, StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
+			name:    "a new agent on a defined prefix clones the repo ng lists, and tells its tracker last",
+			target:  "api-42",
+			found:   built,
+			agent:   cloning,
+			ticket:  ticket,
+			details: &got,
+			want:    []StartAction{CreateContainer, StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
 		},
 		{
 			name:   "a new agent on a ticket's shape asks for its ticket first",
 			target: "api-42",
 			found:  StartSnapshot{BaseImage: true, Network: true},
 			agent:  Agent{Target: "api-42", Kind: "worker", Harness: "alpha"},
-			read:   true,
+			read:   ReadTicketDetails,
 		},
 		{
 			name:   "a new agent on a ticket in a repo ng does not list is refused",
@@ -926,27 +933,29 @@ func TestPlanStart_Ticket(t *testing.T) {
 			want:   []StartAction{StartContainer, ResumeHarness, WaitForReady, CheckLogin},
 		},
 		{
-			name:   "an agent on a ticket whose harness never came up finishes its clone first, and tells its tracker last",
-			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: cloning, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got}},
-			agent:  cloning,
-			ticket: ticket,
-			want:   []StartAction{StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
+			name:    "an agent on a ticket whose harness never came up finishes its clone first, and tells its tracker last",
+			target:  "api-42",
+			found:   StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: cloning, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got}},
+			agent:   cloning,
+			ticket:  ticket,
+			details: &got,
+			want:    []StartAction{StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
 		},
 		{
-			name:   "a running agent on a ticket whose harness never came up finishes its clone first",
-			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got}},
-			agent:  cloning,
-			ticket: ticket,
-			want:   []StartAction{CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
+			name:    "a running agent on a ticket whose harness never came up finishes its clone first",
+			target:  "api-42",
+			found:   StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got}},
+			agent:   cloning,
+			ticket:  ticket,
+			details: &got,
+			want:    []StartAction{CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
 		},
 		{
 			name:   "an agent on a ticket whose harness never came up asks for its ticket first",
 			target: "api-42",
 			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Existing: cloning},
 			agent:  cloning,
-			read:   true,
+			read:   ReadTicketDetails,
 		},
 		{
 			name:   "an agent on a ticket whose harness never came up is refused when its ticket is now in another repo",
@@ -963,31 +972,117 @@ func TestPlanStart_Ticket(t *testing.T) {
 		{
 			name:   "an agent on a ticket whose harness came up never clones",
 			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: cloning},
+			found:  told(StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: cloning}),
 			agent:  cloning,
 			want:   []StartAction{StartContainer, ResumeHarness, WaitForReady, CheckLogin},
 		},
 		{
-			name:   "an agent on a ticket made before agents cloned starts its harness with no clone",
-			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: onTicket, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got}},
-			agent:  onTicket,
-			ticket: ticket,
-			want:   []StartAction{StartContainer, StartHarness, WaitForReady, CheckLogin, StartTicket},
+			name:    "an agent on a ticket made before agents cloned starts its harness with no clone",
+			target:  "api-42",
+			found:   StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: onTicket, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got}},
+			agent:   onTicket,
+			ticket:  ticket,
+			details: &got,
+			want:    []StartAction{StartContainer, StartHarness, WaitForReady, CheckLogin, StartTicket},
 		},
 		{
-			name:   "a stopped agent on a ticket is started again without its tracker",
+			name:   "a stopped agent on a ticket whose tracker was told is started again without it",
 			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: onTicket},
+			found:  told(StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: onTicket}),
 			agent:  onTicket,
 			want:   []StartAction{StartContainer, ResumeHarness, WaitForReady, CheckLogin},
 		},
 		{
-			name:   "a ready agent on a ticket only checks its login",
+			name:   "a ready agent on a ticket whose tracker was told only checks its login",
+			target: "api-42",
+			found:  told(StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, Existing: onTicket}),
+			agent:  onTicket,
+			want:   []StartAction{CheckLogin},
+		},
+		{
+			name:   "a ready agent on a ticket whose tracker was never told asks only for its tracker",
 			target: "api-42",
 			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, Existing: onTicket},
 			agent:  onTicket,
+			read:   ReadTicketTracker,
+		},
+		{
+			name:   "a ready agent on a ticket whose tracker was never told tells it once its login is checked",
+			target: "api-42",
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, Existing: onTicket, Lookup: &TicketLookup{Prefixes: defined}},
+			agent:  onTicket,
+			ticket: ticket,
+			want:   []StartAction{CheckLogin, StartTicket},
+		},
+		{
+			name:   "a stopped agent on a ticket whose tracker was never told tells it once its login is checked",
+			target: "api-42",
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: cloning, Lookup: &TicketLookup{Prefixes: defined}},
+			agent:  cloning,
+			ticket: ticket,
+			want:   []StartAction{StartContainer, ResumeHarness, WaitForReady, CheckLogin, StartTicket},
+		},
+		{
+			name:    "an agent on a ticket whose harness never came up but whose tracker was told gets its ticket and tells no one",
+			target:  "api-42",
+			found:   told(StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Existing: cloning, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got}}),
+			agent:   cloning,
+			details: &got,
+			want:    []StartAction{StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin},
+		},
+		{
+			name:   "a ready agent on a harness ng does not support checks no login, so tells no tracker",
+			target: "api-42",
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, Existing: Agent{Target: "api-42", Kind: "worker", Harness: "gone", OnTicket: true}},
+			agent:  Agent{Target: "api-42", Kind: "worker", Harness: "gone", OnTicket: true},
+		},
+		{
+			name:   "an agent whose tracker files could not be read starts, and warns once why its tracker is not told",
+			target: "api-42",
+			found: StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, Existing: onTicket, Lookup: &TicketLookup{
+				Prefixes: defined,
+				Unread: []Diagnostic{
+					{Severity: SeverityError, Reason: ReasonCheckFailed, Summary: "web could not be read", Detail: "no mirror", Fix: "ng setup"},
+					{Severity: SeverityError, Reason: ReasonCheckFailed, Summary: "docs could not be read"},
+				},
+			}},
+			agent: onTicket,
+			want:  []StartAction{CheckLogin},
+			warnings: []Diagnostic{{
+				Severity: SeverityWarning,
+				Reason:   ReasonCheckFailed,
+				Summary:  "No tracker will be told work on api-42 has begun, since ng cannot tell which tracker it is on",
+				Detail:   "web could not be read: no mirror; docs could not be read",
+				Fix:      "ng setup, then ng start worker api-42",
+			}},
+		},
+		{
+			name:   "an agent whose prefix no file defines any more starts, and warns its tracker is not told",
+			target: "api-42",
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, Existing: onTicket, Lookup: &TicketLookup{}},
+			agent:  onTicket,
 			want:   []StartAction{CheckLogin},
+			warnings: []Diagnostic{{
+				Severity: SeverityWarning,
+				Reason:   ReasonNotFound,
+				Summary:  "No tracker will be told work on api-42 has begun, since ng cannot tell which tracker it is on",
+				Detail:   "no tracker file defines the prefix api",
+				Fix:      "ng start worker api-42 tells it again",
+			}},
+		},
+		{
+			name:   "an agent whose prefix two files define starts, and warns why its tracker is not told",
+			target: "api-42",
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, Existing: onTicket, Lookup: &TicketLookup{Prefixes: TrackerIndex{Clashes: map[string]Diagnostic{"api": clash}}}},
+			agent:  onTicket,
+			want:   []StartAction{CheckLogin},
+			warnings: []Diagnostic{{
+				Severity: SeverityWarning,
+				Reason:   ReasonAlreadyExists,
+				Summary:  "No tracker will be told work on api-42 has begun, since ng cannot tell which tracker it is on",
+				Detail:   `two tracker files define the prefix "api": a and b`,
+				Fix:      "ng start worker api-42 tells it again",
+			}},
 		},
 		{
 			name:   "an agent on a ticket whose harness never came up is refused when no file defines its prefix any more",
@@ -1017,8 +1112,10 @@ func TestPlanStart_Ticket(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker"}, settings, tt.found)
 
-			if plan.Agent != tt.agent || !slices.Equal(plan.Actions, tt.want) || !reflect.DeepEqual(plan.Ticket, tt.ticket) || plan.ReadTicket != tt.read || (plan.Details == nil) != (tt.ticket == nil) || !reflect.DeepEqual(plan.Refused, tt.refused) {
-				t.Errorf("PlanStart() = %+v, want %+v on %+v with actions %v, read %v, refused %+v", plan, tt.agent, tt.ticket, tt.want, tt.read, tt.refused)
+			if plan.Agent != tt.agent || !slices.Equal(plan.Actions, tt.want) || !reflect.DeepEqual(plan.Ticket, tt.ticket) || plan.ReadTicket != tt.read ||
+				plan.Details != tt.details || !slices.Equal(plan.Warnings, tt.warnings) || !reflect.DeepEqual(plan.Refused, tt.refused) {
+				t.Errorf("PlanStart() = %+v,\nwant %+v on %+v with details %+v, actions %v, read %q, warnings %+v, refused %+v",
+					plan, tt.agent, tt.ticket, tt.details, tt.want, tt.read, tt.warnings, tt.refused)
 			}
 		})
 	}

@@ -191,11 +191,11 @@ type readyAfter struct {
 	polls *int
 }
 
-func (r readyAfter) HarnessStatus(ctx context.Context, container string) (string, error) {
+func (r readyAfter) AgentStatus(ctx context.Context, container string) (ng.AgentStatus, error) {
 	if *r.polls++; *r.polls > 2 {
 		r.Status = string(ng.HarnessReady)
 	}
-	return r.Docker.HarnessStatus(ctx, container) //nolint:wrapcheck // a fake passes its own answer on
+	return r.Docker.AgentStatus(ctx, container) //nolint:wrapcheck // a fake passes its own answer on
 }
 
 func TestStart_ReadyTimeoutKeepsTheContainerAndShowsTheHarnessScreen(t *testing.T) {
@@ -315,9 +315,9 @@ type cancelOnReady struct {
 	cancel context.CancelFunc
 }
 
-func (c cancelOnReady) HarnessStatus(ctx context.Context, container string) (string, error) {
-	status, err := c.Docker.HarnessStatus(ctx, container)
-	if status == string(ng.HarnessReady) {
+func (c cancelOnReady) AgentStatus(ctx context.Context, container string) (ng.AgentStatus, error) {
+	status, err := c.Docker.AgentStatus(ctx, container)
+	if status.Harness == string(ng.HarnessReady) {
 		c.cancel()
 	}
 	return status, err //nolint:wrapcheck // a fake passes its own answer on
@@ -751,7 +751,7 @@ func TestStart_ATicketTheTrackerCannotGetIsRefusedBeforeAnythingIsMade(t *testin
 	}
 }
 
-func TestStart_ATrackerThatCannotBeToldWorkBeganOnlyWarns(t *testing.T) {
+func TestStart_ATrackerThatCannotBeToldWorkBeganOnlyWarnsAndRecordsNothing(t *testing.T) {
 	w := newWorld()
 	w.tracker.StartErr = errors.New("fake start api-42: rate limited")
 
@@ -762,7 +762,137 @@ func TestStart_ATrackerThatCannotBeToldWorkBeganOnlyWarns(t *testing.T) {
 		Reason:   ng.ReasonCheckFailed,
 		Summary:  "worker api-42 is running, but fake was not told work on api-42 has begun",
 		Detail:   "fake start api-42: rate limited",
-		Fix:      "mark api-42 as begun in its tracker yourself",
+		Fix:      "ng start worker api-42 tells it again",
+	}
+	if err != nil || result.Failed() || !result.Running || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
+		t.Errorf("Run() = %+v, %v, want it running with %+v", result, err, want)
+	}
+	if w.docker.TicketStarted {
+		t.Error("ticket recorded as started, want the next start to tell the tracker")
+	}
+}
+
+func TestStart_ALaterStartWhoseLoginPassesTellsTheTrackerOnce(t *testing.T) {
+	w := newWorld()
+	w.docker.Replies = map[string]ng.LoginReply{"acme": {Status: 401}}
+	if result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()}); err != nil || !result.Failed() || !result.Running {
+		t.Fatalf("first Run() = %+v, %v, want it running with its login refused", result, err)
+	}
+	w.docker.Replies, w.docker.Calls, w.tracker.Calls = nil, nil, nil
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	if err != nil || result.Failed() || !slices.Equal(result.Actions, []ng.StartAction{ng.CheckLogin, ng.StartTicket}) {
+		t.Errorf("second Run() = %+v, %v, want the login checked, then the tracker told", result, err)
+	}
+	mirror := monorepo().Mirror(mirrorsDir)
+	if want := []string{"fetch " + mirror, "read " + mirror, "start fake api-42"}; !slices.Equal(w.tracker.Calls, want) {
+		t.Errorf("second run's tracker calls = %q, want %q", w.tracker.Calls, want)
+	}
+	if want := []string{"check-login ng-api-42 acme", "mark-ticket-started ng-api-42"}; !slices.Equal(w.docker.Calls, want) {
+		t.Errorf("second run's calls = %q, want %q", w.docker.Calls, want)
+	}
+	w.docker.Calls, w.tracker.Calls = nil, nil
+
+	if _, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()}); err != nil {
+		t.Fatalf("third Run: %v", err)
+	}
+
+	if len(w.tracker.Calls) != 0 || !slices.Equal(w.docker.Calls, []string{"check-login ng-api-42 acme"}) {
+		t.Errorf("third run called %q and %q, want only the login checked", w.tracker.Calls, w.docker.Calls)
+	}
+}
+
+func TestStart_TrackerFilesThatCannotBeReadOnlyWarnWhenTheStartOnlyTellsTheTracker(t *testing.T) {
+	tests := []struct {
+		name   string
+		breaks func(*agenttest.Tracker)
+		detail string
+		fix    string
+	}{
+		{
+			name:   "a missing mirror",
+			breaks: func(tracker *agenttest.Tracker) { tracker.Origins = nil },
+			detail: "ng cannot tell whether api-42 is a ticket, since the tracker files of github.com/northgain/monorepo could not be read: " +
+				"github.com/northgain/monorepo has no mirror: /home/dev/.cache/ng/repos/github.com/northgain/monorepo.git: not found",
+			fix: "ng setup, then ng start worker api-42",
+		},
+		{
+			name:   "a tracker file on this Mac ng cannot read",
+			breaks: func(tracker *agenttest.Tracker) { tracker.FilesErr = errors.New("parse api.toml: bad key") },
+			detail: "The tracker files could not be read: read the tracker files: parse api.toml: bad key",
+			fix:    "ng start worker api-42 tells it again",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld()
+			agent := ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", OnTicket: true}
+			w.docker.Container, w.docker.Labels, w.docker.Status, w.docker.Runs = ng.ContainerRunning, agent.Labels(), string(ng.HarnessReady), true
+			tt.breaks(w.tracker)
+
+			result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+			want := ng.Diagnostic{
+				Severity: ng.SeverityWarning,
+				Reason:   ng.ReasonCheckFailed,
+				Summary:  "No tracker will be told work on api-42 has begun, since ng cannot tell which tracker it is on",
+				Detail:   tt.detail,
+				Fix:      tt.fix,
+			}
+			if err != nil || result.Failed() || !slices.Equal(result.Actions, []ng.StartAction{ng.CheckLogin}) || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
+				t.Errorf("Run() = %+v, %v,\nwant only the login checked, with %+v", result, err, want)
+			}
+			if w.docker.TicketStarted {
+				t.Error("ticket recorded as started, want it told by a later start")
+			}
+		})
+	}
+}
+
+func TestStart_CtrlCOnceTheTrackerIsToldStillRecordsIt(t *testing.T) {
+	w := newWorld()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	w.tracker.OnCall = func(call string) {
+		if call == "start fake api-42" {
+			cancel()
+		}
+	}
+
+	if _, err := w.start().Run(ctx, StartInput{Request: ticketRequest()}); err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if !w.docker.TicketStarted {
+		t.Error("ticket not recorded as started, want it recorded, since the tracker was told")
+	}
+}
+
+func TestStart_ATicketToldButNotRecordedInTimeOnlyWarns(t *testing.T) {
+	w := newWorld()
+	w.docker.MarkHangs = true
+	start := w.start()
+	start.MarkLimit = time.Millisecond
+
+	result, err := start.Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	if err != nil || result.Failed() || !result.Running || len(result.Diagnostics) != 1 || result.Diagnostics[0].Severity != ng.SeverityWarning {
+		t.Errorf("Run() = %+v, %v, want it running with one warning", result, err)
+	}
+}
+
+func TestStart_ATicketToldButNotRecordedOnlyWarns(t *testing.T) {
+	w := newWorld()
+	w.docker.MarkErr = errors.New("docker exec: container is not running")
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	want := ng.Diagnostic{
+		Severity: ng.SeverityWarning,
+		Reason:   ng.ReasonCheckFailed,
+		Summary:  "fake was told work on api-42 has begun, but the next start of worker api-42 may tell it again",
+		Detail:   "docker exec: container is not running",
 	}
 	if err != nil || result.Failed() || !result.Running || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
 		t.Errorf("Run() = %+v, %v, want it running with %+v", result, err, want)

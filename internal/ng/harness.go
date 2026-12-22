@@ -49,6 +49,18 @@ const AgentHome = "/home/agent"
 // Its folder is root's and sticky, so the agent can replace the file but never remove the folder.
 const StatusFile = "/var/lib/ng/status"
 
+// TicketStartedFile is there once a start told the tracker work on the agent's ticket has begun, so no later start tells it again.
+// It sits beside StatusFile, and outlives a stop as it does.
+const TicketStartedFile = "/var/lib/ng/ticket-started"
+
+// AgentStatus is what an agent's container holds of how far its harness and its ticket got.
+type AgentStatus struct {
+	// Harness is what the harness last wrote to StatusFile, and is empty when it wrote nothing.
+	Harness string
+	// TicketStarted means TicketStartedFile is there.
+	TicketStarted bool
+}
+
 // LaunchInput is what a harness is told about the agent it runs.
 type LaunchInput struct {
 	// Model is passed to the harness as it is. Empty means the harness's own default.

@@ -110,6 +110,11 @@ func (a Agent) NotRunning(summary, detail string) Diagnostic {
 	return Diagnostic{Severity: SeverityError, Reason: ReasonNotRunning, Summary: summary, Detail: detail, Fix: a.StartCommand()}
 }
 
+// TellAgain says the next start tells the agent's tracker work has begun, for when this one could not.
+func (a Agent) TellAgain() string {
+	return a.StartCommand() + " tells it again"
+}
+
 // RemoveCommand removes the agent and its container.
 func (a Agent) RemoveCommand() string {
 	return "ng rm " + a.Target
@@ -332,17 +337,21 @@ type StartSnapshot struct {
 	ServerArch string
 	Container  ContainerState
 	Harness    HarnessState
+	// TicketStarted means an earlier start told the tracker work on the agent's ticket has begun.
+	TicketStarted bool
 	// Existing is the agent the container's labels record, and is empty when they record none.
 	Existing Agent
-	// Lookup is nil until a plan asks to ReadTicket.
+	// Lookup is nil until a plan asks to read the ticket.
 	Lookup *TicketLookup
 }
 
 // TicketLookup is which file defines each prefix, and what the tracker said of the target when it is a ticket.
 type TicketLookup struct {
 	Prefixes TrackerIndex
-	// Ticket is nil when the target is not a ticket.
+	// Ticket is nil when the target is not a ticket, and when only its tracker was looked for.
 	Ticket *TicketDetails
+	// Unread is why the tracker files could not all be read, by a start that only tells the tracker, which then tells none.
+	Unread []Diagnostic
 }
 
 // StartAction is one step of starting an agent.
@@ -368,20 +377,35 @@ const (
 	StartTicket StartAction = "start-ticket"
 )
 
+// TicketRead is how much of its ticket a start reads before it plans again.
+type TicketRead string
+
+const (
+	// ReadNoTicket is a start that reads no ticket.
+	ReadNoTicket TicketRead = ""
+	// ReadTicketDetails reads what the tracker says of the ticket, for the agent's prompt, so a ticket that cannot be read refuses the start.
+	ReadTicketDetails TicketRead = "details"
+	// ReadTicketTracker reads only which tracker the ticket is on, to tell it work has begun, so a ticket that cannot be read only warns.
+	ReadTicketTracker TicketRead = "tracker"
+)
+
 // StartPlan is the agent a start ends with, and what it does to get there.
 // Refused is set when it may do nothing, and then Agent and Actions are empty.
 type StartPlan struct {
 	Agent   Agent
 	Actions []StartAction
-	// ReadTicket means the plan stopped short, once it refused nothing else: the start looks the target's ticket up, then plans again.
-	// Only a new agent whose target has a ticket's shape, and an agent on a ticket whose harness never came up, asks, since an agent keeps what it was started on.
-	ReadTicket bool
-	// Ticket is the ticket whose tracker is told work has begun once the agent is ready: a new agent's, or that of one whose harness never came up,
-	// since its first start ended before the tracker was told. It is nil for an agent started on a name, and for any other start.
+	// ReadTicket is set when the plan stopped short, once it refused nothing else: the start looks the target's ticket up, then plans again.
+	// A new agent whose target has a ticket's shape asks, and so does an agent on a ticket whose harness never came up or whose tracker was never told,
+	// since an agent keeps what it was started on.
+	ReadTicket TicketRead
+	// Ticket is the ticket whose tracker is told work has begun once the agent's login is accepted, when no start told it before.
+	// It is nil for an agent started on a name.
 	Ticket *TicketOn
-	// Details is what the tracker said of Ticket, for the agent's prompt, and is nil when Ticket is.
+	// Details is what the tracker said of the ticket, for the prompt of an agent whose harness starts afresh.
 	Details *TicketDetails
-	Refused *Diagnostic
+	// Warnings is what the start will not do, and why, though it may do the rest.
+	Warnings []Diagnostic
+	Refused  *Diagnostic
 }
 
 // PlanStart compares what was asked for to what a start found.
@@ -404,7 +428,7 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 			if slices.Contains(settings.Supported, found.Existing.Harness) {
 				plan.Actions = []StartAction{CheckLogin}
 			}
-			return plan
+			return tellTracker(plan, found)
 		}
 	case ContainerStopped:
 		plan.Actions = []StartAction{StartContainer}
@@ -425,7 +449,7 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 	// An agent on a ticket whose harness never came up is yet to be handed its prompt, which needs its ticket.
 	if found.Harness == HarnessNeverReady && found.Existing.OnTicket {
 		if found.Lookup == nil {
-			return StartPlan{Agent: found.Existing, ReadTicket: true}
+			return StartPlan{Agent: found.Existing, ReadTicket: ReadTicketDetails}
 		}
 		ticket, refused := rereadTicket(found.Existing, *found.Lookup)
 		if refused != nil {
@@ -443,10 +467,7 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 		plan.Actions = append(plan.Actions, StartHarness)
 	}
 	plan.Actions = append(plan.Actions, WaitForReady, CheckLogin)
-	if plan.Ticket != nil {
-		plan.Actions = append(plan.Actions, StartTicket)
-	}
-	return plan
+	return tellTracker(plan, found)
 }
 
 func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
@@ -463,7 +484,7 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 	}
 	plan := StartPlan{Agent: Agent{Target: asked.Target, Kind: asked.Kind, Harness: harness, Model: model}}
 	if _, shaped := ParseTicket(asked.Target); shaped && found.Lookup == nil {
-		return StartPlan{Agent: plan.Agent, ReadTicket: true}
+		return StartPlan{Agent: plan.Agent, ReadTicket: ReadTicketDetails}
 	}
 	var lookup TicketLookup
 	if found.Lookup != nil {
@@ -505,10 +526,67 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		plan.Actions = append(plan.Actions, CloneRepo)
 	}
 	plan.Actions = append(plan.Actions, StartHarness, WaitForReady, CheckLogin)
-	if plan.Ticket != nil {
-		plan.Actions = append(plan.Actions, StartTicket)
+	return tellTracker(plan, found)
+}
+
+// tellTracker ends the plan of an agent on a ticket by telling its tracker work has begun, once its login is accepted, when no start told it before.
+func tellTracker(plan StartPlan, found StartSnapshot) StartPlan {
+	if !plan.Agent.OnTicket || found.TicketStarted || !slices.Contains(plan.Actions, CheckLogin) {
+		plan.Ticket = nil
+		return plan
 	}
+	if plan.Ticket == nil {
+		if found.Lookup == nil {
+			return StartPlan{Agent: plan.Agent, ReadTicket: ReadTicketTracker}
+		}
+		on, unknown := trackerOf(plan.Agent, *found.Lookup)
+		if on == nil {
+			plan.Warnings = append(plan.Warnings, unknown)
+			return plan
+		}
+		plan.Ticket = on
+	}
+	plan.Actions = append(plan.Actions, StartTicket)
 	return plan
+}
+
+// trackerOf is the tracker of the agent's ticket, or a warning that ng cannot tell which it is, so it tells none: the agent works whatever the tracker shows.
+func trackerOf(agent Agent, found TicketLookup) (*TicketOn, Diagnostic) {
+	ticket, _ := agent.Ticket()
+	unknown := Diagnostic{
+		Severity: SeverityWarning,
+		Reason:   ReasonNotFound,
+		Summary:  "No tracker will be told work on " + ticket.String() + " has begun, since ng cannot tell which tracker it is on",
+		Detail:   "no tracker file defines the prefix " + ticket.Prefix,
+		Fix:      agent.TellAgain(),
+	}
+	why := found.Unread
+	if len(why) == 0 {
+		on, refused := found.Prefixes.TicketOf(agent.Target)
+		if on != nil {
+			return on, Diagnostic{}
+		}
+		if refused != nil {
+			why = []Diagnostic{*refused}
+		}
+	}
+	if len(why) == 0 {
+		return nil, unknown
+	}
+	unknown.Reason = why[0].Reason
+	details := make([]string, 0, len(why))
+	for _, problem := range why {
+		detail := problem.Summary
+		if problem.Detail != "" {
+			detail += ": " + problem.Detail
+		}
+		details = append(details, detail)
+	}
+	unknown.Detail = strings.Join(details, "; ")
+	if why[0].Fix != "" {
+		unknown.Fix = why[0].Fix + ", then " + agent.StartCommand()
+	}
+	return nil, unknown
 }
 
 // unlistedRepo refuses a ticket whose code is in a repo ng has no mirror of to clone it from.
