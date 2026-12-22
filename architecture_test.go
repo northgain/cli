@@ -111,7 +111,6 @@ func TestCheck(t *testing.T) {
 		{name: "the runner may not import any other module", file: "internal/command/a.go", src: `package command; import _ "example.com/lib"`, want: "internal/command/a.go: internal/command may not import the module example.com/lib"},
 		{name: "a test of the runner may open a pseudo-terminal", file: "internal/command/a_test.go", src: `package command; import _ "github.com/creack/pty"`},
 		{name: "the runner itself may not open a pseudo-terminal", file: "internal/command/a.go", src: `package command; import _ "github.com/creack/pty"`, want: "internal/command/a.go: internal/command may not import the module github.com/creack/pty, which only internal/screen imports"},
-		{name: "the screen may open a pseudo-terminal", file: "internal/screen/a.go", src: `package screen; import _ "github.com/creack/pty"`},
 		{name: "a test of the runner may import no other module", file: "internal/command/a_test.go", src: `package command; import _ "example.com/lib"`, want: "internal/command/a_test.go: internal/command may not import the module example.com/lib"},
 		{name: "the commands may import the module that reads a secret", file: "internal/cli/a.go", src: `package cli; import _ "golang.org/x/term"`},
 		{name: "a module is imported only by the package that owns it", file: "internal/hub/a.go", src: `package hub; import _ "golang.org/x/term"`, want: "internal/hub/a.go: internal/hub may not import the module golang.org/x/term, which only internal/cli imports"},

@@ -106,6 +106,7 @@ What each layer must prove is in `ARCHITECTURE.md`.
 - A rule is tested once, at the lowest layer that owns it.
   A higher layer proves only its own wiring.
 - Do not test Go, the standard library or a dependency.
+  The one exception: a test may pin what a module does when an ADR says ng relies on it or works around it.
 - An existing test's assertions are never edited to make a change pass without saying why in the pull request.
 
 ### How to write one

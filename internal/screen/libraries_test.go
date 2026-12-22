@@ -34,7 +34,10 @@ func TestLibraries_DrawASessionInsideABorder(t *testing.T) {
 
 // TestLibraries_ShiftEnterReachesTheSessionAsEnter proves the screen must send its own bytes for shift+enter.
 func TestLibraries_ShiftEnterReachesTheSessionAsEnter(t *testing.T) {
-	const shiftEnter = "\x1b[13;2u"
+	const (
+		shiftEnter     = "\x1b[13;2u"
+		askForFullKeys = "\x1b[>1u\x1b[>4;2m"
+	)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
@@ -49,6 +52,16 @@ func TestLibraries_ShiftEnterReachesTheSessionAsEnter(t *testing.T) {
 	}
 
 	session := cvt.NewSafeEmulator(6, 2)
+	// A terminal tells shift+enter from enter only for a program that asked it to, in either protocol.
+	if _, err := session.Write([]byte(askForFullKeys)); err != nil {
+		t.Fatal(err)
+	}
+	stop := context.AfterFunc(ctx, func() {
+		if err := session.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	defer stop()
 	var sending sync.WaitGroup
 	sending.Go(func() { session.SendKey(cvt.KeyPressEvent(key)) })
 	sent := make([]byte, 16)
@@ -62,7 +75,6 @@ func TestLibraries_ShiftEnterReachesTheSessionAsEnter(t *testing.T) {
 	}
 }
 
-// firstKey is a program that ends at the first key pressed, and is that key.
 type firstKey tea.Key
 
 func (firstKey) Init() tea.Cmd  { return nil }

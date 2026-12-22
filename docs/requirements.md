@@ -89,8 +89,6 @@ Every line is `v1` or `v2`.
   Decided 2026-12-21 (on #113): before a new agent whose target has a ticket's shape, ng fetches each listed repo's mirror, so a prefix pushed minutes ago is known (superseded in part 2026-12-21 on #115: also before that restart's `get`).
   Decided 2026-12-21 (on #113): a mirror ng cannot fetch, as offline, is read as it was last fetched, with a warning. A mirror that is missing or broken, or whose tracker files cannot be read, refuses every new target in a ticket's shape, with a fix, since it may be that repo's ticket and a repo's file beats the Mac's.
   Decided 2026-12-21 (on #113): `ng ls` has a TICKET column holding the ticket, or `-` for an agent started on a name, and `--json` carries the same field. It shows no title, so `ng ls` never asks a tracker.
-- v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.
-
 - v1. Decided 2026-12-22 (feature #139): `ng` with nothing after it opens one screen that lists every agent and what it is doing, says at once which one has a question, and lets the user type to any of them beside the list. This replaces "No TUI beyond a list" in the brief, and moves the screen and file drops from v2 to v1.
   Decided 2026-12-22 (#139): ng draws the live session inside its own screen with a terminal emulator, `charm.land/cvt`, and uses no tmux on the Mac. pf's tmux screen is 6,700 lines without its tests, needs tmux 3.8 and cannot be tested in CI. ADR 0010 has the measurements.
   Decided 2026-12-22 (#139): an agent's status comes from the harness's own signal, OSC 7501, never from a guess at what its screen shows. Hooks are used only for a harness that does not send it.
@@ -98,6 +96,7 @@ Every line is `v1` or `v2`.
   Decided 2026-12-22 (#139): changes are pushed, from Docker's event stream and each agent's status, and a burst becomes one read. No read runs on the drawing path.
   Decided 2026-12-22 (#139): a row never moves because a status changed, and a dialog is drawn in the same program, never by another process.
   Not in #139: the Orchestrators panel, the hub's health and the cap, which need the hub, a pull request's state on a row, and the update notice.
+- v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.
 
 ## Harness and model
 

@@ -28,12 +28,14 @@ One is a parser for hundreds of escape sequences, with scrolling, wide character
 - **Hand the whole terminal over, as `ng attach` does.** No emulator, but the list is gone while the user types. `ng attach` still works this way.
 - **`hinshun/vt10x`.** Pure Go, but its last commit is from March 2022.
 - **`charmbracelet/x/vt`.** The same makers' emulator in their experimental repository, still version 0.
-- **cvt.** Chosen. Version 1, pure Go, Apache 2.0, and Bubble Tea already depends on it.
+- **cvt.** Chosen. Version 1, pure Go and Apache 2.0.
+  Bubble Tea's own tests use it, so the two are kept working together; its code is in ng's binary only because the screen imports it.
   It draws onto the Lip Gloss canvas the rest of the screen is on.
 
 ## Measured
 
 A throwaway program on branch `spike-live-session` showed an agent's session inside a Bubble Tea screen, on 2026-12-22.
+The times are at 120 frames a second, Bubble Tea's default being 60, with a script in place of a harness: one that echoes keys, and a busy one that also repaints 15 lines every 30 ms.
 
 - From key to screen the median was 4 ms, where a plain attach takes 1 to 2 ms.
 - With a busy agent, the slowest 5% of keys took 13 ms.
@@ -42,9 +44,11 @@ A throwaway program on branch `spike-live-session` showed an agent's session ins
 
 ## Consequences
 
+- The screen sets `tea.WithFPS(120)`. At the default a key waits longer for the next frame while an agent prints, and the times above do not hold.
 - cvt sends shift+enter as a plain Enter, which submits a prompt where the user wanted a new line.
   It has no support for the protocols that tell the two apart. The screen sends Escape then Enter itself, which the spike used for a new line.
-  A test in `internal/screen` pins what cvt sends, so an upgrade that fixes this fails the test and the workaround goes.
+  A test in `internal/screen` asks cvt for both protocols and pins what it sends, so an upgrade that adds either fails the test.
+  The workaround can go then, once the tmux in the container is also set to ask for them.
 - What cvt sends goes through a pipe with no buffer. The screen must always be reading it, or a write of the harness's output blocks at the first question the harness asks its terminal.
-- The harness's output arrives on one goroutine and is drawn on another, so the screen uses `cvt.SafeEmulator`, which locks.
-- cvt is upgraded with Bubble Tea and Lip Gloss, since the three share `ultraviolet`.
+- The harness's output arrives on one goroutine and is drawn on another, so the screen uses `cvt.SafeEmulator`, which locks writing, drawing, resizing and sending keys, but not `String`, `Focus` or `Blur`.
+- Bubble Tea, Lip Gloss and cvt are upgraded together, since the three share `ultraviolet`.

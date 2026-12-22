@@ -26,7 +26,7 @@ It has no raw mode, no key, mouse or paste decoding, no window size, and nothing
 - **`gdamore/tcell`.** Mature and well used, but it is a grid of cells and an event queue.
   The state, the order of updates and the timing of redraws would be ours to design.
 - **`rivo/tview`.** Ready-made widgets on tcell. Its widgets keep their own state and share it through locks, and the design's rows and panels are not its widgets.
-- **tmux panes, as pf did.** No Go module, but pf's screen is 6,700 lines without its tests, needs tmux 3.8 and cannot be tested in CI.
+- **tmux panes, as pf did.** ADR 10 weighs and rejects them.
 - **Bubble Tea.** Chosen. The most used Go framework for full-screen terminal programs, pure Go, MIT.
   All state is one value changed in one function, so a test sends a message and reads the result, with no terminal.
 
@@ -34,7 +34,7 @@ It has no raw mode, no key, mouse or paste decoding, no window size, and nothing
 
 - An update must never wait: one that calls Docker freezes the screen. Slow work runs in a command and comes back as a message.
 - Version 2 asks the terminal to report keys in full, so it tells shift+enter from enter where the terminal can. A test in `internal/screen` pins that it reads the sequence.
-- Its core is `charmbracelet/ultraviolet`, which has no tagged release. ng never imports it by name, and it is upgraded only by upgrading Bubble Tea, Lip Gloss or cvt.
+- Its core is `charmbracelet/ultraviolet`, which has no tagged release. ng never imports it by name.
 - Bubble Tea, Lip Gloss and cvt share most of their dependencies. Together they bring 16 indirect modules, and take the macOS binary from 9.4 MB to 12.6 MB and the static Linux binary from 9.3 MB to 12.4 MB.
   The binary grows when the screen is wired into `cmd/ng`, not before.
 - The static Linux build still passes with cgo off.

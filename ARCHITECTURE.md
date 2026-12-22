@@ -13,7 +13,7 @@ Each layer may import the layers below it, never above.
 | # | Layer | Owns | Never |
 | --- | --- | --- | --- |
 | 5 | `cmd/ng` | Wiring: build adapters, hand them to commands | Logic |
-| 4 | Commands and the screen | Flags, calling one use case, rendering text or `--json`, exit codes | Docker, GitHub, files, decisions |
+| 4 | Commands | Flags, calling one use case, rendering text or `--json`, exit codes | Docker, GitHub, files, decisions |
 | 3 | Use cases | One verb each (`start`, `stop`, `setup`): the order of steps and when to stop | Printing, reading flags or env, naming Docker or GitHub |
 | 2 | Adapters | One outside thing each: Docker, tracker, harness, Keychain, config files, store, tmux | Importing each other, deciding anything |
 | 1 | Domain | Pure types and rules: agent names, desired and actual state, what differs | Any I/O, any import outside the standard library |
@@ -26,7 +26,6 @@ The exact imports each package may make:
   `internal/ng/ngtest`, which holds fakes of the interfaces `internal/ng` declares for the tests of every layer, imports only `internal/ng` and the standard library.
 - `internal/command` imports only the standard library.
   `internal/command/commandtest`, the fake `command.Runner` every adapter's tests use, imports only `internal/command` and the standard library.
-  Its tests may use `github.com/creack/pty`, as any package's may, to run a prompt or hand a process a terminal on a pseudo-terminal; `docs/adr/0003-creack-pty-for-pseudo-terminals.md` says why.
 - An adapter imports `internal/ng` and `internal/command`, never another adapter.
   `internal/config` alone imports `github.com/BurntSushi/toml`, which reads the settings file; `docs/adr/0005-burntsushi-toml-for-settings.md` says why.
   `internal/brainindex` alone imports `modernc.org/sqlite`, which is the full-text engine behind the brain's index; `docs/adr/0006-modernc-sqlite-for-the-brain-index.md` says why.
@@ -35,11 +34,12 @@ The exact imports each package may make:
 - `internal/cli`, `internal/screen`, `internal/hub` and `internal/runner` import use-case packages and `internal/ng`, never each other.
   `internal/cli` alone imports `golang.org/x/term`, which reads a secret from the terminal without showing it; `docs/adr/0004-x-term-for-reading-a-secret.md` says why.
   `internal/screen` alone imports `charm.land/bubbletea/v2`, which runs the screen, `charm.land/lipgloss/v2`, which styles it, and `charm.land/cvt`, which emulates the terminal an agent's session is drawn from; `docs/adr/0008-bubble-tea-for-the-screen.md`, `0009-lip-gloss-for-styling-the-screen.md` and `0010-cvt-for-a-live-session.md` say why.
-  Outside tests it alone imports `github.com/creack/pty`, which opens the pseudo-terminal a session runs on.
+  Outside tests it alone imports `github.com/creack/pty`, which opens the pseudo-terminal a session runs on; any package's tests may import it, to hand a process a terminal. `docs/adr/0003-creack-pty-for-pseudo-terminals.md` says why.
 - `cmd/ng` imports anything; it is where adapters are built and handed down.
 
 The screen, the hub's MCP server and the `ng run` loop are edges at layer 4, beside the commands.
 They call the same use cases.
+The screen owns drawing, keys, and the pseudo-terminal a session runs on.
 
 ## Use cases
 

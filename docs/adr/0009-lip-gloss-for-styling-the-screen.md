@@ -30,4 +30,3 @@ The standard library has no colours, no borders, and no way to put one block of 
 
 - A Lip Gloss canvas is also what a live session is drawn onto (ADR 10), so a session is never pasted in as text. A test in `internal/screen` proves the two fit.
 - Bubble Tea lowers the design's colours to what the terminal can show, so ng names each colour once.
-- Lip Gloss and Bubble Tea are upgraded together, since they share `ultraviolet`.
