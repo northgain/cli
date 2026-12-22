@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-21. #115 is pull request #130, QA passed and approved by review-staff. Next is #129, the prompt from the nearest `.ng/`, which needs grilling first.
+Updated 2026-12-22. #131 merged as pull request #133: a later start whose login check passes tells the tracker once, recorded in the agent's container. Next is #129, the prompt from the nearest `.ng/`, which needs grilling first.
 
 ## Where we are
 
