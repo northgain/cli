@@ -101,10 +101,48 @@ func TestAgent_PromptPanicsForAnAgentOnATicketGivenNoTicket(t *testing.T) {
 }
 
 func TestAgent_PromptRefusesAPromptThatFillsTooMuch(t *testing.T) {
-	_, refused := Agent{Target: "scratch", Kind: "worker"}.Prompt(KindFile{Text: "{{range 1000000}}{{range 1000000}}x{{end}}{{end}}"}, nil)
+	agent := Agent{Target: "api-42", Kind: "worker", OnTicket: true}
+
+	_, refused := agent.Prompt(KindFile{Text: "{{.Ticket.Body}}"}, &TicketDetails{Body: strings.Repeat("x", 300<<10)})
 
 	if refused == nil || refused.Reason != ReasonUnusable || !strings.Contains(refused.Detail, "fills to more than") {
 		t.Errorf("Prompt() refused %+v, want it unusable for filling too much", refused)
+	}
+}
+
+// A repo's prompt is filled on the Mac, so one that could run for ever or fill its memory is refused before it is filled.
+func TestAgent_PromptRefusesAPromptThatIsNotPlain(t *testing.T) {
+	tests := []struct {
+		name   string
+		prompt string
+		want   string
+	}{
+		{name: "a loop", prompt: "{{range 2000000000}}{{range 2000000000}}{{end}}{{end}}", want: "it loops with range"},
+		{name: "a loop inside a section", prompt: "{{if .Ticket}}{{range 3}}x{{end}}{{end}}", want: "it loops with range"},
+		{name: "a template it defines", prompt: `{{define "a"}}x{{end}}{{template "a"}}`, want: "it defines a template"},
+		{name: "a block", prompt: `{{block "a" .}}x{{end}}`, want: "it defines a template"},
+		{name: "a function that builds text", prompt: `{{printf "%0900000000d" 1}}`, want: "it calls printf"},
+		{name: "a function inside a test", prompt: `{{if eq (len "x") 1}}x{{end}}`, want: "it calls len"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, refused := Agent{Target: "scratch", Kind: "worker"}.Prompt(KindFile{Text: tt.prompt}, nil)
+
+			if refused == nil || got != "" || refused.Reason != ReasonUnusable || !strings.Contains(refused.Detail, tt.want) {
+				t.Errorf("Prompt() = %q, %+v, want it refused saying %q", got, refused, tt.want)
+			}
+		})
+	}
+}
+
+func TestAgent_PromptTakesTheTestsAPromptMayMake(t *testing.T) {
+	agent := Agent{Target: "api-42", Kind: "worker", OnTicket: true}
+	prompt := `{{if and .Ticket (not (eq .Ticket.Closing ""))}}{{.Ticket.Closing}}{{else if or .Ticket (ne 1 2)}}none{{end}}{{with .Ticket}}{{.ID}}{{end}}`
+
+	got, refused := agent.Prompt(KindFile{Text: prompt}, &TicketDetails{Closing: "Closes #42"})
+
+	if want := "Closes #42api-42"; refused != nil || got != want {
+		t.Errorf("Prompt() = %q, %+v, want %q", got, refused, want)
 	}
 }
 

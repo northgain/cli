@@ -1,9 +1,13 @@
 package ng
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
+	"text/template"
+	"text/template/parse"
 )
 
 // PromptName is the file in a kind's folder that holds its prompt.
@@ -130,11 +134,77 @@ func (a Agent) Prompt(prompt KindFile, ticket *TicketDetails) (string, *Diagnost
 			Closing: ticket.Closing,
 		}
 	}
-	filled, err := fill(a.Kind+"/"+PromptName, prompt.Text, data)
+	name := a.Kind + "/" + PromptName
+	if err := checkPlain(name, prompt.Text); err != nil {
+		return "", unusablePrompt(prompt.Where(), err)
+	}
+	filled, err := fill(name, prompt.Text, data)
 	if err != nil {
 		return "", unusablePrompt(prompt.Where(), err)
 	}
 	return filled, nil
+}
+
+// plainFuncs is every function a prompt may call: each answers at once, and none can build a large text.
+func plainFuncs() []string {
+	return []string{"and", "or", "not", "eq", "ne"}
+}
+
+// checkPlain refuses a prompt that loops, calls a template or calls any other function.
+// A repo's prompt is filled on the Mac, and any of those could run for ever or fill its memory.
+func checkPlain(name, text string) error {
+	parsed, err := template.New(name).Parse(text)
+	if err != nil {
+		return err //nolint:wrapcheck // the template's error names the file and the line
+	}
+	if len(parsed.Templates()) > 1 {
+		return errors.New("it defines a template, which a prompt may not")
+	}
+	if parsed.Tree == nil {
+		return nil
+	}
+	return checkNode(parsed.Root)
+}
+
+func checkNode(node parse.Node) error {
+	switch n := node.(type) {
+	case *parse.ListNode:
+		if n == nil {
+			return nil
+		}
+		for _, child := range n.Nodes {
+			if err := checkNode(child); err != nil {
+				return err
+			}
+		}
+	case *parse.ActionNode:
+		return checkNode(n.Pipe)
+	case *parse.IfNode:
+		return errors.Join(checkNode(n.Pipe), checkNode(n.List), checkNode(n.ElseList))
+	case *parse.WithNode:
+		return errors.Join(checkNode(n.Pipe), checkNode(n.List), checkNode(n.ElseList))
+	case *parse.PipeNode:
+		for _, command := range n.Cmds {
+			if err := checkNode(command); err != nil {
+				return err
+			}
+		}
+	case *parse.CommandNode:
+		for _, arg := range n.Args {
+			if err := checkNode(arg); err != nil {
+				return err
+			}
+		}
+	case *parse.IdentifierNode:
+		if !slices.Contains(plainFuncs(), n.Ident) {
+			return fmt.Errorf("it calls %s, and a prompt may call only %s", n.Ident, strings.Join(plainFuncs(), ", "))
+		}
+	case *parse.RangeNode:
+		return errors.New("it loops with range, which a prompt may not")
+	case *parse.TemplateNode:
+		return errors.New("it calls a template, which a prompt may not")
+	}
+	return nil
 }
 
 func unusablePrompt(where string, err error) *Diagnostic {

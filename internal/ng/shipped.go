@@ -75,5 +75,5 @@ func (f ShippedFile) Action() (action ShippedAction, needed bool) {
 
 // Gone reports whether the file is one ng no longer ships, and this Mac has no copy, so there is nothing to say of it.
 func (f ShippedFile) Gone() bool {
-	return f.Retired && f.State == ShippedMissing
+	return f.Retired && f.State == ShippedMissing && f.Problem == ""
 }

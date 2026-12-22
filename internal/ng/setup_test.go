@@ -306,6 +306,15 @@ func TestPlanSetup(t *testing.T) {
 			change: func(s *SetupSnapshot) { s.KindFiles[1].Retired, s.KindFiles[1].State = true, ShippedMissing },
 		},
 		{
+			name: "a kind file ng no longer ships that ng cannot read is broken",
+			change: func(s *SetupSnapshot) {
+				s.KindFiles[1].Retired, s.KindFiles[1].State, s.KindFiles[1].Problem = true, ShippedMissing, "it links to nothing"
+			},
+			wantNotOK: []Check{{Name: "worker/prompt.md", Group: "Agents", State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonUnusable, Summary: "ng cannot use worker/prompt.md", Detail: "it links to nothing",
+			}}},
+		},
+		{
 			name: "every kind file that needs it gets its own action, in order",
 			change: func(s *SetupSnapshot) {
 				s.KindFiles[0].State, s.KindFiles[1].State = ShippedOutdated, ShippedMissing
