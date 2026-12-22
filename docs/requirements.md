@@ -91,6 +91,14 @@ Every line is `v1` or `v2`.
   Decided 2026-12-21 (on #113): `ng ls` has a TICKET column holding the ticket, or `-` for an agent started on a name, and `--json` carries the same field. It shows no title, so `ng ls` never asks a tracker.
 - v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.
 
+- v1. Decided 2026-12-22 (feature #139): `ng` with nothing after it opens one screen that lists every agent and what it is doing, says at once which one has a question, and lets the user type to any of them beside the list. This replaces "No TUI beyond a list" in the brief, and moves the screen and file drops from v2 to v1.
+  Decided 2026-12-22 (#139): ng draws the live session inside its own screen with a terminal emulator, `charm.land/cvt`, and uses no tmux on the Mac. pf's tmux screen is 6,700 lines without its tests, needs tmux 3.8 and cannot be tested in CI. ADR 0010 has the measurements.
+  Decided 2026-12-22 (#139): an agent's status comes from the harness's own signal, OSC 7501, never from a guess at what its screen shows. Hooks are used only for a harness that does not send it.
+  Decided 2026-12-22 (#139): tmux stays in the container, because it keeps the harness running after a detach. It hides the signal from Claude Code, so a helper between tmux and the harness answers for it.
+  Decided 2026-12-22 (#139): changes are pushed, from Docker's event stream and each agent's status, and a burst becomes one read. No read runs on the drawing path.
+  Decided 2026-12-22 (#139): a row never moves because a status changed, and a dialog is drawn in the same program, never by another process.
+  Not in #139: the Orchestrators panel, the hub's health and the cap, which need the hub, a pull request's state on a row, and the update notice.
+
 ## Harness and model
 
 - v1. Decided 2026-12-15: Claude Code is the only harness in v1, behind a `Harness` interface so another can be added without touching the rest. The interface covers install (Dockerfile fragment and version pin), auth (which secret and how setup gets it), configure (MCP servers, system prompt, permissions, model, effort written to the tool's own files), command (argv for first start and resume), and status (how the tool reports working, blocked, done, declared as a capability since harnesses differ).
@@ -297,7 +305,7 @@ ng ships defaults but every one of them is a file the user owns.
 
 | pf feature | Why it is out | Return |
 | --- | --- | --- |
-| tmux Workers screen with floating panes, process-per-modal, synthesized mouse clicks, drag-resize | 11.7k lines, tmux 3.8 only, untestable in CI, the part most likely to break on an upgrade | Maybe v2 as in-process Bubble Tea overlays, after `watch` shows which keys matter |
+| tmux Workers screen with floating panes, process-per-modal, synthesized mouse clicks, drag-resize | 11.7k lines, tmux 3.8 only, untestable in CI, the part most likely to break on an upgrade | Replaced in v1 by one screen in one process, decided 2026-12-22 (#139) |
 | Review Log page and `pf review` standup notes | One developer, no standup | No |
 | Brain page in the TUI | The brain itself is v2 | With the brain |
 | Second brain as pf built it: Haiku cards from every session in a local SQLite file | Noisy, no retention, not shareable. Redesigned as cards in git, ADR 0002 | v2, redesigned |
@@ -313,7 +321,7 @@ ng ships defaults but every one of them is a file the user owns.
 | `pf config` wizards beside `pf claude` | One setup path | No |
 | App definitions in `~/.config/pf/apps` with TODOs, and `make examples` sync | Definitions live in the repo | No |
 | Build secrets per app, MCP token library per app | None needed yet; add when an app lists one | When needed |
-| Drag-and-drop files and Ctrl+V images into the attached session | Nice, 550 lines of relay logic, not core | v2 |
+| Drag-and-drop files and Ctrl+V images into the attached session | pf needed 550 lines of relay logic; inside ng's own screen no relay is needed | v1, decided 2026-12-22 (#139) |
 | VS Code attach settings | Unused | No |
 | Prompts, PR template and rules hard-coded in Go and bash | They are files under `~/.config/ng/` | No |
 | Django SQL (`CREATEDB`, `test_*` drop), PHI rules, Pathfinder version pins | Not ours | No |

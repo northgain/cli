@@ -1,9 +1,17 @@
 # 3. creack/pty for pseudo-terminals
 
 Date: 2026-12-15.
-Status: superseded 2026-12-16 for ng's own code, accepted for tests.
-ng no longer runs a harness to log in, so no code of ng's opens a pseudo-terminal.
-Tests still use `creack/pty` to run a prompt on a terminal, which is why the module stays.
+Status: accepted for tests, and since 2026-12-22 for `internal/screen`.
+Superseded 2026-12-16 for `internal/command`: ng no longer runs a harness to log in, so the runner opens no pseudo-terminal.
+Tests still use `creack/pty` to run a prompt on a terminal.
+
+## Changed 2026-12-22: the screen shows a live session
+
+`internal/screen` may import `creack/pty`, and no other package's code may; `architecture_test.go` checks it.
+It draws an agent's live session, and `docker exec --tty` shows one only on a terminal, so the screen opens a pseudo-terminal for it and sets its size.
+The process still starts through `command.Runner`, never through `pty.Start`.
+It needs a session of its own with the pseudo-terminal as its controlling terminal, or a resize never reaches it; the runner gains that when the screen shows its first session.
+The sections below are the decision of 2026-12-15, kept as it was made.
 
 ## Context
 

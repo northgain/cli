@@ -1,0 +1,76 @@
+// Package screen will draw ng's screen; until it does, its tests pin what the screen needs from its libraries.
+package screen
+
+import (
+	"bytes"
+	"context"
+	"image"
+	"io"
+	"sync"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/cvt"
+	"charm.land/lipgloss/v2"
+)
+
+// TestLibraries_DrawASessionInsideABorder proves a wide character keeps its two cells and leaves the border whole.
+func TestLibraries_DrawASessionInsideABorder(t *testing.T) {
+	session := cvt.NewSafeEmulator(6, 2)
+	if _, err := session.Write([]byte("日本 a\r\n✓ ok")); err != nil {
+		t.Fatal(err)
+	}
+	canvas := lipgloss.NewCanvas(8, 4)
+	canvas.Compose(lipgloss.NewLayer(lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Width(8).Height(4).Render("")))
+
+	session.Draw(canvas, image.Rect(1, 1, 7, 3))
+
+	want := "╭──────╮\n│日本 a│\n│✓ ok  │\n╰──────╯"
+	if got := canvas.Render(); got != want {
+		t.Errorf("screen =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestLibraries_ShiftEnterReachesTheSessionAsEnter proves the screen must send its own bytes for shift+enter.
+func TestLibraries_ShiftEnterReachesTheSessionAsEnter(t *testing.T) {
+	const shiftEnter = "\x1b[13;2u"
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	last, err := tea.NewProgram(firstKey{}, tea.WithContext(ctx), tea.WithInput(bytes.NewBufferString(shiftEnter)),
+		tea.WithOutput(io.Discard), tea.WithoutSignals()).Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, ok := last.(firstKey)
+	if !ok || tea.KeyPressMsg(key).String() != "shift+enter" {
+		t.Fatalf("Bubble Tea read %+v, want shift+enter", last)
+	}
+
+	session := cvt.NewSafeEmulator(6, 2)
+	var sending sync.WaitGroup
+	sending.Go(func() { session.SendKey(cvt.KeyPressEvent(key)) })
+	sent := make([]byte, 16)
+	n, err := session.Read(sent)
+	sending.Wait()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(sent[:n]); got != "\r" {
+		t.Errorf("the session was sent %q, want %q", got, "\r")
+	}
+}
+
+// firstKey is a program that ends at the first key pressed, and is that key.
+type firstKey tea.Key
+
+func (firstKey) Init() tea.Cmd  { return nil }
+func (firstKey) View() tea.View { return tea.NewView("") }
+
+func (k firstKey) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if press, ok := msg.(tea.KeyPressMsg); ok {
+		return firstKey(press), tea.Quit
+	}
+	return k, nil
+}
