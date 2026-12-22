@@ -112,7 +112,6 @@ func (h offlineHarness) Providers() []ng.Provider {
 	return providers
 }
 
-// ready writes the settings file as ng setup does, with the harness added.
 func ready(t *testing.T, files config.Files) {
 	t.Helper()
 	if _, err := files.WriteDefault(t.Context()); err != nil {

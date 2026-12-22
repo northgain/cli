@@ -15,8 +15,6 @@ import (
 	"github.com/northgain/cli/internal/ng/ngtest"
 )
 
-const oldPrompt = "Do the work.\n"
-
 func writeKindFile(t *testing.T, dir, name, content string) string {
 	t.Helper()
 	path := filepath.Join(dir, "agents", filepath.FromSlash(name))
@@ -47,7 +45,7 @@ func TestKindFiles_ReadsAnEditedAgentFileStrictly(t *testing.T) {
 			found, err := shippedOnce(dir).Kinds().Find(t.Context())
 
 			if err != nil {
-				t.Fatalf("KindFiles: %v", err)
+				t.Fatalf("Find: %v", err)
 			}
 			got := found[0]
 			if got.State != ng.ShippedEdited {
@@ -212,7 +210,7 @@ func TestApplyKindFile_KeepsALinkTheUserMadeToACopyNgNoLongerShips(t *testing.T)
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, target, oldPrompt)
+	writeFile(t, target, oldText)
 	link := filepath.Join(dir, "agents", "helper", "prompt.md")
 	if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
 		t.Fatal(err)
@@ -293,13 +291,30 @@ func TestKindFile(t *testing.T) {
 	})
 }
 
-func TestCheckKindSettings_ALargeFileIsRefusedBeforeItIsDecoded(t *testing.T) {
-	text := "description = \"" + strings.Repeat("a", maxSmallTOML) + "\"\n"
+func TestCheckKindSettings_TakesUpTo4KiB(t *testing.T) {
+	const line = "description = \"Reviews.\"\n#"
+	tests := []struct {
+		name string
+		size int
+		want string
+	}{
+		{name: "a file at the limit is read", size: 4096},
+		{name: "one byte more is refused", size: 4097, want: "/agents/worker/agent.toml: larger than 4096 bytes"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			text := line + strings.Repeat("a", tt.size-len(line))
 
-	err := New(t.TempDir(), nil).CheckKindSettings(ng.KindFile{Level: ng.KindOnMac, Path: "/agents/worker/agent.toml", Text: text})
+			err := New(t.TempDir(), nil).CheckKindSettings(ng.KindFile{Level: ng.KindOnMac, Path: "/agents/worker/agent.toml", Text: text})
 
-	if err == nil || err.Error() != "/agents/worker/agent.toml: larger than 4096 bytes" {
-		t.Errorf("CheckKindSettings() = %v, want it refused for its size", err)
+			got := ""
+			if err != nil {
+				got = err.Error()
+			}
+			if got != tt.want {
+				t.Errorf("CheckKindSettings() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -331,7 +346,7 @@ func TestBuiltInKindFile(t *testing.T) {
 
 // shippedOnce is an ng that once wrote the files of a kind named helper, and ships them no more.
 func shippedOnce(dir string) Files {
-	hashes := hashOf([]byte(oldPrompt)) + "  helper/prompt.md\n" +
+	hashes := hashOf([]byte(oldText)) + "  helper/prompt.md\n" +
 		hashOf([]byte("description = \"Helps.\"\n")) + "  helper/agent.toml\n"
 	return Files{dir: dir, ships: fstest.MapFS{"agents/shipped.sha256": {Data: []byte(hashes)}}}
 }
@@ -344,7 +359,7 @@ func TestKindFiles_AFileNgNoLongerShipsIsRetired(t *testing.T) {
 		want   ng.ShippedState
 	}{
 		{name: "a file that is not there is missing", want: ng.ShippedMissing},
-		{name: "text an older ng shipped is outdated", prompt: oldPrompt, want: ng.ShippedOutdated},
+		{name: "text an older ng shipped is outdated", prompt: oldText, want: ng.ShippedOutdated},
 		{name: "any other text is the user's", prompt: "Do my work.\n", want: ng.ShippedEdited},
 	}
 	for _, tt := range tests {
@@ -370,13 +385,13 @@ func TestKindFiles_AFileNgNoLongerShipsIsRetired(t *testing.T) {
 	}
 }
 
-func TestWriteKindFile_RemovesOnlyAFileNgNoLongerShipsThatTheUserNeverEdited(t *testing.T) {
+func TestApplyKindFile_RemovesOnlyAFileNgNoLongerShipsThatTheUserNeverEdited(t *testing.T) {
 	tests := []struct {
 		name        string
 		content     string
 		wantWritten bool
 	}{
-		{name: "text an older ng shipped is removed", content: oldPrompt, wantWritten: true},
+		{name: "text an older ng shipped is removed", content: oldText, wantWritten: true},
 		{name: "an edited file is kept", content: "Do my work.\n"},
 	}
 	for _, tt := range tests {

@@ -298,13 +298,12 @@ func AddedSettings() Settings {
 	}}
 }
 
-// Kind is the files of one kind: its prompt on this Mac and the one built into ng, its agent.toml on each, and its Dockerfile. An empty one is none.
+// Kind is the files of one kind: its prompt on this Mac and the one built into ng, and its agent.toml and Dockerfile on this Mac. An empty one is none.
 type Kind struct {
-	Prompt          string
-	BuiltInPrompt   string
-	Settings        string
-	BuiltInSettings string
-	Dockerfile      string
+	Prompt        string
+	BuiltInPrompt string
+	Settings      string
+	Dockerfile    string
 }
 
 // BadSettings is an agent.toml CheckKindSettings refuses.
@@ -324,10 +323,10 @@ func (k Kinds) KindFile(_ context.Context, kind, name string) (ng.KindFile, bool
 	return ng.KindFile{Level: ng.KindOnMac, Path: "/home/dev/.config/ng/agents/" + kind + "/" + name, Text: text}, text != "", nil
 }
 
-// BuiltInKindFile returns the kind's prompt or agent.toml built into ng.
+// BuiltInKindFile returns the kind's prompt built into ng.
 func (k Kinds) BuiltInKindFile(kind, name string) (ng.KindFile, bool, error) {
-	text := map[string]string{ng.PromptName: k[kind].BuiltInPrompt, ng.KindSettingsName: k[kind].BuiltInSettings}[name]
-	return ng.KindFile{Level: ng.KindBuiltIn, Path: kind + "/" + name, Text: text}, text != "", nil
+	text := k[kind].BuiltInPrompt
+	return ng.KindFile{Level: ng.KindBuiltIn, Path: kind + "/" + name, Text: text}, name == ng.PromptName && text != "", nil
 }
 
 // CheckKindSettings refuses BadSettings.

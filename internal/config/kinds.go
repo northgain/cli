@@ -93,21 +93,6 @@ func (f Files) BuiltInKindFile(kind, name string) (file ng.KindFile, found bool,
 	return ng.KindFile{Level: ng.KindBuiltIn, Path: kind + "/" + name, Text: string(data)}, true, nil
 }
 
-// maxSmallTOML bounds a settings file a repo may ship. The decoder's memory grows with the square of a key's dotted parts, so 64 KiB could take gigabytes.
-const maxSmallTOML = 4 << 10
-
-// decodeSmall decodes a settings file a repo may ship, wherever this one is from, and names source in its error.
-func decodeSmall(source string, data []byte, typed any) (toml.MetaData, error) {
-	if len(data) > maxSmallTOML {
-		return toml.MetaData{}, fmt.Errorf("%s: larger than %d bytes", source, maxSmallTOML)
-	}
-	meta, err := toml.Decode(string(data), typed)
-	if err != nil {
-		return toml.MetaData{}, fmt.Errorf("%s: %w", source, err)
-	}
-	return meta, nil
-}
-
 // checkKindFile reads an edited agent.toml strictly, and takes any other kind file as it is.
 func checkKindFile(name, source string, data []byte) error {
 	if path.Base(name) != ng.KindSettingsName {

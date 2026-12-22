@@ -253,7 +253,6 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	return result, err
 }
 
-// checkedPrompt is the nearest prompt of the agent's kind, once the kind is known to exist and its nearest agent.toml to be one ng can use.
 func (s Start) checkedPrompt(ctx context.Context, plan ng.StartPlan) (ng.KindFile, *ng.Diagnostic, error) {
 	known, err := s.Kinds.KindNames(ctx)
 	if err != nil {
