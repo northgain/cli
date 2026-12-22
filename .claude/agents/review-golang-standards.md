@@ -38,7 +38,7 @@ Read `AGENTS.md`, `ARCHITECTURE.md`, `CODING_STANDARDS.md` if it exists, the lin
 A decision there is closed.
 Where `ARCHITECTURE.md` or `CODING_STANDARDS.md` is more specific than this file, the document wins.
 
-- Flat Go, under 15k lines in v1.
+- Flat Go.
   Logic lives in `internal/`; `cmd/ng` holds startup wiring only.
 - Nothing outside `internal/harness/claudecode` names Claude Code, its files or its flags.
   No Go code names a tracker or GitHub's issue, project or dependency APIs; a tracker's script does.

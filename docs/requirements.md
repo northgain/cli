@@ -291,6 +291,7 @@ ng ships defaults but every one of them is a file the user owns.
 - v1. CI as pf: pinned actions, tidy and gofmt gates, lint versions from `mise.toml`, release script that refuses unless clean, green and tagged.
 - v1. ADRs in `docs/adr/`, short, dated, superseded ones kept.
 - v1. Tickets for ng itself in GitHub Issues on `northgain/cli`, labeled `v1` or `v2`.
+- v1. Decided 2026-12-22: ng has no limit on its lines of Go. The 15,000 line goal is gone.
 
 ## Left out of ng, on purpose
 
