@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-22. #129 merged as pull request #136. #134, a repo's own kinds and `agent.toml`, is pull request #137, QA passed 2026-12-22. Merge it if it is still open. Next is #135, a kind's `Dockerfile` from the repo.
+Updated 2026-12-22. #134 merged as pull request #137: a repo can ship a kind's `agent.toml`, and kinds of its own. Next is #135: a kind's image is built from its `Dockerfile`'s folder, which a repo can ship.
 
 ## Where we are
 
