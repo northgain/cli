@@ -94,6 +94,7 @@ Every line is `v1` or `v2`.
   Decided 2026-12-22 (#139): ng draws the live session inside its own screen with a terminal emulator, `charm.land/cvt`, and uses no tmux on the Mac. pf's tmux screen is 6,700 lines without its tests, needs tmux 3.8 and cannot be tested in CI. ADR 0010 has the measurements.
   Decided 2026-12-22 (#139): an agent's status comes from the harness's own signal, OSC 7501, never from a guess at what its screen shows. Hooks are used only for a harness that does not send it.
   Decided 2026-12-22 (#139): tmux stays in the container, because it keeps the harness running after a detach. It hides the signal from Claude Code, so a helper between tmux and the harness answers for it.
+  Decided 2026-12-22 (on #141): the helper is Go source inside ng, compiled in a build stage of `ng-base`, so a plain `go run` or `go build` of ng still carries it and the finished image holds no Go. pf packs a ready-made Linux binary into itself, which a plain `go build` leaves out.
   Decided 2026-12-22 (#139): changes are pushed, from Docker's event stream and each agent's status, and a burst becomes one read. No read runs on the drawing path.
   Decided 2026-12-22 (#139): a row never moves because a status changed, and a dialog is drawn in the same program, never by another process.
   Not in #139: the Orchestrators panel, the hub's health and the cap, which need the hub, a pull request's state on a row, and the update notice.
