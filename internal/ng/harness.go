@@ -53,6 +53,10 @@ const StatusFile = "/var/lib/ng/status"
 // It sits beside StatusFile, and outlives a stop as it does.
 const TicketStartedFile = "/var/lib/ng/ticket-started"
 
+// ActivityFile is where ng-base's activity program saves what the harness signals it is doing, as an Activity in JSON.
+// It outlives a stop, and has a folder of its own, because each change replaces it and a start copies StatusFile's folder whole.
+const ActivityFile = "/var/lib/ng-activity/activity"
+
 // AgentStatus is what an agent's container holds of how far its harness and its ticket got.
 type AgentStatus struct {
 	// Harness is what the harness last wrote to StatusFile, and is empty when it wrote nothing.

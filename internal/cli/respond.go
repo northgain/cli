@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -91,11 +92,24 @@ func writeText(out io.Writer, text string) error {
 
 // writeTable prints rows of tab-separated cells, each column as wide as its widest cell.
 func writeTable(out io.Writer, rows string) error {
-	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	if _, err := io.WriteString(table, rows); err != nil {
-		return err //nolint:wrapcheck // the caller says what was being printed
+	lines, err := tableLines(rows)
+	if err != nil {
+		return err
 	}
-	return table.Flush() //nolint:wrapcheck // the caller says what was being printed
+	return writeText(out, strings.Join(lines, ""))
+}
+
+// tableLines is the table writeTable prints, a line for each row, for a command that prints something between them.
+func tableLines(rows string) ([]string, error) {
+	var text strings.Builder
+	table := tabwriter.NewWriter(&text, 0, 0, 2, ' ', 0)
+	if _, err := io.WriteString(table, rows); err != nil {
+		return nil, err //nolint:wrapcheck // the caller says what was being printed
+	}
+	if err := table.Flush(); err != nil {
+		return nil, err //nolint:wrapcheck // the caller says what was being printed
+	}
+	return slices.Collect(strings.Lines(text.String())), nil
 }
 
 // writeDiagnostic shows a problem as its summary, then its detail and fix indented beneath it.

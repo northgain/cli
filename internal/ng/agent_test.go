@@ -1126,3 +1126,31 @@ func TestPlanStart_Ticket(t *testing.T) {
 		})
 	}
 }
+
+func TestParseActivity(t *testing.T) {
+	tests := []struct {
+		name string
+		data string
+		want Activity
+	}{
+		{name: "working", data: `{"state":"working"}`, want: Activity{State: AgentWorking}},
+		{name: "waiting", data: `{"state":"waiting"}`, want: Activity{State: AgentWaiting}},
+		{name: "done", data: `{"state":"done"}`, want: Activity{State: AgentDone}},
+		{name: "blocked on a question", data: `{"state":"blocked","blocked_on":"question","message":"Tea?"}`, want: Activity{State: AgentBlocked, BlockedOn: BlockedOnQuestion, Message: "Tea?"}},
+		{name: "blocked on an error", data: `{"state":"blocked","blocked_on":"error","message":"Usage limit reached."}`, want: Activity{State: AgentBlocked, BlockedOn: BlockedOnError, Message: "Usage limit reached."}},
+		{name: "a message cannot drive the terminal or take a second line", data: `{"state":"blocked","blocked_on":"question","message":"\u001b[2JTea\r\n\tor  coffee?"}`, want: Activity{State: AgentBlocked, BlockedOn: BlockedOnQuestion, Message: "[2JTea or coffee?"}},
+		{name: "a message longer than the signal allows is cut at a whole character", data: `{"state":"blocked","blocked_on":"question","message":"x` + strings.Repeat("é", 2048) + `"}`, want: Activity{State: AgentBlocked, BlockedOn: BlockedOnQuestion, Message: "x" + strings.Repeat("é", 1023)}},
+		{name: "only a blocked agent has a message", data: `{"state":"done","blocked_on":"error","message":"no"}`, want: Activity{State: AgentDone}},
+		{name: "blocked on nothing ng knows", data: `{"state":"blocked","blocked_on":"mood"}`},
+		{name: "a state only a container has", data: `{"state":"failed"}`},
+		{name: "not JSON", data: `working`},
+		{name: "nothing", data: ``},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ParseActivity([]byte(tt.data)); got != tt.want {
+				t.Errorf("ParseActivity(%q) = %+v, want %+v", tt.data, got, tt.want)
+			}
+		})
+	}
+}

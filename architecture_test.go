@@ -43,6 +43,7 @@ func layers() []layer {
 		{dir: "internal/epic", internal: []string{"internal/ng"}},
 		{dir: "internal/brain", internal: []string{"internal/ng"}},
 		{dir: "internal/brainindex", internal: adapter},
+		{dir: "internal/docker/image/activity", stdOnly: true},
 		{dir: "internal/docker", internal: adapter},
 		{dir: "internal/tracker", internal: adapter},
 		{dir: "internal/gh", internal: adapter},
@@ -123,6 +124,7 @@ func TestCheck(t *testing.T) {
 		{name: "a domain test is still held to the stack", file: "internal/ng/a_test.go", src: `package ng; import _ "github.com/northgain/cli/internal/docker"`, want: "internal/ng/a_test.go: internal/ng may not import internal/docker"},
 		{name: "the domain may not import the runner", file: "internal/ng/a.go", src: `package ng; import _ "github.com/northgain/cli/internal/command"`, want: "internal/ng/a.go: internal/ng may not import internal/command"},
 		{name: "a test file behind a build tag is checked", file: "internal/agent/a_test.go", src: "//go:build docker\n\npackage agent; import _ \"github.com/northgain/cli/internal/docker\"", want: "internal/agent/a_test.go: internal/agent may not import internal/docker"},
+		{name: "the program compiled in ng-base may not import ng", file: "internal/docker/image/activity/a.go", src: `package main; import _ "github.com/northgain/cli/internal/ng"`, want: "internal/docker/image/activity/a.go: internal/docker/image/activity may not import internal/ng"},
 		{name: "a package the stack does not name is refused", file: "internal/extra/a.go", src: `package extra`, want: "internal/extra/a.go: internal/extra is not a package ARCHITECTURE.md names"},
 	}
 	for _, tt := range tests {

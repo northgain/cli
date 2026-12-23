@@ -71,13 +71,17 @@ func TestAttach_HarnessThatQuitsWhileAttachedSaysHowToStartItAgain(t *testing.T)
 func startedWorker(t *testing.T, login string) (engine docker.CLI, home, name string, start agent.Start) {
 	t.Helper()
 	engine, home, name, start = newWorker(t, login)
+	startOn(t, start, name, claudecode.Harness{}.ID())
+	return engine, home, name, start
+}
+
+func startOn(t *testing.T, start agent.Start, name, harness string) {
+	t.Helper()
 	var started bytes.Buffer
 	app := cli.App{Stdout: &started, Stderr: &started, Start: start}
-	harness := claudecode.Harness{}.ID()
 	if code := app.Run(t.Context(), []string{"start", "worker", name, "--harness", harness}); code != 0 {
 		t.Fatalf("ng start exited %d:\n%s", code, started.String())
 	}
-	return engine, home, name, start
 }
 
 // newWorker is a worker not yet started, with this login: its settings, a name of its own, and its start.

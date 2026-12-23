@@ -80,6 +80,79 @@ func TestSandbox_ContainerStopsWhenTheHarnessQuits(t *testing.T) {
 	}
 }
 
+func TestSandbox_SavesWhatTheHarnessSignals(t *testing.T) {
+	container := bootedContainer(t)
+	// It signals only once its question is answered, as a harness does, and then stays.
+	script := `stty raw -echo; printf '\033]7501;?\033\\'; [ "$(head -c 10 | tr -d '\033')" = ']7501;?\' ] && printf '\033]7501;state=blocked:msg=VGVhPw==\007'; exec sleep 600`
+	commandtest.Docker(t, asAgent(container, "ng-harness", "bash", "-c", script)...)
+
+	want := ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnQuestion, Message: "Tea?"}
+	waitForActivity(t, container, want)
+	commandtest.Docker(t, "stop", container)
+	commandtest.Docker(t, "start", container)
+	waitForLines(t, container, sealedLine, 2)
+
+	// The question went with the harness that asked it, before another one runs.
+	if got, err := New(command.Runner{}).Activity(t.Context(), container); err != nil || got != (ng.Activity{}) {
+		t.Errorf("after a restart the agent's activity is %+v, %v, want none", got, err)
+	}
+}
+
+func TestSandbox_HarnessSeesTheWindowsSizeAndItsChanges(t *testing.T) {
+	container := bootedContainer(t)
+	commandtest.Docker(t, asAgent(container, "ng-harness", "bash", "-c", `trap 'stty size > /tmp/size' WINCH; stty size > /tmp/size; while :; do sleep 0.1; done`)...)
+	sized := func(want string) {
+		t.Helper()
+		commandtest.Docker(t, asAgent(container, "timeout", "10", "sh", "-c", `until [ "$(cat /tmp/size)" = "`+want+`" ]; do sleep 0.1; done`)...)
+	}
+
+	sized("24 80")
+	commandtest.Docker(t, asAgent(container, tmuxPath, "resize-window", "-t", harnessPane, "-x", "101", "-y", "37")...)
+
+	sized("37 101")
+}
+
+func TestSandbox_ContainerStopsWhenAQuitHarnessLeftAProcessOnItsTerminal(t *testing.T) {
+	container := bootedContainer(t)
+
+	commandtest.Docker(t, asAgent(container, "ng-harness", "bash", "-c", "trap '' HUP; sleep 600 & exit")...)
+
+	if code := waitForExit(t, container); code != "0" {
+		t.Errorf("container exited %s, want 0", code)
+	}
+}
+
+func TestSandbox_AgentCannotKeepItsContainerFromStartingAgain(t *testing.T) {
+	container := bootedContainer(t)
+	commandtest.Docker(t, asAgent(container, "mkfifo", ng.ActivityFile)...)
+
+	commandtest.Docker(t, "stop", container)
+	commandtest.Docker(t, "start", container)
+
+	waitForLines(t, container, sealedLine, 2)
+}
+
+func waitForActivity(t *testing.T, container string, want ng.Activity) {
+	t.Helper()
+	poll := time.NewTicker(100 * time.Millisecond)
+	defer poll.Stop()
+	late := time.After(10 * time.Second)
+	for {
+		got, err := New(command.Runner{}).Activity(t.Context(), container)
+		if err != nil {
+			t.Fatalf("Activity: %v", err)
+		}
+		if got == want {
+			return
+		}
+		select {
+		case <-poll.C:
+		case <-late:
+			t.Fatalf("the agent's activity is %+v, want %+v", got, want)
+		}
+	}
+}
+
 func TestSandbox_StopEndsTheSessionCleanly(t *testing.T) {
 	container := bootedContainer(t)
 	commandtest.Docker(t, asAgent(container, "ng-harness", "sleep", "600")...)

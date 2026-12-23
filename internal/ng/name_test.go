@@ -25,7 +25,7 @@ func TestNameError_SaysWhichNamesItTakes(t *testing.T) {
 }
 
 func TestPrintable_KeepsLinesAndTabsAndDropsEveryOtherControl(t *testing.T) {
-	got := Printable("one\ttwo\nthree\x1b]0;title\x07\x1b[2J\x7f\u009bend ✓")
+	got := Printable("one\ttwo\nthree\x1b]0;title\x07\x1b[2J\x7f\u009b\u202eend ✓")
 
 	if want := "one\ttwo\nthree]0;title[2Jend ✓"; got != want {
 		t.Errorf("Printable() = %q, want %q", got, want)

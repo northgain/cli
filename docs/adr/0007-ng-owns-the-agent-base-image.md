@@ -22,6 +22,10 @@ The `docker run` flags (dropped capabilities, `no-new-privileges`, no Docker soc
 Amended 2026-12-21 (on #114): an agent on a ticket has one Mac mount, its repo's mirror, read-only at `/mirror`, which it clones from. It holds only what the agent's gh token can already read.
 ng does not force its own boot script or user on a kind's image, so a `Dockerfile` that sets `ENTRYPOINT` or `USER` skips the firewall and keeps the boot capabilities, at the user's own risk (decided 2026-12-19).
 
+Amended 2026-12-22 (on #141): `ng-base` has a build stage that compiles ng's own activity program from source inside ng, with a Go image pinned by digest.
+The harness runs through that program, and no Go reaches the finished image.
+A Linux binary built ahead and packed into ng was rejected, because a plain `go build` or `go run` of ng would leave it out.
+
 ## Considered options
 
 - The whole Dockerfile written once as a default the user may edit: rejected, because an edited copy never gets ng's security fixes.

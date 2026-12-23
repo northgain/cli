@@ -21,6 +21,11 @@ func TestRun_Ls(t *testing.T) {
 		{Name: "ng-notes", Labels: notes.Labels(), State: ng.ContainerStopped},
 		{Name: "ng-42", Labels: broken.Labels(), State: ng.ContainerStopped, ExitCode: 1},
 	}
+	doing := map[string]ng.Activity{
+		"ng-api-42":  {State: ng.AgentBlocked, BlockedOn: ng.BlockedOnQuestion, Message: "Tea or coffee?"},
+		"ng-scratch": {State: ng.AgentDone},
+	}
+	unread := map[string]error{"ng-api-42": errors.New("read the status of ng-api-42: docker is busy")}
 	tests := []struct {
 		name     string
 		args     []string
@@ -29,6 +34,10 @@ func TestRun_Ls(t *testing.T) {
 	}{
 		{name: "agents are listed with their state", args: []string{"ls"}, docker: agenttest.Docker{Listed: agents}, wantCode: exitOK},
 		{name: "agents as JSON are the same rows", args: []string{"ls", "--json"}, docker: agenttest.Docker{Listed: agents}, wantCode: exitOK},
+		{name: "a question is on the line below its agent", args: []string{"ls"}, docker: agenttest.Docker{Listed: agents, Activities: doing}, wantCode: exitOK},
+		{name: "a question as JSON says it is one", args: []string{"ls", "--json"}, docker: agenttest.Docker{Listed: agents, Activities: doing}, wantCode: exitOK},
+		{name: "a status that cannot be read says why", args: []string{"ls"}, docker: agenttest.Docker{Listed: agents, ActivityErrs: unread}, wantCode: exitOK},
+		{name: "a status that cannot be read says why as JSON", args: []string{"ls", "--json"}, docker: agenttest.Docker{Listed: agents, ActivityErrs: unread}, wantCode: exitOK},
 		{name: "no agents says how to start one", args: []string{"ls"}, wantCode: exitOK},
 		{name: "no agents as JSON is an empty list", args: []string{"ls", "--json"}, wantCode: exitOK},
 		{name: "a list Docker cannot give says why", args: []string{"ls"}, docker: agenttest.Docker{ListErr: errors.New("list agents: docker is not running")}, wantCode: exitError},
