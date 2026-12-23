@@ -1,0 +1,8 @@
+NAME     KIND    HARNESS  MODEL  TICKET  STATE
+42       worker  fake     large  -       failed
+api-42   worker  fake     small  api-42  running
+notes    worker  other    -      -       stopped
+scratch  worker  fake     small  -       running
+ng could not read what worker api-42 is doing
+  read the status of ng-api-42: docker is busy
+  Fix: ng ls

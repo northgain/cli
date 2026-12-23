@@ -33,9 +33,11 @@ const (
 	statusFolder = "/var/lib/ng"
 	// mostStatus is more than any status a harness writes, so a file the agent filled is not read whole.
 	mostStatus = 64
-	shPath     = "/bin/sh"
-	touchPath  = "/usr/bin/touch"
-	rmPath     = "/usr/bin/rm"
+	// mostActivity holds the longest message a harness may send, however JSON escapes it.
+	mostActivity = 16 << 10
+	shPath       = "/bin/sh"
+	touchPath    = "/usr/bin/touch"
+	rmPath       = "/usr/bin/rm"
 	// loginScript writes loginMissing for a login the container lacks, so it is told apart from one the provider refuses.
 	// curl's -q comes first so it ignores ~/.curlrc, which the agent could fill to print or redirect the login.
 	loginScript  = `/usr/bin/printenv "$1" >/dev/null || { echo ` + loginMissing + `; exit 0; }; shift; exec /usr/bin/curl -q "$@"`
@@ -461,6 +463,17 @@ func (c CLI) AgentStatus(ctx context.Context, container string) (ng.AgentStatus,
 			status.Harness = strings.TrimSpace(string(written))
 		}
 	}
+}
+
+// Activity is what ng.ActivityFile says a running agent is doing, and is empty when there is no such file.
+// It reads that one file from inside the container: the agent can make its folder huge, and Docker finishes a copy no one waits for any more.
+func (c CLI) Activity(ctx context.Context, container string) (ng.Activity, error) {
+	script := `if [ -f "$1" ]; then exec /usr/bin/head -c "$2" "$1"; fi`
+	result, err := c.runner.Run(ctx, "docker", asAgent(container, shPath, "-c", script, "sh", ng.ActivityFile, strconv.Itoa(mostActivity))...)
+	if err != nil {
+		return ng.Activity{}, fmt.Errorf("read what %s is doing: %w", container, result.Explain(err))
+	}
+	return ng.ParseActivity([]byte(result.Stdout)), nil
 }
 
 // MarkTicketStarted makes ng.TicketStartedFile, which outlives a stop, so no later start tells the tracker again.

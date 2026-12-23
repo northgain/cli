@@ -4,6 +4,7 @@ package agenttest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"slices"
@@ -54,6 +55,11 @@ type Docker struct {
 	LoginErr error
 	Listed   []ng.AgentContainer
 	ListErr  error
+	// Activities is what each container's harness signalled, and ActivityErrs what reading it fails with.
+	// Reading the one named by ActivityHangs ends only with its context.
+	Activities    map[string]ng.Activity
+	ActivityErrs  map[string]error
+	ActivityHangs string
 	// OnCall is told each call as it is recorded, so a test can cancel a start part way.
 	OnCall func(call string)
 	Calls  []string
@@ -228,6 +234,15 @@ func (d *Docker) HarnessRuns(context.Context, string) (bool, error) { return d.R
 // AgentStatus reports Status and TicketStarted.
 func (d *Docker) AgentStatus(context.Context, string) (ng.AgentStatus, error) {
 	return ng.AgentStatus{Harness: d.Status, TicketStarted: d.TicketStarted}, nil
+}
+
+// Activity reports the container's Activities, or its ActivityErrs, or hangs.
+func (d *Docker) Activity(ctx context.Context, container string) (ng.Activity, error) {
+	if container == d.ActivityHangs {
+		<-ctx.Done()
+		return ng.Activity{}, fmt.Errorf("read what %s is doing: %w", container, ctx.Err())
+	}
+	return d.Activities[container], d.ActivityErrs[container]
 }
 
 // MarkTicketStarted sets TicketStarted, unless MarkErr fails it or ctx is cancelled, as docker dies with it.

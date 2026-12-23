@@ -64,12 +64,13 @@ linters:
             - {pkg: github.com/onsi, desc: the standard testing package only}
             - {pkg: gotest.tools, desc: the standard testing package only}
         processes:
-          files: ["$all", "!**/internal/command/**"]
+          files: ["$all", "!**/internal/command/**", "!**/internal/docker/image/activity/**"]
           deny:
             - {pkg: os/exec, desc: start processes through command.Runner}
   exclusions:
     rules:
-      - path: ^cmd/ng/
+      # The program in ng-base is its own binary, and cannot import command.Runner.
+      - path: ^(cmd/ng|internal/docker/image/activity)/
         linters: [forbidigo]
         text: only-in-cmd-ng
       - path: _test\.go$

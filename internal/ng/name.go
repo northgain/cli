@@ -58,11 +58,11 @@ func (e NameError) refusal() string {
 	return given + ": pick from " + strings.Join(valid, ", ")
 }
 
-// Printable is text from inside a container with every control character but the line end and the tab removed,
-// so what an agent writes cannot drive the user's terminal.
+// Printable is text from inside a container with every control character but the line end and the tab removed, and every one that turns the text around,
+// so what an agent writes cannot drive the user's terminal or read as something else.
 func Printable(text string) string {
 	return strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\t' || !unicode.IsControl(r) {
+		if r == '\n' || r == '\t' || !unicode.IsControl(r) && !unicode.Is(unicode.Bidi_Control, r) {
 			return r
 		}
 		return -1

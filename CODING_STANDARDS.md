@@ -58,6 +58,7 @@ How the binary is structured, layer by layer, is in [ARCHITECTURE.md](ARCHITECTU
 ## Processes and Docker
 
 - Every process starts through `command.Runner`, with the caller's context, so it dies with ng.
+  The one exception is the program `ng-base` runs a harness through, which is not part of ng.
 - Arguments are passed as separate values, never joined into a shell string.
 - A value that could start with `-` is validated before it becomes an argument.
 - Docker lists and inspects go through a typed helper that parses `--format '{{json .}}'`.

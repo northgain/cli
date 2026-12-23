@@ -6,6 +6,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"slices"
 	"strings"
@@ -19,22 +20,29 @@ import (
 //go:embed image
 var imageFiles embed.FS
 
-const template = ng.Dockerfile + ".tmpl"
+const (
+	imageDir = "image"
+	template = ng.Dockerfile + ".tmpl"
+)
 
 // BaseImage is ng-base, the image every agent runs on: ng's sandbox and boot, and installs, each harness's Dockerfile lines, in order.
 // It panics on embedded files it cannot read, which only a broken build of ng can have.
 func BaseImage(installs []string) ng.Image {
-	entries, err := imageFiles.ReadDir("image")
-	if err != nil {
-		panic(fmt.Sprintf("docker: list the embedded image files: %v", err))
-	}
 	files := map[string]ng.ImageFile{}
-	for _, entry := range entries {
-		content, err := imageFiles.ReadFile("image/" + entry.Name())
-		if err != nil {
-			panic(fmt.Sprintf("docker: read the embedded %s: %v", entry.Name(), err))
+	err := fs.WalkDir(imageFiles, imageDir, func(name string, entry fs.DirEntry, err error) error {
+		// A test is no part of the image, so a change to one builds no new image.
+		if err != nil || entry.IsDir() || strings.HasSuffix(name, "_test.go") {
+			return err
 		}
-		files[entry.Name()] = ng.ImageFile{Text: string(content)}
+		content, err := imageFiles.ReadFile(name)
+		if err != nil {
+			return err //nolint:wrapcheck // it names the file, and the panic below says what was being read
+		}
+		files[strings.TrimPrefix(name, imageDir+"/")] = ng.ImageFile{Text: string(content)}
+		return nil
+	})
+	if err != nil {
+		panic(fmt.Sprintf("docker: read the embedded image files: %v", err))
 	}
 	files[ng.Dockerfile] = ng.ImageFile{Text: withInstalls(files[template].Text, installs)}
 	delete(files, template)

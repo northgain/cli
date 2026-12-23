@@ -1,6 +1,7 @@
 package ng
 
 import (
+	"encoding/json"
 	"regexp"
 	"slices"
 	"strconv"
@@ -195,8 +196,8 @@ type AgentContainer struct {
 	Created time.Time
 }
 
-// AgentState is how an agent's container is doing, as the user is shown it: a ContainerState, or failed.
-// It is never planned on, so failed stays out of ContainerState.
+// AgentState is how an agent is doing, as the user is shown it: what its harness signals while it runs, else a ContainerState, or failed.
+// It is never planned on, so what is no container's state stays out of ContainerState.
 type AgentState string
 
 // The states an agent is shown in, beside a state Docker names otherwise.
@@ -208,10 +209,63 @@ const (
 	AgentFailed AgentState = "failed"
 )
 
-// ListedAgent is one agent and how its container is doing.
+// The states of an agent that runs and whose harness says what it is doing, in place of AgentRunning.
+const (
+	AgentWorking AgentState = "working"
+	// AgentBlocked is an agent that cannot go on until someone answers its question or sees to its error.
+	AgentBlocked AgentState = "blocked"
+	// AgentWaiting is an agent that has not worked yet, or whose error someone cleared.
+	AgentWaiting AgentState = "waiting"
+	// AgentDone is an agent that finished its work, until it works again.
+	AgentDone AgentState = "done"
+)
+
+// BlockedOn is what a blocked agent needs someone for.
+type BlockedOn string
+
+// The reasons an agent is blocked.
+const (
+	BlockedOnQuestion BlockedOn = "question"
+	BlockedOnError    BlockedOn = "error"
+)
+
+// mostMessage is the longest message shown, in bytes, and is as long as the signal lets one be.
+const mostMessage = 2048
+
+// Activity is what an agent is doing: what its harness signals while it runs, else only the state of its container.
+type Activity struct {
+	State AgentState `json:"state"`
+	// BlockedOn is empty unless the agent is blocked.
+	BlockedOn BlockedOn `json:"blocked_on"`
+	// Message is the question or the error of a blocked agent, in its harness's words on one line, and is empty when the harness gave none.
+	Message string `json:"message"`
+}
+
+// ParseActivity reads what ActivityFile holds, which is only ever what a harness signalled. The agent can write the file, so anything ng does not know is no activity.
+func ParseActivity(data []byte) Activity {
+	var read Activity
+	if err := json.Unmarshal(data, &read); err != nil {
+		return Activity{}
+	}
+	switch {
+	case read.State == AgentWorking, read.State == AgentWaiting, read.State == AgentDone:
+		return Activity{State: read.State}
+	case read.State == AgentBlocked && (read.BlockedOn == BlockedOnQuestion || read.BlockedOn == BlockedOnError):
+		read.Message = strings.Join(strings.Fields(Printable(read.Message)), " ")
+		if len(read.Message) > mostMessage {
+			read.Message = strings.ToValidUTF8(read.Message[:mostMessage], "")
+		}
+		return read
+	}
+	return Activity{}
+}
+
+// ListedAgent is one agent and how it is doing.
 type ListedAgent struct {
 	Agent
-	State AgentState `json:"state"`
+	Activity
+	// Unread is why ng could not read what a running agent is doing, and is nil when it could.
+	Unread *Diagnostic `json:"diagnostic,omitempty"`
 	// Created orders the list and is not shown.
 	Created time.Time `json:"-"`
 }
@@ -227,7 +281,27 @@ func (c AgentContainer) Listed() (ListedAgent, bool) {
 	if c.State == ContainerStopped && c.ExitCode != 0 {
 		state = AgentFailed
 	}
-	return ListedAgent{Agent: agent, State: state, Created: c.Created}, true
+	return ListedAgent{Agent: agent, Activity: Activity{State: state}, Created: c.Created}, true
+}
+
+// Doing is a running agent once what it signalled was read. A harness that signalled nothing leaves it running, never a guess.
+func (l ListedAgent) Doing(signalled Activity) ListedAgent {
+	if signalled.State != "" {
+		l.Activity = signalled
+	}
+	return l
+}
+
+// NotRead is the agent when reading its status failed with err.
+func (l ListedAgent) NotRead(err error) ListedAgent {
+	l.Unread = &Diagnostic{
+		Severity: SeverityWarning,
+		Reason:   ReasonCheckFailed,
+		Summary:  "ng could not read what " + l.Named() + " is doing",
+		Detail:   Printable(err.Error()),
+		Fix:      "ng ls",
+	}
+	return l
 }
 
 // StartRequest is what the user asked a start for.

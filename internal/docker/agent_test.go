@@ -692,3 +692,34 @@ func TestCheckLogin(t *testing.T) {
 		})
 	}
 }
+
+func TestActivity(t *testing.T) {
+	question := ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnQuestion, Message: "Tea or coffee?"}
+	refused := &command.ExitError{Code: 1}
+	tests := []struct {
+		name    string
+		result  command.Result
+		fails   error
+		want    ng.Activity
+		wantErr bool
+	}{
+		{name: "what the harness signalled", result: command.Result{Stdout: `{"state":"blocked","blocked_on":"question","message":"Tea or coffee?"}`}, want: question},
+		{name: "no file is no activity"},
+		{name: "a container that cannot be read is an error", result: command.Result{Stderr: "container is not running"}, fails: refused, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &commandtest.Runner{Reply: commandtest.Always(tt.result, tt.fails)}
+
+			got, err := New(runner).Activity(t.Context(), "ng-scratch")
+
+			if (err != nil) != tt.wantErr || got != tt.want {
+				t.Errorf("Activity() = %+v, %v, want %+v and an error %t", got, err, tt.want, tt.wantErr)
+			}
+			ran := runner.Calls[0].Command()
+			if limited := strings.Contains(strings.Join(ran, " "), "head -c"); !limited || !slices.Equal(ran[len(ran)-2:], []string{"/var/lib/ng-activity/activity", "16384"}) {
+				t.Errorf("ran %q, want at most 16384 bytes of the activity file read", ran)
+			}
+		})
+	}
+}

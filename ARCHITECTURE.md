@@ -27,6 +27,7 @@ The exact imports each package may make:
 - `internal/command` imports only the standard library.
   `internal/command/commandtest`, the fake `command.Runner` every adapter's tests use, imports only `internal/command` and the standard library.
 - An adapter imports `internal/ng` and `internal/command`, never another adapter.
+  `internal/docker/image/activity` is not part of the `ng` binary: it is a program of its own, compiled inside `ng-base`, so it imports only the standard library and starts the harness itself.
   `internal/config` alone imports `github.com/BurntSushi/toml`, which reads the settings file; `docs/adr/0005-burntsushi-toml-for-settings.md` says why.
   `internal/brainindex` alone imports `modernc.org/sqlite`, which is the full-text engine behind the brain's index; `docs/adr/0006-modernc-sqlite-for-the-brain-index.md` says why.
   The tests of a harness alone import `internal/harness/harnesstest`, which holds what every harness's tests share.
@@ -183,7 +184,9 @@ A new block that more than one caller will use is added to this table in the sam
 | Check an agent's target or kind before it becomes a name or a path | `ng.IsAgentTarget`, `ng.IsAgentKind`, and `ng.CheckTarget` for the diagnostic | `internal/ng` |
 | Name an agent's container, or label it | `ng.Agent.Container`, `ng.Agent.Labels` | `internal/ng` |
 | Read an agent back from its container's labels | `ng.AgentFromLabels` | `internal/ng` |
-| Read an agent and how it is doing from its container, as Docker describes it | `ng.AgentContainer.Listed` | `internal/ng` |
+| Read an agent and how it is doing from its container, as Docker describes it, then what its harness signals or why ng could not read it | `ng.AgentContainer.Listed`, `ng.ListedAgent.Doing`, `ng.ListedAgent.NotRead` | `internal/ng` |
+| Know what a running agent is doing, and what a blocked one needs someone for | `ng.Activity`, read by `ng.ParseActivity` from `ng.ActivityFile` | `internal/ng` |
+| Read the status a harness signals, and save it | `scanner`, `parseReport`, `watch`, `activity.after`, `file.save`, `file.forget` | `internal/docker/image/activity` |
 | Find an agent's container by its labels | `ng.AgentSelector` | `internal/ng` |
 | Say how far a harness got, from its status and whether it runs | `ng.HarnessStateOf` | `internal/ng` |
 | Refuse a name a use case cannot take, listing the ones it can and where ng looked | `ng.NameError` | `internal/ng` |
@@ -200,7 +203,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Take one agent's lock | `lock.Dir.Take` | `internal/lock` |
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
 | Find an agent by its container, and know whether its labels are an agent's | `findAgent` | `internal/agent` |
-| Make, boot, find and remove an agent's container, clone its ticket's repo, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `ListAgents`, `StopContainer`, `RemoveContainer`, `CloneRepo`, `WriteHome`, `StartHarness`, `HarnessRuns`, `AgentStatus`, `ClearStatus`, `MarkTicketStarted`, `Screen`, `CheckLogin` | `internal/docker` |
+| Make, boot, find and remove an agent's container, clone its ticket's repo, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `ListAgents`, `StopContainer`, `RemoveContainer`, `CloneRepo`, `WriteHome`, `StartHarness`, `HarnessRuns`, `AgentStatus`, `Activity`, `ClearStatus`, `MarkTicketStarted`, `Screen`, `CheckLogin` | `internal/docker` |
 | Show an agent's harness on the user's terminal | `docker.Terminal.Attach` | `internal/docker` |
 | Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
@@ -244,7 +247,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Print JSON, naming an agent and its container, with a list that is never null | `writeJSON`, `agentJSON` and `newAgentJSON`, `orEmpty` | `internal/cli` |
 | Word how a login stands, to a person or a program | `ng.CredentialState.Words` | `internal/ng` |
 | List a row for each provider's login of each harness, with none for a harness ng does not support | `loginRows` | `internal/cli` |
-| Print a table | `writeTable` | `internal/cli` |
+| Print a table, or get its lines to print something between them | `writeTable`, `tableLines` | `internal/cli` |
 | End `ng stop` and `ng rm`: say what they found and did, as text or JSON | `respondEnd`, `endLines`, `writeEndJSON` | `internal/cli` |
 | Ask a question on the terminal, or know there is no one to ask, and hand the asker to a use case | `askerFor`, `terminalAsker`, `asker` and `orNone`, `screen` | `internal/cli` |
 | Ask for one line of text in a menu | `terminalAsker.askText` | `internal/cli` |
@@ -262,6 +265,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Fake starting a process in an adapter's test, answering every run alike or each in turn, or run the real docker in a test | `commandtest.Runner`, `commandtest.Always`, `commandtest.InOrder`, `commandtest.Docker` | `internal/command/commandtest` |
 | Fake the settings file, the files ng ships, the Keychain, a prober or git's mirrors in a test | `setuptest.Config`, `setuptest.Shipped`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git` | `internal/setup/setuptest` |
 | Fake Docker, the settings, the kinds, the Keychain, the locks, or the mirrors, tracker files, trackers' scripts and gh tokens in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Tracker`, `agenttest.TicketTracker`, `agenttest.Monorepo`, `agenttest.Tokens`, `agenttest.APIFile`, `agenttest.Scratch`, `agenttest.Ready` | `internal/agent/agenttest` |
+| Run a real harness on a fake model in a test, type to it, and wait for what `ng ls` says of it | `fakeModel`, `onFakeModel`, `talkingAgent`, `listedAgent` | `cmd/ng` tests |
 | Name a repo in a test | `ngtest.Repo` | `internal/ng/ngtest` |
 
 ## Interfaces
@@ -355,6 +359,7 @@ internal/ng/                 1  Agent, Diagnostic, plans, Harness, tracker files
 internal/ng/ngtest/          -  fakes of the interfaces internal/ng declares
 internal/brainindex/         2  the brain's local full-text index
 internal/docker/             2
+internal/docker/image/activity/ -  the program in ng-base that runs the harness and saves what it signals
 internal/tracker/            2  runs a tracker's script
 internal/gh/                 2  the gh program, which setup checks and which gives an agent on a ticket its token
 internal/harness/harnesstest/ -  what the tests of every harness share
