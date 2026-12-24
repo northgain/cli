@@ -503,6 +503,19 @@ func TestPress_EnterSaysTheWholeCommandInTheSmallestWindow(t *testing.T) {
 	}
 }
 
+func TestDraw_ANoteDoesNotHideThatTheListFailed(t *testing.T) {
+	alpha := listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})
+	m, _ := update(t, shown(t, 80, 24, alpha), tea.KeyPressMsg{Code: tea.KeyEnter})
+	failed := list(alpha)
+	failed.Problem = &ng.Diagnostic{Reason: ng.ReasonListFailed, Summary: "ng could not list the agents", Detail: "docker is busy"}
+
+	m, _ = update(t, m, failed)
+
+	if got := m.bottomBar(); !strings.Contains(got, "ng could not list the agents") {
+		t.Errorf("the bottom bar says %q, want that the list failed", got)
+	}
+}
+
 func TestDraw_ALongCommandIsWholeInTheSessionPanel(t *testing.T) {
 	kind, target := strings.Repeat("k", 31), strings.Repeat("t", 31)
 

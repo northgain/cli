@@ -76,9 +76,7 @@ func (w Watch) Run(ctx context.Context, in WatchInput) (WatchResult, error) {
 			state.last = update
 			state.follow(ctx)
 		case agent := <-state.read:
-			if known := state.runningAgents[agent.Container()]; known != nil && known.created.Equal(agent.Created) {
-				known.found(agent)
-			}
+			state.found(agent)
 		case <-deadline:
 			late = true
 		}
@@ -113,12 +111,17 @@ type watchedAgent struct {
 	doing *ng.ListedAgent
 }
 
-// found keeps a blocked agent blocked when this read of it failed. Any other status could hide a question asked since, so it is not kept.
-func (a *watchedAgent) found(read ng.ListedAgent) {
-	if read.Unread != nil && a.doing != nil && a.doing.State == ng.AgentBlocked {
-		read.Activity = a.doing.Activity
+// found drops a read of an agent that is gone or was made again since.
+func (w *watchState) found(read ng.ListedAgent) {
+	known := w.runningAgents[read.Container()]
+	if known == nil || !known.created.Equal(read.Created) {
+		return
 	}
-	a.doing = &read
+	// A blocked agent stays blocked when a read fails. Any other status could hide a question asked since, so it is not kept.
+	if read.Unread != nil && known.doing != nil && known.doing.State == ng.AgentBlocked {
+		read.Activity = known.doing.Activity
+	}
+	known.doing = &read
 }
 
 func (w *watchState) list(ctx context.Context) error {

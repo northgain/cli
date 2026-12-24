@@ -88,6 +88,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m = m.forgetSession()
 			m.note = ""
 		}
+		// The note is drawn where the problem is said.
+		if m.problem != nil {
+			m.note = ""
+		}
 		return m.readChange()
 	case lastLinesMsg:
 		if msg.read != m.asked {

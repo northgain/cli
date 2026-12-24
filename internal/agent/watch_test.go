@@ -307,6 +307,38 @@ func TestWatch_AnAgentMadeAgainIsNotShownWithTheOldOnesQuestion(t *testing.T) {
 	})
 }
 
+func TestWatch_AnAgentMadeAgainEndsTheOldWatchAndDropsItsLateRead(t *testing.T) {
+	first := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	alpha := func(created time.Time, state ng.AgentState) ng.ListedAgent {
+		return ng.ListedAgent{Agent: ng.Agent{Target: "alpha", Kind: "worker"}, Activity: ng.Activity{State: state}, Created: created}
+	}
+	made := alpha(first.Add(time.Minute), ng.AgentRunning)
+	old, stop := context.WithCancel(t.Context())
+	defer stop()
+	state := watchState{
+		last:          WatchUpdate{Agents: []ng.ListedAgent{made}},
+		runningAgents: map[string]*watchedAgent{made.Container(): {stop: stop, created: first}},
+	}
+	// Ended, so the new watch asks Docker nothing.
+	ended, end := context.WithCancel(t.Context())
+	end()
+
+	state.follow(ended)
+	state.running.Wait()
+	state.found(alpha(first, ng.AgentBlocked))
+
+	if old.Err() == nil {
+		t.Error("the old container is still watched")
+	}
+	if late := state.runningAgents[made.Container()].doing; late != nil {
+		t.Errorf("the new agent has the old one's status: %+v", late)
+	}
+	state.found(made)
+	if state.runningAgents[made.Container()].doing == nil {
+		t.Error("the new agent's own read is dropped")
+	}
+}
+
 func TestWatch_AStartedAgentIsNotShownUnreadWhileDockerAnswers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d, last := watchTwo(t)
