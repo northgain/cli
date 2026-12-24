@@ -111,9 +111,9 @@ type watchedAgent struct {
 	doing *ng.ListedAgent
 }
 
-// found keeps what the agent was last seen doing when this read of it failed, so a question stays known.
+// found keeps a blocked agent blocked when this read of it failed. Any other status could hide a question asked since, so it is not kept.
 func (a *watchedAgent) found(read ng.ListedAgent) {
-	if read.Unread != nil && a.doing != nil {
+	if read.Unread != nil && a.doing != nil && a.doing.State == ng.AgentBlocked {
 		read.Activity = a.doing.Activity
 	}
 	a.doing = &read

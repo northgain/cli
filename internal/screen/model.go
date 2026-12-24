@@ -53,8 +53,10 @@ type model struct {
 	lastLines []string
 	// reads counts the reads of a session, and asked is the one still to answer, or 0. The answer to any other is dropped.
 	reads, asked int
-	help         bool
-	note         string
+	// readTwice says the second read, which follows the first by itself, was asked for.
+	readTwice bool
+	help      bool
+	note      string
 }
 
 func newModel(readSession func(read int, of ng.Agent) tea.Cmd) model {
@@ -66,9 +68,9 @@ func (m model) Init() tea.Cmd { return nil }
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		read := m.beside()
+		wasBeside := m.beside()
 		m.width, m.height = msg.Width, msg.Height
-		if read {
+		if wasBeside {
 			return m, nil
 		}
 		return m.readLastLines()
@@ -83,7 +85,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m = m.reselect()
 		}
 		if at, _ := m.current(); at.Target != before.Target || at.Activity != before.Activity {
-			m.lastLines, m.asked, m.note = nil, 0, ""
+			m.lastLines, m.asked, m.readTwice, m.note = nil, 0, false, ""
 		}
 		return m.readLastLines()
 	case lastLinesMsg:
@@ -94,6 +96,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if len(msg.lines) > 0 {
 			m.lastLines = msg.lines
 		}
+		if m.readTwice {
+			return m, nil
+		}
+		m.readTwice = true
 		return m, tea.Tick(readAgain, func(time.Time) tea.Msg { return readAgainMsg{read: msg.read} })
 	case readAgainMsg:
 		if msg.read == m.reads {
@@ -158,7 +164,7 @@ func (m model) choose(index int) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.lastSelected[m.focused()] = m.selected
-	m.index, m.selected, m.lastLines, m.asked = index, m.rows[index].Target, nil, 0
+	m.index, m.selected, m.lastLines, m.asked, m.readTwice = index, m.rows[index].Target, nil, 0, false
 	return m.readLastLines()
 }
 

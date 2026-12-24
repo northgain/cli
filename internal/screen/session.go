@@ -129,11 +129,10 @@ func (m model) needed(but string, width int) [][]span {
 		if len(targets) > 1 {
 			words = fmt.Sprintf(" %d agents %s", len(targets), many)
 		}
-		// hang is the cells before the names: the badge, and the space after it.
-		const hang, most = 4, 3
+		const beforeNames, most = 4, 3
 		text = append(text, nil)
-		for i, line := range clamp(wrapNames(words+":", targets, width-hang), most) {
-			mark := t.plain(strings.Repeat(" ", hang))
+		for i, line := range clamp(wrapNames(words+":", targets, width-beforeNames), most) {
+			mark := t.plain(strings.Repeat(" ", beforeNames))
 			if i == 0 {
 				mark = t.badge(ng.AgentBlocked)
 			}

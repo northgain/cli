@@ -280,22 +280,25 @@ func TestUpdate_ReadsTheSessionOfOnlyABlockedAgentAndDropsOneTheUserLeft(t *test
 	}
 }
 
-func TestUpdate_ReadsABlockedAgentsSessionAgainWhileNothingElseChanges(t *testing.T) {
-	m, first := update(t, sized(t, 140, 42), list(listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked})))
-	for _, answer := range []tea.Msg{first(), lastLinesMsg{read: 2}} {
-		var later, again tea.Cmd
-		m, later = update(t, m, answer)
-		if later == nil {
-			t.Fatalf("nothing follows %+v", answer)
-		}
-		m, again = update(t, m, readAgainMsg{read: m.reads})
-		if again == nil {
-			t.Errorf("does not read again after %+v", answer)
-		}
-	}
+func TestUpdate_ReadsABlockedAgentsSessionOnceMoreThenStops(t *testing.T) {
+	asks := list(listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked}))
+	m, first := update(t, sized(t, 140, 42), asks)
 
-	if _, old := update(t, m, readAgainMsg{read: 1}); old != nil {
-		t.Error("an old read asks for one more, though a newer is on its way")
+	m, later := update(t, m, first())
+	m, second := update(t, m, readAgainMsg{read: m.reads})
+	if later == nil || second == nil {
+		t.Fatalf("a second read is due: %t, and starts: %t; want both", later != nil, second != nil)
+	}
+	m, more := update(t, m, second())
+
+	if more != nil {
+		t.Error("something follows the second read, though nothing changed")
+	}
+	if _, stale := update(t, m, readAgainMsg{read: 1}); stale != nil {
+		t.Error("a timer from before a newer read starts another")
+	}
+	if _, next := update(t, m, asks); next == nil {
+		t.Error("a new list does not read the session")
 	}
 }
 
