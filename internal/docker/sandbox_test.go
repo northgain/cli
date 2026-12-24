@@ -180,6 +180,8 @@ func TestSandbox_WatchingTellsOfEachChange(t *testing.T) {
 
 func TestSandbox_EachStatusIsToldOfWithinASecond(t *testing.T) {
 	container := bootedContainer(t)
+	// Before the watch, which tells of a file it finds in another way than of one made later.
+	replaceActivity(t, container)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	told := make(chan struct{}, 1000)
