@@ -104,6 +104,7 @@ Every line is `v1` or `v2`.
   Found 2026-12-22 (on #141): the pinned Claude Code signals its question and its errors. The pinned OpenCode signals a fixed "Input needs response" in place of its question, and idle after a turn that failed, so ng shows that turn as done. A test pins what each one signals.
   Decided 2026-12-22 (#139): changes are pushed, from Docker's event stream and each agent's status, and a burst becomes one read. No read runs on the drawing path.
   Decided 2026-12-22 (#139): a row never moves because a status changed, and a dialog is drawn in the same program, never by another process.
+  Decided 2026-12-24 (on #142): the screen's Workers panel holds only agents on a ticket that clone a repo, grouped by that repo. Every other agent, a worker started on a name included, is in Other agents with its kind on the right. pf keeps an agent with no app in its Workers pane, under a heading, because it has no panel for them.
   Not in #139: the Orchestrators panel, the hub's health and the cap, which need the hub, a pull request's state on a row, and the update notice.
 - v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.
 
