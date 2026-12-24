@@ -14,7 +14,7 @@ func (m model) session(width, height int) []string {
 	at, found := m.current()
 	switch {
 	case !m.seen:
-	case m.problem != nil:
+	case m.listless():
 		text = append([][]span{{{text: m.problem.Summary, color: t.rose, bold: true}}, nil}, m.trouble(width-8)...)
 	case found:
 		title += " · " + at.Target
@@ -130,7 +130,7 @@ func (m model) needed(but string, width int) [][]span {
 		}
 		const badge, most = 3, 3
 		text = append(text, nil)
-		for i, line := range clamp(wrap(words+": "+strings.Join(targets, ", "), width-badge), most) {
+		for i, line := range clamp(wrapNames(words+":", targets, width-badge-1), most) {
 			mark := t.plain(strings.Repeat(" ", badge+1))
 			if i == 0 {
 				mark = t.badge(ng.AgentBlocked)

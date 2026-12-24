@@ -95,6 +95,9 @@ func (m model) bottomBar() string {
 	if m.note != "" {
 		return t.line(m.width, t.background, []span{t.plain(" " + m.note)}, nil)
 	}
+	if m.problem != nil && !m.listless() {
+		return t.line(m.width, t.background, []span{{text: " " + m.problem.Summary + ": " + m.problem.Detail, color: t.rose}}, nil)
+	}
 	left := []span{t.plain(" ")}
 	hint := func(key, does string) { left = append(left, t.bold(key), t.faint(" "+does+"  ")) }
 	if at, found := m.current(); found {
@@ -152,7 +155,7 @@ func (m model) list(p pane, width, height int, b block) []string {
 	rows, _ := m.inPane(p)
 	names := [panes]string{workersPane: "Workers", othersPane: "Other agents"}
 	title := fmt.Sprintf("[%d] %s", p+1, names[p])
-	if m.seen && m.problem == nil {
+	if m.seen && !m.listless() {
 		title += fmt.Sprintf(" (%d)", len(rows))
 	}
 	shown := height - 2
@@ -253,7 +256,7 @@ func (m model) empty(p pane, width int) []string {
 	switch {
 	case !m.seen && p == workersPane:
 		return []string{say(t.second("Looking for agents…"))}
-	case m.problem != nil && p == workersPane:
+	case m.listless() && p == workersPane:
 		lines := []string{say(span{text: m.problem.Summary, color: t.rose, bold: true})}
 		if m.beside() {
 			return lines
@@ -262,7 +265,7 @@ func (m model) empty(p pane, width int) []string {
 			lines = append(lines, t.line(width, t.background, append([]span{t.plain(" ")}, l...), nil))
 		}
 		return lines
-	case !m.seen || m.problem != nil:
+	case !m.seen || m.listless():
 		return []string{say(t.plain(""))}
 	case p == othersPane:
 		return []string{say(t.faint("None yet."))}

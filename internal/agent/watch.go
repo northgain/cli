@@ -43,10 +43,10 @@ type WatchInput struct {
 	Show func(WatchUpdate)
 }
 
-// WatchUpdate is every agent as it is now, in List's order, or why ng cannot tell.
+// WatchUpdate is every agent as it is now, in List's order.
 type WatchUpdate struct {
 	Agents []ng.ListedAgent
-	// Problem is nil unless the agents could not be listed, and then Agents is empty.
+	// Problem is nil unless the agents could not be listed. Agents is then as last listed when Docker still answers, and empty when it does not.
 	Problem *ng.Diagnostic
 }
 
@@ -64,24 +64,32 @@ func (w Watch) Run(ctx context.Context, in WatchInput) (WatchResult, error) {
 	state.running.Go(func() { onEachChange(ctx, w.Changes.WatchAgents, state.list) })
 
 	var overdue <-chan time.Time
+	late := false
 	for {
 		select {
 		case <-ctx.Done():
 			return WatchResult{}, fmt.Errorf("watch the agents: %w", ctx.Err())
-		case state.last = <-state.updates:
-			state.follow(ctx)
-			// Never put off, so many lists in a row hold nothing back.
-			if overdue == nil {
-				overdue = time.After(tryAgain)
+		case update := <-state.updates:
+			if update.Problem != nil && update.Problem.Reason == ng.ReasonListFailed {
+				update.Agents = state.last.Agents
 			}
+			state.last = update
+			state.follow(ctx)
 		case agent := <-state.read:
 			if known := state.runningAgents[agent.Container()]; known != nil {
 				known.doing = &agent
 			}
 		case <-overdue:
-			overdue = nil
+			late = true
 		}
-		if update, whole := state.update(); whole || overdue == nil {
+		update, whole := state.update()
+		switch {
+		case whole:
+			overdue, late = nil, false
+		case overdue == nil:
+			overdue = time.After(tryAgain)
+		}
+		if whole || late {
 			in.Show(update)
 		}
 	}

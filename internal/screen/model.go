@@ -67,9 +67,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.readLastLines()
 	case agentsMsg:
 		before, _ := m.current()
-		m.seen, m.at, m.problem, m.rows = true, msg.at, msg.Problem, arrange(msg.Agents)
-		// While Docker does not answer the selection waits for its agent to come back.
+		m.seen, m.problem, m.rows = true, msg.Problem, arrange(msg.Agents)
 		if m.problem == nil {
+			m.at = msg.at
+		}
+		// While Docker does not answer the selection waits for its agent to come back.
+		if !m.listless() {
 			m = m.reselect()
 		}
 		if at, _ := m.current(); at.Target != before.Target || at.Activity != before.Activity {
@@ -166,6 +169,9 @@ func (m model) current() (ng.ListedAgent, bool) {
 	}
 	return m.rows[m.index], true
 }
+
+// listless says a problem left the screen with no agents to show.
+func (m model) listless() bool { return m.problem != nil && len(m.rows) == 0 }
 
 func (m model) focused() pane {
 	at, found := m.current()

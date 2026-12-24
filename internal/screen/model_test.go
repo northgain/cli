@@ -326,16 +326,32 @@ func TestUpdate_AFailedReadKeepsTheLinesOfTheSameQuestion(t *testing.T) {
 	}
 }
 
-func TestDraw_EveryOtherBlockedAgentIsNamedInTheNarrowestPanel(t *testing.T) {
+func TestDraw_BlockedAgentsNamesWrapWholeInTheNarrowestPanel(t *testing.T) {
 	var agents []ng.ListedAgent
-	for i := range 6 {
+	for i := range 12 {
 		agents = append(agents, listed(fmt.Sprintf("ng-%d", 120+i), "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnQuestion}))
 	}
 
 	m := shown(t, 110, 24, agents...)
 
-	if got := strings.Join(m.session(110-sideWidth, 22), "\n"); !strings.Contains(got, "ng-125") {
-		t.Errorf("ng-125 is not named with the others:\n%s", got)
+	got := strings.Join(m.session(110-sideWidth, 22), "\n")
+	for _, a := range agents {
+		if !strings.Contains(got, a.Target) {
+			t.Errorf("%s is not named whole:\n%s", a.Target, got)
+		}
+	}
+}
+
+func TestDraw_AFailedListKeepsTheAgentsAndSaysSo(t *testing.T) {
+	m := press(t, shown(t, 80, 24, someAgents(t)...), "j")
+	failed := agentsMsg{WatchUpdate: agent.WatchUpdate{Agents: someAgents(t), Problem: &ng.Diagnostic{Reason: ng.ReasonListFailed, Summary: "ng could not list the agents", Detail: "too slow"}}}
+
+	m, _ = update(t, m, failed)
+
+	for _, want := range []string{"▸  ✓ ng-135", "ng could not list the agents: too slow", "docker ●"} {
+		if got := text(m); !strings.Contains(got, want) {
+			t.Errorf("the screen does not say %q:\n%s", want, got)
+		}
 	}
 }
 

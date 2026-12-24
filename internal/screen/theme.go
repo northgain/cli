@@ -151,3 +151,19 @@ func clamp(lines []string, most int) []string {
 	}
 	return append(lines[:most-1], "…")
 }
+
+// wrapNames is says, then names, each whole on its line. wrap would break one at its dash.
+func wrapNames(says string, names []string, width int) []string {
+	lines, line := []string{}, says
+	for i, name := range names {
+		if i < len(names)-1 {
+			name += ","
+		}
+		if lipgloss.Width(line+" "+name) > width {
+			lines, line = append(lines, line), name
+			continue
+		}
+		line += " " + name
+	}
+	return append(lines, line)
+}

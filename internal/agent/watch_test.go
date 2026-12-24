@@ -20,7 +20,10 @@ type changingDocker struct {
 	reads  int
 	// activities counts the reads of what one agent does, and reads those of the list.
 	activities int
-	watching   map[string]func()
+	// answers makes Docker answer a probe though ListErr is set, and slow is how long it takes to read an agent.
+	answers  bool
+	slow     time.Duration
+	watching map[string]func()
 }
 
 func (d *changingDocker) ListAgents(ctx context.Context) ([]ng.AgentContainer, error) {
@@ -33,8 +36,9 @@ func (d *changingDocker) ListAgents(ctx context.Context) ([]ng.AgentContainer, e
 func (d *changingDocker) Activity(ctx context.Context, container string) (ng.Activity, error) {
 	d.mu.Lock()
 	d.activities++
-	now := d.docker
+	now, slow := d.docker, d.slow
 	d.mu.Unlock()
+	pause(ctx, slow)
 	return now.Activity(ctx, container) //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
 }
 
@@ -49,6 +53,9 @@ func (d *changingDocker) WatchActivity(ctx context.Context, container string, ch
 func (d *changingDocker) Probe(ctx context.Context) (ng.Probe, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.answers {
+		return ng.Probe{State: ng.ProbeWorking}, nil
+	}
 	return d.docker.Probe(ctx) //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
 }
 
@@ -226,6 +233,43 @@ func TestWatch_ManyListsInARowHoldNothingBack(t *testing.T) {
 
 		if got := last(); len(got.Agents) != 3 || got.Agents[2].Unread == nil {
 			t.Errorf("showed %+v after two seconds of lists, want charlie too, not read yet", got.Agents)
+		}
+	})
+}
+
+func TestWatch_AListThatFailsWhileDockerAnswersKeepsTheAgents(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d, last := watchTwo(t)
+		d.answers = true
+		d.change("", 1, func(docker *agenttest.Docker) { docker.ListErr = errors.New("too slow") })
+		pause(t.Context(), 500*time.Millisecond)
+
+		d.change("ng-alpha", 1, func(docker *agenttest.Docker) {
+			docker.Activities = map[string]ng.Activity{"ng-alpha": {State: ng.AgentBlocked}}
+		})
+		pause(t.Context(), 500*time.Millisecond)
+
+		if got := last(); got.Problem == nil || len(got.Agents) != 2 || got.Agents[0].State != ng.AgentBlocked {
+			t.Errorf("showed %+v, want the problem, and alpha blocked", got)
+		}
+	})
+}
+
+func TestWatch_AStartedAgentIsNotShownUnreadWhileDockerAnswers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d, last := watchTwo(t)
+		pause(t.Context(), 950*time.Millisecond-burst)
+		d.mu.Lock()
+		d.slow = 200 * time.Millisecond
+		d.mu.Unlock()
+		d.change("", 1, func(docker *agenttest.Docker) {
+			docker.Listed = append(docker.Listed, agenttest.Container("charlie", ng.ContainerRunning))
+		})
+
+		pause(t.Context(), burst+100*time.Millisecond)
+
+		if got := last(); len(got.Agents) != 2 {
+			t.Errorf("showed %+v before charlie was read, want it left out until then", got.Agents)
 		}
 	})
 }

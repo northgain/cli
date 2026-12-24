@@ -266,7 +266,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Colour text | `paint` | `internal/cli` |
 | Draw a line, a panel or a status on the screen, in the design's colours | `theme.line` with `span`, `model.panel` with `box`, `theme.status` and `theme.badge` | `internal/screen` |
 | Decide what enter does for an agent, and how the screen words it | `enterOn` | `internal/screen` |
-| Cut or wrap text to a number of cells, or lines to a number of them | `cut`, `wrap`, `clamp` | `internal/screen` |
+| Cut or wrap text to a number of cells, or lines to a number of them | `cut`, `wrap`, `clamp`, and `wrapNames` for names that must stay whole | `internal/screen` |
 | Compare a command's output to a file | `golden` | `internal/cli` tests |
 | Run ng in a test, on a terminal or with none | `startNg`, `runNg` | `internal/cli` tests |
 | Check a harness's install lines, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.File` | `internal/harness/harnesstest` |

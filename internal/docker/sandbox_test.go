@@ -188,6 +188,29 @@ func TestSandbox_WatchingTellsOfEachChange(t *testing.T) {
 	}
 }
 
+func TestSandbox_WatchingNeverReadsWhatTheAgentWrote(t *testing.T) {
+	container := bootedContainer(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	told := make(chan struct{}, 100000)
+	ended := make(chan error, 1)
+	go func() {
+		ended <- New(command.Runner{}).WatchActivity(ctx, container, func() { told <- struct{}{} })
+	}()
+	waitUntilQuiet(t, told, ended)
+
+	commandtest.Docker(t, asAgent(container, "sh", "-c", `yes | head -n 50000 >"$1.new" && mv "$1.new" "$1"`, "sh", ng.ActivityFile)...)
+	// The file's own lines would come right behind the notice of it.
+	time.AfterFunc(2*time.Second, cancel)
+	if err := <-ended; !errors.Is(err, context.Canceled) {
+		t.Errorf("the watch ended with %v, want context.Canceled", err)
+	}
+
+	if lines := len(told); lines == 0 || lines > 5 {
+		t.Errorf("told %d times of one file of 50000 lines, want a few", lines)
+	}
+}
+
 func waitUntilQuiet(t *testing.T, told <-chan struct{}, ended <-chan error) {
 	t.Helper()
 	quiet := time.NewTimer(20 * time.Second)
