@@ -55,7 +55,7 @@ func writeAgentsJSON(out io.Writer, result agent.ListResult) error {
 
 func writeAgentsText(out io.Writer, result agent.ListResult) error {
 	if len(result.Agents) == 0 {
-		return writeText(out, "No agents. Start one with: "+ng.Agent{Kind: "worker", Target: "<name>"}.StartCommand()+"\n")
+		return writeText(out, "No agents. Start one with: "+ng.Agent{Kind: ng.WorkerKind, Target: "<name>"}.StartCommand()+"\n")
 	}
 	var rows strings.Builder
 	rows.WriteString("NAME\tKIND\tHARNESS\tMODEL\tTICKET\tSTATE\n")

@@ -177,4 +177,4 @@ func (m model) welcome() [][]span {
 	}
 }
 
-func startWorker(on string) string { return ng.Agent{Kind: "worker", Target: on}.StartCommand() }
+func startWorker(on string) string { return ng.Agent{Kind: ng.WorkerKind, Target: on}.StartCommand() }

@@ -255,12 +255,21 @@ func (n next) note() string {
 	return "Run " + n.command + " in another terminal to " + n.does + "."
 }
 
-// arrange orders agents as they are drawn: those that clone a repo, by repo, then the others. A status never decides, so no row moves with one.
+// arrange orders agents as they are drawn: workers by repo, those with none last, then the others. A status never decides, so no row moves with one.
 func arrange(agents []ng.ListedAgent) []ng.ListedAgent {
 	rows := slices.Clone(agents)
 	slices.SortStableFunc(rows, func(a, b ng.ListedAgent) int {
 		if paneOf(a) != paneOf(b) {
 			return int(paneOf(a) - paneOf(b))
+		}
+		if paneOf(a) == othersPane {
+			return 0
+		}
+		if a.HasRepo() != b.HasRepo() {
+			if a.HasRepo() {
+				return -1
+			}
+			return 1
 		}
 		return strings.Compare(a.Checkout.Repo.Name, b.Checkout.Repo.Name)
 	})
@@ -268,10 +277,10 @@ func arrange(agents []ng.ListedAgent) []ng.ListedAgent {
 }
 
 func paneOf(a ng.ListedAgent) pane {
-	if !a.HasRepo() {
-		return othersPane
+	if a.Kind == ng.WorkerKind {
+		return workersPane
 	}
-	return workersPane
+	return othersPane
 }
 
 func (m model) inPane(p pane) (rows []ng.ListedAgent, from int) {

@@ -48,6 +48,22 @@ func TestDraw_SmallestWindowHoldsBothListsWithTheQuestionUnderItsRow(t *testing.
 	}
 }
 
+func TestDraw_AnAgentsKindDecidesItsPanel(t *testing.T) {
+	cli := ng.Repo{Name: "github.com/northgain/cli"}
+	working := ng.Activity{State: ng.AgentWorking}
+
+	got := text(shown(t, 80, 24, listed("ng-7", "griller", cli, working), listed("qa-one", "worker", ng.Repo{}, working), listed("ng-125", "worker", cli, working)))
+
+	for _, want := range []string{
+		`\[1\] Workers \(2\) .*\n│ northgain/cli +1 │\n│ ▸  ● ng-125 +│\n│ No repo +1 │\n│    ● qa-one +│\n`,
+		`\[2\] Other agents \(1\) .*\n│    ● ng-7 +griller │\n`,
+	} {
+		if !regexp.MustCompile(want).MatchString(got) {
+			t.Errorf("the screen does not match %s:\n%s", want, got)
+		}
+	}
+}
+
 func TestDraw_SaysWhatTheUserNeedsToKnow(t *testing.T) {
 	problem := &ng.Diagnostic{Summary: "Docker does not answer", Detail: "cannot connect", Fix: "open -a Docker"}
 	question := listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnQuestion, Message: "Tea or coffee?"})

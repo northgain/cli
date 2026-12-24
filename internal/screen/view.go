@@ -189,9 +189,13 @@ func (m model) block(p pane, width, most int) block {
 	var b block
 	for i, a := range rows {
 		from := len(b.lines)
-		if repo := a.Checkout.Repo; a.HasRepo() && (i == 0 || rows[i-1].Checkout.Repo.Name != repo.Name) {
+		if repo := a.Checkout.Repo; p == workersPane && (i == 0 || rows[i-1].Checkout.Repo.Name != repo.Name) {
 			if i > 0 && m.beside() {
 				b.lines = append(b.lines, t.line(width, t.background, nil, nil))
+			}
+			heading := "No repo"
+			if a.HasRepo() {
+				heading = repo.Path()
 			}
 			count := 0
 			for _, other := range rows {
@@ -199,12 +203,12 @@ func (m model) block(p pane, width, most int) block {
 					count++
 				}
 			}
-			b.lines = append(b.lines, t.line(width, t.background, []span{t.second(" " + repo.Path())}, []span{t.faint(fmt.Sprintf("%d ", count))}))
+			b.lines = append(b.lines, t.line(width, t.background, []span{t.second(" " + heading)}, []span{t.faint(fmt.Sprintf("%d ", count))}))
 		}
 		selected := first+i == m.index
 		b.lines = append(b.lines, m.row(a, selected, width, most-(len(b.lines)-from))...)
 		if selected {
-			// A repo's heading comes into view with its first agent.
+			// A group's heading comes into view with its first agent.
 			b.selectedFrom, b.selectedTo = from, len(b.lines)
 		}
 	}
