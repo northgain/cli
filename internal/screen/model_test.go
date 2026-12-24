@@ -64,6 +64,19 @@ func TestDraw_AnAgentsKindDecidesItsPanel(t *testing.T) {
 	}
 }
 
+func TestDraw_ARepoIsOneGroupWhateverItsCapitals(t *testing.T) {
+	on := func(target, repo string) ng.ListedAgent {
+		return listed(target, "worker", ng.Repo{Name: "github.com/" + repo}, ng.Activity{State: ng.AgentWorking})
+	}
+
+	got := text(shown(t, 80, 24, on("ng-1", "northgain/cli"), on("api-1", "northgain/api"), on("ng-2", "Northgain/cli")))
+
+	want := `│ northgain/api +1 │\n│ ▸  ● api-1 +│\n│ northgain/cli +2 │\n│    ● ng-1 +│\n│    ● ng-2 +│\n`
+	if !regexp.MustCompile(want).MatchString(got) {
+		t.Errorf("the screen does not match %s:\n%s", want, got)
+	}
+}
+
 func TestDraw_SaysWhatTheUserNeedsToKnow(t *testing.T) {
 	problem := &ng.Diagnostic{Summary: "Docker does not answer", Detail: "cannot connect", Fix: "open -a Docker"}
 	question := listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnQuestion, Message: "Tea or coffee?"})

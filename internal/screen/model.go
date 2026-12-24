@@ -271,7 +271,8 @@ func arrange(agents []ng.ListedAgent) []ng.ListedAgent {
 			}
 			return 1
 		}
-		return strings.Compare(a.Checkout.Repo.Name, b.Checkout.Repo.Name)
+		// ng.Repo.Is ignores capitals, so one repo's agents stay together only when the order does too.
+		return strings.Compare(strings.ToLower(a.Checkout.Repo.Name), strings.ToLower(b.Checkout.Repo.Name))
 	})
 	return rows
 }

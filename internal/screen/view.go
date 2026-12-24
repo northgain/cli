@@ -189,7 +189,7 @@ func (m model) block(p pane, width, most int) block {
 	var b block
 	for i, a := range rows {
 		from := len(b.lines)
-		if repo := a.Checkout.Repo; p == workersPane && (i == 0 || rows[i-1].Checkout.Repo.Name != repo.Name) {
+		if repo := a.Checkout.Repo; p == workersPane && (i == 0 || !rows[i-1].Checkout.Repo.Is(repo)) {
 			if i > 0 && m.beside() {
 				b.lines = append(b.lines, t.line(width, t.background, nil, nil))
 			}
@@ -199,7 +199,7 @@ func (m model) block(p pane, width, most int) block {
 			}
 			count := 0
 			for _, other := range rows {
-				if other.Checkout.Repo.Name == repo.Name {
+				if other.Checkout.Repo.Is(repo) {
 					count++
 				}
 			}
