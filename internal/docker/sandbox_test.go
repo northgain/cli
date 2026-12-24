@@ -135,9 +135,6 @@ func TestSandbox_AgentCannotKeepItsContainerFromStartingAgain(t *testing.T) {
 
 func TestSandbox_WatchingTellsOfEachChange(t *testing.T) {
 	container := bootedContainer(t)
-	signal := func(message string) {
-		commandtest.Docker(t, asAgent(container, "sh", "-c", `printf "$1" >"$2.new" && mv "$2.new" "$2"`, "sh", message, ng.ActivityFile)...)
-	}
 	tests := []struct {
 		name   string
 		watch  func(context.Context, func()) error
@@ -148,14 +145,7 @@ func TestSandbox_WatchingTellsOfEachChange(t *testing.T) {
 			watch: func(ctx context.Context, changed func()) error {
 				return New(command.Runner{}).WatchActivity(ctx, container, changed)
 			},
-			change: func() { signal("one") },
-		},
-		{
-			name: "an agent's next status",
-			watch: func(ctx context.Context, changed func()) error {
-				return New(command.Runner{}).WatchActivity(ctx, container, changed)
-			},
-			change: func() { signal("two") },
+			change: func() { replaceActivity(t, container) },
 		},
 		{
 			name:   "a container",
@@ -201,7 +191,7 @@ func TestSandbox_EachStatusIsToldOfWithinASecond(t *testing.T) {
 
 	// Several, since the first ones come while tail still looks often.
 	for i := range 6 {
-		commandtest.Docker(t, asAgent(container, "sh", "-c", `echo new >"$1.new" && mv "$1.new" "$1"`, "sh", ng.ActivityFile)...)
+		replaceActivity(t, container)
 		select {
 		case <-told:
 		case err := <-ended:
@@ -233,6 +223,11 @@ func TestSandbox_WatchingNeverReadsWhatTheAgentWrote(t *testing.T) {
 	if lines := len(told); lines == 0 || lines > 5 {
 		t.Errorf("told %d times of one file of 50000 lines, want a few", lines)
 	}
+}
+
+func replaceActivity(t *testing.T, container string) {
+	t.Helper()
+	commandtest.Docker(t, asAgent(container, "sh", "-c", `echo new >"$1.new" && mv "$1.new" "$1"`, "sh", ng.ActivityFile)...)
 }
 
 func waitUntilQuiet(t *testing.T, told <-chan struct{}, ended <-chan error) {
