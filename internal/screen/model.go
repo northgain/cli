@@ -84,7 +84,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.noAgentsToShow() {
 			m = m.reselect()
 		}
-		if at, _ := m.current(); at.Target != before.Target || at.Activity != before.Activity {
+		if at, _ := m.current(); at.Target != before.Target || !at.Created.Equal(before.Created) || at.Activity != before.Activity {
 			m = m.forgetSession()
 			m.note = ""
 		}

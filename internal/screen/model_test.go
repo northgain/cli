@@ -421,6 +421,20 @@ func TestUpdate_AnAnsweredQuestionsLastLinesAreNotShownUnderTheNext(t *testing.T
 	}
 }
 
+func TestUpdate_AnAgentMadeAgainDoesNotShowTheOldOnesLastLines(t *testing.T) {
+	old := listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnError, Message: "Usage limit reached."})
+	again := old
+	again.Created = old.Created.Add(time.Hour)
+	m, first := update(t, sized(t, 140, 42), list(old))
+	m, _ = update(t, m, first())
+
+	m, _ = update(t, m, list(again))
+
+	if got := text(m); strings.Contains(got, "the end of alpha") {
+		t.Errorf("the removed agent's last lines are shown:\n%s", got)
+	}
+}
+
 func TestUpdate_AFailedReadKeepsTheLinesOfTheSameQuestion(t *testing.T) {
 	asks := list(listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked}))
 	m, first := update(t, sized(t, 140, 42), asks)

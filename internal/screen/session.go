@@ -9,7 +9,6 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// dot is between the facts of one line.
 const dot = " · "
 
 func (m model) session(width, height int) []string {

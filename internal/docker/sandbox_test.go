@@ -188,6 +188,30 @@ func TestSandbox_WatchingTellsOfEachChange(t *testing.T) {
 	}
 }
 
+func TestSandbox_EachStatusIsToldOfWithinASecond(t *testing.T) {
+	container := bootedContainer(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	told := make(chan struct{}, 1000)
+	ended := make(chan error, 1)
+	go func() {
+		ended <- New(command.Runner{}).WatchActivity(ctx, container, func() { told <- struct{}{} })
+	}()
+	waitUntilQuiet(t, told, ended)
+
+	// Several, since the first ones come while tail still looks often.
+	for i := range 6 {
+		commandtest.Docker(t, asAgent(container, "sh", "-c", `echo new >"$1.new" && mv "$1.new" "$1"`, "sh", ng.ActivityFile)...)
+		select {
+		case <-told:
+		case err := <-ended:
+			t.Fatalf("the watch ended with %v, want it to tell of the change", err)
+		case <-time.After(time.Second):
+			t.Fatalf("change %d is not told of within a second", i+1)
+		}
+	}
+}
+
 func TestSandbox_WatchingNeverReadsWhatTheAgentWrote(t *testing.T) {
 	container := bootedContainer(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)

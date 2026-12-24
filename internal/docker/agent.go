@@ -493,7 +493,8 @@ func (c CLI) WatchAgents(ctx context.Context, changed func()) error {
 func (c CLI) WatchActivity(ctx context.Context, container string, changed func()) error {
 	// Docker leaves a command running in the container when its client dies, so tail ends with a cat that ends with its input, which ng holds.
 	// The agent can write the file, so none of it leaves the container: only a line once tail's heading says it watches, and tail's notice of each new file.
-	script := `exec 3<&0; /usr/bin/cat <&3 >/dev/null 2>&1 & /usr/bin/tail --pid=$! -v -F -c 0 -s 0.2 "$1" 3<&- | { /usr/bin/head -c 1 >/dev/null; echo watching; exec /usr/bin/cat >/dev/null; }; kill $! 2>/dev/null`
+	// Without --max-unchanged-stats tail looks for a new file only at every fifth of its looks.
+	script := `exec 3<&0; /usr/bin/cat <&3 >/dev/null 2>&1 & /usr/bin/tail --pid=$! -v -F -c 0 -s 0.2 --max-unchanged-stats=1 "$1" 3<&- | { /usr/bin/head -c 1 >/dev/null; echo watching; exec /usr/bin/cat >/dev/null; }; kill $! 2>/dev/null`
 	args := asAgentWith([]string{"--interactive"}, container, shPath, "-c", script, "sh", ng.ActivityFile)
 	opts := command.Options{HoldInput: true, Output: func(command.Line) { changed() }}
 	return fmt.Errorf("watch %s: %w", container, c.watch(ctx, opts, args))

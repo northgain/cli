@@ -117,7 +117,8 @@ func (a Agent) NotRunning(summary, detail string) Diagnostic {
 	return Diagnostic{Severity: SeverityError, Reason: ReasonNotRunning, Summary: summary, Detail: detail, Fix: a.StartCommand()}
 }
 
-// AttachRefused is why no one can attach to the agent from state, with what to do about it, and nil when its harness runs.
+// AttachRefused is why no one can attach to the agent from state, with what to do about it.
+// It is nil when the state does not rule an attach out: in a container that runs, the harness may still not.
 func (a Agent) AttachRefused(state AgentState) *Diagnostic {
 	switch {
 	case state.runs():
@@ -248,7 +249,7 @@ const (
 	AgentDone AgentState = "done"
 )
 
-// runs reports whether an agent in this state has a harness that runs.
+// runs reports whether an agent in this state has a container that runs.
 func (s AgentState) runs() bool {
 	switch s {
 	case AgentRunning, AgentWorking, AgentBlocked, AgentWaiting, AgentDone:

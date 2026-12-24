@@ -151,12 +151,12 @@ func clamp(lines []string, most int) []string {
 		return lines
 	}
 	if most == 1 {
-		return []string{cut(lines[0]+" …", lipgloss.Width(lines[0]))}
+		// The line fits, so it is made too long for cut to mark it.
+		return []string{cut(lines[0]+"…", lipgloss.Width(lines[0]))}
 	}
 	return append(lines[:most-1], "…")
 }
 
-// wording is a problem in one line, with what made ng say so.
 func wording(problem ng.Diagnostic) string { return problem.Summary + ": " + problem.Detail }
 
 func wrapNames(says string, names []string, width int) []string {
