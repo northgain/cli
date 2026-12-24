@@ -98,6 +98,7 @@ func TestDraw_SaysWhatTheUserNeedsToKnow(t *testing.T) {
 		{name: "before the first list", width: 80, height: 24, want: []string{"Looking for agents"}},
 		{name: "no agents", width: 80, height: 24, msg: agentsMsg{}, want: []string{"ng start worker <ticket>"}},
 		{name: "no agents, with room for more", width: 140, height: 42, msg: agentsMsg{}, want: []string{"No agents yet.", "ng start worker <name>"}},
+		{name: "no agents, in the narrowest window with a session", width: 110, height: 24, msg: agentsMsg{}, want: []string{"each in its own Docker", "container.", "Select one and it shows here."}},
 		{name: "Docker down", width: 80, height: 24, msg: agentsMsg{WatchUpdate: agent.WatchUpdate{Problem: problem}},
 			want: []string{"docker ✗", "Docker does not answer", "cannot connect", "open -a Docker", "comes back by itself"}},
 		{name: "Docker down, with room for more", width: 140, height: 42, msg: agentsMsg{WatchUpdate: agent.WatchUpdate{Problem: problem}},

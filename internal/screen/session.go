@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/lipgloss/v2"
+
 	"github.com/northgain/cli/internal/ng"
 )
 
@@ -20,7 +22,7 @@ func (m model) session(width, height int) []string {
 		title += " · " + at.Target
 		text = m.about(at, width-8, inside)
 	default:
-		text = m.welcome()
+		text = m.welcome(width - 8)
 	}
 	text = text[:min(len(text), inside)]
 	widest := 0
@@ -160,10 +162,19 @@ func (m model) trouble(width int) [][]span {
 	return append(text, []span{t.second("The list comes back by itself.")})
 }
 
-func (m model) welcome() [][]span {
+func (m model) welcome(width int) [][]span {
 	t := m.theme
-	return [][]span{
-		{t.chip("ng", t.orange), t.plain(" runs several coding agents at once, each in its own Docker container.")},
+	name := t.chip("ng", t.orange)
+	before := lipgloss.Width(name.text) + 1
+	var text [][]span
+	for i, line := range wrap("runs several coding agents at once, each in its own Docker container.", width-before) {
+		if i == 0 {
+			text = append(text, []span{name, t.plain(" " + line)})
+			continue
+		}
+		text = append(text, []span{t.plain(strings.Repeat(" ", before) + line)})
+	}
+	return append(text, [][]span{
 		nil,
 		{t.bold("No agents yet.")},
 		nil,
@@ -174,7 +185,7 @@ func (m model) welcome() [][]span {
 		{t.bold("q"), t.second("  quit")},
 		nil,
 		{t.faint("Agents appear on the left. Select one and it shows here.")},
-	}
+	}...)
 }
 
 func startWorker(on string) string { return ng.Agent{Kind: ng.WorkerKind, Target: on}.StartCommand() }
