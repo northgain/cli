@@ -572,6 +572,37 @@ func TestDraw_TheSessionPanelSaysTheWholeReasonTheListFailed(t *testing.T) {
 	}
 }
 
+func TestDraw_AQuestionKeepsItsRoomInTheSessionPanel(t *testing.T) {
+	asks := ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnQuestion, Message: strings.Repeat("Tea? ", 20) + "Coffee?"}
+	stopped := ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnError}
+	var others []ng.ListedAgent
+	for i := range 12 {
+		others = append(others, listed(fmt.Sprintf("asks-%d", i), "worker", ng.Repo{}, asks), listed(fmt.Sprintf("stopped-%d", i), "worker", ng.Repo{}, stopped))
+	}
+	for _, tt := range []struct {
+		name   string
+		others []ng.ListedAgent
+		want   []string
+	}{
+		{name: "beside a long reason the list failed", want: []string{"Coffee?", "docker is busy", "…"}},
+		{name: "beside many blocked agents too", others: others, want: []string{"Tea? Tea?", "ng attach alpha"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			failed := list(append([]ng.ListedAgent{listed("alpha", "worker", ng.Repo{}, asks)}, tt.others...)...)
+			failed.Problem = &ng.Diagnostic{Reason: ng.ReasonListFailed, Summary: "ng could not list the agents", Detail: strings.Repeat("docker is busy ", 60)}
+			m, _ := update(t, sized(t, 110, 24), failed)
+
+			got := strings.Join(m.session(110-sideWidth, 22), "\n")
+
+			for _, want := range tt.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("the panel does not say %q:\n%s", want, got)
+				}
+			}
+		})
+	}
+}
+
 func TestDraw_ALongCommandIsWholeInTheSessionPanel(t *testing.T) {
 	kind, target := strings.Repeat("k", 31), strings.Repeat("t", 31)
 

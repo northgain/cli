@@ -150,8 +150,14 @@ func clamp(lines []string, most int) []string {
 	if len(lines) <= most {
 		return lines
 	}
+	if most == 1 {
+		return []string{cut(lines[0]+" …", lipgloss.Width(lines[0]))}
+	}
 	return append(lines[:most-1], "…")
 }
+
+// wording is a problem in one line, with what made ng say so.
+func wording(problem ng.Diagnostic) string { return problem.Summary + ": " + problem.Detail }
 
 func wrapNames(says string, names []string, width int) []string {
 	listed := slices.Clone(names)

@@ -97,7 +97,7 @@ func (m model) bottomBar() string {
 		return t.line(m.width, t.background, []span{t.plain(" " + m.note)}, nil)
 	}
 	if m.problem != nil && !m.noAgentsToShow() {
-		return t.line(m.width, t.background, []span{{text: " " + m.problem.Summary + ": " + m.problem.Detail, color: t.rose}}, nil)
+		return t.line(m.width, t.background, []span{{text: " " + wording(*m.problem), color: t.rose}}, nil)
 	}
 	left := []span{t.plain(" ")}
 	hint := func(key, does string) { left = append(left, t.bold(key), t.faint(" "+does+"  ")) }

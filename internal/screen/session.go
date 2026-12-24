@@ -9,6 +9,9 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
+// dot is between the facts of one line.
+const dot = " · "
+
 func (m model) session(width, height int) []string {
 	t := m.theme
 	title, inside, textWidth := "[3] Session", height-2, width-8
@@ -19,7 +22,7 @@ func (m model) session(width, height int) []string {
 	case m.noAgentsToShow():
 		text = append([][]span{{{text: m.problem.Summary, color: t.rose, bold: true}}, nil}, m.trouble(textWidth)...)
 	case found:
-		title += " · " + at.Target
+		title += dot + at.Target
 		text = m.about(at, textWidth, inside)
 	default:
 		text = m.welcome(textWidth)
@@ -41,7 +44,6 @@ func (m model) about(a ng.ListedAgent, width, height int) [][]span {
 	t := m.theme
 	status := t.status(a.State)
 	status.text += " " + string(a.State)
-	const dot = " · "
 	where := a.Kind
 	if a.HasRepo() {
 		where += dot + a.Checkout.Repo.Path()
@@ -54,7 +56,7 @@ func (m model) about(a ng.ListedAgent, width, height int) [][]span {
 		}
 		const most = 4 // so a long one leaves room for a question
 		after = append(after, nil)
-		for _, line := range clamp(wrap(problem.Summary+": "+problem.Detail, width), most) {
+		for _, line := range clamp(wrap(wording(*problem), width), most) {
 			after = append(after, []span{t.second(line)})
 		}
 	}
