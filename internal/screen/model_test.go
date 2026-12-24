@@ -551,6 +551,27 @@ func TestDraw_ANoteDoesNotHideThatTheListFailed(t *testing.T) {
 	}
 }
 
+func TestDraw_ALongRepoNameLeavesTheStatusWhole(t *testing.T) {
+	long := ng.Repo{Name: "github.com/northgain-engineering/customer-notifications-service"}
+
+	got := text(shown(t, 110, 24, listed("alpha", "researcher", long, ng.Activity{State: ng.AgentWorking})))
+
+	if !strings.Contains(got, "… · ● working") {
+		t.Errorf("the status is cut off:\n%s", got)
+	}
+}
+
+func TestDraw_TheSessionPanelSaysTheWholeReasonTheListFailed(t *testing.T) {
+	failed := list(listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking}))
+	failed.Problem = &ng.Diagnostic{Reason: ng.ReasonListFailed, Summary: "ng could not list the agents", Detail: strings.Repeat("docker is busy ", 10) + "until noon"}
+
+	m, _ := update(t, sized(t, 110, 24), failed)
+
+	if got := text(m); !strings.Contains(got, "until noon") {
+		t.Errorf("the reason is cut off:\n%s", got)
+	}
+}
+
 func TestDraw_ALongCommandIsWholeInTheSessionPanel(t *testing.T) {
 	kind, target := strings.Repeat("k", 31), strings.Repeat("t", 31)
 

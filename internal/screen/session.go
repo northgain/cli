@@ -11,18 +11,18 @@ import (
 
 func (m model) session(width, height int) []string {
 	t := m.theme
-	title, inside := "[3] Session", height-2
+	title, inside, textWidth := "[3] Session", height-2, width-8
 	var text [][]span
 	at, found := m.current()
 	switch {
 	case !m.seen:
 	case m.noAgentsToShow():
-		text = append([][]span{{{text: m.problem.Summary, color: t.rose, bold: true}}, nil}, m.trouble(width-8)...)
+		text = append([][]span{{{text: m.problem.Summary, color: t.rose, bold: true}}, nil}, m.trouble(textWidth)...)
 	case found:
 		title += " · " + at.Target
-		text = m.about(at, width-8, inside)
+		text = m.about(at, textWidth, inside)
 	default:
-		text = m.welcome(width - 8)
+		text = m.welcome(textWidth)
 	}
 	text = text[:min(len(text), inside)]
 	widest := 0
@@ -41,19 +41,23 @@ func (m model) about(a ng.ListedAgent, width, height int) [][]span {
 	t := m.theme
 	status := t.status(a.State)
 	status.text += " " + string(a.State)
-	where := a.Kind + " · "
+	const dot = " · "
+	where := a.Kind
 	if a.HasRepo() {
-		where += a.Checkout.Repo.Path() + " · "
+		where += dot + a.Checkout.Repo.Path()
 	}
-	text := [][]span{{t.bold(a.Target)}, {t.second(where), status}, nil}
-	var after [][]span
-	if a.Unread != nil {
+	text := [][]span{{t.bold(a.Target)}, {t.second(cut(where, width-lipgloss.Width(dot+status.text)) + dot), status}, nil}
+	after := m.needed(a.Target, width)
+	for _, problem := range []*ng.Diagnostic{a.Unread, m.problem} {
+		if problem == nil {
+			continue
+		}
+		const most = 4 // so a long one leaves room for a question
 		after = append(after, nil)
-		for _, line := range wrap(a.Unread.Summary+": "+a.Unread.Detail, width) {
+		for _, line := range clamp(wrap(problem.Summary+": "+problem.Detail, width), most) {
 			after = append(after, []span{t.second(line)})
 		}
 	}
-	after = append(after, m.needed(a.Target, width)...)
 	if a.State == ng.AgentBlocked {
 		text = append(text, m.blocked(a, width, height-len(text)-len(after))...)
 	} else {
