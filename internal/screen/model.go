@@ -76,6 +76,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.readChange()
 	case agentsMsg:
 		before, _ := m.current()
+		failedBefore := m.problem != nil
 		m.seen, m.problem, m.rows = true, msg.Problem, arrange(msg.Agents)
 		if m.problem == nil {
 			m.at = msg.at
@@ -88,8 +89,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m = m.forgetSession()
 			m.note = ""
 		}
-		// The note is drawn where the problem is said.
-		if m.problem != nil {
+		// The note is drawn where the problem is said. One asked for since the problem was said stays.
+		if m.problem != nil && !failedBefore {
 			m.note = ""
 		}
 		return m.readChange()

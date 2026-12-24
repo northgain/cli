@@ -62,7 +62,8 @@ func main() {
 		Dir:     brainSettings.Dir,
 		Problem: brainSettingsErr,
 	}
-	color := cli.WantsColor(os.Getenv("NO_COLOR"), os.Getenv("TERM"), cli.IsTerminal(os.Stdout))
+	term := os.Getenv("TERM")
+	color := cli.WantsColor(os.Getenv("NO_COLOR"), term, cli.IsTerminal(os.Stdout))
 	var (
 		terminal *os.File
 		attachTo command.Terminal
@@ -85,7 +86,8 @@ func main() {
 		Stop:   agent.Stop{Locks: locks, Containers: engine},
 		Remove: agent.Remove{Locks: locks, Containers: engine},
 	}
-	if terminal != nil {
+	// A dumb terminal cannot move its cursor, so ng alone prints its help there.
+	if terminal != nil && term != "dumb" {
 		app.Live = screen.Screen{
 			Watch: agent.Watch{List: agents, Changes: engine}, LastLines: agent.LastLines{Screens: engine},
 			In: os.Stdin, Out: os.Stdout, Now: time.Now,

@@ -111,7 +111,6 @@ type watchedAgent struct {
 	doing *ng.ListedAgent
 }
 
-// found drops a read of an agent that is gone or was made again since.
 func (w *watchState) found(read ng.ListedAgent) {
 	known := w.runningAgents[read.Container()]
 	if known == nil || !known.created.Equal(read.Created) {

@@ -514,6 +514,11 @@ func TestDraw_ANoteDoesNotHideThatTheListFailed(t *testing.T) {
 	if got := m.bottomBar(); !strings.Contains(got, "ng could not list the agents") {
 		t.Errorf("the bottom bar says %q, want that the list failed", got)
 	}
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m, _ = update(t, m, failed)
+	if got := m.bottomBar(); !strings.Contains(got, "ng attach alpha") {
+		t.Errorf("the bottom bar says %q once the list failed again, want the command enter just showed", got)
+	}
 }
 
 func TestDraw_ALongCommandIsWholeInTheSessionPanel(t *testing.T) {

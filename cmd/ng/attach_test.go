@@ -109,6 +109,11 @@ type shownNG struct {
 
 func onATerminal(t *testing.T, home string, args ...string) *shownNG {
 	t.Helper()
+	return onATerminalOf(t, "xterm-256color", home, args...)
+}
+
+func onATerminalOf(t *testing.T, kind, home string, args ...string) *shownNG {
+	t.Helper()
 	realHome, err := os.UserHomeDir()
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +121,7 @@ func onATerminal(t *testing.T, home string, args ...string) *shownNG {
 	s := &shownNG{Terminal: terminaltest.Open(t, 120, 40), done: make(chan error, 1)}
 	process := exec.CommandContext(t.Context(), os.Args[0], args...)
 	// docker finds Docker Desktop through its own config, which stays in the real home.
-	process.Env = []string{runAsNG + "=1", "HOME=" + home, "PATH=" + os.Getenv("PATH"), "DOCKER_CONFIG=" + filepath.Join(realHome, ".docker")}
+	process.Env = []string{runAsNG + "=1", "TERM=" + kind, "HOME=" + home, "PATH=" + os.Getenv("PATH"), "DOCKER_CONFIG=" + filepath.Join(realHome, ".docker")}
 	process.Stdin, process.Stdout, process.Stderr = s.Inner, s.Inner, s.Inner
 	if err := process.Start(); err != nil {
 		t.Fatal(err)

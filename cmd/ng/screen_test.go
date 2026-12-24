@@ -36,3 +36,15 @@ func TestScreen_ShowsAnAgentAsItChangesAndLeavesNothingBehind(t *testing.T) {
 	}
 	s.waitFor(t, "its watchers to end with it", func() bool { return !watched() && !runs("/usr/bin/cat") })
 }
+
+func TestScreen_NgAlonePrintsHelpOnATerminalThatCannotDrawIt(t *testing.T) {
+	s := onATerminalOf(t, "dumb", t.TempDir())
+
+	if err := s.exited(t); err != nil {
+		t.Fatalf("ng ended with %v; the terminal shows:\n%s", err, s.Text())
+	}
+	s.waitFor(t, "the help", s.Shows("Usage:"))
+	if strings.Contains(s.Text(), "\x1b") {
+		t.Errorf("ng sent escape codes to a dumb terminal:\n%q", s.Text())
+	}
+}
