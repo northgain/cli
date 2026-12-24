@@ -115,7 +115,7 @@ func TestDraw_FillsTheWindowExactlyWhateverAnAgentSays(t *testing.T) {
 			t.Parallel()
 			m := shown(t, size[0], size[1], odd...)
 			for range m.rows {
-				m, _ = update(t, m, lastLinesMsg{target: m.selected, doing: m.rows[m.index].Activity, lines: []string{strings.Repeat("─", 400), "日本語"}})
+				m, _ = update(t, m, lastLinesMsg{read: m.asked, lines: []string{strings.Repeat("─", 400), "日本語"}})
 				for _, help := range []bool{false, true} {
 					m.help = help
 					lines := strings.Split(m.draw(), "\n")
@@ -154,6 +154,16 @@ func TestDraw_TheHelpIsCentredOverTheScreen(t *testing.T) {
 	for i, line := range want {
 		if len(lines) <= i || lines[i] != line {
 			t.Errorf("line %d is not %q:\n%s", i, line, strings.Join(lines, "\n"))
+		}
+	}
+}
+
+func TestDraw_TheTopBarBlamesDockerOnlyWhenItDoesNotAnswer(t *testing.T) {
+	for reason, want := range map[ng.Reason]string{ng.ReasonNotRunning: "docker ✗", ng.ReasonCheckFailed: "docker ✗", ng.ReasonListFailed: "docker ●"} {
+		m, _ := update(t, sized(t, 80, 24), agentsMsg{WatchUpdate: agent.WatchUpdate{Problem: &ng.Diagnostic{Reason: reason}}})
+
+		if got := text(m); !strings.Contains(got, want) {
+			t.Errorf("%s does not show %q:\n%s", reason, want, got)
 		}
 	}
 }
@@ -284,20 +294,35 @@ func TestUpdate_ReadsASessionOnlyOnceAtATime(t *testing.T) {
 }
 
 func TestUpdate_AnAnsweredQuestionsLastLinesAreNotShownUnderTheNext(t *testing.T) {
-	asks := func(question string) ng.ListedAgent {
-		return listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnQuestion, Message: question})
+	doing := func(state ng.AgentState) agentsMsg {
+		return list(listed("alpha", "worker", ng.Repo{}, ng.Activity{State: state, Message: "Input needs response"}))
 	}
-	m, first := update(t, sized(t, 140, 42), list(asks("Tea?")))
-	read := first()
-	m, _ = update(t, m, read)
+	m, first := update(t, sized(t, 140, 42), doing(ng.AgentBlocked))
+	late, _ := update(t, m, doing(ng.AgentWorking))
+	late, _ = update(t, late, doing(ng.AgentBlocked))
+	held, _ := update(t, m, first())
+	held, _ = update(t, held, doing(ng.AgentWorking))
+	held, _ = update(t, held, doing(ng.AgentBlocked))
 
-	m, _ = update(t, m, list(asks("Drop the database?")))
-	if got := text(m); strings.Contains(got, "the end of alpha") {
-		t.Errorf("the first question's lines are under the second:\n%s", got)
+	late, _ = update(t, late, first())
+
+	for name, m := range map[string]model{"read before the answer": held, "read after it": late} {
+		if got := text(m); strings.Contains(got, "the end of alpha") {
+			t.Errorf("the first question's lines, %s, are under the second, in the same words:\n%s", name, got)
+		}
 	}
-	m, _ = update(t, m, read)
-	if got := text(m); strings.Contains(got, "the end of alpha") {
-		t.Errorf("a late read of the first question is under the second:\n%s", got)
+}
+
+func TestUpdate_AFailedReadKeepsTheLinesOfTheSameQuestion(t *testing.T) {
+	asks := list(listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked}))
+	m, first := update(t, sized(t, 140, 42), asks)
+	m, _ = update(t, m, first())
+	m, _ = update(t, m, asks)
+
+	m, _ = update(t, m, lastLinesMsg{read: m.asked})
+
+	if got := text(m); !strings.Contains(got, "the end of alpha") {
+		t.Errorf("the lines are gone:\n%s", got)
 	}
 }
 
@@ -307,7 +332,7 @@ func TestDraw_WhatToDoIsNeverCutOffByWhatTheAgentSays(t *testing.T) {
 			return listed(target, "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnQuestion, Message: message})
 		}
 		m := shown(t, 110, 24, blocked("alpha"), blocked("bravo"))
-		m, _ = update(t, m, lastLinesMsg{target: "alpha", doing: m.rows[0].Activity, lines: slices.Repeat([]string{"a line"}, mostLastLines)})
+		m, _ = update(t, m, lastLinesMsg{read: m.asked, lines: slices.Repeat([]string{"a line"}, mostLastLines)})
 
 		for _, want := range []string{"ng attach alpha", "has a question for you: bravo"} {
 			if got := text(m); !strings.Contains(got, want) {
@@ -395,9 +420,9 @@ func list(agents ...ng.ListedAgent) agentsMsg {
 
 func sized(t *testing.T, width, height int) model {
 	t.Helper()
-	m, _ := update(t, newModel(func(of ng.ListedAgent) tea.Cmd {
+	m, _ := update(t, newModel(func(read int, of ng.Agent) tea.Cmd {
 		return func() tea.Msg {
-			return lastLinesMsg{target: of.Target, doing: of.Activity, lines: []string{"the end of " + of.Target}}
+			return lastLinesMsg{read: read, lines: []string{"the end of " + of.Target}}
 		}
 	}), tea.WindowSizeMsg{Width: width, Height: height})
 	return m

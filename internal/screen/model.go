@@ -16,10 +16,9 @@ type agentsMsg struct {
 	at time.Time
 }
 
+// lastLinesMsg answers the read with its number. It has no lines when the read failed.
 type lastLinesMsg struct {
-	target string
-	// doing is what the agent was doing when they were read, so an answered question's lines are never shown under the next one.
-	doing ng.Activity
+	read  int
 	lines []string
 }
 
@@ -34,25 +33,26 @@ const (
 // model is all the screen shows. Nothing in it waits: what is slow runs in a command and comes back as a message.
 type model struct {
 	theme         theme
-	lastLines     func(ng.ListedAgent) tea.Cmd
+	readSession   func(read int, of ng.Agent) tea.Cmd
 	width, height int
 	seen          bool
 	at            time.Time
 	problem       *ng.Diagnostic
 	rows          []ng.ListedAgent
 	// selected is the target of the selected agent, and index the row it was on when it was last listed.
-	selected string
-	index    int
-	// leftOn is the agent each pane had selected when it was left.
-	leftOn [panes]string
-	// lastRead is empty unless it is of the selected agent as it is now, and asked is the read that has not answered yet.
-	lastRead, asked lastLinesMsg
-	help            bool
-	note            string
+	selected     string
+	index        int
+	lastSelected [panes]string
+	// lastLines is empty unless it is of the selected agent as it is now.
+	lastLines []string
+	// reads counts the reads of a session, and asked is the one still to answer, or 0. The answer to any other is dropped.
+	reads, asked int
+	help         bool
+	note         string
 }
 
-func newModel(lastLines func(ng.ListedAgent) tea.Cmd) model {
-	return model{theme: newTheme(), lastLines: lastLines}
+func newModel(readSession func(read int, of ng.Agent) tea.Cmd) model {
+	return model{theme: newTheme(), readSession: readSession}
 }
 
 func (m model) Init() tea.Cmd { return nil }
@@ -61,26 +61,28 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		if len(m.lastRead.lines) > 0 {
+		if len(m.lastLines) > 0 {
 			return m, nil
 		}
 		return m.readLastLines()
 	case agentsMsg:
+		before, _ := m.current()
 		m.seen, m.at, m.problem, m.rows = true, msg.at, msg.Problem, arrange(msg.Agents)
 		// While Docker does not answer the selection waits for its agent to come back.
 		if m.problem == nil {
 			m = m.reselect()
 		}
-		if at, found := m.current(); found && !m.lastRead.of(at) {
-			m.lastRead = lastLinesMsg{}
+		if at, _ := m.current(); at.Target != before.Target || at.Activity != before.Activity {
+			m.lastLines, m.asked = nil, 0
 		}
 		return m.readLastLines()
 	case lastLinesMsg:
-		if msg.target == m.asked.target && msg.doing == m.asked.doing {
-			m.asked = lastLinesMsg{}
+		if msg.read != m.asked {
+			return m, nil
 		}
-		if at, found := m.current(); found && msg.of(at) {
-			m.lastRead = msg
+		m.asked = 0
+		if len(msg.lines) > 0 {
+			m.lastLines = msg.lines
 		}
 	case tea.KeyPressMsg:
 		return m.press(msg.String())
@@ -126,7 +128,7 @@ func (m model) press(key string) (tea.Model, tea.Cmd) {
 
 func (m model) jump(to pane) (tea.Model, tea.Cmd) {
 	in := func(a ng.ListedAgent) bool { return paneOf(a) == to }
-	at := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return in(a) && a.Target == m.leftOn[to] })
+	at := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return in(a) && a.Target == m.lastSelected[to] })
 	if at < 0 {
 		at = slices.IndexFunc(m.rows, in)
 	}
@@ -140,8 +142,8 @@ func (m model) choose(index int) (tea.Model, tea.Cmd) {
 	if index == m.index {
 		return m, nil
 	}
-	m.leftOn[m.focused()] = m.selected
-	m.index, m.selected, m.lastRead = index, m.rows[index].Target, lastLinesMsg{}
+	m.lastSelected[m.focused()] = m.selected
+	m.index, m.selected, m.lastLines, m.asked = index, m.rows[index].Target, nil, 0
 	return m.readLastLines()
 }
 
@@ -176,15 +178,12 @@ func (m model) focused() pane {
 // readLastLines reads the session of only a blocked agent, for whoever is about to answer it.
 func (m model) readLastLines() (tea.Model, tea.Cmd) {
 	at, found := m.current()
-	if !found || at.State != ng.AgentBlocked || !m.beside() || m.asked.of(at) {
+	if !found || at.State != ng.AgentBlocked || !m.beside() || m.asked != 0 {
 		return m, nil
 	}
-	m.asked = lastLinesMsg{target: at.Target, doing: at.Activity}
-	return m, m.lastLines(at)
-}
-
-func (l lastLinesMsg) of(a ng.ListedAgent) bool {
-	return l.target == a.Target && l.doing == a.Activity
+	m.reads++
+	m.asked = m.reads
+	return m, m.readSession(m.asked, at.Agent)
 }
 
 // next is what the user can do about an agent with enter. Until a session opens on the screen, that is a command to run.

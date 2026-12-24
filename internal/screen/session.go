@@ -89,10 +89,7 @@ func (m model) blocked(a ng.ListedAgent, width, height int) [][]span {
 	room := height - len(text) - len(then)
 	if a.Message != "" {
 		text[0][1].text += ":"
-		message := wrap(a.Message, width-2)
-		if most := max(room-1, 1); len(message) > most {
-			message = append(message[:most-1], "…")
-		}
+		message := clamp(wrap(a.Message, width-2), room-1)
 		for _, line := range message {
 			text = append(text, []span{t.bold("  " + line)})
 		}
@@ -100,7 +97,7 @@ func (m model) blocked(a ng.ListedAgent, width, height int) [][]span {
 		room -= len(message) + 1
 	}
 	const around = 2 // the heading above the last lines, and the blank line below them
-	if last := m.lastRead.lines; len(last) > 0 && room > around {
+	if last := m.lastLines; len(last) > 0 && room > around {
 		text = append(text, []span{t.faint("Last lines from its session")})
 		for _, line := range last[max(0, len(last)-(room-around)):] {
 			text = append(text, []span{{text: "│ ", color: t.border}, t.second(cut(line, width-2))})

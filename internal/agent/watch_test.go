@@ -235,13 +235,15 @@ func TestWatch_BlamesDockerOnlyWhenItDoesNotAnswer(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
 		probe ng.Probe
+		err   error
 		want  ng.Reason
 	}{
 		{name: "docker does not answer", probe: ng.Probe{State: ng.ProbeBroken}, want: ng.ReasonNotRunning},
-		{name: "docker answers", probe: ng.Probe{State: ng.ProbeWorking}, want: ng.ReasonCheckFailed},
+		{name: "docker answers", probe: ng.Probe{State: ng.ProbeWorking}, want: ng.ReasonListFailed},
+		{name: "docker hangs", err: context.DeadlineExceeded, want: ng.ReasonCheckFailed},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			w := watchState{Watch: Watch{Changes: probed{probe: tt.probe}}}
+			w := watchState{Watch: Watch{Changes: probed{probe: tt.probe, err: tt.err}}}
 
 			if got := w.problem(t.Context(), failed); got.Reason != tt.want {
 				t.Errorf("problem() = %+v, want reason %s", got, tt.want)
@@ -253,9 +255,10 @@ func TestWatch_BlamesDockerOnlyWhenItDoesNotAnswer(t *testing.T) {
 type probed struct {
 	Watcher
 	probe ng.Probe
+	err   error
 }
 
-func (p probed) Probe(context.Context) (ng.Probe, error) { return p.probe, nil }
+func (p probed) Probe(context.Context) (ng.Probe, error) { return p.probe, p.err }
 
 func TestWatch_AWatchThatEndsIsStartedAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

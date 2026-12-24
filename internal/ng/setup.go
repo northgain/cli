@@ -327,7 +327,7 @@ func NotOK(checks []Check) []Check {
 	return notOK
 }
 
-// ProbeOf is what a probe given limit to answer in found, with an error that is not the program's own told as one that failed.
+// ProbeOf is what a probe found, or a failed probe when err is set. limit is the time the probe was given.
 func ProbeOf(found Probe, err error, limit time.Duration) Probe {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):

@@ -1160,7 +1160,7 @@ func TestAgentState_Runs(t *testing.T) {
 		AgentRunning: true, AgentWorking: true, AgentBlocked: true, AgentWaiting: true, AgentDone: true,
 		AgentStopped: false, AgentFailed: false, "paused": false,
 	} {
-		if got := state.Runs(); got != want {
+		if got := state.runs(); got != want {
 			t.Errorf("%q runs: %t, want %t", state, got, want)
 		}
 	}

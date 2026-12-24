@@ -143,3 +143,12 @@ func cut(text string, width int) string {
 func wrap(text string, width int) []string {
 	return strings.Split(lipgloss.Wrap(text, max(width, 1), ""), "\n")
 }
+
+// clamp is at most most lines, the last of them … when some are left out.
+func clamp(lines []string, most int) []string {
+	most = max(most, 1)
+	if len(lines) <= most {
+		return lines
+	}
+	return append(lines[:most-1], "…")
+}

@@ -73,9 +73,7 @@ func (m model) topBar() string {
 	switch {
 	case !m.seen:
 		docker = t.second("○")
-	case m.problem != nil && m.problem.Reason == ng.ReasonCheckFailed:
-		docker = t.second("○") // Docker may well be fine.
-	case m.problem != nil:
+	case m.problem != nil && m.problem.Reason != ng.ReasonListFailed:
 		docker = span{text: "✗", color: t.rose}
 	}
 	right := []span{t.second("docker "), docker, t.plain(" ")}
@@ -158,7 +156,7 @@ func (m model) list(p pane, width, height int, b block) []string {
 		title += fmt.Sprintf(" (%d)", len(rows))
 	}
 	shown := height - 2
-	top := min(max(0, b.to-shown), b.from)
+	top := min(max(0, b.selectedTo-shown), b.selectedFrom)
 	more := ""
 	if top > 0 {
 		more = fmt.Sprintf(" ↑ %d", top)
@@ -173,9 +171,8 @@ func (m model) list(p pane, width, height int, b block) []string {
 }
 
 type block struct {
-	lines []string
-	// from and to are the selected agent's part of lines.
-	from, to int
+	lines                    []string
+	selectedFrom, selectedTo int
 }
 
 // block has no row of more than most lines, since the rest of one could not be scrolled to.
@@ -204,7 +201,7 @@ func (m model) block(p pane, width, most int) block {
 		b.lines = append(b.lines, m.row(a, selected, width, most-(len(b.lines)-from))...)
 		if selected {
 			// A repo's heading comes into view with its first agent.
-			b.from, b.to = from, len(b.lines)
+			b.selectedFrom, b.selectedTo = from, len(b.lines)
 		}
 	}
 	return b
@@ -241,11 +238,7 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 	}
 	// One cell more, where a blocked agent's name starts.
 	const left = indent + 1
-	said := wrap(under, width-left-1)
-	if len(said) > most-1 {
-		said = append(said[:max(most-2, 0)], "…")
-	}
-	for _, text := range said {
+	for _, text := range clamp(wrap(under, width-left-1), most-1) {
 		lines = append(lines, t.line(width, fill, []span{{text: strings.Repeat(" ", left) + text, color: in}}, nil))
 	}
 	return lines

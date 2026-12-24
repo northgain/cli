@@ -189,7 +189,6 @@ A new block that more than one caller will use is added to this table in the sam
 | Know what a running agent is doing, and what a blocked one needs someone for | `ng.Activity`, read by `ng.ParseActivity` from `ng.ActivityFile` | `internal/ng` |
 | Read the status a harness signals, and save it | `scanner`, `parseReport`, `watch`, `activity.after`, `file.save`, `file.forget` | `internal/docker/image/activity` |
 | Find an agent's container by its labels | `ng.AgentSelector` | `internal/ng` |
-| Know whether an agent's harness runs, from the state it is shown in | `ng.AgentState.Runs` | `internal/ng` |
 | Say why no one can attach to an agent as it stands, with the fix | `ng.Agent.AttachRefused` | `internal/ng` |
 | Say whether Docker is there and answers, with the fix, from a probe with a time limit | `ng.CheckDocker`, `ng.ProbeOf` | `internal/ng` |
 | Show every agent again whenever one changes, through Docker stopping and coming back | `agent.Watch` | `internal/agent` |
@@ -267,7 +266,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Colour text | `paint` | `internal/cli` |
 | Draw a line, a panel or a status on the screen, in the design's colours | `theme.line` with `span`, `model.panel` with `box`, `theme.status` and `theme.badge` | `internal/screen` |
 | Decide what enter does for an agent, and how the screen words it | `enterOn` | `internal/screen` |
-| Cut or wrap text to a number of cells | `cut`, `wrap` | `internal/screen` |
+| Cut or wrap text to a number of cells, or lines to a number of them | `cut`, `wrap`, `clamp` | `internal/screen` |
 | Compare a command's output to a file | `golden` | `internal/cli` tests |
 | Run ng in a test, on a terminal or with none | `startNg`, `runNg` | `internal/cli` tests |
 | Check a harness's install lines, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.File` | `internal/harness/harnesstest` |
@@ -276,7 +275,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Fake the settings file, the files ng ships, the Keychain, a prober or git's mirrors in a test | `setuptest.Config`, `setuptest.Shipped`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git` | `internal/setup/setuptest` |
 | Fake Docker, the settings, the kinds, the Keychain, the locks, or the mirrors, tracker files, trackers' scripts and gh tokens in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Tracker`, `agenttest.TicketTracker`, `agenttest.Monorepo`, `agenttest.Tokens`, `agenttest.APIFile`, `agenttest.Scratch`, `agenttest.Container`, `agenttest.Ready` | `internal/agent/agenttest` |
 | Run a real harness on a fake model in a test, type to it, and wait for what `ng ls` says of it | `fakeModel`, `onFakeModel`, `talkingAgent`, `listedAgent` | `cmd/ng` tests |
-| Run something on a terminal in a test, type to it, and wait for what it draws | `terminaltest.Terminal`, and `onATerminal` for ng itself | `internal/terminaltest`, `cmd/ng` tests |
+| Run a full-screen program on a terminal in a test, type to it, and wait for what it draws | `terminaltest.Terminal`, and `onATerminal` for ng itself | `internal/terminaltest`, `cmd/ng` tests |
 | Name a repo in a test | `ngtest.Repo` | `internal/ng/ngtest` |
 
 ## Interfaces
