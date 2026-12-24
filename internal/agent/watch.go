@@ -76,7 +76,7 @@ func (w Watch) Run(ctx context.Context, in WatchInput) (WatchResult, error) {
 			state.last = update
 			state.follow(ctx)
 		case agent := <-state.read:
-			if known := state.runningAgents[agent.Container()]; known != nil {
+			if known := state.runningAgents[agent.Container()]; known != nil && known.created.Equal(agent.Created) {
 				known.found(agent)
 			}
 		case <-deadline:
@@ -107,6 +107,8 @@ type watchState struct {
 
 type watchedAgent struct {
 	stop context.CancelFunc
+	// created tells an agent made again under the same name from the one before it, whose status is not its own.
+	created time.Time
 	// doing is nil until the agent was read.
 	doing *ng.ListedAgent
 }
@@ -154,11 +156,14 @@ func (w *watchState) follow(ctx context.Context) {
 			continue
 		}
 		runs[container] = true
-		if w.runningAgents[container] != nil {
-			continue
+		if known := w.runningAgents[container]; known != nil {
+			if known.created.Equal(agent.Created) {
+				continue
+			}
+			known.stop()
 		}
 		one, stop := context.WithCancel(ctx)
-		w.runningAgents[container] = &watchedAgent{stop: stop}
+		w.runningAgents[container] = &watchedAgent{stop: stop, created: agent.Created}
 		w.running.Go(func() { w.followOne(one, agent) })
 	}
 	for container, agent := range w.runningAgents {

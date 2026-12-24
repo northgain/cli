@@ -73,7 +73,10 @@ func (t theme) step(n next, width int) [][]span {
 		text = append(text, []span{t.plain(line)})
 	}
 	if n.command != "" {
-		text = append(text, []span{t.bold("  " + n.command)})
+		words := strings.Fields(n.command)
+		for _, line := range wrapWords(words[0], words[1:], width-2) {
+			text = append(text, []span{t.bold("  " + line)})
+		}
 	}
 	return text
 }

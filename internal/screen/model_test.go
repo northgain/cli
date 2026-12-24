@@ -503,6 +503,17 @@ func TestPress_EnterSaysTheWholeCommandInTheSmallestWindow(t *testing.T) {
 	}
 }
 
+func TestDraw_ALongCommandIsWholeInTheSessionPanel(t *testing.T) {
+	kind, target := strings.Repeat("k", 31), strings.Repeat("t", 31)
+
+	got := text(shown(t, 110, 42, listed(target, kind, ng.Repo{}, ng.Activity{State: ng.AgentStopped})))
+
+	whole := regexp.MustCompile(`ng start ` + kind + ` +│\n.*│ +` + target + ` +│`)
+	if !whole.MatchString(got) {
+		t.Errorf("the command to run is cut off:\n%s", got)
+	}
+}
+
 func TestDraw_ALongQuestionIsMarkedWhereItIsCut(t *testing.T) {
 	long := ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnQuestion, Message: strings.Repeat("word ", 400)}
 

@@ -283,6 +283,30 @@ func TestWatch_AFailedReadKeepsOnlyABlockedStatus(t *testing.T) {
 	}
 }
 
+func TestWatch_AnAgentMadeAgainIsNotShownWithTheOldOnesQuestion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d, last := watchTwo(t)
+		d.change("ng-alpha", 1, func(docker *agenttest.Docker) {
+			docker.Activities = map[string]ng.Activity{"ng-alpha": {State: ng.AgentBlocked, BlockedOn: ng.BlockedOnQuestion, Message: "Tea?"}}
+		})
+		pause(t.Context(), time.Second)
+		if got := last().Agents[0]; got.State != ng.AgentBlocked {
+			t.Fatalf("alpha is %s before it is made again, want blocked", got.State)
+		}
+
+		d.change("", 1, func(docker *agenttest.Docker) {
+			docker.Listed[0].Created = time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+			docker.ActivityErrs = map[string]error{"ng-alpha": errors.New("docker is busy")}
+		})
+		pause(t.Context(), 3*time.Second)
+
+		// The newest agent is listed last.
+		if got := last().Agents[1]; got.Target != "alpha" || got.State != ng.AgentRunning || got.Message != "" || got.Unread == nil {
+			t.Errorf("the new alpha is shown as %+v, want it running, and why it was not read", got)
+		}
+	})
+}
+
 func TestWatch_AStartedAgentIsNotShownUnreadWhileDockerAnswers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d, last := watchTwo(t)

@@ -53,7 +53,7 @@ type model struct {
 	lastLines []string
 	// reads counts the reads of a session, and asked is the one still to answer, or 0. The answer to any other is dropped.
 	reads, asked int
-	// changes counts what a session was read for, and followed is the last one with one more read on its way.
+	// changes counts the events that call for a read, and followed is the last of them whose later read is scheduled.
 	changes, followed int
 	help              bool
 	note              string

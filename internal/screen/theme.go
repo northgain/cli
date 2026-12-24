@@ -2,6 +2,7 @@ package screen
 
 import (
 	"image/color"
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -152,18 +153,23 @@ func clamp(lines []string, most int) []string {
 	return append(lines[:most-1], "…")
 }
 
-// wrapNames is says, then names, each whole on its line. wrap would break one at its dash.
 func wrapNames(says string, names []string, width int) []string {
-	lines, line := []string{}, says
-	for i, name := range names {
-		if i < len(names)-1 {
-			name += ","
-		}
-		if lipgloss.Width(line+" "+name) > width {
-			lines, line = append(lines, line), name
+	listed := slices.Clone(names)
+	for i := range len(listed) - 1 {
+		listed[i] += ","
+	}
+	return wrapWords(says, listed, width)
+}
+
+// wrapWords is first, then words, each whole on its line. wrap would break one at its dash.
+func wrapWords(first string, words []string, width int) []string {
+	lines, line := []string{}, first
+	for _, word := range words {
+		if lipgloss.Width(line+" "+word) > width {
+			lines, line = append(lines, line), word
 			continue
 		}
-		line += " " + name
+		line += " " + word
 	}
 	return append(lines, line)
 }
