@@ -264,6 +264,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Hold subcommands | `newGroupCommand` | `internal/cli` |
 | Refuse arguments, or read one the command may not have been given | `noArgs`, `atMostArgs`, `exactArgs`, `arg` | `internal/cli` |
 | Colour text | `paint` | `internal/cli` |
+| Know whether a terminal takes escape codes | `cli.IsDumbTerminal` | `internal/cli` |
 | Draw a line, a panel or a status on the screen, in the design's colours | `theme.line` with `span`, `model.panel` with `box`, `theme.status` and `theme.badge` | `internal/screen` |
 | Decide what enter does for an agent, and how the screen words it | `enterOn` | `internal/screen` |
 | Cut or wrap text to a number of cells, or lines to a number of them | `cut`, `wrap`, `clamp`, and `wrapWords` or `wrapNames` for words or names that must stay whole | `internal/screen` |

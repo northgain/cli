@@ -86,8 +86,7 @@ func main() {
 		Stop:   agent.Stop{Locks: locks, Containers: engine},
 		Remove: agent.Remove{Locks: locks, Containers: engine},
 	}
-	// A dumb terminal cannot move its cursor, so ng alone prints its help there.
-	if terminal != nil && term != "dumb" {
+	if terminal != nil && !cli.IsDumbTerminal(term) {
 		app.Live = screen.Screen{
 			Watch: agent.Watch{List: agents, Changes: engine}, LastLines: agent.LastLines{Screens: engine},
 			In: os.Stdin, Out: os.Stdout, Now: time.Now,
