@@ -285,7 +285,7 @@ func TestUpdate_ReadsABlockedAgentsSessionOnceMoreThenStops(t *testing.T) {
 	m, first := update(t, sized(t, 140, 42), asks)
 
 	m, later := update(t, m, first())
-	m, second := update(t, m, readAgainMsg{read: m.reads})
+	m, second := update(t, m, readAgainMsg{session: m.sessions})
 	if later == nil || second == nil {
 		t.Fatalf("a second read is due: %t, and starts: %t; want both", later != nil, second != nil)
 	}
@@ -294,11 +294,28 @@ func TestUpdate_ReadsABlockedAgentsSessionOnceMoreThenStops(t *testing.T) {
 	if more != nil {
 		t.Error("something follows the second read, though nothing changed")
 	}
-	if _, stale := update(t, m, readAgainMsg{read: 1}); stale != nil {
-		t.Error("a timer from before a newer read starts another")
+	if _, stale := update(t, m, readAgainMsg{session: m.sessions - 1}); stale != nil {
+		t.Error("a timer of an earlier question starts a read")
 	}
 	if _, next := update(t, m, asks); next == nil {
 		t.Error("a new list does not read the session")
+	}
+}
+
+func TestUpdate_AnotherAgentsChangeDoesNotUseUpTheSecondRead(t *testing.T) {
+	asks := listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked})
+	other := func(state ng.AgentState) ng.ListedAgent {
+		return listed("bravo", "worker", ng.Repo{}, ng.Activity{State: state})
+	}
+	m, first := update(t, sized(t, 140, 42), list(asks, other(ng.AgentWorking)))
+	due := readAgainMsg{session: m.sessions}
+	m, _ = update(t, m, first())
+
+	m, between := update(t, m, list(asks, other(ng.AgentDone)))
+	m, _ = update(t, m, between())
+
+	if _, second := update(t, m, due); second == nil {
+		t.Error("the second read is lost, and with it a question drawn late")
 	}
 }
 

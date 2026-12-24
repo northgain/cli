@@ -22,8 +22,8 @@ type lastLinesMsg struct {
 	lines []string
 }
 
-// readAgainMsg asks for a read after the one with its number.
-type readAgainMsg struct{ read int }
+// readAgainMsg asks for the second read of the session with its number, and is dropped once the user or the agent moved on.
+type readAgainMsg struct{ session int }
 
 // readAgain is how long after a read a blocked agent's session is read once more: it can say it is blocked before it draws its question.
 const readAgain = 2 * time.Second
@@ -55,8 +55,10 @@ type model struct {
 	reads, asked int
 	// readTwice says the second read, which follows the first by itself, was asked for.
 	readTwice bool
-	help      bool
-	note      string
+	// sessions goes up whenever what was read of a session no longer counts.
+	sessions int
+	help     bool
+	note     string
 }
 
 func newModel(readSession func(read int, of ng.Agent) tea.Cmd) model {
@@ -85,7 +87,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m = m.reselect()
 		}
 		if at, _ := m.current(); at.Target != before.Target || at.Activity != before.Activity {
-			m.lastLines, m.asked, m.readTwice, m.note = nil, 0, false, ""
+			m = m.forgetSession()
+			m.note = ""
 		}
 		return m.readLastLines()
 	case lastLinesMsg:
@@ -100,9 +103,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.readTwice = true
-		return m, tea.Tick(readAgain, func(time.Time) tea.Msg { return readAgainMsg{read: msg.read} })
+		session := m.sessions
+		return m, tea.Tick(readAgain, func(time.Time) tea.Msg { return readAgainMsg{session: session} })
 	case readAgainMsg:
-		if msg.read == m.reads {
+		if msg.session == m.sessions {
 			return m.readLastLines()
 		}
 	case tea.KeyPressMsg:
@@ -164,7 +168,8 @@ func (m model) choose(index int) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.lastSelected[m.focused()] = m.selected
-	m.index, m.selected, m.lastLines, m.asked, m.readTwice = index, m.rows[index].Target, nil, 0, false
+	m.index, m.selected = index, m.rows[index].Target
+	m = m.forgetSession()
 	return m.readLastLines()
 }
 
@@ -196,6 +201,12 @@ func (m model) focused() pane {
 		return workersPane
 	}
 	return paneOf(at)
+}
+
+func (m model) forgetSession() model {
+	m.lastLines, m.asked, m.readTwice = nil, 0, false
+	m.sessions++
+	return m
 }
 
 // readLastLines reads the session of only a blocked agent, for whoever is about to answer it.
