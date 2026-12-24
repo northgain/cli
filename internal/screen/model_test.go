@@ -280,6 +280,40 @@ func TestUpdate_ReadsTheSessionOfOnlyABlockedAgentAndDropsOneTheUserLeft(t *test
 	}
 }
 
+func TestUpdate_ReadsABlockedAgentsSessionAgainWhileNothingElseChanges(t *testing.T) {
+	m, first := update(t, sized(t, 140, 42), list(listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked})))
+	for _, answer := range []tea.Msg{first(), lastLinesMsg{read: 2}} {
+		var later, again tea.Cmd
+		m, later = update(t, m, answer)
+		if later == nil {
+			t.Fatalf("nothing follows %+v", answer)
+		}
+		m, again = update(t, m, readAgainMsg{read: m.reads})
+		if again == nil {
+			t.Errorf("does not read again after %+v", answer)
+		}
+	}
+
+	if _, old := update(t, m, readAgainMsg{read: 1}); old != nil {
+		t.Error("an old read asks for one more, though a newer is on its way")
+	}
+}
+
+func TestDraw_AQuestionStaysUnderItsRowWhenAReadFailed(t *testing.T) {
+	asks := listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnQuestion, Message: strings.Repeat("Tea? ", 200)})
+	asks.Unread = &ng.Diagnostic{Summary: "ng could not read what worker alpha is doing", Detail: "docker is busy"}
+
+	for _, width := range []int{80, 110} {
+		got := text(shown(t, width, 24, asks))
+
+		for _, want := range []string{"?  1 blocked", "Tea? Tea?", "status not read"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("the screen does not say %q:\n%s", want, got)
+			}
+		}
+	}
+}
+
 func TestUpdate_ReadsASessionOnlyOnceAtATime(t *testing.T) {
 	agents := []ng.ListedAgent{listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked})}
 	m, first := update(t, sized(t, 140, 42), list(agents...))

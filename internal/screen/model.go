@@ -22,6 +22,12 @@ type lastLinesMsg struct {
 	lines []string
 }
 
+// readAgainMsg asks for a read after the one with its number.
+type readAgainMsg struct{ read int }
+
+// readAgain is how long after a read a blocked agent's session is read once more: it can say it is blocked before it draws its question.
+const readAgain = 2 * time.Second
+
 type pane int
 
 const (
@@ -60,8 +66,9 @@ func (m model) Init() tea.Cmd { return nil }
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		read := m.beside()
 		m.width, m.height = msg.Width, msg.Height
-		if len(m.lastLines) > 0 {
+		if read {
 			return m, nil
 		}
 		return m.readLastLines()
@@ -72,7 +79,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.at = msg.at
 		}
 		// While Docker does not answer the selection waits for its agent to come back.
-		if !m.listless() {
+		if !m.noAgentsToShow() {
 			m = m.reselect()
 		}
 		if at, _ := m.current(); at.Target != before.Target || at.Activity != before.Activity {
@@ -86,6 +93,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.asked = 0
 		if len(msg.lines) > 0 {
 			m.lastLines = msg.lines
+		}
+		return m, tea.Tick(readAgain, func(time.Time) tea.Msg { return readAgainMsg{read: msg.read} })
+	case readAgainMsg:
+		if msg.read == m.reads {
+			return m.readLastLines()
 		}
 	case tea.KeyPressMsg:
 		return m.press(msg.String())
@@ -170,8 +182,7 @@ func (m model) current() (ng.ListedAgent, bool) {
 	return m.rows[m.index], true
 }
 
-// listless says a problem left the screen with no agents to show.
-func (m model) listless() bool { return m.problem != nil && len(m.rows) == 0 }
+func (m model) noAgentsToShow() bool { return m.problem != nil && len(m.rows) == 0 }
 
 func (m model) focused() pane {
 	at, found := m.current()

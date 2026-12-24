@@ -255,6 +255,24 @@ func TestWatch_AListThatFailsWhileDockerAnswersKeepsTheAgents(t *testing.T) {
 	})
 }
 
+func TestWatch_AFailedReadKeepsTheQuestionAndSaysSo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d, last := watchTwo(t)
+		asks := ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnQuestion, Message: "Tea?"}
+		d.change("ng-alpha", 1, func(docker *agenttest.Docker) { docker.Activities = map[string]ng.Activity{"ng-alpha": asks} })
+		pause(t.Context(), time.Second)
+
+		d.change("ng-alpha", 1, func(docker *agenttest.Docker) {
+			docker.ActivityErrs = map[string]error{"ng-alpha": errors.New("docker is busy")}
+		})
+		pause(t.Context(), 1500*time.Millisecond)
+
+		if got := last().Agents[0]; got.Activity != asks || got.Unread == nil {
+			t.Errorf("alpha is shown as %+v, want its question, and why it was not read", got)
+		}
+	})
+}
+
 func TestWatch_AStartedAgentIsNotShownUnreadWhileDockerAnswers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d, last := watchTwo(t)

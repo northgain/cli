@@ -2,6 +2,7 @@ package screen
 
 import (
 	"fmt"
+	"image/color"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -95,7 +96,7 @@ func (m model) bottomBar() string {
 	if m.note != "" {
 		return t.line(m.width, t.background, []span{t.plain(" " + m.note)}, nil)
 	}
-	if m.problem != nil && !m.listless() {
+	if m.problem != nil && !m.noAgentsToShow() {
 		return t.line(m.width, t.background, []span{{text: " " + m.problem.Summary + ": " + m.problem.Detail, color: t.rose}}, nil)
 	}
 	left := []span{t.plain(" ")}
@@ -155,7 +156,7 @@ func (m model) list(p pane, width, height int, b block) []string {
 	rows, _ := m.inPane(p)
 	names := [panes]string{workersPane: "Workers", othersPane: "Other agents"}
 	title := fmt.Sprintf("[%d] %s", p+1, names[p])
-	if m.seen && !m.listless() {
+	if m.seen && !m.noAgentsToShow() {
 		title += fmt.Sprintf(" (%d)", len(rows))
 	}
 	shown := height - 2
@@ -229,21 +230,32 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 		right = []span{kind}
 	}
 	lines := []string{t.line(width, fill, []span{arrow, t.badge(a.State), title}, right)}
-	under, in := a.Message, t.yellow
-	switch refused := a.AttachRefused(a.State); {
-	case a.Unread != nil:
-		under, in = "status not read: "+a.Unread.Detail, t.secondary
-	case refused != nil && refused.Fix == "":
-		under, in = refused.Detail, t.secondary
-	}
-	if under == "" {
-		return lines
-	}
 	// One cell more, where a blocked agent's name starts.
 	const left = indent + 1
-	for _, text := range clamp(wrap(under, width-left-1), most-1) {
-		lines = append(lines, t.line(width, fill, []span{{text: strings.Repeat(" ", left) + text, color: in}}, nil))
+	why := ""
+	switch refused := a.AttachRefused(a.State); {
+	case a.Unread != nil:
+		why = "status not read: " + a.Unread.Detail
+	case refused != nil && refused.Fix == "":
+		why = refused.Detail
 	}
+	under := func(text string, in color.Color, most int) {
+		if text == "" {
+			return
+		}
+		for _, line := range clamp(wrap(text, width-left-1), most) {
+			lines = append(lines, t.line(width, fill, []span{{text: strings.Repeat(" ", left) + line, color: in}}, nil))
+		}
+	}
+	room := most - 1
+	if a.Message != "" && why != "" {
+		// One line is enough beside a question.
+		under(a.Message, t.yellow, room-1)
+		room, why = 1, cut(why, width-left-1)
+	} else {
+		under(a.Message, t.yellow, room)
+	}
+	under(why, t.secondary, room)
 	return lines
 }
 
@@ -256,7 +268,7 @@ func (m model) empty(p pane, width int) []string {
 	switch {
 	case !m.seen && p == workersPane:
 		return []string{say(t.second("Looking for agents…"))}
-	case m.listless() && p == workersPane:
+	case m.noAgentsToShow() && p == workersPane:
 		lines := []string{say(span{text: m.problem.Summary, color: t.rose, bold: true})}
 		if m.beside() {
 			return lines
@@ -265,7 +277,7 @@ func (m model) empty(p pane, width int) []string {
 			lines = append(lines, t.line(width, t.background, append([]span{t.plain(" ")}, l...), nil))
 		}
 		return lines
-	case !m.seen || m.listless():
+	case !m.seen || m.noAgentsToShow():
 		return []string{say(t.plain(""))}
 	case p == othersPane:
 		return []string{say(t.faint("None yet."))}

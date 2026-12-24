@@ -13,9 +13,10 @@ import (
 func TestScreen_ShowsAnAgentAsItChangesAndLeavesNothingBehind(t *testing.T) {
 	_, home, name, _ := startedWorker(t, madeUpLogin)
 	container := ng.Agent{Target: name}.Container()
-	watched := func() bool {
-		return strings.Contains(commandtest.Docker(t, "container", "top", container, "-o", "pid,args"), "/usr/bin/tail")
+	runs := func(program string) bool {
+		return strings.Contains(commandtest.Docker(t, "container", "top", container, "-o", "pid,args"), program)
 	}
+	watched := func() bool { return runs("/usr/bin/tail") }
 
 	s := onATerminal(t, home)
 	// Only changed cells are drawn, so the terminal is searched for one word at a time.
@@ -33,5 +34,5 @@ func TestScreen_ShowsAnAgentAsItChangesAndLeavesNothingBehind(t *testing.T) {
 	if err := s.exited(t); err != nil {
 		t.Fatalf("ng ended with %v; the screen was:\n%s", err, s.Text())
 	}
-	s.waitFor(t, "its watchers to end with it", func() bool { return !watched() })
+	s.waitFor(t, "its watchers to end with it", func() bool { return !watched() && !runs("/usr/bin/cat") })
 }

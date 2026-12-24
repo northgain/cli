@@ -63,7 +63,7 @@ func (w Watch) Run(ctx context.Context, in WatchInput) (WatchResult, error) {
 	defer cancel()
 	state.running.Go(func() { onEachChange(ctx, w.Changes.WatchAgents, state.list) })
 
-	var overdue <-chan time.Time
+	var deadline <-chan time.Time
 	late := false
 	for {
 		select {
@@ -77,17 +77,17 @@ func (w Watch) Run(ctx context.Context, in WatchInput) (WatchResult, error) {
 			state.follow(ctx)
 		case agent := <-state.read:
 			if known := state.runningAgents[agent.Container()]; known != nil {
-				known.doing = &agent
+				known.found(agent)
 			}
-		case <-overdue:
+		case <-deadline:
 			late = true
 		}
 		update, whole := state.update()
 		switch {
 		case whole:
-			overdue, late = nil, false
-		case overdue == nil:
-			overdue = time.After(tryAgain)
+			deadline, late = nil, false
+		case deadline == nil:
+			deadline = time.After(tryAgain)
 		}
 		if whole || late {
 			in.Show(update)
@@ -109,6 +109,14 @@ type watchedAgent struct {
 	stop context.CancelFunc
 	// doing is nil until the agent was read.
 	doing *ng.ListedAgent
+}
+
+// found keeps what the agent was last seen doing when this read of it failed, so a question stays known.
+func (a *watchedAgent) found(read ng.ListedAgent) {
+	if read.Unread != nil && a.doing != nil {
+		read.Activity = a.doing.Activity
+	}
+	a.doing = &read
 }
 
 func (w *watchState) list(ctx context.Context) error {

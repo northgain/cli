@@ -14,7 +14,7 @@ func (m model) session(width, height int) []string {
 	at, found := m.current()
 	switch {
 	case !m.seen:
-	case m.listless():
+	case m.noAgentsToShow():
 		text = append([][]span{{{text: m.problem.Summary, color: t.rose, bold: true}}, nil}, m.trouble(width-8)...)
 	case found:
 		title += " · " + at.Target
@@ -44,19 +44,20 @@ func (m model) about(a ng.ListedAgent, width, height int) [][]span {
 		where += a.Checkout.Repo.Path() + " · "
 	}
 	text := [][]span{{t.bold(a.Target)}, {t.second(where), status}, nil}
-	needed := m.needed(a.Target, width)
+	var after [][]span
+	if a.Unread != nil {
+		after = append(after, nil)
+		for _, line := range wrap(a.Unread.Summary+": "+a.Unread.Detail, width) {
+			after = append(after, []span{t.second(line)})
+		}
+	}
+	after = append(after, m.needed(a.Target, width)...)
 	if a.State == ng.AgentBlocked {
-		text = append(text, m.blocked(a, width, height-len(text)-len(needed))...)
+		text = append(text, m.blocked(a, width, height-len(text)-len(after))...)
 	} else {
 		text = append(text, t.step(enterOn(a), width)...)
 	}
-	if a.Unread != nil {
-		text = append(text, nil)
-		for _, line := range wrap(a.Unread.Summary+": "+a.Unread.Detail, width) {
-			text = append(text, []span{t.second(line)})
-		}
-	}
-	return append(text, needed...)
+	return append(text, after...)
 }
 
 func (t theme) step(n next, width int) [][]span {
@@ -128,10 +129,11 @@ func (m model) needed(but string, width int) [][]span {
 		if len(targets) > 1 {
 			words = fmt.Sprintf(" %d agents %s", len(targets), many)
 		}
-		const badge, most = 3, 3
+		// hang is the cells before the names: the badge, and the space after it.
+		const hang, most = 4, 3
 		text = append(text, nil)
-		for i, line := range clamp(wrapNames(words+":", targets, width-badge-1), most) {
-			mark := t.plain(strings.Repeat(" ", badge+1))
+		for i, line := range clamp(wrapNames(words+":", targets, width-hang), most) {
+			mark := t.plain(strings.Repeat(" ", hang))
 			if i == 0 {
 				mark = t.badge(ng.AgentBlocked)
 			}
