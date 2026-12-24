@@ -73,7 +73,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m = m.reselect()
 		}
 		if at, _ := m.current(); at.Target != before.Target || at.Activity != before.Activity {
-			m.lastLines, m.asked = nil, 0
+			m.lastLines, m.asked, m.note = nil, 0, ""
 		}
 		return m.readLastLines()
 	case lastLinesMsg:

@@ -87,7 +87,7 @@ func (w Watch) Run(ctx context.Context, in WatchInput) (WatchResult, error) {
 	}
 }
 
-// watchState is what a Watch found. Only Run's own goroutine touches last and agents.
+// watchState is what a Watch found. Only Run's own goroutine touches last and runningAgents.
 type watchState struct {
 	Watch
 	running       sync.WaitGroup

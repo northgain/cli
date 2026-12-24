@@ -326,6 +326,45 @@ func TestUpdate_AFailedReadKeepsTheLinesOfTheSameQuestion(t *testing.T) {
 	}
 }
 
+func TestDraw_EveryOtherBlockedAgentIsNamedInTheNarrowestPanel(t *testing.T) {
+	var agents []ng.ListedAgent
+	for i := range 6 {
+		agents = append(agents, listed(fmt.Sprintf("ng-%d", 120+i), "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnQuestion}))
+	}
+
+	m := shown(t, 110, 24, agents...)
+
+	if got := strings.Join(m.session(110-sideWidth, 22), "\n"); !strings.Contains(got, "ng-125") {
+		t.Errorf("ng-125 is not named with the others:\n%s", got)
+	}
+}
+
+func TestDraw_ALongKindLeavesRoomForTheNameAndStatus(t *testing.T) {
+	m := shown(t, 110, 24, listed("my-long-agent", "a-kind-with-a-name-of-31-letters", ng.Repo{}, ng.Activity{State: ng.AgentWorking}))
+
+	if got := strings.Join(m.lists(sideWidth, 22), "\n"); !strings.Contains(got, "my-long-agent") || !strings.Contains(got, "●") {
+		t.Errorf("the row has lost its name or status:\n%s", got)
+	}
+}
+
+func TestUpdate_TheNoteGoesOnceItsAgentChanged(t *testing.T) {
+	as := func(state ng.AgentState) agentsMsg {
+		return list(listed("alpha", "worker", ng.Repo{}, ng.Activity{State: state}))
+	}
+	m, _ := update(t, sized(t, 80, 24), as(ng.AgentStopped))
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	same, _ := update(t, m, as(ng.AgentStopped))
+	started, _ := update(t, m, as(ng.AgentWorking))
+
+	if got := text(same); !strings.Contains(got, "ng start worker alpha") {
+		t.Errorf("the note went with nothing changed:\n%s", got)
+	}
+	if got := text(started); strings.Contains(got, "ng start worker alpha") {
+		t.Errorf("the note still says to start it:\n%s", got)
+	}
+}
+
 func TestDraw_WhatToDoIsNeverCutOffByWhatTheAgentSays(t *testing.T) {
 	for _, message := range []string{"Tea?", strings.Repeat("a long question ", 120)} {
 		blocked := func(target string) ng.ListedAgent {

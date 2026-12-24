@@ -210,7 +210,7 @@ func (m model) block(p pane, width, most int) block {
 func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 	t := m.theme
 	fill, arrow := t.background, t.plain("   ")
-	title, kind := t.plain(a.Target), t.faint(a.Kind+" ")
+	title, kind := t.plain(a.Target), t.faint(cut(a.Kind, width/3)+" ")
 	switch a.State {
 	case ng.AgentBlocked:
 		title = span{text: " " + a.Target, color: t.yellow, bold: true}

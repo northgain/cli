@@ -44,7 +44,7 @@ func (m model) about(a ng.ListedAgent, width, height int) [][]span {
 		where += a.Checkout.Repo.Path() + " · "
 	}
 	text := [][]span{{t.bold(a.Target)}, {t.second(where), status}, nil}
-	needed := m.needed(a.Target)
+	needed := m.needed(a.Target, width)
 	if a.State == ng.AgentBlocked {
 		text = append(text, m.blocked(a, width, height-len(text)-len(needed))...)
 	} else {
@@ -107,7 +107,7 @@ func (m model) blocked(a ng.ListedAgent, width, height int) [][]span {
 	return append(text, then...)
 }
 
-func (m model) needed(but string) [][]span {
+func (m model) needed(but string, width int) [][]span {
 	t := m.theme
 	var asking, broken []string
 	for _, a := range m.rows {
@@ -128,7 +128,15 @@ func (m model) needed(but string) [][]span {
 		if len(targets) > 1 {
 			words = fmt.Sprintf(" %d agents %s", len(targets), many)
 		}
-		text = append(text, nil, []span{t.badge(ng.AgentBlocked), {text: words + ": " + strings.Join(targets, ", "), color: t.yellow}})
+		const badge, most = 3, 3
+		text = append(text, nil)
+		for i, line := range clamp(wrap(words+": "+strings.Join(targets, ", "), width-badge), most) {
+			mark := t.plain(strings.Repeat(" ", badge+1))
+			if i == 0 {
+				mark = t.badge(ng.AgentBlocked)
+			}
+			text = append(text, []span{mark, {text: line, color: t.yellow}})
+		}
 	}
 	say(asking, "has a question for you", "have a question for you")
 	say(broken, "stopped on an error", "stopped on an error")
