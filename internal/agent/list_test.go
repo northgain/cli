@@ -92,8 +92,7 @@ func TestList_OneAgentThatDockerHangsOnHidesNoOther(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var listed []ng.AgentContainer
 		for _, target := range []string{"alpha", "bravo"} {
-			agent := ng.Agent{Target: target, Kind: "worker", Harness: "fake"}
-			listed = append(listed, ng.AgentContainer{Name: agent.Container(), Labels: agent.Labels(), State: ng.ContainerRunning})
+			listed = append(listed, agenttest.Container(target, ng.ContainerRunning))
 		}
 		w := newWorld()
 		w.docker.Listed, w.docker.ActivityHangs = listed, "ng-alpha"
@@ -112,8 +111,7 @@ func TestList_OneAgentThatDockerHangsOnHidesNoOther(t *testing.T) {
 }
 
 func TestList_AgentThatEndedWhileItWasReadIsListedAsItIsNow(t *testing.T) {
-	agent := ng.Agent{Target: "alpha", Kind: "worker", Harness: "fake"}
-	running := ng.AgentContainer{Name: agent.Container(), Labels: agent.Labels(), State: ng.ContainerRunning}
+	running := agenttest.Container("alpha", ng.ContainerRunning)
 	stopped := running
 	stopped.State = ng.ContainerStopped
 	tests := []struct {

@@ -225,16 +225,10 @@ func probe(ctx context.Context, prober Prober) (ng.Probe, error) {
 	limited, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	found, err := prober.Probe(limited)
-	switch {
-	case ctx.Err() != nil:
+	if ctx.Err() != nil {
 		return ng.Probe{}, fmt.Errorf("snapshot: %w", ctx.Err())
-	case errors.Is(err, context.DeadlineExceeded):
-		return ng.Probe{State: ng.ProbeFailed, Saw: fmt.Sprintf("no answer after %s", probeTimeout)}, nil
-	case err != nil:
-		return ng.Probe{State: ng.ProbeFailed, Saw: err.Error()}, nil
-	default:
-		return found, nil
 	}
+	return ng.ProbeOf(found, err, probeTimeout), nil
 }
 
 // configFinder is the one method of the settings file that reading it needs.

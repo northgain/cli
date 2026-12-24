@@ -102,7 +102,6 @@ func newWorker(t *testing.T, login string) (engine docker.CLI, home, name string
 	return engine, home, name, offline(newStart(engine, files, keys, filepath.Join(home, "locks")))
 }
 
-// shownNG is ng running as its own process on a terminal.
 type shownNG struct {
 	*terminaltest.Terminal
 	done chan error

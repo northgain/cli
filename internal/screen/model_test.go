@@ -263,8 +263,23 @@ func TestUpdate_ReadsTheSessionOfOnlyABlockedAgentAndDropsOneTheUserLeft(t *test
 	if got := text(left); strings.Contains(got, "the end of ng-94") {
 		t.Errorf("another agent's last lines are shown:\n%s", got)
 	}
-	if _, cmd := update(t, here, tea.WindowSizeMsg{Width: 80, Height: 24}); cmd != nil {
-		t.Error("reads the session in a window with no room to show it")
+	for _, size := range []tea.WindowSizeMsg{{Width: 80, Height: 24}, {Width: 141, Height: 42}} {
+		if _, cmd := update(t, here, size); cmd != nil {
+			t.Errorf("reads the session again when the window becomes %dx%d", size.Width, size.Height)
+		}
+	}
+}
+
+func TestUpdate_ReadsASessionOnlyOnceAtATime(t *testing.T) {
+	agents := []ng.ListedAgent{listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked})}
+	m, first := update(t, sized(t, 140, 42), list(agents...))
+
+	m, second := update(t, m, list(agents...))
+	m, _ = update(t, m, first())
+	_, third := update(t, m, list(agents...))
+
+	if second != nil || third == nil {
+		t.Errorf("reads again before the first answered: %t, and after: %t; want only after", second != nil, third != nil)
 	}
 }
 
@@ -302,7 +317,7 @@ func TestDraw_WhatToDoIsNeverCutOffByWhatTheAgentSays(t *testing.T) {
 	}
 }
 
-func TestPress_QuitsAndSaysHowToAttach(t *testing.T) {
+func TestPress_QAndCtrlCEndTheScreen(t *testing.T) {
 	m := shown(t, 80, 24, someAgents(t)...)
 	for _, tt := range []struct {
 		key  tea.KeyPressMsg
@@ -313,10 +328,30 @@ func TestPress_QuitsAndSaysHowToAttach(t *testing.T) {
 		}
 	}
 
-	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+}
 
-	if got := text(m); !strings.Contains(got, "ng attach ng-125") {
-		t.Errorf("enter does not say how to attach:\n%s", got)
+func TestPress_EnterSaysTheWholeCommandInTheSmallestWindow(t *testing.T) {
+	long := strings.Repeat("a", 40)
+	for state, want := range map[ng.AgentState]string{
+		ng.AgentWorking: "ng attach " + long, ng.AgentStopped: "ng start worker " + long, "paused": "its container is paused",
+	} {
+		m := shown(t, 80, 24, listed(long, "worker", ng.Repo{}, ng.Activity{State: state}))
+
+		m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+
+		if got := m.bottomBar(); !strings.Contains(got, want) {
+			t.Errorf("enter on a %s agent says %q, want %q", state, got, want)
+		}
+	}
+}
+
+func TestDraw_ALongQuestionIsMarkedWhereItIsCut(t *testing.T) {
+	long := ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnQuestion, Message: strings.Repeat("word ", 400)}
+
+	m := shown(t, 80, 24, listed("alpha", "worker", ng.Repo{Name: "github.com/northgain/cli"}, long))
+
+	if got := text(m); !strings.Contains(got, "│       …") {
+		t.Errorf("nothing says the question goes on:\n%s", got)
 	}
 }
 

@@ -48,7 +48,7 @@ func (m model) about(a ng.ListedAgent, width, height int) [][]span {
 	if a.State == ng.AgentBlocked {
 		text = append(text, m.blocked(a, width, height-len(text)-len(needed))...)
 	} else {
-		text = append(text, t.step(enterOn(a))...)
+		text = append(text, t.step(enterOn(a), width)...)
 	}
 	if a.Unread != nil {
 		text = append(text, nil)
@@ -59,8 +59,18 @@ func (m model) about(a ng.ListedAgent, width, height int) [][]span {
 	return append(text, needed...)
 }
 
-func (t theme) step(n next) [][]span {
-	text := [][]span{{t.plain(n.says)}}
+func (t theme) step(n next, width int) [][]span {
+	says := n.refused
+	if n.command != "" {
+		if says != "" {
+			says += ". "
+		}
+		says += "To " + n.does + ", run in another terminal:"
+	}
+	var text [][]span
+	for _, line := range wrap(says, width) {
+		text = append(text, []span{t.plain(line)})
+	}
 	if n.command != "" {
 		text = append(text, []span{t.bold("  " + n.command)})
 	}
@@ -74,7 +84,7 @@ func (m model) blocked(a ng.ListedAgent, width, height int) [][]span {
 	if a.BlockedOn == ng.BlockedOnError {
 		says = " " + a.Target + " stopped on an error"
 	}
-	then := t.step(enterOn(a))
+	then := t.step(enterOn(a), width)
 	text := [][]span{{t.badge(a.State), {text: says, color: t.yellow}}, nil}
 	room := height - len(text) - len(then)
 	if a.Message != "" {
@@ -90,7 +100,7 @@ func (m model) blocked(a ng.ListedAgent, width, height int) [][]span {
 		room -= len(message) + 1
 	}
 	const around = 2 // the heading above the last lines, and the blank line below them
-	if last := m.read.lines; m.read.of(a) && len(last) > 0 && room > around {
+	if last := m.lastRead.lines; len(last) > 0 && room > around {
 		text = append(text, []span{t.faint("Last lines from its session")})
 		for _, line := range last[max(0, len(last)-(room-around)):] {
 			text = append(text, []span{{text: "│ ", color: t.border}, t.second(cut(line, width-2))})

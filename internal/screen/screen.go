@@ -34,12 +34,8 @@ func (s Screen) Run(ctx context.Context) error {
 		// Bubble Tea leaves the commands it runs behind when it ends, so the read is not one of them.
 		read := make(chan tea.Msg, 1)
 		background.Go(func() {
-			result, err := s.LastLines.Run(reading, agent.LastLinesInput{Agent: of.Agent, Most: mostLastLines})
-			if err != nil {
-				// The question is on the screen already, and these only add to it.
-				read <- nil
-				return
-			}
+			// None when it fails: the question is on the screen already, and these only add to it.
+			result, _ := s.LastLines.Run(reading, agent.LastLinesInput{Agent: of.Agent, Most: mostLastLines}) //nolint:errcheck // see above
 			read <- lastLinesMsg{target: of.Target, doing: of.Activity, lines: result.Lines}
 		})
 		return func() tea.Msg { return <-read }

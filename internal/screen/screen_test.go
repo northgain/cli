@@ -46,26 +46,34 @@ func TestRun_MovingTheSelectionNeverWaitsOnDocker(t *testing.T) {
 	}
 }
 
-func TestRun_EndsWithItsContext(t *testing.T) {
-	d := &heldDocker{held: make(chan struct{})}
-	terminal := terminaltest.Open(t, 140, 42)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	ended := make(chan error, 1)
-	go func() {
-		ended <- screenOn(terminal, d).Run(ctx)
-	}()
-	terminal.WaitUntil(t, "Workers", ended, terminal.Shows("Workers"))
+func TestRun_EndsAsCancelledWithItsContextOrCtrlC(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		end  func(terminal *terminaltest.Terminal, cancel context.CancelFunc)
+	}{
+		{name: "its context", end: func(_ *terminaltest.Terminal, cancel context.CancelFunc) { cancel() }},
+		{name: "ctrl-c", end: func(terminal *terminaltest.Terminal, _ context.CancelFunc) { terminal.Press(t, "\x03") }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d := &heldDocker{held: make(chan struct{})}
+			terminal := terminaltest.Open(t, 140, 42)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			ended := make(chan error, 1)
+			go func() { ended <- screenOn(terminal, d).Run(ctx) }()
+			terminal.WaitUntil(t, "Workers", ended, terminal.Shows("Workers"))
 
-	cancel()
+			tt.end(terminal, cancel)
 
-	select {
-	case err := <-ended:
-		if !errors.Is(err, context.Canceled) {
-			t.Errorf("Run() = %v, want context.Canceled", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("Run did not end with its context")
+			select {
+			case err := <-ended:
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("Run() = %v, want context.Canceled", err)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("Run did not end")
+			}
+		})
 	}
 }
 

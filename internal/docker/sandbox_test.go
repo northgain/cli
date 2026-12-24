@@ -188,7 +188,6 @@ func TestSandbox_WatchingTellsOfEachChange(t *testing.T) {
 	}
 }
 
-// waitUntilQuiet waits for the first of told, then until half a second passes with no other.
 func waitUntilQuiet(t *testing.T, told <-chan struct{}, ended <-chan error) {
 	t.Helper()
 	quiet := time.NewTimer(20 * time.Second)

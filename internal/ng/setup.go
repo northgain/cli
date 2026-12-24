@@ -1,8 +1,11 @@
 package ng
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // ProbeState is the outcome of one look at a program this Mac needs.
@@ -322,6 +325,17 @@ func NotOK(checks []Check) []Check {
 		}
 	}
 	return notOK
+}
+
+// ProbeOf is what a probe given limit to answer in found, with an error that is not the program's own told as one that failed.
+func ProbeOf(found Probe, err error, limit time.Duration) Probe {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return Probe{State: ProbeFailed, Saw: "no answer after " + limit.String()}
+	case err != nil:
+		return Probe{State: ProbeFailed, Saw: err.Error()}
+	}
+	return found
 }
 
 // CheckDocker says whether Docker is there and answers.

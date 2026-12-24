@@ -73,6 +73,8 @@ func (m model) topBar() string {
 	switch {
 	case !m.seen:
 		docker = t.second("○")
+	case m.problem != nil && m.problem.Reason == ng.ReasonCheckFailed:
+		docker = t.second("○") // Docker may well be fine.
 	case m.problem != nil:
 		docker = span{text: "✗", color: t.rose}
 	}
@@ -103,7 +105,7 @@ func (m model) bottomBar() string {
 			hint("1-2", "panel")
 		}
 		if enter := enterOn(at); enter.does != "" {
-			hint("enter", enter.does)
+			hint("enter", "how to "+enter.does)
 		}
 	}
 	hint("?", "help")
@@ -141,11 +143,11 @@ func (m model) panel(b box) []string {
 	return append(drawn, in("╰"+strings.Repeat("─", b.width-2)+"╯"))
 }
 
-// lists is the two panels of agents, one above the other. Other agents takes what its rows need, up to a third, and Workers the rest.
 func (m model) lists(width, height int) []string {
-	others := m.block(othersPane, width-2)
-	low := min(len(others.lines)+2, max(height/3, 3))
-	return append(m.list(workersPane, width, height-low, m.block(workersPane, width-2)), m.list(othersPane, width, low, others)...)
+	most := max(height/3, 3)
+	others := m.block(othersPane, width-2, most-2)
+	low := min(len(others.lines)+2, most)
+	return append(m.list(workersPane, width, height-low, m.block(workersPane, width-2, height-low-2)), m.list(othersPane, width, low, others)...)
 }
 
 func (m model) list(p pane, width, height int, b block) []string {
@@ -170,13 +172,14 @@ func (m model) list(p pane, width, height int, b block) []string {
 	return m.panel(box{width: width, height: height, title: title, more: more, focused: m.focused() == p, lines: b.lines[top:]})
 }
 
-// block is what a panel holds, and which of its lines are the selected agent's.
 type block struct {
-	lines    []string
+	lines []string
+	// from and to are the selected agent's part of lines.
 	from, to int
 }
 
-func (m model) block(p pane, width int) block {
+// block has no row of more than most lines, since the rest of one could not be scrolled to.
+func (m model) block(p pane, width, most int) block {
 	t := m.theme
 	rows, first := m.inPane(p)
 	if len(rows) == 0 {
@@ -198,7 +201,7 @@ func (m model) block(p pane, width int) block {
 			b.lines = append(b.lines, t.line(width, t.background, []span{t.second(" " + repo.Path())}, []span{t.faint(fmt.Sprintf("%d ", count))}))
 		}
 		selected := first+i == m.index
-		b.lines = append(b.lines, m.row(a, selected, width)...)
+		b.lines = append(b.lines, m.row(a, selected, width, most-(len(b.lines)-from))...)
 		if selected {
 			// A repo's heading comes into view with its first agent.
 			b.from, b.to = from, len(b.lines)
@@ -207,7 +210,7 @@ func (m model) block(p pane, width int) block {
 	return b
 }
 
-func (m model) row(a ng.ListedAgent, selected bool, width int) []string {
+func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 	t := m.theme
 	fill, arrow := t.background, t.plain("   ")
 	title, kind := t.plain(a.Target), t.faint(a.Kind+" ")
@@ -238,7 +241,11 @@ func (m model) row(a ng.ListedAgent, selected bool, width int) []string {
 	}
 	// One cell more, where a blocked agent's name starts.
 	const left = indent + 1
-	for _, text := range wrap(under, width-left-1) {
+	said := wrap(under, width-left-1)
+	if len(said) > most-1 {
+		said = append(said[:max(most-2, 0)], "…")
+	}
+	for _, text := range said {
 		lines = append(lines, t.line(width, fill, []span{{text: strings.Repeat(" ", left) + text, color: in}}, nil))
 	}
 	return lines

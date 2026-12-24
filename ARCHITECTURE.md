@@ -191,7 +191,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Find an agent's container by its labels | `ng.AgentSelector` | `internal/ng` |
 | Know whether an agent's harness runs, from the state it is shown in | `ng.AgentState.Runs` | `internal/ng` |
 | Say why no one can attach to an agent as it stands, with the fix | `ng.Agent.AttachRefused` | `internal/ng` |
-| Say whether Docker is there and answers, with the fix | `ng.CheckDocker` | `internal/ng` |
+| Say whether Docker is there and answers, with the fix, from a probe with a time limit | `ng.CheckDocker`, `ng.ProbeOf` | `internal/ng` |
 | Show every agent again whenever one changes, through Docker stopping and coming back | `agent.Watch` | `internal/agent` |
 | Read the end of an agent's session without attaching | `agent.LastLines`, and `lastLines` inside the package | `internal/agent` |
 | Be told that a container or an agent's status changed | `docker.CLI`: `WatchAgents`, `WatchActivity` | `internal/docker` |

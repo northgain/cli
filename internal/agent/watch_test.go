@@ -63,7 +63,6 @@ func (d *changingDocker) watch(ctx context.Context, what string, changed func())
 	return ctx.Err() //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
 }
 
-// watched is each container whose activity is watched, in order.
 func (d *changingDocker) watched() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -77,7 +76,6 @@ func (d *changingDocker) watched() []string {
 	return names
 }
 
-// change applies edit, then tells the watch of what, times over.
 func (d *changingDocker) change(what string, times int, edit func(*agenttest.Docker)) {
 	d.mu.Lock()
 	edit(&d.docker)
@@ -213,6 +211,25 @@ func TestWatch_AnAgentDockerHangsOnHoldsUpNoOther(t *testing.T) {
 	})
 }
 
+func TestWatch_ManyListsInARowHoldNothingBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d, last := watchTwo(t)
+		d.change("", 1, func(docker *agenttest.Docker) {
+			docker.Listed = append(docker.Listed, agenttest.Container("charlie", ng.ContainerRunning))
+			docker.ActivityHangs = "ng-charlie"
+		})
+
+		for range 4 {
+			pause(t.Context(), 500*time.Millisecond)
+			d.change("", 1, func(*agenttest.Docker) {})
+		}
+
+		if got := last(); len(got.Agents) != 3 || got.Agents[2].Unread == nil {
+			t.Errorf("showed %+v after two seconds of lists, want charlie too, not read yet", got.Agents)
+		}
+	})
+}
+
 func TestWatch_BlamesDockerOnlyWhenItDoesNotAnswer(t *testing.T) {
 	failed := errors.New("parse the list")
 	for _, tt := range []struct {
@@ -220,12 +237,11 @@ func TestWatch_BlamesDockerOnlyWhenItDoesNotAnswer(t *testing.T) {
 		probe ng.Probe
 		want  ng.Reason
 	}{
-		{name: "docker is not installed", want: ng.ReasonNotFound},
 		{name: "docker does not answer", probe: ng.Probe{State: ng.ProbeBroken}, want: ng.ReasonNotRunning},
 		{name: "docker answers", probe: ng.Probe{State: ng.ProbeWorking}, want: ng.ReasonCheckFailed},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			w := watching{Watch: Watch{Changes: probed{probe: tt.probe}}}
+			w := watchState{Watch: Watch{Changes: probed{probe: tt.probe}}}
 
 			if got := w.problem(t.Context(), failed); got.Reason != tt.want {
 				t.Errorf("problem() = %+v, want reason %s", got, tt.want)

@@ -39,16 +39,16 @@ type model struct {
 	seen          bool
 	at            time.Time
 	problem       *ng.Diagnostic
-	// rows are the agents in the order they are drawn, the workers first.
-	rows []ng.ListedAgent
+	rows          []ng.ListedAgent
 	// selected is the target of the selected agent, and index the row it was on when it was last listed.
 	selected string
 	index    int
-	// marks is the agent each pane had selected when it was left.
-	marks [panes]string
-	read  lastLinesMsg
-	help  bool
-	note  string
+	// leftOn is the agent each pane had selected when it was left.
+	leftOn [panes]string
+	// lastRead is empty unless it is of the selected agent as it is now, and asked is the read that has not answered yet.
+	lastRead, asked lastLinesMsg
+	help            bool
+	note            string
 }
 
 func newModel(lastLines func(ng.ListedAgent) tea.Cmd) model {
@@ -61,20 +61,26 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		return m, m.readLastLines()
+		if len(m.lastRead.lines) > 0 {
+			return m, nil
+		}
+		return m.readLastLines()
 	case agentsMsg:
 		m.seen, m.at, m.problem, m.rows = true, msg.at, msg.Problem, arrange(msg.Agents)
 		// While Docker does not answer the selection waits for its agent to come back.
 		if m.problem == nil {
 			m = m.reselect()
 		}
-		if at, found := m.current(); found && !m.read.of(at) {
-			m.read = lastLinesMsg{}
+		if at, found := m.current(); found && !m.lastRead.of(at) {
+			m.lastRead = lastLinesMsg{}
 		}
-		return m, m.readLastLines()
+		return m.readLastLines()
 	case lastLinesMsg:
+		if msg.target == m.asked.target && msg.doing == m.asked.doing {
+			m.asked = lastLinesMsg{}
+		}
 		if at, found := m.current(); found && msg.of(at) {
-			m.read = msg
+			m.lastRead = msg
 		}
 	case tea.KeyPressMsg:
 		return m.press(msg.String())
@@ -120,7 +126,7 @@ func (m model) press(key string) (tea.Model, tea.Cmd) {
 
 func (m model) jump(to pane) (tea.Model, tea.Cmd) {
 	in := func(a ng.ListedAgent) bool { return paneOf(a) == to }
-	at := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return in(a) && a.Target == m.marks[to] })
+	at := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return in(a) && a.Target == m.leftOn[to] })
 	if at < 0 {
 		at = slices.IndexFunc(m.rows, in)
 	}
@@ -134,9 +140,9 @@ func (m model) choose(index int) (tea.Model, tea.Cmd) {
 	if index == m.index {
 		return m, nil
 	}
-	m.marks[m.focused()] = m.selected
-	m.index, m.selected, m.read = index, m.rows[index].Target, lastLinesMsg{}
-	return m, m.readLastLines()
+	m.leftOn[m.focused()] = m.selected
+	m.index, m.selected, m.lastRead = index, m.rows[index].Target, lastLinesMsg{}
+	return m.readLastLines()
 }
 
 func (m model) reselect() model {
@@ -168,12 +174,13 @@ func (m model) focused() pane {
 }
 
 // readLastLines reads the session of only a blocked agent, for whoever is about to answer it.
-func (m model) readLastLines() tea.Cmd {
+func (m model) readLastLines() (tea.Model, tea.Cmd) {
 	at, found := m.current()
-	if !found || at.State != ng.AgentBlocked || !m.beside() {
-		return nil
+	if !found || at.State != ng.AgentBlocked || !m.beside() || m.asked.of(at) {
+		return m, nil
 	}
-	return m.lastLines(at)
+	m.asked = lastLinesMsg{target: at.Target, doing: at.Activity}
+	return m, m.lastLines(at)
 }
 
 func (l lastLinesMsg) of(a ng.ListedAgent) bool {
@@ -182,24 +189,31 @@ func (l lastLinesMsg) of(a ng.ListedAgent) bool {
 
 // next is what the user can do about an agent with enter. Until a session opens on the screen, that is a command to run.
 type next struct {
-	does, says, command string
+	does, command string
+	// refused is why the agent cannot be attached to, and is empty when it can.
+	refused string
 }
 
 func enterOn(a ng.ListedAgent) next {
 	if refused := a.AttachRefused(a.State); refused != nil {
 		if refused.Fix == "" {
-			return next{says: refused.Summary + ": " + refused.Detail}
+			return next{refused: refused.Detail + ": " + refused.Summary}
 		}
-		return next{does: "how to start", says: refused.Summary + ". To start it, run:", command: refused.Fix}
+		return next{does: "start", command: refused.Fix, refused: refused.Summary}
 	}
-	does := "attach"
 	if a.State == ng.AgentBlocked && a.BlockedOn == ng.BlockedOnQuestion {
-		does = "answer"
+		return next{does: "answer", command: a.AttachCommand()}
 	}
-	return next{does: "how to " + does, says: "To " + does + ", run in another terminal:", command: a.AttachCommand()}
+	return next{does: "attach", command: a.AttachCommand()}
 }
 
-func (n next) note() string { return strings.TrimSpace(n.says + " " + n.command) }
+// note has the command near its start, since a narrow window cuts the end off.
+func (n next) note() string {
+	if n.command == "" {
+		return n.refused
+	}
+	return "Run " + n.command + " in another terminal to " + n.does + "."
+}
 
 // arrange orders agents as they are drawn: those that clone a repo, by repo, then the others. A status never decides, so no row moves with one.
 func arrange(agents []ng.ListedAgent) []ng.ListedAgent {

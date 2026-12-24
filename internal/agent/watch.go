@@ -29,6 +29,9 @@ const (
 // errUnread asks for another read of an agent. What was wrong is in the agent itself.
 var errUnread = errors.New("the agent was not read")
 
+// errNotYet is why an agent shown before its first read has no status.
+var errNotYet = errors.New("docker has not answered yet")
+
 // Watch lists every agent, and shows them again whenever one changes.
 type Watch struct {
 	List    List
@@ -53,42 +56,45 @@ type WatchResult struct{}
 // Run watches until ctx ends, and outlives Docker stopping and coming back.
 // Each agent is read by itself, so one that Docker hangs on holds up no other.
 func (w Watch) Run(ctx context.Context, in WatchInput) (WatchResult, error) {
-	seen := watching{Watch: w, updates: make(chan WatchUpdate), read: make(chan ng.ListedAgent), agents: map[string]*watchedAgent{}}
+	state := watchState{Watch: w, updates: make(chan WatchUpdate), read: make(chan ng.ListedAgent), agents: map[string]*watchedAgent{}}
 	// Cancelled first, so nothing it waits for goes on.
-	defer seen.running.Wait()
+	defer state.running.Wait()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	seen.running.Go(func() { onEachChange(ctx, w.Changes.WatchAgents, seen.list) })
+	state.running.Go(func() { onEachChange(ctx, w.Changes.WatchAgents, state.list) })
 
 	var overdue <-chan time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return WatchResult{}, fmt.Errorf("watch the agents: %w", ctx.Err())
-		case seen.last = <-seen.updates:
-			seen.follow(ctx)
-			overdue = time.After(tryAgain)
-		case agent := <-seen.read:
-			if known := seen.agents[agent.Container()]; known != nil {
+		case state.last = <-state.updates:
+			state.follow(ctx)
+			// Never put off, so many lists in a row hold nothing back.
+			if overdue == nil {
+				overdue = time.After(tryAgain)
+			}
+		case agent := <-state.read:
+			if known := state.agents[agent.Container()]; known != nil {
 				known.doing = &agent
 			}
 		case <-overdue:
 			overdue = nil
 		}
-		if update, whole := seen.update(); whole || overdue == nil {
+		if update, whole := state.update(); whole || overdue == nil {
 			in.Show(update)
 		}
 	}
 }
 
-// watching is what a Watch has seen. Only Run's own goroutine touches last and agents.
-type watching struct {
+// watchState is what a Watch found. Only Run's own goroutine touches last and agents.
+type watchState struct {
 	Watch
 	running sync.WaitGroup
 	updates chan WatchUpdate
 	read    chan ng.ListedAgent
 	last    WatchUpdate
-	// agents is each agent whose harness runs, by its container.
+	// agents has only the running ones, by container.
 	agents map[string]*watchedAgent
 }
 
@@ -98,7 +104,7 @@ type watchedAgent struct {
 	doing *ng.ListedAgent
 }
 
-func (w *watching) list(ctx context.Context) error {
+func (w *watchState) list(ctx context.Context) error {
 	listing, cancel := context.WithTimeout(ctx, mostListing)
 	defer cancel()
 	agents, err := w.List.agents(listing)
@@ -112,13 +118,11 @@ func (w *watching) list(ctx context.Context) error {
 }
 
 // problem blames Docker only when Docker does not answer a simpler question either.
-func (w *watching) problem(ctx context.Context, failure error) ng.Diagnostic {
+func (w *watchState) problem(ctx context.Context, failure error) ng.Diagnostic {
 	asking, cancel := context.WithTimeout(ctx, mostReading)
 	defer cancel()
 	found, err := w.Changes.Probe(asking)
-	if err != nil {
-		found = ng.Probe{State: ng.ProbeFailed, Saw: err.Error()}
-	}
+	found = ng.ProbeOf(found, err, mostReading)
 	problem := ng.CheckDocker(found).Diagnostic
 	if found.State == ng.ProbeWorking {
 		problem = ng.Diagnostic{Severity: ng.SeverityError, Reason: ng.ReasonCheckFailed, Summary: "ng could not list the agents", Detail: failure.Error()}
@@ -127,7 +131,7 @@ func (w *watching) problem(ctx context.Context, failure error) ng.Diagnostic {
 	return problem
 }
 
-func (w *watching) follow(ctx context.Context) {
+func (w *watchState) follow(ctx context.Context) {
 	runs := map[string]bool{}
 	for _, agent := range w.last.Agents {
 		container := agent.Container()
@@ -140,21 +144,7 @@ func (w *watching) follow(ctx context.Context) {
 		}
 		one, stop := context.WithCancel(ctx)
 		w.agents[container] = &watchedAgent{stop: stop}
-		w.running.Go(func() {
-			onEachChange(one, func(ctx context.Context, changed func()) error {
-				return w.Changes.WatchActivity(ctx, container, changed)
-			}, func(ctx context.Context) error {
-				doing := w.List.doing(ctx, agent)
-				if doing.Unread == nil {
-					send(ctx, w.read, doing)
-					return nil
-				}
-				// A container that is stopping cannot be read either, and the list says so before this does.
-				pause(ctx, tryAgain)
-				send(ctx, w.read, doing)
-				return errUnread
-			})
-		})
+		w.running.Go(func() { w.followOne(one, agent) })
 	}
 	for container, agent := range w.agents {
 		if !runs[container] {
@@ -164,13 +154,30 @@ func (w *watching) follow(ctx context.Context) {
 	}
 }
 
-// update is the last list with what each running agent is doing, and whether every one of them was read.
-func (w *watching) update() (update WatchUpdate, whole bool) {
+func (w *watchState) followOne(ctx context.Context, agent ng.ListedAgent) {
+	watch := func(ctx context.Context, changed func()) error {
+		return w.Changes.WatchActivity(ctx, agent.Container(), changed)
+	}
+	onEachChange(ctx, watch, func(ctx context.Context) error {
+		doing := w.List.doing(ctx, agent)
+		if doing.Unread == nil {
+			send(ctx, w.read, doing)
+			return nil
+		}
+		// A container that is stopping cannot be read either, and the list says so before this does.
+		pause(ctx, tryAgain)
+		send(ctx, w.read, doing)
+		return errUnread
+	})
+}
+
+func (w *watchState) update() (update WatchUpdate, whole bool) {
 	update, whole = WatchUpdate{Problem: w.last.Problem}, true
 	for _, agent := range w.last.Agents {
 		if known := w.agents[agent.Container()]; known != nil {
 			if known.doing == nil {
 				whole = false
+				agent = agent.NotRead(errNotYet)
 			} else {
 				agent.Activity, agent.Unread = known.doing.Activity, known.doing.Unread
 			}
@@ -183,9 +190,9 @@ func (w *watching) update() (update WatchUpdate, whole bool) {
 // onEachChange calls read now, again after each burst of changes watch tells of, and again soon after a read that failed, until ctx ends.
 func onEachChange(ctx context.Context, watch func(ctx context.Context, changed func()) error, read func(context.Context) error) {
 	changes := make(chan struct{}, 1)
-	var watching sync.WaitGroup
-	defer watching.Wait()
-	watching.Go(func() {
+	var running sync.WaitGroup
+	defer running.Wait()
+	running.Go(func() {
 		keepWatching(ctx, watch, func() {
 			select {
 			case changes <- struct{}{}:

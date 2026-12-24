@@ -228,7 +228,7 @@ func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 		args = append(args, "--env", variable)
 		secrets[variable] = spec.Logins[variable]
 	}
-	if checkout := spec.Agent.Checkout; checkout != (ng.Checkout{}) {
+	if checkout := spec.Agent.Checkout; spec.Agent.HasRepo() {
 		mount, err := readOnlyMount(checkout.Repo.Mirror(spec.MirrorsDir), mirrorPath)
 		if err != nil {
 			return fmt.Errorf("create %s: %w", name, err)
@@ -485,10 +485,7 @@ func (c CLI) WatchAgents(ctx context.Context, changed func()) error {
 		args = append(args, "--filter", "event="+event)
 	}
 	opts := command.Options{Output: func(command.Line) { changed() }}
-	if err := c.watch(ctx, opts, append(args, labelFilters(ng.ImageLabels())...)); err != nil {
-		return fmt.Errorf("watch the agents: %w", err)
-	}
-	return nil
+	return fmt.Errorf("watch the agents: %w", c.watch(ctx, opts, append(args, labelFilters(ng.ImageLabels())...)))
 }
 
 // WatchActivity calls changed once it watches ng.ActivityFile in container, and each time the file is replaced, until ctx ends or the container stops.
@@ -499,10 +496,7 @@ func (c CLI) WatchActivity(ctx context.Context, container string, changed func()
 	script := `exec 3<&0; { /usr/bin/cat <&3; kill $$; } >/dev/null 2>&1 & exec /usr/bin/tail -v -F -c 0 -s 0.2 "$1" 3<&-`
 	args := asAgentWith([]string{"--interactive"}, container, shPath, "-c", script, "sh", ng.ActivityFile)
 	opts := command.Options{HoldInput: true, Output: func(command.Line) { changed() }}
-	if err := c.watch(ctx, opts, args); err != nil {
-		return fmt.Errorf("watch %s: %w", container, err)
-	}
-	return nil
+	return fmt.Errorf("watch %s: %w", container, c.watch(ctx, opts, args))
 }
 
 // watch never returns nil, since a watch has no end of its own.
