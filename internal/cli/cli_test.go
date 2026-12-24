@@ -70,7 +70,7 @@ func TestRun_OnlyNgAloneOpensTheScreen(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			opened := false
-			app := App{Screen: func(context.Context) error { opened = true; return tt.fails }}
+			app := App{Live: func(context.Context) error { opened = true; return tt.fails }}
 
 			code := app.Run(t.Context(), tt.args)
 

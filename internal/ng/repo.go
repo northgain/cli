@@ -118,10 +118,15 @@ func (r Repo) Host() string {
 	return host
 }
 
+// Path is the repo's name on its host, such as northgain/cli.
+func (r Repo) Path() string {
+	_, path, _ := strings.Cut(r.Name, "/")
+	return path
+}
+
 // Remote is the https address an agent fetches and pushes the repo at, signed in with the user's gh token.
 func (r Repo) Remote() string {
-	_, path, _ := strings.Cut(r.Name, "/")
-	return r.Site + "/" + path + ".git"
+	return r.Site + "/" + r.Path() + ".git"
 }
 
 // Mirror is where the repo's mirror lives among the mirrors kept in dir.

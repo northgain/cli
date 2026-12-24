@@ -45,8 +45,8 @@ type App struct {
 	List   agent.List
 	Stop   agent.Stop
 	Remove agent.Remove
-	// Screen opens the live list of agents, and is nil when there is no terminal to draw it on.
-	Screen func(ctx context.Context) error
+	// Live opens the live list of agents, and is nil when there is no terminal to draw it on.
+	Live func(ctx context.Context) error
 	// Now tells the time, and is time.Now when nil.
 	Now func() time.Time
 }
@@ -74,8 +74,8 @@ func newRootCommand(a App) *cobra.Command {
 		newAttachCommand(a.Attach, scr), newBrainCommand(a.Brain), newHarnessCommand(a.Setup.Machine, scr), newSetupCommand(a.Setup, a.Repos, a.Seeds, scr),
 		newLsCommand(a.List), newRepoCommand(a.Repos), newRmCommand(a.Remove, scr), newStartCommand(a.Start, scr, now), newStopCommand(a.Stop), newVersionCommand(a.Version))
 	root.Long = newBanner(a.Color) + "\n" + root.Short + "\n\nOn a terminal, ng with no command opens a live list of every agent."
-	if a.Screen != nil {
-		root.RunE = func(cmd *cobra.Command, _ []string) error { return a.Screen(cmd.Context()) }
+	if a.Live != nil {
+		root.RunE = func(cmd *cobra.Command, _ []string) error { return a.Live(cmd.Context()) }
 	}
 	// execute prints every error once, in one format, and picks the exit code.
 	root.SilenceErrors = true

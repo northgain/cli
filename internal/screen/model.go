@@ -11,19 +11,18 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// agentsMsg is every agent as it was at a time.
 type agentsMsg struct {
 	agent.WatchUpdate
 	at time.Time
 }
 
-// lastLinesMsg is the end of one agent's session.
 type lastLinesMsg struct {
 	target string
-	lines  []string
+	// doing is what the agent was doing when they were read, so an answered question's lines are never shown under the next one.
+	doing ng.Activity
+	lines []string
 }
 
-// pane is one of the two lists of agents.
 type pane int
 
 const (
@@ -34,14 +33,12 @@ const (
 
 // model is all the screen shows. Nothing in it waits: what is slow runs in a command and comes back as a message.
 type model struct {
-	theme theme
-	// lastLines reads the end of an agent's session.
-	lastLines     func(ng.Agent) tea.Cmd
+	theme         theme
+	lastLines     func(ng.ListedAgent) tea.Cmd
 	width, height int
-	// seen is false until the first list came.
-	seen    bool
-	at      time.Time
-	problem *ng.Diagnostic
+	seen          bool
+	at            time.Time
+	problem       *ng.Diagnostic
 	// rows are the agents in the order they are drawn, the workers first.
 	rows []ng.ListedAgent
 	// selected is the target of the selected agent, and index the row it was on when it was last listed.
@@ -49,12 +46,12 @@ type model struct {
 	index    int
 	// marks is the agent each pane had selected when it was left.
 	marks [panes]string
-	ends  lastLinesMsg
+	read  lastLinesMsg
 	help  bool
 	note  string
 }
 
-func newModel(lastLines func(ng.Agent) tea.Cmd) model {
+func newModel(lastLines func(ng.ListedAgent) tea.Cmd) model {
 	return model{theme: newTheme(), lastLines: lastLines}
 }
 
@@ -64,16 +61,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		return m, m.readLastLines()
 	case agentsMsg:
 		m.seen, m.at, m.problem, m.rows = true, msg.at, msg.Problem, arrange(msg.Agents)
 		// While Docker does not answer the selection waits for its agent to come back.
 		if m.problem == nil {
 			m = m.reselect()
 		}
-		return m, m.readEnd()
+		if at, found := m.current(); found && !m.read.of(at) {
+			m.read = lastLinesMsg{}
+		}
+		return m, m.readLastLines()
 	case lastLinesMsg:
-		if msg.target == m.selected {
-			m.ends = msg
+		if at, found := m.current(); found && msg.of(at) {
+			m.read = msg
 		}
 	case tea.KeyPressMsg:
 		return m.press(msg.String())
@@ -84,8 +85,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m model) press(key string) (tea.Model, tea.Cmd) {
 	m.note = ""
 	switch key {
-	case "q", "ctrl+c":
+	case "q":
 		return m, tea.Quit
+	case "ctrl+c":
+		return m, tea.Interrupt
 	case "?":
 		m.help = !m.help
 		return m, nil
@@ -110,15 +113,11 @@ func (m model) press(key string) (tea.Model, tea.Cmd) {
 	case "2":
 		return m.jump(othersPane)
 	case "enter":
-		m.note = "Not here yet. Run: ng attach " + at.Target
-		if !at.State.Runs() {
-			m.note = at.Target + " does not run. Run: " + at.StartCommand()
-		}
+		m.note = enterOn(at).note()
 	}
 	return m, nil
 }
 
-// jump selects the agent the pane had when it was left, or its first.
 func (m model) jump(to pane) (tea.Model, tea.Cmd) {
 	in := func(a ng.ListedAgent) bool { return paneOf(a) == to }
 	at := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return in(a) && a.Target == m.marks[to] })
@@ -136,11 +135,10 @@ func (m model) choose(index int) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.marks[m.focused()] = m.selected
-	m.index, m.selected, m.ends = index, m.rows[index].Target, lastLinesMsg{}
-	return m, m.readEnd()
+	m.index, m.selected, m.read = index, m.rows[index].Target, lastLinesMsg{}
+	return m, m.readLastLines()
 }
 
-// reselect keeps the selected agent selected wherever it is now, or takes the one in its place when it is gone.
 func (m model) reselect() model {
 	if len(m.rows) == 0 {
 		m.selected, m.index = "", 0
@@ -154,7 +152,6 @@ func (m model) reselect() model {
 	return m
 }
 
-// current is the selected agent, and false when there is none to select.
 func (m model) current() (ng.ListedAgent, bool) {
 	if m.index >= len(m.rows) {
 		return ng.ListedAgent{}, false
@@ -170,14 +167,39 @@ func (m model) focused() pane {
 	return paneOf(at)
 }
 
-// readEnd reads the end of the selected agent's session when it is blocked, for whoever is about to answer it.
-func (m model) readEnd() tea.Cmd {
+// readLastLines reads the session of only a blocked agent, for whoever is about to answer it.
+func (m model) readLastLines() tea.Cmd {
 	at, found := m.current()
-	if !found || at.State != ng.AgentBlocked {
+	if !found || at.State != ng.AgentBlocked || !m.beside() {
 		return nil
 	}
-	return m.lastLines(at.Agent)
+	return m.lastLines(at)
 }
+
+func (l lastLinesMsg) of(a ng.ListedAgent) bool {
+	return l.target == a.Target && l.doing == a.Activity
+}
+
+// next is what the user can do about an agent with enter. Until a session opens on the screen, that is a command to run.
+type next struct {
+	does, says, command string
+}
+
+func enterOn(a ng.ListedAgent) next {
+	if refused := a.AttachRefused(a.State); refused != nil {
+		if refused.Fix == "" {
+			return next{says: refused.Summary + ": " + refused.Detail}
+		}
+		return next{does: "how to start", says: refused.Summary + ". To start it, run:", command: refused.Fix}
+	}
+	does := "attach"
+	if a.State == ng.AgentBlocked && a.BlockedOn == ng.BlockedOnQuestion {
+		does = "answer"
+	}
+	return next{does: "how to " + does, says: "To " + does + ", run in another terminal:", command: a.AttachCommand()}
+}
+
+func (n next) note() string { return strings.TrimSpace(n.says + " " + n.command) }
 
 // arrange orders agents as they are drawn: those that clone a repo, by repo, then the others. A status never decides, so no row moves with one.
 func arrange(agents []ng.ListedAgent) []ng.ListedAgent {
@@ -192,13 +214,12 @@ func arrange(agents []ng.ListedAgent) []ng.ListedAgent {
 }
 
 func paneOf(a ng.ListedAgent) pane {
-	if a.Checkout.Repo.Name == "" {
+	if !a.HasRepo() {
 		return othersPane
 	}
 	return workersPane
 }
 
-// inPane is the pane's part of rows, and where in rows it starts.
 func (m model) inPane(p pane) (rows []ng.ListedAgent, from int) {
 	first := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return paneOf(a) == othersPane })
 	if first < 0 {

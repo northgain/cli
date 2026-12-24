@@ -15,10 +15,12 @@ import (
 
 // changingDocker is a Docker a test changes while it is watched, and each watch ends only with its context.
 type changingDocker struct {
-	mu       sync.Mutex
-	docker   agenttest.Docker
-	reads    int
-	watching map[string]func()
+	mu     sync.Mutex
+	docker agenttest.Docker
+	reads  int
+	// activities counts the reads of what one agent does, and reads those of the list.
+	activities int
+	watching   map[string]func()
 }
 
 func (d *changingDocker) ListAgents(ctx context.Context) ([]ng.AgentContainer, error) {
@@ -30,8 +32,10 @@ func (d *changingDocker) ListAgents(ctx context.Context) ([]ng.AgentContainer, e
 
 func (d *changingDocker) Activity(ctx context.Context, container string) (ng.Activity, error) {
 	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.docker.Activity(ctx, container) //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
+	d.activities++
+	now := d.docker
+	d.mu.Unlock()
+	return now.Activity(ctx, container) //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
 }
 
 func (d *changingDocker) WatchAgents(ctx context.Context, changed func()) error {
@@ -40,6 +44,12 @@ func (d *changingDocker) WatchAgents(ctx context.Context, changed func()) error 
 
 func (d *changingDocker) WatchActivity(ctx context.Context, container string, changed func()) error {
 	return d.watch(ctx, container, changed)
+}
+
+func (d *changingDocker) Probe(ctx context.Context) (ng.Probe, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.docker.Probe(ctx) //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
 }
 
 func (d *changingDocker) watch(ctx context.Context, what string, changed func()) error {
@@ -82,7 +92,7 @@ func (d *changingDocker) change(what string, times int, edit func(*agenttest.Doc
 func watchTwo(t *testing.T) (d *changingDocker, last func() WatchUpdate) {
 	t.Helper()
 	d = &changingDocker{watching: map[string]func(){}, docker: agenttest.Docker{
-		Listed:     []ng.AgentContainer{watchedContainer("alpha", ng.ContainerRunning), watchedContainer("bravo", ng.ContainerStopped)},
+		Listed:     []ng.AgentContainer{agenttest.Container("alpha", ng.ContainerRunning), agenttest.Container("bravo", ng.ContainerStopped)},
 		Activities: map[string]ng.Activity{"ng-alpha": {State: ng.AgentWaiting}},
 	}}
 	var mu sync.Mutex
@@ -110,15 +120,10 @@ func watchTwo(t *testing.T) (d *changingDocker, last func() WatchUpdate) {
 	}
 }
 
-func watchedContainer(target string, state ng.ContainerState) ng.AgentContainer {
-	agent := ng.Agent{Target: target, Kind: "worker", Harness: "fake"}
-	return ng.AgentContainer{Name: agent.Container(), Labels: agent.Labels(), State: state}
-}
-
 func TestWatch_ABurstOfChangesIsShownWithinASecondByOneRead(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d, last := watchTwo(t)
-		before := d.reads
+		before := d.activities
 		d.change("ng-alpha", 50, func(docker *agenttest.Docker) {
 			docker.Activities = map[string]ng.Activity{"ng-alpha": {State: ng.AgentWorking}}
 		})
@@ -128,7 +133,7 @@ func TestWatch_ABurstOfChangesIsShownWithinASecondByOneRead(t *testing.T) {
 		if got := last().Agents[0].State; got != ng.AgentWorking {
 			t.Errorf("alpha is shown %s, want working", got)
 		}
-		if reads := d.reads - before; reads != 1 {
+		if reads := d.activities - before; reads != 1 {
 			t.Errorf("read %d times, want once", reads)
 		}
 	})
@@ -139,8 +144,8 @@ func TestWatch_ReadsNothingWhileNothingChanges(t *testing.T) {
 		d, _ := watchTwo(t)
 		pause(t.Context(), time.Hour)
 
-		if d.reads != 1 {
-			t.Errorf("read %d times in an hour, want once", d.reads)
+		if d.reads != 1 || d.activities != 1 {
+			t.Errorf("listed %d times and read alpha %d times in an hour, want once each", d.reads, d.activities)
 		}
 	})
 }
@@ -152,7 +157,7 @@ func TestWatch_FollowsTheStatusOfOnlyAgentsThatRun(t *testing.T) {
 			t.Errorf("watches %v, want ng-alpha", got)
 		}
 		d.change("", 1, func(docker *agenttest.Docker) {
-			docker.Listed = []ng.AgentContainer{watchedContainer("alpha", ng.ContainerStopped), watchedContainer("bravo", ng.ContainerRunning)}
+			docker.Listed = []ng.AgentContainer{agenttest.Container("alpha", ng.ContainerStopped), agenttest.Container("bravo", ng.ContainerRunning)}
 		})
 
 		pause(t.Context(), time.Second)
@@ -168,7 +173,7 @@ func TestWatch_DockerThatStopsIsSaidAndTheListComesBackByItself(t *testing.T) {
 		d, last := watchTwo(t)
 		d.change("", 1, func(docker *agenttest.Docker) { docker.ListErr = errors.New("cannot connect") })
 		pause(t.Context(), time.Second)
-		if got := last(); got.Problem == nil || got.Problem.Detail != "cannot connect" || len(got.Agents) != 0 {
+		if got := last(); got.Problem == nil || got.Problem.Detail != "docker version: cannot connect" || len(got.Agents) != 0 {
 			t.Errorf("showed %+v, want only why Docker does not answer", got)
 		}
 
@@ -184,6 +189,58 @@ func TestWatch_DockerThatStopsIsSaidAndTheListComesBackByItself(t *testing.T) {
 	})
 }
 
+func TestWatch_AnAgentDockerHangsOnHoldsUpNoOther(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d, last := watchTwo(t)
+		d.change("", 1, func(docker *agenttest.Docker) {
+			docker.Listed = append(docker.Listed, agenttest.Container("charlie", ng.ContainerRunning))
+			docker.ActivityHangs = "ng-charlie"
+		})
+		pause(t.Context(), 1500*time.Millisecond)
+
+		d.change("ng-alpha", 1, func(docker *agenttest.Docker) {
+			docker.Activities = map[string]ng.Activity{"ng-alpha": {State: ng.AgentBlocked}}
+		})
+		pause(t.Context(), 500*time.Millisecond)
+
+		if got := last(); len(got.Agents) != 3 || got.Agents[0].State != ng.AgentBlocked {
+			t.Errorf("showed %+v, want alpha blocked while Docker hangs on charlie", got.Agents)
+		}
+		pause(t.Context(), 10*time.Second)
+		if got := last().Agents[2]; got.Unread == nil {
+			t.Errorf("charlie is shown as %+v, want why it could not be read", got)
+		}
+	})
+}
+
+func TestWatch_BlamesDockerOnlyWhenItDoesNotAnswer(t *testing.T) {
+	failed := errors.New("parse the list")
+	for _, tt := range []struct {
+		name  string
+		probe ng.Probe
+		want  ng.Reason
+	}{
+		{name: "docker is not installed", want: ng.ReasonNotFound},
+		{name: "docker does not answer", probe: ng.Probe{State: ng.ProbeBroken}, want: ng.ReasonNotRunning},
+		{name: "docker answers", probe: ng.Probe{State: ng.ProbeWorking}, want: ng.ReasonCheckFailed},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := watching{Watch: Watch{Changes: probed{probe: tt.probe}}}
+
+			if got := w.problem(t.Context(), failed); got.Reason != tt.want {
+				t.Errorf("problem() = %+v, want reason %s", got, tt.want)
+			}
+		})
+	}
+}
+
+type probed struct {
+	Watcher
+	probe ng.Probe
+}
+
+func (p probed) Probe(context.Context) (ng.Probe, error) { return p.probe, nil }
+
 func TestWatch_AWatchThatEndsIsStartedAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 3500*time.Millisecond)
@@ -198,7 +255,7 @@ func TestWatch_AWatchThatEndsIsStartedAgain(t *testing.T) {
 	})
 }
 
-func TestLastLines(t *testing.T) {
+func TestLastLines_AreTheLastThatAreNotBlank(t *testing.T) {
 	w := newWorld()
 	w.docker.Shown = "one\n\n  two\t\x1b[31mred\n   \nthree\nfour\n\n"
 

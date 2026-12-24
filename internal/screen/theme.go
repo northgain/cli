@@ -26,7 +26,6 @@ func newTheme() theme {
 	}
 }
 
-// behind is the theme of what a dialog is drawn over.
 func (t theme) behind() theme {
 	return theme{
 		background: t.background, tint: t.background, border: t.border,
@@ -35,7 +34,6 @@ func (t theme) behind() theme {
 	}
 }
 
-// span is text in one style.
 type span struct {
 	text  string
 	color color.Color
@@ -49,17 +47,15 @@ func (t theme) bold(text string) span   { return span{text: text, color: t.text,
 func (t theme) faint(text string) span  { return span{text: text, color: t.dim} }
 func (t theme) second(text string) span { return span{text: text, color: t.secondary} }
 
-// chip is text reversed on fill.
 func (t theme) chip(text string, fill color.Color) span {
 	return span{text: " " + text + " ", color: t.background, bold: true, fill: fill}
 }
 
-// status is how a state looks: its symbol, three cells wide, and its colour.
 func (t theme) status(state ng.AgentState) span {
 	symbol, in := "·", t.secondary
 	switch state {
 	case ng.AgentBlocked:
-		return t.chip("?", t.yellow)
+		symbol, in = "?", t.yellow
 	case ng.AgentWorking:
 		symbol, in = "●", t.blue
 	case ng.AgentWaiting:
@@ -73,10 +69,19 @@ func (t theme) status(state ng.AgentState) span {
 	case ng.AgentRunning:
 		symbol = "◇"
 	}
-	return span{text: " " + symbol + " ", color: in}
+	return span{text: symbol, color: in}
 }
 
-// line is width cells on fill: left cut to what right leaves of it, and right at its end.
+// badge is a status as its row shows it. Only a blocked one is reversed, so it is seen first.
+func (t theme) badge(state ng.AgentState) span {
+	looks := t.status(state)
+	if state == ng.AgentBlocked {
+		return t.chip(looks.text, looks.color)
+	}
+	looks.text = " " + looks.text + " "
+	return looks
+}
+
 func (t theme) line(width int, fill color.Color, left, right []span) string {
 	room := width - widthOf(right)
 	if len(right) > 0 {
@@ -121,7 +126,6 @@ func widthOf(spans []span) int {
 	return width
 }
 
-// cut is text in at most width cells, ending in … when some of it is left out.
 func cut(text string, width int) string {
 	if lipgloss.Width(text) <= width {
 		return text
@@ -136,7 +140,6 @@ func cut(text string, width int) string {
 	return string(runes) + "…"
 }
 
-// wrap is text over as many lines of width cells as it takes.
 func wrap(text string, width int) []string {
 	return strings.Split(lipgloss.Wrap(text, max(width, 1), ""), "\n")
 }

@@ -723,3 +723,34 @@ func TestActivity(t *testing.T) {
 		})
 	}
 }
+
+func TestWatchAgents_TellsOfEachEventOfOnlyNgsContainers(t *testing.T) {
+	r := &commandtest.Runner{Lines: []string{"start", "die"}}
+	changes := 0
+
+	err := New(r).WatchAgents(t.Context(), func() { changes++ })
+
+	if err == nil || changes != 2 {
+		t.Errorf("WatchAgents() = %v after %d changes, want an error, since docker stopped, after 2", err, changes)
+	}
+	command := strings.Join(r.Last().Command(), " ")
+	for _, want := range []string{"docker events", "--filter type=container", "--filter event=start", "--filter event=die", strings.Join(labelFilters(ng.ImageLabels()), " ")} {
+		if !strings.Contains(command, want) {
+			t.Errorf("ran %q, want it to hold %q", command, want)
+		}
+	}
+}
+
+func TestWatchActivity_HoldsTheInputItsWatcherEndsWith(t *testing.T) {
+	r := &commandtest.Runner{Lines: []string{"changed"}}
+	changes := 0
+
+	err := New(r).WatchActivity(t.Context(), "ng-alpha", func() { changes++ })
+
+	if err == nil || changes != 1 {
+		t.Errorf("WatchActivity() = %v after %d changes, want an error, since docker stopped, after 1", err, changes)
+	}
+	if last := r.Last(); !last.Options.HoldInput || !slices.Contains(last.Args, "--interactive") || !slices.Contains(last.Args, "ng-alpha") {
+		t.Errorf("ran %q holding its input %t, want ng-alpha's input open", last.Args, last.Options.HoldInput)
+	}
+}

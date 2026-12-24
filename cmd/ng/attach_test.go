@@ -10,11 +10,8 @@ import (
 	"os/exec" //nolint:depguard // ng runs as its own process here, on a terminal of its own, as a shell runs it
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
-
-	"github.com/creack/pty"
 
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/agent/agenttest"
@@ -24,6 +21,7 @@ import (
 	"github.com/northgain/cli/internal/docker"
 	"github.com/northgain/cli/internal/harness/claudecode"
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/terminaltest"
 )
 
 func TestAttach_CtrlCReachesTheHarnessAndDetachingLeavesTheAgentRunning(t *testing.T) {
@@ -32,20 +30,16 @@ func TestAttach_CtrlCReachesTheHarnessAndDetachingLeavesTheAgentRunning(t *testi
 
 	s := onATerminal(t, home, "attach", name)
 	// tmux draws a space as a cursor move, so the terminal is searched for one word, the agent's folder, and the harness's own screen for the rest.
-	s.waitFor(t, "the harness's screen", s.text, "~/"+name)
-	s.press(t, "\x03")
-	harnessScreen := func() string {
+	s.waitFor(t, "the harness's screen", s.Shows("~/"+name))
+	s.Press(t, "\x03")
+	s.waitFor(t, "the harness to see Ctrl-C", func() bool {
 		shown, err := engine.Screen(t.Context(), container, 40)
-		if err != nil {
-			return err.Error()
-		}
-		return shown
-	}
-	s.waitFor(t, "the harness to see Ctrl-C", harnessScreen, "again to exit")
-	s.press(t, "\x02d")
+		return err == nil && strings.Contains(shown, "again to exit")
+	})
+	s.Press(t, "\x02d")
 
 	if err := s.exited(t); err != nil {
-		t.Fatalf("ng attach ended with %v; the screen was:\n%s", err, s.text())
+		t.Fatalf("ng attach ended with %v; the screen was:\n%s", err, s.Text())
 	}
 	if runs, err := engine.HarnessRuns(t.Context(), container); err != nil || !runs {
 		t.Errorf("the harness runs: %t, %v; want it running after the detach", runs, err)
@@ -56,14 +50,14 @@ func TestAttach_HarnessThatQuitsWhileAttachedSaysHowToStartItAgain(t *testing.T)
 	_, home, name, _ := startedWorker(t, madeUpLogin)
 
 	s := onATerminal(t, home, "attach", name)
-	s.waitFor(t, "the harness's screen", s.text, "~/"+name)
-	s.press(t, "\x03")
-	s.press(t, "\x03")
+	s.waitFor(t, "the harness's screen", s.Shows("~/"+name))
+	s.Press(t, "\x03")
+	s.Press(t, "\x03")
 
 	if err := s.exited(t); err != nil {
-		t.Fatalf("ng attach ended with %v; the screen was:\n%s", err, s.text())
+		t.Fatalf("ng attach ended with %v; the screen was:\n%s", err, s.Text())
 	}
-	s.waitFor(t, "ng to say how to start it again", s.text, "Fix: ng start worker "+name)
+	s.waitFor(t, "ng to say how to start it again", s.Shows("Fix: ng start worker "+name))
 }
 
 // startedWorker is a worker running a real harness in a real sandbox with this login, removed when the test ends,
@@ -108,83 +102,33 @@ func newWorker(t *testing.T, login string) (engine docker.CLI, home, name string
 	return engine, home, name, offline(newStart(engine, files, keys, filepath.Join(home, "locks")))
 }
 
-// shownNG is ng running as its own process on a pseudo-terminal, and everything it has drawn there.
+// shownNG is ng running as its own process on a terminal.
 type shownNG struct {
-	keyboard *os.File
-	ng       *exec.Cmd
-	done     chan error
-	mu       sync.Mutex
-	shown    bytes.Buffer
+	*terminaltest.Terminal
+	done chan error
 }
 
 func onATerminal(t *testing.T, home string, args ...string) *shownNG {
 	t.Helper()
-	keyboard, terminal, err := pty.Open()
-	if err != nil {
-		t.Fatalf("open a pseudo-terminal: %v", err)
-	}
-	t.Cleanup(func() { _ = keyboard.Close() }) //nolint:errcheck // the test is over
-	if err := pty.Setsize(keyboard, &pty.Winsize{Rows: 40, Cols: 120}); err != nil {
-		t.Fatal(err)
-	}
 	realHome, err := os.UserHomeDir()
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &shownNG{keyboard: keyboard, done: make(chan error, 1)}
-	s.ng = exec.CommandContext(t.Context(), os.Args[0], args...)
+	s := &shownNG{Terminal: terminaltest.Open(t, 120, 40), done: make(chan error, 1)}
+	process := exec.CommandContext(t.Context(), os.Args[0], args...)
 	// docker finds Docker Desktop through its own config, which stays in the real home.
-	s.ng.Env = []string{runAsNG + "=1", "HOME=" + home, "PATH=" + os.Getenv("PATH"), "DOCKER_CONFIG=" + filepath.Join(realHome, ".docker")}
-	s.ng.Stdin, s.ng.Stdout, s.ng.Stderr = terminal, terminal, terminal
-	if err := s.ng.Start(); err != nil {
+	process.Env = []string{runAsNG + "=1", "HOME=" + home, "PATH=" + os.Getenv("PATH"), "DOCKER_CONFIG=" + filepath.Join(realHome, ".docker")}
+	process.Stdin, process.Stdout, process.Stderr = s.Inner, s.Inner, s.Inner
+	if err := process.Start(); err != nil {
 		t.Fatal(err)
 	}
-	_ = terminal.Close() //nolint:errcheck // ng holds its own copy
-	go func() {
-		buf := make([]byte, 4096)
-		for {
-			n, err := keyboard.Read(buf)
-			s.mu.Lock()
-			s.shown.Write(buf[:n])
-			s.mu.Unlock()
-			if err != nil {
-				return
-			}
-		}
-	}()
-	go func() { s.done <- s.ng.Wait() }()
+	go func() { s.done <- process.Wait() }()
 	return s
 }
 
-func (s *shownNG) text() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.shown.String()
-}
-
-func (s *shownNG) press(t *testing.T, keys string) {
+func (s *shownNG) waitFor(t *testing.T, what string, holds func() bool) {
 	t.Helper()
-	if _, err := s.keyboard.WriteString(keys); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// waitFor polls shown, because a test of a real harness cannot be told when it has drawn.
-func (s *shownNG) waitFor(t *testing.T, what string, shown func() string, text string) {
-	t.Helper()
-	waiting, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	poll := time.NewTicker(100 * time.Millisecond)
-	defer poll.Stop()
-	for !strings.Contains(shown(), text) {
-		select {
-		case err := <-s.done:
-			t.Fatalf("ng ended with %v before %s; the screen was:\n%s", err, what, s.text())
-		case <-waiting.Done():
-			t.Fatalf("timed out waiting for %s; the screen was:\n%s", what, s.text())
-		case <-poll.C:
-		}
-	}
+	s.WaitUntil(t, what, s.done, holds)
 }
 
 func (s *shownNG) exited(t *testing.T) error {
@@ -193,7 +137,7 @@ func (s *shownNG) exited(t *testing.T) error {
 	case err := <-s.done:
 		return err
 	case <-time.After(10 * time.Second):
-		t.Fatalf("ng did not end; the screen was:\n%s", s.text())
+		t.Fatalf("ng did not end; the screen was:\n%s", s.Text())
 		return nil
 	}
 }

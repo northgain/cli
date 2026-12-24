@@ -35,9 +35,14 @@ type LastLinesResult struct {
 func (l LastLines) Run(ctx context.Context, in LastLinesInput) (LastLinesResult, error) {
 	reading, cancel := context.WithTimeout(ctx, mostReading)
 	defer cancel()
-	shown, err := l.Screens.Screen(reading, in.Agent.Container(), wholeScreen)
+	lines, err := lastLines(reading, l.Screens, in.Agent.Container(), in.Most)
+	return LastLinesResult{Lines: lines}, err
+}
+
+func lastLines(ctx context.Context, from Screens, container string, most int) ([]string, error) {
+	shown, err := from.Screen(ctx, container, wholeScreen)
 	if err != nil {
-		return LastLinesResult{}, err //nolint:wrapcheck // the adapter names the container
+		return nil, err //nolint:wrapcheck // the adapter names the container
 	}
 	var lines []string
 	for line := range strings.Lines(ng.Printable(shown)) {
@@ -45,5 +50,5 @@ func (l LastLines) Run(ctx context.Context, in LastLinesInput) (LastLinesResult,
 			lines = append(lines, line)
 		}
 	}
-	return LastLinesResult{Lines: lines[max(0, len(lines)-in.Most):]}, nil
+	return lines[max(0, len(lines)-most):], nil
 }

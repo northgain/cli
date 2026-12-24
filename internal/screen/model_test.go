@@ -19,7 +19,7 @@ func TestDraw_SmallestWindowHoldsBothListsWithTheQuestionUnderItsRow(t *testing.
 	m := shown(t, 80, 24, someAgents(t)...)
 
 	want := strings.TrimPrefix(`
-  ng  Workers                                                          docker ●
+  ng  Workers                                           ?  1 blocked   docker ●
 ╭ [1] Workers (4) ─────────────────────────────────────────────────────────────╮
 │ northgain/cli                                                              3 │
 │ ▸  ● ng-125                                                                  │
@@ -42,7 +42,7 @@ func TestDraw_SmallestWindowHoldsBothListsWithTheQuestionUnderItsRow(t *testing.
 │    ○ standards                                                       griller │
 │    ■ ui-ideas                                                     researcher │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- ↑↓/jk move  enter attach  ? help  q quit`, "\n")
+ ↑↓/jk move  enter how to attach  ? help  q quit`, "\n")
 	if got := text(m); got != want {
 		t.Errorf("the screen is\n%s\nwant\n%s", got, want)
 	}
@@ -53,8 +53,11 @@ func TestDraw_SaysWhatTheUserNeedsToKnow(t *testing.T) {
 	question := listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnQuestion, Message: "Tea or coffee?"})
 	failure := listed("bravo", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnError, Message: "Usage limit reached."})
 	stopped := listed("charlie", "worker", ng.Repo{}, ng.Activity{State: ng.AgentStopped})
+	paused := listed("echo", "worker", ng.Repo{}, ng.Activity{State: "paused"})
 	unread := listed("delta", "worker", ng.Repo{}, ng.Activity{State: ng.AgentRunning})
 	unread.Unread = &ng.Diagnostic{Summary: "ng could not read what worker delta is doing", Detail: "docker is busy"}
+	many := manyWorking(20)
+	many = append(many, listed("zulu", "worker", many[0].Checkout.Repo, question.Activity))
 	tests := []struct {
 		name          string
 		width, height int
@@ -71,11 +74,17 @@ func TestDraw_SaysWhatTheUserNeedsToKnow(t *testing.T) {
 		{name: "Docker down, with room for more", width: 140, height: 42, msg: agentsMsg{WatchUpdate: agent.WatchUpdate{Problem: problem}},
 			want: []string{"docker ✗", "cannot connect", "open -a Docker"}},
 		{name: "a question", width: 140, height: 42, msg: list(question, failure),
-			want: []string{"alpha cannot continue until you answer:", "Tea or coffee?", "enter answer", "1 agent stopped on an error: bravo"}},
+			want: []string{"alpha cannot continue until you answer:", "Tea or coffee?", "To answer, run in another terminal:", "ng attach alpha", "enter how to answer", "1 agent stopped on an error: bravo"}},
 		{name: "an error", width: 140, height: 42, msg: list(failure, question),
-			want: []string{"bravo stopped on an error:", "Usage limit reached.", "enter attach", "1 agent has a question for you: alpha"}},
+			want: []string{"bravo stopped on an error:", "Usage limit reached.", "ng attach bravo", "enter how to attach", "1 agent has a question for you: alpha"}},
+		{name: "a question out of view", width: 80, height: 24, msg: list(many...), want: []string{"?  1 blocked", "more"}},
 		{name: "a stopped agent", width: 140, height: 42, msg: list(stopped), want: []string{"■ stopped", "ng start worker charlie"}},
 		{name: "a status ng could not read", width: 140, height: 42, msg: list(unread), want: []string{"◇ running", "could not read what worker delta is doing: docker is busy"}},
+		{name: "a status ng could not read, in a small window", width: 80, height: 24, msg: list(unread), want: []string{"status not read: docker is busy"}},
+		{name: "a paused agent", width: 80, height: 24, msg: list(paused), want: []string{"its container is paused"}},
+		{name: "a paused agent, with room for more", width: 140, height: 42, msg: list(paused), want: []string{"cannot be attached to from where its container stands"}},
+		{name: "a problem with no fix", width: 80, height: 24, msg: agentsMsg{WatchUpdate: agent.WatchUpdate{Problem: &ng.Diagnostic{Summary: "ng could not list the agents"}}},
+			want: []string{"ng could not list the agents", "comes back by itself"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -106,7 +115,7 @@ func TestDraw_FillsTheWindowExactlyWhateverAnAgentSays(t *testing.T) {
 			t.Parallel()
 			m := shown(t, size[0], size[1], odd...)
 			for range m.rows {
-				m, _ = update(t, m, lastLinesMsg{target: m.selected, lines: []string{strings.Repeat("─", 400), "日本語"}})
+				m, _ = update(t, m, lastLinesMsg{target: m.selected, doing: m.rows[m.index].Activity, lines: []string{strings.Repeat("─", 400), "日本語"}})
 				for _, help := range []bool{false, true} {
 					m.help = help
 					lines := strings.Split(m.draw(), "\n")
@@ -114,7 +123,7 @@ func TestDraw_FillsTheWindowExactlyWhateverAnAgentSays(t *testing.T) {
 						t.Errorf("on %s, help %t: %d lines", m.selected, help, len(lines))
 					}
 					for i, line := range lines {
-						// The canvas the help is drawn on leaves out the blanks at the end of a line.
+						// Lip Gloss leaves out, under the help, the blanks at the end of a line.
 						if got := lipgloss.Width(line); got > size[0] || !help && got != size[0] {
 							t.Errorf("on %s, help %t: line %d is %d cells", m.selected, help, i, got)
 						}
@@ -130,11 +139,30 @@ func TestDraw_FillsTheWindowExactlyWhateverAnAgentSays(t *testing.T) {
 	}
 }
 
+func TestDraw_TheHelpIsCentredOverTheScreen(t *testing.T) {
+	m := press(t, shown(t, 80, 24, someAgents(t)...), "?")
+
+	lines := strings.Split(text(m), "\n")
+
+	want := map[int]string{
+		0:  "  ng  Workers                                           ?  1 blocked   docker ●",
+		4:  "│    ╭ Help ──────────────────────────────────────────────────────────────╮    │",
+		5:  "│    │  ↑ ↓ / j k   Move the selection                                    │    │",
+		11: "│    │  ●  working   It is at work                                        │    │",
+		19: "╭ [2]╰────────────────────────────────────────────────────────────────────╯────╮",
+	}
+	for i, line := range want {
+		if len(lines) <= i || lines[i] != line {
+			t.Errorf("line %d is not %q:\n%s", i, line, strings.Join(lines, "\n"))
+		}
+	}
+}
+
 func TestDraw_EachStatusHasItsOwnSymbolAndNoneIsOrange(t *testing.T) {
 	theme := newTheme()
 	seen := map[string]ng.AgentState{}
 	for _, state := range []ng.AgentState{ng.AgentRunning, ng.AgentWorking, ng.AgentBlocked, ng.AgentWaiting, ng.AgentDone, ng.AgentStopped, ng.AgentFailed, "paused"} {
-		looks := theme.status(state)
+		looks := theme.badge(state)
 		if other, taken := seen[looks.text]; taken {
 			t.Errorf("%s and %s both show %q", state, other, looks.text)
 		}
@@ -220,10 +248,10 @@ func TestUpdate_TheSelectionStaysOnItsAgent(t *testing.T) {
 
 func TestUpdate_ReadsTheSessionOfOnlyABlockedAgentAndDropsOneTheUserLeft(t *testing.T) {
 	m := shown(t, 140, 42, someAgents(t)...)
-	m, working := update(t, m, key("j"))
+	m, finished := update(t, m, key("j"))
 	m, blocked := update(t, m, key("j"))
-	if working != nil || blocked == nil {
-		t.Fatalf("reads the session of a finished agent: %t, of a blocked one: %t; want only the blocked one", working != nil, blocked != nil)
+	if finished != nil || blocked == nil {
+		t.Fatalf("reads the session of a finished agent: %t, of a blocked one: %t; want only the blocked one", finished != nil, blocked != nil)
 	}
 	read := blocked()
 
@@ -235,13 +263,53 @@ func TestUpdate_ReadsTheSessionOfOnlyABlockedAgentAndDropsOneTheUserLeft(t *test
 	if got := text(left); strings.Contains(got, "the end of ng-94") {
 		t.Errorf("another agent's last lines are shown:\n%s", got)
 	}
+	if _, cmd := update(t, here, tea.WindowSizeMsg{Width: 80, Height: 24}); cmd != nil {
+		t.Error("reads the session in a window with no room to show it")
+	}
+}
+
+func TestUpdate_AnAnsweredQuestionsLastLinesAreNotShownUnderTheNext(t *testing.T) {
+	asks := func(question string) ng.ListedAgent {
+		return listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnQuestion, Message: question})
+	}
+	m, first := update(t, sized(t, 140, 42), list(asks("Tea?")))
+	read := first()
+	m, _ = update(t, m, read)
+
+	m, _ = update(t, m, list(asks("Drop the database?")))
+	if got := text(m); strings.Contains(got, "the end of alpha") {
+		t.Errorf("the first question's lines are under the second:\n%s", got)
+	}
+	m, _ = update(t, m, read)
+	if got := text(m); strings.Contains(got, "the end of alpha") {
+		t.Errorf("a late read of the first question is under the second:\n%s", got)
+	}
+}
+
+func TestDraw_WhatToDoIsNeverCutOffByWhatTheAgentSays(t *testing.T) {
+	for _, message := range []string{"Tea?", strings.Repeat("a long question ", 120)} {
+		blocked := func(target string) ng.ListedAgent {
+			return listed(target, "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnQuestion, Message: message})
+		}
+		m := shown(t, 110, 24, blocked("alpha"), blocked("bravo"))
+		m, _ = update(t, m, lastLinesMsg{target: "alpha", doing: m.rows[0].Activity, lines: slices.Repeat([]string{"a line"}, mostLastLines)})
+
+		for _, want := range []string{"ng attach alpha", "has a question for you: bravo"} {
+			if got := text(m); !strings.Contains(got, want) {
+				t.Errorf("a question of %d letters leaves out %q:\n%s", len(message), want, got)
+			}
+		}
+	}
 }
 
 func TestPress_QuitsAndSaysHowToAttach(t *testing.T) {
 	m := shown(t, 80, 24, someAgents(t)...)
-	for _, quit := range []tea.KeyPressMsg{key("q"), {Code: 'c', Mod: tea.ModCtrl}} {
-		if _, cmd := update(t, m, quit); cmd == nil || cmd() != tea.Quit() {
-			t.Errorf("%s does not quit", quit)
+	for _, tt := range []struct {
+		key  tea.KeyPressMsg
+		want tea.Msg
+	}{{key("q"), tea.Quit()}, {tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}, tea.Interrupt()}} {
+		if _, cmd := update(t, m, tt.key); cmd == nil || cmd() != tt.want {
+			t.Errorf("%s does not end the screen with %T", tt.key, tt.want)
 		}
 	}
 
@@ -274,6 +342,14 @@ func someAgents(t *testing.T) []ng.ListedAgent {
 	}
 }
 
+func manyWorking(count int) []ng.ListedAgent {
+	var agents []ng.ListedAgent
+	for i := range count {
+		agents = append(agents, listed(fmt.Sprintf("agent-%02d", i), "worker", ng.Repo{Name: "github.com/northgain/cli"}, ng.Activity{State: ng.AgentWorking}))
+	}
+	return agents
+}
+
 func listed(target, kind string, repo ng.Repo, doing ng.Activity) ng.ListedAgent {
 	return ng.ListedAgent{Agent: ng.Agent{Target: target, Kind: kind, Harness: "fake", Checkout: ng.Checkout{Repo: repo}}, Activity: doing}
 }
@@ -284,8 +360,10 @@ func list(agents ...ng.ListedAgent) agentsMsg {
 
 func sized(t *testing.T, width, height int) model {
 	t.Helper()
-	m, _ := update(t, newModel(func(of ng.Agent) tea.Cmd {
-		return func() tea.Msg { return lastLinesMsg{target: of.Target, lines: []string{"the end of " + of.Target}} }
+	m, _ := update(t, newModel(func(of ng.ListedAgent) tea.Cmd {
+		return func() tea.Msg {
+			return lastLinesMsg{target: of.Target, doing: of.Activity, lines: []string{"the end of " + of.Target}}
+		}
 	}), tea.WindowSizeMsg{Width: width, Height: height})
 	return m
 }

@@ -194,15 +194,7 @@ type SetupPlan struct {
 // A Fix is a command for the user to run. Setup never installs a program.
 func PlanSetup(found SetupSnapshot) SetupPlan {
 	plan := SetupPlan{Checks: []Check{
-		checkProgram(found.Docker, program{
-			name:          "Docker",
-			binary:        "docker",
-			install:       "brew install --cask docker-desktop",
-			asked:         "docker version",
-			brokenReason:  ReasonNotRunning,
-			brokenSummary: "Docker is not running",
-			repair:        "open -a Docker",
-		}),
+		CheckDocker(found.Docker),
 		checkProgram(found.Tmux, program{
 			name:          "tmux",
 			binary:        "tmux",
@@ -330,6 +322,19 @@ func NotOK(checks []Check) []Check {
 		}
 	}
 	return notOK
+}
+
+// CheckDocker says whether Docker is there and answers.
+func CheckDocker(found Probe) Check {
+	return checkProgram(found, program{
+		name:          "Docker",
+		binary:        "docker",
+		install:       "brew install --cask docker-desktop",
+		asked:         "docker version",
+		brokenReason:  ReasonNotRunning,
+		brokenSummary: "Docker is not running",
+		repair:        "open -a Docker",
+	})
 }
 
 type program struct {

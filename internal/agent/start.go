@@ -97,7 +97,7 @@ type Sandbox interface {
 type Status interface {
 	HarnessRuns(ctx context.Context, container string) (bool, error)
 	AgentStatus(ctx context.Context, container string) (ng.AgentStatus, error)
-	Screen(ctx context.Context, container string, lines int) (string, error)
+	Screens
 	CheckLogin(ctx context.Context, container string, provider ng.Provider) (ng.LoginReply, error)
 }
 
@@ -411,7 +411,7 @@ func (s Start) containerSpec(ctx context.Context, harness ng.Harness, agent ng.A
 		return ng.ContainerSpec{}, problems, err
 	}
 	spec := ng.ContainerSpec{Agent: agent, Image: image.Tag(), Memory: settings.Memory, PIDs: settings.PIDs, Logins: logins}
-	if agent.Checkout == (ng.Checkout{}) {
+	if !agent.HasRepo() {
 		return spec, problems, nil
 	}
 	token, refused, err := s.Tickets.token(ctx, agent.Checkout.Repo)
@@ -727,11 +727,12 @@ func (r starting) checkLogin(ctx context.Context, container string, result *Star
 
 // notReady shows the harness's screen, which says what it waits for: a question, a login, an error.
 func (r starting) notReady(ctx context.Context, container string) ng.Diagnostic {
-	screen, err := r.Status.Screen(ctx, container, screenLines)
+	lines, err := lastLines(ctx, r.Status, container, screenLines)
+	screen := strings.Join(lines, "\n")
 	if err != nil {
-		screen = "its screen could not be read: " + err.Error()
+		screen = ng.Printable("its screen could not be read: " + err.Error())
 	}
-	return r.notRunning(r.plan.Agent.Harness+" was not ready after "+seconds(r.ready), orNothing(ng.Printable(screen), "its screen is empty"))
+	return r.notRunning(r.plan.Agent.Harness+" was not ready after "+seconds(r.ready), orNothing(screen, "its screen is empty"))
 }
 
 // notRunning is a start that stopped short of a ready harness. A container this run made is removed to try again;

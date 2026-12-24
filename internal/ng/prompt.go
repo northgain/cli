@@ -75,7 +75,7 @@ func (f KindFile) Where() string {
 // the app's whose tracker file defines its ticket's prefix, when that file is in the same repo, then the repo root's.
 // An agent on a name has no repo, so it has none.
 func (a Agent) KindDirs(tracker TrackerFile) []KindDir {
-	if a.Checkout == (Checkout{}) {
+	if !a.HasRepo() {
 		return nil
 	}
 	root := KindDir{Level: KindInRoot, Path: repoKindsDir + "/" + a.Kind + "/"}

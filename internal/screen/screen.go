@@ -3,6 +3,7 @@ package screen
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -26,24 +27,26 @@ type Screen struct {
 // Run shows the screen until the user quits it or ctx ends, and gives the terminal back as it was.
 func (s Screen) Run(ctx context.Context) error {
 	reading, stop := context.WithCancel(ctx)
+	var background sync.WaitGroup
+	defer background.Wait()
 	defer stop()
-	lastLines := func(of ng.Agent) tea.Cmd {
-		return func() tea.Msg {
-			result, err := s.LastLines.Run(reading, agent.LastLinesInput{Agent: of, Most: mostLastLines})
+	lastLines := func(of ng.ListedAgent) tea.Cmd {
+		// Bubble Tea leaves the commands it runs behind when it ends, so the read is not one of them.
+		read := make(chan tea.Msg, 1)
+		background.Go(func() {
+			result, err := s.LastLines.Run(reading, agent.LastLinesInput{Agent: of.Agent, Most: mostLastLines})
 			if err != nil {
 				// The question is on the screen already, and these only add to it.
-				return nil
+				read <- nil
+				return
 			}
-			return lastLinesMsg{target: of.Target, lines: result.Lines}
-		}
+			read <- lastLinesMsg{target: of.Target, doing: of.Activity, lines: result.Lines}
+		})
+		return func() tea.Msg { return <-read }
 	}
 	// ng cancels ctx on a signal itself.
 	program := tea.NewProgram(newModel(lastLines), tea.WithContext(ctx), tea.WithInput(s.In), tea.WithOutput(s.Out), tea.WithoutSignalHandler())
-
-	var watching sync.WaitGroup
-	defer watching.Wait()
-	defer stop()
-	watching.Go(func() {
+	background.Go(func() {
 		_, _ = s.Watch.Run(reading, agent.WatchInput{Show: func(update agent.WatchUpdate) { //nolint:errcheck // it ends only when reading does
 			program.Send(agentsMsg{WatchUpdate: update, at: s.Now()})
 		}})
@@ -52,6 +55,8 @@ func (s Screen) Run(ctx context.Context) error {
 	switch {
 	case ctx.Err() != nil:
 		return fmt.Errorf("show the agents: %w", ctx.Err())
+	case errors.Is(err, tea.ErrInterrupted):
+		return fmt.Errorf("show the agents: %w", context.Canceled)
 	case err != nil:
 		return fmt.Errorf("show the agents: %w", err)
 	}

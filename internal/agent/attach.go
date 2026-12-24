@@ -98,18 +98,8 @@ func (a Attach) find(ctx context.Context, target string) (ng.Agent, *ng.Diagnost
 	case !labelled:
 		return ng.Agent{}, unlabelled(target), nil
 	}
-	switch state {
-	case ng.ContainerRunning:
-	case ng.ContainerStopped:
-		stopped := found.NotRunning(found.Named()+" is stopped", "its container does not run")
-		return ng.Agent{}, &stopped, nil
-	default:
-		return ng.Agent{}, &ng.Diagnostic{
-			Severity: ng.SeverityError,
-			Reason:   ng.ReasonUnusable,
-			Summary:  found.Named() + " cannot be attached to from where its container stands",
-			Detail:   "its container is " + string(state),
-		}, nil
+	if refused := found.AttachRefused(ng.AgentState(state)); refused != nil {
+		return ng.Agent{}, refused, nil
 	}
 	runs, err := a.Status.HarnessRuns(ctx, found.Container())
 	switch {

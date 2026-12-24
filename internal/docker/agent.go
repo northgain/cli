@@ -484,7 +484,11 @@ func (c CLI) WatchAgents(ctx context.Context, changed func()) error {
 	for _, event := range []string{"create", "start", "die", "destroy", "pause", "unpause"} {
 		args = append(args, "--filter", "event="+event)
 	}
-	return c.watch(ctx, "the agents", command.Options{}, append(args, labelFilters(ng.ImageLabels())...), changed)
+	opts := command.Options{Output: func(command.Line) { changed() }}
+	if err := c.watch(ctx, opts, append(args, labelFilters(ng.ImageLabels())...)); err != nil {
+		return fmt.Errorf("watch the agents: %w", err)
+	}
+	return nil
 }
 
 // WatchActivity calls changed once it watches ng.ActivityFile in container, and each time the file is replaced, until ctx ends or the container stops.
@@ -494,16 +498,20 @@ func (c CLI) WatchActivity(ctx context.Context, container string, changed func()
 	// tail names the file as it opens it and says when it is replaced, each on a line of its own.
 	script := `exec 3<&0; { /usr/bin/cat <&3; kill $$; } >/dev/null 2>&1 & exec /usr/bin/tail -v -F -c 0 -s 0.2 "$1" 3<&-`
 	args := asAgentWith([]string{"--interactive"}, container, shPath, "-c", script, "sh", ng.ActivityFile)
-	return c.watch(ctx, container, command.Options{HoldInput: true}, args, changed)
+	opts := command.Options{HoldInput: true, Output: func(command.Line) { changed() }}
+	if err := c.watch(ctx, opts, args); err != nil {
+		return fmt.Errorf("watch %s: %w", container, err)
+	}
+	return nil
 }
 
-func (c CLI) watch(ctx context.Context, what string, opts command.Options, args []string, changed func()) error {
-	opts.Output = func(command.Line) { changed() }
+// watch never returns nil, since a watch has no end of its own.
+func (c CLI) watch(ctx context.Context, opts command.Options, args []string) error {
 	result, err := c.runner.RunWithOptions(ctx, opts, "docker", args...)
 	if err == nil {
 		err = errors.New("docker stopped watching")
 	}
-	return fmt.Errorf("watch %s: %w", what, result.Explain(err))
+	return result.Explain(err) //nolint:wrapcheck // the caller says what it watched
 }
 
 // MarkTicketStarted makes ng.TicketStartedFile, which outlives a stop, so no later start tells the tracker again.

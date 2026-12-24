@@ -86,7 +86,7 @@ func main() {
 		Remove: agent.Remove{Locks: locks, Containers: engine},
 	}
 	if terminal != nil {
-		app.Screen = screen.Screen{
+		app.Live = screen.Screen{
 			Watch: agent.Watch{List: agents, Changes: engine}, LastLines: agent.LastLines{Screens: engine},
 			In: os.Stdin, Out: os.Stdout, Now: time.Now,
 		}.Run

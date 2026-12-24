@@ -54,6 +54,8 @@ func TestRunWithOptions_RefusesATerminalWithAnotherInputOrOutput(t *testing.T) {
 		opts Options
 	}{
 		{name: "input written to it", opts: Options{Terminal: both, Input: "typed"}},
+		{name: "its input held open", opts: Options{Terminal: both, HoldInput: true}},
+		{name: "input written and held open", opts: Options{Input: "typed", HoldInput: true}},
 		{name: "its output passed on", opts: Options{Terminal: both, Output: func(Line) {}}},
 		{name: "no output", opts: Options{Terminal: Terminal{In: file}}},
 		{name: "no input", opts: Options{Terminal: Terminal{Out: file}}},

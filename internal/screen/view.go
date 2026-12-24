@@ -17,8 +17,8 @@ const (
 	sideWidth   = 39
 	leastBeside = 110
 	dialogWidth = 70
-	// indent is the cells before a row's title: its arrow and its status.
-	indent = 5
+	// indent is the cells before a row's title: its arrow and its status, three each.
+	indent = 6
 	// mostLastLines is how much of a blocked agent's session is shown.
 	mostLastLines = 8
 )
@@ -59,7 +59,6 @@ func (m model) tooSmall() string {
 	return strings.Join(m.fill(m.width, m.height, lines), "\n")
 }
 
-// fill is lines cut or padded to height lines of width cells.
 func (m model) fill(width, height int, lines []string) []string {
 	lines = lines[:min(len(lines), height)]
 	for len(lines) < height {
@@ -77,9 +76,18 @@ func (m model) topBar() string {
 	case m.problem != nil:
 		docker = span{text: "✗", color: t.rose}
 	}
-	return t.line(m.width, t.background,
-		[]span{t.plain(" "), t.chip("ng", t.orange), t.bold(" Workers")},
-		[]span{t.second("docker "), docker, t.plain(" ")})
+	right := []span{t.second("docker "), docker, t.plain(" ")}
+	blocked := 0
+	for _, a := range m.rows {
+		if a.State == ng.AgentBlocked {
+			blocked++
+		}
+	}
+	// Here, since a blocked agent's row can be out of view.
+	if blocked > 0 {
+		right = append([]span{t.badge(ng.AgentBlocked), {text: fmt.Sprintf(" %d blocked   ", blocked), color: t.yellow}}, right...)
+	}
+	return t.line(m.width, t.background, []span{t.plain(" "), t.chip("ng", t.orange), t.bold(" Workers")}, right)
 }
 
 func (m model) bottomBar() string {
@@ -94,10 +102,8 @@ func (m model) bottomBar() string {
 		if m.beside() {
 			hint("1-2", "panel")
 		}
-		if at.State == ng.AgentBlocked && at.BlockedOn == ng.BlockedOnQuestion {
-			hint("enter", "answer")
-		} else {
-			hint("enter", "attach")
+		if enter := enterOn(at); enter.does != "" {
+			hint("enter", enter.does)
 		}
 	}
 	hint("?", "help")
@@ -109,22 +115,30 @@ func (m model) bottomBar() string {
 	return t.line(m.width, t.background, left, right)
 }
 
-// panel is a box of height lines with title in its top border, and more, when there is any, at the border's other end.
-// Each of lines is two cells narrower than width.
-func (m model) panel(width, height int, title, more string, focused bool, lines []string) []string {
+type box struct {
+	width, height int
+	title         string
+	// more says what is out of view, at the other end of the title's border.
+	more    string
+	focused bool
+	// lines are each two cells narrower than width.
+	lines []string
+}
+
+func (m model) panel(b box) []string {
 	t := m.theme
-	edge, name := t.border, t.second(" "+title+" ")
-	if focused {
-		edge, name = t.orange, t.bold(" "+title+" ")
+	edge, name := t.border, t.second(" "+b.title+" ")
+	if b.focused {
+		edge, name = t.orange, t.bold(" "+b.title+" ")
 	}
 	in := func(text string) string { return span{text: text, color: edge}.render(t.background) }
-	name.text = cut(name.text, width-4-lipgloss.Width(more))
-	rule := strings.Repeat("─", width-3-lipgloss.Width(name.text)-lipgloss.Width(more))
-	box := []string{in("╭") + name.render(t.background) + in(rule) + t.faint(more).render(t.background) + in("─╮")}
-	for _, line := range m.fill(width-2, height-2, lines) {
-		box = append(box, in("│")+line+in("│"))
+	name.text = cut(name.text, b.width-4-lipgloss.Width(b.more))
+	rule := strings.Repeat("─", b.width-3-lipgloss.Width(name.text)-lipgloss.Width(b.more))
+	drawn := []string{in("╭") + name.render(t.background) + in(rule) + t.faint(b.more).render(t.background) + in("─╮")}
+	for _, line := range m.fill(b.width-2, b.height-2, b.lines) {
+		drawn = append(drawn, in("│")+line+in("│"))
 	}
-	return append(box, in("╰"+strings.Repeat("─", width-2)+"╯"))
+	return append(drawn, in("╰"+strings.Repeat("─", b.width-2)+"╯"))
 }
 
 // lists is the two panels of agents, one above the other. Other agents takes what its rows need, up to a third, and Workers the rest.
@@ -143,12 +157,17 @@ func (m model) list(p pane, width, height int, b block) []string {
 	}
 	shown := height - 2
 	top := min(max(0, b.to-shown), b.from)
-	below := len(b.lines) - top - shown
 	more := ""
-	if below > 0 {
-		more = fmt.Sprintf(" ↓ %d more ", below)
+	if top > 0 {
+		more = fmt.Sprintf(" ↑ %d", top)
 	}
-	return m.panel(width, height, title, more, m.focused() == p, b.lines[top:])
+	if below := len(b.lines) - top - shown; below > 0 {
+		more += fmt.Sprintf(" ↓ %d", below)
+	}
+	if more != "" {
+		more += " more "
+	}
+	return m.panel(box{width: width, height: height, title: title, more: more, focused: m.focused() == p, lines: b.lines[top:]})
 }
 
 // block is what a panel holds, and which of its lines are the selected agent's.
@@ -166,7 +185,7 @@ func (m model) block(p pane, width int) block {
 	var b block
 	for i, a := range rows {
 		from := len(b.lines)
-		if repo := a.Checkout.Repo; repo.Name != "" && (i == 0 || rows[i-1].Checkout.Repo.Name != repo.Name) {
+		if repo := a.Checkout.Repo; a.HasRepo() && (i == 0 || rows[i-1].Checkout.Repo.Name != repo.Name) {
 			if i > 0 && m.beside() {
 				b.lines = append(b.lines, t.line(width, t.background, nil, nil))
 			}
@@ -176,7 +195,7 @@ func (m model) block(p pane, width int) block {
 					count++
 				}
 			}
-			b.lines = append(b.lines, t.line(width, t.background, []span{t.second(" " + repoTitle(repo))}, []span{t.faint(fmt.Sprintf("%d ", count))}))
+			b.lines = append(b.lines, t.line(width, t.background, []span{t.second(" " + repo.Path())}, []span{t.faint(fmt.Sprintf("%d ", count))}))
 		}
 		selected := first+i == m.index
 		b.lines = append(b.lines, m.row(a, selected, width)...)
@@ -188,7 +207,6 @@ func (m model) block(p pane, width int) block {
 	return b
 }
 
-// row is an agent, and under a blocked one its question or its error, whole.
 func (m model) row(a ng.ListedAgent, selected bool, width int) []string {
 	t := m.theme
 	fill, arrow := t.background, t.plain("   ")
@@ -207,13 +225,21 @@ func (m model) row(a ng.ListedAgent, selected bool, width int) []string {
 	if paneOf(a) == othersPane {
 		right = []span{kind}
 	}
-	lines := []string{t.line(width, fill, []span{arrow, t.status(a.State), title}, right)}
-	if a.Message == "" {
+	lines := []string{t.line(width, fill, []span{arrow, t.badge(a.State), title}, right)}
+	under, in := a.Message, t.yellow
+	switch refused := a.AttachRefused(a.State); {
+	case a.Unread != nil:
+		under, in = "status not read: "+a.Unread.Detail, t.secondary
+	case refused != nil && refused.Fix == "":
+		under, in = refused.Detail, t.secondary
+	}
+	if under == "" {
 		return lines
 	}
-	const under = 1 + indent + 1
-	for _, text := range wrap(a.Message, width-under-1) {
-		lines = append(lines, t.line(width, fill, []span{{text: strings.Repeat(" ", under) + text, color: t.yellow}}, nil))
+	// One cell more, where a blocked agent's name starts.
+	const left = indent + 1
+	for _, text := range wrap(under, width-left-1) {
+		lines = append(lines, t.line(width, fill, []span{{text: strings.Repeat(" ", left) + text, color: in}}, nil))
 	}
 	return lines
 }
@@ -241,11 +267,5 @@ func (m model) empty(p pane, width int) []string {
 	case p == othersPane:
 		return []string{say(t.faint("None yet."))}
 	}
-	return []string{say(t.second("No workers yet. Start one with:")), say(t.bold("ng start worker <ticket>"))}
-}
-
-// repoTitle is the repo without its host.
-func repoTitle(repo ng.Repo) string {
-	_, name, _ := strings.Cut(repo.Name, "/")
-	return name
+	return []string{say(t.second("No workers yet. Start one with:")), say(t.bold(startWorker("<ticket>")))}
 }

@@ -36,37 +36,46 @@ type ListResult struct {
 // Run lists the agents. A container ng labelled that is not an agent's is left out.
 // An agent whose status cannot be read, or not in time, is listed as running, with why, so it never hides the others.
 func (l List) Run(ctx context.Context, _ ListInput) (ListResult, error) {
-	containers, err := l.Containers.ListAgents(ctx)
+	agents, err := l.agents(ctx)
 	if err != nil {
-		return ListResult{}, err //nolint:wrapcheck // the adapter says what it listed
+		return ListResult{}, err
 	}
-	result := ListResult{Agents: agentsIn(containers)}
 	// Side by side, since each is a run of docker and the list waits for them all.
 	var reads sync.WaitGroup
-	for i, agent := range result.Agents {
-		if agent.State != ng.AgentRunning {
-			continue
+	for i, agent := range agents {
+		if agent.State == ng.AgentRunning {
+			reads.Go(func() { agents[i] = l.doing(ctx, agent) })
 		}
-		reads.Go(func() {
-			reading, cancel := context.WithTimeout(ctx, mostReading)
-			defer cancel()
-			signalled, err := l.Containers.Activity(reading, agent.Container())
-			if err != nil {
-				result.Agents[i] = agent.NotRead(err)
-				return
-			}
-			result.Agents[i] = agent.Doing(signalled)
-		})
 	}
 	reads.Wait()
-	result.Agents = l.lookAgain(ctx, result.Agents)
+	result := ListResult{Agents: l.lookAgain(ctx, agents)}
 	if err := ctx.Err(); err != nil {
 		return ListResult{}, fmt.Errorf("read what the agents are doing: %w", err)
 	}
-	slices.SortFunc(result.Agents, func(a, b ng.ListedAgent) int {
+	return result, nil
+}
+
+// agents is every agent, by kind, then oldest first, with what each running one is doing not read yet.
+func (l List) agents(ctx context.Context) ([]ng.ListedAgent, error) {
+	containers, err := l.Containers.ListAgents(ctx)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the adapter says what it listed
+	}
+	agents := agentsIn(containers)
+	slices.SortFunc(agents, func(a, b ng.ListedAgent) int {
 		return cmp.Or(cmp.Compare(a.Kind, b.Kind), a.Created.Compare(b.Created), cmp.Compare(a.Target, b.Target))
 	})
-	return result, nil
+	return agents, nil
+}
+
+func (l List) doing(ctx context.Context, agent ng.ListedAgent) ng.ListedAgent {
+	reading, cancel := context.WithTimeout(ctx, mostReading)
+	defer cancel()
+	signalled, err := l.Containers.Activity(reading, agent.Container())
+	if err != nil {
+		return agent.NotRead(err)
+	}
+	return agent.Doing(signalled)
 }
 
 func agentsIn(containers []ng.AgentContainer) []ng.ListedAgent {
