@@ -113,7 +113,7 @@ func (m model) bottomBar() string {
 	hint("?", "help")
 	hint("q", "quit")
 	var right []span
-	if m.seen && m.beside() {
+	if !m.at.IsZero() && m.beside() {
 		right = []span{t.faint("refreshed " + m.at.Format("15:04:05") + " ")}
 	}
 	return t.line(m.width, t.background, left, right)

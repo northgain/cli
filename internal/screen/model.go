@@ -22,10 +22,10 @@ type lastLinesMsg struct {
 	lines []string
 }
 
-// readAgainMsg asks for the second read of the session with its number, and is dropped once the user or the agent moved on.
-type readAgainMsg struct{ session int }
+// readAgainMsg asks for one more read after the change with its number, and is dropped once there is a newer change.
+type readAgainMsg struct{ change int }
 
-// readAgain is how long after a read a blocked agent's session is read once more: it can say it is blocked before it draws its question.
+// readAgain is how long after a change was read the session is read once more: an agent can say it is blocked before it draws its question.
 const readAgain = 2 * time.Second
 
 type pane int
@@ -53,12 +53,10 @@ type model struct {
 	lastLines []string
 	// reads counts the reads of a session, and asked is the one still to answer, or 0. The answer to any other is dropped.
 	reads, asked int
-	// readTwice says the second read, which follows the first by itself, was asked for.
-	readTwice bool
-	// sessions goes up whenever what was read of a session no longer counts.
-	sessions int
-	help     bool
-	note     string
+	// changes counts what a session was read for, and followed is the last one with one more read on its way.
+	changes, followed int
+	help              bool
+	note              string
 }
 
 func newModel(readSession func(read int, of ng.Agent) tea.Cmd) model {
@@ -75,7 +73,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if wasBeside {
 			return m, nil
 		}
-		return m.readLastLines()
+		return m.readChange()
 	case agentsMsg:
 		before, _ := m.current()
 		m.seen, m.problem, m.rows = true, msg.Problem, arrange(msg.Agents)
@@ -90,7 +88,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m = m.forgetSession()
 			m.note = ""
 		}
-		return m.readLastLines()
+		return m.readChange()
 	case lastLinesMsg:
 		if msg.read != m.asked {
 			return m, nil
@@ -99,14 +97,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if len(msg.lines) > 0 {
 			m.lastLines = msg.lines
 		}
-		if m.readTwice {
+		if m.followed == m.changes {
 			return m, nil
 		}
-		m.readTwice = true
-		session := m.sessions
-		return m, tea.Tick(readAgain, func(time.Time) tea.Msg { return readAgainMsg{session: session} })
+		m.followed = m.changes
+		due := readAgainMsg{change: m.changes}
+		return m, tea.Tick(readAgain, func(time.Time) tea.Msg { return due })
 	case readAgainMsg:
-		if msg.session == m.sessions {
+		if msg.change == m.changes {
 			return m.readLastLines()
 		}
 	case tea.KeyPressMsg:
@@ -170,7 +168,7 @@ func (m model) choose(index int) (tea.Model, tea.Cmd) {
 	m.lastSelected[m.focused()] = m.selected
 	m.index, m.selected = index, m.rows[index].Target
 	m = m.forgetSession()
-	return m.readLastLines()
+	return m.readChange()
 }
 
 func (m model) reselect() model {
@@ -204,9 +202,13 @@ func (m model) focused() pane {
 }
 
 func (m model) forgetSession() model {
-	m.lastLines, m.asked, m.readTwice = nil, 0, false
-	m.sessions++
+	m.lastLines, m.asked = nil, 0
 	return m
+}
+
+func (m model) readChange() (tea.Model, tea.Cmd) {
+	m.changes++
+	return m.readLastLines()
 }
 
 // readLastLines reads the session of only a blocked agent, for whoever is about to answer it.

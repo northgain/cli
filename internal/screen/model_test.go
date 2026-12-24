@@ -285,7 +285,7 @@ func TestUpdate_ReadsABlockedAgentsSessionOnceMoreThenStops(t *testing.T) {
 	m, first := update(t, sized(t, 140, 42), asks)
 
 	m, later := update(t, m, first())
-	m, second := update(t, m, readAgainMsg{session: m.sessions})
+	m, second := update(t, m, readAgainMsg{change: m.changes})
 	if later == nil || second == nil {
 		t.Fatalf("a second read is due: %t, and starts: %t; want both", later != nil, second != nil)
 	}
@@ -294,28 +294,52 @@ func TestUpdate_ReadsABlockedAgentsSessionOnceMoreThenStops(t *testing.T) {
 	if more != nil {
 		t.Error("something follows the second read, though nothing changed")
 	}
-	if _, stale := update(t, m, readAgainMsg{session: m.sessions - 1}); stale != nil {
-		t.Error("a timer of an earlier question starts a read")
+	if _, stale := update(t, m, readAgainMsg{change: m.changes - 1}); stale != nil {
+		t.Error("a timer of an earlier change starts a read")
 	}
 	if _, next := update(t, m, asks); next == nil {
 		t.Error("a new list does not read the session")
 	}
 }
 
-func TestUpdate_AnotherAgentsChangeDoesNotUseUpTheSecondRead(t *testing.T) {
-	asks := listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked})
-	other := func(state ng.AgentState) ng.ListedAgent {
-		return listed("bravo", "worker", ng.Repo{}, ng.Activity{State: state})
+func TestUpdate_AChangeIsFollowedByAReadThatStartsLater(t *testing.T) {
+	asks := list(listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked}))
+	for _, tt := range []struct {
+		name string
+		// slow says the change comes while the first read has yet to answer.
+		slow bool
+	}{
+		{name: "after the first read answered"},
+		{name: "while the first read runs", slow: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m, read := update(t, sized(t, 140, 42), asks)
+			if !tt.slow {
+				m, _ = update(t, m, read())
+			}
+			m, changed := update(t, m, asks)
+			if !tt.slow {
+				read = changed
+			}
+
+			m, timer := update(t, m, read())
+			_, later := update(t, m, readAgainMsg{change: m.changes})
+
+			if timer == nil || later == nil {
+				t.Errorf("a later read is due: %t, and starts: %t; want both", timer != nil, later != nil)
+			}
+		})
 	}
-	m, first := update(t, sized(t, 140, 42), list(asks, other(ng.AgentWorking)))
-	due := readAgainMsg{session: m.sessions}
-	m, _ = update(t, m, first())
+}
 
-	m, between := update(t, m, list(asks, other(ng.AgentDone)))
-	m, _ = update(t, m, between())
+func TestDraw_SaysWhenItRefreshedOnlyOnceDockerAnswered(t *testing.T) {
+	down, _ := update(t, sized(t, 140, 42), agentsMsg{WatchUpdate: agent.WatchUpdate{Problem: &ng.Diagnostic{Summary: "Docker is not running"}}})
 
-	if _, second := update(t, m, due); second == nil {
-		t.Error("the second read is lost, and with it a question drawn late")
+	if got := text(down); strings.Contains(got, "refreshed") {
+		t.Errorf("says when it refreshed, though Docker never answered:\n%s", got)
+	}
+	if got := text(shown(t, 140, 42)); !strings.Contains(got, "refreshed") {
+		t.Errorf("does not say when it refreshed:\n%s", got)
 	}
 }
 
