@@ -155,7 +155,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Drop a password or token from a git address | `ng.WithoutCredentials` | `internal/ng` |
 | Refuse a git address that reads as an option or holds a password or token | `ng.CheckAddress` | `internal/ng` |
 | Name a repo by its host and path, place its mirror, and say the https address an agent fetches it at | `ng.ParseRepo` (which records `ng.Repo.Site`), `ng.Repo.Mirror`, `ng.Repo.Host`, `ng.Repo.Path`, `ng.Repo.Remote` | `internal/ng` |
-| Know whether two addresses are one repo, or find a repo in a list | `ng.SameRepo`, `ng.Repo.Is`, `ng.FindRepo` | `internal/ng` |
+| Know whether two addresses are one repo, order repos by name, or find one in a list | `ng.SameRepo`, `ng.Repo.Is`, `ng.Repo.Compare`, `ng.FindRepo` | `internal/ng` |
 | Say where a repo's mirror stands, in ng's words, refuse one that cannot be read from, and plan a repo's add | `ng.FoundMirror`, `ng.RepoFound.State`, `ng.MirrorState.Words`, `ng.RepoFound.Unready`, `ng.PlanRepoAdd` | `internal/ng` |
 | Say a directory holds something other than the clone or mirror wanted | `ng.NotACopy`, `ng.Copy` | `internal/ng` |
 | Clone a repo, or mirror it, and say where a clone or a mirror came from | `git.CLI`: `Clone`, `Mirror`, `Origin`, `MirrorOrigin` | `internal/git` |

@@ -205,8 +205,11 @@ func (m MirrorState) Words() string {
 }
 
 // Is reports whether r and other are one repo. Capitals are ignored, as GitHub and the Mac's disk ignore them.
-func (r Repo) Is(other Repo) bool {
-	return strings.EqualFold(r.Name, other.Name)
+func (r Repo) Is(other Repo) bool { return r.Compare(other) == 0 }
+
+// Compare orders repos by name, with 0 for one repo however its name is written.
+func (r Repo) Compare(other Repo) int {
+	return strings.Compare(strings.ToLower(r.Name), strings.ToLower(other.Name))
 }
 
 // SameRepo reports whether two git addresses name one repo: by the repo each names when ng can read both, else by their text,

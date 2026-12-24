@@ -2,7 +2,6 @@ package screen
 
 import (
 	"slices"
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -271,8 +270,7 @@ func arrange(agents []ng.ListedAgent) []ng.ListedAgent {
 			}
 			return 1
 		}
-		// ng.Repo.Is ignores capitals, so one repo's agents stay together only when the order does too.
-		return strings.Compare(strings.ToLower(a.Checkout.Repo.Name), strings.ToLower(b.Checkout.Repo.Name))
+		return a.Checkout.Repo.Compare(b.Checkout.Repo)
 	})
 	return rows
 }
