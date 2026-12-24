@@ -30,7 +30,7 @@ func TestAttach_CtrlCReachesTheHarnessAndDetachingLeavesTheAgentRunning(t *testi
 	engine, home, name, _ := startedWorker(t, madeUpLogin)
 	container := ng.Agent{Target: name}.Container()
 
-	s := attachOnATerminal(t, home, name)
+	s := onATerminal(t, home, "attach", name)
 	// tmux draws a space as a cursor move, so the terminal is searched for one word, the agent's folder, and the harness's own screen for the rest.
 	s.waitFor(t, "the harness's screen", s.text, "~/"+name)
 	s.press(t, "\x03")
@@ -55,7 +55,7 @@ func TestAttach_CtrlCReachesTheHarnessAndDetachingLeavesTheAgentRunning(t *testi
 func TestAttach_HarnessThatQuitsWhileAttachedSaysHowToStartItAgain(t *testing.T) {
 	_, home, name, _ := startedWorker(t, madeUpLogin)
 
-	s := attachOnATerminal(t, home, name)
+	s := onATerminal(t, home, "attach", name)
 	s.waitFor(t, "the harness's screen", s.text, "~/"+name)
 	s.press(t, "\x03")
 	s.press(t, "\x03")
@@ -108,8 +108,8 @@ func newWorker(t *testing.T, login string) (engine docker.CLI, home, name string
 	return engine, home, name, offline(newStart(engine, files, keys, filepath.Join(home, "locks")))
 }
 
-// screen is ng attach running as its own process on a pseudo-terminal, and everything it has drawn there.
-type screen struct {
+// shownNG is ng running as its own process on a pseudo-terminal, and everything it has drawn there.
+type shownNG struct {
 	keyboard *os.File
 	ng       *exec.Cmd
 	done     chan error
@@ -117,7 +117,7 @@ type screen struct {
 	shown    bytes.Buffer
 }
 
-func attachOnATerminal(t *testing.T, home, name string) *screen {
+func onATerminal(t *testing.T, home string, args ...string) *shownNG {
 	t.Helper()
 	keyboard, terminal, err := pty.Open()
 	if err != nil {
@@ -131,8 +131,8 @@ func attachOnATerminal(t *testing.T, home, name string) *screen {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &screen{keyboard: keyboard, done: make(chan error, 1)}
-	s.ng = exec.CommandContext(t.Context(), os.Args[0], "attach", name)
+	s := &shownNG{keyboard: keyboard, done: make(chan error, 1)}
+	s.ng = exec.CommandContext(t.Context(), os.Args[0], args...)
 	// docker finds Docker Desktop through its own config, which stays in the real home.
 	s.ng.Env = []string{runAsNG + "=1", "HOME=" + home, "PATH=" + os.Getenv("PATH"), "DOCKER_CONFIG=" + filepath.Join(realHome, ".docker")}
 	s.ng.Stdin, s.ng.Stdout, s.ng.Stderr = terminal, terminal, terminal
@@ -156,13 +156,13 @@ func attachOnATerminal(t *testing.T, home, name string) *screen {
 	return s
 }
 
-func (s *screen) text() string {
+func (s *shownNG) text() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.shown.String()
 }
 
-func (s *screen) press(t *testing.T, keys string) {
+func (s *shownNG) press(t *testing.T, keys string) {
 	t.Helper()
 	if _, err := s.keyboard.WriteString(keys); err != nil {
 		t.Fatal(err)
@@ -170,7 +170,7 @@ func (s *screen) press(t *testing.T, keys string) {
 }
 
 // waitFor polls shown, because a test of a real harness cannot be told when it has drawn.
-func (s *screen) waitFor(t *testing.T, what string, shown func() string, text string) {
+func (s *shownNG) waitFor(t *testing.T, what string, shown func() string, text string) {
 	t.Helper()
 	waiting, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
@@ -179,7 +179,7 @@ func (s *screen) waitFor(t *testing.T, what string, shown func() string, text st
 	for !strings.Contains(shown(), text) {
 		select {
 		case err := <-s.done:
-			t.Fatalf("ng attach ended with %v before %s; the screen was:\n%s", err, what, s.text())
+			t.Fatalf("ng ended with %v before %s; the screen was:\n%s", err, what, s.text())
 		case <-waiting.Done():
 			t.Fatalf("timed out waiting for %s; the screen was:\n%s", what, s.text())
 		case <-poll.C:
@@ -187,13 +187,13 @@ func (s *screen) waitFor(t *testing.T, what string, shown func() string, text st
 	}
 }
 
-func (s *screen) exited(t *testing.T) error {
+func (s *shownNG) exited(t *testing.T) error {
 	t.Helper()
 	select {
 	case err := <-s.done:
 		return err
 	case <-time.After(10 * time.Second):
-		t.Fatalf("ng attach did not end after the detach; the screen was:\n%s", s.text())
+		t.Fatalf("ng did not end; the screen was:\n%s", s.text())
 		return nil
 	}
 }

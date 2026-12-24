@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"syscall"
+	"time"
 
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/brain"
@@ -22,6 +23,7 @@ import (
 	"github.com/northgain/cli/internal/keychain"
 	"github.com/northgain/cli/internal/lock"
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/screen"
 	"github.com/northgain/cli/internal/setup"
 	"github.com/northgain/cli/internal/tmux"
 	"github.com/northgain/cli/internal/tracker"
@@ -68,6 +70,7 @@ func main() {
 	if cli.IsTerminal(os.Stdin) && cli.IsTerminal(os.Stdout) {
 		terminal, attachTo = os.Stdin, command.Terminal{In: os.Stdin, Out: os.Stdout}
 	}
+	agents := agent.List{Containers: engine}
 	locks := lock.New(locksDir)
 	start := newStart(engine, files, keys, locksDir)
 	start.Tickets = agent.Tickets{Git: gitCLI, MirrorsDir: mirrorsDir, Files: files, Trackers: tracker.New(runner, configDir), Tokens: gh.New(runner)}
@@ -78,9 +81,15 @@ func main() {
 			Kinds: files, Containers: engine, Status: engine,
 			Terminal: docker.NewTerminal(runner, attachTo),
 		},
-		List:   agent.List{Containers: engine},
+		List:   agents,
 		Stop:   agent.Stop{Locks: locks, Containers: engine},
 		Remove: agent.Remove{Locks: locks, Containers: engine},
+	}
+	if terminal != nil {
+		app.Screen = screen.Screen{
+			Watch: agent.Watch{List: agents, Changes: engine}, LastLines: agent.LastLines{Screens: engine},
+			In: os.Stdin, Out: os.Stdout, Now: time.Now,
+		}.Run
 	}
 	code := app.Run(ctx, os.Args[1:])
 	stop()

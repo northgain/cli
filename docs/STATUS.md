@@ -1,7 +1,7 @@
 # Status
 
-Updated 2026-12-22. #140 the screen's libraries merged as pull request #148. #135 merged as pull request #138.
-Feature #139 is one screen for every agent, slices #140 to #147, in the order its issue lists, and #149, which drops the Mac's tmux from `ng setup`. #141, an agent says what it is doing, is on branch `141-agent-status`. Next: #142 and #144.
+Updated 2026-12-24. #141 an agent says what it is doing merged as pull request #150. #140 the screen's libraries merged as pull request #148. #135 merged as pull request #138.
+Feature #139 is one screen for every agent, slices #140 to #147, in the order its issue lists, and #149, which drops the Mac's tmux from `ng setup`. #142, `ng` opens a live list of agents, is on branch `142-live-agent-list`. Next: #143 and #144.
 Decided 2026-12-22 (on #140): the screen replaces the planned `ng watch`, and ng has no limit on its lines of Go.
 Decided 2026-12-22 (on #135): on this Mac a kind's own `Dockerfile`, `prompt.md` and `agent.toml` may be links, and `.DS_Store` and `.git` are left out of its image.
 

@@ -1,4 +1,3 @@
-// Package screen will draw ng's screen; until it does, its tests pin what the screen needs from its libraries.
 package screen
 
 import (

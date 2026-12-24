@@ -5,6 +5,7 @@ package docker
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -130,6 +131,81 @@ func TestSandbox_AgentCannotKeepItsContainerFromStartingAgain(t *testing.T) {
 	commandtest.Docker(t, "start", container)
 
 	waitForLines(t, container, sealedLine, 2)
+}
+
+func TestSandbox_WatchingTellsOfEachChange(t *testing.T) {
+	container := bootedContainer(t)
+	signal := func(message string) {
+		commandtest.Docker(t, asAgent(container, "sh", "-c", `printf "$1" >"$2.new" && mv "$2.new" "$2"`, "sh", message, ng.ActivityFile)...)
+	}
+	tests := []struct {
+		name   string
+		watch  func(context.Context, func()) error
+		change func()
+	}{
+		{
+			name: "an agent's status, from before it has one",
+			watch: func(ctx context.Context, changed func()) error {
+				return New(command.Runner{}).WatchActivity(ctx, container, changed)
+			},
+			change: func() { signal("one") },
+		},
+		{
+			name: "an agent's next status",
+			watch: func(ctx context.Context, changed func()) error {
+				return New(command.Runner{}).WatchActivity(ctx, container, changed)
+			},
+			change: func() { signal("two") },
+		},
+		{
+			name:   "a container",
+			watch:  New(command.Runner{}).WatchAgents,
+			change: func() { commandtest.Docker(t, "container", "pause", container) },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			told := make(chan struct{}, 1000)
+			ended := make(chan error, 1)
+			go func() { ended <- tt.watch(ctx, func() { told <- struct{}{} }) }()
+			// It tells once by itself: of the file it opens, or of the container's own start.
+			waitUntilQuiet(t, told, ended)
+
+			tt.change()
+
+			select {
+			case <-told:
+			case err := <-ended:
+				t.Fatalf("the watch ended with %v, want it to tell of the change", err)
+			}
+			cancel()
+			if err := <-ended; !errors.Is(err, context.Canceled) {
+				t.Errorf("the watch ended with %v, want context.Canceled", err)
+			}
+		})
+	}
+}
+
+// waitUntilQuiet waits for the first of told, then until half a second passes with no other.
+func waitUntilQuiet(t *testing.T, told <-chan struct{}, ended <-chan error) {
+	t.Helper()
+	quiet := time.NewTimer(20 * time.Second)
+	defer quiet.Stop()
+	for first := true; ; first = false {
+		select {
+		case <-told:
+			quiet.Reset(500 * time.Millisecond)
+		case err := <-ended:
+			t.Fatalf("the watch ended with %v before it told of anything", err)
+		case <-quiet.C:
+			if first {
+				t.Fatal("the watch told of nothing")
+			}
+			return
+		}
+	}
 }
 
 func waitForActivity(t *testing.T, container string, want ng.Activity) {

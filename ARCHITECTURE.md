@@ -141,7 +141,7 @@ A new block that more than one caller will use is added to this table in the sam
 
 | Job | Block | Where |
 | --- | --- | --- |
-| Start a process | `command.Runner`: `Run`, and `RunWithOptions` for environment, input, streamed output, output kept whole or the user's terminal (`command.Terminal`) | `internal/command` |
+| Start a process | `command.Runner`: `Run`, and `RunWithOptions` for environment, input, streamed output, input held open, output kept whole or the user's terminal (`command.Terminal`) | `internal/command` |
 | List what Docker holds, parsed from `--format '{{json .}}'` | `list` | `internal/docker` |
 | Say what ng-base is built from | `docker.BaseImage` | `internal/docker` |
 | Name an image by a hash of its files and build arguments | `ng.Image.Tag`, with `ng.ImageFile` | `internal/ng` |
@@ -188,6 +188,10 @@ A new block that more than one caller will use is added to this table in the sam
 | Know what a running agent is doing, and what a blocked one needs someone for | `ng.Activity`, read by `ng.ParseActivity` from `ng.ActivityFile` | `internal/ng` |
 | Read the status a harness signals, and save it | `scanner`, `parseReport`, `watch`, `activity.after`, `file.save`, `file.forget` | `internal/docker/image/activity` |
 | Find an agent's container by its labels | `ng.AgentSelector` | `internal/ng` |
+| Know whether an agent's harness runs, from the state it is shown in | `ng.AgentState.Runs` | `internal/ng` |
+| List every agent again whenever one changes, through Docker stopping and coming back | `agent.Watch` | `internal/agent` |
+| Read the end of an agent's session without attaching | `agent.LastLines` | `internal/agent` |
+| Be told that a container or an agent's status changed | `docker.CLI`: `WatchAgents`, `WatchActivity` | `internal/docker` |
 | Say how far a harness got, from its status and whether it runs | `ng.HarnessStateOf` | `internal/ng` |
 | Refuse a name a use case cannot take, listing the ones it can and where ng looked | `ng.NameError` | `internal/ng` |
 | Show text from inside a container without its control characters | `ng.Printable` | `internal/ng` |
@@ -258,6 +262,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Hold subcommands | `newGroupCommand` | `internal/cli` |
 | Refuse arguments, or read one the command may not have been given | `noArgs`, `atMostArgs`, `exactArgs`, `arg` | `internal/cli` |
 | Colour text | `paint` | `internal/cli` |
+| Draw a line, a panel or a status on the screen, in the design's colours | `theme.line` with `span`, `model.panel`, `theme.status` | `internal/screen` |
+| Cut or wrap text to a number of cells | `cut`, `wrap` | `internal/screen` |
 | Compare a command's output to a file | `golden` | `internal/cli` tests |
 | Run ng in a test, on a terminal or with none | `startNg`, `runNg` | `internal/cli` tests |
 | Check a harness's install lines, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.File` | `internal/harness/harnesstest` |
@@ -346,10 +352,10 @@ Terraform's layout is the closest model.
 ```
 cmd/ng/                      5  wiring
 internal/cli/                4  commands
-internal/screen/             4  the full-screen list of agents and their live sessions; holds only tests of its libraries so far
+internal/screen/             4  the full-screen list of agents, and their live sessions once they are built
 internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
-internal/agent/              3  start.go, stop.go, remove.go, list.go
+internal/agent/              3  start.go, stop.go, remove.go, list.go, watch.go
 internal/setup/              3  setup, doctor, harness login, repos and installing a tracker
 internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/agent/agenttest/    -  fakes for tests of the agent use cases and their commands

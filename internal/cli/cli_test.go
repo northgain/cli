@@ -53,6 +53,34 @@ func TestRun(t *testing.T) {
 	}
 }
 
+func TestRun_OnlyNgAloneOpensTheScreen(t *testing.T) {
+	failed := errors.New("the terminal is gone")
+	tests := []struct {
+		name     string
+		args     []string
+		fails    error
+		want     bool
+		wantCode int
+	}{
+		{name: "no command", want: true},
+		{name: "no command, and the screen fails", fails: failed, want: true, wantCode: exitError},
+		{name: "--help", args: []string{"--help"}},
+		{name: "a mistyped command", args: []string{"nope"}, wantCode: exitError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opened := false
+			app := App{Screen: func(context.Context) error { opened = true; return tt.fails }}
+
+			code := app.Run(t.Context(), tt.args)
+
+			if opened != tt.want || code != tt.wantCode {
+				t.Errorf("opened the screen: %t, exit code %d; want %t and %d", opened, code, tt.want, tt.wantCode)
+			}
+		})
+	}
+}
+
 func TestRun_VersionFailsWhenStdoutCannotBeWritten(t *testing.T) {
 	var stderr bytes.Buffer
 

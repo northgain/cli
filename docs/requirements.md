@@ -105,6 +105,9 @@ Every line is `v1` or `v2`.
   Decided 2026-12-22 (#139): changes are pushed, from Docker's event stream and each agent's status, and a burst becomes one read. No read runs on the drawing path.
   Decided 2026-12-22 (#139): a row never moves because a status changed, and a dialog is drawn in the same program, never by another process.
   Decided 2026-12-24 (on #142): the screen's Workers panel holds only agents on a ticket that clone a repo, grouped by that repo. Every other agent, a worker started on a name included, is in Other agents with its kind on the right. pf keeps an agent with no app in its Workers pane, under a heading, because it has no panel for them.
+  Decided 2026-12-24 (on #142): the screen follows the design, with the session's panel beside the lists from 110 columns, and the lists alone below that. Until #143 opens a session there, enter says to run `ng attach`. A key is on the screen only once it does something.
+  Decided 2026-12-24 (on #142): the panels are numbered as they are there, so Workers is 1 until Orchestrators comes. An agent whose harness has not said what it is doing shows `◇`, which the design has no symbol for.
+  Decided 2026-12-24 (on #142): ng learns that a status changed from a `tail` it runs in each running agent's container, which ends with ng, so agents made before this are followed too and `ng-base` did not change.
   Not in #139: the Orchestrators panel, the hub's health and the cap, which need the hub, a pull request's state on a row, and the update notice.
 - v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.
 

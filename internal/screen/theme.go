@@ -1,0 +1,142 @@
+package screen
+
+import (
+	"image/color"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+
+	"github.com/northgain/cli/internal/ng"
+)
+
+// theme is the design's colours. Orange marks where the user is, and never a status.
+type theme struct {
+	background, tint, border  color.Color
+	text, secondary, dim      color.Color
+	orange                    color.Color
+	blue, yellow, green, rose color.Color
+}
+
+func newTheme() theme {
+	return theme{
+		background: lipgloss.Color("#131417"), tint: lipgloss.Color("#24262D"), border: lipgloss.Color("#3F424A"),
+		text: lipgloss.Color("#E6E6E3"), secondary: lipgloss.Color("#A0A3AB"), dim: lipgloss.Color("#868993"),
+		orange: lipgloss.Color("#F45A16"),
+		blue:   lipgloss.Color("#6CB6FF"), yellow: lipgloss.Color("#FFD23F"), green: lipgloss.Color("#5FD38D"), rose: lipgloss.Color("#FF6B7A"),
+	}
+}
+
+// behind is the theme of what a dialog is drawn over.
+func (t theme) behind() theme {
+	return theme{
+		background: t.background, tint: t.background, border: t.border,
+		text: t.border, secondary: t.border, dim: t.border, orange: t.border,
+		blue: t.border, yellow: t.border, green: t.border, rose: t.border,
+	}
+}
+
+// span is text in one style.
+type span struct {
+	text  string
+	color color.Color
+	bold  bool
+	// fill is the span's own background, and nil leaves it the line's.
+	fill color.Color
+}
+
+func (t theme) plain(text string) span  { return span{text: text, color: t.text} }
+func (t theme) bold(text string) span   { return span{text: text, color: t.text, bold: true} }
+func (t theme) faint(text string) span  { return span{text: text, color: t.dim} }
+func (t theme) second(text string) span { return span{text: text, color: t.secondary} }
+
+// chip is text reversed on fill.
+func (t theme) chip(text string, fill color.Color) span {
+	return span{text: " " + text + " ", color: t.background, bold: true, fill: fill}
+}
+
+// status is how a state looks: its symbol, three cells wide, and its colour.
+func (t theme) status(state ng.AgentState) span {
+	symbol, in := "·", t.secondary
+	switch state {
+	case ng.AgentBlocked:
+		return t.chip("?", t.yellow)
+	case ng.AgentWorking:
+		symbol, in = "●", t.blue
+	case ng.AgentWaiting:
+		symbol = "○"
+	case ng.AgentDone:
+		symbol, in = "✓", t.green
+	case ng.AgentStopped:
+		symbol, in = "■", t.dim
+	case ng.AgentFailed:
+		symbol, in = "✗", t.rose
+	case ng.AgentRunning:
+		symbol = "◇"
+	}
+	return span{text: " " + symbol + " ", color: in}
+}
+
+// line is width cells on fill: left cut to what right leaves of it, and right at its end.
+func (t theme) line(width int, fill color.Color, left, right []span) string {
+	room := width - widthOf(right)
+	if len(right) > 0 {
+		room--
+	}
+	var drawn strings.Builder
+	for _, s := range left {
+		s.text = cut(s.text, room)
+		room -= lipgloss.Width(s.text)
+		drawn.WriteString(s.render(fill))
+	}
+	gap := max(room, 0)
+	if len(right) > 0 {
+		gap++
+	}
+	drawn.WriteString(span{text: strings.Repeat(" ", gap)}.render(fill))
+	for _, s := range right {
+		drawn.WriteString(s.render(fill))
+	}
+	return drawn.String()
+}
+
+func (s span) render(fill color.Color) string {
+	if s.text == "" {
+		return ""
+	}
+	if s.fill != nil {
+		fill = s.fill
+	}
+	style := lipgloss.NewStyle().Background(fill).Bold(s.bold)
+	if s.color != nil {
+		style = style.Foreground(s.color)
+	}
+	return style.Render(s.text)
+}
+
+func widthOf(spans []span) int {
+	width := 0
+	for _, s := range spans {
+		width += lipgloss.Width(s.text)
+	}
+	return width
+}
+
+// cut is text in at most width cells, ending in … when some of it is left out.
+func cut(text string, width int) string {
+	if lipgloss.Width(text) <= width {
+		return text
+	}
+	if width <= 0 {
+		return ""
+	}
+	runes := []rune(text)
+	for len(runes) > 0 && lipgloss.Width(string(runes))+1 > width {
+		runes = runes[:len(runes)-1]
+	}
+	return string(runes) + "…"
+}
+
+// wrap is text over as many lines of width cells as it takes.
+func wrap(text string, width int) []string {
+	return strings.Split(lipgloss.Wrap(text, max(width, 1), ""), "\n")
+}

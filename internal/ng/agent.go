@@ -220,6 +220,15 @@ const (
 	AgentDone AgentState = "done"
 )
 
+// Runs reports whether an agent in this state has a harness that runs.
+func (s AgentState) Runs() bool {
+	switch s {
+	case AgentRunning, AgentWorking, AgentBlocked, AgentWaiting, AgentDone:
+		return true
+	}
+	return false
+}
+
 // BlockedOn is what a blocked agent needs someone for.
 type BlockedOn string
 

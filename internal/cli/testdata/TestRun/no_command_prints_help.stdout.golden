@@ -4,6 +4,8 @@
 
 NorthGain's engineering CLI
 
+On a terminal, ng with no command opens a live list of every agent.
+
 Usage:
   ng [flags]
   ng [command]

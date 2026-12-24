@@ -476,6 +476,36 @@ func (c CLI) Activity(ctx context.Context, container string) (ng.Activity, error
 	return ng.ParseActivity([]byte(result.Stdout)), nil
 }
 
+// WatchAgents calls changed each time a container of ng's may have changed, until ctx ends or Docker does. It always returns why it ended.
+func (c CLI) WatchAgents(ctx context.Context, changed func()) error {
+	// Since the start of time, so Docker tells again of what happened just before, and nothing is missed between a list and this.
+	args := []string{"events", "--since", "1", "--format", "{{.Action}}", "--filter", "type=container"}
+	// Not every event, since each command ng runs in a container is one too.
+	for _, event := range []string{"create", "start", "die", "destroy", "pause", "unpause"} {
+		args = append(args, "--filter", "event="+event)
+	}
+	return c.watch(ctx, "the agents", command.Options{}, append(args, labelFilters(ng.ImageLabels())...), changed)
+}
+
+// WatchActivity calls changed once it watches ng.ActivityFile in container, and each time the file is replaced, until ctx ends or the container stops.
+// It always returns why it ended.
+func (c CLI) WatchActivity(ctx context.Context, container string, changed func()) error {
+	// Docker leaves a command running in the container when its client dies, so this one ends with its input, which ng holds.
+	// tail names the file as it opens it and says when it is replaced, each on a line of its own.
+	script := `exec 3<&0; { /usr/bin/cat <&3; kill $$; } >/dev/null 2>&1 & exec /usr/bin/tail -v -F -c 0 -s 0.2 "$1" 3<&-`
+	args := asAgentWith([]string{"--interactive"}, container, shPath, "-c", script, "sh", ng.ActivityFile)
+	return c.watch(ctx, container, command.Options{HoldInput: true}, args, changed)
+}
+
+func (c CLI) watch(ctx context.Context, what string, opts command.Options, args []string, changed func()) error {
+	opts.Output = func(command.Line) { changed() }
+	result, err := c.runner.RunWithOptions(ctx, opts, "docker", args...)
+	if err == nil {
+		err = errors.New("docker stopped watching")
+	}
+	return fmt.Errorf("watch %s: %w", what, result.Explain(err))
+}
+
 // MarkTicketStarted makes ng.TicketStartedFile, which outlives a stop, so no later start tells the tracker again.
 func (c CLI) MarkTicketStarted(ctx context.Context, container string) error {
 	result, err := c.runner.Run(ctx, "docker", asAgent(container, touchPath, ng.TicketStartedFile)...)
