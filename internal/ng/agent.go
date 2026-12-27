@@ -61,6 +61,9 @@ func IsModel(model string) bool {
 	return model == "" || modelName.MatchString(model)
 }
 
+// WorkerKind is the kind of agent that ng suggests starting, and that the screen lists by repo.
+const WorkerKind = "worker"
+
 // Agent is one harness in its own container. Target alone tells agents apart, whatever their kind.
 type Agent struct {
 	Target  string `json:"agent"`
@@ -106,14 +109,40 @@ func (a Agent) StartCommand() string {
 	return "ng start " + a.Kind + " " + a.Target
 }
 
+// HasRepo says whether the agent clones a repo, as one on a ticket does.
+func (a Agent) HasRepo() bool { return a.Checkout != Checkout{} }
+
 // NotRunning says the agent's harness does not run, with the command that starts it again on its conversation.
 func (a Agent) NotRunning(summary, detail string) Diagnostic {
 	return Diagnostic{Severity: SeverityError, Reason: ReasonNotRunning, Summary: summary, Detail: detail, Fix: a.StartCommand()}
 }
 
+// AttachRefused is why no one can attach to the agent from state, with what to do about it.
+// It is nil when the state does not rule an attach out: in a container that runs, the harness may still not.
+func (a Agent) AttachRefused(state AgentState) *Diagnostic {
+	switch {
+	case state.runs():
+		return nil
+	case state == AgentStopped, state == AgentFailed:
+		stopped := a.NotRunning(a.Named()+" is "+string(state), "its container does not run")
+		return &stopped
+	}
+	return &Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonUnusable,
+		Summary:  a.Named() + " cannot be attached to from where its container stands",
+		Detail:   "its container is " + string(state),
+	}
+}
+
 // TellAgain says the next start tells the agent's tracker work has begun, for when this one could not.
 func (a Agent) TellAgain() string {
 	return a.StartCommand() + " tells it again"
+}
+
+// AttachCommand puts the terminal on the agent's harness.
+func (a Agent) AttachCommand() string {
+	return "ng attach " + a.Target
 }
 
 // RemoveCommand removes the agent and its container.
@@ -219,6 +248,15 @@ const (
 	// AgentDone is an agent that finished its work, until it works again.
 	AgentDone AgentState = "done"
 )
+
+// runs reports whether an agent in this state has a container that runs.
+func (s AgentState) runs() bool {
+	switch s {
+	case AgentRunning, AgentWorking, AgentBlocked, AgentWaiting, AgentDone:
+		return true
+	}
+	return false
+}
 
 // BlockedOn is what a blocked agent needs someone for.
 type BlockedOn string
@@ -536,7 +574,7 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 	switch {
 	case found.Harness != HarnessNeverReady:
 		plan.Actions = append(plan.Actions, ResumeHarness)
-	case found.Existing.Checkout != (Checkout{}):
+	case found.Existing.HasRepo():
 		// A harness that never came up may never have had its code: a clone an earlier start left undone is finished first.
 		plan.Actions = append(plan.Actions, CloneRepo, StartHarness)
 	default:
@@ -598,7 +636,7 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		plan.Actions = append(plan.Actions, CreateNetwork)
 	}
 	plan.Actions = append(plan.Actions, CreateContainer, StartContainer)
-	if plan.Agent.Checkout != (Checkout{}) {
+	if plan.Agent.HasRepo() {
 		plan.Actions = append(plan.Actions, CloneRepo)
 	}
 	plan.Actions = append(plan.Actions, StartHarness, WaitForReady, CheckLogin)
@@ -696,7 +734,7 @@ func rereadTicket(agent Agent, found TicketLookup) (*TicketOn, *Diagnostic) {
 			Summary:  agent.Named() + " cannot be handed its ticket, because no tracker file defines the prefix " + ticket.Prefix,
 			Fix:      "define " + ticket.Prefix + " in a tracker file again, or " + agent.RemoveCommand(),
 		}
-	case agent.Checkout != (Checkout{}) && !found.Ticket.Repo.Is(agent.Checkout.Repo):
+	case agent.HasRepo() && !found.Ticket.Repo.Is(agent.Checkout.Repo):
 		return nil, &Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonUnusable,

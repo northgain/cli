@@ -1154,3 +1154,14 @@ func TestParseActivity(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentState_Runs(t *testing.T) {
+	for state, want := range map[AgentState]bool{
+		AgentRunning: true, AgentWorking: true, AgentBlocked: true, AgentWaiting: true, AgentDone: true,
+		AgentStopped: false, AgentFailed: false, "paused": false,
+	} {
+		if got := state.runs(); got != want {
+			t.Errorf("%q runs: %t, want %t", state, got, want)
+		}
+	}
+}

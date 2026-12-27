@@ -25,6 +25,8 @@ const (
 	ReasonOutdated         Reason = "Outdated"
 	// ReasonCheckFailed means ng could not find out, so the cause is not known.
 	ReasonCheckFailed Reason = "CheckFailed"
+	// ReasonListFailed means Docker answers, and still could not list the agents.
+	ReasonListFailed Reason = "ListFailed"
 )
 
 // Diagnostic is one problem as the user sees it: what is wrong, what was seen, and the command that fixes it.

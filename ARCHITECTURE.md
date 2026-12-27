@@ -36,6 +36,7 @@ The exact imports each package may make:
   `internal/cli` alone imports `golang.org/x/term`, which reads a secret from the terminal without showing it; `docs/adr/0004-x-term-for-reading-a-secret.md` says why.
   `internal/screen` alone imports `charm.land/bubbletea/v2`, which runs the screen, `charm.land/lipgloss/v2`, which styles it, and `charm.land/cvt`, which emulates the terminal an agent's session is drawn from; `docs/adr/0008-bubble-tea-for-the-screen.md`, `0009-lip-gloss-for-styling-the-screen.md` and `0010-cvt-for-a-live-session.md` say why.
   Outside tests it alone imports `github.com/creack/pty`, which opens the pseudo-terminal a session runs on; any package's tests may import it, to hand a process a terminal. `docs/adr/0003-creack-pty-for-pseudo-terminals.md` says why.
+- `internal/terminaltest`, which only tests import, imports the standard library and `github.com/creack/pty`.
 - `cmd/ng` imports anything; it is where adapters are built and handed down.
 
 The screen, the hub's MCP server and the `ng run` loop are edges at layer 4, beside the commands.
@@ -141,7 +142,7 @@ A new block that more than one caller will use is added to this table in the sam
 
 | Job | Block | Where |
 | --- | --- | --- |
-| Start a process | `command.Runner`: `Run`, and `RunWithOptions` for environment, input, streamed output, output kept whole or the user's terminal (`command.Terminal`) | `internal/command` |
+| Start a process | `command.Runner`: `Run`, and `RunWithOptions` for environment, input, streamed output, input held open, output kept whole or the user's terminal (`command.Terminal`) | `internal/command` |
 | List what Docker holds, parsed from `--format '{{json .}}'` | `list` | `internal/docker` |
 | Say what ng-base is built from | `docker.BaseImage` | `internal/docker` |
 | Name an image by a hash of its files and build arguments | `ng.Image.Tag`, with `ng.ImageFile` | `internal/ng` |
@@ -153,8 +154,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Know whether a run's diagnostics stopped it | `ng.Stopped` | `internal/ng` |
 | Drop a password or token from a git address | `ng.WithoutCredentials` | `internal/ng` |
 | Refuse a git address that reads as an option or holds a password or token | `ng.CheckAddress` | `internal/ng` |
-| Name a repo by its host and path, place its mirror, and say the https address an agent fetches it at | `ng.ParseRepo` (which records `ng.Repo.Site`), `ng.Repo.Mirror`, `ng.Repo.Host`, `ng.Repo.Remote` | `internal/ng` |
-| Know whether two addresses are one repo, or find a repo in a list | `ng.SameRepo`, `ng.Repo.Is`, `ng.FindRepo` | `internal/ng` |
+| Name a repo by its host and path, place its mirror, and say the https address an agent fetches it at | `ng.ParseRepo` (which records `ng.Repo.Site`), `ng.Repo.Mirror`, `ng.Repo.Host`, `ng.Repo.Path`, `ng.Repo.Remote` | `internal/ng` |
+| Know whether two addresses are one repo, order repos by name, or find one in a list | `ng.SameRepo`, `ng.Repo.Is`, `ng.Repo.Compare`, `ng.FindRepo` | `internal/ng` |
 | Say where a repo's mirror stands, in ng's words, refuse one that cannot be read from, and plan a repo's add | `ng.FoundMirror`, `ng.RepoFound.State`, `ng.MirrorState.Words`, `ng.RepoFound.Unready`, `ng.PlanRepoAdd` | `internal/ng` |
 | Say a directory holds something other than the clone or mirror wanted | `ng.NotACopy`, `ng.Copy` | `internal/ng` |
 | Clone a repo, or mirror it, and say where a clone or a mirror came from | `git.CLI`: `Clone`, `Mirror`, `Origin`, `MirrorOrigin` | `internal/git` |
@@ -164,7 +165,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Read the tracker files, from a repo's files or on this Mac, each with its prefix | `config.Files`: `RepoTrackerFiles`, `TrackerFiles`, with `ng.TrackerFilesIn` and `ng.CheckPrefix` | `internal/config`, `internal/ng` |
 | Decide which file defines each prefix, and which prefixes two files define | `ng.IndexTrackers`, `ng.TrackerIndex` | `internal/ng` |
 | Read a ticket, decide whether a target is a ticket and on which tracker, and check what a tracker's script says of it | `ng.ParseTicket`, `ng.TrackerIndex.TicketOf`, `ng.ParseTicketReply` | `internal/ng` |
-| Know whether an agent was started on a ticket, and which, and the repo and branch it clones | `ng.Agent.Ticket`, `ng.Agent.Checkout` | `internal/ng` |
+| Know whether an agent was started on a ticket, and which, whether it clones a repo, and the repo and branch it clones | `ng.Agent.Ticket`, `ng.Agent.HasRepo`, `ng.Agent.Checkout` | `internal/ng` |
 | Run a tracker's script, handing it its settings file | `tracker.Scripts`: `Get`, `Start` | `internal/tracker` |
 | Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |
 | Find a harness's provider, or list them | `ng.FindProvider`, `ng.ProviderIDs` | `internal/ng` |
@@ -181,6 +182,7 @@ A new block that more than one caller will use is added to this table in the sam
 | List the IDs of harnesses | `ng.HarnessIDs` | `internal/ng` |
 | Say whether a harness is logged in, or why ng could not tell | `ng.LoggedIn`, `ng.Unchecked` | `internal/ng` |
 | Say whether a stored login is missing, stored or malformed, and what an agent made now could not use of a harness's logins | `ng.JudgeLogin`, `ng.Agent.LoginProblems` | `internal/ng` |
+| Know a worker from an agent of any other kind | `ng.WorkerKind` | `internal/ng` |
 | Check an agent's target or kind before it becomes a name or a path | `ng.IsAgentTarget`, `ng.IsAgentKind`, and `ng.CheckTarget` for the diagnostic | `internal/ng` |
 | Name an agent's container, or label it | `ng.Agent.Container`, `ng.Agent.Labels` | `internal/ng` |
 | Read an agent back from its container's labels | `ng.AgentFromLabels` | `internal/ng` |
@@ -188,11 +190,16 @@ A new block that more than one caller will use is added to this table in the sam
 | Know what a running agent is doing, and what a blocked one needs someone for | `ng.Activity`, read by `ng.ParseActivity` from `ng.ActivityFile` | `internal/ng` |
 | Read the status a harness signals, and save it | `scanner`, `parseReport`, `watch`, `activity.after`, `file.save`, `file.forget` | `internal/docker/image/activity` |
 | Find an agent's container by its labels | `ng.AgentSelector` | `internal/ng` |
+| Say why no one can attach to an agent as it stands, with the fix | `ng.Agent.AttachRefused` | `internal/ng` |
+| Say whether Docker is there and answers, with the fix, from a probe with a time limit | `ng.CheckDocker`, `ng.ProbeOf` | `internal/ng` |
+| Show every agent again whenever one changes, through Docker stopping and coming back | `agent.Watch` | `internal/agent` |
+| Read the end of an agent's session without attaching | `agent.LastLines`, and `lastLines` inside the package | `internal/agent` |
+| Be told that a container or an agent's status changed | `docker.CLI`: `WatchAgents`, `WatchActivity` | `internal/docker` |
 | Say how far a harness got, from its status and whether it runs | `ng.HarnessStateOf` | `internal/ng` |
 | Refuse a name a use case cannot take, listing the ones it can and where ng looked | `ng.NameError` | `internal/ng` |
 | Show text from inside a container without its control characters | `ng.Printable` | `internal/ng` |
 | Name an agent to the user | `ng.Agent.Named` | `internal/ng` |
-| Say the command that starts or removes an agent, or that the next start tells its tracker | `ng.Agent.StartCommand`, `ng.Agent.RemoveCommand`, `ng.Agent.TellAgain` | `internal/ng` |
+| Say the command that starts, attaches to or removes an agent, or that the next start tells its tracker | `ng.Agent.StartCommand`, `ng.Agent.AttachCommand`, `ng.Agent.RemoveCommand`, `ng.Agent.TellAgain` | `internal/ng` |
 | Say the command that logs in to a harness, or logs gh in to a host, and refuse a start gh has no token for | `ng.LoginCommand`, `ng.GhLoginCommand`, `ng.NoGitToken` | `internal/ng` |
 | Say to run ng setup when the settings file is missing | `ng.ConfigFile.Require` | `internal/ng` |
 | Treat a docker command that failed because another ng got there first as done | `settled` | `internal/docker` |
@@ -258,14 +265,19 @@ A new block that more than one caller will use is added to this table in the sam
 | Hold subcommands | `newGroupCommand` | `internal/cli` |
 | Refuse arguments, or read one the command may not have been given | `noArgs`, `atMostArgs`, `exactArgs`, `arg` | `internal/cli` |
 | Colour text | `paint` | `internal/cli` |
+| Know whether a terminal takes escape codes | `cli.IsDumbTerminal` | `internal/cli` |
+| Draw a line, a panel or a status on the screen, in the design's colours | `theme.line` with `span`, `model.panel` with `box`, `theme.status` and `theme.badge` | `internal/screen` |
+| Decide what enter does for an agent, and how the screen words it | `enterOn` | `internal/screen` |
+| Cut or wrap text to a number of cells, or lines to a number of them | `cut`, `wrap`, `clamp`, and `wrapWords` or `wrapNames` for words or names that must stay whole | `internal/screen` |
 | Compare a command's output to a file | `golden` | `internal/cli` tests |
 | Run ng in a test, on a terminal or with none | `startNg`, `runNg` | `internal/cli` tests |
 | Check a harness's install lines, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.File` | `internal/harness/harnesstest` |
 | Fake a harness in a test | `ngtest.Harness` | `internal/ng/ngtest` |
 | Fake starting a process in an adapter's test, answering every run alike or each in turn, or run the real docker in a test | `commandtest.Runner`, `commandtest.Always`, `commandtest.InOrder`, `commandtest.Docker` | `internal/command/commandtest` |
 | Fake the settings file, the files ng ships, the Keychain, a prober or git's mirrors in a test | `setuptest.Config`, `setuptest.Shipped`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git` | `internal/setup/setuptest` |
-| Fake Docker, the settings, the kinds, the Keychain, the locks, or the mirrors, tracker files, trackers' scripts and gh tokens in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Tracker`, `agenttest.TicketTracker`, `agenttest.Monorepo`, `agenttest.Tokens`, `agenttest.APIFile`, `agenttest.Scratch`, `agenttest.Ready` | `internal/agent/agenttest` |
+| Fake Docker, the settings, the kinds, the Keychain, the locks, or the mirrors, tracker files, trackers' scripts and gh tokens in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Tracker`, `agenttest.TicketTracker`, `agenttest.Monorepo`, `agenttest.Tokens`, `agenttest.APIFile`, `agenttest.Scratch`, `agenttest.Container`, `agenttest.Ready` | `internal/agent/agenttest` |
 | Run a real harness on a fake model in a test, type to it, and wait for what `ng ls` says of it | `fakeModel`, `onFakeModel`, `talkingAgent`, `listedAgent` | `cmd/ng` tests |
+| Run a full-screen program on a terminal in a test, type to it, and wait for what it draws | `terminaltest.Terminal`, and `onATerminal` for ng itself | `internal/terminaltest`, `cmd/ng` tests |
 | Name a repo in a test | `ngtest.Repo` | `internal/ng/ngtest` |
 
 ## Interfaces
@@ -346,10 +358,10 @@ Terraform's layout is the closest model.
 ```
 cmd/ng/                      5  wiring
 internal/cli/                4  commands
-internal/screen/             4  the full-screen list of agents and their live sessions; holds only tests of its libraries so far
+internal/screen/             4  the full-screen list of agents, and their live sessions once they are built
 internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
-internal/agent/              3  start.go, stop.go, remove.go, list.go
+internal/agent/              3  start.go, stop.go, remove.go, list.go, watch.go, last_lines.go
 internal/setup/              3  setup, doctor, harness login, repos and installing a tracker
 internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/agent/agenttest/    -  fakes for tests of the agent use cases and their commands
@@ -371,6 +383,7 @@ internal/config/             2  the files under ~/.config/ng
 internal/store/              2
 internal/tmux/               2
 internal/git/                2
+internal/terminaltest/       -  a pseudo-terminal for the tests of whatever draws on one
 internal/command/            0  Runner
 internal/command/commandtest/ -  the fake Runner adapter tests share
 ```

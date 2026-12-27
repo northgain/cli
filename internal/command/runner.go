@@ -60,6 +60,8 @@ type Options struct {
 	Output func(Line)
 	// Input is written to the process's standard input, which is how a secret reaches it.
 	Input string
+	// HoldInput keeps the process's standard input open and empty while it runs, for one that ends when its input does.
+	HoldInput bool
 	// KeepAll keeps all the process writes to its standard output, however much that is, for a caller that needs a file whole.
 	KeepAll bool
 	// Terminal is handed to the process as its standard input and output, so it draws on the user's terminal itself.
@@ -76,11 +78,13 @@ type Terminal struct {
 // check refuses options that would take the terminal's input or output for something else.
 func (o Options) check() error {
 	switch t := o.Terminal; {
+	case o.Input != "" && o.HoldInput:
+		return errors.New("input held open is empty")
 	case t == Terminal{}:
 		return nil
 	case t.In == nil || t.Out == nil:
 		return errors.New("a terminal needs both its input and its output")
-	case o.Input != "" || o.Output != nil:
+	case o.Input != "" || o.HoldInput || o.Output != nil:
 		return errors.New("a process handed the terminal reads and writes only on it")
 	}
 	return nil
@@ -191,6 +195,15 @@ func run(ctx context.Context, opts Options, name string, args []string) (Result,
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, &stdout, &stderr
 	if opts.Input != "" {
 		cmd.Stdin = strings.NewReader(opts.Input)
+	}
+	if opts.HoldInput {
+		// A file, and not a reader, so nothing waits on it once the process has ended.
+		held, open, err := os.Pipe()
+		if err != nil {
+			return Result{}, fmt.Errorf("run %s: %w", name, err)
+		}
+		defer func() { _, _ = held.Close(), open.Close() }() //nolint:errcheck // nothing was written
+		cmd.Stdin = held
 	}
 	// An *os.File is handed over as it is, so the process sees a terminal and not a pipe.
 	if opts.Terminal.In != nil {

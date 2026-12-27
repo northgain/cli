@@ -104,6 +104,15 @@ Every line is `v1` or `v2`.
   Found 2026-12-22 (on #141): the pinned Claude Code signals its question and its errors. The pinned OpenCode signals a fixed "Input needs response" in place of its question, and idle after a turn that failed, so ng shows that turn as done. A test pins what each one signals.
   Decided 2026-12-22 (#139): changes are pushed, from Docker's event stream and each agent's status, and a burst becomes one read. No read runs on the drawing path.
   Decided 2026-12-22 (#139): a row never moves because a status changed, and a dialog is drawn in the same program, never by another process.
+  Decided 2026-12-24 (on #142): an agent's kind decides its panel. Every worker is in Workers, grouped by the repo it clones, one started on a name included. An agent of any other kind is in Other agents with its kind on the right, even one that clones a repo. This replaces the earlier choice that a worker with no repo is in Other agents, which Nick rejected at QA.
+  Decided 2026-12-27 (on #142): a worker that clones no repo is under the heading `No repo`, after the repos.
+  Decided 2026-12-24 (on #142): the screen follows the design.
+  Decided 2026-12-27 (on #142): the session's panel is beside the lists from 110 columns, and the lists alone below that. Until #143 opens a session there, enter says which command to run in another terminal, and the panel says the same. A key is on the screen only once it does something.
+  Decided 2026-12-27 (on #142): the panels are numbered as they are there, so Workers is 1 until Orchestrators comes. An agent whose harness has not said what it is doing shows `◇`, which the design has no symbol for.
+  Decided 2026-12-27 (on #142): the top bar counts the blocked agents, since a long list can scroll one out of view. A question is whole under its row, and ends in `…` only when it is longer than its panel.
+  Decided 2026-12-27 (on #142): each running agent is read by itself, so one Docker hangs on delays no other. Ctrl-C ends the screen with exit code 130, and `q` with 0. On a terminal that cannot draw a screen (`TERM=dumb`), `ng` alone prints its help.
+  Decided 2026-12-27 (on #142): ng learns that a status changed from a `tail` it runs in each running agent's container, which ends with ng, so agents made before this are followed too and `ng-base` did not change.
+  Decided 2026-12-27 (on #142): a Docker that freezes with its connections open is not noticed by the screen yet. #152 handles it.
   Not in #139: the Orchestrators panel, the hub's health and the cap, which need the hub, a pull request's state on a row, and the update notice.
 - v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.
 

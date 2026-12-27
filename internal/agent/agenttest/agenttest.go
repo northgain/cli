@@ -72,6 +72,12 @@ func Scratch() ng.Agent {
 	return ng.Agent{Target: "scratch", Kind: "worker", Harness: "fake", Model: "small"}
 }
 
+// Container is a worker's container as Docker lists it.
+func Container(target string, state ng.ContainerState) ng.AgentContainer {
+	agent := ng.Agent{Target: target, Kind: "worker", Harness: "fake"}
+	return ng.AgentContainer{Name: agent.Container(), Labels: agent.Labels(), State: state}
+}
+
 // Ready is Docker holding the agent's container, running, with its harness ready.
 func Ready(agent ng.Agent) Docker {
 	return Docker{Container: ng.ContainerRunning, Labels: agent.Labels(), Status: "ready", Runs: true}
@@ -152,6 +158,26 @@ func (d *Docker) FindAgent(context.Context, string) (ng.ContainerState, map[stri
 // ListAgents reports Listed, or ListErr.
 func (d *Docker) ListAgents(context.Context) ([]ng.AgentContainer, error) {
 	return slices.Clone(d.Listed), d.ListErr
+}
+
+// WatchAgents tells of no change, and ends with ctx.
+func (d *Docker) WatchAgents(ctx context.Context, _ func()) error {
+	<-ctx.Done()
+	return ctx.Err() //nolint:wrapcheck // only its end matters
+}
+
+// WatchActivity tells of no change, and ends with ctx.
+func (d *Docker) WatchActivity(ctx context.Context, _ string, _ func()) error {
+	<-ctx.Done()
+	return ctx.Err() //nolint:wrapcheck // only its end matters
+}
+
+// Probe is Docker not answering when ListErr is set, and working when it is not.
+func (d *Docker) Probe(context.Context) (ng.Probe, error) {
+	if d.ListErr != nil {
+		return ng.Probe{State: ng.ProbeBroken, Saw: d.ListErr.Error()}, nil
+	}
+	return ng.Probe{State: ng.ProbeWorking}, nil
 }
 
 // CreateContainer makes a stopped container labelled as the spec's agent, and keeps the spec.

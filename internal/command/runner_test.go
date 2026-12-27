@@ -220,6 +220,20 @@ func TestRunWithOptions_PassesLinesOnWhileTheProcessRuns(t *testing.T) {
 	}
 }
 
+func TestRunWithOptions_HoldInputKeepsStandardInputOpenUntilTheProcessEnds(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+
+	_, err := Runner{}.RunWithOptions(ctx, Options{HoldInput: true}, "cat")
+
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("cat ended with %v, want it still reading when it was given up on", err)
+	}
+	if _, err := (Runner{}).RunWithOptions(t.Context(), Options{HoldInput: true}, "true"); err != nil {
+		t.Errorf("true ended with %v, want no error", err)
+	}
+}
+
 func TestRunWithOptions_PassesOnALastLineWithNoLineEnd(t *testing.T) {
 	var got []Line
 	opts := Options{Output: func(line Line) { got = append(got, line) }}

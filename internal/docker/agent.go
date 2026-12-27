@@ -228,7 +228,7 @@ func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 		args = append(args, "--env", variable)
 		secrets[variable] = spec.Logins[variable]
 	}
-	if checkout := spec.Agent.Checkout; checkout != (ng.Checkout{}) {
+	if checkout := spec.Agent.Checkout; spec.Agent.HasRepo() {
 		mount, err := readOnlyMount(checkout.Repo.Mirror(spec.MirrorsDir), mirrorPath)
 		if err != nil {
 			return fmt.Errorf("create %s: %w", name, err)
@@ -474,6 +474,39 @@ func (c CLI) Activity(ctx context.Context, container string) (ng.Activity, error
 		return ng.Activity{}, fmt.Errorf("read what %s is doing: %w", container, result.Explain(err))
 	}
 	return ng.ParseActivity([]byte(result.Stdout)), nil
+}
+
+// WatchAgents calls changed each time a container of ng's may have changed, until ctx ends or Docker does. It always returns why it ended.
+func (c CLI) WatchAgents(ctx context.Context, changed func()) error {
+	// Since the start of time, so Docker tells again of what happened just before, and nothing is missed between a list and this.
+	args := []string{"events", "--since", "1", "--format", "{{.Action}}", "--filter", "type=container"}
+	// Not every event, since each command ng runs in a container is one too.
+	for _, event := range []string{"create", "start", "die", "destroy", "pause", "unpause"} {
+		args = append(args, "--filter", "event="+event)
+	}
+	opts := command.Options{Output: func(command.Line) { changed() }}
+	return fmt.Errorf("watch the agents: %w", c.watch(ctx, opts, append(args, labelFilters(ng.ImageLabels())...)))
+}
+
+// WatchActivity calls changed once it watches ng.ActivityFile in container, and each time the file is replaced, until ctx ends or the container stops.
+// It always returns why it ended.
+func (c CLI) WatchActivity(ctx context.Context, container string, changed func()) error {
+	// Docker leaves a command running in the container when its client dies, so tail ends with a cat that ends with its input, which ng holds.
+	// The agent can write the file, so none of it leaves the container: only a line once tail's heading says it watches, and tail's notice of each new file.
+	// Without --max-unchanged-stats tail looks for a new file only at every fifth of its looks.
+	script := `exec 3<&0; /usr/bin/cat <&3 >/dev/null 2>&1 & /usr/bin/tail --pid=$! -v -F -c 0 -s 0.2 --max-unchanged-stats=1 "$1" 3<&- | { /usr/bin/head -c 1 >/dev/null; echo watching; exec /usr/bin/cat >/dev/null; }; kill $! 2>/dev/null`
+	args := asAgentWith([]string{"--interactive"}, container, shPath, "-c", script, "sh", ng.ActivityFile)
+	opts := command.Options{HoldInput: true, Output: func(command.Line) { changed() }}
+	return fmt.Errorf("watch %s: %w", container, c.watch(ctx, opts, args))
+}
+
+// watch never returns nil, since a watch has no end of its own.
+func (c CLI) watch(ctx context.Context, opts command.Options, args []string) error {
+	result, err := c.runner.RunWithOptions(ctx, opts, "docker", args...)
+	if err == nil {
+		err = errors.New("docker stopped watching")
+	}
+	return result.Explain(err) //nolint:wrapcheck // the caller says what it watched
 }
 
 // MarkTicketStarted makes ng.TicketStartedFile, which outlives a stop, so no later start tells the tracker again.

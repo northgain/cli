@@ -2,8 +2,11 @@ package cli
 
 // WantsColor follows no-color.org: color only on a terminal, and never when NO_COLOR is set.
 func WantsColor(noColor, term string, isTerminal bool) bool {
-	return isTerminal && noColor == "" && term != "dumb"
+	return isTerminal && noColor == "" && !IsDumbTerminal(term)
 }
+
+// IsDumbTerminal reports whether a terminal of this kind takes no escape codes, so nothing can be drawn or colored on it.
+func IsDumbTerminal(term string) bool { return term == "dumb" }
 
 const (
 	green = "\x1b[32m"

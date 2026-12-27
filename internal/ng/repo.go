@@ -118,10 +118,15 @@ func (r Repo) Host() string {
 	return host
 }
 
+// Path is the repo's name on its host, such as northgain/cli.
+func (r Repo) Path() string {
+	_, path, _ := strings.Cut(r.Name, "/")
+	return path
+}
+
 // Remote is the https address an agent fetches and pushes the repo at, signed in with the user's gh token.
 func (r Repo) Remote() string {
-	_, path, _ := strings.Cut(r.Name, "/")
-	return r.Site + "/" + path + ".git"
+	return r.Site + "/" + r.Path() + ".git"
 }
 
 // Mirror is where the repo's mirror lives among the mirrors kept in dir.
@@ -200,8 +205,11 @@ func (m MirrorState) Words() string {
 }
 
 // Is reports whether r and other are one repo. Capitals are ignored, as GitHub and the Mac's disk ignore them.
-func (r Repo) Is(other Repo) bool {
-	return strings.EqualFold(r.Name, other.Name)
+func (r Repo) Is(other Repo) bool { return r.Compare(other) == 0 }
+
+// Compare orders repos by name, with 0 for one repo however its name is written.
+func (r Repo) Compare(other Repo) int {
+	return strings.Compare(strings.ToLower(r.Name), strings.ToLower(other.Name))
 }
 
 // SameRepo reports whether two git addresses name one repo: by the repo each names when ng can read both, else by their text,

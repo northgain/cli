@@ -1,0 +1,290 @@
+package screen
+
+import (
+	"fmt"
+	"image/color"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/northgain/cli/internal/ng"
+)
+
+const (
+	leastWidth  = 80
+	leastHeight = 24
+	// sideWidth is the lists beside the session, and leastBeside the narrowest window they fit beside it in.
+	sideWidth   = 39
+	leastBeside = 110
+	dialogWidth = 70
+	// indent is the cells before a row's title: its arrow and its status, three each.
+	indent = 6
+	// mostLastLines is how much of a blocked agent's session is shown.
+	mostLastLines = 8
+)
+
+func (m model) View() tea.View {
+	v := tea.NewView(m.draw())
+	v.AltScreen = true
+	v.WindowTitle = "ng"
+	return v
+}
+
+func (m model) draw() string {
+	switch {
+	case m.width == 0:
+		return ""
+	case m.width < leastWidth || m.height < leastHeight:
+		return m.tooSmall()
+	case m.help:
+		return m.helpOver()
+	}
+	middle := strings.Join(m.lists(m.width, m.height-2), "\n")
+	if m.beside() {
+		middle = lipgloss.JoinHorizontal(lipgloss.Top,
+			strings.Join(m.lists(sideWidth, m.height-2), "\n"),
+			strings.Join(m.session(m.width-sideWidth, m.height-2), "\n"))
+	}
+	return m.topBar() + "\n" + middle + "\n" + m.bottomBar()
+}
+
+func (m model) beside() bool { return m.width >= leastBeside }
+
+func (m model) tooSmall() string {
+	t := m.theme
+	lines := []string{
+		t.line(m.width, t.background, []span{t.plain(fmt.Sprintf("Make the window at least %dx%d.", leastWidth, leastHeight))}, nil),
+		t.line(m.width, t.background, []span{t.faint(fmt.Sprintf("It is %dx%d now.", m.width, m.height))}, nil),
+	}
+	return strings.Join(m.fill(m.width, m.height, lines), "\n")
+}
+
+func (m model) fill(width, height int, lines []string) []string {
+	lines = lines[:min(len(lines), height)]
+	for len(lines) < height {
+		lines = append(lines, m.theme.line(width, m.theme.background, nil, nil))
+	}
+	return lines
+}
+
+func (m model) topBar() string {
+	t := m.theme
+	docker := span{text: "●", color: t.green}
+	switch {
+	case !m.seen:
+		docker = t.second("○")
+	case m.problem != nil && m.problem.Reason != ng.ReasonListFailed:
+		docker = span{text: "✗", color: t.rose}
+	}
+	right := []span{t.second("docker "), docker, t.plain(" ")}
+	blocked := 0
+	for _, a := range m.rows {
+		if a.State == ng.AgentBlocked {
+			blocked++
+		}
+	}
+	// Here, since a blocked agent's row can be out of view.
+	if blocked > 0 {
+		right = append([]span{t.badge(ng.AgentBlocked), {text: fmt.Sprintf(" %d blocked   ", blocked), color: t.yellow}}, right...)
+	}
+	return t.line(m.width, t.background, []span{t.plain(" "), t.chip("ng", t.orange), t.bold(" Workers")}, right)
+}
+
+func (m model) bottomBar() string {
+	t := m.theme
+	if m.note != "" {
+		return t.line(m.width, t.background, []span{t.plain(" " + m.note)}, nil)
+	}
+	if m.problem != nil && !m.noAgentsToShow() {
+		return t.line(m.width, t.background, []span{{text: " " + wording(*m.problem), color: t.rose}}, nil)
+	}
+	left := []span{t.plain(" ")}
+	hint := func(key, does string) { left = append(left, t.bold(key), t.faint(" "+does+"  ")) }
+	if at, found := m.current(); found {
+		hint("↑↓/jk", "move")
+		if m.beside() {
+			hint("1-2", "panel")
+		}
+		if enter := enterOn(at); enter.does != "" {
+			hint("enter", "how to "+enter.does)
+		}
+	}
+	hint("?", "help")
+	hint("q", "quit")
+	var right []span
+	if !m.at.IsZero() && m.beside() {
+		right = []span{t.faint("refreshed " + m.at.Format("15:04:05") + " ")}
+	}
+	return t.line(m.width, t.background, left, right)
+}
+
+type box struct {
+	width, height int
+	title         string
+	// more says what is out of view, at the other end of the title's border.
+	more    string
+	focused bool
+	// lines are each two cells narrower than width.
+	lines []string
+}
+
+func (m model) panel(b box) []string {
+	t := m.theme
+	edge, name := t.border, t.second(" "+b.title+" ")
+	if b.focused {
+		edge, name = t.orange, t.bold(" "+b.title+" ")
+	}
+	in := func(text string) string { return span{text: text, color: edge}.render(t.background) }
+	name.text = cut(name.text, b.width-4-lipgloss.Width(b.more))
+	rule := strings.Repeat("─", b.width-3-lipgloss.Width(name.text)-lipgloss.Width(b.more))
+	drawn := []string{in("╭") + name.render(t.background) + in(rule) + t.faint(b.more).render(t.background) + in("─╮")}
+	for _, line := range m.fill(b.width-2, b.height-2, b.lines) {
+		drawn = append(drawn, in("│")+line+in("│"))
+	}
+	return append(drawn, in("╰"+strings.Repeat("─", b.width-2)+"╯"))
+}
+
+func (m model) lists(width, height int) []string {
+	most := max(height/3, 3)
+	others := m.block(othersPane, width-2, most-2)
+	low := min(len(others.lines)+2, most)
+	return append(m.list(workersPane, width, height-low, m.block(workersPane, width-2, height-low-2)), m.list(othersPane, width, low, others)...)
+}
+
+func (m model) list(p pane, width, height int, b block) []string {
+	rows, _ := m.inPane(p)
+	names := [panes]string{workersPane: "Workers", othersPane: "Other agents"}
+	title := fmt.Sprintf("[%d] %s", p+1, names[p])
+	if m.seen && !m.noAgentsToShow() {
+		title += fmt.Sprintf(" (%d)", len(rows))
+	}
+	shown := height - 2
+	top := min(max(0, b.selectedTo-shown), b.selectedFrom)
+	more := ""
+	if top > 0 {
+		more = fmt.Sprintf(" ↑ %d", top)
+	}
+	if below := len(b.lines) - top - shown; below > 0 {
+		more += fmt.Sprintf(" ↓ %d", below)
+	}
+	if more != "" {
+		more += " more "
+	}
+	return m.panel(box{width: width, height: height, title: title, more: more, focused: m.focused() == p, lines: b.lines[top:]})
+}
+
+type block struct {
+	lines                    []string
+	selectedFrom, selectedTo int
+}
+
+// block has no row of more than most lines, since the rest of one could not be scrolled to.
+func (m model) block(p pane, width, most int) block {
+	t := m.theme
+	rows, first := m.inPane(p)
+	if len(rows) == 0 {
+		return block{lines: m.empty(p, width)}
+	}
+	var b block
+	for i, a := range rows {
+		from := len(b.lines)
+		if repo := a.Checkout.Repo; p == workersPane && (i == 0 || !rows[i-1].Checkout.Repo.Is(repo)) {
+			if i > 0 && m.beside() {
+				b.lines = append(b.lines, t.line(width, t.background, nil, nil))
+			}
+			heading := "No repo"
+			if a.HasRepo() {
+				heading = repo.Path()
+			}
+			count := 0
+			for _, other := range rows {
+				if other.Checkout.Repo.Is(repo) {
+					count++
+				}
+			}
+			b.lines = append(b.lines, t.line(width, t.background, []span{t.second(" " + heading)}, []span{t.faint(fmt.Sprintf("%d ", count))}))
+		}
+		selected := first+i == m.index
+		b.lines = append(b.lines, m.row(a, selected, width, most-(len(b.lines)-from))...)
+		if selected {
+			// A group's heading comes into view with its first agent.
+			b.selectedFrom, b.selectedTo = from, len(b.lines)
+		}
+	}
+	return b
+}
+
+func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
+	t := m.theme
+	fill, arrow := t.background, t.plain("   ")
+	title, kind := t.plain(a.Target), t.faint(cut(a.Kind, width/3)+" ")
+	switch a.State {
+	case ng.AgentBlocked:
+		title = span{text: " " + a.Target, color: t.yellow, bold: true}
+	case ng.AgentStopped:
+		title.color = t.secondary
+	}
+	if selected {
+		fill, arrow = t.tint, span{text: " ▸ ", color: t.orange}
+		title.bold, kind.color = true, t.secondary
+	}
+	var right []span
+	if paneOf(a) == othersPane {
+		right = []span{kind}
+	}
+	lines := []string{t.line(width, fill, []span{arrow, t.badge(a.State), title}, right)}
+	// One cell more, where a blocked agent's name starts.
+	const left = indent + 1
+	why := ""
+	switch refused := a.AttachRefused(a.State); {
+	case a.Unread != nil:
+		why = "status not read: " + a.Unread.Detail
+	case refused != nil && refused.Fix == "":
+		why = refused.Detail
+	}
+	under := func(text string, in color.Color, most int) {
+		if text == "" {
+			return
+		}
+		for _, line := range clamp(wrap(text, width-left-1), most) {
+			lines = append(lines, t.line(width, fill, []span{{text: strings.Repeat(" ", left) + line, color: in}}, nil))
+		}
+	}
+	room := most - 1
+	if a.Message != "" && why != "" {
+		// One line is enough beside a question.
+		under(a.Message, t.yellow, room-1)
+		room, why = 1, cut(why, width-left-1)
+	} else {
+		under(a.Message, t.yellow, room)
+	}
+	under(why, t.secondary, room)
+	return lines
+}
+
+func (m model) empty(p pane, width int) []string {
+	t := m.theme
+	say := func(s span) string {
+		s.text = " " + s.text
+		return t.line(width, t.background, []span{s}, nil)
+	}
+	switch {
+	case !m.seen && p == workersPane:
+		return []string{say(t.second("Looking for agents…"))}
+	case m.noAgentsToShow() && p == workersPane:
+		lines := []string{say(span{text: m.problem.Summary, color: t.rose, bold: true})}
+		if m.beside() {
+			return lines
+		}
+		for _, l := range m.trouble(width - 2) {
+			lines = append(lines, t.line(width, t.background, append([]span{t.plain(" ")}, l...), nil))
+		}
+		return lines
+	case !m.seen || m.noAgentsToShow():
+		return []string{say(t.plain(""))}
+	case p == othersPane:
+		return []string{say(t.faint("None yet."))}
+	}
+	return []string{say(t.second("No workers yet. Start one with:")), say(t.bold(startWorker("<ticket>")))}
+}

@@ -5,6 +5,7 @@ package docker
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -130,6 +131,124 @@ func TestSandbox_AgentCannotKeepItsContainerFromStartingAgain(t *testing.T) {
 	commandtest.Docker(t, "start", container)
 
 	waitForLines(t, container, sealedLine, 2)
+}
+
+func TestSandbox_WatchingTellsOfEachChange(t *testing.T) {
+	container := bootedContainer(t)
+	tests := []struct {
+		name   string
+		watch  func(context.Context, func()) error
+		change func()
+	}{
+		{
+			name: "an agent's status, from before it has one",
+			watch: func(ctx context.Context, changed func()) error {
+				return New(command.Runner{}).WatchActivity(ctx, container, changed)
+			},
+			change: func() { replaceActivity(t, container) },
+		},
+		{
+			name:   "a container",
+			watch:  New(command.Runner{}).WatchAgents,
+			change: func() { commandtest.Docker(t, "container", "pause", container) },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			told := make(chan struct{}, 1000)
+			ended := make(chan error, 1)
+			go func() { ended <- tt.watch(ctx, func() { told <- struct{}{} }) }()
+			// It tells once by itself: of the file it opens, or of the container's own start.
+			waitUntilQuiet(t, told, ended)
+
+			tt.change()
+
+			select {
+			case <-told:
+			case err := <-ended:
+				t.Fatalf("the watch ended with %v, want it to tell of the change", err)
+			}
+			cancel()
+			if err := <-ended; !errors.Is(err, context.Canceled) {
+				t.Errorf("the watch ended with %v, want context.Canceled", err)
+			}
+		})
+	}
+}
+
+func TestSandbox_EachStatusIsToldOfWithinASecond(t *testing.T) {
+	container := bootedContainer(t)
+	// Before the watch, which tells of a file it finds in another way than of one made later.
+	replaceActivity(t, container)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	told := make(chan struct{}, 1000)
+	ended := make(chan error, 1)
+	go func() {
+		ended <- New(command.Runner{}).WatchActivity(ctx, container, func() { told <- struct{}{} })
+	}()
+	waitUntilQuiet(t, told, ended)
+
+	// Several, since the first ones come while tail still looks often.
+	for i := range 6 {
+		replaceActivity(t, container)
+		select {
+		case <-told:
+		case err := <-ended:
+			t.Fatalf("the watch ended with %v, want it to tell of the change", err)
+		case <-time.After(time.Second):
+			t.Fatalf("change %d is not told of within a second", i+1)
+		}
+	}
+}
+
+func TestSandbox_WatchingNeverReadsWhatTheAgentWrote(t *testing.T) {
+	container := bootedContainer(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	told := make(chan struct{}, 100000)
+	ended := make(chan error, 1)
+	go func() {
+		ended <- New(command.Runner{}).WatchActivity(ctx, container, func() { told <- struct{}{} })
+	}()
+	waitUntilQuiet(t, told, ended)
+
+	commandtest.Docker(t, asAgent(container, "sh", "-c", `yes | head -n 50000 >"$1.new" && mv "$1.new" "$1"`, "sh", ng.ActivityFile)...)
+	// The file's own lines would come right behind the notice of it.
+	time.AfterFunc(2*time.Second, cancel)
+	if err := <-ended; !errors.Is(err, context.Canceled) {
+		t.Errorf("the watch ended with %v, want context.Canceled", err)
+	}
+
+	if lines := len(told); lines == 0 || lines > 5 {
+		t.Errorf("told %d times of one file of 50000 lines, want a few", lines)
+	}
+}
+
+func replaceActivity(t *testing.T, container string) {
+	t.Helper()
+	commandtest.Docker(t, asAgent(container, "sh", "-c", `echo new >"$1.new" && mv "$1.new" "$1"`, "sh", ng.ActivityFile)...)
+}
+
+func waitUntilQuiet(t *testing.T, told <-chan struct{}, ended <-chan error) {
+	t.Helper()
+	quiet := time.NewTimer(20 * time.Second)
+	defer quiet.Stop()
+	for first := true; ; first = false {
+		select {
+		case <-told:
+			quiet.Reset(500 * time.Millisecond)
+		case err := <-ended:
+			t.Fatalf("the watch ended with %v before it told of anything", err)
+		case <-quiet.C:
+			if first {
+				t.Fatal("the watch told of nothing")
+			}
+			return
+		}
+	}
 }
 
 func waitForActivity(t *testing.T, container string, want ng.Activity) {

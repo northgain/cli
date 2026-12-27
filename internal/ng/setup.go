@@ -1,8 +1,11 @@
 package ng
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // ProbeState is the outcome of one look at a program this Mac needs.
@@ -194,15 +197,7 @@ type SetupPlan struct {
 // A Fix is a command for the user to run. Setup never installs a program.
 func PlanSetup(found SetupSnapshot) SetupPlan {
 	plan := SetupPlan{Checks: []Check{
-		checkProgram(found.Docker, program{
-			name:          "Docker",
-			binary:        "docker",
-			install:       "brew install --cask docker-desktop",
-			asked:         "docker version",
-			brokenReason:  ReasonNotRunning,
-			brokenSummary: "Docker is not running",
-			repair:        "open -a Docker",
-		}),
+		CheckDocker(found.Docker),
 		checkProgram(found.Tmux, program{
 			name:          "tmux",
 			binary:        "tmux",
@@ -330,6 +325,30 @@ func NotOK(checks []Check) []Check {
 		}
 	}
 	return notOK
+}
+
+// ProbeOf is what a probe found, or a failed probe when err is set. limit is the time the probe was given.
+func ProbeOf(found Probe, err error, limit time.Duration) Probe {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return Probe{State: ProbeFailed, Saw: "no answer after " + limit.String()}
+	case err != nil:
+		return Probe{State: ProbeFailed, Saw: err.Error()}
+	}
+	return found
+}
+
+// CheckDocker says whether Docker is there and answers.
+func CheckDocker(found Probe) Check {
+	return checkProgram(found, program{
+		name:          "Docker",
+		binary:        "docker",
+		install:       "brew install --cask docker-desktop",
+		asked:         "docker version",
+		brokenReason:  ReasonNotRunning,
+		brokenSummary: "Docker is not running",
+		repair:        "open -a Docker",
+	})
 }
 
 type program struct {

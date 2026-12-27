@@ -89,7 +89,7 @@ func writeStartText(out io.Writer, result agent.StartResult, afterSteps bool) er
 		if result.Prompt.Level != "" {
 			text.WriteString("Prompt from: " + result.Prompt.Where() + "\n")
 		}
-		text.WriteString("Attach with: ng attach " + result.Agent.Target + "\n")
+		text.WriteString("Attach with: " + result.Agent.AttachCommand() + "\n")
 	}
 	return writeText(out, text.String())
 }
