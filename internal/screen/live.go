@@ -30,7 +30,7 @@ type endedMsg struct {
 const (
 	// mostRepeats is wider than any window. An agent that asks for more would hold up the screen, which waits for the emulator to draw.
 	mostRepeats = 1000
-	longestLink = 2048
+	longestLink = 256
 	// mostWaiting is more than anyone pastes.
 	mostWaiting = 16 << 20
 )
@@ -128,7 +128,8 @@ func newEmulator(colors theme, size image.Point) *cvt.SafeEmulator {
 func whyEnded(result agent.AttachResult, err error) string {
 	switch {
 	case err != nil:
-		return ng.Printable(err.Error())
+		// The bar is one line, and two errors joined are two.
+		return strings.ReplaceAll(ng.Printable(err.Error()), "\n", "; ")
 	case len(result.Diagnostics) == 0:
 		return ""
 	}
@@ -200,6 +201,7 @@ func (s *liveSession) close() {
 
 func (s *liveSession) key(press tea.KeyPressMsg) {
 	s.backToLive()
+	press.Code = offKeypad(press.Code)
 	if text, sends := ownBytes(press); sends {
 		s.shown.SendText(text)
 		return
@@ -209,8 +211,9 @@ func (s *liveSession) key(press tea.KeyPressMsg) {
 
 func (s *liveSession) paste(text string) {
 	s.backToLive()
-	// Docker would take two of these as its keys to detach.
-	s.shown.Paste(strings.ReplaceAll(text, "\x1d", ""))
+	// Always marked as one, since tmux knows the marks and hands them on only to a harness that asked for them.
+	// Docker would take two ctrl-] as its keys to detach.
+	s.shown.SendText("\x1b[200~" + strings.ReplaceAll(text, "\x1d", "") + "\x1b[201~")
 }
 
 func (s *liveSession) wheel(turn tea.MouseWheelMsg) {

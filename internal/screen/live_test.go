@@ -24,8 +24,8 @@ import (
 
 const (
 	ctrlBracket = "\x1d"
-	// takesAll is a harness asking its terminal for the mouse and for pastes to be marked.
-	takesAll = "\x1b[?1000h\x1b[?1006h\x1b[?2004h"
+	// takesMouse is tmux asking its terminal for the mouse.
+	takesMouse = "\x1b[?1000h\x1b[?1006h"
 )
 
 func TestLive_WhatTheUserTypesReachesTheAgent(t *testing.T) {
@@ -40,6 +40,10 @@ func TestLive_WhatTheUserTypesReachesTheAgent(t *testing.T) {
 		{name: "shift+enter is a new line", types: "\x1b[13;2u", want: "\x1b\r"},
 		{name: "ctrl-b, past tmux", types: "\x02", want: ng.ToHarnessCtrlB},
 		{name: "ctrl-b with shift still down", types: "\x1b[98;6u\x1b[66;6u", want: ng.ToHarnessCtrlB + ng.ToHarnessCtrlB},
+		{name: "ctrl-alt-b, which tmux passes on", types: "\x1b[98;7u", want: "\x1b\x02"},
+		{name: "shift and the keypad's enter", types: "\x1b[57414;2u", want: "\x1b\r"},
+		{name: "alt+shift and a sign", types: "\x1b[44:60;4u", want: "\x1b<"},
+		{name: "ctrl-c on a Russian keyboard", types: "\x1b[1089::99;5u", want: "\x03"},
 		{name: "ctrl-alt and a sign", types: "\x1b[47;7u", want: "\x1b\x1f"},
 		{name: "the keypad's arrow", types: "\x1b[57419u", want: "\x1b[A"},
 		{name: "nothing for a key no harness knows, nor for one that is Docker's", types: "\x1b[57376u\x1b[93;7ux", want: "x"},
@@ -58,7 +62,7 @@ func TestLive_WhatTheUserTypesReachesTheAgent(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			s := attachedScreen(t, &fakeSession{draws: takesAll + "marmalade"}, 140, 42)
+			s := attachedScreen(t, &fakeSession{draws: takesMouse + "marmalade"}, 140, 42)
 
 			s.Press(t, tt.types)
 
@@ -71,7 +75,7 @@ func TestLive_WhatTheUserTypesReachesTheAgent(t *testing.T) {
 }
 
 func TestLive_CtrlBracketGoesBackToTheListAndEndsOnlyTheAttach(t *testing.T) {
-	for name, key := range map[string]string{"alone": ctrlBracket, "with shift still down": "\x1b[93;6u"} {
+	for name, key := range map[string]string{"alone": ctrlBracket, "with shift still down": "\x1b[93;6u", "on a Russian keyboard": "\x1b[1098::93;5u", "as ctrl-5": "\x1b[53;5u"} {
 		t.Run(name, func(t *testing.T) {
 			s := attachedScreen(t, &fakeSession{draws: "marmalade"}, 140, 42)
 
@@ -196,7 +200,7 @@ func nextOf[M tea.Msg](t *testing.T, told <-chan tea.Msg) M {
 
 func TestNewEmulator_KeepsLittleOfWhatAnAgentDraws(t *testing.T) {
 	e := newEmulator(newTheme(), image.Pt(97, 38))
-	link := "\x1b]8;;https://example.com/" + strings.Repeat("a", 5000) + "\x1b\\"
+	link := "\x1b]8;;https://example.com/" + strings.Repeat("a", 250) + "\x1b\\"
 
 	if _, err := e.Write([]byte(link + strings.Repeat("marmalade\r\n", 200))); err != nil {
 		t.Fatal(err)
@@ -325,6 +329,16 @@ func TestUpdate_WhyASessionEndedStaysUntilTheNextKey(t *testing.T) {
 	}
 	if got := press(t, m, "k").bottomBar(); strings.Contains(got, "fake quit") {
 		t.Errorf("the bottom bar still says %q after a key", got)
+	}
+}
+
+func TestUpdate_TwoErrorsAreOneLine(t *testing.T) {
+	m := onSession(t, shown(t, 140, 24, someAgents(t)...), "")
+
+	m, _ = update(t, m, endedMsg{on: m.live, why: whyEnded(agent.AttachResult{}, errors.Join(errors.New("docker exec failed"), errors.New("docker did not answer")))})
+
+	if got := text(m); strings.Count(got, "\n") != 23 || !strings.Contains(got, "docker exec failed; docker did not answer") {
+		t.Errorf("the screen is not 24 lines with both errors:\n%s", got)
 	}
 }
 

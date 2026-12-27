@@ -93,6 +93,8 @@ func TestScreen_ALiveSessionShowsWhatTheAgentsOwnTerminalDoes(t *testing.T) {
 	})
 	s.Press(t, "cat -v\r\x02d\r")
 	s.waitFor(t, "ctrl-b and the key after it", func() bool { return strings.Contains(sessionOn(t, s, columns, rows), "^Bd") })
+	s.Press(t, "\x1b[200~pasted\x02d\x1b[201~\r")
+	s.waitFor(t, "a paste, whole and without marks for a program that asked for none", func() bool { return strings.Contains(sessionOn(t, s, columns, rows), "\npasted^Bd") })
 	s.Press(t, "\x03")
 
 	s.Forget()

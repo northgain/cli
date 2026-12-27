@@ -13,8 +13,27 @@ const leaveKeyName = "ctrl-]"
 
 const locks = tea.ModCapsLock | tea.ModNumLock | tea.ModScrollLock
 
+// leavesSession is true for ctrl-], and for ctrl-5, which terminals have always sent as the same key and every keyboard has.
 func leavesSession(press tea.KeyPressMsg) bool {
-	return (press.Code == ']' || press.Code == '}') && press.Mod&^(locks|tea.ModShift) == tea.ModCtrl
+	if press.Mod&^(locks|tea.ModShift) != tea.ModCtrl {
+		return false
+	}
+	typed := typedWith(press)
+	return typed == ']' || typed == '}' || typed == '5'
+}
+
+// typedWith is the character of a key held with ctrl or alt: with shift what shift makes of it, and on a keyboard of another script the Latin one.
+func typedWith(press tea.KeyPressMsg) rune {
+	typed := press.Code
+	if press.BaseCode != 0 && unicode.IsLetter(typed) && !unicode.Is(unicode.Latin, typed) {
+		typed = press.BaseCode
+	} else if press.Mod.Contains(tea.ModShift) && press.ShiftedCode != 0 {
+		return press.ShiftedCode
+	}
+	if press.Mod.Contains(tea.ModShift) {
+		return unicode.ToUpper(typed)
+	}
+	return typed
 }
 
 // ownBytes is what the screen sends for a key the emulator would send wrongly, or not at all.
@@ -29,15 +48,13 @@ func ownBytes(press tea.KeyPressMsg) (string, bool) {
 	case press.Code > unicode.MaxRune || press.Code == tea.KeySpace || !unicode.IsGraphic(press.Code):
 		return "", false
 	}
-	typed := press.Code
-	if mod.Contains(tea.ModShift) {
-		typed = unicode.ToUpper(typed)
-		if press.ShiftedCode != 0 {
-			typed = press.ShiftedCode
-		}
-	}
+	typed := typedWith(press)
 	switch mod &^ tea.ModShift {
 	case tea.ModCtrl:
+		// With alt it is another key to tmux, which passes that on.
+		if unicode.ToLower(typed) == 'b' {
+			return ng.ToHarnessCtrlB, true
+		}
 		return controlOf(typed, mod.Contains(tea.ModShift)), true
 	case tea.ModCtrl | tea.ModAlt:
 		control := controlOf(typed, mod.Contains(tea.ModShift))
@@ -71,11 +88,7 @@ func controlOf(typed rune, shift bool) string {
 			typed = '?'
 		}
 	}
-	letter := unicode.ToLower(typed)
-	switch {
-	case letter == 'b':
-		return ng.ToHarnessCtrlB
-	case letter >= 'a' && letter <= 'z':
+	if letter := unicode.ToLower(typed); letter >= 'a' && letter <= 'z' {
 		return string(letter - 'a' + 1)
 	}
 	switch typed {
@@ -96,9 +109,8 @@ func controlOf(typed rune, shift bool) string {
 	return ""
 }
 
-// plainer is a key as the emulator knows it: the keypad's as the others, and none of the modifiers it would send nothing for.
+// plainer is a key without the modifiers the emulator would send nothing for.
 func plainer(press tea.KeyPressMsg) tea.KeyPressMsg {
-	press.Code = offKeypad(press.Code)
 	press.Mod &^= locks
 	switch press.Code {
 	case tea.KeyBackspace, tea.KeySpace:
@@ -111,6 +123,7 @@ func plainer(press tea.KeyPressMsg) tea.KeyPressMsg {
 	return press
 }
 
+// offKeypad is the ordinary key for one on the keypad that the emulator does not know, or knows only without modifiers.
 func offKeypad(code rune) rune {
 	switch code {
 	case tea.KeyKpEnter:

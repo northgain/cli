@@ -33,6 +33,7 @@ func (m model) View() tea.View {
 		return v
 	}
 	// Only while attached, since a terminal that hands over its mouse no longer selects text by itself.
+	v.KeyboardEnhancements.ReportAlternateKeys = true
 	v.MouseMode = tea.MouseModeCellMotion
 	if at, shown := m.live.cursor(); shown && !m.tooSmall() {
 		at = at.Add(m.sessionArea().Min)
