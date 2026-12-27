@@ -2,6 +2,7 @@ package screen
 
 import (
 	"fmt"
+	"image"
 	"image/color"
 	"strings"
 
@@ -28,6 +29,15 @@ func (m model) View() tea.View {
 	v := tea.NewView(m.draw())
 	v.AltScreen = true
 	v.WindowTitle = "ng"
+	if m.live == nil {
+		return v
+	}
+	// Only while attached, since a terminal that hands over its mouse no longer selects text by itself.
+	v.MouseMode = tea.MouseModeCellMotion
+	if at, shown := m.live.cursor(); shown && !m.tooSmall() {
+		at = at.Add(m.sessionArea().Min)
+		v.Cursor = tea.NewCursor(at.X, at.Y)
+	}
 	return v
 }
 
@@ -35,23 +45,56 @@ func (m model) draw() string {
 	switch {
 	case m.width == 0:
 		return ""
-	case m.width < leastWidth || m.height < leastHeight:
-		return m.tooSmall()
+	case m.tooSmall():
+		return m.askForRoom()
 	case m.help:
 		return m.helpOver()
 	}
-	middle := strings.Join(m.lists(m.width, m.height-2), "\n")
-	if m.beside() {
+	var middle string
+	switch {
+	case !m.beside() && m.live != nil:
+		middle = strings.Join(m.fill(m.width, m.height-2, m.opening(m.width)), "\n")
+	case !m.beside():
+		middle = strings.Join(m.lists(m.width, m.height-2), "\n")
+	default:
 		middle = lipgloss.JoinHorizontal(lipgloss.Top,
 			strings.Join(m.lists(sideWidth, m.height-2), "\n"),
 			strings.Join(m.session(m.width-sideWidth, m.height-2), "\n"))
 	}
-	return m.topBar() + "\n" + middle + "\n" + m.bottomBar()
+	frame := m.topBar() + "\n" + middle + "\n" + m.bottomBar()
+	if m.live == nil || !m.live.open {
+		return frame
+	}
+	canvas := lipgloss.NewCanvas(m.width, m.height)
+	canvas.Compose(lipgloss.NewLayer(frame))
+	m.live.shown.Draw(canvas, m.sessionArea())
+	return canvas.Render()
 }
 
 func (m model) beside() bool { return m.width >= leastBeside }
 
-func (m model) tooSmall() string {
+func (m model) tooSmall() bool { return m.width < leastWidth || m.height < leastHeight }
+
+// sessionArea is the cells a live session is drawn in: inside its panel, or all between the bars when there is no room for the lists beside it.
+func (m model) sessionArea() image.Rectangle {
+	between := image.Rect(0, 1, m.width, m.height-1)
+	if !m.beside() {
+		return between
+	}
+	between.Min.X = sideWidth
+	between.Min.X, between.Max.X = between.Min.X+2, between.Max.X-2 // its border and a blank cell
+	between.Min.Y, between.Max.Y = between.Min.Y+1, between.Max.Y-1
+	return between
+}
+
+func (m model) opening(width int) []string {
+	if m.live.open {
+		return nil
+	}
+	return []string{m.theme.line(width, m.theme.background, []span{m.theme.second(" Opening " + m.live.agent.Target + "…")}, nil)}
+}
+
+func (m model) askForRoom() string {
 	t := m.theme
 	lines := []string{
 		t.line(m.width, t.background, []span{t.plain(fmt.Sprintf("Make the window at least %dx%d.", leastWidth, leastHeight))}, nil),
@@ -93,6 +136,9 @@ func (m model) topBar() string {
 
 func (m model) bottomBar() string {
 	t := m.theme
+	if m.live != nil {
+		return m.attachedBar()
+	}
 	if m.note != "" {
 		return t.line(m.width, t.background, []span{t.plain(" " + m.note)}, nil)
 	}
@@ -107,16 +153,32 @@ func (m model) bottomBar() string {
 			hint("1-2", "panel")
 		}
 		if enter := enterOn(at); enter.does != "" {
-			hint("enter", "how to "+enter.does)
+			does := enter.does
+			if enter.command != "" {
+				does = "how to " + does
+			}
+			hint("enter", does)
 		}
 	}
 	hint("?", "help")
 	hint("q", "quit")
-	var right []span
-	if !m.at.IsZero() && m.beside() {
-		right = []span{t.faint("refreshed " + m.at.Format("15:04:05") + " ")}
+	return t.line(m.width, t.background, left, m.refreshed())
+}
+
+func (m model) attachedBar() string {
+	t := m.theme
+	left := []span{t.plain(" "), t.chip("ATTACHED", t.orange), t.plain("  "), t.bold("ctrl-]"), t.faint(" back to the list  ")}
+	if m.problem != nil {
+		return t.line(m.width, t.background, append(left, span{text: wording(*m.problem), color: t.rose}), nil)
 	}
-	return t.line(m.width, t.background, left, right)
+	return t.line(m.width, t.background, append(left, t.plain("Keys go to "+m.live.agent.Target+".")), m.refreshed())
+}
+
+func (m model) refreshed() []span {
+	if m.at.IsZero() || !m.beside() {
+		return nil
+	}
+	return []span{m.theme.faint("refreshed " + m.at.Format("15:04:05") + " ")}
 }
 
 type box struct {
@@ -171,7 +233,7 @@ func (m model) list(p pane, width, height int, b block) []string {
 	if more != "" {
 		more += " more "
 	}
-	return m.panel(box{width: width, height: height, title: title, more: more, focused: m.focused() == p, lines: b.lines[top:]})
+	return m.panel(box{width: width, height: height, title: title, more: more, focused: m.focused() == p && m.live == nil, lines: b.lines[top:]})
 }
 
 type block struct {
@@ -227,6 +289,9 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 	}
 	if selected {
 		fill, arrow = t.tint, span{text: " ▸ ", color: t.orange}
+		if m.live != nil {
+			arrow.color = t.dim
+		}
 		title.bold, kind.color = true, t.secondary
 	}
 	var right []span

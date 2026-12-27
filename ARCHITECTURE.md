@@ -142,7 +142,7 @@ A new block that more than one caller will use is added to this table in the sam
 
 | Job | Block | Where |
 | --- | --- | --- |
-| Start a process | `command.Runner`: `Run`, and `RunWithOptions` for environment, input, streamed output, input held open, output kept whole or the user's terminal (`command.Terminal`) | `internal/command` |
+| Start a process | `command.Runner`: `Run`, and `RunWithOptions` for environment, input, streamed output, input held open, output kept whole, or a terminal (`command.Terminal`): the user's, or one of the process's own | `internal/command` |
 | List what Docker holds, parsed from `--format '{{json .}}'` | `list` | `internal/docker` |
 | Say what ng-base is built from | `docker.BaseImage` | `internal/docker` |
 | Name an image by a hash of its files and build arguments | `ng.Image.Tag`, with `ng.ImageFile` | `internal/ng` |
@@ -211,7 +211,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
 | Find an agent by its container, and know whether its labels are an agent's | `findAgent` | `internal/agent` |
 | Make, boot, find and remove an agent's container, clone its ticket's repo, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `ListAgents`, `StopContainer`, `RemoveContainer`, `CloneRepo`, `WriteHome`, `StartHarness`, `HarnessRuns`, `AgentStatus`, `Activity`, `ClearStatus`, `MarkTicketStarted`, `Screen`, `CheckLogin` | `internal/docker` |
-| Show an agent's harness on the user's terminal | `docker.Terminal.Attach` | `internal/docker` |
+| Show an agent's harness on a terminal, the user's or one the screen opened, with or without the wheel scrolling its history | `docker.Terminal.Attach`, and `ng.BackToLive` to leave the history | `internal/docker`, `internal/ng` |
+| Show an agent's live session on the screen, and pass on what the user types to it without waiting on the agent | `openSession`, `liveSession` and its `outbox` | `internal/screen` |
 | Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
 | Pick a file of a kind, such as its prompt, for an agent: the kind's folders in the repo it clones, then the nearest of the app's, the root's, this Mac's and the one built into ng, and name it | `ng.Agent.KindDirs`, `ng.KindFilesFound.Nearest`, `ng.KindFile`, `ng.KindFile.Where`, `ng.KindLevel` | `internal/ng` |
@@ -277,7 +278,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Fake the settings file, the files ng ships, the Keychain, a prober or git's mirrors in a test | `setuptest.Config`, `setuptest.Shipped`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git` | `internal/setup/setuptest` |
 | Fake Docker, the settings, the kinds, the Keychain, the locks, or the mirrors, tracker files, trackers' scripts and gh tokens in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Tracker`, `agenttest.TicketTracker`, `agenttest.Monorepo`, `agenttest.Tokens`, `agenttest.APIFile`, `agenttest.Scratch`, `agenttest.Container`, `agenttest.Ready` | `internal/agent/agenttest` |
 | Run a real harness on a fake model in a test, type to it, and wait for what `ng ls` says of it | `fakeModel`, `onFakeModel`, `talkingAgent`, `listedAgent` | `cmd/ng` tests |
-| Run a full-screen program on a terminal in a test, type to it, and wait for what it draws | `terminaltest.Terminal`, and `onATerminal` for ng itself | `internal/terminaltest`, `cmd/ng` tests |
+| Run a full-screen program on a terminal in a test, type to it, resize it, and wait for what it draws | `terminaltest.Terminal`, `onATerminal` for ng itself, and `sessionOn` for the live session on its screen | `internal/terminaltest`, `cmd/ng` tests |
 | Name a repo in a test | `ngtest.Repo` | `internal/ng/ngtest` |
 
 ## Interfaces
@@ -358,7 +359,7 @@ Terraform's layout is the closest model.
 ```
 cmd/ng/                      5  wiring
 internal/cli/                4  commands
-internal/screen/             4  the full-screen list of agents, and their live sessions once they are built
+internal/screen/             4  the full-screen list of agents, and their live sessions
 internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
 internal/agent/              3  start.go, stop.go, remove.go, list.go, watch.go, last_lines.go

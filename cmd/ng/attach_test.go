@@ -10,6 +10,7 @@ import (
 	"os/exec" //nolint:depguard // ng runs as its own process here, on a terminal of its own, as a shell runs it
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -123,6 +124,8 @@ func onATerminalOf(t *testing.T, kind, home string, args ...string) *shownNG {
 	// docker finds Docker Desktop through its own config, which stays in the real home.
 	process.Env = []string{runAsNG + "=1", "TERM=" + kind, "HOME=" + home, "PATH=" + os.Getenv("PATH"), "DOCKER_CONFIG=" + filepath.Join(realHome, ".docker")}
 	process.Stdin, process.Stdout, process.Stderr = s.Inner, s.Inner, s.Inner
+	// As in a shell, the terminal controls ng's session, so ng is told of a resize.
+	process.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	if err := process.Start(); err != nil {
 		t.Fatal(err)
 	}

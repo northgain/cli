@@ -2,10 +2,13 @@ package command
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/creack/pty"
 )
@@ -39,6 +42,35 @@ func TestRunWithOptions_TerminalIsTheProcesssInputAndOutputAndItsErrorsAreKept(t
 	}
 	if text := <-shown; !bytes.Contains(text, []byte("read typed")) {
 		t.Errorf("the terminal showed %q, want the process to have read from it and written to it", text)
+	}
+}
+
+func TestRunWithOptions_AProcessIsToldItsOwnTerminalWasResized(t *testing.T) {
+	screen, terminal, err := pty.Open()
+	if err != nil {
+		t.Fatalf("open a pseudo-terminal: %v", err)
+	}
+	var telling sync.WaitGroup
+	t.Cleanup(func() {
+		_ = terminal.Close() //nolint:errcheck // the test is over
+		telling.Wait()
+		_ = screen.Close() //nolint:errcheck // the test is over
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	telling.Go(func() {
+		// It is ready to be told once it has said so.
+		if _, err := io.ReadFull(screen, make([]byte, len("ready"))); err == nil {
+			_ = pty.Setsize(screen, &pty.Winsize{Rows: 7, Cols: 70}) //nolint:errcheck // the process is then never told, and the test fails
+		}
+	})
+	script := `trap 'exit 7' WINCH; printf ready; while :; do sleep 0.05; done`
+
+	_, err = Runner{}.RunWithOptions(ctx, Options{Terminal: Terminal{In: terminal, Out: terminal, Own: true}}, "sh", "-c", script)
+
+	var exit *ExitError
+	if !errors.As(err, &exit) || exit.Code != 7 {
+		t.Errorf("error = %v, want the exit the process makes once told", err)
 	}
 }
 

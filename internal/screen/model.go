@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"image"
 	"slices"
 	"time"
 
@@ -39,6 +40,7 @@ const (
 type model struct {
 	theme         theme
 	readSession   func(read int, of ng.Agent) tea.Cmd
+	openSession   func(of ng.Agent, width, height int) (*liveSession, error)
 	width, height int
 	seen          bool
 	at            time.Time
@@ -56,10 +58,14 @@ type model struct {
 	changes, followed int
 	help              bool
 	note              string
+	// noteStays keeps a note until the next key, for one that is about more than the selected agent as it is now.
+	noteStays bool
+	// live is the session the user types to, and is nil while the keys are the list's.
+	live *liveSession
 }
 
-func newModel(readSession func(read int, of ng.Agent) tea.Cmd) model {
-	return model{theme: newTheme(), readSession: readSession}
+func newModel(readSession func(read int, of ng.Agent) tea.Cmd, openSession func(of ng.Agent, width, height int) (*liveSession, error)) model {
+	return model{theme: newTheme(), readSession: readSession, openSession: openSession}
 }
 
 func (m model) Init() tea.Cmd { return nil }
@@ -69,6 +75,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		wasBeside := m.beside()
 		m.width, m.height = msg.Width, msg.Height
+		if m.live != nil && !m.tooSmall() {
+			in := m.sessionArea()
+			m.live.resize(in.Dx(), in.Dy())
+		}
 		if wasBeside {
 			return m, nil
 		}
@@ -86,7 +96,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if at, _ := m.current(); at.Target != before.Target || !at.Created.Equal(before.Created) || at.Activity != before.Activity {
 			m = m.forgetSession()
-			m.note = ""
+			if !m.noteStays {
+				m.note = ""
+			}
 		}
 		// The note is drawn where the problem is said. One asked for since the problem was said stays.
 		if m.problem != nil && !failedBefore {
@@ -111,14 +123,39 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.change == m.changes {
 			return m.readLastLines()
 		}
+	case drawnMsg:
+		msg.on.drawn()
+	case endedMsg:
+		if msg.on == m.live {
+			m.live, m.note, m.noteStays = nil, msg.why, true
+			return m.readChange()
+		}
+	case tea.PasteMsg:
+		if m.live != nil {
+			m.live.paste(msg.Content)
+		}
+	case tea.MouseWheelMsg:
+		if in := m.sessionArea(); m.live != nil && image.Pt(msg.X, msg.Y).In(in) {
+			msg.X, msg.Y = msg.X-in.Min.X, msg.Y-in.Min.Y
+			m.live.wheel(msg)
+		}
 	case tea.KeyPressMsg:
-		return m.press(msg.String())
+		if m.live == nil {
+			return m.press(msg.String())
+		}
+		if msg.String() != "ctrl+]" {
+			m.live.key(msg)
+			return m, nil
+		}
+		m.live.leave()
+		m.live = nil
+		return m.readChange()
 	}
 	return m, nil
 }
 
 func (m model) press(key string) (tea.Model, tea.Cmd) {
-	m.note = ""
+	m.note, m.noteStays = "", false
 	switch key {
 	case "q":
 		return m, tea.Quit
@@ -148,9 +185,22 @@ func (m model) press(key string) (tea.Model, tea.Cmd) {
 	case "2":
 		return m.jump(othersPane)
 	case "enter":
-		m.note = enterOn(at).note()
+		if m.note = enterOn(at).note(); m.note == "" && !m.tooSmall() {
+			return m.attach(at.Agent), nil
+		}
 	}
 	return m, nil
+}
+
+func (m model) attach(to ng.Agent) model {
+	in := m.sessionArea()
+	live, err := m.openSession(to, in.Dx(), in.Dy())
+	if err != nil {
+		m.note, m.noteStays = err.Error(), true
+		return m
+	}
+	m.live = live
+	return m
 }
 
 func (m model) jump(to pane) (tea.Model, tea.Cmd) {
@@ -218,7 +268,7 @@ func (m model) readChange() (tea.Model, tea.Cmd) {
 // readLastLines reads the session of only a blocked agent, for whoever is about to answer it.
 func (m model) readLastLines() (tea.Model, tea.Cmd) {
 	at, found := m.current()
-	if !found || at.State != ng.AgentBlocked || !m.beside() || m.asked != 0 {
+	if !found || at.State != ng.AgentBlocked || !m.beside() || m.live != nil || m.asked != 0 {
 		return m, nil
 	}
 	m.reads++
@@ -226,7 +276,7 @@ func (m model) readLastLines() (tea.Model, tea.Cmd) {
 	return m, m.readSession(m.asked, at.Agent)
 }
 
-// next is what the user can do about an agent with enter. Until a session opens on the screen, that is a command to run.
+// next is what the user can do about an agent with enter. It has a command when they must run one themselves, and none when enter does it.
 type next struct {
 	does, command string
 	// refused is why the agent cannot be attached to, and is empty when it can.
@@ -241,12 +291,12 @@ func enterOn(a ng.ListedAgent) next {
 		return next{does: "start", command: refused.Fix, refused: refused.Summary}
 	}
 	if a.State == ng.AgentBlocked && a.BlockedOn == ng.BlockedOnQuestion {
-		return next{does: "answer", command: a.AttachCommand()}
+		return next{does: "answer"}
 	}
-	return next{does: "attach", command: a.AttachCommand()}
+	return next{does: "attach"}
 }
 
-// note has the command near its start, since a narrow window cuts the end off.
+// note is empty when enter does what there is to do. It has the command near its start, since a narrow window cuts the end off.
 func (n next) note() string {
 	if n.command == "" {
 		return n.refused

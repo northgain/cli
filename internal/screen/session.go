@@ -13,6 +13,9 @@ const dot = " · "
 
 func (m model) session(width, height int) []string {
 	t := m.theme
+	if m.live != nil {
+		return m.panel(box{width: width, height: height, title: "[3] " + m.live.agent.Target + dot + "attached", focused: true, lines: m.opening(width - 2)})
+	}
 	title, inside, textWidth := "[3] Session", height-2, width-8
 	var text [][]span
 	at, found := m.current()
@@ -68,6 +71,16 @@ func (m model) about(a ng.ListedAgent, width, height int) [][]span {
 }
 
 func (t theme) step(n next, width int) [][]span {
+	if n.command == "" && n.refused == "" {
+		does := " to open its live session."
+		if n.does == "answer" {
+			does = " to answer in its live session."
+		}
+		return [][]span{
+			{t.plain("Press "), t.bold("enter"), t.plain(does)},
+			{t.second("Your keys then go to the agent. "), t.bold("ctrl-]"), t.second(" brings you back.")},
+		}
+	}
 	says := n.refused
 	if n.command != "" {
 		if says != "" {

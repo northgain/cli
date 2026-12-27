@@ -20,6 +20,8 @@ const (
 	AgentUser = "agent"
 	// HarnessSession is the tmux session the harness runs in.
 	HarnessSession = "agent"
+	// BackToLive is what a terminal sends an agent's session to leave its history for what the harness shows now. No key sends it.
+	BackToLive = "\x1b[9143~"
 )
 
 // The labels on an agent's container. They are the only record of the agent.
