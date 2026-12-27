@@ -44,6 +44,8 @@ func TestLive_WhatTheUserTypesReachesTheAgent(t *testing.T) {
 		{name: "shift and the keypad's enter", types: "\x1b[57414;2u", want: "\x1b\r"},
 		{name: "alt+shift and a sign", types: "\x1b[44:60;4u", want: "\x1b<"},
 		{name: "ctrl-c on a Russian keyboard", types: "\x1b[1089::99;5u", want: "\x03"},
+		{name: "ctrl-shift-c on a Dvorak keyboard", types: "\x1b[99:67:105;6u", want: "\x03"},
+		{name: "ctrl-shift-z on a German keyboard", types: "\x1b[122:90:121;6u", want: "\x1a"},
 		{name: "ctrl-alt and a sign", types: "\x1b[47;7u", want: "\x1b\x1f"},
 		{name: "the keypad's arrow", types: "\x1b[57419u", want: "\x1b[A"},
 		{name: "nothing for a key no harness knows, nor for one that is Docker's", types: "\x1b[57376u\x1b[93;7ux", want: "x"},
@@ -56,7 +58,7 @@ func TestLive_WhatTheUserTypesReachesTheAgent(t *testing.T) {
 		{name: "the wheel over the session, where the session has it", types: "\x1b[<64;50;10M", want: "\x1b[<64;9;8M"},
 		{name: "the wheel over the lists goes nowhere", types: "\x1b[<64;5;10Mx", want: "x"},
 		{name: "a key after the wheel first leaves the history, once", types: "\x1b[<64;50;10Mab", want: "\x1b[<64;9;8M" + ng.BackToLive + "ab"},
-		{name: "a paste without the key that detaches Docker", types: "\x1b[200~a\x1d\x1db\x1b[201~", want: "\x1b[200~ab\x1b[201~"},
+		{name: "a paste without the key that detaches Docker", types: "\x1b[200~a\x1b\x1d[201~b\x1b[201~", want: "\x1b[200~a\x1b [201~b\x1b[201~"},
 		{name: "a paste after the wheel first leaves the history", types: "\x1b[<64;50;10M\x1b[200~a\x1b[201~", want: "\x1b[<64;9;8M" + ng.BackToLive + "\x1b[200~a\x1b[201~"},
 	}
 	for _, tt := range tests {
@@ -75,7 +77,7 @@ func TestLive_WhatTheUserTypesReachesTheAgent(t *testing.T) {
 }
 
 func TestLive_CtrlBracketGoesBackToTheListAndEndsOnlyTheAttach(t *testing.T) {
-	for name, key := range map[string]string{"alone": ctrlBracket, "with shift still down": "\x1b[93;6u", "on a Russian keyboard": "\x1b[1098::93;5u", "as ctrl-5": "\x1b[53;5u"} {
+	for name, key := range map[string]string{"alone": ctrlBracket, "with shift still down": "\x1b[93;6u", "on a Russian keyboard": "\x1b[1098::93;5u", "as ctrl-5": "\x1b[53;5u", "as ctrl-5 on a French keyboard": "\x1b[40:53:53;6u"} {
 		t.Run(name, func(t *testing.T) {
 			s := attachedScreen(t, &fakeSession{draws: "marmalade"}, 140, 42)
 

@@ -27,7 +27,8 @@ func typedWith(press tea.KeyPressMsg) rune {
 	typed := press.Code
 	if press.BaseCode != 0 && unicode.IsLetter(typed) && !unicode.Is(unicode.Latin, typed) {
 		typed = press.BaseCode
-	} else if press.Mod.Contains(tea.ModShift) && press.ShiftedCode != 0 {
+	} else if press.Mod.Contains(tea.ModShift) && press.ShiftedCode != 0 && (press.BaseCode == 0 || unicode.IsDigit(press.BaseCode)) {
+		// Bubble Tea writes a BaseCode over the ShiftedCode too. Only a digit is then still right, as on a French keyboard.
 		return press.ShiftedCode
 	}
 	if press.Mod.Contains(tea.ModShift) {
