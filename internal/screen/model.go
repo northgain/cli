@@ -146,7 +146,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.live == nil {
 			return m.press(msg.String())
 		}
-		if msg.String() != leaveKey {
+		if !leavesSession(msg) {
 			if m.takesInput() {
 				m.live.key(msg)
 			}
@@ -303,7 +303,16 @@ func (a action) attaches() bool { return a == attachTo || a == answer }
 
 // hint is the action beside its key in the bottom bar.
 func (a action) hint() string {
-	return [...]string{nothing: "", howToStart: "how to start", attachTo: "attach", answer: "answer"}[a]
+	switch a {
+	case howToStart:
+		return "how to start"
+	case attachTo:
+		return "attach"
+	case answer:
+		return "answer"
+	case nothing:
+	}
+	return ""
 }
 
 // next is what the user can do about an agent with enter.
@@ -330,18 +339,20 @@ func (n next) note() string {
 	if n.command == "" {
 		return n.refused
 	}
-	return runToStart(n.command)
+	return runElsewhere(n.command, " to start.")
 }
 
-// runToStart is short before the command, since a narrow window cuts the end off.
-func runToStart(command string) string { return "Run " + command + " in another terminal to start." }
+// runElsewhere is short before the command, since a narrow window cuts the end off.
+func runElsewhere(command, then string) string {
+	return "Run " + command + " in another terminal" + then
+}
 
 // withFix is what went wrong with a session, after what to do about it.
 func withFix(problem ng.Diagnostic) string {
 	if problem.Fix == "" {
 		return wording(problem)
 	}
-	return runToStart(problem.Fix) + " " + problem.Summary + "."
+	return runElsewhere(problem.Fix, ": ") + problem.Summary + "."
 }
 
 // arrange orders agents as they are drawn: workers by repo, those with none last, then the others. A status never decides, so no row moves with one.

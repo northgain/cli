@@ -7,6 +7,7 @@ import (
 	"image"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -29,13 +30,15 @@ type endedMsg struct {
 const (
 	// mostRepeats is wider than any window. An agent that asks for more would hold up the screen, which waits for the emulator to draw.
 	mostRepeats = 1000
+	longestLink = 2048
 	// mostWaiting is more than anyone pastes.
 	mostWaiting = 16 << 20
 )
 
 var errNeverReads = errors.New("the agent reads nothing it is sent")
 
-// liveSession is an agent's harness on a terminal ng keeps in memory. Its methods are called only by the model, and none waits on the agent.
+// liveSession is an agent's harness on a terminal ng keeps in memory.
+// Only the model calls its methods, and none waits on the agent, except show, draw and close, which its own goroutines call.
 type liveSession struct {
 	agent ng.Agent
 	shown *cvt.SafeEmulator
@@ -65,11 +68,7 @@ func (o sessions) open(ctx context.Context, to ng.Agent, colors theme, size imag
 		return nil, fmt.Errorf("open a terminal for %s: %w", to.Target, err)
 	}
 	ctx, leave := context.WithCancel(ctx)
-	s := &liveSession{agent: to, shown: cvt.NewSafeEmulator(size.X, size.Y), terminal: outer, leave: leave}
-	s.shown.SetBackgroundColor(colors.background)
-	s.shown.SetForegroundColor(colors.text)
-	s.shown.RegisterCsiHandler('b', repeatsTooMuch)
-	s.shown.RegisterCsiHandler('X', repeatsTooMuch)
+	s := &liveSession{agent: to, shown: newEmulator(colors, size), terminal: outer, leave: leave}
 	s.resize(size)
 
 	typed := &outbox{more: make(chan struct{}, 1)}
@@ -112,6 +111,20 @@ func (o sessions) open(ctx context.Context, to ng.Agent, colors theme, size imag
 	return s, nil
 }
 
+// newEmulator returns an emulator that what an agent draws can neither hold up nor fill the memory of.
+func newEmulator(colors theme, size image.Point) *cvt.SafeEmulator {
+	e := cvt.NewSafeEmulator(size.X, size.Y)
+	e.SetBackgroundColor(colors.background)
+	e.SetForegroundColor(colors.text)
+	e.RegisterCsiHandler('b', repeatsTooMuch)
+	e.RegisterCsiHandler('X', repeatsTooMuch)
+	// The address is written out again for each cell it is on.
+	e.RegisterOscHandler(8, func(link []byte) bool { return len(link) > longestLink })
+	// The wheel scrolls tmux's history, so what the emulator keeps of its own is never seen.
+	e.SetScrollbackSize(1)
+	return e
+}
+
 func whyEnded(result agent.AttachResult, err error) string {
 	switch {
 	case err != nil:
@@ -123,6 +136,7 @@ func whyEnded(result agent.AttachResult, err error) string {
 }
 
 // repeatsTooMuch keeps a sequence from the emulator, which takes one it is told was handled as done.
+// It is generic because the type of params is in a module ng does not import.
 func repeatsTooMuch[P interface {
 	Param(i, otherwise int) (n int, more, found bool)
 }](params P) bool {
@@ -195,7 +209,8 @@ func (s *liveSession) key(press tea.KeyPressMsg) {
 
 func (s *liveSession) paste(text string) {
 	s.backToLive()
-	s.shown.Paste(text)
+	// Docker would take two of these as its keys to detach.
+	s.shown.Paste(strings.ReplaceAll(text, "\x1d", ""))
 }
 
 func (s *liveSession) wheel(turn tea.MouseWheelMsg) {

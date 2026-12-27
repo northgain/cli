@@ -39,6 +39,10 @@ func TestLive_WhatTheUserTypesReachesTheAgent(t *testing.T) {
 		{name: "enter", types: "\r", want: "\r"},
 		{name: "shift+enter is a new line", types: "\x1b[13;2u", want: "\x1b\r"},
 		{name: "ctrl-b, past tmux", types: "\x02", want: ng.ToHarnessCtrlB},
+		{name: "ctrl-b with shift still down", types: "\x1b[98;6u\x1b[66;6u", want: ng.ToHarnessCtrlB + ng.ToHarnessCtrlB},
+		{name: "ctrl-alt and a sign", types: "\x1b[47;7u", want: "\x1b\x1f"},
+		{name: "the keypad's arrow", types: "\x1b[57419u", want: "\x1b[A"},
+		{name: "nothing for a key no harness knows, nor for one that is Docker's", types: "\x1b[57376u\x1b[93;7ux", want: "x"},
 		{name: "ctrl-c with caps lock on", types: "\x1b[99;69u", want: "\x03"},
 		{name: "an arrow with num lock on", types: "\x1b[1;129A", want: "\x1b[A"},
 		{name: "ctrl and a sign", types: "\x1b[47;5u\x1b[45;6u", want: "\x1f\x1f"},
@@ -48,6 +52,7 @@ func TestLive_WhatTheUserTypesReachesTheAgent(t *testing.T) {
 		{name: "the wheel over the session, where the session has it", types: "\x1b[<64;50;10M", want: "\x1b[<64;9;8M"},
 		{name: "the wheel over the lists goes nowhere", types: "\x1b[<64;5;10Mx", want: "x"},
 		{name: "a key after the wheel first leaves the history, once", types: "\x1b[<64;50;10Mab", want: "\x1b[<64;9;8M" + ng.BackToLive + "ab"},
+		{name: "a paste without the key that detaches Docker", types: "\x1b[200~a\x1d\x1db\x1b[201~", want: "\x1b[200~ab\x1b[201~"},
 		{name: "a paste after the wheel first leaves the history", types: "\x1b[<64;50;10M\x1b[200~a\x1b[201~", want: "\x1b[<64;9;8M" + ng.BackToLive + "\x1b[200~a\x1b[201~"},
 	}
 	for _, tt := range tests {
@@ -66,17 +71,21 @@ func TestLive_WhatTheUserTypesReachesTheAgent(t *testing.T) {
 }
 
 func TestLive_CtrlBracketGoesBackToTheListAndEndsOnlyTheAttach(t *testing.T) {
-	s := attachedScreen(t, &fakeSession{draws: "marmalade"}, 140, 42)
+	for name, key := range map[string]string{"alone": ctrlBracket, "with shift still down": "\x1b[93;6u"} {
+		t.Run(name, func(t *testing.T) {
+			s := attachedScreen(t, &fakeSession{draws: "marmalade"}, 140, 42)
 
-	s.Press(t, ctrlBracket)
-	s.WaitUntil(t, "the attach to end", s.ended, s.agent.left)
-	s.Press(t, "q")
+			s.Press(t, key)
+			s.WaitUntil(t, "the attach to end", s.ended, s.agent.left)
+			s.Press(t, "q")
 
-	if err := s.end(t); err != nil {
-		t.Errorf("Run() = %v, want no error", err)
-	}
-	if got := s.agent.sent(); got != "" {
-		t.Errorf("the agent was sent %q, want nothing", got)
+			if err := s.end(t); err != nil {
+				t.Errorf("Run() = %v, want no error", err)
+			}
+			if got := s.agent.sent(); got != "" {
+				t.Errorf("the agent was sent %q, want nothing", got)
+			}
+		})
 	}
 }
 
@@ -118,7 +127,7 @@ func TestLive_AHarnessThatQuitsLeavesTheListUsableAndSaysWhy(t *testing.T) {
 
 	s.Forget()
 	close(quits)
-	s.WaitUntil(t, "why it ended", s.ended, s.Shows("Run ng start worker alpha in another terminal to start. fake quit"))
+	s.WaitUntil(t, "why it ended", s.ended, s.Shows("Run ng start worker alpha in another terminal: fake quit"))
 	s.Press(t, "q")
 
 	if err := s.end(t); err != nil {
@@ -182,6 +191,22 @@ func nextOf[M tea.Msg](t *testing.T, told <-chan tea.Msg) M {
 			t.Fatalf("no %T came", none)
 			return none
 		}
+	}
+}
+
+func TestNewEmulator_KeepsLittleOfWhatAnAgentDraws(t *testing.T) {
+	e := newEmulator(newTheme(), image.Pt(97, 38))
+	link := "\x1b]8;;https://example.com/" + strings.Repeat("a", 5000) + "\x1b\\"
+
+	if _, err := e.Write([]byte(link + strings.Repeat("marmalade\r\n", 200))); err != nil {
+		t.Fatal(err)
+	}
+
+	if kept := e.ScrollbackLen(); kept > 1 {
+		t.Errorf("it keeps %d lines no one can see", kept)
+	}
+	if got := e.Render(); strings.Contains(got, "example.com") || !strings.Contains(got, "marmalade") {
+		t.Errorf("it drew %d characters, want the text without its long link", len(got))
 	}
 }
 

@@ -8,13 +8,14 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-const (
-	leaveKey = "ctrl+]"
-	// leaveKeyName is leaveKey as the screen writes it.
-	leaveKeyName = "ctrl-]"
-)
+// leaveKeyName is the key that leaves a session, as the screen writes it.
+const leaveKeyName = "ctrl-]"
 
 const locks = tea.ModCapsLock | tea.ModNumLock | tea.ModScrollLock
+
+func leavesSession(press tea.KeyPressMsg) bool {
+	return (press.Code == ']' || press.Code == '}') && press.Mod&^(locks|tea.ModShift) == tea.ModCtrl
+}
 
 // ownBytes is what the screen sends for a key the emulator would send wrongly, or not at all.
 func ownBytes(press tea.KeyPressMsg) (string, bool) {
@@ -23,9 +24,9 @@ func ownBytes(press tea.KeyPressMsg) (string, bool) {
 	case press.Code == tea.KeyEnter && mod == tea.ModShift:
 		// The emulator sends a plain Enter, which submits. A harness reads Escape then Enter as a new line.
 		return "\x1b\r", true
-	case press.Code == 'b' && mod == tea.ModCtrl:
-		return ng.ToHarnessCtrlB, true
-	case press.Code > unicode.MaxRune || !unicode.IsGraphic(press.Code) || press.Code == tea.KeySpace:
+	case press.Text == "" && !emulatorKnows(press.Code):
+		return "", true
+	case press.Code > unicode.MaxRune || press.Code == tea.KeySpace || !unicode.IsGraphic(press.Code):
 		return "", false
 	}
 	typed := press.Code
@@ -37,15 +38,30 @@ func ownBytes(press tea.KeyPressMsg) (string, bool) {
 	}
 	switch mod &^ tea.ModShift {
 	case tea.ModCtrl:
-		return controlOf(typed, mod.Contains(tea.ModShift))
+		return controlOf(typed, mod.Contains(tea.ModShift)), true
+	case tea.ModCtrl | tea.ModAlt:
+		control := controlOf(typed, mod.Contains(tea.ModShift))
+		if control == "" {
+			return "", true
+		}
+		return "\x1b" + control, true
 	case tea.ModAlt:
-		return "\x1b" + string(typed), mod.Contains(tea.ModShift)
+		return "\x1b" + string(typed), true
 	}
 	return "", false
 }
 
-// controlOf is the control character terminals have always sent for ctrl and a digit or a sign. A letter's is left to the emulator, and ctrl-5 is ctrl-], which is the screen's.
-func controlOf(typed rune, shift bool) (string, bool) {
+// emulatorKnows is false for a key the emulator would send as a character no one typed.
+func emulatorKnows(code rune) bool {
+	switch code {
+	case tea.KeyBegin, tea.KeyFind, tea.KeySelect, tea.KeyKpSep, tea.KeyKpBegin:
+		return false
+	}
+	return code <= tea.KeyF12
+}
+
+// controlOf is the control character terminals have always sent for ctrl and a key, or nothing.
+func controlOf(typed rune, shift bool) string {
 	if shift {
 		// A terminal may not say what shift makes of a key, so these are as on a US keyboard.
 		switch typed {
@@ -55,25 +71,34 @@ func controlOf(typed rune, shift bool) (string, bool) {
 			typed = '?'
 		}
 	}
+	letter := unicode.ToLower(typed)
+	switch {
+	case letter == 'b':
+		return ng.ToHarnessCtrlB
+	case letter >= 'a' && letter <= 'z':
+		return string(letter - 'a' + 1)
+	}
 	switch typed {
 	case '@', '`', '2':
-		return "\x00", true
-	case '3':
-		return "\x1b", true
-	case '4', '|':
-		return "\x1c", true
-	case '6', '^', '~':
-		return "\x1e", true
-	case '7', '/', '_', '-':
-		return "\x1f", true
-	case '8', '?':
-		return "\x7f", true
+		return "\x00"
+	case '[', '{', '3':
+		return "\x1b"
+	case '\\', '|', '4':
+		return "\x1c"
+	// None for ctrl-] or ctrl-5, which is the same one: it is the screen's, and Docker's to detach.
+	case '^', '~', '6':
+		return "\x1e"
+	case '_', '-', '/', '7':
+		return "\x1f"
+	case '?', '8':
+		return "\x7f"
 	}
-	return "", false
+	return ""
 }
 
-// plainer is a key without the modifiers that make the emulator send nothing for it, and that change nothing in a terminal.
+// plainer is a key as the emulator knows it: the keypad's as the others, and none of the modifiers it would send nothing for.
 func plainer(press tea.KeyPressMsg) tea.KeyPressMsg {
+	press.Code = offKeypad(press.Code)
 	press.Mod &^= locks
 	switch press.Code {
 	case tea.KeyBackspace, tea.KeySpace:
@@ -84,4 +109,34 @@ func plainer(press tea.KeyPressMsg) tea.KeyPressMsg {
 		press.Mod &^= tea.ModCtrl
 	}
 	return press
+}
+
+func offKeypad(code rune) rune {
+	switch code {
+	case tea.KeyKpEnter:
+		return tea.KeyEnter
+	case tea.KeyKpDivide:
+		return '/'
+	case tea.KeyKpUp:
+		return tea.KeyUp
+	case tea.KeyKpDown:
+		return tea.KeyDown
+	case tea.KeyKpLeft:
+		return tea.KeyLeft
+	case tea.KeyKpRight:
+		return tea.KeyRight
+	case tea.KeyKpPgUp:
+		return tea.KeyPgUp
+	case tea.KeyKpPgDown:
+		return tea.KeyPgDown
+	case tea.KeyKpHome:
+		return tea.KeyHome
+	case tea.KeyKpEnd:
+		return tea.KeyEnd
+	case tea.KeyKpInsert:
+		return tea.KeyInsert
+	case tea.KeyKpDelete:
+		return tea.KeyDelete
+	}
+	return code
 }

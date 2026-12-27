@@ -15,12 +15,13 @@ import (
 func TestAttach_HandsTheTerminalToTmuxInTheAgentsSession(t *testing.T) {
 	tests := []struct {
 		name  string
-		on    func(runner, command.Terminal) Terminal
+		on    func(runner, *os.File) Terminal
+		own   bool
 		keys  string
 		setUp []string
 	}{
-		{name: "the user's terminal keeps its mouse", on: NewTerminal, keys: "ctrl-^,ctrl-^", setUp: []string{"set-option", "-t", "=agent:", "mouse", "off", ";"}},
-		{name: "one the screen opened scrolls with the wheel", on: NewScreenTerminal, keys: "ctrl-],ctrl-]", setUp: []string{
+		{name: "the user's terminal keeps its mouse", on: func(r runner, f *os.File) Terminal { return NewTerminal(r, command.Terminal{In: f, Out: f}) }, keys: "ctrl-^,ctrl-^", setUp: []string{"set-option", "-t", "=agent:", "mouse", "off", ";"}},
+		{name: "one the screen opened scrolls with the wheel", on: NewScreenTerminal, own: true, keys: "ctrl-],ctrl-]", setUp: []string{
 			"set-option", "-s", "user-keys[0]", "\x1b[9143~", ";",
 			"bind-key", "-n", "User0", "set-option", "-s", "-q", "@ng-live", "1", ";",
 			"unbind-key", "-q", "-n", "MouseDown3Pane", ";", "unbind-key", "-q", "-n", "M-MouseDown3Pane", ";",
@@ -31,10 +32,10 @@ func TestAttach_HandsTheTerminalToTmuxInTheAgentsSession(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			files := terminalFiles(t)
+			file := terminalFiles(t).In
 			runner := &commandtest.Runner{}
 
-			err := tt.on(runner, files).Attach(t.Context(), "ng-scratch")
+			err := tt.on(runner, file).Attach(t.Context(), "ng-scratch")
 
 			if err != nil || len(runner.Calls) != 1 {
 				t.Fatalf("Attach = %v after %q, want no error and only the attach", err, runner.Commands())
@@ -47,8 +48,8 @@ func TestAttach_HandsTheTerminalToTmuxInTheAgentsSession(t *testing.T) {
 			if got := runner.Calls[0].Command(); !slices.Equal(got, want) {
 				t.Errorf("ran %q, want %q", got, want)
 			}
-			if runner.Calls[0].Options.Terminal != files {
-				t.Errorf("the terminal handed to docker is %+v, want %+v", runner.Calls[0].Options.Terminal, files)
+			if got, want := runner.Calls[0].Options.Terminal, (command.Terminal{In: file, Out: file, Own: tt.own}); got != want {
+				t.Errorf("the terminal handed to docker is %+v, want %+v", got, want)
 			}
 		})
 	}
@@ -65,22 +66,41 @@ func attachName(t *testing.T, attach commandtest.Call) string {
 }
 
 func TestAttach_CutShortDetachesTmuxInTheContainerToo(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	runner := &commandtest.Runner{}
-	runner.Reply = func(commandtest.Call) (command.Result, error) {
-		cancel()
-		return command.Result{}, ctx.Err()
+	none := &command.ExitError{Name: "docker", Code: 1}
+	tests := []struct {
+		name string
+		// detaches answers each try, and the last says there is no more to do.
+		detaches []error
+		says     string
+	}{
+		{name: "at once", detaches: []error{nil}},
+		{name: "once Docker has started it", detaches: []error{none, nil}},
+		{name: "unless the container is gone", detaches: []error{none}, says: "Error response from daemon: No such container"},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			runner := &commandtest.Runner{}
+			runner.Reply = func(commandtest.Call) (command.Result, error) {
+				if tried := len(runner.Calls) - 2; tried >= 0 {
+					return command.Result{Stderr: tt.says}, tt.detaches[tried]
+				}
+				cancel()
+				return command.Result{}, ctx.Err()
+			}
 
-	err := NewTerminal(runner, terminalFiles(t)).Attach(ctx, "ng-scratch")
+			err := NewTerminal(runner, terminalFiles(t)).Attach(ctx, "ng-scratch")
 
-	if !errors.Is(err, context.Canceled) || len(runner.Calls) != 2 {
-		t.Fatalf("Attach = %v after %q, want it cancelled and a second command", err, runner.Commands())
-	}
-	name := attachName(t, runner.Calls[0])
-	want := []string{"docker", "container", "exec", "--user", "agent", "ng-scratch", "/usr/bin/pkill", "-HUP", "-f", name}
-	if got := runner.Calls[1].Command(); !slices.Equal(got, want) {
-		t.Errorf("ran %q, want %q", got, want)
+			if !errors.Is(err, context.Canceled) || len(runner.Calls) != 1+len(tt.detaches) {
+				t.Fatalf("Attach = %v after %q, want it cancelled and %d tries to detach", err, runner.Commands(), len(tt.detaches))
+			}
+			want := []string{"docker", "container", "exec", "--user", "agent", "ng-scratch", "/usr/bin/pkill", "-HUP", "-f", attachName(t, runner.Calls[0])}
+			for _, call := range runner.Calls[1:] {
+				if got := call.Command(); !slices.Equal(got, want) {
+					t.Errorf("ran %q, want %q", got, want)
+				}
+			}
+		})
 	}
 }
 

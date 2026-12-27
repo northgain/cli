@@ -90,7 +90,7 @@ func main() {
 		app.Live = screen.Screen{
 			Watch: agent.Watch{List: agents, Changes: engine}, LastLines: agent.LastLines{Screens: engine},
 			Attach: func(terminal *os.File) agent.Attach {
-				return attach(docker.NewScreenTerminal(runner, command.Terminal{In: terminal, Out: terminal, Own: true}))
+				return attach(docker.NewScreenTerminal(runner, terminal))
 			},
 			In: os.Stdin, Out: os.Stdout, Now: time.Now,
 		}.Run

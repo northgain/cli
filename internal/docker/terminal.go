@@ -3,7 +3,9 @@ package docker
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"time"
 
@@ -13,7 +15,7 @@ import (
 
 const (
 	// Docker holds back the first key of its detach keys, so they must be keys no harness uses.
-	// The screen keeps ctrl-] for itself, so none ever reaches Docker from there.
+	// The screen keeps ctrl-] for itself, so no key it passes on is one.
 	detachKeys       = "ctrl-^,ctrl-^"
 	screenDetachKeys = "ctrl-],ctrl-]"
 	// attachTerm is a terminal every ng-base knows, with the colours a harness draws in.
@@ -21,6 +23,7 @@ const (
 	pkillPath  = "/usr/bin/pkill"
 	// mostDetaching bounds the clean-up after an attach that was cut short, which quitting ng waits for.
 	mostDetaching = 2 * time.Second
+	detachAgain   = 100 * time.Millisecond
 )
 
 // Terminal is a terminal an agent's harness can be shown on.
@@ -36,8 +39,8 @@ func NewTerminal(r runner, files command.Terminal) Terminal {
 }
 
 // NewScreenTerminal returns a terminal the screen opened, on which the wheel scrolls what a harness has said and ng.BackToLive ends that.
-func NewScreenTerminal(r runner, files command.Terminal) Terminal {
-	return Terminal{runner: r, files: files, onScreen: true}
+func NewScreenTerminal(r runner, file *os.File) Terminal {
+	return Terminal{runner: r, files: command.Terminal{In: file, Out: file, Own: true}, onScreen: true}
 }
 
 // Attach shows the harness in container on the terminal, as the agent, until the user detaches, the harness quits or ctx ends.
@@ -85,5 +88,17 @@ func (t Terminal) settings() []string {
 func (t Terminal) detach(ctx context.Context, container, name string) {
 	detaching, cancel := context.WithTimeout(context.WithoutCancel(ctx), mostDetaching)
 	defer cancel()
-	_, _ = t.runner.Run(detaching, "docker", asAgent(container, pkillPath, "-HUP", "-f", name)...) //nolint:errcheck // a container that stopped holds no client
+	for {
+		result, err := t.runner.Run(detaching, "docker", asAgent(container, pkillPath, "-HUP", "-f", name)...)
+		// Docker may start the shell only after its client died. pkill finding none says nothing, where Docker failing does.
+		var exit *command.ExitError
+		if !errors.As(err, &exit) || exit.Code != 1 || result.Stderr != "" {
+			return
+		}
+		select {
+		case <-detaching.Done():
+			return
+		case <-time.After(detachAgain):
+		}
+	}
 }
