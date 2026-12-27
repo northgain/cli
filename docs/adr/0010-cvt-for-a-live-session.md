@@ -51,6 +51,10 @@ The times are at 120 frames a second, Bubble Tea's default being 60, with a scri
   The workaround can go then, once the tmux in the container is also set to ask for them.
 - What cvt sends goes through a pipe with no buffer. The screen must always be reading it, or a write of the harness's output blocks at the first question the harness asks its terminal.
   What it reads waits in memory for the agent, so an agent that reads nothing holds up neither the emulator nor the screen.
+  Past 16 MiB ng leaves the session.
+- What an agent draws is not trusted.
+  cvt repeats a character or erases as often as it is told while it holds its lock, so ng drops such a sequence past 1000.
+  cvt panics on a tab stop past the edge of a window made narrower, so ng turns a panic while it draws into the end of that session.
 - The harness's output arrives on one goroutine and is drawn on another, so the screen uses `cvt.SafeEmulator`, which locks.
   It leaves some methods of the plain emulator unlocked, among them `WriteString`, `SendKeys`, `String`, `Focus` and `Blur`, so the screen never calls those.
   `io.WriteString` picks `WriteString` by itself, so the screen writes with `Write`.

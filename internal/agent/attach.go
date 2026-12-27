@@ -9,13 +9,13 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// Terminal is the user's terminal.
+// Terminal is a terminal an agent's harness can be shown on.
 type Terminal interface {
 	// Attach shows the harness in container on the terminal, and returns once the user detaches or the harness quits.
 	Attach(ctx context.Context, container string) error
 }
 
-// Attach puts the user's terminal on an agent's harness, which keeps running once the user detaches.
+// Attach puts a terminal on an agent's harness, which keeps running once the user detaches.
 type Attach struct {
 	Kinds      Kinds
 	Containers Containers
@@ -40,7 +40,7 @@ func (r AttachResult) Failed() bool {
 	return ng.Stopped(r.Diagnostics)
 }
 
-// Run attaches only to a harness that runs, in a container ng made for the agent, and changes nothing.
+// Run attaches only to a harness that runs, in a container ng made for the agent. The harness and the container are left as they are; a terminal may set up the session it shows.
 func (a Attach) Run(ctx context.Context, in AttachInput) (AttachResult, error) {
 	found, refused, err := a.find(ctx, in.Target)
 	switch {

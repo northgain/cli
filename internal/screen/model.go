@@ -36,11 +36,17 @@ const (
 	panes
 )
 
+// note is what the bottom bar says until the next key, or until its agent changes unless it stays.
+type note struct {
+	text  string
+	stays bool
+}
+
 // model is all the screen shows. Nothing in it waits: what is slow runs in a command and comes back as a message.
 type model struct {
 	theme         theme
 	readSession   func(read int, of ng.Agent) tea.Cmd
-	openSession   func(of ng.Agent, width, height int) (*liveSession, error)
+	openSession   func(of ng.Agent, colors theme, size image.Point) (*liveSession, error)
 	width, height int
 	seen          bool
 	at            time.Time
@@ -57,14 +63,12 @@ type model struct {
 	// changes counts the events that call for a read, and followed is the last of them whose later read is scheduled.
 	changes, followed int
 	help              bool
-	note              string
-	// noteStays keeps a note until the next key, for one that is about more than the selected agent as it is now.
-	noteStays bool
+	note              note
 	// live is the session the user types to, and is nil while the keys are the list's.
 	live *liveSession
 }
 
-func newModel(readSession func(read int, of ng.Agent) tea.Cmd, openSession func(of ng.Agent, width, height int) (*liveSession, error)) model {
+func newModel(readSession func(read int, of ng.Agent) tea.Cmd, openSession func(of ng.Agent, colors theme, size image.Point) (*liveSession, error)) model {
 	return model{theme: newTheme(), readSession: readSession, openSession: openSession}
 }
 
@@ -76,8 +80,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		wasBeside := m.beside()
 		m.width, m.height = msg.Width, msg.Height
 		if m.live != nil && !m.tooSmall() {
-			in := m.sessionArea()
-			m.live.resize(in.Dx(), in.Dy())
+			m.live.resize(m.sessionArea().Size())
 		}
 		if wasBeside {
 			return m, nil
@@ -96,13 +99,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if at, _ := m.current(); at.Target != before.Target || !at.Created.Equal(before.Created) || at.Activity != before.Activity {
 			m = m.forgetSession()
-			if !m.noteStays {
-				m.note = ""
+			if !m.note.stays {
+				m.note = note{}
 			}
 		}
 		// The note is drawn where the problem is said. One asked for since the problem was said stays.
 		if m.problem != nil && !failedBefore {
-			m.note = ""
+			m.note = note{}
 		}
 		return m.readChange()
 	case lastLinesMsg:
@@ -127,15 +130,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		msg.on.drawn()
 	case endedMsg:
 		if msg.on == m.live {
-			m.live, m.note, m.noteStays = nil, msg.why, true
+			m.live, m.note = nil, note{text: msg.why, stays: true}
 			return m.readChange()
 		}
 	case tea.PasteMsg:
-		if m.live != nil {
+		if m.takesInput() {
 			m.live.paste(msg.Content)
 		}
 	case tea.MouseWheelMsg:
-		if in := m.sessionArea(); m.live != nil && image.Pt(msg.X, msg.Y).In(in) {
+		if in := m.sessionArea(); m.takesInput() && image.Pt(msg.X, msg.Y).In(in) {
 			msg.X, msg.Y = msg.X-in.Min.X, msg.Y-in.Min.Y
 			m.live.wheel(msg)
 		}
@@ -143,8 +146,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.live == nil {
 			return m.press(msg.String())
 		}
-		if msg.String() != "ctrl+]" {
-			m.live.key(msg)
+		if msg.String() != leaveKey {
+			if m.takesInput() {
+				m.live.key(msg)
+			}
 			return m, nil
 		}
 		m.live.leave()
@@ -154,8 +159,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// takesInput is false in a window too small to show the session, where no one sees what they would answer.
+func (m model) takesInput() bool { return m.live != nil && !m.tooSmall() }
+
 func (m model) press(key string) (tea.Model, tea.Cmd) {
-	m.note, m.noteStays = "", false
+	m.note = note{}
 	switch key {
 	case "q":
 		return m, tea.Quit
@@ -185,7 +193,12 @@ func (m model) press(key string) (tea.Model, tea.Cmd) {
 	case "2":
 		return m.jump(othersPane)
 	case "enter":
-		if m.note = enterOn(at).note(); m.note == "" && !m.tooSmall() {
+		enter := enterOn(at)
+		if !enter.does.attaches() {
+			m.note = note{text: enter.note()}
+			return m, nil
+		}
+		if !m.tooSmall() {
 			return m.attach(at.Agent), nil
 		}
 	}
@@ -193,10 +206,9 @@ func (m model) press(key string) (tea.Model, tea.Cmd) {
 }
 
 func (m model) attach(to ng.Agent) model {
-	in := m.sessionArea()
-	live, err := m.openSession(to, in.Dx(), in.Dy())
+	live, err := m.openSession(to, m.theme, m.sessionArea().Size())
 	if err != nil {
-		m.note, m.noteStays = err.Error(), true
+		m.note = note{text: err.Error(), stays: true}
 		return m
 	}
 	m.live = live
@@ -276,32 +288,60 @@ func (m model) readLastLines() (tea.Model, tea.Cmd) {
 	return m, m.readSession(m.asked, at.Agent)
 }
 
-// next is what the user can do about an agent with enter. It has a command when they must run one themselves, and none when enter does it.
+// action is what enter does for an agent.
+type action int
+
+const (
+	nothing action = iota
+	// howToStart says the command that starts the agent, which the user runs in another terminal.
+	howToStart
+	attachTo
+	answer
+)
+
+func (a action) attaches() bool { return a == attachTo || a == answer }
+
+// hint is the action beside its key in the bottom bar.
+func (a action) hint() string {
+	return [...]string{nothing: "", howToStart: "how to start", attachTo: "attach", answer: "answer"}[a]
+}
+
+// next is what the user can do about an agent with enter.
 type next struct {
-	does, command string
-	// refused is why the agent cannot be attached to, and is empty when it can.
-	refused string
+	does action
+	// command is empty unless the user has to run one, and refused is why the agent cannot be attached to.
+	command, refused string
 }
 
 func enterOn(a ng.ListedAgent) next {
-	if refused := a.AttachRefused(a.State); refused != nil {
-		if refused.Fix == "" {
-			return next{refused: refused.Detail + ": " + refused.Summary}
-		}
-		return next{does: "start", command: refused.Fix, refused: refused.Summary}
+	refused := a.AttachRefused(a.State)
+	switch {
+	case refused != nil && refused.Fix == "":
+		return next{refused: refused.Detail + ": " + refused.Summary}
+	case refused != nil:
+		return next{does: howToStart, command: refused.Fix, refused: refused.Summary}
+	case a.State == ng.AgentBlocked && a.BlockedOn == ng.BlockedOnQuestion:
+		return next{does: answer}
 	}
-	if a.State == ng.AgentBlocked && a.BlockedOn == ng.BlockedOnQuestion {
-		return next{does: "answer"}
-	}
-	return next{does: "attach"}
+	return next{does: attachTo}
 }
 
-// note is empty when enter does what there is to do. It has the command near its start, since a narrow window cuts the end off.
 func (n next) note() string {
 	if n.command == "" {
 		return n.refused
 	}
-	return "Run " + n.command + " in another terminal to " + n.does + "."
+	return runToStart(n.command)
+}
+
+// runToStart is short before the command, since a narrow window cuts the end off.
+func runToStart(command string) string { return "Run " + command + " in another terminal to start." }
+
+// withFix is what went wrong with a session, after what to do about it.
+func withFix(problem ng.Diagnostic) string {
+	if problem.Fix == "" {
+		return wording(problem)
+	}
+	return runToStart(problem.Fix) + " " + problem.Summary + "."
 }
 
 // arrange orders agents as they are drawn: workers by repo, those with none last, then the others. A status never decides, so no row moves with one.

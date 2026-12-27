@@ -12,8 +12,10 @@ import (
 )
 
 const (
-	// detachKeys is Ctrl-^ twice: Docker holds back the first key of its detach keys, so they must be keys no harness uses.
-	detachKeys = "ctrl-^,ctrl-^"
+	// Docker holds back the first key of its detach keys, so they must be keys no harness uses.
+	// The screen keeps ctrl-] for itself, so none ever reaches Docker from there.
+	detachKeys       = "ctrl-^,ctrl-^"
+	screenDetachKeys = "ctrl-],ctrl-]"
 	// attachTerm is a terminal every ng-base knows, with the colours a harness draws in.
 	attachTerm = "xterm-256color"
 	pkillPath  = "/usr/bin/pkill"
@@ -23,21 +25,28 @@ const (
 
 // Terminal is a terminal an agent's harness can be shown on.
 type Terminal struct {
-	runner runner
-	files  command.Terminal
-	wheel  bool
+	runner   runner
+	files    command.Terminal
+	onScreen bool
 }
 
-// NewTerminal returns the terminal whose files are files, which attaches through r.
-// With wheel, tmux takes the mouse, so the wheel scrolls through what a harness that takes no mouse has said, and ng.BackToLive goes back.
-// Without it the user's own terminal keeps the mouse, and selects text as it always does.
-func NewTerminal(r runner, files command.Terminal, wheel bool) Terminal {
-	return Terminal{runner: r, files: files, wheel: wheel}
+// NewTerminal returns the user's terminal, whose files are files, which attaches through r.
+func NewTerminal(r runner, files command.Terminal) Terminal {
+	return Terminal{runner: r, files: files}
+}
+
+// NewScreenTerminal returns a terminal the screen opened, on which the wheel scrolls what a harness has said and ng.BackToLive ends that.
+func NewScreenTerminal(r runner, files command.Terminal) Terminal {
+	return Terminal{runner: r, files: files, onScreen: true}
 }
 
 // Attach shows the harness in container on the terminal, as the agent, until the user detaches, the harness quits or ctx ends.
 func (t Terminal) Attach(ctx context.Context, container string) error {
-	flags := []string{"--interactive", "--tty", "--detach-keys", detachKeys, "--env", "TERM=" + attachTerm}
+	keys := detachKeys
+	if t.onScreen {
+		keys = screenDetachKeys
+	}
+	flags := []string{"--interactive", "--tty", "--detach-keys", keys, "--env", "TERM=" + attachTerm}
 	// Docker leaves tmux attached in the container when its client dies, so a shell with a name of its own stands over it, to be found by.
 	name := "ng-attach-" + rand.Text()
 	attach := slices.Concat([]string{shPath, "-c", `"$@"; exit $?`, name, tmuxPath}, t.settings(), []string{"attach-session", "-t", harnessSession})
@@ -51,17 +60,21 @@ func (t Terminal) Attach(ctx context.Context, container string) error {
 	return nil
 }
 
-// settings is the tmux commands that set the mouse for this attach. The session keeps them, so each attach says what it needs.
+// settings is tmux commands. The agent's session keeps what they set, so each attach says all that it needs.
 func (t Terminal) settings() []string {
-	if !t.wheel {
-		return []string{"set-option", "-t", harnessPane, "mouse", "off", ";"}
+	// The last attach may have left the session in its history, where tmux takes keys for itself.
+	commands := []string{"copy-mode", "-q", "-t", harnessPane, ";"}
+	if !t.onScreen {
+		return append(commands, "set-option", "-t", harnessPane, "mouse", "off", ";")
 	}
 	const key = "User0"
-	commands := []string{
+	commands = append(commands,
 		"set-option", "-s", "user-keys[0]", ng.BackToLive, ";",
 		// Bound to nothing of note, or the harness would be sent it when there is no history to leave.
 		"bind-key", "-n", key, "set-option", "-s", "-q", "@ng-live", "1", ";",
-	}
+		// With its mouse on, tmux answers a right click with a menu that can kill the harness.
+		"unbind-key", "-q", "-n", "MouseDown3Pane", ";", "unbind-key", "-q", "-n", "M-MouseDown3Pane", ";",
+	)
 	for _, table := range []string{"copy-mode", "copy-mode-vi"} {
 		commands = append(commands, "bind-key", "-T", table, key, "send-keys", "-X", "cancel", ";")
 	}

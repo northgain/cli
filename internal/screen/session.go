@@ -71,14 +71,14 @@ func (m model) about(a ng.ListedAgent, width, height int) [][]span {
 }
 
 func (t theme) step(n next, width int) [][]span {
-	if n.command == "" && n.refused == "" {
+	if n.does.attaches() {
 		does := " to open its live session."
-		if n.does == "answer" {
+		if n.does == answer {
 			does = " to answer in its live session."
 		}
 		return [][]span{
 			{t.plain("Press "), t.bold("enter"), t.plain(does)},
-			{t.second("Your keys then go to the agent. "), t.bold("ctrl-]"), t.second(" brings you back.")},
+			{t.second("Your keys then go to the agent. "), t.bold(leaveKeyName), t.second(" brings you back.")},
 		}
 	}
 	says := n.refused
@@ -86,7 +86,7 @@ func (t theme) step(n next, width int) [][]span {
 		if says != "" {
 			says += ". "
 		}
-		says += "To " + n.does + ", run in another terminal:"
+		says += "To start, run in another terminal:"
 	}
 	var text [][]span
 	for _, line := range wrap(says, width) {

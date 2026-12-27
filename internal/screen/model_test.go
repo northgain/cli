@@ -3,6 +3,7 @@ package screen
 import (
 	"errors"
 	"fmt"
+	"image"
 	"regexp"
 	"slices"
 	"strings"
@@ -683,7 +684,7 @@ func sized(t *testing.T, width, height int) model {
 		return func() tea.Msg {
 			return lastLinesMsg{read: read, lines: []string{"the end of " + of.Target}}
 		}
-	}, func(of ng.Agent, _, _ int) (*liveSession, error) {
+	}, func(of ng.Agent, _ theme, _ image.Point) (*liveSession, error) {
 		return nil, errors.New("no session opens for " + of.Target + " in this test")
 	}), tea.WindowSizeMsg{Width: width, Height: height})
 	return m

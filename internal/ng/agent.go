@@ -22,6 +22,8 @@ const (
 	HarnessSession = "agent"
 	// BackToLive is what a terminal sends an agent's session to leave its history for what the harness shows now. No key sends it.
 	BackToLive = "\x1b[9143~"
+	// ToHarnessCtrlB is ctrl-b as a terminal sends it for the harness: tmux takes one alone for itself, and the key after it as a command.
+	ToHarnessCtrlB = "\x02\x02"
 )
 
 // The labels on an agent's container. They are the only record of the agent.

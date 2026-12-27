@@ -81,6 +81,20 @@ func TestScreen_ALiveSessionShowsWhatTheAgentsOwnTerminalDoes(t *testing.T) {
 		return strings.Contains(sessionOn(t, s, columns, rows), "back-42") && same(columns, rows)()
 	})
 
+	s.Press(t, strings.Repeat("\x1b[<64;60;10M", 6))
+	s.waitFor(t, "the wheel to scroll again", func() bool { return tmux("#{pane_in_mode}") == "1" })
+	s.Press(t, "\x1d")
+	s.waitFor(t, "ng to leave while scrolled up", func() bool { return inAgent("tmux", "list-clients") == "" })
+	s.Press(t, "\r")
+	s.waitFor(t, "the session again", func() bool { return inAgent("tmux", "list-clients") != "" })
+	s.Press(t, "echo again-$((40+2))\r")
+	s.waitFor(t, "what was typed after coming back", func() bool {
+		return strings.Contains(sessionOn(t, s, columns, rows), "again-42") && same(columns, rows)()
+	})
+	s.Press(t, "cat -v\r\x02d\r")
+	s.waitFor(t, "ctrl-b and the key after it", func() bool { return strings.Contains(sessionOn(t, s, columns, rows), "^Bd") })
+	s.Press(t, "\x03")
+
 	s.Forget()
 	s.Resize(t, 100, 30)
 	s.waitFor(t, "a small window to be the same", same(100, 28))

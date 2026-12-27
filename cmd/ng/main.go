@@ -75,13 +75,13 @@ func main() {
 	locks := lock.New(locksDir)
 	start := newStart(engine, files, keys, locksDir)
 	start.Tickets = agent.Tickets{Git: gitCLI, MirrorsDir: mirrorsDir, Files: files, Trackers: tracker.New(runner, configDir), Tokens: gh.New(runner)}
-	attach := func(on command.Terminal, wheel bool) agent.Attach {
-		return agent.Attach{Kinds: files, Containers: engine, Status: engine, Terminal: docker.NewTerminal(runner, on, wheel)}
+	attach := func(terminal docker.Terminal) agent.Attach {
+		return agent.Attach{Kinds: files, Containers: engine, Status: engine, Terminal: terminal}
 	}
 	app := cli.App{
 		Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Terminal: terminal,
 		Setup: ready, Repos: setup.Repos{Config: files, Mirrors: mirrors}, Seeds: files.Trackers(), Brain: brainCommands, Start: start,
-		Attach: attach(attachTo, false),
+		Attach: attach(docker.NewTerminal(runner, attachTo)),
 		List:   agents,
 		Stop:   agent.Stop{Locks: locks, Containers: engine},
 		Remove: agent.Remove{Locks: locks, Containers: engine},
@@ -90,7 +90,7 @@ func main() {
 		app.Live = screen.Screen{
 			Watch: agent.Watch{List: agents, Changes: engine}, LastLines: agent.LastLines{Screens: engine},
 			Attach: func(terminal *os.File) agent.Attach {
-				return attach(command.Terminal{In: terminal, Out: terminal, Own: true}, true)
+				return attach(docker.NewScreenTerminal(runner, command.Terminal{In: terminal, Out: terminal, Own: true}))
 			},
 			In: os.Stdin, Out: os.Stdout, Now: time.Now,
 		}.Run

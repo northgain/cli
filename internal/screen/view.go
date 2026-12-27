@@ -62,7 +62,7 @@ func (m model) draw() string {
 			strings.Join(m.session(m.width-sideWidth, m.height-2), "\n"))
 	}
 	frame := m.topBar() + "\n" + middle + "\n" + m.bottomBar()
-	if m.live == nil || !m.live.open {
+	if m.live == nil || !m.live.hasDrawn {
 		return frame
 	}
 	canvas := lipgloss.NewCanvas(m.width, m.height)
@@ -77,18 +77,15 @@ func (m model) tooSmall() bool { return m.width < leastWidth || m.height < least
 
 // sessionArea is the cells a live session is drawn in: inside its panel, or all between the bars when there is no room for the lists beside it.
 func (m model) sessionArea() image.Rectangle {
-	between := image.Rect(0, 1, m.width, m.height-1)
 	if !m.beside() {
-		return between
+		return image.Rect(0, 1, m.width, m.height-1)
 	}
-	between.Min.X = sideWidth
-	between.Min.X, between.Max.X = between.Min.X+2, between.Max.X-2 // its border and a blank cell
-	between.Min.Y, between.Max.Y = between.Min.Y+1, between.Max.Y-1
-	return between
+	// Inside the panel's border, with a blank cell on each side.
+	return image.Rect(sideWidth+2, 2, m.width-2, m.height-2)
 }
 
 func (m model) opening(width int) []string {
-	if m.live.open {
+	if m.live.hasDrawn {
 		return nil
 	}
 	return []string{m.theme.line(width, m.theme.background, []span{m.theme.second(" Opening " + m.live.agent.Target + "…")}, nil)}
@@ -139,8 +136,8 @@ func (m model) bottomBar() string {
 	if m.live != nil {
 		return m.attachedBar()
 	}
-	if m.note != "" {
-		return t.line(m.width, t.background, []span{t.plain(" " + m.note)}, nil)
+	if m.note.text != "" {
+		return t.line(m.width, t.background, []span{t.plain(" " + m.note.text)}, nil)
 	}
 	if m.problem != nil && !m.noAgentsToShow() {
 		return t.line(m.width, t.background, []span{{text: " " + wording(*m.problem), color: t.rose}}, nil)
@@ -152,11 +149,7 @@ func (m model) bottomBar() string {
 		if m.beside() {
 			hint("1-2", "panel")
 		}
-		if enter := enterOn(at); enter.does != "" {
-			does := enter.does
-			if enter.command != "" {
-				does = "how to " + does
-			}
+		if does := enterOn(at).does.hint(); does != "" {
 			hint("enter", does)
 		}
 	}
@@ -167,7 +160,7 @@ func (m model) bottomBar() string {
 
 func (m model) attachedBar() string {
 	t := m.theme
-	left := []span{t.plain(" "), t.chip("ATTACHED", t.orange), t.plain("  "), t.bold("ctrl-]"), t.faint(" back to the list  ")}
+	left := []span{t.plain(" "), t.chip("ATTACHED", t.orange), t.plain("  "), t.bold(leaveKeyName), t.faint(" back to the list  ")}
 	if m.problem != nil {
 		return t.line(m.width, t.background, append(left, span{text: wording(*m.problem), color: t.rose}), nil)
 	}

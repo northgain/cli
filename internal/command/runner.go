@@ -65,7 +65,7 @@ type Options struct {
 	HoldInput bool
 	// KeepAll keeps all the process writes to its standard output, however much that is, for a caller that needs a file whole.
 	KeepAll bool
-	// Terminal is handed to the process as its standard input and output, so it draws on the user's terminal itself.
+	// Terminal is handed to the process as its standard input and output, so it draws on that terminal itself.
 	// Its stderr is still kept, so a failure can be explained. The zero value hands it no terminal.
 	Terminal Terminal
 }

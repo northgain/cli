@@ -2,6 +2,8 @@ package screen
 
 import (
 	"context"
+	"errors"
+	"image"
 	"io"
 	"os"
 	"strings"
@@ -36,6 +38,11 @@ func TestLive_WhatTheUserTypesReachesTheAgent(t *testing.T) {
 		{name: "ctrl-c and escape", types: "\x03\x1b[27u", want: "\x03\x1b"},
 		{name: "enter", types: "\r", want: "\r"},
 		{name: "shift+enter is a new line", types: "\x1b[13;2u", want: "\x1b\r"},
+		{name: "ctrl-b, past tmux", types: "\x02", want: ng.ToHarnessCtrlB},
+		{name: "ctrl-c with caps lock on", types: "\x1b[99;69u", want: "\x03"},
+		{name: "an arrow with num lock on", types: "\x1b[1;129A", want: "\x1b[A"},
+		{name: "ctrl and a sign", types: "\x1b[47;5u\x1b[45;6u", want: "\x1f\x1f"},
+		{name: "alt+shift and a letter", types: "\x1b[98;4u", want: "\x1bB"},
 		{name: "a paste is whole and marked as one", types: "\x1b[200~a\rb\x1b[201~", want: "\x1b[200~a\rb\x1b[201~"},
 		// The session starts at the 42nd column and the 3rd row of a window with room for the lists.
 		{name: "the wheel over the session, where the session has it", types: "\x1b[<64;50;10M", want: "\x1b[<64;9;8M"},
@@ -73,14 +80,35 @@ func TestLive_CtrlBracketGoesBackToTheListAndEndsOnlyTheAttach(t *testing.T) {
 	}
 }
 
-func TestLive_EndingTheScreenNeverWaitsOnAnAgentThatReadsNothing(t *testing.T) {
+func TestLive_AnAgentThatReadsNothingHoldsUpNeitherTheListNorQuitting(t *testing.T) {
 	s := attachedScreen(t, &fakeSession{draws: "marmalade", deaf: true}, 140, 42)
 	s.Press(t, "\x1b[200~"+strings.Repeat("more than a terminal holds ", 4000)+"\x1b[201~")
 
-	s.cancel()
+	s.Press(t, ctrlBracket)
+	s.WaitUntil(t, "the attach to end", s.ended, s.agent.left)
+	s.Press(t, "q")
 
-	if err := s.end(t); err == nil {
-		t.Error("Run() = nil, want that it was cancelled")
+	if err := s.end(t); err != nil {
+		t.Errorf("Run() = %v, want no error", err)
+	}
+}
+
+func TestLive_WhatIsTypedWhileTheSessionOpensWaitsForIt(t *testing.T) {
+	fake := &fakeSession{draws: "marmalade", opens: make(chan struct{})}
+	live, _ := opened(t, fake)
+
+	live.key(tea.KeyPressMsg{Code: 'a', Text: "a"})
+	live.key(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	time.AfterFunc(20*time.Millisecond, func() { close(fake.opens) })
+
+	sent := time.NewTicker(5 * time.Millisecond)
+	defer sent.Stop()
+	for end := time.After(10 * time.Second); fake.sent() != "a\x03"; {
+		select {
+		case <-sent.C:
+		case <-end:
+			t.Fatalf("the agent was sent %q, want what was typed", fake.sent())
+		}
 	}
 }
 
@@ -90,7 +118,7 @@ func TestLive_AHarnessThatQuitsLeavesTheListUsableAndSaysWhy(t *testing.T) {
 
 	s.Forget()
 	close(quits)
-	s.WaitUntil(t, "why it ended", s.ended, s.Shows("Fix: ng start worker alpha"))
+	s.WaitUntil(t, "why it ended", s.ended, s.Shows("Run ng start worker alpha in another terminal to start. fake quit"))
 	s.Press(t, "q")
 
 	if err := s.end(t); err != nil {
@@ -98,12 +126,101 @@ func TestLive_AHarnessThatQuitsLeavesTheListUsableAndSaysWhy(t *testing.T) {
 	}
 }
 
-func TestLive_AnAgentWhoseHarnessDoesNotRunSaysHowToStartIt(t *testing.T) {
-	s := screenWith(t, &fakeSession{neverRan: true}, 140, 42)
+func TestLive_WhatAnAgentDrawsNeverHoldsUpTheScreen(t *testing.T) {
+	hold := strings.Repeat("x\x1b[2147483646b\x1b[2147483646X", 100)
+	s := attachedScreen(t, &fakeSession{draws: hold + "\r\nmarmalade"}, 140, 42)
 
-	s.Press(t, "\r")
+	s.Press(t, ctrlBracket)
+	s.WaitUntil(t, "the attach to end", s.ended, s.agent.left)
+	s.Press(t, "q")
 
-	s.WaitUntil(t, "how to start it", s.ended, s.Shows("Fix: ng start worker alpha"))
+	if err := s.end(t); err != nil {
+		t.Errorf("Run() = %v, want no error", err)
+	}
+}
+
+func TestLive_AnAgentThatBreaksTheEmulatorEndsOnlyItsSession(t *testing.T) {
+	// The emulator panics on a tab stop past the edge of a window that was made narrower.
+	live, told := opened(t, &fakeSession{draws: "\x1b[1;97H\x1b7", onResize: "\x1b8\x1bH"})
+	if msg := nextOf[drawnMsg](t, told); msg.on != live {
+		t.Fatal("another session drew")
+	}
+
+	live.resize(image.Pt(80, 22))
+
+	if got := nextOf[endedMsg](t, told); !strings.Contains(got.why, "ng left alpha: draw what the agent sent") {
+		t.Errorf("the session ended with %q, want that ng could not draw it", got.why)
+	}
+}
+
+// opened is a session of 97 columns with fake, and what it tells the screen.
+func opened(t *testing.T, fake *fakeSession) (*liveSession, <-chan tea.Msg) {
+	t.Helper()
+	told := make(chan tea.Msg, 100)
+	var background sync.WaitGroup
+	o := sessions{attach: fake.attach, background: &background, send: func(msg tea.Msg) { told <- msg }}
+	live, err := o.open(t.Context(), ng.Agent{Target: "alpha"}, newTheme(), image.Pt(97, 38))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { live.leave(); background.Wait() })
+	return live, told
+}
+
+// nextOf is the next message of this type.
+func nextOf[M tea.Msg](t *testing.T, told <-chan tea.Msg) M {
+	t.Helper()
+	end := time.After(10 * time.Second)
+	for {
+		select {
+		case msg := <-told:
+			if is, ok := msg.(M); ok {
+				return is
+			}
+		case <-end:
+			var none M
+			t.Fatalf("no %T came", none)
+			return none
+		}
+	}
+}
+
+func TestOutbox_RefusesMoreThanAnyonePastes(t *testing.T) {
+	o := &outbox{more: make(chan struct{}, 1)}
+
+	if _, err := o.Write(make([]byte, mostWaiting)); err != nil {
+		t.Errorf("Write of the most = %v, want no error", err)
+	}
+	if _, err := o.Write([]byte("x")); !errors.Is(err, errNeverReads) {
+		t.Errorf("Write of one more = %v, want %v", err, errNeverReads)
+	}
+}
+
+func TestUpdate_WhyASessionEndedStartsWithTheCommandInTheSmallestWindow(t *testing.T) {
+	long := strings.Repeat("a", 40)
+	m := onSession(t, shown(t, 80, 24, listed(long, "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})), "")
+	quit := agent.AttachResult{Diagnostics: []ng.Diagnostic{{Summary: "fake quit, so it stopped", Fix: "ng start worker " + long}}}
+
+	m, _ = update(t, m, endedMsg{on: m.live, why: whyEnded(quit, nil)})
+
+	if got := m.bottomBar(); !strings.Contains(got, "ng start worker "+long+" ") {
+		t.Errorf("the bottom bar says %q, want the whole command", got)
+	}
+}
+
+func TestUpdate_AWindowTooSmallForTheSessionSendsItNothing(t *testing.T) {
+	m := onSession(t, shown(t, 80, 24, someAgents(t)...), "")
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 79, Height: 24})
+	area := m.sessionArea()
+
+	m, _ = update(t, m, tea.MouseWheelMsg{X: area.Min.X, Y: area.Min.Y, Button: tea.MouseWheelUp})
+
+	if m.live.scrolled {
+		t.Error("the wheel reached a session no one can see")
+	}
+	if m, _ = update(t, m, tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl}); m.live != nil {
+		t.Error("ctrl-] did not leave the session")
+	}
 }
 
 func TestLive_TheSessionFitsTheRoomItHasAndFollowsTheWindow(t *testing.T) {
@@ -115,16 +232,7 @@ func TestLive_TheSessionFitsTheRoomItHasAndFollowsTheWindow(t *testing.T) {
 		{name: "a window with the lists beside it gives it the inside of its panel", width: 140, height: 42, columns: 97, lines: 38},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			var background sync.WaitGroup
-			ctx, cancel := context.WithCancel(t.Context())
-			t.Cleanup(func() { cancel(); background.Wait() })
-			fake := &fakeSession{}
-			m := newModel(nil, func(of ng.Agent, width, height int) (*liveSession, error) {
-				return openSession(ctx, &background, fake.attach, of, width, height, func(tea.Msg) {})
-			})
-			m, _ = update(t, m, tea.WindowSizeMsg{Width: 200, Height: 60})
-			m, _ = update(t, m, list(listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
-			m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+			m := onSession(t, shown(t, 200, 60, listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})), "")
 
 			m, _ = update(t, m, tea.WindowSizeMsg{Width: tt.width, Height: tt.height})
 
@@ -228,13 +336,14 @@ func onSession(t *testing.T, m model, shows string) model {
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(func() { cancel(); background.Wait() })
 	drew := make(chan tea.Msg, 1)
-	m.openSession = func(of ng.Agent, width, height int) (*liveSession, error) {
-		return openSession(ctx, &background, (&fakeSession{draws: shows + "\x1b[?25h"}).attach, of, width, height, func(msg tea.Msg) {
-			select {
-			case drew <- msg:
-			default:
-			}
-		})
+	live := sessions{attach: (&fakeSession{draws: shows + "\x1b[?25h"}).attach, background: &background, send: func(msg tea.Msg) {
+		select {
+		case drew <- msg:
+		default:
+		}
+	}}
+	m.openSession = func(of ng.Agent, colors theme, size image.Point) (*liveSession, error) {
+		return live.open(ctx, of, colors, size)
 	}
 	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	select {
@@ -249,10 +358,11 @@ func onSession(t *testing.T, m model, shows string) model {
 // fakeSession is an agent called alpha on the terminal the screen opened for it. It draws once, then keeps what it is sent until its attach ends.
 type fakeSession struct {
 	draws string
-	// deaf makes it read nothing, and neverRan makes its harness not run.
-	deaf, neverRan bool
-	// quits ends its harness when closed.
-	quits chan struct{}
+	// onResize is drawn each time its terminal is another size.
+	onResize string
+	deaf     bool
+	// It opens once opens is closed, when there is one, and its harness quits once quits is.
+	opens, quits chan struct{}
 
 	docker agenttest.Docker
 	on     *os.File
@@ -263,12 +373,14 @@ type fakeSession struct {
 
 func (f *fakeSession) attach(on *os.File) agent.Attach {
 	f.docker = agenttest.Ready(ng.Agent{Target: "alpha", Kind: "worker", Harness: "fake"})
-	f.docker.Runs = !f.neverRan
 	f.on = on
 	return agent.Attach{Kinds: agenttest.Kinds{}, Containers: &f.docker, Status: &f.docker, Terminal: f}
 }
 
 func (f *fakeSession) Attach(ctx context.Context, _ string) error {
+	if f.opens != nil {
+		<-f.opens
+	}
 	on := int(f.on.Fd()) // taken once, since it makes the file wait again
 	if _, err := term.MakeRaw(on); err != nil {
 		return err //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
@@ -280,6 +392,7 @@ func (f *fakeSession) Attach(ctx context.Context, _ string) error {
 	if err := syscall.SetNonblock(on, true); err != nil {
 		return err //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
 	}
+	width, _, _ := term.GetSize(on) //nolint:errcheck // a size it cannot read never changes
 	look := time.NewTicker(5 * time.Millisecond)
 	defer look.Stop()
 	defer f.end()
@@ -293,6 +406,10 @@ func (f *fakeSession) Attach(ctx context.Context, _ string) error {
 		case <-look.C:
 			if !f.deaf {
 				f.listen(on)
+			}
+			if now, _, err := term.GetSize(on); err == nil && now != width {
+				width = now
+				_, _ = io.WriteString(f.on, f.onResize) //nolint:errcheck // the test then sees nothing drawn
 			}
 		}
 	}

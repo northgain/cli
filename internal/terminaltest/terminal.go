@@ -32,10 +32,8 @@ func Open(t *testing.T, columns, rows uint16) *Terminal {
 		t.Fatalf("open a pseudo-terminal: %v", err)
 	}
 	t.Cleanup(func() { _, _ = inner.Close(), outer.Close() }) //nolint:errcheck // the test is over
-	if err := pty.Setsize(outer, &pty.Winsize{Rows: rows, Cols: columns}); err != nil {
-		t.Fatal(err)
-	}
 	term := &Terminal{Inner: inner, outer: outer}
+	term.Resize(t, columns, rows)
 	go func() {
 		buf := make([]byte, 4096)
 		for {
