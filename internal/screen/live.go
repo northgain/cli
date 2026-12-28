@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/cvt"
@@ -63,7 +65,7 @@ type sessions struct {
 
 // open attaches to an agent in the background. It sends a drawnMsg as the agent draws, and one endedMsg.
 func (o sessions) open(ctx context.Context, to ng.Agent, colors theme, size image.Point) (*liveSession, error) {
-	outer, inner, err := pty.Open()
+	outer, inner, err := openTerminal()
 	if err != nil {
 		return nil, fmt.Errorf("open a terminal for %s: %w", to.Target, err)
 	}
@@ -99,8 +101,8 @@ func (o sessions) open(ctx context.Context, to ng.Agent, colors theme, size imag
 		defer leave()
 		result, err := o.attach(inner).Run(ctx, agent.AttachInput{Target: to.Target})
 		close(over)
-		// With no process left on it, closing this end ends every read and write of the other.
-		_, _ = inner.Close(), s.shown.Close() //nolint:errcheck // the session is over
+		// With no process left on it, closing this end ends every read of the other. Linux can leave a write waiting, so that is ended first.
+		_, _, _ = outer.SetWriteDeadline(time.Now()), inner.Close(), s.shown.Close() //nolint:errcheck // the session is over
 		passing.Wait()
 		s.close()
 		if broke := errors.Join(drawing, answering); broke != nil {
@@ -109,6 +111,29 @@ func (o sessions) open(ctx context.Context, to ng.Agent, colors theme, size imag
 		o.send(endedMsg{on: s, why: whyEnded(result, err)})
 	})
 	return s, nil
+}
+
+// openTerminal returns both ends of a new terminal. A read or write of outer that waits can be ended, which pty.Open alone does not give.
+func openTerminal() (outer, inner *os.File, err error) {
+	blocking, inner, err := pty.Open()
+	if err != nil {
+		return nil, nil, err //nolint:wrapcheck // the caller says what it was opening
+	}
+	defer func() { _ = blocking.Close() }() //nolint:errcheck // outer is a copy of it
+	// Go waits on a file it can interrupt only when the file does not block as it is wrapped.
+	syscall.ForkLock.RLock()
+	fd, err := syscall.Dup(int(blocking.Fd()))
+	if err == nil {
+		syscall.CloseOnExec(fd)
+	}
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		return nil, nil, errors.Join(err, inner.Close())
+	}
+	if err := syscall.SetNonblock(fd, true); err != nil {
+		return nil, nil, errors.Join(err, syscall.Close(fd), inner.Close())
+	}
+	return os.NewFile(uintptr(fd), blocking.Name()), inner, nil
 }
 
 // newEmulator returns an emulator that what an agent draws can neither hold up nor fill the memory of.
