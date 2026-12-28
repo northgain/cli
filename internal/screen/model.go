@@ -153,6 +153,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.live.leave()
+		if m.live.typed.unsent() {
+			m.note = note{text: "The last of what you typed did not reach " + m.live.agent.Target + ".", stays: true}
+		}
 		m.live = nil
 		return m.readChange()
 	}

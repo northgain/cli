@@ -184,9 +184,9 @@ func nextOf[M tea.Msg](t *testing.T, told <-chan tea.Msg) M {
 	}
 }
 
-func TestNewEmulator_KeepsLittleOfWhatAnAgentDraws(t *testing.T) {
+func TestNewEmulator_KeepsNoLinkAndLittleOfWhatScrolledOff(t *testing.T) {
 	e := newEmulator(newTheme(), image.Pt(97, 38))
-	link := "\x1b]8;;https://example.com/" + strings.Repeat("a", 250) + "\x1b\\"
+	link := "\x1b]8;;https://example.com/\u009cq\u009b2J\x1b\\"
 
 	if _, err := e.Write([]byte(link + strings.Repeat("marmalade\r\n", 200))); err != nil {
 		t.Fatal(err)
@@ -196,30 +196,49 @@ func TestNewEmulator_KeepsLittleOfWhatAnAgentDraws(t *testing.T) {
 		t.Errorf("it keeps %d lines no one can see", kept)
 	}
 	if got := e.Render(); strings.Contains(got, "example.com") || !strings.Contains(got, "marmalade") {
-		t.Errorf("it drew %d characters, want the text without its long link", len(got))
+		t.Errorf("it drew %d characters, want the text without its link", len(got))
 	}
 }
 
-func TestNewEmulator_KeepsOnlyLinksWithoutControlCharacters(t *testing.T) {
-	for _, tt := range []struct {
-		name, link string
-		keeps      bool
-	}{
-		{name: "a plain link", link: "https://example.com/é", keeps: true},
-		{name: "one that ends itself and clears the screen", link: "https://example.com/\u009cq\u009b2J"},
-		{name: "one that is not text", link: "https://example.com/\xff"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			e := newEmulator(newTheme(), image.Pt(97, 38))
+func TestShow_ACharacterSplitOverTwoReadsIsDrawnWhole(t *testing.T) {
+	const accent = "e\u0301"
+	// The first read is full, and ends between the letter and its mark.
+	for name, before := range map[string]int{"between its letter and its mark": mostRead - 1, "inside its mark": mostRead - 2} {
+		t.Run(name, func(t *testing.T) {
+			outer, inner, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = outer.Close() }() //nolint:errcheck // the test is over
+			if _, err := inner.WriteString(strings.Repeat("\r", before) + accent + "x"); err != nil {
+				t.Fatal(err)
+			}
+			_ = inner.Close() //nolint:errcheck // what was written is still read
+			s := &liveSession{shown: newEmulator(newTheme(), image.Pt(97, 38))}
 
-			if _, err := e.Write([]byte("\x1b]8;;" + tt.link + "\x1b\\marmalade")); err != nil {
+			if err := s.show(outer, make(chan struct{}), func(tea.Msg) {}); err != nil {
 				t.Fatal(err)
 			}
 
-			if got := e.Render(); strings.Contains(got, "example.com") != tt.keeps || !strings.Contains(got, "marmalade") {
-				t.Errorf("it drew %q, want the text, and its link: %t", got, tt.keeps)
+			if got := s.shown.Render(); !strings.Contains(got, accent+"x") {
+				t.Errorf("it drew %q, want %q", strings.TrimSpace(got), accent+"x")
 			}
 		})
+	}
+}
+
+func TestUpdate_LeavingSaysWhatWasTypedIsLost(t *testing.T) {
+	m := onSession(t, shown(t, 80, 24, someAgents(t)...), "")
+	target := m.live.agent.Target
+	m.live.typed = &outbox{more: make(chan struct{}, 1)}
+	if _, err := m.live.typed.Write([]byte("y\r")); err != nil {
+		t.Fatal(err)
+	}
+
+	m, _ = update(t, m, tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})
+
+	if got := m.bottomBar(); !strings.Contains(got, "did not reach "+target) {
+		t.Errorf("the bottom bar says %q, want that what was typed did not reach %s", got, target)
 	}
 }
 

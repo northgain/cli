@@ -83,7 +83,7 @@ func TestScreen_ALiveSessionShowsWhatTheAgentsOwnTerminalDoes(t *testing.T) {
 
 	s.Press(t, strings.Repeat("\x1b[<64;60;10M", 6))
 	s.waitFor(t, "the wheel to scroll again", func() bool { return tmux("#{pane_in_mode}") == "1" })
-	s.Press(t, "\x1d")
+	s.Press(t, ng.LeaveKeySent)
 	s.waitFor(t, "ng to leave while scrolled up", func() bool { return inAgent("tmux", "list-clients") == "" })
 	s.Press(t, "\r")
 	s.waitFor(t, "the session again", func() bool { return inAgent("tmux", "list-clients") != "" })
@@ -100,7 +100,7 @@ func TestScreen_ALiveSessionShowsWhatTheAgentsOwnTerminalDoes(t *testing.T) {
 	s.Forget()
 	s.Resize(t, 100, 30)
 	s.waitFor(t, "a small window to be the same", same(100, 28))
-	s.Press(t, "\x1d")
+	s.Press(t, ng.LeaveKeySent)
 	s.waitFor(t, "tmux to be left by ng", func() bool { return inAgent("tmux", "list-clients") == "" })
 	s.Press(t, "q")
 	if err := s.exited(t); err != nil {

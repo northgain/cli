@@ -54,10 +54,13 @@ The times are at 120 frames a second, Bubble Tea's default being 60, with a scri
   Past 16 MiB ng leaves the session.
 - What an agent draws is not trusted.
   cvt repeats a character or erases as often as it is told while it holds its lock, so ng drops such a sequence past 1000.
-  It writes a link's address out for every cell the link is on, and keeps 10,000 lines that scrolled off, so ng drops an address over 256 bytes and keeps one line.
-  It writes the address out as it is, so ng drops one with control characters, which the user's terminal could obey.
+  It writes a link's address to the user's terminal as it is, for every cell the link is on, so ng drops every link.
+  None is lost by that: the tmux in the container passes links only to a terminal it knows takes them, and `xterm-256color` is not one.
+  cvt keeps 10,000 lines that scrolled off, so ng keeps one.
   It keeps any number of marks on one character, so ng draws `?` for a character of more than 64 bytes.
   cvt panics on a tab stop past the edge of a window made narrower, so ng turns a panic while it draws into the end of that session.
+- cvt ends a character with each write, so a mark at the start of the next one is lost.
+  The screen holds the last character of a read back until more arrives, for at most 1 ms.
 - The harness's output arrives on one goroutine and is drawn on another, so the screen uses `cvt.SafeEmulator`, which locks.
   It leaves some methods of the plain emulator unlocked, among them `WriteString`, `SendKeys`, `String`, `Focus` and `Blur`, so the screen never calls those.
   `io.WriteString` picks `WriteString` by itself, so the screen writes with `Write`.

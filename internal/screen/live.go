@@ -1,7 +1,6 @@
 package screen
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,7 +12,6 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
@@ -35,7 +33,12 @@ type endedMsg struct {
 const (
 	// mostRepeats is wider than any window. An agent that asks for more would hold up the screen, which waits for the emulator to draw.
 	mostRepeats = 1000
-	longestLink = 256
+	// mostRead is small, since the emulator can keep a whole read as one character.
+	mostRead = 4 << 10
+	// restOfCharacter is how long the end of a read waits for what may belong to its last character.
+	restOfCharacter = time.Millisecond
+	// mostUntold is how long output that never pauses goes without a redraw, about one frame.
+	mostUntold = 8 * time.Millisecond
 	// mostWaiting is more than anyone pastes.
 	mostWaiting = 16 << 20
 )
@@ -51,6 +54,7 @@ type liveSession struct {
 	// closing keeps a resize from reaching a terminal that is being closed.
 	closing  sync.Mutex
 	terminal *os.File
+	typed    *outbox
 	// told is true while a drawnMsg is on its way, so a burst of output is one redraw.
 	told     atomic.Bool
 	hasDrawn bool
@@ -73,10 +77,10 @@ func (o sessions) open(ctx context.Context, to ng.Agent, colors theme, size imag
 		return nil, fmt.Errorf("open a terminal for %s: %w", to.Target, err)
 	}
 	ctx, leave := context.WithCancel(ctx)
-	s := &liveSession{agent: to, shown: newEmulator(colors, size), terminal: outer, leave: leave}
+	typed := &outbox{more: make(chan struct{}, 1)}
+	s := &liveSession{agent: to, shown: newEmulator(colors, size), terminal: outer, typed: typed, leave: leave}
 	s.resize(size)
 
-	typed := &outbox{more: make(chan struct{}, 1)}
 	drew, over := make(chan struct{}), make(chan struct{})
 	var passing sync.WaitGroup
 	var drawing, answering error
@@ -147,10 +151,8 @@ func newEmulator(colors theme, size image.Point) *cvt.SafeEmulator {
 	e.SetForegroundColor(colors.text)
 	e.RegisterCsiHandler('b', repeatsTooMuch)
 	e.RegisterCsiHandler('X', repeatsTooMuch)
-	// The link is written out again as it is, for each cell it is on.
-	e.RegisterOscHandler(8, func(link []byte) bool {
-		return len(link) > longestLink || !utf8.Valid(link) || bytes.ContainsFunc(link, unicode.IsControl)
-	})
+	// A link would be written to the user's terminal as the agent sent it. The agent's tmux passes none on, so none is missed.
+	e.RegisterOscHandler(8, func([]byte) bool { return true })
 	// The wheel scrolls tmux's history, so what the emulator keeps of its own is never seen.
 	e.SetScrollbackSize(1)
 	return e
@@ -177,28 +179,61 @@ func repeatsTooMuch[P interface {
 }
 
 // show returns an error only when what the agent drew broke the emulator.
-func (s *liveSession) show(from io.Reader, drew chan<- struct{}, send func(tea.Msg)) error {
-	// Small, since the emulator can keep a whole read as one character.
-	output := make([]byte, 4<<10)
-	first := true
+func (s *liveSession) show(from *os.File, drew chan<- struct{}, send func(tea.Msg)) error {
+	output := make([]byte, mostRead)
+	held, first := 0, true
+	// untold is when output was first drawn that the screen was not told of.
+	var untold time.Time
 	for {
-		n, err := from.Read(output)
-		if n > 0 {
-			if err := s.draw(output[:n]); err != nil {
+		var until time.Time
+		if held > 0 {
+			until = time.Now().Add(restOfCharacter)
+		}
+		_ = from.SetReadDeadline(until) //nolint:errcheck // it fails only once closed, as the read then does
+		n, err := from.Read(output[held:])
+		n += held
+		held = 0
+		if err == nil {
+			held = lastCharacter(output[:n])
+		}
+		if n > held {
+			if err := s.draw(output[:n-held]); err != nil {
 				return err
 			}
 			if first {
 				first = false
 				close(drew)
 			}
-			if s.told.CompareAndSwap(false, true) {
-				send(drawnMsg{on: s})
+			if untold.IsZero() {
+				untold = time.Now()
 			}
+			// Told with a character held back, the screen would show the text without its end for one frame.
+			if held == 0 || time.Since(untold) >= mostUntold {
+				untold = time.Time{}
+				if s.told.CompareAndSwap(false, true) {
+					send(drawnMsg{on: s})
+				}
+			}
+			copy(output, output[n-held:n])
 		}
-		if err != nil {
+		if err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
 			return nil //nolint:nilerr // the terminal was closed, so the session is over
 		}
 	}
+}
+
+// lastCharacter is how many bytes at the end of output the next read may add to: the emulator ends a character with each write.
+// It is 0 for a run too long to be held back.
+func lastCharacter(output []byte) int {
+	start := len(output)
+	for start > 0 && output[start-1] >= utf8.RuneSelf {
+		start--
+	}
+	held := len(output) - max(start-1, 0)
+	if held > mostRead/2 {
+		return 0
+	}
+	return held
 }
 
 // draw turns a panic into an error, since an agent can draw what the emulator panics on, and ng must outlive that.
@@ -268,6 +303,7 @@ func (s *liveSession) cursor() (at image.Point, shown bool) {
 type outbox struct {
 	mu      sync.Mutex
 	waiting []byte
+	sending bool
 	more    chan struct{}
 }
 
@@ -297,10 +333,20 @@ func (o *outbox) sendTo(terminal io.Writer, over <-chan struct{}) {
 		}
 		o.mu.Lock()
 		next := o.waiting
-		o.waiting = nil
+		o.waiting, o.sending = nil, true
 		o.mu.Unlock()
 		if _, err := terminal.Write(next); err != nil {
 			return
 		}
+		o.mu.Lock()
+		o.sending = false
+		o.mu.Unlock()
 	}
+}
+
+// unsent is true while something typed has not reached the agent's terminal.
+func (o *outbox) unsent() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.sending || len(o.waiting) > 0
 }
