@@ -1,0 +1,14 @@
+#!/bin/sh
+# Stands in for go in deploy_test.go: builds a binary that prints the one tag on HEAD, as Go stamps it.
+set -eu
+echo "CGO_ENABLED=${CGO_ENABLED:-} GOOS=${GOOS:-} GOARCH=${GOARCH:-} go $*" >>"$FAKE_LOG"
+out=''
+while [ $# -gt 0 ]; do
+	[ "$1" != -o ] || out=$2
+	shift
+done
+tags=$(git tag --points-at HEAD)
+[ "$(printf '%s\n' "$tags" | wc -l)" -eq 1 ] || { echo "the fake go cannot say which of these Go stamps: $tags" >&2; exit 1; }
+stamp=${FAKE_STAMP:-$tags}
+printf '#!/bin/sh\necho "ng %s"\n' "$stamp" >"$out"
+chmod +x "$out"

@@ -1,0 +1,28 @@
+#!/bin/sh
+# Stands in for gh in deploy_test.go: answers from FAKE_RUNS as GitHub would, and makes a release by pushing its tag.
+set -eu
+echo "gh $*" >>"$FAKE_LOG"
+command=$1 action=$2
+shift 2
+target='' filter='' commit=''
+tag=${1:-}
+while [ $# -gt 0 ]; do
+	case $1 in
+	--target) target=$2 ;;
+	--jq) filter=$2 ;;
+	--commit) commit=$2 ;;
+	esac
+	shift
+done
+case "$command $action" in
+"run list")
+	[ "$commit" = "$(git rev-parse HEAD)" ] || { echo "the fake gh has no runs for $commit" >&2; exit 1; }
+	runs='[{"status":"completed","conclusion":"success"}]'
+	printf '%s\n' "${FAKE_RUNS:-$runs}" | jq -r "$filter"
+	;;
+"release create")
+	[ -z "${FAKE_RELEASE_FAILS:-}" ] || { echo "HTTP 422: Validation Failed" >&2; exit 1; }
+	git push -q origin "$target:refs/tags/$tag"
+	;;
+*) echo "the fake gh does not know: $command $action" >&2; exit 1 ;;
+esac

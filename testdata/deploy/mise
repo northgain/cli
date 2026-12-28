@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stands in for mise in deploy_test.go: says where the pinned go is, as mise which would.
+set -eu
+echo "mise $*" >>"$FAKE_LOG"
+[ "$*" = "which go" ] || { echo "the fake mise does not know: $*" >&2; exit 1; }
+echo "$(dirname "$0")/go"

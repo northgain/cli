@@ -341,6 +341,10 @@ ng ships defaults but every one of them is a file the user owns.
 - v1. CI as pf: pinned actions, tidy and gofmt gates, lint versions from `mise.toml`, release script that refuses unless clean, green and tagged.
   Decided 2026-12-28: a release is built in GitHub Actions when a tag is pushed, after the same checks CI runs, not by a script on the Mac.
   Decided 2026-12-28: the workflow builds with plain `go build` and `shasum`, not GoReleaser, since ng ships one Mac binary.
+  Superseded 2026-12-28 (on #157): `scripts/deploy major|minor|patch` releases from Nick's Mac, not GitHub Actions.
+  It refuses unless on a clean `main` equal to `origin/main` with CI passed, and never releases a commit twice.
+  It builds `ng-darwin-arm64` from a fresh clone with the Go `mise.toml` pins, checks it prints the new tag, and writes `checksums.txt`.
+  GitHub makes the tag only when it publishes the release, so a failed build or release leaves no tag.
 - v1. ADRs in `docs/adr/`, short, dated, superseded ones kept.
 - v1. Tickets for ng itself in GitHub Issues on `northgain/cli`, labeled `v1` or `v2`.
 - v1. Decided 2026-12-22: ng has no limit on its lines of Go. The 15,000 line goal is gone.
