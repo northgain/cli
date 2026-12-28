@@ -53,6 +53,7 @@ func TestCheckVersions(t *testing.T) {
 	tests := []struct {
 		name  string
 		files fstest.MapFS
+		list  []string
 		want  []string
 	}{
 		{
@@ -116,6 +117,7 @@ func TestCheckVersions(t *testing.T) {
 		{
 			name:  "a nested repo's folder is not read",
 			files: fstest.MapFS{"worktree": {Mode: fs.ModeDir}},
+			list:  []string{"worktree/"},
 		},
 		{
 			name:  "markdown is not read",
@@ -124,7 +126,11 @@ func TestCheckVersions(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, got := checkVersions(t, tt.files, slices.Sorted(maps.Keys(tt.files)))
+			list := tt.list
+			if list == nil {
+				list = slices.Sorted(maps.Keys(tt.files))
+			}
+			_, got := checkVersions(t, tt.files, list)
 
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("problems = %q, want %q", got, tt.want)
