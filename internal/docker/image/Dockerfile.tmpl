@@ -5,6 +5,7 @@ WORKDIR /src
 COPY activity/ ./
 RUN go mod init activity && CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -ldflags="-s -w" -o /activity .
 
+# debian:v13
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 # Without a UTF-8 locale tmux draws every character outside ASCII as _.

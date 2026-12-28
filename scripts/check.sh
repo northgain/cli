@@ -10,6 +10,10 @@ else
 	bold='' green='' red='' dim='' plain='' clear_line=''
 fi
 
+# Set only in an agent's sandbox, which has no Docker.
+tags=docker
+[ -z "${CHECK_WITHOUT_DOCKER:-}" ] || tags=''
+
 output=$(mktemp)
 running=''
 passed=0
@@ -70,9 +74,6 @@ step() {
 }
 
 tests() {
-	tags=docker
-	# Set only in an agent's sandbox, which has no Docker. CI never sets it, so CI runs every test.
-	[ -z "${CHECK_WITHOUT_DOCKER:-}" ] || tags=''
 	if run "tests" go test -race -tags "$tags" ./...; then
 		pass "tests"
 	else
