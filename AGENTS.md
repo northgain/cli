@@ -26,6 +26,7 @@ These steps run in order, every time code changes.
 Never say the work is code complete, ready, or done before step 4.
 
 1. Tests, `gofmt`, `go vet` and the linter pass locally.
+   An agent in ng's sandbox has no Docker, so `scripts/check.sh` skips the tests that need it: leave those to CI, and say so when you report.
 2. All `review-*` agents run and are fixed.
    `review-staff` then runs again on the fixed code, until it approves the change as it stands.
    Where a finding seems wrong, talk it through with the agent and give it the reasons; a decision it accepts stands, one it does not is fixed.

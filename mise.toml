@@ -1,6 +1,6 @@
 [tools]
-go = "1.27.1"
-golangci-lint = "2.16.0"
+go = "1.27.1" # go:v1.27.1
+golangci-lint = "2.16.0" # golangci-lint:v2.16.0
 
 [tasks.check]
 description = "Every check CI runs"

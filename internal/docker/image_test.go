@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"maps"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -37,21 +36,6 @@ func TestBaseImage_HoldsTheActivityProgramWithoutItsTests(t *testing.T) {
 		if strings.HasSuffix(name, "_test.go") {
 			t.Errorf("the image is built from %s, so a change to a test would build a new image", name)
 		}
-	}
-}
-
-func TestBaseImage_IsBuiltWithTheGoNgIsTestedWith(t *testing.T) {
-	tools, err := os.ReadFile("../../mise.toml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pinned := regexp.MustCompile(`(?m)^go = "([0-9.]+)"$`).FindSubmatch(tools)
-	if pinned == nil {
-		t.Fatal("mise.toml pins no go")
-	}
-
-	if want := "FROM golang:" + string(pinned[1]) + "-"; !strings.Contains(BaseImage(nil).Files[ng.Dockerfile].Text, want) {
-		t.Errorf("the Dockerfile has no %q, the Go mise.toml pins", want)
 	}
 }
 

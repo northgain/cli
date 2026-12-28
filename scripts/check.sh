@@ -70,7 +70,10 @@ step() {
 }
 
 tests() {
-	if run "tests" go test -race -tags docker ./...; then
+	tags=docker
+	# Set only in an agent's sandbox, which has no Docker. CI never sets it, so CI runs every test.
+	[ -z "${CHECK_WITHOUT_DOCKER:-}" ] || tags=''
+	if run "tests" go test -race -tags "$tags" ./...; then
 		pass "tests"
 	else
 		# Only the packages that failed are worth reading.
@@ -89,5 +92,6 @@ step "every module has an ADR" ./scripts/check-adrs.sh
 step "static Linux build" env CGO_ENABLED=0 GOOS=linux go build -o /dev/null ./cmd/ng
 step "build" go build -o /dev/null ./cmd/ng
 tests
+[ -n "$tags" ] || printf '%s- tests that need Docker: left to CI%s\n' "$dim" "$plain"
 
 printf '\n%s✓ All %d checks passed%s\n' "$green$bold" "$passed" "$plain"

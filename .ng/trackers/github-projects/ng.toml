@@ -1,0 +1,4 @@
+prefix = "ng"
+owner = "northgain"
+project = 2
+repo = "northgain/cli"
