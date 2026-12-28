@@ -1,0 +1,80 @@
+#!/bin/sh
+# Publishes a release of ng, built on this Mac. GitHub's tags, not this clone's, say what is released.
+set -eu
+cd "$(dirname "$0")/.."
+
+repo=northgain/cli
+root=$(pwd)
+
+usage() {
+	echo "usage: scripts/deploy major|minor|patch" >&2
+	exit 2
+}
+
+fail() {
+	echo "deploy: $*" >&2
+	exit 1
+}
+
+[ $# -eq 1 ] || usage
+case $1 in
+major | minor | patch) part=$1 ;;
+*) usage ;;
+esac
+
+# The release is made on $repo, so origin, which says what main and its releases are, must be it too.
+origin=$(git config --get remote.origin.url || true)
+case $origin in
+https://github.com/$repo | https://github.com/$repo.git | git@github.com:$repo | git@github.com:$repo.git | ssh://git@github.com/$repo | ssh://git@github.com/$repo.git) ;;
+*) fail "origin is $origin, not $repo" ;;
+esac
+
+branch=$(git rev-parse --abbrev-ref HEAD)
+[ "$branch" = main ] || fail "deploy releases main, and this is on $branch"
+[ -z "$(git status --porcelain)" ] || fail "main has changes no commit holds; commit or remove them"
+git fetch -q origin main
+head=$(git rev-parse HEAD)
+[ "$head" = "$(git rev-parse origin/main)" ] || fail "main is not the same commit as origin/main; push or pull first"
+
+ci=$(gh run list --repo "$repo" --workflow ci.yml --commit "$head" --limit 1 --json status,conclusion \
+	--jq '.[0] | if . == null then "never ran" elif .status != "completed" then "still running" else .conclusion end')
+[ "$ci" = success ] || fail "CI has not passed on main's last commit: $ci"
+
+tags=$(git ls-remote --tags origin 'v*') || fail "could not read origin's tags"
+# Each release on GitHub, as its commit and its tag. A pre-release tag is not a release.
+published=$(printf '%s\n' "$tags" | sed 's|refs/tags/||; s|\^{}$||' | grep -E '	v[0-9]+\.[0-9]+\.[0-9]+$' || true)
+released=$(printf '%s\n' "$published" | awk -v head="$head" '$1 == head { print $2; exit }')
+[ -z "$released" ] || fail "main's last commit is already released as $released"
+
+last=$(printf '%s\n' "$published" | cut -f 2 | sed 's/^v//' | sort -t . -k 1,1n -k 2,2n -k 3,3n | tail -n 1)
+version=${last:-0.0.0}
+major=${version%%.*}
+rest=${version#*.}
+minor=${rest%%.*}
+patch=${rest#*.}
+case $part in
+major) tag=v$((major + 1)).0.0 ;;
+minor) tag=v$major.$((minor + 1)).0 ;;
+patch) tag=v$major.$minor.$((patch + 1)) ;;
+esac
+
+# Go stamps the binary with the highest tag on HEAD, so the build is of a clone that holds only the new one.
+# A fresh clone also leaves out every file git ignores here, so none can be embedded in the binary.
+build=$(mktemp -d)
+trap 'rm -rf "$build"' EXIT
+trap 'exit 130' HUP INT TERM
+git clone -q --no-tags --branch main "$root" "$build/ng"
+git -C "$build/ng" tag "$tag"
+# mise trusts this clone's mise.toml, not the new one's, so the pinned Go is found here.
+go=$(mise which go)
+
+dist=dist/$tag
+rm -rf "$dist"
+mkdir -p "$dist"
+(cd "$build/ng" && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 "$go" build -trimpath -o "$root/$dist/ng-darwin-arm64" ./cmd/ng)
+said=$("$dist/ng-darwin-arm64" version) || fail "$dist/ng-darwin-arm64 did not run; deploy runs on a Mac with Apple silicon"
+[ "$said" = "ng $tag" ] || fail "the binary says \"$said\", not \"ng $tag\""
+(cd "$dist" && shasum -a 256 ng-darwin-arm64 >checksums.txt)
+
+gh release create "$tag" --repo "$repo" --target "$head" --title "ng $tag" --generate-notes "$dist/ng-darwin-arm64" "$dist/checksums.txt"
+echo "✓ released ng $tag"

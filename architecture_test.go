@@ -1,4 +1,4 @@
-// Package architecture holds the checks that span the repo: imports follow ARCHITECTURE.md, and pinned versions agree.
+// Package architecture holds the checks that span the repo: imports follow ARCHITECTURE.md, pinned versions agree, and scripts/deploy releases only what it should.
 package architecture
 
 import (
