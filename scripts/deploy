@@ -63,8 +63,12 @@ esac
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 trap 'exit 130' HUP INT TERM
-git clone -q --no-tags --branch main "$root" "$build/ng"
-git -C "$build/ng" tag "$tag"
+git clone -q --branch main "$root" "$build/ng"
+# A local clone copies every tag, and newer git ignores --no-tags here, so each copied tag is removed.
+copied=$(git -C "$build/ng" for-each-ref --format='delete %(refname)' refs/tags)
+[ -z "$copied" ] || printf '%s\n' "$copied" | git -C "$build/ng" update-ref --stdin
+# The tag only stamps the build and never leaves this clone, so it is never signed.
+git -C "$build/ng" -c tag.gpgSign=false tag "$tag"
 # mise trusts this clone's mise.toml, not the new one's, so the pinned Go is found here.
 go=$(mise which go)
 

@@ -156,6 +156,15 @@ func TestDeploy_PublishesTheNextVersion(t *testing.T) {
 			},
 		},
 		{
+			name: "a Mac that signs tags", part: "patch", want: "v0.0.1",
+			setup: func(r *release) {
+				r.env["GIT_CONFIG_COUNT"] = "2"
+				r.env["GIT_CONFIG_KEY_1"] = "tag.gpgSign"
+				r.env["GIT_CONFIG_VALUE_1"] = "true"
+				r.env["GIT_EDITOR"] = "false"
+			},
+		},
+		{
 			name: "a pre-release on main's last commit is not a release", part: "patch", want: "v0.0.1",
 			setup: func(r *release) { r.released("v0.1.0-rc1") },
 		},
