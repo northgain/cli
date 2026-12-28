@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"io"
+	"os"
 	"sync"
 	"time"
 
@@ -15,13 +17,18 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
+// framesPerSecond is Bubble Tea's most: at its default a key typed to a busy agent is late to show.
+const framesPerSecond = 120
+
 // Screen is the live list of agents, on the terminal In and Out are.
 type Screen struct {
 	Watch     agent.Watch
 	LastLines agent.LastLines
-	In        io.Reader
-	Out       io.Writer
-	Now       func() time.Time
+	// Attach attaches to an agent on a terminal the screen opened for it.
+	Attach func(terminal *os.File) agent.Attach
+	In     io.Reader
+	Out    io.Writer
+	Now    func() time.Time
 }
 
 // Run shows the screen until the user quits it or ctx ends, and gives the terminal back as it was.
@@ -40,8 +47,13 @@ func (s Screen) Run(ctx context.Context) error {
 		})
 		return func() tea.Msg { return <-answer }
 	}
+	var program *tea.Program
+	live := sessions{attach: s.Attach, background: &background, send: func(msg tea.Msg) { program.Send(msg) }}
+	open := func(of ng.Agent, colors theme, size image.Point) (*liveSession, error) {
+		return live.open(reading, of, colors, size)
+	}
 	// ng cancels ctx on a signal itself.
-	program := tea.NewProgram(newModel(readSession), tea.WithContext(ctx), tea.WithInput(s.In), tea.WithOutput(s.Out), tea.WithoutSignalHandler())
+	program = tea.NewProgram(newModel(readSession, open), tea.WithContext(ctx), tea.WithInput(s.In), tea.WithOutput(s.Out), tea.WithoutSignalHandler(), tea.WithFPS(framesPerSecond))
 	background.Go(func() {
 		_, _ = s.Watch.Run(reading, agent.WatchInput{Show: func(update agent.WatchUpdate) { //nolint:errcheck // it ends only when reading does
 			program.Send(agentsMsg{WatchUpdate: update, at: s.Now()})

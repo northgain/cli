@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"image"
 	"slices"
 	"time"
 
@@ -35,10 +36,17 @@ const (
 	panes
 )
 
+// note is what the bottom bar says until the next key, or until its agent changes unless it stays.
+type note struct {
+	text  string
+	stays bool
+}
+
 // model is all the screen shows. Nothing in it waits: what is slow runs in a command and comes back as a message.
 type model struct {
 	theme         theme
 	readSession   func(read int, of ng.Agent) tea.Cmd
+	openSession   func(of ng.Agent, colors theme, size image.Point) (*liveSession, error)
 	width, height int
 	seen          bool
 	at            time.Time
@@ -55,11 +63,23 @@ type model struct {
 	// changes counts the events that call for a read, and followed is the last of them whose later read is scheduled.
 	changes, followed int
 	help              bool
-	note              string
+	note              note
+	// live is the session the user types to, and is nil while the keys are the list's.
+	live *liveSession
+	// typing means a session ended by itself and the user may not have seen it, so keys are not the list's until they pause.
+	// typed counts the keys since, to know the last.
+	typing bool
+	typed  int
 }
 
-func newModel(readSession func(read int, of ng.Agent) tea.Cmd) model {
-	return model{theme: newTheme(), readSession: readSession}
+// settledMsg says no key came for a while after the one numbered typed.
+type settledMsg struct{ typed int }
+
+// settles is longer than between two keys of someone typing.
+const settles = 500 * time.Millisecond
+
+func newModel(readSession func(read int, of ng.Agent) tea.Cmd, openSession func(of ng.Agent, colors theme, size image.Point) (*liveSession, error)) model {
+	return model{theme: newTheme(), readSession: readSession, openSession: openSession}
 }
 
 func (m model) Init() tea.Cmd { return nil }
@@ -69,6 +89,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		wasBeside := m.beside()
 		m.width, m.height = msg.Width, msg.Height
+		if m.takesInput() {
+			m.live.resize(m.sessionArea().Size())
+		}
 		if wasBeside {
 			return m, nil
 		}
@@ -86,11 +109,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if at, _ := m.current(); at.Target != before.Target || !at.Created.Equal(before.Created) || at.Activity != before.Activity {
 			m = m.forgetSession()
-			m.note = ""
+			if !m.note.stays {
+				m.note = note{}
+			}
 		}
 		// The note is drawn where the problem is said. One asked for since the problem was said stays.
 		if m.problem != nil && !failedBefore {
-			m.note = ""
+			m.note = note{}
 		}
 		return m.readChange()
 	case lastLinesMsg:
@@ -111,14 +136,63 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.change == m.changes {
 			return m.readLastLines()
 		}
+	case drawnMsg:
+		msg.on.drawn()
+	case endedMsg:
+		if msg.on == m.live {
+			m.live, m.note = nil, note{text: msg.why, stays: true}
+			m, settle := m.stillTyping()
+			next, read := m.readChange()
+			return next, tea.Batch(settle, read)
+		}
+		if msg.unsent {
+			m.note = note{text: "The last of what you typed did not reach " + msg.on.agent.Target + ".", stays: true}
+		}
+	case settledMsg:
+		if msg.typed == m.typed {
+			m.typing = false
+		}
+	case tea.PasteMsg:
+		if m.takesInput() {
+			m.live.paste(msg.Content)
+		}
+	case tea.MouseWheelMsg:
+		if in := m.sessionArea(); m.takesInput() && image.Pt(msg.X, msg.Y).In(in) {
+			msg.X, msg.Y = msg.X-in.Min.X, msg.Y-in.Min.Y
+			m.live.wheel(msg)
+		}
 	case tea.KeyPressMsg:
-		return m.press(msg.String())
+		if m.live == nil && m.typing {
+			return m.stillTyping()
+		}
+		if m.live == nil {
+			return m.press(msg.String())
+		}
+		if !leavesSession(msg) {
+			if m.takesInput() {
+				m.live.key(msg)
+			}
+			return m, nil
+		}
+		m.live.leave()
+		m.live = nil
+		return m.readChange()
 	}
 	return m, nil
 }
 
+func (m model) stillTyping() (model, tea.Cmd) {
+	m.typing = true
+	m.typed++
+	last := settledMsg{typed: m.typed}
+	return m, tea.Tick(settles, func(time.Time) tea.Msg { return last })
+}
+
+// takesInput is false in a window too small to show the session, where no one sees what they would answer.
+func (m model) takesInput() bool { return m.live != nil && !m.tooSmall() }
+
 func (m model) press(key string) (tea.Model, tea.Cmd) {
-	m.note = ""
+	m.note = note{}
 	switch key {
 	case "q":
 		return m, tea.Quit
@@ -148,9 +222,26 @@ func (m model) press(key string) (tea.Model, tea.Cmd) {
 	case "2":
 		return m.jump(othersPane)
 	case "enter":
-		m.note = enterOn(at).note()
+		enter := enterOn(at)
+		if !enter.does.attaches() {
+			m.note = note{text: enter.note()}
+			return m, nil
+		}
+		if !m.tooSmall() {
+			return m.attach(at.Agent), nil
+		}
 	}
 	return m, nil
+}
+
+func (m model) attach(to ng.Agent) model {
+	live, err := m.openSession(to, m.theme, m.sessionArea().Size())
+	if err != nil {
+		m.note = note{text: err.Error(), stays: true}
+		return m
+	}
+	m.live = live
+	return m
 }
 
 func (m model) jump(to pane) (tea.Model, tea.Cmd) {
@@ -218,7 +309,7 @@ func (m model) readChange() (tea.Model, tea.Cmd) {
 // readLastLines reads the session of only a blocked agent, for whoever is about to answer it.
 func (m model) readLastLines() (tea.Model, tea.Cmd) {
 	at, found := m.current()
-	if !found || at.State != ng.AgentBlocked || !m.beside() || m.asked != 0 {
+	if !found || at.State != ng.AgentBlocked || !m.beside() || m.live != nil || m.asked != 0 {
 		return m, nil
 	}
 	m.reads++
@@ -226,32 +317,71 @@ func (m model) readLastLines() (tea.Model, tea.Cmd) {
 	return m, m.readSession(m.asked, at.Agent)
 }
 
-// next is what the user can do about an agent with enter. Until a session opens on the screen, that is a command to run.
+// action is what enter does for an agent.
+type action int
+
+const (
+	nothing action = iota
+	// howToStart says the command that starts the agent, which the user runs in another terminal.
+	howToStart
+	attachTo
+	answer
+)
+
+func (a action) attaches() bool { return a == attachTo || a == answer }
+
+// hint is the action beside its key in the bottom bar.
+func (a action) hint() string {
+	switch a {
+	case howToStart:
+		return "how to start"
+	case attachTo:
+		return "attach"
+	case answer:
+		return "answer"
+	case nothing:
+	}
+	return ""
+}
+
+// next is what the user can do about an agent with enter.
 type next struct {
-	does, command string
-	// refused is why the agent cannot be attached to, and is empty when it can.
-	refused string
+	does action
+	// command is empty unless the user has to run one, and refused is why the agent cannot be attached to.
+	command, refused string
 }
 
 func enterOn(a ng.ListedAgent) next {
-	if refused := a.AttachRefused(a.State); refused != nil {
-		if refused.Fix == "" {
-			return next{refused: refused.Detail + ": " + refused.Summary}
-		}
-		return next{does: "start", command: refused.Fix, refused: refused.Summary}
+	refused := a.AttachRefused(a.State)
+	switch {
+	case refused != nil && refused.Fix == "":
+		return next{refused: refused.Detail + ": " + refused.Summary}
+	case refused != nil:
+		return next{does: howToStart, command: refused.Fix, refused: refused.Summary}
+	case a.State == ng.AgentBlocked && a.BlockedOn == ng.BlockedOnQuestion:
+		return next{does: answer}
 	}
-	if a.State == ng.AgentBlocked && a.BlockedOn == ng.BlockedOnQuestion {
-		return next{does: "answer", command: a.AttachCommand()}
-	}
-	return next{does: "attach", command: a.AttachCommand()}
+	return next{does: attachTo}
 }
 
-// note has the command near its start, since a narrow window cuts the end off.
 func (n next) note() string {
 	if n.command == "" {
 		return n.refused
 	}
-	return "Run " + n.command + " in another terminal to " + n.does + "."
+	return runElsewhere(n.command, " to start.")
+}
+
+// runElsewhere is short before the command, since a narrow window cuts the end off.
+func runElsewhere(command, then string) string {
+	return "Run " + command + " in another terminal" + then
+}
+
+// withFix is what went wrong with a session, after what to do about it.
+func withFix(problem ng.Diagnostic) string {
+	if problem.Fix == "" {
+		return wording(problem)
+	}
+	return runElsewhere(problem.Fix, ": ") + problem.Summary + "."
 }
 
 // arrange orders agents as they are drawn: workers by repo, those with none last, then the others. A status never decides, so no row moves with one.

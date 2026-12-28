@@ -10,7 +10,7 @@ Tests still use `creack/pty` to run a prompt on a terminal.
 `internal/screen` may import `creack/pty`, and no other package's code may; `architecture_test.go` checks it.
 It draws an agent's live session, and `docker exec --tty` shows one only on a terminal, so the screen opens a pseudo-terminal for it and sets its size.
 The process still starts through `command.Runner`, never through `pty.Start`.
-It needs a session of its own with the pseudo-terminal as its controlling terminal, or a resize never reaches it; the runner gains that when the screen shows its first session.
+It needs a session of its own with the pseudo-terminal as its controlling terminal, or a resize never reaches it; `command.Terminal.Own` asks the runner for that.
 The sections below are the decision of 2026-12-15, kept as it was made.
 
 ## Context

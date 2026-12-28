@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -64,15 +65,18 @@ type Options struct {
 	HoldInput bool
 	// KeepAll keeps all the process writes to its standard output, however much that is, for a caller that needs a file whole.
 	KeepAll bool
-	// Terminal is handed to the process as its standard input and output, so it draws on the user's terminal itself.
+	// Terminal is handed to the process as its standard input and output, so it draws on that terminal itself.
 	// Its stderr is still kept, so a failure can be explained. The zero value hands it no terminal.
 	Terminal Terminal
 }
 
-// Terminal is the user's terminal, which a process is handed whole.
+// Terminal is a terminal a process is handed whole: the user's, or one ng opened for it.
 type Terminal struct {
 	In  *os.File
 	Out *os.File
+	// Own puts the process in a session of its own that the terminal controls, or it is never told of a resize.
+	// The user's terminal already controls ng's session, so it cannot be a process's own.
+	Own bool
 }
 
 // check refuses options that would take the terminal's input or output for something else.
@@ -208,6 +212,9 @@ func run(ctx context.Context, opts Options, name string, args []string) (Result,
 	// An *os.File is handed over as it is, so the process sees a terminal and not a pipe.
 	if opts.Terminal.In != nil {
 		cmd.Stdin, cmd.Stdout = opts.Terminal.In, opts.Terminal.Out
+	}
+	if opts.Terminal.Own {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	}
 	cmd.WaitDelay = waitDelay
 

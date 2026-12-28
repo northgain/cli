@@ -32,10 +32,8 @@ func Open(t *testing.T, columns, rows uint16) *Terminal {
 		t.Fatalf("open a pseudo-terminal: %v", err)
 	}
 	t.Cleanup(func() { _, _ = inner.Close(), outer.Close() }) //nolint:errcheck // the test is over
-	if err := pty.Setsize(outer, &pty.Winsize{Rows: rows, Cols: columns}); err != nil {
-		t.Fatal(err)
-	}
 	term := &Terminal{Inner: inner, outer: outer}
+	term.Resize(t, columns, rows)
 	go func() {
 		buf := make([]byte, 4096)
 		for {
@@ -49,6 +47,24 @@ func Open(t *testing.T, columns, rows uint16) *Terminal {
 		}
 	}()
 	return term
+}
+
+// Resize makes the terminal another size, and tells what runs on it.
+func (term *Terminal) Resize(t *testing.T, columns, rows uint16) {
+	t.Helper()
+	if err := pty.Setsize(term.outer, &pty.Winsize{Rows: rows, Cols: columns}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Size is the terminal's columns and rows.
+func (term *Terminal) Size(t *testing.T) (columns, rows int) {
+	t.Helper()
+	rows, columns, err := pty.Getsize(term.outer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return columns, rows
 }
 
 // Text is everything drawn so far, escape sequences included.

@@ -107,12 +107,22 @@ Every line is `v1` or `v2`.
   Decided 2026-12-24 (on #142): an agent's kind decides its panel. Every worker is in Workers, grouped by the repo it clones, one started on a name included. An agent of any other kind is in Other agents with its kind on the right, even one that clones a repo. This replaces the earlier choice that a worker with no repo is in Other agents, which Nick rejected at QA.
   Decided 2026-12-27 (on #142): a worker that clones no repo is under the heading `No repo`, after the repos.
   Decided 2026-12-24 (on #142): the screen follows the design.
-  Decided 2026-12-27 (on #142): the session's panel is beside the lists from 110 columns, and the lists alone below that. Until #143 opens a session there, enter says which command to run in another terminal, and the panel says the same. A key is on the screen only once it does something.
+  Decided 2026-12-27 (on #142): the session's panel is beside the lists from 110 columns, and the lists alone below that. Until #143 opened a session there, enter said which command to run in another terminal. A key is on the screen only once it does something.
   Decided 2026-12-27 (on #142): the panels are numbered as they are there, so Workers is 1 until Orchestrators comes. An agent whose harness has not said what it is doing shows `◇`, which the design has no symbol for.
   Decided 2026-12-27 (on #142): the top bar counts the blocked agents, since a long list can scroll one out of view. A question is whole under its row, and ends in `…` only when it is longer than its panel.
   Decided 2026-12-27 (on #142): each running agent is read by itself, so one Docker hangs on delays no other. Ctrl-C ends the screen with exit code 130, and `q` with 0. On a terminal that cannot draw a screen (`TERM=dumb`), `ng` alone prints its help.
   Decided 2026-12-27 (on #142): ng learns that a status changed from a `tail` it runs in each running agent's container, which ends with ng, so agents made before this are followed too and `ng-base` did not change.
   Decided 2026-12-27 (on #142): a Docker that freezes with its connections open is not noticed by the screen yet. #152 handles it.
+  Decided 2026-12-27 (on #143): enter opens the agent's live session beside the lists from 110 columns. Below that the session replaces the lists, and ng keeps its top and bottom bars, so other agents' questions and ctrl-] stay in view and the agent has 22 of 24 rows.
+  Decided 2026-12-28 at QA (on #143):
+  - ctrl-] ends the attach, so nothing of ng's stays in the container, and the panel goes back to what it shows of an agent no one is attached to. ctrl-5 is the same key, for a keyboard without a `]`. Every other key reaches the agent, ctrl-c and ctrl-b included. Enter on a stopped agent still says which command starts it, until #146.
+  - Of the mouse, only the wheel reaches the agent, and it scrolls the history of a harness that takes no mouse, as Claude Code does not. The next key goes back to what the harness shows now, and reaches it. While attached, the terminal selects text only with its own modifier key, such as Option, until #145.
+  - `ng attach` turns tmux's mouse off again, so it selects text as before. tmux keeps one mouse setting for each agent, so with `ng attach` and the screen on the same agent, the last to attach decides for both.
+  - In a window under 80x24 nothing typed reaches the agent but ctrl-] still leaves it, since the session is out of sight.
+  Decided 2026-12-28 at the second QA (on #143):
+  - What was typed just before ctrl-] still goes out, for up to a tenth of a second. What does not, as while the session still opens, is dropped, and the screen says so.
+  - When a session ends by itself, the list takes no keys until the user has not typed for half a second, so the rest of a sentence neither quits ng nor opens another agent.
+  Found 2026-12-27 (on #143): Docker leaves tmux attached in the container when its client is killed. An attach ng cuts short now ends it, for `ng attach` too.
   Not in #139: the Orchestrators panel, the hub's health and the cap, which need the hub, a pull request's state on a row, and the update notice.
 - v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.
 

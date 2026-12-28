@@ -3,8 +3,12 @@
 package main
 
 import (
+	"fmt"
+	"io"
 	"strings"
 	"testing"
+
+	"charm.land/cvt"
 
 	"github.com/northgain/cli/internal/command/commandtest"
 	"github.com/northgain/cli/internal/ng"
@@ -35,6 +39,107 @@ func TestScreen_ShowsAnAgentAsItChangesAndLeavesNothingBehind(t *testing.T) {
 		t.Fatalf("ng ended with %v; the screen was:\n%s", err, s.Text())
 	}
 	s.waitFor(t, "its watchers to end with it", func() bool { return !watched() && !runs("/usr/bin/cat") })
+}
+
+func TestScreen_ALiveSessionShowsWhatTheAgentsOwnTerminalDoes(t *testing.T) {
+	_, home, name, _ := startedWorker(t, madeUpLogin)
+	container := ng.Agent{Target: name}.Container()
+	inAgent := func(command ...string) string {
+		return commandtest.Docker(t, append([]string{"exec", "--user", ng.AgentUser, container}, command...)...)
+	}
+	tmux := func(of string) string {
+		return strings.TrimSpace(inAgent("tmux", "display-message", "-p", "-t", ng.HarnessSession, of))
+	}
+	// A shell in the harness's place, so the test says what is drawn. This one shows no prompt and echoes keys as a harness does.
+	inAgent("tmux", "respawn-pane", "-k", "-t", ng.HarnessSession, "env PS1= bash --norc --noprofile")
+
+	s := onATerminal(t, home)
+	s.waitFor(t, "the agent's row", s.Shows(name))
+	s.Press(t, "\r")
+	s.waitFor(t, "the session", s.Shows("ATTACHED"))
+	// What is left of 120 columns and 40 rows once the lists, the panel's edges and the bars are drawn.
+	const columns, rows = 77, 36
+	same := func(columns, rows int) func() bool {
+		return func() bool {
+			want := strings.TrimRight(inAgent("tmux", "capture-pane", "-p", "-t", ng.HarnessSession), "\n ")
+			return tmux("#{pane_width}x#{pane_height}") == fmt.Sprintf("%dx%d", columns, rows) && want != "" && sessionOn(t, s, columns, rows) == want
+		}
+	}
+
+	s.Press(t, "clear; printf '日本語 ✓ é wide\\n%.0s' 1 2; echo done-wide\r")
+	s.waitFor(t, "wide characters to be the same", func() bool {
+		return strings.Contains(sessionOn(t, s, columns, rows), "日本語 ✓ é wide\n") && same(columns, rows)()
+	})
+	s.Press(t, "seq 1 300\r")
+	s.waitFor(t, "the end of long output to be the same", func() bool { return strings.Contains(sessionOn(t, s, columns, rows), "\n300") && same(columns, rows)() })
+
+	// Typed while tmux shows its history, where it would take the keys for itself.
+	s.Press(t, strings.Repeat("\x1b[<64;60;10M", 6))
+	s.waitFor(t, "the wheel to scroll", func() bool { return !strings.Contains(sessionOn(t, s, columns, rows), "\n300") })
+	s.Press(t, "echo back-$((40+2))\r")
+	s.waitFor(t, "what was typed while scrolled up", func() bool {
+		return strings.Contains(sessionOn(t, s, columns, rows), "back-42") && same(columns, rows)()
+	})
+
+	s.Press(t, strings.Repeat("\x1b[<64;60;10M", 6))
+	s.waitFor(t, "the wheel to scroll again", func() bool { return tmux("#{pane_in_mode}") == "1" })
+	s.Press(t, ng.LeaveKeySent)
+	s.waitFor(t, "ng to leave while scrolled up", func() bool { return inAgent("tmux", "list-clients") == "" })
+	s.Press(t, "\r")
+	s.waitFor(t, "the session again", func() bool { return inAgent("tmux", "list-clients") != "" })
+	s.Press(t, "echo again-$((40+2))\r")
+	s.waitFor(t, "what was typed after coming back", func() bool {
+		return strings.Contains(sessionOn(t, s, columns, rows), "again-42") && same(columns, rows)()
+	})
+	s.Press(t, "cat -v\r\x02d\r")
+	s.waitFor(t, "ctrl-b and the key after it", func() bool { return strings.Contains(sessionOn(t, s, columns, rows), "^Bd") })
+	s.Press(t, "\x1b[200~pasted\x02d\x1b[201~\r")
+	s.waitFor(t, "a paste, whole and without marks for a program that asked for none", func() bool { return strings.Contains(sessionOn(t, s, columns, rows), "\npasted^Bd") })
+	s.Press(t, "\x03")
+
+	s.Forget()
+	s.Resize(t, 100, 30)
+	s.waitFor(t, "a small window to be the same", same(100, 28))
+	s.Press(t, ng.LeaveKeySent)
+	s.waitFor(t, "tmux to be left by ng", func() bool { return inAgent("tmux", "list-clients") == "" })
+	s.Press(t, "q")
+	if err := s.exited(t); err != nil {
+		t.Fatalf("ng ended with %v; the screen was:\n%s", err, s.Text())
+	}
+	if tmux("#{session_name}") != ng.HarnessSession {
+		t.Error("the agent's session ended with ng")
+	}
+}
+
+// sessionOn is the text of the live session on ng's screen, read as a person would see it: what ng drew, put on a terminal.
+func sessionOn(t *testing.T, s *shownNG, columns, rows int) string {
+	t.Helper()
+	width, height := s.Size(t)
+	user := cvt.NewEmulator(width, height)
+	go func() { _, _ = io.Copy(io.Discard, user) }() //nolint:errcheck // it ends when the emulator is closed
+	defer func() { _ = user.Close() }()              //nolint:errcheck // nothing more is read
+	if _, err := user.Write([]byte(s.Text())); err != nil {
+		t.Fatal(err)
+	}
+	left, top := 0, (height-rows)/2
+	if columns < width {
+		left = width - columns - 2
+	}
+	var lines []string
+	for y := top; y < top+rows; y++ {
+		var line strings.Builder
+		for x := left; x < left+columns; {
+			cell := user.CellAt(x, y)
+			if cell == nil || cell.Width == 0 {
+				x++
+				continue
+			}
+			line.WriteString(cell.Content)
+			x += cell.Width
+		}
+		lines = append(lines, strings.TrimRight(line.String(), " "))
+	}
+	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
 }
 
 func TestScreen_NgAlonePrintsHelpOnATerminalThatCannotDrawIt(t *testing.T) {
