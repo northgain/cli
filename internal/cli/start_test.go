@@ -96,7 +96,7 @@ func TestRun_Start(t *testing.T) {
 				Keychain: keychain, Locks: &agenttest.Locks{},
 				Base: agenttest.Base(), Images: &docker, Docker: &docker, Containers: &docker, Sandbox: &docker, Status: &docker,
 				Harnesses: []ng.Harness{ngtest.Harness{}}, Poll: time.Millisecond,
-				Tickets: agent.Tickets{Git: tracker, MirrorsDir: agenttest.MirrorsDir, Files: tracker, Trackers: tracker, Tokens: &agenttest.Tokens{}},
+				Tickets: agent.Tickets{Git: tracker, Locks: tracker, MirrorsDir: agenttest.MirrorsDir, Files: tracker, Trackers: tracker, Tokens: &agenttest.Tokens{}},
 			}}
 
 			code := app.Run(t.Context(), tt.args)

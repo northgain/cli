@@ -65,7 +65,7 @@ func (w *world) start() Start {
 		Settings: w.settings, Kinds: w.kinds, Keychain: w.keychain, Locks: w.locks,
 		Base: agenttest.Base(), Images: w.docker, Docker: w.docker, Containers: w.docker, Sandbox: w.docker, Status: w.docker,
 		Harnesses: []ng.Harness{ngtest.Harness{}},
-		Tickets:   Tickets{Git: w.tracker, MirrorsDir: mirrorsDir, Files: w.tracker, Trackers: w.tracker, Tokens: w.tokens},
+		Tickets:   Tickets{Git: w.tracker, Locks: w.tracker, MirrorsDir: mirrorsDir, Files: w.tracker, Trackers: w.tracker, Tokens: w.tokens},
 		Poll:      time.Millisecond,
 	}
 }
@@ -1369,5 +1369,39 @@ func TestStart_AMissingMirrorRefusesATicketEvenWhenTheMacDefinesItsPrefix(t *tes
 	}
 	if len(w.tracker.Calls) != 0 || len(w.docker.Calls) != 0 {
 		t.Errorf("calls = %q and %q, want none", w.tracker.Calls, w.docker.Calls)
+	}
+}
+
+func TestStart_AMirrorIsFetchedOnlyWhileItsLockIsHeld(t *testing.T) {
+	w := newWorld()
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	if err != nil || result.Failed() {
+		t.Fatalf("Run() = %+v, %v, want it started", result, err)
+	}
+	if want := []string{monorepo().Name}; !slices.Equal(w.tracker.FetchedHeld, want) || w.tracker.Held != "" {
+		t.Errorf("fetched holding %q and still holding %q, want one fetch holding %q and the lock released", w.tracker.FetchedHeld, w.tracker.Held, want)
+	}
+}
+
+func TestStart_AMirrorWhoseLockCannotBeTakenIsReadAsLastFetchedWithAWarning(t *testing.T) {
+	w := newWorld()
+	w.tracker.LockErr = errors.New("lock the mirror of github.com/northgain/monorepo: permission denied")
+	mirror := monorepo().Mirror(mirrorsDir)
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	want := ng.Diagnostic{
+		Severity: ng.SeverityWarning,
+		Reason:   ng.ReasonCheckFailed,
+		Summary:  "github.com/northgain/monorepo could not be fetched, so its tracker files are read as last fetched",
+		Detail:   "lock the mirror of github.com/northgain/monorepo: permission denied",
+	}
+	if err != nil || result.Failed() || !result.Running || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
+		t.Errorf("Run() = %+v, %v, want it started with %+v", result, err, want)
+	}
+	if slices.Contains(w.tracker.Calls, "fetch "+mirror) {
+		t.Errorf("tracker calls = %q, want no fetch without the lock", w.tracker.Calls)
 	}
 }

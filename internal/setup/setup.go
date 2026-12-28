@@ -127,8 +127,12 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 		if _, needed := repo.Action(); !needed {
 			continue
 		}
-		if err := s.Mirrors.Git.Mirror(ctx, repo.Repo.URL, repo.Mirror.Dir); err != nil {
+		_, made, err := s.Mirrors.mirror(ctx, repo.Repo)
+		if err != nil {
 			done.mirrorProblems[repo.Repo.Name] = fmt.Errorf("apply: %w", err).Error()
+			continue
+		}
+		if !made {
 			continue
 		}
 		done.mirrored[repo.Repo.Name] = true

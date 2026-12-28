@@ -4,6 +4,7 @@ package setuptest
 import (
 	"context"
 	"errors"
+	"io"
 	"slices"
 
 	"github.com/northgain/cli/internal/ng"
@@ -222,6 +223,14 @@ type Git struct {
 	OriginErr error
 	MirrorErr error
 	FetchErr  error
+	// LockErr is what taking a mirror's lock fails with. Held is the repo whose lock is held now, and FetchedHeld the repo held at each fetch, empty for none.
+	// WhileWaiting runs once as a lock is taken, standing for another ng that held it first.
+	WhileWaiting func()
+	LockErr      error
+	Held         string
+	FetchedHeld  []string
+	// MirroredHeld is the repo held at each mirror made.
+	MirroredHeld []string
 	// Mirrored and Fetched are the directories each was asked of, in order.
 	Mirrored []string
 	Fetched  []string
@@ -246,7 +255,21 @@ func (g *Git) Mirror(_ context.Context, repo, dir string) error {
 	}
 	g.Origins[dir] = repo
 	g.Mirrored = append(g.Mirrored, dir)
+	g.MirroredHeld = append(g.MirroredHeld, g.Held)
 	return nil
+}
+
+// TakeMirror takes the lock of repo, unless LockErr says it cannot.
+func (g *Git) TakeMirror(_ context.Context, repo ng.Repo) (io.Closer, error) {
+	if g.LockErr != nil {
+		return nil, g.LockErr
+	}
+	if g.WhileWaiting != nil {
+		g.WhileWaiting()
+		g.WhileWaiting = nil
+	}
+	g.Held = repo.Name
+	return ngtest.Closer(func() { g.Held = "" }), nil
 }
 
 // Fetch brings the mirror at dir up to date, unless FetchErr says it cannot.
@@ -255,5 +278,6 @@ func (g *Git) Fetch(_ context.Context, dir string) error {
 		return g.FetchErr
 	}
 	g.Fetched = append(g.Fetched, dir)
+	g.FetchedHeld = append(g.FetchedHeld, g.Held)
 	return nil
 }
