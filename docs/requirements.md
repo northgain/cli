@@ -294,6 +294,7 @@ So the first requirement is about how setup feels, not what it checks.
   Superseded 2026-12-17: setup never starts a container, not even under `--check`. It checks that its dependencies, Docker first, are installed and running.
 - v1. `ng doctor` is `ng setup --check` for an installed machine, adding the hub, services, orphaned resources, image staleness and disk use, with `--fix`.
 - v1. `ng update` replaces the binary, then rebuilds images and restarts the hub on the next command, telling the user what it did.
+  Decided 2026-12-28: `ng update` downloads the release itself over HTTPS, with no `gh` and no token, because `northgain/cli` is made public. Nick clears `docs/dev-cli-review.md` before it goes public.
 - v1. `ng uninstall` removes every container, volume, network, image, Keychain entry and config directory it created, after one confirmation that lists them.
 - v1. The monorepo carries a `/ng-setup` skill, so a Claude in the repo can drive setup without the checklist teaching it.
 - v2. Linux support for a second developer or the prod box.
