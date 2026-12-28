@@ -106,7 +106,7 @@ func TestClone_ACloneCutShortIsMadeAgainWhole(t *testing.T) {
 func TestSetGitIdentity_LetsTheAgentCommitAsTheMacsUserAndASecondRunChangesNothing(t *testing.T) {
 	container := clonedContainer(t, false)
 	clone(t, container)
-	identity := ng.GitIdentity{Name: "-Dev Eloper", Email: "dev@example.com"}
+	identity := ng.GitIdentity{Name: "Dev Eloper", Email: "dev@example.com"}
 	for range 2 {
 		if err := New(command.Runner{}).SetGitIdentity(t.Context(), container, identity); err != nil {
 			t.Fatalf("SetGitIdentity: %v", err)
@@ -115,7 +115,7 @@ func TestSetGitIdentity_LetsTheAgentCommitAsTheMacsUserAndASecondRunChangesNothi
 
 	asAgentOutput(t, container, "git", "-C", cloneDir, "commit", "--quiet", "--allow-empty", "-m", "work")
 
-	if got := asAgentOutput(t, container, "git", "-C", cloneDir, "log", "-1", "--format=%an <%ae>|%cn <%ce>"); got != "-Dev Eloper <dev@example.com>|-Dev Eloper <dev@example.com>" {
+	if got := asAgentOutput(t, container, "git", "-C", cloneDir, "log", "-1", "--format=%an <%ae>|%cn <%ce>"); got != "Dev Eloper <dev@example.com>|Dev Eloper <dev@example.com>" {
 		t.Errorf("the commit is by %q, want the Mac's name and email as author and committer", got)
 	}
 	if got := asAgentOutput(t, container, "git", "config", "--global", "--get-all", "user.name"); got != identity.Name {

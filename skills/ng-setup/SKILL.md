@@ -269,6 +269,11 @@ A prompt may test its placeholders with `if`, `else`, `with`, `and`, `or`, `not`
 A prompt with any other placeholder, a `.Ticket` placeholder outside `{{if .Ticket}}` on an agent started on a name, or a template error stops the start before anything is made, with `ng cannot fill the placeholders of` and where the prompt came from, what Go's template said, and the placeholders it may use.
 An agent on a ticket whose harness never came up asks the tracker's `get` again, so its prompt holds the ticket as it stands, and runs `start` once it is ready, since its first start ended before the tracker was told. It asks only once nothing else stops the start. A start whose ticket's prefix no tracker file defines any more stops, and says to define it again or remove the agent; so does one whose ticket `get` now places in another repo than the one the agent cloned, naming both repos and saying to remove the agent.
 
+An agent that clones a repo commits with this Mac's git name and email: `user.name` and `user.email` of the global git config, `~/.gitconfig`, and of any file it includes. ng only reads them.
+A start of such an agent on a Mac whose git has no name or no email stops before anything is made, with `Git on this Mac has no`, what is missing, and the `git config --global` command that sets it.
+Every start of the agent sets them again in its own global git config, `/home/agent/.gitconfig`, after the sandbox is sealed, shown as `Setting git to commit as` the name and email, so an agent made before ng did this gets them at its next start, and a value the agent set itself is replaced. A start that cannot set them only warns, with `may not commit as`, and the next start tries again.
+An agent started on a name clones no repo, so ng neither reads nor sets them.
+
 `ng setup` does not look at a kind's `Dockerfile`.
 When `ng start` creates a new agent, it takes the kind's `Dockerfile` from the first of the same places as `agent.toml` and `prompt.md` that has one: the app's folder, the repo root's, then this Mac's. ng has none built in. An agent started on a name sees only this Mac's.
 It then builds the image `ng-kind-<kind>:<hash>` and makes the agent's container from it. A kind without one runs on `ng-base`.

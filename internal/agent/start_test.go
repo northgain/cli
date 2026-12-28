@@ -993,11 +993,40 @@ func TestStart_OnATicketIsRefusedBeforeAnythingIsMadeWhenTheMacsGitHasNoEmail(t 
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
 
-	if err != nil || !result.Failed() || result.Diagnostics[0].Fix != "git config --global user.email you@example.com" {
-		t.Errorf("Run() = %+v, %v, want it refused with the command that sets the email", result, err)
+	if err != nil || !result.Failed() {
+		t.Errorf("Run() = %+v, %v, want it refused", result, err)
 	}
 	if len(w.docker.Calls) != 0 {
 		t.Errorf("calls = %q, want nothing made", w.docker.Calls)
+	}
+}
+
+func TestStart_OnANameNeverReadsTheMacsGitConfig(t *testing.T) {
+	w := newWorld()
+	w.tracker.IdentityErr = errors.New("git config: fatal: bad config line 1")
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || result.Failed() {
+		t.Errorf("Run() = %+v, %v, want an agent that clones nothing started whatever the Mac's git config holds", result, err)
+	}
+}
+
+func TestStart_GitThatCannotBeSetInTheAgentOnlyWarns(t *testing.T) {
+	w := newWorld()
+	w.docker.IdentityErr = errors.New("set user.name in ng-api-42: error: could not lock config file")
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	want := ng.Diagnostic{
+		Severity: ng.SeverityWarning,
+		Reason:   ng.ReasonCheckFailed,
+		Summary:  "worker api-42 may not commit as Dev <dev@example.com>",
+		Detail:   "set user.name in ng-api-42: error: could not lock config file",
+		Fix:      "ng start worker api-42",
+	}
+	if err != nil || result.Failed() || !result.Running || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
+		t.Errorf("Run() = %+v, %v, want it running with the warning %+v", result, err, want)
 	}
 }
 

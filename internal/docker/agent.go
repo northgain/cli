@@ -522,7 +522,7 @@ func (c CLI) MarkTicketStarted(ctx context.Context, container string) error {
 // SetGitIdentity sets the name and email the agent commits with in its global git config, replacing any it set itself.
 // Each value follows --, so one that starts with - cannot read as an option.
 func (c CLI) SetGitIdentity(ctx context.Context, container string, identity ng.GitIdentity) error {
-	for _, setting := range [][2]string{{"user.name", identity.Name}, {"user.email", identity.Email}} {
+	for _, setting := range [][2]string{{ng.GitNameKey, identity.Name}, {ng.GitEmailKey, identity.Email}} {
 		args := asAgent(container, gitPath, "config", "--global", "--replace-all", "--", setting[0], setting[1])
 		if result, err := c.runner.Run(ctx, "docker", args...); err != nil {
 			return fmt.Errorf("set %s in %s: %w", setting[0], container, result.Explain(err))

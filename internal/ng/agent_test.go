@@ -1133,6 +1133,8 @@ func TestPlanStart_GitIdentity(t *testing.T) {
 	settings := StartSettings{Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"}, Repos: []Repo{listed}}
 	cloning := Agent{Target: "api-42", Kind: "worker", Harness: "alpha", OnTicket: true, Checkout: Checkout{Repo: listed, Branch: "api-42"}}
 	ready := StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, TicketStarted: true, Existing: cloning}
+	gone := cloning
+	gone.Harness = "gone"
 	me := GitIdentity{Name: "Dev", Email: "dev@example.com"}
 	noIdentity := func(summary, fix string) *Diagnostic {
 		return &Diagnostic{
@@ -1158,6 +1160,22 @@ func TestPlanStart_GitIdentity(t *testing.T) {
 			identity: me,
 			existing: ready,
 			want:     []StartAction{SetGitIdentity, CheckLogin},
+			set:      me,
+		},
+		{
+			name:     "a ready agent that clones a repo on a harness ng no longer has is still given the Mac's name and email",
+			target:   "api-42",
+			identity: me,
+			existing: StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, TicketStarted: true, Existing: gone},
+			want:     []StartAction{SetGitIdentity},
+			set:      me,
+		},
+		{
+			name:     "a stopped agent that clones a repo is given the Mac's name and email once its sandbox runs",
+			target:   "api-42",
+			identity: me,
+			existing: StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, TicketStarted: true, Existing: cloning},
+			want:     []StartAction{StartContainer, SetGitIdentity, ResumeHarness, WaitForReady, CheckLogin},
 			set:      me,
 		},
 		{

@@ -119,12 +119,10 @@ func writeStartJSON(out io.Writer, result agent.StartResult) error {
 
 // stepPrinter prints each step of a start as it runs, its output beneath it, and how long it took.
 type stepPrinter struct {
-	out      io.Writer
-	color    bool
-	now      func() time.Time
-	agent    ng.Agent
-	ticket   *ng.TicketOn
-	identity ng.GitIdentity
+	out   io.Writer
+	color bool
+	now   func() time.Time
+	plan  ng.StartPlan
 	// numbers is each action's step. Creating the network is part of creating the container, so both are one step.
 	numbers map[ng.StartAction]int
 	// lasts is each step's last action, which ends it.
@@ -139,7 +137,7 @@ type stepPrinter struct {
 }
 
 func (p *stepPrinter) Planned(plan ng.StartPlan) {
-	p.agent, p.ticket, p.identity = plan.Agent, plan.Ticket, plan.GitIdentity
+	p.plan = plan
 	p.numbers, p.lasts = map[ng.StartAction]int{}, map[int]ng.StartAction{}
 	for i, action := range plan.Actions {
 		if i == 0 || action != ng.CreateContainer || plan.Actions[i-1] != ng.CreateNetwork {
@@ -180,30 +178,30 @@ func (p *stepPrinter) Ended(action ng.StartAction) {
 }
 
 func (p *stepPrinter) name(action ng.StartAction) string {
-	harness := p.agent.Harness
+	agent, harness := p.plan.Agent, p.plan.Agent.Harness
 	switch action {
 	case ng.BuildBaseImage:
 		return "Building ng-base"
 	case ng.BuildKindImage:
-		return "Building the image of " + p.agent.Kind
+		return "Building the image of " + agent.Kind
 	case ng.CreateNetwork, ng.CreateContainer:
-		return "Creating " + p.agent.Container()
+		return "Creating " + agent.Container()
 	case ng.StartContainer:
 		return "Starting the sandbox"
 	case ng.SetGitIdentity:
-		return "Setting git to commit as " + p.identity.Name + " <" + p.identity.Email + ">"
+		return "Setting git to commit as " + p.plan.GitIdentity.String()
 	case ng.CloneRepo:
-		return "Cloning " + p.agent.Checkout.Repo.Name + " on " + p.agent.Checkout.Branch
+		return "Cloning " + agent.Checkout.Repo.Name + " on " + agent.Checkout.Branch
 	case ng.StartHarness:
-		return "Starting " + harness + withModel(p.agent.Model)
+		return "Starting " + harness + withModel(agent.Model)
 	case ng.ResumeHarness:
-		return "Resuming " + harness + withModel(p.agent.Model)
+		return "Resuming " + harness + withModel(agent.Model)
 	case ng.WaitForReady:
 		return "Waiting for " + harness + " to be ready"
 	case ng.CheckLogin:
 		return "Checking the login of " + harness
 	case ng.StartTicket:
-		return "Telling " + p.ticket.Tracker.Tracker + " work on " + p.ticket.Ticket.String() + " has begun"
+		return "Telling " + p.plan.Ticket.Tracker.Tracker + " work on " + p.plan.Ticket.Ticket.String() + " has begun"
 	}
 	return string(action)
 }

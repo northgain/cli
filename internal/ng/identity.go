@@ -2,20 +2,31 @@ package ng
 
 import "strings"
 
+// GitNameKey and GitEmailKey are the keys of git's config that name who made a commit.
+const (
+	GitNameKey  = "user.name"
+	GitEmailKey = "user.email"
+)
+
 // GitIdentity is the name and email git records on a commit.
 type GitIdentity struct {
 	Name  string
 	Email string
 }
 
-// Missing says what of the identity this Mac's git config lacks, which an agent that clones a repo cannot commit without, and is nil when it lacks nothing.
-func (i GitIdentity) Missing() *Diagnostic {
+// String is the identity as git shows it on a commit.
+func (i GitIdentity) String() string {
+	return i.Name + " <" + i.Email + ">"
+}
+
+// missing says what of the identity this Mac's git config lacks, which an agent that clones a repo cannot commit without, and is nil when it lacks nothing.
+func (i GitIdentity) missing() *Diagnostic {
 	var keys, fixes []string
 	if i.Name == "" {
-		keys, fixes = append(keys, "user.name"), append(fixes, `git config --global user.name "Your Name"`)
+		keys, fixes = append(keys, GitNameKey), append(fixes, "git config --global "+GitNameKey+` "Your Name"`)
 	}
 	if i.Email == "" {
-		keys, fixes = append(keys, "user.email"), append(fixes, "git config --global user.email you@example.com")
+		keys, fixes = append(keys, GitEmailKey), append(fixes, "git config --global "+GitEmailKey+" you@example.com")
 	}
 	if len(keys) == 0 {
 		return nil

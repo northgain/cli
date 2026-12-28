@@ -44,7 +44,8 @@ type Tokens interface {
 	Token(ctx context.Context, host string) (ng.Secret, error)
 }
 
-// Tickets is what a start on a ticket works on: the repos' mirrors, the tracker files, the trackers' scripts, and the token the agent fetches with.
+// Tickets is what a start on a ticket works on: the repos' mirrors, the tracker files, the trackers' scripts, the token the agent fetches with,
+// and, through Git, the name and email of this Mac's global git config, which the agent commits with.
 type Tickets struct {
 	Git   Git
 	Locks MirrorLocks

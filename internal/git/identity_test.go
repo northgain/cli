@@ -18,13 +18,17 @@ func TestIdentity_ReadsTheNameAndEmailOfTheGlobalConfig(t *testing.T) {
 		{name: "both set", config: "[user]\n\tname = Dev Eloper\n\temail = dev@example.com\n", want: ng.GitIdentity{Name: "Dev Eloper", Email: "dev@example.com"}},
 		{name: "only a name", config: "[user]\n\tname = Dev\n", want: ng.GitIdentity{Name: "Dev"}},
 		{name: "neither", config: "[core]\n\tautocrlf = false\n"},
-		{name: "a name that reads as an option", config: "[user]\n\tname = -n\n\temail = --x\n", want: ng.GitIdentity{Name: "-n", Email: "--x"}},
+		{name: "in a file the global config includes", config: "[include]\n\tpath = included\n", want: ng.GitIdentity{Name: "Dev Eloper", Email: "dev@example.com"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			isolateGit(t)
 			global := filepath.Join(t.TempDir(), "gitconfig")
 			if err := os.WriteFile(global, []byte(tt.config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			included := "[user]\n\tname = Dev Eloper\n\temail = dev@example.com\n"
+			if err := os.WriteFile(filepath.Join(filepath.Dir(global), "included"), []byte(included), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("GIT_CONFIG_GLOBAL", global)

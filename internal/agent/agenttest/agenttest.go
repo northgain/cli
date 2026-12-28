@@ -241,7 +241,7 @@ func (d *Docker) CloneRepo(ctx context.Context, container, dir string, checkout 
 
 // SetGitIdentity records the name and email the agent commits with.
 func (d *Docker) SetGitIdentity(_ context.Context, container string, identity ng.GitIdentity) error {
-	d.record("set-git-identity " + container + " " + identity.Name + " <" + identity.Email + ">")
+	d.record("set-git-identity " + container + " " + identity.String())
 	return d.IdentityErr
 }
 
@@ -459,6 +459,8 @@ type Tracker struct {
 	Details ng.TicketDetails
 	// GitIdentity is the name and email of this Mac's global git config.
 	GitIdentity ng.GitIdentity
+	// IdentityErr is what reading GitIdentity fails with.
+	IdentityErr error
 	// OnCall is told each call as it is recorded, so a test can cancel a start part way.
 	OnCall func(call string)
 	// LockErr is what taking a mirror's lock fails with. Held is the repo whose lock is held now, and FetchedHeld the repo held at each fetch, empty for none.
@@ -503,9 +505,9 @@ func Identity() ng.GitIdentity {
 	return ng.GitIdentity{Name: "Dev", Email: "dev@example.com"}
 }
 
-// Identity reports GitIdentity.
+// Identity reports GitIdentity, or IdentityErr.
 func (t *Tracker) Identity(context.Context) (ng.GitIdentity, error) {
-	return t.GitIdentity, nil
+	return t.GitIdentity, t.IdentityErr
 }
 
 // MirrorOrigin reports the mirror at dir by Origins.

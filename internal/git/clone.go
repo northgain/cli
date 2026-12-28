@@ -93,10 +93,20 @@ func (c CLI) origin(ctx context.Context, dir string, bare bool) (origin string, 
 		return "", true, nil
 	}
 
-	result, err = c.run(ctx, "-C", dir, "config", "--local", "--get", "remote.origin.url")
+	origin, _, err = c.configValue(ctx, "-C", dir, "config", "--local", "--get", "remote.origin.url")
+	if err != nil {
+		return "", false, err
+	}
+	return origin, true, nil
+}
+
+// configValue runs a git config --get, and reports false when the config does not set the key, which git says by exiting 1.
+func (c CLI) configValue(ctx context.Context, args ...string) (string, bool, error) {
+	result, err := c.run(ctx, args...)
+	var exit *command.ExitError
 	switch {
 	case errors.As(err, &exit) && exit.Code == 1:
-		return "", true, nil
+		return "", false, nil
 	case err != nil:
 		return "", false, failure("config", result, err)
 	}
