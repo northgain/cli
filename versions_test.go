@@ -1,6 +1,7 @@
 package architecture
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -35,11 +36,11 @@ func (p pin) where() string {
 }
 
 func TestVersionTagsAgree(t *testing.T) {
-	listed, err := command.Runner{}.Run(t.Context(), "git", "ls-files", "--cached", "--others", "--exclude-standard")
+	listed, err := command.Runner{}.Run(t.Context(), "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	if err != nil {
 		t.Fatal(listed.Explain(err))
 	}
-	pins, problems := checkVersions(t, os.DirFS("."), strings.Fields(listed.Stdout))
+	pins, problems := checkVersions(t, os.DirFS("."), strings.Split(strings.TrimSuffix(listed.Stdout, "\x00"), "\x00"))
 	if len(pins) == 0 {
 		t.Fatal("found no version tag, so the test did not read the repo")
 	}
@@ -137,6 +138,9 @@ func checkVersions(t *testing.T, tree fs.FS, files []string) ([]pin, []string) {
 			continue
 		}
 		data, err := fs.ReadFile(tree, file)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			t.Fatalf("read %s: %v", file, err)
 		}
@@ -169,8 +173,9 @@ func filePins(file string, lines []string) ([]pin, []string) {
 			}
 		}
 		tagged[at] = true
-		byDigestAlone := digest.MatchString(pinned) && !anyVersion.MatchString(digest.ReplaceAllString(pinned, ""))
-		if !holdsVersion(pinned, p.version) && !byDigestAlone {
+		visible := digest.ReplaceAllString(pinned, "")
+		byDigestAlone := visible != pinned && !anyVersion.MatchString(visible)
+		if !holdsVersion(visible, p.version) && !byDigestAlone {
 			problems = append(problems, fmt.Sprintf("%s: the tag says %s v%s, but its line does not hold that version", p.where(), p.name, p.version))
 		}
 		pins = append(pins, p)
