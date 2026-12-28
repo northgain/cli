@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/cvt"
@@ -102,7 +105,8 @@ func (o sessions) open(ctx context.Context, to ng.Agent, colors theme, size imag
 		result, err := o.attach(inner).Run(ctx, agent.AttachInput{Target: to.Target})
 		close(over)
 		// With no process left on it, closing this end ends every read of the other. Linux can leave a write waiting, so that is ended first.
-		_, _, _ = outer.SetWriteDeadline(time.Now()), inner.Close(), s.shown.Close() //nolint:errcheck // the session is over
+		_ = outer.SetWriteDeadline(time.Now()) //nolint:errcheck // the session is over
+		_, _ = inner.Close(), s.shown.Close()  //nolint:errcheck // the session is over
 		passing.Wait()
 		s.close()
 		if broke := errors.Join(drawing, answering); broke != nil {
@@ -128,10 +132,10 @@ func openTerminal() (outer, inner *os.File, err error) {
 	}
 	syscall.ForkLock.RUnlock()
 	if err != nil {
-		return nil, nil, errors.Join(err, inner.Close())
+		return nil, nil, errors.Join(fmt.Errorf("copy its file: %w", err), inner.Close())
 	}
 	if err := syscall.SetNonblock(fd, true); err != nil {
-		return nil, nil, errors.Join(err, syscall.Close(fd), inner.Close())
+		return nil, nil, errors.Join(fmt.Errorf("keep it from blocking: %w", err), syscall.Close(fd), inner.Close())
 	}
 	return os.NewFile(uintptr(fd), blocking.Name()), inner, nil
 }
@@ -143,8 +147,10 @@ func newEmulator(colors theme, size image.Point) *cvt.SafeEmulator {
 	e.SetForegroundColor(colors.text)
 	e.RegisterCsiHandler('b', repeatsTooMuch)
 	e.RegisterCsiHandler('X', repeatsTooMuch)
-	// The address is written out again for each cell it is on.
-	e.RegisterOscHandler(8, func(link []byte) bool { return len(link) > longestLink })
+	// The link is written out again as it is, for each cell it is on.
+	e.RegisterOscHandler(8, func(link []byte) bool {
+		return len(link) > longestLink || !utf8.Valid(link) || bytes.ContainsFunc(link, unicode.IsControl)
+	})
 	// The wheel scrolls tmux's history, so what the emulator keeps of its own is never seen.
 	e.SetScrollbackSize(1)
 	return e
@@ -172,7 +178,8 @@ func repeatsTooMuch[P interface {
 
 // show returns an error only when what the agent drew broke the emulator.
 func (s *liveSession) show(from io.Reader, drew chan<- struct{}, send func(tea.Msg)) error {
-	output := make([]byte, 64<<10)
+	// Small, since the emulator can keep a whole read as one character.
+	output := make([]byte, 4<<10)
 	first := true
 	for {
 		n, err := from.Read(output)
@@ -238,7 +245,7 @@ func (s *liveSession) paste(text string) {
 	s.backToLive()
 	// Always marked as one, since tmux knows the marks and hands them on only to a harness that asked for them.
 	// Docker would take two ctrl-] as its keys to detach. With nothing in their place, what is around them could join into the end mark.
-	s.shown.SendText("\x1b[200~" + strings.ReplaceAll(text, "\x1d", " ") + "\x1b[201~")
+	s.shown.SendText("\x1b[200~" + strings.ReplaceAll(text, ng.LeaveKeySent, " ") + "\x1b[201~")
 }
 
 func (s *liveSession) wheel(turn tea.MouseWheelMsg) {

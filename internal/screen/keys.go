@@ -8,12 +8,9 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// leaveKeyName is the key that leaves a session, as the screen writes it.
-const leaveKeyName = "ctrl-]"
-
 const locks = tea.ModCapsLock | tea.ModNumLock | tea.ModScrollLock
 
-// leavesSession is true for ctrl-], and for ctrl-5, which terminals have always sent as the same key and every keyboard has.
+// leavesSession is true for ng.LeaveKey, and for ctrl-5, which terminals have always sent as the same key and every keyboard has.
 func leavesSession(press tea.KeyPressMsg) bool {
 	if press.Mod&^(locks|tea.ModShift) != tea.ModCtrl {
 		return false

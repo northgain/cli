@@ -18,7 +18,7 @@ func (m model) helpOver() string {
 		{"↑ ↓ / j k", "Move the selection"},
 		{"1 2", "Jump to a panel"},
 		{"enter", "Type to an agent, or see how to start it"},
-		{leaveKeyName, "Back to the list. Every other key goes to the agent"},
+		{ng.LeaveKey, "Back to the list. Every other key goes to the agent"},
 		{"? / esc", "Close this"},
 		{"q", "Quit. Every agent keeps running"},
 	} {

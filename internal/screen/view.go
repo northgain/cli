@@ -23,6 +23,8 @@ const (
 	indent = 6
 	// mostLastLines is how much of a blocked agent's session is shown.
 	mostLastLines = 8
+	// mostInCell is more bytes than the longest emoji takes.
+	mostInCell = 64
 )
 
 func (m model) View() tea.View {
@@ -69,8 +71,21 @@ func (m model) draw() string {
 	}
 	canvas := lipgloss.NewCanvas(m.width, m.height)
 	canvas.Compose(lipgloss.NewLayer(frame))
-	m.live.shown.Draw(canvas, m.sessionArea())
+	area := m.sessionArea()
+	m.live.shown.Draw(canvas, area)
+	shortenCells(canvas, area)
 	return canvas.Render()
+}
+
+// shortenCells replaces what no one could read, since an agent can pile marks on one character until a redraw takes seconds.
+func shortenCells(canvas *lipgloss.Canvas, in image.Rectangle) {
+	for y := in.Min.Y; y < in.Max.Y; y++ {
+		for x := in.Min.X; x < in.Max.X; x++ {
+			if cell := canvas.CellAt(x, y); cell != nil && len(cell.Content) > mostInCell {
+				cell.Content = strings.Repeat("?", cell.Width)
+			}
+		}
+	}
 }
 
 func (m model) beside() bool { return m.width >= leastBeside }
@@ -162,7 +177,7 @@ func (m model) bottomBar() string {
 
 func (m model) attachedBar() string {
 	t := m.theme
-	left := []span{t.plain(" "), t.chip("ATTACHED", t.orange), t.plain("  "), t.bold(leaveKeyName), t.faint(" back to the list  ")}
+	left := []span{t.plain(" "), t.chip("ATTACHED", t.orange), t.plain("  "), t.bold(ng.LeaveKey), t.faint(" back to the list  ")}
 	if m.problem != nil {
 		return t.line(m.width, t.background, append(left, span{text: wording(*m.problem), color: t.rose}), nil)
 	}

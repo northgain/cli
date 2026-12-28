@@ -15,9 +15,9 @@ import (
 
 const (
 	// Docker holds back the first key of its detach keys, so they must be keys no harness uses.
-	// The screen keeps ctrl-] for itself, so no key it passes on is one.
+	// The screen keeps ng.LeaveKey for itself, so no key it passes on is one.
 	detachKeys       = "ctrl-^,ctrl-^"
-	screenDetachKeys = "ctrl-],ctrl-]"
+	screenDetachKeys = ng.LeaveKey + "," + ng.LeaveKey
 	// attachTerm is a terminal every ng-base knows, with the colours a harness draws in.
 	attachTerm = "xterm-256color"
 	pkillPath  = "/usr/bin/pkill"

@@ -24,6 +24,10 @@ const (
 	BackToLive = "\x1b[9143~"
 	// ToHarnessCtrlB is ctrl-b as a terminal sends it for the harness: tmux takes one alone for itself, and the key after it as a command.
 	ToHarnessCtrlB = "\x02\x02"
+	// LeaveKey leaves a live session on the screen, and is Docker's name for the key too.
+	LeaveKey = "ctrl-]"
+	// LeaveKeySent is what a terminal sends for LeaveKey.
+	LeaveKeySent = "\x1d"
 )
 
 // The labels on an agent's container. They are the only record of the agent.

@@ -23,7 +23,6 @@ import (
 )
 
 const (
-	ctrlBracket = "\x1d"
 	// takesMouse is tmux asking its terminal for the mouse.
 	takesMouse = "\x1b[?1000h\x1b[?1006h"
 )
@@ -77,17 +76,13 @@ func TestLive_WhatTheUserTypesReachesTheAgent(t *testing.T) {
 }
 
 func TestLive_CtrlBracketGoesBackToTheListAndEndsOnlyTheAttach(t *testing.T) {
-	for name, key := range map[string]string{"alone": ctrlBracket, "with shift still down": "\x1b[93;6u", "on a Russian keyboard": "\x1b[1098::93;5u", "as ctrl-5": "\x1b[53;5u", "as ctrl-5 on a French keyboard": "\x1b[40:53:53;6u"} {
+	for name, key := range map[string]string{"alone": ng.LeaveKeySent, "with shift still down": "\x1b[93;6u", "on a Russian keyboard": "\x1b[1098::93;5u", "as ctrl-5": "\x1b[53;5u", "as ctrl-5 on a French keyboard": "\x1b[40:53:53;6u"} {
 		t.Run(name, func(t *testing.T) {
 			s := attachedScreen(t, &fakeSession{draws: "marmalade"}, 140, 42)
 
-			s.Press(t, key)
-			s.WaitUntil(t, "the attach to end", s.ended, s.agent.left)
-			s.Press(t, "q")
+			s.leave(t, key)
 
-			if err := s.end(t); err != nil {
-				t.Errorf("Run() = %v, want no error", err)
-			}
+			s.quit(t)
 			if got := s.agent.sent(); got != "" {
 				t.Errorf("the agent was sent %q, want nothing", got)
 			}
@@ -99,13 +94,9 @@ func TestLive_AnAgentThatReadsNothingHoldsUpNeitherTheListNorQuitting(t *testing
 	s := attachedScreen(t, &fakeSession{draws: "marmalade", deaf: true}, 140, 42)
 	s.Press(t, "\x1b[200~"+strings.Repeat("more than a terminal holds ", 4000)+"\x1b[201~")
 
-	s.Press(t, ctrlBracket)
-	s.WaitUntil(t, "the attach to end", s.ended, s.agent.left)
-	s.Press(t, "q")
+	s.leave(t, ng.LeaveKeySent)
 
-	if err := s.end(t); err != nil {
-		t.Errorf("Run() = %v, want no error", err)
-	}
+	s.quit(t)
 }
 
 func TestLive_WhatIsTypedWhileTheSessionOpensWaitsForIt(t *testing.T) {
@@ -134,24 +125,17 @@ func TestLive_AHarnessThatQuitsLeavesTheListUsableAndSaysWhy(t *testing.T) {
 	s.Forget()
 	close(quits)
 	s.WaitUntil(t, "why it ended", s.ended, s.Shows("Run ng start worker alpha in another terminal: fake quit"))
-	s.Press(t, "q")
 
-	if err := s.end(t); err != nil {
-		t.Errorf("Run() = %v, want no error", err)
-	}
+	s.quit(t)
 }
 
 func TestLive_WhatAnAgentDrawsNeverHoldsUpTheScreen(t *testing.T) {
 	hold := strings.Repeat("x\x1b[2147483646b\x1b[2147483646X", 100)
 	s := attachedScreen(t, &fakeSession{draws: hold + "\r\nmarmalade"}, 140, 42)
 
-	s.Press(t, ctrlBracket)
-	s.WaitUntil(t, "the attach to end", s.ended, s.agent.left)
-	s.Press(t, "q")
+	s.leave(t, ng.LeaveKeySent)
 
-	if err := s.end(t); err != nil {
-		t.Errorf("Run() = %v, want no error", err)
-	}
+	s.quit(t)
 }
 
 func TestLive_AnAgentThatBreaksTheEmulatorEndsOnlyItsSession(t *testing.T) {
@@ -213,6 +197,46 @@ func TestNewEmulator_KeepsLittleOfWhatAnAgentDraws(t *testing.T) {
 	}
 	if got := e.Render(); strings.Contains(got, "example.com") || !strings.Contains(got, "marmalade") {
 		t.Errorf("it drew %d characters, want the text without its long link", len(got))
+	}
+}
+
+func TestNewEmulator_KeepsOnlyLinksWithoutControlCharacters(t *testing.T) {
+	for _, tt := range []struct {
+		name, link string
+		keeps      bool
+	}{
+		{name: "a plain link", link: "https://example.com/é", keeps: true},
+		{name: "one that ends itself and clears the screen", link: "https://example.com/\u009cq\u009b2J"},
+		{name: "one that is not text", link: "https://example.com/\xff"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEmulator(newTheme(), image.Pt(97, 38))
+
+			if _, err := e.Write([]byte("\x1b]8;;" + tt.link + "\x1b\\marmalade")); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := e.Render(); strings.Contains(got, "example.com") != tt.keeps || !strings.Contains(got, "marmalade") {
+				t.Errorf("it drew %q, want the text, and its link: %t", got, tt.keeps)
+			}
+		})
+	}
+}
+
+func TestDraw_ACharacterUnderManyMarksIsNotWrittenOut(t *testing.T) {
+	const mark, family = "\u0301", "👨\u200d👩\u200d👧\u200d👦"
+	m := onSession(t, shown(t, 80, 24, someAgents(t)...), "")
+	if _, err := m.live.shown.Write([]byte("\x1b[Ha" + strings.Repeat(mark, 1000) + "marmalade e" + mark + " " + family)); err != nil {
+		t.Fatal(err)
+	}
+
+	got := m.draw()
+
+	if marks := strings.Count(got, mark); marks != 1 {
+		t.Errorf("it wrote out %d marks, want only the one a person can read", marks)
+	}
+	if !strings.Contains(got, "?marmalade") || !strings.Contains(got, family) {
+		t.Errorf("the rest of the line is not drawn as it was:\n%s", got)
 	}
 }
 
@@ -492,8 +516,8 @@ type runningScreen struct {
 	ended  chan error
 }
 
-// screenWith is the screen on a terminal, listing alpha, whose session is session.
-func screenWith(t *testing.T, session *fakeSession, columns, rows uint16) runningScreen {
+// attachedScreen is the screen on a terminal, attached to alpha, whose session is session.
+func attachedScreen(t *testing.T, session *fakeSession, columns, rows uint16) runningScreen {
 	t.Helper()
 	d := &agenttest.Docker{Listed: []ng.AgentContainer{agenttest.Container("alpha", ng.ContainerRunning)}}
 	terminal := terminaltest.Open(t, columns, rows)
@@ -507,24 +531,26 @@ func screenWith(t *testing.T, session *fakeSession, columns, rows uint16) runnin
 	}
 	running.Go(func() { s.ended <- shows.Run(ctx) })
 	s.WaitUntil(t, "the agent's row", s.ended, s.Shows("alpha"))
-	return s
-}
-
-func attachedScreen(t *testing.T, session *fakeSession, columns, rows uint16) runningScreen {
-	t.Helper()
-	s := screenWith(t, session, columns, rows)
 	s.Press(t, "\r")
 	s.WaitUntil(t, "the live session", s.ended, s.Shows("marmalade"))
 	return s
 }
 
-func (s runningScreen) end(t *testing.T) error {
+func (s runningScreen) leave(t *testing.T, key string) {
 	t.Helper()
+	s.Press(t, key)
+	s.WaitUntil(t, "the attach to end", s.ended, s.agent.left)
+}
+
+func (s runningScreen) quit(t *testing.T) {
+	t.Helper()
+	s.Press(t, "q")
 	select {
 	case err := <-s.ended:
-		return err
+		if err != nil {
+			t.Errorf("Run() = %v, want no error", err)
+		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the screen did not end")
-		return nil
 	}
 }

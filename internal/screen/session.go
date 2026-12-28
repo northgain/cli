@@ -78,15 +78,12 @@ func (t theme) step(n next, width int) [][]span {
 		}
 		return [][]span{
 			{t.plain("Press "), t.bold("enter"), t.plain(does)},
-			{t.second("Your keys then go to the agent. "), t.bold(leaveKeyName), t.second(" brings you back.")},
+			{t.second("Your keys then go to the agent. "), t.bold(ng.LeaveKey), t.second(" brings you back.")},
 		}
 	}
 	says := n.refused
 	if n.command != "" {
-		if says != "" {
-			says += ". "
-		}
-		says += "To start, run in another terminal:"
+		says += ". To start, run in another terminal:"
 	}
 	var text [][]span
 	for _, line := range wrap(says, width) {

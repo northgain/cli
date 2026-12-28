@@ -79,7 +79,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		wasBeside := m.beside()
 		m.width, m.height = msg.Width, msg.Height
-		if m.live != nil && !m.tooSmall() {
+		if m.takesInput() {
 			m.live.resize(m.sessionArea().Size())
 		}
 		if wasBeside {
