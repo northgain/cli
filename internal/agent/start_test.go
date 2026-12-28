@@ -951,6 +951,20 @@ func TestStart_OnATicketClonesItsRepoFromTheMirrorWithTheGhToken(t *testing.T) {
 	}
 }
 
+func TestStart_AReadyAgentOnAHarnessNgNoLongerHasIsOnlyGivenItsGitIdentity(t *testing.T) {
+	w := newWorld()
+	gone := ng.Agent{Target: "api-42", Kind: "worker", Harness: "gone", Model: "small", OnTicket: true,
+		Checkout: ng.Checkout{Repo: monorepo(), Branch: "api-42"}}
+	w.docker.Container, w.docker.Labels = ng.ContainerRunning, gone.Labels()
+	w.docker.Status, w.docker.Runs, w.docker.TicketStarted = string(ng.HarnessReady), true, true
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	if err != nil || result.Failed() || !slices.Equal(w.docker.Calls, []string{setIdentity}) {
+		t.Errorf("Run() = %+v, %v with calls %q, want only the git identity set", result, err, w.docker.Calls)
+	}
+}
+
 func TestStart_OnANameClonesNothingAndGetsNoToken(t *testing.T) {
 	w := newWorld()
 

@@ -195,6 +195,9 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	// Each is asked for once, so the loop ends.
 	plan := ng.PlanStart(asked, wanted, found)
 	for plan.ReadTicket != ng.ReadNoTicket || plan.ReadGitIdentity {
+		if (plan.ReadGitIdentity && found.GitIdentity != nil) || (plan.ReadTicket != ng.ReadNoTicket && found.Lookup != nil) {
+			return StartResult{Diagnostics: problems}, errors.New("plan: the start asked again for what it had read")
+		}
 		if plan.ReadGitIdentity {
 			identity, err := s.Tickets.Git.Identity(ctx)
 			if err != nil {
