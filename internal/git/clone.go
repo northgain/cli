@@ -93,17 +93,18 @@ func (c CLI) origin(ctx context.Context, dir string, bare bool) (origin string, 
 		return "", true, nil
 	}
 
-	origin, err = c.configValue(ctx, "--local", "remote.origin.url", "-C", dir)
+	origin, err = c.configValue(ctx, dir, "remote.origin.url", "--local")
 	if err != nil {
 		return "", false, err
 	}
 	return origin, true, nil
 }
 
-// configValue is key as git config reads it in scope, such as --local or --global, and is empty when that config does not set it,
-// which git says by exiting 1. With args, such as -C and a directory, git runs on what they name.
-func (c CLI) configValue(ctx context.Context, scope, key string, args ...string) (string, error) {
-	result, err := c.run(ctx, append(args, "config", scope, "--includes", "--get", key)...)
+// configValue is key as git config reads it in dir with the scope flags, such as --local or --global, and is empty when that config does not set it,
+// which git says by exiting 1.
+func (c CLI) configValue(ctx context.Context, dir, key string, scope ...string) (string, error) {
+	args := slices.Concat([]string{"-C", dir, "config"}, scope, []string{"--get", key})
+	result, err := c.run(ctx, args...)
 	var exit *command.ExitError
 	switch {
 	case errors.As(err, &exit) && exit.Code == 1:

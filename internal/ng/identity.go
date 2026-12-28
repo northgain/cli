@@ -36,6 +36,6 @@ func (i GitIdentity) missing() *Diagnostic {
 		Reason:   ReasonNotFound,
 		Summary:  "Git on this Mac has no " + strings.Join(keys, " or ") + ", which the agent commits with",
 		Detail:   "an agent that clones a repo commits with the name and email of this Mac's global git config",
-		Fix:      strings.Join(fixes, ", then "),
+		Fix:      strings.Join(fixes, " && "),
 	}
 }

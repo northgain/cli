@@ -1205,7 +1205,7 @@ func TestPlanStart_GitIdentity(t *testing.T) {
 			identity: &GitIdentity{},
 			existing: ready,
 			refused: noIdentity("Git on this Mac has no user.name or user.email, which the agent commits with",
-				`git config --global user.name "Your Name", then git config --global user.email you@example.com`),
+				`git config --global user.name "Your Name" && git config --global user.email you@example.com`),
 		},
 		{
 			name:     "an agent that clones no repo needs no name or email",

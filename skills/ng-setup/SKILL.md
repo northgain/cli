@@ -269,9 +269,12 @@ A prompt may test its placeholders with `if`, `else`, `with`, `and`, `or`, `not`
 A prompt with any other placeholder, a `.Ticket` placeholder outside `{{if .Ticket}}` on an agent started on a name, or a template error stops the start before anything is made, with `ng cannot fill the placeholders of` and where the prompt came from, what Go's template said, and the placeholders it may use.
 An agent on a ticket whose harness never came up asks the tracker's `get` again, so its prompt holds the ticket as it stands, and runs `start` once it is ready, since its first start ended before the tracker was told. It asks only once nothing else stops the start. A start whose ticket's prefix no tracker file defines any more stops, and says to define it again or remove the agent; so does one whose ticket `get` now places in another repo than the one the agent cloned, naming both repos and saying to remove the agent.
 
-An agent that clones a repo commits with this Mac's git name and email: `user.name` and `user.email` of the global git config, `~/.gitconfig`, and of any file it includes. ng only reads them.
+An agent that clones a repo commits with this Mac's git name and email: `user.name` and `user.email` of the global git config, `~/.gitconfig`, and of any file it includes.
+ng reads them outside any repo, so an `includeIf` that matches a repo or a branch does not count, whatever folder `ng start` runs in, and it never writes them.
 A start of such an agent on a Mac whose git has no name or no email stops before anything is made, with `Git on this Mac has no`, what is missing, and the `git config --global` command that sets it.
-Every start of the agent sets them again in its own global git config, `/home/agent/.gitconfig`, after the sandbox is sealed, shown as `Setting git to commit as` the name and email, so an agent made before ng did this gets them at its next start, and a value the agent set itself is replaced. A start that cannot set them only warns, with `may not commit as`, and the next start tries again.
+Every start of the agent sets them again in its own global git config, `/home/agent/.gitconfig`, after the sandbox is sealed, shown as `Setting git to commit as` the name and email.
+So an agent made before ng did this gets them at its next start, and a name or email the agent set in its own global git config is replaced; one it set in its clone's own config still wins.
+A start that cannot set them only warns, with `may not commit as`, and the next start tries again.
 An agent started on a name clones no repo, so ng neither reads nor sets them.
 
 `ng setup` does not look at a kind's `Dockerfile`.
