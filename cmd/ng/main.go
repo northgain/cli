@@ -45,7 +45,8 @@ func main() {
 	keys := keychain.New(runner)
 	engine := docker.New(runner)
 	gitCLI := git.New(runner)
-	mirrors := setup.Mirrors{Git: gitCLI, Dir: mirrorsDir}
+	locks := lock.New(locksDir)
+	mirrors := setup.Mirrors{Git: gitCLI, Locks: locks, Dir: mirrorsDir}
 	ready := setup.Setup{
 		Machine: setup.Machine{Config: files, Keychain: keys, Harnesses: harnesses()},
 		Mirrors: mirrors,
@@ -72,9 +73,8 @@ func main() {
 		terminal, attachTo = os.Stdin, command.Terminal{In: os.Stdin, Out: os.Stdout}
 	}
 	agents := agent.List{Containers: engine}
-	locks := lock.New(locksDir)
-	start := newStart(engine, files, keys, locksDir)
-	start.Tickets = agent.Tickets{Git: gitCLI, MirrorsDir: mirrorsDir, Files: files, Trackers: tracker.New(runner, configDir), Tokens: gh.New(runner)}
+	start := newStart(engine, files, keys, locks)
+	start.Tickets = agent.Tickets{Git: gitCLI, Locks: locks, MirrorsDir: mirrorsDir, Files: files, Trackers: tracker.New(runner, configDir), Tokens: gh.New(runner)}
 	attach := func(terminal docker.Terminal) agent.Attach {
 		return agent.Attach{Kinds: files, Containers: engine, Status: engine, Terminal: terminal}
 	}
@@ -104,9 +104,9 @@ func harnesses() []ng.Harness {
 	return []ng.Harness{claudecode.Harness{}, opencode.Harness{}}
 }
 
-func newStart(engine docker.CLI, files config.Files, keys agent.Keychain, locksDir string) agent.Start {
+func newStart(engine docker.CLI, files config.Files, keys agent.Keychain, locks lock.Dir) agent.Start {
 	return agent.Start{
-		Settings: files, Kinds: files, Keychain: keys, Locks: lock.New(locksDir),
+		Settings: files, Kinds: files, Keychain: keys, Locks: locks,
 		Base: docker.BaseImage(installs()), Images: engine, Docker: engine, Containers: engine, Sandbox: engine, Status: engine,
 		Harnesses: harnesses(),
 	}

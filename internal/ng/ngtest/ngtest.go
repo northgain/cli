@@ -62,3 +62,12 @@ func Repo(url string) ng.Repo {
 	}
 	return repo
 }
+
+// Closer is an io.Closer that runs itself, for a fake of a lock to release.
+type Closer func()
+
+// Close runs the Closer.
+func (c Closer) Close() error {
+	c()
+	return nil
+}

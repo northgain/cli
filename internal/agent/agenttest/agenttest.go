@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 )
 
 // Docker is ng-base, a kind's own image, the ng network and one agent's container, as a start sees them.
@@ -414,16 +415,7 @@ func (l *Locks) Take(_ context.Context, target string) (io.Closer, bool, error) 
 	if target == l.Held {
 		return nil, false, nil
 	}
-	return release{locks: l}, true, nil
-}
-
-type release struct {
-	locks *Locks
-}
-
-func (r release) Close() error {
-	r.locks.Released++
-	return nil
+	return ngtest.Closer(func() { l.Released++ }), true, nil
 }
 
 // Base is a fake ng-base.
@@ -453,7 +445,11 @@ type Tracker struct {
 	Details ng.TicketDetails
 	// OnCall is told each call as it is recorded, so a test can cancel a start part way.
 	OnCall func(call string)
-	Calls  []string
+	// LockErr is what taking a mirror's lock fails with. Held is the repo whose lock is held now, and FetchedHeld the repo held at each fetch, empty for none.
+	LockErr     error
+	Held        string
+	FetchedHeld []string
+	Calls       []string
 }
 
 // MirrorsDir is where the tests keep the mirrors.
@@ -491,9 +487,19 @@ func (t *Tracker) MirrorOrigin(_ context.Context, dir string) (string, bool, err
 	return origin, occupied, nil
 }
 
+// TakeMirror takes the lock of repo, unless LockErr says it cannot.
+func (t *Tracker) TakeMirror(_ context.Context, repo ng.Repo) (io.Closer, error) {
+	if t.LockErr != nil {
+		return nil, t.LockErr
+	}
+	t.Held = repo.Name
+	return ngtest.Closer(func() { t.Held = "" }), nil
+}
+
 // Fetch returns FetchErr.
 func (t *Tracker) Fetch(_ context.Context, dir string) error {
 	t.record("fetch " + dir)
+	t.FetchedHeld = append(t.FetchedHeld, t.Held)
 	return t.FetchErr
 }
 

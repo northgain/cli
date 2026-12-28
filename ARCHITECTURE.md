@@ -207,7 +207,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Put ng's labels on what Docker makes, or match only what carries them | `labelArgs`, `labelFilters` | `internal/docker` |
 | Hand Docker files as an archive on standard input | `tarOf` | `internal/docker` |
 | Read what every agent's start needs from the settings file, or the kinds on this Mac and built into ng | `config.Files.Agents`, `KindNames`, `KindFile`, `BuiltInKindFile`, `CheckKindSettings` | `internal/config` |
-| Take one agent's lock | `lock.Dir.Take` | `internal/lock` |
+| Take one agent's lock, without waiting | `lock.Dir.Take` | `internal/lock` |
+| Hold one repo's mirror while fetching or making it, waiting for any other ng that holds it | `lock.Dir.TakeMirror`, taken by `Tickets.fetch` and by `Mirrors.fetch` and `Mirrors.mirror`, each through its package's `MirrorLocks` | `internal/lock`, `internal/agent`, `internal/setup` |
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
 | Find an agent by its container, and know whether its labels are an agent's | `findAgent` | `internal/agent` |
 | Make, boot, find and remove an agent's container, clone its ticket's repo, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `ListAgents`, `StopContainer`, `RemoveContainer`, `CloneRepo`, `WriteHome`, `StartHarness`, `HarnessRuns`, `AgentStatus`, `Activity`, `ClearStatus`, `MarkTicketStarted`, `Screen`, `CheckLogin` | `internal/docker` |
@@ -228,7 +229,7 @@ A new block that more than one caller will use is added to this table in the sam
 | What a harness use case works on: settings file, Keychain, harnesses | `Machine`, with the `Config` and `Keychain` interfaces | `internal/setup` |
 | Read and write the files of the agent kinds, or of the trackers ng ships | the `Shipped` interface | `internal/setup` |
 | Read the config file a command needs | `readConfig` | `internal/setup` |
-| What a repo use case works on: settings file, git, the mirrors' directory | `Repos`, with the `RepoConfig` interface, and `Mirrors`, with the `Git` interface, which setup uses alone | `internal/setup` |
+| What a repo use case works on: settings file, git, the mirrors' directory, the mirrors' locks | `Repos`, with the `RepoConfig` interface, and `Mirrors`, with the `Git` and `MirrorLocks` interfaces, which setup uses alone | `internal/setup` |
 | Look at the mirror of one repo, or of every listed repo | `Mirrors.findMirror`, `Mirrors.findRepos` | `internal/setup` |
 | Know which harnesses are added, or find an added one | `readAdded`, `added` | `internal/setup` |
 | Find a harness ng supports by its ID | `ng.FindHarness` | `internal/ng` |
@@ -275,11 +276,11 @@ A new block that more than one caller will use is added to this table in the sam
 | Check a harness's install lines, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.File` | `internal/harness/harnesstest` |
 | Fake a harness in a test | `ngtest.Harness` | `internal/ng/ngtest` |
 | Fake starting a process in an adapter's test, answering every run alike or each in turn, or run the real docker in a test | `commandtest.Runner`, `commandtest.Always`, `commandtest.InOrder`, `commandtest.Docker` | `internal/command/commandtest` |
-| Fake the settings file, the files ng ships, the Keychain, a prober or git's mirrors in a test | `setuptest.Config`, `setuptest.Shipped`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git` | `internal/setup/setuptest` |
-| Fake Docker, the settings, the kinds, the Keychain, the locks, or the mirrors, tracker files, trackers' scripts and gh tokens in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Tracker`, `agenttest.TicketTracker`, `agenttest.Monorepo`, `agenttest.Tokens`, `agenttest.APIFile`, `agenttest.Scratch`, `agenttest.Container`, `agenttest.Ready` | `internal/agent/agenttest` |
+| Fake the settings file, the files ng ships, the Keychain, a prober or git's mirrors, with their locks, in a test | `setuptest.Config`, `setuptest.Shipped`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git` | `internal/setup/setuptest` |
+| Fake Docker, the settings, the kinds, the Keychain, the locks, or the mirrors with their locks, tracker files, trackers' scripts and gh tokens in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Tracker`, `agenttest.TicketTracker`, `agenttest.Monorepo`, `agenttest.Tokens`, `agenttest.APIFile`, `agenttest.Scratch`, `agenttest.Container`, `agenttest.Ready` | `internal/agent/agenttest` |
 | Run a real harness on a fake model in a test, type to it, and wait for what `ng ls` says of it | `fakeModel`, `onFakeModel`, `talkingAgent`, `listedAgent` | `cmd/ng` tests |
 | Run a full-screen program on a terminal in a test, type to it, resize it, and wait for what it draws | `terminaltest.Terminal`, `onATerminal` for ng itself, and `sessionOn` for the live session on its screen | `internal/terminaltest`, `cmd/ng` tests |
-| Name a repo in a test | `ngtest.Repo` | `internal/ng/ngtest` |
+| Name a repo in a test, or fake what a lock hands back to release | `ngtest.Repo`, `ngtest.Closer` | `internal/ng/ngtest` |
 
 ## Interfaces
 
@@ -316,6 +317,9 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
 - There is no rollback. An interrupted run leaves things partly done, and the next run plans and finishes what is left.
   The one exception: Ctrl-C during `ng start` removes the container when the plan held `create-container` and the harness was not yet ready, so a cancelled start never leaves a login in a container no one asked for. Once the harness is ready the agent is the user's, and Ctrl-C keeps it. A cancelled restart keeps its container, and with it the conversation.
 - The per-agent lock is an operating-system lock on a file in `~/.local/state/ng/locks`, taken without waiting. A second run that finds it held changes nothing and says so. The lock ends with the process, however it ends.
+- Fetching or making a repo's mirror takes that repo's lock too, in the same folder, and waits for it, so two changes to one mirror never run together.
+  Making it looks at the mirror again once it holds the lock, and plans again from what it finds, so a mirror another ng made meanwhile is fetched and not made twice.
+  Only a fetch or a make holds it, never a read of the mirror.
 - `--check`, and the "why" in `ng ls`, are the plan, printed.
 - A snapshot that is costly and that only some plans need is read when a first plan asks for it, then the run plans again: `ng start` looks a ticket up, fetching every mirror and asking its tracker, only once the plan has refused nothing else, with `ng.StartPlan.ReadTicket`, which says whether the plan needs the ticket's details or only its tracker.
   It reads a new agent's kind files, and looks for its kind's image, only once a plan says which repo the agent clones, then plans again.
