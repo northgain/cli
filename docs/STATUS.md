@@ -1,7 +1,8 @@
 # Status
 
-Updated 2026-12-27. #141 an agent says what it is doing merged as pull request #150. #140 the screen's libraries merged as pull request #148. #135 merged as pull request #138.
-Feature #139 is one screen for every agent, slices #140 to #147, in the order its issue lists, and #149, which drops the Mac's tmux from `ng setup`. #142, `ng` opens a live list of agents, merged as pull request #153. #143, type to an agent beside the list, is on branch `143-type-to-agent`. #152, the screen says when Docker is frozen, is v2. Next: #144, then #145.
+Updated 2026-12-28. #144 this repo's `.ng` folder is on branch `144-ng-folder`, QA passed 2026-12-28; merge it once CI passes. #141 an agent says what it is doing merged as pull request #150. #140 the screen's libraries merged as pull request #148. #135 merged as pull request #138.
+Feature #139 is one screen for every agent, slices #140 to #147, in the order its issue lists, and #149, which drops the Mac's tmux from `ng setup`. #142, `ng` opens a live list of agents, merged as pull request #153. #143, type to an agent beside the list, merged as pull request #154. #152, the screen says when Docker is frozen, is v2. Next: dogfood with `ng start worker ng-125`, then #145.
+Decided 2026-12-28 (on #144): every pinned version carries a `<name>:v<version>` tag (`CODING_STANDARDS.md`, Dependencies), and the worker's tools are baked into its image, not downloaded at start.
 Decided 2026-12-22 (on #140): the screen replaces the planned `ng watch`, and ng has no limit on its lines of Go.
 Decided 2026-12-22 (on #135): on this Mac a kind's own `Dockerfile`, `prompt.md` and `agent.toml` may be links, and `.DS_Store` and `.git` are left out of its image.
 
