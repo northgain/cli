@@ -151,3 +151,8 @@ func offKeypad(code rune) rune {
 	}
 	return code
 }
+
+// pastesPicture is ctrl-v, which a harness takes as a paste of the clipboard's picture, though in its container there is no clipboard to read.
+func pastesPicture(press tea.KeyPressMsg) bool {
+	return press.Mod&^locks == tea.ModCtrl && unicode.ToLower(typedWith(press)) == 'v'
+}

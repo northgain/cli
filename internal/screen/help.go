@@ -19,6 +19,9 @@ func (m model) helpOver() string {
 		{"1 2", "Jump to a panel"},
 		{"enter", "Type to an agent, or see how to start it"},
 		{ng.LeaveKey, "Back to the list. Every other key goes to the agent"},
+		{"drop files", "On a session: the agent gets a copy of them"},
+		{"ctrl-v", "In a session: paste the screenshot you copied"},
+		{"drag", "In a session: copy the text to your Mac"},
 		{"? / esc", "Close this"},
 		{"q", "Quit. Every agent keeps running"},
 	} {

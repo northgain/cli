@@ -179,3 +179,8 @@ func wrapWords(first string, words []string, width int) []string {
 	}
 	return append(lines, line)
 }
+
+// oneLine is text for the one line of the bottom bar, without what the user's terminal would obey.
+func oneLine(text string) string {
+	return strings.ReplaceAll(ng.Printable(text), "\n", "; ")
+}

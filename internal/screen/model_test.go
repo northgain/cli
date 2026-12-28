@@ -178,10 +178,10 @@ func TestDraw_TheHelpIsCentredOverTheScreen(t *testing.T) {
 
 	want := map[int]string{
 		0:  "  ng  Workers                                           ?  1 blocked   docker ●",
-		3:  "│ ▸  ╭ Help ──────────────────────────────────────────────────────────────╮    │",
-		4:  "│    │  ↑ ↓ / j k   Move the selection                                    │    │",
-		11: "│    │  ●  working   It is at work                                        │    │",
-		19: "╭ [2]╰────────────────────────────────────────────────────────────────────╯────╮",
+		2:  "│ nor╭ Help ──────────────────────────────────────────────────────────────╮  3 │",
+		3:  "│ ▸  │  ↑ ↓ / j k   Move the selection                                    │    │",
+		13: "│    │  ●  working   It is at work                                        │    │",
+		21: "│    ╰────────────────────────────────────────────────────────────────────╯her │",
 	}
 	for i, line := range want {
 		if len(lines) <= i || lines[i] != line {
@@ -686,7 +686,7 @@ func sized(t *testing.T, width, height int) model {
 		}
 	}, func(of ng.Agent, _ theme, _ image.Point) (*liveSession, error) {
 		return nil, errors.New("no session opens for " + of.Target + " in this test")
-	}), tea.WindowSizeMsg{Width: width, Height: height})
+	}, transfers{}), tea.WindowSizeMsg{Width: width, Height: height})
 	return m
 }
 

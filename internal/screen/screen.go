@@ -26,9 +26,13 @@ type Screen struct {
 	LastLines agent.LastLines
 	// Attach attaches to an agent on a terminal the screen opened for it.
 	Attach func(terminal *os.File) agent.Attach
-	In     io.Reader
-	Out    io.Writer
-	Now    func() time.Time
+	// Paste and Screenshot copy what the user pastes into an agent's container, and Copy what they select onto the Mac's clipboard.
+	Paste      agent.Paste
+	Screenshot agent.Screenshot
+	Copy       agent.Copy
+	In         io.Reader
+	Out        io.Writer
+	Now        func() time.Time
 }
 
 // Run shows the screen until the user quits it or ctx ends, and gives the terminal back as it was.
@@ -37,23 +41,27 @@ func (s Screen) Run(ctx context.Context) error {
 	var background sync.WaitGroup
 	defer background.Wait()
 	defer stop()
-	readSession := func(read int, of ng.Agent) tea.Cmd {
-		// Bubble Tea leaves the commands it runs behind when it ends, so the read is not one of them.
+	inBackground := func(do func(context.Context) tea.Msg) tea.Cmd {
+		// Bubble Tea leaves the commands it runs behind when it ends, so the work is not one of them.
 		answer := make(chan tea.Msg, 1)
-		background.Go(func() {
-			// None when it fails: the question is on the screen already, and these only add to it.
-			result, _ := s.LastLines.Run(reading, agent.LastLinesInput{Agent: of, Most: mostLastLines}) //nolint:errcheck // see above
-			answer <- lastLinesMsg{read: read, lines: result.Lines}
-		})
+		background.Go(func() { answer <- do(reading) })
 		return func() tea.Msg { return <-answer }
 	}
+	readSession := func(read int, of ng.Agent) tea.Cmd {
+		return inBackground(func(ctx context.Context) tea.Msg {
+			// None when it fails: the question is on the screen already, and these only add to it.
+			result, _ := s.LastLines.Run(ctx, agent.LastLinesInput{Agent: of, Most: mostLastLines}) //nolint:errcheck // see above
+			return lastLinesMsg{read: read, lines: result.Lines}
+		})
+	}
+	moves := transfers{paste: s.Paste, screenshot: s.Screenshot, copy: s.Copy, inBackground: inBackground}
 	var program *tea.Program
 	live := sessions{attach: s.Attach, background: &background, send: func(msg tea.Msg) { program.Send(msg) }}
 	open := func(of ng.Agent, colors theme, size image.Point) (*liveSession, error) {
 		return live.open(reading, of, colors, size)
 	}
 	// ng cancels ctx on a signal itself.
-	program = tea.NewProgram(newModel(readSession, open), tea.WithContext(ctx), tea.WithInput(s.In), tea.WithOutput(s.Out), tea.WithoutSignalHandler(), tea.WithFPS(framesPerSecond))
+	program = tea.NewProgram(newModel(readSession, open, moves), tea.WithContext(ctx), tea.WithInput(s.In), tea.WithOutput(s.Out), tea.WithoutSignalHandler(), tea.WithFPS(framesPerSecond))
 	background.Go(func() {
 		_, _ = s.Watch.Run(reading, agent.WatchInput{Show: func(update agent.WatchUpdate) { //nolint:errcheck // it ends only when reading does
 			program.Send(agentsMsg{WatchUpdate: update, at: s.Now()})

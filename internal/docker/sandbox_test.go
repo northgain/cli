@@ -3,6 +3,7 @@
 package docker
 
 import (
+	"archive/zip"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -492,4 +493,36 @@ func build(t *testing.T, image ng.Image) {
 	if err := New(command.Runner{}).BuildImage(t.Context(), image, func(line string) { output.WriteString(line + "\n") }); err != nil {
 		t.Fatalf("BuildImage: %v\n%s", err, output.String())
 	}
+}
+
+func TestSandbox_TheAgentOwnsADroppedZipAndCanUnzipIt(t *testing.T) {
+	container := bootedContainer(t)
+	folder := ng.AgentHome + "/drops/20261228-101804.000000000"
+
+	err := New(command.Runner{}).WriteHome(t.Context(), container, folder, []ng.AgentFile{{Path: "drops/20261228-101804.000000000/src.zip", Content: zipOf(t, "notes.txt", "marmalade")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := asAgentOutput(t, container, "sh", "-c", "cd "+folder+" && unzip -q src.zip && stat -c %U notes.txt src.zip && cat notes.txt")
+	if want := "agent\nagent\nmarmalade"; got != want {
+		t.Errorf("the agent saw %q, want %q", got, want)
+	}
+}
+
+func zipOf(t *testing.T, name, content string) string {
+	t.Helper()
+	var archive strings.Builder
+	w := zip.NewWriter(&archive)
+	f, err := w.Create(name)
+	if err == nil {
+		_, err = f.Write([]byte(content))
+	}
+	if err == nil {
+		err = w.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return archive.String()
 }

@@ -74,6 +74,7 @@ func (m model) draw() string {
 	area := m.sessionArea()
 	m.live.shown.Draw(canvas, area)
 	cleanCells(canvas, area)
+	m.tintSelection(canvas, area)
 	return canvas.Render()
 }
 
@@ -88,8 +89,25 @@ func cleanCells(canvas *lipgloss.Canvas, in image.Rectangle) {
 			case cell.Width == 0:
 				// Drawn as it is, the line would be a cell short.
 				cell.Content, cell.Width = " ", 1
-			case len(cell.Content) > mostInCell || ng.Printable(cell.Content) != cell.Content:
-				cell.Content = strings.Repeat("?", cell.Width)
+			default:
+				cell.Content = readable(cell.Content, cell.Width)
+			}
+		}
+	}
+}
+
+func readable(content string, width int) string {
+	if len(content) > mostInCell || ng.Printable(content) != content {
+		return strings.Repeat("?", width)
+	}
+	return content
+}
+
+func (m model) tintSelection(canvas *lipgloss.Canvas, in image.Rectangle) {
+	for y := in.Min.Y; y < in.Max.Y; y++ {
+		for x := in.Min.X; x < in.Max.X; x++ {
+			if cell := canvas.CellAt(x, y); cell != nil && m.selection.covers(image.Pt(x, y).Sub(in.Min)) {
+				cell.Style.Bg = m.theme.tint
 			}
 		}
 	}
@@ -185,8 +203,13 @@ func (m model) bottomBar() string {
 func (m model) attachedBar() string {
 	t := m.theme
 	left := []span{t.plain(" "), t.chip("ATTACHED", t.orange), t.plain("  "), t.bold(ng.LeaveKey), t.faint(" back to the list  ")}
-	if m.problem != nil {
+	switch {
+	case m.problem != nil:
 		return t.line(m.width, t.background, append(left, span{text: wording(*m.problem), color: t.rose}), nil)
+	case m.live.copying != notCopying:
+		return t.line(m.width, t.background, append(left, t.plain("Copying into "+m.live.agent.Target+". What you type follows it.")), nil)
+	case m.note.text != "":
+		return t.line(m.width, t.background, append(left, t.plain(m.note.text)), nil)
 	}
 	return t.line(m.width, t.background, append(left, t.plain("Keys go to "+m.live.agent.Target+".")), m.refreshed())
 }
