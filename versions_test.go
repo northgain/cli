@@ -114,6 +114,10 @@ func TestCheckVersions(t *testing.T) {
 			want:  []string{"mise.toml:1: a pinned version without a tag"},
 		},
 		{
+			name:  "a nested repo's folder is not read",
+			files: fstest.MapFS{"worktree": {Mode: fs.ModeDir}},
+		},
+		{
 			name:  "markdown is not read",
 			files: fstest.MapFS{"README.md": {Data: []byte("`# go:v1.0.0`\n`FROM x@sha256:" + strings.Repeat("a", 64) + "`\n")}},
 		},
@@ -137,10 +141,15 @@ func checkVersions(t *testing.T, tree fs.FS, files []string) ([]pin, []string) {
 		if path.Ext(file) == ".md" {
 			continue
 		}
-		data, err := fs.ReadFile(tree, file)
-		if errors.Is(err, fs.ErrNotExist) {
+		// git lists a nested repo, such as an agent's worktree, as its folder.
+		info, err := fs.Stat(tree, strings.TrimSuffix(file, "/"))
+		if errors.Is(err, fs.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
 			continue
 		}
+		if err != nil {
+			t.Fatalf("read %s: %v", file, err)
+		}
+		data, err := fs.ReadFile(tree, file)
 		if err != nil {
 			t.Fatalf("read %s: %v", file, err)
 		}
