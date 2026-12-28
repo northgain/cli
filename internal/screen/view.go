@@ -5,7 +5,6 @@ import (
 	"image"
 	"image/color"
 	"strings"
-	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -79,11 +78,17 @@ func (m model) draw() string {
 }
 
 // cleanCells replaces what no one could read. An agent can pile marks on one character until a redraw takes seconds,
-// and the emulator keeps some control characters as text, which the user's terminal would obey.
+// and the emulator keeps some characters as text that the user's terminal would obey.
 func cleanCells(canvas *lipgloss.Canvas, in image.Rectangle) {
 	for y := in.Min.Y; y < in.Max.Y; y++ {
 		for x := in.Min.X; x < in.Max.X; x++ {
-			if cell := canvas.CellAt(x, y); cell != nil && (len(cell.Content) > mostInCell || strings.ContainsFunc(cell.Content, unicode.IsControl)) {
+			cell := canvas.CellAt(x, y)
+			switch {
+			case cell == nil || cell.Content == "":
+			case cell.Width == 0:
+				// Drawn as it is, the line would be a cell short.
+				cell.Content, cell.Width = " ", 1
+			case len(cell.Content) > mostInCell || ng.Printable(cell.Content) != cell.Content:
 				cell.Content = strings.Repeat("?", cell.Width)
 			}
 		}

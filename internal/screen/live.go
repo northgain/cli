@@ -70,7 +70,7 @@ type liveSession struct {
 // sessions opens live sessions for one screen.
 type sessions struct {
 	attach func(terminal *os.File) agent.Attach
-	// background is waited for by the screen, and all a session starts ends soon after its leave or its context.
+	// background is waited for by the screen, and all a session starts ends soon after its leave or its context, once what was typed has had its time to go out.
 	background *sync.WaitGroup
 	send       func(tea.Msg)
 }
@@ -81,7 +81,9 @@ func (o sessions) open(ctx context.Context, to ng.Agent, colors theme, size imag
 	if err != nil {
 		return nil, fmt.Errorf("open a terminal for %s: %w", to.Target, err)
 	}
-	ctx, end := context.WithCancel(ctx)
+	quitting := ctx.Done()
+	// Not ended with ng at once, since what was typed last may still be on its way.
+	ctx, end := context.WithCancel(context.WithoutCancel(ctx))
 	typed := &outbox{more: make(chan struct{}, 1)}
 	leaving := make(chan struct{})
 	s := &liveSession{agent: to, shown: newEmulator(colors, size), terminal: outer, leave: sync.OnceFunc(func() { close(leaving) })}
@@ -114,10 +116,12 @@ func (o sessions) open(ctx context.Context, to ng.Agent, colors theme, size imag
 	passing.Go(func() {
 		select {
 		case <-leaving:
-			unsent = !typed.emptied(ctx)
-			end()
+		case <-quitting:
 		case <-over:
+			return
 		}
+		unsent = !typed.emptied(over)
+		end()
 	})
 	o.background.Go(func() {
 		defer end()
@@ -366,7 +370,7 @@ func (o *outbox) sendTo(terminal io.Writer, over <-chan struct{}) {
 }
 
 // emptied waits a moment for all that was typed to be sent, and says whether it was.
-func (o *outbox) emptied(ctx context.Context) bool {
+func (o *outbox) emptied(over <-chan struct{}) bool {
 	look := time.NewTicker(time.Millisecond)
 	defer look.Stop()
 	late := time.After(mostSending)
@@ -375,13 +379,13 @@ func (o *outbox) emptied(ctx context.Context) bool {
 		case <-look.C:
 		case <-late:
 			return false
-		case <-ctx.Done():
+		case <-over:
 			return false
 		}
 	}
 	select {
 	case <-time.After(lastSent):
-	case <-ctx.Done():
+	case <-over:
 	}
 	return true
 }

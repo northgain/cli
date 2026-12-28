@@ -13,6 +13,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/creack/pty"
 	"golang.org/x/term"
 
@@ -156,10 +157,15 @@ func TestLive_AnAgentThatBreaksTheEmulatorEndsOnlyItsSession(t *testing.T) {
 // opened is a session of 97 columns with fake, and what it tells the screen.
 func opened(t *testing.T, fake *fakeSession) (*liveSession, <-chan tea.Msg) {
 	t.Helper()
+	return openedIn(t.Context(), t, fake)
+}
+
+func openedIn(ctx context.Context, t *testing.T, fake *fakeSession) (*liveSession, <-chan tea.Msg) {
+	t.Helper()
 	told := make(chan tea.Msg, 100)
 	var background sync.WaitGroup
 	o := sessions{attach: fake.attach, background: &background, send: func(msg tea.Msg) { told <- msg }}
-	live, err := o.open(t.Context(), ng.Agent{Target: "alpha"}, newTheme(), image.Pt(97, 38))
+	live, err := o.open(ctx, ng.Agent{Target: "alpha"}, newTheme(), image.Pt(97, 38))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,15 +319,27 @@ func TestLastCharacter_IsWhatTheNextReadMayAddTo(t *testing.T) {
 }
 
 func TestLive_WhatIsTypedJustBeforeLeavingReachesTheAgent(t *testing.T) {
-	fake := &fakeSession{draws: "marmalade"}
-	live, told := opened(t, fake)
-	nextOf[drawnMsg](t, told)
+	for _, tt := range []struct {
+		name  string
+		quits bool
+	}{{name: "leaving"}, {name: "leaving and quitting at once", quits: true}} {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := &fakeSession{draws: "marmalade"}
+			ctx, quit := context.WithCancel(t.Context())
+			defer quit()
+			live, told := openedIn(ctx, t, fake)
+			nextOf[drawnMsg](t, told)
 
-	live.key(tea.KeyPressMsg{Code: 'y', Text: "y"})
-	live.leave()
+			live.key(tea.KeyPressMsg{Code: 'y', Text: "y"})
+			live.leave()
+			if tt.quits {
+				quit()
+			}
 
-	if ended := nextOf[endedMsg](t, told); ended.unsent || fake.sent() != "y" {
-		t.Errorf("the agent was sent %q, and the user is told some was not: %t", fake.sent(), ended.unsent)
+			if ended := nextOf[endedMsg](t, told); ended.unsent || fake.sent() != "y" {
+				t.Errorf("the agent was sent %q, and the user is told some was not: %t", fake.sent(), ended.unsent)
+			}
+		})
 	}
 }
 
@@ -344,16 +362,26 @@ func TestUpdate_KeysTypedAsASessionEndsAreNotTheLists(t *testing.T) {
 	}
 }
 
-func TestDraw_AControlCharacterAnAgentDrawsIsNotWrittenOut(t *testing.T) {
-	m := onSession(t, shown(t, 80, 24, someAgents(t)...), "")
-	if _, err := m.live.shown.Write([]byte("\x1b[Ha\u009b\x1b[C2J marmalade")); err != nil {
-		t.Fatal(err)
-	}
+func TestDraw_WhatTheUsersTerminalWouldObeyIsNotWrittenOut(t *testing.T) {
+	const width = 140
+	for name, obeyed := range map[string]string{"a control character": "\u009b", "one that turns the text around": "\u202e"} {
+		t.Run(name, func(t *testing.T) {
+			m := onSession(t, shown(t, width, 42, someAgents(t)...), "")
+			if _, err := m.live.shown.Write([]byte("\x1b[Ha" + obeyed + "\x1b[C2J marmalade 日本")); err != nil {
+				t.Fatal(err)
+			}
 
-	got := m.draw()
+			got := m.draw()
 
-	if strings.Contains(got, "\u009b") || !strings.Contains(got, "2J marmalade") {
-		t.Errorf("it drew %q, want the text without the control character", got)
+			if strings.Contains(got, obeyed) || !strings.Contains(got, "2J marmalade 日本") {
+				t.Errorf("it drew %q, want the text without %q", got, obeyed)
+			}
+			for i, line := range strings.Split(got, "\n") {
+				if wide := lipgloss.Width(line); wide != width {
+					t.Errorf("line %d is %d cells wide, want %d", i, wide, width)
+				}
+			}
+		})
 	}
 }
 
@@ -406,7 +434,7 @@ func TestOutbox_TextIsUnsentUntilAllOfItIsWritten(t *testing.T) {
 	if _, err := io.ReadFull(reads, rest); err != nil {
 		t.Fatal(err)
 	}
-	if !o.emptied(t.Context()) {
+	if !o.emptied(over) {
 		t.Error("text counts as unsent once all of it was read")
 	}
 }
