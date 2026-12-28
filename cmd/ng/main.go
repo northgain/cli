@@ -13,6 +13,7 @@ import (
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/brain"
 	"github.com/northgain/cli/internal/cli"
+	"github.com/northgain/cli/internal/clipboard"
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/config"
 	"github.com/northgain/cli/internal/docker"
@@ -22,6 +23,7 @@ import (
 	"github.com/northgain/cli/internal/harness/opencode"
 	"github.com/northgain/cli/internal/keychain"
 	"github.com/northgain/cli/internal/lock"
+	"github.com/northgain/cli/internal/macfile"
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/screen"
 	"github.com/northgain/cli/internal/setup"
@@ -87,12 +89,16 @@ func main() {
 		Remove: agent.Remove{Locks: locks, Containers: engine},
 	}
 	if terminal != nil && !cli.IsDumbTerminal(term) {
+		pasteboard := clipboard.New(runner)
 		app.Live = screen.Screen{
 			Watch: agent.Watch{List: agents, Changes: engine}, LastLines: agent.LastLines{Screens: engine},
 			Attach: func(terminal *os.File) agent.Attach {
 				return attach(docker.NewScreenTerminal(runner, terminal))
 			},
-			In: os.Stdin, Out: os.Stdout, Now: time.Now,
+			Paste:      agent.Paste{Files: macfile.Files{}, Drops: engine, Now: time.Now},
+			Screenshot: agent.Screenshot{Clipboard: pasteboard, Drops: engine, Now: time.Now},
+			Copy:       agent.Copy{Files: macfile.Files{}, Clipboard: pasteboard},
+			In:         os.Stdin, Out: os.Stdout, Now: time.Now,
 		}.Run
 	}
 	code := app.Run(ctx, os.Args[1:])

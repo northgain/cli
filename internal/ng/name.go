@@ -62,9 +62,14 @@ func (e NameError) refusal() string {
 // so what an agent writes cannot drive the user's terminal or read as something else.
 func Printable(text string) string {
 	return strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\t' || !unicode.IsControl(r) && !unicode.Is(unicode.Bidi_Control, r) {
+		if r == '\n' || r == '\t' || !actsOnTerminal(r) {
 			return r
 		}
 		return -1
 	}, text)
+}
+
+// actsOnTerminal is true for a character a terminal obeys, or one that turns text around, rather than shows. Tab and the line end are among them.
+func actsOnTerminal(r rune) bool {
+	return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)
 }

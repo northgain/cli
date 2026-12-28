@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"slices"
 	"strings"
@@ -66,6 +67,8 @@ type Docker struct {
 	Calls  []string
 	Spec   ng.ContainerSpec
 	Files  []ng.AgentFile
+	// WriteErr is what writing files into the home fails with.
+	WriteErr error
 }
 
 // Scratch is the agent the tests work on: a worker named scratch on the fake harness.
@@ -234,9 +237,12 @@ func (d *Docker) CloneRepo(ctx context.Context, container, dir string, checkout 
 	return d.CloneErr
 }
 
-// WriteHome keeps the files.
+// WriteHome keeps the files, unless WriteErr says it cannot.
 func (d *Docker) WriteHome(_ context.Context, container, dir string, files []ng.AgentFile) error {
 	d.record("write-home " + container + " " + dir)
+	if d.WriteErr != nil {
+		return d.WriteErr
+	}
 	d.Files = files
 	return nil
 }
@@ -580,4 +586,64 @@ func (t *Tokens) Token(_ context.Context, host string) (ng.Secret, error) {
 func (t *Tracker) Start(_ context.Context, file ng.TrackerFile, ticket ng.Ticket) error {
 	t.record("start " + file.Tracker + " " + ticket.String())
 	return t.StartErr
+}
+
+// Clipboard is the Mac's clipboard, holding Picture, a PNG, when it is not empty.
+type Clipboard struct {
+	Picture    []byte
+	PictureErr error
+	SetErr     error
+	// Copied is each text put on it.
+	Copied []string
+}
+
+// ReadPicture returns Picture, and whether there is one, unless PictureErr says it cannot.
+func (c *Clipboard) ReadPicture(context.Context) ([]byte, bool, error) {
+	return c.Picture, c.Picture != nil, c.PictureErr
+}
+
+// SetText keeps text in Copied, unless SetErr says it cannot.
+func (c *Clipboard) SetText(_ context.Context, text string) error {
+	if c.SetErr != nil {
+		return c.SetErr
+	}
+	c.Copied = append(c.Copied, text)
+	return nil
+}
+
+// Mac is the files on this Mac by their paths: plain files with what they hold, folders and links.
+type Mac struct {
+	Files   map[string]string
+	Folders []string
+	Links   []string
+	// FindErr is what looking for any path fails with.
+	FindErr error
+}
+
+// Find describes what Mac holds at path.
+func (m Mac) Find(_ context.Context, path string) (ng.MacFile, bool, error) {
+	content, isFile := m.Files[path]
+	switch {
+	case m.FindErr != nil:
+		return ng.MacFile{}, false, m.FindErr
+	case isFile:
+		return ng.MacFile{Path: path, Size: int64(len(content))}, true, nil
+	case slices.Contains(m.Folders, path):
+		return ng.MacFile{Path: path, Mode: fs.ModeDir}, true, nil
+	case slices.Contains(m.Links, path):
+		return ng.MacFile{Path: path, Mode: fs.ModeSymlink}, true, nil
+	}
+	return ng.MacFile{}, false, nil
+}
+
+// Read returns a plain file's content, unless it is over most bytes.
+func (m Mac) Read(_ context.Context, path string, most int64) (string, error) {
+	content, isFile := m.Files[path]
+	switch {
+	case !isFile:
+		return "", fmt.Errorf("read %s: %w", path, fs.ErrNotExist)
+	case int64(len(content)) > most:
+		return "", fmt.Errorf("read %s: it is over %d bytes", path, most)
+	}
+	return content, nil
 }

@@ -65,6 +65,11 @@ type liveSession struct {
 	hasDrawn bool
 	// scrolled means the wheel may have left the session in its history, where tmux takes keys for itself.
 	scrolled bool
+	// copying is the copy into the agent running now, and held is what the user typed since, to send after it in order.
+	copying copyKind
+	held    []tea.Msg
+	// lostPaste means the user left before a copy ended, so what they pasted never reached the agent.
+	lostPaste bool
 }
 
 // sessions opens live sessions for one screen.
@@ -180,8 +185,7 @@ func newEmulator(colors theme, size image.Point) *cvt.SafeEmulator {
 func whyEnded(result agent.AttachResult, err error) string {
 	switch {
 	case err != nil:
-		// The bar is one line, and two errors joined are two.
-		return strings.ReplaceAll(ng.Printable(err.Error()), "\n", "; ")
+		return oneLine(err.Error())
 	case len(result.Diagnostics) == 0:
 		return ""
 	}
@@ -394,4 +398,23 @@ func (o *outbox) unsent() bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.sending || len(o.waiting) > 0
+}
+
+// text leaves out the blanks at the end of each line, as a terminal copies.
+func (s *liveSession) text(of selection) string {
+	first, last := of.ends()
+	lines := make([]string, 0, last.Y-first.Y+1)
+	for y := first.Y; y <= last.Y; y++ {
+		var line strings.Builder
+		for x := range s.shown.Width() {
+			cell := s.shown.CellAt(x, y)
+			// A cell of no width is the rest of a wide character.
+			if !of.covers(image.Pt(x, y)) || cell == nil || cell.Width == 0 {
+				continue
+			}
+			line.WriteString(readable(cell.Content, cell.Width))
+		}
+		lines = append(lines, strings.TrimRight(line.String(), " "))
+	}
+	return strings.Join(lines, "\n")
 }
