@@ -33,7 +33,7 @@ Building those from `strings` and `sort` is the hand-written index weighed below
   It is a second storage engine with its own file format and a large tree of dependencies, and the hub needs SQLite anyway for its messages.
   Two engines in one binary to do what one does.
 - **`modernc.org/sqlite`.** Chosen.
-  SQLite's own C source translated to Go, so it is pure Go, needs no cgo and no build tag, and is the engine `pf` used.
+  SQLite's own C source translated to Go, so it is pure Go and needs no cgo and no build tag.
   FTS5 is compiled in: the build line recorded at the top of each `lib/sqlite_<os>_<arch>.go` has `-DSQLITE_ENABLE_FTS5`.
   It is a `database/sql` driver, so the code that uses it is written against the standard library.
 

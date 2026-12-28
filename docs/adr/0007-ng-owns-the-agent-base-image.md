@@ -5,7 +5,7 @@ Status: accepted.
 
 ## Context
 
-pf hard-codes its agent Dockerfile, so adding a tool means changing pf.
+With the agent Dockerfile hard-coded, adding a tool means changing ng.
 An editable Dockerfile under `~/.config/ng/` would fix that, but ng never overwrites a file the user edited.
 A user who edited it would stop getting firewall fixes and harness upgrades, and could remove the sandbox by accident.
 
@@ -29,7 +29,7 @@ A Linux binary built ahead and packed into ng was rejected, because a plain `go 
 ## Considered options
 
 - The whole Dockerfile written once as a default the user may edit: rejected, because an edited copy never gets ng's security fixes.
-- Hard-coded, as pf: rejected, because a kind that needs a tool would install it on every start.
+- Hard-coded: rejected, because a kind that needs a tool would install it on every start.
 - One image layer per harness: rejected, because the harness is picked when an agent starts, so any agent may need any harness.
 
 Industry standard practice is a maintained base image extended with `FROM`, as Dev Containers and Docker's official images do.

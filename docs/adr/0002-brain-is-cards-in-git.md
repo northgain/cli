@@ -5,9 +5,8 @@ Status: accepted.
 
 ## Context
 
-pf had a second brain: Haiku wrote a card from every session into a SQLite file on one Mac, searched with BM25.
-`docs/dev-cli-review.md` found it full of cards nobody read, with no retention, and impossible to share.
-Only two uses earned their keep: looking up the fix for an error, and showing recent cards when an agent restarts.
+A brain where Haiku writes a card from every session into a SQLite file on one Mac, searched with BM25, fills with cards nobody reads, keeps them forever, and cannot be shared.
+Only two uses earn their keep: looking up the fix for an error, and showing recent cards when an agent restarts.
 
 NorthGain wants one brain for `northgain/cli` and `northgain/monorepo` that future engineers and their agents share.
 Search must be fast enough to run on every failed command.
@@ -68,6 +67,6 @@ The brain is a private git repo, `northgain/brain`, holding one Markdown file pe
   A second local index of embeddings over the same files can be added without changing the cards.
 - An agent container needs read access to the brain repo, and write access to add a card.
   It already holds the user's `gh auth` token, so no new secret is needed.
-- Redaction in `ng brain add` must cover the values in the app's own env file, the gap the review found in pf.
+- Redaction in `ng brain add` must cover the values in the app's own env file, not only the named tokens.
 - The index needs a full-text engine.
   The module that provides it gets its own ADR when the slice that adds it is built.

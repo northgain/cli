@@ -26,7 +26,7 @@ A reader written by hand for the one key ng has today would not be strict, and w
 - **A hand-written reader for one key.** No dependency, but it cannot tell a mistyped key from a comment, and TOML's strings, tables and arrays are more than a line match can read safely.
 - **`pelletier/go-toml` v2.** The other common module. Strict mode is built in.
   Slightly less used, and nothing ng needs that the choice below lacks.
-- **`BurntSushi/toml`.** The most used TOML module in Go, and the one `pf` used.
+- **`BurntSushi/toml`.** The most used TOML module in Go.
   Pure Go, no cgo, and no dependencies of its own.
   A syntax error carries its line, and `MetaData.Keys` lists every key in the file.
 

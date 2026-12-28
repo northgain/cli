@@ -2,7 +2,7 @@
 
 Updated 2026-12-28. #144 this repo's `.ng` folder merged as pull request #155. #141 an agent says what it is doing merged as pull request #150. #140 the screen's libraries merged as pull request #148. #135 merged as pull request #138.
 Feature #139 is one screen for every agent, slices #140 to #147, in the order its issue lists, and #149, which drops the Mac's tmux from `ng setup`. #142, `ng` opens a live list of agents, merged as pull request #153. #143, type to an agent beside the list, merged as pull request #154. #152, the screen says when Docker is frozen, is v2. #145, files, screenshots and copied text, is in review on the branch `ng-145`. Next: #146.
-Feature #156, release ng and update it, slices #157 to #161 (#160 and #161 are v2). #157 `scripts/deploy` merged as pull requests #171 and #172, and released ng v0.0.1 2026-12-28; decided 2026-12-28 (on #157): ng is released from the Mac, not GitHub Actions. #158 waits on Nick making the repo public, once `docs/dev-cli-review.md` is cleared.
+Feature #156, release ng and update it, slices #157 to #161 (#160 and #161 are v2). #157 `scripts/deploy` merged as pull requests #171 and #172, and released ng v0.0.1 2026-12-28; decided 2026-12-28 (on #157): ng is released from the Mac, not GitHub Actions. #158 waits on Nick making the repo public.
 Decided 2026-12-28 (on #144): every pinned version carries a `<name>:v<version>` tag (`CODING_STANDARDS.md`, Dependencies), and the worker's tools are baked into its image, not downloaded at start.
 Decided 2026-12-22 (on #140): the screen replaces the planned `ng watch`, and ng has no limit on its lines of Go.
 Decided 2026-12-22 (on #135): on this Mac a kind's own `Dockerfile`, `prompt.md` and `agent.toml` may be links, and `.DS_Store` and `.git` are left out of its image.
@@ -10,9 +10,8 @@ Decided 2026-12-22 (on #135): on this Mac a kind's own `Dockerfile`, `prompt.md`
 ## Where we are
 
 - Repo created, private, under the `northgain` org. Labels `v1 v2 feature slice epic`. Board linked.
-- `pf` reviewed in depth: `docs/dev-cli-review.md`.
 - Requirements drafted and grilled: `docs/requirements.md`. Brief for review: `docs/project.md`, also issue #3.
-- Review agents ported from pf into `.claude/agents/`: `review-correctness`, `review-security`, `review-golang-standards` (comments folded in). Shared thread rule in `docs/review/settled-threads.md`.
+- Review agents in `.claude/agents/`: `review-correctness`, `review-security`, `review-golang-standards` (comments folded in). Shared thread rule in `docs/review/settled-threads.md`.
 - `ARCHITECTURE.md` grilled and decided 2026-12-15: layer stack, use-case shape, interfaces, plan then apply (promoted to v1), diagnostics and exit codes, package layout, tests by layer. `CODING_STANDARDS.md` written and approved. `CLAUDE.md` is only `@AGENTS.md`.
 - Merged 2026-12-15: #4 linter config and CI (`mise run check`, `architecture_test.go`, seam and ADR scripts, pre-push hook), #6 commands on Cobra (`docs/adr/0001-cobra-for-commands.md`, the Commands section of `ARCHITECTURE.md`), #8 the banner on `ng` (`v2`, built early because Nick asked).
 - `ng` today has `version`, `help` and `completion`, with golden-file tests.
@@ -25,7 +24,7 @@ Decided 2026-12-22 (on #135): on this Mac a kind's own `Dockerfile`, `prompt.md`
   Native GitHub sub-issues and issue dependencies, verified on the free org.
   The runner alone writes the Project Status field.
   ng drives `claude setup-token` on a pty; one secret. Superseded 2026-12-16: the user pastes the token.
-  Agents hold the user's own `gh auth` token, as pf did.
+  Agents hold the user's own `gh auth` token.
   Claude Code is the only harness, behind a `Harness` interface; OpenCode is the likely second.
   GitHub Issues and Projects is the only tracker, behind a `Tracker` interface; Linear is a future adapter.
   Branches `<number>-<slug>` via `gh issue develop --name`, the slug short and hand-written.

@@ -23,8 +23,8 @@ One is a parser for hundreds of escape sequences, with scrolling, wide character
 
 ## Options weighed
 
-- **tmux on the Mac, as pf did.** tmux is the emulator and ng only arranges panes.
-  pf's screen is 6,700 lines without its tests, needs tmux 3.8 and cannot be tested in CI, and dropped files would need pf's relay too.
+- **tmux on the Mac.** tmux is the emulator and ng only arranges panes.
+  Such a screen runs to thousands of lines, needs tmux 3.8, cannot be tested in CI, and needs a relay for dropped files.
 - **Hand the whole terminal over, as `ng attach` does.** No emulator, but the list is gone while the user types. `ng attach` still works this way.
 - **`hinshun/vt10x`.** Pure Go, but its last commit is from March 2022.
 - **`charmbracelet/x/vt`.** The same makers' emulator in their experimental repository, still version 0.

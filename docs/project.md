@@ -1,7 +1,7 @@
 # ng project brief
 
 Date: 2026-12-15. One page for review.
-The long form with every decision is `requirements.md`; the review of its predecessor is `dev-cli-review.md`.
+The long form with every decision is `requirements.md`.
 
 ## What ng is
 

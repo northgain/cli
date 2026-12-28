@@ -26,7 +26,7 @@ It has no raw mode, no key, mouse or paste decoding, no window size, and nothing
 - **`gdamore/tcell`.** Mature and well used, but it is a grid of cells and an event queue.
   The state, the order of updates and the timing of redraws would be ours to design.
 - **`rivo/tview`.** Ready-made widgets on tcell. Its widgets keep their own state and share it through locks, and the design's rows and panels are not its widgets.
-- **tmux panes, as pf did.** ADR 10 weighs and rejects them.
+- **tmux panes.** ADR 10 weighs and rejects them.
 - **Bubble Tea.** Chosen. The most used Go framework for full-screen terminal programs, pure Go, MIT.
   All state is one value changed in one function, so a test sends a message and reads the result, with no terminal.
 

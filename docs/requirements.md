@@ -2,18 +2,18 @@
 
 Date: 2026-12-15. Draft, to be grilled.
 `ng` is NorthGain's engineering CLI.
-It descends from `pf` (`docs/dev-cli-review.md`) and keeps its sandbox and its hub, drops what Pathfinder needed and NorthGain does not, and fixes onboarding.
+It runs agents in a sandbox with a hub, and puts onboarding first.
 Every line is `v1` or `v2`.
 
 ## Shape
 
-- v1. Decided 2026-12-15: Go, the same language as the API. ng is process glue with no hot path, about 6k lines lift from pf, one toolchain and one house style for the monorepo and the CLI, and a static Linux hub binary is one `GOOS=linux`. Rust was considered and offers nothing here that outweighs those.
+- v1. Decided 2026-12-15: Go, the same language as the API. ng is process glue with no hot path, one toolchain and one house style for the monorepo and the CLI, and a static Linux hub binary is one `GOOS=linux`. Rust was considered and offers nothing here that outweighs those.
 - v1. One binary, `ng`, macOS on Apple silicon, installed from a GitHub release with a checksum. Linux later only if a second machine needs it.
 - ~~v1. One repo: `northgain/monorepo`. Apps are directories in it, not repos. An agent's checkout holds the whole stack.~~
   Superseded 2026-12-19 on Nick's call: ng works on any number of repos, and nothing in it is built for one monorepo. A monorepo is one repo among them, its apps directories in it.
 - ~~v1. App definitions live in the repo under `.ng/apps/<name>/` (`app.toml`, optional `Dockerfile`, `setup.sh`), read from the branch the agent runs. Nothing is copied into `~/.config`.~~
   Superseded 2026-12-19: each app's own folder has a `.ng/` holding `app.toml`, its optional `Dockerfile` and `setup.sh`, and `services/<name>/` for each shared service it defines, read from the branch the agent runs. In a monorepo that is `apps/api/.ng/`; a repo of one app has it at its root. Nothing is copied into `~/.config`.
-  Decided 2026-12-19: an app's `Dockerfile` starts `ARG BASE` then `FROM ${BASE}`, as pf's did, and never names ng. ng passes the agent's image as `BASE`, so the agent holds the code and every app's tools, and the same file builds the app for production with another `BASE`. Each app's `Dockerfile` builds on the one before, so one worker runs the whole stack. `FROM ng-base`, which a kind's `Dockerfile` uses, was too tight a coupling for apps.
+  Decided 2026-12-19: an app's `Dockerfile` starts `ARG BASE` then `FROM ${BASE}`, and never names ng. ng passes the agent's image as `BASE`, so the agent holds the code and every app's tools, and the same file builds the app for production with another `BASE`. Each app's `Dockerfile` builds on the one before, so one worker runs the whole stack. `FROM ng-base`, which a kind's `Dockerfile` uses, was too tight a coupling for apps.
   Decided 2026-12-19: a kind's `Dockerfile` follows the same rule, `ARG BASE` then `FROM ${BASE}`, so every `Dockerfile` ng loads has one rule. An agent's image is built in a chain, each layer passed to the next as `BASE`: `ng-base`, then the kind's `Dockerfile`, then each app's. The kind comes first because it is fixed when the agent is made, and the apps come from the branch.
 - v1. A ticket is a GitHub issue number. Branches are `<number>-<slug>` (superseded 2026-12-20 on #112: the tracker's script names the branch), GitHub's own default, created with `gh issue develop` so the branch is linked on the issue's Development panel. The pattern is `branch` in `config.toml`. Container, role and volume names derive from the number and the app: `ng-42-api`, role `ng_42_api`.
 - v1. Settings in `~/.config/ng/config.toml`, strict, never rewritten by ng except keys ng owns, comments preserved.
@@ -21,7 +21,7 @@ Every line is `v1` or `v2`.
   Changed 2026-12-16: a harness has zero or more credentials, one per model provider, each in its own Keychain entry keyed by harness and provider.
   OpenCode signs in once per provider, so one secret per harness does not hold. Claude Code has exactly one.
 - v1. Decided 2026-12-15: ng reaches the Keychain through its own adapter in `internal/keychain`, which runs `/usr/bin/security -i` through `command.Runner` with the secret on stdin. No module and no cgo. A value too large for one entry fails with a clear error; there is no chunking. The adapter is the only code that knows how the Keychain is reached, behind a get, set and delete interface its users declare, so moving to `go-keyring` later replaces one package.
-- v1. Decided 2026-12-15: an agent container holds the user's own `gh auth` token, as pf did, passed by env name and never argv. No fine-grained token and no second secret. The exposure is accepted on purpose: an agent can act as the user on GitHub.
+- v1. Decided 2026-12-15: an agent container holds the user's own `gh auth` token, passed by env name and never argv. No fine-grained token and no second secret. The exposure is accepted on purpose: an agent can act as the user on GitHub.
 
 ## Agents
 
@@ -40,7 +40,7 @@ Every line is `v1` or `v2`.
   Decided 2026-12-22 (on #140): there is no `ng watch`; the screen `ng` opens replaces it.
 - v1. Every agent has a desired state (run, stop, remove) and an actual state (starting, running, stopped, failed). `ng ls` shows both and why they differ. `ng start`, `ng stop` and `ng rm` set desired state for an agent or a whole epic, and the runner acts within seconds. Stop keeps the container, so Claude resumes its conversation on the next start.
 - v1. An agent the user started or stopped by hand is left alone by the scheduler, and `ng status` says so.
-- v1. Sandbox as pf: cap-drop ALL plus the four boot caps, no-new-privileges, firewall applied as root then every capability dropped, fail-closed boot, no Docker socket, every exec as `agent`, secrets by env name never argv, the harness and codegraph pinned and checksummed.
+- v1. Sandbox: cap-drop ALL plus the four boot caps, no-new-privileges, firewall applied as root then every capability dropped, fail-closed boot, no Docker socket, every exec as `agent`, secrets by env name never argv, the harness and codegraph pinned and checksummed.
   Decided 2026-12-18: the container also gets `KILL`, which only its init keeps, so a stop reaches the agent's session and the container exits cleanly. Without it the init cannot signal the agent's user, and every `ng stop` ended with an error.
 - v1. Firewall allows public internet plus listed services. An outbound allowlist through a proxy is v2.
   Decided 2026-12-18: agents run on one network ng creates, named `ng` and labelled as ng's, never Docker's default, so names are looked up through Docker's resolver on the container's loopback. Boot refuses to start when a name server is not on the loopback. Agents stay apart because each firewall refuses its own network.
@@ -91,10 +91,10 @@ Every line is `v1` or `v2`.
   Decided 2026-12-21 (on #113): a mirror ng cannot fetch, as offline, is read as it was last fetched, with a warning. A mirror that is missing or broken, or whose tracker files cannot be read, refuses every new target in a ticket's shape, with a fix, since it may be that repo's ticket and a repo's file beats the Mac's.
   Decided 2026-12-21 (on #113): `ng ls` has a TICKET column holding the ticket, or `-` for an agent started on a name, and `--json` carries the same field. It shows no title, so `ng ls` never asks a tracker.
 - v1. Decided 2026-12-22 (feature #139): `ng` with nothing after it opens one screen that lists every agent and what it is doing, says at once which one has a question, and lets the user type to any of them beside the list. This replaces "No TUI beyond a list" in the brief, and moves the screen and file drops from v2 to v1.
-  Decided 2026-12-22 (#139): ng draws the live session inside its own screen with a terminal emulator, `charm.land/cvt`, and uses no tmux on the Mac. pf's tmux screen is 6,700 lines without its tests, needs tmux 3.8 and cannot be tested in CI. ADR 0010 has the measurements.
+  Decided 2026-12-22 (#139): ng draws the live session inside its own screen with a terminal emulator, `charm.land/cvt`, and uses no tmux on the Mac. A tmux screen needs tmux 3.8 and cannot be tested in CI. ADR 0010 has the measurements.
   Decided 2026-12-22 (#139): an agent's status comes from the harness's own signal, OSC 7501, never from a guess at what its screen shows. Hooks are used only for a harness that does not send it.
   Decided 2026-12-22 (#139): tmux stays in the container, because it keeps the harness running after a detach. It hides the signal from Claude Code, so a helper between tmux and the harness answers for it.
-  Decided 2026-12-22 (on #141): the helper is Go source inside ng, compiled in a build stage of `ng-base`, so a plain `go run` or `go build` of ng still carries it and the finished image holds no Go. pf packs a ready-made Linux binary into itself, which a plain `go build` leaves out.
+  Decided 2026-12-22 (on #141): the helper is Go source inside ng, compiled in a build stage of `ng-base`, so a plain `go run` or `go build` of ng still carries it and the finished image holds no Go. A ready-made Linux binary packed into ng would be left out by a plain `go build`.
   Decided 2026-12-22 (on #141): an agent that has not worked yet is waiting, and one that finished is done. Done stays until the agent works again; opening the agent never changes it.
   Decided 2026-12-22 (on #141): an agent whose error someone cleared, as with `/clear`, is waiting again.
   Decided 2026-12-22 (on #141): an agent whose harness reports an error, such as a usage limit, is blocked, with the error where the question goes, since it stays there until someone steps in. ng keeps which of the two it is, because the screen words them differently. Failed still means only that the container ended with an error.
@@ -173,7 +173,7 @@ Every line is `v1` or `v2`.
 - v1. `ng-hub` container runs the same binary, serves MCP over HTTP, one random token per agent passed by env, stored as a hash, revoked on remove and for vanished containers.
 - v1. Role-scoped tool sets: worker, orchestrator, review. Caller identity comes only from the token.
 - v1. Messaging: `ng_siblings`, `ng_message`, `ng_ask`, `ng_answer`, `ng_inbox`, `ng_ack`. Workers reach their issue's siblings and their epic's orchestrator. The orchestrator reaches its epic's workers.
-- v1. Delivery wakes the receiver with a fixed line, never the message text, and never while it is blocked on a question. Unacked messages are re-woken once after 15 minutes and reported to the sender and orchestrator after 15 more. A message that was never delivered is reported too (pf never did).
+- v1. Delivery wakes the receiver with a fixed line, never the message text, and never while it is blocked on a question. Unacked messages are re-woken once after 15 minutes and reported to the sender and orchestrator after 15 more. A message that was never delivered is reported too.
 - v1. Every tool call is audited with a size cap on stored results and a retention window.
 - v1. Decided 2026-12-15: the tracker is behind a `Tracker` interface, like the harness. It covers read issue, read epic tree (children, blockers, state, assignee), create branch link, add and remove blocker, assign, comment, append decision, and set status. GitHub Issues and Projects is the only implementation in v1. Nothing outside `internal/tracker/github` may name GitHub's issue, project or dependency APIs, and CI greps for it. Linear is the obvious second adapter and must be addable without touching the hub or the runner.
   Superseded 2026-12-19: a tracker is data, as a service is. A folder `~/.config/ng/trackers/<tracker>/` holds an `ng-tracker` script that answers a fixed set of commands, so ng never knows GitHub, Linear or Jira, and a new tracker needs no new ng. This replaces the `Tracker` Go interface above.
@@ -194,19 +194,19 @@ Every line is `v1` or `v2`.
 - v1. Epics are GitHub parent issues with sub-issues. Order comes from GitHub issue dependencies (blocked by). States come from open or closed with a reason, and the Project's Status field. Verified 2026-12-15 on the free org: the sub-issue and dependency endpoints, and the GraphQL `parent`, `subIssues`, `blockedBy`, `blocking` and `linkedBranches` fields, all work. No text parsing of "Blocked by #n".
 - v1. `ng start <epic>` hands the epic to the hub, which starts each sub-issue once its blockers are closed or merged, within a global cap, fairly across epics, skipping anything not labeled `v1`.
 - v1. Each epic gets an orchestrator agent that plans first, adds dependencies with a comment saying why, answers workers from what the epic settles, asks Nick the rest, and records decisions on the epic issue.
-- v1. The hub watches pull requests: wakes a worker on CI failure and on review comments including Nick's own (pf skipped the token's login), removes workers on merge, removes the orchestrator when the epic is done.
+- v1. The hub watches pull requests: wakes a worker on CI failure and on review comments including Nick's own, removes workers on merge, removes the orchestrator when the epic is done.
 - v1. Re-running `ng start <epic>` is always safe and only starts what is missing.
 - v1. Decided 2026-12-15: the Mac-side runner is the only writer of the Project's Status field. Worker started sets In Progress, pull request opened sets In Review, and the Project's built-in workflow sets Done on merge or close. Workers never touch the Project. `ng setup` finds the Project, stores its field ids in `config.toml`, and checks that `gh` has the `project` scope.
 - v1. `ng hub status`, `ng hub logs -f`, `ng hub stop`.
 - v2. Stacked sub-issues that start from a blocker's green branch.
 - v2. Taking over a sub-issue assigned to someone else. One person for now.
-- v1. Decided 2026-12-15, promoted from v2: everything that changes the machine takes a snapshot, plans as a pure function, then applies, under a per-agent lock, with no rollback and a rerun that finishes the job. See `ARCHITECTURE.md`. pf's loop is not ported.
+- v1. Decided 2026-12-15, promoted from v2: everything that changes the machine takes a snapshot, plans as a pure function, then applies, under a per-agent lock, with no rollback and a rerun that finishes the job. See `ARCHITECTURE.md`.
 - v1. Decided 2026-12-15: the hub never holds the Docker socket, the Claude token, or mounts of the Mac. It serves MCP and stores desired state and the schedule. An `ng run` process on the Mac, kept alive by launchd, reconciles actual containers to desired state, watches pull requests, and wakes agents. Any `ng` command also reconciles once, so a stopped launchd agent pauses epics rather than breaking them.
 - v1. The orchestrator gets `ng_request_start` and `ng_request_stop` for its own epic's workers. Whether a request applies at once or waits for the user's yes is a setting in `config.toml`. Every request is audited and visible in `ng ls`.
 
 ## Brain and knowledge
 
-- v2. Decided 2026-12-15: the brain is a private git repo, `northgain/brain`, shared by `northgain/cli` and `northgain/monorepo`, holding one Markdown card per file. `ng` owns the clone, a background fetch, a local full-text index that is only a cache, and the commands `ng brain search`, `recent`, `add`, `rate`, `forget` and `lint`. Search is local and never waits on the network. See `docs/adr/0002-brain-is-cards-in-git.md`. This replaces pf's design of Haiku cards in a SQLite file on one Mac.
+- v2. Decided 2026-12-15: the brain is a private git repo, `northgain/brain`, shared by `northgain/cli` and `northgain/monorepo`, holding one Markdown card per file. `ng` owns the clone, a background fetch, a local full-text index that is only a cache, and the commands `ng brain search`, `recent`, `add`, `rate`, `forget` and `lint`. Search is local and never waits on the network. See `docs/adr/0002-brain-is-cards-in-git.md`.
 - v2. Decided 2026-12-15: cards are typed `error-fix`, `gotcha` or `how-to`, with no session summaries and no decision cards. A decision lives in the ADRs of the repo it governs. A new card is committed straight to `cards/` on `main` with no pull request, and there is no inbox.
 - v2. Decided 2026-12-15: every card has a `score` from 0 (bad) to 10 (fantastic), starting at 5. `ng brain rate <card> up` or `down` moves it by one. A card ranks lower as the day it was last rated up gets older, a high score fades slowly and a low one fast, and `ng brain lint --fix` deletes a card that has outlived its time or reached 0.
 - v2. Decided 2026-12-15: search covers cards only. Indexing each repo's `docs/` is a later feature.
@@ -214,7 +214,7 @@ Every line is `v1` or `v2`.
 - v2. Decided 2026-12-15: when an agent searches the brain and when it writes a card are rules in each repo's `CLAUDE.md`, not in ng's prompts. An agent gets the newest promoted cards for its repo at session start.
 - v1. In its place, the repo's own `docs/` and memory are what agents read.
 
-## Engineering commands pf never had
+## Engineering commands
 
 - v1. `ng gen`: Buf lint, breaking check, Connect generators, sqlc.
 - v1. `ng db`: Postgres up, `migrate up`, `migrate down`, `reset`, `psql`, using goose, against the shared container or an agent's database.
@@ -225,7 +225,7 @@ Every line is `v1` or `v2`.
 
 ## Onboarding
 
-pf's wizard was clunky and hard to understand, and that is where pf hurt most.
+A clunky setup that is hard to understand hurts most.
 So the first requirement is about how setup feels, not what it checks.
 
 - v1. No wizard. No full-screen forms, no fields to tab between, no hidden state. Setup is a conversation in plain text: one step at a time, each step says what it is for, what it is about to do, and what it needs from you, then does it and shows the result.
@@ -308,14 +308,14 @@ So the first requirement is about how setup feels, not what it checks.
   Superseded 2026-12-17: setup never starts a container, not even under `--check`. It checks that its dependencies, Docker first, are installed and running.
 - v1. `ng doctor` is `ng setup --check` for an installed machine, adding the hub, services, orphaned resources, image staleness and disk use, with `--fix`.
 - v1. `ng update` replaces the binary, then rebuilds images and restarts the hub on the next command, telling the user what it did.
-  Decided 2026-12-28: `ng update` downloads the release itself over HTTPS, with no `gh` and no token, because `northgain/cli` is made public. Nick clears `docs/dev-cli-review.md` before it goes public.
+  Decided 2026-12-28: `ng update` downloads the release itself over HTTPS, with no `gh` and no token, because `northgain/cli` is made public.
 - v1. `ng uninstall` removes every container, volume, network, image, Keychain entry and config directory it created, after one confirmation that lists them.
 - v1. The monorepo carries a `/ng-setup` skill, so a Claude in the repo can drive setup without the checklist teaching it.
 - v2. Linux support for a second developer or the prod box.
 
 ## Configuration
 
-pf hard-coded its prompts, its pull request template and title format, its skills and its rules in Go strings and bash heredocs.
+Prompts, the pull request template and title format, skills and rules hard-coded in Go strings and bash heredocs cannot change without a release.
 ng ships defaults but every one of them is a file the user owns.
 
 - v1. Everything configurable lives under `~/.config/ng/`. ng writes the defaults there as real files on first setup, so they are visible and editable from day one, and never overwrites a file the user changed.
@@ -333,12 +333,12 @@ ng ships defaults but every one of them is a file the user owns.
 - v2. A repo-level `.ng/` overlay for settings that belong to the project rather than the person, such as the branch pattern or labels, layered under the host's files.
   Superseded in part 2026-12-22 (on #129): a kind's files are a `v1` repo-level overlay, layered over the Mac's: a repo's or an app's `.ng/agents/<kind>/` beats `~/.config/ng/agents/<kind>/` (see Agents). Other settings stay `v2`.
 
-## Working rules carried from pf
+## Working rules
 
 - v1. Docker through the CLI, but every list and inspect goes through typed helpers parsing `--format '{{json .}}'`, and tests fake those helpers, not argv.
 - v1. One service interface so start, remove, attach, kill and down iterate a list.
 - v1. `command.Runner` as the single seam, `fakeRunner` tests, Docker-tagged tests, a base-image shell test with its own tag.
-- v1. CI as pf: pinned actions, tidy and gofmt gates, lint versions from `mise.toml`, release script that refuses unless clean, green and tagged.
+- v1. CI: pinned actions, tidy and gofmt gates, lint versions from `mise.toml`, release script that refuses unless clean, green and tagged.
   Decided 2026-12-28: a release is built in GitHub Actions when a tag is pushed, after the same checks CI runs, not by a script on the Mac.
   Decided 2026-12-28: the workflow builds with plain `go build` and `shasum`, not GoReleaser, since ng ships one Mac binary.
   Superseded 2026-12-28 (on #157): `scripts/deploy major|minor|patch` releases from Nick's Mac, not GitHub Actions.
@@ -351,12 +351,12 @@ ng ships defaults but every one of them is a file the user owns.
 
 ## Left out of ng, on purpose
 
-| pf feature | Why it is out | Return |
+| Feature | Why it is out | Return |
 | --- | --- | --- |
 | tmux Workers screen with floating panes, process-per-modal, synthesized mouse clicks, drag-resize | 11.7k lines, tmux 3.8 only, untestable in CI, the part most likely to break on an upgrade | Replaced in v1 by one screen in one process, decided 2026-12-22 (#139) |
-| Review Log page and `pf review` standup notes | One developer, no standup | No |
+| Review Log page and standup notes | One developer, no standup | No |
 | Brain page in the TUI | The brain itself is v2 | With the brain |
-| Second brain as pf built it: Haiku cards from every session in a local SQLite file | Noisy, no retention, not shareable. Redesigned as cards in git, ADR 0002 | v2, redesigned |
+| Second brain of Haiku cards from every session in a local SQLite file | Noisy, no retention, not shareable. Redesigned as cards in git, ADR 0002 | v2, redesigned |
 | OAuth MCP proxy and sign-ins through the hub | No OAuth-only MCP server in our stack | If one appears |
 | Obsidian vault clone and work log | Team feature; our docs are in the repo | No |
 | Study sessions and `--grill` into Linear | Our grilling runs in Claude Code with the repo open | No |
@@ -366,13 +366,12 @@ ng ships defaults but every one of them is a file the user owns.
 | OpenSearch | Not in our stack | No |
 | Linear: token, MCP server, branch names, relations | GitHub Issues is the tracker | No |
 | Stacked sub-issues, take-over of a teammate's ticket | One person, sequential merges are fine | v2 |
-| `pf config` wizards beside `pf claude` | One setup path | No |
-| App definitions in `~/.config/pf/apps` with TODOs, and `make examples` sync | Definitions live in the repo | No |
+| Separate setup wizards | One setup path | No |
+| App definitions on the Mac, with a sync step | Definitions live in the repo | No |
 | Build secrets per app, MCP token library per app | None needed yet; add when an app lists one | When needed |
-| Drag-and-drop files and Ctrl+V images into the attached session | pf needed 550 lines of relay logic; inside ng's own screen no relay is needed | v1, decided 2026-12-22 (#139) |
+| Drag-and-drop files and Ctrl+V images into the attached session | Inside ng's own screen no relay is needed | v1, decided 2026-12-22 (#139) |
 | VS Code attach settings | Unused | No |
 | Prompts, PR template and rules hard-coded in Go and bash | They are files under `~/.config/ng/` | No |
-| Django SQL (`CREATEDB`, `test_*` drop), PHI rules, Pathfinder version pins | Not ours | No |
 | Public internet from agents | Kept for v1, allowlist proxy is v2 | v2 |
 | `plan.md` as the backlog | GitHub Issues | No |
 
