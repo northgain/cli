@@ -28,6 +28,8 @@ type drawnMsg struct{ on *liveSession }
 type endedMsg struct {
 	on  *liveSession
 	why string
+	// unsent means the user left before all they typed was sent.
+	unsent bool
 }
 
 const (
@@ -36,9 +38,12 @@ const (
 	// mostRead is small, since the emulator can keep a whole read as one character.
 	mostRead = 4 << 10
 	// restOfCharacter is how long the end of a read waits for what may belong to its last character.
-	restOfCharacter = time.Millisecond
+	restOfCharacter = 2 * time.Millisecond
 	// mostUntold is how long output that never pauses goes without a redraw, about one frame.
 	mostUntold = 8 * time.Millisecond
+	// mostSending is how long what was typed has to go out once the user leaves, and lastSent how long Docker has to pass on the end of it.
+	mostSending = 100 * time.Millisecond
+	lastSent    = 50 * time.Millisecond
 	// mostWaiting is more than anyone pastes.
 	mostWaiting = 16 << 20
 )
@@ -50,11 +55,11 @@ var errNeverReads = errors.New("the agent reads nothing it is sent")
 type liveSession struct {
 	agent ng.Agent
 	shown *cvt.SafeEmulator
-	leave context.CancelFunc
+	// leave ends the session once what was typed is sent, or has had its time.
+	leave func()
 	// closing keeps a resize from reaching a terminal that is being closed.
 	closing  sync.Mutex
 	terminal *os.File
-	typed    *outbox
 	// told is true while a drawnMsg is on its way, so a burst of output is one redraw.
 	told     atomic.Bool
 	hasDrawn bool
@@ -76,9 +81,10 @@ func (o sessions) open(ctx context.Context, to ng.Agent, colors theme, size imag
 	if err != nil {
 		return nil, fmt.Errorf("open a terminal for %s: %w", to.Target, err)
 	}
-	ctx, leave := context.WithCancel(ctx)
+	ctx, end := context.WithCancel(ctx)
 	typed := &outbox{more: make(chan struct{}, 1)}
-	s := &liveSession{agent: to, shown: newEmulator(colors, size), terminal: outer, typed: typed, leave: leave}
+	leaving := make(chan struct{})
+	s := &liveSession{agent: to, shown: newEmulator(colors, size), terminal: outer, leave: sync.OnceFunc(func() { close(leaving) })}
 	s.resize(size)
 
 	drew, over := make(chan struct{}), make(chan struct{})
@@ -86,13 +92,13 @@ func (o sessions) open(ctx context.Context, to ng.Agent, colors theme, size imag
 	var drawing, answering error
 	passing.Go(func() {
 		if drawing = s.show(outer, drew, o.send); drawing != nil {
-			leave()
+			end()
 		}
 	})
 	// The emulator answers what the harness asks a terminal while it draws, and waits for someone to take the answer.
 	passing.Go(func() {
 		if _, answering = io.Copy(typed, s.shown); answering != nil {
-			leave()
+			end()
 			_, _ = io.Copy(io.Discard, s.shown) //nolint:errcheck // it ends when the emulator is closed
 		}
 	})
@@ -104,8 +110,17 @@ func (o sessions) open(ctx context.Context, to ng.Agent, colors theme, size imag
 		case <-over:
 		}
 	})
+	var unsent bool
+	passing.Go(func() {
+		select {
+		case <-leaving:
+			unsent = !typed.emptied(ctx)
+			end()
+		case <-over:
+		}
+	})
 	o.background.Go(func() {
-		defer leave()
+		defer end()
 		result, err := o.attach(inner).Run(ctx, agent.AttachInput{Target: to.Target})
 		close(over)
 		// With no process left on it, closing this end ends every read of the other. Linux can leave a write waiting, so that is ended first.
@@ -116,7 +131,7 @@ func (o sessions) open(ctx context.Context, to ng.Agent, colors theme, size imag
 		if broke := errors.Join(drawing, answering); broke != nil {
 			err = fmt.Errorf("ng left %s: %w", to.Target, broke)
 		}
-		o.send(endedMsg{on: s, why: whyEnded(result, err)})
+		o.send(endedMsg{on: s, why: whyEnded(result, err), unsent: unsent})
 	})
 	return s, nil
 }
@@ -182,13 +197,11 @@ func repeatsTooMuch[P interface {
 func (s *liveSession) show(from *os.File, drew chan<- struct{}, send func(tea.Msg)) error {
 	output := make([]byte, mostRead)
 	held, first := 0, true
+	// until is when what is held back is drawn as it is.
+	var until time.Time
 	// untold is when output was first drawn that the screen was not told of.
 	var untold time.Time
 	for {
-		var until time.Time
-		if held > 0 {
-			until = time.Now().Add(restOfCharacter)
-		}
 		_ = from.SetReadDeadline(until) //nolint:errcheck // it fails only once closed, as the read then does
 		n, err := from.Read(output[held:])
 		n += held
@@ -196,7 +209,8 @@ func (s *liveSession) show(from *os.File, drew chan<- struct{}, send func(tea.Ms
 		if err == nil {
 			held = lastCharacter(output[:n])
 		}
-		if n > held {
+		drawn := n > held
+		if drawn {
 			if err := s.draw(output[:n-held]); err != nil {
 				return err
 			}
@@ -215,6 +229,13 @@ func (s *liveSession) show(from *os.File, drew chan<- struct{}, send func(tea.Ms
 				}
 			}
 			copy(output, output[n-held:n])
+		}
+		// Only now, since drawing can take longer than the wait. More of the same character does not start it again.
+		switch {
+		case held == 0:
+			until = time.Time{}
+		case drawn || until.IsZero():
+			until = time.Now().Add(restOfCharacter)
 		}
 		if err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
 			return nil //nolint:nilerr // the terminal was closed, so the session is over
@@ -344,7 +365,27 @@ func (o *outbox) sendTo(terminal io.Writer, over <-chan struct{}) {
 	}
 }
 
-// unsent is true while something typed has not reached the agent's terminal.
+// emptied waits a moment for all that was typed to be sent, and says whether it was.
+func (o *outbox) emptied(ctx context.Context) bool {
+	look := time.NewTicker(time.Millisecond)
+	defer look.Stop()
+	late := time.After(mostSending)
+	for o.unsent() {
+		select {
+		case <-look.C:
+		case <-late:
+			return false
+		case <-ctx.Done():
+			return false
+		}
+	}
+	select {
+	case <-time.After(lastSent):
+	case <-ctx.Done():
+	}
+	return true
+}
+
 func (o *outbox) unsent() bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()

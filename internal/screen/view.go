@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"strings"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -73,15 +74,16 @@ func (m model) draw() string {
 	canvas.Compose(lipgloss.NewLayer(frame))
 	area := m.sessionArea()
 	m.live.shown.Draw(canvas, area)
-	shortenCells(canvas, area)
+	cleanCells(canvas, area)
 	return canvas.Render()
 }
 
-// shortenCells replaces what no one could read, since an agent can pile marks on one character until a redraw takes seconds.
-func shortenCells(canvas *lipgloss.Canvas, in image.Rectangle) {
+// cleanCells replaces what no one could read. An agent can pile marks on one character until a redraw takes seconds,
+// and the emulator keeps some control characters as text, which the user's terminal would obey.
+func cleanCells(canvas *lipgloss.Canvas, in image.Rectangle) {
 	for y := in.Min.Y; y < in.Max.Y; y++ {
 		for x := in.Min.X; x < in.Max.X; x++ {
-			if cell := canvas.CellAt(x, y); cell != nil && len(cell.Content) > mostInCell {
+			if cell := canvas.CellAt(x, y); cell != nil && (len(cell.Content) > mostInCell || strings.ContainsFunc(cell.Content, unicode.IsControl)) {
 				cell.Content = strings.Repeat("?", cell.Width)
 			}
 		}

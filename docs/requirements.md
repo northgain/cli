@@ -118,8 +118,10 @@ Every line is `v1` or `v2`.
   - ctrl-] ends the attach, so nothing of ng's stays in the container, and the panel goes back to what it shows of an agent no one is attached to. ctrl-5 is the same key, for a keyboard without a `]`. Every other key reaches the agent, ctrl-c and ctrl-b included. Enter on a stopped agent still says which command starts it, until #146.
   - Of the mouse, only the wheel reaches the agent, and it scrolls the history of a harness that takes no mouse, as Claude Code does not. The next key goes back to what the harness shows now, and reaches it. While attached, the terminal selects text only with its own modifier key, such as Option, until #145.
   - `ng attach` turns tmux's mouse off again, so it selects text as before. tmux keeps one mouse setting for each agent, so with `ng attach` and the screen on the same agent, the last to attach decides for both.
-  - Leaving before all that was typed was sent, as while the session still opens, drops the rest and says so. For Nick to confirm at QA.
   - In a window under 80x24 nothing typed reaches the agent but ctrl-] still leaves it, since the session is out of sight.
+  Chosen while building #143, 2026-12-28, for Nick to confirm at QA:
+  - What was typed just before ctrl-] still goes out, for up to a tenth of a second. What does not, as while the session still opens, is dropped, and the screen says so.
+  - When a session ends by itself, the list takes no keys until the user has not typed for half a second, so the rest of a sentence neither quits ng nor opens another agent.
   Found 2026-12-27 (on #143): Docker leaves tmux attached in the container when its client is killed. An attach ng cuts short now ends it, for `ng attach` too.
   Not in #139: the Orchestrators panel, the hub's health and the cap, which need the hub, a pull request's state on a row, and the update notice.
 - v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.

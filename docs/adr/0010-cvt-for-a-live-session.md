@@ -58,9 +58,10 @@ The times are at 120 frames a second, Bubble Tea's default being 60, with a scri
   None is lost by that: the tmux in the container passes links only to a terminal it knows takes them, and `xterm-256color` is not one.
   cvt keeps 10,000 lines that scrolled off, so ng keeps one.
   It keeps any number of marks on one character, so ng draws `?` for a character of more than 64 bytes.
+  It keeps some control characters as text, which the user's terminal could obey, so ng draws none.
   cvt panics on a tab stop past the edge of a window made narrower, so ng turns a panic while it draws into the end of that session.
 - cvt ends a character with each write, so a mark at the start of the next one is lost.
-  The screen holds the last character of a read back until more arrives, for at most 1 ms.
+  The screen holds the last character of a read back until more arrives, for at most 2 ms.
 - The harness's output arrives on one goroutine and is drawn on another, so the screen uses `cvt.SafeEmulator`, which locks.
   It leaves some methods of the plain emulator unlocked, among them `WriteString`, `SendKeys`, `String`, `Focus` and `Blur`, so the screen never calls those.
   `io.WriteString` picks `WriteString` by itself, so the screen writes with `Write`.

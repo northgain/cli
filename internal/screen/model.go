@@ -66,7 +66,17 @@ type model struct {
 	note              note
 	// live is the session the user types to, and is nil while the keys are the list's.
 	live *liveSession
+	// typing means a session ended by itself and the user may not have seen it, so keys are not the list's until they pause.
+	// typed counts the keys since, to know the last.
+	typing bool
+	typed  int
 }
+
+// settledMsg says no key came for a while after the one numbered typed.
+type settledMsg struct{ typed int }
+
+// settles is longer than between two keys of someone typing.
+const settles = 500 * time.Millisecond
 
 func newModel(readSession func(read int, of ng.Agent) tea.Cmd, openSession func(of ng.Agent, colors theme, size image.Point) (*liveSession, error)) model {
 	return model{theme: newTheme(), readSession: readSession, openSession: openSession}
@@ -131,7 +141,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case endedMsg:
 		if msg.on == m.live {
 			m.live, m.note = nil, note{text: msg.why, stays: true}
-			return m.readChange()
+			m, settle := m.stillTyping()
+			next, read := m.readChange()
+			return next, tea.Batch(settle, read)
+		}
+		if msg.unsent {
+			m.note = note{text: "The last of what you typed did not reach " + msg.on.agent.Target + ".", stays: true}
+		}
+	case settledMsg:
+		if msg.typed == m.typed {
+			m.typing = false
 		}
 	case tea.PasteMsg:
 		if m.takesInput() {
@@ -143,6 +162,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.live.wheel(msg)
 		}
 	case tea.KeyPressMsg:
+		if m.live == nil && m.typing {
+			return m.stillTyping()
+		}
 		if m.live == nil {
 			return m.press(msg.String())
 		}
@@ -153,13 +175,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.live.leave()
-		if m.live.typed.unsent() {
-			m.note = note{text: "The last of what you typed did not reach " + m.live.agent.Target + ".", stays: true}
-		}
 		m.live = nil
 		return m.readChange()
 	}
 	return m, nil
+}
+
+func (m model) stillTyping() (model, tea.Cmd) {
+	m.typing = true
+	m.typed++
+	last := settledMsg{typed: m.typed}
+	return m, tea.Tick(settles, func(time.Time) tea.Msg { return last })
 }
 
 // takesInput is false in a window too small to show the session, where no one sees what they would answer.

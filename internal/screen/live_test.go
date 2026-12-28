@@ -95,6 +95,7 @@ func TestLive_AnAgentThatReadsNothingHoldsUpNeitherTheListNorQuitting(t *testing
 	s.Press(t, "\x1b[200~"+strings.Repeat("more than a terminal holds ", 4000)+"\x1b[201~")
 
 	s.leave(t, ng.LeaveKeySent)
+	s.WaitUntil(t, "that the paste was not sent", s.ended, s.Shows("did not reach alpha"))
 
 	s.quit(t)
 }
@@ -227,18 +228,132 @@ func TestShow_ACharacterSplitOverTwoReadsIsDrawnWhole(t *testing.T) {
 	}
 }
 
-func TestUpdate_LeavingSaysWhatWasTypedIsLost(t *testing.T) {
+func TestShow_OutputThatNeverPausesIsStillRedrawn(t *testing.T) {
+	for name, text := range map[string]string{"letters": "marmalade", "no ASCII at all": "日本語"} {
+		t.Run(name, func(t *testing.T) {
+			outer, inner, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var both sync.WaitGroup
+			both.Go(func() {
+				for err := error(nil); err == nil; {
+					_, err = inner.WriteString(strings.Repeat(text, 1000))
+				}
+			})
+			s := &liveSession{shown: newEmulator(newTheme(), image.Pt(97, 38))}
+			told := make(chan struct{}, 1)
+			both.Go(func() {
+				_ = s.show(outer, make(chan struct{}), func(tea.Msg) { told <- struct{}{} }) //nolint:errcheck // nothing breaks the emulator here
+			})
+
+			select {
+			case <-told:
+			case <-time.After(10 * time.Second):
+				t.Error("the screen was not told of any of it")
+			}
+
+			_, _ = outer.Close(), inner.Close() //nolint:errcheck // the test is over
+			both.Wait()
+		})
+	}
+}
+
+func TestShow_TextWithoutASCIIIsNotHeldBackForLong(t *testing.T) {
+	outer, inner, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const most = mostRead / 2 / len("日")
+	s := &liveSession{shown: newEmulator(newTheme(), image.Pt(97, 38))}
+	told := make(chan struct{}, 1)
+	var showing sync.WaitGroup
+	showing.Go(func() {
+		_ = s.show(outer, make(chan struct{}), func(tea.Msg) { told <- struct{}{} }) //nolint:errcheck // nothing breaks the emulator here
+	})
+	defer func() { _ = inner.Close(); showing.Wait(); _ = outer.Close() }() //nolint:errcheck // the test is over
+
+	// Closer together than a character is waited for.
+	pace := time.NewTicker(restOfCharacter / 5)
+	defer pace.Stop()
+	for wrote := 0; ; wrote++ {
+		select {
+		case <-told:
+			return
+		case <-pace.C:
+			if wrote == most {
+				t.Fatalf("%d characters were held back", wrote)
+			}
+			if _, err := inner.WriteString("日"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func TestLastCharacter_IsWhatTheNextReadMayAddTo(t *testing.T) {
+	for _, tt := range []struct {
+		name, output string
+		want         int
+	}{
+		{name: "nothing", output: "", want: 0},
+		{name: "a letter", output: "ab", want: 1},
+		{name: "a letter and its mark", output: "ae\u0301", want: 3},
+		{name: "part of a character", output: "a\xe6\x97", want: 3},
+		{name: "no letter before it", output: "日", want: 3},
+		{name: "the most that is held back", output: "a" + strings.Repeat("é", mostRead/4-1) + "\xc3", want: mostRead / 2},
+		{name: "one byte more", output: "a" + strings.Repeat("é", mostRead/4), want: 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := lastCharacter([]byte(tt.output)); got != tt.want {
+				t.Errorf("it holds back %d bytes, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLive_WhatIsTypedJustBeforeLeavingReachesTheAgent(t *testing.T) {
+	fake := &fakeSession{draws: "marmalade"}
+	live, told := opened(t, fake)
+	nextOf[drawnMsg](t, told)
+
+	live.key(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	live.leave()
+
+	if ended := nextOf[endedMsg](t, told); ended.unsent || fake.sent() != "y" {
+		t.Errorf("the agent was sent %q, and the user is told some was not: %t", fake.sent(), ended.unsent)
+	}
+}
+
+func TestUpdate_KeysTypedAsASessionEndsAreNotTheLists(t *testing.T) {
 	m := onSession(t, shown(t, 80, 24, someAgents(t)...), "")
-	target := m.live.agent.Target
-	m.live.typed = &outbox{more: make(chan struct{}, 1)}
-	if _, err := m.live.typed.Write([]byte("y\r")); err != nil {
+	selected := m.selected
+	m, _ = update(t, m, endedMsg{on: m.live, why: "fake quit"})
+	ended := settledMsg{typed: m.typed}
+
+	m = press(t, m, "j")
+	m, _ = update(t, m, ended)
+	m = press(t, m, "j")
+
+	if m.selected != selected || !strings.Contains(m.bottomBar(), "fake quit") {
+		t.Errorf("the keys moved the selection from %s to %s, and the bar says %q", selected, m.selected, m.bottomBar())
+	}
+	m, _ = update(t, m, settledMsg{typed: m.typed})
+	if m = press(t, m, "j"); m.selected == selected {
+		t.Error("the list takes no keys once the user has paused")
+	}
+}
+
+func TestDraw_AControlCharacterAnAgentDrawsIsNotWrittenOut(t *testing.T) {
+	m := onSession(t, shown(t, 80, 24, someAgents(t)...), "")
+	if _, err := m.live.shown.Write([]byte("\x1b[Ha\u009b\x1b[C2J marmalade")); err != nil {
 		t.Fatal(err)
 	}
 
-	m, _ = update(t, m, tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})
+	got := m.draw()
 
-	if got := m.bottomBar(); !strings.Contains(got, "did not reach "+target) {
-		t.Errorf("the bottom bar says %q, want that what was typed did not reach %s", got, target)
+	if strings.Contains(got, "\u009b") || !strings.Contains(got, "2J marmalade") {
+		t.Errorf("it drew %q, want the text without the control character", got)
 	}
 }
 
@@ -267,6 +382,32 @@ func TestOutbox_RefusesMoreThanAnyonePastes(t *testing.T) {
 	}
 	if _, err := o.Write([]byte("x")); !errors.Is(err, errNeverReads) {
 		t.Errorf("Write of one more = %v, want %v", err, errNeverReads)
+	}
+}
+
+func TestOutbox_TextIsUnsentUntilAllOfItIsWritten(t *testing.T) {
+	o := &outbox{more: make(chan struct{}, 1)}
+	reads, writes := io.Pipe()
+	over := make(chan struct{})
+	var sending sync.WaitGroup
+	sending.Go(func() { o.sendTo(writes, over) })
+	defer func() { close(over); sending.Wait() }()
+	if _, err := o.Write([]byte("yes")); err != nil {
+		t.Fatal(err)
+	}
+
+	first, rest := make([]byte, 1), make([]byte, 2)
+	if _, err := io.ReadFull(reads, first); err != nil {
+		t.Fatal(err)
+	}
+	if !o.unsent() {
+		t.Error("text only partly read counts as sent")
+	}
+	if _, err := io.ReadFull(reads, rest); err != nil {
+		t.Fatal(err)
+	}
+	if !o.emptied(t.Context()) {
+		t.Error("text counts as unsent once all of it was read")
 	}
 }
 
@@ -372,6 +513,7 @@ func TestUpdate_WhyASessionEndedStaysUntilTheNextKey(t *testing.T) {
 	if got := m.bottomBar(); !strings.Contains(got, "fake quit") {
 		t.Errorf("the bottom bar says %q once the list saw the agent stop, want why", got)
 	}
+	m, _ = update(t, m, settledMsg{typed: m.typed})
 	if got := press(t, m, "k").bottomBar(); strings.Contains(got, "fake quit") {
 		t.Errorf("the bottom bar still says %q after a key", got)
 	}
@@ -561,15 +703,23 @@ func (s runningScreen) leave(t *testing.T, key string) {
 	s.WaitUntil(t, "the attach to end", s.ended, s.agent.left)
 }
 
+// quit presses q until the screen ends, since the list takes no keys for a moment after a session ended by itself.
 func (s runningScreen) quit(t *testing.T) {
 	t.Helper()
-	s.Press(t, "q")
-	select {
-	case err := <-s.ended:
-		if err != nil {
-			t.Errorf("Run() = %v, want no error", err)
+	again := time.NewTicker(2 * settles)
+	defer again.Stop()
+	late := time.After(10 * time.Second)
+	for {
+		s.Press(t, "q")
+		select {
+		case err := <-s.ended:
+			if err != nil {
+				t.Errorf("Run() = %v, want no error", err)
+			}
+			return
+		case <-again.C:
+		case <-late:
+			t.Fatal("the screen did not end")
 		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the screen did not end")
 	}
 }
