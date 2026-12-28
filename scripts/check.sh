@@ -10,6 +10,10 @@ else
 	bold='' green='' red='' dim='' plain='' clear_line=''
 fi
 
+# Set only in an agent's sandbox, which has no Docker.
+tags=docker
+[ -z "${CHECK_WITHOUT_DOCKER:-}" ] || tags=''
+
 output=$(mktemp)
 running=''
 passed=0
@@ -70,7 +74,7 @@ step() {
 }
 
 tests() {
-	if run "tests" go test -race -tags docker ./...; then
+	if run "tests" go test -race -tags "$tags" ./...; then
 		pass "tests"
 	else
 		# Only the packages that failed are worth reading.
@@ -89,5 +93,6 @@ step "every module has an ADR" ./scripts/check-adrs.sh
 step "static Linux build" env CGO_ENABLED=0 GOOS=linux go build -o /dev/null ./cmd/ng
 step "build" go build -o /dev/null ./cmd/ng
 tests
+[ -n "$tags" ] || printf '%s- tests that need Docker: left to CI%s\n' "$dim" "$plain"
 
 printf '\n%s✓ All %d checks passed%s\n' "$green$bold" "$passed" "$plain"

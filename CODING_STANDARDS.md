@@ -158,6 +158,11 @@ Tool directives such as `//go:build` and `//nolint` are exempt, but a `//nolint`
 - Every third-party module has an ADR in `docs/adr/` that says why the standard library cannot do the job.
 - No cgo, so the hub builds as a static Linux binary from the same source.
 - Tool versions are pinned in `mise.toml`, and CI reads them from there.
+- Every pinned version of a tool, runtime, image or service carries a tag in a comment, `<name>:v<version>`, such as `# go:v1.27.1`, so one search finds every place that version is written.
+  The tag ends the pin's line, or sits alone on the line above in a file with no comment at the end of a line, such as a `Dockerfile`.
+  A pin by codename, such as Debian's `trixie`, is tagged by its number: `# debian:v13`.
+  A library that `go.mod` lists is not tagged.
+  `versions_test.go` fails when two tags of one name disagree, when a tag's line names another version, and when a pin it can recognise, by digest, `ARG <NAME>_VERSION`, `go.mod`'s `go` line or a tool in `mise.toml`, has no tag.
 - A pull request that adds or upgrades a module contains nothing else.
 
 ## Branches and commits

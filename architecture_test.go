@@ -1,4 +1,4 @@
-// Package architecture checks that every package imports only what ARCHITECTURE.md allows.
+// Package architecture holds the checks that span the repo: imports follow ARCHITECTURE.md, and pinned versions agree.
 package architecture
 
 import (
