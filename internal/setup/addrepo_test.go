@@ -22,7 +22,7 @@ const (
 func repoMac(urls ...string) (Repos, *setuptest.Config, *setuptest.Git) {
 	config := &setuptest.Config{Exists: true, Repos: urls}
 	git := &setuptest.Git{}
-	return Repos{Config: config, Mirrors: Mirrors{Git: git, Dir: setuptest.MirrorsDir}}, config, git
+	return Repos{Config: config, Mirrors: Mirrors{Git: git, Locks: git, Dir: setuptest.MirrorsDir}}, config, git
 }
 
 func TestAddRepo_MirrorsThenListsANewRepoAndASecondRunOnlyFetches(t *testing.T) {
@@ -231,7 +231,7 @@ func TestListRepos_ListsEachRepoWithItsMirror(t *testing.T) {
 func repoSetup() (Setup, *setuptest.Git) {
 	setup := readyMac(&setuptest.Config{Exists: true, Harnesses: []string{"one"}, DefaultHarness: "one", Repos: []string{cliSSH}})
 	git := &setuptest.Git{}
-	setup.Mirrors = Mirrors{Git: git, Dir: setuptest.MirrorsDir}
+	setup.Mirrors = Mirrors{Git: git, Locks: git, Dir: setuptest.MirrorsDir}
 	return setup, git
 }
 
@@ -290,5 +290,101 @@ func TestSetup_AMirrorThatCannotBeMadeIsItsCheckAndTheRestIsStillDone(t *testing
 	}
 	if !slices.Equal(result.Applied, []ng.SetupAction{ng.RemoveKindFile}) {
 		t.Errorf("applied %v, want the outdated kind file removed", result.Applied)
+	}
+}
+
+func TestAddRepo_FetchesAMirrorOnlyWhileItsLockIsHeld(t *testing.T) {
+	repos, _, git := repoMac(cliHTTPS)
+	git.Origins = map[string]string{cliMirror: cliHTTPS}
+
+	_, err := AddRepo{repos}.Run(t.Context(), AddRepoInput{URL: cliHTTPS})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if want := []string{"github.com/northgain/cli"}; !slices.Equal(git.FetchedHeld, want) || git.Held != "" {
+		t.Errorf("fetched holding %q and still holding %q, want one fetch holding %q and the lock released", git.FetchedHeld, git.Held, want)
+	}
+}
+
+func TestAddRepo_AMirrorWhoseLockCannotBeTakenIsNotFetched(t *testing.T) {
+	repos, _, git := repoMac(cliHTTPS)
+	git.Origins = map[string]string{cliMirror: cliHTTPS}
+	git.LockErr = errors.New("lock the mirror of github.com/northgain/cli: permission denied")
+
+	_, err := AddRepo{repos}.Run(t.Context(), AddRepoInput{URL: cliHTTPS})
+
+	if err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Errorf("error = %v, want the lock's complaint", err)
+	}
+	if len(git.Fetched) > 0 {
+		t.Errorf("fetched %v, want nothing fetched without the lock", git.Fetched)
+	}
+}
+
+func TestAddRepo_MirrorsARepoOnlyWhileItsLockIsHeld(t *testing.T) {
+	repos, _, git := repoMac()
+
+	_, err := AddRepo{repos}.Run(t.Context(), AddRepoInput{URL: cliHTTPS})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if want := []string{"github.com/northgain/cli"}; !slices.Equal(git.MirroredHeld, want) || git.Held != "" {
+		t.Errorf("mirrored holding %q and still holding %q, want one mirror made holding %q and the lock released", git.MirroredHeld, git.Held, want)
+	}
+}
+
+func TestAddRepo_AMirrorAnotherNgMadeWhileItWaitedIsFetchedAndNotMadeAgain(t *testing.T) {
+	repos, config, git := repoMac()
+	git.WhileWaiting = func() { git.Origins = map[string]string{cliMirror: cliHTTPS} }
+
+	result, err := AddRepo{repos}.Run(t.Context(), AddRepoInput{URL: cliHTTPS})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(git.Mirrored) > 0 || !slices.Equal(result.Actions, []ng.RepoAction{ng.FetchRepo, ng.ListRepo}) || !slices.Equal(config.Repos, []string{cliHTTPS}) {
+		t.Errorf("mirrored %v, result %+v, listed %v; want no second mirror, the mirror fetched, and the repo listed", git.Mirrored, result, config.Repos)
+	}
+}
+
+func TestAddRepo_SomethingElseWhereTheMirrorGoesAfterItWaitedIsRefusedAsBeforeTheWait(t *testing.T) {
+	repos, config, git := repoMac()
+	git.WhileWaiting = func() { git.Origins = map[string]string{cliMirror: "https://github.com/other/repo"} }
+
+	result, err := AddRepo{repos}.Run(t.Context(), AddRepoInput{URL: cliHTTPS})
+
+	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Reason != ng.ReasonUnusable {
+		t.Errorf("Run = %+v, %v, want the diagnostic a mirror in the way gets before any wait, and no error", result, err)
+	}
+	if len(git.Mirrored) > 0 || len(result.Actions) > 0 || len(config.Repos) > 0 {
+		t.Errorf("mirrored %v, result %+v, listed %v; want nothing changed", git.Mirrored, result, config.Repos)
+	}
+}
+
+func TestSetup_AMirrorAnotherNgMadeWhileItWaitedIsNotMadeAgain(t *testing.T) {
+	setup, git := repoSetup()
+	git.WhileWaiting = func() { git.Origins = map[string]string{cliMirror: cliSSH} }
+
+	result, err := setup.Run(t.Context(), Input{})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(git.Mirrored) > 0 || len(result.Applied) > 0 {
+		t.Errorf("mirrored %v, applied %v, want nothing made by this run", git.Mirrored, result.Applied)
+	}
+}
+
+func TestSetup_MakesAMirrorOnlyWhileItsLockIsHeld(t *testing.T) {
+	setup, git := repoSetup()
+
+	if _, err := setup.Run(t.Context(), Input{}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if want := []string{"github.com/northgain/cli"}; !slices.Equal(git.MirroredHeld, want) || git.Held != "" {
+		t.Errorf("mirrored holding %q and still holding %q, want one mirror made holding %q and the lock released", git.MirroredHeld, git.Held, want)
 	}
 }

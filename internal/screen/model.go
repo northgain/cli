@@ -3,6 +3,7 @@ package screen
 import (
 	"image"
 	"slices"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -47,6 +48,7 @@ type model struct {
 	theme         theme
 	readSession   func(read int, of ng.Agent) tea.Cmd
 	openSession   func(of ng.Agent, colors theme, size image.Point) (*liveSession, error)
+	transfers     transfers
 	width, height int
 	seen          bool
 	at            time.Time
@@ -65,7 +67,8 @@ type model struct {
 	help              bool
 	note              note
 	// live is the session the user types to, and is nil while the keys are the list's.
-	live *liveSession
+	live      *liveSession
+	selection selection
 	// typing means a session ended by itself and the user may not have seen it, so keys are not the list's until they pause.
 	// typed counts the keys since, to know the last.
 	typing bool
@@ -78,8 +81,8 @@ type settledMsg struct{ typed int }
 // settles is longer than between two keys of someone typing.
 const settles = 500 * time.Millisecond
 
-func newModel(readSession func(read int, of ng.Agent) tea.Cmd, openSession func(of ng.Agent, colors theme, size image.Point) (*liveSession, error)) model {
-	return model{theme: newTheme(), readSession: readSession, openSession: openSession}
+func newModel(readSession func(read int, of ng.Agent) tea.Cmd, openSession func(of ng.Agent, colors theme, size image.Point) (*liveSession, error), moves transfers) model {
+	return model{theme: newTheme(), readSession: readSession, openSession: openSession, transfers: moves}
 }
 
 func (m model) Init() tea.Cmd { return nil }
@@ -138,14 +141,25 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case drawnMsg:
 		msg.on.drawn()
+	case pastedMsg:
+		return m.pasted(msg)
+	case screenshotMsg:
+		return m.screenshotPasted(msg)
+	case copiedMsg:
+		return m.copied(msg), nil
 	case endedMsg:
 		if msg.on == m.live {
-			m.live, m.note = nil, note{text: msg.why, stays: true}
+			ended := note{text: msg.why, stays: true}
+			if msg.on != nil && msg.on.copying != notCopying {
+				ended.text = strings.TrimSpace(msg.why + " " + unsentNote(msg.on).text)
+			}
+			m.live, m.note, m.selection = nil, ended, selection{}
 			m, settle := m.stillTyping()
 			next, read := m.readChange()
 			return next, tea.Batch(settle, read)
 		}
-		if msg.unsent {
+		// What was typed before a paste is the lesser loss, and is said already by what the paste lost.
+		if msg.unsent && !msg.on.lostPaste {
 			m.note = note{text: "The last of what you typed did not reach " + msg.on.agent.Target + ".", stays: true}
 		}
 	case settledMsg:
@@ -154,13 +168,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.PasteMsg:
 		if m.takesInput() {
-			m.live.paste(msg.Content)
+			return m.input(msg)
 		}
 	case tea.MouseWheelMsg:
 		if in := m.sessionArea(); m.takesInput() && image.Pt(msg.X, msg.Y).In(in) {
 			msg.X, msg.Y = msg.X-in.Min.X, msg.Y-in.Min.Y
-			m.live.wheel(msg)
+			return m.input(msg)
 		}
+	case tea.MouseMsg:
+		return m.mouse(msg)
 	case tea.KeyPressMsg:
 		if m.live == nil && m.typing {
 			return m.stillTyping()
@@ -169,13 +185,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.press(msg.String())
 		}
 		if !leavesSession(msg) {
-			if m.takesInput() {
-				m.live.key(msg)
+			if !m.takesInput() {
+				return m, nil
 			}
-			return m, nil
+			if !m.note.stays {
+				m.note = note{}
+			}
+			return m.input(msg)
+		}
+		if m.live.copying != notCopying {
+			m.note, m.live.lostPaste = unsentNote(m.live), true
 		}
 		m.live.leave()
-		m.live = nil
+		m.live, m.selection = nil, selection{}
 		return m.readChange()
 	}
 	return m, nil

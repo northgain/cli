@@ -43,11 +43,12 @@ Never say the work is code complete, ready, or done before step 4.
    - A blank line separates steps.
 5. Wait.
    Nick runs QA himself and approves.
+   Then mark the pull request ready for review.
 
 ## Pushing
 
-- Never push code to GitHub, and never open a pull request, until Nick has run QA and said he approves.
-- Never open a pull request until `review-staff` has approved the code it holds.
+- Code is pushed, and its pull request opened as a draft, only once `review-staff` has approved the code it holds.
+- A pull request is marked ready for review only once Nick has run QA and said he approves.
 - Committing locally is fine.
 - An approval covers the change he tested. Anything changed after it needs QA and approval again.
 - A change that touches only documents is pushed after each change, with no QA.

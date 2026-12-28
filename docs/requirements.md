@@ -116,13 +116,25 @@ Every line is `v1` or `v2`.
   Decided 2026-12-27 (on #143): enter opens the agent's live session beside the lists from 110 columns. Below that the session replaces the lists, and ng keeps its top and bottom bars, so other agents' questions and ctrl-] stay in view and the agent has 22 of 24 rows.
   Decided 2026-12-28 at QA (on #143):
   - ctrl-] ends the attach, so nothing of ng's stays in the container, and the panel goes back to what it shows of an agent no one is attached to. ctrl-5 is the same key, for a keyboard without a `]`. Every other key reaches the agent, ctrl-c and ctrl-b included. Enter on a stopped agent still says which command starts it, until #146.
-  - Of the mouse, only the wheel reaches the agent, and it scrolls the history of a harness that takes no mouse, as Claude Code does not. The next key goes back to what the harness shows now, and reaches it. While attached, the terminal selects text only with its own modifier key, such as Option, until #145.
+  - Of the mouse, only the wheel reaches the agent, and it scrolls the history of a harness that takes no mouse, as Claude Code does not. The next key goes back to what the harness shows now, and reaches it. While attached, the terminal selects text only with its own modifier key, such as Option (superseded 2026-12-28 on #145: dragging selects and copies).
   - `ng attach` turns tmux's mouse off again, so it selects text as before. tmux keeps one mouse setting for each agent, so with `ng attach` and the screen on the same agent, the last to attach decides for both.
   - In a window under 80x24 nothing typed reaches the agent but ctrl-] still leaves it, since the session is out of sight.
   Decided 2026-12-28 at the second QA (on #143):
   - What was typed just before ctrl-] still goes out, for up to a tenth of a second. What does not, as while the session still opens, is dropped, and the screen says so.
   - When a session ends by itself, the list takes no keys until the user has not typed for half a second, so the rest of a sentence neither quits ng nor opens another agent.
   Found 2026-12-27 (on #143): Docker leaves tmux attached in the container when its client is killed. An attach ng cuts short now ends it, for `ng attach` too.
+  Decided 2026-12-28 (on #145):
+  - Dragging over a live session selects its text, drawn in the selection tint, and letting go copies it to the Mac with `pbcopy`. A click without a drag copies nothing. This replaces selecting with the terminal's own modifier key.
+  - Text that is wholly paths of things on the Mac is not copied, and the bottom bar says why, so an agent cannot draw the path of a secret for the user to paste back. Text whose paths ng may not look for is refused too.
+  - A paste that is wholly absolute paths of things on the Mac, as a terminal writes dropped files, copies them into a new folder for each drop, `~/drops/<time>/` in the agent's home, and the agent is pasted their paths there. Any other paste goes as it is, and only one that may be dropped files waits for the Mac to be looked at.
+  - Only plain files of up to 100 MB are copied, a zip among them. A folder, a link, a larger file or a name with a control character copies nothing, and the paste goes as it was, with why in the bottom bar. ng-base has `unzip`.
+  - Decided 2026-12-28 by Nick: a path under `/net` or `/Network`, where macOS mounts another machine's disk when the path is looked up, never counts as a dropped file, even one really dropped, so text an agent printed cannot make the Mac reach out to a host or freeze a copy.
+  - ctrl-v copies the picture on the Mac's clipboard into the agent the same way. With no picture, ctrl-v goes to the agent as typed.
+  - A copy that fails says so in the bottom bar, and the paste, or ctrl-v, goes as it was.
+  - What is typed or pasted while a copy runs goes after it, in order, and the screen never waits for a copy. While a copy runs the bottom bar says "Copying into <agent>. What you type follows it." Leaving the session, or its ending, before the copy is done drops what was pasted, or the screenshot, and what was typed after it, and the bottom bar says so.
+  - A copy that failed, or that ng refused, stays in the bottom bar until the user leaves the session, so the next key does not hide it.
+  - A paste of paths is the user's own choice: ng adds no other guard against pasting a path copied from elsewhere. Only ng's own selection refuses to copy paths of Mac files, as the ticket asks.
+  - The Mac's files are read by an adapter, `internal/macfile`, which opens no link. A drop is read whole into memory, with no limit on how many files it holds.
   Not in #139: the Orchestrators panel, the hub's health and the cap, which need the hub, a pull request's state on a row, and the update notice.
 - v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.
 
@@ -147,6 +159,7 @@ Every line is `v1` or `v2`.
   Decided 2026-12-19 (#90): `ng start` checks the login of the provider the model names. When no model names one, as with OpenCode's own default, it checks every stored login of the harness: any refused fails the start, any unreachable is a warning.
   Decided 2026-12-19 (#90): `ng start` on an agent that is already up runs only the login check, so a refused login is never reported as already running. A second run changes nothing, though it may plan a check that only reads (`ARCHITECTURE.md`, Plan, then apply).
   Decided 2026-12-17: a harness's version is pinned in ng and changes only with a new ng release. The harness never updates itself inside an agent.
+  Decided 2026-12-28: ng sets what every agent of a harness needs, such as Claude Code's feedback survey off, and each `[harness.<id>]` table of `config.toml` may add `args`, passed to the harness, and `env`, set in the agent. `env` holds no secret; tokens stay in the Keychain.
   Decided 2026-12-17: a new agent reaches `ready` with no keystroke: no first-run screen, trust question or permission warning waits for an answer.
   Decided 2026-12-17: resuming an agent that has no conversation yet starts it fresh, and is never an error.
 - v1. Superseded in part 2026-12-17: the first layer below is `[harness.<id>] default_model`, not `[models]` with one default per kind, and the shipped default is `sonnet` for Claude Code and the harness's own default for OpenCode.

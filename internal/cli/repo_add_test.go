@@ -22,7 +22,7 @@ const (
 func repoMac(urls ...string) (setup.Repos, *setuptest.Config, *setuptest.Git) {
 	config := &setuptest.Config{Exists: true, Repos: urls}
 	git := &setuptest.Git{}
-	return setup.Repos{Config: config, Mirrors: setup.Mirrors{Git: git, Dir: setuptest.MirrorsDir}}, config, git
+	return setup.Repos{Config: config, Mirrors: setup.Mirrors{Git: git, Locks: git, Dir: setuptest.MirrorsDir}}, config, git
 }
 
 func TestRun_RepoAdd(t *testing.T) {

@@ -1,7 +1,7 @@
 # Status
 
 Updated 2026-12-28. #144 this repo's `.ng` folder merged as pull request #155. #141 an agent says what it is doing merged as pull request #150. #140 the screen's libraries merged as pull request #148. #135 merged as pull request #138.
-Feature #139 is one screen for every agent, slices #140 to #147, in the order its issue lists, and #149, which drops the Mac's tmux from `ng setup`. #142, `ng` opens a live list of agents, merged as pull request #153. #143, type to an agent beside the list, merged as pull request #154. #152, the screen says when Docker is frozen, is v2. Next: dogfood with `ng start worker ng-125`, then #145.
+Feature #139 is one screen for every agent, slices #140 to #147, in the order its issue lists, and #149, which drops the Mac's tmux from `ng setup`. #142, `ng` opens a live list of agents, merged as pull request #153. #143, type to an agent beside the list, merged as pull request #154. #152, the screen says when Docker is frozen, is v2. #145, files, screenshots and copied text, is in review on the branch `ng-145`. Next: #146.
 Feature #156, release ng and update it, slices #157 to #161 (#160 and #161 are v2). #157 is `scripts/deploy` on branch `ng-157`, waiting on QA; decided 2026-12-28 (on #157): ng is released from the Mac, not GitHub Actions. #158 waits on Nick making the repo public, once `docs/dev-cli-review.md` is cleared.
 Decided 2026-12-28 (on #144): every pinned version carries a `<name>:v<version>` tag (`CODING_STANDARDS.md`, Dependencies), and the worker's tools are baked into its image, not downloaded at start.
 Decided 2026-12-22 (on #140): the screen replaces the planned `ng watch`, and ng has no limit on its lines of Go.

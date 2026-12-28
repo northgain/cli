@@ -55,33 +55,45 @@ func (a AddRepo) Run(ctx context.Context, in AddRepoInput) (AddRepoResult, error
 	result.Mirror = found.Mirror.Dir
 	actions, diagnostics := ng.PlanRepoAdd(found, result.WasListed)
 	result.Diagnostics = diagnostics
-	for _, action := range actions {
-		if err := a.apply(ctx, action, result); err != nil {
+	for len(actions) > 0 {
+		action := actions[0]
+		actions = actions[1:]
+		again, err := a.apply(ctx, action, result)
+		if err != nil {
 			return result, err
+		}
+		if again != nil {
+			actions, result.Diagnostics = ng.PlanRepoAdd(*again, result.WasListed)
+			continue
 		}
 		result.Actions = append(result.Actions, action)
 	}
 	return result, nil
 }
 
-func (a AddRepo) apply(ctx context.Context, action ng.RepoAction, result AddRepoResult) error {
+// apply does the action. It returns what it found when the mirror was no longer missing once it held the lock, so the add is planned again.
+func (a AddRepo) apply(ctx context.Context, action ng.RepoAction, result AddRepoResult) (again *ng.RepoFound, err error) {
 	switch action {
 	case ng.MirrorRepo:
-		if err := a.Git.Mirror(ctx, result.Repo.URL, result.Mirror); err != nil {
-			return fmt.Errorf("mirror the repo: %w", err)
+		found, made, err := a.mirror(ctx, result.Repo)
+		switch {
+		case err != nil:
+			return nil, fmt.Errorf("mirror the repo: %w", err)
+		case !made:
+			return &found, nil
 		}
 	case ng.FetchRepo:
-		if err := a.Git.Fetch(ctx, result.Mirror); err != nil {
-			return fmt.Errorf("fetch the mirror: %w", err)
+		if err := a.fetch(ctx, result.Repo, result.Mirror); err != nil {
+			return nil, fmt.Errorf("fetch the mirror: %w", err)
 		}
 	case ng.ListRepo:
 		if err := a.Config.AddRepo(ctx, result.Repo.URL); err != nil {
-			return fmt.Errorf("list the repo: %w", err)
+			return nil, fmt.Errorf("list the repo: %w", err)
 		}
 	default:
 		panic(fmt.Sprintf("add repo: no step for action %q", action))
 	}
-	return nil
+	return nil, nil
 }
 
 // Did reports whether the run took the action.

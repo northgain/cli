@@ -21,6 +21,7 @@ import (
 	"github.com/northgain/cli/internal/config"
 	"github.com/northgain/cli/internal/docker"
 	"github.com/northgain/cli/internal/harness/claudecode"
+	"github.com/northgain/cli/internal/lock"
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/terminaltest"
 )
@@ -100,7 +101,7 @@ func newWorker(t *testing.T, login string) (engine docker.CLI, home, name string
 			t.Errorf("remove %s: %v", container, result.Explain(err))
 		}
 	})
-	return engine, home, name, offline(newStart(engine, files, keys, filepath.Join(home, "locks")))
+	return engine, home, name, offline(newStart(engine, files, keys, lock.New(filepath.Join(home, "locks"))))
 }
 
 type shownNG struct {

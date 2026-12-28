@@ -1,10 +1,16 @@
 package lock
 
 import (
+	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 )
 
 func TestTake_ASecondTakeIsRefusedUntilTheFirstIsReleased(t *testing.T) {
@@ -65,4 +71,115 @@ func take(t *testing.T, locks Dir, target string) io.Closer {
 		t.Fatalf("Take(%s) = %t, %v, want it taken", target, taken, err)
 	}
 	return release
+}
+
+const cliAddress = "https://github.com/northgain/cli"
+
+func TestTakeMirror_WaitsForTheHolderToReleaseThenTakesIt(t *testing.T) {
+	locks := New(filepath.Join(t.TempDir(), "locks"))
+	repo := ngtest.Repo(cliAddress)
+	first := takeMirror(t, locks, repo)
+	waits := 0
+	locks.pause = func(context.Context) error {
+		waits++
+		return first.Close()
+	}
+
+	second, err := locks.TakeMirror(t.Context(), repo)
+
+	if err != nil || waits != 1 {
+		t.Fatalf("TakeMirror = %v after %d waits, want it taken after waiting once for the holder", err, waits)
+	}
+	if err := second.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+}
+
+func TestTakeMirror_StopsWaitingWhenTheRunIsCancelled(t *testing.T) {
+	locks := New(filepath.Join(t.TempDir(), "locks"))
+	repo := ngtest.Repo(cliAddress)
+	held := takeMirror(t, locks, repo)
+	t.Cleanup(func() { _ = held.Close() }) //nolint:errcheck // the test is over
+	cancelled, cancel := context.WithCancel(t.Context())
+	locks.pause = func(ctx context.Context) error {
+		cancel()
+		return ctx.Err()
+	}
+
+	_, err := locks.TakeMirror(cancelled, repo)
+
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("TakeMirror = %v, want it to wait, then stop with the cancellation", err)
+	}
+}
+
+func TestTakeMirror_OneRepoDoesNotHoldBackAnotherNorAnAgent(t *testing.T) {
+	locks := New(filepath.Join(t.TempDir(), "locks"))
+	cli := takeMirror(t, locks, ngtest.Repo(cliAddress))
+	other := takeMirror(t, locks, ngtest.Repo("https://github.com/northgain/monorepo"))
+	elsewhere := takeMirror(t, locks, ngtest.Repo("https://gitlab.com/northgain/cli"))
+	agent := take(t, locks, "cli")
+
+	for _, lock := range []io.Closer{cli, other, elsewhere, agent} {
+		if err := lock.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	}
+}
+
+func TestTakeMirror_KeepsItsFilesPrivateAndApartFromTheAgents(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "locks")
+	held := takeMirror(t, New(dir), ngtest.Repo(cliAddress))
+	t.Cleanup(func() { _ = held.Close() }) //nolint:errcheck // the test is over
+
+	want := map[string]os.FileMode{
+		filepath.Join(dir, "mirrors", "github.com", "northgain"):                 0o700,
+		filepath.Join(dir, "mirrors", "github.com", "northgain", "cli.git.lock"): 0o600,
+	}
+	for path, mode := range want {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != mode {
+			t.Errorf("%s has mode %v, want %v", path, got, mode)
+		}
+	}
+}
+
+func TestTakeMirror_RefusesARepoNameThatCouldLeaveItsDirectory(t *testing.T) {
+	dir := t.TempDir()
+
+	_, err := New(filepath.Join(dir, "locks")).TakeMirror(t.Context(), ng.Repo{Name: "github.com/../../escape"})
+
+	if err == nil {
+		t.Error("TakeMirror(github.com/../../escape) took a lock, want it refused")
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "escape.lock")); statErr == nil {
+		t.Error("TakeMirror wrote a lock outside its directory")
+	}
+}
+
+func takeMirror(t *testing.T, locks Dir, repo ng.Repo) io.Closer {
+	t.Helper()
+	release, err := locks.TakeMirror(t.Context(), repo)
+	if err != nil {
+		t.Fatalf("TakeMirror(%s) = %v, want it taken", repo.Name, err)
+	}
+	return release
+}
+
+func TestTakeMirror_WaitsOnItsOwnWhenNothingSetsHowToPause(t *testing.T) {
+	locks := Dir{path: filepath.Join(t.TempDir(), "locks")}
+	repo := ngtest.Repo(cliAddress)
+	held := takeMirror(t, locks, repo)
+	t.Cleanup(func() { _ = held.Close() }) //nolint:errcheck // the test is over
+	waiting, stop := context.WithTimeout(t.Context(), time.Millisecond)
+	defer stop()
+
+	_, err := locks.TakeMirror(waiting, repo)
+
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("TakeMirror = %v, want it to wait until its context ended", err)
+	}
 }

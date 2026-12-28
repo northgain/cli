@@ -47,6 +47,8 @@ func layers() []layer {
 		{dir: "internal/docker/image/activity", stdOnly: true},
 		{dir: "internal/docker", internal: adapter},
 		{dir: "internal/tracker", internal: adapter},
+		{dir: "internal/clipboard", internal: adapter},
+		{dir: "internal/macfile", internal: adapter},
 		{dir: "internal/gh", internal: adapter},
 		{dir: "internal/harness/harnesstest", internal: []string{"internal/ng"}},
 		{dir: "internal/harness/claudecode", internal: harness},

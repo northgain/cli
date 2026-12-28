@@ -586,11 +586,17 @@ func TestDraw_AnAttachedUserIsToldTheListFailed(t *testing.T) {
 // onSession is m attached to its selected agent, whose session shows text.
 func onSession(t *testing.T, m model, shows string) model {
 	t.Helper()
+	return onSessionOf(t, m, &fakeSession{draws: shows + "\x1b[?25h"})
+}
+
+// onSessionOf is m attached to its selected agent, whose session is fake.
+func onSessionOf(t *testing.T, m model, fake *fakeSession) model {
+	t.Helper()
 	var background sync.WaitGroup
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(func() { cancel(); background.Wait() })
 	drew := make(chan tea.Msg, 1)
-	live := sessions{attach: (&fakeSession{draws: shows + "\x1b[?25h"}).attach, background: &background, send: func(msg tea.Msg) {
+	live := sessions{attach: fake.attach, background: &background, send: func(msg tea.Msg) {
 		select {
 		case drew <- msg:
 		default:
@@ -708,6 +714,12 @@ type runningScreen struct {
 // attachedScreen is the screen on a terminal, attached to alpha, whose session is session.
 func attachedScreen(t *testing.T, session *fakeSession, columns, rows uint16) runningScreen {
 	t.Helper()
+	return attachedScreenWith(t, session, columns, rows, func(*Screen) {})
+}
+
+// attachedScreenWith is attachedScreen with what change sets.
+func attachedScreenWith(t *testing.T, session *fakeSession, columns, rows uint16, change func(*Screen)) runningScreen {
+	t.Helper()
 	d := &agenttest.Docker{Listed: []ng.AgentContainer{agenttest.Container("alpha", ng.ContainerRunning)}}
 	terminal := terminaltest.Open(t, columns, rows)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -718,6 +730,7 @@ func attachedScreen(t *testing.T, session *fakeSession, columns, rows uint16) ru
 		Watch: agent.Watch{List: agent.List{Containers: d}, Changes: d}, LastLines: agent.LastLines{Screens: d}, Attach: session.attach,
 		In: terminal.Inner, Out: terminal.Inner, Now: func() time.Time { return time.Date(2026, 12, 24, 10, 18, 4, 0, time.UTC) },
 	}
+	change(&shows)
 	running.Go(func() { s.ended <- shows.Run(ctx) })
 	s.WaitUntil(t, "the agent's row", s.ended, s.Shows("alpha"))
 	s.Press(t, "\r")

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"io"
 	"path"
 
 	"github.com/northgain/cli/internal/ng"
@@ -16,6 +17,12 @@ type Git interface {
 	ReadFiles(ctx context.Context, dir string, pathspecs ...string) ([]ng.RepoFile, error)
 	// ReadFolder reads every file under folder, each by its path there.
 	ReadFolder(ctx context.Context, dir, folder string) (map[string]ng.ImageFile, error)
+}
+
+// MirrorLocks holds one lock for each repo's mirror, so only one ng fetches it at a time.
+type MirrorLocks interface {
+	// TakeMirror waits for the lock, and fails when the wait ends or the lock cannot be taken.
+	TakeMirror(ctx context.Context, repo ng.Repo) (release io.Closer, err error)
 }
 
 // TrackerFiles reads the tracker settings files, from a repo's files or on this Mac, each with its prefix.
@@ -37,7 +44,8 @@ type Tokens interface {
 
 // Tickets is what a start on a ticket works on: the repos' mirrors, the tracker files, the trackers' scripts, and the token the agent fetches with.
 type Tickets struct {
-	Git Git
+	Git   Git
+	Locks MirrorLocks
 	// MirrorsDir holds the mirrors, and is empty when the home directory is not known.
 	MirrorsDir string
 	Files      TrackerFiles
@@ -133,7 +141,7 @@ func (t Tickets) repoFiles(ctx context.Context, target string, repo ng.Repo) ([]
 		return nil, []ng.Diagnostic{ng.UnknownTarget(target, repo, unready.Summary+": "+unready.Detail, unready.Fix)}, nil
 	}
 	var problems []ng.Diagnostic
-	if err := t.Git.Fetch(ctx, mirror.Mirror.Dir); err != nil {
+	if err := t.fetch(ctx, repo, mirror.Mirror.Dir); err != nil {
 		if ctx.Err() != nil {
 			return nil, nil, fmt.Errorf("fetch the mirror of %s: %w", repo.Name, ctx.Err())
 		}
@@ -183,4 +191,14 @@ func (t Tickets) readKindFiles(ctx context.Context, plan ng.StartPlan, names []s
 // readKindFolder reads the folder dockerfile was found in, from the mirror of its repo.
 func (t Tickets) readKindFolder(ctx context.Context, dockerfile ng.KindFile) (map[string]ng.ImageFile, error) {
 	return t.Git.ReadFolder(ctx, dockerfile.Repo.Mirror(t.MirrorsDir), path.Dir(dockerfile.Path)+"/") //nolint:wrapcheck // kindImage says what was being read
+}
+
+// fetch brings the repo's mirror up to date, holding its lock so no other ng fetches it at the same time.
+func (t Tickets) fetch(ctx context.Context, repo ng.Repo, dir string) (err error) {
+	release, err := t.Locks.TakeMirror(ctx, repo)
+	if err != nil {
+		return err //nolint:wrapcheck // the lock names the repo
+	}
+	defer unlock(release, &err)
+	return t.Git.Fetch(ctx, dir) //nolint:wrapcheck // the caller names the repo
 }
