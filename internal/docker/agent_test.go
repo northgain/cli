@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -618,6 +619,30 @@ func TestMarkTicketStarted_MakesTheFileAsTheAgent(t *testing.T) {
 	want := []string{"docker", "container", "exec", "--user", "agent", "ng-scratch", "/usr/bin/touch", "/var/lib/ng/ticket-started"}
 	if !slices.Equal(runner.Calls[0].Command(), want) {
 		t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
+	}
+}
+
+func TestSetGitIdentity_SetsTheNameAndEmailInTheAgentsGlobalConfig(t *testing.T) {
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{}, nil)}
+
+	if err := New(runner).SetGitIdentity(t.Context(), "ng-scratch", ng.GitIdentity{Name: "-Dev", Email: "dev@example.com"}); err != nil {
+		t.Fatalf("SetGitIdentity: %v", err)
+	}
+
+	asAgent := []string{"docker", "container", "exec", "--user", "agent", "ng-scratch", "/usr/bin/git", "config", "--global", "--replace-all", "--"}
+	want := [][]string{append(slices.Clone(asAgent), "user.name", "-Dev"), append(slices.Clone(asAgent), "user.email", "dev@example.com")}
+	if got := runner.Commands(); !reflect.DeepEqual(got, want) {
+		t.Errorf("ran %q, want %q", got, want)
+	}
+}
+
+func TestSetGitIdentity_SaysWhatGitSaidWhenItFails(t *testing.T) {
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stderr: "error: could not lock config file\n"}, &command.ExitError{Name: "docker", Code: 255})}
+
+	err := New(runner).SetGitIdentity(t.Context(), "ng-scratch", ng.GitIdentity{Name: "Dev", Email: "dev@example.com"})
+
+	if err == nil || err.Error() != "set user.name in ng-scratch: error: could not lock config file" {
+		t.Errorf("SetGitIdentity() = %v, want git's own words", err)
 	}
 }
 

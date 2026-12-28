@@ -38,6 +38,7 @@ const (
 	shPath       = "/bin/sh"
 	touchPath    = "/usr/bin/touch"
 	rmPath       = "/usr/bin/rm"
+	gitPath      = "/usr/bin/git"
 	// loginScript writes loginMissing for a login the container lacks, so it is told apart from one the provider refuses.
 	// curl's -q comes first so it ignores ~/.curlrc, which the agent could fill to print or redirect the login.
 	loginScript  = `/usr/bin/printenv "$1" >/dev/null || { echo ` + loginMissing + `; exit 0; }; shift; exec /usr/bin/curl -q "$@"`
@@ -514,6 +515,18 @@ func (c CLI) MarkTicketStarted(ctx context.Context, container string) error {
 	result, err := c.runner.Run(ctx, "docker", asAgent(container, touchPath, ng.TicketStartedFile)...)
 	if err != nil {
 		return fmt.Errorf("record that the ticket of %s was started: %w", container, result.Explain(err))
+	}
+	return nil
+}
+
+// SetGitIdentity sets the name and email the agent commits with in its global git config, replacing any it set itself.
+// Each value follows --, so one that starts with - cannot read as an option.
+func (c CLI) SetGitIdentity(ctx context.Context, container string, identity ng.GitIdentity) error {
+	for _, setting := range [][2]string{{"user.name", identity.Name}, {"user.email", identity.Email}} {
+		args := asAgent(container, gitPath, "config", "--global", "--replace-all", "--", setting[0], setting[1])
+		if result, err := c.runner.Run(ctx, "docker", args...); err != nil {
+			return fmt.Errorf("set %s in %s: %w", setting[0], container, result.Explain(err))
+		}
 	}
 	return nil
 }

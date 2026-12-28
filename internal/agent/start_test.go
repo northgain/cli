@@ -46,6 +46,9 @@ const rootKind = ":(literal).ng/agents/worker/agent.toml :(literal).ng/agents/wo
 
 const rootDockerfile = " :(literal).ng/agents/worker/Dockerfile"
 
+// setIdentity is the call that gives the agent on api-42 the name and email agenttest.Identity says this Mac's git has.
+const setIdentity = "set-git-identity ng-api-42 Dev <dev@example.com>"
+
 func monorepo() ng.Repo {
 	return agenttest.Monorepo()
 }
@@ -695,11 +698,11 @@ func TestStart_SecondRunOnATicketLeavesTheTrackerAndTheMirrorsAlone(t *testing.T
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
 
-	if err != nil || result.Failed() || !slices.Equal(result.Actions, []ng.StartAction{ng.CheckLogin}) {
-		t.Errorf("second Run() = %+v, %v, want only the login checked", result, err)
+	if err != nil || result.Failed() || !slices.Equal(result.Actions, []ng.StartAction{ng.SetGitIdentity, ng.CheckLogin}) {
+		t.Errorf("second Run() = %+v, %v, want the git identity set again and the login checked", result, err)
 	}
-	if len(w.tracker.Calls) != 0 || !slices.Equal(w.docker.Calls, []string{"check-login ng-api-42 acme"}) {
-		t.Errorf("second run called %q and %q, want only the login checked", w.tracker.Calls, w.docker.Calls)
+	if len(w.tracker.Calls) != 0 || !slices.Equal(w.docker.Calls, []string{setIdentity, "check-login ng-api-42 acme"}) {
+		t.Errorf("second run called %q and %q, want the git identity set again and the login checked", w.tracker.Calls, w.docker.Calls)
 	}
 }
 
@@ -795,14 +798,14 @@ func TestStart_ALaterStartWhoseLoginPassesTellsTheTrackerOnce(t *testing.T) {
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
 
-	if err != nil || result.Failed() || !slices.Equal(result.Actions, []ng.StartAction{ng.CheckLogin, ng.StartTicket}) {
-		t.Errorf("second Run() = %+v, %v, want the login checked, then the tracker told", result, err)
+	if err != nil || result.Failed() || !slices.Equal(result.Actions, []ng.StartAction{ng.SetGitIdentity, ng.CheckLogin, ng.StartTicket}) {
+		t.Errorf("second Run() = %+v, %v, want the git identity set, the login checked, then the tracker told", result, err)
 	}
 	mirror := monorepo().Mirror(mirrorsDir)
 	if want := []string{"fetch " + mirror, "read " + mirror, "start fake api-42"}; !slices.Equal(w.tracker.Calls, want) {
 		t.Errorf("second run's tracker calls = %q, want %q", w.tracker.Calls, want)
 	}
-	if want := []string{"check-login ng-api-42 acme", "mark-ticket-started ng-api-42"}; !slices.Equal(w.docker.Calls, want) {
+	if want := []string{setIdentity, "check-login ng-api-42 acme", "mark-ticket-started ng-api-42"}; !slices.Equal(w.docker.Calls, want) {
 		t.Errorf("second run's calls = %q, want %q", w.docker.Calls, want)
 	}
 	w.docker.Calls, w.tracker.Calls = nil, nil
@@ -811,8 +814,8 @@ func TestStart_ALaterStartWhoseLoginPassesTellsTheTrackerOnce(t *testing.T) {
 		t.Fatalf("third Run: %v", err)
 	}
 
-	if len(w.tracker.Calls) != 0 || !slices.Equal(w.docker.Calls, []string{"check-login ng-api-42 acme"}) {
-		t.Errorf("third run called %q and %q, want only the login checked", w.tracker.Calls, w.docker.Calls)
+	if len(w.tracker.Calls) != 0 || !slices.Equal(w.docker.Calls, []string{setIdentity, "check-login ng-api-42 acme"}) {
+		t.Errorf("third run called %q and %q, want the git identity set again and the login checked", w.tracker.Calls, w.docker.Calls)
 	}
 }
 
@@ -943,8 +946,8 @@ func TestStart_OnATicketClonesItsRepoFromTheMirrorWithTheGhToken(t *testing.T) {
 		t.Errorf("token reads = %q, want the token for github.com", w.tokens.Calls)
 	}
 	clone := slices.Index(w.docker.Calls, "clone-repo ng-api-42 /home/agent/api-42 github.com/northgain/monorepo api-42")
-	if clone < 0 || clone != slices.Index(w.docker.Calls, "boot ng-api-42")+1 {
-		t.Errorf("calls = %q, want the clone right after boot", w.docker.Calls)
+	if boot := slices.Index(w.docker.Calls, "boot ng-api-42"); clone < 0 || slices.Index(w.docker.Calls, setIdentity) != boot+1 || clone != boot+2 {
+		t.Errorf("calls = %q, want the git identity set right after boot, then the clone", w.docker.Calls)
 	}
 }
 
@@ -984,6 +987,20 @@ func TestStart_NoGhTokenRefusesATicketBeforeAnythingIsMade(t *testing.T) {
 	}
 }
 
+func TestStart_OnATicketIsRefusedBeforeAnythingIsMadeWhenTheMacsGitHasNoEmail(t *testing.T) {
+	w := newWorld()
+	w.tracker.GitIdentity.Email = ""
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	if err != nil || !result.Failed() || result.Diagnostics[0].Fix != "git config --global user.email you@example.com" {
+		t.Errorf("Run() = %+v, %v, want it refused with the command that sets the email", result, err)
+	}
+	if len(w.docker.Calls) != 0 {
+		t.Errorf("calls = %q, want nothing made", w.docker.Calls)
+	}
+}
+
 func TestStart_AFailedCloneOfANewAgentSaysToRemoveIt(t *testing.T) {
 	w := newWorld()
 	w.docker.CloneErr = errors.New("clone the repo in ng-api-42: fatal: could not read Username\x1b[2J")
@@ -1013,7 +1030,7 @@ func TestStart_AStartFinishesACloneAnEarlierStartLeftUndone(t *testing.T) {
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
 
-	if err != nil || result.Failed() || !slices.Equal(result.Actions, []ng.StartAction{ng.CloneRepo, ng.StartHarness, ng.WaitForReady, ng.CheckLogin, ng.StartTicket}) {
+	if err != nil || result.Failed() || !slices.Equal(result.Actions, []ng.StartAction{ng.SetGitIdentity, ng.CloneRepo, ng.StartHarness, ng.WaitForReady, ng.CheckLogin, ng.StartTicket}) {
 		t.Errorf("Run() = %+v, %v, want the clone finished, the harness started and the tracker told", result, err)
 	}
 	if !slices.Contains(w.docker.Calls, "clone-repo ng-api-42 /home/agent/api-42 github.com/northgain/monorepo api-42") {
@@ -1183,8 +1200,8 @@ func TestStart_AKindOnlyTheTicketsAppDefinesStartsTheAgentAndASecondRunChangesNo
 	w.docker.Calls = nil
 	again, err := w.start().Run(t.Context(), request)
 
-	if err != nil || again.Failed() || !slices.Equal(w.docker.Calls, []string{"check-login ng-api-42 acme"}) {
-		t.Errorf("second Run() = %+v, %v with calls %q, want only the login checked", again, err, w.docker.Calls)
+	if err != nil || again.Failed() || !slices.Equal(w.docker.Calls, []string{setIdentity, "check-login ng-api-42 acme"}) {
+		t.Errorf("second Run() = %+v, %v with calls %q, want the git identity set again and the login checked", again, err, w.docker.Calls)
 	}
 }
 

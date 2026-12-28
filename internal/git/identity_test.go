@@ -1,0 +1,63 @@
+package git
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/ng"
+)
+
+func TestIdentity_ReadsTheNameAndEmailOfTheGlobalConfig(t *testing.T) {
+	tests := []struct {
+		name   string
+		config string
+		want   ng.GitIdentity
+	}{
+		{name: "both set", config: "[user]\n\tname = Dev Eloper\n\temail = dev@example.com\n", want: ng.GitIdentity{Name: "Dev Eloper", Email: "dev@example.com"}},
+		{name: "only a name", config: "[user]\n\tname = Dev\n", want: ng.GitIdentity{Name: "Dev"}},
+		{name: "neither", config: "[core]\n\tautocrlf = false\n"},
+		{name: "a name that reads as an option", config: "[user]\n\tname = -n\n\temail = --x\n", want: ng.GitIdentity{Name: "-n", Email: "--x"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			isolateGit(t)
+			global := filepath.Join(t.TempDir(), "gitconfig")
+			if err := os.WriteFile(global, []byte(tt.config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("GIT_CONFIG_GLOBAL", global)
+
+			got, err := New(command.Runner{}).Identity(t.Context())
+
+			if err != nil || got != tt.want {
+				t.Errorf("Identity() = %+v, %v, want %+v", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestIdentity_NoGlobalConfigIsNoIdentity(t *testing.T) {
+	isolateGit(t)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "missing"))
+
+	got, err := New(command.Runner{}).Identity(t.Context())
+
+	if err != nil || got != (ng.GitIdentity{}) {
+		t.Errorf("Identity() = %+v, %v, want nothing", got, err)
+	}
+}
+
+func TestIdentity_ReturnsAConfigGitCannotRead(t *testing.T) {
+	isolateGit(t)
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(global, []byte("[user\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+
+	if _, err := New(command.Runner{}).Identity(t.Context()); err == nil {
+		t.Error("Identity() succeeded on a config git cannot read")
+	}
+}

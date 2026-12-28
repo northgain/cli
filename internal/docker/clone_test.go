@@ -10,6 +10,7 @@ import (
 
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/command/commandtest"
+	"github.com/northgain/cli/internal/ng"
 )
 
 const cloneDir = "/home/agent/api-42"
@@ -99,6 +100,26 @@ func TestClone_ACloneCutShortIsMadeAgainWhole(t *testing.T) {
 
 	if got := asAgentOutput(t, container, "git", "-C", cloneDir, "status", "--porcelain", "--branch"); got != "## api-42" {
 		t.Errorf("git status = %q, want a whole clone on api-42 with nothing changed", got)
+	}
+}
+
+func TestSetGitIdentity_LetsTheAgentCommitAsTheMacsUserAndASecondRunChangesNothing(t *testing.T) {
+	container := clonedContainer(t, false)
+	clone(t, container)
+	identity := ng.GitIdentity{Name: "-Dev Eloper", Email: "dev@example.com"}
+	for range 2 {
+		if err := New(command.Runner{}).SetGitIdentity(t.Context(), container, identity); err != nil {
+			t.Fatalf("SetGitIdentity: %v", err)
+		}
+	}
+
+	asAgentOutput(t, container, "git", "-C", cloneDir, "commit", "--quiet", "--allow-empty", "-m", "work")
+
+	if got := asAgentOutput(t, container, "git", "-C", cloneDir, "log", "-1", "--format=%an <%ae>|%cn <%ce>"); got != "-Dev Eloper <dev@example.com>|-Dev Eloper <dev@example.com>" {
+		t.Errorf("the commit is by %q, want the Mac's name and email as author and committer", got)
+	}
+	if got := asAgentOutput(t, container, "git", "config", "--global", "--get-all", "user.name"); got != identity.Name {
+		t.Errorf("the agent's global user.name is %q, want it once", got)
 	}
 }
 

@@ -86,6 +86,7 @@ type Containers interface {
 // Sandbox is what a start changes inside an agent's container, as the agent.
 type Sandbox interface {
 	// CloneRepo clones checkout's repo into dir, on its branch, from the mirror the container was made with, and does nothing when dir is already a clone.
+	SetGitIdentity(ctx context.Context, container string, identity ng.GitIdentity) error
 	CloneRepo(ctx context.Context, container, dir string, checkout ng.Checkout, output func(string)) error
 	WriteHome(ctx context.Context, container, dir string, files []ng.AgentFile) error
 	StartHarness(ctx context.Context, container, dir string, command []string) error
@@ -347,6 +348,9 @@ func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSna
 	if found.Network, err = s.Docker.NetworkExists(ctx, ng.AgentNetwork); err != nil {
 		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
 	}
+	if found.GitIdentity, err = s.Tickets.Git.Identity(ctx); err != nil {
+		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
+	}
 	existing, labelled, state, err := findAgent(ctx, s.Containers, target)
 	if err != nil {
 		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
@@ -518,6 +522,8 @@ func (r starting) step(ctx context.Context, action ng.StartAction, container str
 		result.Created = true
 	case ng.StartContainer:
 		return r.boot(ctx, container, result)
+	case ng.SetGitIdentity:
+		return false, r.Sandbox.SetGitIdentity(ctx, container, r.plan.GitIdentity) //nolint:wrapcheck // the adapter names the container
 	case ng.CloneRepo:
 		return r.clone(ctx, container, result)
 	case ng.StartHarness:

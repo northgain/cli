@@ -463,6 +463,8 @@ type StartSnapshot struct {
 	Existing Agent
 	// Lookup is nil until a plan asks to read the ticket.
 	Lookup *TicketLookup
+	// GitIdentity is the name and email of this Mac's global git config, either empty when it has none.
+	GitIdentity GitIdentity
 }
 
 // TicketLookup is which file defines each prefix, and what the tracker said of the target when it is a ticket.
@@ -484,6 +486,9 @@ const (
 	CreateNetwork   StartAction = "create-network"
 	CreateContainer StartAction = "create-container"
 	StartContainer  StartAction = "start-container"
+	// SetGitIdentity sets the name and email the agent commits with in its global git config, on every start of an agent that clones a repo,
+	// so an agent made before ng set them gets them too.
+	SetGitIdentity StartAction = "set-git-identity"
 	// CloneRepo clones the agent's repo, on its branch, before its harness first starts, and does nothing once it is cloned.
 	CloneRepo StartAction = "clone-repo"
 	// StartHarness does nothing when the harness already runs, as one still coming up does.
@@ -528,11 +533,34 @@ type StartPlan struct {
 	// Warnings is what the start will not do, and why, though it may do the rest.
 	Warnings []Diagnostic
 	Refused  *Diagnostic
+	// GitIdentity is what SetGitIdentity sets.
+	GitIdentity GitIdentity
 }
 
 // PlanStart compares what was asked for to what a start found.
 // A container's labels never change, so an agent keeps its harness and model, and a start that names others is refused.
 func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
+	return setGitIdentity(planStart(asked, settings, found), found.GitIdentity)
+}
+
+// setGitIdentity has an agent that clones a repo given the name and email it commits with as soon as its container runs, and refuses it when the Mac has none.
+func setGitIdentity(plan StartPlan, identity GitIdentity) StartPlan {
+	if plan.Refused != nil || plan.ReadTicket != ReadNoTicket || !plan.Agent.HasRepo() || len(plan.Actions) == 0 {
+		return plan
+	}
+	if refused := identity.Missing(); refused != nil {
+		return StartPlan{Refused: refused}
+	}
+	at := 0
+	if started := slices.Index(plan.Actions, StartContainer); started >= 0 {
+		at = started + 1
+	}
+	plan.Actions = slices.Insert(plan.Actions, at, SetGitIdentity)
+	plan.GitIdentity = identity
+	return plan
+}
+
+func planStart(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
 	if refused := asked.Check(); refused != nil {
 		return StartPlan{Refused: refused}
 	}

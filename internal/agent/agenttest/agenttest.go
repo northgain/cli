@@ -42,6 +42,8 @@ type Docker struct {
 	BootFails string
 	// BootHangs makes boot wait until it is given up on.
 	BootHangs bool
+	// IdentityErr is what setting the name and email the agent commits with fails with.
+	IdentityErr error
 	// CloneErr is what cloning the agent's repo fails with, and CloneHangs makes it wait until it is given up on.
 	CloneErr       error
 	CloneHangs     bool
@@ -235,6 +237,12 @@ func (d *Docker) CloneRepo(ctx context.Context, container, dir string, checkout 
 	}
 	output("ng-clone: fetching")
 	return d.CloneErr
+}
+
+// SetGitIdentity records the name and email the agent commits with.
+func (d *Docker) SetGitIdentity(_ context.Context, container string, identity ng.GitIdentity) error {
+	d.record("set-git-identity " + container + " " + identity.Name + " <" + identity.Email + ">")
+	return d.IdentityErr
 }
 
 // WriteHome keeps the files, unless WriteErr says it cannot.
@@ -449,6 +457,8 @@ type Tracker struct {
 	StartErr     error
 	// Details is what get says of every ticket.
 	Details ng.TicketDetails
+	// GitIdentity is the name and email of this Mac's global git config.
+	GitIdentity ng.GitIdentity
 	// OnCall is told each call as it is recorded, so a test can cancel a start part way.
 	OnCall func(call string)
 	// LockErr is what taking a mirror's lock fails with. Held is the repo whose lock is held now, and FetchedHeld the repo held at each fetch, empty for none.
@@ -469,9 +479,10 @@ func Monorepo() ng.Repo {
 // TicketTracker is a Tracker that defines the prefix api on this Mac, with Monorepo mirrored, and puts every ticket in Monorepo on a branch named for it.
 func TicketTracker() *Tracker {
 	return &Tracker{
-		OnMac:   []ng.TrackerFile{APIFile()},
-		Origins: map[string]string{Monorepo().Mirror(MirrorsDir): Monorepo().URL},
-		Details: ng.TicketDetails{Title: "Fix it", Repo: Monorepo(), Branch: "api-42"},
+		OnMac:       []ng.TrackerFile{APIFile()},
+		Origins:     map[string]string{Monorepo().Mirror(MirrorsDir): Monorepo().URL},
+		Details:     ng.TicketDetails{Title: "Fix it", Repo: Monorepo(), Branch: "api-42"},
+		GitIdentity: Identity(),
 	}
 }
 
@@ -485,6 +496,16 @@ func (t *Tracker) record(call string) {
 	if t.OnCall != nil {
 		t.OnCall(call)
 	}
+}
+
+// Identity is the name and email TicketTracker gives this Mac's global git config.
+func Identity() ng.GitIdentity {
+	return ng.GitIdentity{Name: "Dev", Email: "dev@example.com"}
+}
+
+// Identity reports GitIdentity.
+func (t *Tracker) Identity(context.Context) (ng.GitIdentity, error) {
+	return t.GitIdentity, nil
 }
 
 // MirrorOrigin reports the mirror at dir by Origins.

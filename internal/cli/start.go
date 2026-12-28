@@ -119,11 +119,12 @@ func writeStartJSON(out io.Writer, result agent.StartResult) error {
 
 // stepPrinter prints each step of a start as it runs, its output beneath it, and how long it took.
 type stepPrinter struct {
-	out    io.Writer
-	color  bool
-	now    func() time.Time
-	agent  ng.Agent
-	ticket *ng.TicketOn
+	out      io.Writer
+	color    bool
+	now      func() time.Time
+	agent    ng.Agent
+	ticket   *ng.TicketOn
+	identity ng.GitIdentity
 	// numbers is each action's step. Creating the network is part of creating the container, so both are one step.
 	numbers map[ng.StartAction]int
 	// lasts is each step's last action, which ends it.
@@ -138,7 +139,7 @@ type stepPrinter struct {
 }
 
 func (p *stepPrinter) Planned(plan ng.StartPlan) {
-	p.agent, p.ticket = plan.Agent, plan.Ticket
+	p.agent, p.ticket, p.identity = plan.Agent, plan.Ticket, plan.GitIdentity
 	p.numbers, p.lasts = map[ng.StartAction]int{}, map[int]ng.StartAction{}
 	for i, action := range plan.Actions {
 		if i == 0 || action != ng.CreateContainer || plan.Actions[i-1] != ng.CreateNetwork {
@@ -189,6 +190,8 @@ func (p *stepPrinter) name(action ng.StartAction) string {
 		return "Creating " + p.agent.Container()
 	case ng.StartContainer:
 		return "Starting the sandbox"
+	case ng.SetGitIdentity:
+		return "Setting git to commit as " + p.identity.Name + " <" + p.identity.Email + ">"
 	case ng.CloneRepo:
 		return "Cloning " + p.agent.Checkout.Repo.Name + " on " + p.agent.Checkout.Branch
 	case ng.StartHarness:
