@@ -63,7 +63,10 @@ esac
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 trap 'exit 130' HUP INT TERM
-git clone -q --no-tags --branch main "$root" "$build/ng"
+git clone -q --branch main "$root" "$build/ng"
+# The clone copies this clone's tags, even with --no-tags on newer git, so each is removed.
+copied=$(git -C "$build/ng" for-each-ref --format='delete %(refname)' refs/tags)
+[ -z "$copied" ] || printf '%s\n' "$copied" | git -C "$build/ng" update-ref --stdin
 git -C "$build/ng" tag "$tag"
 # mise trusts this clone's mise.toml, not the new one's, so the pinned Go is found here.
 go=$(mise which go)
