@@ -147,6 +147,7 @@ Every line is `v1` or `v2`.
   Decided 2026-12-19 (#90): `ng start` checks the login of the provider the model names. When no model names one, as with OpenCode's own default, it checks every stored login of the harness: any refused fails the start, any unreachable is a warning.
   Decided 2026-12-19 (#90): `ng start` on an agent that is already up runs only the login check, so a refused login is never reported as already running. A second run changes nothing, though it may plan a check that only reads (`ARCHITECTURE.md`, Plan, then apply).
   Decided 2026-12-17: a harness's version is pinned in ng and changes only with a new ng release. The harness never updates itself inside an agent.
+  Decided 2026-12-28: ng sets what every agent of a harness needs, such as Claude Code's feedback survey off, and each `[harness.<id>]` table of `config.toml` may add `args`, passed to the harness, and `env`, set in the agent. `env` holds no secret; tokens stay in the Keychain.
   Decided 2026-12-17: a new agent reaches `ready` with no keystroke: no first-run screen, trust question or permission warning waits for an answer.
   Decided 2026-12-17: resuming an agent that has no conversation yet starts it fresh, and is never an error.
 - v1. Superseded in part 2026-12-17: the first layer below is `[harness.<id>] default_model`, not `[models]` with one default per kind, and the shipped default is `sonnet` for Claude Code and the harness's own default for OpenCode.
