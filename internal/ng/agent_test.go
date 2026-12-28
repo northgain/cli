@@ -1116,7 +1116,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tt.found.GitIdentity = GitIdentity{Name: "Dev", Email: "dev@example.com"}
+			tt.found.GitIdentity = &GitIdentity{Name: "Dev", Email: "dev@example.com"}
 			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker"}, settings, tt.found)
 
 			if plan.Agent != tt.agent || !slices.Equal(plan.Actions, tt.want) || !reflect.DeepEqual(plan.Ticket, tt.ticket) || plan.ReadTicket != tt.read ||
@@ -1148,16 +1148,23 @@ func TestPlanStart_GitIdentity(t *testing.T) {
 	tests := []struct {
 		name     string
 		target   string
-		identity GitIdentity
+		identity *GitIdentity
 		existing StartSnapshot
 		want     []StartAction
 		set      GitIdentity
+		read     bool
 		refused  *Diagnostic
 	}{
 		{
+			name:     "a ready agent that clones a repo asks for the Mac's name and email until they are read",
+			target:   "api-42",
+			existing: ready,
+			read:     true,
+		},
+		{
 			name:     "a ready agent that clones a repo is given the Mac's name and email again before its login is checked",
 			target:   "api-42",
-			identity: me,
+			identity: &me,
 			existing: ready,
 			want:     []StartAction{SetGitIdentity, CheckLogin},
 			set:      me,
@@ -1165,7 +1172,7 @@ func TestPlanStart_GitIdentity(t *testing.T) {
 		{
 			name:     "a ready agent that clones a repo on a harness ng no longer has is still given the Mac's name and email",
 			target:   "api-42",
-			identity: me,
+			identity: &me,
 			existing: StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, TicketStarted: true, Existing: gone},
 			want:     []StartAction{SetGitIdentity},
 			set:      me,
@@ -1173,7 +1180,7 @@ func TestPlanStart_GitIdentity(t *testing.T) {
 		{
 			name:     "a stopped agent that clones a repo is given the Mac's name and email once its sandbox runs",
 			target:   "api-42",
-			identity: me,
+			identity: &me,
 			existing: StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, TicketStarted: true, Existing: cloning},
 			want:     []StartAction{StartContainer, SetGitIdentity, ResumeHarness, WaitForReady, CheckLogin},
 			set:      me,
@@ -1181,20 +1188,21 @@ func TestPlanStart_GitIdentity(t *testing.T) {
 		{
 			name:     "an agent that clones a repo is refused when the Mac's git has no name",
 			target:   "api-42",
-			identity: GitIdentity{Email: "dev@example.com"},
+			identity: &GitIdentity{Email: "dev@example.com"},
 			existing: ready,
 			refused:  noIdentity("Git on this Mac has no user.name, which the agent commits with", `git config --global user.name "Your Name"`),
 		},
 		{
 			name:     "an agent that clones a repo is refused when the Mac's git has no email",
 			target:   "api-42",
-			identity: GitIdentity{Name: "Dev"},
+			identity: &GitIdentity{Name: "Dev"},
 			existing: ready,
 			refused:  noIdentity("Git on this Mac has no user.email, which the agent commits with", "git config --global user.email you@example.com"),
 		},
 		{
 			name:     "an agent that clones a repo is refused naming both when the Mac's git has neither",
 			target:   "api-42",
+			identity: &GitIdentity{},
 			existing: ready,
 			refused: noIdentity("Git on this Mac has no user.name or user.email, which the agent commits with",
 				`git config --global user.name "Your Name", then git config --global user.email you@example.com`),
@@ -1213,8 +1221,9 @@ func TestPlanStart_GitIdentity(t *testing.T) {
 
 			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker"}, settings, found)
 
-			if !slices.Equal(plan.Actions, tt.want) || plan.GitIdentity != tt.set || !reflect.DeepEqual(plan.Refused, tt.refused) {
-				t.Errorf("PlanStart() = actions %v, identity %+v, refused %+v,\nwant %v, %+v, %+v", plan.Actions, plan.GitIdentity, plan.Refused, tt.want, tt.set, tt.refused)
+			if !slices.Equal(plan.Actions, tt.want) || plan.GitIdentity != tt.set || plan.ReadGitIdentity != tt.read || !reflect.DeepEqual(plan.Refused, tt.refused) {
+				t.Errorf("PlanStart() = actions %v, identity %+v, read %v, refused %+v,\nwant %v, %+v, %v, %+v",
+					plan.Actions, plan.GitIdentity, plan.ReadGitIdentity, plan.Refused, tt.want, tt.set, tt.read, tt.refused)
 			}
 		})
 	}

@@ -93,24 +93,25 @@ func (c CLI) origin(ctx context.Context, dir string, bare bool) (origin string, 
 		return "", true, nil
 	}
 
-	origin, _, err = c.configValue(ctx, "-C", dir, "config", "--local", "--get", "remote.origin.url")
+	origin, err = c.configValue(ctx, "--local", "remote.origin.url", "-C", dir)
 	if err != nil {
 		return "", false, err
 	}
 	return origin, true, nil
 }
 
-// configValue runs a git config --get, and reports false when the config does not set the key, which git says by exiting 1.
-func (c CLI) configValue(ctx context.Context, args ...string) (string, bool, error) {
-	result, err := c.run(ctx, args...)
+// configValue is key as git config reads it in scope, such as --local or --global, and is empty when that config does not set it,
+// which git says by exiting 1. With args, such as -C and a directory, git runs on what they name.
+func (c CLI) configValue(ctx context.Context, scope, key string, args ...string) (string, error) {
+	result, err := c.run(ctx, append(args, "config", scope, "--includes", "--get", key)...)
 	var exit *command.ExitError
 	switch {
 	case errors.As(err, &exit) && exit.Code == 1:
-		return "", false, nil
+		return "", nil
 	case err != nil:
-		return "", false, failure("config", result, err)
+		return "", failure("config", result, err)
 	}
-	return strings.TrimSpace(result.Stdout), true, nil
+	return strings.TrimSpace(result.Stdout), nil
 }
 
 // Clone copies repo into dir, which must hold nothing. The clone is the user's alone to read.

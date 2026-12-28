@@ -191,8 +191,19 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	}
 	var problems []ng.Diagnostic
 	wanted := startSettings(settings, s.Harnesses)
+	// A plan asks for what is costly or needed only by some agents, the ticket and this Mac's git identity, and is made again once it is read.
+	// Each is asked for once, so the loop ends.
 	plan := ng.PlanStart(asked, wanted, found)
-	if plan.ReadTicket != ng.ReadNoTicket {
+	for plan.ReadTicket != ng.ReadNoTicket || plan.ReadGitIdentity {
+		if plan.ReadGitIdentity {
+			identity, err := s.Tickets.Git.Identity(ctx)
+			if err != nil {
+				return StartResult{Diagnostics: problems}, fmt.Errorf("read the git identity: %w", err)
+			}
+			found.GitIdentity = &identity
+			plan = ng.PlanStart(asked, wanted, found)
+			continue
+		}
 		lookup, more, err := s.Tickets.find(ctx, asked.Target, settings.File.Repos, plan.ReadTicket)
 		if plan.ReadTicket == ng.ReadTicketTracker {
 			lookup, more, err = unread(ctx, lookup, more, err)
@@ -201,12 +212,6 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 			return StartResult{Diagnostics: problems}, err
 		}
 		found.Lookup = &lookup
-		// Only a ticket gives a new agent a repo to clone, and with it a need for this Mac's git identity.
-		if found.Container == ng.ContainerMissing && lookup.Ticket != nil {
-			if found.GitIdentity, err = s.Tickets.Git.Identity(ctx); err != nil {
-				return StartResult{Diagnostics: problems}, fmt.Errorf("read the git identity: %w", err)
-			}
-		}
 		plan = ng.PlanStart(asked, wanted, found)
 	}
 	if plan.Refused != nil {
@@ -367,11 +372,6 @@ func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSna
 	// Labels that are not an agent's leave Existing empty, and the plan refuses it.
 	if labelled {
 		found.Existing = existing
-	}
-	if found.Existing.HasRepo() {
-		if found.GitIdentity, err = s.Tickets.Git.Identity(ctx); err != nil {
-			return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
-		}
 	}
 	container := ng.Agent{Target: target}.Container()
 	status, err := s.Status.AgentStatus(ctx, container)

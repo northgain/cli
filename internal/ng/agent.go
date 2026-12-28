@@ -463,8 +463,8 @@ type StartSnapshot struct {
 	Existing Agent
 	// Lookup is nil until a plan asks to read the ticket.
 	Lookup *TicketLookup
-	// GitIdentity is the name and email of this Mac's global git config, either empty when it has none.
-	GitIdentity GitIdentity
+	// GitIdentity is the name and email of this Mac's global git config, either empty when it has none, and is nil until a plan asks to read it.
+	GitIdentity *GitIdentity
 }
 
 // TicketLookup is which file defines each prefix, and what the tracker said of the target when it is a ticket.
@@ -523,6 +523,9 @@ type StartPlan struct {
 	// A new agent whose target has a ticket's shape asks, and so does an agent on a ticket whose harness never came up or whose tracker was never told,
 	// since an agent keeps what it was started on.
 	ReadTicket TicketRead
+	// ReadGitIdentity is set when the plan stopped short to ask for this Mac's git identity, which an agent that clones a repo commits with:
+	// the start reads it, then plans again.
+	ReadGitIdentity bool
 	// Ticket is the ticket whose tracker is told work has begun once the agent's login is accepted, when no start told it before.
 	// It is nil for an agent started on a name.
 	Ticket *TicketOn
@@ -554,8 +557,8 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 	case ContainerRunning:
 		// A ready agent is given its name and email again, and its login may have been refused since, so it is checked again.
 		if found.Harness == HarnessReady {
-			if refused := plan.commitAs(found.GitIdentity); refused != nil {
-				return StartPlan{Refused: refused}
+			if stopped := plan.commitAs(found.GitIdentity); stopped != nil {
+				return *stopped
 			}
 			if slices.Contains(settings.Supported, found.Existing.Harness) {
 				plan.Actions = append(plan.Actions, CheckLogin)
@@ -578,8 +581,8 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 		}
 		return StartPlan{Refused: refused}
 	}
-	if refused := plan.commitAs(found.GitIdentity); refused != nil {
-		return StartPlan{Refused: refused}
+	if stopped := plan.commitAs(found.GitIdentity); stopped != nil {
+		return *stopped
 	}
 	// An agent on a ticket whose harness never came up is yet to be handed its prompt, which needs its ticket.
 	if found.Harness == HarnessNeverReady && found.Existing.OnTicket {
@@ -657,8 +660,8 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		plan.Actions = append(plan.Actions, CreateNetwork)
 	}
 	plan.Actions = append(plan.Actions, CreateContainer, StartContainer)
-	if refused := plan.commitAs(found.GitIdentity); refused != nil {
-		return StartPlan{Refused: refused}
+	if stopped := plan.commitAs(found.GitIdentity); stopped != nil {
+		return *stopped
 	}
 	if plan.Agent.HasRepo() {
 		plan.Actions = append(plan.Actions, CloneRepo)
@@ -667,16 +670,19 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 	return tellTracker(plan, found)
 }
 
-// commitAs sets the name and email an agent that clones a repo commits with, on every start once its container runs,
-// and refuses the start when this Mac's git has none to give.
-func (p *StartPlan) commitAs(identity GitIdentity) *Diagnostic {
-	if !p.Agent.HasRepo() {
+// commitAs sets the name and email an agent that clones a repo commits with, on every start once its container runs.
+// It stops the plan to ask for this Mac's git identity until it is read, and refuses the start when that has none to give.
+func (p *StartPlan) commitAs(identity *GitIdentity) (stopped *StartPlan) {
+	switch {
+	case !p.Agent.HasRepo():
 		return nil
+	case identity == nil:
+		return &StartPlan{Agent: p.Agent, ReadGitIdentity: true}
 	}
 	if refused := identity.missing(); refused != nil {
-		return refused
+		return &StartPlan{Refused: refused}
 	}
-	p.Actions, p.GitIdentity = append(p.Actions, SetGitIdentity), identity
+	p.Actions, p.GitIdentity = append(p.Actions, SetGitIdentity), *identity
 	return nil
 }
 

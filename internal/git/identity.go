@@ -8,11 +8,11 @@ import (
 
 // Identity is the name and email of this Mac's global git config, and of the files it includes, either empty when it sets none.
 func (c CLI) Identity(ctx context.Context) (ng.GitIdentity, error) {
-	name, _, err := c.configValue(ctx, "config", "--global", "--includes", "--get", ng.GitNameKey)
+	name, err := c.configValue(ctx, "--global", ng.GitNameKey)
 	if err != nil {
 		return ng.GitIdentity{}, err
 	}
-	email, _, err := c.configValue(ctx, "config", "--global", "--includes", "--get", ng.GitEmailKey)
+	email, err := c.configValue(ctx, "--global", ng.GitEmailKey)
 	if err != nil {
 		return ng.GitIdentity{}, err
 	}
