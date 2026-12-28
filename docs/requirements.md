@@ -327,6 +327,7 @@ ng ships defaults but every one of them is a file the user owns.
 - v1. `command.Runner` as the single seam, `fakeRunner` tests, Docker-tagged tests, a base-image shell test with its own tag.
 - v1. CI as pf: pinned actions, tidy and gofmt gates, lint versions from `mise.toml`, release script that refuses unless clean, green and tagged.
   Decided 2026-12-28: a release is built in GitHub Actions when a tag is pushed, after the same checks CI runs, not by a script on the Mac.
+  Decided 2026-12-28: the workflow builds with plain `go build` and `shasum`, not GoReleaser, since ng ships one Mac binary.
 - v1. ADRs in `docs/adr/`, short, dated, superseded ones kept.
 - v1. Tickets for ng itself in GitHub Issues on `northgain/cli`, labeled `v1` or `v2`.
 - v1. Decided 2026-12-22: ng has no limit on its lines of Go. The 15,000 line goal is gone.
