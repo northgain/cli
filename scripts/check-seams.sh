@@ -34,7 +34,9 @@ if [ -n "$opencode" ]; then
 	failed=1
 fi
 
-tracker=$(sources | xargs grep -HniE 'api\.github\.com|graphql|sub_?issues|projects?v2|blocked_?by|issue_dependencies|linkedbranches|/issues|"gh", *"(api|issue|project)"' || true)
+# ng update reads its own latest release, so internal/release alone may name that one address.
+tracker=$(sources | xargs grep -HniE 'api\.github\.com|graphql|sub_?issues|projects?v2|blocked_?by|issue_dependencies|linkedbranches|/issues|"gh", *"(api|issue|project)"' |
+	grep -vE '^\./internal/release/release\.go:[0-9]+:[^"]*"https://api\.github\.com/repos/northgain/cli/releases/latest"[^"]*$' || true)
 if [ -n "$tracker" ]; then
 	echo "No Go code names GitHub's issue, project or dependency APIs; a tracker's script does:"
 	echo "$tracker"

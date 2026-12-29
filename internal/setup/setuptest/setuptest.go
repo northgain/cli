@@ -1,10 +1,14 @@
-// Package setuptest holds fakes of the settings file, the kind files, the Keychain, a harness and a prober, for tests of setup and of the commands that run it.
+// Package setuptest holds fakes of the settings file, the kind files, the Keychain, a harness, a prober, and ng's releases and binary, for tests of setup and of the commands that run it.
 package setuptest
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
+	"io/fs"
+	"path/filepath"
 	"slices"
 
 	"github.com/northgain/cli/internal/ng"
@@ -279,5 +283,130 @@ func (g *Git) Fetch(_ context.Context, dir string) error {
 	}
 	g.Fetched = append(g.Fetched, dir)
 	g.FetchedHeld = append(g.FetchedHeld, g.Held)
+	return nil
+}
+
+// Releases is where ng is released, holding one release, the newest, tagged Newest, with Files by name.
+type Releases struct {
+	Newest string
+	Files  map[string][]byte
+	// LatestErr fails every look for the newest release, and DownloadErr every download.
+	LatestErr   error
+	DownloadErr error
+	// Downloaded is each file downloaded, as tag/file, in order.
+	Downloaded []string
+}
+
+// Release is a release tagged tag whose binary is binary, with the checksums file scripts/deploy writes for it.
+func Release(tag string, binary []byte) *Releases {
+	sum := sha256.Sum256(binary)
+	return &Releases{Newest: tag, Files: map[string][]byte{
+		ng.ReleaseBinary:    binary,
+		ng.ReleaseChecksums: []byte(hex.EncodeToString(sum[:]) + "  " + ng.ReleaseBinary + "\n"),
+	}}
+}
+
+// Latest returns Newest, unless LatestErr says it cannot.
+func (r *Releases) Latest(context.Context) (string, error) {
+	return r.Newest, r.LatestErr
+}
+
+// Download returns file of the release of version, unless DownloadErr says it cannot or no such file is there.
+func (r *Releases) Download(_ context.Context, version ng.Version, file string) ([]byte, error) {
+	tag := version.String()
+	if r.DownloadErr != nil {
+		return nil, r.DownloadErr
+	}
+	content, ok := r.Files[file]
+	if tag != r.Newest || !ok {
+		return nil, errors.New("download " + tag + "/" + file + ": 404 Not Found")
+	}
+	r.Downloaded = append(r.Downloaded, tag+"/"+file)
+	return content, nil
+}
+
+// BinaryPath is where the tests' ng is installed.
+const BinaryPath = "/usr/local/bin/ng"
+
+// ReadOnly is the error staging beside BinaryPath fails with in a folder ng cannot write to.
+func ReadOnly() error {
+	return &fs.PathError{Op: "open", Path: stagedBeside(BinaryPath), Err: fs.ErrPermission}
+}
+
+// stagedBeside is where Stage puts a program beside path, named as install.Binary names it.
+func stagedBeside(path string) string {
+	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".update-1")
+}
+
+// Binary is ng installed at BinaryPath as Installed. A staged program says Says for ng version, unless RunErr says it does not run.
+type Binary struct {
+	Installed []byte
+	Says      string
+	RunErr    error
+	// Hangs keeps a staged program running until it is stopped.
+	Hangs bool
+	// PathErr fails finding the ng that runs.
+	PathErr error
+	// StageErr fails Stage, ReplaceErr fails Replace, and DiscardErr fails Discard.
+	StageErr   error
+	ReplaceErr error
+	DiscardErr error
+	// Staged is what is staged and not yet moved or discarded, by path.
+	Staged map[string][]byte
+}
+
+// Path returns BinaryPath, unless PathErr says it cannot.
+func (b *Binary) Path(context.Context) (string, error) {
+	if b.PathErr != nil {
+		return "", b.PathErr
+	}
+	return BinaryPath, nil
+}
+
+// Stage writes content beside path, as install.Binary names it, unless StageErr says it cannot.
+func (b *Binary) Stage(_ context.Context, path string, content []byte) (string, error) {
+	if b.StageErr != nil {
+		return "", b.StageErr
+	}
+	if b.Staged == nil {
+		b.Staged = map[string][]byte{}
+	}
+	staged := stagedBeside(path)
+	b.Staged[staged] = content
+	return staged, nil
+}
+
+// Version returns Says for a staged program, unless RunErr says it does not run.
+func (b *Binary) Version(ctx context.Context, path string) (string, error) {
+	if _, ok := b.Staged[path]; !ok {
+		return "", errors.New(path + " is not staged")
+	}
+	if b.Hangs {
+		<-ctx.Done()
+		return "", errors.New("signal: killed")
+	}
+	return b.Says, b.RunErr
+}
+
+// Replace moves staged over path, unless ReplaceErr says it cannot.
+func (b *Binary) Replace(_ context.Context, staged, path string) error {
+	content, ok := b.Staged[staged]
+	switch {
+	case b.ReplaceErr != nil:
+		return b.ReplaceErr
+	case !ok || path != BinaryPath:
+		return errors.New("move " + staged + " over " + path + ": not staged")
+	}
+	b.Installed = content
+	delete(b.Staged, staged)
+	return nil
+}
+
+// Discard removes staged, unless DiscardErr says it cannot.
+func (b *Binary) Discard(_ context.Context, staged string) error {
+	if b.DiscardErr != nil {
+		return b.DiscardErr
+	}
+	delete(b.Staged, staged)
 	return nil
 }

@@ -1,0 +1,3 @@
+The download of ng v0.2.0 does not match its checksum
+  its SHA-256 is d121be3103007b41edf96f8262925f8c7d61894afe9a041843b631f69445bc57, and checksums.txt says 11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437
+  Fix: ng update

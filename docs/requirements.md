@@ -309,6 +309,11 @@ So the first requirement is about how setup feels, not what it checks.
 - v1. `ng doctor` is `ng setup --check` for an installed machine, adding the hub, services, orphaned resources, image staleness and disk use, with `--fix`.
 - v1. `ng update` replaces the binary, then rebuilds images and restarts the hub on the next command, telling the user what it did.
   Decided 2026-12-28: `ng update` downloads the release itself over HTTPS, with no `gh` and no token, because `northgain/cli` is made public.
+  Decided 2026-12-28 (on #158): `ng update` leaves a build that is not a release as it is, such as one built from source, and says so.
+  It checks the download against the release's `checksums.txt` and that it prints its version, then renames it over the running program in the same folder, so any problem leaves ng as it was.
+  Accepted 2026-12-29 on Nick's call (on #158): the checksum comes from the same release as the binary, so it catches a broken download, not a forged release.
+  Every agent holds the gh token that `scripts/deploy` publishes with, so an agent misled by an issue could publish a release that `ng update` installs on the Mac.
+  Signing releases with a key kept only on the Mac is a ticket of its own.
 - v1. `ng uninstall` removes every container, volume, network, image, Keychain entry and config directory it created, after one confirmation that lists them.
 - v1. The monorepo carries a `/ng-setup` skill, so a Claude in the repo can drive setup without the checklist teaching it.
 - v2. Linux support for a second developer or the prod box.

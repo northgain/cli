@@ -21,10 +21,12 @@ import (
 	"github.com/northgain/cli/internal/git"
 	"github.com/northgain/cli/internal/harness/claudecode"
 	"github.com/northgain/cli/internal/harness/opencode"
+	"github.com/northgain/cli/internal/install"
 	"github.com/northgain/cli/internal/keychain"
 	"github.com/northgain/cli/internal/lock"
 	"github.com/northgain/cli/internal/macfile"
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/release"
 	"github.com/northgain/cli/internal/screen"
 	"github.com/northgain/cli/internal/setup"
 	"github.com/northgain/cli/internal/tmux"
@@ -87,6 +89,7 @@ func main() {
 		List:   agents,
 		Stop:   agent.Stop{Locks: locks, Containers: engine},
 		Remove: agent.Remove{Locks: locks, Containers: engine},
+		Update: setup.Update{Releases: release.New(), Binary: install.New(runner)},
 	}
 	if terminal != nil && !cli.IsDumbTerminal(term) {
 		pasteboard := clipboard.New(runner)

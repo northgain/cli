@@ -197,6 +197,10 @@ A new block that more than one caller will use is added to this table in the sam
 | Be told that a container or an agent's status changed | `docker.CLI`: `WatchAgents`, `WatchActivity` | `internal/docker` |
 | Say how far a harness got, from its status and whether it runs | `ng.HarnessStateOf` | `internal/ng` |
 | Refuse a name a use case cannot take, listing the ones it can and where ng looked | `ng.NameError` | `internal/ng` |
+| Write text as one word a shell reads back, such as a path in a fix | `ng.ShellWord` | `internal/ng` |
+| Read a release's version, refuse a build that is no release, decide whether to update, check a download's checksum and the version it says, and say what `ng version` prints | `ng.ParseVersion`, `ng.Version`, `ng.RunningRelease`, `ng.PlanUpdate`, `ng.CheckDownload`, `ng.CheckVersionSaid`, `ng.VersionLine`, with `ng.ReleaseBinary` and `ng.ReleaseChecksums` | `internal/ng` |
+| Find the newest release of ng and download its files, over HTTPS with no token | `release.GitHub`: `Latest`, `Download` | `internal/release` |
+| Find the file of the ng that runs, stage a program beside it, run its `version`, and move it over in one step | `install.Binary`: `Path`, `Stage`, `Version`, `Replace`, `Discard` | `internal/install` |
 | Show text from inside a container without its control characters | `ng.Printable` | `internal/ng` |
 | Name an agent to the user | `ng.Agent.Named` | `internal/ng` |
 | Say the command that starts, attaches to or removes an agent, or that the next start tells its tracker | `ng.Agent.StartCommand`, `ng.Agent.AttachCommand`, `ng.Agent.RemoveCommand`, `ng.Agent.TellAgain` | `internal/ng` |
@@ -288,7 +292,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Check a harness's install lines, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.File` | `internal/harness/harnesstest` |
 | Fake a harness in a test | `ngtest.Harness` | `internal/ng/ngtest` |
 | Fake starting a process in an adapter's test, answering every run alike or each in turn, or run the real docker in a test | `commandtest.Runner`, `commandtest.Always`, `commandtest.InOrder`, `commandtest.Docker` | `internal/command/commandtest` |
-| Fake the settings file, the files ng ships, the Keychain, a prober or git's mirrors, with their locks, in a test | `setuptest.Config`, `setuptest.Shipped`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git` | `internal/setup/setuptest` |
+| Fake the settings file, the files ng ships, the Keychain, a prober, git's mirrors, with their locks, or ng's releases and installed program, in a test | `setuptest.Config`, `setuptest.Shipped`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git`, `setuptest.Releases` and `setuptest.Release`, `setuptest.Binary` | `internal/setup/setuptest` |
 | Fake Docker, the settings, the kinds, the Keychain, the locks, or the mirrors with their locks, tracker files, trackers' scripts and gh tokens in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Tracker`, `agenttest.TicketTracker`, `agenttest.Monorepo`, `agenttest.Tokens`, `agenttest.APIFile`, `agenttest.Scratch`, `agenttest.Container`, `agenttest.Ready`, and `agenttest.Clipboard` and `agenttest.Mac` for the Mac's clipboard and files | `internal/agent/agenttest` |
 | Run a real harness on a fake model in a test, type to it, and wait for what `ng ls` says of it | `fakeModel`, `onFakeModel`, `talkingAgent`, `listedAgent` | `cmd/ng` tests |
 | Run a full-screen program on a terminal in a test, type to it, resize it, and wait for what it draws | `terminaltest.Terminal`, `onATerminal` for ng itself, and `sessionOn` for the live session on its screen | `internal/terminaltest`, `cmd/ng` tests |
@@ -379,7 +383,7 @@ internal/screen/             4  the full-screen list of agents, and their live s
 internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
 internal/agent/              3  start.go, stop.go, remove.go, list.go, watch.go, last_lines.go, paste.go, screenshot.go, copy.go
-internal/setup/              3  setup, doctor, harness login, repos and installing a tracker
+internal/setup/              3  setup, doctor, harness login, repos, installing a tracker and updating ng
 internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/agent/agenttest/    -  fakes for tests of the agent use cases and their commands
 internal/epic/               3  scheduling
@@ -397,6 +401,8 @@ internal/harness/opencode/   2
 internal/keychain/           2
 internal/clipboard/          2  the Mac's clipboard
 internal/macfile/            2  the files on this Mac a user hands an agent
+internal/release/            2  ng's releases on GitHub, over HTTPS with no token
+internal/install/            2  the ng program installed on this Mac, which ng update replaces
 internal/lock/               2  one lock file per agent
 internal/config/             2  the files under ~/.config/ng
 internal/store/              2

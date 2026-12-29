@@ -22,6 +22,7 @@ Available Commands:
   setup       Ready this Mac for ng
   start       Start an agent in its own sandbox
   stop        Stop an agent and keep it
+  update      Install the newest release of ng
   version     Print the version of ng
 
 Flags:
