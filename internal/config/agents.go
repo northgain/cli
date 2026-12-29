@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -48,21 +47,6 @@ func (a agentSettings) check() error {
 	return nil
 }
 
-// gitSettings is the name and email an agent that clones a repo commits with. Either may be left out, for this Mac's git config to give it.
-type gitSettings struct {
-	Name  string `toml:"name"`
-	Email string `toml:"email"`
-}
-
-func (g gitSettings) check() error {
-	for _, field := range []struct{ key, value string }{{"name", g.Name}, {"email", g.Email}} {
-		if strings.ContainsFunc(field.value, unicode.IsControl) {
-			return fmt.Errorf("%s must be one line of text, with no control characters", field.key)
-		}
-	}
-	return nil
-}
-
 // Agents reads what every agent's start needs. A file that is not there is reported, not an error, as Find reports it.
 func (f Files) Agents(ctx context.Context) (ng.AgentSettings, error) {
 	file, err := f.Find(ctx)
@@ -83,6 +67,7 @@ func (f Files) Agents(ctx context.Context) (ng.AgentSettings, error) {
 		Memory:        typed.Agents.Memory,
 		PIDs:          typed.Agents.PIDs,
 		Ready:         time.Duration(typed.Agents.ReadySeconds) * time.Second,
-		Git:           ng.GitIdentity{Name: typed.Git.Name, Email: typed.Git.Email},
+		// Spaces alone are no name, as they are in this Mac's git config, which git trims.
+		Git: ng.GitIdentity{Name: strings.TrimSpace(typed.Git.Name), Email: strings.TrimSpace(typed.Git.Email)},
 	}, nil
 }

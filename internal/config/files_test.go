@@ -125,6 +125,7 @@ func TestFind_ReadsTheFileStrictly(t *testing.T) {
 		{name: "a name and email to commit with are accepted", content: "[git]\nname = \"Dev\"\nemail = \"dev@example.com\"\n"},
 		{name: "a name of two lines is refused", content: "[git]\nname = \"Dev\\nEloper\"\n", wantErr: "[git] name must be one line of text"},
 		{name: "an email holding a control character is refused", content: "[git]\nemail = \"dev\\u001b@example.com\"\n", wantErr: "[git] email must be one line of text"},
+		{name: "a name holding a character that turns text around is refused", content: "[git]\nname = \"Dev\\u202eEloper\"\n", wantErr: "[git] name must be one line of text"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

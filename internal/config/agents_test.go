@@ -52,6 +52,20 @@ func TestAgents(t *testing.T) {
 				}
 			},
 		},
+		{
+			name:     "a git name of only spaces is no name, and an email's spaces are trimmed",
+			settings: "[git]\nname = \"  \"\nemail = \" dev@home.example \"\n",
+			want: func(dir string) ng.AgentSettings {
+				return ng.AgentSettings{
+					File:          ng.ConfigFile{Path: filepath.Join(dir, "config.toml"), Exists: true, Harnesses: []string{}},
+					DefaultModels: shippedModels,
+					Memory:        "4g",
+					PIDs:          1024,
+					Ready:         120 * time.Second,
+					Git:           ng.GitIdentity{Email: "dev@home.example"},
+				}
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

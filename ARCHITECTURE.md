@@ -159,7 +159,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Say where a repo's mirror stands, in ng's words, refuse one that cannot be read from, and plan a repo's add | `ng.FoundMirror`, `ng.RepoFound.State`, `ng.MirrorState.Words`, `ng.RepoFound.Unready`, `ng.PlanRepoAdd` | `internal/ng` |
 | Say a directory holds something other than the clone or mirror wanted | `ng.NotACopy`, `ng.Copy` | `internal/ng` |
 | Clone a repo, or mirror it, and say where a clone or a mirror came from | `git.CLI`: `Clone`, `Mirror`, `Origin`, `MirrorOrigin` | `internal/git` |
-| Read the name and email of this Mac's global git config, put the `[git]` table of `config.toml` before it, name their keys, and show them as git does | `git.CLI.Identity`, `ng.StartSettings.Git`, `ng.GitIdentity`, `ng.GitNameKey`, `ng.GitEmailKey` | `internal/git`, `internal/ng` |
+| Read the name and email of this Mac's global git config, put the `[git]` table of `config.toml` before it, refuse a value that is not one line of text, name their keys, and show them as git does | `git.CLI.Identity`, `ng.GitIdentity`, merged in `ng.PlanStart`, `ng.IsGitIdentityText`, `ng.GitNameKey`, `ng.GitEmailKey` | `internal/git`, `internal/ng` |
 | Read the files pathspecs match on a mirror's default branch, in a fixed number of git runs, and match a path alone | `git.CLI.ReadFiles`, `ng.RepoFile`, `ng.LiteralPathspec` | `internal/git`, `internal/ng` |
 | Read every file of a kind's folder, of any size, for its image to be built from, refusing a link | `git.CLI.ReadFolder` on a mirror, `config.Files.KindFolder` on this Mac, with `ng.NotAFile` | `internal/git`, `internal/config`, `internal/ng` |
 | Know a tracker's folder or settings file by its name and place, and name the file to the user | `ng.IsTrackerName`, `ng.TrackerOf`, `ng.TrackerFile.Where` | `internal/ng` |
@@ -340,7 +340,7 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
   Only a fetch or a make holds it, never a read of the mirror.
 - `--check`, and the "why" in `ng ls`, are the plan, printed.
 - A snapshot that is costly and that only some plans need is read when a first plan asks for it, then the run plans again: `ng start` looks a ticket up, fetching every mirror and asking its tracker, only once the plan has refused nothing else, with `ng.StartPlan.ReadTicket`, which says whether the plan needs the ticket's details or only its tracker.
-  It reads the name and email of this Mac's global git config only for an agent that clones a repo, with `ng.StartPlan.ReadGitIdentity`, and refuses a plan that asks again for what it has read.
+  It reads the name and email of this Mac's global git config only for an agent that clones a repo, and only when the `[git]` table of `config.toml` leaves out a name or an email, with `ng.StartPlan.ReadGitIdentity`, and refuses a plan that asks again for what it has read.
   It reads a new agent's kind files, and looks for its kind's image, only once a plan says which repo the agent clones, then plans again.
 
 ## Errors

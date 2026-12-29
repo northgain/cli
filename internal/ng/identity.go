@@ -19,9 +19,9 @@ func (i GitIdentity) String() string {
 	return i.Name + " <" + i.Email + ">"
 }
 
-// complete reports whether the identity has both a name and an email.
-func (i GitIdentity) complete() bool {
-	return i.Name != "" && i.Email != ""
+// IsGitIdentityText reports whether text may be a name or email an agent commits with, which ng shows on every start.
+func IsGitIdentityText(text string) bool {
+	return !hasControl(text)
 }
 
 // or is the identity with what it leaves empty taken from fallback.
@@ -35,23 +35,46 @@ func (i GitIdentity) or(fallback GitIdentity) GitIdentity {
 	return i
 }
 
-// missing says what of the identity neither config.toml nor this Mac's git config gave, which an agent that clones a repo cannot commit without, and is nil when it lacks nothing.
-func (i GitIdentity) missing() *Diagnostic {
-	var keys, fixes []string
-	if i.Name == "" {
-		keys, fixes = append(keys, GitNameKey), append(fixes, "git config --global "+GitNameKey+` "Your Name"`)
+// gitIdentityField is one half of an identity, under its key in config.toml's [git] table and in git's config.
+type gitIdentityField struct {
+	value, configKey, gitKey, example string
+}
+
+func (i GitIdentity) fields() []gitIdentityField {
+	return []gitIdentityField{
+		{value: i.Name, configKey: "name", gitKey: GitNameKey, example: `"Your Name"`},
+		{value: i.Email, configKey: "email", gitKey: GitEmailKey, example: "you@example.com"},
 	}
-	if i.Email == "" {
-		keys, fixes = append(keys, GitEmailKey), append(fixes, "git config --global "+GitEmailKey+" you@example.com")
+}
+
+// refused is why a start's agent cannot commit with the identity, and is nil when it can.
+// A value with a control character can only be this Mac's, since config.toml is checked as it is read.
+func (i GitIdentity) refused() *Diagnostic {
+	var configKeys, gitKeys, fixes []string
+	for _, field := range i.fields() {
+		fix := "git config --global " + field.gitKey + " " + field.example
+		switch {
+		case field.value == "":
+			configKeys, gitKeys, fixes = append(configKeys, field.configKey), append(gitKeys, field.gitKey), append(fixes, fix)
+		case !IsGitIdentityText(field.value):
+			return &Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonUnusable,
+				Summary:  "Git on this Mac has a " + field.gitKey + " with a control character, which the agent cannot commit with",
+				Detail:   "an agent commits with one line of text, which ng shows on every start",
+				Fix:      fix,
+			}
+		}
 	}
-	if len(keys) == 0 {
+	if len(fixes) == 0 {
 		return nil
 	}
 	return &Diagnostic{
 		Severity: SeverityError,
 		Reason:   ReasonNotFound,
-		Summary:  "Neither config.toml nor git on this Mac has a " + strings.Join(keys, " or ") + " for the agent to commit with",
-		Detail:   "an agent that clones a repo commits with the name and email of the [git] table of config.toml, and of this Mac's global git config for any it leaves out",
-		Fix:      strings.Join(fixes, " && "),
+		Summary: "Neither config.toml's [git] " + strings.Join(configKeys, " or ") +
+			" nor git on this Mac's " + strings.Join(gitKeys, " or ") + " is set, which the agent commits with",
+		Detail: "an agent that clones a repo commits with the name and email of the [git] table of config.toml, and of this Mac's global git config for any it leaves out",
+		Fix:    strings.Join(fixes, " && "),
 	}
 }

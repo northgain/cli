@@ -675,20 +675,19 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 }
 
 // commitAs sets the name and email an agent that clones a repo commits with, on every start once its container runs.
-// The settings file's name and email come first. For what they leave empty it stops the plan to ask for this Mac's git identity until it is read,
-// and refuses the start when neither gives a name and an email.
+// The settings file's name and email win, so this Mac's git config is read only for what they leave empty.
 func (p *StartPlan) commitAs(configured GitIdentity, mac *GitIdentity) (stopped *StartPlan) {
 	if !p.Agent.HasRepo() {
 		return nil
 	}
 	identity := configured
-	if !identity.complete() {
+	if identity.Name == "" || identity.Email == "" {
 		if mac == nil {
 			return &StartPlan{Agent: p.Agent, ReadGitIdentity: true}
 		}
 		identity = identity.or(*mac)
 	}
-	if refused := identity.missing(); refused != nil {
+	if refused := identity.refused(); refused != nil {
 		return &StartPlan{Refused: refused}
 	}
 	p.Actions, p.GitIdentity = append(p.Actions, SetGitIdentity), identity

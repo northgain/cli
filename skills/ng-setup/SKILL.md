@@ -270,10 +270,11 @@ A prompt with any other placeholder, a `.Ticket` placeholder outside `{{if .Tick
 An agent on a ticket whose harness never came up asks the tracker's `get` again, so its prompt holds the ticket as it stands, and runs `start` once it is ready, since its first start ended before the tracker was told. It asks only once nothing else stops the start. A start whose ticket's prefix no tracker file defines any more stops, and says to define it again or remove the agent; so does one whose ticket `get` now places in another repo than the one the agent cloned, naming both repos and saying to remove the agent.
 
 An agent that clones a repo commits with the `git.name` and `git.email` of `config.toml`.
-For either one the file leaves out or sets to `""`, it takes this Mac's git name or email: `user.name` or `user.email` of the global git config, `~/.gitconfig`, and of any file it includes.
+For either one the file leaves out, or sets to `""` or only spaces, it takes this Mac's git name or email: `user.name` or `user.email` of the global git config, `~/.gitconfig`, and of any file it includes.
 ng reads this Mac's git config only when `config.toml` lacks one of the two, and never writes it.
 It reads it outside any repo, so an `includeIf` that matches a repo or a branch does not count, whatever folder `ng start` runs in.
-A start of such an agent that gets no name or no email from either stops before anything is made, with `Neither config.toml nor git on this Mac has a`, what is missing, and the `git config --global` command that sets it.
+A start of such an agent that gets no name or no email from either stops before anything is made, with `Neither config.toml's [git]`, what is missing from each, and the `git config --global` command that sets it.
+So does one whose name or email from this Mac's git holds a control character, with `with a control character` and the same command.
 Every start of the agent sets them again in its own global git config, `/home/agent/.gitconfig`, after the sandbox is sealed, shown as `Setting git to commit as` the name and email.
 So an agent made before ng did this gets them at its next start, and a name or email the agent set in its own global git config is replaced; one it set in its clone's own config still wins.
 A start that cannot set them only warns, with `may not commit as`, and the next start tries again.
@@ -362,8 +363,8 @@ Do not tell the user any other value is valid or invalid.
 | `brain.fetch_minutes` | int | Reserved for how often a command fetches the brain. Default 5. 1 or more. ng checks it and does not use it yet. |
 | `brain.fade_min_days` | int | Reserved for how many days a card at score 1 lasts unchecked. Default 90. Not negative, and not greater than `brain.fade_max_days`. ng checks it and does not use it yet. |
 | `brain.fade_max_days` | int | Reserved for how many days a card at score 10 lasts unchecked. Default 730. Not less than `brain.fade_min_days`. ng checks it and does not use it yet. |
-| `git.name` | string | The name an agent that clones a repo commits with. No default, and ng does not write it into the file: left out or `""`, the agent takes `user.name` from this Mac's global git config. One line, with no control characters. |
-| `git.email` | string | The email an agent that clones a repo commits with. No default, and ng does not write it into the file: left out or `""`, the agent takes `user.email` from this Mac's global git config. One line, with no control characters. |
+| `git.name` | string | The name an agent that clones a repo commits with. No default, and ng does not write it into the file: left out, `""` or only spaces, the agent takes `user.name` from this Mac's global git config. One line, with no control characters or characters that turn text around. |
+| `git.email` | string | The email an agent that clones a repo commits with. No default, and ng does not write it into the file: left out, `""` or only spaces, the agent takes `user.email` from this Mac's global git config. One line, with no control characters or characters that turn text around. |
 | `repos.url` | string | The https or ssh address of one repo agents work on, in its own `[[repos]]` table. No default: the file ng writes lists no repo. `ng repo add` adds one. The rules are those of `ng repo add <url>`'s address. A repo listed twice, by any of its addresses, is one repo. |
 <!-- keys:end -->
 
