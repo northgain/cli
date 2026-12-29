@@ -88,17 +88,19 @@ func (u Update) Run(ctx context.Context, in UpdateInput) (UpdateResult, error) {
 		return result, nil
 	}
 	binary, refused, err := u.download(ctx, newest)
-	if err == nil && refused == nil {
+	if err != nil {
+		return UpdateResult{}, err
+	}
+	if refused == nil {
 		refused, err = u.put(ctx, newest, binary, path)
 	}
 	if refused != nil {
+		// put may also fail to remove what it staged, and that error must not hide why ng was left as it was.
 		result.Diagnostics = []ng.Diagnostic{*refused}
-	}
-	switch {
-	case err != nil:
 		return result, err
-	case refused != nil:
-		return result, nil
+	}
+	if err != nil {
+		return UpdateResult{}, err
 	}
 	result.After, result.Updated = newest.String(), true
 	return result, nil
