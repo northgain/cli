@@ -1,0 +1,3 @@
+ng cannot write to /usr/local/bin, where it is installed
+  open /usr/local/bin/ng.new: permission denied
+  Fix: sudo /usr/local/bin/ng update

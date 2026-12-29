@@ -38,13 +38,15 @@ type App struct {
 	// Repos is what the repo commands work on, and the same settings file and mirrors as Setup's.
 	Repos setup.Repos
 	// Seeds is the trackers ng ships, which the setup menu installs.
-	Seeds  setup.Shipped
-	Brain  Brain
-	Start  agent.Start
-	Attach agent.Attach
-	List   agent.List
-	Stop   agent.Stop
-	Remove agent.Remove
+	Seeds setup.Shipped
+	Brain Brain
+	// Program is the ng that runs, which ng update replaces.
+	Program Program
+	Start   agent.Start
+	Attach  agent.Attach
+	List    agent.List
+	Stop    agent.Stop
+	Remove  agent.Remove
 	// Live opens the live list of agents, and is nil when there is no terminal to draw it on.
 	Live func(ctx context.Context) error
 	// Now tells the time, and is time.Now when nil.
@@ -72,7 +74,7 @@ func newRootCommand(a App) *cobra.Command {
 	}
 	root := newGroupCommand("ng", "NorthGain's engineering CLI",
 		newAttachCommand(a.Attach, scr), newBrainCommand(a.Brain), newHarnessCommand(a.Setup.Machine, scr), newSetupCommand(a.Setup, a.Repos, a.Seeds, scr),
-		newLsCommand(a.List), newRepoCommand(a.Repos), newRmCommand(a.Remove, scr), newStartCommand(a.Start, scr, now), newStopCommand(a.Stop), newVersionCommand(a.Version))
+		newLsCommand(a.List), newRepoCommand(a.Repos), newRmCommand(a.Remove, scr), newStartCommand(a.Start, scr, now), newStopCommand(a.Stop), newUpdateCommand(a.Program, a.Version), newVersionCommand(a.Version))
 	root.Long = newBanner(a.Color) + "\n" + root.Short + "\n\nOn a terminal, ng with no command opens a live list of every agent."
 	if a.Live != nil {
 		root.RunE = func(cmd *cobra.Command, _ []string) error { return a.Live(cmd.Context()) }

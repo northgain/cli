@@ -173,7 +173,6 @@ func TestSync_LocalWorkInTheWayNamesTheDirectoryAndTheFix(t *testing.T) {
 		wantFix string
 	}{
 		{name: "a plain directory", dir: dir, wantFix: "git -C " + dir + " pull --rebase --autostash"},
-		{name: "a directory with a space is quoted", dir: "/home/dev/My Files/brain", wantFix: "git -C '/home/dev/My Files/brain' pull --rebase --autostash"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

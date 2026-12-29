@@ -1,0 +1,100 @@
+// Package release reads ng's releases from GitHub, over HTTPS with no token, since northgain/cli is public.
+package release
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"time"
+
+	"github.com/northgain/cli/internal/ng"
+)
+
+const (
+	latest    = "https://api.github.com/repos/northgain/cli/releases/latest"
+	downloads = "https://github.com/northgain/cli/releases/download"
+	// A slow line still fetches a binary of tens of megabytes well inside this.
+	timeout = 10 * time.Minute
+	// Far above the size of a release's binary, and small enough to hold in memory.
+	mostBytes = 256 << 20
+	// The most redirects followed, as Go's own client allows.
+	mostRedirects = 10
+)
+
+// GitHub is where ng is released. Newest is the address of its latest release, and Most is the largest file it downloads, in bytes.
+type GitHub struct {
+	HTTP      *http.Client
+	Newest    string
+	Downloads string
+	Most      int64
+}
+
+// New reads the releases of northgain/cli.
+func New() GitHub {
+	return GitHub{HTTP: &http.Client{Timeout: timeout, CheckRedirect: checkRedirect}, Newest: latest, Downloads: downloads, Most: mostBytes}
+}
+
+// Latest is the tag of the newest release, which GitHub never makes a draft or a pre-release.
+func (g GitHub) Latest(ctx context.Context) (string, error) {
+	body, err := g.get(ctx, g.Newest)
+	if err != nil {
+		return "", err
+	}
+	var release struct {
+		Tag string `json:"tag_name"`
+	}
+	if err := json.Unmarshal(body, &release); err != nil {
+		return "", fmt.Errorf("read the latest release: %w", err)
+	}
+	if release.Tag == "" {
+		return "", errors.New("read the latest release: GitHub's answer names no tag")
+	}
+	return release.Tag, nil
+}
+
+// Download returns file of the release tagged tag. The tag comes from GitHub, so it must be a release's before it becomes part of an address.
+func (g GitHub) Download(ctx context.Context, tag, file string) ([]byte, error) {
+	if _, ok := ng.ParseVersion(tag); !ok {
+		return nil, fmt.Errorf("%q is not a release's tag", tag)
+	}
+	return g.get(ctx, g.Downloads+"/"+tag+"/"+url.PathEscape(file))
+}
+
+func (g GitHub) get(ctx context.Context, address string) ([]byte, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, fmt.Errorf("ask for %s: %w", address, err)
+	}
+	request.Header.Set("User-Agent", "ng")
+	response, err := g.HTTP.Do(request)
+	if err != nil {
+		return nil, fmt.Errorf("ask for %s: %w", address, err)
+	}
+	defer response.Body.Close() //nolint:errcheck // only read
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("ask for %s: GitHub answered %s", address, response.Status)
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, g.Most+1))
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("read %s: %w", address, err)
+	case int64(len(body)) > g.Most:
+		return nil, fmt.Errorf("read %s: it is over %d bytes", address, g.Most)
+	}
+	return body, nil
+}
+
+// checkRedirect follows GitHub to the host that serves a release's files, and never off HTTPS.
+func checkRedirect(next *http.Request, via []*http.Request) error {
+	switch {
+	case len(via) >= mostRedirects:
+		return fmt.Errorf("stopped after %d redirects", mostRedirects)
+	case next.URL.Scheme != "https":
+		return fmt.Errorf("refused a redirect to %s, which is not HTTPS", next.URL.Redacted())
+	}
+	return nil
+}

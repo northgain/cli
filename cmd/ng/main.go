@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -21,10 +22,12 @@ import (
 	"github.com/northgain/cli/internal/git"
 	"github.com/northgain/cli/internal/harness/claudecode"
 	"github.com/northgain/cli/internal/harness/opencode"
+	"github.com/northgain/cli/internal/install"
 	"github.com/northgain/cli/internal/keychain"
 	"github.com/northgain/cli/internal/lock"
 	"github.com/northgain/cli/internal/macfile"
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/release"
 	"github.com/northgain/cli/internal/screen"
 	"github.com/northgain/cli/internal/setup"
 	"github.com/northgain/cli/internal/tmux"
@@ -83,10 +86,11 @@ func main() {
 	app := cli.App{
 		Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Terminal: terminal,
 		Setup: ready, Repos: setup.Repos{Config: files, Mirrors: mirrors}, Seeds: files.Trackers(), Brain: brainCommands, Start: start,
-		Attach: attach(docker.NewTerminal(runner, attachTo)),
-		List:   agents,
-		Stop:   agent.Stop{Locks: locks, Containers: engine},
-		Remove: agent.Remove{Locks: locks, Containers: engine},
+		Attach:  attach(docker.NewTerminal(runner, attachTo)),
+		List:    agents,
+		Stop:    agent.Stop{Locks: locks, Containers: engine},
+		Remove:  agent.Remove{Locks: locks, Containers: engine},
+		Program: program(runner),
 	}
 	if terminal != nil && !cli.IsDumbTerminal(term) {
 		pasteboard := clipboard.New(runner)
@@ -133,4 +137,19 @@ func version() string {
 		return "unknown"
 	}
 	return info.Main.Version
+}
+
+// program is the ng that runs, at its own file rather than a link to it, so an update replaces the program and keeps the link.
+func program(runner command.Runner) cli.Program {
+	p := cli.Program{Update: setup.Update{Releases: release.New(), Binary: install.New(runner)}}
+	path, err := os.Executable()
+	if err == nil {
+		path, err = filepath.EvalSymlinks(path)
+	}
+	if err != nil {
+		p.Problem = fmt.Errorf("find this program's file: %w", err)
+		return p
+	}
+	p.Path = path
+	return p
 }

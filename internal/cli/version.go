@@ -4,6 +4,8 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+
+	"github.com/northgain/cli/internal/ng"
 )
 
 func newVersionCommand(version string) *cobra.Command {
@@ -12,7 +14,7 @@ func newVersionCommand(version string) *cobra.Command {
 		Short: "Print the version of ng",
 		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "ng %s\n", version); err != nil {
+			if _, err := fmt.Fprintln(cmd.OutOrStdout(), ng.VersionLine(version)); err != nil {
 				return fmt.Errorf("print version: %w", err)
 			}
 			return nil

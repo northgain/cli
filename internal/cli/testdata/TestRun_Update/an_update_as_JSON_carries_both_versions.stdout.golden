@@ -1,0 +1,7 @@
+{
+  "updated": true,
+  "path": "/usr/local/bin/ng",
+  "before": "v0.1.0",
+  "after": "v0.2.0",
+  "diagnostics": []
+}

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -98,16 +97,6 @@ func localWorkInTheWay(dir, refusal string) ng.Diagnostic {
 		Reason:   ng.ReasonUnusable,
 		Summary:  dir + " has local changes and cannot be fast-forwarded",
 		Detail:   refusal,
-		Fix:      "git -C " + shellWord(dir) + " pull --rebase --autostash",
+		Fix:      "git -C " + ng.ShellWord(dir) + " pull --rebase --autostash",
 	}
-}
-
-func shellWord(text string) string {
-	plain := func(r rune) bool {
-		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/._-+=:,@", r)
-	}
-	if text != "" && !strings.ContainsFunc(text, func(r rune) bool { return !plain(r) }) {
-		return text
-	}
-	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }
