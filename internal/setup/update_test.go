@@ -148,7 +148,7 @@ func TestUpdate_ProblemsChangeNothingAndSayWhy(t *testing.T) {
 
 func TestUpdate_ADownloadThatPrintsNoVersionInTimeDoesNotRun(t *testing.T) {
 	update, _, binary := releasedMac()
-	update.VersionTimeout = time.Millisecond
+	update.VersionLimit = time.Millisecond
 	binary.Hangs = true
 
 	got, err := update.Run(t.Context(), UpdateInput{Version: "v0.1.0"})
