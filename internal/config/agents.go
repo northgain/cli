@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/northgain/cli/internal/ng"
@@ -67,7 +66,6 @@ func (f Files) Agents(ctx context.Context) (ng.AgentSettings, error) {
 		Memory:        typed.Agents.Memory,
 		PIDs:          typed.Agents.PIDs,
 		Ready:         time.Duration(typed.Agents.ReadySeconds) * time.Second,
-		// Spaces alone are no name, as they are in this Mac's git config, which git trims.
-		Git: ng.GitIdentity{Name: strings.TrimSpace(typed.Git.Name), Email: strings.TrimSpace(typed.Git.Email)},
+		Git:           typed.Git.identity(),
 	}, nil
 }
