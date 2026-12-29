@@ -92,7 +92,7 @@ func (m model) startText(s start, width int) [][]span {
 		text = append(text, m.explained(problem, width)...)
 	}
 	if m.clearable(s.agent.Target) {
-		return append(text, []span{t.second("Press "), t.bold("enter"), t.second(" to start it again, or "), t.bold("x"), t.second(" to clear this.")})
+		return append(text, []span{t.second("Press "), t.bold("enter"), t.second(" to start it again, or "), t.bold("X"), t.second(" to clear this.")})
 	}
 	return append(text, []span{t.second("Press "), t.bold("enter"), t.second(" to start it again.")})
 }

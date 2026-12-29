@@ -122,12 +122,12 @@ func TestUpdate_AFailedStartKeepsItsRowWithTheFixUntilXClearsIt(t *testing.T) {
 	m, _ = update(t, m, start())
 
 	got := text(m)
-	for _, want := range []string{"✗ scratch", "Run ng harness login fake in", "Run: ng harness login fake", "Press enter to start it again, or x to clear this.", "x clear"} {
+	for _, want := range []string{"✗ scratch", "Run ng harness login fake in", "Run: ng harness login fake", "Press enter to start it again, or X to clear this.", "X clear"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the failed start does not say %q:\n%s", want, got)
 		}
 	}
-	m, cmd := update(t, m, key("x"))
+	m, cmd := update(t, m, key("X"))
 	if cmd != nil || strings.Contains(text(m), "scratch") {
 		t.Errorf("x did not clear the failed start:\n%s", text(m))
 	}
@@ -142,20 +142,20 @@ func TestPress_XAsksTheRemovalQuestionThenDoesWhatTheAnswerSays(t *testing.T) {
 		{answer: key("y"), want: "Removed worker scratch.", left: ng.ContainerMissing},
 		{answer: key("n"), want: "Nothing removed.", left: ng.ContainerRunning},
 		{answer: tea.KeyPressMsg{Code: tea.KeyEscape}, want: "Nothing removed.", left: ng.ContainerRunning},
-		{answer: key("s"), want: "Stopped worker scratch.", left: ng.ContainerStopped},
+		{answer: key("S"), want: "Stopped worker scratch.", left: ng.ContainerStopped},
 	}
 	for _, tt := range tests {
 		t.Run(tt.answer.String(), func(t *testing.T) {
 			docker := agenttest.Ready(agenttest.Scratch())
 			m, told := controlled(t, &docker, agenttest.Keychain{})
 			m, _ = update(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
-			m, removal := update(t, m, key("x"))
+			m, removal := update(t, m, key("X"))
 			removed := make(chan tea.Msg, 1)
 			go func() { removed <- removal() }()
 
 			m, _ = update(t, m, nextOf[askMsg](t, told))
 			got := text(m)
-			for _, want := range []string{"Remove worker scratch?", "worker scratch is still running.", "press s to stop it instead.", "y remove", "s stop instead"} {
+			for _, want := range []string{"Remove worker scratch?", "worker scratch is still running.", "press S to stop it instead.", "y remove", "S stop instead"} {
 				if !strings.Contains(got, want) {
 					t.Errorf("the question does not say %q:\n%s", want, got)
 				}
@@ -181,7 +181,7 @@ func TestPress_SStopsTheSelectedAgent(t *testing.T) {
 	m, _ := controlled(t, &docker, agenttest.Keychain{})
 	m, _ = update(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
 
-	m, stop := update(t, m, key("s"))
+	m, stop := update(t, m, key("S"))
 	if !strings.Contains(text(m), "Stopping worker scratch…") {
 		t.Errorf("nothing says the agent is stopping:\n%s", text(m))
 	}
@@ -368,7 +368,7 @@ func TestDraw_AFailedStartWhoseFixIsToStartAgainSaysEnterNotACommand(t *testing.
 
 	got := text(m)
 
-	if strings.Contains(got, "ng start worker scratch") || !strings.Contains(got, "Press enter to start it again, or x to clear this.") {
+	if strings.Contains(got, "ng start worker scratch") || !strings.Contains(got, "Press enter to start it again, or X to clear this.") {
 		t.Errorf("the failed start says to run ng start, or not to press enter:\n%s", got)
 	}
 }
@@ -378,7 +378,7 @@ func TestDraw_TheBottomBarOffersStopOnlyForAnAgentThatRuns(t *testing.T) {
 		m := shown(t, 140, 42, listed("alpha", "worker", ng.Repo{}, ng.Activity{State: state}))
 
 		lines := strings.Split(text(m), "\n")
-		if got := strings.Contains(lines[len(lines)-1], "s stop"); got != want {
+		if got := strings.Contains(lines[len(lines)-1], "S stop"); got != want {
 			t.Errorf("for a %s agent the bottom bar offers stop: %t, want %t", state, got, want)
 		}
 	}
@@ -420,5 +420,37 @@ func TestPress_OnlyCapitalNOpensTheForm(t *testing.T) {
 
 	if lower.form != nil || upper.form == nil {
 		t.Errorf("n opens the form: %t, N opens it: %t; want only N", lower.form != nil, upper.form != nil)
+	}
+}
+
+func TestPress_TheFormSaysANameCannotBeUsedAsItIsTyped(t *testing.T) {
+	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+
+	m = press(t, openedForm(t, m), "-bad")
+	if got := text(m); !strings.Contains(got, "The agent's name cannot be used") {
+		t.Fatalf("the form does not refuse the name as it is typed:\n%s", got)
+	}
+	m, cmd := update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd != nil || m.form == nil {
+		t.Fatal("enter started an agent the form refused")
+	}
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if got := text(press(t, m, "bad")); strings.Contains(got, "cannot be used") {
+		t.Errorf("the refusal stays once the name can be used:\n%s", got)
+	}
+}
+
+func TestPress_OnlyCapitalSAndXStopAndRemove(t *testing.T) {
+	for _, lower := range []string{"s", "x"} {
+		docker := agenttest.Ready(agenttest.Scratch())
+		m, _ := controlled(t, &docker, agenttest.Keychain{})
+		m, _ = update(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
+
+		if _, cmd := update(t, m, key(lower)); cmd != nil {
+			t.Errorf("%s acts on the agent, want only %s", lower, strings.ToUpper(lower))
+		}
 	}
 }

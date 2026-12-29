@@ -90,7 +90,12 @@ func (m model) formDialog(form startForm) dialog {
 		row(modelField, "Model", m.typedValue(form.model, form.field == modelField)...),
 		under("Empty for the harness's default model.", t.faint("")),
 	)
-	if form.problem != "" {
+	if refused := form.refused(); refused != nil {
+		lines = append(lines, nil)
+		for _, line := range wrap(refused.Summary+": "+refused.Detail+".", dialogWidth-6) {
+			lines = append(lines, []span{{text: "  " + line, color: t.rose}})
+		}
+	} else if form.problem != "" {
 		lines = append(lines, nil, []span{{text: "  " + form.problem, color: t.rose}})
 	}
 	return dialog{
@@ -207,19 +212,32 @@ func editField(m model, edit func(text string) string) (model, tea.Cmd) {
 	return m, nil
 }
 
-func submit(m model) (model, tea.Cmd) {
-	form := *m.form
-	if form.choices == nil {
-		return m, nil
-	}
-	request := ng.StartRequest{Target: form.target, Model: form.model}
-	if len(form.choices.Kinds) > 0 {
-		request.Kind = form.choices.Kinds[form.kind]
+func (f startForm) request() ng.StartRequest {
+	request := ng.StartRequest{Target: f.target, Model: f.model}
+	if len(f.choices.Kinds) > 0 {
+		request.Kind = f.choices.Kinds[f.kind]
 	}
 	// The default is left unnamed, as ng start leaves it without --harness, so a stopped agent on another harness still starts.
-	if len(form.choices.Harnesses) > 0 && form.choices.Harnesses[form.harness] != form.choices.DefaultHarness {
-		request.Harness = form.choices.Harnesses[form.harness]
+	if len(f.choices.Harnesses) > 0 && f.choices.Harnesses[f.harness] != f.choices.DefaultHarness {
+		request.Harness = f.choices.Harnesses[f.harness]
 	}
+	return request
+}
+
+// refused is why ng start would refuse what is typed so far, checked as it is typed, and nil before anything is.
+func (f startForm) refused() *ng.Diagnostic {
+	if f.choices == nil || f.target == "" {
+		return nil
+	}
+	return f.request().Check()
+}
+
+func submit(m model) (model, tea.Cmd) {
+	form := *m.form
+	if form.choices == nil || form.refused() != nil {
+		return m, nil
+	}
+	request := form.request()
 	switch {
 	case request.Target == "":
 		form.problem = "Type a ticket or a name."

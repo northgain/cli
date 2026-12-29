@@ -201,12 +201,12 @@ func (m model) bottomBar() string {
 			hint("enter", does)
 		}
 		if at.State != ng.AgentStarting && enterOn(at).does != startIt {
-			hint("s", "stop")
+			hint("S", "stop")
 		}
 		if m.clearable(at.Target) {
-			hint("x", "clear")
+			hint("X", "clear")
 		} else {
-			hint("x", "remove")
+			hint("X", "remove")
 		}
 	}
 	hint("N", "new")

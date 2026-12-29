@@ -260,9 +260,9 @@ func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	switch key {
-	case "s":
+	case "S":
 		return m.stopSelected()
-	case "x":
+	case "X":
 		return m.removeSelected()
 	case "down", "j":
 		return m.choose(min(m.index+1, len(m.rows)-1))

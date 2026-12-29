@@ -363,7 +363,7 @@ func (m model) removeSelected() (model, tea.Cmd) {
 
 func (m model) removeDialog(asked askMsg) dialog {
 	question := asked.question
-	warning := question.Agent.RemoveWarning(question.Running, "press s to stop it")
+	warning := question.Agent.RemoveWarning(question.Running, "press S to stop it")
 	say := func(said reply) func(model) (model, tea.Cmd) {
 		return func(m model) (model, tea.Cmd) {
 			asked.answer <- said
@@ -373,7 +373,7 @@ func (m model) removeDialog(asked askMsg) dialog {
 	}
 	keys := []dialogKey{{keys: []string{"y"}, words: "remove", act: say(removeIt)}, {keys: []string{"n"}, words: "keep it", act: say(keepIt)}}
 	if question.Running {
-		keys = append(keys, dialogKey{keys: []string{"s"}, words: "stop instead", act: say(stopInstead)})
+		keys = append(keys, dialogKey{keys: []string{"S"}, words: "stop instead", act: say(stopInstead)})
 	}
 	return dialog{title: warning.Question, lines: m.theme.indented(warning.Lines), keys: keys, cancel: say(keepIt)}
 }
