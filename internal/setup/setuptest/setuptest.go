@@ -330,7 +330,12 @@ const BinaryPath = "/usr/local/bin/ng"
 
 // ReadOnly is the error staging beside BinaryPath fails with in a folder ng cannot write to.
 func ReadOnly() error {
-	return &fs.PathError{Op: "open", Path: "/usr/local/bin/.ng.update-1", Err: fs.ErrPermission}
+	return &fs.PathError{Op: "open", Path: stagedBeside(BinaryPath), Err: fs.ErrPermission}
+}
+
+// stagedBeside is where Stage puts a program beside path, named as install.Binary names it.
+func stagedBeside(path string) string {
+	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".update-1")
 }
 
 // Binary is ng installed at BinaryPath as Installed. A staged program says Says for ng version, unless RunErr says it does not run.
@@ -364,7 +369,7 @@ func (b *Binary) Stage(_ context.Context, path string, content []byte) (string, 
 	if b.Staged == nil {
 		b.Staged = map[string][]byte{}
 	}
-	staged := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".update-1")
+	staged := stagedBeside(path)
 	b.Staged[staged] = content
 	return staged, nil
 }
