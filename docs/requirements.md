@@ -78,7 +78,8 @@ Every line is `v1` or `v2`.
   Decided 2026-12-28 (on #164): `gh` is in this repo's own worker image, `.ng/agents/worker/Dockerfile`, pinned with a sha256 for each of `amd64` and `arm64`, and not in `ng-base`, which is for every repo whatever its host.
   Decided 2026-12-29 (on #164): the `[git]` table of `config.toml` may set `name` and `email`, which an agent commits with before the Mac's global git config, the fallback.
   Decided 2026-12-29 (on #164): each key falls back on its own, so the `[git]` table may give only one and the Mac's global git config gives the other.
-  Proposed 2026-12-29 (on #164): the Mac's git config is not read when the table gives both; a value with a control character is refused, from either source.
+  Decided 2026-12-29 (on #164): the Mac's git config is not read when the table gives both.
+  Proposed 2026-12-29 (on #164): a value with a control character is refused, from either source.
   Decided 2026-12-29 (on #164): the fix of a start refused for no name or email is the `git config --global` command, or the key to set under `[git]` in `config.toml`.
   Decided 2026-12-21: an app that needs another repo's app, such as a frontend calling an API, gets that app inside its own sandbox. ng clones the other repo too, on the branch of the same name when its remote has one and otherwise its default branch, installs what it needs and runs it. Agents stay apart, and one agent can change both repos. Not shaped yet: #127.
 - v1. Status: working, blocked with the question, waiting, done. Atomic files in the container, reported to the hub. Decided 2026-12-22 (#139): it comes from the harness's own signal, not from hooks.
