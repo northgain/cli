@@ -16,25 +16,42 @@ import (
 // A program every user may run, as an installer leaves it.
 const programMode = 0o755
 
-// Runner starts a process.
-type Runner interface {
+type runner interface {
 	Run(ctx context.Context, name string, args ...string) (command.Result, error)
 }
 
 // Binary is the ng program on this Mac, and runs a program staged beside it through runner.
 type Binary struct {
-	runner Runner
+	runner runner
 }
 
 // New is the ng program on this Mac.
-func New(runner Runner) Binary {
-	return Binary{runner: runner}
+func New(r runner) Binary {
+	return Binary{runner: r}
+}
+
+// Path is the file of the ng that runs, with every link followed, so an update replaces the program and keeps a link to it.
+func (Binary) Path(context.Context) (string, error) {
+	path, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("ask where this program runs from: %w", err)
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", fmt.Errorf("follow links from %s: %w", path, err)
+	}
+	return resolved, nil
 }
 
 // Stage writes content as a program in the folder that holds path, so a rename can later put it in place in one step.
-// A folder ng cannot write to fails with fs.ErrPermission.
+// It first removes what an earlier run staged and was killed before removing. A folder ng cannot write to fails with fs.ErrPermission.
+// config's writeTemporary does the same for ~/.config/ng, and one adapter may not import another.
 func (Binary) Stage(_ context.Context, path string, content []byte) (string, error) {
-	file, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".update-*")
+	dir, prefix := filepath.Dir(path), "."+filepath.Base(path)+".update-"
+	if err := removeStaged(dir, prefix); err != nil {
+		return "", err
+	}
+	file, err := os.CreateTemp(dir, prefix+"*")
 	if err != nil {
 		return "", fmt.Errorf("stage beside %s: %w", path, err)
 	}
@@ -45,6 +62,23 @@ func (Binary) Stage(_ context.Context, path string, content []byte) (string, err
 		return "", fmt.Errorf("stage %s: %w", staged, errors.Join(err, os.Remove(staged)))
 	}
 	return staged, nil
+}
+
+func removeStaged(dir, prefix string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("look in %s: %w", dir, err)
+	}
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), prefix) {
+			continue
+		}
+		staged := filepath.Join(dir, entry.Name())
+		if err := os.Remove(staged); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("remove %s: %w", staged, err)
+		}
+	}
+	return nil
 }
 
 // Version is what the program at path prints for ng version.

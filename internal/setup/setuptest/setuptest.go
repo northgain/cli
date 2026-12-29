@@ -310,8 +310,9 @@ func (r *Releases) Latest(context.Context) (string, error) {
 	return r.Newest, r.LatestErr
 }
 
-// Download returns file of the release tagged tag, unless DownloadErr says it cannot or no such file is there.
-func (r *Releases) Download(_ context.Context, tag, file string) ([]byte, error) {
+// Download returns file of the release of version, unless DownloadErr says it cannot or no such file is there.
+func (r *Releases) Download(_ context.Context, version ng.Version, file string) ([]byte, error) {
+	tag := version.String()
 	if r.DownloadErr != nil {
 		return nil, r.DownloadErr
 	}
@@ -331,11 +332,22 @@ type Binary struct {
 	Installed []byte
 	Says      string
 	RunErr    error
-	// ReadOnly stands for a folder ng cannot write to, and ReplaceErr for a move that fails otherwise.
+	// PathErr fails finding the ng that runs.
+	PathErr error
+	// ReadOnly fails Stage as a folder ng cannot write to, ReplaceErr of any kind fails Replace, and DiscardErr fails Discard.
 	ReadOnly   bool
 	ReplaceErr error
+	DiscardErr error
 	// Staged is what is staged and not yet moved or discarded, by path.
 	Staged map[string][]byte
+}
+
+// Path returns BinaryPath, unless PathErr says it cannot.
+func (b *Binary) Path(context.Context) (string, error) {
+	if b.PathErr != nil {
+		return "", b.PathErr
+	}
+	return BinaryPath, nil
 }
 
 // Stage writes content beside path, unless the folder is ReadOnly.
@@ -373,8 +385,11 @@ func (b *Binary) Replace(_ context.Context, staged, path string) error {
 	return nil
 }
 
-// Discard removes staged.
+// Discard removes staged, unless DiscardErr says it cannot.
 func (b *Binary) Discard(_ context.Context, staged string) error {
+	if b.DiscardErr != nil {
+		return b.DiscardErr
+	}
 	delete(b.Staged, staged)
 	return nil
 }

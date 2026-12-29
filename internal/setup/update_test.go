@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"reflect"
@@ -25,7 +26,7 @@ func releasedMac() (Update, *setuptest.Releases, *setuptest.Binary) {
 }
 
 func updateInput(version string) UpdateInput {
-	return UpdateInput{Version: version, Path: setuptest.BinaryPath}
+	return UpdateInput{Version: version}
 }
 
 func TestUpdate_InstallsTheLatestReleaseAndASecondRunChangesNothing(t *testing.T) {
@@ -148,17 +149,34 @@ func TestUpdate_ProblemsChangeNothingAndSayWhy(t *testing.T) {
 	}
 }
 
-func TestUpdate_AnInstallPathWithASpaceIsQuotedInTheFix(t *testing.T) {
+func TestUpdate_CancelledWhileTheDownloadRunsIsCancelledAndChangesNothing(t *testing.T) {
 	update, _, binary := releasedMac()
-	binary.ReadOnly = true
+	binary.RunErr = errors.New("signal: killed")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
 
-	got, err := update.Run(t.Context(), UpdateInput{Version: "v0.1.0", Path: "/Users/dev/my tools/ng"})
+	got, err := update.Run(ctx, updateInput("v0.1.0"))
 
-	if err != nil {
-		t.Fatalf("Run: %v", err)
+	if !errors.Is(err, context.Canceled) || len(got.Diagnostics) != 0 {
+		t.Errorf("Run = %+v, %v, want context.Canceled and no diagnostic", got, err)
 	}
-	if want := "sudo '/Users/dev/my tools/ng' update"; len(got.Diagnostics) != 1 || got.Diagnostics[0].Fix != want {
-		t.Errorf("diagnostics = %+v, want one whose fix is %q", got.Diagnostics, want)
+	if string(binary.Installed) != oldBinary || len(binary.Staged) != 0 {
+		t.Errorf("installed %q with %d staged, want the old binary and nothing left staged", binary.Installed, len(binary.Staged))
+	}
+}
+
+func TestUpdate_AStagedProgramItCannotRemoveIsAnErrorThatKeepsWhyItStopped(t *testing.T) {
+	update, _, binary := releasedMac()
+	binary.Says = "ng v0.1.9"
+	binary.DiscardErr = errors.New("device busy")
+
+	got, err := update.Run(t.Context(), updateInput("v0.1.0"))
+
+	if err == nil || !strings.Contains(err.Error(), "device busy") {
+		t.Errorf("err = %v, want one saying device busy", err)
+	}
+	if !got.Failed() || got.Updated || string(binary.Installed) != oldBinary {
+		t.Errorf("result = %+v with %q installed, want the refusal kept and the old binary", got, binary.Installed)
 	}
 }
 
@@ -168,6 +186,7 @@ func TestUpdate_AFailureItCannotExplainIsAnErrorAndChangesNothing(t *testing.T) 
 		spoil func(*setuptest.Releases, *setuptest.Binary)
 		want  string
 	}{
+		{name: "this program's file cannot be found", spoil: func(_ *setuptest.Releases, b *setuptest.Binary) { b.PathErr = errors.New("no such file") }, want: "no such file"},
 		{name: "the latest release cannot be read", spoil: func(r *setuptest.Releases, _ *setuptest.Binary) { r.LatestErr = errors.New("connection refused") }, want: "connection refused"},
 		{name: "a file cannot be downloaded", spoil: func(r *setuptest.Releases, _ *setuptest.Binary) {
 			r.DownloadErr = errors.New("503 Service Unavailable")

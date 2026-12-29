@@ -1,12 +1,13 @@
 package release
 
 import (
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/northgain/cli/internal/ng"
 )
 
 // serve stands for GitHub: its API answers latest, and its downloads serve files by tag and name.
@@ -62,10 +63,28 @@ func TestLatest_FailsSayingWhy(t *testing.T) {
 	}
 }
 
+func TestLatest_RefusesAnAnswerLargerThanTheLimit(t *testing.T) {
+	_, err := serve(t, `{"tag_name": "v0.2.0"}`+strings.Repeat(" ", mostAnswer), nil).Latest(t.Context())
+
+	if err == nil || !strings.Contains(err.Error(), "over 1048576 bytes") {
+		t.Errorf("err = %v, want one saying it is over 1048576 bytes", err)
+	}
+}
+
+func TestLatest_TakesAnAnswerAtTheLimit(t *testing.T) {
+	answer := `{"tag_name": "v0.2.0"}`
+
+	tag, err := serve(t, answer+strings.Repeat(" ", mostAnswer-len(answer)), nil).Latest(t.Context())
+
+	if err != nil || tag != "v0.2.0" {
+		t.Errorf("Latest() = %q, %v, want v0.2.0", tag, err)
+	}
+}
+
 func TestDownload_IsTheFileOfTheTaggedRelease(t *testing.T) {
 	github := serve(t, "", map[string]string{"v0.2.0/checksums.txt": "abc  ng-darwin-arm64\n"})
 
-	content, err := github.Download(t.Context(), "v0.2.0", "checksums.txt")
+	content, err := github.Download(t.Context(), ng.Version{Minor: 2}, "checksums.txt")
 
 	if err != nil || string(content) != "abc  ng-darwin-arm64\n" {
 		t.Errorf("Download() = %q, %v, want the file", content, err)
@@ -73,24 +92,10 @@ func TestDownload_IsTheFileOfTheTaggedRelease(t *testing.T) {
 }
 
 func TestDownload_AMissingFileFailsWithGitHubsStatus(t *testing.T) {
-	_, err := serve(t, "", nil).Download(t.Context(), "v0.2.0", "checksums.txt")
+	_, err := serve(t, "", nil).Download(t.Context(), ng.Version{Minor: 2}, "checksums.txt")
 
 	if err == nil || !strings.Contains(err.Error(), "404 Not Found") {
 		t.Errorf("err = %v, want one naming 404 Not Found", err)
-	}
-}
-
-func TestDownload_RefusesATagThatIsNotAReleaseBeforeAskingForIt(t *testing.T) {
-	for _, tag := range []string{"../../evil", "v1.0.0/../x", "v1.0.0?x=1", ""} {
-		t.Run(tag, func(t *testing.T) {
-			github := GitHub{HTTP: &http.Client{Transport: failingTransport{t}}, Newest: "https://example.test", Downloads: "https://example.test"}
-
-			_, err := github.Download(t.Context(), tag, "checksums.txt")
-
-			if err == nil || !strings.Contains(err.Error(), "not a release") {
-				t.Errorf("err = %v, want a refusal of the tag", err)
-			}
-		})
 	}
 }
 
@@ -98,7 +103,7 @@ func TestDownload_RefusesAFileLargerThanTheLimit(t *testing.T) {
 	github := serve(t, "", map[string]string{"v0.2.0/ng-darwin-arm64": strings.Repeat("x", 11)})
 	github.Most = 10
 
-	_, err := github.Download(t.Context(), "v0.2.0", "ng-darwin-arm64")
+	_, err := github.Download(t.Context(), ng.Version{Minor: 2}, "ng-darwin-arm64")
 
 	if err == nil || !strings.Contains(err.Error(), "over 10 bytes") {
 		t.Errorf("err = %v, want one saying it is over 10 bytes", err)
@@ -109,7 +114,7 @@ func TestDownload_TakesAFileAtTheLimit(t *testing.T) {
 	github := serve(t, "", map[string]string{"v0.2.0/ng-darwin-arm64": strings.Repeat("x", 10)})
 	github.Most = 10
 
-	content, err := github.Download(t.Context(), "v0.2.0", "ng-darwin-arm64")
+	content, err := github.Download(t.Context(), ng.Version{Minor: 2}, "ng-darwin-arm64")
 
 	if err != nil || len(content) != 10 {
 		t.Errorf("Download() = %d bytes, %v, want 10", len(content), err)
@@ -165,11 +170,4 @@ func TestNew_AsksGitHubOverHTTPS(t *testing.T) {
 	if github.HTTP.Timeout == 0 || github.HTTP.CheckRedirect == nil || github.Most == 0 {
 		t.Errorf("client = %+v and most %d, want a timeout, checked redirects and a limit", github.HTTP, github.Most)
 	}
-}
-
-type failingTransport struct{ t *testing.T }
-
-func (f failingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	f.t.Errorf("asked for %s", r.URL)
-	return nil, errors.New("no network in this test")
 }

@@ -198,9 +198,9 @@ A new block that more than one caller will use is added to this table in the sam
 | Say how far a harness got, from its status and whether it runs | `ng.HarnessStateOf` | `internal/ng` |
 | Refuse a name a use case cannot take, listing the ones it can and where ng looked | `ng.NameError` | `internal/ng` |
 | Write text as one word a shell reads back, such as a path in a fix | `ng.ShellWord` | `internal/ng` |
-| Read a release's version, refuse a build that is no release, decide whether to update, check a download's checksum, and say what `ng version` prints | `ng.ParseVersion`, `ng.Version`, `ng.RunningRelease`, `ng.PlanUpdate`, `ng.CheckDownload`, `ng.VersionLine`, with `ng.ReleaseBinary` and `ng.ReleaseChecksums` | `internal/ng` |
+| Read a release's version, refuse a build that is no release, decide whether to update, check a download's checksum and the version it says, and say what `ng version` prints | `ng.ParseVersion`, `ng.Version`, `ng.RunningRelease`, `ng.PlanUpdate`, `ng.CheckDownload`, `ng.CheckVersionSaid`, `ng.VersionLine`, with `ng.ReleaseBinary` and `ng.ReleaseChecksums` | `internal/ng` |
 | Find the newest release of ng and download its files, over HTTPS with no token | `release.GitHub`: `Latest`, `Download` | `internal/release` |
-| Stage a program beside the installed ng, run its `version`, and move it over in one step | `install.Binary`: `Stage`, `Version`, `Replace`, `Discard` | `internal/install` |
+| Find the file of the ng that runs, stage a program beside it, run its `version`, and move it over in one step | `install.Binary`: `Path`, `Stage`, `Version`, `Replace`, `Discard` | `internal/install` |
 | Show text from inside a container without its control characters | `ng.Printable` | `internal/ng` |
 | Name an agent to the user | `ng.Agent.Named` | `internal/ng` |
 | Say the command that starts, attaches to or removes an agent, or that the next start tells its tracker | `ng.Agent.StartCommand`, `ng.Agent.AttachCommand`, `ng.Agent.RemoveCommand`, `ng.Agent.TellAgain` | `internal/ng` |

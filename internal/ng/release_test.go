@@ -89,20 +89,21 @@ func TestPlanUpdate(t *testing.T) {
 		name        string
 		running     Version
 		latest      string
+		wantNewest  Version
 		wantInstall bool
 		wantRefused bool
 	}{
-		{name: "an older release installs the latest", running: Version{0, 0, 1}, latest: "v0.1.0", wantInstall: true},
-		{name: "the latest release installs nothing", running: Version{0, 1, 0}, latest: "v0.1.0"},
-		{name: "a release newer than the latest installs nothing", running: Version{0, 2, 0}, latest: "v0.1.0"},
+		{name: "an older release installs the latest", running: Version{0, 0, 1}, latest: "v0.1.0", wantNewest: Version{0, 1, 0}, wantInstall: true},
+		{name: "the latest release installs nothing", running: Version{0, 1, 0}, latest: "v0.1.0", wantNewest: Version{0, 1, 0}},
+		{name: "a release newer than the latest installs nothing", running: Version{0, 2, 0}, latest: "v0.1.0", wantNewest: Version{0, 1, 0}},
 		{name: "a latest release that is no version is refused", running: Version{0, 1, 0}, latest: "nightly", wantRefused: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			install, refused := PlanUpdate(tt.running, tt.latest)
+			newest, install, refused := PlanUpdate(tt.running, tt.latest)
 
-			if install != tt.wantInstall || (refused != nil) != tt.wantRefused {
-				t.Fatalf("PlanUpdate = %t, %+v, want %t and refused %t", install, refused, tt.wantInstall, tt.wantRefused)
+			if newest != tt.wantNewest || install != tt.wantInstall || (refused != nil) != tt.wantRefused {
+				t.Fatalf("PlanUpdate = %v, %t, %+v, want %v, %t and refused %t", newest, install, refused, tt.wantNewest, tt.wantInstall, tt.wantRefused)
 			}
 			if refused != nil && (refused.Severity != SeverityError || refused.Reason != ReasonUnusable) {
 				t.Errorf("refused = %+v, want an Unusable error", *refused)
@@ -132,7 +133,7 @@ func TestCheckDownload(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			refused := CheckDownload(binary, tt.checksums, "v0.1.0")
+			refused := CheckDownload(binary, tt.checksums, Version{0, 1, 0})
 
 			if (refused != nil) != tt.refused {
 				t.Fatalf("refused = %+v, want refused %t", refused, tt.refused)
@@ -149,10 +150,43 @@ func TestCheckDownload_AMismatchNamesBothSums(t *testing.T) {
 	sum := sha256.Sum256(binary)
 	other := strings.Repeat("0", 64)
 
-	refused := CheckDownload(binary, other+"  "+ReleaseBinary+"\n", "v0.1.0")
+	refused := CheckDownload(binary, other+"  "+ReleaseBinary+"\n", Version{0, 1, 0})
 
 	if refused == nil || !strings.Contains(refused.Detail, hex.EncodeToString(sum[:])) || !strings.Contains(refused.Detail, other) {
 		t.Errorf("refused = %+v, want its detail to name both sums", refused)
+	}
+}
+
+func TestCheckVersionSaid(t *testing.T) {
+	tests := []struct {
+		name    string
+		said    string
+		refused bool
+	}{
+		{name: "the release's own version is taken", said: "ng v0.2.0"},
+		{name: "another version is refused", said: "ng v0.1.9", refused: true},
+		{name: "a version line with more after it is refused", said: "ng v0.2.0 (devel)", refused: true},
+		{name: "nothing printed is refused", said: "", refused: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			refused := CheckVersionSaid(tt.said, Version{0, 2, 0})
+
+			if (refused != nil) != tt.refused {
+				t.Fatalf("refused = %+v, want refused %t", refused, tt.refused)
+			}
+			if refused != nil && (refused.Reason != ReasonUnusable || !strings.Contains(refused.Detail, "ng v0.2.0")) {
+				t.Errorf("refused = %+v, want an Unusable error naming the version it should say", *refused)
+			}
+		})
+	}
+}
+
+func TestCheckVersionSaid_ShowsWhatTheProgramSaidWithoutItsControlCharacters(t *testing.T) {
+	refused := CheckVersionSaid("ng \x1b[2Jv9", Version{0, 2, 0})
+
+	if refused == nil || strings.ContainsRune(refused.Detail, '\x1b') {
+		t.Errorf("refused = %+v, want a detail with no escape character", refused)
 	}
 }
 

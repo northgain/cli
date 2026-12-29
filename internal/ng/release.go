@@ -71,22 +71,36 @@ func RunningRelease(current string) (Version, *Diagnostic) {
 	return running, nil
 }
 
-// PlanUpdate decides whether ng update installs the latest release over the running one.
-func PlanUpdate(running Version, latest string) (install bool, refused *Diagnostic) {
+// PlanUpdate reads the latest release's tag, and decides whether ng update installs it over the running one.
+func PlanUpdate(running Version, latest string) (newest Version, install bool, refused *Diagnostic) {
 	newest, ok := ParseVersion(latest)
 	if !ok {
-		return false, &Diagnostic{
+		return Version{}, false, &Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonUnusable,
 			Summary:  "The latest release of ng is not a version ng update knows",
 			Detail:   "its tag is " + latest + ", not a release such as v1.2.3",
 		}
 	}
-	return newest.Compare(running) > 0, nil
+	return newest, newest.Compare(running) > 0, nil
+}
+
+// CheckVersionSaid refuses a downloaded program whose ng version, said, is not that of the release it came from.
+func CheckVersionSaid(said string, release Version) *Diagnostic {
+	if said == VersionLine(release.String()) {
+		return nil
+	}
+	return &Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonUnusable,
+		Summary:  "The download of ng " + release.String() + " says it is another version, so ng update leaves ng as it is",
+		Detail:   "ng version says " + Printable(said) + ", not " + VersionLine(release.String()),
+	}
 }
 
 // CheckDownload refuses a binary whose SHA-256 is not the one the release's checksums file gives it.
-func CheckDownload(binary []byte, checksums, version string) *Diagnostic {
+func CheckDownload(binary []byte, checksums string, release Version) *Diagnostic {
+	version := release.String()
 	sum := sha256.Sum256(binary)
 	got := hex.EncodeToString(sum[:])
 	want, found := checksumOf(checksums, ReleaseBinary)

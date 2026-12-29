@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/setup"
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
@@ -14,11 +15,11 @@ func TestRun_Update(t *testing.T) {
 		return setuptest.Release("v0.2.0", []byte("new")), &setuptest.Binary{Installed: []byte("old"), Says: "ng v0.2.0"}
 	}
 	tests := []struct {
-		name        string
-		args        []string
-		version     string
-		spoil       func(*setuptest.Releases, *setuptest.Binary)
-		problem     error
+		name    string
+		args    []string
+		version string
+		spoil   func(*setuptest.Releases, *setuptest.Binary)
+
 		wantCode    int
 		wantUpdated bool
 	}{
@@ -29,11 +30,7 @@ func TestRun_Update(t *testing.T) {
 		{name: "a build from source is left alone", args: []string{"update"}, version: "(devel)", wantCode: exitError},
 		{
 			name: "a bad sum fails and says why", args: []string{"update"}, version: "v0.1.0", wantCode: exitError,
-			spoil: func(r *setuptest.Releases, _ *setuptest.Binary) { r.Files["ng-darwin-arm64"] = []byte("tampered") },
-		},
-		{
-			name: "a bad sum as JSON has the diagnostic", args: []string{"update", "--json"}, version: "v0.1.0", wantCode: exitError,
-			spoil: func(r *setuptest.Releases, _ *setuptest.Binary) { r.Files["ng-darwin-arm64"] = []byte("tampered") },
+			spoil: func(r *setuptest.Releases, _ *setuptest.Binary) { r.Files[ng.ReleaseBinary] = []byte("tampered") },
 		},
 		{
 			name: "a binary that does not run fails and says why", args: []string{"update"}, version: "v0.1.0", wantCode: exitError,
@@ -49,7 +46,13 @@ func TestRun_Update(t *testing.T) {
 				r.LatestErr = errors.New("dial tcp: lookup github.test: no such host")
 			},
 		},
-		{name: "a program ng cannot find fails before asking GitHub", args: []string{"update"}, version: "v0.1.0", problem: errors.New("find this program: no such file"), wantCode: exitError},
+		{
+			name: "a program ng cannot find fails before asking GitHub", args: []string{"update"}, version: "v0.1.0", wantCode: exitError,
+			spoil: func(r *setuptest.Releases, b *setuptest.Binary) {
+				b.PathErr = errors.New("no such file")
+				r.LatestErr = errors.New("asked GitHub")
+			},
+		},
 		{name: "update takes no argument", args: []string{"update", "now"}, version: "v0.1.0", wantCode: exitError},
 	}
 	for _, tt := range tests {
@@ -59,9 +62,7 @@ func TestRun_Update(t *testing.T) {
 				tt.spoil(releases, binary)
 			}
 			var stdout, stderr bytes.Buffer
-			app := App{Stdout: &stdout, Stderr: &stderr, Version: tt.version, Program: Program{
-				Update: setup.Update{Releases: releases, Binary: binary}, Path: setuptest.BinaryPath, Problem: tt.problem,
-			}}
+			app := App{Stdout: &stdout, Stderr: &stderr, Version: tt.version, Update: setup.Update{Releases: releases, Binary: binary}}
 
 			code := app.Run(t.Context(), tt.args)
 

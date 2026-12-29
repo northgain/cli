@@ -21,6 +21,8 @@ const (
 	timeout = 10 * time.Minute
 	// Far above the size of a release's binary, and small enough to hold in memory.
 	mostBytes = 256 << 20
+	// Far above the size of GitHub's answer about one release.
+	mostAnswer = 1 << 20
 	// The most redirects followed, as Go's own client allows.
 	mostRedirects = 10
 )
@@ -40,7 +42,7 @@ func New() GitHub {
 
 // Latest is the tag of the newest release, which GitHub never makes a draft or a pre-release.
 func (g GitHub) Latest(ctx context.Context) (string, error) {
-	body, err := g.get(ctx, g.Newest)
+	body, err := g.get(ctx, g.Newest, mostAnswer)
 	if err != nil {
 		return "", err
 	}
@@ -56,15 +58,13 @@ func (g GitHub) Latest(ctx context.Context) (string, error) {
 	return release.Tag, nil
 }
 
-// Download returns file of the release tagged tag. The tag comes from GitHub, so it must be a release's before it becomes part of an address.
-func (g GitHub) Download(ctx context.Context, tag, file string) ([]byte, error) {
-	if _, ok := ng.ParseVersion(tag); !ok {
-		return nil, fmt.Errorf("%q is not a release's tag", tag)
-	}
-	return g.get(ctx, g.Downloads+"/"+tag+"/"+url.PathEscape(file))
+// Download returns file of the release of version.
+func (g GitHub) Download(ctx context.Context, version ng.Version, file string) ([]byte, error) {
+	return g.get(ctx, g.Downloads+"/"+version.String()+"/"+url.PathEscape(file), g.Most)
 }
 
-func (g GitHub) get(ctx context.Context, address string) ([]byte, error) {
+// get reads the answer at address, refusing one over most bytes.
+func (g GitHub) get(ctx context.Context, address string, most int64) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, fmt.Errorf("ask for %s: %w", address, err)
@@ -78,12 +78,12 @@ func (g GitHub) get(ctx context.Context, address string) ([]byte, error) {
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("ask for %s: GitHub answered %s", address, response.Status)
 	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, g.Most+1))
+	body, err := io.ReadAll(io.LimitReader(response.Body, most+1))
 	switch {
 	case err != nil:
 		return nil, fmt.Errorf("read %s: %w", address, err)
-	case int64(len(body)) > g.Most:
-		return nil, fmt.Errorf("read %s: it is over %d bytes", address, g.Most)
+	case int64(len(body)) > most:
+		return nil, fmt.Errorf("read %s: it is over %d bytes", address, most)
 	}
 	return body, nil
 }

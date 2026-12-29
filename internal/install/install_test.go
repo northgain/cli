@@ -59,6 +59,37 @@ func TestStage_WritesAProgramBesidePathAndLeavesPathAlone(t *testing.T) {
 	}
 }
 
+func TestStage_RemovesWhatAKilledRunStagedAndNothingElse(t *testing.T) {
+	path := installed(t)
+	dir := filepath.Dir(path)
+	for _, name := range []string{".ng.update-123", ".ng.other", ".ngx.update-1"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	staged, err := New(&commandtest.Runner{}).Stage(t.Context(), path, []byte("new"))
+
+	if err != nil {
+		t.Fatalf("Stage: %v", err)
+	}
+	if got, want := entries(t, dir), []string{".ng.other", filepath.Base(staged), ".ngx.update-1", "ng"}; !slices.Equal(got, want) {
+		t.Errorf("folder holds %q, want %q", got, want)
+	}
+}
+
+func TestPath_IsThisProgramsFileWithLinksFollowed(t *testing.T) {
+	path, err := New(&commandtest.Runner{}).Path(t.Context())
+
+	if err != nil {
+		t.Fatalf("Path: %v", err)
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !filepath.IsAbs(path) || !info.Mode().IsRegular() {
+		t.Errorf("Path() = %s, %v, want an absolute path to a regular file", path, err)
+	}
+}
+
 func TestStage_AFolderNgCannotWriteToFailsWithPermissionAndLeavesNothing(t *testing.T) {
 	path := installed(t)
 	dir := filepath.Dir(path)
