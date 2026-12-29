@@ -92,7 +92,7 @@ func (m model) formDialog(form startForm) dialog {
 	)
 	if refused := form.refused(); refused != nil {
 		lines = append(lines, nil)
-		for _, line := range wrap(refused.Summary+": "+refused.Detail+".", dialogWidth-6) {
+		for _, line := range wrap(wording(*refused)+".", dialogWidth-6) {
 			lines = append(lines, []span{{text: "  " + line, color: t.rose}})
 		}
 	} else if form.problem != "" {
