@@ -144,7 +144,7 @@ Every line is `v1` or `v2`.
   - A paste of paths is the user's own choice: ng adds no other guard against pasting a path copied from elsewhere. Only ng's own selection refuses to copy paths of Mac files, as the ticket asks.
   - The Mac's files are read by an adapter, `internal/macfile`, which opens no link. A drop is read whole into memory, with no limit on how many files it holds.
   Decided 2026-12-29 (on #146):
-  - `N` (shift-n) opens a form of kind, ticket or name, harness and model, `s` stops the selected agent and `x` removes it, each through the use case its command runs, with its refusals and fixes.
+  - `N` (shift-n) opens a form of kind, ticket or name, harness and model, `s` stops the selected agent and `x` removes it, each through the use case its command runs, with its refusals and fixes. (Changed at QA 2026-12-29: `N`, not `n`.)
   - Kind and harness are picked with the arrow keys from the kinds there are and the added harnesses, the default first. Picking the default names no harness, as `ng start` without `--harness`. Model is typed, and empty means the harness's default, as `ng start` without `--model`.
   - A start gets a row at once, which shows each step as it runs, and the rest of the screen stays usable. A start that fails keeps its row, marked `✗` with the problem and its fix, until `x` clears it. One that made a container is an agent Docker lists, and `x` removes it.
   - `x` asks what `ng rm` asks, in one wording for both: what removing loses, that it cannot be undone, and, for a running agent, to stop it instead. On the screen `s` answers it by stopping the agent.
