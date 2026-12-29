@@ -262,7 +262,7 @@ func controlled(t *testing.T, docker *agenttest.Docker, keychain agenttest.Keych
 
 func openedForm(t *testing.T, m model) model {
 	t.Helper()
-	m, read := update(t, m, key("n"))
+	m, read := update(t, m, key("N"))
 	m, _ = update(t, m, read())
 	return m
 }
@@ -409,5 +409,16 @@ func TestControls_ARemovalCancelledWithTheScreenSaysItMayNotHaveHappened(t *test
 
 	if problems := left.all(); len(problems) != 1 || problems[0] != scratch.EndCancelled(ng.RemoveContainer) {
 		t.Errorf("left behind %+v, want that the removal may not have happened", problems)
+	}
+}
+
+func TestPress_OnlyCapitalNOpensTheForm(t *testing.T) {
+	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+
+	lower, _ := update(t, m, key("n"))
+	upper, _ := update(t, m, key("N"))
+
+	if lower.form != nil || upper.form == nil {
+		t.Errorf("n opens the form: %t, N opens it: %t; want only N", lower.form != nil, upper.form != nil)
 	}
 }

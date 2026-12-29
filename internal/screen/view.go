@@ -209,7 +209,7 @@ func (m model) bottomBar() string {
 			hint("x", "remove")
 		}
 	}
-	hint("n", "new")
+	hint("N", "new")
 	hint("?", "help")
 	hint("q", "quit")
 	return t.line(m.width, t.background, left, m.refreshed())

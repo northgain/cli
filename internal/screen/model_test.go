@@ -44,7 +44,7 @@ func TestDraw_SmallestWindowHoldsBothListsWithTheQuestionUnderItsRow(t *testing.
 │    ○ standards                                                       griller │
 │    ■ ui-ideas                                                     researcher │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- ↑↓/jk move  enter attach  s stop  x remove  n new  ? help  q quit`, "\n")
+ ↑↓/jk move  enter attach  s stop  x remove  N new  ? help  q quit`, "\n")
 	if got := text(m); got != want {
 		t.Errorf("the screen is\n%s\nwant\n%s", got, want)
 	}

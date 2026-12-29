@@ -252,7 +252,7 @@ func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "?":
 		m.help = true
 		return m, nil
-	case "n":
+	case "N":
 		return m.openForm()
 	}
 	at, found := m.current()

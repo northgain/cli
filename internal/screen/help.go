@@ -16,7 +16,7 @@ func (m model) helpDialog() dialog {
 		{"1 2", "Jump to a panel"},
 		{"enter", "Type to an agent, or start a stopped one again"},
 		{ng.LeaveKey, "Back to the list. Every other key goes to the agent"},
-		{"n", "Start a new agent"},
+		{"N", "Start a new agent"},
 		{"s", "Stop the agent, keeping its conversation"},
 		{"x", "Remove the agent, or clear a start that failed"},
 		{"drop files", "On a session: the agent gets a copy of them"},
