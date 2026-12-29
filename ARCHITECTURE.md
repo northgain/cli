@@ -159,6 +159,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Say where a repo's mirror stands, in ng's words, refuse one that cannot be read from, and plan a repo's add | `ng.FoundMirror`, `ng.RepoFound.State`, `ng.MirrorState.Words`, `ng.RepoFound.Unready`, `ng.PlanRepoAdd` | `internal/ng` |
 | Say a directory holds something other than the clone or mirror wanted | `ng.NotACopy`, `ng.Copy` | `internal/ng` |
 | Clone a repo, or mirror it, and say where a clone or a mirror came from | `git.CLI`: `Clone`, `Mirror`, `Origin`, `MirrorOrigin` | `internal/git` |
+| Read the name and email of this Mac's global git config, put the `[git]` table of `config.toml` before it, refuse a value that is not one line of text, name their keys, and show them as git does | `git.CLI.Identity`, `ng.GitIdentity`, merged in `ng.PlanStart`, `ng.IsGitIdentityText`, `ng.GitNameKey`, `ng.GitEmailKey` | `internal/git`, `internal/ng` |
 | Read the files pathspecs match on a mirror's default branch, in a fixed number of git runs, and match a path alone | `git.CLI.ReadFiles`, `ng.RepoFile`, `ng.LiteralPathspec` | `internal/git`, `internal/ng` |
 | Read every file of a kind's folder, of any size, for its image to be built from, refusing a link | `git.CLI.ReadFolder` on a mirror, `config.Files.KindFolder` on this Mac, with `ng.NotAFile` | `internal/git`, `internal/config`, `internal/ng` |
 | Know a tracker's folder or settings file by its name and place, and name the file to the user | `ng.IsTrackerName`, `ng.TrackerOf`, `ng.TrackerFile.Where` | `internal/ng` |
@@ -215,7 +216,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Hold one repo's mirror while fetching or making it, waiting for any other ng that holds it | `lock.Dir.TakeMirror`, taken by `Tickets.fetch` and by `Mirrors.fetch` and `Mirrors.mirror`, each through its package's `MirrorLocks` | `internal/lock`, `internal/agent`, `internal/setup` |
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
 | Find an agent by its container, and know whether its labels are an agent's | `findAgent` | `internal/agent` |
-| Make, boot, find and remove an agent's container, clone its ticket's repo, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `ListAgents`, `StopContainer`, `RemoveContainer`, `CloneRepo`, `WriteHome`, `StartHarness`, `HarnessRuns`, `AgentStatus`, `Activity`, `ClearStatus`, `MarkTicketStarted`, `Screen`, `CheckLogin` | `internal/docker` |
+| Make, boot, find and remove an agent's container, clone its ticket's repo, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `ListAgents`, `StopContainer`, `RemoveContainer`, `CloneRepo`, `WriteHome`, `StartHarness`, `HarnessRuns`, `AgentStatus`, `Activity`, `ClearStatus`, `MarkTicketStarted`, `SetGitIdentity`, `Screen`, `CheckLogin` | `internal/docker` |
 | Show an agent's harness on a terminal, the user's or one the screen opened, with or without the wheel scrolling its history | `docker.Terminal.Attach`, with `ng.BackToLive` to leave the history, `ng.ToHarnessCtrlB` for the key tmux keeps, and `ng.LeaveKey` for the key the screen keeps | `internal/docker`, `internal/ng` |
 | Show an agent's live session on the screen, and pass on what the user types to it without waiting on the agent | `sessions.open`, `liveSession` and its `outbox`, and `ownBytes` for the keys the emulator sends wrongly | `internal/screen` |
 | Hold what the user types to a live session while a copy for it runs, and send it after in order | `model.input`, `model.copiedIn`, `model.sendHeld` | `internal/screen` |
@@ -294,7 +295,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Fake a harness in a test | `ngtest.Harness` | `internal/ng/ngtest` |
 | Fake starting a process in an adapter's test, answering every run alike or each in turn, or run the real docker in a test | `commandtest.Runner`, `commandtest.Always`, `commandtest.InOrder`, `commandtest.Docker` | `internal/command/commandtest` |
 | Fake the settings file, the files ng ships, the Keychain, a prober, git's mirrors, with their locks, or ng's releases and installed program, in a test | `setuptest.Config`, `setuptest.Shipped`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git`, `setuptest.Releases` and `setuptest.Release`, `setuptest.Binary` | `internal/setup/setuptest` |
-| Fake Docker, the settings, the kinds, the Keychain, the locks, or the mirrors with their locks, tracker files, trackers' scripts and gh tokens in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Tracker`, `agenttest.TicketTracker`, `agenttest.Monorepo`, `agenttest.Tokens`, `agenttest.APIFile`, `agenttest.Scratch`, `agenttest.Container`, `agenttest.Ready`, and `agenttest.Clipboard` and `agenttest.Mac` for the Mac's clipboard and files | `internal/agent/agenttest` |
+| Fake Docker, the settings, the kinds, the Keychain, the locks, or the mirrors with their locks, tracker files, trackers' scripts, gh tokens and the Mac's git name and email in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Tracker`, `agenttest.TicketTracker`, `agenttest.Monorepo`, `agenttest.Tokens`, `agenttest.Identity`, `agenttest.APIFile`, `agenttest.Scratch`, `agenttest.Container`, `agenttest.Ready`, and `agenttest.Clipboard` and `agenttest.Mac` for the Mac's clipboard and files | `internal/agent/agenttest` |
 | Run a real harness on a fake model in a test, type to it, and wait for what `ng ls` says of it | `fakeModel`, `onFakeModel`, `talkingAgent`, `listedAgent` | `cmd/ng` tests |
 | Run a full-screen program on a terminal in a test, type to it, resize it, and wait for what it draws | `terminaltest.Terminal`, `onATerminal` for ng itself, and `sessionOn` for the live session on its screen | `internal/terminaltest`, `cmd/ng` tests |
 | Name a repo in a test, or fake what a lock hands back to release | `ngtest.Repo`, `ngtest.Closer` | `internal/ng/ngtest` |
@@ -326,7 +327,7 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
 2. Plan: a pure domain function compares the snapshot to what is wanted and returns a list of actions. It does no I/O.
 3. Apply: the use case runs the actions in order through the adapters.
 
-- A second run changes nothing, because nothing differs. It may still plan a check that only reads, as `ng start` checks a running agent's login.
+- A second run changes nothing, because nothing differs. It may still plan a check that only reads, as `ng start` checks a running agent's login, or set again a value it owns, as `ng start` sets the git name and email of an agent that clones a repo.
 - Nothing changes until the whole plan exists.
 - A refusal that needs what only an adapter knows comes from the use case, before anything changes: `ng start` refuses a kind's `Dockerfile` as it reads the kind's files, because building it needs ng-base's tag.
 - The use case holds a per-agent lock from snapshot to the end of apply.
@@ -339,6 +340,7 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
   Only a fetch or a make holds it, never a read of the mirror.
 - `--check`, and the "why" in `ng ls`, are the plan, printed.
 - A snapshot that is costly and that only some plans need is read when a first plan asks for it, then the run plans again: `ng start` looks a ticket up, fetching every mirror and asking its tracker, only once the plan has refused nothing else, with `ng.StartPlan.ReadTicket`, which says whether the plan needs the ticket's details or only its tracker.
+  It reads the name and email of this Mac's global git config only for an agent that clones a repo, and only when the `[git]` table of `config.toml` leaves out a name or an email, with `ng.StartPlan.ReadGitIdentity`, and refuses a plan that asks again for what it has read.
   It reads a new agent's kind files, and looks for its kind's image, only once a plan says which repo the agent clones, then plans again.
 
 ## Errors

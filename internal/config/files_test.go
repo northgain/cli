@@ -122,6 +122,11 @@ func TestFind_ReadsTheFileStrictly(t *testing.T) {
 		{name: "the limits of an agent are accepted", content: "[agents]\nmemory = \"512m\"\npids = 1\n"},
 		{name: "a memory limit that is not a size is refused", content: "[agents]\nmemory = \"lots\"\n", wantErr: `[agents] memory must be a whole number followed by m or g, such as 4g, not "lots"`},
 		{name: "a limit of no processes is refused", content: "[agents]\npids = 0\n", wantErr: "[agents] pids must be 1 or more, not 0"},
+		{name: "a name and email to commit with are accepted", content: "[git]\nname = \"Dev\"\nemail = \"dev@example.com\"\n"},
+		{name: "a name of two lines is refused", content: "[git]\nname = \"Dev\\nEloper\"\n", wantErr: "[git] name must be one line of text"},
+		{name: "an email holding a control character is refused", content: "[git]\nemail = \"dev\\u001b@example.com\"\n", wantErr: "[git] email must be one line of text"},
+		{name: "a name holding a character that turns text around is refused", content: "[git]\nname = \"Dev\\u202eEloper\"\n", wantErr: "[git] name must be one line of text"},
+		{name: "a name with a tab around it is accepted, as it is trimmed", content: "[git]\nname = \"\\tDev\\t\"\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -85,6 +85,8 @@ type Containers interface {
 
 // Sandbox is what a start changes inside an agent's container, as the agent.
 type Sandbox interface {
+	// SetGitIdentity sets the name and email the agent commits with in its global git config.
+	SetGitIdentity(ctx context.Context, container string, identity ng.GitIdentity) error
 	// CloneRepo clones checkout's repo into dir, on its branch, from the mirror the container was made with, and does nothing when dir is already a clone.
 	CloneRepo(ctx context.Context, container, dir string, checkout ng.Checkout, output func(string)) error
 	WriteHome(ctx context.Context, container, dir string, files []ng.AgentFile) error
@@ -146,7 +148,7 @@ type StartInput struct {
 // StartResult is the agent a start ended with, and is filled in as far as the run got when Run returns an error.
 type StartResult struct {
 	Agent ng.Agent
-	// Actions is what the plan held, and is empty when the agent was already running.
+	// Actions is what the plan held, and is empty when the start had nothing to do.
 	Actions []ng.StartAction
 	// Created means this run made the agent's container.
 	Created bool
@@ -189,8 +191,22 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	}
 	var problems []ng.Diagnostic
 	wanted := startSettings(settings, s.Harnesses)
+	// A plan asks for what is costly or needed only by some agents, the ticket and this Mac's git identity, and is made again once it is read.
+	// Each is asked for once, so the loop ends.
 	plan := ng.PlanStart(asked, wanted, found)
-	if plan.ReadTicket != ng.ReadNoTicket {
+	for plan.ReadTicket != ng.ReadNoTicket || plan.ReadGitIdentity {
+		if (plan.ReadGitIdentity && found.GitIdentity != nil) || (plan.ReadTicket != ng.ReadNoTicket && found.Lookup != nil) {
+			return StartResult{Diagnostics: problems}, errors.New("plan: the start asked again for what it had read")
+		}
+		if plan.ReadGitIdentity {
+			identity, err := s.Tickets.Git.Identity(ctx)
+			if err != nil {
+				return StartResult{Diagnostics: problems}, fmt.Errorf("read the git identity: %w", err)
+			}
+			found.GitIdentity = &identity
+			plan = ng.PlanStart(asked, wanted, found)
+			continue
+		}
 		lookup, more, err := s.Tickets.find(ctx, asked.Target, settings.File.Repos, plan.ReadTicket)
 		if plan.ReadTicket == ng.ReadTicketTracker {
 			lookup, more, err = unread(ctx, lookup, more, err)
@@ -235,12 +251,9 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 			result.Actions = plan.Actions
 		}
 	}
-	harness, _ := ng.FindHarness(s.Harnesses, plan.Agent.Harness) // The plan refuses a harness ng does not have.
 	run := starting{
 		Start:    s,
 		plan:     plan,
-		harness:  harness,
-		launch:   harness.Launch(ng.LaunchInput{Model: plan.Agent.Model, Prompt: prompt, Dir: plan.Agent.Dir()}),
 		image:    image,
 		ready:    settings.Ready,
 		progress: in.Progress,
@@ -248,8 +261,12 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	if run.progress == nil {
 		run.progress = silent{}
 	}
+	// A ready agent on a harness ng no longer has is only given its git identity, so it has no harness to launch.
+	if harness, has := ng.FindHarness(s.Harnesses, plan.Agent.Harness); has {
+		run.harness, run.launch = harness, harness.Launch(ng.LaunchInput{Model: plan.Agent.Model, Prompt: prompt, Dir: plan.Agent.Dir()})
+	}
 	if slices.Contains(plan.Actions, ng.CreateContainer) {
-		spec, problems, specErr := s.containerSpec(ctx, harness, plan.Agent, image, settings)
+		spec, problems, specErr := s.containerSpec(ctx, run.harness, plan.Agent, image, settings)
 		result.Diagnostics = append(result.Diagnostics, problems...)
 		if specErr != nil || ng.Stopped(problems) {
 			return result, specErr
@@ -401,6 +418,7 @@ func startSettings(settings ng.AgentSettings, harnesses []ng.Harness) ng.StartSe
 		Added:          settings.File.Harnesses,
 		DefaultModels:  settings.DefaultModels,
 		Repos:          settings.File.Repos,
+		Git:            settings.Git,
 	}
 }
 
@@ -518,6 +536,8 @@ func (r starting) step(ctx context.Context, action ng.StartAction, container str
 		result.Created = true
 	case ng.StartContainer:
 		return r.boot(ctx, container, result)
+	case ng.SetGitIdentity:
+		return false, r.setGitIdentity(ctx, container, result)
 	case ng.CloneRepo:
 		return r.clone(ctx, container, result)
 	case ng.StartHarness:
@@ -532,6 +552,19 @@ func (r starting) step(ctx context.Context, action ng.StartAction, container str
 		return false, r.startTicket(ctx, container, result)
 	}
 	return false, nil
+}
+
+// setGitIdentity only warns when git in the agent cannot be set: the agent runs whatever it commits as, and the next start sets it again.
+func (r starting) setGitIdentity(ctx context.Context, container string, result *StartResult) error {
+	failed, err := failedWith(ctx, r.Sandbox.SetGitIdentity(ctx, container, r.plan.GitIdentity), ng.Diagnostic{
+		Severity: ng.SeverityWarning,
+		Summary:  r.plan.Agent.Named() + " may not commit as " + r.plan.GitIdentity.String(),
+		Fix:      r.plan.Agent.StartCommand(),
+	})
+	if failed != nil {
+		result.Diagnostics = append(result.Diagnostics, *failed)
+	}
+	return err
 }
 
 // startTicket only warns when the tracker cannot be told: the agent is ready and works whatever the tracker shows, and the next start tells it.

@@ -38,7 +38,7 @@ func TestAgents(t *testing.T) {
 		},
 		{
 			name:     "every key is read",
-			settings: fmt.Sprintf("[harness.%s]\ndefault_model = \"gpt\"\n\n[agents]\nmemory = \"512m\"\npids = 64\nready_seconds = 30\n", ids[0]),
+			settings: fmt.Sprintf("[harness.%s]\ndefault_model = \"gpt\"\n\n[agents]\nmemory = \"512m\"\npids = 64\nready_seconds = 30\n\n[git]\nname = \"Dev at Home\"\nemail = \"dev@home.example\"\n", ids[0]),
 			want: func(dir string) ng.AgentSettings {
 				models := maps.Clone(shippedModels)
 				models[ids[0]] = "gpt"
@@ -48,6 +48,21 @@ func TestAgents(t *testing.T) {
 					Memory:        "512m",
 					PIDs:          64,
 					Ready:         30 * time.Second,
+					Git:           ng.GitIdentity{Name: "Dev at Home", Email: "dev@home.example"},
+				}
+			},
+		},
+		{
+			name:     "a git name of only spaces is no name, and an email's spaces are trimmed",
+			settings: "[git]\nname = \"  \"\nemail = \" dev@home.example \"\n",
+			want: func(dir string) ng.AgentSettings {
+				return ng.AgentSettings{
+					File:          ng.ConfigFile{Path: filepath.Join(dir, "config.toml"), Exists: true, Harnesses: []string{}},
+					DefaultModels: shippedModels,
+					Memory:        "4g",
+					PIDs:          1024,
+					Ready:         120 * time.Second,
+					Git:           ng.GitIdentity{Email: "dev@home.example"},
 				}
 			},
 		},

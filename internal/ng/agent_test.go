@@ -901,7 +901,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 			ticket:  ticket,
 			details: &got,
 			dirs:    inRoot,
-			want:    []StartAction{CreateContainer, StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
+			want:    []StartAction{CreateContainer, StartContainer, SetGitIdentity, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
 		},
 		{
 			name:   "a new agent on a ticket's shape asks for its ticket first",
@@ -943,7 +943,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 			ticket:  ticket,
 			details: &got,
 			dirs:    inRoot,
-			want:    []StartAction{StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
+			want:    []StartAction{StartContainer, SetGitIdentity, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
 		},
 		{
 			name:    "a running agent on a ticket whose harness never came up finishes its clone first",
@@ -953,7 +953,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 			ticket:  ticket,
 			details: &got,
 			dirs:    inRoot,
-			want:    []StartAction{CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
+			want:    []StartAction{SetGitIdentity, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
 		},
 		{
 			name:   "an agent on a ticket whose harness never came up asks for its ticket first",
@@ -979,7 +979,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 			target: "api-42",
 			found:  told(StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: cloning}),
 			agent:  cloning,
-			want:   []StartAction{StartContainer, ResumeHarness, WaitForReady, CheckLogin},
+			want:   []StartAction{StartContainer, SetGitIdentity, ResumeHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:    "an agent on a ticket made before agents cloned starts its harness with no clone",
@@ -1025,7 +1025,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: cloning, Lookup: &TicketLookup{Prefixes: defined}},
 			agent:  cloning,
 			ticket: ticket,
-			want:   []StartAction{StartContainer, ResumeHarness, WaitForReady, CheckLogin, StartTicket},
+			want:   []StartAction{StartContainer, SetGitIdentity, ResumeHarness, WaitForReady, CheckLogin, StartTicket},
 		},
 		{
 			name:    "an agent on a ticket whose harness never came up but whose tracker was told gets its ticket and tells no one",
@@ -1034,7 +1034,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 			agent:   cloning,
 			details: &got,
 			dirs:    inRoot,
-			want:    []StartAction{StartContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin},
+			want:    []StartAction{StartContainer, SetGitIdentity, CloneRepo, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:   "a ready agent on a harness ng does not support checks no login, so tells no tracker",
@@ -1116,12 +1116,172 @@ func TestPlanStart_Ticket(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			tt.found.GitIdentity = &GitIdentity{Name: "Dev", Email: "dev@example.com"}
 			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker"}, settings, tt.found)
 
 			if plan.Agent != tt.agent || !slices.Equal(plan.Actions, tt.want) || !reflect.DeepEqual(plan.Ticket, tt.ticket) || plan.ReadTicket != tt.read ||
 				plan.Details != tt.details || !slices.Equal(plan.KindDirs, tt.dirs) || !slices.Equal(plan.Warnings, tt.warnings) || !reflect.DeepEqual(plan.Refused, tt.refused) {
 				t.Errorf("PlanStart() = %+v,\nwant %+v on %+v with details %+v, kind folders %+v, actions %v, read %q, warnings %+v, refused %+v",
 					plan, tt.agent, tt.ticket, tt.details, tt.dirs, tt.want, tt.read, tt.warnings, tt.refused)
+			}
+		})
+	}
+}
+
+func TestPlanStart_GitIdentity(t *testing.T) {
+	listed := Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"}
+	settings := StartSettings{Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"}, Repos: []Repo{listed}}
+	cloning := Agent{Target: "api-42", Kind: "worker", Harness: "alpha", OnTicket: true, Checkout: Checkout{Repo: listed, Branch: "api-42"}}
+	ready := StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, TicketStarted: true, Existing: cloning}
+	gone := cloning
+	gone.Harness = "gone"
+	me := GitIdentity{Name: "Dev", Email: "dev@example.com"}
+	personal := GitIdentity{Name: "Dev at Home", Email: "dev@home.example"}
+	noIdentity := func(summary, fix string) *Diagnostic {
+		return &Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonNotFound,
+			Summary:  summary,
+			Detail:   "an agent that clones a repo commits with the name and email of the [git] table of config.toml, and of this Mac's global git config for any it leaves out",
+			Fix:      fix,
+		}
+	}
+	tests := []struct {
+		name     string
+		target   string
+		config   GitIdentity
+		identity *GitIdentity
+		existing StartSnapshot
+		want     []StartAction
+		set      GitIdentity
+		read     bool
+		refused  *Diagnostic
+	}{
+		{
+			name:     "a ready agent that clones a repo asks for the Mac's name and email until they are read",
+			target:   "api-42",
+			existing: ready,
+			read:     true,
+		},
+		{
+			name:     "a ready agent that clones a repo is given the Mac's name and email again before its login is checked",
+			target:   "api-42",
+			identity: &me,
+			existing: ready,
+			want:     []StartAction{SetGitIdentity, CheckLogin},
+			set:      me,
+		},
+		{
+			name:     "a ready agent that clones a repo on a harness ng no longer has is still given the Mac's name and email",
+			target:   "api-42",
+			identity: &me,
+			existing: StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, TicketStarted: true, Existing: gone},
+			want:     []StartAction{SetGitIdentity},
+			set:      me,
+		},
+		{
+			name:     "a stopped agent that clones a repo is given the Mac's name and email once its sandbox runs",
+			target:   "api-42",
+			identity: &me,
+			existing: StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, TicketStarted: true, Existing: cloning},
+			want:     []StartAction{StartContainer, SetGitIdentity, ResumeHarness, WaitForReady, CheckLogin},
+			set:      me,
+		},
+		{
+			name:     "an agent that clones a repo is refused when the Mac's git has no name",
+			target:   "api-42",
+			identity: &GitIdentity{Email: "dev@example.com"},
+			existing: ready,
+			refused:  noIdentity("No name for the agent to commit with: neither config.toml's [git] nor git on this Mac sets one", `git config --global user.name "Your Name", or set name under [git] in config.toml`),
+		},
+		{
+			name:     "an agent that clones a repo is refused when the Mac's git has no email",
+			target:   "api-42",
+			identity: &GitIdentity{Name: "Dev"},
+			existing: ready,
+			refused:  noIdentity("No email for the agent to commit with: neither config.toml's [git] nor git on this Mac sets one", "git config --global user.email you@example.com, or set email under [git] in config.toml"),
+		},
+		{
+			name:     "an agent that clones a repo is refused naming both when the Mac's git has neither",
+			target:   "api-42",
+			identity: &GitIdentity{},
+			existing: ready,
+			refused: noIdentity("No name or email for the agent to commit with: neither config.toml's [git] nor git on this Mac sets them",
+				`git config --global user.name "Your Name" && git config --global user.email you@example.com, or set name and email under [git] in config.toml`),
+		},
+		{
+			name:     "an agent that clones a repo is refused when the Mac's git name holds a control character",
+			target:   "api-42",
+			identity: &GitIdentity{Name: "Dev\x1b[2J", Email: "dev@example.com"},
+			existing: ready,
+			refused: &Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonUnusable,
+				Summary:  "Git on this Mac has a user.name with a control character, which the agent cannot commit with",
+				Detail:   "an agent commits with one line of text, which ng shows on every start",
+				Fix:      `git config --global user.name "Your Name", or set name under [git] in config.toml`,
+			},
+		},
+		{
+			name:     "an agent that clones a repo commits as the name and email of config.toml, and never asks for the Mac's",
+			target:   "api-42",
+			config:   personal,
+			existing: ready,
+			want:     []StartAction{SetGitIdentity, CheckLogin},
+			set:      personal,
+		},
+		{
+			name:     "config.toml with only an email still asks for the Mac's name",
+			target:   "api-42",
+			config:   GitIdentity{Email: personal.Email},
+			existing: ready,
+			read:     true,
+		},
+		{
+			name:     "config.toml's name wins over the Mac's, which gives the email",
+			target:   "api-42",
+			config:   GitIdentity{Name: personal.Name},
+			identity: &me,
+			existing: ready,
+			want:     []StartAction{SetGitIdentity, CheckLogin},
+			set:      GitIdentity{Name: personal.Name, Email: me.Email},
+		},
+		{
+			name:     "config.toml's email is used with the Mac's name",
+			target:   "api-42",
+			config:   GitIdentity{Email: personal.Email},
+			identity: &me,
+			existing: ready,
+			want:     []StartAction{SetGitIdentity, CheckLogin},
+			set:      GitIdentity{Name: me.Name, Email: personal.Email},
+		},
+		{
+			name:     "an agent that clones a repo is refused when neither config.toml nor the Mac's git has an email",
+			target:   "api-42",
+			config:   GitIdentity{Name: personal.Name},
+			identity: &GitIdentity{},
+			existing: ready,
+			refused:  noIdentity("No email for the agent to commit with: neither config.toml's [git] nor git on this Mac sets one", "git config --global user.email you@example.com, or set email under [git] in config.toml"),
+		},
+		{
+			name:     "an agent that clones no repo needs no name or email",
+			target:   "scratch",
+			existing: StartSnapshot{BaseImage: true, Network: true},
+			want:     []StartAction{CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			found := tt.existing
+			found.GitIdentity = tt.identity
+			wanted := settings
+			wanted.Git = tt.config
+
+			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker"}, wanted, found)
+
+			if !slices.Equal(plan.Actions, tt.want) || plan.GitIdentity != tt.set || plan.ReadGitIdentity != tt.read || !reflect.DeepEqual(plan.Refused, tt.refused) {
+				t.Errorf("PlanStart() = actions %v, identity %+v, read %v, refused %+v,\nwant %v, %+v, %v, %+v",
+					plan.Actions, plan.GitIdentity, plan.ReadGitIdentity, plan.Refused, tt.want, tt.set, tt.read, tt.refused)
 			}
 		})
 	}

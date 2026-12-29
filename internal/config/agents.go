@@ -66,5 +66,6 @@ func (f Files) Agents(ctx context.Context) (ng.AgentSettings, error) {
 		Memory:        typed.Agents.Memory,
 		PIDs:          typed.Agents.PIDs,
 		Ready:         time.Duration(typed.Agents.ReadySeconds) * time.Second,
+		Git:           typed.Git.identity(),
 	}, nil
 }

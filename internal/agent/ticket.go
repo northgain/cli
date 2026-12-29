@@ -9,7 +9,7 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// Git is the git program, acting on the mirror of a repo the settings file lists.
+// Git is the git program on this Mac, acting on the mirror of a repo the settings file lists, and its global config.
 type Git interface {
 	// MirrorOrigin reports whether anything is at dir, and the address the mirror there came from, empty when it is no mirror.
 	MirrorOrigin(ctx context.Context, dir string) (origin string, occupied bool, err error)
@@ -17,6 +17,8 @@ type Git interface {
 	ReadFiles(ctx context.Context, dir string, pathspecs ...string) ([]ng.RepoFile, error)
 	// ReadFolder reads every file under folder, each by its path there.
 	ReadFolder(ctx context.Context, dir, folder string) (map[string]ng.ImageFile, error)
+	// Identity is the name and email of the global config, either empty when it sets none.
+	Identity(ctx context.Context) (ng.GitIdentity, error)
 }
 
 // MirrorLocks holds one lock for each repo's mirror, so only one ng fetches it at a time.
@@ -42,7 +44,8 @@ type Tokens interface {
 	Token(ctx context.Context, host string) (ng.Secret, error)
 }
 
-// Tickets is what a start on a ticket works on: the repos' mirrors, the tracker files, the trackers' scripts, and the token the agent fetches with.
+// Tickets is what a start on a ticket works on: the repos' mirrors, the tracker files, the trackers' scripts, the token the agent fetches with,
+// and, through Git, the name and email of this Mac's global git config, which the agent commits with.
 type Tickets struct {
 	Git   Git
 	Locks MirrorLocks

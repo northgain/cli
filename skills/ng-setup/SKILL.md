@@ -269,6 +269,17 @@ A prompt may test its placeholders with `if`, `else`, `with`, `and`, `or`, `not`
 A prompt with any other placeholder, a `.Ticket` placeholder outside `{{if .Ticket}}` on an agent started on a name, or a template error stops the start before anything is made, with `ng cannot fill the placeholders of` and where the prompt came from, what Go's template said, and the placeholders it may use.
 An agent on a ticket whose harness never came up asks the tracker's `get` again, so its prompt holds the ticket as it stands, and runs `start` once it is ready, since its first start ended before the tracker was told. It asks only once nothing else stops the start. A start whose ticket's prefix no tracker file defines any more stops, and says to define it again or remove the agent; so does one whose ticket `get` now places in another repo than the one the agent cloned, naming both repos and saying to remove the agent.
 
+An agent that clones a repo commits with the `git.name` and `git.email` of `config.toml`.
+For either one the file leaves out, or sets to `""` or only blank space, it takes this Mac's git name or email: `user.name` or `user.email` of the global git config, `~/.gitconfig`, and of any file it includes.
+ng reads this Mac's git config only when `config.toml` lacks one of the two, and never writes it.
+It reads it outside any repo, so an `includeIf` that matches a repo or a branch does not count, whatever folder `ng start` runs in.
+A start of such an agent that gets no name or no email from either stops before anything is made, with `for the agent to commit with: neither config.toml's [git] nor git on this Mac sets`, what is missing, and as the fix the `git config --global` command that sets it, or the key to set under `[git]` in `config.toml`.
+So does one whose name or email from this Mac's git holds a control character, with `with a control character` and the same fix.
+Every start of the agent sets them again in its own global git config, `/home/agent/.gitconfig`, after the sandbox is sealed, shown as `Setting git to commit as` the name and email.
+So an agent made before ng did this gets them at its next start, and a name or email the agent set in its own global git config is replaced; one it set in its clone's own config still wins.
+A start that cannot set them only warns, with `may not commit as`, and the next start tries again.
+An agent started on a name clones no repo, so ng neither reads nor sets them.
+
 `ng setup` does not look at a kind's `Dockerfile`.
 When `ng start` creates a new agent, it takes the kind's `Dockerfile` from the first of the same places as `agent.toml` and `prompt.md` that has one: the app's folder, the repo root's, then this Mac's. ng has none built in. An agent started on a name sees only this Mac's.
 It then builds the image `ng-kind-<kind>:<hash>` and makes the agent's container from it. A kind without one runs on `ng-base`.
@@ -333,7 +344,7 @@ A key written as `brain.repo` is the key `repo` inside the `[brain]` table, and 
 `repos.url` is the key `url` inside each `[[repos]]` table. `repos` is an array of tables, one for each repo, so `repos = [...]` makes the `Config` check `broken`.
 A `[harness.<id>]` table for any other ID makes the `Config` check `broken`, and `detail` names the line of the table and the harnesses ng has.
 A key the file leaves out keeps its default, also inside a `[harness.<id>]` table.
-ng checks the value of a `brain`, `agents` or `harness` key by the rules in the table.
+ng checks the value of a `brain`, `agents`, `git` or `harness` key by the rules in the table.
 An entry of `harnesses` that ng has no harness for makes that harness's check `broken`, and `detail` names the harnesses ng has.
 The old `harness` key is not known, so a file that still has it makes the `Config` check `broken`.
 Do not tell the user any other value is valid or invalid.
@@ -352,6 +363,8 @@ Do not tell the user any other value is valid or invalid.
 | `brain.fetch_minutes` | int | Reserved for how often a command fetches the brain. Default 5. 1 or more. ng checks it and does not use it yet. |
 | `brain.fade_min_days` | int | Reserved for how many days a card at score 1 lasts unchecked. Default 90. Not negative, and not greater than `brain.fade_max_days`. ng checks it and does not use it yet. |
 | `brain.fade_max_days` | int | Reserved for how many days a card at score 10 lasts unchecked. Default 730. Not less than `brain.fade_min_days`. ng checks it and does not use it yet. |
+| `git.name` | string | The name an agent that clones a repo commits with. No default, and ng does not write it into the file: left out, `""` or only blank space, the agent takes `user.name` from this Mac's global git config. One line, with no control characters or characters that turn text around. |
+| `git.email` | string | The email an agent that clones a repo commits with. No default, and ng does not write it into the file: left out, `""` or only blank space, the agent takes `user.email` from this Mac's global git config. One line, with no control characters or characters that turn text around. |
 | `repos.url` | string | The https or ssh address of one repo agents work on, in its own `[[repos]]` table. No default: the file ng writes lists no repo. `ng repo add` adds one. The rules are those of `ng repo add <url>`'s address. A repo listed twice, by any of its addresses, is one repo. |
 <!-- keys:end -->
 
