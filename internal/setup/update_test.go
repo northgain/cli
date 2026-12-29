@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/setup/setuptest"
@@ -142,6 +143,35 @@ func TestUpdate_ProblemsChangeNothingAndSayWhy(t *testing.T) {
 				t.Errorf("installed %q with %d staged, want the old binary and nothing left staged", binary.Installed, len(binary.Staged))
 			}
 		})
+	}
+}
+
+func TestUpdate_ADownloadThatPrintsNoVersionInTimeDoesNotRun(t *testing.T) {
+	update, _, binary := releasedMac()
+	update.VersionTimeout = time.Millisecond
+	binary.Hangs = true
+
+	got, err := update.Run(t.Context(), UpdateInput{Version: "v0.1.0"})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(got.Diagnostics) != 1 || !strings.Contains(got.Diagnostics[0].Detail, "no version within 1ms") {
+		t.Errorf("diagnostics = %+v, want one saying it printed no version within 1ms", got.Diagnostics)
+	}
+	if string(binary.Installed) != oldBinary || len(binary.Staged) != 0 {
+		t.Errorf("installed %q with %d staged, want the old binary and nothing left staged", binary.Installed, len(binary.Staged))
+	}
+}
+
+func TestUpdate_WhatADownloadThatDoesNotRunSaysIsShownWithoutControlCharacters(t *testing.T) {
+	update, _, binary := releasedMac()
+	binary.RunErr = errors.New("exit status 1: \x1b]0;owned\x07")
+
+	got, err := update.Run(t.Context(), UpdateInput{Version: "v0.1.0"})
+
+	if err != nil || len(got.Diagnostics) != 1 || strings.ContainsAny(got.Diagnostics[0].Detail, "\x1b\x07") {
+		t.Errorf("Run = %+v, %v, want one diagnostic with no control character", got, err)
 	}
 }
 

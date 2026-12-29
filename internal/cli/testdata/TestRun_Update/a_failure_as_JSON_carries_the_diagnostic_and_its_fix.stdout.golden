@@ -1,0 +1,15 @@
+{
+  "updated": false,
+  "path": "/usr/local/bin/ng",
+  "before": "v0.1.0",
+  "after": "v0.1.0",
+  "diagnostics": [
+    {
+      "severity": "error",
+      "reason": "Unusable",
+      "summary": "ng cannot write to /usr/local/bin, where it is installed",
+      "detail": "open /usr/local/bin/.ng.update-1: permission denied",
+      "fix": "sudo /usr/local/bin/ng update"
+    }
+  ]
+}

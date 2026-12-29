@@ -44,14 +44,10 @@ func (Binary) Path(context.Context) (string, error) {
 }
 
 // Stage writes content as a program in the folder that holds path, so a rename can later put it in place in one step.
-// It first removes what an earlier run staged and was killed before removing. A folder ng cannot write to fails with fs.ErrPermission.
-// config's writeTemporary does the same for ~/.config/ng, and one adapter may not import another.
+// A folder ng cannot write to fails with fs.ErrPermission.
 func (Binary) Stage(_ context.Context, path string, content []byte) (string, error) {
-	dir, prefix := filepath.Dir(path), "."+filepath.Base(path)+".update-"
-	if err := removeStaged(dir, prefix); err != nil {
-		return "", err
-	}
-	file, err := os.CreateTemp(dir, prefix+"*")
+	// config's writeTemporary does the same for ~/.config/ng, and one adapter may not import another.
+	file, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".update-*")
 	if err != nil {
 		return "", fmt.Errorf("stage beside %s: %w", path, err)
 	}
@@ -62,23 +58,6 @@ func (Binary) Stage(_ context.Context, path string, content []byte) (string, err
 		return "", fmt.Errorf("stage %s: %w", staged, errors.Join(err, os.Remove(staged)))
 	}
 	return staged, nil
-}
-
-func removeStaged(dir, prefix string) error {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return fmt.Errorf("look in %s: %w", dir, err)
-	}
-	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Name(), prefix) {
-			continue
-		}
-		staged := filepath.Join(dir, entry.Name())
-		if err := os.Remove(staged); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("remove %s: %w", staged, err)
-		}
-	}
-	return nil
 }
 
 // Version is what the program at path prints for ng version.

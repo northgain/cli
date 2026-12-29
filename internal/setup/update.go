@@ -1,11 +1,13 @@
 package setup
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"time"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -33,10 +35,15 @@ type Binary interface {
 	Discard(ctx context.Context, staged string) error
 }
 
+// A new program takes far less to print its version, even on a first run the Mac scans.
+const versionTimeout = 30 * time.Second
+
 // Update installs the latest release of ng over the one that runs.
+// VersionTimeout is how long the new program may take to print its version, and is 30 seconds when zero.
 type Update struct {
-	Releases Releases
-	Binary   Binary
+	Releases       Releases
+	Binary         Binary
+	VersionTimeout time.Duration
 }
 
 // UpdateInput is the version of the ng that runs.
@@ -134,16 +141,23 @@ func (u Update) put(ctx context.Context, version ng.Version, binary []byte, path
 			err = errors.Join(err, fmt.Errorf("remove %s: %w", staged, discardErr))
 		}
 	}()
-	said, err := u.Binary.Version(ctx, staged)
+	wait := cmp.Or(u.VersionTimeout, versionTimeout)
+	running, stop := context.WithTimeout(ctx, wait)
+	said, err := u.Binary.Version(running, staged)
+	timedOut := errors.Is(running.Err(), context.DeadlineExceeded)
+	stop()
 	switch {
 	case ctx.Err() != nil:
 		return nil, fmt.Errorf("run ng %s: %w", version, errors.Join(ctx.Err(), err))
-	case err != nil:
+	case timedOut:
+		err = fmt.Errorf("it printed no version within %s", wait)
+	}
+	if err != nil {
 		return &ng.Diagnostic{
 			Severity: ng.SeverityError,
 			Reason:   ng.ReasonUnusable,
 			Summary:  "ng " + version.String() + " does not run on this Mac, so ng update leaves ng as it is",
-			Detail:   err.Error(),
+			Detail:   ng.Printable(err.Error()),
 		}, nil
 	}
 	if refused := ng.CheckVersionSaid(said, version); refused != nil {

@@ -343,6 +343,8 @@ type Binary struct {
 	Installed []byte
 	Says      string
 	RunErr    error
+	// Hangs keeps a staged program running until it is stopped.
+	Hangs bool
 	// PathErr fails finding the ng that runs.
 	PathErr error
 	// StageErr fails Stage, ReplaceErr fails Replace, and DiscardErr fails Discard.
@@ -375,9 +377,13 @@ func (b *Binary) Stage(_ context.Context, path string, content []byte) (string, 
 }
 
 // Version returns Says for a staged program, unless RunErr says it does not run.
-func (b *Binary) Version(_ context.Context, path string) (string, error) {
+func (b *Binary) Version(ctx context.Context, path string) (string, error) {
 	if _, ok := b.Staged[path]; !ok {
 		return "", errors.New(path + " is not staged")
+	}
+	if b.Hangs {
+		<-ctx.Done()
+		return "", errors.New("signal: killed")
 	}
 	return b.Says, b.RunErr
 }

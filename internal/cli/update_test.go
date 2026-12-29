@@ -41,6 +41,10 @@ func TestRun_Update(t *testing.T) {
 			spoil: func(_ *setuptest.Releases, b *setuptest.Binary) { b.StageErr = setuptest.ReadOnly() },
 		},
 		{
+			name: "a failure as JSON carries the diagnostic and its fix", args: []string{"update", "--json"}, version: "v0.1.0", wantCode: exitError,
+			spoil: func(_ *setuptest.Releases, b *setuptest.Binary) { b.StageErr = setuptest.ReadOnly() },
+		},
+		{
 			name: "no answer from GitHub fails saying so", args: []string{"update"}, version: "v0.1.0", wantCode: exitError,
 			spoil: func(r *setuptest.Releases, _ *setuptest.Binary) {
 				r.LatestErr = errors.New("dial tcp: lookup github.test: no such host")
