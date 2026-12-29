@@ -1,0 +1,19 @@
+{
+  "agent": "",
+  "kind": "",
+  "harness": "",
+  "model": "",
+  "ticket": "",
+  "container": "",
+  "created": false,
+  "running": false,
+  "diagnostics": [
+    {
+      "severity": "error",
+      "reason": "NotFound",
+      "summary": "the fake tracker is not installed on this Mac",
+      "detail": "fake get api-42: the tracker is not installed: no script at /home/dev/.config/ng/trackers/fake/ng-tracker",
+      "fix": "ng setup, then Install tracker"
+    }
+  ]
+}

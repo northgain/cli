@@ -22,7 +22,7 @@ func (m setupMenu) run(ctx context.Context) error {
 		return menuPage{heading: "What next?", choices: []choice{
 			{label: "Harnesses", run: m.harnessesPage},
 			{label: "Repos", run: m.reposPage},
-			{label: "Install tracker", run: m.trackersPage},
+			{label: ng.InstallTracker, run: m.trackersPage},
 			{label: "Exit", run: finish},
 		}}, nil
 	})
@@ -100,7 +100,7 @@ func (m setupMenu) trackersPage(ctx context.Context) (bool, error) {
 		if err != nil {
 			return menuPage{}, fmt.Errorf("list the trackers ng ships: %w", err)
 		}
-		page := menuPage{heading: "Install tracker\n" + seedRows(list.Seeds, m.ask.color)}
+		page := menuPage{heading: ng.InstallTracker + "\n" + seedRows(list.Seeds, m.ask.color)}
 		for _, seed := range list.Seeds {
 			page.choices = append(page.choices, choice{label: seed.Name, run: stay(func(ctx context.Context) error { return m.installTracker(ctx, seed.Name) })})
 		}
