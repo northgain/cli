@@ -54,16 +54,16 @@ func (i GitIdentity) refused() *Diagnostic {
 	for _, field := range i.fields() {
 		fix := "git config --global " + field.gitKey + " " + field.example
 		switch {
-		case field.value == "":
-			configKeys, gitKeys, fixes = append(configKeys, field.configKey), append(gitKeys, field.gitKey), append(fixes, fix)
-		case !IsGitIdentityText(field.value):
+		case field.value != "" && !IsGitIdentityText(field.value):
 			return &Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonUnusable,
 				Summary:  "Git on this Mac has a " + field.gitKey + " with a control character, which the agent cannot commit with",
 				Detail:   "an agent commits with one line of text, which ng shows on every start",
-				Fix:      fix,
+				Fix:      fix + ", or set " + field.configKey + " under [git] in config.toml",
 			}
+		case field.value == "":
+			configKeys, gitKeys, fixes = append(configKeys, field.configKey), append(gitKeys, field.gitKey), append(fixes, fix)
 		}
 	}
 	if len(fixes) == 0 {
@@ -73,8 +73,8 @@ func (i GitIdentity) refused() *Diagnostic {
 		Severity: SeverityError,
 		Reason:   ReasonNotFound,
 		Summary: "Neither config.toml's [git] " + strings.Join(configKeys, " or ") +
-			" nor git on this Mac's " + strings.Join(gitKeys, " or ") + " is set, which the agent commits with",
+			" nor git's " + strings.Join(gitKeys, " or ") + " on this Mac is set, which the agent commits with",
 		Detail: "an agent that clones a repo commits with the name and email of the [git] table of config.toml, and of this Mac's global git config for any it leaves out",
-		Fix:    strings.Join(fixes, " && "),
+		Fix:    strings.Join(fixes, " && ") + ", or set " + strings.Join(configKeys, " and ") + " under [git] in config.toml",
 	}
 }
