@@ -6,6 +6,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/northgain/cli/internal/agent"
+	"github.com/northgain/cli/internal/ng"
 )
 
 func newRmCommand(remove agent.Remove, s screen) *cobra.Command {
@@ -21,7 +22,7 @@ func newRmCommand(remove agent.Remove, s screen) *cobra.Command {
 			ask := askerFor(cmd, s, asJSON)
 			result, err := remove.Run(cmd.Context(), agent.RemoveInput{Target: args[0], Yes: yes, Ask: ask.orNone()})
 			return respondEnd(cmd, result, err, asJSON, func(out io.Writer) error {
-				return writeRemovalText(out, ask, endLines(result, "remove", "removed"), result.Declined)
+				return writeRemovalText(out, ask, endLines(result, ng.RemoveContainer), result.Declined)
 			})
 		},
 	}

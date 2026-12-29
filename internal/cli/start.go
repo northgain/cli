@@ -63,7 +63,7 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 				if asJSON {
 					return writeStartJSON(out, result)
 				}
-				return writeStartText(out, result, steps.steps > 0)
+				return writeStartText(out, result, len(steps.steps) > 0)
 			})
 		},
 	}
@@ -122,12 +122,7 @@ type stepPrinter struct {
 	out   io.Writer
 	color bool
 	now   func() time.Time
-	plan  ng.StartPlan
-	// numbers is each action's step. Creating the network is part of creating the container, so both are one step.
-	numbers map[ng.StartAction]int
-	// lasts is each step's last action, which ends it.
-	lasts map[int]ng.StartAction
-	steps int
+	steps ng.StartSteps
 	step  int
 	began time.Time
 	// wrote means the current step has written output, so its time goes on a line of its own.
@@ -137,23 +132,17 @@ type stepPrinter struct {
 }
 
 func (p *stepPrinter) Planned(plan ng.StartPlan) {
-	p.plan = plan
-	p.numbers, p.lasts = map[ng.StartAction]int{}, map[int]ng.StartAction{}
-	for i, action := range plan.Actions {
-		if i == 0 || action != ng.CreateContainer || plan.Actions[i-1] != ng.CreateNetwork {
-			p.steps++
-		}
-		p.numbers[action], p.lasts[p.steps] = p.steps, action
-	}
+	p.steps = plan.Steps()
 }
 
 func (p *stepPrinter) Began(action ng.StartAction) {
-	if p.numbers[action] == p.step {
+	number, step, found := p.steps.Of(action)
+	if !found || number == p.step {
 		return
 	}
-	p.step = p.numbers[action]
+	p.step = number
 	p.began, p.wrote = p.now(), false
-	p.write(fmt.Sprintf("[%d/%d] %s", p.step, p.steps, p.name(action)))
+	p.write(fmt.Sprintf("[%d/%d] %s", p.step, len(p.steps), step.Name))
 }
 
 // Output comes from processes in the container, so nothing in it may drive the terminal.
@@ -166,7 +155,7 @@ func (p *stepPrinter) Output(line string) {
 }
 
 func (p *stepPrinter) Ended(action ng.StartAction) {
-	if p.lasts[p.numbers[action]] != action {
+	if _, step, found := p.steps.Of(action); !found || !step.Ends(action) {
 		return
 	}
 	took := elapsed(p.now().Sub(p.began))
@@ -177,35 +166,6 @@ func (p *stepPrinter) Ended(action ng.StartAction) {
 	p.write(" (" + took + ")\n")
 }
 
-func (p *stepPrinter) name(action ng.StartAction) string {
-	agent, harness := p.plan.Agent, p.plan.Agent.Harness
-	switch action {
-	case ng.BuildBaseImage:
-		return "Building ng-base"
-	case ng.BuildKindImage:
-		return "Building the image of " + agent.Kind
-	case ng.CreateNetwork, ng.CreateContainer:
-		return "Creating " + agent.Container()
-	case ng.StartContainer:
-		return "Starting the sandbox"
-	case ng.SetGitIdentity:
-		return "Setting git to commit as " + p.plan.GitIdentity.String()
-	case ng.CloneRepo:
-		return "Cloning " + agent.Checkout.Repo.Name + " on " + agent.Checkout.Branch
-	case ng.StartHarness:
-		return "Starting " + harness + withModel(agent.Model)
-	case ng.ResumeHarness:
-		return "Resuming " + harness + withModel(agent.Model)
-	case ng.WaitForReady:
-		return "Waiting for " + harness + " to be ready"
-	case ng.CheckLogin:
-		return "Checking the login of " + harness
-	case ng.StartTicket:
-		return "Telling " + p.plan.Ticket.Tracker.Tracker + " work on " + p.plan.Ticket.Ticket.String() + " has begun"
-	}
-	return string(action)
-}
-
 func (p *stepPrinter) write(text string) {
 	if p.failed != nil {
 		return
@@ -213,13 +173,6 @@ func (p *stepPrinter) write(text string) {
 	if err := writeText(p.out, text); err != nil {
 		p.failed = err
 	}
-}
-
-func withModel(model string) string {
-	if model == "" {
-		return " with its default model"
-	}
-	return ", model " + model
 }
 
 // elapsed shows tenths of a second under ten seconds, and whole seconds after.

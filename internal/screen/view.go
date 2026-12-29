@@ -51,9 +51,15 @@ func (m model) draw() string {
 		return ""
 	case m.tooSmall():
 		return m.askForRoom()
-	case m.help:
-		return m.helpOver()
 	}
+	if open, has := m.dialog(); has {
+		return m.over(open)
+	}
+	return m.frame()
+}
+
+// frame is the screen without a dialog over it.
+func (m model) frame() string {
 	var middle string
 	switch {
 	case !m.beside() && m.live != nil:
@@ -194,7 +200,16 @@ func (m model) bottomBar() string {
 		if does := enterOn(at).does.hint(); does != "" {
 			hint("enter", does)
 		}
+		if at.State != ng.AgentStarting && enterOn(at).does != startIt {
+			hint("s", "stop")
+		}
+		if m.clearable(at.Target) {
+			hint("x", "clear")
+		} else {
+			hint("x", "remove")
+		}
 	}
+	hint("n", "new")
 	hint("?", "help")
 	hint("q", "quit")
 	return t.line(m.width, t.background, left, m.refreshed())
@@ -348,6 +363,13 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 	case refused != nil && refused.Fix == "":
 		why = refused.Detail
 	}
+	whyIn := t.secondary
+	if s, has := m.startOf(a.Target); has {
+		why = s.step
+		if stopped, failed := ng.StoppedBy(s.problems); failed {
+			why, whyIn = withFix(s.here(stopped)), t.rose
+		}
+	}
 	under := func(text string, in color.Color, most int) {
 		if text == "" {
 			return
@@ -364,7 +386,7 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 	} else {
 		under(a.Message, t.yellow, room)
 	}
-	under(why, t.secondary, room)
+	under(why, whyIn, room)
 	return lines
 }
 

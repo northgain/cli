@@ -1,6 +1,8 @@
 // Package ng holds ng's domain: pure types and rules, with no I/O.
 package ng
 
+import "slices"
+
 // Severity says whether a diagnostic stops the work.
 type Severity string
 
@@ -41,10 +43,15 @@ type Diagnostic struct {
 
 // Stopped reports whether one of the diagnostics stopped the work.
 func Stopped(diagnostics []Diagnostic) bool {
-	for _, d := range diagnostics {
-		if d.Severity == SeverityError {
-			return true
-		}
+	_, stopped := StoppedBy(diagnostics)
+	return stopped
+}
+
+// StoppedBy is the first error among a run's diagnostics, which stopped it, and stopped is false when there is none.
+func StoppedBy(diagnostics []Diagnostic) (by Diagnostic, stopped bool) {
+	at := slices.IndexFunc(diagnostics, func(d Diagnostic) bool { return d.Severity == SeverityError })
+	if at < 0 {
+		return Diagnostic{}, false
 	}
-	return false
+	return diagnostics[at], true
 }

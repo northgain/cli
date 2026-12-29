@@ -21,9 +21,10 @@ func TestRun_MovingTheSelectionNeverWaitsOnDocker(t *testing.T) {
 	terminal := terminaltest.Open(t, 140, 42)
 	ended := make(chan error, 1)
 	go func() {
-		ended <- screenOn(terminal, d).Run(t.Context())
+		_, err := screenOn(terminal, d).Run(t.Context())
+		ended <- err
 	}()
-	terminal.WaitUntil(t, "start worker alpha", ended, terminal.Shows("start worker alpha"))
+	terminal.WaitUntil(t, "alpha's session", ended, terminal.Shows("Session · alpha"))
 	select {
 	case <-d.held:
 	case <-time.After(10 * time.Second):
@@ -60,7 +61,10 @@ func TestRun_EndsAsCancelledWithItsContextOrCtrlC(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			ended := make(chan error, 1)
-			go func() { ended <- screenOn(terminal, d).Run(ctx) }()
+			go func() {
+				_, err := screenOn(terminal, d).Run(ctx)
+				ended <- err
+			}()
 			terminal.WaitUntil(t, "Workers", ended, terminal.Shows("Workers"))
 
 			tt.end(terminal, cancel)

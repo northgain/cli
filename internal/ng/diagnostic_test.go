@@ -22,3 +22,15 @@ func TestStopped(t *testing.T) {
 		})
 	}
 }
+
+func TestStoppedBy_IsTheFirstErrorWhateverWarningsCameBefore(t *testing.T) {
+	warning := Diagnostic{Severity: SeverityWarning, Summary: "warned"}
+	first, second := Diagnostic{Severity: SeverityError, Summary: "first"}, Diagnostic{Severity: SeverityError, Summary: "second"}
+
+	if got, stopped := StoppedBy([]Diagnostic{warning, first, second}); !stopped || got.Summary != "first" {
+		t.Errorf("StoppedBy = %q, %t, want first, true", got.Summary, stopped)
+	}
+	if _, stopped := StoppedBy([]Diagnostic{warning}); stopped {
+		t.Error("a warning alone stopped the run")
+	}
+}

@@ -731,7 +731,10 @@ func attachedScreenWith(t *testing.T, session *fakeSession, columns, rows uint16
 		In: terminal.Inner, Out: terminal.Inner, Now: func() time.Time { return time.Date(2026, 12, 24, 10, 18, 4, 0, time.UTC) },
 	}
 	change(&shows)
-	running.Go(func() { s.ended <- shows.Run(ctx) })
+	running.Go(func() {
+		_, err := shows.Run(ctx)
+		s.ended <- err
+	})
 	s.WaitUntil(t, "the agent's row", s.ended, s.Shows("alpha"))
 	s.Press(t, "\r")
 	s.WaitUntil(t, "the live session", s.ended, s.Shows("marmalade"))

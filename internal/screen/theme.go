@@ -69,6 +69,8 @@ func (t theme) status(state ng.AgentState) span {
 		symbol, in = "✗", t.rose
 	case ng.AgentRunning:
 		symbol = "◇"
+	case ng.AgentStarting:
+		symbol = "◌"
 	}
 	return span{text: symbol, color: in}
 }

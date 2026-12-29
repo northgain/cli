@@ -44,7 +44,7 @@ func TestDraw_SmallestWindowHoldsBothListsWithTheQuestionUnderItsRow(t *testing.
 │    ○ standards                                                       griller │
 │    ■ ui-ideas                                                     researcher │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- ↑↓/jk move  enter attach  ? help  q quit`, "\n")
+ ↑↓/jk move  enter attach  s stop  x remove  n new  ? help  q quit`, "\n")
 	if got := text(m); got != want {
 		t.Errorf("the screen is\n%s\nwant\n%s", got, want)
 	}
@@ -110,7 +110,7 @@ func TestDraw_SaysWhatTheUserNeedsToKnow(t *testing.T) {
 		{name: "an error", width: 140, height: 42, msg: list(failure, question),
 			want: []string{"bravo stopped on an error:", "Usage limit reached.", "Press enter to open its live session.", "enter attach", "1 agent has a question for you: alpha"}},
 		{name: "a question out of view", width: 80, height: 24, msg: list(many...), want: []string{"?  1 blocked", "more"}},
-		{name: "a stopped agent", width: 140, height: 42, msg: list(stopped), want: []string{"■ stopped", "To start, run in another terminal:", "ng start worker charlie", "enter how to start"}},
+		{name: "a stopped agent", width: 140, height: 42, msg: list(stopped), want: []string{"■ stopped", "Press enter to start it again.", "enter start"}},
 		{name: "a status ng could not read", width: 140, height: 42, msg: list(unread), want: []string{"◇ running", "could not read what worker delta is doing: docker is busy"}},
 		{name: "a status ng could not read, in a small window", width: 80, height: 24, msg: list(unread), want: []string{"status not read: docker is busy"}},
 		{name: "a paused agent", width: 80, height: 24, msg: list(paused), want: []string{"its container is paused"}},
@@ -177,11 +177,10 @@ func TestDraw_TheHelpIsCentredOverTheScreen(t *testing.T) {
 	lines := strings.Split(text(m), "\n")
 
 	want := map[int]string{
-		0:  "  ng  Workers                                           ?  1 blocked   docker ●",
-		2:  "│ nor╭ Help ──────────────────────────────────────────────────────────────╮  3 │",
-		3:  "│ ▸  │  ↑ ↓ / j k   Move the selection                                    │    │",
-		13: "│    │  ●  working   It is at work                                        │    │",
-		21: "│    ╰────────────────────────────────────────────────────────────────────╯her │",
+		0:  "  ng ╭ Help ──────────────────────────────────────────────────────────────╮er ●",
+		1:  "╭ [1]│  ↑ ↓ / j k   Move the selection                                    │────╮",
+		15: "│    │  ●  working   It is at work                                        │    │",
+		23: " ↑↓/j╰────────────────────────────────────────────────────────────────────╯",
 	}
 	for i, line := range want {
 		if len(lines) <= i || lines[i] != line {
@@ -265,17 +264,22 @@ func TestUpdate_TheSelectionStaysOnItsAgent(t *testing.T) {
 	}
 	down := agentsMsg{WatchUpdate: agent.WatchUpdate{Problem: &ng.Diagnostic{}}}
 	tests := []struct {
-		name string
-		msgs []tea.Msg
-		want string
+		name     string
+		starting bool
+		msgs     []tea.Msg
+		want     string
 	}{
 		{name: "one above it is removed", msgs: []tea.Msg{list(without("ng-125")...)}, want: "ng-135"},
 		{name: "it is removed, so the next takes its place", msgs: []tea.Msg{list(without("ng-135")...)}, want: "ng-94"},
 		{name: "Docker goes and comes back", msgs: []tea.Msg{down, list(agents...)}, want: "ng-135"},
+		{name: "Docker goes and comes back while the screen starts an agent", starting: true, msgs: []tea.Msg{down, list(agents...)}, want: "ng-135"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := press(t, shown(t, 80, 24, agents...), "j")
+			if tt.starting {
+				m = m.withStart(start{agent: ng.Agent{Kind: "worker", Target: "zulu"}, step: "Starting…"}).arrange()
+			}
 
 			for _, msg := range tt.msgs {
 				m, _ = update(t, m, msg)
@@ -491,17 +495,17 @@ func TestUpdate_TheNoteGoesOnceItsAgentChanged(t *testing.T) {
 	as := func(state ng.AgentState) agentsMsg {
 		return list(listed("alpha", "worker", ng.Repo{}, ng.Activity{State: state}))
 	}
-	m, _ := update(t, sized(t, 80, 24), as(ng.AgentStopped))
+	m, _ := update(t, sized(t, 80, 24), as("paused"))
 	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	same, _ := update(t, m, as(ng.AgentStopped))
-	started, _ := update(t, m, as(ng.AgentWorking))
+	same, _ := update(t, m, as("paused"))
+	resumed, _ := update(t, m, as(ng.AgentWorking))
 
-	if got := text(same); !strings.Contains(got, "ng start worker alpha") {
-		t.Errorf("the note went with nothing changed:\n%s", got)
+	if got := same.bottomBar(); !strings.Contains(got, "its container is paused") {
+		t.Errorf("the note went with nothing changed: %s", got)
 	}
-	if got := text(started); strings.Contains(got, "ng start worker alpha") {
-		t.Errorf("the note still says to start it:\n%s", got)
+	if got := resumed.bottomBar(); strings.Contains(got, "its container is paused") {
+		t.Errorf("the note still says the agent is paused: %s", got)
 	}
 }
 
@@ -534,23 +538,18 @@ func TestPress_QAndCtrlCEndTheScreen(t *testing.T) {
 
 }
 
-func TestPress_EnterSaysTheWholeCommandInTheSmallestWindow(t *testing.T) {
-	long := strings.Repeat("a", 40)
-	for state, want := range map[ng.AgentState]string{
-		ng.AgentStopped: "ng start worker " + long, "paused": "its container is paused",
-	} {
-		m := shown(t, 80, 24, listed(long, "worker", ng.Repo{}, ng.Activity{State: state}))
+func TestPress_EnterSaysWhyAPausedAgentCannotBeAttachedInTheSmallestWindow(t *testing.T) {
+	m := shown(t, 80, 24, listed(strings.Repeat("a", 40), "worker", ng.Repo{}, ng.Activity{State: "paused"}))
 
-		m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
-		if got := m.bottomBar(); !strings.Contains(got, want) {
-			t.Errorf("enter on a %s agent says %q, want %q", state, got, want)
-		}
+	if got := m.bottomBar(); !strings.Contains(got, "its container is paused") {
+		t.Errorf("enter on a paused agent says %q, want why it cannot be attached to", got)
 	}
 }
 
 func TestDraw_ANoteDoesNotHideThatTheListFailed(t *testing.T) {
-	alpha := listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentStopped})
+	alpha := listed("alpha", "worker", ng.Repo{}, ng.Activity{State: "paused"})
 	m, _ := update(t, shown(t, 80, 24, alpha), tea.KeyPressMsg{Code: tea.KeyEnter})
 	failed := list(alpha)
 	failed.Problem = &ng.Diagnostic{Reason: ng.ReasonListFailed, Summary: "ng could not list the agents", Detail: "docker is busy"}
@@ -562,8 +561,8 @@ func TestDraw_ANoteDoesNotHideThatTheListFailed(t *testing.T) {
 	}
 	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	m, _ = update(t, m, failed)
-	if got := m.bottomBar(); !strings.Contains(got, "ng start worker alpha") {
-		t.Errorf("the bottom bar says %q once the list failed again, want the command enter just showed", got)
+	if got := m.bottomBar(); !strings.Contains(got, "its container is paused") {
+		t.Errorf("the bottom bar says %q once the list failed again, want what enter just said", got)
 	}
 }
 
@@ -616,17 +615,6 @@ func TestDraw_AQuestionKeepsItsRoomInTheSessionPanel(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestDraw_ALongCommandIsWholeInTheSessionPanel(t *testing.T) {
-	kind, target := strings.Repeat("k", 31), strings.Repeat("t", 31)
-
-	got := text(shown(t, 110, 42, listed(target, kind, ng.Repo{}, ng.Activity{State: ng.AgentStopped})))
-
-	whole := regexp.MustCompile(`ng start ` + kind + ` +│\n.*│ +` + target + ` +│`)
-	if !whole.MatchString(got) {
-		t.Errorf("the command to run is cut off:\n%s", got)
 	}
 }
 
@@ -686,7 +674,7 @@ func sized(t *testing.T, width, height int) model {
 		}
 	}, func(of ng.Agent, _ theme, _ image.Point) (*liveSession, error) {
 		return nil, errors.New("no session opens for " + of.Target + " in this test")
-	}, transfers{}), tea.WindowSizeMsg{Width: width, Height: height})
+	}, transfers{}, controls{}), tea.WindowSizeMsg{Width: width, Height: height})
 	return m
 }
 

@@ -30,13 +30,19 @@ type Screen struct {
 	Paste      agent.Paste
 	Screenshot agent.Screenshot
 	Copy       agent.Copy
-	In         io.Reader
-	Out        io.Writer
-	Now        func() time.Time
+	// Choices, Start, Stop and Remove are what the new-agent form offers, and the use cases its keys run.
+	Choices agent.Choices
+	Start   agent.Start
+	Stop    agent.Stop
+	Remove  agent.Remove
+	In      io.Reader
+	Out     io.Writer
+	Now     func() time.Time
 }
 
 // Run shows the screen until the user quits it or ctx ends, and gives the terminal back as it was.
-func (s Screen) Run(ctx context.Context) error {
+// left is what the starts, stops and removals it cancelled as it ended left undone, for the command to say once the screen is gone.
+func (s Screen) Run(ctx context.Context) (left []ng.Diagnostic, err error) {
 	reading, stop := context.WithCancel(ctx)
 	var background sync.WaitGroup
 	defer background.Wait()
@@ -56,25 +62,30 @@ func (s Screen) Run(ctx context.Context) error {
 	}
 	moves := transfers{paste: s.Paste, screenshot: s.Screenshot, copy: s.Copy, inBackground: inBackground}
 	var program *tea.Program
+	control := controls{choices: s.Choices, start: s.Start, stop: s.Stop, remove: s.Remove, inBackground: inBackground, send: func(msg tea.Msg) { program.Send(msg) }, left: &leftBehind{}}
 	live := sessions{attach: s.Attach, background: &background, send: func(msg tea.Msg) { program.Send(msg) }}
 	open := func(of ng.Agent, colors theme, size image.Point) (*liveSession, error) {
 		return live.open(reading, of, colors, size)
 	}
 	// ng cancels ctx on a signal itself.
-	program = tea.NewProgram(newModel(readSession, open, moves), tea.WithContext(ctx), tea.WithInput(s.In), tea.WithOutput(s.Out), tea.WithoutSignalHandler(), tea.WithFPS(framesPerSecond))
+	program = tea.NewProgram(newModel(readSession, open, moves, control), tea.WithContext(ctx), tea.WithInput(s.In), tea.WithOutput(s.Out), tea.WithoutSignalHandler(), tea.WithFPS(framesPerSecond))
 	background.Go(func() {
 		_, _ = s.Watch.Run(reading, agent.WatchInput{Show: func(update agent.WatchUpdate) { //nolint:errcheck // it ends only when reading does
 			program.Send(agentsMsg{WatchUpdate: update, at: s.Now()})
 		}})
 	})
-	_, err := program.Run()
+	_, err = program.Run()
+	// A start cancelled with the screen cleans up as it ends.
+	stop()
+	background.Wait()
+	left = control.left.all()
 	switch {
 	case ctx.Err() != nil:
-		return fmt.Errorf("show the agents: %w", ctx.Err())
+		return left, fmt.Errorf("show the agents: %w", ctx.Err())
 	case errors.Is(err, tea.ErrInterrupted):
-		return fmt.Errorf("show the agents: %w", context.Canceled)
+		return left, fmt.Errorf("show the agents: %w", context.Canceled)
 	case err != nil:
-		return fmt.Errorf("show the agents: %w", err)
+		return left, fmt.Errorf("show the agents: %w", err)
 	}
-	return nil
+	return left, nil
 }

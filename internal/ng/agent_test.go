@@ -1325,3 +1325,218 @@ func TestAgentState_Runs(t *testing.T) {
 		}
 	}
 }
+
+func TestStartPlanSteps(t *testing.T) {
+	worker := Agent{Target: "ng-7", Kind: "worker", Harness: "alpha", Checkout: Checkout{Repo: Repo{Name: "github.com/northgain/cli"}, Branch: "7-steps"}}
+	ticket := &TicketOn{Ticket: Ticket{Prefix: "ng", Number: 7}, Tracker: TrackerFile{Tracker: "github"}}
+	tests := []struct {
+		name string
+		plan StartPlan
+		want StartSteps
+	}{
+		{
+			name: "creating the network is part of creating the container",
+			plan: StartPlan{Agent: worker, Actions: []StartAction{CreateNetwork, CreateContainer, StartContainer}},
+			want: StartSteps{
+				{Name: "Creating ng-ng-7", Actions: []StartAction{CreateNetwork, CreateContainer}},
+				{Name: "Starting the sandbox", Actions: []StartAction{StartContainer}},
+			},
+		},
+		{
+			name: "every step is named for what it works on",
+			plan: StartPlan{Agent: worker, Ticket: ticket, Actions: []StartAction{BuildBaseImage, BuildKindImage, CreateContainer, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket}},
+			want: StartSteps{
+				{Name: "Building ng-base", Actions: []StartAction{BuildBaseImage}},
+				{Name: "Building the image of worker", Actions: []StartAction{BuildKindImage}},
+				{Name: "Creating ng-ng-7", Actions: []StartAction{CreateContainer}},
+				{Name: "Cloning github.com/northgain/cli on 7-steps", Actions: []StartAction{CloneRepo}},
+				{Name: "Starting alpha with its default model", Actions: []StartAction{StartHarness}},
+				{Name: "Waiting for alpha to be ready", Actions: []StartAction{WaitForReady}},
+				{Name: "Checking the login of alpha", Actions: []StartAction{CheckLogin}},
+				{Name: "Telling github work on ng-7 has begun", Actions: []StartAction{StartTicket}},
+			},
+		},
+		{
+			name: "setting git names who the agent commits as",
+			plan: StartPlan{Agent: worker, GitIdentity: GitIdentity{Name: "Dev", Email: "dev@example.com"}, Actions: []StartAction{SetGitIdentity}},
+			want: StartSteps{{Name: "Setting git to commit as Dev <dev@example.com>", Actions: []StartAction{SetGitIdentity}}},
+		},
+		{
+			name: "a harness resumed on a model says the model",
+			plan: StartPlan{Agent: Agent{Target: "scratch", Kind: "worker", Harness: "bravo", Model: "sonnet"}, Actions: []StartAction{ResumeHarness}},
+			want: StartSteps{{Name: "Resuming bravo, model sonnet", Actions: []StartAction{ResumeHarness}}},
+		},
+		{name: "a plan with nothing to do has no steps", plan: StartPlan{Agent: worker}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.plan.Steps(); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Steps() = %#v, want %#v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAgentRemoveWarning(t *testing.T) {
+	scratch := Agent{Target: "scratch", Kind: "worker"}
+	tests := []struct {
+		name    string
+		running bool
+		want    []string
+	}{
+		{
+			name:    "a running agent says it runs and how to stop it instead",
+			running: true,
+			want: []string{
+				"worker scratch is still running.",
+				"Removing it deletes its container. You will lose:",
+				"  · its conversation",
+				"  · any work it has not pushed",
+				"This cannot be undone.",
+				"To pause it and keep everything, run ng stop scratch instead.",
+			},
+		},
+		{
+			name: "a stopped agent has nothing to stop",
+			want: []string{
+				"Removing it deletes its container. You will lose:",
+				"  · its conversation",
+				"  · any work it has not pushed",
+				"This cannot be undone.",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			warning := scratch.RemoveWarning(tt.running, "run "+scratch.StopCommand())
+
+			if got, want := warning.Question, "Remove worker scratch?"; got != want {
+				t.Errorf("Question = %q, want %q", got, want)
+			}
+			if !reflect.DeepEqual(warning.Lines, tt.want) {
+				t.Errorf("Lines = %q, want %q", warning.Lines, tt.want)
+			}
+		})
+	}
+}
+
+func TestStartSettingsHarnessChoices(t *testing.T) {
+	tests := []struct {
+		name        string
+		settings    StartSettings
+		want        []string
+		wantDefault string
+	}{
+		{name: "the default first, then the others as added", settings: StartSettings{DefaultHarness: "bravo", Supported: []string{"alpha", "bravo"}, Added: []string{"alpha", "bravo"}}, want: []string{"bravo", "alpha"}, wantDefault: "bravo"},
+		{name: "none ng does not support", settings: StartSettings{Supported: []string{"alpha"}, Added: []string{"retired", "alpha"}}, want: []string{"alpha"}},
+		{name: "one added twice once", settings: StartSettings{Supported: []string{"alpha"}, Added: []string{"alpha", "alpha"}}, want: []string{"alpha"}},
+		{name: "no default that is not added", settings: StartSettings{DefaultHarness: "bravo", Supported: []string{"alpha", "bravo"}, Added: []string{"alpha"}}, want: []string{"alpha"}},
+		{name: "none when none is added", settings: StartSettings{DefaultHarness: "alpha", Supported: []string{"alpha"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, usableDefault := tt.settings.HarnessChoices()
+			if !slices.Equal(got, tt.want) || usableDefault != tt.wantDefault {
+				t.Errorf("HarnessChoices() = %q, %q, want %q, %q", got, usableDefault, tt.want, tt.wantDefault)
+			}
+		})
+	}
+}
+
+func TestStartStepsOf_NumbersEachStepFromOne(t *testing.T) {
+	steps := StartPlan{Actions: []StartAction{CreateNetwork, CreateContainer, StartContainer}}.Steps()
+	tests := []struct {
+		action StartAction
+		number int
+		found  bool
+	}{
+		{action: CreateNetwork, number: 1, found: true},
+		{action: CreateContainer, number: 1, found: true},
+		{action: StartContainer, number: 2, found: true},
+		{action: WaitForReady},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.action), func(t *testing.T) {
+			number, step, found := steps.Of(tt.action)
+
+			if number != tt.number || found != tt.found {
+				t.Errorf("Of = %d, %t, want %d, %t", number, found, tt.number, tt.found)
+			}
+			if found && !slices.Contains(step.Actions, tt.action) {
+				t.Errorf("Of gave the step %q, which does not hold %s", step.Name, tt.action)
+			}
+		})
+	}
+}
+
+func TestAgentAttachRefused_AnAgentStillStartingWaitsForItsStart(t *testing.T) {
+	refused := Agent{Target: "scratch", Kind: "worker"}.AttachRefused(AgentStarting)
+
+	if refused == nil || refused.Summary != "worker scratch is still starting" || refused.Fix != "" {
+		t.Errorf("AttachRefused = %+v, want that it is still starting, with no fix", refused)
+	}
+}
+
+func TestAgentSaysToStart_OnlyANotRunningProblemFixedByStartingThisAgent(t *testing.T) {
+	scratch := Agent{Target: "scratch", Kind: "worker"}
+	tests := []struct {
+		name    string
+		problem Diagnostic
+		want    bool
+	}{
+		{name: "it is not running", problem: scratch.NotRunning("worker scratch is stopped", "its container does not run"), want: true},
+		{name: "Docker is not running", problem: Diagnostic{Reason: ReasonNotRunning, Fix: "open -a Docker"}},
+		{name: "another reason with its start command", problem: Diagnostic{Reason: ReasonCheckFailed, Fix: scratch.StartCommand()}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := scratch.SaysToStart(tt.problem); got != tt.want {
+				t.Errorf("SaysToStart(%+v) = %t, want %t", tt.problem, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAgentEndCancelled_SaysTheAgentMayStandAsItWasWithTheCommandThatFinishes(t *testing.T) {
+	scratch := Agent{Target: "scratch", Kind: "worker"}
+	tests := []struct {
+		ending           EndAction
+		wantSummary, fix string
+	}{
+		{ending: StopContainer, wantSummary: "The stop of worker scratch was cancelled, so it may still run", fix: "ng stop scratch"},
+		{ending: RemoveContainer, wantSummary: "The removal of worker scratch was cancelled, so its container may still be there", fix: "ng rm scratch"},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.ending), func(t *testing.T) {
+			got := scratch.EndCancelled(tt.ending)
+
+			if got.Severity != SeverityError || got.Summary != tt.wantSummary || got.Fix != tt.fix {
+				t.Errorf("EndCancelled(%s) = %+v, want an error saying %q, fixed by %q", tt.ending, got, tt.wantSummary, tt.fix)
+			}
+		})
+	}
+}
+
+func TestAgentEnded(t *testing.T) {
+	scratch := Agent{Target: "scratch", Kind: "worker"}
+	tests := []struct {
+		name    string
+		ending  EndAction
+		found   bool
+		applied []EndAction
+		want    string
+	}{
+		{name: "no container", ending: StopContainer, want: "No agent is named worker scratch, so there is nothing to stop."},
+		{name: "nothing to do", ending: StopContainer, found: true, want: "worker scratch is already stopped."},
+		{name: "stopped", ending: StopContainer, found: true, applied: []EndAction{StopContainer}, want: "Stopped worker scratch."},
+		{name: "removed", ending: RemoveContainer, found: true, applied: []EndAction{RemoveContainer}, want: "Removed worker scratch."},
+		{name: "an action it does not name", ending: "pause-container", found: true, applied: []EndAction{"pause-container"}, want: "pause-container worker scratch."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := scratch.Ended(tt.ending, tt.found, tt.applied); got != tt.want {
+				t.Errorf("Ended = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

@@ -24,19 +24,12 @@ func respondEnd(cmd *cobra.Command, result agent.EndResult, err error, asJSON bo
 	})
 }
 
-// endLines says what a stop or a removal did. verb is what it does, as in "stop", and done what it did, as in "stopped".
-func endLines(result agent.EndResult, verb, done string) string {
+// endLines says what a stop or a removal did. ending is the action that stops or removes.
+func endLines(result agent.EndResult, ending ng.EndAction) string {
 	var text strings.Builder
 	writeDiagnostics(&text, result.Diagnostics)
-	named := result.Agent.Named()
-	switch {
-	case result.Failed(), result.Declined:
-	case !result.Found:
-		text.WriteString("No agent is named " + named + ", so there is nothing to " + verb + ".\n")
-	case len(result.Actions) == 0:
-		text.WriteString(named + " is already " + done + ".\n")
-	default:
-		text.WriteString(strings.ToUpper(done[:1]) + done[1:] + " " + named + ".\n")
+	if !result.Failed() && !result.Declined {
+		text.WriteString(result.Agent.Ended(ending, result.Found, result.Actions) + "\n")
 	}
 	return text.String()
 }

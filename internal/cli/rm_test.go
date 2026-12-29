@@ -79,11 +79,3 @@ func TestRun_RmOnATerminalAsksThenRemovesOnlyOnYes(t *testing.T) {
 		})
 	}
 }
-
-func TestRemoveAgentQuestion_ForAStoppedAgentDoesNotSayItRuns(t *testing.T) {
-	question := agent.RemoveQuestion{Agent: ng.Agent{Target: "scratch", Kind: "worker"}}
-
-	if got, want := removeAgentQuestion(question), "Remove worker scratch? Its conversation and any unpushed work will be lost."; got != want {
-		t.Errorf("removeAgentQuestion = %q, want %q", got, want)
-	}
-}

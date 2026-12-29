@@ -172,12 +172,9 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	if refused := asked.Check(); refused != nil {
 		return StartResult{Diagnostics: []ng.Diagnostic{*refused}}, nil
 	}
-	settings, err := s.Settings.Agents(ctx)
+	settings, wanted, err := readSettings(ctx, s.Settings, s.Harnesses)
 	if err != nil {
-		return StartResult{}, fmt.Errorf("read config: %w", err)
-	}
-	if err := settings.File.Require(); err != nil {
-		return StartResult{}, err //nolint:wrapcheck // it already says what to run
+		return StartResult{}, err
 	}
 	release, refused, err := lockAgent(ctx, s.Locks, asked.Target)
 	if err != nil || refused != nil {
@@ -190,7 +187,6 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		return StartResult{}, err
 	}
 	var problems []ng.Diagnostic
-	wanted := startSettings(settings, s.Harnesses)
 	// A plan asks for what is costly or needed only by some agents, the ticket and this Mac's git identity, and is made again once it is read.
 	// Each is asked for once, so the loop ends.
 	plan := ng.PlanStart(asked, wanted, found)
@@ -409,6 +405,18 @@ func (s Start) kindImage(ctx context.Context, agent ng.Agent, dockerfile ng.Kind
 	}
 	image, refused := ng.KindImage(agent.Kind, dockerfile, files, s.Base)
 	return image, refused, nil
+}
+
+// readSettings reads what starting an agent needs of the settings file, which must exist.
+func readSettings(ctx context.Context, from Settings, harnesses []ng.Harness) (ng.AgentSettings, ng.StartSettings, error) {
+	settings, err := from.Agents(ctx)
+	if err != nil {
+		return ng.AgentSettings{}, ng.StartSettings{}, fmt.Errorf("read config: %w", err)
+	}
+	if err := settings.File.Require(); err != nil {
+		return ng.AgentSettings{}, ng.StartSettings{}, err //nolint:wrapcheck // it already says what to run
+	}
+	return settings, startSettings(settings, harnesses), nil
 }
 
 func startSettings(settings ng.AgentSettings, harnesses []ng.Harness) ng.StartSettings {
