@@ -418,6 +418,7 @@ func startSettings(settings ng.AgentSettings, harnesses []ng.Harness) ng.StartSe
 		Added:          settings.File.Harnesses,
 		DefaultModels:  settings.DefaultModels,
 		Repos:          settings.File.Repos,
+		Git:            settings.Git,
 	}
 }
 

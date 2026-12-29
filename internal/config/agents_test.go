@@ -38,7 +38,7 @@ func TestAgents(t *testing.T) {
 		},
 		{
 			name:     "every key is read",
-			settings: fmt.Sprintf("[harness.%s]\ndefault_model = \"gpt\"\n\n[agents]\nmemory = \"512m\"\npids = 64\nready_seconds = 30\n", ids[0]),
+			settings: fmt.Sprintf("[harness.%s]\ndefault_model = \"gpt\"\n\n[agents]\nmemory = \"512m\"\npids = 64\nready_seconds = 30\n\n[git]\nname = \"Dev at Home\"\nemail = \"dev@home.example\"\n", ids[0]),
 			want: func(dir string) ng.AgentSettings {
 				models := maps.Clone(shippedModels)
 				models[ids[0]] = "gpt"
@@ -48,6 +48,7 @@ func TestAgents(t *testing.T) {
 					Memory:        "512m",
 					PIDs:          64,
 					Ready:         30 * time.Second,
+					Git:           ng.GitIdentity{Name: "Dev at Home", Email: "dev@home.example"},
 				}
 			},
 		},

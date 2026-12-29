@@ -44,6 +44,7 @@ type settings struct {
 	Harness        map[string]harnessSettings `toml:"harness"`
 	Agents         agentSettings              `toml:"agents"`
 	Brain          brainSettings              `toml:"brain"`
+	Git            gitSettings                `toml:"git"`
 	Repos          []repoSettings             `toml:"repos"`
 }
 
@@ -168,6 +169,9 @@ func (f Files) parse(path string, data []byte) (settings, error) {
 	}
 	if err := typed.Brain.check(); err != nil {
 		return settings{}, tableError(path, "brain", err)
+	}
+	if err := typed.Git.check(); err != nil {
+		return settings{}, tableError(path, "git", err)
 	}
 	if _, err := typed.repos(); err != nil {
 		return settings{}, tableError(path, reposTable, err)

@@ -1136,18 +1136,20 @@ func TestPlanStart_GitIdentity(t *testing.T) {
 	gone := cloning
 	gone.Harness = "gone"
 	me := GitIdentity{Name: "Dev", Email: "dev@example.com"}
+	personal := GitIdentity{Name: "Dev at Home", Email: "dev@home.example"}
 	noIdentity := func(summary, fix string) *Diagnostic {
 		return &Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonNotFound,
 			Summary:  summary,
-			Detail:   "an agent that clones a repo commits with the name and email of this Mac's global git config",
+			Detail:   "an agent that clones a repo commits with the name and email of the [git] table of config.toml, and of this Mac's global git config for any it leaves out",
 			Fix:      fix,
 		}
 	}
 	tests := []struct {
 		name     string
 		target   string
+		config   GitIdentity
 		identity *GitIdentity
 		existing StartSnapshot
 		want     []StartAction
@@ -1190,22 +1192,54 @@ func TestPlanStart_GitIdentity(t *testing.T) {
 			target:   "api-42",
 			identity: &GitIdentity{Email: "dev@example.com"},
 			existing: ready,
-			refused:  noIdentity("Git on this Mac has no user.name, which the agent commits with", `git config --global user.name "Your Name"`),
+			refused:  noIdentity("Neither config.toml nor git on this Mac has a user.name for the agent to commit with", `git config --global user.name "Your Name"`),
 		},
 		{
 			name:     "an agent that clones a repo is refused when the Mac's git has no email",
 			target:   "api-42",
 			identity: &GitIdentity{Name: "Dev"},
 			existing: ready,
-			refused:  noIdentity("Git on this Mac has no user.email, which the agent commits with", "git config --global user.email you@example.com"),
+			refused:  noIdentity("Neither config.toml nor git on this Mac has a user.email for the agent to commit with", "git config --global user.email you@example.com"),
 		},
 		{
 			name:     "an agent that clones a repo is refused naming both when the Mac's git has neither",
 			target:   "api-42",
 			identity: &GitIdentity{},
 			existing: ready,
-			refused: noIdentity("Git on this Mac has no user.name or user.email, which the agent commits with",
+			refused: noIdentity("Neither config.toml nor git on this Mac has a user.name or user.email for the agent to commit with",
 				`git config --global user.name "Your Name" && git config --global user.email you@example.com`),
+		},
+		{
+			name:     "an agent that clones a repo commits as the name and email of config.toml, and never asks for the Mac's",
+			target:   "api-42",
+			config:   personal,
+			existing: ready,
+			want:     []StartAction{SetGitIdentity, CheckLogin},
+			set:      personal,
+		},
+		{
+			name:     "config.toml with only an email still asks for the Mac's name",
+			target:   "api-42",
+			config:   GitIdentity{Email: personal.Email},
+			existing: ready,
+			read:     true,
+		},
+		{
+			name:     "config.toml's email is used with the Mac's name",
+			target:   "api-42",
+			config:   GitIdentity{Email: personal.Email},
+			identity: &me,
+			existing: ready,
+			want:     []StartAction{SetGitIdentity, CheckLogin},
+			set:      GitIdentity{Name: me.Name, Email: personal.Email},
+		},
+		{
+			name:     "an agent that clones a repo is refused when neither config.toml nor the Mac's git has an email",
+			target:   "api-42",
+			config:   GitIdentity{Name: personal.Name},
+			identity: &GitIdentity{},
+			existing: ready,
+			refused:  noIdentity("Neither config.toml nor git on this Mac has a user.email for the agent to commit with", "git config --global user.email you@example.com"),
 		},
 		{
 			name:     "an agent that clones no repo needs no name or email",
@@ -1218,8 +1252,10 @@ func TestPlanStart_GitIdentity(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			found := tt.existing
 			found.GitIdentity = tt.identity
+			wanted := settings
+			wanted.Git = tt.config
 
-			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker"}, settings, found)
+			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker"}, wanted, found)
 
 			if !slices.Equal(plan.Actions, tt.want) || plan.GitIdentity != tt.set || plan.ReadGitIdentity != tt.read || !reflect.DeepEqual(plan.Refused, tt.refused) {
 				t.Errorf("PlanStart() = actions %v, identity %+v, read %v, refused %+v,\nwant %v, %+v, %v, %+v",

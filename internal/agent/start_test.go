@@ -1026,6 +1026,18 @@ func TestStart_OnANameNeverReadsTheMacsGitConfig(t *testing.T) {
 	}
 }
 
+func TestStart_OnATicketCommitsAsConfigTomlsGitIdentityWithoutReadingTheMacs(t *testing.T) {
+	w := newWorld()
+	w.settings.Held.Git = ng.GitIdentity{Name: "Dev at Home", Email: "dev@home.example"}
+	w.tracker.IdentityErr = errors.New("git config: fatal: bad config line 1")
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	if err != nil || result.Failed() || !slices.Contains(w.docker.Calls, "set-git-identity ng-api-42 Dev at Home <dev@home.example>") {
+		t.Errorf("Run() = %+v, %v, calls %q, want the agent given config.toml's name and email", result, err, w.docker.Calls)
+	}
+}
+
 func TestStart_GitThatCannotBeSetInTheAgentOnlyWarns(t *testing.T) {
 	w := newWorld()
 	w.docker.IdentityErr = errors.New("set user.name in ng-api-42: error: could not lock config file")
