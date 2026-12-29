@@ -1,0 +1,29 @@
+#!/bin/sh
+# Stands in for curl in install_test.go: serves each URL from FAKE_RELEASE by its last path part, as -O saves it.
+# It refuses a call without the flags that make curl stop on an error page or on a redirect away from https.
+set -eu
+seen=' '
+outputs=0
+urls=0
+for arg in "$@"; do
+	case $arg in
+	-O) outputs=$((outputs + 1)) ;;
+	https://*) urls=$((urls + 1)) ;;
+	*) seen="$seen$arg " ;;
+	esac
+done
+for want in -fsSL --proto =https --fail-early; do
+	case $seen in
+	*" $want "*) ;;
+	*) echo "the fake curl was not given $want" >&2; exit 2 ;;
+	esac
+done
+[ "$outputs" -eq "$urls" ] || { echo "the fake curl was given $urls URLs and $outputs -O" >&2; exit 2; }
+for arg in "$@"; do
+	case $arg in
+	https://*)
+		echo "$arg" >>"$FAKE_LOG"
+		cp "$FAKE_RELEASE/${arg##*/}" .
+		;;
+	esac
+done

@@ -1,8 +1,6 @@
 package architecture
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/ng"
 )
 
 // github is the origin a release is made from. In a test, git reads it as a bare repo beside the clone.
@@ -101,16 +100,7 @@ func (r *release) released(tag string) {
 
 func (r *release) deploy(args ...string) (string, int) {
 	r.t.Helper()
-	result, err := command.Runner{}.RunWithOptions(r.t.Context(), command.Options{Env: r.env}, filepath.Join(r.work, "scripts", "deploy"), args...)
-	var exit *command.ExitError
-	if err != nil && !errors.As(err, &exit) {
-		r.t.Fatal(err)
-	}
-	code := 0
-	if exit != nil {
-		code = exit.Code
-	}
-	return result.Stdout + result.Stderr, code
+	return runScript(r.t, r.env, filepath.Join(r.work, "scripts", "deploy"), args...)
 }
 
 func (r *release) tags(dir string) []string {
@@ -218,16 +208,15 @@ func TestDeploy_BuildsAStaticAppleSiliconBinaryWithItsChecksum(t *testing.T) {
 		t.Errorf("the build was not a static Apple silicon build:\n%s", log)
 	}
 	dist := filepath.Join(r.work, "dist", "v0.0.1")
-	binary, err := os.ReadFile(filepath.Join(dist, "ng-darwin-arm64"))
+	binary, err := os.ReadFile(filepath.Join(dist, ng.ReleaseBinary))
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256(binary)
-	checksums, err := os.ReadFile(filepath.Join(dist, "checksums.txt"))
+	checksums, err := os.ReadFile(filepath.Join(dist, ng.ReleaseChecksums))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := hex.EncodeToString(sum[:]) + "  ng-darwin-arm64\n"; string(checksums) != want {
+	if want := checksumLine(binary); string(checksums) != want {
 		t.Errorf("checksums.txt is %q, want %q", checksums, want)
 	}
 }
