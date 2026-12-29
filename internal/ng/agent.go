@@ -131,6 +131,8 @@ func (a Agent) AttachRefused(state AgentState) *Diagnostic {
 	switch {
 	case state.runs():
 		return nil
+	case state == AgentStarting:
+		return &Diagnostic{Severity: SeverityError, Reason: ReasonUnusable, Summary: a.Named() + " is still starting", Detail: "its start has not finished"}
 	case state == AgentStopped, state == AgentFailed:
 		stopped := a.NotRunning(a.Named()+" is "+string(state), "its container does not run")
 		return &stopped
@@ -156,6 +158,74 @@ func (a Agent) AttachCommand() string {
 // RemoveCommand removes the agent and its container.
 func (a Agent) RemoveCommand() string {
 	return "ng rm " + a.Target
+}
+
+// StopCommand stops the agent and keeps its container.
+func (a Agent) StopCommand() string {
+	return "ng stop " + a.Target
+}
+
+// SaysToStart is whether problem says only that this agent does not run, so starting it is the whole fix.
+func (a Agent) SaysToStart(problem Diagnostic) bool {
+	return problem.Reason == ReasonNotRunning && problem.Fix == a.StartCommand()
+}
+
+// EndCancelled says a stop or a removal was cancelled before it ended, so the agent may stand as it was, with the command that finishes it.
+func (a Agent) EndCancelled(ending EndAction) Diagnostic {
+	cancelled := Diagnostic{Severity: SeverityError, Reason: ReasonCheckFailed, Detail: "ng ended before it did"}
+	switch ending {
+	case StopContainer:
+		cancelled.Summary, cancelled.Fix = "The stop of "+a.Named()+" was cancelled, so it may still run", a.StopCommand()
+	case RemoveContainer:
+		cancelled.Summary, cancelled.Fix = "The removal of "+a.Named()+" was cancelled, so its container may still be there", a.RemoveCommand()
+	default:
+		cancelled.Summary = string(ending) + " of " + a.Named() + " was cancelled"
+	}
+	return cancelled
+}
+
+// Ended says what a stop or a removal that was neither refused nor declined did. ending is the action that stops or removes,
+// found means the agent had a container, and applied is what the run did to it.
+func (a Agent) Ended(ending EndAction, found bool, applied []EndAction) string {
+	verb, done, did := string(ending), string(ending), string(ending)
+	switch ending {
+	case StopContainer:
+		verb, done, did = "stop", "stopped", "Stopped"
+	case RemoveContainer:
+		verb, done, did = "remove", "removed", "Removed"
+	}
+	switch {
+	case !found:
+		return "No agent is named " + a.Named() + ", so there is nothing to " + verb + "."
+	case len(applied) == 0:
+		return a.Named() + " is already " + done + "."
+	}
+	return did + " " + a.Named() + "."
+}
+
+// RemoveWarning is what the user is told before an agent is removed, then the question they answer.
+type RemoveWarning struct {
+	Lines    []string
+	Question string
+}
+
+// RemoveWarning warns that removing the agent loses its work. stopInstead is how the user stops it, in the words of where they are asked,
+// and is said only of an agent that runs, since a stopped one already keeps everything.
+func (a Agent) RemoveWarning(running bool, stopInstead string) RemoveWarning {
+	var lines []string
+	if running {
+		lines = append(lines, a.Named()+" is still running.")
+	}
+	lines = append(lines,
+		"Removing it deletes its container. You will lose:",
+		"  · its conversation",
+		"  · any work it has not pushed",
+		"This cannot be undone.",
+	)
+	if running {
+		lines = append(lines, "To pause it and keep everything, "+stopInstead+" instead.")
+	}
+	return RemoveWarning{Lines: lines, Question: "Remove " + a.Named() + "?"}
 }
 
 // Dir is where the agent's harness runs, in its container.
@@ -241,9 +311,11 @@ type AgentState string
 const (
 	AgentRunning = AgentState(ContainerRunning)
 	AgentStopped = AgentState(ContainerStopped)
-	// AgentFailed is a container that ended with an error: its boot refused, or Docker killed it.
+	// AgentFailed is a container that ended with an error: its boot refused, or Docker killed it. It is also a start that failed before Docker listed its agent.
 	// A harness that quits or crashes ends its session cleanly, so its agent is stopped.
 	AgentFailed AgentState = "failed"
+	// AgentStarting is an agent this ng is starting, which Docker does not list yet.
+	AgentStarting AgentState = "starting"
 )
 
 // The states of an agent that runs and whose harness says what it is doing, in place of AgentRunning.
@@ -387,6 +459,17 @@ type StartSettings struct {
 	Git GitIdentity
 }
 
+// HarnessChoices is each harness a new agent may run on, the default first, then the others as added.
+// usableDefault is the default when an agent may run on it, and is empty otherwise.
+func (s StartSettings) HarnessChoices() (choices []string, usableDefault string) {
+	choices = usableHarnesses(s)
+	at := slices.Index(choices, s.DefaultHarness)
+	if at < 0 {
+		return choices, ""
+	}
+	return slices.Concat([]string{s.DefaultHarness}, choices[:at], choices[at+1:]), s.DefaultHarness
+}
+
 // ContainerState is whether an agent's container is there, and whether it runs. The zero value is ContainerMissing.
 type ContainerState string
 
@@ -505,6 +588,80 @@ const (
 	// StartTicket tells the tracker work on the ticket has begun, once the agent is ready and its login accepted.
 	StartTicket StartAction = "start-ticket"
 )
+
+// StartStep is one step of a start as the user is shown it, and the actions it is made of.
+type StartStep struct {
+	Name    string
+	Actions []StartAction
+}
+
+// StartSteps is a start's steps, in order.
+type StartSteps []StartStep
+
+// Steps is the plan's actions as the user is shown them. Creating the network is part of creating the container, so both are one step.
+func (p StartPlan) Steps() StartSteps {
+	var steps StartSteps
+	for i, action := range p.Actions {
+		if i > 0 && action == CreateContainer && p.Actions[i-1] == CreateNetwork {
+			last := &steps[len(steps)-1]
+			last.Actions = append(last.Actions, action)
+			continue
+		}
+		steps = append(steps, StartStep{Name: p.stepName(action), Actions: []StartAction{action}})
+	}
+	return steps
+}
+
+// Of is the step that holds action, and its number, counted from 1. found is false when no step holds it.
+func (s StartSteps) Of(action StartAction) (number int, step StartStep, found bool) {
+	for i, step := range s {
+		if slices.Contains(step.Actions, action) {
+			return i + 1, step, true
+		}
+	}
+	return 0, StartStep{}, false
+}
+
+// Ends reports whether action is the step's last, so the step is done once it is.
+func (s StartStep) Ends(action StartAction) bool {
+	return len(s.Actions) > 0 && s.Actions[len(s.Actions)-1] == action
+}
+
+func (p StartPlan) stepName(action StartAction) string {
+	harness := p.Agent.Harness
+	switch action {
+	case BuildBaseImage:
+		return "Building ng-base"
+	case BuildKindImage:
+		return "Building the image of " + p.Agent.Kind
+	case CreateNetwork, CreateContainer:
+		return "Creating " + p.Agent.Container()
+	case StartContainer:
+		return "Starting the sandbox"
+	case SetGitIdentity:
+		return "Setting git to commit as " + p.GitIdentity.String()
+	case CloneRepo:
+		return "Cloning " + p.Agent.Checkout.Repo.Name + " on " + p.Agent.Checkout.Branch
+	case StartHarness:
+		return "Starting " + harness + withModel(p.Agent.Model)
+	case ResumeHarness:
+		return "Resuming " + harness + withModel(p.Agent.Model)
+	case WaitForReady:
+		return "Waiting for " + harness + " to be ready"
+	case CheckLogin:
+		return "Checking the login of " + harness
+	case StartTicket:
+		return "Telling " + p.Ticket.Tracker.Tracker + " work on " + p.Ticket.Ticket.String() + " has begun"
+	}
+	return string(action)
+}
+
+func withModel(model string) string {
+	if model == "" {
+		return " with its default model"
+	}
+	return ", model " + model
+}
 
 // TicketRead is how much of its ticket a start reads before it plans again.
 type TicketRead string

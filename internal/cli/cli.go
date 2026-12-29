@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/northgain/cli/internal/agent"
+	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/setup"
 )
 
@@ -47,7 +48,8 @@ type App struct {
 	Stop   agent.Stop
 	Remove agent.Remove
 	// Live opens the live list of agents, and is nil when there is no terminal to draw it on.
-	Live func(ctx context.Context) error
+	// It returns what the starts, stops and removals it cancelled as it ended left undone.
+	Live func(ctx context.Context) ([]ng.Diagnostic, error)
 	// Now tells the time, and is time.Now when nil.
 	Now func() time.Time
 }
@@ -65,6 +67,9 @@ func (a App) Run(ctx context.Context, args []string) int {
 	return execute(ctx, newRootCommand(a), args, stdout, stderr)
 }
 
+// errLeftBehind ends the screen when a run it cancelled left something undone, which was already printed with its fix.
+var errLeftBehind = errors.New("a run the screen cancelled left something undone")
+
 func newRootCommand(a App) *cobra.Command {
 	scr := screen{color: a.Color, terminal: a.Terminal}
 	now := a.Now
@@ -76,7 +81,14 @@ func newRootCommand(a App) *cobra.Command {
 		newLsCommand(a.List), newRepoCommand(a.Repos), newRmCommand(a.Remove, scr), newStartCommand(a.Start, scr, now), newStopCommand(a.Stop), newUpdateCommand(a.Update, a.Version), newVersionCommand(a.Version))
 	root.Long = newBanner(a.Color) + "\n" + root.Short + "\n\nOn a terminal, ng with no command opens a live list of every agent."
 	if a.Live != nil {
-		root.RunE = func(cmd *cobra.Command, _ []string) error { return a.Live(cmd.Context()) }
+		root.RunE = func(cmd *cobra.Command, _ []string) error {
+			left, err := a.Live(cmd.Context())
+			return respondDiagnosed(cmd, err, false, left, errLeftBehind, func(out io.Writer) error {
+				var text strings.Builder
+				writeDiagnostics(&text, left)
+				return writeText(out, text.String())
+			})
+		}
 	}
 	// execute prints every error once, in one format, and picks the exit code.
 	root.SilenceErrors = true

@@ -151,7 +151,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Say why a process failed, in its own words | `command.Result.Complaint`, or `Explain` to keep the error | `internal/command` |
 | Hold a secret | `ng.Secret` | `internal/ng` |
 | Report a problem with its fix | `ng.Diagnostic` | `internal/ng` |
-| Know whether a run's diagnostics stopped it | `ng.Stopped` | `internal/ng` |
+| Know whether a run's diagnostics stopped it, and which one did | `ng.Stopped`, `ng.StoppedBy` | `internal/ng` |
 | Drop a password or token from a git address | `ng.WithoutCredentials` | `internal/ng` |
 | Refuse a git address that reads as an option or holds a password or token | `ng.CheckAddress` | `internal/ng` |
 | Name a repo by its host and path, place its mirror, and say the https address an agent fetches it at | `ng.ParseRepo` (which records `ng.Repo.Site`), `ng.Repo.Mirror`, `ng.Repo.Host`, `ng.Repo.Path`, `ng.Repo.Remote` | `internal/ng` |
@@ -204,7 +204,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Find the file of the ng that runs, stage a program beside it, run its `version`, and move it over in one step | `install.Binary`: `Path`, `Stage`, `Version`, `Replace`, `Discard` | `internal/install` |
 | Show text from inside a container without its control characters | `ng.Printable` | `internal/ng` |
 | Name an agent to the user | `ng.Agent.Named` | `internal/ng` |
-| Say the command that starts, attaches to or removes an agent, or that the next start tells its tracker | `ng.Agent.StartCommand`, `ng.Agent.AttachCommand`, `ng.Agent.RemoveCommand`, `ng.Agent.TellAgain` | `internal/ng` |
+| Say the command that starts, attaches to, stops or removes an agent, or that the next start tells its tracker | `ng.Agent.StartCommand`, `ng.Agent.SaysToStart` for a problem whose fix is that command, `ng.Agent.AttachCommand`, `ng.Agent.StopCommand`, `ng.Agent.RemoveCommand`, `ng.Agent.TellAgain` | `internal/ng` |
 | Say the command that logs in to a harness, or logs gh in to a host, and refuse a start gh has no token for | `ng.LoginCommand`, `ng.GhLoginCommand`, `ng.NoGitToken` | `internal/ng` |
 | Say to run ng setup when the settings file is missing | `ng.ConfigFile.Require` | `internal/ng` |
 | Treat a docker command that failed because another ng got there first as done | `settled` | `internal/docker` |
@@ -222,8 +222,11 @@ A new block that more than one caller will use is added to this table in the sam
 | Hold what the user types to a live session while a copy for it runs, and send it after in order | `model.input`, `model.copiedIn`, `model.sendHeld` | `internal/screen` |
 | Select a live session's text with the mouse | `model.mouse`, `selection`, `liveSession.text` | `internal/screen` |
 | Run the screen's slow work where it never waits | `inBackground` in `Screen.Run` | `internal/screen` |
+| Draw a box over the dimmed screen that takes every key while it is open: help, the new-agent form, a removal's question and quitting's | `dialog`, `dialogKey`, `model.dialog`, `model.over`, and `theme.indented` for its plain lines | `internal/screen` |
+| Start, stop and remove an agent from the screen through the use case its command runs, show a start's steps on its row, and ask a removal's question | `controls`, `stepSender`, `asker`, `start`, and `leftBehind` for what a start, stop or removal cancelled at quit left undone, worded by `ng.Agent.EndCancelled` for a stop or removal | `internal/screen` |
 | Show or copy a cell of a session only when it can be read | `readable` | `internal/screen` |
 | Put an error on the one line of the bottom bar | `oneLine` | `internal/screen` |
+| Draw what went wrong and its fix in the session panel | `model.explained` | `internal/screen` |
 | Read a paste as files dropped on the terminal, name them in a new folder of the agent's home, and write their paths there to paste | `ng.DroppedPaths`, `ng.PlanDrop`, `ng.DropFolder`, `ng.PastedPaths` | `internal/ng` |
 | Refuse a drop that is not a plain file of at most 100 MB, with the words from the one limit | `ng.DropTooLarge`, inside `ng.PlanDrop`, and `ng.MostDropped` | `internal/ng` |
 | Know whether a character acts on a terminal rather than shows | `actsOnTerminal`, which `ng.Printable` builds on | `internal/ng` |
@@ -241,6 +244,9 @@ A new block that more than one caller will use is added to this table in the sam
 | Fill a Go template, failing on a placeholder its data lacks | `fill` | `internal/ng` |
 | Prove a provider takes an agent's login, and pick which logins a start checks | `ng.LoginCheck`, `ng.BearerCheck`, `ng.CheckedLogins`, `ng.Agent.LoginProblem`, `ng.CheckFailed` | `internal/ng` |
 | Plan an agent's stop or removal | `ng.PlanStop`, `ng.PlanRemove` | `internal/ng` |
+| Warn of what removing an agent loses, then ask, in one wording for `ng rm` and the screen | `ng.Agent.RemoveWarning` | `internal/ng` |
+| Name each step of a start for the user, and find the step of an action | `ng.StartPlan.Steps`, `ng.StartSteps.Of`, `ng.StartStep.Ends` | `internal/ng` |
+| Know which harnesses a new agent may run on, the default first | `ng.StartSettings.HarnessChoices`, read with the kinds by `agent.Choices` | `internal/ng`, `internal/agent` |
 | Stop or remove an agent: lock, find, plan, confirm, apply | `ending`, `EndResult` | `internal/agent` |
 | Say a run needed an answer and had no one to ask | `ng.ErrNoOneToAsk` | `internal/ng` |
 | What a harness use case works on: settings file, Keychain, harnesses | `Machine`, with the `Config` and `Keychain` interfaces | `internal/setup` |
@@ -274,10 +280,11 @@ A new block that more than one caller will use is added to this table in the sam
 | Word how a login stands, to a person or a program | `ng.CredentialState.Words` | `internal/ng` |
 | List a row for each provider's login of each harness, with none for a harness ng does not support | `loginRows` | `internal/cli` |
 | Print a table, or get its lines to print something between them | `writeTable`, `tableLines` | `internal/cli` |
+| Say what a stop or a removal found and did, in one wording for the commands and the screen | `ng.Agent.Ended` | `internal/ng` |
 | End `ng stop` and `ng rm`: say what they found and did, as text or JSON | `respondEnd`, `endLines`, `writeEndJSON` | `internal/cli` |
 | Ask a question on the terminal, or know there is no one to ask, and hand the asker to a use case | `askerFor`, `terminalAsker`, `asker` and `orNone`, `screen` | `internal/cli` |
 | Ask for one line of text in a menu | `terminalAsker.askText` | `internal/cli` |
-| Word a question, a saved login, a new default harness, or a harness ng does not support | `providerQuestion`, `removeAgentQuestion`, `savedLogin`, `madeDefaultLine`, `unsupportedID`, `notSupported` | `internal/cli` |
+| Word a question, a saved login, a new default harness, or a harness ng does not support | `providerQuestion`, `savedLogin`, `madeDefaultLine`, `unsupportedID`, `notSupported` | `internal/cli` |
 | Mark the default harness in a list | `defaultMark`, and `markDefault` after a name | `internal/cli` |
 | Know whether a command was given `--json` | `wantsJSON` | `internal/cli` |
 | Show a numbered menu | `menu`, `menuPage`, `choice` | `internal/cli` |
@@ -385,7 +392,7 @@ internal/cli/                4  commands
 internal/screen/             4  the full-screen list of agents, and their live sessions
 internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
-internal/agent/              3  start.go, stop.go, remove.go, list.go, watch.go, last_lines.go, paste.go, screenshot.go, copy.go
+internal/agent/              3  start.go, choices.go, stop.go, remove.go, list.go, watch.go, last_lines.go, paste.go, screenshot.go, copy.go
 internal/setup/              3  setup, doctor, harness login, repos, installing a tracker and updating ng
 internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/agent/agenttest/    -  fakes for tests of the agent use cases and their commands

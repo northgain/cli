@@ -6,6 +6,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/northgain/cli/internal/agent"
+	"github.com/northgain/cli/internal/ng"
 )
 
 func newStopCommand(stop agent.Stop) *cobra.Command {
@@ -19,7 +20,7 @@ func newStopCommand(stop agent.Stop) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			result, err := stop.Run(cmd.Context(), agent.StopInput{Target: args[0]})
 			return respondEnd(cmd, result, err, asJSON, func(out io.Writer) error {
-				text := endLines(result, "stop", "stopped")
+				text := endLines(result, ng.StopContainer)
 				if len(result.Actions) > 0 && result.Agent.Kind != "" {
 					text += "Start it again with: " + result.Agent.StartCommand() + "\n"
 				}

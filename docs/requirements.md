@@ -123,7 +123,7 @@ Every line is `v1` or `v2`.
   Decided 2026-12-27 (on #142): a Docker that freezes with its connections open is not noticed by the screen yet. #152 handles it.
   Decided 2026-12-27 (on #143): enter opens the agent's live session beside the lists from 110 columns. Below that the session replaces the lists, and ng keeps its top and bottom bars, so other agents' questions and ctrl-] stay in view and the agent has 22 of 24 rows.
   Decided 2026-12-28 at QA (on #143):
-  - ctrl-] ends the attach, so nothing of ng's stays in the container, and the panel goes back to what it shows of an agent no one is attached to. ctrl-5 is the same key, for a keyboard without a `]`. Every other key reaches the agent, ctrl-c and ctrl-b included. Enter on a stopped agent still says which command starts it, until #146.
+  - ctrl-] ends the attach, so nothing of ng's stays in the container, and the panel goes back to what it shows of an agent no one is attached to. ctrl-5 is the same key, for a keyboard without a `]`. Every other key reaches the agent, ctrl-c and ctrl-b included. Enter on a stopped agent still says which command starts it, until #146 (superseded 2026-12-29 on #146: enter starts it).
   - Of the mouse, only the wheel reaches the agent, and it scrolls the history of a harness that takes no mouse, as Claude Code does not. The next key goes back to what the harness shows now, and reaches it. While attached, the terminal selects text only with its own modifier key, such as Option (superseded 2026-12-28 on #145: dragging selects and copies).
   - `ng attach` turns tmux's mouse off again, so it selects text as before. tmux keeps one mouse setting for each agent, so with `ng attach` and the screen on the same agent, the last to attach decides for both.
   - In a window under 80x24 nothing typed reaches the agent but ctrl-] still leaves it, since the session is out of sight.
@@ -143,6 +143,14 @@ Every line is `v1` or `v2`.
   - A copy that failed, or that ng refused, stays in the bottom bar until the user leaves the session, so the next key does not hide it.
   - A paste of paths is the user's own choice: ng adds no other guard against pasting a path copied from elsewhere. Only ng's own selection refuses to copy paths of Mac files, as the ticket asks.
   - The Mac's files are read by an adapter, `internal/macfile`, which opens no link. A drop is read whole into memory, with no limit on how many files it holds.
+  Decided 2026-12-29 (on #146):
+  - `N` (shift-n) opens a form of kind, ticket or name, harness and model, `S` stops the selected agent and `X` removes it, each through the use case its command runs, with its refusals and fixes. (Changed at QA 2026-12-29: capitals, which act on a container, so `N`, `S` and `X`, not `n`, `s` and `x`.)
+  - Kind and harness are picked with the arrow keys from the kinds there are and the added harnesses, the default first. Picking the default names no harness, as `ng start` without `--harness`. Model is typed, and empty means the harness's default, as `ng start` without `--model`. The form checks a ticket or name as it is typed, with the rule `ng start` uses, and says why it cannot be used before enter (added at QA 2026-12-29).
+  - A start gets a row at once, which shows each step as it runs, and the rest of the screen stays usable. A start that fails keeps its row, marked `✗` with the problem and its fix, until `X` clears it. One that made a container is an agent Docker lists, and `X` removes it.
+  - `X` asks what `ng rm` asks, in one wording for both: what removing loses, that it cannot be undone, and, for a running agent, to stop it instead. On the screen `S` answers it by stopping the agent.
+  - `q` asks first while a start runs, since quitting cancels it as Ctrl-C does `ng start`.
+  - Every dialog, help included, is one building block: one box over the dimmed screen, which takes every key while it is open.
+  - Enter on a stopped agent starts it, as `ng start <kind> <target>` does, and its row shows the steps. Enter on a start that failed asks for the same start again. While a start runs its row says `starting`, whatever Docker says of its container, and enter does not attach until the start ends.
   Not in #139: the Orchestrators panel, the hub's health and the cap, which need the hub, a pull request's state on a row, and the update notice.
 - v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.
 

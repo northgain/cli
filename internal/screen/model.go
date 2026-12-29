@@ -49,11 +49,14 @@ type model struct {
 	readSession   func(read int, of ng.Agent) tea.Cmd
 	openSession   func(of ng.Agent, colors theme, size image.Point) (*liveSession, error)
 	transfers     transfers
+	controls      controls
 	width, height int
 	seen          bool
 	at            time.Time
 	problem       *ng.Diagnostic
-	rows          []ng.ListedAgent
+	// listed is every agent Docker listed, and rows them with each agent being started that it does not list yet, as they are drawn.
+	listed []ng.ListedAgent
+	rows   []ng.ListedAgent
 	// selected is the target of the selected agent, and index the row it was on when it was last listed.
 	selected     string
 	index        int
@@ -65,7 +68,13 @@ type model struct {
 	// changes counts the events that call for a read, and followed is the last of them whose later read is scheduled.
 	changes, followed int
 	help              bool
-	note              note
+	form              *startForm
+	quitting          bool
+	// asking is each question a removal waits on, in the order they came.
+	// starts is each start the screen ran that has not ended well.
+	asking []askMsg
+	starts []start
+	note   note
 	// live is the session the user types to, and is nil while the keys are the list's.
 	live      *liveSession
 	selection selection
@@ -81,8 +90,8 @@ type settledMsg struct{ typed int }
 // settles is longer than between two keys of someone typing.
 const settles = 500 * time.Millisecond
 
-func newModel(readSession func(read int, of ng.Agent) tea.Cmd, openSession func(of ng.Agent, colors theme, size image.Point) (*liveSession, error), moves transfers) model {
-	return model{theme: newTheme(), readSession: readSession, openSession: openSession, transfers: moves}
+func newModel(readSession func(read int, of ng.Agent) tea.Cmd, openSession func(of ng.Agent, colors theme, size image.Point) (*liveSession, error), moves transfers, control controls) model {
+	return model{theme: newTheme(), readSession: readSession, openSession: openSession, transfers: moves, controls: control}
 }
 
 func (m model) Init() tea.Cmd { return nil }
@@ -102,14 +111,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case agentsMsg:
 		before, _ := m.current()
 		failedBefore := m.problem != nil
-		m.seen, m.problem, m.rows = true, msg.Problem, arrange(msg.Agents)
+		m.seen, m.problem, m.listed = true, msg.Problem, msg.Agents
 		if m.problem == nil {
 			m.at = msg.at
 		}
-		// While Docker does not answer the selection waits for its agent to come back.
-		if !m.noAgentsToShow() {
-			m = m.reselect()
-		}
+		m = m.arrange()
 		if at, _ := m.current(); at.Target != before.Target || !at.Created.Equal(before.Created) || at.Activity != before.Activity {
 			m = m.forgetSession()
 			if !m.note.stays {
@@ -162,11 +168,29 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.unsent && !msg.on.lostPaste {
 			m.note = note{text: "The last of what you typed did not reach " + msg.on.agent.Target + ".", stays: true}
 		}
+	case choicesMsg:
+		return m.choicesRead(msg), nil
+	case stepMsg:
+		return m.stepped(msg), nil
+	case startedMsg:
+		m = m.started(msg)
+		// The question was only why quitting waits, so it goes once nothing is starting, and the user sees how the start ended.
+		if m.quitting && len(m.runningStarts()) == 0 {
+			m.quitting = false
+		}
+		return m, nil
+	case endMsg:
+		return m.ended(msg)
+	case askMsg:
+		m.asking = append(slices.Clone(m.asking), msg)
 	case settledMsg:
 		if msg.typed == m.typed {
 			m.typing = false
 		}
 	case tea.PasteMsg:
+		if open, ok := m.dialog(); ok {
+			return open.paste(m, msg)
+		}
 		if m.takesInput() {
 			return m.input(msg)
 		}
@@ -182,7 +206,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.stillTyping()
 		}
 		if m.live == nil {
-			return m.press(msg.String())
+			return m.press(msg)
 		}
 		if !leavesSession(msg) {
 			if !m.takesInput() {
@@ -213,28 +237,33 @@ func (m model) stillTyping() (model, tea.Cmd) {
 // takesInput is false in a window too small to show the session, where no one sees what they would answer.
 func (m model) takesInput() bool { return m.live != nil && !m.tooSmall() }
 
-func (m model) press(key string) (tea.Model, tea.Cmd) {
+func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	key := press.String()
 	m.note = note{}
+	if key == "ctrl+c" {
+		return m, tea.Interrupt
+	}
+	if open, has := m.dialog(); has {
+		return open.press(m, press)
+	}
 	switch key {
 	case "q":
-		return m, tea.Quit
-	case "ctrl+c":
-		return m, tea.Interrupt
+		return m.quit()
 	case "?":
-		m.help = !m.help
+		m.help = true
 		return m, nil
-	case "esc":
-		m.help = false
-		return m, nil
-	}
-	if m.help {
-		return m, nil
+	case "N":
+		return m.openForm()
 	}
 	at, found := m.current()
 	if !found {
 		return m, nil
 	}
 	switch key {
+	case "S":
+		return m.stopSelected()
+	case "X":
+		return m.removeSelected()
 	case "down", "j":
 		return m.choose(min(m.index+1, len(m.rows)-1))
 	case "up", "k":
@@ -245,8 +274,11 @@ func (m model) press(key string) (tea.Model, tea.Cmd) {
 		return m.jump(othersPane)
 	case "enter":
 		enter := enterOn(at)
+		if enter.does == startIt {
+			return m.startNow(m.requestFor(at.Agent))
+		}
 		if !enter.does.attaches() {
-			m.note = note{text: enter.note()}
+			m.note = note{text: enter.refused}
 			return m, nil
 		}
 		if !m.tooSmall() {
@@ -344,8 +376,8 @@ type action int
 
 const (
 	nothing action = iota
-	// howToStart says the command that starts the agent, which the user runs in another terminal.
-	howToStart
+	// startIt starts the agent again, on the conversation it had.
+	startIt
 	attachTo
 	answer
 )
@@ -355,8 +387,8 @@ func (a action) attaches() bool { return a == attachTo || a == answer }
 // hint is the action beside its key in the bottom bar.
 func (a action) hint() string {
 	switch a {
-	case howToStart:
-		return "how to start"
+	case startIt:
+		return "start"
 	case attachTo:
 		return "attach"
 	case answer:
@@ -369,28 +401,21 @@ func (a action) hint() string {
 // next is what the user can do about an agent with enter.
 type next struct {
 	does action
-	// command is empty unless the user has to run one, and refused is why the agent cannot be attached to.
-	command, refused string
+	// refused is why the agent cannot be attached to.
+	refused string
 }
 
 func enterOn(a ng.ListedAgent) next {
 	refused := a.AttachRefused(a.State)
 	switch {
-	case refused != nil && refused.Fix == "":
-		return next{refused: refused.Detail + ": " + refused.Summary}
+	case refused != nil && refused.Reason == ng.ReasonNotRunning:
+		return next{does: startIt, refused: refused.Summary}
 	case refused != nil:
-		return next{does: howToStart, command: refused.Fix, refused: refused.Summary}
+		return next{refused: refused.Detail + ": " + refused.Summary}
 	case a.State == ng.AgentBlocked && a.BlockedOn == ng.BlockedOnQuestion:
 		return next{does: answer}
 	}
 	return next{does: attachTo}
-}
-
-func (n next) note() string {
-	if n.command == "" {
-		return n.refused
-	}
-	return runElsewhere(n.command, " to start.")
 }
 
 // runElsewhere is short before the command, since a narrow window cuts the end off.

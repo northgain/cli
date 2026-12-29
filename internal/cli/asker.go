@@ -76,15 +76,12 @@ func (a *terminalAsker) ConfirmRemove(ctx context.Context, question setup.Remove
 }
 
 func (a *terminalAsker) ConfirmRemoveAgent(ctx context.Context, question agent.RemoveQuestion) (bool, error) {
-	return a.confirm(ctx, removeAgentQuestion(question))
-}
-
-func removeAgentQuestion(question agent.RemoveQuestion) string {
-	text := "Remove " + question.Agent.Named() + "?"
-	if question.Running {
-		text += " It is running."
+	warning := question.Agent.RemoveWarning(question.Running, "run "+question.Agent.StopCommand())
+	// Before the question, since the terminal is raw while it asks and would not start each line at the left.
+	if err := a.paragraph(strings.Join(warning.Lines, "\n") + "\n"); err != nil {
+		return false, err
 	}
-	return text + " Its conversation and any unpushed work will be lost."
+	return a.confirm(ctx, warning.Question)
 }
 
 // confirm takes only y or yes as a yes, so a stray Enter changes nothing.

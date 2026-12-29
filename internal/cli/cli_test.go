@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/northgain/cli/internal/ng"
 )
 
 //nolint:gochecknoglobals // go test parses flags before any test runs, so a flag is registered at package level
@@ -70,7 +72,7 @@ func TestRun_OnlyNgAloneOpensTheScreen(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			opened := false
-			app := App{Live: func(context.Context) error { opened = true; return tt.fails }}
+			app := App{Live: func(context.Context) ([]ng.Diagnostic, error) { opened = true; return nil, tt.fails }}
 
 			code := app.Run(t.Context(), tt.args)
 
@@ -79,6 +81,19 @@ func TestRun_OnlyNgAloneOpensTheScreen(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRun_TheScreenSaysWhatAStartItCancelledLeftBehindEvenOnCtrlC(t *testing.T) {
+	left := ng.Diagnostic{Severity: ng.SeverityError, Summary: "The cancelled start's container may still be there, holding a login", Detail: "remove ng-scratch: the daemon did not answer", Fix: "ng rm scratch"}
+	var stdout bytes.Buffer
+	app := App{Stdout: &stdout, Live: func(context.Context) ([]ng.Diagnostic, error) { return []ng.Diagnostic{left}, context.Canceled }}
+
+	code := app.Run(t.Context(), nil)
+
+	if code != exitCancelled {
+		t.Errorf("exit code = %d, want %d", code, exitCancelled)
+	}
+	golden(t, "stdout", stdout.Bytes())
 }
 
 func TestRun_VersionFailsWhenStdoutCannotBeWritten(t *testing.T) {

@@ -1,0 +1,456 @@
+package screen
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/northgain/cli/internal/agent"
+	"github.com/northgain/cli/internal/agent/agenttest"
+	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
+)
+
+func TestPress_NStartsAnAgentFromTheFormAndShowsEachStepOnItsRow(t *testing.T) {
+	docker := &agenttest.Docker{}
+	m, told := controlled(t, docker, agenttest.Keychain{"fake.acme": "tok-s3cret"})
+
+	m = openedForm(t, m)
+	if got := text(m); !strings.Contains(got, "‹ worker ›") || !strings.Contains(got, "‹ fake ›  default") {
+		t.Fatalf("the form does not offer the worker on the default harness:\n%s", got)
+	}
+	m, start := update(t, press(t, m, "scratch"), tea.KeyPressMsg{Code: tea.KeyEnter})
+	if got := text(m); strings.Contains(got, "New agent") || !strings.Contains(got, "◌ scratch") || !strings.Contains(got, "Starting…") {
+		t.Fatalf("the form stays, or the start has no row:\n%s", got)
+	}
+	ended := start()
+	first := nextOf[stepMsg](t, told)
+	m, _ = update(t, m, first)
+	if want := fmt.Sprintf("[1/%d] %s…", first.of, first.step.Name); !strings.Contains(text(m), want) {
+		t.Errorf("the row does not say %q:\n%s", want, text(m))
+	}
+	m, _ = update(t, m, ended)
+
+	if got := text(m); strings.Contains(got, "◌ scratch") || !strings.Contains(got, "Started worker scratch.") {
+		t.Errorf("the start did not end as started:\n%s", got)
+	}
+	if docker.Container != ng.ContainerRunning {
+		t.Errorf("the container is %q, want it running", docker.Container)
+	}
+}
+
+func TestPress_TheFormTakesEveryKeyItIsTyped(t *testing.T) {
+	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+
+	m, cmd := update(t, openedForm(t, m), key("x"))
+
+	if cmd != nil || !strings.Contains(text(m), "New agent") || m.form.target != "x" {
+		t.Errorf("x did not reach the form's field:\n%s", text(m))
+	}
+}
+
+func TestPress_TheFormRefusesWhatItCannotStart(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(m model) model
+		typed string
+		want  string
+	}{
+		{name: "nothing typed", want: "Type a ticket or a name."},
+		{
+			name:  "an agent being started",
+			setup: func(m model) model { return m.withStart(start{agent: ng.Agent{Kind: "worker", Target: "scratch"}}) },
+			typed: "scratch",
+			want:  "scratch is already starting.",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+			if tt.setup != nil {
+				m = tt.setup(m)
+			}
+
+			m, cmd := update(t, press(t, openedForm(t, m), tt.typed), tea.KeyPressMsg{Code: tea.KeyEnter})
+
+			if got := text(m); cmd != nil || !strings.Contains(got, tt.want) {
+				t.Errorf("the form does not say %q, or started anyway:\n%s", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestPress_TheFormSaysWhyItHasNoChoices(t *testing.T) {
+	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+	m.controls.choices.Settings = agenttest.Settings{Held: ng.AgentSettings{File: ng.ConfigFile{Path: "/home/dev/.config/ng/config.toml"}}}
+
+	m = openedForm(t, m)
+
+	if got := text(m); !strings.Contains(got, "config.toml does not exist: run ng setup") {
+		t.Errorf("the form does not say to run ng setup:\n%s", got)
+	}
+}
+
+func TestPress_TheDefaultHarnessIsLeftToTheAgentAsNgStartLeavesIt(t *testing.T) {
+	other := ng.Agent{Target: "scratch", Kind: "worker", Harness: "other"}
+	docker := &agenttest.Docker{Container: ng.ContainerStopped, Labels: other.Labels(), Status: "ready"}
+	m, _ := controlled(t, docker, agenttest.Keychain{"fake.acme": "tok-s3cret", "other.acme": "tok-s3cret"})
+	m.controls.start.Harnesses = append(m.controls.start.Harnesses, ngtest.Harness{HarnessID: "other"})
+	m.controls.choices.Harnesses = m.controls.start.Harnesses
+	settings := agenttest.AddedSettings()
+	settings.Held.File.Harnesses = []string{"fake", "other"}
+	m.controls.start.Settings, m.controls.choices.Settings = settings, settings
+
+	m, start := update(t, press(t, openedForm(t, m), "scratch"), tea.KeyPressMsg{Code: tea.KeyEnter})
+	m, _ = update(t, m, start())
+
+	if got := text(m); !strings.Contains(got, "Started worker scratch.") {
+		t.Errorf("the stopped agent on another harness was not started again:\n%s", got)
+	}
+}
+
+func TestUpdate_AFailedStartKeepsItsRowWithTheFixUntilXClearsIt(t *testing.T) {
+	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+	m, start := update(t, press(t, openedForm(t, m), "scratch"), tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	m, _ = update(t, m, start())
+
+	got := text(m)
+	for _, want := range []string{"✗ scratch", "Run ng harness login fake in", "Run: ng harness login fake", "Press enter to start it again, or X to clear this.", "X clear"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the failed start does not say %q:\n%s", want, got)
+		}
+	}
+	m, cmd := update(t, m, key("X"))
+	if cmd != nil || strings.Contains(text(m), "scratch") {
+		t.Errorf("x did not clear the failed start:\n%s", text(m))
+	}
+}
+
+func TestPress_XAsksTheRemovalQuestionThenDoesWhatTheAnswerSays(t *testing.T) {
+	tests := []struct {
+		answer tea.KeyPressMsg
+		want   string
+		left   ng.ContainerState
+	}{
+		{answer: key("y"), want: "Removed worker scratch.", left: ng.ContainerMissing},
+		{answer: key("n"), want: "Nothing removed.", left: ng.ContainerRunning},
+		{answer: tea.KeyPressMsg{Code: tea.KeyEscape}, want: "Nothing removed.", left: ng.ContainerRunning},
+		{answer: key("S"), want: "Stopped worker scratch.", left: ng.ContainerStopped},
+	}
+	for _, tt := range tests {
+		t.Run(tt.answer.String(), func(t *testing.T) {
+			docker := agenttest.Ready(agenttest.Scratch())
+			m, told := controlled(t, &docker, agenttest.Keychain{})
+			m, _ = update(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
+			m, removal := update(t, m, key("X"))
+			removed := make(chan tea.Msg, 1)
+			go func() { removed <- removal() }()
+
+			m, _ = update(t, m, nextOf[askMsg](t, told))
+			got := text(m)
+			for _, want := range []string{"Remove worker scratch?", "worker scratch is still running.", "press S to stop it instead.", "y remove", "S stop instead"} {
+				if !strings.Contains(got, want) {
+					t.Errorf("the question does not say %q:\n%s", want, got)
+				}
+			}
+			m, _ = update(t, m, tt.answer)
+			m, then := update(t, m, nextOf[endMsg](t, removed))
+			if then != nil {
+				m, _ = update(t, m, then())
+			}
+
+			if got := text(m); strings.Contains(got, "Remove worker scratch?") || !strings.Contains(got, tt.want) {
+				t.Errorf("the screen does not say %q, or still asks:\n%s", tt.want, got)
+			}
+			if docker.Container != tt.left {
+				t.Errorf("the container is %q, want %q", docker.Container, tt.left)
+			}
+		})
+	}
+}
+
+func TestPress_SStopsTheSelectedAgent(t *testing.T) {
+	docker := agenttest.Ready(agenttest.Scratch())
+	m, _ := controlled(t, &docker, agenttest.Keychain{})
+	m, _ = update(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
+
+	m, stop := update(t, m, key("S"))
+	if !strings.Contains(text(m), "Stopping worker scratch…") {
+		t.Errorf("nothing says the agent is stopping:\n%s", text(m))
+	}
+	m, _ = update(t, m, stop())
+
+	if got := text(m); !strings.Contains(got, "Stopped worker scratch.") || docker.Container != ng.ContainerStopped {
+		t.Errorf("the agent was not stopped (%q):\n%s", docker.Container, got)
+	}
+}
+
+func TestPress_QAsksBeforeCancellingAStart(t *testing.T) {
+	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+	m = m.withStart(start{agent: ng.Agent{Kind: "worker", Target: "scratch"}})
+
+	m, cmd := update(t, m, key("q"))
+	if got := text(m); cmd != nil || !strings.Contains(got, "1 agent is still starting: scratch") {
+		t.Fatalf("q did not ask before quitting:\n%s", got)
+	}
+	m, _ = update(t, m, key("n"))
+	if strings.Contains(text(m), "Quit ng?") {
+		t.Fatalf("n did not keep the screen:\n%s", text(m))
+	}
+	m, _ = update(t, m, key("q"))
+	_, cmd = update(t, m, key("y"))
+
+	if cmd == nil {
+		t.Fatal("y did not quit")
+	}
+	if _, quits := cmd().(tea.QuitMsg); !quits {
+		t.Error("y did not quit")
+	}
+}
+
+func TestUpdate_AQuestionWaitsWhileTheUserTypesToASession(t *testing.T) {
+	m := onSession(t, shown(t, 140, 42, listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})), "hello")
+
+	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: agenttest.Scratch()}, answer: make(chan reply, 1)})
+
+	if _, open := m.dialog(); open {
+		t.Error("a dialog opened over the session the user types to")
+	}
+}
+
+func TestAsker_GivesUpWithItsContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := asker{send: func(tea.Msg) {}}.ConfirmRemoveAgent(ctx, agent.RemoveQuestion{})
+
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want context.Canceled", err)
+	}
+}
+
+// controlled is a screen whose keys run the agent use cases on fakes, at once, and whose use cases tell it what they say on told.
+func controlled(t *testing.T, docker *agenttest.Docker, keychain agenttest.Keychain) (model, <-chan tea.Msg) {
+	t.Helper()
+	told := make(chan tea.Msg, 100)
+	harnesses := []ng.Harness{ngtest.Harness{}}
+	m := sized(t, 140, 42)
+	m.controls = controls{
+		choices: agent.Choices{Settings: agenttest.AddedSettings(), Kinds: agenttest.Kinds{"worker": {Prompt: "Work.\n"}, "griller": {}}, Harnesses: harnesses},
+		start: agent.Start{
+			Settings: agenttest.AddedSettings(), Kinds: agenttest.Kinds{"worker": {Prompt: "Work.\n"}}, Keychain: keychain, Locks: &agenttest.Locks{},
+			Base: agenttest.Base(), Images: docker, Docker: docker, Containers: docker, Sandbox: docker, Status: docker,
+			Harnesses: harnesses, Poll: time.Millisecond,
+		},
+		stop:   agent.Stop{Locks: &agenttest.Locks{}, Containers: docker},
+		remove: agent.Remove{Locks: &agenttest.Locks{}, Containers: docker},
+		inBackground: func(do func(context.Context) tea.Msg) tea.Cmd {
+			return func() tea.Msg { return do(t.Context()) }
+		},
+		send: func(msg tea.Msg) { told <- msg },
+	}
+	m, _ = update(t, m, list())
+	return m, told
+}
+
+func openedForm(t *testing.T, m model) model {
+	t.Helper()
+	m, read := update(t, m, key("N"))
+	m, _ = update(t, m, read())
+	return m
+}
+
+func TestUpdate_ASecondQuestionWaitsUntilTheFirstIsAnswered(t *testing.T) {
+	first, second := make(chan reply, 1), make(chan reply, 1)
+	m := shown(t, 140, 42)
+	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: ng.Agent{Kind: "worker", Target: "alpha"}}, answer: first})
+	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: ng.Agent{Kind: "worker", Target: "bravo"}}, answer: second})
+	if got := text(m); !strings.Contains(got, "Remove worker alpha?") {
+		t.Fatalf("the first question is not asked first:\n%s", got)
+	}
+
+	m, _ = update(t, m, key("y"))
+
+	if said := <-first; said != removeIt {
+		t.Error("the first removal was not told yes")
+	}
+	if got := text(m); !strings.Contains(got, "Remove worker bravo?") {
+		t.Errorf("the second question is not asked once the first is answered:\n%s", got)
+	}
+}
+
+func TestControls_AStartCancelledWithTheScreenSaysWhatItLeftBehind(t *testing.T) {
+	docker := &agenttest.Docker{BootFails: "killed", RemoveErr: errors.New("remove ng-scratch: the daemon did not answer")}
+	m, _ := controlled(t, docker, agenttest.Keychain{"fake.acme": "tok-s3cret"})
+	ctx, quit := context.WithCancel(t.Context())
+	docker.OnCall = func(call string) {
+		if strings.HasPrefix(call, "boot") {
+			quit()
+		}
+	}
+	left := &leftBehind{}
+	m.controls.left = left
+	m.controls.inBackground = func(do func(context.Context) tea.Msg) tea.Cmd {
+		return func() tea.Msg { return do(ctx) }
+	}
+
+	_ = m.controls.startAgent(ng.StartRequest{Kind: "worker", Target: "scratch"})()
+
+	problems := left.all()
+	if !slices.ContainsFunc(problems, func(d ng.Diagnostic) bool {
+		return strings.Contains(d.Summary, "may still be there") && d.Fix == "ng rm scratch"
+	}) {
+		t.Errorf("left behind %+v, want that the container may still be there, fixed by ng rm scratch", problems)
+	}
+}
+
+func TestPress_EnterStartsAStoppedAgentAndShowsItsStepsOnItsRow(t *testing.T) {
+	stopped := agenttest.Container("scratch", ng.ContainerStopped)
+	docker := &agenttest.Docker{Container: ng.ContainerStopped, Labels: stopped.Labels}
+	m, told := controlled(t, docker, agenttest.Keychain{"fake.acme": "tok-s3cret"})
+	m, _ = update(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentStopped})))
+
+	m, start := update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if got := text(m); !strings.Contains(got, "◌ scratch") || !strings.Contains(got, "Starting…") {
+		t.Fatalf("enter did not start the stopped agent:\n%s", got)
+	}
+	ended := start()
+	m, _ = update(t, m, nextOf[stepMsg](t, told))
+	m, _ = update(t, m, ended)
+
+	if got := text(m); !strings.Contains(got, "Started worker scratch.") || docker.Container != ng.ContainerRunning {
+		t.Errorf("the container is %q, and the screen says:\n%s", docker.Container, got)
+	}
+}
+
+func TestPress_EnterOnAFailedStartAsksForTheSameStartAgain(t *testing.T) {
+	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+	m = press(t, openedForm(t, m), "scratch")
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
+	m, start := update(t, press(t, m, "opus"), tea.KeyPressMsg{Code: tea.KeyEnter})
+	m, _ = update(t, m, start())
+
+	m, again := update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	if again == nil || !strings.Contains(text(m), "◌ scratch") {
+		t.Errorf("enter did not start the failed agent again:\n%s", text(m))
+	}
+	if got := m.requestFor(ng.Agent{Kind: "worker", Target: "scratch"}); got.Model != "opus" {
+		t.Errorf("enter asks for %+v, want the model the failed start asked for", got)
+	}
+}
+
+func TestUpdate_TheQuitQuestionGoesOnceNothingIsStarting(t *testing.T) {
+	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+	m = m.withStart(start{agent: ng.Agent{Kind: "worker", Target: "scratch"}})
+	m, _ = update(t, m, key("q"))
+
+	m, _ = update(t, m, startedMsg{target: "scratch", err: errors.New("docker is gone")})
+
+	if _, open := m.dialog(); open {
+		t.Errorf("the quit question stays with nothing starting:\n%s", text(m))
+	}
+}
+
+func TestDraw_AFailedStartWhoseFixIsToStartAgainSaysEnterNotACommand(t *testing.T) {
+	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+	scratch := ng.Agent{Kind: "worker", Target: "scratch"}
+	failed := scratch.NotRunning("The sandbox of worker scratch stopped before it was sealed", "killed")
+	m = m.withStart(start{agent: scratch, failed: true, problems: []ng.Diagnostic{failed}})
+
+	got := text(m)
+
+	if strings.Contains(got, "ng start worker scratch") || !strings.Contains(got, "Press enter to start it again, or X to clear this.") {
+		t.Errorf("the failed start says to run ng start, or not to press enter:\n%s", got)
+	}
+}
+
+func TestDraw_TheBottomBarOffersStopOnlyForAnAgentThatRuns(t *testing.T) {
+	for state, want := range map[ng.AgentState]bool{ng.AgentWorking: true, ng.AgentStopped: false, ng.AgentStarting: false} {
+		m := shown(t, 140, 42, listed("alpha", "worker", ng.Repo{}, ng.Activity{State: state}))
+
+		lines := strings.Split(text(m), "\n")
+		if got := strings.Contains(lines[len(lines)-1], "S stop"); got != want {
+			t.Errorf("for a %s agent the bottom bar offers stop: %t, want %t", state, got, want)
+		}
+	}
+}
+
+func TestControls_ARemovalCancelledWithTheScreenSaysItMayNotHaveHappened(t *testing.T) {
+	scratch := agenttest.Scratch()
+	docker := agenttest.Ready(scratch)
+	m, told := controlled(t, &docker, agenttest.Keychain{})
+	ctx, quit := context.WithCancel(t.Context())
+	docker.RemoveErr = context.Canceled
+	docker.OnCall = func(call string) {
+		if strings.HasPrefix(call, "remove") {
+			quit()
+		}
+	}
+	left := &leftBehind{}
+	m.controls.left = left
+	m.controls.inBackground = func(do func(context.Context) tea.Msg) tea.Cmd {
+		return func() tea.Msg { return do(ctx) }
+	}
+
+	removal := m.controls.removeAgent(scratch)
+	ended := make(chan tea.Msg, 1)
+	go func() { ended <- removal() }()
+	nextOf[askMsg](t, told).answer <- removeIt
+	<-ended
+
+	if problems := left.all(); len(problems) != 1 || problems[0] != scratch.EndCancelled(ng.RemoveContainer) {
+		t.Errorf("left behind %+v, want that the removal may not have happened", problems)
+	}
+}
+
+func TestPress_OnlyCapitalNOpensTheForm(t *testing.T) {
+	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+
+	lower, _ := update(t, m, key("n"))
+	upper, _ := update(t, m, key("N"))
+
+	if lower.form != nil || upper.form == nil {
+		t.Errorf("n opens the form: %t, N opens it: %t; want only N", lower.form != nil, upper.form != nil)
+	}
+}
+
+func TestPress_TheFormSaysANameCannotBeUsedAsItIsTyped(t *testing.T) {
+	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+
+	m = press(t, openedForm(t, m), "-bad")
+	if got := text(m); !strings.Contains(got, "The agent's name cannot be used") {
+		t.Fatalf("the form does not refuse the name as it is typed:\n%s", got)
+	}
+	m, cmd := update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd != nil || m.form == nil {
+		t.Fatal("enter started an agent the form refused")
+	}
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if got := text(press(t, m, "bad")); strings.Contains(got, "cannot be used") {
+		t.Errorf("the refusal stays once the name can be used:\n%s", got)
+	}
+}
+
+func TestPress_OnlyCapitalSAndXStopAndRemove(t *testing.T) {
+	for _, lower := range []string{"s", "x"} {
+		docker := agenttest.Ready(agenttest.Scratch())
+		m, _ := controlled(t, &docker, agenttest.Keychain{})
+		m, _ = update(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
+
+		if _, cmd := update(t, m, key(lower)); cmd != nil {
+			t.Errorf("%s acts on the agent, want only %s", lower, strings.ToUpper(lower))
+		}
+	}
+}

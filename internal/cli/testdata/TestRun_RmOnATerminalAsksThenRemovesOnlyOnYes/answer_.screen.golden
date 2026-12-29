@@ -1,4 +1,10 @@
-Remove worker scratch? It is running. Its conversation and any unpushed work wil
-l be lost. [y/N] 
+worker scratch is still running.
+Removing it deletes its container. You will lose:
+  · its conversation
+  · any work it has not pushed
+This cannot be undone.
+To pause it and keep everything, run ng stop scratch instead.
+
+Remove worker scratch? [y/N] 
 
 Nothing removed.

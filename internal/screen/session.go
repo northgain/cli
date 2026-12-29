@@ -62,12 +62,53 @@ func (m model) about(a ng.ListedAgent, width, height int) [][]span {
 			after = append(after, []span{t.second(line)})
 		}
 	}
-	if a.State == ng.AgentBlocked {
+	switch s, has := m.startOf(a.Target); {
+	case has:
+		text = append(text, m.startText(s, width)...)
+	case a.State == ng.AgentBlocked:
 		text = append(text, m.blocked(a, width, height-len(text)-len(after))...)
-	} else {
+	default:
 		text = append(text, t.step(enterOn(a), width)...)
 	}
 	return append(text, after...)
+}
+
+// startText is the step a start is on, or every problem that stopped it, each with its fix.
+func (m model) startText(s start, width int) [][]span {
+	t := m.theme
+	if !s.failed {
+		return [][]span{{t.second(cut(s.step, width))}}
+	}
+	var text [][]span
+	for _, problem := range s.problems {
+		problem = s.here(problem)
+		in := t.yellow
+		if problem.Severity == ng.SeverityError {
+			in = t.rose
+		}
+		for _, line := range wrap(problem.Summary, width) {
+			text = append(text, []span{{text: line, color: in, bold: true}})
+		}
+		text = append(text, m.explained(problem, width)...)
+	}
+	if m.clearable(s.agent.Target) {
+		return append(text, []span{t.second("Press "), t.bold("enter"), t.second(" to start it again, or "), t.bold("X"), t.second(" to clear this.")})
+	}
+	return append(text, []span{t.second("Press "), t.bold("enter"), t.second(" to start it again.")})
+}
+
+// explained is what went wrong, then its fix, each followed by a blank line.
+func (m model) explained(problem ng.Diagnostic, width int) [][]span {
+	t := m.theme
+	var text [][]span
+	for _, line := range wrap(problem.Detail, width) {
+		text = append(text, []span{t.second(line)})
+	}
+	text = append(text, nil)
+	if problem.Fix != "" {
+		text = append(text, []span{t.plain("Run: "), t.bold(cut(problem.Fix, width-5))}, nil)
+	}
+	return text
 }
 
 func (t theme) step(n next, width int) [][]span {
@@ -81,19 +122,12 @@ func (t theme) step(n next, width int) [][]span {
 			{t.second("Your keys then go to the agent. "), t.bold(ng.LeaveKey), t.second(" brings you back.")},
 		}
 	}
-	says := n.refused
-	if n.command != "" {
-		says += ". To start, run in another terminal:"
-	}
 	var text [][]span
-	for _, line := range wrap(says, width) {
+	for _, line := range wrap(n.refused+".", width) {
 		text = append(text, []span{t.plain(line)})
 	}
-	if n.command != "" {
-		words := strings.Fields(n.command)
-		for _, line := range wrapWords(words[0], words[1:], width-2) {
-			text = append(text, []span{t.bold("  " + line)})
-		}
+	if n.does == startIt {
+		text = append(text, []span{t.plain("Press "), t.bold("enter"), t.plain(" to start it again.")})
 	}
 	return text
 }
@@ -166,15 +200,7 @@ func (m model) needed(but string, width int) [][]span {
 
 func (m model) trouble(width int) [][]span {
 	t := m.theme
-	var text [][]span
-	for _, line := range wrap(m.problem.Detail, width) {
-		text = append(text, []span{t.second(line)})
-	}
-	text = append(text, nil)
-	if m.problem.Fix != "" {
-		text = append(text, []span{t.plain("Run: "), t.bold(m.problem.Fix)})
-	}
-	return append(text, []span{t.second("The list comes back by itself.")})
+	return append(m.explained(*m.problem, width), []span{t.second("The list comes back by itself.")})
 }
 
 func (m model) welcome(width int) [][]span {
