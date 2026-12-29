@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -767,6 +768,24 @@ func TestStart_ATicketTheTrackerCannotGetIsRefusedBeforeAnythingIsMade(t *testin
 	}
 }
 
+func TestStart_ATicketWhoseTrackerIsNotInstalledSaysToInstallIt(t *testing.T) {
+	w := newWorld()
+	w.tracker.GetErr = fmt.Errorf("fake get api-42: %w: no script", ng.ErrTrackerNotInstalled)
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	want := ng.Diagnostic{
+		Severity: ng.SeverityError,
+		Reason:   ng.ReasonNotFound,
+		Summary:  "the fake tracker is not installed on this Mac",
+		Detail:   "fake get api-42: the tracker is not installed: no script",
+		Fix:      "ng setup, then Install tracker",
+	}
+	if err != nil || result.Created || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
+		t.Errorf("Run() = %+v, %v, want %+v and nothing created", result, err, want)
+	}
+}
+
 func TestStart_ATrackerThatCannotBeToldWorkBeganOnlyWarnsAndRecordsNothing(t *testing.T) {
 	w := newWorld()
 	w.tracker.StartErr = errors.New("fake start api-42: rate limited")
@@ -785,6 +804,24 @@ func TestStart_ATrackerThatCannotBeToldWorkBeganOnlyWarnsAndRecordsNothing(t *te
 	}
 	if w.docker.TicketStarted {
 		t.Error("ticket recorded as started, want the next start to tell the tracker")
+	}
+}
+
+func TestStart_ATrackerNotInstalledWhenToldWorkBeganWarnsToInstallIt(t *testing.T) {
+	w := newWorld()
+	w.tracker.StartErr = fmt.Errorf("fake start api-42: %w: no script", ng.ErrTrackerNotInstalled)
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	want := ng.Diagnostic{
+		Severity: ng.SeverityWarning,
+		Reason:   ng.ReasonNotFound,
+		Summary:  "worker api-42 is running, but fake was not told work on api-42 has begun",
+		Detail:   "fake start api-42: the tracker is not installed: no script",
+		Fix:      "ng setup, then Install tracker, then ng start worker api-42",
+	}
+	if err != nil || result.Failed() || !result.Running || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
+		t.Errorf("Run() = %+v, %v, want it running with %+v", result, err, want)
 	}
 }
 

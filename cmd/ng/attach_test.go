@@ -101,7 +101,7 @@ func newWorker(t *testing.T, login string) (engine docker.CLI, home, name string
 			t.Errorf("remove %s: %v", container, result.Explain(err))
 		}
 	})
-	return engine, home, name, offline(newStart(engine, files, keys, lock.New(filepath.Join(home, "locks"))))
+	return engine, home, name, offline(newStart(engine, files, keys, testDirs(home)))
 }
 
 type shownNG struct {
@@ -148,4 +148,9 @@ func (s *shownNG) exited(t *testing.T) error {
 		t.Fatalf("ng did not end; the screen was:\n%s", s.Text())
 		return nil
 	}
+}
+
+// testDirs are a start's folders, all under home.
+func testDirs(home string) startDirs {
+	return startDirs{Config: filepath.Join(home, ".config", "ng"), Locks: lock.New(filepath.Join(home, "locks")), Mirrors: filepath.Join(home, "repos")}
 }

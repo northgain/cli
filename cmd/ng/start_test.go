@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/agent"
+	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/cli"
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/config"
@@ -95,6 +96,32 @@ func TestStart_KindWithItsOwnDockerfileHasTheFilesBesideItInItsAgent(t *testing.
 	result, err := command.Runner{}.Run(t.Context(), "docker", "container", "exec", "--user", ng.AgentUser, container, "hello")
 	if err != nil || result.Stdout != "hello from the kind\n" {
 		t.Errorf("hello in the agent: %q, %v", result.Stdout, result.Explain(err))
+	}
+}
+
+func TestStart_TicketOfATrackerNotInstalledSaysToInstallIt(t *testing.T) {
+	home := t.TempDir()
+	configDir := filepath.Join(home, ".config", "ng")
+	files := config.New(configDir, ng.HarnessIDs(harnesses()))
+	ready(t, files)
+	settings := filepath.Join(configDir, ng.TrackersDir, "github-projects", "ng.toml")
+	if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settings, []byte("prefix = \"ng\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	harness := claudecode.Harness{}.ID()
+	keys := agenttest.Keychain{ng.LoginAccount(harness, ng.ProviderIDs(claudecode.Harness{})[0]): madeUpLogin}
+	start := offline(newStart(docker.New(command.Runner{}), files, keys, testDirs(home)))
+	var stdout, stderr bytes.Buffer
+	app := cli.App{Stdout: &stdout, Stderr: &stderr, Start: start}
+
+	code := app.Run(t.Context(), []string{"start", "worker", "ng-125"})
+
+	want := "the github-projects tracker is not installed on this Mac\n"
+	if code != 1 || !strings.HasPrefix(stdout.String(), want) || !strings.Contains(stdout.String(), "  Fix: ng setup, then Install tracker\n") {
+		t.Errorf("ng start exited %d and printed:\n%s\nwant it to start %q and give the fix ng setup, then Install tracker", code, stdout.String(), want)
 	}
 }
 

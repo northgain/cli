@@ -2,6 +2,8 @@ package tracker
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -111,6 +113,37 @@ func TestRun_RefusesWhatCannotBecomeAPathOrAnArgument(t *testing.T) {
 			}
 			if len(runner.Calls) != 0 {
 				t.Errorf("ran %q, want nothing run", runner.Commands())
+			}
+		})
+	}
+}
+
+func TestGet_SaysTheTrackerIsNotInstalledOnlyWhenItsScriptIsMissing(t *testing.T) {
+	tests := []struct {
+		name   string
+		script string
+		want   bool
+	}{
+		{name: "no script", want: true},
+		{name: "a script whose interpreter is missing", script: "#!/no/such/interpreter\n", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			configDir := t.TempDir()
+			if tt.script != "" {
+				folder := filepath.Join(configDir, ng.TrackersDir, apiFile().Tracker)
+				if err := os.MkdirAll(folder, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(folder, ng.TrackerScript), []byte(tt.script), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			_, err := New(command.Runner{}, configDir).Get(t.Context(), apiFile(), api42())
+
+			if err == nil || errors.Is(err, ng.ErrTrackerNotInstalled) != tt.want {
+				t.Errorf("Get = %v, want an error that says the tracker is not installed: %t", err, tt.want)
 			}
 		})
 	}

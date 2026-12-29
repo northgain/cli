@@ -77,8 +77,7 @@ func main() {
 		terminal, attachTo = os.Stdin, command.Terminal{In: os.Stdin, Out: os.Stdout}
 	}
 	agents := agent.List{Containers: engine}
-	start := newStart(engine, files, keys, locks)
-	start.Tickets = agent.Tickets{Git: gitCLI, Locks: locks, MirrorsDir: mirrorsDir, Files: files, Trackers: tracker.New(runner, configDir), Tokens: gh.New(runner)}
+	start := newStart(engine, files, keys, startDirs{Config: configDir, Locks: locks, Mirrors: mirrorsDir})
 	attach := func(terminal docker.Terminal) agent.Attach {
 		return agent.Attach{Kinds: files, Containers: engine, Status: engine, Terminal: terminal}
 	}
@@ -113,11 +112,21 @@ func harnesses() []ng.Harness {
 	return []ng.Harness{claudecode.Harness{}, opencode.Harness{}}
 }
 
-func newStart(engine docker.CLI, files config.Files, keys agent.Keychain, locks lock.Dir) agent.Start {
+// startDirs are where a start works: ng's config folder, the locks and the repos' mirrors folder.
+type startDirs struct {
+	Config, Mirrors string
+	Locks           lock.Dir
+}
+
+func newStart(engine docker.CLI, files config.Files, keys agent.Keychain, dirs startDirs) agent.Start {
+	runner := command.Runner{}
 	return agent.Start{
-		Settings: files, Kinds: files, Keychain: keys, Locks: locks,
+		Settings: files, Kinds: files, Keychain: keys, Locks: dirs.Locks,
 		Base: docker.BaseImage(installs()), Images: engine, Docker: engine, Containers: engine, Sandbox: engine, Status: engine,
 		Harnesses: harnesses(),
+		Tickets: agent.Tickets{
+			Git: git.New(runner), Locks: dirs.Locks, MirrorsDir: dirs.Mirrors, Files: files, Trackers: tracker.New(runner, dirs.Config), Tokens: gh.New(runner),
+		},
 	}
 }
 

@@ -31,6 +31,22 @@ var (
 	branchName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
 )
 
+// ErrTrackerNotInstalled says a tracker's script is not on this Mac.
+var ErrTrackerNotInstalled = errors.New("the tracker is not installed")
+
+// InstallTracker is the choice of ng setup's menu that installs a tracker.
+const InstallTracker = "Install tracker"
+
+// TrackerNotInstalled says the tracker's script is not on this Mac, and how to install it.
+func TrackerNotInstalled(tracker string) Diagnostic {
+	return Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonNotFound,
+		Summary:  "the " + tracker + " tracker is not installed on this Mac",
+		Fix:      "ng setup, then " + InstallTracker,
+	}
+}
+
 // TrackerLevel is where a tracker settings file sits. For one prefix, the file at the higher level wins.
 type TrackerLevel int
 

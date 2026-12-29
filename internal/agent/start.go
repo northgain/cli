@@ -571,11 +571,17 @@ func (r starting) setGitIdentity(ctx context.Context, container string, result *
 // Once it is told, the agent's container records it, so no later start tells it again.
 func (r starting) startTicket(ctx context.Context, container string, result *StartResult) error {
 	on := r.plan.Ticket
-	failed, err := failedWith(ctx, r.Tickets.Trackers.Start(ctx, on.Tracker, on.Ticket), ng.Diagnostic{
+	err := r.Tickets.Trackers.Start(ctx, on.Tracker, on.Ticket)
+	notTold := ng.Diagnostic{
 		Severity: ng.SeverityWarning,
 		Summary:  r.plan.Agent.Named() + " is running, but " + on.Tracker.Tracker + " was not told work on " + on.Ticket.String() + " has begun",
 		Fix:      r.plan.Agent.TellAgain(),
-	})
+	}
+	if errors.Is(err, ng.ErrTrackerNotInstalled) {
+		notInstalled := ng.TrackerNotInstalled(on.Tracker.Tracker)
+		notTold.Reason, notTold.Fix = notInstalled.Reason, notInstalled.Fix+", then "+r.plan.Agent.StartCommand()
+	}
+	failed, err := failedWith(ctx, err, notTold)
 	if failed == nil && err == nil {
 		// The tracker was told, so a Ctrl-C now must not keep it from being recorded.
 		marking, _, cancel := withLimit(context.WithoutCancel(ctx), r.MarkLimit, defaultMarkLimit)

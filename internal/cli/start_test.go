@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -31,8 +32,12 @@ func TestRun_Start(t *testing.T) {
 		{name: "a new agent on a ticket gets it first and tells its tracker last", args: []string{"start", "worker", "api-42"}, wantCode: exitOK},
 		{
 			name: "a ticket its tracker cannot get is refused before anything is built", args: []string{"start", "worker", "api-42"},
-			tracker:  failingGet(),
+			tracker:  failingGet(errors.New("fake get api-42: no issue 42 in northgain/monorepo")),
 			wantCode: exitError,
+		},
+		{
+			name: "a ticket whose tracker is not installed as json says to install it", args: []string{"start", "worker", "api-42", "--json"},
+			tracker: failingGet(fmt.Errorf("fake get api-42: %w: no script at /home/dev/.config/ng/trackers/fake/ng-tracker", ng.ErrTrackerNotInstalled)), wantCode: exitError,
 		},
 		{name: "a new agent prints each step and its time", args: []string{"start", "worker", "scratch"}, wantCode: exitOK},
 		{name: "json prints the agent and the steps to stderr", args: []string{"start", "worker", "scratch", "--json"}, wantCode: exitOK},
@@ -113,10 +118,10 @@ func TestRun_Start(t *testing.T) {
 	}
 }
 
-// failingGet is a tracker whose get fails.
-func failingGet() *agenttest.Tracker {
+// failingGet is a tracker whose get fails with err.
+func failingGet(err error) *agenttest.Tracker {
 	tracker := agenttest.TicketTracker()
-	tracker.GetErr = errors.New("fake get api-42: no issue 42 in northgain/monorepo")
+	tracker.GetErr = err
 	return tracker
 }
 

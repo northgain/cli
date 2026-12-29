@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"path"
@@ -69,11 +70,15 @@ func (t Tickets) find(ctx context.Context, target string, repos []ng.Repo, read 
 		return ng.TicketLookup{Prefixes: prefixes}, problems, nil
 	}
 	details, err := t.Trackers.Get(ctx, on.Tracker, on.Ticket)
-	refused, err := failedWith(ctx, err, ng.Diagnostic{
+	failed := ng.Diagnostic{
 		Severity: ng.SeverityError,
 		Summary:  on.Tracker.Tracker + " could not get " + on.Ticket.String(),
 		Fix:      "check " + on.Ticket.String() + " exists, and the settings in " + on.Tracker.Where(),
-	})
+	}
+	if errors.Is(err, ng.ErrTrackerNotInstalled) {
+		failed = ng.TrackerNotInstalled(on.Tracker.Tracker)
+	}
+	refused, err := failedWith(ctx, err, failed)
 	if refused != nil {
 		problems = append(problems, *refused)
 	}

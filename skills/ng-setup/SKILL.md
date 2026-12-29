@@ -226,8 +226,8 @@ It holds these files.
 | `agents/<kind>/agent.toml` | Optional. A kind's settings on this Mac, used when the repo has none. | The user. `ng setup` no longer writes the `worker` kind's, and removes a copy an older ng wrote that the user never edited. |
 | `agents/<kind>/prompt.md` | Optional. A kind's instructions to the harness on this Mac, with placeholders for the agent's ticket, used when the repo has none. `ng start` fills them and hands the text to a new agent's harness. | The user. `ng setup` no longer writes the `worker` kind's, and removes a copy an older ng wrote that the user never edited. |
 | `agents/<kind>/Dockerfile` | Optional. Tools a kind's agents need, added to `ng-base`, used when the repo has none. Any other file in the folder is there for it to `COPY`. | The user. `ng setup` never writes or checks it. |
-| `trackers/<tracker>/ng-tracker` | Optional. A tracker's script: the program that talks to the tracker, by the contract below. No command runs it yet. | The menu's Install tracker, with mode 0700, for a tracker ng ships, by the rule below. Otherwise the user. |
-| `trackers/<tracker>/<name>.toml` | Optional. Default settings for the tracker in that folder, used when no repo defines the same prefix. No command reads it yet. | The user. |
+| `trackers/<tracker>/ng-tracker` | Optional. A tracker's script: the program that talks to the tracker, by the contract below. `ng start` runs it on a ticket, and when it is missing says the tracker is not installed on this Mac, with the fix `ng setup`, then Install tracker. | The menu's Install tracker, with mode 0700, for a tracker ng ships, by the rule below. Otherwise the user. |
+| `trackers/<tracker>/<name>.toml` | Optional. Default settings for the tracker in that folder, used when no repo defines the same prefix. `ng start` reads only its prefix, and hands the file to the script unread. | The user. |
 
 `worker` is the only kind ng ships, and the only one built into ng. `ng setup` writes no kind file.
 `ng start <kind> <target>` takes a kind that is one of these, whose name is up to 31 lowercase letters, digits and dashes starting with a letter:

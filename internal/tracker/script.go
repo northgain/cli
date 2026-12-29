@@ -3,7 +3,10 @@ package tracker
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 
 	"github.com/northgain/cli/internal/command"
@@ -58,8 +61,17 @@ func (s Scripts) run(ctx context.Context, file ng.TrackerFile, verb string, tick
 	}
 	script := filepath.Join(s.configDir, ng.TrackersDir, file.Tracker, ng.TrackerScript)
 	result, err := s.runner.RunWithOptions(ctx, command.Options{Input: string(file.Settings)}, script, verb, ticket.String())
+	if errors.Is(err, fs.ErrNotExist) && missing(script) {
+		return result, fmt.Errorf("%s %s %s: %w: no script at %s", file.Tracker, verb, ticket, ng.ErrTrackerNotInstalled, script)
+	}
 	if err != nil {
 		return result, fmt.Errorf("%s %s %s: %w", file.Tracker, verb, ticket, result.Explain(err))
 	}
 	return result, nil
+}
+
+// missing is whether nothing is at path, so a script that names an interpreter that is missing is not taken for no script.
+func missing(path string) bool {
+	_, err := os.Stat(path)
+	return errors.Is(err, fs.ErrNotExist)
 }
