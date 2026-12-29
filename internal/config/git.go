@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -14,7 +15,7 @@ type gitSettings struct {
 
 func (g gitSettings) check() error {
 	for _, field := range []struct{ key, value string }{{"name", g.Name}, {"email", g.Email}} {
-		if !ng.IsGitIdentityText(field.value) {
+		if !ng.IsGitIdentityText(strings.TrimSpace(field.value)) {
 			return fmt.Errorf("%s must be one line of text, with no control characters", field.key)
 		}
 	}

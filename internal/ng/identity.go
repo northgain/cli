@@ -50,7 +50,7 @@ func (i GitIdentity) fields() []gitIdentityField {
 // refused is why a start's agent cannot commit with the identity, and is nil when it can.
 // A value with a control character can only be this Mac's, since config.toml is checked as it is read.
 func (i GitIdentity) refused() *Diagnostic {
-	var configKeys, gitKeys, fixes []string
+	var configKeys, fixes []string
 	for _, field := range i.fields() {
 		fix := "git config --global " + field.gitKey + " " + field.example
 		switch {
@@ -60,21 +60,29 @@ func (i GitIdentity) refused() *Diagnostic {
 				Reason:   ReasonUnusable,
 				Summary:  "Git on this Mac has a " + field.gitKey + " with a control character, which the agent cannot commit with",
 				Detail:   "an agent commits with one line of text, which ng shows on every start",
-				Fix:      fix + ", or set " + field.configKey + " under [git] in config.toml",
+				Fix:      fix + orConfigToml([]string{field.configKey}),
 			}
 		case field.value == "":
-			configKeys, gitKeys, fixes = append(configKeys, field.configKey), append(gitKeys, field.gitKey), append(fixes, fix)
+			configKeys, fixes = append(configKeys, field.configKey), append(fixes, fix)
 		}
 	}
 	if len(fixes) == 0 {
 		return nil
 	}
+	pronoun := "one"
+	if len(fixes) > 1 {
+		pronoun = "them"
+	}
 	return &Diagnostic{
 		Severity: SeverityError,
 		Reason:   ReasonNotFound,
-		Summary: "Neither config.toml's [git] " + strings.Join(configKeys, " or ") +
-			" nor git's " + strings.Join(gitKeys, " or ") + " on this Mac is set, which the agent commits with",
-		Detail: "an agent that clones a repo commits with the name and email of the [git] table of config.toml, and of this Mac's global git config for any it leaves out",
-		Fix:    strings.Join(fixes, " && ") + ", or set " + strings.Join(configKeys, " and ") + " under [git] in config.toml",
+		Summary:  "No " + strings.Join(configKeys, " or ") + " for the agent to commit with: neither config.toml's [git] nor git on this Mac sets " + pronoun,
+		Detail:   "an agent that clones a repo commits with the name and email of the [git] table of config.toml, and of this Mac's global git config for any it leaves out",
+		Fix:      strings.Join(fixes, " && ") + orConfigToml(configKeys),
 	}
+}
+
+// orConfigToml ends a refusal's fix with the other way to give the agent a name or email.
+func orConfigToml(keys []string) string {
+	return ", or set " + strings.Join(keys, " and ") + " under [git] in config.toml"
 }

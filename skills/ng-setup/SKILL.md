@@ -273,7 +273,7 @@ An agent that clones a repo commits with the `git.name` and `git.email` of `conf
 For either one the file leaves out, or sets to `""` or only spaces, it takes this Mac's git name or email: `user.name` or `user.email` of the global git config, `~/.gitconfig`, and of any file it includes.
 ng reads this Mac's git config only when `config.toml` lacks one of the two, and never writes it.
 It reads it outside any repo, so an `includeIf` that matches a repo or a branch does not count, whatever folder `ng start` runs in.
-A start of such an agent that gets no name or no email from either stops before anything is made, with `Neither config.toml's [git]`, what is missing from each, and as the fix the `git config --global` command that sets it, or the key to set under `[git]` in `config.toml`.
+A start of such an agent that gets no name or no email from either stops before anything is made, with `for the agent to commit with: neither config.toml's [git] nor git on this Mac sets`, what is missing, and as the fix the `git config --global` command that sets it, or the key to set under `[git]` in `config.toml`.
 So does one whose name or email from this Mac's git holds a control character, with `with a control character` and the same fix.
 Every start of the agent sets them again in its own global git config, `/home/agent/.gitconfig`, after the sandbox is sealed, shown as `Setting git to commit as` the name and email.
 So an agent made before ng did this gets them at its next start, and a name or email the agent set in its own global git config is replaced; one it set in its clone's own config still wins.

@@ -1192,21 +1192,21 @@ func TestPlanStart_GitIdentity(t *testing.T) {
 			target:   "api-42",
 			identity: &GitIdentity{Email: "dev@example.com"},
 			existing: ready,
-			refused:  noIdentity("Neither config.toml's [git] name nor git's user.name on this Mac is set, which the agent commits with", `git config --global user.name "Your Name", or set name under [git] in config.toml`),
+			refused:  noIdentity("No name for the agent to commit with: neither config.toml's [git] nor git on this Mac sets one", `git config --global user.name "Your Name", or set name under [git] in config.toml`),
 		},
 		{
 			name:     "an agent that clones a repo is refused when the Mac's git has no email",
 			target:   "api-42",
 			identity: &GitIdentity{Name: "Dev"},
 			existing: ready,
-			refused:  noIdentity("Neither config.toml's [git] email nor git's user.email on this Mac is set, which the agent commits with", "git config --global user.email you@example.com, or set email under [git] in config.toml"),
+			refused:  noIdentity("No email for the agent to commit with: neither config.toml's [git] nor git on this Mac sets one", "git config --global user.email you@example.com, or set email under [git] in config.toml"),
 		},
 		{
 			name:     "an agent that clones a repo is refused naming both when the Mac's git has neither",
 			target:   "api-42",
 			identity: &GitIdentity{},
 			existing: ready,
-			refused: noIdentity("Neither config.toml's [git] name or email nor git's user.name or user.email on this Mac is set, which the agent commits with",
+			refused: noIdentity("No name or email for the agent to commit with: neither config.toml's [git] nor git on this Mac sets them",
 				`git config --global user.name "Your Name" && git config --global user.email you@example.com, or set name and email under [git] in config.toml`),
 		},
 		{
@@ -1261,7 +1261,7 @@ func TestPlanStart_GitIdentity(t *testing.T) {
 			config:   GitIdentity{Name: personal.Name},
 			identity: &GitIdentity{},
 			existing: ready,
-			refused:  noIdentity("Neither config.toml's [git] email nor git's user.email on this Mac is set, which the agent commits with", "git config --global user.email you@example.com, or set email under [git] in config.toml"),
+			refused:  noIdentity("No email for the agent to commit with: neither config.toml's [git] nor git on this Mac sets one", "git config --global user.email you@example.com, or set email under [git] in config.toml"),
 		},
 		{
 			name:     "an agent that clones no repo needs no name or email",
