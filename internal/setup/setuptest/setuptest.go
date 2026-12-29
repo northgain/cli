@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"path/filepath"
 	"slices"
 
 	"github.com/northgain/cli/internal/ng"
@@ -327,6 +328,11 @@ func (r *Releases) Download(_ context.Context, version ng.Version, file string) 
 // BinaryPath is where the tests' ng is installed.
 const BinaryPath = "/usr/local/bin/ng"
 
+// ReadOnly is the error staging beside BinaryPath fails with in a folder ng cannot write to.
+func ReadOnly() error {
+	return &fs.PathError{Op: "open", Path: "/usr/local/bin/.ng.update-1", Err: fs.ErrPermission}
+}
+
 // Binary is ng installed at BinaryPath as Installed. A staged program says Says for ng version, unless RunErr says it does not run.
 type Binary struct {
 	Installed []byte
@@ -334,8 +340,8 @@ type Binary struct {
 	RunErr    error
 	// PathErr fails finding the ng that runs.
 	PathErr error
-	// ReadOnly fails Stage as a folder ng cannot write to, ReplaceErr of any kind fails Replace, and DiscardErr fails Discard.
-	ReadOnly   bool
+	// StageErr fails Stage, ReplaceErr fails Replace, and DiscardErr fails Discard.
+	StageErr   error
 	ReplaceErr error
 	DiscardErr error
 	// Staged is what is staged and not yet moved or discarded, by path.
@@ -350,15 +356,15 @@ func (b *Binary) Path(context.Context) (string, error) {
 	return BinaryPath, nil
 }
 
-// Stage writes content beside path, unless the folder is ReadOnly.
+// Stage writes content beside path, as install.Binary names it, unless StageErr says it cannot.
 func (b *Binary) Stage(_ context.Context, path string, content []byte) (string, error) {
-	if b.ReadOnly {
-		return "", &fs.PathError{Op: "open", Path: path + ".new", Err: fs.ErrPermission}
+	if b.StageErr != nil {
+		return "", b.StageErr
 	}
 	if b.Staged == nil {
 		b.Staged = map[string][]byte{}
 	}
-	staged := path + ".new"
+	staged := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".update-1")
 	b.Staged[staged] = content
 	return staged, nil
 }

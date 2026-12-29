@@ -27,22 +27,22 @@ const (
 	mostRedirects = 10
 )
 
-// GitHub is where ng is released. Newest is the address of its latest release, and Most is the largest file it downloads, in bytes.
+// GitHub is where ng is released. LatestURL is the address of its latest release, and Most is the largest file it downloads, in bytes.
 type GitHub struct {
 	HTTP      *http.Client
-	Newest    string
+	LatestURL string
 	Downloads string
 	Most      int64
 }
 
 // New reads the releases of northgain/cli.
 func New() GitHub {
-	return GitHub{HTTP: &http.Client{Timeout: timeout, CheckRedirect: checkRedirect}, Newest: latest, Downloads: downloads, Most: mostBytes}
+	return GitHub{HTTP: &http.Client{Timeout: timeout, CheckRedirect: checkRedirect}, LatestURL: latest, Downloads: downloads, Most: mostBytes}
 }
 
 // Latest is the tag of the newest release, which GitHub never makes a draft or a pre-release.
 func (g GitHub) Latest(ctx context.Context) (string, error) {
-	body, err := g.get(ctx, g.Newest, mostAnswer)
+	body, err := g.get(ctx, g.LatestURL, mostAnswer)
 	if err != nil {
 		return "", err
 	}

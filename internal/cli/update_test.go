@@ -38,7 +38,7 @@ func TestRun_Update(t *testing.T) {
 		},
 		{
 			name: "a folder ng cannot write to fails with the fix", args: []string{"update"}, version: "v0.1.0", wantCode: exitError,
-			spoil: func(_ *setuptest.Releases, b *setuptest.Binary) { b.ReadOnly = true },
+			spoil: func(_ *setuptest.Releases, b *setuptest.Binary) { b.StageErr = setuptest.ReadOnly() },
 		},
 		{
 			name: "no answer from GitHub fails saying so", args: []string{"update"}, version: "v0.1.0", wantCode: exitError,

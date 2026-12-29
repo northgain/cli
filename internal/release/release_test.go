@@ -30,7 +30,7 @@ func serve(t *testing.T, latest string, files map[string]string) GitHub {
 	})
 	server := httptest.NewTLSServer(mux)
 	t.Cleanup(server.Close)
-	return GitHub{HTTP: server.Client(), Newest: server.URL + "/api/releases/latest", Downloads: server.URL + "/download", Most: mostBytes}
+	return GitHub{HTTP: server.Client(), LatestURL: server.URL + "/api/releases/latest", Downloads: server.URL + "/download", Most: mostBytes}
 }
 
 func TestLatest_IsTheTagOfTheNewestRelease(t *testing.T) {
@@ -162,7 +162,7 @@ func TestCheckRedirect_StopsAfterTenHops(t *testing.T) {
 func TestNew_AsksGitHubOverHTTPS(t *testing.T) {
 	github := New()
 
-	for _, address := range []string{github.Newest, github.Downloads} {
+	for _, address := range []string{github.LatestURL, github.Downloads} {
 		if !strings.HasPrefix(address, "https://") {
 			t.Errorf("address %s is not HTTPS", address)
 		}

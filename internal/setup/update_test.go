@@ -25,18 +25,14 @@ func releasedMac() (Update, *setuptest.Releases, *setuptest.Binary) {
 	return Update{Releases: releases, Binary: binary}, releases, binary
 }
 
-func updateInput(version string) UpdateInput {
-	return UpdateInput{Version: version}
-}
-
 func TestUpdate_InstallsTheLatestReleaseAndASecondRunChangesNothing(t *testing.T) {
 	update, releases, binary := releasedMac()
 
-	first, err := update.Run(t.Context(), updateInput("v0.1.0"))
+	first, err := update.Run(t.Context(), UpdateInput{Version: "v0.1.0"})
 	if err != nil {
 		t.Fatalf("first Run: %v", err)
 	}
-	second, err := update.Run(t.Context(), updateInput("v0.2.0"))
+	second, err := update.Run(t.Context(), UpdateInput{Version: "v0.2.0"})
 	if err != nil {
 		t.Fatalf("second Run: %v", err)
 	}
@@ -58,7 +54,7 @@ func TestUpdate_InstallsTheLatestReleaseAndASecondRunChangesNothing(t *testing.T
 func TestUpdate_ARunningReleaseNewerThanTheLatestChangesNothing(t *testing.T) {
 	update, releases, binary := releasedMac()
 
-	got, err := update.Run(t.Context(), updateInput("v0.3.0"))
+	got, err := update.Run(t.Context(), UpdateInput{Version: "v0.3.0"})
 
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -75,7 +71,7 @@ func TestUpdate_ABuildFromSourceIsRefusedBeforeAskingForTheLatestRelease(t *test
 	update, releases, binary := releasedMac()
 	releases.LatestErr = errors.New("no network")
 
-	got, err := update.Run(t.Context(), updateInput("(devel)"))
+	got, err := update.Run(t.Context(), UpdateInput{Version: "(devel)"})
 
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -113,7 +109,7 @@ func TestUpdate_ProblemsChangeNothingAndSayWhy(t *testing.T) {
 		},
 		{
 			name:        "a folder ng cannot write to",
-			spoil:       func(_ *setuptest.Releases, b *setuptest.Binary) { b.ReadOnly = true },
+			spoil:       func(_ *setuptest.Releases, b *setuptest.Binary) { b.StageErr = setuptest.ReadOnly() },
 			wantSummary: "ng cannot write to /usr/local/bin, where it is installed",
 			wantFix:     "sudo /usr/local/bin/ng update",
 		},
@@ -131,7 +127,7 @@ func TestUpdate_ProblemsChangeNothingAndSayWhy(t *testing.T) {
 			update, releases, binary := releasedMac()
 			tt.spoil(releases, binary)
 
-			got, err := update.Run(t.Context(), updateInput("v0.1.0"))
+			got, err := update.Run(t.Context(), UpdateInput{Version: "v0.1.0"})
 
 			if err != nil {
 				t.Fatalf("Run: %v", err)
@@ -155,7 +151,7 @@ func TestUpdate_CancelledWhileTheDownloadRunsIsCancelledAndChangesNothing(t *tes
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	got, err := update.Run(ctx, updateInput("v0.1.0"))
+	got, err := update.Run(ctx, UpdateInput{Version: "v0.1.0"})
 
 	if !errors.Is(err, context.Canceled) || len(got.Diagnostics) != 0 {
 		t.Errorf("Run = %+v, %v, want context.Canceled and no diagnostic", got, err)
@@ -170,7 +166,7 @@ func TestUpdate_AStagedProgramItCannotRemoveIsAnErrorThatKeepsWhyItStopped(t *te
 	binary.Says = "ng v0.1.9"
 	binary.DiscardErr = errors.New("device busy")
 
-	got, err := update.Run(t.Context(), updateInput("v0.1.0"))
+	got, err := update.Run(t.Context(), UpdateInput{Version: "v0.1.0"})
 
 	if err == nil || !strings.Contains(err.Error(), "device busy") {
 		t.Errorf("err = %v, want one saying device busy", err)
@@ -191,6 +187,7 @@ func TestUpdate_AFailureItCannotExplainIsAnErrorAndChangesNothing(t *testing.T) 
 		{name: "a file cannot be downloaded", spoil: func(r *setuptest.Releases, _ *setuptest.Binary) {
 			r.DownloadErr = errors.New("503 Service Unavailable")
 		}, want: "503 Service Unavailable"},
+		{name: "staging fails for another reason", spoil: func(_ *setuptest.Releases, b *setuptest.Binary) { b.StageErr = errors.New("disk full") }, want: "disk full"},
 		{name: "the move fails for another reason", spoil: func(_ *setuptest.Releases, b *setuptest.Binary) { b.ReplaceErr = errors.New("disk full") }, want: "disk full"},
 	}
 	for _, tt := range tests {
@@ -198,7 +195,7 @@ func TestUpdate_AFailureItCannotExplainIsAnErrorAndChangesNothing(t *testing.T) 
 			update, releases, binary := releasedMac()
 			tt.spoil(releases, binary)
 
-			_, err := update.Run(t.Context(), updateInput("v0.1.0"))
+			_, err := update.Run(t.Context(), UpdateInput{Version: "v0.1.0"})
 
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("err = %v, want one saying %q", err, tt.want)

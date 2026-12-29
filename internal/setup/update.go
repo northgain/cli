@@ -64,17 +64,16 @@ func (r UpdateResult) Failed() bool {
 // Run downloads the latest release when it is newer, checks its sum and that it runs, then moves it over the ng that runs.
 // A problem it can explain is a diagnostic in the result, and every problem leaves the installed ng as it was.
 func (u Update) Run(ctx context.Context, in UpdateInput) (UpdateResult, error) {
-	result := UpdateResult{Before: in.Version, After: in.Version}
+	path, err := u.Binary.Path(ctx)
+	if err != nil {
+		return UpdateResult{}, fmt.Errorf("find this program's file: %w", err)
+	}
+	result := UpdateResult{Path: path, Before: in.Version, After: in.Version}
 	running, refused := ng.RunningRelease(in.Version)
 	if refused != nil {
 		result.Diagnostics = []ng.Diagnostic{*refused}
 		return result, nil
 	}
-	path, err := u.Binary.Path(ctx)
-	if err != nil {
-		return UpdateResult{}, fmt.Errorf("find this program's file: %w", err)
-	}
-	result.Path = path
 	latest, err := u.Releases.Latest(ctx)
 	if err != nil {
 		return UpdateResult{}, fmt.Errorf("find the latest release: %w", err)
