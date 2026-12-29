@@ -289,6 +289,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Cut or wrap text to a number of cells, or lines to a number of them | `cut`, `wrap`, `clamp`, and `wrapWords` or `wrapNames` for words or names that must stay whole | `internal/screen` |
 | Compare a command's output to a file | `golden` | `internal/cli` tests |
 | Run ng in a test, on a terminal or with none | `startNg`, `runNg` | `internal/cli` tests |
+| Run a repo script in a test, read its exit code, and write the checksums line a release holds | `runScript`, `checksumLine` | root package tests |
 | Check a harness's install lines, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.File` | `internal/harness/harnesstest` |
 | Fake a harness in a test | `ngtest.Harness` | `internal/ng/ngtest` |
 | Fake starting a process in an adapter's test, answering every run alike or each in turn, or run the real docker in a test | `commandtest.Runner`, `commandtest.Always`, `commandtest.InOrder`, `commandtest.Docker` | `internal/command/commandtest` |
