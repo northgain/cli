@@ -104,13 +104,8 @@ func TrackerOf(inTrackers string) (tracker string, ok bool) {
 func TrackerFilesIn(repo Repo, files []RepoFile) []TrackerFile {
 	var found []TrackerFile
 	for _, file := range files {
-		// The trackers folder is the last one in the path, since an app may sit below a folder of that name.
-		at := strings.LastIndex(file.Path, repoTrackersDir+"/")
-		if at < 0 {
-			continue
-		}
-		app, inTrackers := file.Path[:at], file.Path[at+len(repoTrackersDir)+1:]
-		if app != "" && !strings.HasSuffix(app, "/") {
+		app, inTrackers, ok := inNgFolder(file.Path, repoTrackersDir)
+		if !ok {
 			continue
 		}
 		tracker, ok := TrackerOf(inTrackers)

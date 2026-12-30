@@ -19,8 +19,8 @@ func (Files) Service(repo ng.Repo, file ng.RepoFile) (ng.Service, error) {
 	if !ok {
 		return ng.Service{}, fmt.Errorf("%s: is not a service's %s", source, ng.ServiceSettingsName)
 	}
-	var typed serviceSettings
-	if err := decodeStrict(source, file.Data, &typed); err != nil {
+	typed, err := decodeStrict[serviceSettings](source, file.Data)
+	if err != nil {
 		return ng.Service{}, err
 	}
 	service := ng.Service{Name: name, Image: typed.Image, Ports: typed.Ports}

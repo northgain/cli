@@ -30,8 +30,8 @@ var (
 		`(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[0-9a-f]{64})?$`)
 )
 
-// CheckServiceName refuses a service's name, read from its folder, that cannot name its container and volume.
-func CheckServiceName(name string) error {
+// checkServiceName refuses a service's name, read from its folder, that cannot name its container and volume.
+func checkServiceName(name string) error {
 	if len(name) > maxServiceName || !serviceName.MatchString(name) {
 		return fmt.Errorf("service %q must be lowercase words joined by dashes, ending in its version, such as postgres-18, and at most %d characters",
 			name, maxServiceName)
@@ -42,15 +42,11 @@ func CheckServiceName(name string) error {
 // ServiceOf reads a service's name from where its service.toml sits in a repo, <app>/.ng/services/<name>/service.toml.
 // It reports false for any other file. The name is not checked yet.
 func ServiceOf(path string) (name string, ok bool) {
-	// The services folder is the last one in the path, since an app may sit below a folder of that name.
-	at := strings.LastIndex(path, repoServicesDir+"/")
-	if at < 0 {
+	_, inServices, ok := inNgFolder(path, repoServicesDir)
+	if !ok {
 		return "", false
 	}
-	if app := path[:at]; app != "" && !strings.HasSuffix(app, "/") {
-		return "", false
-	}
-	name, file, ok := strings.Cut(path[at+len(repoServicesDir)+1:], "/")
+	name, file, ok := strings.Cut(inServices, "/")
 	return name, ok && name != "" && file == ServiceSettingsName
 }
 
@@ -66,7 +62,7 @@ type Service struct {
 
 // Check refuses a service whose name, image or ports ng cannot use. Each error but a bad name's completes "the service".
 func (s Service) Check() error {
-	if err := CheckServiceName(s.Name); err != nil {
+	if err := checkServiceName(s.Name); err != nil {
 		return err
 	}
 	switch {
@@ -145,7 +141,7 @@ type ServiceMappings map[string]map[string]string
 func (m ServiceMappings) Check() error {
 	takenBy := map[string]string{}
 	for _, service := range slices.Sorted(maps.Keys(m)) {
-		if err := CheckServiceName(service); err != nil {
+		if err := checkServiceName(service); err != nil {
 			return err
 		}
 		for _, value := range slices.Sorted(maps.Keys(m[service])) {

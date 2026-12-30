@@ -167,7 +167,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Decide which file defines each prefix, and which prefixes two files define | `ng.IndexTrackers`, `ng.TrackerIndex` | `internal/ng` |
 | Read a ticket, decide whether a target is a ticket and on which tracker, and check what a tracker's script says of it | `ng.ParseTicket`, `ng.TrackerIndex.TicketOf`, `ng.ParseTicketReply` | `internal/ng` |
 | Read what a script printed as one JSON object, refusing a key ng does not know | `decodeReply` | `internal/ng` |
-| Read a service's name from where its `service.toml` sits, refuse a name, image or ports ng cannot use, and read the file strictly | `ng.ServiceOf`, `ng.CheckServiceName`, `ng.Service.Check`, `config.Files.Service` | `internal/ng`, `internal/config` |
+| Read a service's name from where its `service.toml` sits, refuse a name, image or ports ng cannot use, and read the file strictly | `ng.ServiceOf`, `ng.Service.Check`, `config.Files.Service` | `internal/ng`, `internal/config` |
 | Read what a service's `add-agent` printed, its secrets held apart, check an app's `[services.<name>]` tables, and name each value by the variable the app maps it to | `ng.ParseServiceReply`, `ng.ServiceValues`, `ng.ServiceMappings.Check`, `ng.ServiceMappings.Env`, `ng.ServiceEnv` | `internal/ng` |
 | Know whether an agent was started on a ticket, and which, whether it clones a repo, and the repos and branch it clones | `ng.Agent.Ticket`, `ng.Agent.HasRepo`, `ng.Agent.Checkout` | `internal/ng` |
 | Know the one repo an agent's harness starts in, if any, and where each of its clones and their mirrors are in its container | `ng.Agent.MainRepo`, `ng.Agent.Dir`, `ng.Agent.Clones` | `internal/ng` |

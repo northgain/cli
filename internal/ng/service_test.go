@@ -32,10 +32,10 @@ func TestCheckServiceName(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := CheckServiceName(tt.service)
+			err := checkServiceName(tt.service)
 
 			if (err == nil) != tt.ok {
-				t.Errorf("CheckServiceName(%q) = %v, want ok %t", tt.service, err, tt.ok)
+				t.Errorf("checkServiceName(%q) = %v, want ok %t", tt.service, err, tt.ok)
 			}
 		})
 	}

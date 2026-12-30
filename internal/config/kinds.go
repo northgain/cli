@@ -159,6 +159,6 @@ func (f Files) CheckKindSettings(file ng.KindFile) error {
 }
 
 func checkKindSettings(source string, data []byte) error {
-	var typed kindSettings
-	return decodeStrict(source, data, &typed)
+	_, err := decodeStrict[kindSettings](source, data)
+	return err
 }
