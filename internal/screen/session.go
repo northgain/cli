@@ -26,7 +26,7 @@ func (m model) session(width, height int) []string {
 	case found:
 		title += dot + at.Target
 		text = m.about(at, textWidth, inside)
-	case len(m.rows) > 0:
+	case m.emptyFocus():
 		text = m.emptyPanel()
 	default:
 		text = m.welcome(textWidth)

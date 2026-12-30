@@ -365,8 +365,18 @@ func (m model) jump(to pane) (tea.Model, tea.Cmd) {
 	if len(rows) == 0 {
 		return m.refocus(to).readChange()
 	}
-	at := slices.IndexFunc(rows, func(a ng.ListedAgent) bool { return a.Target == m.lastSelected[to] })
+	// The selection kept out of sight while an empty panel had the focus is the latest in its panel.
+	at := slices.IndexFunc(rows, func(a ng.ListedAgent) bool { return a.Target == m.selected })
+	if at < 0 {
+		at = slices.IndexFunc(rows, func(a ng.ListedAgent) bool { return a.Target == m.lastSelected[to] })
+	}
 	return m.choose(from + max(at, 0))
+}
+
+// emptyFocus means the panel with the focus has no agents while the other has some.
+func (m model) emptyFocus() bool {
+	rows, _ := m.inPane(m.focus)
+	return len(rows) == 0 && len(m.rows) > 0
 }
 
 func (m model) choose(index int) (model, tea.Cmd) {

@@ -279,7 +279,7 @@ func (m model) bottomBar() string {
 			hint("X", "remove")
 		}
 	}
-	if m.beside() && len(m.rows) > 0 {
+	if m.beside() && len(m.rows) > 0 || m.emptyFocus() {
 		hint("1-2", "panel")
 	}
 	hint("N", "new")
@@ -401,10 +401,7 @@ func (m model) block(p pane, width, most int) block {
 		b.add(noRow, m.empty(p, width)...)
 		return b
 	}
-	selectedAt := noRow
-	if _, found := m.current(); found {
-		selectedAt = m.index
-	}
+	_, shown := m.current()
 	for i, a := range rows {
 		from := len(b.lines)
 		if group := groupOf(a); p == workersPane && (i == 0 || groupOf(rows[i-1]).compare(group) != 0) {
@@ -419,9 +416,10 @@ func (m model) block(p pane, width, most int) block {
 			}
 			b.add(noRow, t.line(width, t.background, []span{t.second(" " + group.heading())}, []span{t.faint(fmt.Sprintf("%d ", count))}))
 		}
-		selected := first+i == selectedAt
-		b.add(first+i, m.row(a, selected, width, most-(len(b.lines)-from))...)
-		if selected {
+		// A selection kept out of sight still holds its list's place, so the list does not jump while an empty panel has the focus.
+		kept := first+i == m.index
+		b.add(first+i, m.row(a, kept && shown, width, most-(len(b.lines)-from))...)
+		if kept {
 			// A group's heading comes into view with its first agent.
 			b.selectedFrom, b.selectedTo = from, len(b.lines)
 		}

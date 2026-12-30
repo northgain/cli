@@ -364,39 +364,82 @@ func click(t *testing.T, m model, at image.Point) model {
 
 func TestEmptyPanel_TakesTheFocusAndNothingIsSelected(t *testing.T) {
 	tests := []struct {
-		name string
-		to   func(t *testing.T, m model) model
+		name          string
+		width, height int
+		to            func(t *testing.T, m model) model
 	}{
-		{name: "a click on its title", to: func(t *testing.T, m model) model {
+		{name: "a click on its title", width: 140, height: 42, to: func(t *testing.T, m model) model {
 			t.Helper()
 			return click(t, m, panelAt(t, m, othersPane))
 		}},
-		{name: "its key", to: func(t *testing.T, m model) model {
+		{name: "its key", width: 140, height: 42, to: func(t *testing.T, m model) model {
+			t.Helper()
+			return press(t, m, "2")
+		}},
+		{name: "its key in a window with no room for the session", width: 80, height: 24, to: func(t *testing.T, m model) model {
 			t.Helper()
 			return press(t, m, "2")
 		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := press(t, shown(t, 140, 42, manyWorking(3)...), "j")
+			m := shown(t, tt.width, tt.height, manyWorking(3)...)
 
 			m = tt.to(t, m)
 
 			if _, found := m.current(); found || m.focus != othersPane {
-				t.Fatalf("an agent is selected: %t, and %d has the focus; want none, and Other agents", found, m.focus)
+				t.Errorf("an agent is selected: %t, and %d has the focus; want none, and Other agents", found, m.focus)
 			}
-			if strings.Contains(text(m), "▸") || !strings.Contains(text(m), "No other agents.") || !strings.Contains(text(m), "1-2 panel") {
-				t.Errorf("the screen shows a selection, or does not say Other agents is empty and how to leave it:\n%s", text(m))
-			}
-			for _, key := range []string{"j", "k", "enter", "S", "X"} {
-				if m = press(t, m, key); m.focus != othersPane || m.note.text != "" {
-					t.Errorf("%s acted in the empty panel: the focus is on %d, and the note says %q", key, m.focus, m.note.text)
-				}
-			}
-			if m = press(t, m, "1"); m.selected != "agent-01" {
-				t.Errorf("%s is selected after 1, want agent-01, the worker selected before", m.selected)
+			if strings.Contains(text(m), "▸") || !strings.Contains(m.bottomBar(), "1-2") {
+				t.Errorf("the screen shows a selection, or the bottom bar does not say how to leave the panel:\n%s", text(m))
 			}
 		})
+	}
+}
+
+func TestEmptyPanel_SaysItIsEmptyInTheSessionPanel(t *testing.T) {
+	m := press(t, shown(t, 140, 42, manyWorking(3)...), "2")
+
+	if !strings.Contains(text(m), "No other agents.") {
+		t.Errorf("the session panel does not say Other agents is empty:\n%s", text(m))
+	}
+}
+
+func TestEmptyPanel_KeysThatActOnTheSelectionDoNothing(t *testing.T) {
+	for _, key := range []string{"j", "k", "enter", "S", "X"} {
+		t.Run(key, func(t *testing.T) {
+			m := press(t, shown(t, 140, 42, manyWorking(3)...), "2")
+
+			m = press(t, m, key)
+
+			if _, found := m.current(); found || m.focus != othersPane || m.note.text != "" {
+				t.Errorf("%s acted in the empty panel: selected %t, the focus is on %d, and the note says %q", key, found, m.focus, m.note.text)
+			}
+		})
+	}
+}
+
+func TestEmptyPanel_GoingBackSelectsTheAgentSelectedThere(t *testing.T) {
+	m := press(t, press(t, shown(t, 140, 42, manyWorking(3)...), "j"), "2")
+
+	m = press(t, m, "1")
+
+	if at, _ := m.current(); at.Target != "agent-01" {
+		t.Errorf("%s is selected after 1, want agent-01, the worker selected before", at.Target)
+	}
+}
+
+func TestEmptyPanel_KeepsTheOtherListWhereTheSelectionHadIt(t *testing.T) {
+	m := shown(t, 80, 24, manyWorking(30)...)
+	for range 25 {
+		m = press(t, m, "j")
+	}
+	before := rowAt(m, image.Pt(10, 3))
+
+	m = press(t, m, "2")
+
+	if after := rowAt(m, image.Pt(10, 3)); after != before {
+		t.Errorf("%q is on the first row, want %q: the list moved when the focus left it", after, before)
 	}
 }
 
@@ -411,6 +454,20 @@ func TestUpdate_AnAgentInTheEmptyPanelThatHasTheFocusIsSelected(t *testing.T) {
 	}
 }
 
+func TestUpdate_TheSelectionGoneWhileAnEmptyPanelHasTheFocusLeavesTheFocusThere(t *testing.T) {
+	workers := manyWorking(3)
+	m := press(t, press(t, press(t, shown(t, 140, 42, workers...), "j"), "j"), "2")
+
+	m, _ = update(t, m, list(workers[:2]...))
+
+	if _, found := m.current(); found || m.focus != othersPane {
+		t.Errorf("an agent is selected: %t, and %d has the focus; want none, and Other agents", found, m.focus)
+	}
+	if m = press(t, m, "1"); m.selected != "agent-01" {
+		t.Errorf("%s is selected after 1, want agent-01, the neighbour of the agent that went", m.selected)
+	}
+}
+
 func panelAt(t *testing.T, m model, p pane) image.Point {
 	t.Helper()
 	for y := range m.height {
@@ -420,15 +477,4 @@ func panelAt(t *testing.T, m model, p pane) image.Point {
 	}
 	t.Fatalf("no line of panel %d is at x 5", p)
 	return image.Point{}
-}
-
-func TestUpdate_TheSelectionGoneWhileAnEmptyPanelHasTheFocusLeavesTheFocusThere(t *testing.T) {
-	workers := manyWorking(2)
-	m := press(t, press(t, shown(t, 140, 42, workers...), "j"), "2")
-
-	m, _ = update(t, m, list(workers[0]))
-
-	if _, found := m.current(); found || m.focus != othersPane {
-		t.Errorf("an agent is selected: %t, and %d has the focus; want none, and Other agents", found, m.focus)
-	}
 }
