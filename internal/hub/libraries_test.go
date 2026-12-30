@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -38,7 +40,12 @@ func sdkHub() http.Handler {
 		return &auth.TokenInfo{UserID: caller}, nil
 	}
 	serve := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
-		return sdkServer(tools[auth.TokenInfoFromContext(r.Context()).UserID])
+		info := auth.TokenInfoFromContext(r.Context())
+		// Only a handler mounted without the token check sees no TokenInfo, and the SDK refuses a nil server.
+		if info == nil {
+			return nil
+		}
+		return sdkServer(tools[info.UserID])
 	}, &mcp.StreamableHTTPOptions{Stateless: true})
 	// ng's tokens last until the agent is removed, so they carry no expiry.
 	return auth.RequireBearerToken(verify, &auth.RequireBearerTokenOptions{AllowMissingExpiration: true})(serve)
@@ -116,7 +123,7 @@ func TestLibraries_GiveEachCallerItsOwnTools(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				_, refusal := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tt.refused})
+				_, called := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tt.refused})
 
 				var names []string
 				for _, tool := range listed.Tools {
@@ -125,8 +132,9 @@ func TestLibraries_GiveEachCallerItsOwnTools(t *testing.T) {
 				if !slices.Equal(names, []string{tt.listed}) {
 					t.Errorf("listed %v, want only %s", names, tt.listed)
 				}
-				if refusal == nil {
-					t.Errorf("calling %s succeeded, want it refused", tt.refused)
+				var refusal *jsonrpc.Error
+				if !errors.As(called, &refusal) || refusal.Code != jsonrpc.CodeInvalidParams {
+					t.Errorf("calling %s: %v, want it refused as an unknown tool", tt.refused, called)
 				}
 			})
 		}

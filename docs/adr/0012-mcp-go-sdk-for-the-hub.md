@@ -20,9 +20,11 @@ Decided 2026-12-30 by Nick, over sessions that each agent would have to notice w
 
 The docs read were those of v1.9.1: its `README.md`, `CONTRIBUTING.md`, `docs/server.md` and `docs/protocol.md`, and the code of `mcp/streamable.go` and `auth/auth.go`.
 
-ng relies on three things it does, and `internal/hub/libraries_test.go` pins each, on a stand-in hub, for a client on the newest protocol with a handshake, `2025-11-25`, which harnesses speak today, and on the first with none, `2026-07-28`:
+ng relies on three things it does, and `internal/hub/libraries_test.go` pins each on a stand-in hub.
+The second and third are pinned for a client on the newest protocol with a handshake, `2025-11-25`, which harnesses speak today, and on the first with none, `2026-07-28`:
 
-- `auth.RequireBearerToken` answers 401 to a request with no bearer token, or one the hub's own check refuses, before any MCP is read.
+- `auth.RequireBearerToken` answers 401 to a request with no bearer token, or one the hub's own check refuses.
+  It reads only the `Authorization` header, so this holds for every protocol version.
   ng's tokens carry no expiry, since one lasts until its agent is removed, so the hub sets `AllowMissingExpiration`.
 - `mcp.NewStreamableHTTPHandler` asks for a server on each request, with the request's context, so the hub builds one with only the tools of the caller's role.
   A tool another role has is neither listed nor callable.
@@ -59,5 +61,7 @@ Writing it from `net/http` is the hand-written server weighed below.
 - A token revoked when its agent is removed is refused at the next request, since nothing outlives one.
 - Every tool handler sees the request's headers and its `auth.TokenInfo`, so `TokenInfo.UserID` names the agent and never holds its token, and the hub keeps both out of its audit and logs.
 - The middleware sends the caller the text of whatever error the hub's check returns, so the check returns `auth.ErrInvalidToken` itself, never wrapped and never another error.
-- The SDK marks stateless mode as still being defined by the spec. The test of a client that carries on after a restart fails if an upgrade changes what ng relies on.
-- Building a server for each request costs a schema for each tool on each call. The SDK's `SchemaCache` shares them between servers, once the hub has real tools.
+- The SDK marks stateless mode as still being defined by the spec.
+  The test of a client that carries on after a restart fails if an upgrade changes what ng relies on.
+- Building a server for each request costs a schema for each tool on each call.
+  The SDK's `SchemaCache` shares them between servers, once the hub has real tools.
