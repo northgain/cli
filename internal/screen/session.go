@@ -13,8 +13,10 @@ const dot = " · "
 
 func (m model) session(width, height int) []string {
 	t := m.theme
+	// A panel's title fits between its corners, with a blank on each side.
+	titleWidth := width - 6
 	if m.live != nil {
-		return m.panel(box{width: width, height: height, title: "[3] " + m.live.agent.Target + dot + "attached", focused: !m.browsing, lines: m.opening(width - 2)})
+		return m.panel(box{width: width, height: height, title: titled("[3] ", m.live.agent, dot+"attached", titleWidth), focused: !m.browsing, lines: m.opening(width - 2)})
 	}
 	title, inside, textWidth := "[3] Session", height-2, width-8
 	var text [][]span
@@ -24,7 +26,7 @@ func (m model) session(width, height int) []string {
 	case m.noAgentsToShow():
 		text = append([][]span{{{text: m.problem.Summary, color: t.rose, bold: true}}, nil}, m.trouble(textWidth)...)
 	case found:
-		title += dot + at.Target
+		title = titled(title+dot, at.Agent, "", titleWidth)
 		text = m.about(at, textWidth, inside)
 	case m.emptyFocus():
 		text = m.emptyPanel()
@@ -42,6 +44,15 @@ func (m model) session(width, height int) []string {
 		lines = append(lines, t.line(width-2, nil, append([]span{left}, line...), nil))
 	}
 	return m.panel(box{width: width, height: height, title: title, lines: lines})
+}
+
+// titled names an agent in a title width cells wide: its target, then its ticket's title, which alone is cut to fit.
+func titled(before string, a ng.Agent, after string, width int) string {
+	if a.Title == "" {
+		return before + a.Target + after
+	}
+	kept := before + a.Target + dot + after
+	return before + a.Target + dot + cut(a.Title, width-lipgloss.Width(kept)) + after
 }
 
 func (m model) about(a ng.ListedAgent, width, height int) [][]span {

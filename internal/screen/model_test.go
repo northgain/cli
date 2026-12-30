@@ -745,3 +745,60 @@ func text(m model) string {
 	}
 	return strings.Join(lines, "\n")
 }
+
+func TestDraw_AnAgentOnATicketShowsItsTitleAboveItsTicketWhateverItsState(t *testing.T) {
+	m := shown(t, 80, 24, withTitles(t)...)
+
+	want := strings.TrimPrefix(`
+ northgain/cli                                                              3
+ ▸  ● one fetch at a time for each repo's mirror
+      ng-125
+    ✓ ng-135
+    ?  show an attached harness in full colour
+       ng-94
+       Should I drop support for 256-colour terminals?
+ northgain/monorepo                                                         1
+    ✗ fix login on safari
+      api-42
+`, "\n")
+	if got := insidePanels(text(m)); !strings.Contains(got, want) {
+		t.Errorf("the lists are\n%s\nwant in them\n%s", got, want)
+	}
+}
+
+func TestDraw_ATitleTooLongForItsRowIsCutAndItsTicketShowsWhole(t *testing.T) {
+	long := listed("ng-125", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})
+	long.OnTicket, long.Title = true, strings.Repeat("word ", 20)
+
+	got := insidePanels(text(shown(t, 80, 24, long)))
+
+	if !strings.Contains(got, " ▸  ● word word") || !strings.Contains(got, "…\n      ng-125\n") {
+		t.Errorf("the long title is not cut above its ticket:\n%s", got)
+	}
+}
+
+// withTitles is someAgents with a title on each worker on a ticket, but ng-135, made before agents kept one.
+func withTitles(t *testing.T) []ng.ListedAgent {
+	t.Helper()
+	titles := map[string]string{
+		"ng-125": "one fetch at a time for each repo's mirror",
+		"ng-94":  "show an attached harness in full colour",
+		"api-42": "fix login on safari",
+	}
+	agents := someAgents(t)
+	for i, a := range agents {
+		if a.Kind == ng.WorkerKind {
+			agents[i].OnTicket, agents[i].Title = true, titles[a.Target]
+		}
+	}
+	return agents
+}
+
+// insidePanels is the screen's text with the panels' side borders, and the blanks they leave at the ends of lines, taken off.
+func insidePanels(screen string) string {
+	lines := strings.Split(screen, "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimRight(strings.Trim(line, "│"), " ")
+	}
+	return strings.Join(lines, "\n")
+}

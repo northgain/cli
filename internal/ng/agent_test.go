@@ -96,6 +96,7 @@ func TestAgentLabels_CarryTheWholeAgent(t *testing.T) {
 		agent  Agent
 		ticket string
 		repo   string
+		title  string
 	}{
 		{name: "an agent on a name", agent: Agent{Target: "scratch", Kind: "worker", Harness: "alpha", Model: "sonnet"}},
 		{
@@ -106,6 +107,12 @@ func TestAgentLabels_CarryTheWholeAgent(t *testing.T) {
 			},
 			ticket: "1",
 			repo:   "git@github.com:northgain/api.git",
+		},
+		{
+			name:   "an agent on a ticket, with its ticket's title",
+			agent:  Agent{Target: "ng-105", Kind: "worker", Harness: "alpha", Model: "sonnet", OnTicket: true, Title: "read a service's files"},
+			ticket: "1",
+			title:  "read a service's files",
 		},
 	}
 	for _, tt := range tests {
@@ -118,6 +125,9 @@ func TestAgentLabels_CarryTheWholeAgent(t *testing.T) {
 				"ng.model":   "sonnet",
 				"ng.ticket":  tt.ticket,
 				"ng.repo":    tt.repo,
+			}
+			if tt.title != "" {
+				want["ng.title"] = tt.title
 			}
 
 			got := tt.agent.Labels()
@@ -168,6 +178,10 @@ func TestAgentFromLabels(t *testing.T) {
 	clonesAsName.OnTicket = false
 	several := clonesAsName
 	several.Repos = append(slices.Clone(cloning.Repos), Repo{URL: "git@github.com:northgain/web.git", Name: "github.com/northgain/web", Site: "https://github.com"})
+	titled := onTicket
+	titled.Title = "read a service's files"
+	madeSafe := onTicket
+	madeSafe.Title = "read[2J a service's files"
 	cloningWith := func(key, value string) map[string]string {
 		labels := cloning.Labels()
 		labels[key] = value
@@ -202,6 +216,9 @@ func TestAgentFromLabels(t *testing.T) {
 		{name: "an old branch label with no repo", labels: ticketWith("ng.branch", "api-42"), want: onTicket, found: true},
 		{name: "a repo on an agent started on a name", labels: cloningWith("ng.ticket", ""), want: clonesAsName, found: true},
 		{name: "an agent that clones several repos", labels: several.Labels(), want: several, found: true},
+		{name: "an agent on a ticket, with its title", labels: titled.Labels(), want: titled, found: true},
+		{name: "a title with control characters", labels: ticketWith("ng.title", "read\x1b[2J a\nservice's files"), want: madeSafe, found: true},
+		{name: "a title on an agent started on a name", labels: with("ng.title", "read a service's files"), want: whole, found: true},
 		{name: "several repos, one of them no address", labels: cloningWith("ng.repo", "https://github.com/northgain/api --upload-pack=x")},
 	}
 	for _, tt := range tests {
@@ -893,6 +910,8 @@ func TestPlanStart_Ticket(t *testing.T) {
 	asName := Agent{Target: "api-42", Kind: "worker", Harness: "alpha"}
 	cloning := onTicket
 	cloning.Repos = []Repo{listed}
+	titled := cloning
+	titled.Title = "Fix it"
 	// The tracker names the repo by another of its addresses, and the agent clones the one ng lists.
 	got := TicketDetails{Title: "Fix it", Repo: Repo{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api", Site: "https://github.com"}}
 	built := StartSnapshot{BaseImage: true, Network: true, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got}}
@@ -921,7 +940,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 			name:    "a new agent on a defined prefix clones the repo ng lists, and tells its tracker last",
 			target:  "api-42",
 			found:   built,
-			agent:   cloning,
+			agent:   titled,
 			ticket:  ticket,
 			details: &got,
 			dirs:    inRoot,

@@ -1189,6 +1189,20 @@ func TestStart_ANewAgentOnATicketIsHandedItsTicketInItsPrompt(t *testing.T) {
 	}
 }
 
+func TestStart_ANewAgentOnATicketKeepsTheTitleItsTrackerGave(t *testing.T) {
+	w := newWorld()
+	w.tracker.Details.Title = "fix login\non safari"
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	if err != nil || result.Failed() {
+		t.Fatalf("Run() = %+v, %v, want it started", result, err)
+	}
+	if want := "fix login on safari"; result.Agent.Title != want || w.docker.Labels["ng.title"] != want {
+		t.Errorf("agent's title = %q labelled %v, want %q on both", result.Agent.Title, w.docker.Labels, want)
+	}
+}
+
 func TestStart_AnAgentOnATicketWhoseHarnessNeverCameUpGetsItsTicketAgainAndTellsTheTracker(t *testing.T) {
 	w := newWorld()
 	w.kinds = agenttest.Kinds{"worker": {Prompt: "{{.Ticket.Title}}"}}

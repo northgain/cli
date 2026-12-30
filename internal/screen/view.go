@@ -253,7 +253,12 @@ func (m model) topBar() string {
 	if blocked > 0 {
 		right = append([]span{t.badge(ng.AgentBlocked), {text: fmt.Sprintf(" %d blocked   ", blocked), color: t.yellow}}, right...)
 	}
-	return t.line(m.width, t.bar, []span{t.plain(" "), t.chip("ng", t.orange), t.bold(" Workers")}, right)
+	left := []span{t.plain(" "), t.chip("ng", t.orange), t.bold(" Workers")}
+	// The session fills a narrow window, so the bar names it in place of the lists it hides.
+	if m.live != nil && !m.beside() && m.live.agent.Title != "" {
+		left[2].text = " " + titled("", m.live.agent, "", m.width-widthOf(right)-1-widthOf(left[:2])-1)
+	}
+	return t.line(m.width, t.bar, left, right)
 }
 
 func (m model) bottomBar() string {
@@ -435,10 +440,17 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 	t := m.theme
 	arrow := t.plain("   ")
 	var fill color.Color
-	title, kind := t.plain(a.Target), t.faint(cut(a.Kind, width/3)+" ")
+	named := a.Target
+	if a.Title != "" {
+		named = a.Title
+	}
+	title, kind, ticket := t.plain(named), t.faint(cut(a.Kind, width/3)+" "), t.faint(a.Target)
+	// Under its title, a ticket starts where the title does.
+	ticket.text = strings.Repeat(" ", indent) + ticket.text
 	switch a.State {
 	case ng.AgentBlocked:
-		title = span{text: " " + a.Target, color: t.yellow, bold: true}
+		title = span{text: " " + named, color: t.yellow, bold: true}
+		ticket.text = " " + ticket.text
 	case ng.AgentStopped:
 		title.color = t.secondary
 	}
@@ -447,13 +459,16 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 		if !m.keysToList() {
 			arrow.color = t.dim
 		}
-		title.bold, kind.color = true, t.secondary
+		title.bold, kind.color, ticket.color = true, t.secondary, t.secondary
 	}
 	var right []span
 	if paneOf(a) == othersPane {
 		right = []span{kind}
 	}
 	lines := []string{t.line(width, fill, []span{arrow, t.badge(a.State), title}, right)}
+	if a.Title != "" {
+		lines = append(lines, t.line(width, fill, []span{ticket}, nil))
+	}
 	// One cell more, where a blocked agent's name starts.
 	const left = indent + 1
 	why := ""
@@ -478,7 +493,7 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 			lines = append(lines, t.line(width, fill, []span{{text: strings.Repeat(" ", left) + line, color: in}}, nil))
 		}
 	}
-	room := most - 1
+	room := most - len(lines)
 	if a.Message != "" && why != "" {
 		// One line is enough beside a question.
 		under(a.Message, t.yellow, room-1)
