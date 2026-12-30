@@ -262,9 +262,9 @@ type HarnessSettings struct {
 	Env map[string]string
 }
 
-// LoginInEnv refuses an env that sets a variable a login travels in, one of logins or the git token's, naming the first by name.
+// loginInEnv refuses an env that sets a variable a login travels in, one of logins or the git token's, naming the first by name.
 // Set in the harness's process, it would replace the Keychain's login there while ng's login check still tested the container's.
-func (s HarnessSettings) LoginInEnv(id string, logins []string) *Diagnostic {
+func (s HarnessSettings) loginInEnv(id string, logins []string) *Diagnostic {
 	for _, name := range slices.Sorted(maps.Keys(s.Env)) {
 		if name == GitTokenEnv || slices.Contains(logins, name) {
 			return &Diagnostic{

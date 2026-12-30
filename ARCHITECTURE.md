@@ -183,7 +183,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Read and write one folder of the files ng ships for the user to edit, keeping what the user edited and removing an unedited copy of one it ships no more | `config.Shipped`: `Find`, `Apply`, from `config.Files.Kinds` or `config.Files.Trackers` | `internal/config` |
 | Group the trackers ng ships, say how each stands on this Mac, and where its settings go | `ng.TrackerSeeds`, `ng.TrackerSeed.State`, `ng.SeedState.Installed`, `ng.TrackerSeed.SettingsWhere` | `internal/ng` |
 | Say how a harness is installed and run in an agent: its commands, its files, and each login's variable | `ng.Harness.Install`, `ng.Harness.Launch`, `ng.Provider.Env` | `internal/ng` |
-| Hold what the settings file says of one harness, refuse an env that sets a login's variable, and run it once with that env | `ng.HarnessSettings`, `ng.HarnessSettings.LoginInEnv`, `ng.HarnessRun` | `internal/ng` |
+| Hold what the settings file says of one harness, and run it once with its env | `ng.HarnessSettings`, `ng.HarnessRun` | `internal/ng` |
 | Know whether a name can name an environment variable | `ng.IsEnvName` | `internal/ng` |
 | Write a harness's JSON config into an agent's home | `ng.JSONFile` | `internal/ng` |
 | Write the hook or plugin that makes a harness say it is ready | `ng.ReadyFile` | `internal/ng` |

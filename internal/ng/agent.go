@@ -461,7 +461,7 @@ type StartSettings struct {
 
 // loginInEnv refuses the env of the harness an agent runs on when it sets a variable a login travels in.
 func (s StartSettings) loginInEnv(harness string) *Diagnostic {
-	return s.Harness[harness].LoginInEnv(harness, s.Logins[harness])
+	return s.Harness[harness].loginInEnv(harness, s.Logins[harness])
 }
 
 // HarnessChoices is each harness a new agent may run on, the default first, then the others as added.

@@ -106,13 +106,13 @@ func TestHarnessSettingsLoginInEnv(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := HarnessSettings{Env: tt.env}.LoginInEnv("kit", logins)
+			got := HarnessSettings{Env: tt.env}.loginInEnv("kit", logins)
 
 			switch {
 			case tt.want == "" && got != nil:
-				t.Errorf("LoginInEnv() = %+v, want none", got)
+				t.Errorf("loginInEnv() = %+v, want none", got)
 			case tt.want != "" && got == nil:
-				t.Errorf("LoginInEnv() = nil, want a refusal naming %s", tt.want)
+				t.Errorf("loginInEnv() = nil, want a refusal naming %s", tt.want)
 			case tt.want != "":
 				want := Diagnostic{
 					Severity: SeverityError,
@@ -122,7 +122,7 @@ func TestHarnessSettingsLoginInEnv(t *testing.T) {
 					Fix:      "remove " + tt.want + " from env under [harness.kit] in config.toml",
 				}
 				if *got != want {
-					t.Errorf("LoginInEnv() = %+v, want %+v", *got, want)
+					t.Errorf("loginInEnv() = %+v, want %+v", *got, want)
 				}
 			}
 		})
