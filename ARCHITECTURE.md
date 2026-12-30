@@ -34,6 +34,7 @@ The exact imports each package may make:
 - A use-case package imports `internal/ng`, never an adapter and never another use-case package. It reaches both through the interfaces it declares.
 - `internal/cli`, `internal/screen`, `internal/hub` and `internal/runner` import use-case packages and `internal/ng`, never each other.
   `internal/cli` alone imports `golang.org/x/term`, which reads a secret from the terminal without showing it; `docs/adr/0004-x-term-for-reading-a-secret.md` says why.
+  `internal/hub` alone imports `github.com/modelcontextprotocol/go-sdk`, which serves MCP to agents over HTTP; `docs/adr/0012-mcp-go-sdk-for-the-hub.md` says why.
   `internal/screen` alone imports `charm.land/bubbletea/v2`, which runs the screen, `charm.land/lipgloss/v2`, which styles it, and `charm.land/cvt`, which emulates the terminal an agent's session is drawn from; `docs/adr/0008-bubble-tea-for-the-screen.md`, `0009-lip-gloss-for-styling-the-screen.md` and `0010-cvt-for-a-live-session.md` say why.
   Outside tests it alone imports `github.com/creack/pty`, which opens the pseudo-terminal a session runs on; any package's tests may import it, to hand a process a terminal. `docs/adr/0003-creack-pty-for-pseudo-terminals.md` says why.
 - `internal/terminaltest`, which only tests import, imports the standard library and `github.com/creack/pty`.

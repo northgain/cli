@@ -71,13 +71,14 @@ func layers() []layer {
 // moduleOwners names the one package whose code may import each module. Tests are free to use it.
 func moduleOwners() map[string]string {
 	return map[string]string{
-		"charm.land/bubbletea/v2":    "internal/screen",
-		"charm.land/cvt":             "internal/screen",
-		"charm.land/lipgloss/v2":     "internal/screen",
-		"github.com/BurntSushi/toml": "internal/config",
-		"github.com/creack/pty":      "internal/screen",
-		"golang.org/x/term":          "internal/cli",
-		"modernc.org/sqlite":         "internal/brainindex",
+		"charm.land/bubbletea/v2":                "internal/screen",
+		"charm.land/cvt":                         "internal/screen",
+		"charm.land/lipgloss/v2":                 "internal/screen",
+		"github.com/BurntSushi/toml":             "internal/config",
+		"github.com/creack/pty":                  "internal/screen",
+		"github.com/modelcontextprotocol/go-sdk": "internal/hub",
+		"golang.org/x/term":                      "internal/cli",
+		"modernc.org/sqlite":                     "internal/brainindex",
 	}
 }
 
