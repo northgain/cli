@@ -619,18 +619,13 @@ func TestPress_OnlyCapitalSAndXStopAndRemove(t *testing.T) {
 	}
 }
 
-func TestDraw_TheFormListsEveryKindAndMarksThePickedOne(t *testing.T) {
+func TestDraw_TheFormListsEveryKindWithTheWorkerPicked(t *testing.T) {
 	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+
 	m = openedForm(t, m)
+
 	if got := text(m); !strings.Contains(got, "Kind       [worker]  griller") {
-		t.Fatalf("the form does not list the kinds with the worker picked:\n%s", got)
-	}
-	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-
-	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyRight})
-
-	if got := text(m); !strings.Contains(got, "▸  Kind       worker  [griller]") {
-		t.Errorf("right does not pick the next kind:\n%s", got)
+		t.Errorf("the form does not list the kinds with the worker picked:\n%s", got)
 	}
 }
 

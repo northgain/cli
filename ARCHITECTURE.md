@@ -177,7 +177,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Group and order the screen's workers by repo | `groupOf` | `internal/screen` |
 | Say how many lines of a list are out of view | `outOfView` | `internal/screen` |
 | Lay out the lists and the session's panel, for drawing and for clicks, and say what a click at a cell lands on: a panel, and the row there | `model.middle`, `model.listsArea`, `model.sessionPanel` and `model.sessionArea` built on it, `model.listPanels` with `listPanel.inside`, `block.top` and the wheel's `model.scroll`, and `model.spotAt` | `internal/screen` |
-| Draw a line of the new-agent form | `theme.fieldRow` | `internal/screen` |
+| Draw a line of the new-agent form, and its picked choice: alone, or among every choice that fits | `theme.fieldRow`, `model.picked`, `model.pickedAmong`, with `theme.unpicked` for the choices beside it | `internal/screen` |
 | Run a tracker's script, handing it its settings file, or say it is not installed on this Mac and name the setup menu's choice that installs it | `tracker.Scripts`: `Get`, `Start`, with `ng.ErrTrackerNotInstalled`, `ng.TrackerNotInstalled` and `ng.InstallTracker` | `internal/tracker`, `internal/ng` |
 | Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |
 | Find a harness's provider, or list them | `ng.FindProvider`, `ng.ProviderIDs` | `internal/ng` |
