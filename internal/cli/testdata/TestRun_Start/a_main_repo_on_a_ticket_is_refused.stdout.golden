@@ -1,0 +1,3 @@
+An agent on a ticket cannot be given a main repo
+  its main repo is always its ticket's, github.com/northgain/monorepo
+  Fix: ng start worker api-42

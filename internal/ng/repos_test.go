@@ -17,6 +17,7 @@ func TestAgent_ClonesAndWhereItsHarnessStarts(t *testing.T) {
 		name     string
 		repos    []Repo
 		onTicket bool
+		main     bool
 		want     []Clone
 		wantDir  string
 		wantMain Repo
@@ -38,6 +39,11 @@ func TestAgent_ClonesAndWhereItsHarnessStarts(t *testing.T) {
 			wantDir: "/home/agent/ng-7",
 		},
 		{
+			name: "several on a name with a main repo start in it", repos: []Repo{web, cli}, main: true,
+			want:    []Clone{{Repo: web, Mirror: "/mirror", Dir: "/home/agent/ng-7/web"}, {Repo: cli, Mirror: "/mirrors/2", Dir: "/home/agent/ng-7/cli"}},
+			wantDir: "/home/agent/ng-7/web", wantMain: web,
+		},
+		{
 			name: "two repos of one name are told apart by their whole names", repos: []Repo{cli, otherCLI},
 			want: []Clone{
 				{Repo: cli, Mirror: "/mirror", Dir: "/home/agent/ng-7/github.com+northgain+cli"},
@@ -48,7 +54,7 @@ func TestAgent_ClonesAndWhereItsHarnessStarts(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			agent := Agent{Target: "ng-7", OnTicket: tt.onTicket, Repos: tt.repos}
+			agent := Agent{Target: "ng-7", OnTicket: tt.onTicket, Repos: tt.repos, MainPicked: tt.main}
 
 			clones, dir := agent.Clones(), agent.Dir()
 			main, _ := agent.MainRepo()
@@ -71,8 +77,11 @@ func TestPlanStart_NewAgentClonesTheReposPicked(t *testing.T) {
 		name   string
 		listed []Repo
 		choice RepoChoice
+		main   string
 		lookup *TicketLookup
 		want   []Repo
+		// marked means the plan marks the first repo as the main one the user picked.
+		marked bool
 		// refused is the summary of what refuses the start.
 		refused string
 	}{
@@ -89,11 +98,23 @@ func TestPlanStart_NewAgentClonesTheReposPicked(t *testing.T) {
 		{name: "a repo ng does not work on", listed: []Repo{cli}, choice: RepoChoice{Only: []string{"web"}}, refused: `"web" is not one of the repos ng works on`},
 		{name: "a name two repos share", listed: []Repo{web, otherWeb}, choice: RepoChoice{Only: []string{"web"}}, refused: `"web" names more than one repo`},
 		{name: "repos on two servers", listed: []Repo{cli, api}, refused: "One agent cannot clone both github.com/northgain/cli and gitlab.com/northgain/api"},
+		{name: "a name's main repo is cloned first", listed: []Repo{cli, web}, main: "web", want: []Repo{web, cli}, marked: true},
+		{
+			name: "a main repo among those picked", listed: []Repo{cli, web, otherWeb}, choice: RepoChoice{Only: []string{"northgain/web", "cli"}}, main: "northgain/web",
+			want: []Repo{web, cli}, marked: true,
+		},
+		{name: "a main repo that is the only one needs no mark", listed: []Repo{cli}, main: "cli", want: []Repo{cli}},
+		{name: "a main repo not picked", listed: []Repo{cli, web}, choice: RepoChoice{Only: []string{"cli"}}, main: "web", refused: "The main repo, github.com/northgain/web, is not one of the repos picked"},
+		{
+			name: "a main repo by a short name only one of those picked has", listed: []Repo{web, otherWeb, cli}, choice: RepoChoice{Only: []string{"northgain/web", "cli"}}, main: "web",
+			want: []Repo{web, cli}, marked: true,
+		},
+		{name: "a main repo on a ticket, though not picked", listed: []Repo{web, cli}, choice: RepoChoice{Only: []string{"cli"}}, main: "web", lookup: onCLI, refused: "An agent on a ticket cannot be given a main repo"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			settings := StartSettings{Supported: []string{"alpha"}, Added: []string{"alpha"}, Repos: tt.listed, Git: GitIdentity{Name: "Dev", Email: "dev@example.com"}}
-			asked := StartRequest{Target: "idea", Kind: "worker", Repos: tt.choice}
+			asked := StartRequest{Target: "idea", Kind: "worker", Repos: tt.choice, Main: tt.main}
 			if tt.lookup != nil {
 				asked.Target = "ng-7"
 			}
@@ -104,8 +125,37 @@ func TestPlanStart_NewAgentClonesTheReposPicked(t *testing.T) {
 			if plan.Refused != nil {
 				refused = plan.Refused.Summary
 			}
-			if refused != tt.refused || !reflect.DeepEqual(plan.Agent.Repos, tt.want) || slices.Contains(plan.Actions, CloneRepo) != plan.Agent.HasRepo() {
-				t.Errorf("PlanStart() clones %+v with actions %v, refused %q,\nwant %+v, refused %q", plan.Agent.Repos, plan.Actions, refused, tt.want, tt.refused)
+			if refused != tt.refused || !reflect.DeepEqual(plan.Agent.Repos, tt.want) || plan.Agent.MainPicked != tt.marked || slices.Contains(plan.Actions, CloneRepo) != plan.Agent.HasRepo() {
+				t.Errorf("PlanStart() clones %+v, marked %t, with actions %v, refused %q,\nwant %+v, marked %t, refused %q", plan.Agent.Repos, plan.Agent.MainPicked, plan.Actions, refused, tt.want, tt.marked, tt.refused)
+			}
+		})
+	}
+}
+
+func TestPlanStart_ARefusedRepoOrMainRepoSaysWhatToRun(t *testing.T) {
+	web, otherWeb := repoNamed("github.com/northgain/web"), repoNamed("github.com/acme/web")
+	tests := []struct {
+		name  string
+		asked StartRequest
+		want  string
+	}{
+		{name: "a name two repos share", asked: StartRequest{Repos: RepoChoice{Only: []string{"web"}}}, want: "name it whole, such as --repo github.com/northgain/web"},
+		{name: "a main repo two repos share", asked: StartRequest{Main: "web"}, want: "name it whole, such as --main github.com/northgain/web"},
+		{
+			name: "a main repo not picked", asked: StartRequest{Repos: RepoChoice{Only: []string{"acme/web"}}, Main: "northgain/web"},
+			want: "ng start worker idea --repo github.com/acme/web --repo github.com/northgain/web --main github.com/northgain/web",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			settings := StartSettings{Supported: []string{"alpha"}, Added: []string{"alpha"}, Repos: []Repo{web, otherWeb}}
+			asked := tt.asked
+			asked.Target, asked.Kind = "idea", "worker"
+
+			plan := PlanStart(asked, settings, StartSnapshot{})
+
+			if plan.Refused == nil || plan.Refused.Fix != tt.want {
+				t.Errorf("PlanStart() refused %+v, want the fix %q", plan.Refused, tt.want)
 			}
 		})
 	}
@@ -117,6 +167,8 @@ func TestPlanStart_AnAgentOnANameAsksForTheMirrorsItNeeds(t *testing.T) {
 	existing := func(repos ...Repo) StartSnapshot {
 		return StartSnapshot{Container: ContainerRunning, Existing: Agent{Target: "idea", Kind: "worker", Harness: "alpha", Repos: repos}}
 	}
+	withMain := existing(web, cli)
+	withMain.Existing.MainPicked = true
 	tests := []struct {
 		name  string
 		found StartSnapshot
@@ -125,6 +177,7 @@ func TestPlanStart_AnAgentOnANameAsksForTheMirrorsItNeeds(t *testing.T) {
 		{name: "a new one needs every repo's", found: StartSnapshot{BaseImage: true, Network: true}, want: []Repo{cli, web}},
 		{name: "one whose harness never came up needs its main repo's, for its kind's files", found: existing(cli), want: []Repo{cli}},
 		{name: "one whose harness never came up, with no main repo, needs none", found: existing(cli, web)},
+		{name: "one whose harness never came up, with a main repo of several, needs its", found: withMain, want: []Repo{web}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -144,12 +197,16 @@ func TestPlanStart_AnAgentKeepsTheReposItStartedWith(t *testing.T) {
 	onName := Agent{Target: "idea", Kind: "worker", Harness: "alpha", Repos: []Repo{cli, web}}
 	onCLI := Agent{Target: "idea", Kind: "worker", Harness: "alpha", Repos: []Repo{cli}}
 	bare := Agent{Target: "idea", Kind: "worker", Harness: "alpha"}
+	mainWeb := Agent{Target: "idea", Kind: "worker", Harness: "alpha", Repos: []Repo{web, cli}, MainPicked: true}
+	otherWeb := repoNamed("github.com/acme/web")
+	twoWebs := Agent{Target: "idea", Kind: "worker", Harness: "alpha", Repos: []Repo{otherWeb, web}, MainPicked: true}
 	tests := []struct {
 		name     string
 		existing Agent
 		// listed is cli and web when nil.
 		listed []Repo
 		choice RepoChoice
+		main   string
 		// refused is what the refusal says the agent has, and is empty for none.
 		refused string
 	}{
@@ -163,6 +220,14 @@ func TestPlanStart_AnAgentKeepsTheReposItStartedWith(t *testing.T) {
 		{name: "on a ticket, asked for with none", existing: onTicket, choice: RepoChoice{None: true}},
 		{name: "on a ticket, asked for with its ticket's", existing: onTicket, choice: RepoChoice{Only: []string{"cli"}}},
 		{name: "on a ticket, asked for with another", existing: onTicket, choice: RepoChoice{Only: []string{"web"}}, refused: "it cloned github.com/northgain/cli, and an agent keeps the repos it started with"},
+		{name: "with a main repo, asked for with no main repo", existing: mainWeb},
+		{name: "with a main repo, asked for with it", existing: mainWeb, main: "web"},
+		{name: "with a main repo, asked for with it once it is no longer listed", existing: mainWeb, listed: []Repo{cli}, main: "web"},
+		{name: "with a main repo, asked for with another", existing: mainWeb, main: "cli", refused: "its main repo is github.com/northgain/web, and an agent keeps the main repo it started with"},
+		{name: "with no main repo, asked for with one", existing: onName, main: "cli", refused: "it has no main repo, and an agent keeps the main repo it started with"},
+		{name: "with two repos of one name, asked for by it once one is no longer listed", existing: twoWebs, listed: []Repo{web}, main: "web", refused: "it may be any of: github.com/acme/web, github.com/northgain/web"},
+		{name: "on a ticket, asked for with a main repo", existing: onTicket, main: "cli", refused: "its main repo is always its ticket's, github.com/northgain/cli"},
+		{name: "on a ticket, made before agents cloned, asked for with a main repo", existing: Agent{Target: "ng-7", Kind: "worker", Harness: "alpha", OnTicket: true}, main: "cli", refused: "its main repo is always its ticket's"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -172,7 +237,7 @@ func TestPlanStart_AnAgentKeepsTheReposItStartedWith(t *testing.T) {
 				settings.Repos = tt.listed
 			}
 
-			plan := PlanStart(StartRequest{Target: tt.existing.Target, Kind: "worker", Repos: tt.choice}, settings, found)
+			plan := PlanStart(StartRequest{Target: tt.existing.Target, Kind: "worker", Repos: tt.choice, Main: tt.main}, settings, found)
 
 			refused := ""
 			if plan.Refused != nil {
