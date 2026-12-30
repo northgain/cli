@@ -261,6 +261,7 @@ Every line is `v1` or `v2`.
 ## Hub
 
 - v1. `ng-hub` container runs the same binary, serves MCP over HTTP, one random token per agent passed by env, stored as a hash, revoked on remove and for vanished containers.
+  Decided 2026-12-30 by Nick (on #200): the hub serves MCP with the official Go SDK, stateless, keeping nothing between one request and the next, so a restart is invisible to agents and no agent must notice a lost session and open a new one. `docs/adr/0012-mcp-go-sdk-for-the-hub.md` says why.
 - v1. Role-scoped tool sets: worker, orchestrator, review. Caller identity comes only from the token.
 - v1. Messaging: `ng_siblings`, `ng_message`, `ng_ask`, `ng_answer`, `ng_inbox`, `ng_ack`. Workers reach their issue's siblings and their epic's orchestrator. The orchestrator reaches its epic's workers.
   Decided 2026-12-30 (on #190): an orchestrator's workers are those it started and those the user handed it, whatever they work on, in place of its epic's workers. A worker's siblings are the other workers of its orchestrator. A worker has at most one orchestrator, and only the user moves one that already runs.
