@@ -418,6 +418,11 @@ So the first requirement is about how setup feels, not what it checks.
   Accepted 2026-12-29 on Nick's call (on #158): the checksum comes from the same release as the binary, so it catches a broken download, not a forged release.
   Every agent holds the gh token that `scripts/deploy` publishes with, so an agent misled by an issue could publish a release that `ng update` installs on the Mac.
   Signing releases with a key kept only on the Mac is a ticket of its own.
+- v2. The screen says when a newer release than this ng is out, naming `ng update`, at the right of the bottom bar.
+  Decided 2026-12-30 by Nick (on #161): a bar too crowded for its own words, the notice and the refresh time leaves out the refresh time first, then the notice, so the key hints and the agent the keys go to always show.
+  Where only the refresh time fits, it shows alone, as before #161.
+  Decided 2026-12-30 by Nick (on #161): it reads `↑ v0.3.0 is out: ng update`, and a window too narrow for the lists beside the session leaves it out, as it leaves out the refresh time.
+  Decided 2026-12-30 by Nick (on #161): the screen looks once, as it opens, without waiting on the answer, and says nothing when the look fails or ng cannot tell, such as for a build from source.
 - v1. `ng uninstall` removes every container, volume, network, image, Keychain entry and config directory it created, after one confirmation that lists them.
 - v1. The monorepo carries a `/ng-setup` skill, so a Claude in the repo can drive setup without the checklist teaching it.
 - v2. Linux support for a second developer or the prod box.
