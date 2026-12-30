@@ -29,7 +29,8 @@ The exact imports each package may make:
 - An adapter imports `internal/ng` and `internal/command`, never another adapter.
   `internal/docker/image/activity` is not part of the `ng` binary: it is a program of its own, compiled inside `ng-base`, so it imports only the standard library and starts the harness itself.
   `internal/config` alone imports `github.com/BurntSushi/toml`, which reads the settings file; `docs/adr/0005-burntsushi-toml-for-settings.md` says why.
-  `internal/brainindex` alone imports `modernc.org/sqlite`, which is the full-text engine behind the brain's index; `docs/adr/0006-modernc-sqlite-for-the-brain-index.md` says why.
+  `internal/brainindex` and `internal/store` also import `internal/sqlitefile`, which opens a SQLite file only ng writes and imports only the standard library and `modernc.org/sqlite`.
+  `internal/sqlitefile` alone imports `modernc.org/sqlite`, which is the engine behind the brain's index and the hub's store; `docs/adr/0006-modernc-sqlite-for-the-brain-index.md` says why.
   The tests of a harness alone import `internal/harness/harnesstest`, which holds what every harness's tests share.
 - A use-case package imports `internal/ng`, never an adapter and never another use-case package. It reaches both through the interfaces it declares.
 - `internal/cli`, `internal/screen`, `internal/hub` and `internal/runner` import use-case packages and `internal/ng`, never each other.
@@ -143,6 +144,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Job | Block | Where |
 | --- | --- | --- |
 | Start a process | `command.Runner`: `Run`, and `RunWithOptions` for environment, input, streamed output, input held open, output kept whole, or a terminal (`command.Terminal`): the user's, or one of the process's own | `internal/command` |
+| Open a SQLite file only ng writes, private to its user, refusing one that is not its kind or that a newer ng wrote, and upgrading one an older ng wrote | `sqlitefile.Open`, with `sqlitefile.Schema`, `sqlitefile.ErrForeign`, `sqlitefile.ErrNewer` and `sqlitefile.Recognize` | `internal/sqlitefile` |
+| Run statements in one SQLite transaction, rolled back when one fails | `sqlitefile.InTx` | `internal/sqlitefile` |
 | List what Docker holds, parsed from `--format '{{json .}}'` | `list` | `internal/docker` |
 | Say what ng-base is built from | `docker.BaseImage` | `internal/docker` |
 | Name an image by a hash of its files and build arguments | `ng.Image.Tag`, with `ng.ImageFile` | `internal/ng` |
@@ -436,7 +439,8 @@ internal/release/            2  ng's releases on GitHub, over HTTPS with no toke
 internal/install/            2  the ng program installed on this Mac, which ng update replaces
 internal/lock/               2  one lock file per agent
 internal/config/             2  the files under ~/.config/ng
-internal/store/              2
+internal/store/              2  what the hub knows: agents, their tokens' hashes, orchestrators, messages, requests and the audit
+internal/sqlitefile/         -  opens a SQLite file only ng writes, for internal/brainindex and internal/store
 internal/tmux/               2
 internal/git/                2
 internal/terminaltest/       -  a pseudo-terminal for the tests of whatever draws on one

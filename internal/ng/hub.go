@@ -1,0 +1,94 @@
+package ng
+
+import (
+	"errors"
+	"time"
+)
+
+const (
+	// MostHubText is the most bytes of one text the hub keeps.
+	MostHubText = 64 << 10
+	// HubCallsKept is how long the hub's audit keeps a call.
+	HubCallsKept = 30 * 24 * time.Hour
+)
+
+// HubRole says which of the hub's tools an agent may call.
+type HubRole string
+
+// The roles the hub gives agents.
+const (
+	RoleWorker       HubRole = WorkerKind
+	RoleOrchestrator HubRole = "orchestrator"
+)
+
+// Known reports whether the role is one the hub gives.
+func (r HubRole) Known() bool {
+	return r == RoleWorker || r == RoleOrchestrator
+}
+
+// HubAgent is an agent the hub knows, by its target. The hub knows who calls only from the agent's token.
+type HubAgent struct {
+	Target string
+	Role   HubRole
+}
+
+// HubMessage is what one agent sent another through the hub. A zero time is a step that has not happened.
+type HubMessage struct {
+	ID      int64
+	From    string
+	To      string
+	Text    string
+	SentAt  time.Time
+	WokenAt time.Time
+	ReadAt  time.Time
+	AckedAt time.Time
+}
+
+// HubAction is what an orchestrator asks ng to do to one of its workers.
+type HubAction string
+
+// The actions an orchestrator may request.
+const (
+	RequestStart   HubAction = "start"
+	RequestStop    HubAction = "stop"
+	RequestRestart HubAction = "restart"
+	RequestRemove  HubAction = "remove"
+)
+
+// Known reports whether the action is one an orchestrator may request.
+func (a HubAction) Known() bool {
+	switch a {
+	case RequestStart, RequestStop, RequestRestart, RequestRemove:
+		return true
+	}
+	return false
+}
+
+// HubRequest is what an orchestrator asked ng to do, and ng's answer. A zero AnsweredAt is a request not yet answered.
+type HubRequest struct {
+	ID           int64
+	Orchestrator string
+	Worker       string
+	Action       HubAction
+	// Details holds the choices the action takes, such as a start's, as the hub received them.
+	Details    string
+	MadeAt     time.Time
+	Answer     string
+	AnsweredAt time.Time
+}
+
+// HubCall is one call to a tool of the hub, as its audit keeps it.
+type HubCall struct {
+	At     time.Time
+	Caller string
+	Tool   string
+	Input  string
+	Output string
+}
+
+var (
+	// ErrHasOrchestrator is returned for a worker that another orchestrator already has.
+	ErrHasOrchestrator = errors.New("the worker already has an orchestrator")
+	// ErrTextTooLong is returned for a text longer than MostHubText.
+	ErrTextTooLong = errors.New("the text is longer than the hub keeps")
+)
