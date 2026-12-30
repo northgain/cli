@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -186,4 +187,44 @@ func listedAgent(t *testing.T, engine docker.CLI, name string) ng.ListedAgent {
 		}
 	}
 	return ng.ListedAgent{}
+}
+
+// TestStart_EveryHarnessDrawsInFullColour starts each harness ng ships, so one that picks 256 colours inside tmux fails here.
+func TestStart_EveryHarnessDrawsInFullColour(t *testing.T) {
+	const madeUpAPIKey = "sk-ant-api03-made-up-for-the-test"
+	logins := map[string]string{
+		claudecode.Harness{}.ID(): madeUpLogin,
+		opencode.Harness{}.ID():   madeUpAPIKey,
+	}
+	for _, harness := range harnesses() {
+		t.Run(harness.ID(), func(t *testing.T) {
+			t.Parallel()
+			login, ok := logins[harness.ID()]
+			if !ok {
+				t.Fatalf("no made-up login for %s: add one its provider takes the shape of", harness.ID())
+			}
+			_, home, name, start := newWorker(t, login)
+			files := config.New(filepath.Join(home, ".config", "ng"), ng.HarnessIDs(harnesses()))
+			if err := files.AddHarness(t.Context(), harness.ID(), false); err != nil {
+				t.Fatal(err)
+			}
+			start.Keychain = agenttest.Keychain{ng.LoginAccount(harness.ID(), ng.ProviderIDs(harness)[0]): login}
+			startOn(t, start, name, harness.ID())
+			container := ng.Agent{Target: name}.Container()
+			shown := func() string {
+				return commandtest.Docker(t, "exec", "--user", ng.AgentUser, container, "tmux", "capture-pane", "-e", "-p", "-t", ng.HarnessSession)
+			}
+
+			poll := time.NewTicker(100 * time.Millisecond)
+			defer poll.Stop()
+			late := time.After(20 * time.Second)
+			for !strings.Contains(shown(), "\x1b[38;2;") && !strings.Contains(shown(), "\x1b[48;2;") {
+				select {
+				case <-poll.C:
+				case <-late:
+					t.Fatalf("%s drew no full colour inside tmux; it shows:\n%q", harness.ID(), shown())
+				}
+			}
+		})
+	}
 }

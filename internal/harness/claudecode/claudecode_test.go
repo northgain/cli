@@ -140,8 +140,8 @@ func TestLaunch_FilesAnswerOnboardingTrustAndThePermissionWarningAndCarryTheProm
 		Env                               map[string]string
 	}
 	read(t, launch, ".claude/settings.json", &settings)
-	if !settings.SkipDangerousModePermissionPrompt || settings.Env["DISABLE_UPDATES"] != "1" || settings.Env["CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY"] != "1" {
-		t.Errorf("settings.json = %+v, want the permission warning skipped, and updates and the feedback survey off", settings)
+	if !settings.SkipDangerousModePermissionPrompt || settings.Env["DISABLE_UPDATES"] != "1" || settings.Env["CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY"] != "1" || settings.Env["CLAUDE_CODE_TMUX_TRUECOLOR"] != "1" {
+		t.Errorf("settings.json = %+v, want the permission warning skipped, updates and the feedback survey off, and full colour inside tmux", settings)
 	}
 	if got := harnesstest.File(t, launch, ".claude/CLAUDE.md"); got != "You are a worker.\n" {
 		t.Errorf("CLAUDE.md = %q, want the kind's prompt", got)
