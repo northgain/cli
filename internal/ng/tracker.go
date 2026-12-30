@@ -254,7 +254,7 @@ type ticketReply struct {
 	Closing *string         `json:"closing"`
 }
 
-// ParseTicketReply reads what a tracker's script prints for get: one JSON object holding title, body, repo and closing, and nothing else.
+// ParseTicketReply reads what a tracker's script prints for get: one JSON object holding title, body, repo and closing, and nothing else but a branch, which it ignores.
 // The repo is checked, since it becomes an argument. An error completes "the reply".
 func ParseTicketReply(reply []byte) (TicketDetails, error) {
 	decoder := json.NewDecoder(bytes.NewReader(reply))
