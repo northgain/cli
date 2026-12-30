@@ -62,7 +62,7 @@ func TestAttach_HarnessThatQuitsWhileAttachedSaysHowToStartItAgain(t *testing.T)
 	s.waitFor(t, "ng to say how to start it again", s.Shows("Fix: ng start worker "+name))
 }
 
-func TestAttach_DrawsInFullColourOnATerminalThatShowsIt(t *testing.T) {
+func TestAttach_DrawsInAsManyColoursAsTheTerminalShows(t *testing.T) {
 	_, home, name, _ := startedWorker(t, madeUpLogin)
 	const fullColor, colors256 = "\x1b[38;2;", "\x1b[38;5;"
 	tests := []struct {
