@@ -39,6 +39,7 @@ const (
 	labelModel   = "ng.model"
 	labelTicket  = "ng.ticket"
 	labelRepo    = "ng.repo"
+	labelTitle   = "ng.title"
 	labelMain    = "ng.main"
 
 	owned    = "1"
@@ -96,6 +97,8 @@ type Agent struct {
 	Model string `json:"model"`
 	// OnTicket means the agent was started on a ticket, which its target names, and not on a name.
 	OnTicket bool `json:"-"`
+	// TicketTitle is its ticket's title as the tracker gave it when the agent was made, made safe. It is empty for an agent on a name, and for one made before agents kept it.
+	TicketTitle string `json:"-"`
 	// Repos are the repos the agent clones, each on its default branch, its main repo first: its ticket's or the one picked. It is empty for one that clones none.
 	Repos []Repo `json:"-"`
 	// MainPicked means the user picked the first of Repos as the agent's main repo. A ticket's repo is its main repo whatever MainPicked says.
@@ -247,6 +250,9 @@ func (a Agent) Labels() map[string]string {
 	if a.OnTicket {
 		labels[labelTicket] = onTicket
 	}
+	if a.TicketTitle != "" {
+		labels[labelTitle] = a.TicketTitle
+	}
 	addresses := make([]string, 0, len(a.Repos))
 	for _, repo := range a.Repos {
 		addresses = append(addresses, repo.URL)
@@ -290,6 +296,8 @@ func AgentFromLabels(labels map[string]string) (Agent, bool) {
 		if _, ok := agent.Ticket(); !ok {
 			return Agent{}, false
 		}
+		// Anyone with Docker can set a label, so the title is made safe again.
+		agent.TicketTitle = safeTitle(labels[labelTitle])
 	default:
 		return Agent{}, false
 	}
@@ -864,6 +872,7 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 			return StartPlan{Refused: mainOnTicket(plan.Agent, &repo)}
 		}
 		main = &repo
+		plan.Agent.TicketTitle = safeTitle(details.Title)
 	} else if asked.Main != "" {
 		repo, refused := mainOf(plan.Agent, asked.Main, picked, settings.Repos)
 		if refused != nil {

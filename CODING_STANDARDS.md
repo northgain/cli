@@ -183,6 +183,9 @@ Decided 2026-12-15.
   The squash merge then adds the pull request's number after it.
   A commit subject does not; its issue goes in a `Refs: #<number>` footer.
   Decided 2026-12-30.
+- A ticket's title is its pull request's title without the type and the ticket: `read a service's files` for `feat: read a service's files (ng-105)`.
+  So it follows the summary's rules: lowercase, imperative, no full stop, and short enough that the whole subject stays within 72 characters.
+  Decided 2026-12-30 on #147.
 - A breaking change has `!` after the type and a `BREAKING CHANGE:` footer.
   A diagnostic that gains a reason of its own, for a cause ng now tells apart, is not a breaking change: `docs/requirements.md`, decided 2026-12-28 on #162.
 - A commit made straight to `main` follows the same rule: `docs: status says #11 is next`.
