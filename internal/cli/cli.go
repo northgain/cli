@@ -226,8 +226,10 @@ func exclusiveFlags(cmd *cobra.Command, names ...string) error {
 	var given []string
 	for _, name := range names {
 		flag := cmd.Flags().Lookup(name)
-		// A switch set to false picks nothing, as a script that always passes it may.
-		if flag.Changed && (flag.Value.Type() != "bool" || flag.Value.String() == "true") {
+		value := flag.Value.String()
+		// A switch set to false, or text set empty, picks nothing, as a script that always passes it may.
+		unset := (flag.Value.Type() == "bool" && value == "false") || (flag.Value.Type() == "string" && value == "")
+		if flag.Changed && !unset {
 			given = append(given, "--"+name)
 		}
 	}

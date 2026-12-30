@@ -285,7 +285,7 @@ func reposOf(main *Repo, picked []Repo) ([]Repo, *Diagnostic) {
 }
 
 // refuseOthers refuses a start that names other repos than existing cloned.
-// Every repo is never refused, as a start that picks none is not: an agent keeps its repos, whatever is listed now.
+// Every repo is never refused, as a start that leaves the repos unsaid is not: an agent keeps its repos, whatever is listed now.
 func (c RepoChoice) refuseOthers(existing Agent, listed []Repo) *Diagnostic {
 	switch c.Pick {
 	case ReposUnsaid, ReposAll:
