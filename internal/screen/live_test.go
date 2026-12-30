@@ -165,7 +165,7 @@ func openedIn(ctx context.Context, t *testing.T, fake *fakeSession) (*liveSessio
 	told := make(chan tea.Msg, 100)
 	var background sync.WaitGroup
 	o := sessions{attach: fake.attach, background: &background, send: func(msg tea.Msg) { told <- msg }}
-	live, err := o.open(ctx, ng.Agent{Target: "alpha"}, newTheme(), image.Pt(97, 38))
+	live, err := o.open(ctx, ng.Agent{Target: "alpha"}, image.Pt(97, 38))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func nextOf[M tea.Msg](t *testing.T, told <-chan tea.Msg) M {
 }
 
 func TestNewEmulator_KeepsNoLinkAndLittleOfWhatScrolledOff(t *testing.T) {
-	e := newEmulator(newTheme(), image.Pt(97, 38))
+	e := newEmulator(image.Pt(97, 38))
 	link := "\x1b]8;;https://example.com/\u009cq\u009b2J\x1b\\"
 
 	if _, err := e.Write([]byte(link + strings.Repeat("marmalade\r\n", 200))); err != nil {
@@ -221,7 +221,7 @@ func TestShow_ACharacterSplitOverTwoReadsIsDrawnWhole(t *testing.T) {
 				t.Fatal(err)
 			}
 			_ = inner.Close() //nolint:errcheck // what was written is still read
-			s := &liveSession{shown: newEmulator(newTheme(), image.Pt(97, 38))}
+			s := &liveSession{shown: newEmulator(image.Pt(97, 38))}
 
 			if err := s.show(outer, make(chan struct{}), func(tea.Msg) {}); err != nil {
 				t.Fatal(err)
@@ -247,7 +247,7 @@ func TestShow_OutputThatNeverPausesIsStillRedrawn(t *testing.T) {
 					_, err = inner.WriteString(strings.Repeat(text, 1000))
 				}
 			})
-			s := &liveSession{shown: newEmulator(newTheme(), image.Pt(97, 38))}
+			s := &liveSession{shown: newEmulator(image.Pt(97, 38))}
 			told := make(chan struct{}, 1)
 			both.Go(func() {
 				_ = s.show(outer, make(chan struct{}), func(tea.Msg) { told <- struct{}{} }) //nolint:errcheck // nothing breaks the emulator here
@@ -271,7 +271,7 @@ func TestShow_TextWithoutASCIIIsNotHeldBackForLong(t *testing.T) {
 		t.Fatal(err)
 	}
 	const most = mostRead / 2 / len("日")
-	s := &liveSession{shown: newEmulator(newTheme(), image.Pt(97, 38))}
+	s := &liveSession{shown: newEmulator(image.Pt(97, 38))}
 	told := make(chan struct{}, 1)
 	var showing sync.WaitGroup
 	showing.Go(func() {
@@ -602,8 +602,8 @@ func onSessionOf(t *testing.T, m model, fake *fakeSession) model {
 		default:
 		}
 	}}
-	m.openSession = func(of ng.Agent, colors theme, size image.Point) (*liveSession, error) {
-		return live.open(ctx, of, colors, size)
+	m.openSession = func(of ng.Agent, size image.Point) (*liveSession, error) {
+		return live.open(ctx, of, size)
 	}
 	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	select {

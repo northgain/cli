@@ -10,28 +10,72 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// theme is the design's colours. Orange marks where the user is, and never a status.
+// theme is ng's colours on one terminal. Orange marks where the user is, and never a status.
+// The terminal's own background shows wherever nothing is filled, so no field holds it.
 type theme struct {
-	background, tint, border  color.Color
-	text, secondary, dim      color.Color
-	orange                    color.Color
-	blue, yellow, green, rose color.Color
+	palette
+	bar, tint, border color.Color
 }
 
-func newTheme() theme {
-	return theme{
-		background: lipgloss.Color("#131417"), tint: lipgloss.Color("#24262D"), border: lipgloss.Color("#3F424A"),
-		text: lipgloss.Color("#E6E6E3"), secondary: lipgloss.Color("#A0A3AB"), dim: lipgloss.Color("#868993"),
-		orange: lipgloss.Color("#F45A16"),
-		blue:   lipgloss.Color("#6CB6FF"), yellow: lipgloss.Color("#FFD23F"), green: lipgloss.Color("#5FD38D"), rose: lipgloss.Color("#FF6B7A"),
+// palette is the colours of text, and of the chips ink is written on. Each reads on any background as dark, or as light, as it is for.
+type palette struct {
+	ink, text, secondary, dim color.Color
+	orange                    color.Color
+	blue, yellow, green, rose color.Color
+	session                   sessionColors
+}
+
+// sessionColors are what a session draws in where its agent picks no colour, and nil leaves the terminal's own.
+type sessionColors struct {
+	background, text, selected color.Color
+}
+
+var (
+	darkPalette = palette{
+		ink: lipgloss.Color("#131417"), text: lipgloss.Color("#E6E6E3"), secondary: lipgloss.Color("#C3C6CD"), dim: lipgloss.Color("#B0B3BC"),
+		orange: lipgloss.Color("#FF6A26"),
+		blue:   lipgloss.Color("#7ABDFF"), yellow: lipgloss.Color("#FFD23F"), green: lipgloss.Color("#5FD38D"), rose: lipgloss.Color("#FF9CA5"),
 	}
+	lightPalette = palette{
+		ink: lipgloss.Color("#FFFFFF"), text: lipgloss.Color("#1F2126"), secondary: lipgloss.Color("#474B55"), dim: lipgloss.Color("#565B66"),
+		orange: lipgloss.Color("#C2410C"),
+		blue:   lipgloss.Color("#1A56B0"), yellow: lipgloss.Color("#7A4900"), green: lipgloss.Color("#146437"), rose: lipgloss.Color("#AB1F2B"),
+		// A harness already running stays in its dark colours, which do not read on a light background.
+		session: sessionColors{background: lipgloss.Color("#131417"), text: lipgloss.Color("#E6E6E3"), selected: lipgloss.Color("#3F424A")},
+	}
+)
+
+// unknownTheme is for a terminal that has not said what its background is.
+func unknownTheme() theme { return newTheme(lipgloss.Color("#131417"), true) }
+
+// newTheme mixes its fills from the terminal's background, so they stand out from any by as much.
+func newTheme(background color.Color, dark bool) theme {
+	p := lightPalette
+	if dark {
+		p = darkPalette
+	}
+	t := theme{palette: p, bar: mix(background, p.text, 5), tint: mix(background, p.text, 9), border: mix(background, p.text, 25)}
+	if t.session.selected == nil {
+		t.session.selected = t.tint
+	}
+	return t
+}
+
+// mix is from with percent of to in it.
+func mix(from, to color.Color, percent uint32) color.Color {
+	r, g, b, _ := from.RGBA()
+	toR, toG, toB, _ := to.RGBA()
+	channel := func(a, b uint32) uint8 { return uint8((a*(100-percent) + b*percent) / 100 >> 8) } //nolint:gosec // a channel has 16 bits
+	return color.RGBA{R: channel(r, toR), G: channel(g, toG), B: channel(b, toB), A: 0xff}
 }
 
 func (t theme) behind() theme {
 	return theme{
-		background: t.background, tint: t.background, border: t.border,
-		text: t.border, secondary: t.border, dim: t.border, orange: t.border,
-		blue: t.border, yellow: t.border, green: t.border, rose: t.border,
+		palette: palette{
+			ink: t.ink, text: t.border, secondary: t.border, dim: t.border, orange: t.border,
+			blue: t.border, yellow: t.border, green: t.border, rose: t.border, session: t.session,
+		},
+		border: t.border,
 	}
 }
 
@@ -49,7 +93,7 @@ func (t theme) faint(text string) span  { return span{text: text, color: t.dim} 
 func (t theme) second(text string) span { return span{text: text, color: t.secondary} }
 
 func (t theme) chip(text string, fill color.Color) span {
-	return span{text: " " + text + " ", color: t.background, bold: true, fill: fill}
+	return span{text: " " + text + " ", color: t.ink, bold: true, fill: fill}
 }
 
 func (t theme) status(state ng.AgentState) span {
@@ -114,7 +158,10 @@ func (s span) render(fill color.Color) string {
 	if s.fill != nil {
 		fill = s.fill
 	}
-	style := lipgloss.NewStyle().Background(fill).Bold(s.bold)
+	style := lipgloss.NewStyle().Bold(s.bold)
+	if fill != nil {
+		style = style.Background(fill)
+	}
 	if s.color != nil {
 		style = style.Foreground(s.color)
 	}

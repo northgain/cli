@@ -72,10 +72,10 @@ func (m model) over(d dialog) string {
 	const width = dialogWidth - 2
 	var lines []string
 	for _, line := range d.lines {
-		lines = append(lines, t.line(width, t.background, line, nil))
+		lines = append(lines, t.line(width, nil, line, nil))
 	}
 	if hints := d.hints(t); len(hints) > 0 {
-		lines = append(lines, t.line(width, t.background, nil, nil), t.line(width, t.background, hints, nil))
+		lines = append(lines, t.line(width, nil, nil, nil), t.line(width, nil, hints, nil))
 	}
 	box := m.panel(box{width: dialogWidth, height: len(lines) + 2, title: d.title, focused: true, lines: lines})
 

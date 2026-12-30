@@ -31,6 +31,7 @@ func (m model) View() tea.View {
 	v := tea.NewView(m.draw())
 	v.AltScreen = true
 	v.WindowTitle = "ng"
+	v.ReportFocus = true
 	if m.live == nil {
 		return v
 	}
@@ -80,6 +81,7 @@ func (m model) frame() string {
 	area := m.sessionArea()
 	m.live.shown.Draw(canvas, area)
 	cleanCells(canvas, area)
+	m.theme.session.fill(canvas, area)
 	m.tintSelection(canvas, area)
 	return canvas.Render()
 }
@@ -109,11 +111,32 @@ func readable(content string, width int) string {
 	return content
 }
 
+// fill gives the session's own colours to what its agent left in the terminal's.
+func (c sessionColors) fill(canvas *lipgloss.Canvas, in image.Rectangle) {
+	if c.background == nil {
+		return
+	}
+	for y := in.Min.Y; y < in.Max.Y; y++ {
+		for x := in.Min.X; x < in.Max.X; x++ {
+			cell := canvas.CellAt(x, y)
+			if cell == nil {
+				continue
+			}
+			if cell.Style.Bg == nil {
+				cell.Style.Bg = c.background
+			}
+			if cell.Style.Fg == nil {
+				cell.Style.Fg = c.text
+			}
+		}
+	}
+}
+
 func (m model) tintSelection(canvas *lipgloss.Canvas, in image.Rectangle) {
 	for y := in.Min.Y; y < in.Max.Y; y++ {
 		for x := in.Min.X; x < in.Max.X; x++ {
 			if cell := canvas.CellAt(x, y); cell != nil && m.selection.covers(image.Pt(x, y).Sub(in.Min)) {
-				cell.Style.Bg = m.theme.tint
+				cell.Style.Bg = m.theme.session.selected
 			}
 		}
 	}
@@ -136,14 +159,14 @@ func (m model) opening(width int) []string {
 	if m.live.hasDrawn {
 		return nil
 	}
-	return []string{m.theme.line(width, m.theme.background, []span{m.theme.second(" Opening " + m.live.agent.Target + "…")}, nil)}
+	return []string{m.theme.line(width, nil, []span{m.theme.second(" Opening " + m.live.agent.Target + "…")}, nil)}
 }
 
 func (m model) askForRoom() string {
 	t := m.theme
 	lines := []string{
-		t.line(m.width, t.background, []span{t.plain(fmt.Sprintf("Make the window at least %dx%d.", leastWidth, leastHeight))}, nil),
-		t.line(m.width, t.background, []span{t.faint(fmt.Sprintf("It is %dx%d now.", m.width, m.height))}, nil),
+		t.line(m.width, nil, []span{t.plain(fmt.Sprintf("Make the window at least %dx%d.", leastWidth, leastHeight))}, nil),
+		t.line(m.width, nil, []span{t.faint(fmt.Sprintf("It is %dx%d now.", m.width, m.height))}, nil),
 	}
 	return strings.Join(m.fill(m.width, m.height, lines), "\n")
 }
@@ -151,7 +174,7 @@ func (m model) askForRoom() string {
 func (m model) fill(width, height int, lines []string) []string {
 	lines = lines[:min(len(lines), height)]
 	for len(lines) < height {
-		lines = append(lines, m.theme.line(width, m.theme.background, nil, nil))
+		lines = append(lines, m.theme.line(width, nil, nil, nil))
 	}
 	return lines
 }
@@ -176,7 +199,7 @@ func (m model) topBar() string {
 	if blocked > 0 {
 		right = append([]span{t.badge(ng.AgentBlocked), {text: fmt.Sprintf(" %d blocked   ", blocked), color: t.yellow}}, right...)
 	}
-	return t.line(m.width, t.background, []span{t.plain(" "), t.chip("ng", t.orange), t.bold(" Workers")}, right)
+	return t.line(m.width, t.bar, []span{t.plain(" "), t.chip("ng", t.orange), t.bold(" Workers")}, right)
 }
 
 func (m model) bottomBar() string {
@@ -185,10 +208,10 @@ func (m model) bottomBar() string {
 		return m.attachedBar()
 	}
 	if m.note.text != "" {
-		return t.line(m.width, t.background, []span{t.plain(" " + m.note.text)}, nil)
+		return t.line(m.width, nil, []span{t.plain(" " + m.note.text)}, nil)
 	}
 	if m.problem != nil && !m.noAgentsToShow() {
-		return t.line(m.width, t.background, []span{{text: " " + wording(*m.problem), color: t.rose}}, nil)
+		return t.line(m.width, nil, []span{{text: " " + wording(*m.problem), color: t.rose}}, nil)
 	}
 	left := []span{t.plain(" ")}
 	hint := func(key, does string) { left = append(left, t.bold(key), t.faint(" "+does+"  ")) }
@@ -212,7 +235,7 @@ func (m model) bottomBar() string {
 	hint("N", "new")
 	hint("?", "help")
 	hint("q", "quit")
-	return t.line(m.width, t.background, left, m.refreshed())
+	return t.line(m.width, nil, left, m.refreshed())
 }
 
 func (m model) attachedBar() string {
@@ -220,13 +243,13 @@ func (m model) attachedBar() string {
 	left := []span{t.plain(" "), t.chip("ATTACHED", t.orange), t.plain("  "), t.bold(ng.LeaveKey), t.faint(" back to the list  ")}
 	switch {
 	case m.problem != nil:
-		return t.line(m.width, t.background, append(left, span{text: wording(*m.problem), color: t.rose}), nil)
+		return t.line(m.width, nil, append(left, span{text: wording(*m.problem), color: t.rose}), nil)
 	case m.live.copying != notCopying:
-		return t.line(m.width, t.background, append(left, t.plain("Copying into "+m.live.agent.Target+". What you type follows it.")), nil)
+		return t.line(m.width, nil, append(left, t.plain("Copying into "+m.live.agent.Target+". What you type follows it.")), nil)
 	case m.note.text != "":
-		return t.line(m.width, t.background, append(left, t.plain(m.note.text)), nil)
+		return t.line(m.width, nil, append(left, t.plain(m.note.text)), nil)
 	}
-	return t.line(m.width, t.background, append(left, t.plain("Keys go to "+m.live.agent.Target+".")), m.refreshed())
+	return t.line(m.width, nil, append(left, t.plain("Keys go to "+m.live.agent.Target+".")), m.refreshed())
 }
 
 func (m model) refreshed() []span {
@@ -252,10 +275,10 @@ func (m model) panel(b box) []string {
 	if b.focused {
 		edge, name = t.orange, t.bold(" "+b.title+" ")
 	}
-	in := func(text string) string { return span{text: text, color: edge}.render(t.background) }
+	in := func(text string) string { return span{text: text, color: edge}.render(nil) }
 	name.text = cut(name.text, b.width-4-lipgloss.Width(b.more))
 	rule := strings.Repeat("─", b.width-3-lipgloss.Width(name.text)-lipgloss.Width(b.more))
-	drawn := []string{in("╭") + name.render(t.background) + in(rule) + t.faint(b.more).render(t.background) + in("─╮")}
+	drawn := []string{in("╭") + name.render(nil) + in(rule) + t.faint(b.more).render(nil) + in("─╮")}
 	for _, line := range m.fill(b.width-2, b.height-2, b.lines) {
 		drawn = append(drawn, in("│")+line+in("│"))
 	}
@@ -317,7 +340,7 @@ func (m model) block(p pane, width, most int) block {
 		from := len(b.lines)
 		if group := groupOf(a); p == workersPane && (i == 0 || groupOf(rows[i-1]).compare(group) != 0) {
 			if i > 0 && m.beside() {
-				b.lines = append(b.lines, t.line(width, t.background, nil, nil))
+				b.lines = append(b.lines, t.line(width, nil, nil, nil))
 			}
 			count := 0
 			for _, other := range rows {
@@ -325,7 +348,7 @@ func (m model) block(p pane, width, most int) block {
 					count++
 				}
 			}
-			b.lines = append(b.lines, t.line(width, t.background, []span{t.second(" " + group.heading())}, []span{t.faint(fmt.Sprintf("%d ", count))}))
+			b.lines = append(b.lines, t.line(width, nil, []span{t.second(" " + group.heading())}, []span{t.faint(fmt.Sprintf("%d ", count))}))
 		}
 		selected := first+i == m.index
 		b.lines = append(b.lines, m.row(a, selected, width, most-(len(b.lines)-from))...)
@@ -339,7 +362,8 @@ func (m model) block(p pane, width, most int) block {
 
 func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 	t := m.theme
-	fill, arrow := t.background, t.plain("   ")
+	arrow := t.plain("   ")
+	var fill color.Color
 	title, kind := t.plain(a.Target), t.faint(cut(a.Kind, width/3)+" ")
 	switch a.State {
 	case ng.AgentBlocked:
@@ -399,7 +423,7 @@ func (m model) empty(p pane, width int) []string {
 	t := m.theme
 	say := func(s span) string {
 		s.text = " " + s.text
-		return t.line(width, t.background, []span{s}, nil)
+		return t.line(width, nil, []span{s}, nil)
 	}
 	switch {
 	case !m.seen && p == workersPane:
@@ -410,7 +434,7 @@ func (m model) empty(p pane, width int) []string {
 			return lines
 		}
 		for _, l := range m.trouble(width - 2) {
-			lines = append(lines, t.line(width, t.background, append([]span{t.plain(" ")}, l...), nil))
+			lines = append(lines, t.line(width, nil, append([]span{t.plain(" ")}, l...), nil))
 		}
 		return lines
 	case !m.seen || m.noAgentsToShow():

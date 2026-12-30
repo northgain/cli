@@ -123,6 +123,8 @@ Every line is `v1` or `v2`.
   Decided 2026-12-27 (on #142): a worker that clones no repo is under the heading `No repo`, after the repos.
   Decided 2026-12-30 (on #177): a worker with several repos and no main one is under the heading `Several repos`, between the repos and `No repo`.
   Decided 2026-12-24 (on #142): the screen follows the design.
+  Decided 2026-12-30 (on #185): its colours no longer do. The screen leaves the terminal's own background and fills only the top bar, the selected row and chips, in shades mixed from that background. ng has a dark and a light palette, and picks one by asking the terminal for its background colour, at the start and each time the terminal gets the focus. A terminal that does not answer gets the dark one. Themes of the user's own may come later.
+  On a light terminal a live session is drawn on a dark panel, since a harness that is already running keeps its dark colours.
   Decided 2026-12-27 (on #142): the session's panel is beside the lists from 110 columns, and the lists alone below that. Until #143 opened a session there, enter said which command to run in another terminal. A key is on the screen only once it does something.
   Decided 2026-12-27 (on #142): the panels are numbered as they are there, so Workers is 1 until Orchestrators comes. An agent whose harness has not said what it is doing shows `◇`, which the design has no symbol for.
   Decided 2026-12-27 (on #142): the top bar counts the blocked agents, since a long list can scroll one out of view. A question is whole under its row, and ends in `…` only when it is longer than its panel.
