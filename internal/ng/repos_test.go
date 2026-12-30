@@ -198,6 +198,8 @@ func TestPlanStart_AnAgentKeepsTheReposItStartedWith(t *testing.T) {
 	onCLI := Agent{Target: "idea", Kind: "worker", Harness: "alpha", Repos: []Repo{cli}}
 	bare := Agent{Target: "idea", Kind: "worker", Harness: "alpha"}
 	mainWeb := Agent{Target: "idea", Kind: "worker", Harness: "alpha", Repos: []Repo{web, cli}, MainPicked: true}
+	otherWeb := repoNamed("github.com/acme/web")
+	twoWebs := Agent{Target: "idea", Kind: "worker", Harness: "alpha", Repos: []Repo{otherWeb, web}, MainPicked: true}
 	tests := []struct {
 		name     string
 		existing Agent
@@ -223,6 +225,7 @@ func TestPlanStart_AnAgentKeepsTheReposItStartedWith(t *testing.T) {
 		{name: "with a main repo, asked for with it once it is no longer listed", existing: mainWeb, listed: []Repo{cli}, main: "web"},
 		{name: "with a main repo, asked for with another", existing: mainWeb, main: "cli", refused: "its main repo is github.com/northgain/web, and an agent keeps the main repo it started with"},
 		{name: "with no main repo, asked for with one", existing: onName, main: "cli", refused: "it has no main repo, and an agent keeps the main repo it started with"},
+		{name: "with two repos of one name, asked for by it once one is no longer listed", existing: twoWebs, listed: []Repo{web}, main: "web", refused: "it may be any of: github.com/acme/web, github.com/northgain/web"},
 		{name: "on a ticket, asked for with a main repo", existing: onTicket, main: "cli", refused: "its main repo is always its ticket's, github.com/northgain/cli"},
 		{name: "on a ticket, made before agents cloned, asked for with a main repo", existing: Agent{Target: "ng-7", Kind: "worker", Harness: "alpha", OnTicket: true}, main: "cli", refused: "its main repo is always its ticket's"},
 	}

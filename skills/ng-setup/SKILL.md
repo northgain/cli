@@ -277,6 +277,7 @@ A new agent clones every repo `config.toml` lists, on a ticket or on a name.
 A ticket's own repo is cloned whatever is picked. The screen's `N` form lists the repos, all ticked, and space ticks or unticks one.
 `ng start --main <repo>` picks the main repo of an agent on a name, named as `--repo` names one; it must be one the agent clones, and it is refused on a ticket, whose own repo is its main repo, and with `--no-repo`.
 The screen's form shows `Main repo` for a name with two or more repos ticked, none until ←→ picks one of them.
+It never shows it for a target shaped like a ticket, such as `web-2`, even one no tracker defines: `--main` picks a main repo for such a name.
 Each repo is on its default branch, at the remote's latest commit, with no other local branch.
 ng makes no branch, locally or on the remote: the agent makes its own, by the repo's rules.
 One repo is cloned into `/home/agent/<agent>`. Several are each a folder of it, named for the repo, such as `/home/agent/<agent>/cli`, or for its host and path when two share a name.

@@ -178,9 +178,10 @@ func mainOnTicket(agent Agent, ticketRepo *Repo) *Diagnostic {
 
 // findOwn is the repo name calls, matched to own first: an agent's repos, or those picked for it,
 // so a start is not refused for a repo listed beside them, or once the listed repos change.
+// A name two of own share stays refused, since the listed repos may no longer hold the one meant.
 func findOwn(name string, own, listed []Repo, flag string) (Repo, *Diagnostic) {
-	if repo, refused := findNamed(name, own, flag); refused == nil {
-		return repo, nil
+	if repo, refused := findNamed(name, own, flag); refused == nil || refused.Reason != ReasonNotFound {
+		return repo, refused
 	}
 	return findNamed(name, listed, flag)
 }
