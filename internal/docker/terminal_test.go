@@ -16,11 +16,10 @@ func TestAttach_HandsTheTerminalToTmuxInTheAgentsSession(t *testing.T) {
 	userSetUp := []string{"set-option", "-t", "=agent:", "mouse", "off", ";"}
 	fullColor := []string{"-T", "RGB"}
 	tests := []struct {
-		name string
-		on   func(runner, *os.File) Terminal
-		own  bool
-		keys string
-		// color is the flags that tell tmux the colours the terminal shows.
+		name  string
+		on    func(runner, *os.File) Terminal
+		own   bool
+		keys  string
 		color []string
 		setUp []string
 	}{
@@ -131,7 +130,6 @@ func terminalFiles(t *testing.T) command.Terminal {
 	return command.Terminal{In: in, Out: in}
 }
 
-// userTerminal makes the user's terminal, which shows full colour or does not.
 func userTerminal(fullColor bool) func(runner, *os.File) Terminal {
 	return func(r runner, f *os.File) Terminal { return NewTerminal(r, command.Terminal{In: f, Out: f}, fullColor) }
 }

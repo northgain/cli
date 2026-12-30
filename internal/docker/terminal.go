@@ -65,7 +65,7 @@ func (t Terminal) Attach(ctx context.Context, container string) error {
 	return nil
 }
 
-// colors is the flags that tell tmux the colours the terminal shows. Told nothing of TERM=xterm-256color, it brings the harness's full colour down to 256.
+// colors tells tmux the terminal shows full colour, which TERM=xterm-256color does not say, so tmux would bring it down to 256.
 func (t Terminal) colors() []string {
 	if !t.fullColor {
 		return nil
