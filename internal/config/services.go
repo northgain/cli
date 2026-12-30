@@ -2,9 +2,6 @@ package config
 
 import (
 	"fmt"
-	"reflect"
-
-	"github.com/BurntSushi/toml"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -15,16 +12,15 @@ type serviceSettings struct {
 	Ports []int  `toml:"ports"`
 }
 
-// Service reads the service.toml of the service whose folder is name, strictly, from source, and refuses a service ng cannot use.
-func (Files) Service(name, source string, data []byte) (ng.Service, error) {
-	var typed serviceSettings
-	meta, err := decodeSmall(source, data, &typed)
-	if err != nil {
-		return ng.Service{}, err
+// Service reads a service's service.toml from repo strictly, the service named by its folder, and refuses a service ng cannot use.
+func (Files) Service(repo ng.Repo, file ng.RepoFile) (ng.Service, error) {
+	source := repo.FileWhere(file.Path)
+	name, ok := ng.ServiceOf(file.Path)
+	if !ok {
+		return ng.Service{}, fmt.Errorf("%s: is not a service's %s", source, ng.ServiceSettingsName)
 	}
-	known := map[string]reflect.Kind{}
-	addKeys(known, "", reflect.TypeFor[serviceSettings]())
-	if err := checkKeys(source, meta.Keys(), known, toml.Key.String); err != nil {
+	var typed serviceSettings
+	if err := decodeStrict(source, file.Data, &typed); err != nil {
 		return ng.Service{}, err
 	}
 	service := ng.Service{Name: name, Image: typed.Image, Ports: typed.Ports}

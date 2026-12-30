@@ -1,11 +1,8 @@
 package ng
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"regexp"
 	"slices"
 	"strconv"
@@ -260,14 +257,9 @@ type ticketReply struct {
 // ParseTicketReply reads what a tracker's script prints for get: one JSON object holding title, body, repo, branch and closing, and nothing else.
 // The repo and the branch are checked, since each becomes an argument. An error completes "the reply".
 func ParseTicketReply(reply []byte) (TicketDetails, error) {
-	decoder := json.NewDecoder(bytes.NewReader(reply))
-	decoder.DisallowUnknownFields()
 	var got ticketReply
-	if err := decoder.Decode(&got); err != nil {
-		return TicketDetails{}, fmt.Errorf("is not one JSON object: %w", err)
-	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return TicketDetails{}, errors.New("holds more than one JSON object")
+	if err := decodeReply(reply, &got); err != nil {
+		return TicketDetails{}, err
 	}
 	fields := []struct {
 		key   string

@@ -7,7 +7,6 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/northgain/cli/internal/ng"
@@ -22,23 +21,18 @@ type harnessSettings struct {
 	Env          map[string]string `toml:"env"`
 }
 
-// hasNUL reports whether text holds a NUL, which no process's arguments or environment can.
-func hasNUL(text string) bool {
-	return strings.Contains(text, "\x00")
-}
-
 func (h harnessSettings) check() error {
 	if !ng.IsModel(h.DefaultModel) {
 		return errors.New("default_model must be a model's name, or empty for the harness's own default")
 	}
-	if slices.ContainsFunc(h.Args, hasNUL) {
+	if slices.ContainsFunc(h.Args, ng.HasNUL) {
 		return errors.New("args must not hold a NUL character")
 	}
 	for _, name := range slices.Sorted(maps.Keys(h.Env)) {
 		switch {
 		case !ng.IsEnvName(name):
 			return fmt.Errorf("env names %q, which is not a variable's name", name)
-		case hasNUL(h.Env[name]):
+		case ng.HasNUL(h.Env[name]):
 			return fmt.Errorf("env.%s must not hold a NUL character", name)
 		}
 	}
