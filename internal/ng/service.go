@@ -1,0 +1,196 @@
+package ng
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// ServiceSettingsName is the file in a service's folder that names its image and ports.
+const ServiceSettingsName = "service.toml"
+
+const (
+	repoServicesDir = ".ng/services"
+
+	maxServiceName = 40
+	// maxImage is Docker's 255 for the name, then a tag of 128 and a digest.
+	maxImage = 255 + len(":") + 128 + len("@sha256:") + 64
+	maxPort  = 65535
+
+	valueNameRule = "is not a letter, then at most 63 letters, digits, _ and -"
+)
+
+// imagePart is one part of an image's path, as Docker reads it: letters and digits, joined by one dot, one or two underscores, or dashes.
+const imagePart = `[a-z0-9]+(?:(?:\.|__?|-+)[a-z0-9]+)*`
+
+var (
+	serviceName = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*-[0-9]+$`)
+	// valueName is a name a service gives a value it prints, and the key an app maps it by, so it prints as written.
+	valueName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
+	// imageReference is Docker's [host[:port]/]path[:tag][@digest]. It starts with a letter or digit, so it never reads as an option.
+	imageReference = regexp.MustCompile(`^` + imagePart + `(?::[0-9]+)?(?:/` + imagePart + `)*` +
+		`(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[0-9a-f]{64})?$`)
+)
+
+// checkServiceName refuses a service's name, read from its folder, that cannot name its container and volume.
+func checkServiceName(name string) error {
+	if len(name) > maxServiceName || !serviceName.MatchString(name) {
+		return fmt.Errorf("service %q must be lowercase words joined by dashes, ending in its version, such as postgres-18, and at most %d characters",
+			name, maxServiceName)
+	}
+	return nil
+}
+
+// ServiceOf reads a service's name from where its service.toml sits in a repo, <app>/.ng/services/<name>/service.toml.
+// It reports false for any other file. The name is not checked yet.
+func ServiceOf(path string) (name string, ok bool) {
+	_, inServices, ok := inNgFolder(path, repoServicesDir)
+	if !ok {
+		return "", false
+	}
+	name, file, ok := strings.Cut(inServices, "/")
+	return name, ok && name != "" && file == ServiceSettingsName
+}
+
+// Service is one shared service, as its folder and its service.toml describe it.
+type Service struct {
+	// Name is its folder's, and carries its version, such as postgres-18.
+	Name string
+	// Image is the stock image its container runs, such as postgres:18-alpine.
+	Image string
+	// Ports are the ones an agent's firewall lets it reach the service on.
+	Ports []int
+}
+
+// Check refuses a service whose name, image or ports ng cannot use. Each error but a bad name's completes "the service".
+func (s Service) Check() error {
+	if err := checkServiceName(s.Name); err != nil {
+		return err
+	}
+	switch {
+	case s.Image == "":
+		return errors.New("has no image")
+	case len(s.Image) > maxImage || !imageReference.MatchString(s.Image):
+		return fmt.Errorf("names the image %q, which is not an image's name, such as postgres:18-alpine", s.Image)
+	case len(s.Ports) == 0:
+		return errors.New("has no ports")
+	}
+	for i, port := range s.Ports {
+		switch {
+		case port < 1 || port > maxPort:
+			return fmt.Errorf("lists port %d, which is not from 1 to %d", port, maxPort)
+		case slices.Contains(s.Ports[:i], port):
+			return fmt.Errorf("lists port %d twice", port)
+		}
+	}
+	return nil
+}
+
+// ServiceValues are what a service's add-agent printed for one agent, each by the name the service gave it. No name is both plain and secret.
+type ServiceValues struct {
+	Plain  map[string]string
+	Secret map[string]Secret
+}
+
+type serviceReply struct {
+	Values *map[string]string `json:"values"`
+	Secret *[]string          `json:"secret"`
+}
+
+// ParseServiceReply reads what a service's add-agent prints: one JSON object holding values, and secret, the names of those that hold a password.
+// Each error completes "the reply".
+func ParseServiceReply(reply []byte) (ServiceValues, error) {
+	var got serviceReply
+	if err := decodeReply(reply, &got); err != nil {
+		return ServiceValues{}, err
+	}
+	switch {
+	case got.Values == nil:
+		return ServiceValues{}, errors.New("has no values")
+	case got.Secret == nil:
+		return ServiceValues{}, errors.New("has no secret")
+	}
+	secret := map[string]bool{}
+	for _, name := range *got.Secret {
+		if _, ok := (*got.Values)[name]; !ok {
+			return ServiceValues{}, fmt.Errorf("has a secret, %q, that values does not hold", name)
+		}
+		if secret[name] {
+			return ServiceValues{}, fmt.Errorf("names the secret %q twice", name)
+		}
+		secret[name] = true
+	}
+	values := ServiceValues{Plain: map[string]string{}, Secret: map[string]Secret{}}
+	for _, name := range slices.Sorted(maps.Keys(*got.Values)) {
+		value := (*got.Values)[name]
+		switch {
+		case !valueName.MatchString(name):
+			return ServiceValues{}, fmt.Errorf("has a value named %q, which %s", name, valueNameRule)
+		case HasNUL(value):
+			return ServiceValues{}, fmt.Errorf("has a value, %q, that holds a NUL character", name)
+		case secret[name]:
+			values.Secret[name] = NewSecret(value)
+		default:
+			values.Plain[name] = value
+		}
+	}
+	return values, nil
+}
+
+// ServiceMappings are an app's [services.<name>] tables: for each service it uses, the variable each value it needs goes in.
+type ServiceMappings map[string]map[string]string
+
+// Check refuses a service ng cannot name, a value name ng does not take, a variable that is not a variable's name, and a variable two values go in, across every service.
+// Each error names the table, services.<service>, or the key in it.
+func (m ServiceMappings) Check() error {
+	takenBy := map[string]string{}
+	for _, service := range slices.Sorted(maps.Keys(m)) {
+		if err := checkServiceName(service); err != nil {
+			return fmt.Errorf("services.%s: %w", strconv.Quote(service), err)
+		}
+		for _, value := range slices.Sorted(maps.Keys(m[service])) {
+			key := "services." + service + "." + value
+			if !valueName.MatchString(value) {
+				return fmt.Errorf("services.%s names a value %q, which %s", service, value, valueNameRule)
+			}
+			variable := m[service][value]
+			if !IsEnvName(variable) {
+				return fmt.Errorf("%s names %q, which is not a variable's name", key, variable)
+			}
+			if other, taken := takenBy[variable]; taken {
+				return fmt.Errorf("%s and %s both name %s", other, key, variable)
+			}
+			takenBy[variable] = key
+		}
+	}
+	return nil
+}
+
+// ServiceEnv is what an agent is handed from its services, each value by the variable its app maps it to.
+type ServiceEnv struct {
+	Plain  map[string]string
+	Secret map[string]Secret
+}
+
+// Env names each value of service the app maps, by its variable in m, which Check took. A value the app does not map is left out.
+func (m ServiceMappings) Env(service string, values ServiceValues) (ServiceEnv, error) {
+	env := ServiceEnv{Plain: map[string]string{}, Secret: map[string]Secret{}}
+	for _, name := range slices.Sorted(maps.Keys(m[service])) {
+		variable := m[service][name]
+		if plain, ok := values.Plain[name]; ok {
+			env.Plain[variable] = plain
+		} else if secret, ok := values.Secret[name]; ok {
+			env.Secret[variable] = secret
+		} else {
+			printed := slices.Concat(slices.Collect(maps.Keys(values.Plain)), slices.Collect(maps.Keys(values.Secret)))
+			slices.Sort(printed)
+			return ServiceEnv{}, fmt.Errorf("services.%s.%s: %w", service, name,
+				NameError{What: "a value " + service + " printed", Name: name, Valid: printed, Empty: "it printed none"})
+		}
+	}
+	return env, nil
+}

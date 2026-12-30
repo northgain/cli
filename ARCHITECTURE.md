@@ -166,6 +166,9 @@ A new block that more than one caller will use is added to this table in the sam
 | Read the tracker files, from a repo's files or on this Mac, each with its prefix | `config.Files`: `RepoTrackerFiles`, `TrackerFiles`, with `ng.TrackerFilesIn` and `ng.CheckPrefix` | `internal/config`, `internal/ng` |
 | Decide which file defines each prefix, and which prefixes two files define | `ng.IndexTrackers`, `ng.TrackerIndex` | `internal/ng` |
 | Read a ticket, decide whether a target is a ticket and on which tracker, and check what a tracker's script says of it | `ng.ParseTicket`, `ng.TrackerIndex.TicketOf`, `ng.ParseTicketReply` | `internal/ng` |
+| Read what a script printed as one JSON object, refusing a key ng does not know | `decodeReply` | `internal/ng` |
+| Read a service's name from where its `service.toml` sits, refuse a name, image or ports ng cannot use, and read the file strictly | `ng.ServiceOf`, `ng.Service.Check`, `config.Files.Service` | `internal/ng`, `internal/config` |
+| Read what a service's `add-agent` printed, its secrets held apart, check an app's `[services.<name>]` tables, and name each value by the variable the app maps it to | `ng.ParseServiceReply`, `ng.ServiceValues`, `ng.ServiceMappings.Check`, `ng.ServiceMappings.Env`, `ng.ServiceEnv` | `internal/ng` |
 | Know whether an agent was started on a ticket, and which, whether it clones a repo, and the repos and branch it clones | `ng.Agent.Ticket`, `ng.Agent.HasRepo`, `ng.Agent.Checkout` | `internal/ng` |
 | Know the one repo an agent's harness starts in, if any, and where each of its clones and their mirrors are in its container | `ng.Agent.MainRepo`, `ng.Agent.Dir`, `ng.Agent.Clones` | `internal/ng` |
 | Pick repos among those listed by what the user calls them, or all, or none | `ng.RepoChoice` | `internal/ng` |
@@ -185,7 +188,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Group the trackers ng ships, say how each stands on this Mac, and where its settings go | `ng.TrackerSeeds`, `ng.TrackerSeed.State`, `ng.SeedState.Installed`, `ng.TrackerSeed.SettingsWhere` | `internal/ng` |
 | Say how a harness is installed and run in an agent: its commands, its files, and each login's variable | `ng.Harness.Install`, `ng.Harness.Launch`, `ng.Provider.Env` | `internal/ng` |
 | Hold what the settings file says of one harness, and run it once with its env | `ng.HarnessSettings`, `ng.HarnessRun` | `internal/ng` |
-| Know whether a name can name an environment variable | `ng.IsEnvName` | `internal/ng` |
+| Know whether a name can name an environment variable, and whether text can be an argument or a variable's value | `ng.IsEnvName`, `ng.HasNUL` | `internal/ng` |
 | Write a harness's JSON config into an agent's home | `ng.JSONFile` | `internal/ng` |
 | Write the hook or plugin that makes a harness say it is ready | `ng.ReadyFile` | `internal/ng` |
 | Name an agent's home, its working folder, its status file and the file that says its tracker was told, and read them as one | `ng.AgentHome`, `ng.Agent.Dir`, `ng.StatusFile`, `ng.TicketStartedFile`, `ng.AgentStatus` | `internal/ng` |
@@ -250,6 +253,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Know whether an agent's kind exists, or refuse it naming every place ng looked | `ng.Agent.CheckKind` | `internal/ng` |
 | List the files ng reads in a kind's folder | `ng.KindFileNames` | `internal/ng` |
 | Name a file in a repo to the user | `ng.Repo.FileWhere` | `internal/ng` |
+| Split a repo path at a folder of an app's `.ng`, into the app's folder and the path inside | `inNgFolder` | `internal/ng` |
 | Fill the placeholders of a kind's prompt, for an agent on a ticket or on a name | `ng.Agent.Prompt` | `internal/ng` |
 | Fill a Go template, failing on a placeholder its data lacks | `fill` | `internal/ng` |
 | Prove a provider takes an agent's login, and pick which logins a start checks | `ng.LoginCheck`, `ng.BearerCheck`, `ng.CheckedLogins`, `ng.Agent.LoginProblem`, `ng.CheckFailed` | `internal/ng` |
@@ -277,7 +281,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Know whether the files under `~/.config/ng` can be read or written now | `Files.checkUsable` | `internal/config` |
 | Refuse a kind's file ng cannot use, wherever it was found | `ng.KindFile.Unusable` | `internal/ng` |
 | Decode a TOML file a repo may ship, refusing one too large to decode safely | `decodeSmall` | `internal/config` |
-| Refuse a key ng does not know in a TOML file | `checkKeys` | `internal/config` |
+| Refuse a key ng does not know in a TOML file, and read a file a repo may ship strictly | `checkKeys`, `decodeStrict` | `internal/config` |
 | Say which table of the settings file a bad value is in | `tableError` | `internal/config` |
 | Turn a use case's error into a command's error and exit code | `commandError` | `internal/cli` |
 | End a command: print what the run did, then return its error | `respond`, and `respondDiagnosed` for a run whose problems are diagnostics | `internal/cli` |

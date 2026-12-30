@@ -376,3 +376,18 @@ func PlanRepoAdd(found RepoFound, listed bool) ([]RepoAction, []Diagnostic) {
 	}
 	return actions, nil
 }
+
+// inNgFolder splits path at dir, a folder of an app's .ng such as .ng/trackers, into the app's folder, empty for the root's, and the path inside dir.
+// It reports false for a path outside every such folder.
+func inNgFolder(path, dir string) (app, inside string, ok bool) {
+	// The folder is the last one in the path, since an app may sit below a folder of that name.
+	at := strings.LastIndex(path, dir+"/")
+	if at < 0 {
+		return "", "", false
+	}
+	app = path[:at]
+	if app != "" && !strings.HasSuffix(app, "/") {
+		return "", "", false
+	}
+	return app, path[at+len(dir)+1:], true
+}
