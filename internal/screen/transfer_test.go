@@ -136,7 +136,7 @@ func TestUpdate_DraggingOverTheSessionCopiesWhatItCovers(t *testing.T) {
 
 	m, _ = update(t, m, tea.MouseClickMsg{X: at.X + 4, Y: at.Y, Button: tea.MouseLeft})
 	m, _ = update(t, m, tea.MouseMotionMsg{X: at.X + 1, Y: at.Y + 1, Button: tea.MouseLeft})
-	if drawn := m.draw(); !strings.Contains(drawn, "48;2;36;38;45") {
+	if drawn := m.draw(); !strings.Contains(drawn, code(48, m.theme.selected)) {
 		t.Error("the selection is not drawn in the tint")
 	}
 	m = finish(t, m, tea.MouseReleaseMsg{X: at.X + 1, Y: at.Y + 1, Button: tea.MouseLeft})

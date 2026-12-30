@@ -37,7 +37,7 @@ func (m model) session(width, height int) []string {
 	left := t.plain(strings.Repeat(" ", max((width-2-widest)/2, 0)))
 	lines := m.fill(width-2, (inside-len(text))/2, nil)
 	for _, line := range text {
-		lines = append(lines, t.line(width-2, t.background, append([]span{left}, line...), nil))
+		lines = append(lines, t.line(width-2, nil, append([]span{left}, line...), nil))
 	}
 	return m.panel(box{width: width, height: height, title: title, lines: lines})
 }
