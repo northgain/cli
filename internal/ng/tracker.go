@@ -1,6 +1,7 @@
 package ng
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -24,8 +25,6 @@ const (
 var (
 	// trackerPrefix is short enough that a ticket, its prefix, a dash and an issue number, still fits an agent's name.
 	trackerPrefix = regexp.MustCompile(`^[a-z][a-z0-9]{0,20}$`)
-	// branchName is a git branch name that cannot read as an option, a revision or a path that climbs.
-	branchName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
 )
 
 // ErrTrackerNotInstalled says a tracker's script is not on this Mac.
@@ -235,22 +234,21 @@ type TicketDetails struct {
 	Body  string
 	// Repo is the repo the ticket's code is in.
 	Repo Repo
-	// Branch is the branch the ticket's work goes on.
-	Branch string
 	// Closing is the text that closes the ticket when it is in a merged pull request's body, and is empty for a tracker that needs none.
 	Closing string
 }
 
+// ticketReply takes a branch only so a script written before agents started on the default branch is not refused for printing one.
 type ticketReply struct {
-	Title   *string `json:"title"`
-	Body    *string `json:"body"`
-	Repo    *string `json:"repo"`
-	Branch  *string `json:"branch"`
-	Closing *string `json:"closing"`
+	Title   *string         `json:"title"`
+	Body    *string         `json:"body"`
+	Repo    *string         `json:"repo"`
+	Branch  json.RawMessage `json:"branch"`
+	Closing *string         `json:"closing"`
 }
 
-// ParseTicketReply reads what a tracker's script prints for get: one JSON object holding title, body, repo, branch and closing, and nothing else.
-// The repo and the branch are checked, since each becomes an argument. An error completes "the reply".
+// ParseTicketReply reads what a tracker's script prints for get: one JSON object holding title, body, repo and closing, and nothing else but a branch, which it ignores.
+// The repo is checked, since it becomes an argument. An error completes "the reply".
 func ParseTicketReply(reply []byte) (TicketDetails, error) {
 	var got ticketReply
 	if err := decodeReply(reply, &got); err != nil {
@@ -259,7 +257,7 @@ func ParseTicketReply(reply []byte) (TicketDetails, error) {
 	fields := []struct {
 		key   string
 		value *string
-	}{{"title", got.Title}, {"body", got.Body}, {"repo", got.Repo}, {"branch", got.Branch}, {"closing", got.Closing}}
+	}{{"title", got.Title}, {"body", got.Body}, {"repo", got.Repo}, {"closing", got.Closing}}
 	for _, field := range fields {
 		if field.value == nil {
 			return TicketDetails{}, fmt.Errorf("has no %s", field.key)
@@ -272,18 +270,8 @@ func ParseTicketReply(reply []byte) (TicketDetails, error) {
 	if err != nil {
 		return TicketDetails{}, fmt.Errorf("has a repo that %w", err)
 	}
-	if !isBranch(*got.Branch) {
-		return TicketDetails{}, fmt.Errorf("has a branch, %q, that is not a branch name ng takes", *got.Branch)
-	}
 	// The text comes from whoever wrote the ticket, and must not drive the terminal it is shown on.
 	return TicketDetails{
-		Title: Printable(*got.Title), Body: Printable(*got.Body), Repo: repo, Branch: *got.Branch, Closing: Printable(*got.Closing),
+		Title: Printable(*got.Title), Body: Printable(*got.Body), Repo: repo, Closing: Printable(*got.Closing),
 	}, nil
-}
-
-// isBranch reports whether branch is a name git takes that cannot climb out of a folder or read as something else.
-func isBranch(branch string) bool {
-	return branchName.MatchString(branch) &&
-		!strings.Contains(branch, "..") && !strings.Contains(branch, "//") && !strings.Contains(branch, "/.") &&
-		!strings.HasSuffix(branch, "/") && !strings.HasSuffix(branch, ".") && !strings.HasSuffix(branch, ".lock")
 }

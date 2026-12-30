@@ -6,12 +6,6 @@ import (
 	"strings"
 )
 
-// Checkout is the repos an agent clones, and the branch it works on in each. An agent on a ticket has its ticket's repo first.
-type Checkout struct {
-	Repos  []Repo
-	Branch string
-}
-
 // Where an agent finds its repos' mirrors, read-only: its first repo's is FirstMirror, and each other's a numbered folder of OtherMirrors.
 // ng-base lets git read these paths alone.
 const (
@@ -28,15 +22,15 @@ type Clone struct {
 }
 
 // HasRepo says whether the agent clones any repo.
-func (a Agent) HasRepo() bool { return len(a.Checkout.Repos) > 0 }
+func (a Agent) HasRepo() bool { return len(a.Repos) > 0 }
 
 // MainRepo is the repo the agent's harness starts in: its ticket's, or the only one it clones.
 // An agent on a name with several has none, since none of them is favoured.
 func (a Agent) MainRepo() (Repo, bool) {
-	if !a.HasRepo() || (len(a.Checkout.Repos) > 1 && !a.OnTicket) {
+	if !a.HasRepo() || (len(a.Repos) > 1 && !a.OnTicket) {
 		return Repo{}, false
 	}
-	return a.Checkout.Repos[0], true
+	return a.Repos[0], true
 }
 
 // home is the agent's own folder: its one repo's clone, or the folder that holds each of several.
@@ -54,7 +48,7 @@ func (a Agent) Dir() string {
 
 // Clones is every repo the agent clones and where. They follow from its labels alone, so a later start finds each clone where an earlier one put it.
 func (a Agent) Clones() []Clone {
-	repos := a.Checkout.Repos
+	repos := a.Repos
 	clones := make([]Clone, 0, len(repos))
 	for i, repo := range repos {
 		clone := Clone{Repo: repo, Mirror: FirstMirror, Dir: a.home()}
@@ -154,15 +148,15 @@ func withMain(main *Repo, picked []Repo) []Repo {
 	return repos
 }
 
-// checkoutOf is what a new agent clones, all on branch. The refusal has no fix, since only its caller knows the command to run.
-func checkoutOf(main *Repo, picked []Repo, branch string) (Checkout, *Diagnostic) {
+// reposOf is the repos a new agent clones. The refusal has no fix, since only its caller knows the command to run.
+func reposOf(main *Repo, picked []Repo) ([]Repo, *Diagnostic) {
 	repos := withMain(main, picked)
 	if len(repos) == 0 {
-		return Checkout{}, nil
+		return nil, nil
 	}
 	for _, repo := range repos[1:] {
 		if repo.Site != repos[0].Site {
-			return Checkout{Repos: repos}, &Diagnostic{
+			return repos, &Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonUnusable,
 				Summary:  "One agent cannot clone both " + repos[0].Name + " and " + repo.Name,
@@ -170,7 +164,7 @@ func checkoutOf(main *Repo, picked []Repo, branch string) (Checkout, *Diagnostic
 			}
 		}
 	}
-	return Checkout{Repos: repos, Branch: branch}, nil
+	return repos, nil
 }
 
 // refuseOthers refuses a start that names other repos than existing cloned.
@@ -179,7 +173,7 @@ func (c RepoChoice) refuseOthers(existing Agent, listed []Repo) *Diagnostic {
 	if c.isAll() {
 		return nil
 	}
-	cloned := existing.Checkout.Repos
+	cloned := existing.Repos
 	var picked []Repo
 	for _, name := range c.Only {
 		repo, refused := findNamed(name, cloned)

@@ -30,8 +30,7 @@ setting() {
 	printf '%s' "$value"
 }
 
-# read_issue prints the issue's title and body as one line of JSON, then its address, then each branch of its own repo linked to it.
-# A branch linked from another repo, such as a fork, is not one the issue's repo has.
+# read_issue prints the issue's title and body as one line of JSON, then its address.
 read_issue() {
 	gh api graphql \
 		-f query='query($owner: String!, $name: String!, $number: Int!) {
@@ -40,29 +39,11 @@ read_issue() {
       title
       body
       url
-      repository { nameWithOwner }
-      linkedBranches(first: 20) { nodes { ref { name repository { nameWithOwner } } } }
     }
   }
 }' \
 		-f owner="${repo%%/*}" -f name="${repo#*/}" -F number="$number" \
-		--jq '.data.repository.issue | .repository.nameWithOwner as $repo | ({title, body} | tojson), .url,
-			(.linkedBranches.nodes[].ref | select(. != null and .repository.nameWithOwner == $repo) | .name)'
-}
-
-# branch_name names the branch the ticket's work goes on: the branch already linked to the issue, else the ticket itself.
-branch_name() {
-	local linked
-	linked=$(printf '%s\n' "$issue" | sed -n 3p)
-	if [[ -z $linked ]]; then
-		printf '%s' "$ticket"
-		return
-	fi
-	# The same rule ng holds a branch to, so the name is also safe to print inside JSON.
-	if [[ ! $linked =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$ || $linked == *..* || $linked == *//* || $linked == */.* || $linked == */ || $linked == *. || $linked == *.lock ]]; then
-		fail "the branch linked to $ticket is not one ng can use: $linked"
-	fi
-	printf '%s' "$linked"
+		--jq '.data.repository.issue | ({title, body} | tojson), .url'
 }
 
 lower() {
@@ -83,24 +64,17 @@ check_issue() {
 }
 
 get() {
-	local fields url address branch
+	local fields url address
 	fields=$(printf '%s\n' "$issue" | sed -n 1p)
 	url=$(printf '%s\n' "$issue" | sed -n 2p)
 	address=${url%/issues/*}
-	branch=$(branch_name)
-	printf '%s,"repo":"%s","branch":"%s","closing":"Closes %s#%s"}\n' \
-		"${fields%\}}" "$address" "$branch" "${address#https://*/}" "$number"
+	printf '%s,"repo":"%s","closing":"Closes %s#%s"}\n' \
+		"${fields%\}}" "$address" "${address#https://*/}" "$number"
 }
 
 start() {
-	local url branch project_id item_id options field_id='' option_id='' id option name
+	local url project_id item_id options field_id='' option_id='' id option name
 	url=$(printf '%s\n' "$issue" | sed -n 2p)
-	branch=$(branch_name)
-	# gh issue develop makes the branch, so it cannot link one that is already there, such as one pushed by hand.
-	if [[ -z $(printf '%s\n' "$issue" | sed -n 3p) ]] && ! gh api "repos/$repo/git/ref/heads/$branch" --silent 2>/dev/null; then
-		gh issue develop "$number" --repo "$repo" --name "$branch" >/dev/null
-	fi
-
 	project_id=$(gh project view "$project" --owner "$owner" --format json --jq .id)
 	# Adding an issue the Project already holds returns the item it has.
 	item_id=$(gh project item-add "$project" --owner "$owner" --url "$url" --format json --jq .id)

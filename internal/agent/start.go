@@ -87,8 +87,8 @@ type Containers interface {
 type Sandbox interface {
 	// SetGitIdentity sets the name and email the agent commits with in its global git config.
 	SetGitIdentity(ctx context.Context, container string, identity ng.GitIdentity) error
-	// CloneRepo makes the clone, on branch, from the mirror the container was made with, and does nothing when it is already made.
-	CloneRepo(ctx context.Context, container string, clone ng.Clone, branch string, output func(string)) error
+	// CloneRepo makes the clone, on its default branch, from the mirror the container was made with, and does nothing when it is already made.
+	CloneRepo(ctx context.Context, container string, clone ng.Clone, output func(string)) error
 	WriteHome(ctx context.Context, container, dir string, files []ng.AgentFile) error
 	StartHarness(ctx context.Context, container string, run ng.HarnessRun) error
 	ClearStatus(ctx context.Context, container string) error
@@ -455,7 +455,7 @@ func (s Start) containerSpec(ctx context.Context, harness ng.Harness, agent ng.A
 		return spec, problems, nil
 	}
 	// The plan refuses repos on more than one server, so one token does for them all.
-	token, refused, err := s.Tickets.token(ctx, agent.Checkout.Repos[0])
+	token, refused, err := s.Tickets.token(ctx, agent.Repos[0])
 	if err != nil || refused != nil {
 		return ng.ContainerSpec{}, append(problems, listed(refused)...), err
 	}
@@ -694,7 +694,7 @@ func (r starting) clone(ctx context.Context, container string, result *StartResu
 func (r starting) cloneOne(ctx context.Context, container string, clone ng.Clone, result *StartResult) (stopped bool, err error) {
 	cloning, limit, cancel := withLimit(ctx, r.CloneLimit, defaultCloneLimit)
 	defer cancel()
-	err = r.Sandbox.CloneRepo(cloning, container, clone, r.plan.Agent.Checkout.Branch, r.progress.Output)
+	err = r.Sandbox.CloneRepo(cloning, container, clone, r.progress.Output)
 	switch {
 	case err == nil:
 		return false, nil
@@ -704,7 +704,7 @@ func (r starting) cloneOne(ctx context.Context, container string, clone ng.Clone
 		return false, err
 	}
 	summary := "The code of " + r.plan.Agent.Named() + " could not be cloned"
-	if len(r.plan.Agent.Checkout.Repos) > 1 {
+	if len(r.plan.Agent.Repos) > 1 {
 		summary = clone.Repo.Name + " could not be cloned for " + r.plan.Agent.Named()
 	}
 	result.Diagnostics = append(result.Diagnostics, r.notRunning(summary, ng.Printable(err.Error())))

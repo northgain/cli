@@ -88,7 +88,7 @@ func TestDraw_SaysWhatTheUserNeedsToKnow(t *testing.T) {
 	unread := listed("delta", "worker", ng.Repo{}, ng.Activity{State: ng.AgentRunning})
 	unread.Unread = &ng.Diagnostic{Summary: "ng could not read what worker delta is doing", Detail: "docker is busy"}
 	many := manyWorking(20)
-	many = append(many, listed("zulu", "worker", many[0].Checkout.Repos[0], question.Activity))
+	many = append(many, listed("zulu", "worker", many[0].Repos[0], question.Activity))
 	tests := []struct {
 		name          string
 		width, height int
@@ -661,7 +661,7 @@ func manyWorking(count int) []ng.ListedAgent {
 func TestDraw_WorkersWithSeveralReposAndNoMainOneAreBetweenTheReposAndNoRepo(t *testing.T) {
 	cli, web := ng.Repo{Name: "github.com/northgain/cli"}, ng.Repo{Name: "github.com/northgain/web"}
 	several := listed("several", "worker", cli, ng.Activity{State: ng.AgentWorking})
-	several.Checkout.Repos = append(several.Checkout.Repos, web)
+	several.Repos = append(several.Repos, web)
 	onTicket := several
 	onTicket.Target, onTicket.OnTicket = "ng-7", true
 
@@ -679,7 +679,7 @@ func TestDraw_WorkersWithSeveralReposAndNoMainOneAreBetweenTheReposAndNoRepo(t *
 func listed(target, kind string, repo ng.Repo, doing ng.Activity) ng.ListedAgent {
 	a := ng.Agent{Target: target, Kind: kind, Harness: "fake"}
 	if repo != (ng.Repo{}) {
-		a.Checkout.Repos = []ng.Repo{repo}
+		a.Repos = []ng.Repo{repo}
 	}
 	return ng.ListedAgent{Agent: a, Activity: doing}
 }
