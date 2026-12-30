@@ -40,6 +40,7 @@ const (
 	labelTicket  = "ng.ticket"
 	labelRepo    = "ng.repo"
 	labelTitle   = "ng.title"
+	labelMain    = "ng.main"
 
 	owned    = "1"
 	onTicket = "1"
@@ -83,8 +84,10 @@ type Agent struct {
 	OnTicket bool `json:"-"`
 	// TicketTitle is its ticket's title as the tracker gave it when the agent was made, made safe. It is empty for an agent on a name, and for one made before agents kept it.
 	TicketTitle string `json:"-"`
-	// Repos are the repos the agent clones, each on its default branch, its ticket's first. It is empty for one that clones none.
+	// Repos are the repos the agent clones, each on its default branch, its main repo first: its ticket's or the one picked. It is empty for one that clones none.
 	Repos []Repo `json:"-"`
+	// MainPicked means the user picked the first of Repos as the agent's main repo. A ticket's repo is its main repo whatever MainPicked says.
+	MainPicked bool `json:"-"`
 }
 
 // Ticket is the ticket the agent was started on, and reports false for an agent started on a name.
@@ -241,6 +244,10 @@ func (a Agent) Labels() map[string]string {
 	}
 	// No repo's address holds a space.
 	labels[labelRepo] = strings.Join(addresses, " ")
+	labels[labelMain] = ""
+	if a.MainPicked && a.mainPickable() {
+		labels[labelMain] = a.Repos[0].URL
+	}
 	return labels
 }
 
@@ -289,6 +296,14 @@ func AgentFromLabels(labels map[string]string) (Agent, bool) {
 			}
 			agent.Repos = append(agent.Repos, repo)
 		}
+	}
+	// A container with no main label has no main repo the user picked: it was made before they could pick one.
+	switch main := labels[labelMain]; {
+	case main == "":
+	case agent.mainPickable() && main == agent.Repos[0].URL:
+		agent.MainPicked = true
+	default:
+		return Agent{}, false
 	}
 	return agent, true
 }
@@ -431,6 +446,8 @@ type StartRequest struct {
 	Harness string
 	Model   string
 	Repos   RepoChoice
+	// Main is what the user calls the repo an agent on a name starts in, and is empty when they named none.
+	Main string
 }
 
 // AgentSettings is what the settings file says about every agent.
@@ -836,13 +853,23 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		if !listed {
 			return StartPlan{Refused: unlistedRepo(ticket.Ticket, details.Repo)}
 		}
+		if asked.Main != "" {
+			return StartPlan{Refused: mainOnTicket(plan.Agent, &repo)}
+		}
 		main = &repo
 		plan.Agent.TicketTitle = safeTitle(details.Title)
+	} else if asked.Main != "" {
+		repo, refused := mainOf(plan.Agent, asked.Main, picked, settings.Repos)
+		if refused != nil {
+			return StartPlan{Refused: refused}
+		}
+		main = &repo
 	}
 	if plan.Agent.Repos, refused = reposOf(main, picked); refused != nil {
 		refused.Fix = plan.Agent.StartCommand() + " --repo " + plan.Agent.Repos[0].Name
 		return StartPlan{Refused: refused}
 	}
+	plan.Agent.MainPicked = asked.Main != "" && plan.Agent.mainPickable()
 	if ticket != nil {
 		plan.handTicket(ticket, lookup.Ticket)
 	} else {
@@ -1167,7 +1194,10 @@ func differs(asked StartRequest, existing Agent, settings StartSettings) *Diagno
 			refused.Fix = ""
 		}
 	default:
-		return asked.Repos.refuseOthers(existing, settings.Repos)
+		if refused := asked.Repos.refuseOthers(existing, settings.Repos); refused != nil {
+			return refused
+		}
+		return refuseOtherMain(asked.Main, existing, settings.Repos)
 	}
 	return &refused
 }
