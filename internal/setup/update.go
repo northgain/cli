@@ -76,7 +76,7 @@ func (u Update) Run(ctx context.Context, in UpdateInput) (UpdateResult, error) {
 		return UpdateResult{}, fmt.Errorf("find this program's file: %w", err)
 	}
 	result := UpdateResult{Path: path, Before: in.Version, After: in.Version}
-	check, err := CheckUpdate{Releases: u.Releases}.Run(ctx, CheckUpdateInput(in))
+	check, err := CheckUpdate{Releases: u.Releases}.Run(ctx, CheckUpdateInput{Version: in.Version}) //nolint:staticcheck // a conversion would stop compiling once either input gains a field
 	switch {
 	case err != nil:
 		return UpdateResult{}, err

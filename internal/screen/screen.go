@@ -33,11 +33,10 @@ type Screen struct {
 	Screenshot agent.Screenshot
 	Copy       agent.Copy
 	// Choices, Start, Stop and Remove are what the new-agent form offers, and the use cases its keys run.
-	Choices agent.Choices
-	Start   agent.Start
-	Stop    agent.Stop
-	Remove  agent.Remove
-	// CheckUpdate looks once whether a release newer than Version, the ng that runs, is out.
+	Choices     agent.Choices
+	Start       agent.Start
+	Stop        agent.Stop
+	Remove      agent.Remove
 	CheckUpdate setup.CheckUpdate
 	Version     string
 	In          io.Reader

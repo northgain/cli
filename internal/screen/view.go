@@ -306,7 +306,6 @@ func (m model) attachedBar() string {
 	return t.line(m.width, nil, append(left, t.plain("Keys go to "+m.live.agent.Target+".")), m.barEnd())
 }
 
-// barEnd says a newer ng is out and when the list was refreshed, in a window wide enough for them.
 func (m model) barEnd() []span {
 	if !m.beside() {
 		return nil

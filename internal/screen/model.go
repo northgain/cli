@@ -20,7 +20,6 @@ type agentsMsg struct {
 	at time.Time
 }
 
-// checkedMsg answers whether a newer release of ng is out.
 type checkedMsg struct {
 	setup.CheckUpdateResult
 	err error
@@ -110,7 +109,7 @@ type model struct {
 	// typed counts the keys since, to know the last.
 	typing bool
 	typed  int
-	// newer is a release newer than the ng that runs, and empty until one is found.
+	// newer is empty until a check finds a newer release.
 	newer string
 }
 

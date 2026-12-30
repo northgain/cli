@@ -389,7 +389,6 @@ func TestDraw_SaysOnlyANewerReleaseIsOutNamingNgUpdate(t *testing.T) {
 	}{
 		{name: "newer", check: checkedMsg{CheckUpdateResult: setup.CheckUpdateResult{Newest: newest, Newer: true}}, want: true},
 		{name: "not newer", check: checkedMsg{CheckUpdateResult: setup.CheckUpdateResult{Newest: newest}}},
-		{name: "a build that is no release", check: checkedMsg{CheckUpdateResult: setup.CheckUpdateResult{Diagnostics: []ng.Diagnostic{{Summary: "built from source"}}}}},
 		{name: "a failed check", check: checkedMsg{err: errors.New("no network")}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

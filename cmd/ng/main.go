@@ -82,9 +82,9 @@ func main() {
 	attach := func(terminal docker.Terminal) agent.Attach {
 		return agent.Attach{Kinds: files, Containers: engine, Status: engine, Terminal: terminal}
 	}
-	releases := release.New()
+	releases, running := release.New(), version()
 	app := cli.App{
-		Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Terminal: terminal,
+		Stdout: os.Stdout, Stderr: os.Stderr, Version: running, Color: color, Terminal: terminal,
 		Setup: ready, Repos: setup.Repos{Config: files, Mirrors: mirrors}, Seeds: files.Trackers(), Brain: brainCommands, Start: start,
 		Attach: attach(docker.NewTerminal(runner, attachTo)),
 		List:   agents,
@@ -106,7 +106,7 @@ func main() {
 			Start:       start,
 			Stop:        stopAgent,
 			Remove:      removeAgent,
-			CheckUpdate: setup.CheckUpdate{Releases: releases}, Version: version(),
+			CheckUpdate: setup.CheckUpdate{Releases: releases}, Version: running,
 			In: os.Stdin, Out: os.Stdout, Now: time.Now,
 		}.Run
 	}
