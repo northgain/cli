@@ -20,6 +20,7 @@ var (
 	errNewerStore    = errors.New("the hub's store was written by a newer ng; upgrade ng")
 	errNoToken       = errors.New("an agent's token is empty")
 	errUnknownAction = errors.New("no such action")
+	errUnknownRole   = errors.New("no such role")
 )
 
 // schema is the store's tables. Its application id is "nghb" in ASCII.
@@ -84,7 +85,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
-// explain puts what sqlitefile refused in the store's words, which never say to delete it.
+// explain puts what sqlitefile refused in the store's words.
 func explain(err error) error {
 	switch {
 	case errors.Is(err, sqlitefile.ErrForeign):
@@ -108,7 +109,10 @@ func (s *Store) PutAgent(ctx context.Context, agent ng.HubAgent, token ng.Secret
 	if token.Reveal() == "" {
 		return fmt.Errorf("record agent %s: %w", agent.Target, errNoToken)
 	}
-	if err := checkText(agent.Target, string(agent.Role)); err != nil {
+	if !agent.Role.Known() {
+		return fmt.Errorf("record agent %s: %w %q", agent.Target, errUnknownRole, agent.Role)
+	}
+	if err := checkText(agent.Target); err != nil {
 		return fmt.Errorf("record agent %s: %w", agent.Target, err)
 	}
 	err := sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {

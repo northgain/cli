@@ -21,6 +21,11 @@ const (
 	RoleOrchestrator HubRole = "orchestrator"
 )
 
+// Known reports whether the role is one the hub gives.
+func (r HubRole) Known() bool {
+	return r == RoleWorker || r == RoleOrchestrator
+}
+
 // HubAgent is an agent the hub knows, by its target. The hub knows who calls only from the agent's token.
 type HubAgent struct {
 	Target string

@@ -200,6 +200,16 @@ func TestPutAgent_AgainWithTheSameTokenChangesNothing(t *testing.T) {
 	}
 }
 
+func TestPutAgent_RefusesARoleTheHubDoesNotGive(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+
+	err := store.PutAgent(t.Context(), ng.HubAgent{Target: worker, Role: "review"}, token(worker))
+
+	if !errors.Is(err, errUnknownRole) {
+		t.Errorf("PutAgent: %v, want %v", err, errUnknownRole)
+	}
+}
+
 func TestPutAgent_RefusesAnEmptyToken(t *testing.T) {
 	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
 
