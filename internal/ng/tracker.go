@@ -1,11 +1,9 @@
 package ng
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"regexp"
 	"slices"
 	"strconv"
@@ -105,13 +103,8 @@ func TrackerOf(inTrackers string) (tracker string, ok bool) {
 func TrackerFilesIn(repo Repo, files []RepoFile) []TrackerFile {
 	var found []TrackerFile
 	for _, file := range files {
-		// The trackers folder is the last one in the path, since an app may sit below a folder of that name.
-		at := strings.LastIndex(file.Path, repoTrackersDir+"/")
-		if at < 0 {
-			continue
-		}
-		app, inTrackers := file.Path[:at], file.Path[at+len(repoTrackersDir)+1:]
-		if app != "" && !strings.HasSuffix(app, "/") {
+		app, inTrackers, ok := inNgFolder(file.Path, repoTrackersDir)
+		if !ok {
 			continue
 		}
 		tracker, ok := TrackerOf(inTrackers)
@@ -257,14 +250,9 @@ type ticketReply struct {
 // ParseTicketReply reads what a tracker's script prints for get: one JSON object holding title, body, repo and closing, and nothing else but a branch, which it ignores.
 // The repo is checked, since it becomes an argument. An error completes "the reply".
 func ParseTicketReply(reply []byte) (TicketDetails, error) {
-	decoder := json.NewDecoder(bytes.NewReader(reply))
-	decoder.DisallowUnknownFields()
 	var got ticketReply
-	if err := decoder.Decode(&got); err != nil {
-		return TicketDetails{}, fmt.Errorf("is not one JSON object: %w", err)
-	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return TicketDetails{}, errors.New("holds more than one JSON object")
+	if err := decodeReply(reply, &got); err != nil {
+		return TicketDetails{}, err
 	}
 	fields := []struct {
 		key   string

@@ -178,8 +178,11 @@ Decided 2026-12-15.
   It describes the change, not the ticket.
 - There is no scope: `feat: read a brain card file`, never `feat(ng): ...`.
 - The summary starts lowercase, is imperative, and has no trailing full stop.
-  The whole subject is at most 72 characters.
-- The issue goes in a `Refs: #<number>` footer, never in the subject.
+  The whole subject, a title's ticket included, is at most 72 characters.
+- A pull request title ends in its ticket, `(ng-<number>)`: `feat: read a service's files (ng-105)`.
+  The squash merge then adds the pull request's number after it.
+  A commit subject does not; its issue goes in a `Refs: #<number>` footer.
+  Decided 2026-12-30.
 - A breaking change has `!` after the type and a `BREAKING CHANGE:` footer.
   A diagnostic that gains a reason of its own, for a cause ng now tells apart, is not a breaking change: `docs/requirements.md`, decided 2026-12-28 on #162.
 - A commit made straight to `main` follows the same rule: `docs: status says #11 is next`.

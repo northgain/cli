@@ -252,6 +252,11 @@ func IsEnvName(name string) bool {
 	return envName.MatchString(name)
 }
 
+// HasNUL reports whether text holds a NUL, which no process's arguments or environment can.
+func HasNUL(text string) bool {
+	return strings.Contains(text, "\x00")
+}
+
 // HarnessSettings is what the settings file says about one harness, for every agent of it.
 type HarnessSettings struct {
 	// DefaultModel is empty when the harness picks its own model.
