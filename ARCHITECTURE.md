@@ -172,6 +172,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Look at a repo's mirror and fetch it before a start reads or clones from it | `Mirrors.freshen`, or `Mirrors.freshenAll` for several | `internal/agent` |
 | Group and order the screen's workers by repo | `groupOf` | `internal/screen` |
 | Say how many lines of a list are out of view | `outOfView` | `internal/screen` |
+| Lay out the lists and the session's panel, for drawing and for clicks, and say what a click at a cell lands on: a panel, and the row there | `model.listPanels`, `block.top`, `model.listsArea`, `model.sessionPanel` beside `model.sessionArea`, and `model.spotAt` | `internal/screen` |
 | Draw a line of the new-agent form | `theme.fieldRow` | `internal/screen` |
 | Run a tracker's script, handing it its settings file, or say it is not installed on this Mac and name the setup menu's choice that installs it | `tracker.Scripts`: `Get`, `Start`, with `ng.ErrTrackerNotInstalled`, `ng.TrackerNotInstalled` and `ng.InstallTracker` | `internal/tracker`, `internal/ng` |
 | Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |
@@ -226,7 +227,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Show an agent's harness on a terminal, the user's or one the screen opened, with or without the wheel scrolling its history | `docker.Terminal.Attach`, with `ng.BackToLive` to leave the history, `ng.ToHarnessCtrlB` for the key tmux keeps, and `ng.LeaveKey` for the key the screen keeps | `internal/docker`, `internal/ng` |
 | Show an agent's live session on the screen, and pass on what the user types to it without waiting on the agent | `sessions.open`, `liveSession` and its `outbox`, and `ownBytes` for the keys the emulator sends wrongly | `internal/screen` |
 | Hold what the user types to a live session while a copy for it runs, and send it after in order | `model.input`, `model.copiedIn`, `model.sendHeld` | `internal/screen` |
-| Select a live session's text with the mouse | `model.mouse`, `selection`, `liveSession.text` | `internal/screen` |
+| Select a live session's text with the mouse, and select a row, focus a panel or do what enter does with a click | `model.mouse`, `selection`, `liveSession.text`, `model.click` | `internal/screen` |
 | Run the screen's slow work where it never waits | `inBackground` in `Screen.Run` | `internal/screen` |
 | Draw a box over the dimmed screen that takes every key while it is open: help, the new-agent form, a removal's question and quitting's | `dialog`, `dialogKey`, `model.dialog`, `model.over`, and `theme.indented` for its plain lines | `internal/screen` |
 | Start, stop and remove an agent from the screen through the use case its command runs, show a start's steps on its row, and ask a removal's question | `controls`, `stepSender`, `asker`, `start`, and `leftBehind` for what a start, stop or removal cancelled at quit left undone, worded by `ng.Agent.EndCancelled` for a stop or removal | `internal/screen` |

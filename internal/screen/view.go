@@ -31,11 +31,11 @@ func (m model) View() tea.View {
 	v := tea.NewView(m.draw())
 	v.AltScreen = true
 	v.WindowTitle = "ng"
+	// Even in the list, where clicks select: the terminal still selects text with its own modifier key, such as Option.
+	v.MouseMode = tea.MouseModeCellMotion
 	if m.live == nil {
 		return v
 	}
-	// Only while attached, since a terminal that hands over its mouse no longer selects text by itself.
-	v.MouseMode = tea.MouseModeCellMotion
 	// A keyboard of another script has ctrl-] and ctrl-c only by the Latin keys in their place.
 	v.KeyboardEnhancements.ReportAlternateKeys = true
 	if at, shown := m.live.cursor(); shown && !m.tooSmall() {
@@ -65,11 +65,12 @@ func (m model) frame() string {
 	case !m.beside() && m.live != nil:
 		middle = strings.Join(m.fill(m.width, m.height-2, m.opening(m.width)), "\n")
 	case !m.beside():
-		middle = strings.Join(m.lists(m.width, m.height-2), "\n")
+		middle = strings.Join(m.lists(), "\n")
 	default:
+		session := m.sessionPanel()
 		middle = lipgloss.JoinHorizontal(lipgloss.Top,
-			strings.Join(m.lists(sideWidth, m.height-2), "\n"),
-			strings.Join(m.session(m.width-sideWidth, m.height-2), "\n"))
+			strings.Join(m.lists(), "\n"),
+			strings.Join(m.session(session.Dx(), session.Dy()), "\n"))
 	}
 	frame := m.topBar() + "\n" + middle + "\n" + m.bottomBar()
 	if m.live == nil || !m.live.hasDrawn {
@@ -130,6 +131,47 @@ func (m model) sessionArea() image.Rectangle {
 	}
 	// Inside the panel's border, with a blank cell on each side.
 	return image.Rect(sideWidth+2, 2, m.width-2, m.height-2)
+}
+
+// sessionPanel is the cells of the session's panel beside the lists, and is empty when there is no room for it there.
+func (m model) sessionPanel() image.Rectangle {
+	if !m.beside() {
+		return image.Rectangle{}
+	}
+	return image.Rect(sideWidth, 1, m.width, m.height-1)
+}
+
+// listsArea is the cells of the lists: beside the session's panel, or all between the bars unless a session fills them.
+func (m model) listsArea() image.Rectangle {
+	switch {
+	case m.beside():
+		return image.Rect(0, 1, sideWidth, m.height-1)
+	case m.live != nil:
+		return image.Rectangle{}
+	}
+	return image.Rect(0, 1, m.width, m.height-1)
+}
+
+// listPanel is one list's panel as it is drawn: its cells, its lines, and the first of them in view.
+type listPanel struct {
+	at    image.Rectangle
+	block block
+	top   int
+}
+
+// listPanels puts Workers above Other agents, which takes only the lines it needs, up to a third of the height.
+func (m model) listPanels() [panes]listPanel {
+	area := m.listsArea()
+	width, height := area.Dx(), area.Dy()
+	most := max(height/3, 3)
+	others := m.block(othersPane, width-2, most-2)
+	low := min(len(others.lines)+2, most)
+	workers := m.block(workersPane, width-2, height-low-2)
+	split := area.Max.Y - low
+	return [panes]listPanel{
+		workersPane: {at: image.Rect(area.Min.X, area.Min.Y, area.Max.X, split), block: workers, top: workers.top(height - low - 2)},
+		othersPane:  {at: image.Rect(area.Min.X, split, area.Max.X, area.Max.Y), block: others, top: others.top(low - 2)},
+	}
 }
 
 func (m model) opening(width int) []string {
@@ -262,11 +304,12 @@ func (m model) panel(b box) []string {
 	return append(drawn, in("╰"+strings.Repeat("─", b.width-2)+"╯"))
 }
 
-func (m model) lists(width, height int) []string {
-	most := max(height/3, 3)
-	others := m.block(othersPane, width-2, most-2)
-	low := min(len(others.lines)+2, most)
-	return append(m.list(workersPane, width, height-low, m.block(workersPane, width-2, height-low-2)), m.list(othersPane, width, low, others)...)
+func (m model) lists() []string {
+	var lines []string
+	for p, panel := range m.listPanels() {
+		lines = append(lines, m.list(pane(p), panel)...)
+	}
+	return lines
 }
 
 // outOfView says how many lines a list has above and below those shown, and is empty when it shows them all.
@@ -284,40 +327,56 @@ func outOfView(above, below int) string {
 	return text
 }
 
-func (m model) list(p pane, width, height int, b block) []string {
+func (m model) list(p pane, panel listPanel) []string {
 	rows, _ := m.inPane(p)
 	names := [panes]string{workersPane: "Workers", othersPane: "Other agents"}
 	title := fmt.Sprintf("[%d] %s", p+1, names[p])
 	if m.seen && !m.noAgentsToShow() {
 		title += fmt.Sprintf(" (%d)", len(rows))
 	}
-	shown := height - 2
-	top := min(max(0, b.selectedTo-shown), b.selectedFrom)
-	more := outOfView(top, len(b.lines)-top-shown)
+	width, height := panel.at.Dx(), panel.at.Dy()
+	more := outOfView(panel.top, len(panel.block.lines)-panel.top-(height-2))
 	if more != "" {
 		more += " "
 	}
-	return m.panel(box{width: width, height: height, title: title, more: more, focused: m.focused() == p && m.live == nil, lines: b.lines[top:]})
+	return m.panel(box{width: width, height: height, title: title, more: more, focused: m.focused() == p && m.live == nil, lines: panel.block.lines[panel.top:]})
 }
 
+// block is a list's lines, with the row of the screen each line is part of, or noRow for one that is no agent's.
 type block struct {
 	lines                    []string
+	rows                     []int
 	selectedFrom, selectedTo int
+}
+
+const noRow = -1
+
+// top is the first line in view in a panel of shown lines, so that the selected row is in view.
+func (b block) top(shown int) int {
+	return min(max(0, b.selectedTo-shown), b.selectedFrom)
+}
+
+func (b *block) add(row int, lines ...string) {
+	b.lines = append(b.lines, lines...)
+	for range lines {
+		b.rows = append(b.rows, row)
+	}
 }
 
 // block has no row of more than most lines, since the rest of one could not be scrolled to.
 func (m model) block(p pane, width, most int) block {
 	t := m.theme
 	rows, first := m.inPane(p)
-	if len(rows) == 0 {
-		return block{lines: m.empty(p, width)}
-	}
 	var b block
+	if len(rows) == 0 {
+		b.add(noRow, m.empty(p, width)...)
+		return b
+	}
 	for i, a := range rows {
 		from := len(b.lines)
 		if group := groupOf(a); p == workersPane && (i == 0 || groupOf(rows[i-1]).compare(group) != 0) {
 			if i > 0 && m.beside() {
-				b.lines = append(b.lines, t.line(width, t.background, nil, nil))
+				b.add(noRow, t.line(width, t.background, nil, nil))
 			}
 			count := 0
 			for _, other := range rows {
@@ -325,10 +384,10 @@ func (m model) block(p pane, width, most int) block {
 					count++
 				}
 			}
-			b.lines = append(b.lines, t.line(width, t.background, []span{t.second(" " + group.heading())}, []span{t.faint(fmt.Sprintf("%d ", count))}))
+			b.add(noRow, t.line(width, t.background, []span{t.second(" " + group.heading())}, []span{t.faint(fmt.Sprintf("%d ", count))}))
 		}
 		selected := first+i == m.index
-		b.lines = append(b.lines, m.row(a, selected, width, most-(len(b.lines)-from))...)
+		b.add(first+i, m.row(a, selected, width, most-(len(b.lines)-from))...)
 		if selected {
 			// A group's heading comes into view with its first agent.
 			b.selectedFrom, b.selectedTo = from, len(b.lines)

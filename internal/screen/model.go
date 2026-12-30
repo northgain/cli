@@ -218,12 +218,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m.input(msg)
 		}
-		if m.live.copying != notCopying {
-			m.note, m.live.lostPaste = unsentNote(m.live), true
-		}
-		m.live.leave()
-		m.live, m.selection = nil, selection{}
-		return m.readChange()
+		return m.leave().readChange()
 	}
 	return m, nil
 }
@@ -274,19 +269,34 @@ func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "2":
 		return m.jump(othersPane)
 	case "enter":
-		enter := enterOn(at)
-		if enter.does == startIt {
-			return m.startNow(m.requestFor(at.Agent))
-		}
-		if !enter.does.attaches() {
-			m.note = note{text: enter.refused}
-			return m, nil
-		}
-		if !m.tooSmall() {
-			return m.attach(at.Agent), nil
-		}
+		return m.enter(at)
 	}
 	return m, nil
+}
+
+func (m model) enter(at ng.ListedAgent) (tea.Model, tea.Cmd) {
+	enter := enterOn(at)
+	if enter.does == startIt {
+		return m.startNow(m.requestFor(at.Agent))
+	}
+	if !enter.does.attaches() {
+		m.note = note{text: enter.refused}
+		return m, nil
+	}
+	if !m.tooSmall() {
+		return m.attach(at.Agent), nil
+	}
+	return m, nil
+}
+
+// leave ends the attach, and says so when what was pasted, or a screenshot, is dropped with it.
+func (m model) leave() model {
+	if m.live.copying != notCopying {
+		m.note, m.live.lostPaste = unsentNote(m.live), true
+	}
+	m.live.leave()
+	m.live, m.selection = nil, selection{}
+	return m
 }
 
 func (m model) attach(to ng.Agent) model {

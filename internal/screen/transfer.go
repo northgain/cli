@@ -209,15 +209,21 @@ func (s selection) covers(at image.Point) bool {
 }
 
 // mouse selects text in the live session, and copies it when the button is let go somewhere other than where it went down.
-func (m model) mouse(msg tea.MouseMsg) (model, tea.Cmd) {
+// A click anywhere else is the screen's, unless a dialog is open.
+func (m model) mouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	in := m.sessionArea()
 	mouse := msg.Mouse()
 	at := image.Pt(mouse.X, mouse.Y)
 	switch msg.(type) {
 	case tea.MouseClickMsg:
-		if mouse.Button == tea.MouseLeft && m.takesInput() && at.In(in) {
+		_, open := m.dialog()
+		switch {
+		case mouse.Button != tea.MouseLeft || open:
+		case m.takesInput() && at.In(in):
 			start := at.Sub(in.Min)
 			m.selection = selection{from: start, to: start, active: true}
+		default:
+			return m.click(m.spotAt(at))
 		}
 	case tea.MouseMotionMsg:
 		if m.selection.active {
