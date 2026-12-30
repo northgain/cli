@@ -449,12 +449,19 @@ type StartSettings struct {
 	// Supported is each harness ng has, and Added is each of them that is added.
 	Supported []string
 	Added     []string
-	// DefaultModels is each harness's default model, by harness ID.
-	DefaultModels map[string]string
+	// Harness is each harness's settings, by harness ID.
+	Harness map[string]HarnessSettings
+	// Logins is the variable each login of a harness travels in, by harness ID.
+	Logins map[string][]string
 	// Repos is every repo the settings file lists, the only ones an agent may clone.
 	Repos []Repo
 	// Git is the name and email an agent that clones a repo commits with. What it leaves empty comes from this Mac's global git config.
 	Git GitIdentity
+}
+
+// loginInEnv refuses the env of the harness an agent runs on when it sets a variable a login travels in.
+func (s StartSettings) loginInEnv(harness string) *Diagnostic {
+	return s.Harness[harness].LoginInEnv(harness, s.Logins[harness])
 }
 
 // HarnessChoices is each harness a new agent may run on, the default first, then the others as added.
@@ -745,6 +752,9 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 		}
 		return StartPlan{Refused: refused}
 	}
+	if refused := settings.loginInEnv(found.Existing.Harness); refused != nil {
+		return StartPlan{Refused: refused}
+	}
 	if stopped := plan.commitAs(settings.Git, found.GitIdentity); stopped != nil {
 		return *stopped
 	}
@@ -786,10 +796,13 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 	}
 	model := asked.Model
 	if model == "" {
-		model = settings.DefaultModels[harness]
+		model = settings.Harness[harness].DefaultModel
 		if !IsModel(model) {
 			return StartPlan{Refused: badModel(harness)}
 		}
+	}
+	if refused := settings.loginInEnv(harness); refused != nil {
+		return StartPlan{Refused: refused}
 	}
 	picked, refused := asked.Repos.pick(settings.Repos)
 	if refused != nil {

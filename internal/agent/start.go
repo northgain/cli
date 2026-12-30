@@ -230,13 +230,6 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	if len(plan.Actions) == 0 {
 		return result, nil
 	}
-	harness, hasHarness := ng.FindHarness(s.Harnesses, plan.Agent.Harness)
-	harnessSettings := settings.Harness[plan.Agent.Harness]
-	if hasHarness && runsHarness(plan) {
-		if refused := harnessSettings.LoginInEnv(harness.ID(), harness.Providers()); refused != nil {
-			return StartResult{Diagnostics: append(problems, *refused)}, nil
-		}
-	}
 	// A harness started afresh is handed its kind's prompt; one resumed already has it, so its kind may be gone.
 	var prompt string
 	image := s.Base
@@ -275,7 +268,8 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		run.progress = silent{}
 	}
 	// A ready agent on a harness ng no longer has is only given its git identity, so it has no harness to launch.
-	if hasHarness {
+	if harness, has := ng.FindHarness(s.Harnesses, plan.Agent.Harness); has {
+		harnessSettings := settings.Harness[harness.ID()]
 		run.harness, run.env = harness, harnessSettings.Env
 		run.launch = harness.Launch(ng.LaunchInput{Model: plan.Agent.Model, Prompt: prompt, Dir: plan.Agent.Dir(), Args: harnessSettings.Args})
 	}
@@ -443,7 +437,8 @@ func startSettings(settings ng.AgentSettings, harnesses []ng.Harness) ng.StartSe
 		DefaultHarness: settings.File.DefaultHarness,
 		Supported:      ng.HarnessIDs(harnesses),
 		Added:          settings.File.Harnesses,
-		DefaultModels:  defaultModels(settings.Harness),
+		Harness:        settings.Harness,
+		Logins:         logins(harnesses),
 		Repos:          settings.File.Repos,
 		Git:            settings.Git,
 	}
@@ -844,16 +839,13 @@ func (silent) Began(ng.StartAction) {}
 func (silent) Output(string)        {}
 func (silent) Ended(ng.StartAction) {}
 
-// runsHarness reports whether plan starts or resumes the harness.
-func runsHarness(plan ng.StartPlan) bool {
-	return slices.Contains(plan.Actions, ng.StartHarness) || slices.Contains(plan.Actions, ng.ResumeHarness)
-}
-
-// defaultModels is each harness's default model, by harness ID.
-func defaultModels(harnesses map[string]ng.HarnessSettings) map[string]string {
-	models := make(map[string]string, len(harnesses))
-	for id, harness := range harnesses {
-		models[id] = harness.DefaultModel
+// logins is the variable each login of each harness travels in, by harness ID.
+func logins(harnesses []ng.Harness) map[string][]string {
+	variables := make(map[string][]string, len(harnesses))
+	for _, harness := range harnesses {
+		for _, provider := range harness.Providers() {
+			variables[harness.ID()] = append(variables[harness.ID()], provider.Env)
+		}
 	}
-	return models
+	return variables
 }

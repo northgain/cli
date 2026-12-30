@@ -91,7 +91,7 @@ func TestIsEnvName(t *testing.T) {
 }
 
 func TestHarnessSettingsLoginInEnv(t *testing.T) {
-	providers := []Provider{{ID: "acme", Env: "ACME_TOKEN"}, {ID: "beta", Env: "BETA_KEY"}}
+	logins := []string{"ACME_TOKEN", "BETA_KEY"}
 	tests := []struct {
 		name string
 		env  map[string]string
@@ -106,7 +106,7 @@ func TestHarnessSettingsLoginInEnv(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := HarnessSettings{Env: tt.env}.LoginInEnv("kit", providers)
+			got := HarnessSettings{Env: tt.env}.LoginInEnv("kit", logins)
 
 			switch {
 			case tt.want == "" && got != nil:

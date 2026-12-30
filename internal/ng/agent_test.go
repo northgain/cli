@@ -279,7 +279,7 @@ func TestPlanStart_RunningAgentOnlyChecksItsLogin(t *testing.T) {
 		{
 			name:     "after the default harness and model changed",
 			asked:    StartRequest{},
-			settings: StartSettings{Supported: []string{"alpha", "beta"}, DefaultHarness: "beta", Added: []string{"beta"}, DefaultModels: map[string]string{"alpha": "opus"}},
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, DefaultHarness: "beta", Added: []string{"beta"}, Harness: map[string]HarnessSettings{"alpha": {DefaultModel: "opus"}}},
 			image:    true,
 			want:     []StartAction{CheckLogin},
 		},
@@ -393,6 +393,33 @@ func TestPlanStart_Actions(t *testing.T) {
 	}
 }
 
+func TestPlanStart_RefusesEnvThatSetsALoginsVariableBeforeLookingUpATicket(t *testing.T) {
+	settings := StartSettings{
+		Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"},
+		Harness: map[string]HarnessSettings{"alpha": {Env: map[string]string{"ALPHA_TOKEN": "old"}}},
+		Logins:  map[string][]string{"alpha": {"ALPHA_TOKEN"}},
+	}
+	existing := Agent{Target: "api-42", Kind: "worker", Harness: "alpha"}
+	tests := []struct {
+		name        string
+		found       StartSnapshot
+		wantRefused bool
+	}{
+		{name: "a new agent on a ticket", found: StartSnapshot{}, wantRefused: true},
+		{name: "a stopped agent", found: StartSnapshot{Container: ContainerStopped, Harness: HarnessReady, Existing: existing}, wantRefused: true},
+		{name: "a ready agent, whose harness is not started again", found: StartSnapshot{Container: ContainerRunning, Harness: HarnessReady, Existing: existing}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan := PlanStart(StartRequest{Target: "api-42", Kind: "worker"}, settings, tt.found)
+
+			if refused := plan.Refused != nil && plan.Refused.Summary == "The env of alpha sets ALPHA_TOKEN, which a login travels in"; refused != tt.wantRefused || plan.ReadTicket != "" {
+				t.Errorf("PlanStart() = %+v, want refused %t and no ticket looked up", plan, tt.wantRefused)
+			}
+		})
+	}
+}
+
 func TestPlanStart_RefusesToBuildTheBaseImageOnAServerItCannotRunOn(t *testing.T) {
 	asked := StartRequest{Target: "scratch", Kind: "worker"}
 	settings := StartSettings{Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"}}
@@ -408,7 +435,7 @@ func TestPlanStart_RefusesToBuildTheBaseImageOnAServerItCannotRunOn(t *testing.T
 }
 
 func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
-	models := map[string]string{"alpha": "sonnet"}
+	models := map[string]HarnessSettings{"alpha": {DefaultModel: "sonnet"}}
 	tests := []struct {
 		name     string
 		asked    StartRequest
@@ -420,19 +447,19 @@ func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
 		{
 			name:     "the harness asked for wins over the default",
 			asked:    StartRequest{Harness: "alpha"},
-			settings: StartSettings{Supported: []string{"alpha", "beta"}, DefaultHarness: "beta", Added: []string{"alpha", "beta"}, DefaultModels: models},
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, DefaultHarness: "beta", Added: []string{"alpha", "beta"}, Harness: models},
 			harness:  "alpha",
 			model:    "sonnet",
 		},
 		{
 			name:     "the default wins over the only added harness",
-			settings: StartSettings{Supported: []string{"alpha", "beta"}, DefaultHarness: "alpha", Added: []string{"alpha"}, DefaultModels: models},
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, DefaultHarness: "alpha", Added: []string{"alpha"}, Harness: models},
 			harness:  "alpha",
 			model:    "sonnet",
 		},
 		{
 			name:     "the only added harness",
-			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"beta"}, DefaultModels: models},
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"beta"}, Harness: models},
 			harness:  "beta",
 		},
 		{
@@ -459,7 +486,7 @@ func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
 		{
 			name:     "the model asked for wins over the harness's default",
 			asked:    StartRequest{Model: "opus"},
-			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"alpha"}, DefaultModels: models},
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"alpha"}, Harness: models},
 			harness:  "alpha",
 			model:    "opus",
 		},
@@ -483,7 +510,7 @@ func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
 		},
 		{
 			name:     "a default model with a space",
-			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"alpha"}, DefaultModels: map[string]string{"alpha": "son net"}},
+			settings: StartSettings{Supported: []string{"alpha", "beta"}, Added: []string{"alpha"}, Harness: map[string]HarnessSettings{"alpha": {DefaultModel: "son net"}}},
 			refused: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonUnusable,
