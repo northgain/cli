@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/northgain/cli/internal/ng"
@@ -112,7 +113,7 @@ func (a Attach) find(ctx context.Context, target string) (ng.Agent, *ng.Diagnost
 	return found, nil, nil
 }
 
-// missing says how to start the agent, with the kinds ng can start.
+// missing says how to start the agent as a worker, with the kinds ng can start.
 func (a Attach) missing(ctx context.Context, target string) (*ng.Diagnostic, error) {
 	kinds, err := a.Kinds.KindNames(ctx)
 	if err != nil {
@@ -125,8 +126,8 @@ func (a Attach) missing(ctx context.Context, target string) (*ng.Diagnostic, err
 		Detail:   "the kinds on this Mac and built into ng are " + strings.Join(kinds, ", "),
 		Fix:      ng.Agent{Kind: "<kind>", Target: target}.StartCommand(),
 	}
-	if len(kinds) == 1 {
-		missing.Fix = ng.Agent{Kind: kinds[0], Target: target}.StartCommand()
+	if slices.Contains(kinds, ng.WorkerKind) {
+		missing.Fix = ng.Agent{Kind: ng.WorkerKind, Target: target}.StartCommand()
 	}
 	return &missing, nil
 }

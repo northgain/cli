@@ -230,7 +230,7 @@ It holds these files.
 | `trackers/<tracker>/<name>.toml` | Optional. Default settings for the tracker in that folder, used when no repo defines the same prefix. `ng start` reads only its prefix, and hands the file to the script unread. | The user. |
 
 `orchestrator` and `worker` are the kinds built into ng, and the only ones ng ships. `ng setup` writes no kind file.
-A `worker` writes code for one ticket or one named task. An `orchestrator` splits a piece of work among workers, answers what the work settles, asks the user the rest, and writes no code itself.
+The built-in `worker` prompt asks it to write code for one ticket or one named task. The built-in `orchestrator` prompt asks it to split a piece of work among workers and write no code itself; ng gives it no way yet to start or reach a worker.
 `ng start <kind> <target>` takes a kind that is one of these, whose name is up to 31 lowercase letters, digits and dashes starting with a letter:
 
 - `orchestrator` or `worker`, built into ng;

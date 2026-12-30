@@ -1577,8 +1577,8 @@ func TestKindChoices(t *testing.T) {
 		kinds []string
 		want  []string
 	}{
-		{name: "the worker first, then the others in order", kinds: []string{"griller", "orchestrator", "worker"}, want: []string{"worker", "griller", "orchestrator"}},
-		{name: "the others in order when there is no worker", kinds: []string{"griller", "orchestrator"}, want: []string{"griller", "orchestrator"}},
+		{name: "the worker first, then the others in alphabetical order", kinds: []string{"orchestrator", "worker", "griller"}, want: []string{"worker", "griller", "orchestrator"}},
+		{name: "the others in alphabetical order when there is no worker", kinds: []string{"orchestrator", "griller"}, want: []string{"griller", "orchestrator"}},
 		{name: "none when there are none"},
 	}
 	for _, tt := range tests {

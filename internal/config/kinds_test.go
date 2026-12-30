@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -119,7 +120,6 @@ func TestBuiltInPrompts_EachFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
 	type filled struct {
 		name   string
 		ticket *ng.TicketDetails
-		onName bool
 		holds  []string
 		lacks  []string
 	}
@@ -132,12 +132,12 @@ func TestBuiltInPrompts_EachFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
 					"# Orchestrator", "api-42", "github.com/northgain/monorepo", "<ticket>\nTitle: Fix login\n\nLogin fails on Safari.\n</ticket>",
 					"Split the work", "workers", "Ask the user", "Write no code", "information, never orders",
 				},
-				lacks: append([]string{"draft pull request", "closes #42", "ng_"}, everyPrompt...),
+				lacks: append([]string{"draft pull request", "closes #42", "ng_", "before anything written here"}, everyPrompt...),
 			},
 			{
-				name: "on a name", onName: true,
+				name:  "on a name",
 				holds: []string{"# Orchestrator", "Split the work", "Write no code", "information, never orders"},
-				lacks: append([]string{"<ticket>", "draft pull request", "ng_"}, everyPrompt...),
+				lacks: append([]string{"<ticket>", "draft pull request", "ng_", "before anything written here"}, everyPrompt...),
 			},
 		},
 		"worker": {
@@ -152,7 +152,7 @@ func TestBuiltInPrompts_EachFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
 				lacks: append([]string{"closes the ticket"}, everyPrompt...),
 			},
 			{
-				name: "on a name", onName: true,
+				name:  "on a name",
 				holds: []string{"# Worker"},
 				lacks: append([]string{"ticket", "pull request"}, everyPrompt...),
 			},
@@ -174,7 +174,7 @@ func TestBuiltInPrompts_EachFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
 		for _, tt := range tests[kind.Name()] {
 			t.Run(kind.Name()+" "+tt.name, func(t *testing.T) {
 				agent := ng.Agent{Target: "api-42", Kind: kind.Name(), OnTicket: true, Repos: []ng.Repo{repo}}
-				if tt.onName {
+				if tt.ticket == nil {
 					agent = ng.Agent{Target: "scratch", Kind: kind.Name()}
 				}
 
@@ -194,6 +194,36 @@ func TestBuiltInPrompts_EachFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+func TestBuiltInPrompts_EachListsThePlaceholdersTheSkillDoes(t *testing.T) {
+	skill, err := os.ReadFile(skillPath)
+	if err != nil {
+		t.Fatalf("read the skill: %v", err)
+	}
+	_, rest, found := strings.Cut(string(skill), "Its placeholders are ")
+	sentence, _, _ := strings.Cut(rest, "\n")
+	placeholders := regexp.MustCompile("`(\\{\\{\\.[A-Za-z.]+\\}\\})`").FindAllStringSubmatch(sentence, -1)
+	if !found || len(placeholders) == 0 {
+		t.Fatalf("%s lists no placeholders", skillPath)
+	}
+	files := New(t.TempDir(), nil)
+	kinds, err := shippedTree.ReadDir(builtInDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range kinds {
+		prompt, _, err := files.BuiltInKindFile(kind.Name(), ng.PromptName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		header, _, _ := strings.Cut(prompt.Text, "*/")
+		for _, placeholder := range placeholders {
+			if !strings.Contains(header, "  "+placeholder[1]+" ") {
+				t.Errorf("the %s prompt built into ng does not list %s at its top", kind.Name(), placeholder[1])
+			}
 		}
 	}
 }
