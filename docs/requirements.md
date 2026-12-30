@@ -144,6 +144,7 @@ Every line is `v1` or `v2`.
   - What was typed just before ctrl-] still goes out, for up to a tenth of a second. What does not, as while the session still opens, is dropped, and the screen says so.
   - When a session ends by itself, the list takes no keys until the user has not typed for half a second, so the rest of a sentence neither quits ng nor opens another agent.
   Found 2026-12-27 (on #143): Docker leaves tmux attached in the container when its client is killed. An attach ng cuts short now ends it, for `ng attach` too.
+  Decided 2026-12-30 by Nick (on #94): a harness draws in full colour. `ng attach` shows it in full colour only when the Mac's `COLORTERM` is `truecolor` or `24bit`, and in 256 colours otherwise, as before. The screen always takes full colour, and brings it down to what the terminal shows.
   Decided 2026-12-28 (on #145):
   - Dragging over a live session selects its text, drawn in the selection tint, and letting go copies it to the Mac with `pbcopy`. A click without a drag copies nothing. This replaces selecting with the terminal's own modifier key.
   - Text that is wholly paths of things on the Mac is not copied, and the bottom bar says why, so an agent cannot draw the path of a secret for the user to paste back. Text whose paths ng may not look for is refused too.
