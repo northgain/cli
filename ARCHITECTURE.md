@@ -171,7 +171,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Read what a service's `add-agent` printed, its secrets held apart, check an app's `[services.<name>]` tables, and name each value by the variable the app maps it to | `ng.ParseServiceReply`, `ng.ServiceValues`, `ng.ServiceMappings.Check`, `ng.ServiceMappings.Env`, `ng.ServiceEnv` | `internal/ng` |
 | Know whether an agent was started on a ticket, and which, whether it clones a repo, and the repos and branch it clones | `ng.Agent.Ticket`, `ng.Agent.HasRepo`, `ng.Agent.Checkout` | `internal/ng` |
 | Know the one repo an agent's harness starts in, if any, and where each of its clones and their mirrors are in its container | `ng.Agent.MainRepo`, `ng.Agent.Dir`, `ng.Agent.Clones` | `internal/ng` |
-| Pick repos among those listed by what the user calls them, or all, or none, or leave them to what `default_repos` picks | `ng.RepoChoice`, `ng.StartSettings.RepoDefaults` | `internal/ng` |
+| Pick repos among those listed by what the user calls them, or all, or none, or leave them to what `default_repos` picks | `ng.RepoChoice` with `ng.RepoPick`, `ng.StartSettings.RepoDefaults` | `internal/ng` |
 | Look at a repo's mirror and fetch it before a start reads or clones from it | `Mirrors.freshen`, or `Mirrors.freshenAll` for several | `internal/agent` |
 | Group and order the screen's workers by repo | `groupOf` | `internal/screen` |
 | Say how many lines of a list are out of view | `outOfView` | `internal/screen` |
@@ -302,7 +302,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Know whether a command was given `--json` | `wantsJSON` | `internal/cli` |
 | Show a numbered menu | `menu`, `menuPage`, `choice` | `internal/cli` |
 | Hold subcommands | `newGroupCommand` | `internal/cli` |
-| Refuse arguments, or read one the command may not have been given | `noArgs`, `atMostArgs`, `exactArgs`, `arg` | `internal/cli` |
+| Refuse arguments, or read one the command may not have been given, and refuse flags that pick one thing several ways | `noArgs`, `atMostArgs`, `exactArgs`, `arg`, `exclusiveFlags` | `internal/cli` |
+| Join words as a sentence does | `inWords` | `internal/cli` |
 | Colour text | `paint` | `internal/cli` |
 | Know whether a terminal takes escape codes | `cli.IsDumbTerminal` | `internal/cli` |
 | Pick the screen's colours for a terminal's background: a `palette` for text, and fills mixed from the background | `newTheme`, `darkPalette`, `lightPalette`, `contrast`, and `sessionColors` for a live session | `internal/screen` |

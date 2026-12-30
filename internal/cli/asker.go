@@ -108,14 +108,6 @@ func removeQuestion(question setup.RemoveQuestion) string {
 	return text
 }
 
-// inWords joins items as a sentence does: "a", "a and b", "a, b and c".
-func inWords(items []string) string {
-	if len(items) < 2 {
-		return strings.Join(items, "")
-	}
-	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
-}
-
 // AskToken shows the directions once, then each reason a token was refused, so a retry is short.
 func (a *terminalAsker) AskToken(ctx context.Context, req setup.TokenRequest) (ng.Secret, error) {
 	if req.Problem == "" {

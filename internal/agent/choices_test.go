@@ -46,11 +46,11 @@ func TestChoices_TicksTheReposDefaultReposNames(t *testing.T) {
 		name        string
 		defaults    ng.RepoChoice
 		wantDefault []ng.Repo
-		wantRefused string
+		wantRefused bool
 	}{
 		{name: "left out, every repo", wantDefault: []ng.Repo{cli, web}},
-		{name: "named, only those", defaults: ng.RepoChoice{Only: []string{"web"}}, wantDefault: []ng.Repo{web}},
-		{name: "a name that is not listed refuses every start", defaults: ng.RepoChoice{Only: []string{"api"}}, wantRefused: `default_repos in config.toml: "api" is not one of the repos ng works on`},
+		{name: "named, only those", defaults: ng.RepoChoice{Pick: ng.ReposNamed, Names: []string{"web"}}, wantDefault: []ng.Repo{web}},
+		{name: "a name that is not listed refuses a start that leans on it", defaults: ng.RepoChoice{Pick: ng.ReposNamed, Names: []string{"api"}}, wantRefused: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -63,12 +63,8 @@ func TestChoices_TicksTheReposDefaultReposNames(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			refused := ""
-			if got.Refused != nil {
-				refused = got.Refused.Summary
-			}
-			if !slices.Equal(got.DefaultRepos, tt.wantDefault) || refused != tt.wantRefused {
-				t.Errorf("DefaultRepos = %v, refused %q, want %v, refused %q", got.DefaultRepos, refused, tt.wantDefault, tt.wantRefused)
+			if !slices.Equal(got.DefaultRepos, tt.wantDefault) || (got.DefaultsRefused != nil) != tt.wantRefused {
+				t.Errorf("DefaultRepos = %v, refused %+v, want %v, refused %t", got.DefaultRepos, got.DefaultsRefused, tt.wantDefault, tt.wantRefused)
 			}
 		})
 	}

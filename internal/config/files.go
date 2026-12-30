@@ -47,6 +47,8 @@ type settings struct {
 	Brain          brainSettings              `toml:"brain"`
 	Git            gitSettings                `toml:"git"`
 	Repos          []repoSettings             `toml:"repos"`
+	// defaultRepos is what DefaultRepos picks, read with the file, since only its metadata tells an empty list from none at all.
+	defaultRepos ng.RepoChoice
 }
 
 const reposTable = "repos"
@@ -68,17 +70,6 @@ func (s settings) repos() ([]ng.Repo, error) {
 		}
 	}
 	return repos, nil
-}
-
-// defaultRepos is what the default_repos key picks.
-func (s settings) defaultRepos() ng.RepoChoice {
-	switch {
-	case s.DefaultRepos == nil:
-		return ng.RepoChoice{}
-	case len(s.DefaultRepos) == 0:
-		return ng.RepoChoice{None: true}
-	}
-	return ng.RepoChoice{Only: s.DefaultRepos}
 }
 
 // Files is ng's config directory.
@@ -116,7 +107,7 @@ func (f Files) Find(ctx context.Context) (ng.ConfigFile, error) {
 	if err != nil {
 		return found, tableError(found.Path, reposTable, err)
 	}
-	found.DefaultRepos = typed.defaultRepos()
+	found.DefaultRepos = typed.defaultRepos
 	return found, nil
 }
 
@@ -158,10 +149,7 @@ func (f Files) parse(path string, data []byte) (settings, error) {
 	if err != nil {
 		return settings{}, fmt.Errorf("%s: %w", path, err)
 	}
-	// An empty list picks no repo, and a missing one leaves the pick unsaid, so the two must not both read as nil.
-	if meta.IsDefined("default_repos") && typed.DefaultRepos == nil {
-		typed.DefaultRepos = []string{}
-	}
+	typed.defaultRepos = pickOf(meta.IsDefined("default_repos"), typed.DefaultRepos)
 	// The module replaces a whole entry of a map, so a harness's table that leaves the key out is given its default back.
 	for id, harness := range defaults {
 		if !meta.IsDefined(harnessTable, id, "default_model") {
@@ -311,6 +299,9 @@ func keys() map[string]reflect.Kind {
 
 func addKeys(known map[string]reflect.Kind, table string, fields reflect.Type) {
 	for field := range fields.Fields() {
+		if !field.IsExported() {
+			continue
+		}
 		name := table + field.Tag.Get("toml")
 		kind := field.Type.Kind()
 		switch {
@@ -362,4 +353,15 @@ func writeNew(path string, data []byte, mode fs.FileMode) (written bool, err err
 		return false, fmt.Errorf("link it into place: %w", err)
 	}
 	return true, nil
+}
+
+// pickOf is what a default_repos key picks: nothing said when the file leaves it out, no repo when it is empty, and otherwise the repos it names.
+func pickOf(defined bool, names []string) ng.RepoChoice {
+	switch {
+	case !defined:
+		return ng.RepoChoice{}
+	case len(names) == 0:
+		return ng.RepoChoice{Pick: ng.ReposNone}
+	}
+	return ng.RepoChoice{Pick: ng.ReposNamed, Names: names}
 }

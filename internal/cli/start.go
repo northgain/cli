@@ -27,8 +27,10 @@ const outputIndent = "      "
 
 func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.Command {
 	var (
-		asJSON  bool
-		request ng.StartRequest
+		asJSON           bool
+		request          ng.StartRequest
+		repos            []string
+		noRepo, allRepos bool
 	)
 	cmd := &cobra.Command{
 		Use:   "start <kind> <ticket-or-name>",
@@ -51,9 +53,10 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 		Args: exactArgs("a kind and a ticket or a name", 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			request.Kind, request.Target = args[0], args[1]
-			if picks := setFlags(cmd, "repo", "no-repo", "all-repos"); len(picks) > 1 {
-				return usageError{command: cmd.CommandPath(), err: errors.New(strings.Join(picks[:len(picks)-1], ", ") + " and " + picks[len(picks)-1] + " cannot be used together")}
+			if err := exclusiveFlags(cmd, "repo", "no-repo", "all-repos"); err != nil {
+				return err
 			}
+			request.Repos = repoChoice(repos, noRepo, allRepos)
 			progress := cmd.OutOrStdout()
 			if asJSON {
 				progress = cmd.ErrOrStderr()
@@ -77,9 +80,9 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 	}
 	cmd.Flags().StringVar(&request.Harness, "harness", "", "The harness a new agent runs on")
 	cmd.Flags().StringVar(&request.Model, "model", "", "The model a new agent's harness uses")
-	cmd.Flags().StringArrayVar(&request.Repos.Only, "repo", nil, "A repo a new agent clones, such as cli or northgain/cli; repeat it for more (default default_repos, or all)")
-	cmd.Flags().BoolVar(&request.Repos.None, "no-repo", false, "Clone no repo but a ticket's own")
-	cmd.Flags().BoolVar(&request.Repos.All, "all-repos", false, "Clone every repo config.toml lists, whatever default_repos names")
+	cmd.Flags().StringArrayVar(&repos, "repo", nil, "A repo a new agent clones, such as cli or northgain/cli; repeat it for more (default default_repos, or all)")
+	cmd.Flags().BoolVar(&noRepo, "no-repo", false, "Clone no repo but a ticket's own")
+	cmd.Flags().BoolVar(&allRepos, "all-repos", false, "Clone every repo config.toml lists, whatever default_repos names")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the result as JSON, and the steps to stderr")
 	return cmd
 }
@@ -194,13 +197,15 @@ func elapsed(d time.Duration) string {
 	return strconv.Itoa(int(d.Round(time.Second).Seconds())) + " s"
 }
 
-// setFlags is each of names the command was given, written as the user writes it.
-func setFlags(cmd *cobra.Command, names ...string) []string {
-	var set []string
-	for _, name := range names {
-		if cmd.Flags().Changed(name) {
-			set = append(set, "--"+name)
-		}
+// repoChoice is the repos the flags pick, once at most one of them is given.
+func repoChoice(repos []string, noRepo, allRepos bool) ng.RepoChoice {
+	switch {
+	case len(repos) > 0:
+		return ng.RepoChoice{Pick: ng.ReposNamed, Names: repos}
+	case noRepo:
+		return ng.RepoChoice{Pick: ng.ReposNone}
+	case allRepos:
+		return ng.RepoChoice{Pick: ng.ReposAll}
 	}
-	return set
+	return ng.RepoChoice{}
 }

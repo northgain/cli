@@ -84,28 +84,41 @@ func folderOf(repo Repo, repos []Repo) string {
 	return repo.short()
 }
 
+// RepoPick is how a choice picks among the listed repos.
+type RepoPick int
+
+// The ways to pick. ReposUnsaid leaves the pick to the next level down: a start's to default_repos, and default_repos's to every listed repo.
+const (
+	ReposUnsaid RepoPick = iota
+	ReposAll
+	ReposNone
+	ReposNamed
+)
+
 // RepoChoice is which of the listed repos a new agent clones beside its ticket's.
-// The zero value leaves it unsaid: a start picks what default_repos names, and default_repos left out picks all of them.
 type RepoChoice struct {
-	// Only names the repos to clone.
-	Only []string
-	None bool
-	All  bool
+	Pick RepoPick
+	// Names names each repo to clone when Pick is ReposNamed.
+	Names []string
 }
 
-func (c RepoChoice) unsaid() bool { return !c.None && !c.All && len(c.Only) == 0 }
+// Where a start's repo names were written, for the words of a refusal.
+const (
+	repoFlag     = "--repo"
+	defaultRepos = "default_repos"
+)
 
-// pick is each repo of listed the choice means, in the order they are listed. Unsaid, it means all of them.
-func (c RepoChoice) pick(listed []Repo) ([]Repo, *Diagnostic) {
-	switch {
-	case c.None:
-		return nil, nil
-	case c.All, c.unsaid():
+// pick is each repo of listed the choice means, in the order they are listed. from is where its names were written.
+func (c RepoChoice) pick(listed []Repo, from string) ([]Repo, *Diagnostic) {
+	switch c.Pick {
+	case ReposUnsaid, ReposAll:
 		return listed, nil
+	case ReposNone:
+		return nil, nil
 	}
 	var meant []Repo
-	for _, name := range c.Only {
-		repo, refused := findNamed(name, listed)
+	for _, name := range c.Names {
+		repo, refused := findNamed(name, listed, from)
 		if refused != nil {
 			return nil, refused
 		}
@@ -114,7 +127,8 @@ func (c RepoChoice) pick(listed []Repo) ([]Repo, *Diagnostic) {
 	return slices.DeleteFunc(slices.Clone(listed), func(repo Repo) bool { _, is := FindRepo(meant, repo); return !is }), nil
 }
 
-func findNamed(name string, repos []Repo) (Repo, *Diagnostic) {
+// findNamed is the one repo of repos that name names, or why it names none or several, with the fix for where from says it was written.
+func findNamed(name string, repos []Repo, from string) (Repo, *Diagnostic) {
 	var found []Repo
 	for _, repo := range repos {
 		if strings.EqualFold(name, repo.Name) {
@@ -138,6 +152,13 @@ func findNamed(name string, repos []Repo) (Repo, *Diagnostic) {
 		refused.Summary = strconv.Quote(name) + " names more than one repo"
 		refused.Detail = "it may be any of: " + repoNames(found)
 		refused.Fix = "name it whole, such as --repo " + found[0].Name
+	}
+	if from == defaultRepos {
+		refused.Summary = "default_repos in config.toml: " + refused.Summary
+		refused.Fix = "ng repo add <url>, or take the name out of default_repos in config.toml"
+		if len(found) > 1 {
+			refused.Fix = "name it whole in default_repos in config.toml, such as " + strconv.Quote(found[0].Name)
+		}
 	}
 	return Repo{}, &refused
 }
@@ -177,19 +198,18 @@ func checkoutOf(main *Repo, picked []Repo, branch string) (Checkout, *Diagnostic
 
 // refuseOthers refuses a start that names other repos than existing cloned.
 // A name is matched to the agent's own repos first, so a start that worked is not refused once the listed repos change.
+// Every repo is never refused, for the same reason: the agent took every repo listed when it started.
 func (c RepoChoice) refuseOthers(existing Agent, listed []Repo) *Diagnostic {
-	if c.unsaid() {
+	switch c.Pick {
+	case ReposUnsaid, ReposAll:
 		return nil
 	}
 	cloned := existing.Checkout.Repos
 	var picked []Repo
-	if c.All {
-		picked = listed
-	}
-	for _, name := range c.Only {
-		repo, refused := findNamed(name, cloned)
+	for _, name := range c.Names {
+		repo, refused := findNamed(name, cloned, repoFlag)
 		if refused != nil {
-			if repo, refused = findNamed(name, listed); refused != nil {
+			if repo, refused = findNamed(name, listed, repoFlag); refused != nil {
 				return refused
 			}
 		}
@@ -214,16 +234,14 @@ func (c RepoChoice) refuseOthers(existing Agent, listed []Repo) *Diagnostic {
 }
 
 // RepoDefaults is each listed repo a new agent clones when its start leaves the repos unsaid, or why default_repos cannot be used.
-// A bad default_repos refuses every new agent, so it is fixed as soon as it is written, not when a start first leans on it.
 func (s StartSettings) RepoDefaults() ([]Repo, *Diagnostic) {
-	picked, refused := s.DefaultRepos.pick(s.Repos)
-	if refused == nil {
-		return picked, nil
+	return s.DefaultRepos.pick(s.Repos, defaultRepos)
+}
+
+// pickRepos is each listed repo a new agent clones beside its ticket's. default_repos is read only when the start leaves the repos unsaid, so a flag gets round a bad one.
+func (s StartSettings) pickRepos(asked RepoChoice) ([]Repo, *Diagnostic) {
+	if asked.Pick == ReposUnsaid {
+		return s.RepoDefaults()
 	}
-	refused.Summary = "default_repos in config.toml: " + refused.Summary
-	refused.Fix = "name the repo whole in default_repos in config.toml"
-	if refused.Reason == ReasonNotFound {
-		refused.Fix = "ng repo add <url>, or remove the name from default_repos in config.toml"
-	}
-	return nil, refused
+	return asked.pick(s.Repos, repoFlag)
 }

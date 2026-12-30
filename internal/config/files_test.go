@@ -336,8 +336,8 @@ func TestFind_ReportsWhatDefaultReposPicks(t *testing.T) {
 		want    ng.RepoChoice
 	}{
 		{name: "left out, it leaves the repos unsaid", content: "harnesses = []\n"},
-		{name: "empty, it picks none", content: "default_repos = []\n", want: ng.RepoChoice{None: true}},
-		{name: "with names, it picks them", content: "default_repos = [\"cli\", \"northgain/web\"]\n", want: ng.RepoChoice{Only: []string{"cli", "northgain/web"}}},
+		{name: "empty, it picks none", content: "default_repos = []\n", want: ng.RepoChoice{Pick: ng.ReposNone}},
+		{name: "with names, it picks them", content: "default_repos = [\"cli\", \"northgain/web\"]\n", want: ng.RepoChoice{Pick: ng.ReposNamed, Names: []string{"cli", "northgain/web"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

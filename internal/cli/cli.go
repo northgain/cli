@@ -220,3 +220,17 @@ func arg(args []string, i int) string {
 	}
 	return ""
 }
+
+// exclusiveFlags refuses, as misuse, a command given more than one of the flags names, which each pick the same thing another way.
+func exclusiveFlags(cmd *cobra.Command, names ...string) error {
+	var given []string
+	for _, name := range names {
+		if cmd.Flags().Changed(name) {
+			given = append(given, "--"+name)
+		}
+	}
+	if len(given) < 2 {
+		return nil
+	}
+	return usageError{command: cmd.CommandPath(), err: errors.New(inWords(given) + " cannot be used together")}
+}

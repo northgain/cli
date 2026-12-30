@@ -806,10 +806,7 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 	if refused := settings.loginInEnv(harness); refused != nil {
 		return StartPlan{Refused: refused}
 	}
-	picked, refused := settings.RepoDefaults()
-	if refused == nil && !asked.Repos.unsaid() {
-		picked, refused = asked.Repos.pick(settings.Repos)
-	}
+	picked, refused := settings.pickRepos(asked.Repos)
 	if refused != nil {
 		return StartPlan{Refused: refused}
 	}

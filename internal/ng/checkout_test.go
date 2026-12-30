@@ -79,28 +79,28 @@ func TestPlanStart_NewAgentClonesTheReposPicked(t *testing.T) {
 		refused string
 	}{
 		{name: "a name gets every repo on a branch of its name", listed: []Repo{cli, web}, want: Checkout{Repos: []Repo{cli, web}, Branch: "idea"}},
-		{name: "a repo by its own name", listed: []Repo{cli, web}, choice: RepoChoice{Only: []string{"WEB"}}, want: Checkout{Repos: []Repo{web}, Branch: "idea"}},
-		{name: "a repo by its path", listed: []Repo{web, otherWeb}, choice: RepoChoice{Only: []string{"acme/web"}}, want: Checkout{Repos: []Repo{otherWeb}, Branch: "idea"}},
-		{name: "a repo by its address", listed: []Repo{cli, web}, choice: RepoChoice{Only: []string{"git@github.com:northgain/web.git"}}, want: Checkout{Repos: []Repo{web}, Branch: "idea"}},
-		{name: "several are cloned in the order they are listed", listed: []Repo{cli, web}, choice: RepoChoice{Only: []string{"web", "cli"}}, want: Checkout{Repos: []Repo{cli, web}, Branch: "idea"}},
-		{name: "no repo", listed: []Repo{cli}, choice: RepoChoice{None: true}},
+		{name: "a repo by its own name", listed: []Repo{cli, web}, choice: RepoChoice{Pick: ReposNamed, Names: []string{"WEB"}}, want: Checkout{Repos: []Repo{web}, Branch: "idea"}},
+		{name: "a repo by its path", listed: []Repo{web, otherWeb}, choice: RepoChoice{Pick: ReposNamed, Names: []string{"acme/web"}}, want: Checkout{Repos: []Repo{otherWeb}, Branch: "idea"}},
+		{name: "a repo by its address", listed: []Repo{cli, web}, choice: RepoChoice{Pick: ReposNamed, Names: []string{"git@github.com:northgain/web.git"}}, want: Checkout{Repos: []Repo{web}, Branch: "idea"}},
+		{name: "several are cloned in the order they are listed", listed: []Repo{cli, web}, choice: RepoChoice{Pick: ReposNamed, Names: []string{"web", "cli"}}, want: Checkout{Repos: []Repo{cli, web}, Branch: "idea"}},
+		{name: "no repo", listed: []Repo{cli}, choice: RepoChoice{Pick: ReposNone}},
 		{name: "none listed", want: Checkout{}},
 		{name: "a ticket's repo is first, on the ticket's branch", listed: []Repo{web, cli}, lookup: onCLI, want: Checkout{Repos: []Repo{cli, web}, Branch: "7-steps"}},
-		{name: "a ticket's repo is cloned when another is picked", listed: []Repo{web, cli}, choice: RepoChoice{Only: []string{"web"}}, lookup: onCLI, want: Checkout{Repos: []Repo{cli, web}, Branch: "7-steps"}},
-		{name: "a ticket's repo is cloned when none is picked", listed: []Repo{web, cli}, choice: RepoChoice{None: true}, lookup: onCLI, want: Checkout{Repos: []Repo{cli}, Branch: "7-steps"}},
-		{name: "a repo ng does not work on", listed: []Repo{cli}, choice: RepoChoice{Only: []string{"web"}}, refused: `"web" is not one of the repos ng works on`},
-		{name: "a name two repos share", listed: []Repo{web, otherWeb}, choice: RepoChoice{Only: []string{"web"}}, refused: `"web" names more than one repo`},
+		{name: "a ticket's repo is cloned when another is picked", listed: []Repo{web, cli}, choice: RepoChoice{Pick: ReposNamed, Names: []string{"web"}}, lookup: onCLI, want: Checkout{Repos: []Repo{cli, web}, Branch: "7-steps"}},
+		{name: "a ticket's repo is cloned when none is picked", listed: []Repo{web, cli}, choice: RepoChoice{Pick: ReposNone}, lookup: onCLI, want: Checkout{Repos: []Repo{cli}, Branch: "7-steps"}},
+		{name: "a repo ng does not work on", listed: []Repo{cli}, choice: RepoChoice{Pick: ReposNamed, Names: []string{"web"}}, refused: `"web" is not one of the repos ng works on`},
+		{name: "a name two repos share", listed: []Repo{web, otherWeb}, choice: RepoChoice{Pick: ReposNamed, Names: []string{"web"}}, refused: `"web" names more than one repo`},
 		{name: "repos on two servers", listed: []Repo{cli, api}, refused: "One agent cannot clone both github.com/northgain/cli and gitlab.com/northgain/api"},
-		{name: "a name gets only the repos default_repos names", listed: []Repo{cli, web}, defaults: RepoChoice{Only: []string{"cli"}}, want: Checkout{Repos: []Repo{cli}, Branch: "idea"}},
-		{name: "an empty default_repos means no repo", listed: []Repo{cli, web}, defaults: RepoChoice{None: true}},
-		{name: "every repo asked for over default_repos", listed: []Repo{cli, web}, defaults: RepoChoice{Only: []string{"cli"}}, choice: RepoChoice{All: true}, want: Checkout{Repos: []Repo{cli, web}, Branch: "idea"}},
-		{name: "a repo asked for over default_repos", listed: []Repo{cli, web}, defaults: RepoChoice{Only: []string{"cli"}}, choice: RepoChoice{Only: []string{"web"}}, want: Checkout{Repos: []Repo{web}, Branch: "idea"}},
-		{name: "no repo asked for over default_repos", listed: []Repo{cli, web}, defaults: RepoChoice{Only: []string{"cli"}}, choice: RepoChoice{None: true}},
-		{name: "a ticket's repo is cloned whatever default_repos names", listed: []Repo{web, cli}, defaults: RepoChoice{Only: []string{"web"}}, lookup: onCLI, want: Checkout{Repos: []Repo{cli, web}, Branch: "7-steps"}},
-		{name: "a ticket's repo is cloned when default_repos is empty", listed: []Repo{web, cli}, defaults: RepoChoice{None: true}, lookup: onCLI, want: Checkout{Repos: []Repo{cli}, Branch: "7-steps"}},
-		{name: "default_repos names a repo ng does not work on", listed: []Repo{cli}, defaults: RepoChoice{Only: []string{"web"}}, refused: `default_repos in config.toml: "web" is not one of the repos ng works on`},
-		{name: "default_repos names a repo two repos share", listed: []Repo{web, otherWeb}, defaults: RepoChoice{Only: []string{"web"}}, refused: `default_repos in config.toml: "web" names more than one repo`},
-		{name: "a bad default_repos is refused when a repo is asked for", listed: []Repo{cli}, defaults: RepoChoice{Only: []string{"web"}}, choice: RepoChoice{Only: []string{"cli"}}, refused: `default_repos in config.toml: "web" is not one of the repos ng works on`},
+		{name: "a name gets only the repos default_repos names", listed: []Repo{cli, web}, defaults: RepoChoice{Pick: ReposNamed, Names: []string{"cli"}}, want: Checkout{Repos: []Repo{cli}, Branch: "idea"}},
+		{name: "an empty default_repos means no repo", listed: []Repo{cli, web}, defaults: RepoChoice{Pick: ReposNone}},
+		{name: "every repo asked for over default_repos", listed: []Repo{cli, web}, defaults: RepoChoice{Pick: ReposNamed, Names: []string{"cli"}}, choice: RepoChoice{Pick: ReposAll}, want: Checkout{Repos: []Repo{cli, web}, Branch: "idea"}},
+		{name: "a repo asked for over default_repos", listed: []Repo{cli, web}, defaults: RepoChoice{Pick: ReposNamed, Names: []string{"cli"}}, choice: RepoChoice{Pick: ReposNamed, Names: []string{"web"}}, want: Checkout{Repos: []Repo{web}, Branch: "idea"}},
+		{name: "no repo asked for over default_repos", listed: []Repo{cli, web}, defaults: RepoChoice{Pick: ReposNamed, Names: []string{"cli"}}, choice: RepoChoice{Pick: ReposNone}},
+		{name: "a ticket's repo is cloned whatever default_repos names", listed: []Repo{web, cli}, defaults: RepoChoice{Pick: ReposNamed, Names: []string{"web"}}, lookup: onCLI, want: Checkout{Repos: []Repo{cli, web}, Branch: "7-steps"}},
+		{name: "a ticket's repo is cloned when default_repos is empty", listed: []Repo{web, cli}, defaults: RepoChoice{Pick: ReposNone}, lookup: onCLI, want: Checkout{Repos: []Repo{cli}, Branch: "7-steps"}},
+		{name: "default_repos names a repo ng does not work on", listed: []Repo{cli}, defaults: RepoChoice{Pick: ReposNamed, Names: []string{"web"}}, refused: `default_repos in config.toml: "web" is not one of the repos ng works on`},
+		{name: "default_repos names a repo two repos share", listed: []Repo{web, otherWeb}, defaults: RepoChoice{Pick: ReposNamed, Names: []string{"web"}}, refused: `default_repos in config.toml: "web" names more than one repo`},
+		{name: "a repo asked for gets round a bad default_repos", listed: []Repo{cli}, defaults: RepoChoice{Pick: ReposNamed, Names: []string{"web"}}, choice: RepoChoice{Pick: ReposNamed, Names: []string{"cli"}}, want: Checkout{Repos: []Repo{cli}, Branch: "idea"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -167,18 +167,18 @@ func TestPlanStart_AnAgentKeepsTheReposItStartedWith(t *testing.T) {
 		refused string
 	}{
 		{name: "asked for with nothing picked", existing: bare},
-		{name: "asked for with its own repos", existing: onName, choice: RepoChoice{Only: []string{"web", "cli"}}},
-		{name: "asked for with fewer", existing: onName, choice: RepoChoice{Only: []string{"cli"}}, refused: "it cloned github.com/northgain/cli, github.com/northgain/web, and an agent keeps the repos it started with"},
-		{name: "asked for with none", existing: onName, choice: RepoChoice{None: true}, refused: "it cloned github.com/northgain/cli, github.com/northgain/web, and an agent keeps the repos it started with"},
-		{name: "with none, asked for with one", existing: bare, choice: RepoChoice{Only: []string{"cli"}}, refused: "it cloned none, and an agent keeps the repos it started with"},
-		{name: "asked for by a name another listed repo now shares", existing: onCLI, listed: []Repo{cli, repoNamed("github.com/acme/cli")}, choice: RepoChoice{Only: []string{"cli"}}},
-		{name: "asked for by the name of a repo no longer listed", existing: onCLI, listed: []Repo{web}, choice: RepoChoice{Only: []string{"cli"}}},
-		{name: "on a ticket, asked for with none", existing: onTicket, choice: RepoChoice{None: true}},
-		{name: "on a ticket, asked for with its ticket's", existing: onTicket, choice: RepoChoice{Only: []string{"cli"}}},
-		{name: "on a ticket, asked for with another", existing: onTicket, choice: RepoChoice{Only: []string{"web"}}, refused: "it cloned github.com/northgain/cli, and an agent keeps the repos it started with"},
-		{name: "asked for with every repo", existing: onName, choice: RepoChoice{All: true}},
-		{name: "with one, asked for with every repo", existing: onCLI, choice: RepoChoice{All: true}, refused: "it cloned github.com/northgain/cli, and an agent keeps the repos it started with"},
-		{name: "with other repos than default_repos, asked for with nothing picked", existing: onName, defaults: RepoChoice{Only: []string{"cli"}}},
+		{name: "asked for with its own repos", existing: onName, choice: RepoChoice{Pick: ReposNamed, Names: []string{"web", "cli"}}},
+		{name: "asked for with fewer", existing: onName, choice: RepoChoice{Pick: ReposNamed, Names: []string{"cli"}}, refused: "it cloned github.com/northgain/cli, github.com/northgain/web, and an agent keeps the repos it started with"},
+		{name: "asked for with none", existing: onName, choice: RepoChoice{Pick: ReposNone}, refused: "it cloned github.com/northgain/cli, github.com/northgain/web, and an agent keeps the repos it started with"},
+		{name: "with none, asked for with one", existing: bare, choice: RepoChoice{Pick: ReposNamed, Names: []string{"cli"}}, refused: "it cloned none, and an agent keeps the repos it started with"},
+		{name: "asked for by a name another listed repo now shares", existing: onCLI, listed: []Repo{cli, repoNamed("github.com/acme/cli")}, choice: RepoChoice{Pick: ReposNamed, Names: []string{"cli"}}},
+		{name: "asked for by the name of a repo no longer listed", existing: onCLI, listed: []Repo{web}, choice: RepoChoice{Pick: ReposNamed, Names: []string{"cli"}}},
+		{name: "on a ticket, asked for with none", existing: onTicket, choice: RepoChoice{Pick: ReposNone}},
+		{name: "on a ticket, asked for with its ticket's", existing: onTicket, choice: RepoChoice{Pick: ReposNamed, Names: []string{"cli"}}},
+		{name: "on a ticket, asked for with another", existing: onTicket, choice: RepoChoice{Pick: ReposNamed, Names: []string{"web"}}, refused: "it cloned github.com/northgain/cli, and an agent keeps the repos it started with"},
+		{name: "asked for with every repo", existing: onName, choice: RepoChoice{Pick: ReposAll}},
+		{name: "with one, asked for with every repo once more are listed", existing: onCLI, choice: RepoChoice{Pick: ReposAll}},
+		{name: "with other repos than default_repos, asked for with nothing picked", existing: onName, defaults: RepoChoice{Pick: ReposNamed, Names: []string{"cli"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -209,12 +209,12 @@ func TestStartSettings_RepoDefaultsSaysHowToFixDefaultRepos(t *testing.T) {
 		listed []Repo
 		want   string
 	}{
-		{name: "a repo ng does not work on", listed: []Repo{repoNamed("github.com/acme/api")}, want: "ng repo add <url>, or remove the name from default_repos in config.toml"},
-		{name: "a name two repos share", listed: []Repo{web, otherWeb}, want: "name the repo whole in default_repos in config.toml"},
+		{name: "a repo ng does not work on", listed: []Repo{repoNamed("github.com/acme/api")}, want: "ng repo add <url>, or take the name out of default_repos in config.toml"},
+		{name: "a name two repos share", listed: []Repo{web, otherWeb}, want: `name it whole in default_repos in config.toml, such as "github.com/northgain/web"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			settings := StartSettings{Repos: tt.listed, DefaultRepos: RepoChoice{Only: []string{"web"}}}
+			settings := StartSettings{Repos: tt.listed, DefaultRepos: RepoChoice{Pick: ReposNamed, Names: []string{"web"}}}
 
 			_, refused := settings.RepoDefaults()
 

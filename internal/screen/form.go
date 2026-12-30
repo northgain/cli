@@ -160,7 +160,13 @@ func (m model) repoRows(form startForm) [][]span {
 		rows = append(rows, t.fieldRow(name, focused, focused && i == form.repo, mark, shown))
 		name = ""
 	}
-	return append(rows, t.fieldRow("", false, false, t.faint("A ticket's own repo is always loaded."+outOfView(from, len(repos)-to))))
+	rows = append(rows, t.fieldRow("", false, false, t.faint("A ticket's own repo is always loaded."+outOfView(from, len(repos)-to))))
+	if refused := form.choices.DefaultsRefused; refused != nil && form.repoChoice().Pick == ng.ReposUnsaid {
+		for _, line := range wrap(wording(*refused)+". Tick the repos to start a new agent anyway.", dialogWidth-6) {
+			rows = append(rows, []span{{text: "  " + line, color: t.rose}})
+		}
+	}
+	return rows
 }
 
 func (m model) picked(choices []string, at int, focused bool, none string) []span {
@@ -314,7 +320,8 @@ func defaultTicks(choices agent.ChoicesResult) []bool {
 	return ticks
 }
 
-// repoChoice leaves the repos unsaid while they are ticked as they started, as ng start leaves them without a flag, so a stopped agent with other repos still starts.
+// repoChoice leaves the repos unsaid while they are ticked as they started, as ng start leaves them without a flag.
+// A stopped agent with other repos then still starts.
 func (f startForm) repoChoice() ng.RepoChoice {
 	if slices.Equal(f.ticked, defaultTicks(*f.choices)) {
 		return ng.RepoChoice{}
@@ -327,21 +334,16 @@ func (f startForm) repoChoice() ng.RepoChoice {
 	}
 	switch len(only) {
 	case 0:
-		return ng.RepoChoice{None: true}
+		return ng.RepoChoice{Pick: ng.ReposNone}
 	case len(f.choices.Repos):
-		return ng.RepoChoice{All: true}
+		return ng.RepoChoice{Pick: ng.ReposAll}
 	}
-	return ng.RepoChoice{Only: only}
+	return ng.RepoChoice{Pick: ng.ReposNamed, Names: only}
 }
 
-// refused is why ng start would refuse what is typed so far, checked as it is typed: a default_repos ng cannot use at once, anything else once something is typed.
+// refused is why ng start would refuse what is typed so far, checked as it is typed, and nil before anything is.
 func (f startForm) refused() *ng.Diagnostic {
-	switch {
-	case f.choices == nil:
-		return nil
-	case f.choices.Refused != nil:
-		return f.choices.Refused
-	case f.target == "":
+	if f.choices == nil || f.target == "" {
 		return nil
 	}
 	return f.request().Check()

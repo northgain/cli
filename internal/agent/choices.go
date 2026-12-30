@@ -23,11 +23,12 @@ type ChoicesResult struct {
 	Harnesses []string
 	// DefaultHarness is the harness a start that names none runs on, and is empty when no agent may run on the default.
 	DefaultHarness string
-	// Repos is each repo the settings file lists, and DefaultRepos each of them a new agent clones unless told otherwise.
-	Repos        []ng.Repo
+	// Repos is each repo the settings file lists.
+	Repos []ng.Repo
+	// DefaultRepos is each of Repos a new agent clones when its start leaves the repos unsaid.
 	DefaultRepos []ng.Repo
-	// Refused is why every new agent is refused whatever is picked: a default_repos ng cannot use.
-	Refused *ng.Diagnostic
+	// DefaultsRefused is why a start that leaves the repos unsaid is refused: a default_repos ng cannot use.
+	DefaultsRefused *ng.Diagnostic
 }
 
 // Run reads the settings file and the kinds.
@@ -43,6 +44,6 @@ func (c Choices) Run(ctx context.Context, _ ChoicesInput) (ChoicesResult, error)
 	harnesses, usableDefault := wanted.HarnessChoices()
 	defaults, refused := wanted.RepoDefaults()
 	return ChoicesResult{
-		Kinds: kinds, Harnesses: harnesses, DefaultHarness: usableDefault, Repos: wanted.Repos, DefaultRepos: defaults, Refused: refused,
+		Kinds: kinds, Harnesses: harnesses, DefaultHarness: usableDefault, Repos: wanted.Repos, DefaultRepos: defaults, DefaultsRefused: refused,
 	}, nil
 }

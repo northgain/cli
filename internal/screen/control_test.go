@@ -382,9 +382,9 @@ func TestPress_TheFormStartsAnAgentOnTheReposTicked(t *testing.T) {
 		{name: "all but one unticked", keys: []tea.KeyPressMsg{down, space}, want: []string{"repo-0", "repo-2"}},
 		{name: "one ticked again", keys: []tea.KeyPressMsg{space, space}, want: []string{"repo-0", "repo-1", "repo-2"}},
 		{name: "none when each is unticked", keys: []tea.KeyPressMsg{space, down, space, down, space}},
-		{name: "only those default_repos names when none is touched", defaults: ng.RepoChoice{Only: []string{"repo-1"}}, want: []string{"repo-1"}},
-		{name: "every repo when the rest are ticked", defaults: ng.RepoChoice{Only: []string{"repo-1"}}, keys: []tea.KeyPressMsg{space, down, down, space}, want: []string{"repo-0", "repo-1", "repo-2"}},
-		{name: "none when default_repos is empty and none is touched", defaults: ng.RepoChoice{None: true}},
+		{name: "only those default_repos names when none is touched", defaults: ng.RepoChoice{Pick: ng.ReposNamed, Names: []string{"repo-1"}}, want: []string{"repo-1"}},
+		{name: "every repo when the rest are ticked", defaults: ng.RepoChoice{Pick: ng.ReposNamed, Names: []string{"repo-1"}}, keys: []tea.KeyPressMsg{space, down, down, space}, want: []string{"repo-0", "repo-1", "repo-2"}},
+		{name: "none when default_repos is empty and none is touched", defaults: ng.RepoChoice{Pick: ng.ReposNone}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -543,30 +543,46 @@ func TestPress_OnlyCapitalSAndXStopAndRemove(t *testing.T) {
 }
 
 func TestPress_TheFormStartsAStoppedAgentWithOtherReposThanDefaultRepos(t *testing.T) {
-	stopped := agenttest.Scratch()
-	for i := range 3 {
-		stopped.Checkout.Repos = append(stopped.Checkout.Repos, ngtest.Repo(fmt.Sprintf("https://github.com/northgain/repo-%d", i)))
+	tests := []struct {
+		name     string
+		defaults ng.RepoChoice
+	}{
+		{name: "default_repos names fewer", defaults: ng.RepoChoice{Pick: ng.ReposNamed, Names: []string{"repo-1"}}},
+		{name: "default_repos names a repo ng does not work on", defaults: ng.RepoChoice{Pick: ng.ReposNamed, Names: []string{"web"}}},
 	}
-	stopped.Checkout.Branch = "scratch"
-	docker := agenttest.Ready(stopped)
-	docker.Container, docker.Runs = ng.ContainerStopped, false
-	m, _ := controlled(t, &docker, agenttest.Keychain{"fake.acme": "tok-s3cret"})
-	m = press(t, openedForm(t, withRepos(m, 3, ng.RepoChoice{Only: []string{"repo-1"}})), "scratch")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stopped := agenttest.Scratch()
+			for i := range 3 {
+				stopped.Checkout.Repos = append(stopped.Checkout.Repos, ngtest.Repo(fmt.Sprintf("https://github.com/northgain/repo-%d", i)))
+			}
+			stopped.Checkout.Branch = "scratch"
+			docker := agenttest.Ready(stopped)
+			docker.Container, docker.Runs = ng.ContainerStopped, false
+			m, _ := controlled(t, &docker, agenttest.Keychain{"fake.acme": "tok-s3cret"})
+			m = press(t, openedForm(t, withRepos(m, 3, tt.defaults)), "scratch")
 
-	_, start := update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	start()
+			_, start := update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+			start()
 
-	if docker.Container != ng.ContainerRunning {
-		t.Errorf("the agent is %q, want it started again with the repos it has", docker.Container)
+			if docker.Container != ng.ContainerRunning {
+				t.Errorf("the agent is %q, want it started again with the repos it has", docker.Container)
+			}
+		})
 	}
 }
 
-func TestDraw_TheFormSaysWhyDefaultReposRefusesEveryStart(t *testing.T) {
+func TestDraw_TheFormWarnsOfABadDefaultReposUntilARepoIsTicked(t *testing.T) {
 	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+	m = openedForm(t, withRepos(m, 2, ng.RepoChoice{Pick: ng.ReposNamed, Names: []string{"web"}}))
+	if got := text(m); !strings.Contains(got, "default_repos") {
+		t.Fatalf("the form does not warn of default_repos:\n%s", got)
+	}
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
 
-	m = openedForm(t, withRepos(m, 2, ng.RepoChoice{Only: []string{"web"}}))
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
 
-	if got := text(m); !strings.Contains(got, `default_repos in config.toml: "web" is not one of the repos ng`) {
-		t.Errorf("the form does not say default_repos is refused:\n%s", got)
+	if got := text(m); strings.Contains(got, "default_repos") {
+		t.Errorf("the form still warns of default_repos once a repo is ticked:\n%s", got)
 	}
 }
