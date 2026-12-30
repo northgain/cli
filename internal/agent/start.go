@@ -90,7 +90,7 @@ type Sandbox interface {
 	// CloneRepo makes the clone, on branch, from the mirror the container was made with, and does nothing when it is already made.
 	CloneRepo(ctx context.Context, container string, clone ng.Clone, branch string, output func(string)) error
 	WriteHome(ctx context.Context, container, dir string, files []ng.AgentFile) error
-	StartHarness(ctx context.Context, container, dir string, command []string) error
+	StartHarness(ctx context.Context, container string, run ng.HarnessRun) error
 	ClearStatus(ctx context.Context, container string) error
 	MarkTicketStarted(ctx context.Context, container string) error
 }
@@ -269,7 +269,9 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	}
 	// A ready agent on a harness ng no longer has is only given its git identity, so it has no harness to launch.
 	if harness, has := ng.FindHarness(s.Harnesses, plan.Agent.Harness); has {
-		run.harness, run.launch = harness, harness.Launch(ng.LaunchInput{Model: plan.Agent.Model, Prompt: prompt, Dir: plan.Agent.Dir()})
+		harnessSettings := settings.Harness[harness.ID()]
+		run.harness, run.env = harness, harnessSettings.Env
+		run.launch = harness.Launch(ng.LaunchInput{Model: plan.Agent.Model, Prompt: prompt, Dir: plan.Agent.Dir(), Args: harnessSettings.Args})
 	}
 	if slices.Contains(plan.Actions, ng.CreateContainer) {
 		spec, problems, specErr := s.containerSpec(ctx, run.harness, plan.Agent, image, settings)
@@ -435,7 +437,8 @@ func startSettings(settings ng.AgentSettings, harnesses []ng.Harness) ng.StartSe
 		DefaultHarness: settings.File.DefaultHarness,
 		Supported:      ng.HarnessIDs(harnesses),
 		Added:          settings.File.Harnesses,
-		DefaultModels:  settings.DefaultModels,
+		Harness:        settings.Harness,
+		Logins:         loginVariables(harnesses),
 		Repos:          settings.File.Repos,
 		Git:            settings.Git,
 	}
@@ -502,9 +505,11 @@ func (s Start) removeCancelled(ctx context.Context, agent ng.Agent, result *Star
 // starting is one start's apply: its plan, and what the plan's steps need.
 type starting struct {
 	Start
-	plan     ng.StartPlan
-	harness  ng.Harness
-	launch   ng.Launch
+	plan    ng.StartPlan
+	harness ng.Harness
+	launch  ng.Launch
+	// env is set in the harness's process, each time it is started.
+	env      map[string]string
 	image    ng.Image
 	spec     ng.ContainerSpec
 	ready    time.Duration
@@ -735,7 +740,7 @@ func (r starting) startHarness(ctx context.Context, container string, command []
 	if err := r.Sandbox.ClearStatus(ctx, container); err != nil {
 		return err //nolint:wrapcheck // the adapter names the container
 	}
-	return r.Sandbox.StartHarness(ctx, container, r.launch.Dir, command) //nolint:wrapcheck // the adapter names the container
+	return r.Sandbox.StartHarness(ctx, container, ng.HarnessRun{Dir: r.launch.Dir, Command: command, Env: r.env}) //nolint:wrapcheck // the adapter names the container
 }
 
 // waitForReady counts only what the harness itself writes, and stops early when the harness quits.
@@ -833,3 +838,14 @@ func (silent) Planned(ng.StartPlan) {}
 func (silent) Began(ng.StartAction) {}
 func (silent) Output(string)        {}
 func (silent) Ended(ng.StartAction) {}
+
+// loginVariables is the variable each login of each harness travels in, by harness ID.
+func loginVariables(harnesses []ng.Harness) map[string][]string {
+	variables := make(map[string][]string, len(harnesses))
+	for _, harness := range harnesses {
+		for _, provider := range harness.Providers() {
+			variables[harness.ID()] = append(variables[harness.ID()], provider.Env)
+		}
+	}
+	return variables
+}

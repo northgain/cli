@@ -255,9 +255,13 @@ func (d *Docker) WriteHome(_ context.Context, container, dir string, files []ng.
 	return nil
 }
 
-// StartHarness runs the harness, which then does what Harness says.
-func (d *Docker) StartHarness(_ context.Context, container, dir string, command []string) error {
-	d.record("start-harness " + container + " " + dir + " " + strings.Join(command, " "))
+// StartHarness runs the harness, which then does what Harness says. The call names each variable of its env as NAME=value, in order, before the command.
+func (d *Docker) StartHarness(_ context.Context, container string, run ng.HarnessRun) error {
+	call := []string{"start-harness", container, run.Dir}
+	for _, name := range slices.Sorted(maps.Keys(run.Env)) {
+		call = append(call, name+"="+run.Env[name])
+	}
+	d.record(strings.Join(append(call, run.Command...), " "))
 	switch d.Harness {
 	case BecomesReady:
 		d.Status, d.Runs = string(ng.HarnessReady), true
@@ -347,10 +351,10 @@ func AddedSettings() Settings {
 		File: ng.ConfigFile{
 			Path: "/home/dev/.config/ng/config.toml", Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake", Repos: []ng.Repo{Monorepo()},
 		},
-		DefaultModels: map[string]string{"fake": "small"},
-		Memory:        "4g",
-		PIDs:          1024,
-		Ready:         120 * time.Second,
+		Harness: map[string]ng.HarnessSettings{"fake": {DefaultModel: "small"}},
+		Memory:  "4g",
+		PIDs:    1024,
+		Ready:   120 * time.Second,
 	}}
 }
 

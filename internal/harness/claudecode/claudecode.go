@@ -54,6 +54,7 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 	if input.Model != "" {
 		flags = append(flags, "--model", input.Model)
 	}
+	flags = append(flags, input.Args...)
 	return ng.Launch{
 		Dir:    input.Dir,
 		Start:  append([]string{"claude"}, flags...),

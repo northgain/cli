@@ -119,6 +119,12 @@ func TestFind_ReadsTheFileStrictly(t *testing.T) {
 		},
 		{name: "a key ng does not know in a harness's table is refused by its full name", content: "[harness.one]\nmodel = \"big\"\n", wantErr: "ng does not know the key harness.one.model"},
 		{name: "a default model that could pass for a flag is refused", content: "[harness.one]\ndefault_model = \"--big\"\n", wantErr: "[harness.one] default_model must be a model's name"},
+		{name: "args and env for a harness are accepted", content: "[harness.one]\nargs = [\"--disallowedTools\", \"Bash\"]\n\n[harness.one.env]\nSOME_VAR = \"1\"\n"},
+		{name: "args that are not a list of text are refused", content: "[harness.one]\nargs = \"--verbose\"\n", wantErr: "harness.one.args"},
+		{name: "an arg holding a NUL character is refused", content: "[harness.one]\nargs = [\"a\\u0000b\"]\n", wantErr: "[harness.one] args must not hold a NUL character"},
+		{name: "an env value that is not text is refused", content: "[harness.one]\nenv = { SOME_VAR = 1 }\n", wantErr: "harness.one.env.SOME_VAR"},
+		{name: "an env name that is no variable's name is refused", content: "[harness.one]\nenv = { \"SOME-VAR\" = \"1\" }\n", wantErr: `[harness.one] env names "SOME-VAR", which is not a variable's name`},
+		{name: "an env value holding a NUL character is refused", content: "[harness.one]\nenv = { SOME_VAR = \"a\\u0000b\" }\n", wantErr: "[harness.one] env.SOME_VAR must not hold a NUL character"},
 		{name: "the limits of an agent are accepted", content: "[agents]\nmemory = \"512m\"\npids = 1\n"},
 		{name: "a memory limit that is not a size is refused", content: "[agents]\nmemory = \"lots\"\n", wantErr: `[agents] memory must be a whole number followed by m or g, such as 4g, not "lots"`},
 		{name: "a limit of no processes is refused", content: "[agents]\npids = 0\n", wantErr: "[agents] pids must be 1 or more, not 0"},
@@ -186,6 +192,21 @@ func TestParse_AHarnessTableThatLeavesAKeyOutKeepsItsDefault(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Harness, want.Harness) {
 		t.Errorf("harness settings = %+v, want the defaults %+v", got.Harness, want.Harness)
+	}
+}
+
+func TestParse_AHarnessTableWithOnlyArgsKeepsItsDefaultModel(t *testing.T) {
+	ids := shippedHarnesses(t)
+	want := mustShipped(t).Harness[ids[0]]
+	want.Args = []string{"--verbose"}
+
+	got, err := New(t.TempDir(), ids).parse("config.toml", []byte("[harness."+ids[0]+"]\nargs = [\"--verbose\"]\n"))
+
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if !reflect.DeepEqual(got.Harness[ids[0]], want) {
+		t.Errorf("%s's settings = %+v, want %+v", ids[0], got.Harness[ids[0]], want)
 	}
 }
 

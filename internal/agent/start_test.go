@@ -178,6 +178,47 @@ func TestStart_StoppedAgentResumesItsHarnessAndWritesNothing(t *testing.T) {
 	}
 }
 
+func TestStart_HarnessRunsWithTheArgsAndEnvTheSettingsHoldNow(t *testing.T) {
+	tests := []struct {
+		name  string
+		setUp func(docker *agenttest.Docker)
+		want  string
+	}{
+		{name: "a new agent", setUp: func(*agenttest.Docker) {}, want: "start-harness ng-scratch /home/agent/scratch SOME_VAR=on fake --model small --verbose"},
+		{name: "a stopped agent", setUp: func(docker *agenttest.Docker) { stopped(docker, string(ng.HarnessReady)) }, want: "start-harness ng-scratch /home/agent/scratch SOME_VAR=on fake --continue --verbose"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld()
+			w.settings.Held.Harness["fake"] = ng.HarnessSettings{DefaultModel: "small", Args: []string{"--verbose"}, Env: map[string]string{"SOME_VAR": "on"}}
+			tt.setUp(w.docker)
+
+			result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+			if err != nil || result.Failed() {
+				t.Fatalf("Run() = %+v, %v, want it started", result, err)
+			}
+			if !slices.Contains(w.docker.Calls, tt.want) {
+				t.Errorf("calls = %q, want %q among them", w.docker.Calls, tt.want)
+			}
+		})
+	}
+}
+
+func TestStart_EnvThatSetsALoginsVariableIsRefusedBeforeAnythingChanges(t *testing.T) {
+	w := newWorld()
+	w.settings.Held.Harness["fake"] = ng.HarnessSettings{DefaultModel: "small", Env: map[string]string{"ACME_TOKEN": "tok-old"}}
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || !result.Failed() || result.Diagnostics[0].Summary != "The env of fake sets ACME_TOKEN, which a login travels in" {
+		t.Errorf("Run() = %+v, %v, want the login's variable refused", result, err)
+	}
+	if len(w.docker.Calls) != 0 {
+		t.Errorf("calls = %q, want none", w.docker.Calls)
+	}
+}
+
 func TestStart_RunningAgentWhoseHarnessComesUpIsNotStartedTwice(t *testing.T) {
 	w := newWorld()
 	agent := agenttest.Scratch()
