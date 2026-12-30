@@ -163,6 +163,11 @@ func TestBuiltInPrompts_EachFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
 				holds: []string{"# Worker"},
 				lacks: append([]string{"ticket", "pull request"}, everyPrompt...),
 			},
+			{
+				name: "on a name that clones no repo", noRepo: true,
+				holds: []string{"# Worker"},
+				lacks: append([]string{"## your code"}, everyPrompt...),
+			},
 		},
 	}
 	files := New(t.TempDir(), nil)
