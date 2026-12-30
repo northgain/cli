@@ -320,7 +320,7 @@ func (m model) barEnd(left []span) []span {
 		return end
 	}
 	with := append([]span{m.theme.second("↑ " + m.newer + " is out: "), m.theme.bold("ng update"), m.theme.plain("   ")}, end...)
-	if widthOf(left)+1+widthOf(with) > m.width {
+	if !fits(m.width, left, with) {
 		return end
 	}
 	return with

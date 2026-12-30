@@ -401,21 +401,30 @@ func TestDraw_SaysOnlyANewerReleaseIsOutNamingNgUpdate(t *testing.T) {
 	}
 }
 
-func TestDraw_ANewerReleaseIsLeftOutBeforeAnyKeyHintIsCut(t *testing.T) {
+func TestDraw_ANewerReleaseIsLeftOutBeforeTheBarsOwnWordsAreCut(t *testing.T) {
 	newest, _ := ng.ParseVersion("v0.3.0")
+	longTarget := "a-worker-whose-name-takes-room"
 	for _, tt := range []struct {
-		width int
+		name  string
+		build func(t *testing.T) model
+		words string
 		want  bool
 	}{
-		{width: leastBeside, want: false},
-		{width: 140, want: true},
+		{name: "the list's keys, narrow", build: func(t *testing.T) model { t.Helper(); return shown(t, leastBeside, 42, someAgents(t)...) }, words: "q quit"},
+		{name: "the list's keys, wide", build: func(t *testing.T) model { t.Helper(); return shown(t, 140, 42, someAgents(t)...) }, words: "q quit", want: true},
+		{name: "attached, narrow", build: func(t *testing.T) model {
+			t.Helper()
+			m := onSession(t, shown(t, leastBeside, 42, someAgents(t)...), "marmalade")
+			m.live.agent.Target = longTarget
+			return m
+		}, words: "Keys go to " + longTarget + "."},
 	} {
-		t.Run(fmt.Sprint(tt.width), func(t *testing.T) {
-			m, _ := update(t, shown(t, tt.width, 42, someAgents(t)...), checkedMsg{CheckUpdateResult: setup.CheckUpdateResult{Newest: newest, Newer: true}})
+		t.Run(tt.name, func(t *testing.T) {
+			m, _ := update(t, tt.build(t), checkedMsg{CheckUpdateResult: setup.CheckUpdateResult{Newest: newest, Newer: true}})
 
 			bar := text(m)[strings.LastIndex(text(m), "\n")+1:]
-			if !strings.Contains(bar, "q quit") {
-				t.Errorf("the bottom bar cuts its key hints:\n%s", bar)
+			if !strings.Contains(bar, tt.words) {
+				t.Errorf("the bottom bar cuts %q:\n%s", tt.words, bar)
 			}
 			if got := strings.Contains(bar, "is out"); got != tt.want {
 				t.Errorf("says a newer ng is out: %t, want %t:\n%s", got, tt.want, bar)
