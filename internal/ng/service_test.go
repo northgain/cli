@@ -79,6 +79,15 @@ func TestService_Check(t *testing.T) {
 			name:    "an image on a registry, by digest, and two ports",
 			service: Service{Name: "mail-catcher-1", Image: "registry.example.com:5000/mail/catcher@sha256:" + strings.Repeat("a", 64), Ports: []int{1025, 8025}},
 		},
+		{
+			name:    "a long name with the longest tag and a digest",
+			service: Service{Name: "edge-1", Image: strings.Repeat("a", 255) + ":" + strings.Repeat("t", 128) + "@sha256:" + strings.Repeat("a", 64), Ports: []int{1}},
+		},
+		{
+			name:    "a name past 255 with the longest tag and a digest",
+			service: Service{Name: "edge-1", Image: strings.Repeat("a", 256) + ":" + strings.Repeat("t", 128) + "@sha256:" + strings.Repeat("a", 64), Ports: []int{1}},
+			want:    "names the image",
+		},
 		{name: "ports at both ends of the range", service: Service{Name: "edge-1", Image: "edge", Ports: []int{1, 65535}}},
 		{name: "a name ng refuses", service: Service{Name: "postgres", Image: "postgres:18-alpine", Ports: []int{5432}}, want: `service "postgres" must be`},
 		{name: "no image", service: Service{Name: "postgres-18", Ports: []int{5432}}, want: "has no image"},
@@ -140,6 +149,8 @@ func TestParseServiceReply(t *testing.T) {
 		{name: "a value that is not text", reply: `{"values": {"port": 5432}, "secret": []}`, wantErr: "is not one JSON object"},
 		{name: "a key ng does not know", reply: `{"values": {}, "secret": [], "extra": 1}`, wantErr: "is not one JSON object"},
 		{name: "two objects", reply: `{"values": {}, "secret": []} {}`, wantErr: "holds more than one JSON object"},
+		{name: "an empty value name", reply: `{"values": {"": "x"}, "secret": []}`, wantErr: `has a value named "", which is not a letter, then`},
+		{name: "a value name holding a control character", reply: `{"values": {"url\u001b[2J": "x"}, "secret": []}`, wantErr: `has a value named "url\x1b[2J"`},
 		{name: "a value holding a NUL", reply: `{"values": {"url": "a\u0000b"}, "secret": []}`, wantErr: `has a value, "url", that holds a NUL character`},
 	}
 	for _, tt := range tests {
@@ -183,7 +194,13 @@ func TestServiceMappings_Check(t *testing.T) {
 			name:     "two services, each value its own variable",
 			mappings: ServiceMappings{"postgres-18": {"url": "DATABASE_URL"}, "redis-8": {"url": "REDIS_URL", "prefix": "CACHE_PREFIX"}},
 		},
-		{name: "a service ng cannot name", mappings: ServiceMappings{"postgres": {"url": "DATABASE_URL"}}, want: `service "postgres" must be`},
+		{name: "a service ng cannot name", mappings: ServiceMappings{"postgres": {"url": "DATABASE_URL"}}, want: `services."postgres": service "postgres" must be`},
+		{
+			name:     "a value name holding a line end",
+			mappings: ServiceMappings{"redis-8": {"url\nok": "REDIS_URL"}},
+			want:     `services.redis-8 names a value "url\nok", which is not a letter, then`,
+		},
+		{name: "an empty value name", mappings: ServiceMappings{"redis-8": {"": "REDIS_URL"}}, want: `services.redis-8 names a value "", which`},
 		{
 			name:     "a variable that is not a variable's name",
 			mappings: ServiceMappings{"redis-8": {"url": "REDIS-URL"}},

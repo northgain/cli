@@ -6,6 +6,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -16,8 +17,11 @@ const (
 	repoServicesDir = ".ng/services"
 
 	maxServiceName = 40
-	maxImage       = 255
-	maxPort        = 65535
+	// maxImage is Docker's 255 for the name, then a tag of 128 and a digest.
+	maxImage = 255 + len(":") + 128 + len("@sha256:") + 64
+	maxPort  = 65535
+
+	valueNameRule = "is not a letter, then at most 63 letters, digits, _ and -"
 )
 
 // imagePart is one part of an image's path, as Docker reads it: letters and digits, joined by one dot, one or two underscores, or dashes.
@@ -25,6 +29,8 @@ const imagePart = `[a-z0-9]+(?:(?:\.|__?|-+)[a-z0-9]+)*`
 
 var (
 	serviceName = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*-[0-9]+$`)
+	// valueName is a name a service gives a value it prints, and the key an app maps it by, so it prints as written.
+	valueName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
 	// imageReference is Docker's [host[:port]/]path[:tag][@digest]. It starts with a letter or digit, so it never reads as an option.
 	imageReference = regexp.MustCompile(`^` + imagePart + `(?::[0-9]+)?(?:/` + imagePart + `)*` +
 		`(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[0-9a-f]{64})?$`)
@@ -122,6 +128,8 @@ func ParseServiceReply(reply []byte) (ServiceValues, error) {
 	for _, name := range slices.Sorted(maps.Keys(*got.Values)) {
 		value := (*got.Values)[name]
 		switch {
+		case !valueName.MatchString(name):
+			return ServiceValues{}, fmt.Errorf("has a value named %q, which %s", name, valueNameRule)
 		case HasNUL(value):
 			return ServiceValues{}, fmt.Errorf("has a value, %q, that holds a NUL character", name)
 		case secret[name]:
@@ -136,16 +144,19 @@ func ParseServiceReply(reply []byte) (ServiceValues, error) {
 // ServiceMappings are an app's [services.<name>] tables: for each service it uses, the variable each value it needs goes in.
 type ServiceMappings map[string]map[string]string
 
-// Check refuses a service ng cannot name, a variable that is not a variable's name, and a variable two values go in, across every service.
-// Each error but a bad service's names the key, as services.<service>.<value>.
+// Check refuses a service ng cannot name, a value name ng does not take, a variable that is not a variable's name, and a variable two values go in, across every service.
+// Each error names the table, services.<service>, or the key in it.
 func (m ServiceMappings) Check() error {
 	takenBy := map[string]string{}
 	for _, service := range slices.Sorted(maps.Keys(m)) {
 		if err := checkServiceName(service); err != nil {
-			return err
+			return fmt.Errorf("services.%s: %w", strconv.Quote(service), err)
 		}
 		for _, value := range slices.Sorted(maps.Keys(m[service])) {
-			key := "services." + service + "." + Printable(value)
+			key := "services." + service + "." + value
+			if !valueName.MatchString(value) {
+				return fmt.Errorf("services.%s names a value %q, which %s", service, value, valueNameRule)
+			}
 			variable := m[service][value]
 			if !IsEnvName(variable) {
 				return fmt.Errorf("%s names %q, which is not a variable's name", key, variable)
@@ -177,7 +188,7 @@ func (m ServiceMappings) Env(service string, values ServiceValues) (ServiceEnv, 
 		} else {
 			printed := slices.Concat(slices.Collect(maps.Keys(values.Plain)), slices.Collect(maps.Keys(values.Secret)))
 			slices.Sort(printed)
-			return ServiceEnv{}, fmt.Errorf("services.%s.%s: %w", service, Printable(name),
+			return ServiceEnv{}, fmt.Errorf("services.%s.%s: %w", service, name,
 				NameError{What: "a value " + service + " printed", Name: name, Valid: printed, Empty: "it printed none"})
 		}
 	}
