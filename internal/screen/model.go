@@ -32,6 +32,12 @@ const readAgain = 2 * time.Second
 
 type pane int
 
+func (p pane) name() string {
+	return [panes]string{workersPane: "Workers", othersPane: "Other agents"}[p]
+}
+
+func (p pane) other() pane { return panes - 1 - p }
+
 const (
 	workersPane pane = iota
 	othersPane
@@ -352,20 +358,15 @@ func (m model) attach(to ng.Agent) model {
 }
 
 func (m model) jump(to pane) (tea.Model, tea.Cmd) {
-	in := func(a ng.ListedAgent) bool { return paneOf(a) == to }
-	at := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return in(a) && a.Target == m.lastSelected[to] })
-	if at < 0 {
-		at = slices.IndexFunc(m.rows, in)
-	}
-	switch {
-	case to == m.focus:
+	if to == m.focus {
 		return m, nil
-	case at >= 0:
-		return m.choose(at)
 	}
-	m = m.remember()
-	m.focus, m.clicked.open = to, false
-	return m.forgetSession().readChange()
+	rows, from := m.inPane(to)
+	if len(rows) == 0 {
+		return m.refocus(to).readChange()
+	}
+	at := slices.IndexFunc(rows, func(a ng.ListedAgent) bool { return a.Target == m.lastSelected[to] })
+	return m.choose(from + max(at, 0))
 }
 
 func (m model) choose(index int) (model, tea.Cmd) {
@@ -376,11 +377,18 @@ func (m model) choose(index int) (model, tea.Cmd) {
 }
 
 func (m model) pick(index int) model {
-	m = m.remember()
+	m = m.refocus(paneOf(m.rows[index]))
 	m.index, m.selected = index, m.rows[index].Target
-	m.focus = paneOf(m.rows[index])
-	m.clicked.open = false
-	return m.followSelection().forgetSession()
+	return m.followSelection()
+}
+
+// refocus gives p the focus, keeping the agent selected where the focus was to go back to.
+func (m model) refocus(p pane) model {
+	if _, found := m.current(); found {
+		m.lastSelected[m.focus] = m.selected
+	}
+	m.focus, m.clicked.open = p, false
+	return m.forgetSession()
 }
 
 // followSelection drops the wheel's place in the selection's list once the selection is out of its view, so what enter acts on is in sight.
@@ -396,15 +404,8 @@ func (m model) followSelection() model {
 	return m
 }
 
-// remember keeps the agent selected in its panel, to go back to when the panel next has the focus.
-func (m model) remember() model {
-	if _, found := m.current(); found {
-		m.lastSelected[m.focus] = m.selected
-	}
-	return m
-}
-
-func (m model) reselect() model {
+// reselect finds the selection again in a new list. onEmpty means the focus was on a panel with no agents, which keeps it.
+func (m model) reselect(onEmpty bool) model {
 	if len(m.rows) == 0 {
 		m.selected, m.index = "", 0
 		return m
@@ -412,11 +413,12 @@ func (m model) reselect() model {
 	at := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return a.Target == m.selected })
 	if at < 0 {
 		at = min(m.index, len(m.rows)-1)
-		m.focus = paneOf(m.rows[at])
+		if !onEmpty {
+			m.focus = paneOf(m.rows[at])
+		}
 	}
-	// An agent new in the empty panel that has the focus is the one to select.
-	if first := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return paneOf(a) == m.focus }); first >= 0 && paneOf(m.rows[at]) != m.focus {
-		at = first
+	if rows, from := m.inPane(m.focus); len(rows) > 0 && paneOf(m.rows[at]) != m.focus {
+		at = from
 	}
 	moved := m.rows[at].Target != m.selected
 	m.index, m.selected = at, m.rows[at].Target

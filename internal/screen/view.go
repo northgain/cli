@@ -265,14 +265,8 @@ func (m model) bottomBar() string {
 	}
 	left := []span{t.plain(" ")}
 	hint := func(key, does string) { left = append(left, t.bold(key), t.faint(" "+does+"  ")) }
-	at, found := m.current()
-	if found {
+	if at, found := m.current(); found {
 		hint("↑↓/jk", "move")
-	}
-	if m.beside() && len(m.rows) > 0 {
-		hint("1-2", "panel")
-	}
-	if found {
 		if does := enterOn(at).does.hint(); does != "" {
 			hint("enter", does)
 		}
@@ -284,6 +278,9 @@ func (m model) bottomBar() string {
 		} else {
 			hint("X", "remove")
 		}
+	}
+	if m.beside() && len(m.rows) > 0 {
+		hint("1-2", "panel")
 	}
 	hint("N", "new")
 	hint("?", "help")
@@ -363,8 +360,7 @@ func outOfView(above, below int) string {
 
 func (m model) list(p pane, panel listPanel) []string {
 	rows, _ := m.inPane(p)
-	names := [panes]string{workersPane: "Workers", othersPane: "Other agents"}
-	title := fmt.Sprintf("[%d] %s", p+1, names[p])
+	title := fmt.Sprintf("[%d] %s", p+1, p.name())
 	if m.seen && !m.noAgentsToShow() {
 		title += fmt.Sprintf(" (%d)", len(rows))
 	}
@@ -405,6 +401,10 @@ func (m model) block(p pane, width, most int) block {
 		b.add(noRow, m.empty(p, width)...)
 		return b
 	}
+	selectedAt := noRow
+	if _, found := m.current(); found {
+		selectedAt = m.index
+	}
 	for i, a := range rows {
 		from := len(b.lines)
 		if group := groupOf(a); p == workersPane && (i == 0 || groupOf(rows[i-1]).compare(group) != 0) {
@@ -419,7 +419,7 @@ func (m model) block(p pane, width, most int) block {
 			}
 			b.add(noRow, t.line(width, t.background, []span{t.second(" " + group.heading())}, []span{t.faint(fmt.Sprintf("%d ", count))}))
 		}
-		selected := first+i == m.index && p == m.focus
+		selected := first+i == selectedAt
 		b.add(first+i, m.row(a, selected, width, most-(len(b.lines)-from))...)
 		if selected {
 			// A group's heading comes into view with its first agent.

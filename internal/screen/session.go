@@ -209,14 +209,10 @@ func (m model) trouble(width int) [][]span {
 	return append(m.explained(*m.problem, width), []span{t.second("The list comes back by itself.")})
 }
 
-// emptyPanel says the panel with the focus has no agents, and how to go back to the one that has.
 func (m model) emptyPanel() [][]span {
 	t := m.theme
-	empty, back, other := "No other agents.", "1", "Workers"
-	if m.focus == workersPane {
-		empty, back, other = "No workers.", "2", "Other agents"
-	}
-	return [][]span{{t.bold(empty)}, nil, {t.bold(back), t.second("  " + other)}}
+	back := m.focus.other()
+	return [][]span{{t.bold("No " + strings.ToLower(m.focus.name()) + ".")}, nil, {t.bold(fmt.Sprint(back + 1)), t.second("  " + back.name())}}
 }
 
 func (m model) welcome(width int) [][]span {
