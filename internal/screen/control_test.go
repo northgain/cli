@@ -22,7 +22,7 @@ func TestPress_NStartsAnAgentFromTheFormAndShowsEachStepOnItsRow(t *testing.T) {
 	m, told := controlled(t, docker, agenttest.Keychain{"fake.acme": "tok-s3cret"})
 
 	m = openedForm(t, m)
-	if got := text(m); !strings.Contains(got, "‹ worker ›") || !strings.Contains(got, "‹ fake ›  default") {
+	if got := text(m); !strings.Contains(got, "[worker]") || !strings.Contains(got, "‹ fake ›  default") {
 		t.Fatalf("the form does not offer the worker on the default harness:\n%s", got)
 	}
 	m, start := update(t, press(t, m, "scratch"), tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -616,5 +616,41 @@ func TestPress_OnlyCapitalSAndXStopAndRemove(t *testing.T) {
 		if _, cmd := update(t, m, key(lower)); cmd != nil {
 			t.Errorf("%s acts on the agent, want only %s", lower, strings.ToUpper(lower))
 		}
+	}
+}
+
+func TestDraw_TheFormListsEveryKindAndMarksThePickedOne(t *testing.T) {
+	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+	m = openedForm(t, m)
+	if got := text(m); !strings.Contains(got, "Kind       [worker]  griller") {
+		t.Fatalf("the form does not list the kinds with the worker picked:\n%s", got)
+	}
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyRight})
+
+	if got := text(m); !strings.Contains(got, "▸  Kind       worker  [griller]") {
+		t.Errorf("right does not pick the next kind:\n%s", got)
+	}
+}
+
+func TestDraw_TheFormKeepsThePickedKindInViewWhenTheKindsDoNotFit(t *testing.T) {
+	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+	m.width, m.height = leastWidth, leastHeight
+	kinds := agenttest.Kinds{"worker": {}}
+	for _, kind := range []string{"alpha-reviewer", "bravo-reviewer", "charlie-reviewer", "delta-reviewer", "echo-reviewer"} {
+		kinds[kind] = agenttest.Kind{}
+	}
+	m.controls.choices.Kinds = kinds
+	m = openedForm(t, m)
+	if got := text(m); !strings.Contains(got, "Kind       [worker]  alpha-reviewer  bravo-reviewer …") {
+		t.Fatalf("the form does not list the kinds that fit, then a mark for the rest:\n%s", got)
+	}
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyLeft})
+
+	if got := text(m); !strings.Contains(got, "Kind       … charlie-reviewer  delta-reviewer  [echo-reviewer]") {
+		t.Errorf("the last kind, picked, is not in view behind a mark for those before it:\n%s", got)
 	}
 }

@@ -48,8 +48,11 @@ const labelWidth = 11
 // mostRepos is how many repos the form lists at once, so it fits the smallest screen.
 const mostRepos = 4
 
-// pathWidth is the most cells a repo's path takes on a line of the form, beside the dialog's edges, the arrow, the field's name and a mark.
-const pathWidth = dialogWidth - labelWidth - 8
+// valueWidth is the most cells a field's value takes on a line of the form, beside the dialog's edges, the arrow and the field's name.
+const valueWidth = dialogWidth - labelWidth - 6
+
+// pathWidth is the most cells a repo's path takes beside its mark.
+const pathWidth = valueWidth - 2
 
 // pickedEdges is the cells of the marks either side of a choice, "‹ " and " ›".
 const pickedEdges = 4
@@ -105,7 +108,7 @@ func (m model) formDialog(form startForm) dialog {
 		return dialog{title: "New agent", lines: append(lines, []span{t.second("  Reading the kinds, harnesses and repos…")}), cancel: closeForm}
 	}
 	lines = append(lines,
-		row(kindField, "Kind", m.picked(form.choices.Kinds, form.kind, form.field == kindField, "none")...),
+		row(kindField, "Kind", m.pickedAmong(form.choices.Kinds, form.kind, form.field == kindField)...),
 		nil,
 		row(targetField, "Ticket", m.typedValue(form.target, form.field == targetField)...),
 		t.fieldRow("", false, false, t.faint("A ticket, such as ng-141, or a name of your own.")),
@@ -212,6 +215,63 @@ func (m model) picked(choices []string, at int, focused bool, none string) []spa
 		edge = t.second
 	}
 	return []span{edge("‹ "), t.bold(choices[at]), edge(" ›")}
+}
+
+// pickedAmong shows every choice that fits, the picked one in brackets, and marks with … the choices out of view on either side.
+func (m model) pickedAmong(choices []string, at int, focused bool) []span {
+	t := m.theme
+	if len(choices) == 0 {
+		return []span{t.faint("none")}
+	}
+	label := func(i int) string {
+		if i == at {
+			return "[" + choices[i] + "]"
+		}
+		return choices[i]
+	}
+	shownWidth := func(from, to int) int {
+		width := 2 * (to - from - 1)
+		for i := from; i < to; i++ {
+			width += lipgloss.Width(label(i))
+		}
+		if from > 0 {
+			width += 2
+		}
+		if to < len(choices) {
+			width += 2
+		}
+		return width
+	}
+	from := 0
+	for from < at && shownWidth(from, at+1) > valueWidth {
+		from++
+	}
+	to := at + 1
+	for to < len(choices) && shownWidth(from, to+1) <= valueWidth {
+		to++
+	}
+	other := t.faint
+	if focused {
+		other = t.second
+	}
+	var shown []span
+	if from > 0 {
+		shown = append(shown, t.faint("… "))
+	}
+	for i := from; i < to; i++ {
+		if i > from {
+			shown = append(shown, t.plain("  "))
+		}
+		if i == at {
+			shown = append(shown, t.bold(label(i)))
+		} else {
+			shown = append(shown, other(label(i)))
+		}
+	}
+	if to < len(choices) {
+		shown = append(shown, t.faint(" …"))
+	}
+	return shown
 }
 
 // pickedHarness marks the default, which a start that names no harness runs on.
