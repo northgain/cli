@@ -140,7 +140,7 @@ func (m model) repoRows(form startForm) [][]span {
 	t := m.theme
 	repos, focused := form.choices.Repos, form.field == reposField
 	if len(repos) == 0 {
-		return [][]span{t.fieldRow("Repos", focused, focused, t.faint("none, add one with ng repo add <url>"))}
+		return append([][]span{t.fieldRow("Repos", focused, focused, t.faint("none, add one with ng repo add <url>"))}, m.badDefaults(form)...)
 	}
 	from := max(form.repo-mostRepos+1, 0)
 	to := min(from+mostRepos, len(repos))
@@ -156,10 +156,20 @@ func (m model) repoRows(form startForm) [][]span {
 		name = ""
 	}
 	rows = append(rows, t.fieldRow("", false, false, t.faint("A ticket's own repo is always loaded."+outOfView(from, len(repos)-to))))
-	if refused := form.choices.DefaultsRefused; refused != nil && form.repoChoice().Pick == ng.ReposUnsaid {
-		rows = append(rows, t.problem(wording(*refused)+". Tick the repos to start a new agent anyway.")...)
+	return append(rows, m.badDefaults(form)...)
+}
+
+// badDefaults warns, while the repos are left unsaid, that the start will be refused for a default_repos ng cannot use.
+func (m model) badDefaults(form startForm) [][]span {
+	refused := form.choices.DefaultsRefused
+	if refused == nil || form.repoChoice().Pick != ng.ReposUnsaid {
+		return nil
 	}
-	return rows
+	warning := refused.Summary + "."
+	if len(form.choices.Repos) > 0 {
+		warning += " Tick a repo to start a new agent."
+	}
+	return m.theme.problem(warning)
 }
 
 func (m model) picked(choices []string, at int, focused bool, none string) []span {

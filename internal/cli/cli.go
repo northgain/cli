@@ -225,7 +225,9 @@ func arg(args []string, i int) string {
 func exclusiveFlags(cmd *cobra.Command, names ...string) error {
 	var given []string
 	for _, name := range names {
-		if cmd.Flags().Changed(name) {
+		flag := cmd.Flags().Lookup(name)
+		// A switch set to false picks nothing, as a script that always passes it may.
+		if flag.Changed && (flag.Value.Type() != "bool" || flag.Value.String() == "true") {
 			given = append(given, "--"+name)
 		}
 	}

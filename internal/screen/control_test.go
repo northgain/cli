@@ -586,3 +586,27 @@ func TestDraw_TheFormWarnsOfABadDefaultReposUntilARepoIsTicked(t *testing.T) {
 		t.Errorf("the form still warns of default_repos once a repo is ticked:\n%s", got)
 	}
 }
+
+func TestDraw_TheFormWarnsOfABadDefaultReposWithNoRepoListed(t *testing.T) {
+	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+
+	m = openedForm(t, withRepos(m, 0, ng.RepoChoice{Pick: ng.ReposNamed, Names: []string{"cli"}}))
+
+	if got := text(m); !strings.Contains(got, "default_repos") {
+		t.Errorf("the form does not warn of default_repos:\n%s", got)
+	}
+}
+
+func TestDraw_TheFormWithABadDefaultReposFitsTheSmallestScreen(t *testing.T) {
+	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+	m.width, m.height = leastWidth, leastHeight
+
+	m = press(t, openedForm(t, withRepos(m, 6, ng.RepoChoice{Pick: ng.ReposNamed, Names: []string{"web"}})), "-bad")
+
+	got := text(m)
+	for _, want := range []string{"New agent", "default_repos", "cannot be used", "esc cancel"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the form does not show %q:\n%s", want, got)
+		}
+	}
+}
