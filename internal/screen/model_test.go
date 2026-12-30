@@ -401,6 +401,29 @@ func TestDraw_SaysOnlyANewerReleaseIsOutNamingNgUpdate(t *testing.T) {
 	}
 }
 
+func TestDraw_ANewerReleaseIsLeftOutBeforeAnyKeyHintIsCut(t *testing.T) {
+	newest, _ := ng.ParseVersion("v0.3.0")
+	for _, tt := range []struct {
+		width int
+		want  bool
+	}{
+		{width: leastBeside, want: false},
+		{width: 140, want: true},
+	} {
+		t.Run(fmt.Sprint(tt.width), func(t *testing.T) {
+			m, _ := update(t, shown(t, tt.width, 42, someAgents(t)...), checkedMsg{CheckUpdateResult: setup.CheckUpdateResult{Newest: newest, Newer: true}})
+
+			bar := text(m)[strings.LastIndex(text(m), "\n")+1:]
+			if !strings.Contains(bar, "q quit") {
+				t.Errorf("the bottom bar cuts its key hints:\n%s", bar)
+			}
+			if got := strings.Contains(bar, "is out"); got != tt.want {
+				t.Errorf("says a newer ng is out: %t, want %t:\n%s", got, tt.want, bar)
+			}
+		})
+	}
+}
+
 func TestDraw_TheSmallestWindowLeavesOutANewerRelease(t *testing.T) {
 	newest, _ := ng.ParseVersion("v0.3.0")
 

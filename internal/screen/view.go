@@ -289,7 +289,7 @@ func (m model) bottomBar() string {
 	hint("N", "new")
 	hint("?", "help")
 	hint("q", "quit")
-	return t.line(m.width, nil, left, m.barEnd())
+	return t.line(m.width, nil, left, m.barEnd(left))
 }
 
 func (m model) attachedBar() string {
@@ -303,21 +303,27 @@ func (m model) attachedBar() string {
 	case m.note.text != "":
 		return t.line(m.width, nil, append(left, t.plain(m.note.text)), nil)
 	}
-	return t.line(m.width, nil, append(left, t.plain("Keys go to "+m.live.agent.Target+".")), m.barEnd())
+	left = append(left, t.plain("Keys go to "+m.live.agent.Target+"."))
+	return t.line(m.width, nil, left, m.barEnd(left))
 }
 
-func (m model) barEnd() []span {
+// barEnd leaves out the newer release where it would cut what left, the bar's own words, says.
+func (m model) barEnd(left []span) []span {
 	if !m.beside() {
 		return nil
 	}
 	var end []span
-	if m.newer != "" {
-		end = append(end, m.theme.second("↑ "+m.newer+" is out: "), m.theme.bold("ng update"), m.theme.plain("   "))
-	}
 	if !m.at.IsZero() {
-		end = append(end, m.theme.faint("refreshed "+m.at.Format("15:04:05")+" "))
+		end = []span{m.theme.faint("refreshed " + m.at.Format("15:04:05") + " ")}
 	}
-	return end
+	if m.newer == "" {
+		return end
+	}
+	with := append([]span{m.theme.second("↑ " + m.newer + " is out: "), m.theme.bold("ng update"), m.theme.plain("   ")}, end...)
+	if widthOf(left)+1+widthOf(with) > m.width {
+		return end
+	}
+	return with
 }
 
 type box struct {
