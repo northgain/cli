@@ -3,6 +3,7 @@ package screen
 import (
 	"cmp"
 	"image"
+	"image/color"
 	"slices"
 	"strings"
 	"time"
@@ -46,7 +47,10 @@ type note struct {
 
 // model is all the screen shows. Nothing in it waits: what is slow runs in a command and comes back as a message.
 type model struct {
-	theme         theme
+	theme theme
+	// background is the terminal's own, and nil until it says. fewColours is a terminal that cannot show every colour.
+	background    color.Color
+	fewColours    bool
 	readSession   func(read int, of ng.Agent) tea.Cmd
 	openSession   func(of ng.Agent, size image.Point) (*liveSession, error)
 	transfers     transfers
@@ -92,7 +96,7 @@ type settledMsg struct{ typed int }
 const settles = 500 * time.Millisecond
 
 func newModel(readSession func(read int, of ng.Agent) tea.Cmd, openSession func(of ng.Agent, size image.Point) (*liveSession, error), moves transfers, control controls) model {
-	return model{theme: unknownTheme(), readSession: readSession, openSession: openSession, transfers: moves, controls: control}
+	return model{theme: newTheme(nil, false), readSession: readSession, openSession: openSession, transfers: moves, controls: control}
 }
 
 func (m model) Init() tea.Cmd { return tea.RequestBackgroundColor }
@@ -112,8 +116,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.BackgroundColorMsg:
 		// It is nil when the terminal's answer could not be read.
 		if msg.Color != nil {
-			m.theme = newTheme(msg.Color)
+			m.background = msg.Color
+			m.theme = newTheme(m.background, m.fewColours)
 		}
+	case tea.ColorProfileMsg:
+		orange := darkPalette().orange
+		m.fewColours = msg.Convert(orange) != orange
+		m.theme = newTheme(m.background, m.fewColours)
 	case tea.FocusMsg:
 		// The terminal may have turned light or dark since.
 		return m, tea.RequestBackgroundColor

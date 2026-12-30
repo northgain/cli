@@ -256,10 +256,10 @@ func (m model) panel(b box) []string {
 	if b.focused {
 		edge, name = t.orange, t.bold(" "+b.title+" ")
 	}
-	in := func(text string) string { return span{text: text, color: edge}.render(nil) }
+	in := func(text string) string { return span{text: text, color: edge}.render(t.background) }
 	name.text = cut(name.text, b.width-4-lipgloss.Width(b.more))
 	rule := strings.Repeat("─", b.width-3-lipgloss.Width(name.text)-lipgloss.Width(b.more))
-	drawn := []string{in("╭") + name.render(nil) + in(rule) + t.faint(b.more).render(nil) + in("─╮")}
+	drawn := []string{in("╭") + name.render(t.background) + in(rule) + t.faint(b.more).render(t.background) + in("─╮")}
 	for _, line := range m.fill(b.width-2, b.height-2, b.lines) {
 		drawn = append(drawn, in("│")+line+in("│"))
 	}

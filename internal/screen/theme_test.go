@@ -3,7 +3,6 @@ package screen
 import (
 	"fmt"
 	"image/color"
-	"math"
 	"strings"
 	"testing"
 
@@ -15,66 +14,77 @@ import (
 	"github.com/northgain/cli/internal/terminaltest"
 )
 
-func TestNewTheme_EveryTextReadsOnCommonTerminals(t *testing.T) {
-	// The least contrast WCAG asks of text.
-	const least = 4.5
+// The numbers of two of the library's profiles, whose module ng does not import.
+const (
+	ansi256   = 4
+	trueColor = 5
+)
+
+func TestNewTheme_EveryTextReadsWhateverTheTerminalsBackground(t *testing.T) {
 	for _, terminal := range []struct {
 		name, background string
-		dark             bool
+		palette          palette
+		ownBackground    bool
 	}{
-		{name: "black", background: "#000000", dark: true},
-		{name: "Solarized dark", background: "#002B36", dark: true},
-		{name: "Dracula", background: "#282A36", dark: true},
-		{name: "Nord", background: "#2E3440", dark: true},
-		{name: "white", background: "#FFFFFF"},
-		{name: "Solarized light", background: "#FDF6E3"},
-		{name: "Catppuccin Latte", background: "#EFF1F5"},
+		{name: "black", background: "#000000", palette: darkPalette()},
+		{name: "Solarized dark", background: "#002B36", palette: darkPalette()},
+		{name: "Dracula", background: "#282A36", palette: darkPalette()},
+		{name: "Nord", background: "#2E3440", palette: darkPalette()},
+		{name: "white", background: "#FFFFFF", palette: lightPalette()},
+		{name: "Solarized light", background: "#FDF6E3", palette: lightPalette()},
+		{name: "Catppuccin Latte", background: "#EFF1F5", palette: lightPalette()},
+		{name: "mid grey", background: "#808080", ownBackground: true},
+		{name: "green", background: "#13773D", ownBackground: true},
+		{name: "blue", background: "#0000FF", ownBackground: true},
 	} {
-		t.Run(terminal.name, func(t *testing.T) {
-			background := lipgloss.Color(terminal.background)
-			theme := newTheme(background)
-			if dark := theme.palette == darkPalette(); dark != terminal.dark {
-				t.Fatalf("it has the dark palette: %t, want %t", dark, terminal.dark)
-			}
-			texts := map[string]color.Color{
-				"text": theme.text, "secondary": theme.secondary, "dim": theme.dim,
-				"blue": theme.blue, "yellow": theme.yellow, "green": theme.green, "rose": theme.rose,
-			}
-			for name, text := range texts {
-				for on, fill := range map[string]color.Color{"the background": background, "the top bar": theme.bar, "the selected row": theme.tint} {
-					if got := contrast(text, fill); got < least {
-						t.Errorf("%s on %s has a contrast of %.1f, want at least %.1f", name, on, got, least)
+		for name, profile := range map[string]tea.ColorProfileMsg{"TrueColor": {Profile: trueColor}, "ANSI256": {Profile: ansi256}} {
+			t.Run(terminal.name+" with "+name, func(t *testing.T) {
+				if got := profile.String(); got != name {
+					t.Fatalf("the profile is %s, want %s", got, name)
+				}
+				background := lipgloss.Color(terminal.background)
+				theme := newTheme(background, profile.Profile != trueColor)
+				if own := theme.background != nil; own != terminal.ownBackground {
+					t.Fatalf("ng draws its own background: %t, want %t", own, terminal.ownBackground)
+				}
+				if terminal.ownBackground {
+					background = profile.Convert(theme.background)
+				} else if theme.palette != terminal.palette {
+					t.Fatal("it has the other palette")
+				}
+				for name, text := range map[string]color.Color{
+					"text": theme.text, "secondary": theme.secondary, "dim": theme.dim,
+					"blue": theme.blue, "yellow": theme.yellow, "green": theme.green, "rose": theme.rose,
+				} {
+					for on, fill := range map[string]color.Color{"the background": background, "the top bar": profile.Convert(theme.bar), "the selected row": profile.Convert(theme.tint)} {
+						if got := contrast(profile.Convert(text), fill); got < leastContrast {
+							t.Errorf("%s on %s has a contrast of %.1f, want at least %.1f", name, on, got, leastContrast)
+						}
 					}
 				}
-			}
-			for name, chip := range map[string]color.Color{"orange": theme.orange, "yellow": theme.yellow} {
-				if got := contrast(theme.ink, chip); got < least {
-					t.Errorf("ink on %s has a contrast of %.1f, want at least %.1f", name, got, least)
+				for name, chip := range map[string]color.Color{"orange": theme.orange, "yellow": theme.yellow} {
+					if got := contrast(profile.Convert(theme.ink), profile.Convert(chip)); got < leastContrast {
+						t.Errorf("ink on %s has a contrast of %.1f, want at least %.1f", name, got, leastContrast)
+					}
 				}
-			}
-		})
+			})
+		}
 	}
 }
 
-// contrast is WCAG's contrast ratio, from 1 to 21.
-func contrast(a, b color.Color) float64 {
-	luminance := func(c color.Color) float64 {
-		linear := func(channel uint32) float64 {
-			v := float64(channel) / 0xffff
-			if v <= 0.04045 {
-				return v / 12.92
-			}
-			return math.Pow((v+0.055)/1.055, 2.4)
+func TestDraw_ATerminalThatDoesNotAnswerIsFilledWithNgsOwnBackground(t *testing.T) {
+	m, _ := attachedTo(t, &agenttest.Docker{}, &agenttest.Clipboard{})
+
+	for i, line := range strings.Split(m.draw(), "\n") {
+		if !strings.Contains(line, code(48, lipgloss.Color(darkBackground))) && i > 0 {
+			t.Errorf("line %d is not filled: %q", i, line)
 		}
-		r, g, b, _ := c.RGBA()
-		return 0.2126*linear(r) + 0.7152*linear(g) + 0.0722*linear(b)
 	}
-	lighter, darker := max(luminance(a), luminance(b)), min(luminance(a), luminance(b))
-	return (lighter + 0.05) / (darker + 0.05)
 }
 
 func TestDraw_OnlyTheTopBarTheSelectedRowAndChipsAreFilled(t *testing.T) {
 	m := shown(t, 140, 42, listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking}), listed("bravo", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking}))
+	m, _ = update(t, m, tea.BackgroundColorMsg{Color: color.Black})
 
 	var filled []string
 	for _, line := range strings.Split(m.draw(), "\n") {
@@ -90,6 +100,7 @@ func TestDraw_OnlyTheTopBarTheSelectedRowAndChipsAreFilled(t *testing.T) {
 
 func TestDraw_ALiveSessionIsDarkOnALightTerminalAndTheTerminalsOwnOnADarkOne(t *testing.T) {
 	m, _ := attachedTo(t, &agenttest.Docker{}, &agenttest.Clipboard{})
+	m, _ = update(t, m, tea.BackgroundColorMsg{Color: color.Black})
 	sessionLine := func(m model) string { return strings.Split(m.draw(), "\n")[m.sessionArea().Min.Y] }
 
 	if got := sessionLine(m); strings.Contains(got, "48;2;") {
