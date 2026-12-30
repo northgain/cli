@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -48,7 +49,7 @@ func TestEnding_MissingAgentConfirmsAndPlansNothing(t *testing.T) {
 
 	result, err := end.run(t.Context(), w.locks, w.docker, "scratch")
 
-	if err != nil || result.Found || len(result.Actions) != 0 || result.Agent != (ng.Agent{Target: "scratch"}) {
+	if err != nil || result.Found || len(result.Actions) != 0 || !reflect.DeepEqual(result.Agent, ng.Agent{Target: "scratch"}) {
 		t.Errorf("run() = %+v, %v, want scratch not found and nothing planned", result, err)
 	}
 	if confirmed || len(w.docker.Calls) != 0 {
@@ -62,7 +63,7 @@ func TestEnding_ContainerWhoseLabelsAreNotAnAgentsIsFoundByItsName(t *testing.T)
 
 	result, err := ending{plan: ng.PlanStop}.run(t.Context(), w.locks, w.docker, "scratch")
 
-	if err != nil || result.Agent != (ng.Agent{Target: "scratch"}) || !slices.Equal(w.docker.Calls, []string{"stop ng-scratch"}) {
+	if err != nil || !reflect.DeepEqual(result.Agent, ng.Agent{Target: "scratch"}) || !slices.Equal(w.docker.Calls, []string{"stop ng-scratch"}) {
 		t.Errorf("run() = %+v, %v with calls %v, want ng-scratch stopped", result, err, w.docker.Calls)
 	}
 }

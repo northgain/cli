@@ -263,11 +263,14 @@ func TestCreateContainer_SealsTheSandboxAndPassesLoginsByNameOnly(t *testing.T) 
 	}
 }
 
-func TestCreateContainer_AnAgentOnATicketGetsItsMirrorReadOnlyAndItsRepo(t *testing.T) {
+func TestCreateContainer_AnAgentGetsEachReposMirrorReadOnly(t *testing.T) {
 	runner := &commandtest.Runner{}
 	agent := ng.Agent{
 		Target: "api-42", Kind: "worker", Harness: "some-harness", OnTicket: true,
-		Checkout: ng.Checkout{Repo: ng.Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"}, Branch: "api-42"},
+		Checkout: ng.Checkout{Branch: "api-42", Repos: []ng.Repo{
+			{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"},
+			{URL: "https://github.com/northgain/web", Name: "github.com/northgain/web", Site: "https://github.com"},
+		}},
 	}
 	spec := ng.ContainerSpec{
 		Agent: agent, Image: "ng-base:0123456789abcdef", Memory: "4g", PIDs: 1024,
@@ -284,6 +287,7 @@ func TestCreateContainer_AnAgentOnATicketGetsItsMirrorReadOnlyAndItsRepo(t *test
 	want := []string{
 		"--env", "SOME_LOGIN",
 		"--mount", `type=bind,"source=/Users/dev, home/.cache/ng/repos/github.com/northgain/api.git",target=/mirror,readonly`,
+		"--mount", `type=bind,"source=/Users/dev, home/.cache/ng/repos/github.com/northgain/web.git",target=/mirrors/2,readonly`,
 		"--env", "GH_TOKEN",
 	}
 	if !slices.Equal(args[len(args)-len(want)-1:len(args)-1], want) {
@@ -292,14 +296,14 @@ func TestCreateContainer_AnAgentOnATicketGetsItsMirrorReadOnlyAndItsRepo(t *test
 	if got := runner.Calls[0].Options.Secrets[ng.GitTokenEnv]; got == nil || got.Reveal() != "gho_s3cret" {
 		t.Errorf("the token reached docker as %v, want it in %s", got, ng.GitTokenEnv)
 	}
-	if !slices.Contains(args, "ng.repo=git@github.com:northgain/api.git") || !slices.Contains(args, "ng.branch=api-42") {
-		t.Errorf("ran %q, want the repo and branch among the labels", args)
+	if !slices.Contains(args, "ng.repo=git@github.com:northgain/api.git https://github.com/northgain/web") || !slices.Contains(args, "ng.branch=api-42") {
+		t.Errorf("ran %q, want the repos and branch among the labels", args)
 	}
 }
 
 func TestCreateContainer_RefusesAMirrorThatIsNoFullPath(t *testing.T) {
 	runner := &commandtest.Runner{}
-	agent := ng.Agent{Target: "api-42", OnTicket: true, Checkout: ng.Checkout{Repo: ng.Repo{Name: "github.com/northgain/api"}, Branch: "api-42"}}
+	agent := ng.Agent{Target: "api-42", OnTicket: true, Checkout: ng.Checkout{Repos: []ng.Repo{{Name: "github.com/northgain/api"}}, Branch: "api-42"}}
 
 	err := New(runner).CreateContainer(t.Context(), ng.ContainerSpec{Agent: agent})
 
@@ -312,13 +316,14 @@ func TestCloneRepo_RunsTheCloneAsTheAgentAndPassesOnItsLines(t *testing.T) {
 	runner := &commandtest.Runner{Lines: []string{"ng-clone: fetching"}}
 	var lines []string
 
-	checkout := ng.Checkout{Repo: ng.Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"}, Branch: "api-42"}
+	clone := ng.Clone{Mirror: "/mirrors/2", Dir: "/home/agent/api-42/api",
+		Repo: ng.Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"}}
 
-	err := New(runner).CloneRepo(t.Context(), "ng-api-42", "/home/agent/api-42", checkout, func(line string) { lines = append(lines, line) })
+	err := New(runner).CloneRepo(t.Context(), "ng-api-42", clone, "api-42", func(line string) { lines = append(lines, line) })
 
 	want := []string{
 		"docker", "container", "exec", "--user", "agent", "ng-api-42",
-		"/usr/local/lib/ng/clone", "/mirror", "/home/agent/api-42", "https://github.com/northgain/api.git", "https://github.com", "api-42",
+		"/usr/local/lib/ng/clone", "/mirrors/2", "/home/agent/api-42/api", "https://github.com/northgain/api.git", "https://github.com", "api-42",
 	}
 	if err != nil || !slices.Equal(runner.Calls[0].Command(), want) || !slices.Equal(lines, []string{"ng-clone: fetching"}) {
 		t.Errorf("CloneRepo() = %v, ran %q passing on %q, want %q passing on its line", err, runner.Calls[0].Command(), lines, want)
@@ -328,7 +333,7 @@ func TestCloneRepo_RunsTheCloneAsTheAgentAndPassesOnItsLines(t *testing.T) {
 func TestCloneRepo_SaysWhyTheCloneFailed(t *testing.T) {
 	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stderr: "fatal: could not read Username\n"}, &command.ExitError{Name: "docker", Code: 128})}
 
-	err := New(runner).CloneRepo(t.Context(), "ng-api-42", "/home/agent/api-42", ng.Checkout{}, func(string) {})
+	err := New(runner).CloneRepo(t.Context(), "ng-api-42", ng.Clone{}, "api-42", func(string) {})
 
 	if err == nil || !strings.Contains(err.Error(), "fatal: could not read Username") {
 		t.Errorf("CloneRepo() = %v, want git's own words", err)

@@ -241,6 +241,7 @@ func controlled(t *testing.T, docker *agenttest.Docker, keychain agenttest.Keych
 	t.Helper()
 	told := make(chan tea.Msg, 100)
 	harnesses := []ng.Harness{ngtest.Harness{}}
+	tracker := agenttest.TicketTracker()
 	m := sized(t, 140, 42)
 	m.controls = controls{
 		choices: agent.Choices{Settings: agenttest.AddedSettings(), Kinds: agenttest.Kinds{"worker": {Prompt: "Work.\n"}, "griller": {}}, Harnesses: harnesses},
@@ -248,6 +249,7 @@ func controlled(t *testing.T, docker *agenttest.Docker, keychain agenttest.Keych
 			Settings: agenttest.AddedSettings(), Kinds: agenttest.Kinds{"worker": {Prompt: "Work.\n"}}, Keychain: keychain, Locks: &agenttest.Locks{},
 			Base: agenttest.Base(), Images: docker, Docker: docker, Containers: docker, Sandbox: docker, Status: docker,
 			Harnesses: harnesses, Poll: time.Millisecond,
+			Tickets: agent.Tickets{Mirrors: agent.Mirrors{Git: tracker, Locks: tracker, Dir: agenttest.MirrorsDir}, Files: tracker, Trackers: tracker, Tokens: &agenttest.Tokens{}},
 		},
 		stop:   agent.Stop{Locks: &agenttest.Locks{}, Containers: docker},
 		remove: agent.Remove{Locks: &agenttest.Locks{}, Containers: docker},
@@ -335,6 +337,7 @@ func TestPress_EnterOnAFailedStartAsksForTheSameStartAgain(t *testing.T) {
 	m = press(t, openedForm(t, m), "scratch")
 	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
 	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
 	m, start := update(t, press(t, m, "opus"), tea.KeyPressMsg{Code: tea.KeyEnter})
 	m, _ = update(t, m, start())
 
@@ -345,6 +348,85 @@ func TestPress_EnterOnAFailedStartAsksForTheSameStartAgain(t *testing.T) {
 	}
 	if got := m.requestFor(ng.Agent{Kind: "worker", Target: "scratch"}); got.Model != "opus" {
 		t.Errorf("enter asks for %+v, want the model the failed start asked for", got)
+	}
+}
+
+// withRepos gives the form and the start count repos of northgain, repo-0 and on.
+func withRepos(m model, count int) model {
+	settings := agenttest.AddedSettings()
+	settings.Held.File.Repos = nil
+	origins := map[string]string{}
+	for i := range count {
+		repo := ngtest.Repo(fmt.Sprintf("https://github.com/northgain/repo-%d", i))
+		settings.Held.File.Repos = append(settings.Held.File.Repos, repo)
+		origins[repo.Mirror(agenttest.MirrorsDir)] = repo.URL
+	}
+	tracker := agenttest.TicketTracker()
+	tracker.Origins = origins
+	m.controls.choices.Settings, m.controls.start.Settings = settings, settings
+	m.controls.start.Tickets.Git = tracker
+	return m
+}
+
+func TestPress_TheFormStartsAnAgentOnTheReposTicked(t *testing.T) {
+	down, space := tea.KeyPressMsg{Code: tea.KeyDown}, tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
+	tests := []struct {
+		name string
+		// keys are pressed from the first repo.
+		keys []tea.KeyPressMsg
+		want []string
+	}{
+		{name: "every repo when none is touched", want: []string{"repo-0", "repo-1", "repo-2"}},
+		{name: "all but one unticked", keys: []tea.KeyPressMsg{down, space}, want: []string{"repo-0", "repo-2"}},
+		{name: "one ticked again", keys: []tea.KeyPressMsg{space, space}, want: []string{"repo-0", "repo-1", "repo-2"}},
+		{name: "none when each is unticked", keys: []tea.KeyPressMsg{space, down, space, down, space}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			docker := &agenttest.Docker{}
+			m, _ := controlled(t, docker, agenttest.Keychain{"fake.acme": "tok-s3cret"})
+			m = press(t, openedForm(t, withRepos(m, 3)), "scratch")
+			m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
+			for _, k := range tt.keys {
+				m, _ = update(t, m, k)
+			}
+
+			_, start := update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+			start()
+
+			var got []string
+			for _, repo := range docker.Spec.Agent.Checkout.Repos {
+				got = append(got, strings.TrimPrefix(repo.Name, "github.com/northgain/"))
+			}
+			if docker.Container != ng.ContainerRunning || !slices.Equal(got, tt.want) {
+				t.Errorf("the agent is %q and clones %q, want it running with %q", docker.Container, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDraw_TheFormScrollsItsReposAndFitsTheSmallestScreen(t *testing.T) {
+	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+	m.width, m.height = leastWidth, leastHeight
+	m = openedForm(t, withRepos(m, 6))
+	if got := text(m); !strings.Contains(got, "Repos      ● northgain/repo-0") || !strings.Contains(got, "↓ 2 more") || strings.Contains(got, "repo-4") {
+		t.Fatalf("the form does not list the first four repos, ticked:\n%s", got)
+	}
+	m = press(t, m, "-bad")
+
+	for range 6 {
+		m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
+	}
+
+	got := text(m)
+	for _, want := range []string{"▸             ● northgain/repo-5", "↑ 2 more", "New agent", "cannot be used", "space tick", "esc cancel"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the form does not show %q:\n%s", want, got)
+		}
+	}
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
+	if m.form.field != harnessField {
+		t.Errorf("down from the last repo goes to field %d, want the harness", m.form.field)
 	}
 }
 

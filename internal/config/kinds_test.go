@@ -115,7 +115,7 @@ func TestCheckKindSettings_ABadFileInARepoIsNamedByItsPlaceThere(t *testing.T) {
 
 func TestBuiltInPrompts_EachFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
 	repo := ngtest.Repo("git@github.com:northgain/monorepo.git")
-	onTicket := ng.Agent{Target: "api-42", Kind: "worker", OnTicket: true, Checkout: ng.Checkout{Repo: repo, Branch: "42-fix-login"}}
+	onTicket := ng.Agent{Target: "api-42", Kind: "worker", OnTicket: true, Checkout: ng.Checkout{Repos: []ng.Repo{repo}, Branch: "42-fix-login"}}
 	ticket := &ng.TicketDetails{Title: "Fix login", Body: "Login fails on Safari.", Closing: "Closes #42"}
 	tests := []struct {
 		name   string

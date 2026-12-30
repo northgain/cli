@@ -21,8 +21,8 @@ RUN useradd --create-home --key HOME_MODE=0755 --shell /bin/bash --uid 1000 agen
 RUN install -d -m 1777 /var/lib/ng
 # What the harness is doing changes often, so it stays out of the folder ng copies.
 RUN install -d -o agent -g agent -m 0700 /var/lib/ng-activity
-# The mirror an agent clones from belongs to the Mac's user. Git drops a -c setting before it reads another repo, so only a system setting lets the agent read it.
-RUN git config --system --add safe.directory /mirror
+# A mirror an agent clones from belongs to the Mac's user. Git drops a -c setting before it reads another repo, so only a system setting lets the agent read it.
+RUN git config --system --add safe.directory /mirror && git config --system --add safe.directory '/mirrors/*'
 {{range .}}
 {{.}}{{end}}
 COPY --chmod=0644 tmux.conf /etc/tmux.conf

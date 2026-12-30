@@ -81,14 +81,8 @@ type Agent struct {
 	Model string `json:"model"`
 	// OnTicket means the agent was started on a ticket, which its target names, and not on a name.
 	OnTicket bool `json:"-"`
-	// Checkout is the code an agent on a ticket clones, and is empty for one that clones none.
+	// Checkout is the code the agent clones, and is empty for one that clones none.
 	Checkout Checkout `json:"-"`
-}
-
-// Checkout is the repo an agent on a ticket clones, and the branch it works on.
-type Checkout struct {
-	Repo   Repo
-	Branch string
 }
 
 // Ticket is the ticket the agent was started on, and reports false for an agent started on a name.
@@ -116,9 +110,6 @@ func (a Agent) Named() string {
 func (a Agent) StartCommand() string {
 	return "ng start " + a.Kind + " " + a.Target
 }
-
-// HasRepo says whether the agent clones a repo, as one on a ticket does.
-func (a Agent) HasRepo() bool { return a.Checkout != Checkout{} }
 
 // NotRunning says the agent's harness does not run, with the command that starts it again on its conversation.
 func (a Agent) NotRunning(summary, detail string) Diagnostic {
@@ -228,11 +219,6 @@ func (a Agent) RemoveWarning(running bool, stopInstead string) RemoveWarning {
 	return RemoveWarning{Lines: lines, Question: "Remove " + a.Named() + "?"}
 }
 
-// Dir is where the agent's harness runs, in its container.
-func (a Agent) Dir() string {
-	return AgentHome + "/" + a.Target
-}
-
 // Labels are what the agent's container carries.
 func (a Agent) Labels() map[string]string {
 	labels := ImageLabels()
@@ -244,7 +230,12 @@ func (a Agent) Labels() map[string]string {
 	if a.OnTicket {
 		labels[labelTicket] = onTicket
 	}
-	labels[labelRepo], labels[labelBranch] = a.Checkout.Repo.URL, a.Checkout.Branch
+	addresses := make([]string, 0, len(a.Checkout.Repos))
+	for _, repo := range a.Checkout.Repos {
+		addresses = append(addresses, repo.URL)
+	}
+	// No repo's address holds a space.
+	labels[labelRepo], labels[labelBranch] = strings.Join(addresses, " "), a.Checkout.Branch
 	return labels
 }
 
@@ -281,13 +272,19 @@ func AgentFromLabels(labels map[string]string) (Agent, bool) {
 	default:
 		return Agent{}, false
 	}
-	// A container with no repo label clones nothing: it was started on a name, or made before agents cloned.
-	if address := labels[labelRepo]; address != "" || labels[labelBranch] != "" {
-		repo, err := ParseRepo(address)
-		if err != nil || !isBranch(labels[labelBranch]) || !agent.OnTicket {
+	// A container with no repo label clones nothing: it was started with no repo, or made before agents cloned.
+	if addresses := labels[labelRepo]; addresses != "" || labels[labelBranch] != "" {
+		if !isBranch(labels[labelBranch]) {
 			return Agent{}, false
 		}
-		agent.Checkout = Checkout{Repo: repo, Branch: labels[labelBranch]}
+		agent.Checkout.Branch = labels[labelBranch]
+		for address := range strings.SplitSeq(addresses, " ") {
+			repo, err := ParseRepo(address)
+			if err != nil {
+				return Agent{}, false
+			}
+			agent.Checkout.Repos = append(agent.Checkout.Repos, repo)
+		}
 	}
 	return agent, true
 }
@@ -429,6 +426,7 @@ type StartRequest struct {
 	// Harness and Model are empty when the user named neither, and then the agent's own or the settings decide.
 	Harness string
 	Model   string
+	Repos   RepoChoice
 }
 
 // AgentSettings is what the settings file says about every agent.
@@ -510,7 +508,7 @@ type ContainerSpec struct {
 	PIDs   int
 	// Logins are the agent's credentials, each under the variable its provider's Env names.
 	Logins map[string]Secret
-	// MirrorsDir holds the mirror of the repo the agent clones, and GitToken is what it fetches and pushes the repo with.
+	// MirrorsDir holds the mirror of each repo the agent clones, and GitToken is what it fetches and pushes them with.
 	// Both are empty for an agent that clones nothing.
 	MirrorsDir string
 	GitToken   Secret
@@ -552,6 +550,8 @@ type StartSnapshot struct {
 	Lookup *TicketLookup
 	// GitIdentity is the name and email of this Mac's global git config, either empty when it has none, and is nil until a plan asks to read it.
 	GitIdentity *GitIdentity
+	// MirrorsRead means the mirrors a plan asked for with ReadMirrors are there and were fetched.
+	MirrorsRead bool
 }
 
 // TicketLookup is which file defines each prefix, and what the tracker said of the target when it is a ticket.
@@ -576,7 +576,7 @@ const (
 	// SetGitIdentity sets the name and email the agent commits with in its global git config, on every start of an agent that clones a repo,
 	// so an agent made before ng set them gets them too.
 	SetGitIdentity StartAction = "set-git-identity"
-	// CloneRepo clones the agent's repo, on its branch, before its harness first starts, and does nothing once it is cloned.
+	// CloneRepo clones each of the agent's repos, on its branch, before its harness first starts, and does nothing to one already cloned.
 	CloneRepo StartAction = "clone-repo"
 	// StartHarness does nothing when the harness already runs, as one still coming up does.
 	StartHarness StartAction = "start-harness"
@@ -641,7 +641,7 @@ func (p StartPlan) stepName(action StartAction) string {
 	case SetGitIdentity:
 		return "Setting git to commit as " + p.GitIdentity.String()
 	case CloneRepo:
-		return "Cloning " + p.Agent.Checkout.Repo.Name + " on " + p.Agent.Checkout.Branch
+		return "Cloning " + repoNames(p.Agent.Checkout.Repos) + " on " + p.Agent.Checkout.Branch
 	case StartHarness:
 		return "Starting " + harness + withModel(p.Agent.Model)
 	case ResumeHarness:
@@ -687,12 +687,15 @@ type StartPlan struct {
 	// ReadGitIdentity is set when the plan stopped short to ask for this Mac's git identity, which an agent that clones a repo commits with:
 	// the start reads it, then plans again.
 	ReadGitIdentity bool
+	// ReadMirrors is set when the plan stopped short to have the mirrors of these repos looked at and fetched, for an agent on a name:
+	// looking up a ticket already does it for every listed repo.
+	ReadMirrors []Repo
 	// Ticket is the ticket whose tracker is told work has begun once the agent's login is accepted, when no start told it before.
 	// It is nil for an agent started on a name.
 	Ticket *TicketOn
 	// Details is what the tracker said of the ticket, for the prompt of an agent whose harness starts afresh.
 	Details *TicketDetails
-	// KindDirs is set for an agent on a ticket whose harness starts afresh.
+	// KindDirs is set for an agent with a main repo whose harness starts afresh.
 	KindDirs []KindDir
 	// Warnings is what the start will not do, and why, though it may do the rest.
 	Warnings []Diagnostic
@@ -745,16 +748,23 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 	if stopped := plan.commitAs(settings.Git, found.GitIdentity); stopped != nil {
 		return *stopped
 	}
-	// An agent on a ticket whose harness never came up is yet to be handed its prompt, which needs its ticket.
-	if found.Harness == HarnessNeverReady && found.Existing.OnTicket {
-		if found.Lookup == nil {
-			return StartPlan{Agent: found.Existing, ReadTicket: ReadTicketDetails}
+	// A harness that never came up is yet to be handed its prompt, which needs its ticket, and its kind's files from its main repo.
+	if found.Harness == HarnessNeverReady {
+		if found.Existing.OnTicket {
+			if found.Lookup == nil {
+				return StartPlan{Agent: found.Existing, ReadTicket: ReadTicketDetails}
+			}
+			ticket, refused := rereadTicket(found.Existing, *found.Lookup)
+			if refused != nil {
+				return StartPlan{Refused: refused}
+			}
+			plan.handTicket(ticket, found.Lookup.Ticket)
+		} else if main, has := found.Existing.MainRepo(); has {
+			if !found.MirrorsRead {
+				return StartPlan{Agent: found.Existing, ReadMirrors: []Repo{main}}
+			}
+			plan.KindDirs = found.Existing.KindDirs(TrackerFile{})
 		}
-		ticket, refused := rereadTicket(found.Existing, *found.Lookup)
-		if refused != nil {
-			return StartPlan{Refused: refused}
-		}
-		plan.handTicket(ticket, found.Lookup.Ticket)
 	}
 	switch {
 	case found.Harness != HarnessNeverReady:
@@ -781,6 +791,10 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 			return StartPlan{Refused: badModel(harness)}
 		}
 	}
+	picked, refused := asked.Repos.pick(settings.Repos)
+	if refused != nil {
+		return StartPlan{Refused: refused}
+	}
 	plan := StartPlan{Agent: Agent{Target: asked.Target, Kind: asked.Kind, Harness: harness, Model: model}}
 	if _, shaped := ParseTicket(asked.Target); shaped && found.Lookup == nil {
 		return StartPlan{Agent: plan.Agent, ReadTicket: ReadTicketDetails}
@@ -794,14 +808,24 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		return StartPlan{Refused: refused}
 	}
 	plan.Agent.OnTicket = ticket != nil
+	var main *Repo
+	branch := asked.Target
 	if ticket != nil {
 		details := lookup.Ticket
 		repo, listed := FindRepo(settings.Repos, details.Repo)
 		if !listed {
 			return StartPlan{Refused: unlistedRepo(ticket.Ticket, details.Repo)}
 		}
-		plan.Agent.Checkout = Checkout{Repo: repo, Branch: details.Branch}
-		plan.handTicket(ticket, details)
+		main, branch = &repo, details.Branch
+	}
+	if plan.Agent.Checkout, refused = checkoutOf(main, picked, branch); refused != nil {
+		refused.Fix = plan.Agent.StartCommand() + " --repo " + plan.Agent.Checkout.Repos[0].Name
+		return StartPlan{Refused: refused}
+	}
+	if ticket != nil {
+		plan.handTicket(ticket, lookup.Ticket)
+	} else {
+		plan.KindDirs = plan.Agent.KindDirs(TrackerFile{})
 	}
 	if !found.BaseImage {
 		if found.ServerArch != BaseImageArch {
@@ -825,6 +849,9 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		return *stopped
 	}
 	if plan.Agent.HasRepo() {
+		if found.Lookup == nil && !found.MirrorsRead {
+			return StartPlan{Agent: plan.Agent, ReadMirrors: plan.Agent.Checkout.Repos}
+		}
 		plan.Actions = append(plan.Actions, CloneRepo)
 	}
 	plan.Actions = append(plan.Actions, StartHarness, WaitForReady, CheckLogin)
@@ -931,6 +958,7 @@ func unlistedRepo(ticket Ticket, repo Repo) *Diagnostic {
 // since the agent's prompt needs its own ticket.
 func rereadTicket(agent Agent, found TicketLookup) (*TicketOn, *Diagnostic) {
 	ticket, _ := agent.Ticket()
+	main, cloned := agent.MainRepo()
 	on, refused := found.Prefixes.TicketOf(agent.Target)
 	switch {
 	case refused != nil:
@@ -942,11 +970,11 @@ func rereadTicket(agent Agent, found TicketLookup) (*TicketOn, *Diagnostic) {
 			Summary:  agent.Named() + " cannot be handed its ticket, because no tracker file defines the prefix " + ticket.Prefix,
 			Fix:      "define " + ticket.Prefix + " in a tracker file again, or " + agent.RemoveCommand(),
 		}
-	case agent.HasRepo() && !found.Ticket.Repo.Is(agent.Checkout.Repo):
+	case cloned && !found.Ticket.Repo.Is(main):
 		return nil, &Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonUnusable,
-			Summary:  ticket.String() + " is now in " + found.Ticket.Repo.Name + ", but " + agent.Named() + " cloned " + agent.Checkout.Repo.Name,
+			Summary:  ticket.String() + " is now in " + found.Ticket.Repo.Name + ", but " + agent.Named() + " cloned " + main.Name,
 			Detail:   on.Tracker.Where() + " defines the prefix " + ticket.Prefix,
 			Fix:      agent.RemoveCommand() + ", then start it again",
 		}
@@ -1118,7 +1146,7 @@ func differs(asked StartRequest, existing Agent, settings StartSettings) *Diagno
 			refused.Fix = ""
 		}
 	default:
-		return nil
+		return asked.Repos.refuseOthers(existing, settings.Repos)
 	}
 	return &refused
 }

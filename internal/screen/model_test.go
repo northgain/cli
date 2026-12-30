@@ -88,7 +88,7 @@ func TestDraw_SaysWhatTheUserNeedsToKnow(t *testing.T) {
 	unread := listed("delta", "worker", ng.Repo{}, ng.Activity{State: ng.AgentRunning})
 	unread.Unread = &ng.Diagnostic{Summary: "ng could not read what worker delta is doing", Detail: "docker is busy"}
 	many := manyWorking(20)
-	many = append(many, listed("zulu", "worker", many[0].Checkout.Repo, question.Activity))
+	many = append(many, listed("zulu", "worker", many[0].Checkout.Repos[0], question.Activity))
 	tests := []struct {
 		name          string
 		width, height int
@@ -658,8 +658,30 @@ func manyWorking(count int) []ng.ListedAgent {
 	return agents
 }
 
+func TestDraw_WorkersWithSeveralReposAndNoMainOneAreBetweenTheReposAndNoRepo(t *testing.T) {
+	cli, web := ng.Repo{Name: "github.com/northgain/cli"}, ng.Repo{Name: "github.com/northgain/web"}
+	several := listed("several", "worker", cli, ng.Activity{State: ng.AgentWorking})
+	several.Checkout.Repos = append(several.Checkout.Repos, web)
+	onTicket := several
+	onTicket.Target, onTicket.OnTicket = "ng-7", true
+
+	got := text(shown(t, 140, 42, listed("bare", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking}), several, onTicket))
+
+	want := regexp.MustCompile(`│ northgain/cli +1 │[^●]*● ng-7 [^●]*│ Several repos +1 │[^●]*● several [^●]*│ No repo +1 │[^●]*● bare `)
+	if !want.MatchString(got) {
+		t.Errorf("the workers are not grouped in order, want %s:\n%s", want, got)
+	}
+	if !strings.Contains(got, "worker · northgain/cli, northgain/web · ● working") {
+		t.Errorf("the selected agent's panel does not name both its repos:\n%s", got)
+	}
+}
+
 func listed(target, kind string, repo ng.Repo, doing ng.Activity) ng.ListedAgent {
-	return ng.ListedAgent{Agent: ng.Agent{Target: target, Kind: kind, Harness: "fake", Checkout: ng.Checkout{Repo: repo}}, Activity: doing}
+	a := ng.Agent{Target: target, Kind: kind, Harness: "fake"}
+	if repo != (ng.Repo{}) {
+		a.Checkout.Repos = []ng.Repo{repo}
+	}
+	return ng.ListedAgent{Agent: a, Activity: doing}
 }
 
 func list(agents ...ng.ListedAgent) agentsMsg {

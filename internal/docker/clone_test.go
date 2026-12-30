@@ -59,13 +59,20 @@ func TestClone_TheAgentCannotWriteToTheMirror(t *testing.T) {
 }
 
 func TestClone_ReadsAMirrorThatBelongsToAnotherUser(t *testing.T) {
+	for _, mirror := range []string{ng.FirstMirror, ng.OtherMirrors + "/2"} {
+		t.Run(mirror, func(t *testing.T) { readsAnothersMirror(t, mirror) })
+	}
+}
+
+func readsAnothersMirror(t *testing.T, at string) {
+	t.Helper()
 	mount, err := readOnlyMount(mirrorOnTheMac(t), "/source")
 	if err != nil {
 		t.Fatalf("readOnlyMount: %v", err)
 	}
-	// Docker Desktop shows a mount as owned by whoever reads it, so root copies the mirror to /mirror as its own, as Linux would show it.
-	script := `cp -r /source /mirror && chown -R root:root /mirror &&
-		su agent -c "git clone --quiet --bare /mirror ~/remote.git && ` + clonePath + ` /mirror ` + cloneDir + ` file:///home/agent/remote.git https://example.com api-42"`
+	// Docker Desktop shows a mount as owned by whoever reads it, so root copies the mirror as its own, as Linux would show it.
+	script := `mkdir -p ` + ng.OtherMirrors + ` && cp -r /source ` + at + ` && chown -R root:root ` + at + ` &&
+		su agent -c "git clone --quiet --bare ` + at + ` ~/remote.git && ` + clonePath + ` ` + at + ` ` + cloneDir + `/api file:///home/agent/remote.git https://example.com api-42"`
 
 	said := commandtest.Docker(t, "run", "--rm", "--label", "ng.test=1", "--mount", mount, "--entrypoint", "bash", baseImage(t).Tag(), "-c", script)
 
@@ -92,9 +99,20 @@ func TestClone_ARestartKeepsTheCloneAndTheHome(t *testing.T) {
 	}
 }
 
+func TestClone_OfARepoWithNoCommitsIsOnTheBranch(t *testing.T) {
+	container := clonedContainer(t, false)
+	commandtest.Docker(t, asAgent(container, "sh", "-c", "rm -rf ~/remote.git && git init --quiet --bare ~/remote.git && cp -r ~/remote.git ~/empty.git")...)
+
+	asAgentOutput(t, container, clonePath, "/home/agent/empty.git", cloneDir, "file:///home/agent/remote.git", "https://example.com", "api-42")
+
+	if got := asAgentOutput(t, container, "git", "-C", cloneDir, "status", "--porcelain", "--branch"); got != "## No commits yet on api-42" {
+		t.Errorf("git status = %q, want a clone on api-42 with no commits", got)
+	}
+}
+
 func TestClone_ACloneCutShortIsMadeAgainWhole(t *testing.T) {
 	container := clonedContainer(t, false)
-	commandtest.Docker(t, asAgent(container, "sh", "-c", "mkdir -p "+cloneDir+".partial/.git && echo junk > "+cloneDir+".partial/.git/HEAD")...)
+	commandtest.Docker(t, asAgent(container, "sh", "-c", "mkdir -p ~/.api-42.partial/.git && echo junk > ~/.api-42.partial/.git/HEAD")...)
 
 	clone(t, container)
 
@@ -132,7 +150,7 @@ func clonedContainer(t *testing.T, pushed bool) string {
 
 func clonedContainerOf(t *testing.T, mirror string, pushed bool) string {
 	t.Helper()
-	mount, err := readOnlyMount(mirror, mirrorPath)
+	mount, err := readOnlyMount(mirror, ng.FirstMirror)
 	if err != nil {
 		t.Fatalf("readOnlyMount: %v", err)
 	}
@@ -174,7 +192,7 @@ func clone(t *testing.T, container string) string {
 // cloneOn is clone onto branch.
 func cloneOn(t *testing.T, container, branch string) string {
 	t.Helper()
-	return asAgentOutput(t, container, clonePath, mirrorPath, cloneDir, "file:///home/agent/remote.git", "https://example.com", branch)
+	return asAgentOutput(t, container, clonePath, ng.FirstMirror, cloneDir, "file:///home/agent/remote.git", "https://example.com", branch)
 }
 
 func asAgentOutput(t *testing.T, container string, command ...string) string {

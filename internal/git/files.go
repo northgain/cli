@@ -80,12 +80,17 @@ func (c CLI) ReadFolder(ctx context.Context, dir, folder string) (map[string]ng.
 	return files, nil
 }
 
-// listFiles lists what the pathspecs match on the default branch of the mirror at dir, all from one commit.
+// listFiles lists what the pathspecs match on the default branch of the mirror at dir, all from one commit. A repo with no commits has no files.
 // Unless whole, it refuses more than ng keeps of a run's output, so a pattern cannot match files without limit.
 func (c CLI) listFiles(ctx context.Context, dir string, whole bool, pathspecs ...string) ([]treeFile, error) {
 	result, err := c.run(ctx, "-C", dir, "rev-parse", "--verify", "--end-of-options", "HEAD^{commit}")
 	if err != nil {
-		return nil, failure("rev-parse HEAD", result, err)
+		failed := failure("rev-parse HEAD", result, err)
+		refs, err := c.run(ctx, "-C", dir, "for-each-ref", "--count=1")
+		if err == nil && refs.Stdout == "" {
+			return nil, nil
+		}
+		return nil, failed
 	}
 	commit := strings.TrimSpace(result.Stdout)
 	// ls-tree takes no glob, so the files are listed as what the commit adds to an empty tree.

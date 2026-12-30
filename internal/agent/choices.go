@@ -7,7 +7,7 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// Choices is what a new agent may be started as: the kinds there are, and the harnesses it may run on.
+// Choices is what a new agent may be started as: the kinds there are, the harnesses it may run on, and the repos it may clone.
 type Choices struct {
 	Settings  Settings
 	Kinds     Kinds
@@ -23,6 +23,8 @@ type ChoicesResult struct {
 	Harnesses []string
 	// DefaultHarness is the harness a start that names none runs on, and is empty when no agent may run on the default.
 	DefaultHarness string
+	// Repos is each repo the settings file lists. A new agent clones them all unless told otherwise.
+	Repos []ng.Repo
 }
 
 // Run reads the settings file and the kinds.
@@ -36,5 +38,5 @@ func (c Choices) Run(ctx context.Context, _ ChoicesInput) (ChoicesResult, error)
 		return ChoicesResult{}, fmt.Errorf("list the kinds: %w", err)
 	}
 	harnesses, usableDefault := wanted.HarnessChoices()
-	return ChoicesResult{Kinds: kinds, Harnesses: harnesses, DefaultHarness: usableDefault}, nil
+	return ChoicesResult{Kinds: kinds, Harnesses: harnesses, DefaultHarness: usableDefault, Repos: wanted.Repos}, nil
 }

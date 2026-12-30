@@ -83,6 +83,13 @@ Every line is `v1` or `v2`.
   Decided 2026-12-29 (on #164): a start of an agent that is already running is refused like any other when no name or email is found, and the agent keeps running.
   Decided 2026-12-29 (on #164): the fix of a start refused for no name or email is the `git config --global` command, or the key to set under `[git]` in `config.toml`.
   Decided 2026-12-21: an app that needs another repo's app, such as a frontend calling an API, gets that app inside its own sandbox. ng clones the other repo too, on the branch of the same name when its remote has one and otherwise its default branch, installs what it needs and runs it. Agents stay apart, and one agent can change both repos. Not shaped yet: #127.
+  Decided 2026-12-29 (on #177): a new agent clones every repo `config.toml` lists, on a ticket or on a name, unless the user picks some, in the screen's `N` form or with `ng start --repo`, or none, with `--no-repo`. One agent holds them all, never one agent for each repo.
+  Decided 2026-12-29 (on #177): a ticket's own repo is always cloned, whatever is picked.
+  Decided 2026-12-29 (on #177): an agent's main repo is its ticket's, or the only one it clones, and its harness starts there. An agent on a name with several repos has none, and its harness starts in the folder above them.
+  Called 2026-12-29 (on #177), not yet confirmed by Nick: a kind's files come from the main repo, for an agent on a name too, in place of the rule of #129 and #134 that it has no repo. With no main repo they come from the Mac, then ng.
+  Decided 2026-12-29 (on #177): every repo of an agent is on one branch, the ticket's or one named for the agent: the remote's when that repo has it, otherwise new from its default branch.
+  Called 2026-12-29 (on #177), not yet confirmed by Nick: an agent keeps the repos it started with, as it keeps its harness and model.
+  Called 2026-12-29 (on #177), not yet confirmed by Nick: repos on different servers are refused in one agent, since it holds one git token. More than one server waits for #165.
 - v1. Status: working, blocked with the question, waiting, done. Atomic files in the container, reported to the hub. Decided 2026-12-22 (#139): it comes from the harness's own signal, not from hooks.
 - v1. Agents get the repo's own `CLAUDE.md`, skills and agents from their checkout, plus the prompts, skills and rules from `~/.config/ng/` (see Configuration). ng hard-codes no prompt text.
 - v1. Worker opens a draft pull request with the title format, body template and labels from `~/.config/ng/pr/`, and links the issue with a closing keyword.
@@ -114,6 +121,7 @@ Every line is `v1` or `v2`.
   Decided 2026-12-22 (#139): a row never moves because a status changed, and a dialog is drawn in the same program, never by another process.
   Decided 2026-12-24 (on #142): an agent's kind decides its panel. Every worker is in Workers, grouped by the repo it clones, one started on a name included. An agent of any other kind is in Other agents with its kind on the right, even one that clones a repo. This replaces the earlier choice that a worker with no repo is in Other agents, which Nick rejected at QA.
   Decided 2026-12-27 (on #142): a worker that clones no repo is under the heading `No repo`, after the repos.
+  Called 2026-12-29 (on #177), not yet confirmed by Nick: a worker with several repos and no main one is under the heading `Several repos`, between the repos and `No repo`.
   Decided 2026-12-24 (on #142): the screen follows the design.
   Decided 2026-12-27 (on #142): the session's panel is beside the lists from 110 columns, and the lists alone below that. Until #143 opened a session there, enter said which command to run in another terminal. A key is on the screen only once it does something.
   Decided 2026-12-27 (on #142): the panels are numbered as they are there, so Workers is 1 until Orchestrators comes. An agent whose harness has not said what it is doing shows `◇`, which the design has no symbol for.

@@ -8,7 +8,7 @@ import (
 
 func TestAgent_Prompt(t *testing.T) {
 	repo := Repo{URL: "git@github.com:northgain/monorepo.git", Name: "github.com/northgain/monorepo", Site: "https://github.com"}
-	onTicket := Agent{Target: "api-42", Kind: "worker", OnTicket: true, Checkout: Checkout{Repo: repo, Branch: "42-fix-login"}}
+	onTicket := Agent{Target: "api-42", Kind: "worker", OnTicket: true, Checkout: Checkout{Repos: []Repo{repo}, Branch: "42-fix-login"}}
 	onName := Agent{Target: "scratch", Kind: "worker"}
 	ticket := &TicketDetails{Title: "Fix login", Body: "It fails.", Closing: "Closes #42"}
 	tests := []struct {
@@ -34,6 +34,12 @@ func TestAgent_Prompt(t *testing.T) {
 			agent:  onName,
 			prompt: "Work.{{if .Ticket}} On {{.Ticket.ID}}.{{end}}",
 			want:   "Work.",
+		},
+		{
+			name:   "each repo with its folder, and the branch",
+			agent:  Agent{Target: "idea", Kind: "worker", Checkout: Checkout{Repos: []Repo{repo, repoNamed("github.com/northgain/web")}, Branch: "idea"}},
+			prompt: "{{.Repos}}|{{.Branch}}",
+			want:   "- github.com/northgain/monorepo in /home/agent/idea/monorepo\n- github.com/northgain/web in /home/agent/idea/web|idea",
 		},
 		{
 			name:   "a comment left out",
@@ -82,7 +88,7 @@ func TestAgent_PromptRefusesAPromptItCannotFill(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got, refused := tt.agent.Prompt(KindFile{Level: KindInRoot, Repo: Repo{Name: "github.com/northgain/monorepo"}, Path: ".ng/agents/worker/prompt.md", Text: tt.prompt}, &TicketDetails{})
 			want := "ng cannot fill the placeholders of github.com/northgain/monorepo/.ng/agents/worker/prompt.md"
-			fix := "use only {{.Ticket.ID}}, {{.Ticket.Title}}, {{.Ticket.Body}}, {{.Ticket.Repo}}, {{.Ticket.Branch}}, {{.Ticket.Closing}}, each inside {{if .Ticket}} ... {{end}}"
+			fix := "use only {{.Repos}}, {{.Branch}}, and, each inside {{if .Ticket}} ... {{end}}, {{.Ticket.ID}}, {{.Ticket.Title}}, {{.Ticket.Body}}, {{.Ticket.Repo}}, {{.Ticket.Branch}}, {{.Ticket.Closing}}"
 			if refused == nil || got != "" || refused.Reason != ReasonUnusable || refused.Summary != want || refused.Fix != fix {
 				t.Errorf("Prompt() = %q, %+v, want it refused as unusable", got, refused)
 			}
@@ -150,7 +156,7 @@ func TestAgent_PromptTakesTheTestsAPromptMayMake(t *testing.T) {
 func TestAgent_KindDirs(t *testing.T) {
 	repo := Repo{URL: "git@github.com:northgain/monorepo.git", Name: "github.com/northgain/monorepo", Site: "https://github.com"}
 	other := Repo{URL: "git@github.com:northgain/web.git", Name: "github.com/northgain/web", Site: "https://github.com"}
-	onTicket := Agent{Target: "api-42", Kind: "worker", OnTicket: true, Checkout: Checkout{Repo: repo, Branch: "42-fix-login"}}
+	onTicket := Agent{Target: "api-42", Kind: "worker", OnTicket: true, Checkout: Checkout{Repos: []Repo{repo}, Branch: "42-fix-login"}}
 	app := KindDir{Level: KindInApp, Path: "apps/api/.ng/agents/worker/"}
 	root := KindDir{Level: KindInRoot, Path: ".ng/agents/worker/"}
 	tests := []struct {
@@ -184,7 +190,7 @@ func TestAgent_KindDirs(t *testing.T) {
 			want:    []KindDir{root},
 		},
 		{
-			name:  "an agent on a name looks in no repo",
+			name:  "an agent that clones nothing looks in no repo",
 			agent: Agent{Target: "scratch", Kind: "worker"},
 		},
 	}

@@ -1,6 +1,7 @@
 package claudecode
 
 import (
+	"cmp"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -83,10 +84,13 @@ func TestLaunch_StartNamesTheModelOnlyWhenThereIsOne(t *testing.T) {
 
 func TestLaunch_ResumeContinuesOnlyASavedConversationOfItsFolder(t *testing.T) {
 	tests := []struct {
-		name  string
+		name string
+		// dir is /home/agent/scratch when empty.
+		dir   string
 		saved string
 		want  string
 	}{
+		{name: "a saved conversation of a folder with a dot, a plus and an underscore", dir: "/home/agent/scratch/github.com+a_b", saved: "-home-agent-scratch-github-com-a-b", want: "--continue --dangerously-skip-permissions --model sonnet\n"},
 		{name: "a saved conversation of the agent's folder", saved: "-home-agent-scratch", want: "--continue --dangerously-skip-permissions --model sonnet\n"},
 		{name: "a saved conversation of another folder", saved: "-home-agent-scratch-repo", want: "--dangerously-skip-permissions --model sonnet\n"},
 		{name: "no conversation", want: "--dangerously-skip-permissions --model sonnet\n"},
@@ -98,7 +102,7 @@ func TestLaunch_ResumeContinuesOnlyASavedConversationOfItsFolder(t *testing.T) {
 			if tt.saved != "" {
 				write(t, filepath.Join(home, ".claude", "projects", tt.saved, "1.jsonl"), "{}\n")
 			}
-			resume := Harness{}.Launch(ng.LaunchInput{Model: "sonnet", Dir: "/home/agent/scratch"}).Resume
+			resume := Harness{}.Launch(ng.LaunchInput{Model: "sonnet", Dir: cmp.Or(tt.dir, "/home/agent/scratch")}).Resume
 			env := command.Options{Env: map[string]string{"HOME": home, "PATH": bin + ":/usr/bin:/bin"}}
 
 			got, err := command.Runner{}.RunWithOptions(t.Context(), env, resume[0], resume[1:]...)

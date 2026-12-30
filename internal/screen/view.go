@@ -269,6 +269,21 @@ func (m model) lists(width, height int) []string {
 	return append(m.list(workersPane, width, height-low, m.block(workersPane, width-2, height-low-2)), m.list(othersPane, width, low, others)...)
 }
 
+// outOfView says how many lines a list has above and below those shown, and is empty when it shows them all.
+func outOfView(above, below int) string {
+	text := ""
+	if above > 0 {
+		text = fmt.Sprintf(" ↑ %d", above)
+	}
+	if below > 0 {
+		text += fmt.Sprintf(" ↓ %d", below)
+	}
+	if text != "" {
+		text += " more"
+	}
+	return text
+}
+
 func (m model) list(p pane, width, height int, b block) []string {
 	rows, _ := m.inPane(p)
 	names := [panes]string{workersPane: "Workers", othersPane: "Other agents"}
@@ -278,15 +293,9 @@ func (m model) list(p pane, width, height int, b block) []string {
 	}
 	shown := height - 2
 	top := min(max(0, b.selectedTo-shown), b.selectedFrom)
-	more := ""
-	if top > 0 {
-		more = fmt.Sprintf(" ↑ %d", top)
-	}
-	if below := len(b.lines) - top - shown; below > 0 {
-		more += fmt.Sprintf(" ↓ %d", below)
-	}
+	more := outOfView(top, len(b.lines)-top-shown)
 	if more != "" {
-		more += " more "
+		more += " "
 	}
 	return m.panel(box{width: width, height: height, title: title, more: more, focused: m.focused() == p && m.live == nil, lines: b.lines[top:]})
 }
@@ -306,21 +315,17 @@ func (m model) block(p pane, width, most int) block {
 	var b block
 	for i, a := range rows {
 		from := len(b.lines)
-		if repo := a.Checkout.Repo; p == workersPane && (i == 0 || !rows[i-1].Checkout.Repo.Is(repo)) {
+		if group := groupOf(a); p == workersPane && (i == 0 || groupOf(rows[i-1]).compare(group) != 0) {
 			if i > 0 && m.beside() {
 				b.lines = append(b.lines, t.line(width, t.background, nil, nil))
 			}
-			heading := "No repo"
-			if a.HasRepo() {
-				heading = repo.Path()
-			}
 			count := 0
 			for _, other := range rows {
-				if other.Checkout.Repo.Is(repo) {
+				if groupOf(other).compare(group) == 0 {
 					count++
 				}
 			}
-			b.lines = append(b.lines, t.line(width, t.background, []span{t.second(" " + heading)}, []span{t.faint(fmt.Sprintf("%d ", count))}))
+			b.lines = append(b.lines, t.line(width, t.background, []span{t.second(" " + group.heading())}, []span{t.faint(fmt.Sprintf("%d ", count))}))
 		}
 		selected := first+i == m.index
 		b.lines = append(b.lines, m.row(a, selected, width, most-(len(b.lines)-from))...)
