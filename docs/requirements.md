@@ -170,6 +170,7 @@ Every line is `v1` or `v2`.
   - A click on a panel's border, title or empty space focuses that panel, as `1` and `2` do.
     Decided 2026-12-30 by Nick: so does a click on a group's heading, which selects no agent.
     Decided 2026-12-30 by Nick at QA: a panel with no agents takes the focus too, by a click or its key, and then nothing is selected, so `j`, `k`, enter, `S` and `X` do nothing until the focus moves; going back selects the agent selected there before.
+    Decided 2026-12-30 by Nick at QA: the session panel then says the panel has none, such as `No other agents.`, and names the key back; and an agent that comes into that panel while it has the focus is selected.
   - Decided 2026-12-30 by Nick: a click on `[3] Session` while not attached does what enter does: attach, answer, or start a stopped agent.
   - Decided 2026-12-30 by Nick at QA, replacing the choice that a click on a row while attached leaves the session: a click anywhere in the lists while attached gives the list the keys, as ctrl-] does, and the session stays attached and showing in its panel.
     `?`, `N`, `j`, `k` and the other keys are then the list's.
@@ -181,6 +182,7 @@ Every line is `v1` or `v2`.
   - Decided 2026-12-30 by Nick at QA: the wheel scrolls the list under the pointer, and the selection stays where it is.
     Once the selection moves, the list scrolls to it again.
   - The mouse does nothing under an open dialog, and dragging over a live session still selects and copies.
+  - Decided 2026-12-30 by Nick at QA: once the screen ends, ng says what a session never got that no note said: a copy into it still running, or typing its agent had not read.
   - Decided 2026-12-30 by Nick: when a session ends by itself, the list takes no clicks until the user pauses, as it takes no keys, so a click meant for the session does not start its agent again.
   Not in #139: the Orchestrators panel, the hub's health and the cap, which need the hub, a pull request's state on a row, and the update notice.
 - v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.
