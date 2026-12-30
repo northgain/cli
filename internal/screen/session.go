@@ -26,6 +26,8 @@ func (m model) session(width, height int) []string {
 	case found:
 		title += dot + at.Target
 		text = m.about(at, textWidth, inside)
+	case len(m.rows) > 0:
+		text = m.emptyPanel()
 	default:
 		text = m.welcome(textWidth)
 	}
@@ -205,6 +207,16 @@ func (m model) needed(but string, width int) [][]span {
 func (m model) trouble(width int) [][]span {
 	t := m.theme
 	return append(m.explained(*m.problem, width), []span{t.second("The list comes back by itself.")})
+}
+
+// emptyPanel says the panel with the focus has no agents, and how to go back to the one that has.
+func (m model) emptyPanel() [][]span {
+	t := m.theme
+	empty, back, other := "No other agents.", "1", "Workers"
+	if m.focus == workersPane {
+		empty, back, other = "No workers.", "2", "Other agents"
+	}
+	return [][]span{{t.bold(empty)}, nil, {t.bold(back), t.second("  " + other)}}
 }
 
 func (m model) welcome(width int) [][]span {

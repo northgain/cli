@@ -62,6 +62,8 @@ type model struct {
 	selected     string
 	index        int
 	lastSelected [panes]string
+	// focus is the panel with the keys. While it has no agents nothing is selected, and selected keeps the agent to go back to.
+	focus pane
 	// lastLines is empty unless it is of the selected agent as it is now.
 	lastLines []string
 	// reads counts the reads of a session, and asked is the one still to answer, or 0. The answer to any other is dropped.
@@ -279,6 +281,12 @@ func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "N":
 		return m.openForm()
 	}
+	switch key {
+	case "1":
+		return m.jump(workersPane)
+	case "2":
+		return m.jump(othersPane)
+	}
 	at, found := m.current()
 	if !found {
 		return m, nil
@@ -292,10 +300,6 @@ func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.choose(min(m.index+1, len(m.rows)-1))
 	case "up", "k":
 		return m.choose(max(m.index-1, 0))
-	case "1":
-		return m.jump(workersPane)
-	case "2":
-		return m.jump(othersPane)
 	case "enter":
 		return m.enter(at)
 	}
@@ -353,35 +357,49 @@ func (m model) jump(to pane) (tea.Model, tea.Cmd) {
 	if at < 0 {
 		at = slices.IndexFunc(m.rows, in)
 	}
-	if at < 0 || paneOf(m.rows[m.index]) == to {
+	switch {
+	case to == m.focus:
 		return m, nil
+	case at >= 0:
+		return m.choose(at)
 	}
-	return m.choose(at)
+	m = m.remember()
+	m.focus, m.clicked.open = to, false
+	return m.forgetSession().readChange()
 }
 
 func (m model) choose(index int) (model, tea.Cmd) {
-	if index == m.index {
+	if _, found := m.current(); found && index == m.index {
 		return m, nil
 	}
 	return m.pick(index).readChange()
 }
 
 func (m model) pick(index int) model {
-	m.lastSelected[m.focused()] = m.selected
+	m = m.remember()
 	m.index, m.selected = index, m.rows[index].Target
+	m.focus = paneOf(m.rows[index])
 	m.clicked.open = false
 	return m.followSelection().forgetSession()
 }
 
 // followSelection drops the wheel's place in the selection's list once the selection is out of its view, so what enter acts on is in sight.
 func (m model) followSelection() model {
-	p := m.focused()
+	p := m.focus
 	if !m.scrolls[p].wheeled {
 		return m
 	}
 	panel := m.listPanels()[p]
 	if panel.block.selectedFrom < panel.top || panel.block.selectedTo > panel.top+panel.inside().Dy() {
 		m.scrolls[p] = listScroll{}
+	}
+	return m
+}
+
+// remember keeps the agent selected in its panel, to go back to when the panel next has the focus.
+func (m model) remember() model {
+	if _, found := m.current(); found {
+		m.lastSelected[m.focus] = m.selected
 	}
 	return m
 }
@@ -394,6 +412,11 @@ func (m model) reselect() model {
 	at := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return a.Target == m.selected })
 	if at < 0 {
 		at = min(m.index, len(m.rows)-1)
+		m.focus = paneOf(m.rows[at])
+	}
+	// An agent new in the empty panel that has the focus is the one to select.
+	if first := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return paneOf(a) == m.focus }); first >= 0 && paneOf(m.rows[at]) != m.focus {
+		at = first
 	}
 	moved := m.rows[at].Target != m.selected
 	m.index, m.selected = at, m.rows[at].Target
@@ -404,21 +427,13 @@ func (m model) reselect() model {
 }
 
 func (m model) current() (ng.ListedAgent, bool) {
-	if m.index >= len(m.rows) {
+	if m.index >= len(m.rows) || paneOf(m.rows[m.index]) != m.focus {
 		return ng.ListedAgent{}, false
 	}
 	return m.rows[m.index], true
 }
 
 func (m model) noAgentsToShow() bool { return m.problem != nil && len(m.rows) == 0 }
-
-func (m model) focused() pane {
-	at, found := m.current()
-	if !found {
-		return workersPane
-	}
-	return paneOf(at)
-}
 
 func (m model) forgetSession() model {
 	m.lastLines, m.asked = nil, 0

@@ -265,11 +265,14 @@ func (m model) bottomBar() string {
 	}
 	left := []span{t.plain(" ")}
 	hint := func(key, does string) { left = append(left, t.bold(key), t.faint(" "+does+"  ")) }
-	if at, found := m.current(); found {
+	at, found := m.current()
+	if found {
 		hint("↑↓/jk", "move")
-		if m.beside() {
-			hint("1-2", "panel")
-		}
+	}
+	if m.beside() && len(m.rows) > 0 {
+		hint("1-2", "panel")
+	}
+	if found {
 		if does := enterOn(at).does.hint(); does != "" {
 			hint("enter", does)
 		}
@@ -369,7 +372,7 @@ func (m model) list(p pane, panel listPanel) []string {
 	if more != "" {
 		more += " "
 	}
-	return m.panel(box{width: panel.at.Dx(), height: panel.at.Dy(), title: title, more: more, focused: m.focused() == p && m.keysToList(), lines: panel.block.lines[panel.top:]})
+	return m.panel(box{width: panel.at.Dx(), height: panel.at.Dy(), title: title, more: more, focused: m.focus == p && m.keysToList(), lines: panel.block.lines[panel.top:]})
 }
 
 type block struct {
@@ -416,7 +419,7 @@ func (m model) block(p pane, width, most int) block {
 			}
 			b.add(noRow, t.line(width, t.background, []span{t.second(" " + group.heading())}, []span{t.faint(fmt.Sprintf("%d ", count))}))
 		}
-		selected := first+i == m.index
+		selected := first+i == m.index && p == m.focus
 		b.add(first+i, m.row(a, selected, width, most-(len(b.lines)-from))...)
 		if selected {
 			// A group's heading comes into view with its first agent.

@@ -361,3 +361,61 @@ func click(t *testing.T, m model, at image.Point) model {
 	m, _ = update(t, m, tea.MouseReleaseMsg{X: at.X, Y: at.Y, Button: tea.MouseLeft})
 	return m
 }
+
+func TestClick_AnEmptyPanelTakesTheFocusAndNothingIsSelected(t *testing.T) {
+	tests := []struct {
+		name string
+		to   func(t *testing.T, m model) model
+	}{
+		{name: "a click on its title", to: func(t *testing.T, m model) model {
+			t.Helper()
+			return click(t, m, panelAt(t, m, othersPane))
+		}},
+		{name: "its key", to: func(t *testing.T, m model) model {
+			t.Helper()
+			return press(t, m, "2")
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := press(t, shown(t, 140, 42, manyWorking(3)...), "j")
+
+			m = tt.to(t, m)
+
+			if _, found := m.current(); found || m.focus != othersPane {
+				t.Fatalf("an agent is selected: %t, and %d has the focus; want none, and Other agents", found, m.focus)
+			}
+			if strings.Contains(text(m), "▸") || !strings.Contains(text(m), "No other agents.") || !strings.Contains(text(m), "1-2 panel") {
+				t.Errorf("the screen shows a selection, or does not say Other agents is empty and how to leave it:\n%s", text(m))
+			}
+			if m = press(t, press(t, m, "j"), "enter"); m.focus != othersPane {
+				t.Error("j or enter left the empty panel")
+			}
+			if m = press(t, m, "1"); m.selected != "agent-01" {
+				t.Errorf("%s is selected after 1, want agent-01, the worker selected before", m.selected)
+			}
+		})
+	}
+}
+
+func TestUpdate_AnAgentInTheEmptyPanelThatHasTheFocusIsSelected(t *testing.T) {
+	workers := manyWorking(2)
+	m := press(t, shown(t, 140, 42, workers...), "2")
+
+	m, _ = update(t, m, list(append(workers, listed("standards", "griller", ng.Repo{}, ng.Activity{State: ng.AgentWaiting}))...))
+
+	if at, found := m.current(); !found || at.Target != "standards" {
+		t.Errorf("%s is selected, found: %t; want standards", at.Target, found)
+	}
+}
+
+func panelAt(t *testing.T, m model, p pane) image.Point {
+	t.Helper()
+	for y := range m.height {
+		if on := m.spotAt(image.Pt(5, y)); on.in == onPanel && on.pane == p {
+			return image.Pt(5, y)
+		}
+	}
+	t.Fatalf("no line of panel %d is at x 5", p)
+	return image.Point{}
+}

@@ -167,6 +167,7 @@ Every line is `v1` or `v2`.
     Two clicks on one row within half a second are a double-click.
   - A click on a panel's border, title or empty space focuses that panel, as `1` and `2` do.
     Decided 2026-12-30 by Nick: so does a click on a group's heading, which selects no agent.
+    Decided 2026-12-30 by Nick at QA: a panel with no agents takes the focus too, by a click or its key, and then nothing is selected, so `j`, `k`, enter, `S` and `X` do nothing until the focus moves; going back selects the agent selected there before.
   - Decided 2026-12-30 by Nick: a click on `[3] Session` while not attached does what enter does: attach, answer, or start a stopped agent.
   - Decided 2026-12-30 by Nick at QA, replacing the choice that a click on a row while attached leaves the session: a click anywhere in the lists while attached gives the list the keys, as ctrl-] does, and the session stays attached and showing in its panel.
     `?`, `N`, `j`, `k` and the other keys are then the list's.
