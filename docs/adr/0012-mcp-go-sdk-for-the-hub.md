@@ -58,6 +58,8 @@ Writing it from `net/http` is the hand-written server weighed below.
 - It needs no cgo, and the static Linux build still passes with cgo off.
 - A stateless hub cannot send an agent a request or a message of its own between the agent's calls.
   ng never needs to: it wakes an agent by typing one fixed line, as `docs/requirements.md` decides, and the agent then calls the hub.
+- A call in flight, or sent the instant the hub goes down, fails as on any lost connection, and the agent's harness gets an error.
+  Once the hub is back, the next call is answered.
 - A token revoked when its agent is removed is refused at the next request, since nothing outlives one.
 - Every tool handler sees the request's headers and its `auth.TokenInfo`, so `TokenInfo.UserID` names the agent and never holds its token, and the hub keeps both out of its audit and logs.
 - The middleware sends the caller the text of whatever error the hub's check returns, so the check returns `auth.ErrInvalidToken` itself, never wrapped and never another error.

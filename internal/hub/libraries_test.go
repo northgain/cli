@@ -183,7 +183,7 @@ func sdkServe(t *testing.T, handler http.Handler) *httptest.Server {
 func sdkConnect(t *testing.T, url, token, protocol string) *mcp.ClientSession {
 	t.Helper()
 	client := mcp.NewClient(&mcp.Implementation{Name: "agent", Version: "test"}, nil)
-	transport := &mcp.StreamableClientTransport{Endpoint: url, HTTPClient: &http.Client{Transport: sdkBearer(token)}}
+	transport := &mcp.StreamableClientTransport{Endpoint: url, HTTPClient: &http.Client{Transport: sdkBearer{token: token, base: &http.Transport{DisableKeepAlives: true}}}}
 	session, err := client.Connect(t.Context(), transport, &mcp.ClientSessionOptions{ProtocolVersion: protocol})
 	if err != nil {
 		t.Fatal(err)
@@ -199,12 +199,17 @@ func sdkConnect(t *testing.T, url, token, protocol string) *mcp.ClientSession {
 	return session
 }
 
-type sdkBearer string
+// sdkBearer opens a new connection for each request: a pooled one the replaced hub dropped
+// could be reused before the client notices, which the seconds of a real restart give it time to.
+type sdkBearer struct {
+	token string
+	base  *http.Transport
+}
 
 func (b sdkBearer) RoundTrip(req *http.Request) (*http.Response, error) {
 	req = req.Clone(req.Context())
-	req.Header.Set("Authorization", "Bearer "+string(b))
-	resp, err := http.DefaultTransport.RoundTrip(req)
+	req.Header.Set("Authorization", "Bearer "+b.token)
+	resp, err := b.base.RoundTrip(req)
 	if err != nil {
 		return nil, fmt.Errorf("send with a bearer token: %w", err)
 	}
