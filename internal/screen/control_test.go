@@ -405,6 +405,88 @@ func TestPress_TheFormStartsAnAgentOnTheReposTicked(t *testing.T) {
 	}
 }
 
+func TestPress_TheFormStartsAnAgentInTheMainRepoChosen(t *testing.T) {
+	down, up, space := tea.KeyPressMsg{Code: tea.KeyDown}, tea.KeyPressMsg{Code: tea.KeyUp}, tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
+	left, right := tea.KeyPressMsg{Code: tea.KeyLeft}, tea.KeyPressMsg{Code: tea.KeyRight}
+	toMain := []tea.KeyPressMsg{down, down, down}
+	tests := []struct {
+		name string
+		// keys are pressed from the first repo.
+		keys []tea.KeyPressMsg
+		// want is the repos cloned, the main one first when there is one.
+		want     []string
+		wantMain bool
+	}{
+		{name: "none when it is not touched", keys: toMain, want: []string{"repo-0", "repo-1", "repo-2"}},
+		{name: "the one chosen", keys: append(slices.Clone(toMain), right, right), want: []string{"repo-1", "repo-0", "repo-2"}, wantMain: true},
+		{name: "left goes round to the last", keys: append(slices.Clone(toMain), left), want: []string{"repo-2", "repo-0", "repo-1"}, wantMain: true},
+		{name: "none again after the last", keys: append(slices.Clone(toMain), right, right, right, right), want: []string{"repo-0", "repo-1", "repo-2"}},
+		{name: "only among those ticked", keys: []tea.KeyPressMsg{space, down, down, down, right}, want: []string{"repo-1", "repo-2"}, wantMain: true},
+		{name: "none once the one chosen is unticked", keys: append(slices.Clone(toMain), right, up, up, up, space), want: []string{"repo-1", "repo-2"}},
+		{name: "none once the one chosen is unticked and ticked again", keys: append(slices.Clone(toMain), right, up, up, up, space, space), want: []string{"repo-0", "repo-1", "repo-2"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			docker := &agenttest.Docker{}
+			m, _ := controlled(t, docker, agenttest.Keychain{"fake.acme": "tok-s3cret"})
+			m = press(t, openedForm(t, withRepos(m, 3)), "scratch")
+			m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
+			for _, k := range tt.keys {
+				m, _ = update(t, m, k)
+			}
+
+			_, start := update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+			start()
+
+			var got []string
+			for _, repo := range docker.Spec.Agent.Repos {
+				got = append(got, strings.TrimPrefix(repo.Name, "github.com/northgain/"))
+			}
+			if !slices.Equal(got, tt.want) || docker.Spec.Agent.MainPicked != tt.wantMain {
+				t.Errorf("the agent clones %q with a main repo %t, want %q with one %t", got, docker.Spec.Agent.MainPicked, tt.want, tt.wantMain)
+			}
+		})
+	}
+}
+
+func TestDraw_TheFormOffersAMainRepoOnlyForANameWithSeveralTicked(t *testing.T) {
+	space := tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
+	tests := []struct {
+		name   string
+		target string
+		repos  int
+		// unticked is how many repos are unticked, from the first.
+		unticked int
+		want     bool
+	}{
+		{name: "a name with several", target: "scratch", repos: 3, want: true},
+		{name: "a ticket", target: "ng-141", repos: 3},
+		{name: "a name with one", target: "scratch", repos: 1},
+		{name: "a name with one of several ticked", target: "scratch", repos: 2, unticked: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+			m = press(t, openedForm(t, withRepos(m, tt.repos)), tt.target)
+			m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
+			for range tt.unticked {
+				m, _ = update(t, m, space)
+				m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
+			}
+			for range tt.repos - 1 - tt.unticked {
+				m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
+			}
+
+			shows := strings.Contains(text(m), "Main repo  ‹ none ›")
+			m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
+
+			if shows != tt.want || (m.form.field == mainField) != tt.want {
+				t.Errorf("the form offers a main repo %t, and down from the last repo goes to field %d, want it offered %t:\n%s", shows, m.form.field, tt.want, text(m))
+			}
+		})
+	}
+}
+
 func TestDraw_TheFormScrollsItsReposAndFitsTheSmallestScreen(t *testing.T) {
 	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
 	m.width, m.height = leastWidth, leastHeight
@@ -425,8 +507,8 @@ func TestDraw_TheFormScrollsItsReposAndFitsTheSmallestScreen(t *testing.T) {
 		}
 	}
 	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
-	if m.form.field != harnessField {
-		t.Errorf("down from the last repo goes to field %d, want the harness", m.form.field)
+	if got := text(m); m.form.field != mainField || !strings.Contains(got, "▸  Main repo  ‹ none ›") || !strings.Contains(got, "esc cancel") {
+		t.Errorf("down from the last repo goes to field %d, want the main repo, shown with the keys:\n%s", m.form.field, got)
 	}
 }
 
