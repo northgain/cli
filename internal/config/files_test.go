@@ -328,3 +328,30 @@ func assertMode(t *testing.T, path string, want os.FileMode) {
 		t.Errorf("%s has mode %o, want %o", path, got, want)
 	}
 }
+
+func TestFind_ReportsWhatDefaultReposPicks(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    ng.RepoChoice
+	}{
+		{name: "left out, it leaves the repos unsaid", content: "harnesses = []\n"},
+		{name: "empty, it picks none", content: "default_repos = []\n", want: ng.RepoChoice{Pick: ng.ReposNone}},
+		{name: "with names, it picks them", content: "default_repos = [\"cli\", \"northgain/web\"]\n", want: ng.RepoChoice{Pick: ng.ReposNamed, Names: []string{"cli", "northgain/web"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, "config.toml"), tt.content)
+
+			got, err := New(dir, nil).Find(t.Context())
+
+			if err != nil {
+				t.Fatalf("Find: %v", err)
+			}
+			if !reflect.DeepEqual(got.DefaultRepos, tt.want) {
+				t.Errorf("default repos = %+v, want %+v", got.DefaultRepos, tt.want)
+			}
+		})
+	}
+}

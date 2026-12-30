@@ -44,8 +44,13 @@ func TestRun_Start(t *testing.T) {
 		{name: "no repo clones nothing", args: []string{"start", "worker", "scratch", "--no-repo"}, wantCode: exitOK},
 		{name: "a repo ng does not work on is refused", args: []string{"start", "worker", "scratch", "--repo", "web"}, wantCode: exitError},
 		{name: "a repo and no repo is misuse", args: []string{"start", "worker", "scratch", "--repo", "monorepo", "--no-repo"}, wantCode: exitError},
+		{name: "all repos clones every repo", args: []string{"start", "worker", "scratch", "--all-repos"}, wantCode: exitOK},
+		{name: "all repos and a repo is misuse", args: []string{"start", "worker", "scratch", "--all-repos", "--repo", "monorepo"}, wantCode: exitError},
+		{name: "all repos and no repo is misuse", args: []string{"start", "worker", "scratch", "--no-repo", "--all-repos"}, wantCode: exitError},
+		{name: "a repo and no repo set false clones the repo", args: []string{"start", "worker", "scratch", "--repo", "monorepo", "--no-repo=false"}, wantCode: exitOK},
 		{name: "a main repo on a ticket is refused", args: []string{"start", "worker", "api-42", "--main", "monorepo"}, wantCode: exitError},
 		{name: "a main repo and no repo is misuse", args: []string{"start", "worker", "scratch", "--main", "monorepo", "--no-repo"}, wantCode: exitError},
+		{name: "an empty main repo and no repo clones none", args: []string{"start", "worker", "scratch", "--main", "", "--no-repo"}, wantCode: exitOK},
 		{name: "json prints the agent and the steps to stderr", args: []string{"start", "worker", "scratch", "--json"}, wantCode: exitOK},
 		{
 			name:     "a running agent is already running",

@@ -1331,7 +1331,7 @@ func TestPlanStart_GitIdentity(t *testing.T) {
 			wanted := settings
 			wanted.Git = tt.config
 
-			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker", Repos: RepoChoice{None: true}}, wanted, found)
+			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker", Repos: RepoChoice{Pick: ReposNone}}, wanted, found)
 
 			if !slices.Equal(plan.Actions, tt.want) || plan.GitIdentity != tt.set || plan.ReadGitIdentity != tt.read || !reflect.DeepEqual(plan.Refused, tt.refused) {
 				t.Errorf("PlanStart() = actions %v, identity %+v, read %v, refused %+v,\nwant %v, %+v, %v, %+v",
