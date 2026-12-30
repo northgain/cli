@@ -132,15 +132,15 @@ func TestCutShort_SaysWhatTheSessionShowingNeverGot(t *testing.T) {
 			return m
 		}, want: "What you pasted, and what you typed after it, did not reach alpha."},
 		{name: "the agent had not read what was typed", set: func(_ *testing.T, m model) model {
-			m.live.lostTyping = true
+			m.live.lostTyping.Store(true)
 			return m
 		}, want: "The last of what you typed did not reach alpha."},
 		{name: "a session left just before had not read what was typed", set: func(_ *testing.T, m model) model {
-			m.leaving = []*liveSession{{agent: ng.Agent{Target: "beta"}, lostTyping: true}}
+			m.leaving = []*liveSession{leftUnread("beta", false)}
 			return m
 		}, want: "The last of what you typed did not reach beta."},
 		{name: "a session left just before had lost a paste, which was said as it was left", set: func(_ *testing.T, m model) model {
-			m.leaving = []*liveSession{{agent: ng.Agent{Target: "beta"}, lostTyping: true, lostPaste: true}}
+			m.leaving = []*liveSession{leftUnread("beta", true)}
 			return m
 		}},
 	}
@@ -162,4 +162,10 @@ func summaryOf(problems []ng.Diagnostic) string {
 		return ""
 	}
 	return problems[0].Summary
+}
+
+func leftUnread(target string, lostPaste bool) *liveSession {
+	s := &liveSession{agent: ng.Agent{Target: target}, lostPaste: lostPaste}
+	s.lostTyping.Store(true)
+	return s
 }

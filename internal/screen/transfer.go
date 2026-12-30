@@ -183,6 +183,19 @@ func lostTypingNote(of *liveSession) note {
 	return note{text: "The last of what you typed did not reach " + of.agent.Target + ".", stays: true}
 }
 
+// unsaid is what a session did not deliver that no note has said yet. A lost paste was said as it was left, and covers the typing after it.
+func (s *liveSession) unsaid() (note, bool) {
+	switch {
+	case s.lostPaste:
+		return note{}, false
+	case s.copying != notCopying:
+		return unsentNote(s), true
+	case s.lostTyping.Load():
+		return lostTypingNote(s), true
+	}
+	return note{}, false
+}
+
 // selection is text being selected in a live session, from where the mouse went down to where it is now, in the session's cells.
 type selection struct {
 	from, to image.Point

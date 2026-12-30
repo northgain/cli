@@ -8,6 +8,7 @@ import (
 	"image"
 	"io"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -99,19 +100,13 @@ func cutShort(final tea.Model) []ng.Diagnostic {
 		return nil
 	}
 	var lost []ng.Diagnostic
-	say := func(n note) { lost = append(lost, ng.Diagnostic{Severity: ng.SeverityError, Summary: n.text}) }
-	for _, left := range m.leaving {
-		// A lost paste was said as the session was left, and covers the typing after it.
-		if left.lostTyping && !left.lostPaste {
-			say(lostTypingNote(left))
+	for _, s := range append(slices.Clone(m.leaving), m.live) {
+		if s == nil {
+			continue
 		}
-	}
-	switch {
-	case m.live == nil:
-	case m.live.copying != notCopying:
-		say(unsentNote(m.live))
-	case m.live.lostTyping:
-		say(lostTypingNote(m.live))
+		if unsaid, has := s.unsaid(); has {
+			lost = append(lost, ng.Diagnostic{Severity: ng.SeverityError, Summary: unsaid.text})
+		}
 	}
 	return lost
 }

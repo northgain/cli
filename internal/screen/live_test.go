@@ -336,8 +336,8 @@ func TestLive_WhatIsTypedJustBeforeLeavingReachesTheAgent(t *testing.T) {
 				quit()
 			}
 
-			if ended := nextOf[endedMsg](t, told); ended.unsent || fake.sent() != "y" {
-				t.Errorf("the agent was sent %q, and the user is told some was not: %t", fake.sent(), ended.unsent)
+			if ended := nextOf[endedMsg](t, told); ended.on.lostTyping.Load() || fake.sent() != "y" {
+				t.Errorf("the agent was sent %q, and the user is told some was not: %t", fake.sent(), ended.on.lostTyping.Load())
 			}
 		})
 	}

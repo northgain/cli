@@ -182,9 +182,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return next, tea.Batch(settle, read)
 		}
 		m.leaving = slices.DeleteFunc(slices.Clone(m.leaving), func(s *liveSession) bool { return s == msg.on })
-		// What was typed before a paste is the lesser loss, and is said already by what the paste lost.
-		if msg.unsent && !msg.on.lostPaste {
-			m.note = lostTypingNote(msg.on)
+		if unsaid, has := msg.on.unsaid(); has {
+			m.note = unsaid
 		}
 	case choicesMsg:
 		return m.choicesRead(msg), nil

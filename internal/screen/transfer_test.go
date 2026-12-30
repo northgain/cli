@@ -123,7 +123,8 @@ func TestUpdate_LeavingDuringACopySaysWhatDidNotReachTheAgent(t *testing.T) {
 
 	m, _ = update(t, m, tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})
 	m, _ = update(t, m, copying())
-	m, _ = update(t, m, endedMsg{on: left, unsent: true})
+	left.lostTyping.Store(true)
+	m, _ = update(t, m, endedMsg{on: left})
 
 	if m.live != nil || !strings.Contains(m.bottomBar(), "What you pasted, and what you typed after it, did not reach alpha") {
 		t.Errorf("the bottom bar says %q, want what was not sent", m.bottomBar())
