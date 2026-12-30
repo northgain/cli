@@ -85,6 +85,8 @@ type model struct {
 	scrolls [panes]listScroll
 	// clicked is the row a click selected, while a second click on it would be a double-click.
 	clicked clicked
+	// leaving is each session left whose end has not come yet, to say after the screen what it did not send.
+	leaving []*liveSession
 	// typing means a session ended by itself and the user may not have seen it, so keys are not the list's until they pause.
 	// typed counts the keys since, to know the last.
 	typing bool
@@ -179,6 +181,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			next, read := m.readChange()
 			return next, tea.Batch(settle, read)
 		}
+		m.leaving = slices.DeleteFunc(slices.Clone(m.leaving), func(s *liveSession) bool { return s == msg.on })
 		// What was typed before a paste is the lesser loss, and is said already by what the paste lost.
 		if msg.unsent && !msg.on.lostPaste {
 			m.note = lostTypingNote(msg.on)
@@ -301,6 +304,7 @@ func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) enter(at ng.ListedAgent) (tea.Model, tea.Cmd) {
+	m.clicked.open = false
 	if m.live != nil && m.live.agent.Target == at.Target {
 		m.browsing = false
 		return m, nil
@@ -325,6 +329,7 @@ func (m model) leave() model {
 		m.note, m.live.lostPaste = unsentNote(m.live), true
 	}
 	m.live.leave()
+	m.leaving = append(slices.Clone(m.leaving), m.live)
 	m.live, m.browsing, m.selection = nil, false, selection{}
 	return m
 }
@@ -355,7 +360,7 @@ func (m model) jump(to pane) (tea.Model, tea.Cmd) {
 	return m.choose(at)
 }
 
-func (m model) choose(index int) (tea.Model, tea.Cmd) {
+func (m model) choose(index int) (model, tea.Cmd) {
 	if index == m.index {
 		return m, nil
 	}
@@ -365,8 +370,21 @@ func (m model) choose(index int) (tea.Model, tea.Cmd) {
 func (m model) pick(index int) model {
 	m.lastSelected[m.focused()] = m.selected
 	m.index, m.selected = index, m.rows[index].Target
-	m.scrolls = [panes]listScroll{}
-	return m.forgetSession()
+	m.clicked.open = false
+	return m.followSelection().forgetSession()
+}
+
+// followSelection drops the wheel's place in the selection's list once the selection is out of its view, so what enter acts on is in sight.
+func (m model) followSelection() model {
+	p := m.focused()
+	if !m.scrolls[p].wheeled {
+		return m
+	}
+	panel := m.listPanels()[p]
+	if panel.block.selectedFrom < panel.top || panel.block.selectedTo > panel.top+panel.inside().Dy() {
+		m.scrolls[p] = listScroll{}
+	}
+	return m
 }
 
 func (m model) reselect() model {
@@ -378,7 +396,11 @@ func (m model) reselect() model {
 	if at < 0 {
 		at = min(m.index, len(m.rows)-1)
 	}
+	moved := m.rows[at].Target != m.selected
 	m.index, m.selected = at, m.rows[at].Target
+	if moved {
+		return m.followSelection()
+	}
 	return m
 }
 
@@ -404,13 +426,13 @@ func (m model) forgetSession() model {
 	return m
 }
 
-func (m model) readChange() (tea.Model, tea.Cmd) {
+func (m model) readChange() (model, tea.Cmd) {
 	m.changes++
 	return m.readLastLines()
 }
 
 // readLastLines reads the session of only a blocked agent, for whoever is about to answer it.
-func (m model) readLastLines() (tea.Model, tea.Cmd) {
+func (m model) readLastLines() (model, tea.Cmd) {
 	at, found := m.current()
 	if !found || at.State != ng.AgentBlocked || !m.beside() || m.live != nil || m.asked != 0 {
 		return m, nil

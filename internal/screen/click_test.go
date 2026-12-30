@@ -169,10 +169,12 @@ func TestClick_ADoubleClickOnARowDoesWhatEnterDoes(t *testing.T) {
 	tests := []struct {
 		name     string
 		lapsed   bool
+		keys     string
 		attaches bool
 	}{
 		{name: "two clicks in time attach", attaches: true},
 		{name: "two clicks too far apart only select", lapsed: true},
+		{name: "a key that moves the selection between them makes the second click only select", keys: "j"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -182,7 +184,7 @@ func TestClick_ADoubleClickOnARowDoesWhatEnterDoes(t *testing.T) {
 			if tt.lapsed {
 				m, _ = update(t, m, doubleClickOverMsg{number: m.clicked.number})
 			}
-			m = click(t, m, image.Pt(10, 4))
+			m = click(t, press(t, m, tt.keys), image.Pt(10, 4))
 
 			if tried := strings.Contains(m.bottomBar(), "no session opens for ng-135 in this test"); tried != tt.attaches || m.selected != "ng-135" {
 				t.Errorf("%s is selected, and the attach was tried: %t; want ng-135, and tried: %t", m.selected, tried, tt.attaches)
@@ -282,31 +284,67 @@ func TestUpdate_ASessionThatEndsWhileTheListHasTheKeysDoesNotHoldThem(t *testing
 
 func TestWheel_ScrollsTheListUnderThePointerAndLeavesTheSelection(t *testing.T) {
 	m := shown(t, 80, 24, manyWorking(30)...)
-	wheel := func(m model, button tea.MouseButton, times int) model {
-		for range times {
-			m, _ = update(t, m, tea.MouseWheelMsg{X: 10, Y: 5, Button: button})
-		}
-		return m
-	}
-	row := func(m model, at image.Point) string {
-		if on := m.spotAt(at); on.in == onRow {
-			return m.rows[on.row].Target
-		}
-		return ""
-	}
 
-	if m = wheel(m, tea.MouseWheelUp, 1); row(m, image.Pt(10, 3)) != "agent-00" {
-		t.Errorf("the wheel scrolled past the top: %q is on the first row", row(m, image.Pt(10, 3)))
+	if m = turnWheel(t, m, tea.MouseWheelUp, 1); rowAt(m, image.Pt(10, 3)) != "agent-00" {
+		t.Errorf("the wheel scrolled past the top: %q is on the first row", rowAt(m, image.Pt(10, 3)))
 	}
-	if m = wheel(m, tea.MouseWheelDown, 3); row(m, image.Pt(10, 2)) != "agent-02" || m.selected != "agent-00" {
-		t.Errorf("%q is at the top and %s selected; want agent-02 at the top and agent-00 still selected", row(m, image.Pt(10, 2)), m.selected)
+	if m = turnWheel(t, m, tea.MouseWheelDown, 3); rowAt(m, image.Pt(10, 2)) != "agent-02" || m.selected != "agent-00" {
+		t.Errorf("%q is at the top and %s selected; want agent-02 at the top and agent-00 still selected", rowAt(m, image.Pt(10, 2)), m.selected)
 	}
-	if m = wheel(m, tea.MouseWheelDown, 40); row(m, image.Pt(10, 18)) != "agent-29" {
-		t.Errorf("%q is at the bottom, want the last agent", row(m, image.Pt(10, 18)))
+	if m = turnWheel(t, m, tea.MouseWheelDown, 40); rowAt(m, image.Pt(10, 18)) != "agent-29" {
+		t.Errorf("%q is at the bottom, want the last agent", rowAt(m, image.Pt(10, 18)))
 	}
-	if m = press(t, m, "j"); row(m, image.Pt(10, 3)) != "agent-00" {
-		t.Errorf("the list did not go back to the selection when it moved: %q is on the first row", row(m, image.Pt(10, 3)))
+	if m = press(t, m, "j"); rowAt(m, image.Pt(10, 3)) != "agent-00" {
+		t.Errorf("the list did not go back to the selection when it moved: %q is on the first row", rowAt(m, image.Pt(10, 3)))
 	}
+}
+
+func TestClick_ARowInViewKeepsTheListWhereTheWheelLeftIt(t *testing.T) {
+	m := turnWheel(t, shown(t, 80, 24, manyWorking(30)...), tea.MouseWheelDown, 3)
+
+	m = click(t, m, image.Pt(10, 10))
+
+	if m.selected != "agent-10" || rowAt(m, image.Pt(10, 2)) != "agent-02" {
+		t.Errorf("%s is selected and %q is at the top; want agent-10 selected and the list not moved", m.selected, rowAt(m, image.Pt(10, 2)))
+	}
+}
+
+func TestUpdate_ASelectionMovedOutOfViewByTheListBringsItBack(t *testing.T) {
+	agents := manyWorking(30)
+	m := turnWheel(t, shown(t, 80, 24, agents...), tea.MouseWheelDown, 20)
+
+	m, _ = update(t, m, list(agents[1:]...))
+
+	if m.selected != "agent-01" || rowAt(m, image.Pt(10, 3)) != "agent-01" {
+		t.Errorf("%s is selected and %q is on the first row; want agent-01 selected and in view", m.selected, rowAt(m, image.Pt(10, 3)))
+	}
+}
+
+func TestWheel_OverTheSessionDoesNothingWhileTheListHasTheKeys(t *testing.T) {
+	m, _ := attachedTo(t, &agenttest.Docker{}, &agenttest.Clipboard{})
+	m, _ = update(t, m, tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})
+	at := m.sessionArea().Min
+
+	m, _ = update(t, m, tea.MouseWheelMsg{X: at.X, Y: at.Y, Button: tea.MouseWheelUp})
+
+	if m.live.scrolled {
+		t.Error("the wheel scrolled a session that does not have the keys")
+	}
+}
+
+func turnWheel(t *testing.T, m model, button tea.MouseButton, times int) model {
+	t.Helper()
+	for range times {
+		m, _ = update(t, m, tea.MouseWheelMsg{X: 10, Y: 5, Button: button})
+	}
+	return m
+}
+
+func rowAt(m model, at image.Point) string {
+	if on := m.spotAt(at); on.in == onRow {
+		return m.rows[on.row].Target
+	}
+	return ""
 }
 
 func TestView_TakesTheMouseInTheListToo(t *testing.T) {

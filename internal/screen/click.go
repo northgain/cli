@@ -86,7 +86,7 @@ func (m model) mouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 
 // wheel leaves a list's selection where it is.
 func (m model) wheel(turn tea.MouseWheelMsg, at image.Point) (tea.Model, tea.Cmd) {
-	if in := m.sessionArea(); m.showing() && at.In(in) {
+	if in := m.sessionArea(); m.takesInput() && at.In(in) {
 		turn.X, turn.Y = turn.X-in.Min.X, turn.Y-in.Min.Y
 		return m.input(turn)
 	}
@@ -143,17 +143,15 @@ const doubleClick = 500 * time.Millisecond
 
 func (m model) clickRow(row int) (tea.Model, tea.Cmd) {
 	at := m.rows[row]
-	if m.clicked.open && m.clicked.target == at.Target {
-		m.clicked.open = false
-		if row != m.index {
-			m = m.pick(row)
-		}
-		return m.enter(at)
+	double := m.clicked.open && m.clicked.target == at.Target && row == m.index
+	m, read := m.choose(row)
+	if double {
+		next, does := m.enter(at)
+		return next, tea.Batch(read, does)
 	}
 	m.clicked = clicked{target: at.Target, number: m.clicked.number + 1, open: true}
 	over := doubleClickOverMsg{number: m.clicked.number}
-	next, read := m.choose(row)
-	return next, tea.Batch(read, tea.Tick(doubleClick, func(time.Time) tea.Msg { return over }))
+	return m, tea.Batch(read, tea.Tick(doubleClick, func(time.Time) tea.Msg { return over }))
 }
 
 // within keeps a drag past the session's edge selecting up to it.

@@ -135,6 +135,14 @@ func TestCutShort_SaysWhatTheSessionShowingNeverGot(t *testing.T) {
 			m.live.lostTyping = true
 			return m
 		}, want: "The last of what you typed did not reach alpha."},
+		{name: "a session left just before had not read what was typed", set: func(_ *testing.T, m model) model {
+			m.leaving = []*liveSession{{agent: ng.Agent{Target: "beta"}, lostTyping: true}}
+			return m
+		}, want: "The last of what you typed did not reach beta."},
+		{name: "a session left just before had lost a paste, which was said as it was left", set: func(_ *testing.T, m model) model {
+			m.leaving = []*liveSession{{agent: ng.Agent{Target: "beta"}, lostTyping: true, lostPaste: true}}
+			return m
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

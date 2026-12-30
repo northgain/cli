@@ -91,17 +91,27 @@ func (s Screen) Run(ctx context.Context) (left []ng.Diagnostic, err error) {
 	return left, nil
 }
 
-// cutShort is what ending the screen kept from the session showing: a copy still running, or typing it never read.
+// cutShort is what ending the screen kept from a session: a copy still running into the one showing,
+// or typing that it, or one left just before, never read.
 func cutShort(final tea.Model) []ng.Diagnostic {
 	m, ok := final.(model)
-	if !ok || m.live == nil {
+	if !ok {
 		return nil
 	}
-	switch {
-	case m.live.copying != notCopying:
-		return []ng.Diagnostic{{Severity: ng.SeverityError, Summary: unsentNote(m.live).text}}
-	case m.live.lostTyping:
-		return []ng.Diagnostic{{Severity: ng.SeverityError, Summary: lostTypingNote(m.live).text}}
+	var lost []ng.Diagnostic
+	say := func(n note) { lost = append(lost, ng.Diagnostic{Severity: ng.SeverityError, Summary: n.text}) }
+	for _, left := range m.leaving {
+		// A lost paste was said as the session was left, and covers the typing after it.
+		if left.lostTyping && !left.lostPaste {
+			say(lostTypingNote(left))
+		}
 	}
-	return nil
+	switch {
+	case m.live == nil:
+	case m.live.copying != notCopying:
+		say(unsentNote(m.live))
+	case m.live.lostTyping:
+		say(lostTypingNote(m.live))
+	}
+	return lost
 }
