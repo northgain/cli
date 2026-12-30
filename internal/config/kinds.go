@@ -8,11 +8,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"syscall"
-
-	"github.com/BurntSushi/toml"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -162,12 +159,6 @@ func (f Files) CheckKindSettings(file ng.KindFile) error {
 }
 
 func checkKindSettings(source string, data []byte) error {
-	var typed kindSettings
-	meta, err := decodeSmall(source, data, &typed)
-	if err != nil {
-		return err
-	}
-	known := map[string]reflect.Kind{}
-	addKeys(known, "", reflect.TypeFor[kindSettings]())
-	return checkKeys(source, meta.Keys(), known, toml.Key.String)
+	_, err := decodeStrict[kindSettings](source, data)
+	return err
 }

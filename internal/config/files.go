@@ -231,6 +231,18 @@ func decodeSmall(source string, data []byte, typed any) (toml.MetaData, error) {
 	return meta, nil
 }
 
+// decodeStrict decodes a settings file a repo may ship, and refuses a key T has no field for.
+func decodeStrict[T any](source string, data []byte) (T, error) {
+	var typed T
+	meta, err := decodeSmall(source, data, &typed)
+	if err != nil {
+		return typed, err
+	}
+	known := map[string]reflect.Kind{}
+	addKeys(known, "", reflect.TypeFor[T]())
+	return typed, checkKeys(source, meta.Keys(), known, toml.Key.String)
+}
+
 // checkKeys is an error naming each of keys that known does not hold under the name as gives it.
 func checkKeys(source string, keys []toml.Key, known map[string]reflect.Kind, as func(toml.Key) string) error {
 	var unknown []string
