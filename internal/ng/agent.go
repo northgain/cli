@@ -455,6 +455,8 @@ type StartSettings struct {
 	Logins map[string][]string
 	// Repos is every repo the settings file lists, the only ones an agent may clone.
 	Repos []Repo
+	// DefaultRepos is what default_repos picks of Repos, for a start that leaves it unsaid.
+	DefaultRepos RepoChoice
 	// Git is the name and email an agent that clones a repo commits with. What it leaves empty comes from this Mac's global git config.
 	Git GitIdentity
 }
@@ -804,7 +806,10 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 	if refused := settings.loginInEnv(harness); refused != nil {
 		return StartPlan{Refused: refused}
 	}
-	picked, refused := asked.Repos.pick(settings.Repos)
+	picked, refused := settings.RepoDefaults()
+	if refused == nil && !asked.Repos.unsaid() {
+		picked, refused = asked.Repos.pick(settings.Repos)
+	}
 	if refused != nil {
 		return StartPlan{Refused: refused}
 	}

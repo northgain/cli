@@ -84,21 +84,23 @@ func folderOf(repo Repo, repos []Repo) string {
 	return repo.short()
 }
 
-// RepoChoice is which of the listed repos a new agent clones beside its ticket's. The zero value is all of them.
+// RepoChoice is which of the listed repos a new agent clones beside its ticket's.
+// The zero value leaves it unsaid: a start picks what default_repos names, and default_repos left out picks all of them.
 type RepoChoice struct {
-	// Only names the repos to clone, and is empty for all of them.
+	// Only names the repos to clone.
 	Only []string
 	None bool
+	All  bool
 }
 
-func (c RepoChoice) isAll() bool { return !c.None && len(c.Only) == 0 }
+func (c RepoChoice) unsaid() bool { return !c.None && !c.All && len(c.Only) == 0 }
 
-// pick is each repo of listed the choice means, in the order they are listed.
+// pick is each repo of listed the choice means, in the order they are listed. Unsaid, it means all of them.
 func (c RepoChoice) pick(listed []Repo) ([]Repo, *Diagnostic) {
 	switch {
 	case c.None:
 		return nil, nil
-	case c.isAll():
+	case c.All, c.unsaid():
 		return listed, nil
 	}
 	var meant []Repo
@@ -176,11 +178,14 @@ func checkoutOf(main *Repo, picked []Repo, branch string) (Checkout, *Diagnostic
 // refuseOthers refuses a start that names other repos than existing cloned.
 // A name is matched to the agent's own repos first, so a start that worked is not refused once the listed repos change.
 func (c RepoChoice) refuseOthers(existing Agent, listed []Repo) *Diagnostic {
-	if c.isAll() {
+	if c.unsaid() {
 		return nil
 	}
 	cloned := existing.Checkout.Repos
 	var picked []Repo
+	if c.All {
+		picked = listed
+	}
 	for _, name := range c.Only {
 		repo, refused := findNamed(name, cloned)
 		if refused != nil {
@@ -206,4 +211,19 @@ func (c RepoChoice) refuseOthers(existing Agent, listed []Repo) *Diagnostic {
 		Detail:   "it cloned " + repoNames(cloned) + ", and an agent keeps the repos it started with",
 		Fix:      existing.StartCommand(),
 	}
+}
+
+// RepoDefaults is each listed repo a new agent clones when its start leaves the repos unsaid, or why default_repos cannot be used.
+// A bad default_repos refuses every new agent, so it is fixed as soon as it is written, not when a start first leans on it.
+func (s StartSettings) RepoDefaults() ([]Repo, *Diagnostic) {
+	picked, refused := s.DefaultRepos.pick(s.Repos)
+	if refused == nil {
+		return picked, nil
+	}
+	refused.Summary = "default_repos in config.toml: " + refused.Summary
+	refused.Fix = "name the repo whole in default_repos in config.toml"
+	if refused.Reason == ReasonNotFound {
+		refused.Fix = "ng repo add <url>, or remove the name from default_repos in config.toml"
+	}
+	return nil, refused
 }

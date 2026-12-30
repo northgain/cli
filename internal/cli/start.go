@@ -43,15 +43,16 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 			"A new agent on a ticket asks its tracker for it before anything is built, clones its repos from their mirrors,\n" +
 			"and tells the tracker once the agent is ready.\n" +
 			"Anything else is a name. An agent keeps what it was started on.\n\n" +
-			"A new agent clones every repo in config.toml, or only each --repo, and a ticket's own repo whatever is picked.\n" +
+			"A new agent clones the repos default_repos in config.toml names, or every repo listed there without default_repos,\n" +
+			"or only each --repo, none with --no-repo, or every listed repo with --all-repos, and a ticket's own repo whatever is picked.\n" +
 			"Each is on the ticket's branch, or, for an agent on a name, on a branch of that name: the remote's when it has one,\n" +
 			"otherwise new from the default branch. The harness starts in the ticket's repo, or in the only one.\n" +
 			"With several and no ticket it starts in the folder that holds them. An agent keeps the repos it started with.",
 		Args: exactArgs("a kind and a ticket or a name", 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			request.Kind, request.Target = args[0], args[1]
-			if request.Repos.None && len(request.Repos.Only) > 0 {
-				return usageError{command: cmd.CommandPath(), err: errors.New("--repo and --no-repo cannot be used together")}
+			if picks := setFlags(cmd, "repo", "no-repo", "all-repos"); len(picks) > 1 {
+				return usageError{command: cmd.CommandPath(), err: errors.New(strings.Join(picks[:len(picks)-1], ", ") + " and " + picks[len(picks)-1] + " cannot be used together")}
 			}
 			progress := cmd.OutOrStdout()
 			if asJSON {
@@ -76,8 +77,9 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 	}
 	cmd.Flags().StringVar(&request.Harness, "harness", "", "The harness a new agent runs on")
 	cmd.Flags().StringVar(&request.Model, "model", "", "The model a new agent's harness uses")
-	cmd.Flags().StringArrayVar(&request.Repos.Only, "repo", nil, "A repo a new agent clones, such as cli or northgain/cli; repeat it for more (default all)")
+	cmd.Flags().StringArrayVar(&request.Repos.Only, "repo", nil, "A repo a new agent clones, such as cli or northgain/cli; repeat it for more (default default_repos, or all)")
 	cmd.Flags().BoolVar(&request.Repos.None, "no-repo", false, "Clone no repo but a ticket's own")
+	cmd.Flags().BoolVar(&request.Repos.All, "all-repos", false, "Clone every repo config.toml lists, whatever default_repos names")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the result as JSON, and the steps to stderr")
 	return cmd
 }
@@ -190,4 +192,15 @@ func elapsed(d time.Duration) string {
 		return strconv.FormatFloat(d.Seconds(), 'f', 1, 64) + " s"
 	}
 	return strconv.Itoa(int(d.Round(time.Second).Seconds())) + " s"
+}
+
+// setFlags is each of names the command was given, written as the user writes it.
+func setFlags(cmd *cobra.Command, names ...string) []string {
+	var set []string
+	for _, name := range names {
+		if cmd.Flags().Changed(name) {
+			set = append(set, "--"+name)
+		}
+	}
+	return set
 }

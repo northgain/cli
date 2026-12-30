@@ -60,7 +60,7 @@ func (m model) choicesRead(msg choicesMsg) model {
 	} else {
 		form.choices = &msg.result
 		form.kind = max(slices.Index(msg.result.Kinds, ng.WorkerKind), 0)
-		form.ticked = slices.Repeat([]bool{true}, len(msg.result.Repos))
+		form.ticked = defaultTicks(msg.result)
 	}
 	m.form = &form
 	return m
@@ -305,9 +305,18 @@ func (f startForm) request() ng.StartRequest {
 	return request
 }
 
-// repoChoice leaves every repo ticked unsaid, as ng start leaves it without --repo, so a stopped agent with other repos still starts.
+// defaultTicks is whether each repo of choices starts ticked: the ones a start clones when its repos are left unsaid.
+func defaultTicks(choices agent.ChoicesResult) []bool {
+	ticks := make([]bool, len(choices.Repos))
+	for i, repo := range choices.Repos {
+		_, ticks[i] = ng.FindRepo(choices.DefaultRepos, repo)
+	}
+	return ticks
+}
+
+// repoChoice leaves the repos unsaid while they are ticked as they started, as ng start leaves them without a flag, so a stopped agent with other repos still starts.
 func (f startForm) repoChoice() ng.RepoChoice {
-	if !slices.Contains(f.ticked, false) {
+	if slices.Equal(f.ticked, defaultTicks(*f.choices)) {
 		return ng.RepoChoice{}
 	}
 	var only []string
@@ -316,12 +325,23 @@ func (f startForm) repoChoice() ng.RepoChoice {
 			only = append(only, repo.Name)
 		}
 	}
-	return ng.RepoChoice{Only: only, None: len(only) == 0}
+	switch len(only) {
+	case 0:
+		return ng.RepoChoice{None: true}
+	case len(f.choices.Repos):
+		return ng.RepoChoice{All: true}
+	}
+	return ng.RepoChoice{Only: only}
 }
 
-// refused is why ng start would refuse what is typed so far, checked as it is typed, and nil before anything is.
+// refused is why ng start would refuse what is typed so far, checked as it is typed: a default_repos ng cannot use at once, anything else once something is typed.
 func (f startForm) refused() *ng.Diagnostic {
-	if f.choices == nil || f.target == "" {
+	switch {
+	case f.choices == nil:
+		return nil
+	case f.choices.Refused != nil:
+		return f.choices.Refused
+	case f.target == "":
 		return nil
 	}
 	return f.request().Check()

@@ -1660,3 +1660,21 @@ func TestStart_AMirrorWhoseLockCannotBeTakenIsReadAsLastFetchedWithAWarning(t *t
 		t.Errorf("tracker calls = %q, want no fetch without the lock", w.tracker.Calls)
 	}
 }
+
+func TestStart_OnANameClonesOnlyTheRepoDefaultReposNamesAndStartsInIt(t *testing.T) {
+	w := newWorld()
+	withWeb(w)
+	w.settings.Held.File.DefaultRepos = ng.RepoChoice{Only: []string{"web"}}
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ng.StartRequest{Target: "scratch", Kind: "worker"}})
+
+	if err != nil || result.Failed() {
+		t.Fatalf("Run() = %+v, %v, want it started", result, err)
+	}
+	if want := (ng.Checkout{Repos: []ng.Repo{webRepo()}, Branch: "scratch"}); !reflect.DeepEqual(w.docker.Spec.Agent.Checkout, want) {
+		t.Errorf("checkout = %+v, want %+v", w.docker.Spec.Agent.Checkout, want)
+	}
+	if !slices.Contains(w.docker.Calls, "start-harness ng-scratch /home/agent/scratch fake --model small") {
+		t.Errorf("calls = %q, want the harness started in web's clone", w.docker.Calls)
+	}
+}

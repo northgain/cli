@@ -93,6 +93,9 @@ Every line is `v1` or `v2`.
   Decided 2026-12-29 (on #177): every repo of an agent is on one branch, the ticket's or one named for the agent: the remote's when that repo has it, otherwise new from its default branch.
   Decided 2026-12-30 (on #177): an agent keeps the repos it started with, as it keeps its harness and model.
   Decided 2026-12-30 (on #177): repos on different servers are refused in one agent, since it holds one git token. More than one server waits for #165.
+  Decided 2026-12-30 (on #180): `default_repos = ["cli"]`, top level in `config.toml`, names the repos a new agent clones when none is picked, each named as `--repo` names it. Left out, every listed repo is the default, as before; `[]` means none. Those it names start ticked in the screen's `N` form, and the others are listed unticked.
+  Decided 2026-12-30 (on #180): `--repo` and `--no-repo` override `default_repos`, and `ng start --all-repos` picks every listed repo; only one of the three may be given. A ticket's own repo is cloned whatever `default_repos` says.
+  Decided 2026-12-30 (on #180): a `default_repos` name that is no listed repo, or that fits more than one, is refused with its fix before anything is made.
 - v1. Status: working, blocked with the question, waiting, done. Atomic files in the container, reported to the hub. Decided 2026-12-22 (#139): it comes from the harness's own signal, not from hooks.
 - v1. Agents get the repo's own `CLAUDE.md`, skills and agents from their checkout, plus the prompts, skills and rules from `~/.config/ng/` (see Configuration). ng hard-codes no prompt text.
 - v1. Worker opens a draft pull request with the title format, body template and labels from `~/.config/ng/pr/`, and links the issue with a closing keyword.

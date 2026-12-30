@@ -351,10 +351,10 @@ func TestPress_EnterOnAFailedStartAsksForTheSameStartAgain(t *testing.T) {
 	}
 }
 
-// withRepos gives the form and the start count repos of northgain, repo-0 and on.
-func withRepos(m model, count int) model {
+// withRepos gives the form and the start count repos of northgain, repo-0 and on, and the default_repos defaults.
+func withRepos(m model, count int, defaults ng.RepoChoice) model {
 	settings := agenttest.AddedSettings()
-	settings.Held.File.Repos = nil
+	settings.Held.File.Repos, settings.Held.File.DefaultRepos = nil, defaults
 	origins := map[string]string{}
 	for i := range count {
 		repo := ngtest.Repo(fmt.Sprintf("https://github.com/northgain/repo-%d", i))
@@ -372,6 +372,8 @@ func TestPress_TheFormStartsAnAgentOnTheReposTicked(t *testing.T) {
 	down, space := tea.KeyPressMsg{Code: tea.KeyDown}, tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
 	tests := []struct {
 		name string
+		// defaults is what default_repos picks.
+		defaults ng.RepoChoice
 		// keys are pressed from the first repo.
 		keys []tea.KeyPressMsg
 		want []string
@@ -380,12 +382,15 @@ func TestPress_TheFormStartsAnAgentOnTheReposTicked(t *testing.T) {
 		{name: "all but one unticked", keys: []tea.KeyPressMsg{down, space}, want: []string{"repo-0", "repo-2"}},
 		{name: "one ticked again", keys: []tea.KeyPressMsg{space, space}, want: []string{"repo-0", "repo-1", "repo-2"}},
 		{name: "none when each is unticked", keys: []tea.KeyPressMsg{space, down, space, down, space}},
+		{name: "only those default_repos names when none is touched", defaults: ng.RepoChoice{Only: []string{"repo-1"}}, want: []string{"repo-1"}},
+		{name: "every repo when the rest are ticked", defaults: ng.RepoChoice{Only: []string{"repo-1"}}, keys: []tea.KeyPressMsg{space, down, down, space}, want: []string{"repo-0", "repo-1", "repo-2"}},
+		{name: "none when default_repos is empty and none is touched", defaults: ng.RepoChoice{None: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			docker := &agenttest.Docker{}
 			m, _ := controlled(t, docker, agenttest.Keychain{"fake.acme": "tok-s3cret"})
-			m = press(t, openedForm(t, withRepos(m, 3)), "scratch")
+			m = press(t, openedForm(t, withRepos(m, 3, tt.defaults)), "scratch")
 			m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
 			for _, k := range tt.keys {
 				m, _ = update(t, m, k)
@@ -408,7 +413,7 @@ func TestPress_TheFormStartsAnAgentOnTheReposTicked(t *testing.T) {
 func TestDraw_TheFormScrollsItsReposAndFitsTheSmallestScreen(t *testing.T) {
 	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
 	m.width, m.height = leastWidth, leastHeight
-	m = openedForm(t, withRepos(m, 6))
+	m = openedForm(t, withRepos(m, 6, ng.RepoChoice{}))
 	if got := text(m); !strings.Contains(got, "Repos      ● northgain/repo-0") || !strings.Contains(got, "↓ 2 more") || strings.Contains(got, "repo-4") {
 		t.Fatalf("the form does not list the first four repos, ticked:\n%s", got)
 	}
@@ -534,5 +539,34 @@ func TestPress_OnlyCapitalSAndXStopAndRemove(t *testing.T) {
 		if _, cmd := update(t, m, key(lower)); cmd != nil {
 			t.Errorf("%s acts on the agent, want only %s", lower, strings.ToUpper(lower))
 		}
+	}
+}
+
+func TestPress_TheFormStartsAStoppedAgentWithOtherReposThanDefaultRepos(t *testing.T) {
+	stopped := agenttest.Scratch()
+	for i := range 3 {
+		stopped.Checkout.Repos = append(stopped.Checkout.Repos, ngtest.Repo(fmt.Sprintf("https://github.com/northgain/repo-%d", i)))
+	}
+	stopped.Checkout.Branch = "scratch"
+	docker := agenttest.Ready(stopped)
+	docker.Container, docker.Runs = ng.ContainerStopped, false
+	m, _ := controlled(t, &docker, agenttest.Keychain{"fake.acme": "tok-s3cret"})
+	m = press(t, openedForm(t, withRepos(m, 3, ng.RepoChoice{Only: []string{"repo-1"}})), "scratch")
+
+	_, start := update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	start()
+
+	if docker.Container != ng.ContainerRunning {
+		t.Errorf("the agent is %q, want it started again with the repos it has", docker.Container)
+	}
+}
+
+func TestDraw_TheFormSaysWhyDefaultReposRefusesEveryStart(t *testing.T) {
+	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+
+	m = openedForm(t, withRepos(m, 2, ng.RepoChoice{Only: []string{"web"}}))
+
+	if got := text(m); !strings.Contains(got, `default_repos in config.toml: "web" is not one of the repos ng`) {
+		t.Errorf("the form does not say default_repos is refused:\n%s", got)
 	}
 }

@@ -70,9 +70,11 @@ func TestPlanStart_NewAgentClonesTheReposPicked(t *testing.T) {
 	tests := []struct {
 		name   string
 		listed []Repo
-		choice RepoChoice
-		lookup *TicketLookup
-		want   Checkout
+		// defaults is what default_repos picks.
+		defaults RepoChoice
+		choice   RepoChoice
+		lookup   *TicketLookup
+		want     Checkout
 		// refused is the summary of what refuses the start.
 		refused string
 	}{
@@ -89,10 +91,20 @@ func TestPlanStart_NewAgentClonesTheReposPicked(t *testing.T) {
 		{name: "a repo ng does not work on", listed: []Repo{cli}, choice: RepoChoice{Only: []string{"web"}}, refused: `"web" is not one of the repos ng works on`},
 		{name: "a name two repos share", listed: []Repo{web, otherWeb}, choice: RepoChoice{Only: []string{"web"}}, refused: `"web" names more than one repo`},
 		{name: "repos on two servers", listed: []Repo{cli, api}, refused: "One agent cannot clone both github.com/northgain/cli and gitlab.com/northgain/api"},
+		{name: "a name gets only the repos default_repos names", listed: []Repo{cli, web}, defaults: RepoChoice{Only: []string{"cli"}}, want: Checkout{Repos: []Repo{cli}, Branch: "idea"}},
+		{name: "an empty default_repos means no repo", listed: []Repo{cli, web}, defaults: RepoChoice{None: true}},
+		{name: "every repo asked for over default_repos", listed: []Repo{cli, web}, defaults: RepoChoice{Only: []string{"cli"}}, choice: RepoChoice{All: true}, want: Checkout{Repos: []Repo{cli, web}, Branch: "idea"}},
+		{name: "a repo asked for over default_repos", listed: []Repo{cli, web}, defaults: RepoChoice{Only: []string{"cli"}}, choice: RepoChoice{Only: []string{"web"}}, want: Checkout{Repos: []Repo{web}, Branch: "idea"}},
+		{name: "no repo asked for over default_repos", listed: []Repo{cli, web}, defaults: RepoChoice{Only: []string{"cli"}}, choice: RepoChoice{None: true}},
+		{name: "a ticket's repo is cloned whatever default_repos names", listed: []Repo{web, cli}, defaults: RepoChoice{Only: []string{"web"}}, lookup: onCLI, want: Checkout{Repos: []Repo{cli, web}, Branch: "7-steps"}},
+		{name: "a ticket's repo is cloned when default_repos is empty", listed: []Repo{web, cli}, defaults: RepoChoice{None: true}, lookup: onCLI, want: Checkout{Repos: []Repo{cli}, Branch: "7-steps"}},
+		{name: "default_repos names a repo ng does not work on", listed: []Repo{cli}, defaults: RepoChoice{Only: []string{"web"}}, refused: `default_repos in config.toml: "web" is not one of the repos ng works on`},
+		{name: "default_repos names a repo two repos share", listed: []Repo{web, otherWeb}, defaults: RepoChoice{Only: []string{"web"}}, refused: `default_repos in config.toml: "web" names more than one repo`},
+		{name: "a bad default_repos is refused when a repo is asked for", listed: []Repo{cli}, defaults: RepoChoice{Only: []string{"web"}}, choice: RepoChoice{Only: []string{"cli"}}, refused: `default_repos in config.toml: "web" is not one of the repos ng works on`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			settings := StartSettings{Supported: []string{"alpha"}, Added: []string{"alpha"}, Repos: tt.listed, Git: GitIdentity{Name: "Dev", Email: "dev@example.com"}}
+			settings := StartSettings{Supported: []string{"alpha"}, Added: []string{"alpha"}, Repos: tt.listed, DefaultRepos: tt.defaults, Git: GitIdentity{Name: "Dev", Email: "dev@example.com"}}
 			asked := StartRequest{Target: "idea", Kind: "worker", Repos: tt.choice}
 			if tt.lookup != nil {
 				asked.Target = "ng-7"
@@ -148,8 +160,9 @@ func TestPlanStart_AnAgentKeepsTheReposItStartedWith(t *testing.T) {
 		name     string
 		existing Agent
 		// listed is cli and web when nil.
-		listed []Repo
-		choice RepoChoice
+		listed   []Repo
+		defaults RepoChoice
+		choice   RepoChoice
 		// refused is what the refusal says the agent has, and is empty for none.
 		refused string
 	}{
@@ -163,11 +176,15 @@ func TestPlanStart_AnAgentKeepsTheReposItStartedWith(t *testing.T) {
 		{name: "on a ticket, asked for with none", existing: onTicket, choice: RepoChoice{None: true}},
 		{name: "on a ticket, asked for with its ticket's", existing: onTicket, choice: RepoChoice{Only: []string{"cli"}}},
 		{name: "on a ticket, asked for with another", existing: onTicket, choice: RepoChoice{Only: []string{"web"}}, refused: "it cloned github.com/northgain/cli, and an agent keeps the repos it started with"},
+		{name: "asked for with every repo", existing: onName, choice: RepoChoice{All: true}},
+		{name: "with one, asked for with every repo", existing: onCLI, choice: RepoChoice{All: true}, refused: "it cloned github.com/northgain/cli, and an agent keeps the repos it started with"},
+		{name: "with other repos than default_repos, asked for with nothing picked", existing: onName, defaults: RepoChoice{Only: []string{"cli"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			found := StartSnapshot{Container: ContainerRunning, Harness: HarnessReady, TicketStarted: true, Existing: tt.existing}
 			settings := settings
+			settings.DefaultRepos = tt.defaults
 			if tt.listed != nil {
 				settings.Repos = tt.listed
 			}
@@ -180,6 +197,29 @@ func TestPlanStart_AnAgentKeepsTheReposItStartedWith(t *testing.T) {
 			}
 			if refused != tt.refused {
 				t.Errorf("PlanStart() refused %q, want %q", refused, tt.refused)
+			}
+		})
+	}
+}
+
+func TestStartSettings_RepoDefaultsSaysHowToFixDefaultRepos(t *testing.T) {
+	web, otherWeb := repoNamed("github.com/northgain/web"), repoNamed("github.com/acme/web")
+	tests := []struct {
+		name   string
+		listed []Repo
+		want   string
+	}{
+		{name: "a repo ng does not work on", listed: []Repo{repoNamed("github.com/acme/api")}, want: "ng repo add <url>, or remove the name from default_repos in config.toml"},
+		{name: "a name two repos share", listed: []Repo{web, otherWeb}, want: "name the repo whole in default_repos in config.toml"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			settings := StartSettings{Repos: tt.listed, DefaultRepos: RepoChoice{Only: []string{"web"}}}
+
+			_, refused := settings.RepoDefaults()
+
+			if refused == nil || refused.Fix != tt.want {
+				t.Errorf("RepoDefaults() refused %+v, want the fix %q", refused, tt.want)
 			}
 		})
 	}
