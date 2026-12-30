@@ -42,6 +42,7 @@ func (m model) View() tea.View {
 	if at, shown := m.live.cursor(); shown && !m.tooSmall() {
 		at = at.Add(m.sessionArea().Min)
 		v.Cursor = tea.NewCursor(at.X, at.Y)
+		v.Cursor.Color = m.theme.session.text
 	}
 	return v
 }
@@ -80,25 +81,36 @@ func (m model) frame() string {
 	canvas.Compose(lipgloss.NewLayer(frame))
 	area := m.sessionArea()
 	m.live.shown.Draw(canvas, area)
-	cleanCells(canvas, area)
-	m.theme.session.fill(canvas, area)
-	m.tintSelection(canvas, area)
+	m.finishCells(canvas, area)
 	return canvas.Render()
 }
 
-// cleanCells replaces what no one could read. An agent can pile marks on one character until a redraw takes seconds,
-// and the emulator keeps some characters as text that the user's terminal would obey.
-func cleanCells(canvas *lipgloss.Canvas, in image.Rectangle) {
+// finishCells replaces what no one could read, then colours what the agent left in the terminal's own colours and what is selected.
+// An agent can pile marks on one character until a redraw takes seconds, and the emulator keeps some characters as text that the user's terminal would obey.
+func (m model) finishCells(canvas *lipgloss.Canvas, in image.Rectangle) {
+	session := m.theme.session
 	for y := in.Min.Y; y < in.Max.Y; y++ {
 		for x := in.Min.X; x < in.Max.X; x++ {
 			cell := canvas.CellAt(x, y)
+			if cell == nil {
+				continue
+			}
 			switch {
-			case cell == nil || cell.Content == "":
+			case cell.Content == "":
 			case cell.Width == 0:
 				// Drawn as it is, the line would be a cell short.
 				cell.Content, cell.Width = " ", 1
 			default:
 				cell.Content = readable(cell.Content, cell.Width)
+			}
+			if cell.Style.Bg == nil {
+				cell.Style.Bg = session.background
+			}
+			if cell.Style.Fg == nil {
+				cell.Style.Fg = session.text
+			}
+			if m.selection.covers(image.Pt(x, y).Sub(in.Min)) {
+				cell.Style.Bg = m.theme.selected
 			}
 		}
 	}
@@ -109,37 +121,6 @@ func readable(content string, width int) string {
 		return strings.Repeat("?", width)
 	}
 	return content
-}
-
-// fill gives the session's own colours to what its agent left in the terminal's.
-func (c sessionColors) fill(canvas *lipgloss.Canvas, in image.Rectangle) {
-	if c.background == nil {
-		return
-	}
-	for y := in.Min.Y; y < in.Max.Y; y++ {
-		for x := in.Min.X; x < in.Max.X; x++ {
-			cell := canvas.CellAt(x, y)
-			if cell == nil {
-				continue
-			}
-			if cell.Style.Bg == nil {
-				cell.Style.Bg = c.background
-			}
-			if cell.Style.Fg == nil {
-				cell.Style.Fg = c.text
-			}
-		}
-	}
-}
-
-func (m model) tintSelection(canvas *lipgloss.Canvas, in image.Rectangle) {
-	for y := in.Min.Y; y < in.Max.Y; y++ {
-		for x := in.Min.X; x < in.Max.X; x++ {
-			if cell := canvas.CellAt(x, y); cell != nil && m.selection.covers(image.Pt(x, y).Sub(in.Min)) {
-				cell.Style.Bg = m.theme.session.selected
-			}
-		}
-	}
 }
 
 func (m model) beside() bool { return m.width >= leastBeside }

@@ -110,7 +110,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m.readChange()
 	case tea.BackgroundColorMsg:
-		m.theme = newTheme(msg.Color, msg.IsDark())
+		// It is nil when the terminal's answer could not be read.
+		if msg.Color != nil {
+			m.theme = newTheme(msg.Color)
+		}
 	case tea.FocusMsg:
 		// The terminal may have turned light or dark since.
 		return m, tea.RequestBackgroundColor

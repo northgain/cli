@@ -6,7 +6,6 @@ import (
 	"math"
 	"strings"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -33,7 +32,10 @@ func TestNewTheme_EveryTextReadsOnCommonTerminals(t *testing.T) {
 	} {
 		t.Run(terminal.name, func(t *testing.T) {
 			background := lipgloss.Color(terminal.background)
-			theme := newTheme(background, terminal.dark)
+			theme := newTheme(background)
+			if dark := theme.palette == darkPalette(); dark != terminal.dark {
+				t.Fatalf("it has the dark palette: %t, want %t", dark, terminal.dark)
+			}
 			texts := map[string]color.Color{
 				"text": theme.text, "secondary": theme.secondary, "dim": theme.dim,
 				"blue": theme.blue, "yellow": theme.yellow, "green": theme.green, "rose": theme.rose,
@@ -95,8 +97,21 @@ func TestDraw_ALiveSessionIsDarkOnALightTerminalAndTheTerminalsOwnOnADarkOne(t *
 	}
 	m, _ = update(t, m, tea.BackgroundColorMsg{Color: color.White})
 
-	if got := sessionLine(m); !strings.Contains(got, code(48, lightPalette.session.background)) || !strings.Contains(got, code(38, lightPalette.session.text)) {
+	if got := m.View().Cursor; got == nil || got.Color != lightPalette().session.text {
+		t.Errorf("the cursor is %+v, want it in the session's text colour", got)
+	}
+	if got := sessionLine(m); !strings.Contains(got, code(48, lightPalette().session.background)) || !strings.Contains(got, code(38, lightPalette().session.text)) {
 		t.Errorf("the session is not in its own colours on a light terminal: %q", got)
+	}
+}
+
+func TestUpdate_ABackgroundThatCannotBeReadChangesNothing(t *testing.T) {
+	before := shown(t, 140, 42)
+
+	after, _ := update(t, before, tea.BackgroundColorMsg{})
+
+	if after.theme != before.theme {
+		t.Error("the colours changed")
 	}
 }
 
@@ -106,30 +121,21 @@ func TestRun_TheScreenFollowsTheTerminalsBackground(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
 	const asks = "\x1b]11;?"
 	terminal := terminaltest.Open(t, 140, 42)
-	ended := make(chan error, 1)
+	s := runningScreen{Terminal: terminal, ended: make(chan error, 1)}
 	go func() {
 		_, err := screenOn(terminal, &heldDocker{held: make(chan struct{})}).Run(t.Context())
-		ended <- err
+		s.ended <- err
 	}()
 
-	terminal.WaitUntil(t, "ng to ask for the background", ended, terminal.Shows(asks))
+	terminal.WaitUntil(t, "ng to ask for the background", s.ended, terminal.Shows(asks))
 	terminal.Press(t, "\x1b]11;rgb:ffff/ffff/ffff\x1b\\")
-	terminal.WaitUntil(t, "the light colours", ended, terminal.Shows(code(48, lightPalette.orange)))
+	terminal.WaitUntil(t, "the light colours", s.ended, terminal.Shows(code(48, lightPalette().orange)))
 	terminal.Forget()
 	terminal.Press(t, "\x1b[I")
-	terminal.WaitUntil(t, "ng to ask again on focus", ended, terminal.Shows(asks))
+	terminal.WaitUntil(t, "ng to ask again on focus", s.ended, terminal.Shows(asks))
 	terminal.Press(t, "\x1b]11;rgb:0000/0000/0000\x1b\\")
-	terminal.WaitUntil(t, "the dark colours", ended, terminal.Shows(code(48, darkPalette.orange)))
-	terminal.Press(t, "q")
-
-	select {
-	case err := <-ended:
-		if err != nil {
-			t.Errorf("Run() = %v, want no error", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("ng did not end")
-	}
+	terminal.WaitUntil(t, "the dark colours", s.ended, terminal.Shows(code(48, darkPalette().orange)))
+	s.quit(t)
 }
 
 // code is the part of an escape sequence that draws in c: as text for 38, and behind it for 48.

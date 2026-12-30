@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/northgain/cli/internal/ng"
@@ -15,6 +16,8 @@ import (
 type theme struct {
 	palette
 	bar, tint, border color.Color
+	// selected is behind what is selected in a live session.
+	selected color.Color
 }
 
 // palette is the colours of text, and of the chips ink is written on. Each reads on any background as dark, or as light, as it is for.
@@ -27,41 +30,48 @@ type palette struct {
 
 // sessionColors are what a session draws in where its agent picks no colour, and nil leaves the terminal's own.
 type sessionColors struct {
-	background, text, selected color.Color
+	background, text color.Color
 }
 
-var (
-	darkPalette = palette{
-		ink: lipgloss.Color("#131417"), text: lipgloss.Color("#E6E6E3"), secondary: lipgloss.Color("#C3C6CD"), dim: lipgloss.Color("#B0B3BC"),
+// The background ng assumes until the terminal says, and the text on it.
+const assumedBackground, darkText = "#131417", "#E6E6E3"
+
+func darkPalette() palette {
+	return palette{
+		ink: lipgloss.Color(assumedBackground), text: lipgloss.Color(darkText), secondary: lipgloss.Color("#C3C6CD"), dim: lipgloss.Color("#B0B3BC"),
 		orange: lipgloss.Color("#FF6A26"),
 		blue:   lipgloss.Color("#7ABDFF"), yellow: lipgloss.Color("#FFD23F"), green: lipgloss.Color("#5FD38D"), rose: lipgloss.Color("#FF9CA5"),
 	}
-	lightPalette = palette{
+}
+
+func lightPalette() palette {
+	return palette{
 		ink: lipgloss.Color("#FFFFFF"), text: lipgloss.Color("#1F2126"), secondary: lipgloss.Color("#474B55"), dim: lipgloss.Color("#565B66"),
 		orange: lipgloss.Color("#C2410C"),
 		blue:   lipgloss.Color("#1A56B0"), yellow: lipgloss.Color("#7A4900"), green: lipgloss.Color("#146437"), rose: lipgloss.Color("#AB1F2B"),
 		// A harness already running stays in its dark colours, which do not read on a light background.
-		session: sessionColors{background: lipgloss.Color("#131417"), text: lipgloss.Color("#E6E6E3"), selected: lipgloss.Color("#3F424A")},
+		session: sessionColors{background: lipgloss.Color(assumedBackground), text: lipgloss.Color(darkText)},
 	}
-)
+}
 
 // unknownTheme is for a terminal that has not said what its background is.
-func unknownTheme() theme { return newTheme(lipgloss.Color("#131417"), true) }
+func unknownTheme() theme { return newTheme(lipgloss.Color(assumedBackground)) }
 
 // newTheme mixes its fills from the terminal's background, so they stand out from any by as much.
-func newTheme(background color.Color, dark bool) theme {
-	p := lightPalette
-	if dark {
-		p = darkPalette
+func newTheme(background color.Color) theme {
+	const barPercent, tintPercent, borderPercent = 5, 9, 25
+	p := lightPalette()
+	if (tea.BackgroundColorMsg{Color: background}).IsDark() {
+		p = darkPalette()
 	}
-	t := theme{palette: p, bar: mix(background, p.text, 5), tint: mix(background, p.text, 9), border: mix(background, p.text, 25)}
-	if t.session.selected == nil {
-		t.session.selected = t.tint
+	t := theme{palette: p, bar: mix(background, p.text, barPercent), tint: mix(background, p.text, tintPercent), border: mix(background, p.text, borderPercent)}
+	t.selected = t.tint
+	if p.session.background != nil {
+		t.selected = mix(p.session.background, p.session.text, tintPercent)
 	}
 	return t
 }
 
-// mix is from with percent of to in it.
 func mix(from, to color.Color, percent uint32) color.Color {
 	r, g, b, _ := from.RGBA()
 	toR, toG, toB, _ := to.RGBA()
@@ -73,7 +83,7 @@ func (t theme) behind() theme {
 	return theme{
 		palette: palette{
 			ink: t.ink, text: t.border, secondary: t.border, dim: t.border, orange: t.border,
-			blue: t.border, yellow: t.border, green: t.border, rose: t.border, session: t.session,
+			blue: t.border, yellow: t.border, green: t.border, rose: t.border,
 		},
 		border: t.border,
 	}
