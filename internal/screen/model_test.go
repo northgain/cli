@@ -486,7 +486,7 @@ func TestDraw_AFailedListKeepsTheAgentsAndSaysSo(t *testing.T) {
 func TestDraw_ALongKindLeavesRoomForTheNameAndStatus(t *testing.T) {
 	m := shown(t, 110, 24, listed("my-long-agent", "a-kind-with-a-name-of-31-letters", ng.Repo{}, ng.Activity{State: ng.AgentWorking}))
 
-	if got := strings.Join(m.lists(sideWidth, 22), "\n"); !strings.Contains(got, "my-long-agent") || !strings.Contains(got, "●") {
+	if got := strings.Join(m.lists(), "\n"); !strings.Contains(got, "my-long-agent") || !strings.Contains(got, "●") {
 		t.Errorf("the row has lost its name or status:\n%s", got)
 	}
 }

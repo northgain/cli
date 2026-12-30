@@ -14,7 +14,7 @@ const dot = " · "
 func (m model) session(width, height int) []string {
 	t := m.theme
 	if m.live != nil {
-		return m.panel(box{width: width, height: height, title: "[3] " + m.live.agent.Target + dot + "attached", focused: true, lines: m.opening(width - 2)})
+		return m.panel(box{width: width, height: height, title: "[3] " + m.live.agent.Target + dot + "attached", focused: !m.browsing, lines: m.opening(width - 2)})
 	}
 	title, inside, textWidth := "[3] Session", height-2, width-8
 	var text [][]span
@@ -26,6 +26,8 @@ func (m model) session(width, height int) []string {
 	case found:
 		title += dot + at.Target
 		text = m.about(at, textWidth, inside)
+	case m.emptyFocus():
+		text = m.emptyPanel()
 	default:
 		text = m.welcome(textWidth)
 	}
@@ -205,6 +207,12 @@ func (m model) needed(but string, width int) [][]span {
 func (m model) trouble(width int) [][]span {
 	t := m.theme
 	return append(m.explained(*m.problem, width), []span{t.second("The list comes back by itself.")})
+}
+
+func (m model) emptyPanel() [][]span {
+	t := m.theme
+	back := m.focus.other()
+	return [][]span{{t.bold("No " + strings.ToLower(m.focus.name()) + ".")}, nil, {t.bold(fmt.Sprint(back + 1)), t.second("  " + back.name())}}
 }
 
 func (m model) welcome(width int) [][]span {

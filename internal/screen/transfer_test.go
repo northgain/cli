@@ -117,12 +117,14 @@ func TestUpdate_CtrlVPastesTheClipboardsPictureOrIsSentAsTyped(t *testing.T) {
 
 func TestUpdate_LeavingDuringACopySaysWhatDidNotReachTheAgent(t *testing.T) {
 	m, _ := attachedTo(t, &agenttest.Docker{}, &agenttest.Clipboard{})
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, copying := update(t, m, tea.PasteMsg{Content: "/Users/nick/notes.txt"})
 	left := m.live
 
 	m, _ = update(t, m, tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})
 	m, _ = update(t, m, copying())
-	m, _ = update(t, m, endedMsg{on: left, unsent: true})
+	left.lostTyping.Store(true)
+	m, _ = update(t, m, endedMsg{on: left})
 
 	if m.live != nil || !strings.Contains(m.bottomBar(), "What you pasted, and what you typed after it, did not reach alpha") {
 		t.Errorf("the bottom bar says %q, want what was not sent", m.bottomBar())
@@ -232,7 +234,7 @@ func waitForSent(t *testing.T, fake *fakeSession, want string) {
 }
 
 func TestLive_ACopyThatNeverEndsHoldsUpNeitherTheListNorQuitting(t *testing.T) {
-	s := attachedScreenWith(t, &fakeSession{draws: "marmalade"}, 140, 42, func(shows *Screen) {
+	s := attachedScreenWith(t, &fakeSession{draws: "marmalade"}, 80, 24, func(shows *Screen) {
 		shows.Paste = agent.Paste{Files: theMac(), Drops: neverWrites{}, Now: func() time.Time { return time.Date(2026, 12, 28, 10, 18, 4, 0, time.UTC) }}
 	})
 	s.Press(t, "\x1b[200~/Users/nick/notes.txt\x1b[201~ab")
@@ -292,6 +294,7 @@ func TestUpdate_AFailedCopyIsStillSaidAfterTheNextKey(t *testing.T) {
 
 func TestUpdate_LeavingDuringAScreenshotSaysTheScreenshotDidNotReachTheAgent(t *testing.T) {
 	m, _ := attachedTo(t, &agenttest.Docker{}, &agenttest.Clipboard{Picture: []byte("png")})
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = update(t, m, tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl})
 
 	m, _ = update(t, m, tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})

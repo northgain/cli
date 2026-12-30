@@ -179,6 +179,23 @@ func unsentNote(of *liveSession) note {
 	return note{text: of.copying.what() + ", and what you typed after it, did not reach " + of.agent.Target + ".", stays: true}
 }
 
+func lostTypingNote(of *liveSession) note {
+	return note{text: "The last of what you typed did not reach " + of.agent.Target + ".", stays: true}
+}
+
+// unsaid is what a session did not deliver that no note has said yet. A lost paste was said as it was left, and covers the typing after it.
+func (s *liveSession) unsaid() (note, bool) {
+	switch {
+	case s.lostPaste:
+		return note{}, false
+	case s.copying != notCopying:
+		return unsentNote(s), true
+	case s.lostTyping.Load():
+		return lostTypingNote(s), true
+	}
+	return note{}, false
+}
+
 // selection is text being selected in a live session, from where the mouse went down to where it is now, in the session's cells.
 type selection struct {
 	from, to image.Point
@@ -206,38 +223,4 @@ func (s selection) covers(at image.Point) bool {
 		return at.X <= last.X
 	}
 	return true
-}
-
-// mouse selects text in the live session, and copies it when the button is let go somewhere other than where it went down.
-func (m model) mouse(msg tea.MouseMsg) (model, tea.Cmd) {
-	in := m.sessionArea()
-	mouse := msg.Mouse()
-	at := image.Pt(mouse.X, mouse.Y)
-	switch msg.(type) {
-	case tea.MouseClickMsg:
-		if mouse.Button == tea.MouseLeft && m.takesInput() && at.In(in) {
-			start := at.Sub(in.Min)
-			m.selection = selection{from: start, to: start, active: true}
-		}
-	case tea.MouseMotionMsg:
-		if m.selection.active {
-			m.selection.to = within(at, in).Sub(in.Min)
-		}
-	case tea.MouseReleaseMsg:
-		chosen := m.selection
-		chosen.to = within(at, in).Sub(in.Min)
-		m.selection = selection{}
-		if !chosen.active || m.live == nil || chosen.from == chosen.to {
-			return m, nil
-		}
-		if text := m.live.text(chosen); text != "" {
-			return m, m.transfers.copyOut(text)
-		}
-	}
-	return m, nil
-}
-
-// within keeps a drag past the session's edge selecting up to it.
-func within(at image.Point, in image.Rectangle) image.Point {
-	return image.Pt(min(max(at.X, in.Min.X), in.Max.X-1), min(max(at.Y, in.Min.Y), in.Max.Y-1))
 }

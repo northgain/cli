@@ -8,6 +8,7 @@ import (
 	"image"
 	"io"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -41,7 +42,8 @@ type Screen struct {
 }
 
 // Run shows the screen until the user quits it or ctx ends, and gives the terminal back as it was.
-// left is what the starts, stops and removals it cancelled as it ended left undone, for the command to say once the screen is gone.
+// left is what the starts, stops and removals it cancelled as it ended left undone, and what it never sent the session showing,
+// for the command to say once the screen is gone.
 func (s Screen) Run(ctx context.Context) (left []ng.Diagnostic, err error) {
 	reading, stop := context.WithCancel(ctx)
 	var background sync.WaitGroup
@@ -74,11 +76,11 @@ func (s Screen) Run(ctx context.Context) (left []ng.Diagnostic, err error) {
 			program.Send(agentsMsg{WatchUpdate: update, at: s.Now()})
 		}})
 	})
-	_, err = program.Run()
+	final, err := program.Run()
 	// A start cancelled with the screen cleans up as it ends.
 	stop()
 	background.Wait()
-	left = control.left.all()
+	left = append(control.left.all(), cutShort(final)...)
 	switch {
 	case ctx.Err() != nil:
 		return left, fmt.Errorf("show the agents: %w", ctx.Err())
@@ -88,4 +90,23 @@ func (s Screen) Run(ctx context.Context) (left []ng.Diagnostic, err error) {
 		return left, fmt.Errorf("show the agents: %w", err)
 	}
 	return left, nil
+}
+
+// cutShort is what ending the screen kept from a session: a copy still running into the one showing,
+// or typing that it, or one left just before, never read.
+func cutShort(final tea.Model) []ng.Diagnostic {
+	m, ok := final.(model)
+	if !ok {
+		return nil
+	}
+	var lost []ng.Diagnostic
+	for _, s := range append(slices.Clone(m.leaving), m.live) {
+		if s == nil {
+			continue
+		}
+		if unsaid, has := s.unsaid(); has {
+			lost = append(lost, ng.Diagnostic{Severity: ng.SeverityError, Summary: unsaid.text})
+		}
+	}
+	return lost
 }

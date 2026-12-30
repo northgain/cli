@@ -33,6 +33,12 @@ const readAgain = 2 * time.Second
 
 type pane int
 
+func (p pane) name() string {
+	return [panes]string{workersPane: "Workers", othersPane: "Other agents"}[p]
+}
+
+func (p pane) other() pane { return panes - 1 - p }
+
 const (
 	workersPane pane = iota
 	othersPane
@@ -66,6 +72,8 @@ type model struct {
 	selected     string
 	index        int
 	lastSelected [panes]string
+	// focus is the panel with the keys. While it has no agents nothing is selected, and selected keeps the agent to go back to.
+	focus pane
 	// lastLines is empty unless it is of the selected agent as it is now.
 	lastLines []string
 	// reads counts the reads of a session, and asked is the one still to answer, or 0. The answer to any other is dropped.
@@ -80,9 +88,17 @@ type model struct {
 	asking []askMsg
 	starts []start
 	note   note
-	// live is the session the user types to, and is nil while the keys are the list's.
+	// live is the session attached and showing, and nil while none is.
+	// browsing means the keys are the list's while live shows beside it.
 	live      *liveSession
+	browsing  bool
 	selection selection
+	// scrolls is where the wheel left each list, until the selection moves.
+	scrolls [panes]listScroll
+	// clicked is the row a click selected, while a second click on it would be a double-click.
+	clicked clicked
+	// leaving is each session left whose end has not come yet, to say after the screen what it did not send.
+	leaving []*liveSession
 	// typing means a session ended by itself and the user may not have seen it, so keys are not the list's until they pause.
 	// typed counts the keys since, to know the last.
 	typing bool
@@ -108,10 +124,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		wasBeside := m.beside()
 		m.width, m.height = msg.Width, msg.Height
-		if m.takesInput() {
+		ended := m.browsing && !m.beside()
+		if ended {
+			m = m.leave()
+		}
+		if m.showing() {
 			m.live.resize(m.sessionArea().Size())
 		}
-		if wasBeside {
+		if wasBeside && !ended {
 			return m, nil
 		}
 		return m.readChange()
@@ -181,14 +201,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if msg.on != nil && msg.on.copying != notCopying {
 				ended.text = strings.TrimSpace(msg.why + " " + unsentNote(msg.on).text)
 			}
-			m.live, m.note, m.selection = nil, ended, selection{}
-			m, settle := m.stillTyping()
+			hadKeys := m.takesInput()
+			m.live, m.browsing, m.note, m.selection = nil, false, ended, selection{}
+			var settle tea.Cmd
+			if hadKeys {
+				m, settle = m.stillTyping()
+			}
 			next, read := m.readChange()
 			return next, tea.Batch(settle, read)
 		}
-		// What was typed before a paste is the lesser loss, and is said already by what the paste lost.
-		if msg.unsent && !msg.on.lostPaste {
-			m.note = note{text: "The last of what you typed did not reach " + msg.on.agent.Target + ".", stays: true}
+		m.leaving = slices.DeleteFunc(slices.Clone(m.leaving), func(s *liveSession) bool { return s == msg.on })
+		if unsaid, has := msg.on.unsaid(); has {
+			m.note = unsaid
 		}
 	case choicesMsg:
 		return m.choicesRead(msg), nil
@@ -205,6 +229,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.ended(msg)
 	case askMsg:
 		m.asking = append(slices.Clone(m.asking), msg)
+	case doubleClickOverMsg:
+		if msg.number == m.clicked.number {
+			m.clicked.open = false
+		}
 	case settledMsg:
 		if msg.typed == m.typed {
 			m.typing = false
@@ -216,18 +244,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.takesInput() {
 			return m.input(msg)
 		}
-	case tea.MouseWheelMsg:
-		if in := m.sessionArea(); m.takesInput() && image.Pt(msg.X, msg.Y).In(in) {
-			msg.X, msg.Y = msg.X-in.Min.X, msg.Y-in.Min.Y
-			return m.input(msg)
-		}
 	case tea.MouseMsg:
 		return m.mouse(msg)
 	case tea.KeyPressMsg:
 		if m.live == nil && m.typing {
 			return m.stillTyping()
 		}
-		if m.live == nil {
+		if m.keysToList() {
 			return m.press(msg)
 		}
 		if !leavesSession(msg) {
@@ -239,15 +262,21 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m.input(msg)
 		}
-		if m.live.copying != notCopying {
-			m.note, m.live.lostPaste = unsentNote(m.live), true
-		}
-		m.live.leave()
-		m.live, m.selection = nil, selection{}
-		return m.readChange()
+		return m.toList()
 	}
 	return m, nil
 }
+
+// toList ends the attach in a window too narrow to show the session beside the list, since no one could see it.
+func (m model) toList() (tea.Model, tea.Cmd) {
+	if !m.beside() {
+		return m.leave().readChange()
+	}
+	m.browsing, m.selection = true, selection{}
+	return m, nil
+}
+
+func (m model) keysToList() bool { return m.live == nil || m.browsing }
 
 func (m model) stillTyping() (model, tea.Cmd) {
 	m.typing = true
@@ -257,7 +286,9 @@ func (m model) stillTyping() (model, tea.Cmd) {
 }
 
 // takesInput is false in a window too small to show the session, where no one sees what they would answer.
-func (m model) takesInput() bool { return m.live != nil && !m.tooSmall() }
+func (m model) takesInput() bool { return m.showing() && !m.browsing }
+
+func (m model) showing() bool { return m.live != nil && !m.tooSmall() }
 
 func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := press.String()
@@ -277,6 +308,12 @@ func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "N":
 		return m.openForm()
 	}
+	switch key {
+	case "1":
+		return m.jump(workersPane)
+	case "2":
+		return m.jump(othersPane)
+	}
 	at, found := m.current()
 	if !found {
 		return m, nil
@@ -290,30 +327,51 @@ func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.choose(min(m.index+1, len(m.rows)-1))
 	case "up", "k":
 		return m.choose(max(m.index-1, 0))
-	case "1":
-		return m.jump(workersPane)
-	case "2":
-		return m.jump(othersPane)
 	case "enter":
-		enter := enterOn(at)
-		if enter.does == startIt {
-			return m.startNow(m.requestFor(at.Agent))
-		}
-		if !enter.does.attaches() {
-			m.note = note{text: enter.refused}
-			return m, nil
-		}
-		if !m.tooSmall() {
-			return m.attach(at.Agent), nil
-		}
+		return m.enter(at)
 	}
 	return m, nil
 }
 
+func (m model) enter(at ng.ListedAgent) (tea.Model, tea.Cmd) {
+	m.clicked.open = false
+	if m.live != nil && m.live.agent.Target == at.Target {
+		m.browsing = false
+		return m, nil
+	}
+	enter := enterOn(at)
+	if enter.does == startIt {
+		return m.startNow(m.requestFor(at.Agent))
+	}
+	if !enter.does.attaches() {
+		m.note = note{text: enter.refused}
+		return m, nil
+	}
+	if !m.tooSmall() {
+		return m.attach(at.Agent), nil
+	}
+	return m, nil
+}
+
+// leave says when a paste or a screenshot is dropped, so the user knows to send it again.
+func (m model) leave() model {
+	if m.live.copying != notCopying {
+		m.note, m.live.lostPaste = unsentNote(m.live), true
+	}
+	m.live.leave()
+	m.leaving = append(slices.Clone(m.leaving), m.live)
+	m.live, m.browsing, m.selection = nil, false, selection{}
+	return m
+}
+
 func (m model) attach(to ng.Agent) model {
+	if m.live != nil {
+		m = m.leave()
+	}
 	live, err := m.openSession(to, m.sessionArea().Size())
 	if err != nil {
-		m.note = note{text: err.Error(), stays: true}
+		// After what leaving dropped, if it dropped anything.
+		m.note = note{text: strings.TrimSpace(m.note.text + " " + err.Error()), stays: true}
 		return m
 	}
 	m.live = live
@@ -321,28 +379,64 @@ func (m model) attach(to ng.Agent) model {
 }
 
 func (m model) jump(to pane) (tea.Model, tea.Cmd) {
-	in := func(a ng.ListedAgent) bool { return paneOf(a) == to }
-	at := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return in(a) && a.Target == m.lastSelected[to] })
+	if to == m.focus {
+		return m, nil
+	}
+	rows, from := m.inPane(to)
+	if len(rows) == 0 {
+		return m.refocus(to).readChange()
+	}
+	// The selection kept out of sight while an empty panel had the focus is the latest in its panel.
+	at := slices.IndexFunc(rows, func(a ng.ListedAgent) bool { return a.Target == m.selected })
 	if at < 0 {
-		at = slices.IndexFunc(m.rows, in)
+		at = slices.IndexFunc(rows, func(a ng.ListedAgent) bool { return a.Target == m.lastSelected[to] })
 	}
-	if at < 0 || paneOf(m.rows[m.index]) == to {
-		return m, nil
-	}
-	return m.choose(at)
+	return m.choose(from + max(at, 0))
 }
 
-func (m model) choose(index int) (tea.Model, tea.Cmd) {
-	if index == m.index {
+// emptyFocus means the panel with the focus has no agents while the other has some.
+func (m model) emptyFocus() bool {
+	rows, _ := m.inPane(m.focus)
+	return len(rows) == 0 && len(m.rows) > 0
+}
+
+func (m model) choose(index int) (model, tea.Cmd) {
+	if _, found := m.current(); found && index == m.index {
 		return m, nil
 	}
-	m.lastSelected[m.focused()] = m.selected
+	return m.pick(index).readChange()
+}
+
+func (m model) pick(index int) model {
+	m = m.refocus(paneOf(m.rows[index]))
 	m.index, m.selected = index, m.rows[index].Target
-	m = m.forgetSession()
-	return m.readChange()
+	return m.followSelection()
 }
 
-func (m model) reselect() model {
+// refocus gives p the focus, keeping the agent selected where the focus was to go back to.
+func (m model) refocus(p pane) model {
+	if _, found := m.current(); found {
+		m.lastSelected[m.focus] = m.selected
+	}
+	m.focus, m.clicked.open = p, false
+	return m.forgetSession()
+}
+
+// followSelection drops the wheel's place in the selection's list once the selection is out of its view, so what enter acts on is in sight.
+func (m model) followSelection() model {
+	p := m.focus
+	if !m.scrolls[p].wheeled {
+		return m
+	}
+	panel := m.listPanels()[p]
+	if panel.block.selectedFrom < panel.top || panel.block.selectedTo > panel.top+panel.inside().Dy() {
+		m.scrolls[p] = listScroll{}
+	}
+	return m
+}
+
+// reselect finds the selection again in a new list. onEmpty means the focus was on a panel with no agents, which keeps it.
+func (m model) reselect(onEmpty bool) model {
 	if len(m.rows) == 0 {
 		m.selected, m.index = "", 0
 		return m
@@ -350,13 +444,23 @@ func (m model) reselect() model {
 	at := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return a.Target == m.selected })
 	if at < 0 {
 		at = min(m.index, len(m.rows)-1)
+		if !onEmpty {
+			m.focus = paneOf(m.rows[at])
+		}
 	}
+	if rows, from := m.inPane(m.focus); len(rows) > 0 && paneOf(m.rows[at]) != m.focus {
+		at = from
+	}
+	moved := m.rows[at].Target != m.selected
 	m.index, m.selected = at, m.rows[at].Target
+	if moved {
+		return m.followSelection()
+	}
 	return m
 }
 
 func (m model) current() (ng.ListedAgent, bool) {
-	if m.index >= len(m.rows) {
+	if m.index >= len(m.rows) || paneOf(m.rows[m.index]) != m.focus {
 		return ng.ListedAgent{}, false
 	}
 	return m.rows[m.index], true
@@ -364,26 +468,18 @@ func (m model) current() (ng.ListedAgent, bool) {
 
 func (m model) noAgentsToShow() bool { return m.problem != nil && len(m.rows) == 0 }
 
-func (m model) focused() pane {
-	at, found := m.current()
-	if !found {
-		return workersPane
-	}
-	return paneOf(at)
-}
-
 func (m model) forgetSession() model {
 	m.lastLines, m.asked = nil, 0
 	return m
 }
 
-func (m model) readChange() (tea.Model, tea.Cmd) {
+func (m model) readChange() (model, tea.Cmd) {
 	m.changes++
 	return m.readLastLines()
 }
 
 // readLastLines reads the session of only a blocked agent, for whoever is about to answer it.
-func (m model) readLastLines() (tea.Model, tea.Cmd) {
+func (m model) readLastLines() (model, tea.Cmd) {
 	at, found := m.current()
 	if !found || at.State != ng.AgentBlocked || !m.beside() || m.live != nil || m.asked != 0 {
 		return m, nil

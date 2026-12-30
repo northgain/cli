@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/ng"
@@ -115,4 +117,55 @@ func (d *heldDocker) ListAgents(ctx context.Context) ([]ng.AgentContainer, error
 func (d *heldDocker) WatchAgents(ctx context.Context, changed func()) error {
 	changed()
 	return d.Docker.WatchAgents(ctx, changed) //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
+}
+
+func TestCutShort_SaysWhatTheSessionShowingNeverGot(t *testing.T) {
+	tests := []struct {
+		name string
+		set  func(t *testing.T, m model) model
+		want string
+	}{
+		{name: "nothing was on its way", set: func(_ *testing.T, m model) model { return m }},
+		{name: "a copy was running", set: func(t *testing.T, m model) model {
+			t.Helper()
+			m, _ = update(t, m, tea.PasteMsg{Content: "/Users/nick/notes.txt"})
+			return m
+		}, want: "What you pasted, and what you typed after it, did not reach alpha."},
+		{name: "the agent had not read what was typed", set: func(_ *testing.T, m model) model {
+			m.live.lostTyping.Store(true)
+			return m
+		}, want: "The last of what you typed did not reach alpha."},
+		{name: "a session left just before had not read what was typed", set: func(_ *testing.T, m model) model {
+			m.leaving = []*liveSession{leftUnread("beta", false)}
+			return m
+		}, want: "The last of what you typed did not reach beta."},
+		{name: "a session left just before had lost a paste, which was said as it was left", set: func(_ *testing.T, m model) model {
+			m.leaving = []*liveSession{leftUnread("beta", true)}
+			return m
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, _ := attachedTo(t, &agenttest.Docker{}, &agenttest.Clipboard{})
+
+			got := cutShort(tt.set(t, m))
+
+			if summary := summaryOf(got); summary != tt.want {
+				t.Errorf("cut short %q, want %q", summary, tt.want)
+			}
+		})
+	}
+}
+
+func summaryOf(problems []ng.Diagnostic) string {
+	if len(problems) == 0 {
+		return ""
+	}
+	return problems[0].Summary
+}
+
+func leftUnread(target string, lostPaste bool) *liveSession {
+	s := &liveSession{agent: ng.Agent{Target: target}, lostPaste: lostPaste}
+	s.lostTyping.Store(true)
+	return s
 }

@@ -84,10 +84,14 @@ func TestScreen_ALiveSessionShowsWhatTheAgentsOwnTerminalDoes(t *testing.T) {
 
 	s.Press(t, strings.Repeat("\x1b[<64;60;10M", 6))
 	s.waitFor(t, "the wheel to scroll again", func() bool { return tmux("#{pane_in_mode}") == "1" })
+	// Beside the lists, the key gives the list the keys and the session stays attached, still scrolled up.
+	screen := func() string { width, height := s.Size(t); return sessionOn(t, s, width, height) }
 	s.Press(t, ng.LeaveKeySent)
-	s.waitFor(t, "ng to leave while scrolled up", func() bool { return inAgent("tmux", "list-clients") == "" })
+	s.waitFor(t, "the list to take the keys while scrolled up", func() bool {
+		return strings.Contains(screen(), "1-2 panel") && inAgent("tmux", "list-clients") != ""
+	})
 	s.Press(t, "\r")
-	s.waitFor(t, "the session again", func() bool { return inAgent("tmux", "list-clients") != "" })
+	s.waitFor(t, "the session to take the keys again", func() bool { return strings.Contains(screen(), "ATTACHED") })
 	s.Press(t, "echo again-$((40+2))\r")
 	s.waitFor(t, "what was typed after coming back", func() bool {
 		return strings.Contains(sessionOn(t, s, columns, rows), "again-42") && same(columns, rows)()
@@ -101,6 +105,17 @@ func TestScreen_ALiveSessionShowsWhatTheAgentsOwnTerminalDoes(t *testing.T) {
 	s.Forget()
 	s.Resize(t, 100, 30)
 	s.waitFor(t, "a small window to be the same", same(100, 28))
+	// With no room for the session beside the lists, the key ends the attach, even one left scrolled up.
+	s.Press(t, strings.Repeat("\x1b[<64;60;10M", 6))
+	s.waitFor(t, "the wheel to scroll in a small window", func() bool { return tmux("#{pane_in_mode}") == "1" })
+	s.Press(t, ng.LeaveKeySent)
+	s.waitFor(t, "ng to leave while scrolled up", func() bool { return inAgent("tmux", "list-clients") == "" })
+	s.Press(t, "\r")
+	s.waitFor(t, "the session again", func() bool { return inAgent("tmux", "list-clients") != "" })
+	s.Press(t, "echo fresh-$((40+2))\r")
+	s.waitFor(t, "what was typed after attaching again", func() bool {
+		return strings.Contains(sessionOn(t, s, 100, 28), "fresh-42") && same(100, 28)()
+	})
 	s.Press(t, ng.LeaveKeySent)
 	s.waitFor(t, "tmux to be left by ng", func() bool { return inAgent("tmux", "list-clients") == "" })
 	s.Press(t, "q")
