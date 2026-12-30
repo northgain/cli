@@ -1447,8 +1447,8 @@ func TestStart_OnANameClonesEveryRepoFromItsFetchedMirrorAndASecondRunChangesNot
 	wantCalls := []string{
 		"build ng-base", "remove-older ng-base", "create-network ng", "create ng-scratch", "boot ng-scratch",
 		"set-git-identity ng-scratch Dev <dev@example.com>",
-		"clone-repo ng-scratch /home/agent/scratch/monorepo github.com/northgain/monorepo scratch",
-		"clone-repo ng-scratch /home/agent/scratch/web github.com/northgain/web scratch",
+		"clone-repo ng-scratch /home/agent/scratch/monorepo github.com/northgain/monorepo",
+		"clone-repo ng-scratch /home/agent/scratch/web github.com/northgain/web",
 		"write-home ng-scratch /home/agent/scratch", "clear-status ng-scratch",
 		"start-harness ng-scratch /home/agent/scratch fake --model small", "check-login ng-scratch acme",
 	}
