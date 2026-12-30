@@ -57,6 +57,7 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 			if err := exclusiveFlags(cmd, "repo", "no-repo", "all-repos"); err != nil {
 				return err
 			}
+			// --main is not in the group above, since it goes with --repo and --all-repos.
 			if err := exclusiveFlags(cmd, "main", "no-repo"); err != nil {
 				return err
 			}

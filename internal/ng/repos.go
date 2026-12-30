@@ -99,26 +99,14 @@ type RepoChoice struct {
 	Names []string
 }
 
-// repoSource is where a repo's name was written, for the words of a refusal.
-type repoSource int
+// repoSource is where a repo's name was written, for the words of a refusal: a flag, which a refusal names, or default_repos.
+type repoSource string
 
 const (
-	repoFlag repoSource = iota
-	mainFlag
-	defaultRepos
+	repoFlag     repoSource = "--repo"
+	mainFlag     repoSource = "--main"
+	defaultRepos repoSource = "default_repos"
 )
-
-// flag is the option a name from a flag was given to.
-func (s repoSource) flag() string {
-	switch s {
-	case repoFlag:
-		return "--repo"
-	case mainFlag:
-		return "--main"
-	default:
-		panic("ng: repoSource names no flag")
-	}
-}
 
 // pick is each repo of listed the choice means, in the order they are listed. from is where its names were written.
 func (c RepoChoice) pick(listed []Repo, from repoSource) ([]Repo, *Diagnostic) {
@@ -156,18 +144,18 @@ func findNamed(name string, repos []Repo, from repoSource) (Repo, *Diagnostic) {
 	if len(found) == 1 {
 		return found[0], nil
 	}
-	refused := Diagnostic{Severity: SeverityError, Reason: ReasonNotFound}
-	refused.Summary, refused.Detail = strconv.Quote(name)+" is not one of the repos ng works on", "ng works on: "+repoNames(repos)
-	if len(found) > 1 {
-		refused.Reason = ReasonUnusable
-		refused.Summary, refused.Detail = strconv.Quote(name)+" names more than one repo", "it may be any of: "+repoNames(found)
+	ambiguous := len(found) > 1
+	refused := Diagnostic{Severity: SeverityError}
+	if ambiguous {
+		refused.Reason, refused.Summary, refused.Detail = ReasonUnusable, strconv.Quote(name)+" names more than one repo", "it may be any of: "+repoNames(found)
+	} else {
+		refused.Reason, refused.Summary, refused.Detail = ReasonNotFound, strconv.Quote(name)+" is not one of the repos ng works on", "ng works on: "+repoNames(repos)
 	}
-	ambiguous := refused.Reason == ReasonUnusable
 	switch from {
 	case repoFlag, mainFlag:
 		refused.Fix = "ng repo add <url>"
 		if ambiguous {
-			refused.Fix = "name it whole, such as " + from.flag() + " " + found[0].Name
+			refused.Fix = "name it whole, such as " + string(from) + " " + found[0].Name
 		}
 	case defaultRepos:
 		refused.Summary = "default_repos in config.toml: " + refused.Summary
@@ -297,7 +285,7 @@ func reposOf(main *Repo, picked []Repo) ([]Repo, *Diagnostic) {
 }
 
 // refuseOthers refuses a start that names other repos than existing cloned.
-// Every repo is never refused, since the agent took every repo listed when it started.
+// Every repo is never refused, as a start that picks none is not: an agent keeps its repos, whatever is listed now.
 func (c RepoChoice) refuseOthers(existing Agent, listed []Repo) *Diagnostic {
 	switch c.Pick {
 	case ReposUnsaid, ReposAll:

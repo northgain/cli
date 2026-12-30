@@ -74,9 +74,8 @@ func TestPlanStart_NewAgentClonesTheReposPicked(t *testing.T) {
 		Ticket:   &TicketDetails{Repo: cli},
 	}
 	tests := []struct {
-		name   string
-		listed []Repo
-		// defaults is what default_repos picks.
+		name     string
+		listed   []Repo
 		defaults RepoChoice
 		choice   RepoChoice
 		main     string
@@ -159,6 +158,7 @@ func TestPlanStart_ARefusedRepoOrMainRepoSaysWhatToRun(t *testing.T) {
 	}{
 		{name: "a name two repos share", asked: StartRequest{Repos: RepoChoice{Pick: ReposNamed, Names: []string{"web"}}}, want: "name it whole, such as --repo github.com/northgain/web"},
 		{name: "a main repo two repos share", asked: StartRequest{Main: "web"}, want: "name it whole, such as --main github.com/northgain/web"},
+		{name: "a main repo ng does not work on", asked: StartRequest{Main: "api"}, want: "ng repo add <url>"},
 		{
 			name: "a main repo not picked", asked: StartRequest{Repos: RepoChoice{Pick: ReposNamed, Names: []string{"acme/web"}}, Main: "northgain/web"},
 			want: "ng start worker idea --repo github.com/acme/web --repo github.com/northgain/web --main github.com/northgain/web",
