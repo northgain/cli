@@ -272,7 +272,7 @@ func AgentFromLabels(labels map[string]string) (Agent, bool) {
 		return Agent{}, false
 	}
 	// A container with no repo label clones nothing: it was started with no repo, or made before agents cloned.
-	// A container made before agents started on the default branch also has a branch label, which ng no longer reads.
+	// An ng.branch label, which an older container carries, is ignored, since every agent starts on its default branch.
 	if addresses := labels[labelRepo]; addresses != "" {
 		for address := range strings.SplitSeq(addresses, " ") {
 			repo, err := ParseRepo(address)

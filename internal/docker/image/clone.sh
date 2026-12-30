@@ -34,18 +34,21 @@ git config "credential.$site.helper" /usr/local/lib/ng/git-credential
 echo "ng-clone: fetching from $remote"
 git fetch --quiet --prune origin
 if [ -z "$(git for-each-ref --count=1 refs/remotes/origin)" ]; then
-	echo "ng-clone: on $(git symbolic-ref --short HEAD), with no commit, as the remote has none"
+	keep=''
+	said="on $(git symbolic-ref --short HEAD), with no commit, as the remote has none"
 else
 	git remote set-head origin --auto >/dev/null
-	default=$(git symbolic-ref --short refs/remotes/origin/HEAD)
-	default=${default#origin/}
+	default=$(git symbolic-ref refs/remotes/origin/HEAD)
+	default=${default#refs/remotes/origin/}
 	# -B, since the clone already made a branch of the mirror's default branch, which is usually this one.
 	git checkout --quiet --track -B "$default" "origin/$default"
-	# The mirror's default branch may be one the remote has since replaced, and the agent starts with the remote's alone.
-	git for-each-ref --format='%(refname)' refs/heads | while read -r ref; do
-		[ "$ref" = "refs/heads/$default" ] || git update-ref -d "$ref"
-	done
-	echo "ng-clone: on $default, the default branch, as the remote has it"
+	keep=refs/heads/$default
+	said="on $default, the default branch, as the remote has it"
 fi
+# The mirror may hold branches and commits the remote has since dropped, and the agent starts with the remote's alone.
+git for-each-ref --format='%(refname)' refs/heads | while read -r ref; do
+	[ "$ref" = "$keep" ] || git update-ref -d "$ref"
+done
+echo "ng-clone: $said"
 cd /
 mv "$partial" "$dir"

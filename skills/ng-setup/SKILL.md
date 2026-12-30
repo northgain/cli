@@ -273,7 +273,8 @@ An agent on a ticket whose harness never came up asks the tracker's `get` again,
 A new agent clones every repo `config.toml` lists, on a ticket or on a name.
 `ng start --repo <repo>`, repeated for more, clones only those, each named by its last part, its path, its host and path, or its address. `--no-repo` clones none.
 A ticket's own repo is cloned whatever is picked. The screen's `N` form lists the repos, all ticked, and space ticks or unticks one.
-Each repo is on its default branch, at the remote's latest commit, with no other local branch. ng makes no branch, locally or on the remote: the agent makes its own, by the repo's rules.
+Each repo is on its default branch, at the remote's latest commit, with no other local branch.
+ng makes no branch, locally or on the remote: the agent makes its own, by the repo's rules.
 One repo is cloned into `/home/agent/<agent>`. Several are each a folder of it, named for the repo, such as `/home/agent/<agent>/cli`, or for its host and path when two share a name.
 The harness starts in the main repo's clone, or in `/home/agent/<agent>` when the agent has no main repo.
 An agent keeps the repos it started with: a start that picks others is refused with `already exists with other repos`.

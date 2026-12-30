@@ -110,6 +110,19 @@ func TestClone_OfARepoWithNoCommitsIsOnItsDefaultBranch(t *testing.T) {
 	}
 }
 
+func TestClone_OfARemoteEmptiedSinceTheMirrorKeepsNoneOfTheMirrorsCommits(t *testing.T) {
+	container := clonedContainer(t, false)
+	commandtest.Docker(t, asAgent(container, "sh", "-c", "rm -rf ~/remote.git && git init --quiet --bare --initial-branch main ~/remote.git")...)
+
+	clone(t, container)
+
+	branches := asAgentOutput(t, container, "git", "-C", cloneDir, "for-each-ref", "refs/heads")
+	changed := asAgentOutput(t, container, "git", "-C", cloneDir, "status", "--porcelain")
+	if branches != "" || changed != "" {
+		t.Errorf("the clone has branches %q and changes %q, want neither", branches, changed)
+	}
+}
+
 func TestClone_ACloneCutShortIsMadeAgainWhole(t *testing.T) {
 	container := clonedContainer(t, false)
 	commandtest.Docker(t, asAgent(container, "sh", "-c", "mkdir -p ~/.api-42.partial/.git && echo junk > ~/.api-42.partial/.git/HEAD")...)
