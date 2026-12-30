@@ -102,19 +102,24 @@ type RepoChoice struct {
 	Names []string
 }
 
-// Where a start's repo names were written, for the words of a refusal.
+// repoSource is where a start's repo names were written, for the words of a refusal.
+type repoSource int
+
 const (
-	repoFlag     = "--repo"
-	defaultRepos = "default_repos"
+	repoFlag repoSource = iota
+	defaultRepos
 )
 
 // pick is each repo of listed the choice means, in the order they are listed. from is where its names were written.
-func (c RepoChoice) pick(listed []Repo, from string) ([]Repo, *Diagnostic) {
+func (c RepoChoice) pick(listed []Repo, from repoSource) ([]Repo, *Diagnostic) {
 	switch c.Pick {
 	case ReposUnsaid, ReposAll:
 		return listed, nil
 	case ReposNone:
 		return nil, nil
+	case ReposNamed:
+	default:
+		panic("ng: unknown RepoPick")
 	}
 	var meant []Repo
 	for _, name := range c.Names {
@@ -128,7 +133,7 @@ func (c RepoChoice) pick(listed []Repo, from string) ([]Repo, *Diagnostic) {
 }
 
 // findNamed is the one repo of repos that name names, or why it names none or several, with the fix for where from says it was written.
-func findNamed(name string, repos []Repo, from string) (Repo, *Diagnostic) {
+func findNamed(name string, repos []Repo, from repoSource) (Repo, *Diagnostic) {
 	var found []Repo
 	for _, repo := range repos {
 		if strings.EqualFold(name, repo.Name) {
@@ -138,27 +143,30 @@ func findNamed(name string, repos []Repo, from string) (Repo, *Diagnostic) {
 			found = append(found, repo)
 		}
 	}
-	refused := Diagnostic{Severity: SeverityError}
-	switch len(found) {
-	case 1:
+	if len(found) == 1 {
 		return found[0], nil
-	case 0:
-		refused.Reason = ReasonNotFound
-		refused.Summary = strconv.Quote(name) + " is not one of the repos ng works on"
-		refused.Detail = "ng works on: " + repoNames(repos)
-		refused.Fix = "ng repo add <url>"
-	default:
-		refused.Reason = ReasonUnusable
-		refused.Summary = strconv.Quote(name) + " names more than one repo"
-		refused.Detail = "it may be any of: " + repoNames(found)
-		refused.Fix = "name it whole, such as --repo " + found[0].Name
 	}
-	if from == defaultRepos {
+	refused := Diagnostic{Severity: SeverityError, Reason: ReasonNotFound}
+	refused.Summary, refused.Detail = strconv.Quote(name)+" is not one of the repos ng works on", "ng works on: "+repoNames(repos)
+	if len(found) > 1 {
+		refused.Reason = ReasonUnusable
+		refused.Summary, refused.Detail = strconv.Quote(name)+" names more than one repo", "it may be any of: "+repoNames(found)
+	}
+	ambiguous := refused.Reason == ReasonUnusable
+	switch from {
+	case repoFlag:
+		refused.Fix = "ng repo add <url>"
+		if ambiguous {
+			refused.Fix = "name it whole, such as --repo " + found[0].Name
+		}
+	case defaultRepos:
 		refused.Summary = "default_repos in config.toml: " + refused.Summary
 		refused.Fix = "ng repo add <url>, or take the name out of default_repos in config.toml"
-		if len(found) > 1 {
+		if ambiguous {
 			refused.Fix = "name it whole in default_repos in config.toml, such as " + strconv.Quote(found[0].Name)
 		}
+	default:
+		panic("ng: unknown repoSource")
 	}
 	return Repo{}, &refused
 }
@@ -203,6 +211,9 @@ func (c RepoChoice) refuseOthers(existing Agent, listed []Repo) *Diagnostic {
 	switch c.Pick {
 	case ReposUnsaid, ReposAll:
 		return nil
+	case ReposNone, ReposNamed:
+	default:
+		panic("ng: unknown RepoPick")
 	}
 	cloned := existing.Checkout.Repos
 	var picked []Repo

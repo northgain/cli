@@ -234,7 +234,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Hold what the user types to a live session while a copy for it runs, and send it after in order | `model.input`, `model.copiedIn`, `model.sendHeld` | `internal/screen` |
 | Select a live session's text with the mouse; select a row, focus a panel, give the list or the session the keys, or do what enter does, with a click or a double-click; scroll with the wheel | `model.mouse`, `selection`, `liveSession.text`, `model.click`, `model.clickRow`, `model.wheel` | `internal/screen` |
 | Run the screen's slow work where it never waits | `inBackground` in `Screen.Run` | `internal/screen` |
-| Draw a box over the dimmed screen that takes every key while it is open: help, the new-agent form, a removal's question and quitting's | `dialog`, `dialogKey`, `model.dialog`, `model.over`, and `theme.indented` for its plain lines | `internal/screen` |
+| Draw a box over the dimmed screen that takes every key while it is open: help, the new-agent form, a removal's question and quitting's | `dialog`, `dialogKey`, `model.dialog`, `model.over`, `theme.indented` for its plain lines, and `theme.problem` for why it cannot go on | `internal/screen` |
 | Start, stop and remove an agent from the screen through the use case its command runs, show a start's steps on its row, and ask a removal's question | `controls`, `stepSender`, `asker`, `start`, and `leftBehind` for what a start, stop or removal cancelled at quit left undone, worded by `ng.Agent.EndCancelled` for a stop or removal | `internal/screen` |
 | Show or copy a cell of a session only when it can be read | `readable` | `internal/screen` |
 | Put an error on the one line of the bottom bar | `oneLine` | `internal/screen` |

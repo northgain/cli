@@ -89,9 +89,7 @@ func (m model) formDialog(form startForm) dialog {
 	lines := [][]span{nil}
 	switch {
 	case form.unread != "":
-		for _, line := range wrap(form.unread, dialogWidth-6) {
-			lines = append(lines, []span{{text: "  " + line, color: t.rose}})
-		}
+		lines = append(lines, t.problem(form.unread)...)
 		return dialog{title: "New agent", lines: lines, cancel: closeForm}
 	case form.choices == nil:
 		return dialog{title: "New agent", lines: append(lines, []span{t.second("  Reading the kinds, harnesses and repos…")}), cancel: closeForm}
@@ -111,12 +109,9 @@ func (m model) formDialog(form startForm) dialog {
 		t.fieldRow("", false, false, t.faint("Empty for the harness's default model.")),
 	)
 	if refused := form.refused(); refused != nil {
-		lines = append(lines, nil)
-		for _, line := range wrap(wording(*refused)+".", dialogWidth-6) {
-			lines = append(lines, []span{{text: "  " + line, color: t.rose}})
-		}
+		lines = append(append(lines, nil), t.problem(wording(*refused)+".")...)
 	} else if form.problem != "" {
-		lines = append(lines, nil, []span{{text: "  " + form.problem, color: t.rose}})
+		lines = append(append(lines, nil), t.problem(form.problem)...)
 	}
 	return dialog{
 		title:  "New agent",
@@ -162,9 +157,7 @@ func (m model) repoRows(form startForm) [][]span {
 	}
 	rows = append(rows, t.fieldRow("", false, false, t.faint("A ticket's own repo is always loaded."+outOfView(from, len(repos)-to))))
 	if refused := form.choices.DefaultsRefused; refused != nil && form.repoChoice().Pick == ng.ReposUnsaid {
-		for _, line := range wrap(wording(*refused)+". Tick the repos to start a new agent anyway.", dialogWidth-6) {
-			rows = append(rows, []span{{text: "  " + line, color: t.rose}})
-		}
+		rows = append(rows, t.problem(wording(*refused)+". Tick the repos to start a new agent anyway.")...)
 	}
 	return rows
 }
