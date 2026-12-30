@@ -81,7 +81,7 @@ type sessions struct {
 }
 
 // open attaches to an agent in the background. It sends a drawnMsg as the agent draws, and one endedMsg.
-func (o sessions) open(ctx context.Context, to ng.Agent, colors theme, size image.Point) (*liveSession, error) {
+func (o sessions) open(ctx context.Context, to ng.Agent, size image.Point) (*liveSession, error) {
 	outer, inner, err := openTerminal()
 	if err != nil {
 		return nil, fmt.Errorf("open a terminal for %s: %w", to.Target, err)
@@ -91,7 +91,7 @@ func (o sessions) open(ctx context.Context, to ng.Agent, colors theme, size imag
 	ctx, end := context.WithCancel(context.WithoutCancel(ctx))
 	typed := &outbox{more: make(chan struct{}, 1)}
 	leaving := make(chan struct{})
-	s := &liveSession{agent: to, shown: newEmulator(colors, size), terminal: outer, leave: sync.OnceFunc(func() { close(leaving) })}
+	s := &liveSession{agent: to, shown: newEmulator(size), terminal: outer, leave: sync.OnceFunc(func() { close(leaving) })}
 	s.resize(size)
 
 	drew, over := make(chan struct{}), make(chan struct{})
@@ -170,10 +170,8 @@ func openTerminal() (outer, inner *os.File, err error) {
 }
 
 // newEmulator returns an emulator that what an agent draws can neither hold up nor fill the memory of.
-func newEmulator(colors theme, size image.Point) *cvt.SafeEmulator {
+func newEmulator(size image.Point) *cvt.SafeEmulator {
 	e := cvt.NewSafeEmulator(size.X, size.Y)
-	e.SetBackgroundColor(colors.background)
-	e.SetForegroundColor(colors.text)
 	e.RegisterCsiHandler('b', repeatsTooMuch)
 	e.RegisterCsiHandler('X', repeatsTooMuch)
 	// A link would be written to the user's terminal as the agent sent it. The agent's tmux passes none on, so none is missed.

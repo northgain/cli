@@ -3,6 +3,7 @@ package screen
 import (
 	"cmp"
 	"image"
+	"image/color"
 	"slices"
 	"strings"
 	"time"
@@ -52,9 +53,12 @@ type note struct {
 
 // model is all the screen shows. Nothing in it waits: what is slow runs in a command and comes back as a message.
 type model struct {
-	theme         theme
+	theme theme
+	// background is the terminal's own, and nil until it says. shown is a colour as the terminal shows it.
+	background    color.Color
+	shown         func(color.Color) color.Color
 	readSession   func(read int, of ng.Agent) tea.Cmd
-	openSession   func(of ng.Agent, colors theme, size image.Point) (*liveSession, error)
+	openSession   func(of ng.Agent, size image.Point) (*liveSession, error)
 	transfers     transfers
 	controls      controls
 	width, height int
@@ -107,11 +111,13 @@ type settledMsg struct{ typed int }
 // settles is longer than between two keys of someone typing.
 const settles = 500 * time.Millisecond
 
-func newModel(readSession func(read int, of ng.Agent) tea.Cmd, openSession func(of ng.Agent, colors theme, size image.Point) (*liveSession, error), moves transfers, control controls) model {
-	return model{theme: newTheme(), readSession: readSession, openSession: openSession, transfers: moves, controls: control}
+func newModel(readSession func(read int, of ng.Agent) tea.Cmd, openSession func(of ng.Agent, size image.Point) (*liveSession, error), moves transfers, control controls) model {
+	return model{theme: newTheme(nil, everyColour), shown: everyColour, readSession: readSession, openSession: openSession, transfers: moves, controls: control}
 }
 
-func (m model) Init() tea.Cmd { return nil }
+func everyColour(c color.Color) color.Color { return c }
+
+func (m model) Init() tea.Cmd { return tea.RequestBackgroundColor }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -129,6 +135,21 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m.readChange()
+	case tea.BackgroundColorMsg:
+		// It is nil when the terminal's answer could not be read.
+		if msg.Color != nil {
+			m.background = msg.Color
+			m.theme = newTheme(m.background, m.shown)
+		}
+	case tea.ColorProfileMsg:
+		// Every colour is nil on a terminal that shows none, where any theme does.
+		if msg.Convert(color.Black) != nil {
+			m.shown = msg.Convert
+			m.theme = newTheme(m.background, m.shown)
+		}
+	case tea.FocusMsg:
+		// The terminal may have turned light or dark since.
+		return m, tea.RequestBackgroundColor
 	case agentsMsg:
 		before, _ := m.current()
 		failedBefore := m.problem != nil
@@ -347,7 +368,7 @@ func (m model) attach(to ng.Agent) model {
 	if m.live != nil {
 		m = m.leave()
 	}
-	live, err := m.openSession(to, m.theme, m.sessionArea().Size())
+	live, err := m.openSession(to, m.sessionArea().Size())
 	if err != nil {
 		// After what leaving dropped, if it dropped anything.
 		m.note = note{text: strings.TrimSpace(m.note.text + " " + err.Error()), stays: true}

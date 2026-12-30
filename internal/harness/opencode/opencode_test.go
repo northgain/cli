@@ -78,6 +78,10 @@ func TestProviders_EachKeyTravelsInItsProvidersVariable(t *testing.T) {
 	}
 }
 
+func TestLaunch_PassesTheArgsTheSettingsAddAfterItsOwnFlags(t *testing.T) {
+	harnesstest.CheckArgs(t, Harness{})
+}
+
 func TestLaunch_CommandsApproveEverythingAndResumeContinues(t *testing.T) {
 	launch := Harness{}.Launch(ng.LaunchInput{Model: "openai/gpt-5", Dir: "/home/agent/scratch"})
 

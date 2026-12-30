@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/northgain/cli/internal/ng"
@@ -14,12 +17,30 @@ var memory = regexp.MustCompile(`^[1-9][0-9]*[mg]$`)
 
 type harnessSettings struct {
 	// DefaultModel is empty when the harness picks its own model.
-	DefaultModel string `toml:"default_model"`
+	DefaultModel string            `toml:"default_model"`
+	Args         []string          `toml:"args"`
+	Env          map[string]string `toml:"env"`
+}
+
+// hasNUL reports whether text holds a NUL, which no process's arguments or environment can.
+func hasNUL(text string) bool {
+	return strings.Contains(text, "\x00")
 }
 
 func (h harnessSettings) check() error {
 	if !ng.IsModel(h.DefaultModel) {
 		return errors.New("default_model must be a model's name, or empty for the harness's own default")
+	}
+	if slices.ContainsFunc(h.Args, hasNUL) {
+		return errors.New("args must not hold a NUL character")
+	}
+	for _, name := range slices.Sorted(maps.Keys(h.Env)) {
+		switch {
+		case !ng.IsEnvName(name):
+			return fmt.Errorf("env names %q, which is not a variable's name", name)
+		case hasNUL(h.Env[name]):
+			return fmt.Errorf("env.%s must not hold a NUL character", name)
+		}
 	}
 	return nil
 }
@@ -56,16 +77,16 @@ func (f Files) Agents(ctx context.Context) (ng.AgentSettings, error) {
 	if err != nil {
 		return ng.AgentSettings{File: file}, err
 	}
-	models := make(map[string]string, len(typed.Harness))
+	harnesses := make(map[string]ng.HarnessSettings, len(typed.Harness))
 	for id, harness := range typed.Harness {
-		models[id] = harness.DefaultModel
+		harnesses[id] = ng.HarnessSettings{DefaultModel: harness.DefaultModel, Args: harness.Args, Env: harness.Env}
 	}
 	return ng.AgentSettings{
-		File:          file,
-		DefaultModels: models,
-		Memory:        typed.Agents.Memory,
-		PIDs:          typed.Agents.PIDs,
-		Ready:         time.Duration(typed.Agents.ReadySeconds) * time.Second,
-		Git:           typed.Git.identity(),
+		File:    file,
+		Harness: harnesses,
+		Memory:  typed.Agents.Memory,
+		PIDs:    typed.Agents.PIDs,
+		Ready:   time.Duration(typed.Agents.ReadySeconds) * time.Second,
+		Git:     typed.Git.identity(),
 	}, nil
 }

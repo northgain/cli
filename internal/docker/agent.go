@@ -39,6 +39,7 @@ const (
 	touchPath    = "/usr/bin/touch"
 	rmPath       = "/usr/bin/rm"
 	gitPath      = "/usr/bin/git"
+	envPath      = "/usr/bin/env"
 	// loginScript writes loginMissing for a login the container lacks, so it is told apart from one the provider refuses.
 	// curl's -q comes first so it ignores ~/.curlrc, which the agent could fill to print or redirect the login.
 	loginScript  = `/usr/bin/printenv "$1" >/dev/null || { echo ` + loginMissing + `; exit 0; }; shift; exec /usr/bin/curl -q "$@"`
@@ -413,9 +414,17 @@ func asAgentWith(flags []string, container string, command ...string) []string {
 	return slices.Concat([]string{"container", "exec", "--user", ng.AgentUser}, flags, []string{container}, command)
 }
 
-// StartHarness runs command in dir through ng-harness, which starts it in the harness's tmux session as the agent.
-func (c CLI) StartHarness(ctx context.Context, container, dir string, command []string) error {
-	args := asAgentWith([]string{"--workdir", dir}, container, append([]string{"ng-harness"}, command...)...)
+// StartHarness runs the harness through ng-harness, which starts it in the harness's tmux session as the agent.
+// The env goes through env and not exec's --env, because the session's processes take the environment of boot's tmux server, not of the exec.
+func (c CLI) StartHarness(ctx context.Context, container string, run ng.HarnessRun) error {
+	harness := []string{"ng-harness"}
+	if len(run.Env) > 0 {
+		harness = append(harness, envPath)
+		for _, name := range slices.Sorted(maps.Keys(run.Env)) {
+			harness = append(harness, name+"="+run.Env[name])
+		}
+	}
+	args := asAgentWith([]string{"--workdir", run.Dir}, container, append(harness, run.Command...)...)
 	if result, err := c.runner.Run(ctx, "docker", args...); err != nil {
 		return fmt.Errorf("start the harness in %s: %w", container, result.Explain(err))
 	}

@@ -3,6 +3,7 @@ package harnesstest
 
 import (
 	"regexp"
+	"slices"
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
@@ -39,4 +40,18 @@ func File(t *testing.T, launch ng.Launch, path string) string {
 	}
 	t.Fatalf("Launch has no file %s", path)
 	return ""
+}
+
+// CheckArgs fails the test unless harness passes the settings file's args after its own flags, on start and on resume.
+func CheckArgs(t *testing.T, harness ng.Harness) {
+	t.Helper()
+	args := []string{"--verbose", "two words"}
+
+	launch := harness.Launch(ng.LaunchInput{Model: "some-model", Dir: "/home/agent/scratch", Args: args})
+
+	for name, command := range map[string][]string{"Start": launch.Start, "Resume": launch.Resume} {
+		if len(command) < len(args) || !slices.Equal(command[len(command)-len(args):], args) {
+			t.Errorf("%s = %q, want it to end with %q", name, command, args)
+		}
+	}
 }

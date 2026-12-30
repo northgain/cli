@@ -66,8 +66,8 @@ func (s Screen) Run(ctx context.Context) (left []ng.Diagnostic, err error) {
 	var program *tea.Program
 	control := controls{choices: s.Choices, start: s.Start, stop: s.Stop, remove: s.Remove, inBackground: inBackground, send: func(msg tea.Msg) { program.Send(msg) }, left: &leftBehind{}}
 	live := sessions{attach: s.Attach, background: &background, send: func(msg tea.Msg) { program.Send(msg) }}
-	open := func(of ng.Agent, colors theme, size image.Point) (*liveSession, error) {
-		return live.open(reading, of, colors, size)
+	open := func(of ng.Agent, size image.Point) (*liveSession, error) {
+		return live.open(reading, of, size)
 	}
 	// ng cancels ctx on a signal itself.
 	program = tea.NewProgram(newModel(readSession, open, moves, control), tea.WithContext(ctx), tea.WithInput(s.In), tea.WithOutput(s.Out), tea.WithoutSignalHandler(), tea.WithFPS(framesPerSecond))

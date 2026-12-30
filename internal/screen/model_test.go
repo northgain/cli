@@ -200,7 +200,7 @@ func TestDraw_TheTopBarBlamesDockerOnlyWhenItDoesNotAnswer(t *testing.T) {
 }
 
 func TestDraw_EachStatusHasItsOwnSymbolAndNoneIsOrange(t *testing.T) {
-	theme := newTheme()
+	theme := newTheme(nil, everyColour)
 	seen := map[string]ng.AgentState{}
 	for _, state := range []ng.AgentState{ng.AgentRunning, ng.AgentWorking, ng.AgentBlocked, ng.AgentWaiting, ng.AgentDone, ng.AgentStopped, ng.AgentFailed, "paused"} {
 		looks := theme.badge(state)
@@ -694,7 +694,7 @@ func sized(t *testing.T, width, height int) model {
 		return func() tea.Msg {
 			return lastLinesMsg{read: read, lines: []string{"the end of " + of.Target}}
 		}
-	}, func(of ng.Agent, _ theme, _ image.Point) (*liveSession, error) {
+	}, func(of ng.Agent, _ image.Point) (*liveSession, error) {
 		return nil, errors.New("no session opens for " + of.Target + " in this test")
 	}, transfers{}, controls{}), tea.WindowSizeMsg{Width: width, Height: height})
 	return m

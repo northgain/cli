@@ -123,6 +123,8 @@ Every line is `v1` or `v2`.
   Decided 2026-12-27 (on #142): a worker that clones no repo is under the heading `No repo`, after the repos.
   Decided 2026-12-30 (on #177): a worker with several repos and no main one is under the heading `Several repos`, between the repos and `No repo`.
   Decided 2026-12-24 (on #142): the screen follows the design.
+  Decided 2026-12-30 (on #185): its colours no longer do. The screen leaves the terminal's own background and fills only the top bar, the selected row and chips, in shades mixed from that background. ng has a dark and a light palette, and picks one by asking the terminal for its background colour, at the start and each time the terminal gets the focus. A terminal that does not answer, or whose background neither palette reads on, gets the dark one on ng's own dark background. Themes of the user's own may come later.
+  On a light terminal a live session is drawn on a dark panel, since a harness that is already running keeps its dark colours.
   Decided 2026-12-27 (on #142): the session's panel is beside the lists from 110 columns, and the lists alone below that. Until #143 opened a session there, enter said which command to run in another terminal. A key is on the screen only once it does something.
   Decided 2026-12-27 (on #142): the panels are numbered as they are there, so Workers is 1 until Orchestrators comes. An agent whose harness has not said what it is doing shows `◇`, which the design has no symbol for.
   Decided 2026-12-27 (on #142): the top bar counts the blocked agents, since a long list can scroll one out of view. A question is whole under its row, and ends in `…` only when it is longer than its panel.
@@ -205,6 +207,7 @@ Every line is `v1` or `v2`.
   Decided 2026-12-19 (#90): `ng start` on an agent that is already up runs only the login check, so a refused login is never reported as already running. A second run changes nothing, though it may plan a check that only reads (`ARCHITECTURE.md`, Plan, then apply).
   Decided 2026-12-17: a harness's version is pinned in ng and changes only with a new ng release. The harness never updates itself inside an agent.
   Decided 2026-12-28: ng sets what every agent of a harness needs, such as Claude Code's feedback survey off, and each `[harness.<id>]` table of `config.toml` may add `args`, passed to the harness, and `env`, set in the agent. `env` holds no secret; tokens stay in the Keychain.
+  Decided 2026-12-30 (on #167): `args` and `env` reach each harness ng starts after an edit, a new agent or a stopped one started again, and never need the agent removed. `env` is set in the harness's own process, and a start that would run the harness refuses an `env` name a login of the harness or the gh token travels in, before it changes anything. Settings a repo gives a harness are not planned: only this Mac's `config.toml` sets them.
   Decided 2026-12-17: a new agent reaches `ready` with no keystroke: no first-run screen, trust question or permission warning waits for an answer.
   Decided 2026-12-17: resuming an agent that has no conversation yet starts it fresh, and is never an error.
 - v1. Superseded in part 2026-12-17: the first layer below is `[harness.<id>] default_model`, not `[models]` with one default per kind, and the shipped default is `sonnet` for Claude Code and the harness's own default for OpenCode.

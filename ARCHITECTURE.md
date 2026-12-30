@@ -184,6 +184,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Read and write one folder of the files ng ships for the user to edit, keeping what the user edited and removing an unedited copy of one it ships no more | `config.Shipped`: `Find`, `Apply`, from `config.Files.Kinds` or `config.Files.Trackers` | `internal/config` |
 | Group the trackers ng ships, say how each stands on this Mac, and where its settings go | `ng.TrackerSeeds`, `ng.TrackerSeed.State`, `ng.SeedState.Installed`, `ng.TrackerSeed.SettingsWhere` | `internal/ng` |
 | Say how a harness is installed and run in an agent: its commands, its files, and each login's variable | `ng.Harness.Install`, `ng.Harness.Launch`, `ng.Provider.Env` | `internal/ng` |
+| Hold what the settings file says of one harness, and run it once with its env | `ng.HarnessSettings`, `ng.HarnessRun` | `internal/ng` |
+| Know whether a name can name an environment variable | `ng.IsEnvName` | `internal/ng` |
 | Write a harness's JSON config into an agent's home | `ng.JSONFile` | `internal/ng` |
 | Write the hook or plugin that makes a harness say it is ready | `ng.ReadyFile` | `internal/ng` |
 | Name an agent's home, its working folder, its status file and the file that says its tracker was told, and read them as one | `ng.AgentHome`, `ng.Agent.Dir`, `ng.StatusFile`, `ng.TicketStartedFile`, `ng.AgentStatus` | `internal/ng` |
@@ -299,13 +301,14 @@ A new block that more than one caller will use is added to this table in the sam
 | Refuse arguments, or read one the command may not have been given | `noArgs`, `atMostArgs`, `exactArgs`, `arg` | `internal/cli` |
 | Colour text | `paint` | `internal/cli` |
 | Know whether a terminal takes escape codes | `cli.IsDumbTerminal` | `internal/cli` |
-| Draw a line, a panel or a status on the screen, in the design's colours | `theme.line` with `span`, `model.panel` with `box`, `theme.status` and `theme.badge` | `internal/screen` |
+| Pick the screen's colours for a terminal's background: a `palette` for text, and fills mixed from the background | `newTheme`, `darkPalette`, `lightPalette`, `contrast`, and `sessionColors` for a live session | `internal/screen` |
+| Draw a line, a panel or a status on the screen, in the theme's colours | `theme.line` with `span`, `model.panel` with `box`, `theme.status` and `theme.badge` | `internal/screen` |
 | Decide what enter does for an agent, and how the screen words it | `enterOn` | `internal/screen` |
 | Cut or wrap text to a number of cells, or lines to a number of them | `cut`, `wrap`, `clamp`, and `wrapWords` or `wrapNames` for words or names that must stay whole | `internal/screen` |
 | Compare a command's output to a file | `golden` | `internal/cli` tests |
 | Run ng in a test, on a terminal or with none | `startNg`, `runNg` | `internal/cli` tests |
 | Run a repo script in a test, read its exit code, and write the checksums line a release holds | `runScript`, `checksumLine` | root package tests |
-| Check a harness's install lines, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.File` | `internal/harness/harnesstest` |
+| Check a harness's install lines, check it passes the args the settings file adds, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.CheckArgs`, `harnesstest.File` | `internal/harness/harnesstest` |
 | Fake a harness in a test | `ngtest.Harness` | `internal/ng/ngtest` |
 | Fake starting a process in an adapter's test, answering every run alike or each in turn, or run the real docker in a test | `commandtest.Runner`, `commandtest.Always`, `commandtest.InOrder`, `commandtest.Docker` | `internal/command/commandtest` |
 | Fake the settings file, the files ng ships, the Keychain, a prober, git's mirrors, with their locks, or ng's releases and installed program, in a test | `setuptest.Config`, `setuptest.Shipped`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git`, `setuptest.Releases` and `setuptest.Release`, `setuptest.Binary` | `internal/setup/setuptest` |
