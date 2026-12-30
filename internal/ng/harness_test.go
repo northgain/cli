@@ -90,7 +90,7 @@ func TestIsEnvName(t *testing.T) {
 	}
 }
 
-func TestHarnessSettingsLoginInEnv(t *testing.T) {
+func TestHarnessSettings_LoginInEnv(t *testing.T) {
 	logins := []string{"ACME_TOKEN", "BETA_KEY"}
 	tests := []struct {
 		name string
