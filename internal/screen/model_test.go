@@ -767,17 +767,15 @@ func TestDraw_AnAgentOnATicketShowsItsTitleAboveItsTicketWhateverItsState(t *tes
 }
 
 func TestDraw_ATitleTooLongForItsRowIsCutAndItsTicketShowsWhole(t *testing.T) {
-	long := listed("ng-125", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})
-	long.OnTicket, long.Title = true, strings.Repeat("word ", 20)
 
-	got := insidePanels(text(shown(t, 80, 24, long)))
+	got := insidePanels(text(shown(t, 80, 24, longTitled())))
 
 	if !strings.Contains(got, " ▸  ● word word") || !strings.Contains(got, "…\n      ng-125\n") {
 		t.Errorf("the long title is not cut above its ticket:\n%s", got)
 	}
 }
 
-// withTitles is someAgents with a title on each worker on a ticket, but ng-135, made before agents kept one.
+// ng-135 has no title, as an agent made before agents kept one.
 func withTitles(t *testing.T) []ng.ListedAgent {
 	t.Helper()
 	titles := map[string]string{
@@ -794,11 +792,16 @@ func withTitles(t *testing.T) []ng.ListedAgent {
 	return agents
 }
 
-// insidePanels is the screen's text with the panels' side borders, and the blanks they leave at the ends of lines, taken off.
 func insidePanels(screen string) string {
 	lines := strings.Split(screen, "\n")
 	for i, line := range lines {
 		lines[i] = strings.TrimRight(strings.Trim(line, "│"), " ")
 	}
 	return strings.Join(lines, "\n")
+}
+
+func longTitled() ng.ListedAgent {
+	long := listed("ng-125", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})
+	long.OnTicket, long.Title = true, strings.Repeat("word ", 20)
+	return long
 }

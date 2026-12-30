@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 )
 
 const (
@@ -229,25 +228,16 @@ func ParseTicket(text string) (Ticket, bool) {
 	return Ticket{Prefix: prefix, Number: number}, true
 }
 
-// MostTitle is the most characters of a ticket's title an agent keeps, well over what fits a pull request's title.
-const MostTitle = 100
+// mostTitle is the most characters of a ticket's title an agent keeps, well over what fits a pull request's title.
+const mostTitle = 100
 
-// SafeTitle is a ticket's title as an agent keeps and the screen draws it: on one line, with nothing a terminal obeys, and cut to MostTitle characters.
-func SafeTitle(title string) string {
-	words := strings.Fields(strings.Map(func(r rune) rune {
-		switch {
-		case unicode.IsSpace(r):
-			return ' '
-		case actsOnTerminal(r):
-			return -1
-		}
-		return r
-	}, title))
-	runes := []rune(strings.Join(words, " "))
-	if len(runes) <= MostTitle {
+// safeTitle is a ticket's title as an agent keeps and the screen draws it: printable, on one line, and cut to mostTitle characters.
+func safeTitle(title string) string {
+	runes := []rune(strings.Join(strings.Fields(Printable(title)), " "))
+	if len(runes) <= mostTitle {
 		return string(runes)
 	}
-	return string(runes[:MostTitle-1]) + "…"
+	return string(runes[:mostTitle-1]) + "…"
 }
 
 // TicketDetails is what a tracker's script says of a ticket.

@@ -253,12 +253,13 @@ func (m model) topBar() string {
 	if blocked > 0 {
 		right = append([]span{t.badge(ng.AgentBlocked), {text: fmt.Sprintf(" %d blocked   ", blocked), color: t.yellow}}, right...)
 	}
-	left := []span{t.plain(" "), t.chip("ng", t.orange), t.bold(" Workers")}
+	start, name := []span{t.plain(" "), t.chip("ng", t.orange)}, "Workers"
 	// The session fills a narrow window, so the bar names it in place of the lists it hides.
 	if m.live != nil && !m.beside() && m.live.agent.Title != "" {
-		left[2].text = " " + titled("", m.live.agent, "", m.width-widthOf(right)-1-widthOf(left[:2])-1)
+		// Less the blank before the name and the one before the bar's right side.
+		name = titled("", m.live.agent, "", m.width-widthOf(start)-widthOf(right)-2)
 	}
-	return t.line(m.width, t.bar, left, right)
+	return t.line(m.width, t.bar, append(start, t.bold(" "+name)), right)
 }
 
 func (m model) bottomBar() string {
@@ -444,13 +445,14 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 	if a.Title != "" {
 		named = a.Title
 	}
-	title, kind, ticket := t.plain(named), t.faint(cut(a.Kind, width/3)+" "), t.faint(a.Target)
-	// Under its title, a ticket starts where the title does.
-	ticket.text = strings.Repeat(" ", indent) + ticket.text
+	title, kind := t.plain(named), t.faint(cut(a.Kind, width/3)+" ")
+	// One cell more, where a blocked agent's name starts.
+	const left = indent + 1
+	starts := indent
 	switch a.State {
 	case ng.AgentBlocked:
 		title = span{text: " " + named, color: t.yellow, bold: true}
-		ticket.text = " " + ticket.text
+		starts = left
 	case ng.AgentStopped:
 		title.color = t.secondary
 	}
@@ -459,7 +461,7 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 		if !m.keysToList() {
 			arrow.color = t.dim
 		}
-		title.bold, kind.color, ticket.color = true, t.secondary, t.secondary
+		title.bold, kind.color = true, t.secondary
 	}
 	var right []span
 	if paneOf(a) == othersPane {
@@ -467,10 +469,12 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 	}
 	lines := []string{t.line(width, fill, []span{arrow, t.badge(a.State), title}, right)}
 	if a.Title != "" {
+		ticket := t.faint(strings.Repeat(" ", starts) + a.Target)
+		if selected {
+			ticket.color = t.secondary
+		}
 		lines = append(lines, t.line(width, fill, []span{ticket}, nil))
 	}
-	// One cell more, where a blocked agent's name starts.
-	const left = indent + 1
 	why := ""
 	switch refused := a.AttachRefused(a.State); {
 	case a.Unread != nil:

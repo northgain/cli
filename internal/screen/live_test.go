@@ -792,11 +792,9 @@ func TestDraw_TheSessionPanelNamesTheTicketAndItsTitle(t *testing.T) {
 }
 
 func TestDraw_ATitleTooLongForTheSessionPanelIsCutAndTheTicketAndAttachedShow(t *testing.T) {
-	long := listed("ng-125", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})
-	long.OnTicket, long.Title = true, strings.Repeat("word ", 20)
 	want := regexp.MustCompile(`╮╭ \[3\] ng-125 · word[ a-z]*… · attached ─+╮`)
 
-	got := text(onSession(t, shown(t, 110, 24, long), "marmalade"))
+	got := text(onSession(t, shown(t, 110, 24, longTitled()), "marmalade"))
 
 	if !want.MatchString(got) {
 		t.Errorf("the session panel's title does not match %s:\n%s", want, got)

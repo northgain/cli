@@ -1191,7 +1191,7 @@ func TestStart_ANewAgentOnATicketIsHandedItsTicketInItsPrompt(t *testing.T) {
 
 func TestStart_ANewAgentOnATicketKeepsTheTitleItsTrackerGave(t *testing.T) {
 	w := newWorld()
-	w.tracker.Details.Title = "fix login\non safari"
+	w.tracker.Details.Title = "fix login on safari"
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
 

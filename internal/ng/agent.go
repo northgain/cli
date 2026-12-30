@@ -275,7 +275,7 @@ func AgentFromLabels(labels map[string]string) (Agent, bool) {
 			return Agent{}, false
 		}
 		// Anyone with Docker can set a label, so the title is made safe again.
-		agent.Title = SafeTitle(labels[labelTitle])
+		agent.Title = safeTitle(labels[labelTitle])
 	default:
 		return Agent{}, false
 	}
@@ -837,7 +837,7 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 			return StartPlan{Refused: unlistedRepo(ticket.Ticket, details.Repo)}
 		}
 		main = &repo
-		plan.Agent.Title = SafeTitle(details.Title)
+		plan.Agent.Title = safeTitle(details.Title)
 	}
 	if plan.Agent.Repos, refused = reposOf(main, picked); refused != nil {
 		refused.Fix = plan.Agent.StartCommand() + " --repo " + plan.Agent.Repos[0].Name
