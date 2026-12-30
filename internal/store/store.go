@@ -21,6 +21,7 @@ var (
 	errNoToken       = errors.New("an agent's token is empty")
 	errUnknownAction = errors.New("no such action")
 	errUnknownRole   = errors.New("no such role")
+	errNoTime        = errors.New("no time was given")
 )
 
 // schema is the store's tables. Its application id is "nghb" in ASCII.
@@ -203,6 +204,9 @@ func (s *Store) OrchestratorOf(ctx context.Context, worker string) (string, bool
 
 // Send keeps a message and returns its ID. Only its sender, recipient, text and time are read.
 func (s *Store) Send(ctx context.Context, message ng.HubMessage) (int64, error) {
+	if err := checkTime(message.SentAt); err != nil {
+		return 0, fmt.Errorf("keep a message to %s: %w", message.To, err)
+	}
 	if err := checkText(message.From, message.To, message.Text); err != nil {
 		return 0, fmt.Errorf("keep a message to %s: %w", message.To, err)
 	}
@@ -230,6 +234,9 @@ func (s *Store) MarkAcked(ctx context.Context, id int64, at time.Time) error {
 }
 
 func (s *Store) mark(ctx context.Context, statement string, id int64, at time.Time) error {
+	if err := checkTime(at); err != nil {
+		return fmt.Errorf("mark message %d: %w", id, err)
+	}
 	if _, err := s.db.ExecContext(ctx, statement, millis(at), id); err != nil {
 		return fmt.Errorf("mark message %d: %w", id, err)
 	}
@@ -271,6 +278,9 @@ func (s *Store) AddRequest(ctx context.Context, request ng.HubRequest) (int64, e
 	if err := checkText(request.Orchestrator, request.Worker, request.Details); err != nil {
 		return 0, fmt.Errorf("keep a request from %s: %w", request.Orchestrator, err)
 	}
+	if err := checkTime(request.MadeAt); err != nil {
+		return 0, fmt.Errorf("keep a request from %s: %w", request.Orchestrator, err)
+	}
 	id, err := s.insert(ctx, `INSERT INTO requests (orchestrator, worker, action, details, made_at) VALUES (?, ?, ?, ?, ?)`,
 		request.Orchestrator, request.Worker, string(request.Action), request.Details, millis(request.MadeAt))
 	if err != nil {
@@ -282,6 +292,9 @@ func (s *Store) AddRequest(ctx context.Context, request ng.HubRequest) (int64, e
 // Answer keeps ng's answer to a request, cut to what the store keeps, and reports whether it was kept.
 // Only the first answer is kept, and a request that does not exist keeps none.
 func (s *Store) Answer(ctx context.Context, id int64, answer string, at time.Time) (bool, error) {
+	if err := checkTime(at); err != nil {
+		return false, fmt.Errorf("answer request %d: %w", id, err)
+	}
 	result, err := s.db.ExecContext(ctx, `UPDATE requests SET answer = ?, answered_at = ? WHERE id = ? AND answered_at IS NULL`,
 		cut(answer), millis(at), id)
 	if err != nil {
@@ -316,6 +329,9 @@ SELECT orchestrator, worker, action, details, made_at, answer, answered_at FROM 
 // Record adds a call to the audit, each text cut to what the store keeps, and deletes calls older than the audit keeps.
 // The call's time is the hub's clock, so it says which calls are old.
 func (s *Store) Record(ctx context.Context, call ng.HubCall) error {
+	if err := checkTime(call.At); err != nil {
+		return fmt.Errorf("audit a call to %s: %w", cut(call.Tool), err)
+	}
 	err := sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO calls (at, caller, tool, input, output) VALUES (?, ?, ?, ?, ?)`,
 			millis(call.At), cut(call.Caller), cut(call.Tool), cut(call.Input), cut(call.Output))
@@ -391,9 +407,17 @@ func cut(text string) string {
 	return text[:end]
 }
 
-// millis is how the store keeps a time, to the millisecond; a zero time is kept as none.
-func millis(t time.Time) sql.NullInt64 {
-	return sql.NullInt64{Int64: t.UnixMilli(), Valid: !t.IsZero()}
+// checkTime refuses a zero time, which the store would read back as a step that never happened.
+func checkTime(t time.Time) error {
+	if t.IsZero() {
+		return errNoTime
+	}
+	return nil
+}
+
+// millis is how the store keeps a time, to the millisecond.
+func millis(t time.Time) int64 {
+	return t.UnixMilli()
 }
 
 func moment(stored int64) time.Time {

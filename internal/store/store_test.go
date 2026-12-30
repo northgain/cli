@@ -290,6 +290,42 @@ func TestAddRequest_RefusesAnActionNgDoesNotKnow(t *testing.T) {
 	}
 }
 
+func TestStore_RefusesAZeroTime(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	putAgents(t, store)
+	message := send(t, store, ng.HubMessage{From: orchestrator, To: worker, Text: "Ready?", SentAt: minutes(0)})
+	request := makeRequest(t, store, ng.HubRequest{Orchestrator: orchestrator, Worker: worker, Action: ng.RequestStop, MadeAt: minutes(0)})
+	tests := []struct {
+		name  string
+		write func() error
+	}{
+		{name: "Send", write: func() error {
+			_, err := store.Send(t.Context(), ng.HubMessage{From: orchestrator, To: worker, Text: "Ready?"})
+			return err
+		}},
+		{name: "MarkWoken", write: func() error { return store.MarkWoken(t.Context(), message, time.Time{}) }},
+		{name: "MarkRead", write: func() error { return store.MarkRead(t.Context(), message, time.Time{}) }},
+		{name: "MarkAcked", write: func() error { return store.MarkAcked(t.Context(), message, time.Time{}) }},
+		{name: "AddRequest", write: func() error {
+			_, err := store.AddRequest(t.Context(), ng.HubRequest{Orchestrator: orchestrator, Worker: worker, Action: ng.RequestStop})
+			return err
+		}},
+		{name: "Answer", write: func() error {
+			_, err := store.Answer(t.Context(), request, "stopped", time.Time{})
+			return err
+		}},
+		{name: "Record", write: func() error { return store.Record(t.Context(), ng.HubCall{Caller: worker, Tool: "ng_inbox"}) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.write(); !errors.Is(err, errNoTime) {
+				t.Errorf("%s with no time: %v, want %v", tt.name, err, errNoTime)
+			}
+		})
+	}
+	answer(t, store, request, "stopped", minutes(1))
+}
+
 func TestRecord_DeletesCallsOlderThanTheAuditKeeps(t *testing.T) {
 	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
 	now := minutes(0).Add(90 * 24 * time.Hour)
