@@ -17,7 +17,7 @@ type Choices struct {
 // ChoicesInput asks for nothing: there is one set of choices.
 type ChoicesInput struct{}
 
-// ChoicesResult is each kind, in order, and each harness a new agent may run on, the default first.
+// ChoicesResult is each kind, the worker first, and each harness a new agent may run on, the default first.
 type ChoicesResult struct {
 	Kinds     []string
 	Harnesses []string
@@ -44,6 +44,6 @@ func (c Choices) Run(ctx context.Context, _ ChoicesInput) (ChoicesResult, error)
 	harnesses, usableDefault := wanted.HarnessChoices()
 	defaults, refused := wanted.RepoDefaults()
 	return ChoicesResult{
-		Kinds: kinds, Harnesses: harnesses, DefaultHarness: usableDefault, Repos: wanted.Repos, DefaultRepos: defaults, DefaultsRefused: refused,
+		Kinds: ng.KindChoices(kinds), Harnesses: harnesses, DefaultHarness: usableDefault, Repos: wanted.Repos, DefaultRepos: defaults, DefaultsRefused: refused,
 	}, nil
 }

@@ -12,6 +12,8 @@ import (
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/setup"
+	"github.com/northgain/cli/internal/setup/setuptest"
 	"github.com/northgain/cli/internal/terminaltest"
 )
 
@@ -84,9 +86,37 @@ func TestRun_EndsAsCancelledWithItsContextOrCtrlC(t *testing.T) {
 	}
 }
 
+func TestRun_SaysANewerReleaseIsOut(t *testing.T) {
+	terminal := terminaltest.Open(t, 140, 42)
+	s := screenOn(terminal, &heldDocker{held: make(chan struct{})})
+	s.Version = "v0.1.0"
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() {
+		_, err := s.Run(ctx)
+		ended <- err
+	}()
+
+	terminal.WaitUntil(t, "the newer release", ended, terminal.Shows("↑ "+released+" is out: "))
+
+	cancel()
+	if err := <-ended; !errors.Is(err, context.Canceled) {
+		t.Errorf("Run() = %v, want context.Canceled", err)
+	}
+}
+
+// released is the latest release of ng in these tests, and the version of the ng they run unless a test says otherwise.
+const released = "v0.2.0"
+
+func latestRelease() setup.CheckUpdate {
+	return setup.CheckUpdate{Releases: setuptest.Release(released, nil)}
+}
+
 func screenOn(term *terminaltest.Terminal, d *heldDocker) Screen {
 	return Screen{
 		Watch: agent.Watch{List: agent.List{Containers: d}, Changes: d}, LastLines: agent.LastLines{Screens: d},
+		CheckUpdate: latestRelease(), Version: released,
 		In: term.Inner, Out: term.Inner, Now: func() time.Time { return time.Date(2026, 12, 24, 10, 18, 4, 0, time.UTC) },
 	}
 }

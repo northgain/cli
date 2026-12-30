@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -294,7 +295,7 @@ func (m model) bottomBar() string {
 	hint("N", "new")
 	hint("?", "help")
 	hint("q", "quit")
-	return t.line(m.width, nil, left, m.refreshed())
+	return t.line(m.width, nil, left, m.barEnd(left))
 }
 
 func (m model) attachedBar() string {
@@ -308,14 +309,29 @@ func (m model) attachedBar() string {
 	case m.note.text != "":
 		return t.line(m.width, nil, append(left, t.plain(m.note.text)), nil)
 	}
-	return t.line(m.width, nil, append(left, t.plain("Keys go to "+m.live.agent.Target+".")), m.refreshed())
+	left = append(left, t.plain("Keys go to "+m.live.agent.Target+"."))
+	return t.line(m.width, nil, left, m.barEnd(left))
 }
 
-func (m model) refreshed() []span {
-	if m.at.IsZero() || !m.beside() {
+// barEnd leaves out the refresh time, then the newer release, where they would cut what left, the bar's own words, says.
+func (m model) barEnd(left []span) []span {
+	if !m.beside() {
 		return nil
 	}
-	return []span{m.theme.faint("refreshed " + m.at.Format("15:04:05") + " ")}
+	var refreshed []span
+	if !m.at.IsZero() {
+		refreshed = []span{m.theme.faint("refreshed " + m.at.Format("15:04:05") + " ")}
+	}
+	if m.newer == "" {
+		return refreshed
+	}
+	newer := []span{m.theme.second("↑ " + m.newer + " is out: "), m.theme.bold("ng update")}
+	for _, end := range [][]span{slices.Concat(newer, []span{m.theme.plain("   ")}, refreshed), slices.Concat(newer, []span{m.theme.plain(" ")})} {
+		if fits(m.width, left, end) {
+			return end
+		}
+	}
+	return refreshed
 }
 
 type box struct {
