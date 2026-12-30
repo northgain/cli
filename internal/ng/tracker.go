@@ -237,7 +237,7 @@ func safeTitle(title string) string {
 	if len(runes) <= mostTitle {
 		return string(runes)
 	}
-	return string(runes[:mostTitle-1]) + "…"
+	return strings.TrimRight(string(runes[:mostTitle-1]), " ") + "…"
 }
 
 // TicketDetails is what a tracker's script says of a ticket.

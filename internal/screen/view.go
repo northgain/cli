@@ -490,11 +490,12 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 			why, whyIn = withFix(s.here(stopped)), t.rose
 		}
 	}
-	under := func(text string, in color.Color, most int) {
-		if text == "" {
+	under := func(text string, in color.Color, upTo int) {
+		upTo = min(upTo, most-len(lines))
+		if text == "" || upTo <= 0 {
 			return
 		}
-		for _, line := range clamp(wrap(text, width-left-1), most) {
+		for _, line := range clamp(wrap(text, width-left-1), upTo) {
 			lines = append(lines, t.line(width, fill, []span{{text: strings.Repeat(" ", left) + line, color: in}}, nil))
 		}
 	}

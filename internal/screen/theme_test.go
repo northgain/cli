@@ -188,3 +188,24 @@ func code(where int, c color.Color) string {
 	r, g, b, _ := c.RGBA()
 	return fmt.Sprintf("%d;2;%d;%d;%d", where, r>>8, g>>8, b>>8)
 }
+
+func TestCut_LeavesNoBlankOrSeparatorHangingBeforeTheMark(t *testing.T) {
+	tests := []struct {
+		name  string
+		text  string
+		width int
+		want  string
+	}{
+		{name: "text that fits", text: "ng-125 · fix it", width: 15, want: "ng-125 · fix it"},
+		{name: "a cut inside a word", text: "ng-125 · fix it", width: 12, want: "ng-125 · fi…"},
+		{name: "a cut after a blank", text: "ng-125 · fix it", width: 14, want: "ng-125 · fix…"},
+		{name: "a cut after a separator", text: "ng-125 · fix it", width: 10, want: "ng-125…"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := cut(tt.text, tt.width); got != tt.want {
+				t.Errorf("cut(%q, %d) = %q, want %q", tt.text, tt.width, got, tt.want)
+			}
+		})
+	}
+}

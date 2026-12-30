@@ -287,6 +287,7 @@ func TestSafeTitle_DropsControlsAndLimitsLength(t *testing.T) {
 		{name: "lines and tabs become one space", title: " read\na\t\tservice's \r\n files ", want: "read a service's files"},
 		{name: "a title of the most runes is kept whole", title: long[1:], want: long[1:]},
 		{name: "a longer title is cut and marked", title: long, want: long[:mostTitle-1] + "…"},
+		{name: "a cut between words leaves no space before the mark", title: strings.Repeat("a", mostTitle-2) + " bc", want: strings.Repeat("a", mostTitle-2) + "…"},
 		{name: "a cut counts runes, not bytes", title: strings.Repeat("é", mostTitle+1), want: strings.Repeat("é", mostTitle-1) + "…"},
 		{name: "nothing but controls", title: "\x1b\x07\n", want: ""},
 	}
