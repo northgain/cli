@@ -198,15 +198,15 @@ func TestBuiltInPrompts_EachFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
 	}
 }
 
-func TestBuiltInPrompts_EachListsThePlaceholdersTheSkillDoes(t *testing.T) {
+func TestBuiltInPrompts_EachListsExactlyThePlaceholdersTheSkillDoes(t *testing.T) {
 	skill, err := os.ReadFile(skillPath)
 	if err != nil {
 		t.Fatalf("read the skill: %v", err)
 	}
 	_, rest, found := strings.Cut(string(skill), "Its placeholders are ")
 	sentence, _, _ := strings.Cut(rest, "\n")
-	placeholders := regexp.MustCompile("`(\\{\\{\\.[A-Za-z.]+\\}\\})`").FindAllStringSubmatch(sentence, -1)
-	if !found || len(placeholders) == 0 {
+	want := placeholdersIn(regexp.MustCompile("`(\\{\\{\\.[A-Za-z.]+\\}\\})`"), sentence)
+	if !found || len(want) == 0 {
 		t.Fatalf("%s lists no placeholders", skillPath)
 	}
 	files := New(t.TempDir(), nil)
@@ -220,12 +220,22 @@ func TestBuiltInPrompts_EachListsThePlaceholdersTheSkillDoes(t *testing.T) {
 			t.Fatal(err)
 		}
 		header, _, _ := strings.Cut(prompt.Text, "*/")
-		for _, placeholder := range placeholders {
-			if !strings.Contains(header, "  "+placeholder[1]+" ") {
-				t.Errorf("the %s prompt built into ng does not list %s at its top", kind.Name(), placeholder[1])
-			}
+
+		got := placeholdersIn(regexp.MustCompile(`(?m)^  (\{\{\.[A-Za-z.]+\}\}) `), header)
+
+		if !slices.Equal(got, want) {
+			t.Errorf("the %s prompt built into ng lists %q at its top, want %q as %s does", kind.Name(), got, want, skillPath)
 		}
 	}
+}
+
+// placeholdersIn is the first group of each match of pattern in text, in order.
+func placeholdersIn(pattern *regexp.Regexp, text string) []string {
+	var found []string
+	for _, match := range pattern.FindAllStringSubmatch(text, -1) {
+		found = append(found, match[1])
+	}
+	return found
 }
 
 func TestKindNames_IsEachFolderThatCanNameAKindAndEachBuiltIn(t *testing.T) {
