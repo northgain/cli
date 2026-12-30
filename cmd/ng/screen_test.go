@@ -85,14 +85,13 @@ func TestScreen_ALiveSessionShowsWhatTheAgentsOwnTerminalDoes(t *testing.T) {
 	s.Press(t, strings.Repeat("\x1b[<64;60;10M", 6))
 	s.waitFor(t, "the wheel to scroll again", func() bool { return tmux("#{pane_in_mode}") == "1" })
 	// Beside the lists, the key gives the list the keys and the session stays attached, still scrolled up.
-	s.Forget()
+	screen := func() string { width, height := s.Size(t); return sessionOn(t, s, width, height) }
 	s.Press(t, ng.LeaveKeySent)
 	s.waitFor(t, "the list to take the keys while scrolled up", func() bool {
-		return s.Shows("1-2")() && inAgent("tmux", "list-clients") != ""
+		return strings.Contains(screen(), "1-2 panel") && inAgent("tmux", "list-clients") != ""
 	})
-	s.Forget()
 	s.Press(t, "\r")
-	s.waitFor(t, "the session to take the keys again", s.Shows("ATTACHED"))
+	s.waitFor(t, "the session to take the keys again", func() bool { return strings.Contains(screen(), "ATTACHED") })
 	s.Press(t, "echo again-$((40+2))\r")
 	s.waitFor(t, "what was typed after coming back", func() bool {
 		return strings.Contains(sessionOn(t, s, columns, rows), "again-42") && same(columns, rows)()
