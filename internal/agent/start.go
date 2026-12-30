@@ -438,7 +438,7 @@ func startSettings(settings ng.AgentSettings, harnesses []ng.Harness) ng.StartSe
 		Supported:      ng.HarnessIDs(harnesses),
 		Added:          settings.File.Harnesses,
 		Harness:        settings.Harness,
-		Logins:         logins(harnesses),
+		Logins:         loginVariables(harnesses),
 		Repos:          settings.File.Repos,
 		Git:            settings.Git,
 	}
@@ -839,8 +839,8 @@ func (silent) Began(ng.StartAction) {}
 func (silent) Output(string)        {}
 func (silent) Ended(ng.StartAction) {}
 
-// logins is the variable each login of each harness travels in, by harness ID.
-func logins(harnesses []ng.Harness) map[string][]string {
+// loginVariables is the variable each login of each harness travels in, by harness ID.
+func loginVariables(harnesses []ng.Harness) map[string][]string {
 	variables := make(map[string][]string, len(harnesses))
 	for _, harness := range harnesses {
 		for _, provider := range harness.Providers() {

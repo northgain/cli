@@ -407,6 +407,7 @@ func TestPlanStart_RefusesEnvThatSetsALoginsVariableBeforeLookingUpATicket(t *te
 	}{
 		{name: "a new agent on a ticket", found: StartSnapshot{}, wantRefused: true},
 		{name: "a stopped agent", found: StartSnapshot{Container: ContainerStopped, Harness: HarnessReady, Existing: existing}, wantRefused: true},
+		{name: "a running agent whose harness never came up", found: StartSnapshot{Container: ContainerRunning, Harness: HarnessNeverReady, Existing: existing}, wantRefused: true},
 		{name: "a ready agent, whose harness is not started again", found: StartSnapshot{Container: ContainerRunning, Harness: HarnessReady, Existing: existing}},
 	}
 	for _, tt := range tests {

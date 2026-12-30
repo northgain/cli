@@ -119,7 +119,7 @@ func TestHarnessSettings_LoginInEnv(t *testing.T) {
 					Reason:   ReasonUnusable,
 					Summary:  "The env of kit sets " + tt.want + ", which a login travels in",
 					Detail:   "a login reaches an agent only from the Keychain, so env holds no secret",
-					Fix:      "remove " + tt.want + " from env under [harness.kit] in config.toml",
+					Fix:      "remove harness.kit.env." + tt.want + " from config.toml",
 				}
 				if *got != want {
 					t.Errorf("loginInEnv() = %+v, want %+v", *got, want)

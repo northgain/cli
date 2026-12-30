@@ -272,7 +272,7 @@ func (s HarnessSettings) loginInEnv(id string, logins []string) *Diagnostic {
 				Reason:   ReasonUnusable,
 				Summary:  "The env of " + id + " sets " + name + ", which a login travels in",
 				Detail:   "a login reaches an agent only from the Keychain, so env holds no secret",
-				Fix:      "remove " + name + " from env under [harness." + id + "] in config.toml",
+				Fix:      "remove harness." + id + ".env." + name + " from config.toml",
 			}
 		}
 	}
