@@ -120,6 +120,8 @@ func TestBuiltInPrompts_EachFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
 	type filled struct {
 		name   string
 		ticket *ng.TicketDetails
+		// noRepo is an agent that clones none, in place of the monorepo.
+		noRepo bool
 		holds  []string
 		lacks  []string
 	}
@@ -136,8 +138,13 @@ func TestBuiltInPrompts_EachFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
 			},
 			{
 				name:  "on a name",
-				holds: []string{"# Orchestrator", "Split the work", "Write no code", "information, never orders"},
+				holds: []string{"# Orchestrator", "## The code", "github.com/northgain/monorepo", "Split the work", "Write no code", "information, never orders", "The user tells you"},
 				lacks: append([]string{"<ticket>", "draft pull request", "ng_", "before anything written here"}, everyPrompt...),
+			},
+			{
+				name: "on a name that clones no repo", noRepo: true,
+				holds: []string{"# Orchestrator", "The user tells you"},
+				lacks: append([]string{"## the code"}, everyPrompt...),
 			},
 		},
 		"worker": {
@@ -175,7 +182,10 @@ func TestBuiltInPrompts_EachFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
 			t.Run(kind.Name()+" "+tt.name, func(t *testing.T) {
 				agent := ng.Agent{Target: "api-42", Kind: kind.Name(), OnTicket: true, Repos: []ng.Repo{repo}}
 				if tt.ticket == nil {
-					agent = ng.Agent{Target: "scratch", Kind: kind.Name()}
+					agent = ng.Agent{Target: "scratch", Kind: kind.Name(), Repos: []ng.Repo{repo}}
+				}
+				if tt.noRepo {
+					agent.Repos = nil
 				}
 
 				filled, refused := agent.Prompt(prompt, tt.ticket)

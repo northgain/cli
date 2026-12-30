@@ -229,8 +229,10 @@ It holds these files.
 | `trackers/<tracker>/ng-tracker` | Optional. A tracker's script: the program that talks to the tracker, by the contract below. `ng start` runs it on a ticket, and when it is missing says the tracker is not installed on this Mac, with the fix `ng setup`, then Install tracker. | The menu's Install tracker, with mode 0700, for a tracker ng ships, by the rule below. Otherwise the user. |
 | `trackers/<tracker>/<name>.toml` | Optional. Default settings for the tracker in that folder, used when no repo defines the same prefix. `ng start` reads only its prefix, and hands the file to the script unread. | The user. |
 
-`orchestrator` and `worker` are the kinds built into ng, and the only ones ng ships. `ng setup` writes no kind file.
-The built-in `worker` prompt asks it to write code for one ticket or one named task. The built-in `orchestrator` prompt asks it to split a piece of work among workers and write no code itself; ng gives it no way yet to start or reach a worker.
+`orchestrator` and `worker` are the kinds built into ng, and the only ones ng ships.
+`ng setup` writes no kind file.
+The built-in `worker` prompt asks it to write code for one ticket or one named task.
+The built-in `orchestrator` prompt asks it to split a piece of work among workers and write no code itself; ng gives it no way yet to start or reach a worker.
 `ng start <kind> <target>` takes a kind that is one of these, whose name is up to 31 lowercase letters, digits and dashes starting with a letter:
 
 - `orchestrator` or `worker`, built into ng;
