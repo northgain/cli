@@ -29,7 +29,7 @@ The second and third are pinned for a client on the newest protocol with a hands
 - `mcp.NewStreamableHTTPHandler` asks for a server on each request, with the request's context, so the hub builds one with only the tools of the caller's role.
   A tool another role has is neither listed nor callable.
 - With `StreamableHTTPOptions.Stateless`, the handler keeps no session between requests, so a client that was connected carries on after the hub is replaced.
-  With sessions, a `2025-11-25` client fails with `session not found`, and a `2026-07-28` client cannot connect at all.
+  With sessions, a `2025-11-25` client is cut off once the hub is replaced, and a `2026-07-28` client cannot connect at all.
 
 ## Why the standard library is not enough
 
