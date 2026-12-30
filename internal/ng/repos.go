@@ -30,7 +30,7 @@ func (a Agent) mainPickable() bool { return !a.OnTicket && len(a.Repos) > 1 }
 // MainRepo is the repo the agent's harness starts in: its ticket's, the one the user picked, or the only one it clones.
 // An agent on a name with several and none picked has none, since none of them is favoured.
 func (a Agent) MainRepo() (Repo, bool) {
-	if !a.HasRepo() || (a.mainPickable() && !a.Main) {
+	if !a.HasRepo() || (a.mainPickable() && !a.MainPicked) {
 		return Repo{}, false
 	}
 	return a.Repos[0], true

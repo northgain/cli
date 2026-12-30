@@ -112,7 +112,7 @@ func TestAgentLabels_CarryTheWholeAgent(t *testing.T) {
 			name: "an agent on a name with a main repo of several, which is first",
 			agent: Agent{
 				Target: "scratch", Kind: "worker", Harness: "alpha", Model: "sonnet",
-				Repos: []Repo{repoNamed("github.com/northgain/web"), repoNamed("github.com/northgain/cli")}, Main: true,
+				Repos: []Repo{repoNamed("github.com/northgain/web"), repoNamed("github.com/northgain/cli")}, MainPicked: true,
 			},
 			repo: "https://github.com/northgain/web https://github.com/northgain/cli",
 			main: "https://github.com/northgain/web",
@@ -175,7 +175,7 @@ func TestAgentFromLabels(t *testing.T) {
 	several := clonesAsName
 	several.Repos = append(slices.Clone(cloning.Repos), Repo{URL: "git@github.com:northgain/web.git", Name: "github.com/northgain/web", Site: "https://github.com"})
 	withMain := several
-	withMain.Main = true
+	withMain.MainPicked = true
 	tests := []struct {
 		name   string
 		labels map[string]string

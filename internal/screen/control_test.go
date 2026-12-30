@@ -442,8 +442,8 @@ func TestPress_TheFormStartsAnAgentInTheMainRepoChosen(t *testing.T) {
 			for _, repo := range docker.Spec.Agent.Repos {
 				got = append(got, strings.TrimPrefix(repo.Name, "github.com/northgain/"))
 			}
-			if !slices.Equal(got, tt.want) || docker.Spec.Agent.Main != tt.wantMain {
-				t.Errorf("the agent clones %q with a main repo %t, want %q with one %t", got, docker.Spec.Agent.Main, tt.want, tt.wantMain)
+			if !slices.Equal(got, tt.want) || docker.Spec.Agent.MainPicked != tt.wantMain {
+				t.Errorf("the agent clones %q with a main repo %t, want %q with one %t", got, docker.Spec.Agent.MainPicked, tt.want, tt.wantMain)
 			}
 		})
 	}
@@ -473,7 +473,9 @@ func TestDraw_TheFormOffersAMainRepoOnlyForANameWithSeveralTicked(t *testing.T) 
 				m, _ = update(t, m, space)
 				m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
 			}
-			m.form.repo = len(m.form.ticked) - 1
+			for range tt.repos - 1 - tt.unticked {
+				m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
+			}
 
 			shows := strings.Contains(text(m), "Main repo  ‹ none ›")
 			m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyDown})

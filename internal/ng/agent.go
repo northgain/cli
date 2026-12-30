@@ -81,10 +81,10 @@ type Agent struct {
 	Model string `json:"model"`
 	// OnTicket means the agent was started on a ticket, which its target names, and not on a name.
 	OnTicket bool `json:"-"`
-	// Repos are the repos the agent clones, each on its default branch, its ticket's first. It is empty for one that clones none.
+	// Repos are the repos the agent clones, each on its default branch, its main repo first: its ticket's or the one picked. It is empty for one that clones none.
 	Repos []Repo `json:"-"`
-	// Main means the user picked the first of Repos as the agent's main repo. A ticket's repo is its main repo whatever Main says.
-	Main bool `json:"-"`
+	// MainPicked means the user picked the first of Repos as the agent's main repo. A ticket's repo is its main repo whatever MainPicked says.
+	MainPicked bool `json:"-"`
 }
 
 // Ticket is the ticket the agent was started on, and reports false for an agent started on a name.
@@ -239,7 +239,7 @@ func (a Agent) Labels() map[string]string {
 	// No repo's address holds a space.
 	labels[labelRepo] = strings.Join(addresses, " ")
 	labels[labelMain] = ""
-	if a.Main && a.mainPickable() {
+	if a.MainPicked && a.mainPickable() {
 		labels[labelMain] = a.Repos[0].URL
 	}
 	return labels
@@ -293,7 +293,7 @@ func AgentFromLabels(labels map[string]string) (Agent, bool) {
 	switch main := labels[labelMain]; {
 	case main == "":
 	case agent.mainPickable() && main == agent.Repos[0].URL:
-		agent.Main = true
+		agent.MainPicked = true
 	default:
 		return Agent{}, false
 	}
@@ -860,7 +860,7 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		refused.Fix = plan.Agent.StartCommand() + " --repo " + plan.Agent.Repos[0].Name
 		return StartPlan{Refused: refused}
 	}
-	plan.Agent.Main = asked.Main != "" && plan.Agent.mainPickable()
+	plan.Agent.MainPicked = asked.Main != "" && plan.Agent.mainPickable()
 	if ticket != nil {
 		plan.handTicket(ticket, lookup.Ticket)
 	} else {

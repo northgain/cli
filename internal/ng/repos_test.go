@@ -54,7 +54,7 @@ func TestAgent_ClonesAndWhereItsHarnessStarts(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			agent := Agent{Target: "ng-7", OnTicket: tt.onTicket, Repos: tt.repos, Main: tt.main}
+			agent := Agent{Target: "ng-7", OnTicket: tt.onTicket, Repos: tt.repos, MainPicked: tt.main}
 
 			clones, dir := agent.Clones(), agent.Dir()
 			main, _ := agent.MainRepo()
@@ -125,8 +125,8 @@ func TestPlanStart_NewAgentClonesTheReposPicked(t *testing.T) {
 			if plan.Refused != nil {
 				refused = plan.Refused.Summary
 			}
-			if refused != tt.refused || !reflect.DeepEqual(plan.Agent.Repos, tt.want) || plan.Agent.Main != tt.marked || slices.Contains(plan.Actions, CloneRepo) != plan.Agent.HasRepo() {
-				t.Errorf("PlanStart() clones %+v, marked %t, with actions %v, refused %q,\nwant %+v, marked %t, refused %q", plan.Agent.Repos, plan.Agent.Main, plan.Actions, refused, tt.want, tt.marked, tt.refused)
+			if refused != tt.refused || !reflect.DeepEqual(plan.Agent.Repos, tt.want) || plan.Agent.MainPicked != tt.marked || slices.Contains(plan.Actions, CloneRepo) != plan.Agent.HasRepo() {
+				t.Errorf("PlanStart() clones %+v, marked %t, with actions %v, refused %q,\nwant %+v, marked %t, refused %q", plan.Agent.Repos, plan.Agent.MainPicked, plan.Actions, refused, tt.want, tt.marked, tt.refused)
 			}
 		})
 	}
@@ -168,7 +168,7 @@ func TestPlanStart_AnAgentOnANameAsksForTheMirrorsItNeeds(t *testing.T) {
 		return StartSnapshot{Container: ContainerRunning, Existing: Agent{Target: "idea", Kind: "worker", Harness: "alpha", Repos: repos}}
 	}
 	withMain := existing(web, cli)
-	withMain.Existing.Main = true
+	withMain.Existing.MainPicked = true
 	tests := []struct {
 		name  string
 		found StartSnapshot
@@ -197,7 +197,7 @@ func TestPlanStart_AnAgentKeepsTheReposItStartedWith(t *testing.T) {
 	onName := Agent{Target: "idea", Kind: "worker", Harness: "alpha", Repos: []Repo{cli, web}}
 	onCLI := Agent{Target: "idea", Kind: "worker", Harness: "alpha", Repos: []Repo{cli}}
 	bare := Agent{Target: "idea", Kind: "worker", Harness: "alpha"}
-	mainWeb := Agent{Target: "idea", Kind: "worker", Harness: "alpha", Repos: []Repo{web, cli}, Main: true}
+	mainWeb := Agent{Target: "idea", Kind: "worker", Harness: "alpha", Repos: []Repo{web, cli}, MainPicked: true}
 	tests := []struct {
 		name     string
 		existing Agent
