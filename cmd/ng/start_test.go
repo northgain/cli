@@ -163,7 +163,7 @@ func ready(t *testing.T, files config.Files) {
 	}
 }
 
-// TestStart_EveryHarnessDrawsInFullColour starts each harness ng ships, so one that picks 256 colours inside tmux fails here.
+// TestStart_EveryHarnessDrawsInFullColour starts each harness ng ships, so one that draws any of its screen in 256 colours inside tmux fails here.
 func TestStart_EveryHarnessDrawsInFullColour(t *testing.T) {
 	for _, harness := range harnesses() {
 		t.Run(harness.ID(), func(t *testing.T) {
@@ -178,12 +178,17 @@ func TestStart_EveryHarnessDrawsInFullColour(t *testing.T) {
 			poll := time.NewTicker(100 * time.Millisecond)
 			defer poll.Stop()
 			late := time.After(20 * time.Second)
-			for last := shown(); !strings.Contains(last, "\x1b[38;2;") && !strings.Contains(last, "\x1b[48;2;"); last = shown() {
+			last := shown()
+			for !strings.Contains(last, "\x1b[38;2;") && !strings.Contains(last, "\x1b[48;2;") {
 				select {
 				case <-poll.C:
 				case <-late:
 					t.Fatalf("%s drew no full colour inside tmux; it shows:\n%q", harness.ID(), last)
 				}
+				last = shown()
+			}
+			if strings.Contains(last, "\x1b[38;5;") || strings.Contains(last, "\x1b[48;5;") {
+				t.Errorf("%s drew some of its screen in 256 colours inside tmux:\n%q", harness.ID(), last)
 			}
 		})
 	}
