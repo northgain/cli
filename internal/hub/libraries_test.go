@@ -175,7 +175,7 @@ func sdkServe(t *testing.T, handler http.Handler) *httptest.Server {
 func sdkConnect(t *testing.T, url, token, protocol string) *mcp.ClientSession {
 	t.Helper()
 	client := mcp.NewClient(&mcp.Implementation{Name: "agent", Version: "test"}, nil)
-	transport := &mcp.StreamableClientTransport{Endpoint: url, HTTPClient: &http.Client{Transport: bearer(token)}}
+	transport := &mcp.StreamableClientTransport{Endpoint: url, HTTPClient: &http.Client{Transport: sdkBearer(token)}}
 	session, err := client.Connect(t.Context(), transport, &mcp.ClientSessionOptions{ProtocolVersion: protocol})
 	if err != nil {
 		t.Fatal(err)
@@ -191,9 +191,9 @@ func sdkConnect(t *testing.T, url, token, protocol string) *mcp.ClientSession {
 	return session
 }
 
-type bearer string
+type sdkBearer string
 
-func (b bearer) RoundTrip(req *http.Request) (*http.Response, error) {
+func (b sdkBearer) RoundTrip(req *http.Request) (*http.Response, error) {
 	req = req.Clone(req.Context())
 	req.Header.Set("Authorization", "Bearer "+string(b))
 	resp, err := http.DefaultTransport.RoundTrip(req)

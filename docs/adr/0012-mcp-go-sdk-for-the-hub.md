@@ -58,6 +58,6 @@ Writing it from `net/http` is the hand-written server weighed below.
   ng never needs to: it wakes an agent by typing one fixed line, as `docs/requirements.md` decides, and the agent then calls the hub.
 - A token revoked when its agent is removed is refused at the next request, since nothing outlives one.
 - Every tool handler sees the request's headers and its `auth.TokenInfo`, so `TokenInfo.UserID` names the agent and never holds its token, and the hub keeps both out of its audit and logs.
-- The middleware sends the caller the text of any error but `auth.ErrInvalidToken`, so the hub's check returns only that one to a caller.
+- The middleware sends the caller the text of whatever error the hub's check returns, so the check returns `auth.ErrInvalidToken` itself, never wrapped and never another error.
 - The SDK marks stateless mode as still being defined by the spec. The test of a client that carries on after a restart fails if an upgrade changes what ng relies on.
 - Building a server for each request costs a schema for each tool on each call. The SDK's `SchemaCache` shares them between servers, once the hub has real tools.
