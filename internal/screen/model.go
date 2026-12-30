@@ -196,6 +196,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.input(msg)
 		}
 	case tea.MouseWheelMsg:
+		if arrow, moves := arrowOf(msg); m.live == nil && moves {
+			// As the terminal sent it before the screen took the mouse.
+			return m.Update(arrow)
+		}
 		if in := m.sessionArea(); m.takesInput() && image.Pt(msg.X, msg.Y).In(in) {
 			msg.X, msg.Y = msg.X-in.Min.X, msg.Y-in.Min.Y
 			return m.input(msg)

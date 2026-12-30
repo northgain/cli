@@ -160,11 +160,15 @@ Every line is `v1` or `v2`.
   - Every dialog, help included, is one building block: one box over the dimmed screen, which takes every key while it is open.
   - Enter on a stopped agent starts it, as `ng start <kind> <target>` does, and its row shows the steps. Enter on a start that failed asks for the same start again. While a start runs its row says `starting`, whatever Docker says of its container, and enter does not attach until the start ends.
   Decided 2026-12-30 (on #183):
-  - Decided 2026-12-30 by Nick: the screen takes the mouse in the list view too, not only while attached. A plain drag there no longer selects text; Option-drag still does.
+  - Decided 2026-12-30 by Nick: the screen takes the mouse in the list view too, not only while attached.
+    A plain drag there no longer selects text; Option-drag still does.
+    The wheel still moves the selection in the list, as it did when the terminal sent it as arrow keys.
   - A click on a row in Workers or Other agents selects it, as `j` and `k` do, and never attaches.
-  - A click on a panel's border, title or empty space focuses that panel, as `1` and `2` do. Decided 2026-12-30 by Nick: so does a click on a group's heading, which selects no agent.
+  - A click on a panel's border, title or empty space focuses that panel, as `1` and `2` do.
+    Decided 2026-12-30 by Nick: so does a click on a group's heading, which selects no agent.
   - Decided 2026-12-30 by Nick: a click on `[3] Session` while not attached does what enter does: attach, answer, or start a stopped agent.
-  - Decided 2026-12-30 by Nick: while attached, a click on a row leaves the session, as ctrl-] does, with the same note when a paste or typed text is dropped, and selects that row. It does not attach to the clicked agent until enter.
+  - Decided 2026-12-30 by Nick: while attached, a click on a row leaves the session, as ctrl-] does, with the same note when a paste or typed text is dropped, and selects that row.
+    It does not attach to the clicked agent until enter.
   - Clicks under an open dialog do nothing, and dragging over a live session still selects and copies.
   Not in #139: the Orchestrators panel, the hub's health and the cap, which need the hub, a pull request's state on a row, and the update notice.
 - v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.

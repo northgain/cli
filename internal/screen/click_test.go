@@ -172,6 +172,18 @@ func TestClick_TheListsBorderWhileAttachedStaysInTheSession(t *testing.T) {
 	}
 }
 
+func TestWheel_MovesTheSelectionInTheListAsTheArrowsDo(t *testing.T) {
+	m := shown(t, 140, 42, someAgents(t)...)
+
+	m, _ = update(t, m, tea.MouseWheelMsg{X: 10, Y: 5, Button: tea.MouseWheelDown})
+	m, _ = update(t, m, tea.MouseWheelMsg{X: 10, Y: 5, Button: tea.MouseWheelDown})
+	m, _ = update(t, m, tea.MouseWheelMsg{X: 10, Y: 5, Button: tea.MouseWheelUp})
+
+	if m.selected != "ng-135" {
+		t.Errorf("%s is selected, want ng-135", m.selected)
+	}
+}
+
 func TestView_TakesTheMouseInTheListToo(t *testing.T) {
 	m := shown(t, 140, 42, someAgents(t)...)
 

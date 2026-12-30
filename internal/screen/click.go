@@ -105,6 +105,16 @@ func (m model) click(on spot) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func arrowOf(wheel tea.MouseWheelMsg) (tea.KeyPressMsg, bool) {
+	switch wheel.Button {
+	case tea.MouseWheelUp:
+		return tea.KeyPressMsg{Code: tea.KeyUp}, true
+	case tea.MouseWheelDown:
+		return tea.KeyPressMsg{Code: tea.KeyDown}, true
+	}
+	return tea.KeyPressMsg{}, false
+}
+
 // within keeps a drag past the session's edge selecting up to it.
 func within(at image.Point, in image.Rectangle) image.Point {
 	return image.Pt(min(max(at.X, in.Min.X), in.Max.X-1), min(max(at.Y, in.Min.Y), in.Max.Y-1))
