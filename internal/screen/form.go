@@ -17,11 +17,12 @@ const (
 	kindField field = iota
 	targetField
 	reposField
+	mainField
 	harnessField
 	modelField
 )
 
-const fieldCount = 5
+const fieldCount = 6
 
 // startForm is what the user asks a new agent to be. Its choices are nil until they are read.
 type startForm struct {
@@ -34,6 +35,8 @@ type startForm struct {
 	ticked        []bool
 	repo          int
 	target, model string
+	// main is the main repo chosen among those ticked, and the zero Repo for none.
+	main ng.Repo
 }
 
 // mostTyped is longer than any ticket, name or model, so a paste of something else stops there.
@@ -44,6 +47,12 @@ const labelWidth = 11
 
 // mostRepos is how many repos the form lists at once, so it fits the smallest screen.
 const mostRepos = 4
+
+// pathWidth is the most cells a repo's path takes on a line of the form, beside the dialog's edges, the arrow, the field's name and a mark.
+const pathWidth = dialogWidth - labelWidth - 8
+
+// pickedEdges is the cells of the marks either side of a choice, "‹ " and " ›".
+const pickedEdges = 4
 
 func (m model) openForm() (model, tea.Cmd) {
 	m.form = &startForm{field: targetField}
@@ -102,6 +111,14 @@ func (m model) formDialog(form startForm) dialog {
 		nil,
 	)
 	lines = append(lines, m.repoRows(form)...)
+	if form.offersMain() {
+		choices, at := form.mainChoices()
+		labels := []string{"none"}
+		for _, repo := range choices[1:] {
+			labels = append(labels, cut(repo.Path(), pathWidth-pickedEdges))
+		}
+		lines = append(lines, row(mainField, "Main repo", m.picked(labels, at, form.field == mainField, "")...))
+	}
 	lines = append(lines,
 		nil,
 		row(harnessField, "Harness", m.pickedHarness(form)...),
@@ -147,7 +164,7 @@ func (m model) repoRows(form startForm) [][]span {
 	var rows [][]span
 	name := "Repos"
 	for i := from; i < to; i++ {
-		path := cut(repos[i].Path(), dialogWidth-labelWidth-8)
+		path := cut(repos[i].Path(), pathWidth)
 		mark, shown := t.faint("○ "), t.faint(path)
 		if form.ticked[i] {
 			mark, shown = t.plain("● "), t.bold(path)
@@ -170,6 +187,29 @@ func (m model) badDefaults(form startForm) [][]span {
 		warning += " Tick a repo to start a new agent."
 	}
 	return m.theme.problem(warning)
+}
+
+// offersMain is whether the user may choose the repo the harness starts in: only an agent on a name that clones several has none of its own.
+// A target shaped as a ticket is taken for one, as the form cannot tell which prefixes the trackers define.
+func (f startForm) offersMain() bool {
+	_, ticket := ng.ParseTicket(f.target)
+	return f.choices != nil && !ticket && len(f.tickedRepos()) > 1
+}
+
+func (f startForm) tickedRepos() []ng.Repo {
+	var ticked []ng.Repo
+	for i, repo := range f.choices.Repos {
+		if f.ticked[i] {
+			ticked = append(ticked, repo)
+		}
+	}
+	return ticked
+}
+
+// mainChoices is what the Main repo field offers, none first as the zero Repo, then each repo ticked, and where the one chosen is among them.
+func (f startForm) mainChoices() (choices []ng.Repo, at int) {
+	choices = append([]ng.Repo{{}}, f.tickedRepos()...)
+	return choices, max(slices.IndexFunc(choices, f.main.Is), 0)
 }
 
 func (m model) picked(choices []string, at int, focused bool, none string) []span {
@@ -211,6 +251,9 @@ func moveField(by field) func(model) (model, tea.Cmd) {
 	return func(m model) (model, tea.Cmd) {
 		form := *m.form
 		form.field = (form.field + by) % fieldCount
+		if form.field == mainField && !form.offersMain() {
+			form.field = (form.field + by) % fieldCount
+		}
 		m.form = &form
 		return m, nil
 	}
@@ -242,6 +285,9 @@ func tick(m model) (model, tea.Cmd) {
 		// An older model may still hold the list.
 		form.ticked = slices.Clone(form.ticked)
 		form.ticked[form.repo] = !form.ticked[form.repo]
+		if !form.ticked[form.repo] && form.main.Is(form.choices.Repos[form.repo]) {
+			form.main = ng.Repo{}
+		}
 		m.form = &form
 	}
 	return m, nil
@@ -253,16 +299,20 @@ func pick(by int) func(model) (model, tea.Cmd) {
 		if form.choices == nil {
 			return m, nil
 		}
-		turn := func(at *int, choices []string) {
-			if len(choices) > 0 {
-				*at = (*at + by + len(choices)) % len(choices)
+		turn := func(at *int, count int) {
+			if count > 0 {
+				*at = (*at + by + count) % count
 			}
 		}
 		switch form.field {
 		case kindField:
-			turn(&form.kind, form.choices.Kinds)
+			turn(&form.kind, len(form.choices.Kinds))
 		case harnessField:
-			turn(&form.harness, form.choices.Harnesses)
+			turn(&form.harness, len(form.choices.Harnesses))
+		case mainField:
+			choices, at := form.mainChoices()
+			turn(&at, len(choices))
+			form.main = choices[at]
 		case targetField, reposField, modelField:
 		}
 		m.form = &form
@@ -293,7 +343,7 @@ func editField(m model, edit func(text string) string) (model, tea.Cmd) {
 		form.target = edit(form.target)
 	case modelField:
 		form.model = edit(form.model)
-	case kindField, reposField, harnessField:
+	case kindField, reposField, mainField, harnessField:
 		return m, nil
 	}
 	form.problem = ""
@@ -311,6 +361,9 @@ func (f startForm) request() ng.StartRequest {
 		request.Harness = f.choices.Harnesses[f.harness]
 	}
 	request.Repos = f.repoChoice()
+	if f.offersMain() {
+		request.Main = f.main.Name
+	}
 	return request
 }
 
@@ -330,10 +383,8 @@ func (f startForm) repoChoice() ng.RepoChoice {
 		return ng.RepoChoice{}
 	}
 	var only []string
-	for i, repo := range f.choices.Repos {
-		if f.ticked[i] {
-			only = append(only, repo.Name)
-		}
+	for _, repo := range f.tickedRepos() {
+		only = append(only, repo.Name)
 	}
 	switch len(only) {
 	case 0:

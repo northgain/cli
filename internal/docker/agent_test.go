@@ -246,7 +246,7 @@ func TestCreateContainer_SealsTheSandboxAndPassesLoginsByNameOnly(t *testing.T) 
 		"--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP", "--cap-add", "KILL",
 		"--pull", "never", "--security-opt", "no-new-privileges", "--memory", "4g", "--pids-limit", "1024", "--network", "ng",
 		"--add-host", "host.docker.internal:host-gateway",
-		"--label", "ng=1", "--label", "ng.agent=scratch", "--label", "ng.harness=some-harness", "--label", "ng.kind=worker",
+		"--label", "ng=1", "--label", "ng.agent=scratch", "--label", "ng.harness=some-harness", "--label", "ng.kind=worker", "--label", "ng.main=",
 		"--label", "ng.model=large", "--label", "ng.repo=", "--label", "ng.ticket=",
 		"--env", "SOME_LOGIN", "ng-base:0123456789abcdef",
 	}

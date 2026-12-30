@@ -48,12 +48,16 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 			"A new agent clones the repos default_repos in config.toml names, or every repo listed there without default_repos,\n" +
 			"or only each --repo, none with --no-repo, or every listed repo with --all-repos, and a ticket's own repo whatever is picked.\n" +
 			"Each is on its default branch, at the remote's latest commit; ng makes no branch, and the agent makes its own.\n" +
-			"The harness starts in the ticket's repo, or in the only one.\n" +
-			"With several and no ticket it starts in the folder that holds them. An agent keeps the repos it started with.",
+			"The harness starts in the ticket's repo, the --main one, or the only one.\n" +
+			"With several, no ticket and no --main it starts in the folder that holds them.\n" +
+			"An agent keeps the repos and the main repo it started with.",
 		Args: exactArgs("a kind and a ticket or a name", 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			request.Kind, request.Target = args[0], args[1]
 			if err := exclusiveFlags(cmd, "repo", "no-repo", "all-repos"); err != nil {
+				return err
+			}
+			if err := exclusiveFlags(cmd, "main", "no-repo"); err != nil {
 				return err
 			}
 			request.Repos = repoChoice(repos, noRepo, allRepos)
@@ -83,6 +87,7 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 	cmd.Flags().StringArrayVar(&repos, "repo", nil, "A repo a new agent clones, such as cli or northgain/cli; repeat it for more (default default_repos, or all)")
 	cmd.Flags().BoolVar(&noRepo, "no-repo", false, "Clone no repo but a ticket's own")
 	cmd.Flags().BoolVar(&allRepos, "all-repos", false, "Clone every repo config.toml lists, whatever default_repos names")
+	cmd.Flags().StringVar(&request.Main, "main", "", "The repo a new agent on a name starts in, and takes its kind's files from; one of those it clones")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the result as JSON, and the steps to stderr")
 	return cmd
 }

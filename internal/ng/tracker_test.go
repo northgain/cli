@@ -274,3 +274,28 @@ func TestParseTicketReply_RefusesWhatItCannotUse(t *testing.T) {
 		})
 	}
 }
+
+func TestSafeTitle_DropsControlsAndLimitsLength(t *testing.T) {
+	long := strings.Repeat("a", mostTitle+1)
+	tests := []struct {
+		name  string
+		title string
+		want  string
+	}{
+		{name: "a plain title", title: "read a service's files", want: "read a service's files"},
+		{name: "escapes and a bidi override are dropped", title: "read\x1b]0;x\x07 a\u202e service's files", want: "read]0;x a service's files"},
+		{name: "lines and tabs become one space", title: " read\na\t\tservice's \r\n files ", want: "read a service's files"},
+		{name: "a title of the most runes is kept whole", title: long[1:], want: long[1:]},
+		{name: "a longer title is cut and marked", title: long, want: long[:mostTitle-1] + "…"},
+		{name: "a cut between words leaves no space before the mark", title: strings.Repeat("a", mostTitle-2) + " bc", want: strings.Repeat("a", mostTitle-2) + "…"},
+		{name: "a cut counts runes, not bytes", title: strings.Repeat("é", mostTitle+1), want: strings.Repeat("é", mostTitle-1) + "…"},
+		{name: "nothing but controls", title: "\x1b\x07\n", want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := safeTitle(tt.title); got != tt.want {
+				t.Errorf("safeTitle(%q) = %q, want %q", tt.title, got, tt.want)
+			}
+		})
+	}
+}

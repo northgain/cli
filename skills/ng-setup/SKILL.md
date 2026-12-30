@@ -259,7 +259,9 @@ In `--json` it is `prompt`: `from` is `app`, `root`, `mac` or `built-in`, `repo`
 
 A repo's files are read from its mirror's default branch, after `ng start` fetched it, as tracker files are; where `ng` was run from does not matter.
 A `prompt.md` larger than 64 KiB, an `agent.toml` larger than 4 KiB, or a mirror ng cannot read, stops the start before anything is made, and so does a prompt that fills to more than 256 KiB. A repo's `agent.toml`, `prompt.md` or `Dockerfile` that is a link stops the start too, naming it, even when a nearer copy hides it; a kind's folder that is itself a link is not looked in. An `agent.toml` or `prompt.md` on this Mac that links to nothing stops the start.
-An agent's main repo is its ticket's, or the only repo it clones. An agent on a name that clones several, or none, has no main repo, so it starts at this Mac's file. A kind none of them has a prompt for stops the start, saying to write this Mac's.
+An agent's main repo is its ticket's, the one picked with `--main` or in the screen's form, or the only repo it clones.
+An agent on a name that clones several with none picked, or none, has no main repo, so it starts at this Mac's file.
+A kind none of them has a prompt for stops the start, saying to write this Mac's.
 Each kind file is looked up on its own, so an app's prompt and this Mac's `Dockerfile` are used together.
 `ng start` reads the prompt it takes as a Go template when it first starts an agent's harness: on a new agent, and on an agent whose harness never came up.
 Its placeholders are `{{.Repos}}`, `{{.Ticket.ID}}`, `{{.Ticket.Title}}`, `{{.Ticket.Body}}`, `{{.Ticket.Repo}}` and `{{.Ticket.Closing}}`, listed in a `{{/* */}}` comment at the top of the prompt built into ng, which the agent never sees.
@@ -274,11 +276,15 @@ A new agent clones the repos `default_repos` names, on a ticket or on a name, or
 `ng start --repo <repo>`, repeated for more, clones only those, each named by its last part, its path, its host and path, or its address. `--no-repo` clones none, and `--all-repos` every listed repo, whatever `default_repos` names. Only one of the three may be given.
 A ticket's own repo is cloned whatever is picked. The screen's `N` form lists every listed repo, those `default_repos` picks ticked, and space ticks or unticks one.
 A `default_repos` name that is no listed repo, or that fits more than one, stops a new agent whose start picks no repos, before anything is made, with `default_repos in config.toml:`, why and its fix. `--repo`, `--no-repo` or `--all-repos` gets round it. The screen's form shows it in red under the repos while they are ticked as they started, nothing ticked, and enter then shows the refusal on the agent's row; ticking a repo starts the agent. A stopped agent started again keeps its repos and never reads `default_repos`.
+`ng start --main <repo>` picks the main repo of an agent on a name, named as `--repo` names one; it must be one the agent clones, and it is refused on a ticket, whose own repo is its main repo, and with `--no-repo`.
+The screen's form shows `Main repo` for a name with two or more repos ticked, none until ←→ picks one of them.
+It never shows it for a target shaped like a ticket, such as `web-2`, even one no tracker defines: `--main` picks a main repo for such a name.
 Each repo is on its default branch, at the remote's latest commit, with no other local branch.
 ng makes no branch, locally or on the remote: the agent makes its own, by the repo's rules.
 One repo is cloned into `/home/agent/<agent>`. Several are each a folder of it, named for the repo, such as `/home/agent/<agent>/cli`, or for its host and path when two share a name.
 The harness starts in the main repo's clone, or in `/home/agent/<agent>` when the agent has no main repo.
 An agent keeps the repos it started with: a start that picks others is refused with `already exists with other repos`.
+It keeps its main repo too, which its container's `ng.main` label records: a start that names another is refused with `already exists with another main repo`.
 Repos on different servers cannot be in one agent, since it holds one server's git token: that start is refused with `One agent cannot clone both`, and `--repo` picks those of one server.
 A mirror that is missing or broken stops the start before anything is made, with the fix `ng setup`. One that cannot be fetched only warns.
 
