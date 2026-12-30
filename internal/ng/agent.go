@@ -80,8 +80,8 @@ type Agent struct {
 	Model string `json:"model"`
 	// OnTicket means the agent was started on a ticket, which its target names, and not on a name.
 	OnTicket bool `json:"-"`
-	// Checkout is the code the agent clones, and is empty for one that clones none.
-	Checkout Checkout `json:"-"`
+	// Repos are the repos the agent clones, each on its default branch, its ticket's first. It is empty for one that clones none.
+	Repos []Repo `json:"-"`
 }
 
 // Ticket is the ticket the agent was started on, and reports false for an agent started on a name.
@@ -229,8 +229,8 @@ func (a Agent) Labels() map[string]string {
 	if a.OnTicket {
 		labels[labelTicket] = onTicket
 	}
-	addresses := make([]string, 0, len(a.Checkout.Repos))
-	for _, repo := range a.Checkout.Repos {
+	addresses := make([]string, 0, len(a.Repos))
+	for _, repo := range a.Repos {
 		addresses = append(addresses, repo.URL)
 	}
 	// No repo's address holds a space.
@@ -279,7 +279,7 @@ func AgentFromLabels(labels map[string]string) (Agent, bool) {
 			if err != nil {
 				return Agent{}, false
 			}
-			agent.Checkout.Repos = append(agent.Checkout.Repos, repo)
+			agent.Repos = append(agent.Repos, repo)
 		}
 	}
 	return agent, true
@@ -644,10 +644,11 @@ func (p StartPlan) stepName(action StartAction) string {
 	case SetGitIdentity:
 		return "Setting git to commit as " + p.GitIdentity.String()
 	case CloneRepo:
-		if len(p.Agent.Checkout.Repos) > 1 {
-			return "Cloning " + repoNames(p.Agent.Checkout.Repos) + ", each on its default branch"
+		branch := " on its default branch"
+		if len(p.Agent.Repos) > 1 {
+			branch = ", each on its default branch"
 		}
-		return "Cloning " + repoNames(p.Agent.Checkout.Repos) + " on its default branch"
+		return "Cloning " + repoNames(p.Agent.Repos) + branch
 	case StartHarness:
 		return "Starting " + harness + withModel(p.Agent.Model)
 	case ResumeHarness:
@@ -829,8 +830,8 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		}
 		main = &repo
 	}
-	if plan.Agent.Checkout, refused = checkoutOf(main, picked); refused != nil {
-		refused.Fix = plan.Agent.StartCommand() + " --repo " + plan.Agent.Checkout.Repos[0].Name
+	if plan.Agent.Repos, refused = reposOf(main, picked); refused != nil {
+		refused.Fix = plan.Agent.StartCommand() + " --repo " + plan.Agent.Repos[0].Name
 		return StartPlan{Refused: refused}
 	}
 	if ticket != nil {
@@ -861,7 +862,7 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 	}
 	if plan.Agent.HasRepo() {
 		if found.Lookup == nil && !found.MirrorsRead {
-			return StartPlan{Agent: plan.Agent, ReadMirrors: plan.Agent.Checkout.Repos}
+			return StartPlan{Agent: plan.Agent, ReadMirrors: plan.Agent.Repos}
 		}
 		plan.Actions = append(plan.Actions, CloneRepo)
 	}

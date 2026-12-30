@@ -8,7 +8,7 @@ import (
 
 func TestAgent_Prompt(t *testing.T) {
 	repo := Repo{URL: "git@github.com:northgain/monorepo.git", Name: "github.com/northgain/monorepo", Site: "https://github.com"}
-	onTicket := Agent{Target: "api-42", Kind: "worker", OnTicket: true, Checkout: Checkout{Repos: []Repo{repo}}}
+	onTicket := Agent{Target: "api-42", Kind: "worker", OnTicket: true, Repos: []Repo{repo}}
 	onName := Agent{Target: "scratch", Kind: "worker"}
 	ticket := &TicketDetails{Title: "Fix login", Body: "It fails.", Closing: "Closes #42"}
 	tests := []struct {
@@ -37,7 +37,7 @@ func TestAgent_Prompt(t *testing.T) {
 		},
 		{
 			name:   "each repo with its folder",
-			agent:  Agent{Target: "idea", Kind: "worker", Checkout: Checkout{Repos: []Repo{repo, repoNamed("github.com/northgain/web")}}},
+			agent:  Agent{Target: "idea", Kind: "worker", Repos: []Repo{repo, repoNamed("github.com/northgain/web")}},
 			prompt: "{{.Repos}}",
 			want:   "- github.com/northgain/monorepo in /home/agent/idea/monorepo\n- github.com/northgain/web in /home/agent/idea/web",
 		},
@@ -82,7 +82,6 @@ func TestAgent_PromptRefusesAPromptItCannotFill(t *testing.T) {
 	}{
 		{name: "a placeholder ng does not know", agent: Agent{Target: "api-42", Kind: "worker", OnTicket: true}, prompt: "{{.Ticket.Owner}}"},
 		{name: "the branch, which ng no longer fills", agent: Agent{Target: "scratch", Kind: "worker"}, prompt: "{{.Branch}}"},
-		{name: "the ticket's branch, which ng no longer fills", agent: Agent{Target: "api-42", Kind: "worker", OnTicket: true}, prompt: "{{if .Ticket}}{{.Ticket.Branch}}{{end}}"},
 		{name: "a ticket's placeholder outside its section, for an agent on a name", agent: Agent{Target: "scratch", Kind: "worker"}, prompt: "{{.Ticket.Title}}"},
 		{name: "a section never closed", agent: Agent{Target: "scratch", Kind: "worker"}, prompt: "{{if .Ticket}}"},
 	}
@@ -158,7 +157,7 @@ func TestAgent_PromptTakesTheTestsAPromptMayMake(t *testing.T) {
 func TestAgent_KindDirs(t *testing.T) {
 	repo := Repo{URL: "git@github.com:northgain/monorepo.git", Name: "github.com/northgain/monorepo", Site: "https://github.com"}
 	other := Repo{URL: "git@github.com:northgain/web.git", Name: "github.com/northgain/web", Site: "https://github.com"}
-	onTicket := Agent{Target: "api-42", Kind: "worker", OnTicket: true, Checkout: Checkout{Repos: []Repo{repo}}}
+	onTicket := Agent{Target: "api-42", Kind: "worker", OnTicket: true, Repos: []Repo{repo}}
 	app := KindDir{Level: KindInApp, Path: "apps/api/.ng/agents/worker/"}
 	root := KindDir{Level: KindInRoot, Path: ".ng/agents/worker/"}
 	tests := []struct {

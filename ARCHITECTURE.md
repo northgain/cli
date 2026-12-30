@@ -166,7 +166,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Read the tracker files, from a repo's files or on this Mac, each with its prefix | `config.Files`: `RepoTrackerFiles`, `TrackerFiles`, with `ng.TrackerFilesIn` and `ng.CheckPrefix` | `internal/config`, `internal/ng` |
 | Decide which file defines each prefix, and which prefixes two files define | `ng.IndexTrackers`, `ng.TrackerIndex` | `internal/ng` |
 | Read a ticket, decide whether a target is a ticket and on which tracker, and check what a tracker's script says of it | `ng.ParseTicket`, `ng.TrackerIndex.TicketOf`, `ng.ParseTicketReply` | `internal/ng` |
-| Know whether an agent was started on a ticket, and which, whether it clones a repo, and the repos it clones | `ng.Agent.Ticket`, `ng.Agent.HasRepo`, `ng.Agent.Checkout` | `internal/ng` |
+| Know whether an agent was started on a ticket, and which, whether it clones a repo, and the repos it clones | `ng.Agent.Ticket`, `ng.Agent.HasRepo`, `ng.Agent.Repos` | `internal/ng` |
 | Know the one repo an agent's harness starts in, if any, and where each of its clones and their mirrors are in its container | `ng.Agent.MainRepo`, `ng.Agent.Dir`, `ng.Agent.Clones` | `internal/ng` |
 | Pick repos among those listed by what the user calls them, or all, or none | `ng.RepoChoice` | `internal/ng` |
 | Look at a repo's mirror and fetch it before a start reads or clones from it | `Mirrors.freshen`, or `Mirrors.freshenAll` for several | `internal/agent` |

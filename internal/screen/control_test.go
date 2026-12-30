@@ -395,7 +395,7 @@ func TestPress_TheFormStartsAnAgentOnTheReposTicked(t *testing.T) {
 			start()
 
 			var got []string
-			for _, repo := range docker.Spec.Agent.Checkout.Repos {
+			for _, repo := range docker.Spec.Agent.Repos {
 				got = append(got, strings.TrimPrefix(repo.Name, "github.com/northgain/"))
 			}
 			if docker.Container != ng.ContainerRunning || !slices.Equal(got, tt.want) {

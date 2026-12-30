@@ -335,6 +335,7 @@ A missing or malformed key is an error naming it.
 Its `get` prints the issue's title and body, the issue's repo as an https address, and `Closes <owner>/<repo>#<number>` as the closing text.
 An issue moved to another repo is refused by both commands, because GitHub gives it a new number there.
 Its `start` makes no branch: it adds the issue to the Project and sets its Status to `In Progress`, a name written in the script.
+A copy an older ng installed still links a branch named for the ticket on GitHub until Install tracker, in `ng setup`, replaces it; the menu shows such a copy as outdated.
 `start` needs `gh` logged in with the `project` scope, which `gh auth refresh -s project` adds.
 
 ng never overwrites a `config.toml` that exists, and never rewrites it to make it read.

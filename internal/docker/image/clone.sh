@@ -39,7 +39,7 @@ else
 	git remote set-head origin --auto >/dev/null
 	default=$(git symbolic-ref --short refs/remotes/origin/HEAD)
 	default=${default#origin/}
-	# -B, since the clone already made a branch of the mirror's default branch, which is most likely this one.
+	# -B, since the clone already made a branch of the mirror's default branch, which is usually this one.
 	git checkout --quiet --track -B "$default" "origin/$default"
 	# The mirror's default branch may be one the remote has since replaced, and the agent starts with the remote's alone.
 	git for-each-ref --format='%(refname)' refs/heads | while read -r ref; do

@@ -455,7 +455,7 @@ func (s Start) containerSpec(ctx context.Context, harness ng.Harness, agent ng.A
 		return spec, problems, nil
 	}
 	// The plan refuses repos on more than one server, so one token does for them all.
-	token, refused, err := s.Tickets.token(ctx, agent.Checkout.Repos[0])
+	token, refused, err := s.Tickets.token(ctx, agent.Repos[0])
 	if err != nil || refused != nil {
 		return ng.ContainerSpec{}, append(problems, listed(refused)...), err
 	}
@@ -704,7 +704,7 @@ func (r starting) cloneOne(ctx context.Context, container string, clone ng.Clone
 		return false, err
 	}
 	summary := "The code of " + r.plan.Agent.Named() + " could not be cloned"
-	if len(r.plan.Agent.Checkout.Repos) > 1 {
+	if len(r.plan.Agent.Repos) > 1 {
 		summary = clone.Repo.Name + " could not be cloned for " + r.plan.Agent.Named()
 	}
 	result.Diagnostics = append(result.Diagnostics, r.notRunning(summary, ng.Printable(err.Error())))

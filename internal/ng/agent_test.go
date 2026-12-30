@@ -102,7 +102,7 @@ func TestAgentLabels_CarryTheWholeAgent(t *testing.T) {
 			name: "an agent on a ticket, with the repo it clones as ng lists it",
 			agent: Agent{
 				Target: "api-42", Kind: "worker", Harness: "alpha", Model: "sonnet", OnTicket: true,
-				Checkout: Checkout{Repos: []Repo{{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"}}},
+				Repos: []Repo{{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"}},
 			},
 			ticket: "1",
 			repo:   "git@github.com:northgain/api.git",
@@ -163,11 +163,11 @@ func TestAgentFromLabels(t *testing.T) {
 	asName := onTicket
 	asName.OnTicket = false
 	cloning := onTicket
-	cloning.Checkout = Checkout{Repos: []Repo{{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api", Site: "https://github.com"}}}
+	cloning.Repos = []Repo{{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api", Site: "https://github.com"}}
 	clonesAsName := cloning
 	clonesAsName.OnTicket = false
 	several := clonesAsName
-	several.Checkout.Repos = append(slices.Clone(cloning.Checkout.Repos), Repo{URL: "git@github.com:northgain/web.git", Name: "github.com/northgain/web", Site: "https://github.com"})
+	several.Repos = append(slices.Clone(cloning.Repos), Repo{URL: "git@github.com:northgain/web.git", Name: "github.com/northgain/web", Site: "https://github.com"})
 	cloningWith := func(key, value string) map[string]string {
 		labels := cloning.Labels()
 		labels[key] = value
@@ -199,7 +199,6 @@ func TestAgentFromLabels(t *testing.T) {
 		{name: "made on a ticket before agents cloned", labels: withoutKeys(onTicket.Labels(), "ng.repo"), want: onTicket, found: true},
 		{name: "a repo that is no address", labels: cloningWith("ng.repo", "--upload-pack=x")},
 		{name: "made before agents started on the default branch", labels: cloningWith("ng.branch", "api-42"), want: cloning, found: true},
-		{name: "an old branch label, whatever it holds", labels: cloningWith("ng.branch", "../main"), want: cloning, found: true},
 		{name: "an old branch label with no repo", labels: ticketWith("ng.branch", "api-42"), want: onTicket, found: true},
 		{name: "a repo on an agent started on a name", labels: cloningWith("ng.ticket", ""), want: clonesAsName, found: true},
 		{name: "an agent that clones several repos", labels: several.Labels(), want: several, found: true},
@@ -893,7 +892,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 	onTicket := Agent{Target: "api-42", Kind: "worker", Harness: "alpha", OnTicket: true}
 	asName := Agent{Target: "api-42", Kind: "worker", Harness: "alpha"}
 	cloning := onTicket
-	cloning.Checkout = Checkout{Repos: []Repo{listed}}
+	cloning.Repos = []Repo{listed}
 	// The tracker names the repo by another of its addresses, and the agent clones the one ng lists.
 	got := TicketDetails{Title: "Fix it", Repo: Repo{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api", Site: "https://github.com"}}
 	built := StartSnapshot{BaseImage: true, Network: true, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got}}
@@ -950,7 +949,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 			name:   "a ticket's shape whose prefix no file defines is a name",
 			target: "web-1",
 			found:  built,
-			agent:  Agent{Target: "web-1", Kind: "worker", Harness: "alpha", Checkout: Checkout{Repos: []Repo{listed}}},
+			agent:  Agent{Target: "web-1", Kind: "worker", Harness: "alpha", Repos: []Repo{listed}},
 			dirs:   []KindDir{{Level: KindInRoot, Path: ".ng/agents/worker/"}},
 			want:   []StartAction{CreateContainer, StartContainer, SetGitIdentity, CloneRepo, StartHarness, WaitForReady, CheckLogin},
 		},
@@ -1157,7 +1156,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 func TestPlanStart_GitIdentity(t *testing.T) {
 	listed := Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"}
 	settings := StartSettings{Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"}, Repos: []Repo{listed}}
-	cloning := Agent{Target: "api-42", Kind: "worker", Harness: "alpha", OnTicket: true, Checkout: Checkout{Repos: []Repo{listed}}}
+	cloning := Agent{Target: "api-42", Kind: "worker", Harness: "alpha", OnTicket: true, Repos: []Repo{listed}}
 	ready := StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, TicketStarted: true, Existing: cloning}
 	gone := cloning
 	gone.Harness = "gone"
@@ -1353,7 +1352,7 @@ func TestAgentState_Runs(t *testing.T) {
 }
 
 func TestStartPlanSteps(t *testing.T) {
-	worker := Agent{Target: "ng-7", Kind: "worker", Harness: "alpha", Checkout: Checkout{Repos: []Repo{{Name: "github.com/northgain/cli"}}}}
+	worker := Agent{Target: "ng-7", Kind: "worker", Harness: "alpha", Repos: []Repo{{Name: "github.com/northgain/cli"}}}
 	ticket := &TicketOn{Ticket: Ticket{Prefix: "ng", Number: 7}, Tracker: TrackerFile{Tracker: "github"}}
 	tests := []struct {
 		name string
@@ -1384,7 +1383,7 @@ func TestStartPlanSteps(t *testing.T) {
 		},
 		{
 			name: "several repos are each cloned on their own default branch",
-			plan: StartPlan{Agent: Agent{Target: "idea", Kind: "worker", Harness: "alpha", Checkout: Checkout{Repos: []Repo{{Name: "github.com/northgain/cli"}, {Name: "github.com/northgain/web"}}}}, Actions: []StartAction{CloneRepo}},
+			plan: StartPlan{Agent: Agent{Target: "idea", Kind: "worker", Harness: "alpha", Repos: []Repo{{Name: "github.com/northgain/cli"}, {Name: "github.com/northgain/web"}}}, Actions: []StartAction{CloneRepo}},
 			want: StartSteps{{Name: "Cloning github.com/northgain/cli, github.com/northgain/web, each on its default branch", Actions: []StartAction{CloneRepo}}},
 		},
 		{

@@ -267,10 +267,10 @@ func TestCreateContainer_AnAgentGetsEachReposMirrorReadOnly(t *testing.T) {
 	runner := &commandtest.Runner{}
 	agent := ng.Agent{
 		Target: "api-42", Kind: "worker", Harness: "some-harness", OnTicket: true,
-		Checkout: ng.Checkout{Repos: []ng.Repo{
+		Repos: []ng.Repo{
 			{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"},
 			{URL: "https://github.com/northgain/web", Name: "github.com/northgain/web", Site: "https://github.com"},
-		}},
+		},
 	}
 	spec := ng.ContainerSpec{
 		Agent: agent, Image: "ng-base:0123456789abcdef", Memory: "4g", PIDs: 1024,
@@ -303,7 +303,7 @@ func TestCreateContainer_AnAgentGetsEachReposMirrorReadOnly(t *testing.T) {
 
 func TestCreateContainer_RefusesAMirrorThatIsNoFullPath(t *testing.T) {
 	runner := &commandtest.Runner{}
-	agent := ng.Agent{Target: "api-42", OnTicket: true, Checkout: ng.Checkout{Repos: []ng.Repo{{Name: "github.com/northgain/api"}}}}
+	agent := ng.Agent{Target: "api-42", OnTicket: true, Repos: []ng.Repo{{Name: "github.com/northgain/api"}}}
 
 	err := New(runner).CreateContainer(t.Context(), ng.ContainerSpec{Agent: agent})
 

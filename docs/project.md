@@ -66,4 +66,4 @@ Runner writes Project Status.
 The user pastes the token `claude setup-token` prints.
 Claude Code behind a harness seam.
 GitHub behind a tracker seam, Linear a future adapter.
-Branches `<number>-<slug>`.
+ng makes no branch: an agent starts on the default branch and names its own by the repo's rules.

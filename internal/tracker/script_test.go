@@ -25,7 +25,7 @@ func api42() ng.Ticket {
 }
 
 func TestGet_RunsTheScriptWithTheSettingsAndReadsItsReply(t *testing.T) {
-	reply := `{"title": "Fix login", "body": "", "repo": "https://github.com/northgain/cli", "branch": "42-fix-login", "closing": "Closes northgain/cli#42"}`
+	reply := `{"title": "Fix login", "body": "", "repo": "https://github.com/northgain/cli", "closing": "Closes northgain/cli#42"}`
 	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: reply}, nil)}
 
 	got, err := New(runner, "/m").Get(t.Context(), apiFile(), api42())

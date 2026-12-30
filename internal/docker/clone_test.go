@@ -22,7 +22,7 @@ func TestClone_IsOnTheRemotesDefaultBranchAtItsLatestCommitWithNoOtherBranch(t *
 		trunk bool
 		want  string
 	}{
-		{name: "the default branch the mirror has", want: "main"},
+		{name: "the default branch the mirror has, though the remote has a branch pushed for the ticket", want: "main"},
 		{name: "a default branch the remote changed since the mirror was made", trunk: true, want: "trunk"},
 	}
 	for _, tt := range tests {
