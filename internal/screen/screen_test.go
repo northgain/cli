@@ -24,7 +24,8 @@ func TestRun_MovingTheSelectionNeverWaitsOnDocker(t *testing.T) {
 		_, err := screenOn(terminal, d).Run(t.Context())
 		ended <- err
 	}()
-	terminal.WaitUntil(t, "alpha's session", ended, terminal.Shows("Session · alpha"))
+	// The panel may be drawn before the agents are listed, and then only the name is added to its title.
+	terminal.WaitUntil(t, "alpha's session", ended, terminal.Shows("· alpha"))
 	select {
 	case <-d.held:
 	case <-time.After(10 * time.Second):
