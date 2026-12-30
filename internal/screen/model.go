@@ -289,7 +289,7 @@ func (m model) enter(at ng.ListedAgent) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// leave ends the attach, and says so when what was pasted, or a screenshot, is dropped with it.
+// leave says when a paste or a screenshot is dropped, so the user knows to send it again.
 func (m model) leave() model {
 	if m.live.copying != notCopying {
 		m.note, m.live.lostPaste = unsentNote(m.live), true
@@ -325,10 +325,13 @@ func (m model) choose(index int) (tea.Model, tea.Cmd) {
 	if index == m.index {
 		return m, nil
 	}
+	return m.pick(index).readChange()
+}
+
+func (m model) pick(index int) model {
 	m.lastSelected[m.focused()] = m.selected
 	m.index, m.selected = index, m.rows[index].Target
-	m = m.forgetSession()
-	return m.readChange()
+	return m.forgetSession()
 }
 
 func (m model) reselect() model {

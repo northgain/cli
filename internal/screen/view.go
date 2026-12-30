@@ -61,13 +61,12 @@ func (m model) draw() string {
 // frame is the screen without a dialog over it.
 func (m model) frame() string {
 	var middle string
-	switch {
-	case !m.beside() && m.live != nil:
-		middle = strings.Join(m.fill(m.width, m.height-2, m.opening(m.width)), "\n")
-	case !m.beside():
+	switch session := m.sessionPanel(); {
+	case m.listsArea().Empty():
+		middle = strings.Join(m.fill(m.width, m.middle().Dy(), m.opening(m.width)), "\n")
+	case session.Empty():
 		middle = strings.Join(m.lists(), "\n")
 	default:
-		session := m.sessionPanel()
 		middle = lipgloss.JoinHorizontal(lipgloss.Top,
 			strings.Join(m.lists(), "\n"),
 			strings.Join(m.session(session.Dx(), session.Dy()), "\n"))
@@ -124,53 +123,68 @@ func (m model) beside() bool { return m.width >= leastBeside }
 
 func (m model) tooSmall() bool { return m.width < leastWidth || m.height < leastHeight }
 
+func (m model) middle() image.Rectangle { return image.Rect(0, 1, m.width, m.height-1) }
+
 // sessionArea is the cells a live session is drawn in: inside its panel, or all between the bars when there is no room for the lists beside it.
 func (m model) sessionArea() image.Rectangle {
-	if !m.beside() {
-		return image.Rect(0, 1, m.width, m.height-1)
+	panel := m.sessionPanel()
+	if panel.Empty() {
+		return m.middle()
 	}
 	// Inside the panel's border, with a blank cell on each side.
-	return image.Rect(sideWidth+2, 2, m.width-2, m.height-2)
+	return image.Rect(panel.Min.X+2, panel.Min.Y+1, panel.Max.X-2, panel.Max.Y-1)
 }
 
-// sessionPanel is the cells of the session's panel beside the lists, and is empty when there is no room for it there.
+// sessionPanel is empty when there is no room for it beside the lists.
 func (m model) sessionPanel() image.Rectangle {
 	if !m.beside() {
 		return image.Rectangle{}
 	}
-	return image.Rect(sideWidth, 1, m.width, m.height-1)
+	panel := m.middle()
+	panel.Min.X = sideWidth
+	return panel
 }
 
-// listsArea is the cells of the lists: beside the session's panel, or all between the bars unless a session fills them.
+// listsArea is empty while a live session fills a window too narrow for both.
 func (m model) listsArea() image.Rectangle {
+	area := m.middle()
 	switch {
 	case m.beside():
-		return image.Rect(0, 1, sideWidth, m.height-1)
+		area.Max.X = sideWidth
 	case m.live != nil:
 		return image.Rectangle{}
 	}
-	return image.Rect(0, 1, m.width, m.height-1)
+	return area
 }
 
-// listPanel is one list's panel as it is drawn: its cells, its lines, and the first of them in view.
 type listPanel struct {
 	at    image.Rectangle
 	block block
 	top   int
 }
 
-// listPanels puts Workers above Other agents, which takes only the lines it needs, up to a third of the height.
+func (p listPanel) inside() image.Rectangle { return p.at.Inset(1) }
+
+// listPanels gives Other agents only the lines it needs, up to a third of the height, so that Workers has the most room.
 func (m model) listPanels() [panes]listPanel {
 	area := m.listsArea()
-	width, height := area.Dx(), area.Dy()
-	most := max(height/3, 3)
-	others := m.block(othersPane, width-2, most-2)
-	low := min(len(others.lines)+2, most)
-	workers := m.block(workersPane, width-2, height-low-2)
-	split := area.Max.Y - low
+	if area.Empty() {
+		return [panes]listPanel{}
+	}
+	width := area.Inset(1).Dx()
+	most := max(area.Dy()/3, 3)
+	others := m.block(othersPane, width, most-2)
+	split := area.Max.Y - min(len(others.lines)+2, most)
+	workersAt, othersAt := area, area
+	workersAt.Max.Y, othersAt.Min.Y = split, split
+	panel := func(at image.Rectangle, b block) listPanel {
+		p := listPanel{at: at, block: b}
+		p.top = b.top(p.inside().Dy())
+		return p
+	}
 	return [panes]listPanel{
-		workersPane: {at: image.Rect(area.Min.X, area.Min.Y, area.Max.X, split), block: workers, top: workers.top(height - low - 2)},
-		othersPane:  {at: image.Rect(area.Min.X, split, area.Max.X, area.Max.Y), block: others, top: others.top(low - 2)},
+		workersPane: panel(workersAt, m.block(workersPane, width, workersAt.Inset(1).Dy())),
+		othersPane:  panel(othersAt, others),
 	}
 }
 
@@ -334,24 +348,23 @@ func (m model) list(p pane, panel listPanel) []string {
 	if m.seen && !m.noAgentsToShow() {
 		title += fmt.Sprintf(" (%d)", len(rows))
 	}
-	width, height := panel.at.Dx(), panel.at.Dy()
-	more := outOfView(panel.top, len(panel.block.lines)-panel.top-(height-2))
+	more := outOfView(panel.top, len(panel.block.lines)-panel.top-panel.inside().Dy())
 	if more != "" {
 		more += " "
 	}
-	return m.panel(box{width: width, height: height, title: title, more: more, focused: m.focused() == p && m.live == nil, lines: panel.block.lines[panel.top:]})
+	return m.panel(box{width: panel.at.Dx(), height: panel.at.Dy(), title: title, more: more, focused: m.focused() == p && m.live == nil, lines: panel.block.lines[panel.top:]})
 }
 
-// block is a list's lines, with the row of the screen each line is part of, or noRow for one that is no agent's.
 type block struct {
-	lines                    []string
+	lines []string
+	// rows holds, for each line, the row of the screen it is part of, or noRow for a heading or a blank.
 	rows                     []int
 	selectedFrom, selectedTo int
 }
 
 const noRow = -1
 
-// top is the first line in view in a panel of shown lines, so that the selected row is in view.
+// top keeps the selected row in view.
 func (b block) top(shown int) int {
 	return min(max(0, b.selectedTo-shown), b.selectedFrom)
 }

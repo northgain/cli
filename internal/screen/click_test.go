@@ -29,24 +29,24 @@ func TestSpotAt_IsThePanelAndRowUnderACell(t *testing.T) {
 	}{
 		{name: "the top bar is no panel", m: narrow, at: image.Pt(5, 0)},
 		{name: "the bottom bar is no panel", m: narrow, at: image.Pt(5, 23)},
-		{name: "a row", m: narrow, at: image.Pt(10, 3), in: inList, pane: workersPane, row: "ng-125"},
-		{name: "the question under a row is its row", m: narrow, at: image.Pt(10, 6), in: inList, pane: workersPane, row: "ng-94"},
-		{name: "a group's heading is only its panel", m: narrow, at: image.Pt(10, 2), in: inList, pane: workersPane},
-		{name: "a panel's title", m: narrow, at: image.Pt(5, 1), in: inList, pane: workersPane},
-		{name: "a panel's border beside a row", m: narrow, at: image.Pt(0, 3), in: inList, pane: workersPane},
-		{name: "a panel's empty space", m: narrow, at: image.Pt(10, 12), in: inList, pane: workersPane},
-		{name: "a row of the lower panel", m: narrow, at: image.Pt(10, 21), in: inList, pane: othersPane, row: "ui-ideas"},
-		{name: "the lower panel's title", m: narrow, at: image.Pt(5, 19), in: inList, pane: othersPane},
-		{name: "a row beside the session", m: beside, at: image.Pt(10, 3), in: inList, pane: workersPane, row: "ng-125"},
-		{name: "each line of a wrapped question is its row", m: beside, at: image.Pt(10, 7), in: inList, pane: workersPane, row: "ng-94"},
-		{name: "the blank line between groups is only its panel", m: beside, at: image.Pt(10, 8), in: inList, pane: workersPane},
-		{name: "a row under the blank line between groups", m: beside, at: image.Pt(10, 10), in: inList, pane: workersPane, row: "api-42"},
-		{name: "a row of the lower panel beside the session", m: beside, at: image.Pt(10, 38), in: inList, pane: othersPane, row: "standards"},
-		{name: "the lists' right border", m: beside, at: image.Pt(sideWidth-1, 3), in: inList, pane: workersPane},
+		{name: "a row", m: narrow, at: image.Pt(10, 3), in: onRow, pane: workersPane, row: "ng-125"},
+		{name: "the question under a row is its row", m: narrow, at: image.Pt(10, 6), in: onRow, pane: workersPane, row: "ng-94"},
+		{name: "a group's heading is only its panel", m: narrow, at: image.Pt(10, 2), in: onPanel, pane: workersPane},
+		{name: "a panel's title", m: narrow, at: image.Pt(5, 1), in: onPanel, pane: workersPane},
+		{name: "a panel's border beside a row", m: narrow, at: image.Pt(0, 3), in: onPanel, pane: workersPane},
+		{name: "a panel's empty space", m: narrow, at: image.Pt(10, 12), in: onPanel, pane: workersPane},
+		{name: "a row of the lower panel", m: narrow, at: image.Pt(10, 21), in: onRow, pane: othersPane, row: "ui-ideas"},
+		{name: "the lower panel's title", m: narrow, at: image.Pt(5, 19), in: onPanel, pane: othersPane},
+		{name: "a row beside the session", m: beside, at: image.Pt(10, 3), in: onRow, pane: workersPane, row: "ng-125"},
+		{name: "each line of a wrapped question is its row", m: beside, at: image.Pt(10, 7), in: onRow, pane: workersPane, row: "ng-94"},
+		{name: "the blank line between groups is only its panel", m: beside, at: image.Pt(10, 8), in: onPanel, pane: workersPane},
+		{name: "a row under the blank line between groups", m: beside, at: image.Pt(10, 10), in: onRow, pane: workersPane, row: "api-42"},
+		{name: "a row of the lower panel beside the session", m: beside, at: image.Pt(10, 38), in: onRow, pane: othersPane, row: "standards"},
+		{name: "the lists' right border", m: beside, at: image.Pt(sideWidth-1, 3), in: onPanel, pane: workersPane},
 		{name: "the session's border", m: beside, at: image.Pt(sideWidth, 3), in: inSession},
 		{name: "inside the session's panel", m: beside, at: image.Pt(80, 20), in: inSession},
-		{name: "the first row of a scrolled list", m: scrolled, at: image.Pt(10, 2), in: inList, pane: workersPane, row: "agent-09"},
-		{name: "the last row of a scrolled list", m: scrolled, at: image.Pt(10, 18), in: inList, pane: workersPane, row: "agent-25"},
+		{name: "the first row of a scrolled list", m: scrolled, at: image.Pt(10, 2), in: onRow, pane: workersPane, row: "agent-09"},
+		{name: "the last row of a scrolled list", m: scrolled, at: image.Pt(10, 18), in: onRow, pane: workersPane, row: "agent-25"},
 		{name: "the lists while a session fills a narrow window", m: attachedNarrow, at: image.Pt(10, 3)},
 		{name: "a window too small to draw in", m: shown(t, 60, 20, someAgents(t)...), at: image.Pt(10, 3)},
 	}
@@ -55,7 +55,7 @@ func TestSpotAt_IsThePanelAndRowUnderACell(t *testing.T) {
 			got := tt.m.spotAt(tt.at)
 
 			row := ""
-			if got.row != noRow {
+			if got.in == onRow {
 				row = tt.m.rows[got.row].Target
 			}
 			if got.in != tt.in || got.pane != tt.pane || row != tt.row {
@@ -148,17 +148,17 @@ func TestClick_ARowWhileAttachedLeavesTheSessionAndSelectsIt(t *testing.T) {
 	}
 }
 
-func TestClick_ARowWhileAttachedSaysWhatDidNotReachTheAgent(t *testing.T) {
-	m, _ := attachedTo(t, &agenttest.Docker{}, &agenttest.Clipboard{})
-	m, copying := update(t, m, tea.PasteMsg{Content: "/Users/nick/notes.txt"})
-	left := m.live
+func TestClick_DoesNothingUntilTheUserPausesAfterASessionEnded(t *testing.T) {
+	m := onSession(t, shown(t, 140, 42, someAgents(t)...), "")
+	m, _ = update(t, m, endedMsg{on: m.live, why: "fake quit"})
 
-	m = click(t, m, image.Pt(10, 3))
-	m, _ = update(t, m, copying())
-	m, _ = update(t, m, endedMsg{on: left, unsent: true})
-
-	if m.live != nil || !strings.Contains(m.bottomBar(), "What you pasted, and what you typed after it, did not reach alpha") {
-		t.Errorf("attached %t, the bottom bar says %q; want the session left and what was not sent", m.live != nil, m.bottomBar())
+	m = click(t, m, image.Pt(10, 5))
+	if m.selected != "ng-125" {
+		t.Errorf("a click as the session ended selected %s", m.selected)
+	}
+	m, _ = update(t, m, settledMsg{typed: m.typed})
+	if m = click(t, m, image.Pt(10, 5)); m.selected != "ng-94" {
+		t.Errorf("%s is selected once the user paused, want ng-94", m.selected)
 	}
 }
 
@@ -180,7 +180,6 @@ func TestView_TakesTheMouseInTheListToo(t *testing.T) {
 	}
 }
 
-// click is a press and release of the left button at a cell.
 func click(t *testing.T, m model, at image.Point) model {
 	t.Helper()
 	m, _ = update(t, m, tea.MouseClickMsg{X: at.X, Y: at.Y, Button: tea.MouseLeft})

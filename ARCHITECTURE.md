@@ -172,7 +172,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Look at a repo's mirror and fetch it before a start reads or clones from it | `Mirrors.freshen`, or `Mirrors.freshenAll` for several | `internal/agent` |
 | Group and order the screen's workers by repo | `groupOf` | `internal/screen` |
 | Say how many lines of a list are out of view | `outOfView` | `internal/screen` |
-| Lay out the lists and the session's panel, for drawing and for clicks, and say what a click at a cell lands on: a panel, and the row there | `model.listPanels`, `block.top`, `model.listsArea`, `model.sessionPanel` beside `model.sessionArea`, and `model.spotAt` | `internal/screen` |
+| Lay out the lists and the session's panel, for drawing and for clicks, and say what a click at a cell lands on: a panel, and the row there | `model.middle`, `model.listsArea`, `model.sessionPanel` and `model.sessionArea` built on it, `model.listPanels` with `listPanel.inside` and `block.top`, and `model.spotAt` | `internal/screen` |
 | Draw a line of the new-agent form | `theme.fieldRow` | `internal/screen` |
 | Run a tracker's script, handing it its settings file, or say it is not installed on this Mac and name the setup menu's choice that installs it | `tracker.Scripts`: `Get`, `Start`, with `ng.ErrTrackerNotInstalled`, `ng.TrackerNotInstalled` and `ng.InstallTracker` | `internal/tracker`, `internal/ng` |
 | Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |
