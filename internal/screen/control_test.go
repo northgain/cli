@@ -22,7 +22,7 @@ func TestPress_NStartsAnAgentFromTheFormAndShowsEachStepOnItsRow(t *testing.T) {
 	m, told := controlled(t, docker, agenttest.Keychain{"fake.acme": "tok-s3cret"})
 
 	m = openedForm(t, m)
-	if got := text(m); !strings.Contains(got, "‹ worker ›") || !strings.Contains(got, "‹ fake ›  default") {
+	if got := text(m); !strings.Contains(got, "[worker]") || !strings.Contains(got, "‹ fake ›  default") {
 		t.Fatalf("the form does not offer the worker on the default harness:\n%s", got)
 	}
 	m, start := update(t, press(t, m, "scratch"), tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -616,5 +616,56 @@ func TestPress_OnlyCapitalSAndXStopAndRemove(t *testing.T) {
 		if _, cmd := update(t, m, key(lower)); cmd != nil {
 			t.Errorf("%s acts on the agent, want only %s", lower, strings.ToUpper(lower))
 		}
+	}
+}
+
+func TestDraw_TheFormListsEveryKindWithTheWorkerPicked(t *testing.T) {
+	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+
+	m = openedForm(t, m)
+
+	if got := text(m); !strings.Contains(got, "Kind       [worker]  griller") {
+		t.Errorf("the form does not list the kinds with the worker picked:\n%s", got)
+	}
+}
+
+func TestDraw_TheFormKeepsThePickedKindInViewWhenTheKindsDoNotFit(t *testing.T) {
+	tests := []struct {
+		name  string
+		moves []tea.KeyPressMsg
+		want  string
+	}{
+		{name: "the first picked, with a mark for those after", want: "Kind       [worker]  alpha-reviewer  bravo-reviewer …"},
+		{
+			name:  "one in the middle picked, with a mark on either side",
+			moves: slices.Repeat([]tea.KeyPressMsg{{Code: tea.KeyRight}}, 3),
+			want:  "Kind       … bravo-reviewer  [charlie-reviewer] …",
+		},
+		{
+			name:  "the last picked, with a mark for those before",
+			moves: []tea.KeyPressMsg{{Code: tea.KeyLeft}},
+			want:  "Kind       … charlie-reviewer  delta-reviewer  [echo-reviewer]",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+			m.width, m.height = leastWidth, leastHeight
+			kinds := agenttest.Kinds{"worker": {}}
+			for _, kind := range []string{"alpha-reviewer", "bravo-reviewer", "charlie-reviewer", "delta-reviewer", "echo-reviewer"} {
+				kinds[kind] = agenttest.Kind{}
+			}
+			m.controls.choices.Kinds = kinds
+			m = openedForm(t, m)
+			m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+
+			for _, move := range tt.moves {
+				m, _ = update(t, m, move)
+			}
+
+			if got := text(m); !strings.Contains(got, tt.want) {
+				t.Errorf("the form does not show %q:\n%s", tt.want, got)
+			}
+		})
 	}
 }

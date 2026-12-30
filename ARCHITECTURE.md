@@ -177,7 +177,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Group and order the screen's workers by repo | `groupOf` | `internal/screen` |
 | Say how many lines of a list are out of view | `outOfView` | `internal/screen` |
 | Lay out the lists and the session's panel, for drawing and for clicks, and say what a click at a cell lands on: a panel, and the row there | `model.middle`, `model.listsArea`, `model.sessionPanel` and `model.sessionArea` built on it, `model.listPanels` with `listPanel.inside`, `block.top` and the wheel's `model.scroll`, and `model.spotAt` | `internal/screen` |
-| Draw a line of the new-agent form | `theme.fieldRow` | `internal/screen` |
+| Draw a line of the new-agent form, and its picked choice: alone, or among every choice that fits | `theme.fieldRow`, `model.picked`, `model.pickedAmong`, with `theme.unpicked` for the choices beside it | `internal/screen` |
 | Run a tracker's script, handing it its settings file, or say it is not installed on this Mac and name the setup menu's choice that installs it | `tracker.Scripts`: `Get`, `Start`, with `ng.ErrTrackerNotInstalled`, `ng.TrackerNotInstalled` and `ng.InstallTracker` | `internal/tracker`, `internal/ng` |
 | Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |
 | Find a harness's provider, or list them | `ng.FindProvider`, `ng.ProviderIDs` | `internal/ng` |
@@ -196,7 +196,7 @@ A new block that more than one caller will use is added to this table in the sam
 | List the IDs of harnesses | `ng.HarnessIDs` | `internal/ng` |
 | Say whether a harness is logged in, or why ng could not tell | `ng.LoggedIn`, `ng.Unchecked` | `internal/ng` |
 | Say whether a stored login is missing, stored or malformed, and what an agent made now could not use of a harness's logins | `ng.JudgeLogin`, `ng.Agent.LoginProblems` | `internal/ng` |
-| Know a worker from an agent of any other kind | `ng.WorkerKind` | `internal/ng` |
+| Know a worker from an agent of any other kind, and list the kinds a new agent may be, the worker first | `ng.WorkerKind`, `ng.KindChoices` | `internal/ng` |
 | Check an agent's target or kind before it becomes a name or a path | `ng.IsAgentTarget`, `ng.IsAgentKind`, and `ng.CheckTarget` for the diagnostic | `internal/ng` |
 | Name an agent's container, or label it | `ng.Agent.Container`, `ng.Agent.Labels` | `internal/ng` |
 | Read an agent back from its container's labels | `ng.AgentFromLabels` | `internal/ng` |

@@ -175,6 +175,8 @@ Every line is `v1` or `v2`.
   Decided 2026-12-29 (on #146):
   - `N` (shift-n) opens a form of kind, ticket or name, harness and model, `S` stops the selected agent and `X` removes it, each through the use case its command runs, with its refusals and fixes. (Changed at QA 2026-12-29: capitals, which act on a container, so `N`, `S` and `X`, not `n`, `s` and `x`.)
   - Kind and harness are picked with the arrow keys from the kinds there are and the added harnesses, the default first. Picking the default names no harness, as `ng start` without `--harness`. Model is typed, and empty means the harness's default, as `ng start` without `--model`. The form checks a ticket or name as it is typed, with the rule `ng start` uses, and says why it cannot be used before enter (added at QA 2026-12-29).
+    Decided by Nick 2026-12-30 (on #198): the Kind line lists every kind that fits, as the design shows, the picked one in brackets, such as `[worker]  orchestrator`, and `…` where kinds are out of view.
+    `worker` comes first, then the others in alphabetical order, so the form opens on `worker`.
   - A start gets a row at once, which shows each step as it runs, and the rest of the screen stays usable. A start that fails keeps its row, marked `✗` with the problem and its fix, until `X` clears it. One that made a container is an agent Docker lists, and `X` removes it.
   - `X` asks what `ng rm` asks, in one wording for both: what removing loses, that it cannot be undone, and, for a running agent, to stop it instead. On the screen `S` answers it by stopping the agent.
   - `q` asks first while a start runs, since quitting cancels it as Ctrl-C does `ng start`.

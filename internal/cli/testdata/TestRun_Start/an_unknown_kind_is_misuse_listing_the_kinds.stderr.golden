@@ -1,2 +1,2 @@
-ng: "writer" is not a kind: pick from griller, worker; ng looked in github.com/northgain/monorepo/.ng/agents/writer/, /home/dev/.config/ng/agents/writer/, the kinds built into ng
+ng: "writer" is not a kind: pick from griller, orchestrator, worker; ng looked in github.com/northgain/monorepo/.ng/agents/writer/, /home/dev/.config/ng/agents/writer/, the kinds built into ng
 Run 'ng start --help' for usage.

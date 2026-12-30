@@ -19,7 +19,7 @@ func TestChoices_OffersEveryKindAndEachAddedHarness(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want := []string{"griller", "worker"}; !slices.Equal(got.Kinds, want) {
+	if want := []string{"worker", "griller"}; !slices.Equal(got.Kinds, want) {
 		t.Errorf("Kinds = %q, want %q", got.Kinds, want)
 	}
 	if want := []string{"fake"}; !slices.Equal(got.Harnesses, want) {
