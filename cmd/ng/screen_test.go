@@ -177,7 +177,7 @@ func sessionOn(t *testing.T, s *shownNG, columns, rows int) string {
 }
 
 func TestScreen_NgAlonePrintsHelpOnATerminalThatCannotDrawIt(t *testing.T) {
-	s := onATerminalOf(t, "dumb", t.TempDir())
+	s := onATerminalOf(t, []string{"TERM=dumb"}, t.TempDir())
 
 	if err := s.exited(t); err != nil {
 		t.Fatalf("ng ended with %v; the terminal shows:\n%s", err, s.Text())

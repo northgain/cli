@@ -229,7 +229,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
 | Find an agent by its container, and know whether its labels are an agent's | `findAgent` | `internal/agent` |
 | Make, boot, find and remove an agent's container, clone its repos, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `ListAgents`, `StopContainer`, `RemoveContainer`, `CloneRepo`, `WriteHome`, `StartHarness`, `HarnessRuns`, `AgentStatus`, `Activity`, `ClearStatus`, `MarkTicketStarted`, `SetGitIdentity`, `Screen`, `CheckLogin` | `internal/docker` |
-| Show an agent's harness on a terminal, the user's or one the screen opened, with or without the wheel scrolling its history | `docker.Terminal.Attach`, with `ng.BackToLive` to leave the history, `ng.ToHarnessCtrlB` for the key tmux keeps, and `ng.LeaveKey` for the key the screen keeps | `internal/docker`, `internal/ng` |
+| Show an agent's harness on a terminal, the user's or one the screen opened, with or without the wheel scrolling its history, in full colour where the terminal shows it | `docker.Terminal.Attach`, with `ng.BackToLive` to leave the history, `ng.ToHarnessCtrlB` for the key tmux keeps, and `ng.LeaveKey` for the key the screen keeps | `internal/docker`, `internal/ng` |
 | Show an agent's live session on the screen, pass on what the user types to it without waiting on the agent, and keep it showing while the list has the keys | `sessions.open`, `liveSession` and its `outbox`, `ownBytes` for the keys the emulator sends wrongly, `model.browsing` with `model.toList`, and `cutShort` for what ending the screen kept from it | `internal/screen` |
 | Hold what the user types to a live session while a copy for it runs, and send it after in order | `model.input`, `model.copiedIn`, `model.sendHeld` | `internal/screen` |
 | Select a live session's text with the mouse; select a row, focus a panel, give the list or the session the keys, or do what enter does, with a click or a double-click; scroll with the wheel | `model.mouse`, `selection`, `liveSession.text`, `model.click`, `model.clickRow`, `model.wheel` | `internal/screen` |
@@ -304,7 +304,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Hold subcommands | `newGroupCommand` | `internal/cli` |
 | Refuse arguments, or read one the command may not have been given | `noArgs`, `atMostArgs`, `exactArgs`, `arg` | `internal/cli` |
 | Colour text | `paint` | `internal/cli` |
-| Know whether a terminal takes escape codes | `cli.IsDumbTerminal` | `internal/cli` |
+| Know whether a terminal takes escape codes, and whether it says it shows full colour | `cli.IsDumbTerminal`, `cli.ShowsFullColor` | `internal/cli` |
 | Pick the screen's colours for a terminal's background: a `palette` for text, and fills mixed from the background | `newTheme`, `darkPalette`, `lightPalette`, `contrast`, and `sessionColors` for a live session | `internal/screen` |
 | Draw a line, a panel or a status on the screen, in the theme's colours | `theme.line` with `span`, `model.panel` with `box`, `theme.status` and `theme.badge` | `internal/screen` |
 | Decide what enter does for an agent, and how the screen words it | `enterOn` | `internal/screen` |

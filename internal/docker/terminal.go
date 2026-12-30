@@ -28,19 +28,21 @@ const (
 
 // Terminal is a terminal an agent's harness can be shown on.
 type Terminal struct {
-	runner   runner
-	files    command.Terminal
-	onScreen bool
+	runner    runner
+	files     command.Terminal
+	onScreen  bool
+	fullColor bool
 }
 
-// NewTerminal returns the user's terminal, whose files are files, which attaches through r.
-func NewTerminal(r runner, files command.Terminal) Terminal {
-	return Terminal{runner: r, files: files}
+// NewTerminal returns the user's terminal, whose files are files, which attaches through r and shows full colour if fullColor.
+func NewTerminal(r runner, files command.Terminal, fullColor bool) Terminal {
+	return Terminal{runner: r, files: files, fullColor: fullColor}
 }
 
 // NewScreenTerminal returns a terminal the screen opened, on which the wheel scrolls what a harness has said and ng.BackToLive ends that.
+// It shows full colour, since the screen brings it down to what the user's terminal shows.
 func NewScreenTerminal(r runner, file *os.File) Terminal {
-	return Terminal{runner: r, files: command.Terminal{In: file, Out: file, Own: true}, onScreen: true}
+	return Terminal{runner: r, files: command.Terminal{In: file, Out: file, Own: true}, onScreen: true, fullColor: true}
 }
 
 // Attach shows the harness in container on the terminal, as the agent, until the user detaches, the harness quits or ctx ends.
@@ -52,7 +54,7 @@ func (t Terminal) Attach(ctx context.Context, container string) error {
 	flags := []string{"--interactive", "--tty", "--detach-keys", keys, "--env", "TERM=" + attachTerm}
 	// Docker leaves tmux attached in the container when its client dies, so a shell with a name of its own stands over it, to be found by.
 	name := "ng-attach-" + rand.Text()
-	attach := slices.Concat([]string{shPath, "-c", `"$@"; exit $?`, name, tmuxPath}, t.settings(), []string{"attach-session", "-t", harnessSession})
+	attach := slices.Concat([]string{shPath, "-c", `"$@"; exit $?`, name, tmuxPath}, t.colors(), t.settings(), []string{"attach-session", "-t", harnessSession})
 	result, err := t.runner.RunWithOptions(ctx, command.Options{Terminal: t.files}, "docker", asAgentWith(flags, container, attach...)...)
 	if ctx.Err() != nil {
 		t.detach(ctx, container, name)
@@ -61,6 +63,14 @@ func (t Terminal) Attach(ctx context.Context, container string) error {
 		return fmt.Errorf("show the harness of %s: %w", container, result.Explain(err))
 	}
 	return nil
+}
+
+// colors is the flags that tell tmux the colours the terminal shows. Told nothing of TERM=xterm-256color, it brings the harness's full colour down to 256.
+func (t Terminal) colors() []string {
+	if !t.fullColor {
+		return nil
+	}
+	return []string{"-T", "RGB"}
 }
 
 // settings is tmux commands. The agent's session keeps what they set, so each attach says all that it needs.
