@@ -86,7 +86,7 @@ func main() {
 	app := cli.App{
 		Stdout: os.Stdout, Stderr: os.Stderr, Version: running, Color: color, Terminal: terminal,
 		Setup: ready, Repos: setup.Repos{Config: files, Mirrors: mirrors}, Seeds: files.Trackers(), Brain: brainCommands, Start: start,
-		Attach: attach(docker.NewTerminal(runner, attachTo)),
+		Attach: attach(docker.NewTerminal(runner, attachTo, cli.ShowsFullColor(os.Getenv("COLORTERM")))),
 		List:   agents,
 		Stop:   stopAgent,
 		Remove: removeAgent,

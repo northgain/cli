@@ -21,7 +21,7 @@ Agents
 
 Hub
 7. Agents message their issue's siblings and their epic's orchestrator, ask questions, get answers, acknowledge. Unacknowledged and undelivered messages are chased and reported.
-8. Epics run from GitHub sub-issues and issue dependencies, within a cap, fairly across epics, `v1` labels only. The orchestrator plans first and records decisions on the epic.
+8. An orchestrator runs a group of workers on a ticket at any level or a named task: it decides when each starts, stops, restarts and is removed, within a cap, sees what each is doing, answers what it can and asks the user the rest.
 9. Workers are woken on CI failure and review comments, including the developer's own, and removed on merge.
 10. The runner alone moves the Project Status field: In Progress on start, In Review on pull request, Done by GitHub on merge.
 
@@ -59,11 +59,11 @@ Second brain, OAuth MCP proxy, vault, study sessions, interactive review walk, s
 ## Decided so far
 
 Go.
-Hub schedules, Mac-side runner owns Docker.
+The orchestrator decides, the hub carries its requests, the Mac-side runner owns Docker.
 Full stack per worker.
 Native sub-issues and dependencies.
 Runner writes Project Status.
 The user pastes the token `claude setup-token` prints.
 Claude Code behind a harness seam.
 GitHub behind a tracker seam, Linear a future adapter.
-Branches `<number>-<slug>`.
+ng makes no branch: an agent starts on the default branch and names its own by the repo's rules.

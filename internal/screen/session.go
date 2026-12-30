@@ -14,7 +14,7 @@ const dot = " · "
 func (m model) session(width, height int) []string {
 	t := m.theme
 	if m.live != nil {
-		return m.panel(box{width: width, height: height, title: "[3] " + m.live.agent.Target + dot + "attached", focused: !m.browsing, lines: m.opening(width - 2)})
+		return m.panel(box{width: width, height: height, title: "[3] " + titled(m.live.agent), kept: dot + "attached", focused: !m.browsing, lines: m.opening(width - 2)})
 	}
 	title, inside, textWidth := "[3] Session", height-2, width-8
 	var text [][]span
@@ -24,7 +24,7 @@ func (m model) session(width, height int) []string {
 	case m.noAgentsToShow():
 		text = append([][]span{{{text: m.problem.Summary, color: t.rose, bold: true}}, nil}, m.trouble(textWidth)...)
 	case found:
-		title += dot + at.Target
+		title += dot + titled(at.Agent)
 		text = m.about(at, textWidth, inside)
 	case m.emptyFocus():
 		text = m.emptyPanel()
@@ -44,14 +44,22 @@ func (m model) session(width, height int) []string {
 	return m.panel(box{width: width, height: height, title: title, lines: lines})
 }
 
+// titled names an agent in a title: its target, then its ticket's title, so that cutting the end leaves the target whole.
+func titled(a ng.Agent) string {
+	if a.TicketTitle == "" {
+		return a.Target
+	}
+	return a.Target + dot + a.TicketTitle
+}
+
 func (m model) about(a ng.ListedAgent, width, height int) [][]span {
 	t := m.theme
 	status := t.status(a.State)
 	status.text += " " + string(a.State)
 	where := a.Kind
 	if a.HasRepo() {
-		paths := make([]string, 0, len(a.Checkout.Repos))
-		for _, repo := range a.Checkout.Repos {
+		paths := make([]string, 0, len(a.Repos))
+		for _, repo := range a.Repos {
 			paths = append(paths, repo.Path())
 		}
 		where += dot + strings.Join(paths, ", ")

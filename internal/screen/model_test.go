@@ -89,7 +89,7 @@ func TestDraw_SaysWhatTheUserNeedsToKnow(t *testing.T) {
 	unread := listed("delta", "worker", ng.Repo{}, ng.Activity{State: ng.AgentRunning})
 	unread.Unread = &ng.Diagnostic{Summary: "ng could not read what worker delta is doing", Detail: "docker is busy"}
 	many := manyWorking(20)
-	many = append(many, listed("zulu", "worker", many[0].Checkout.Repos[0], question.Activity))
+	many = append(many, listed("zulu", "worker", many[0].Repos[0], question.Activity))
 	tests := []struct {
 		name          string
 		width, height int
@@ -730,7 +730,7 @@ func manyWorking(count int) []ng.ListedAgent {
 func TestDraw_WorkersWithSeveralReposAndNoMainOneAreBetweenTheReposAndNoRepo(t *testing.T) {
 	cli, web := ng.Repo{Name: "github.com/northgain/cli"}, ng.Repo{Name: "github.com/northgain/web"}
 	several := listed("several", "worker", cli, ng.Activity{State: ng.AgentWorking})
-	several.Checkout.Repos = append(several.Checkout.Repos, web)
+	several.Repos = append(several.Repos, web)
 	onTicket := several
 	onTicket.Target, onTicket.OnTicket = "ng-7", true
 
@@ -748,7 +748,7 @@ func TestDraw_WorkersWithSeveralReposAndNoMainOneAreBetweenTheReposAndNoRepo(t *
 func listed(target, kind string, repo ng.Repo, doing ng.Activity) ng.ListedAgent {
 	a := ng.Agent{Target: target, Kind: kind, Harness: "fake"}
 	if repo != (ng.Repo{}) {
-		a.Checkout.Repos = []ng.Repo{repo}
+		a.Repos = []ng.Repo{repo}
 	}
 	return ng.ListedAgent{Agent: a, Activity: doing}
 }
@@ -813,4 +813,64 @@ func text(m model) string {
 		lines[i] = strings.TrimRight(lines[i], " ")
 	}
 	return strings.Join(lines, "\n")
+}
+
+func TestDraw_AnAgentOnATicketShowsItsTitleAboveItsTicketWhateverItsState(t *testing.T) {
+	m := shown(t, 80, 24, withTitles(t)...)
+
+	want := strings.TrimPrefix(`
+ northgain/cli                                                              3
+ ▸  ● one fetch at a time for each repo's mirror
+      ng-125
+    ✓ ng-135
+    ?  show an attached harness in full colour
+       ng-94
+       Should I drop support for 256-colour terminals?
+ northgain/monorepo                                                         1
+    ✗ fix login on safari
+      api-42
+`, "\n")
+	if got := insidePanels(text(m)); !strings.Contains(got, want) {
+		t.Errorf("the lists are\n%s\nwant in them\n%s", got, want)
+	}
+}
+
+func TestDraw_ATitleTooLongForItsRowIsCutAndItsTicketShowsWhole(t *testing.T) {
+
+	got := insidePanels(text(shown(t, 80, 24, longTitled())))
+
+	if !strings.Contains(got, " ▸  ● word word") || !strings.Contains(got, "…\n      ng-125\n") {
+		t.Errorf("the long title is not cut above its ticket:\n%s", got)
+	}
+}
+
+// ng-135 has no title, as an agent made before agents kept one.
+func withTitles(t *testing.T) []ng.ListedAgent {
+	t.Helper()
+	titles := map[string]string{
+		"ng-125": "one fetch at a time for each repo's mirror",
+		"ng-94":  "show an attached harness in full colour",
+		"api-42": "fix login on safari",
+	}
+	agents := someAgents(t)
+	for i, a := range agents {
+		if a.Kind == ng.WorkerKind {
+			agents[i].OnTicket, agents[i].TicketTitle = true, titles[a.Target]
+		}
+	}
+	return agents
+}
+
+func insidePanels(screen string) string {
+	lines := strings.Split(screen, "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimRight(strings.Trim(line, "│"), " ")
+	}
+	return strings.Join(lines, "\n")
+}
+
+func longTitled() ng.ListedAgent {
+	long := listed("ng-125", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})
+	long.OnTicket, long.TicketTitle = true, strings.Repeat("word ", 20)[:99]
+	return long
 }

@@ -52,8 +52,7 @@ func TestScreen_ALiveSessionShowsWhatTheAgentsOwnTerminalDoes(t *testing.T) {
 	tmux := func(of string) string {
 		return strings.TrimSpace(inAgent("tmux", "display-message", "-p", "-t", ng.HarnessSession, of))
 	}
-	// A shell in the harness's place, so the test says what is drawn. This one shows no prompt and echoes keys as a harness does.
-	inAgent("tmux", "respawn-pane", "-k", "-t", ng.HarnessSession, "env PS1= bash --norc --noprofile")
+	quietShell(t, container)
 
 	s := onATerminal(t, home)
 	s.waitFor(t, "the agent's row", s.Shows(name))
@@ -127,6 +126,47 @@ func TestScreen_ALiveSessionShowsWhatTheAgentsOwnTerminalDoes(t *testing.T) {
 	}
 }
 
+func TestScreen_ALiveSessionDrawsInAsManyColoursAsTheTerminalShows(t *testing.T) {
+	_, home, name, _ := startedWorker(t, madeUpLogin)
+	container := ng.Agent{Target: name}.Container()
+	quietShell(t, container)
+	// A colour no theme of ng's uses, so only the session can have sent it.
+	const fullColor = "38;2;1;2;3"
+	tests := []struct {
+		name     string
+		terminal []string
+		want     bool
+	}{
+		{name: "full colour where the terminal shows it", terminal: []string{"TERM=xterm-256color", "COLORTERM=truecolor"}, want: true},
+		{name: "256 colours where it does not", terminal: []string{"TERM=xterm-256color"}, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := onATerminalOf(t, tt.terminal, home)
+			s.waitFor(t, "the agent's row", s.Shows(name))
+			attachOnScreen(t, s, name)
+			// Split by printf, so the keys echoed back hold neither the colour nor the word.
+			s.Press(t, `printf '\033[38;2;%d;2;3m%s-%s\033[0m\n' 1 colour shown`+"\r")
+			s.waitFor(t, "the coloured word", s.Shows("colour-shown"))
+
+			if got := strings.Contains(s.Text(), fullColor); got != tt.want {
+				t.Errorf("the terminal was sent %s: %t, want %t; it was sent:\n%q", fullColor, got, tt.want, s.Text())
+			}
+			s.Press(t, ng.LeaveKeySent)
+			s.Press(t, "q")
+			if err := s.exited(t); err != nil {
+				t.Fatalf("ng ended with %v; the screen was:\n%s", err, s.Text())
+			}
+		})
+	}
+}
+
+// quietShell puts a shell in the harness's place, so a test says what is drawn. It shows no prompt and echoes keys as a harness does.
+func quietShell(t *testing.T, container string) {
+	t.Helper()
+	commandtest.Docker(t, "exec", "--user", ng.AgentUser, container, "tmux", "respawn-pane", "-k", "-t", ng.HarnessSession, "env PS1= bash --norc --noprofile")
+}
+
 // attachOnScreen selects this agent and attaches to it. Another agent on this Mac can be listed first, and must never get the test's keys.
 func attachOnScreen(t *testing.T, s *shownNG, name string) {
 	t.Helper()
@@ -177,7 +217,7 @@ func sessionOn(t *testing.T, s *shownNG, columns, rows int) string {
 }
 
 func TestScreen_NgAlonePrintsHelpOnATerminalThatCannotDrawIt(t *testing.T) {
-	s := onATerminalOf(t, "dumb", t.TempDir())
+	s := onATerminalOf(t, []string{"TERM=dumb"}, t.TempDir())
 
 	if err := s.exited(t); err != nil {
 		t.Fatalf("ng ended with %v; the terminal shows:\n%s", err, s.Text())

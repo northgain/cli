@@ -6,12 +6,6 @@ import (
 	"strings"
 )
 
-// Checkout is the repos an agent clones, and the branch it works on in each. An agent on a ticket has its ticket's repo first.
-type Checkout struct {
-	Repos  []Repo
-	Branch string
-}
-
 // Where an agent finds its repos' mirrors, read-only: its first repo's is FirstMirror, and each other's a numbered folder of OtherMirrors.
 // ng-base lets git read these paths alone.
 const (
@@ -28,15 +22,18 @@ type Clone struct {
 }
 
 // HasRepo says whether the agent clones any repo.
-func (a Agent) HasRepo() bool { return len(a.Checkout.Repos) > 0 }
+func (a Agent) HasRepo() bool { return len(a.Repos) > 0 }
 
-// MainRepo is the repo the agent's harness starts in: its ticket's, or the only one it clones.
-// An agent on a name with several has none, since none of them is favoured.
+// mainPickable says whether the agent's main repo is the one the user picked, if any: only an agent on a name with several has no other.
+func (a Agent) mainPickable() bool { return !a.OnTicket && len(a.Repos) > 1 }
+
+// MainRepo is the repo the agent's harness starts in: its ticket's, the one the user picked, or the only one it clones.
+// An agent on a name with several and none picked has none, since none of them is favoured.
 func (a Agent) MainRepo() (Repo, bool) {
-	if !a.HasRepo() || (len(a.Checkout.Repos) > 1 && !a.OnTicket) {
+	if !a.HasRepo() || (a.mainPickable() && !a.MainPicked) {
 		return Repo{}, false
 	}
-	return a.Checkout.Repos[0], true
+	return a.Repos[0], true
 }
 
 // home is the agent's own folder: its one repo's clone, or the folder that holds each of several.
@@ -54,7 +51,7 @@ func (a Agent) Dir() string {
 
 // Clones is every repo the agent clones and where. They follow from its labels alone, so a later start finds each clone where an earlier one put it.
 func (a Agent) Clones() []Clone {
-	repos := a.Checkout.Repos
+	repos := a.Repos
 	clones := make([]Clone, 0, len(repos))
 	for i, repo := range repos {
 		clone := Clone{Repo: repo, Mirror: FirstMirror, Dir: a.home()}
@@ -103,7 +100,7 @@ func (c RepoChoice) pick(listed []Repo) ([]Repo, *Diagnostic) {
 	}
 	var meant []Repo
 	for _, name := range c.Only {
-		repo, refused := findNamed(name, listed)
+		repo, refused := findNamed(name, listed, "--repo")
 		if refused != nil {
 			return nil, refused
 		}
@@ -112,7 +109,8 @@ func (c RepoChoice) pick(listed []Repo) ([]Repo, *Diagnostic) {
 	return slices.DeleteFunc(slices.Clone(listed), func(repo Repo) bool { _, is := FindRepo(meant, repo); return !is }), nil
 }
 
-func findNamed(name string, repos []Repo) (Repo, *Diagnostic) {
+// findNamed is the one of repos that name calls. flag is the option the user gave name to, such as --repo, so a refusal's fix names it.
+func findNamed(name string, repos []Repo, flag string) (Repo, *Diagnostic) {
 	var found []Repo
 	for _, repo := range repos {
 		if strings.EqualFold(name, repo.Name) {
@@ -135,12 +133,94 @@ func findNamed(name string, repos []Repo) (Repo, *Diagnostic) {
 		refused.Reason = ReasonUnusable
 		refused.Summary = strconv.Quote(name) + " names more than one repo"
 		refused.Detail = "it may be any of: " + repoNames(found)
-		refused.Fix = "name it whole, such as --repo " + found[0].Name
+		refused.Fix = "name it whole, such as " + flag + " " + found[0].Name
 	}
 	return Repo{}, &refused
 }
 
-// withMain puts a ticket's own repo before those picked, since it is cloned whatever is picked. main is nil for an agent on a name.
+// mainOf is the repo of picked that name calls, for agent, new and on a name, to start in.
+func mainOf(agent Agent, name string, picked, listed []Repo) (Repo, *Diagnostic) {
+	repo, refused := findOwn(name, picked, listed, "--main")
+	if refused != nil {
+		return Repo{}, refused
+	}
+	if _, has := FindRepo(picked, repo); !has {
+		fix := agent.StartCommand()
+		for _, other := range append(slices.Clone(picked), repo) {
+			fix += " --repo " + other.Name
+		}
+		return Repo{}, &Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonUnusable,
+			Summary:  "The main repo, " + repo.Name + ", is not one of the repos picked",
+			Detail:   "the agent clones " + repoNames(picked),
+			Fix:      fix + " --main " + repo.Name,
+		}
+	}
+	return repo, nil
+}
+
+// mainOnTicket refuses a main repo for an agent on a ticket, whose ticket's repo is its main repo.
+// ticketRepo is nil for an agent made on a ticket before agents cloned.
+func mainOnTicket(agent Agent, ticketRepo *Repo) *Diagnostic {
+	detail := "its main repo is always its ticket's"
+	if ticketRepo != nil {
+		detail += ", " + ticketRepo.Name
+	}
+	return &Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonUnusable,
+		Summary:  "An agent on a ticket cannot be given a main repo",
+		Detail:   detail,
+		Fix:      agent.StartCommand(),
+	}
+}
+
+// findOwn is the repo name calls, matched to own first: an agent's repos, or those picked for it,
+// so a start is not refused for a repo listed beside them, or once the listed repos change.
+// A name two of own share stays refused, since the listed repos may no longer hold the one meant.
+func findOwn(name string, own, listed []Repo, flag string) (Repo, *Diagnostic) {
+	if repo, refused := findNamed(name, own, flag); refused == nil || refused.Reason != ReasonNotFound {
+		return repo, refused
+	}
+	return findNamed(name, listed, flag)
+}
+
+// refuseOtherMain refuses a start that names another main repo than existing has.
+func refuseOtherMain(name string, existing Agent, listed []Repo) *Diagnostic {
+	if name == "" {
+		return nil
+	}
+	main, has := existing.MainRepo()
+	if existing.OnTicket {
+		var ticketRepo *Repo
+		if has {
+			ticketRepo = &main
+		}
+		return mainOnTicket(existing, ticketRepo)
+	}
+	repo, refused := findOwn(name, existing.Repos, listed, "--main")
+	if refused != nil {
+		return refused
+	}
+	if has && repo.Is(main) {
+		return nil
+	}
+	detail := "it has no main repo"
+	if has {
+		detail = "its main repo is " + main.Name
+	}
+	return &Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonAlreadyExists,
+		Summary:  existing.Named() + " already exists with another main repo",
+		Detail:   detail + ", and an agent keeps the main repo it started with",
+		Fix:      existing.RemoveCommand() + ", then start it again",
+	}
+}
+
+// withMain puts the main repo, a ticket's or the one the user picked, before those picked; a ticket's is cloned whatever is picked.
+// main is nil for an agent on a name with none picked.
 func withMain(main *Repo, picked []Repo) []Repo {
 	var repos []Repo
 	if main != nil {
@@ -154,15 +234,15 @@ func withMain(main *Repo, picked []Repo) []Repo {
 	return repos
 }
 
-// checkoutOf is what a new agent clones, all on branch. The refusal has no fix, since only its caller knows the command to run.
-func checkoutOf(main *Repo, picked []Repo, branch string) (Checkout, *Diagnostic) {
+// reposOf is the repos a new agent clones. The refusal has no fix, since only its caller knows the command to run.
+func reposOf(main *Repo, picked []Repo) ([]Repo, *Diagnostic) {
 	repos := withMain(main, picked)
 	if len(repos) == 0 {
-		return Checkout{}, nil
+		return nil, nil
 	}
 	for _, repo := range repos[1:] {
 		if repo.Site != repos[0].Site {
-			return Checkout{Repos: repos}, &Diagnostic{
+			return repos, &Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonUnusable,
 				Summary:  "One agent cannot clone both " + repos[0].Name + " and " + repo.Name,
@@ -170,23 +250,20 @@ func checkoutOf(main *Repo, picked []Repo, branch string) (Checkout, *Diagnostic
 			}
 		}
 	}
-	return Checkout{Repos: repos, Branch: branch}, nil
+	return repos, nil
 }
 
 // refuseOthers refuses a start that names other repos than existing cloned.
-// A name is matched to the agent's own repos first, so a start that worked is not refused once the listed repos change.
 func (c RepoChoice) refuseOthers(existing Agent, listed []Repo) *Diagnostic {
 	if c.isAll() {
 		return nil
 	}
-	cloned := existing.Checkout.Repos
+	cloned := existing.Repos
 	var picked []Repo
 	for _, name := range c.Only {
-		repo, refused := findNamed(name, cloned)
+		repo, refused := findOwn(name, cloned, listed, "--repo")
 		if refused != nil {
-			if repo, refused = findNamed(name, listed); refused != nil {
-				return refused
-			}
+			return refused
 		}
 		picked = append(picked, repo)
 	}

@@ -25,7 +25,7 @@ func api42() ng.Ticket {
 }
 
 func TestGet_RunsTheScriptWithTheSettingsAndReadsItsReply(t *testing.T) {
-	reply := `{"title": "Fix login", "body": "", "repo": "https://github.com/northgain/cli", "branch": "42-fix-login", "closing": "Closes northgain/cli#42"}`
+	reply := `{"title": "Fix login", "body": "", "repo": "https://github.com/northgain/cli", "closing": "Closes northgain/cli#42"}`
 	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: reply}, nil)}
 
 	got, err := New(runner, "/m").Get(t.Context(), apiFile(), api42())
@@ -43,7 +43,7 @@ func TestGet_RunsTheScriptWithTheSettingsAndReadsItsReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ng.TicketDetails{Title: "Fix login", Repo: repo, Branch: "42-fix-login", Closing: "Closes northgain/cli#42"}
+	want := ng.TicketDetails{Title: "Fix login", Repo: repo, Closing: "Closes northgain/cli#42"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Get = %+v, want %+v", got, want)
 	}

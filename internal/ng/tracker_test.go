@@ -180,7 +180,7 @@ func TestParseTicket(t *testing.T) {
 }
 
 func TestParseTicketReply(t *testing.T) {
-	reply := `{"title": "Fix login", "body": "It fails.", "repo": "https://github.com/northgain/cli", "branch": "42-fix-login", "closing": "Closes northgain/cli#42"}`
+	reply := `{"title": "Fix login", "body": "It fails.", "repo": "https://github.com/northgain/cli", "closing": "Closes northgain/cli#42"}`
 
 	got, err := ParseTicketReply([]byte(reply))
 	if err != nil {
@@ -188,8 +188,7 @@ func TestParseTicketReply(t *testing.T) {
 	}
 
 	want := TicketDetails{
-		Title: "Fix login", Body: "It fails.", Repo: mustRepo(t, "https://github.com/northgain/cli"),
-		Branch: "42-fix-login", Closing: "Closes northgain/cli#42",
+		Title: "Fix login", Body: "It fails.", Repo: mustRepo(t, "https://github.com/northgain/cli"), Closing: "Closes northgain/cli#42",
 	}
 	if got != want {
 		t.Errorf("ParseTicketReply = %+v, want %+v", got, want)
@@ -197,7 +196,7 @@ func TestParseTicketReply(t *testing.T) {
 }
 
 func TestParseTicketReply_DropsWhatWouldDriveTheTerminal(t *testing.T) {
-	reply := `{"title": "Fix\u001b]0;x\u0007 login", "body": "Line one.\n\tLine two.\u001b[2J", "repo": "https://github.com/northgain/cli", "branch": "42-fix", "closing": "Closes #42\u001b[1A"}`
+	reply := `{"title": "Fix\u001b]0;x\u0007 login", "body": "Line one.\n\tLine two.\u001b[2J", "repo": "https://github.com/northgain/cli", "closing": "Closes #42\u001b[1A"}`
 
 	got, err := ParseTicketReply([]byte(reply))
 	if err != nil {
@@ -210,25 +209,38 @@ func TestParseTicketReply_DropsWhatWouldDriveTheTerminal(t *testing.T) {
 }
 
 func TestParseTicketReply_TakesAnEmptyBodyAndClosing(t *testing.T) {
-	reply := `{"title": "Fix login", "body": "", "repo": "git@github.com:northgain/cli.git", "branch": "feature/login", "closing": ""}`
+	reply := `{"title": "Fix login", "body": "", "repo": "git@github.com:northgain/cli.git", "closing": ""}`
 
 	got, err := ParseTicketReply([]byte(reply))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if got.Body != "" || got.Closing != "" || got.Branch != "feature/login" {
+	if got.Body != "" || got.Closing != "" {
 		t.Errorf("ParseTicketReply = %+v", got)
+	}
+}
+
+// A tracker written before agents started on the default branch still prints the branch, which ng no longer uses.
+func TestParseTicketReply_IgnoresABranch(t *testing.T) {
+	for _, branch := range []string{`"42-fix-login"`, `"-f"`, `""`, "null"} {
+		reply := `{"title": "Fix login", "body": "", "repo": "https://github.com/northgain/cli", "branch": ` + branch + `, "closing": ""}`
+
+		got, err := ParseTicketReply([]byte(reply))
+
+		if want := (TicketDetails{Title: "Fix login", Repo: mustRepo(t, "https://github.com/northgain/cli")}); err != nil || got != want {
+			t.Errorf("ParseTicketReply(%s) = %+v, %v, want %+v", reply, got, err, want)
+		}
 	}
 }
 
 func TestParseTicketReply_RefusesWhatItCannotUse(t *testing.T) {
 	valid := map[string]string{
-		"title": `"Fix login"`, "body": `""`, "repo": `"https://github.com/northgain/cli"`, "branch": `"42-fix-login"`, "closing": `""`,
+		"title": `"Fix login"`, "body": `""`, "repo": `"https://github.com/northgain/cli"`, "closing": `""`,
 	}
 	with := func(key, value string) string {
 		var fields []string
-		for _, k := range []string{"title", "body", "repo", "branch", "closing"} {
+		for _, k := range []string{"title", "body", "repo", "closing"} {
 			v := valid[k]
 			if k == key {
 				v = value
@@ -252,19 +264,37 @@ func TestParseTicketReply_RefusesWhatItCannotUse(t *testing.T) {
 		{name: "a blank title", reply: with("title", `" "`), want: "has an empty title"},
 		{name: "a repo that reads as an option", reply: with("repo", `"--upload-pack=x"`), want: "has a repo that must be the address of a git repo"},
 		{name: "a repo with a token", reply: with("repo", `"https://ghp_x@github.com/northgain/cli"`), want: "password or token"},
-		{name: "a branch that reads as an option", reply: with("branch", `"-f"`), want: `has a branch, "-f",`},
-		{name: "a branch that climbs", reply: with("branch", `"a/../b"`), want: `has a branch, "a/../b",`},
-		{name: "a branch naming a revision", reply: with("branch", `"main@{1}"`), want: `has a branch, "main@{1}",`},
-		{name: "a branch ending .lock", reply: with("branch", `"fix.lock"`), want: `has a branch, "fix.lock",`},
-		{name: "a branch ending in a slash", reply: with("branch", `"fix/"`), want: `has a branch, "fix/",`},
-		{name: "a hidden folder in a branch", reply: with("branch", `"fix/.x"`), want: `has a branch, "fix/.x",`},
-		{name: "a branch with a line end", reply: with("branch", `"fix\nx"`), want: `has a branch, "fix\nx",`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := ParseTicketReply([]byte(tt.reply))
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("ParseTicketReply(%s) = %v, want an error holding %q", tt.reply, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestSafeTitle_DropsControlsAndLimitsLength(t *testing.T) {
+	long := strings.Repeat("a", mostTitle+1)
+	tests := []struct {
+		name  string
+		title string
+		want  string
+	}{
+		{name: "a plain title", title: "read a service's files", want: "read a service's files"},
+		{name: "escapes and a bidi override are dropped", title: "read\x1b]0;x\x07 a\u202e service's files", want: "read]0;x a service's files"},
+		{name: "lines and tabs become one space", title: " read\na\t\tservice's \r\n files ", want: "read a service's files"},
+		{name: "a title of the most runes is kept whole", title: long[1:], want: long[1:]},
+		{name: "a longer title is cut and marked", title: long, want: long[:mostTitle-1] + "…"},
+		{name: "a cut between words leaves no space before the mark", title: strings.Repeat("a", mostTitle-2) + " bc", want: strings.Repeat("a", mostTitle-2) + "…"},
+		{name: "a cut counts runes, not bytes", title: strings.Repeat("é", mostTitle+1), want: strings.Repeat("é", mostTitle-1) + "…"},
+		{name: "nothing but controls", title: "\x1b\x07\n", want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := safeTitle(tt.title); got != tt.want {
+				t.Errorf("safeTitle(%q) = %q, want %q", tt.title, got, tt.want)
 			}
 		})
 	}

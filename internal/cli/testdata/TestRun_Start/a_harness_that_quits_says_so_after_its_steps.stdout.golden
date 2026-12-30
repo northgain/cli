@@ -7,7 +7,7 @@
       ng-boot: the sandbox is sealed
       done in 0.3 s
 [4/8] Setting git to commit as Dev <dev@example.com> (0.3 s)
-[5/8] Cloning github.com/northgain/monorepo on scratch
+[5/8] Cloning github.com/northgain/monorepo on its default branch
       ng-clone: fetching
       done in 0.3 s
 [6/8] Starting fake, model small (0.3 s)

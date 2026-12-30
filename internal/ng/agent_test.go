@@ -96,18 +96,33 @@ func TestAgentLabels_CarryTheWholeAgent(t *testing.T) {
 		agent  Agent
 		ticket string
 		repo   string
-		branch string
+		title  string
+		main   string
 	}{
 		{name: "an agent on a name", agent: Agent{Target: "scratch", Kind: "worker", Harness: "alpha", Model: "sonnet"}},
 		{
 			name: "an agent on a ticket, with the repo it clones as ng lists it",
 			agent: Agent{
 				Target: "api-42", Kind: "worker", Harness: "alpha", Model: "sonnet", OnTicket: true,
-				Checkout: Checkout{Repos: []Repo{{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"}}, Branch: "api-42"},
+				Repos: []Repo{{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"}},
 			},
 			ticket: "1",
 			repo:   "git@github.com:northgain/api.git",
-			branch: "api-42",
+		},
+		{
+			name:   "an agent on a ticket, with its ticket's title",
+			agent:  Agent{Target: "ng-105", Kind: "worker", Harness: "alpha", Model: "sonnet", OnTicket: true, TicketTitle: "read a service's files"},
+			ticket: "1",
+			title:  "read a service's files",
+		},
+		{
+			name: "an agent on a name with a main repo of several, which is first",
+			agent: Agent{
+				Target: "scratch", Kind: "worker", Harness: "alpha", Model: "sonnet",
+				Repos: []Repo{repoNamed("github.com/northgain/web"), repoNamed("github.com/northgain/cli")}, MainPicked: true,
+			},
+			repo: "https://github.com/northgain/web https://github.com/northgain/cli",
+			main: "https://github.com/northgain/web",
 		},
 	}
 	for _, tt := range tests {
@@ -120,7 +135,10 @@ func TestAgentLabels_CarryTheWholeAgent(t *testing.T) {
 				"ng.model":   "sonnet",
 				"ng.ticket":  tt.ticket,
 				"ng.repo":    tt.repo,
-				"ng.branch":  tt.branch,
+				"ng.main":    tt.main,
+			}
+			if tt.title != "" {
+				want["ng.title"] = tt.title
 			}
 
 			got := tt.agent.Labels()
@@ -145,8 +163,8 @@ func TestAgentTicket_IsReadFromItsTarget(t *testing.T) {
 
 func TestAgentFromLabels(t *testing.T) {
 	whole := Agent{Target: "42", Kind: "worker", Harness: "alpha", Model: "sonnet"}
-	with := func(key, value string) map[string]string {
-		labels := whole.Labels()
+	labelled := func(agent Agent, key, value string) map[string]string {
+		labels := agent.Labels()
 		labels[key] = value
 		return labels
 	}
@@ -158,24 +176,20 @@ func TestAgentFromLabels(t *testing.T) {
 	noModel := whole
 	noModel.Model = ""
 	onTicket := Agent{Target: "api-42", Kind: "worker", Harness: "alpha", Model: "sonnet", OnTicket: true}
-	ticketWith := func(key, value string) map[string]string {
-		labels := onTicket.Labels()
-		labels[key] = value
-		return labels
-	}
 	asName := onTicket
 	asName.OnTicket = false
 	cloning := onTicket
-	cloning.Checkout = Checkout{Repos: []Repo{{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api", Site: "https://github.com"}}, Branch: "api-42"}
+	cloning.Repos = []Repo{{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api", Site: "https://github.com"}}
 	clonesAsName := cloning
 	clonesAsName.OnTicket = false
 	several := clonesAsName
-	several.Checkout.Repos = append(slices.Clone(cloning.Checkout.Repos), Repo{URL: "git@github.com:northgain/web.git", Name: "github.com/northgain/web", Site: "https://github.com"})
-	cloningWith := func(key, value string) map[string]string {
-		labels := cloning.Labels()
-		labels[key] = value
-		return labels
-	}
+	several.Repos = append(slices.Clone(cloning.Repos), Repo{URL: "git@github.com:northgain/web.git", Name: "github.com/northgain/web", Site: "https://github.com"})
+	titled := onTicket
+	titled.TicketTitle = "read a service's files"
+	madeSafe := onTicket
+	madeSafe.TicketTitle = "read[2J a service's files"
+	withMain := several
+	withMain.MainPicked = true
 	tests := []struct {
 		name   string
 		labels map[string]string
@@ -183,30 +197,39 @@ func TestAgentFromLabels(t *testing.T) {
 		found  bool
 	}{
 		{name: "an agent's own labels", labels: whole.Labels(), want: whole, found: true},
-		{name: "labels beside ng's own", labels: with("com.docker.compose.project", "x"), want: whole, found: true},
-		{name: "no model", labels: with("ng.model", ""), want: noModel, found: true},
+		{name: "labels beside ng's own", labels: labelled(whole, "com.docker.compose.project", "x"), want: whole, found: true},
+		{name: "no model", labels: labelled(whole, "ng.model", ""), want: noModel, found: true},
 		{name: "a container ng did not make", labels: map[string]string{"ng.agent": "42"}},
 		{name: "no labels"},
-		{name: "another value for ng", labels: with("ng", "true")},
+		{name: "another value for ng", labels: labelled(whole, "ng", "true")},
 		{name: "no agent", labels: without("ng.agent")},
-		{name: "an agent that is no target", labels: with("ng.agent", "--rm")},
-		{name: "a kind that is no kind", labels: with("ng.kind", "../worker")},
-		{name: "a harness that is no harness ID", labels: with("ng.harness", "Not An ID")},
-		{name: "a model a harness would read as a flag", labels: with("ng.model", "--flag")},
+		{name: "an agent that is no target", labels: labelled(whole, "ng.agent", "--rm")},
+		{name: "a kind that is no kind", labels: labelled(whole, "ng.kind", "../worker")},
+		{name: "a harness that is no harness ID", labels: labelled(whole, "ng.harness", "Not An ID")},
+		{name: "a model a harness would read as a flag", labels: labelled(whole, "ng.model", "--flag")},
 		{name: "an agent on a ticket", labels: onTicket.Labels(), want: onTicket, found: true},
-		{name: "a ticket's shape started on a name", labels: ticketWith("ng.ticket", ""), want: asName, found: true},
+		{name: "a ticket's shape started on a name", labels: labelled(onTicket, "ng.ticket", ""), want: asName, found: true},
 		{name: "made before agents took tickets", labels: without("ng.ticket"), want: whole, found: true},
-		{name: "another value for the ticket", labels: ticketWith("ng.ticket", "api-42")},
-		{name: "a ticket on a target that is no ticket", labels: with("ng.ticket", "1")},
+		{name: "another value for the ticket", labels: labelled(onTicket, "ng.ticket", "api-42")},
+		{name: "a ticket on a target that is no ticket", labels: labelled(whole, "ng.ticket", "1")},
 		{name: "an agent that clones a repo", labels: cloning.Labels(), want: cloning, found: true},
-		{name: "made on a ticket before agents cloned", labels: withoutKeys(onTicket.Labels(), "ng.repo", "ng.branch"), want: onTicket, found: true},
-		{name: "a repo that is no address", labels: cloningWith("ng.repo", "--upload-pack=x")},
-		{name: "a branch git would refuse", labels: cloningWith("ng.branch", "../main")},
-		{name: "a repo with no branch", labels: cloningWith("ng.branch", "")},
-		{name: "a branch with no repo", labels: cloningWith("ng.repo", "")},
-		{name: "a repo on an agent started on a name", labels: cloningWith("ng.ticket", ""), want: clonesAsName, found: true},
+		{name: "made on a ticket before agents cloned", labels: withoutKeys(onTicket.Labels(), "ng.repo"), want: onTicket, found: true},
+		{name: "a repo that is no address", labels: labelled(cloning, "ng.repo", "--upload-pack=x")},
+		{name: "made before agents started on the default branch", labels: labelled(cloning, "ng.branch", "api-42"), want: cloning, found: true},
+		{name: "an old branch label with no repo", labels: labelled(onTicket, "ng.branch", "api-42"), want: onTicket, found: true},
+		{name: "a repo on an agent started on a name", labels: labelled(cloning, "ng.ticket", ""), want: clonesAsName, found: true},
 		{name: "an agent that clones several repos", labels: several.Labels(), want: several, found: true},
-		{name: "several repos, one of them no address", labels: cloningWith("ng.repo", "https://github.com/northgain/api --upload-pack=x")},
+		{name: "an agent on a ticket, with its title", labels: titled.Labels(), want: titled, found: true},
+		{name: "a title with control characters", labels: labelled(onTicket, "ng.title", "read\x1b[2J a\nservice's files"), want: madeSafe, found: true},
+		{name: "a title on an agent started on a name", labels: labelled(whole, "ng.title", "read a service's files"), want: whole, found: true},
+		{name: "several repos, one of them no address", labels: labelled(cloning, "ng.repo", "https://github.com/northgain/api --upload-pack=x")},
+		{name: "several repos and a main one", labels: withMain.Labels(), want: withMain, found: true},
+		{name: "made before an agent had a main repo", labels: withoutKeys(withMain.Labels(), "ng.main"), want: several, found: true},
+		{name: "a main repo that is not the first", labels: labelled(withMain, "ng.main", "git@github.com:northgain/web.git")},
+		{name: "a main repo it does not clone", labels: labelled(withMain, "ng.main", "https://github.com/northgain/other")},
+		{name: "a main repo and no repo", labels: labelled(whole, "ng.main", "https://github.com/northgain/api")},
+		{name: "a main repo of one repo", labels: labelled(clonesAsName, "ng.main", "https://github.com/northgain/api")},
+		{name: "a main repo on a ticket", labels: labelled(withMain, "ng.ticket", "1")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -896,9 +919,11 @@ func TestPlanStart_Ticket(t *testing.T) {
 	onTicket := Agent{Target: "api-42", Kind: "worker", Harness: "alpha", OnTicket: true}
 	asName := Agent{Target: "api-42", Kind: "worker", Harness: "alpha"}
 	cloning := onTicket
-	cloning.Checkout = Checkout{Repos: []Repo{listed}, Branch: "api-42"}
+	cloning.Repos = []Repo{listed}
+	titled := cloning
+	titled.TicketTitle = "Fix it"
 	// The tracker names the repo by another of its addresses, and the agent clones the one ng lists.
-	got := TicketDetails{Title: "Fix it", Repo: Repo{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api", Site: "https://github.com"}, Branch: "api-42"}
+	got := TicketDetails{Title: "Fix it", Repo: Repo{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api", Site: "https://github.com"}}
 	built := StartSnapshot{BaseImage: true, Network: true, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got}}
 	unlisted := got
 	unlisted.Repo = Repo{URL: "https://github.com/northgain/web", Name: "github.com/northgain/web", Site: "https://github.com"}
@@ -925,7 +950,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 			name:    "a new agent on a defined prefix clones the repo ng lists, and tells its tracker last",
 			target:  "api-42",
 			found:   built,
-			agent:   cloning,
+			agent:   titled,
 			ticket:  ticket,
 			details: &got,
 			dirs:    inRoot,
@@ -953,7 +978,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 			name:   "a ticket's shape whose prefix no file defines is a name",
 			target: "web-1",
 			found:  built,
-			agent:  Agent{Target: "web-1", Kind: "worker", Harness: "alpha", Checkout: Checkout{Repos: []Repo{listed}, Branch: "web-1"}},
+			agent:  Agent{Target: "web-1", Kind: "worker", Harness: "alpha", Repos: []Repo{listed}},
 			dirs:   []KindDir{{Level: KindInRoot, Path: ".ng/agents/worker/"}},
 			want:   []StartAction{CreateContainer, StartContainer, SetGitIdentity, CloneRepo, StartHarness, WaitForReady, CheckLogin},
 		},
@@ -1160,7 +1185,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 func TestPlanStart_GitIdentity(t *testing.T) {
 	listed := Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"}
 	settings := StartSettings{Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"}, Repos: []Repo{listed}}
-	cloning := Agent{Target: "api-42", Kind: "worker", Harness: "alpha", OnTicket: true, Checkout: Checkout{Repos: []Repo{listed}, Branch: "api-42"}}
+	cloning := Agent{Target: "api-42", Kind: "worker", Harness: "alpha", OnTicket: true, Repos: []Repo{listed}}
 	ready := StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, TicketStarted: true, Existing: cloning}
 	gone := cloning
 	gone.Harness = "gone"
@@ -1356,7 +1381,7 @@ func TestAgentState_Runs(t *testing.T) {
 }
 
 func TestStartPlanSteps(t *testing.T) {
-	worker := Agent{Target: "ng-7", Kind: "worker", Harness: "alpha", Checkout: Checkout{Repos: []Repo{{Name: "github.com/northgain/cli"}}, Branch: "7-steps"}}
+	worker := Agent{Target: "ng-7", Kind: "worker", Harness: "alpha", Repos: []Repo{{Name: "github.com/northgain/cli"}}}
 	ticket := &TicketOn{Ticket: Ticket{Prefix: "ng", Number: 7}, Tracker: TrackerFile{Tracker: "github"}}
 	tests := []struct {
 		name string
@@ -1378,12 +1403,17 @@ func TestStartPlanSteps(t *testing.T) {
 				{Name: "Building ng-base", Actions: []StartAction{BuildBaseImage}},
 				{Name: "Building the image of worker", Actions: []StartAction{BuildKindImage}},
 				{Name: "Creating ng-ng-7", Actions: []StartAction{CreateContainer}},
-				{Name: "Cloning github.com/northgain/cli on 7-steps", Actions: []StartAction{CloneRepo}},
+				{Name: "Cloning github.com/northgain/cli on its default branch", Actions: []StartAction{CloneRepo}},
 				{Name: "Starting alpha with its default model", Actions: []StartAction{StartHarness}},
 				{Name: "Waiting for alpha to be ready", Actions: []StartAction{WaitForReady}},
 				{Name: "Checking the login of alpha", Actions: []StartAction{CheckLogin}},
 				{Name: "Telling github work on ng-7 has begun", Actions: []StartAction{StartTicket}},
 			},
+		},
+		{
+			name: "several repos are each cloned on their own default branch",
+			plan: StartPlan{Agent: Agent{Target: "idea", Kind: "worker", Harness: "alpha", Repos: []Repo{{Name: "github.com/northgain/cli"}, {Name: "github.com/northgain/web"}}}, Actions: []StartAction{CloneRepo}},
+			want: StartSteps{{Name: "Cloning github.com/northgain/cli, github.com/northgain/web, each on its default branch", Actions: []StartAction{CloneRepo}}},
 		},
 		{
 			name: "setting git names who the agent commits as",

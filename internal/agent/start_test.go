@@ -1018,14 +1018,14 @@ func TestStart_OnATicketClonesItsRepoFromTheMirrorWithTheGhToken(t *testing.T) {
 		t.Fatalf("Run() = %+v, %v, want it started", result, err)
 	}
 	spec := w.docker.Spec
-	want := ng.Checkout{Repos: []ng.Repo{monorepo()}, Branch: "api-42"}
-	if !reflect.DeepEqual(spec.Agent.Checkout, want) || spec.MirrorsDir != mirrorsDir || spec.GitToken.Reveal() != "gho_fake" {
-		t.Errorf("spec cloned %+v from mirrors in %q, want %+v from %q with the gh token", spec.Agent.Checkout, spec.MirrorsDir, want, mirrorsDir)
+	want := []ng.Repo{monorepo()}
+	if !reflect.DeepEqual(spec.Agent.Repos, want) || spec.MirrorsDir != mirrorsDir || spec.GitToken.Reveal() != "gho_fake" {
+		t.Errorf("spec cloned %+v from mirrors in %q, want %+v from %q with the gh token", spec.Agent.Repos, spec.MirrorsDir, want, mirrorsDir)
 	}
 	if !slices.Equal(w.tokens.Calls, []string{"token github.com"}) {
 		t.Errorf("token reads = %q, want the token for github.com", w.tokens.Calls)
 	}
-	clone := slices.Index(w.docker.Calls, "clone-repo ng-api-42 /home/agent/api-42 github.com/northgain/monorepo api-42")
+	clone := slices.Index(w.docker.Calls, "clone-repo ng-api-42 /home/agent/api-42 github.com/northgain/monorepo")
 	if boot := slices.Index(w.docker.Calls, "boot ng-api-42"); clone < 0 || slices.Index(w.docker.Calls, setIdentity) != boot+1 || clone != boot+2 {
 		t.Errorf("calls = %q, want the git identity set right after boot, then the clone", w.docker.Calls)
 	}
@@ -1034,7 +1034,7 @@ func TestStart_OnATicketClonesItsRepoFromTheMirrorWithTheGhToken(t *testing.T) {
 func TestStart_AReadyAgentOnAHarnessNgNoLongerHasIsOnlyGivenItsGitIdentity(t *testing.T) {
 	w := newWorld()
 	gone := ng.Agent{Target: "api-42", Kind: "worker", Harness: "gone", Model: "small", OnTicket: true,
-		Checkout: ng.Checkout{Repos: []ng.Repo{monorepo()}, Branch: "api-42"}}
+		Repos: []ng.Repo{monorepo()}}
 	w.docker.Container, w.docker.Labels = ng.ContainerRunning, gone.Labels()
 	w.docker.Status, w.docker.Runs, w.docker.TicketStarted = string(ng.HarnessReady), true, true
 
@@ -1052,7 +1052,7 @@ func TestStart_WithNoRepoClonesNothingAndGetsNoToken(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 
-	if spec := w.docker.Spec; !reflect.DeepEqual(spec.Agent.Checkout, ng.Checkout{}) || spec.MirrorsDir != "" || len(w.tokens.Calls) != 0 {
+	if spec := w.docker.Spec; len(spec.Agent.Repos) != 0 || spec.MirrorsDir != "" || len(w.tokens.Calls) != 0 {
 		t.Errorf("spec = %+v after reading tokens %q, want no clone and no token", spec, w.tokens.Calls)
 	}
 	if slices.ContainsFunc(w.docker.Calls, func(call string) bool { return strings.HasPrefix(call, "clone-repo") }) {
@@ -1160,7 +1160,7 @@ func TestStart_AFailedCloneOfANewAgentSaysToRemoveIt(t *testing.T) {
 func TestStart_AStartFinishesACloneAnEarlierStartLeftUndone(t *testing.T) {
 	w := newWorld()
 	cloning := ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", OnTicket: true,
-		Checkout: ng.Checkout{Repos: []ng.Repo{monorepo()}, Branch: "api-42"}}
+		Repos: []ng.Repo{monorepo()}}
 	w.docker.Container, w.docker.Labels = ng.ContainerRunning, cloning.Labels()
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
@@ -1168,8 +1168,8 @@ func TestStart_AStartFinishesACloneAnEarlierStartLeftUndone(t *testing.T) {
 	if err != nil || result.Failed() || !slices.Equal(result.Actions, []ng.StartAction{ng.SetGitIdentity, ng.CloneRepo, ng.StartHarness, ng.WaitForReady, ng.CheckLogin, ng.StartTicket}) {
 		t.Errorf("Run() = %+v, %v, want the clone finished, the harness started and the tracker told", result, err)
 	}
-	if !slices.Contains(w.docker.Calls, "clone-repo ng-api-42 /home/agent/api-42 github.com/northgain/monorepo api-42") {
-		t.Errorf("calls = %q, want the agent's own repo and branch cloned", w.docker.Calls)
+	if !slices.Contains(w.docker.Calls, "clone-repo ng-api-42 /home/agent/api-42 github.com/northgain/monorepo") {
+		t.Errorf("calls = %q, want the agent's own repo cloned", w.docker.Calls)
 	}
 	if len(w.tokens.Calls) != 0 {
 		t.Errorf("token reads %q, want none", w.tokens.Calls)
@@ -1178,14 +1178,28 @@ func TestStart_AStartFinishesACloneAnEarlierStartLeftUndone(t *testing.T) {
 
 func TestStart_ANewAgentOnATicketIsHandedItsTicketInItsPrompt(t *testing.T) {
 	w := newWorld()
-	w.kinds = agenttest.Kinds{"worker": {Prompt: "{{if .Ticket}}{{.Ticket.ID}} on {{.Ticket.Branch}}: {{.Ticket.Title}}{{end}}"}}
+	w.kinds = agenttest.Kinds{"worker": {Prompt: "{{if .Ticket}}{{.Ticket.ID}}: {{.Ticket.Title}}{{end}}"}}
 
 	if _, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
-	if want := []ng.AgentFile{{Path: ".fake/prompt.md", Content: "api-42 on api-42: Fix it"}}; !slices.Equal(w.docker.Files, want) {
+	if want := []ng.AgentFile{{Path: ".fake/prompt.md", Content: "api-42: Fix it"}}; !slices.Equal(w.docker.Files, want) {
 		t.Errorf("files = %+v, want %+v", w.docker.Files, want)
+	}
+}
+
+func TestStart_ANewAgentOnATicketKeepsTheTitleItsTrackerGave(t *testing.T) {
+	w := newWorld()
+	w.tracker.Details.Title = "fix login on safari"
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	if err != nil || result.Failed() {
+		t.Fatalf("Run() = %+v, %v, want it started", result, err)
+	}
+	if want := "fix login on safari"; result.Agent.TicketTitle != want || w.docker.Labels["ng.title"] != want {
+		t.Errorf("agent's title = %q labelled %v, want %q on both", result.Agent.TicketTitle, w.docker.Labels, want)
 	}
 }
 
@@ -1194,7 +1208,7 @@ func TestStart_AnAgentOnATicketWhoseHarnessNeverCameUpGetsItsTicketAgainAndTells
 	w.kinds = agenttest.Kinds{"worker": {Prompt: "{{.Ticket.Title}}"}}
 	w.tracker.Details.Title = "Fix it now"
 	cloning := ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", OnTicket: true,
-		Checkout: ng.Checkout{Repos: []ng.Repo{monorepo()}, Branch: "api-42"}}
+		Repos: []ng.Repo{monorepo()}}
 	w.docker.Container, w.docker.Labels = ng.ContainerRunning, cloning.Labels()
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
@@ -1229,7 +1243,7 @@ func TestStart_ARefusedNewAgentOnATicketLeavesTheTrackerAlone(t *testing.T) {
 func TestStart_ARefusedRestartOfAnAgentOnATicketLeavesTheTrackerAlone(t *testing.T) {
 	w := newWorld()
 	cloning := ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", OnTicket: true,
-		Checkout: ng.Checkout{Repos: []ng.Repo{monorepo()}, Branch: "api-42"}}
+		Repos: []ng.Repo{monorepo()}}
 	w.docker.Container, w.docker.Labels = ng.ContainerRunning, cloning.Labels()
 	request := ticketRequest()
 	request.Model = "large"
@@ -1447,8 +1461,8 @@ func TestStart_OnANameClonesEveryRepoFromItsFetchedMirrorAndASecondRunChangesNot
 	wantCalls := []string{
 		"build ng-base", "remove-older ng-base", "create-network ng", "create ng-scratch", "boot ng-scratch",
 		"set-git-identity ng-scratch Dev <dev@example.com>",
-		"clone-repo ng-scratch /home/agent/scratch/monorepo github.com/northgain/monorepo scratch",
-		"clone-repo ng-scratch /home/agent/scratch/web github.com/northgain/web scratch",
+		"clone-repo ng-scratch /home/agent/scratch/monorepo github.com/northgain/monorepo",
+		"clone-repo ng-scratch /home/agent/scratch/web github.com/northgain/web",
 		"write-home ng-scratch /home/agent/scratch", "clear-status ng-scratch",
 		"start-harness ng-scratch /home/agent/scratch fake --model small", "check-login ng-scratch acme",
 	}
@@ -1460,6 +1474,45 @@ func TestStart_OnANameClonesEveryRepoFromItsFetchedMirrorAndASecondRunChangesNot
 	}
 	if !slices.Equal(w.tokens.Calls, []string{"token github.com"}) || w.docker.Spec.GitToken.Reveal() != "gho_fake" {
 		t.Errorf("token reads = %q, want the one token of the repos' server", w.tokens.Calls)
+	}
+
+	w.docker.Calls = nil
+	again, err := w.start().Run(t.Context(), request)
+
+	if err != nil || again.Failed() || !slices.Equal(w.docker.Calls, []string{"set-git-identity ng-scratch Dev <dev@example.com>", "check-login ng-scratch acme"}) {
+		t.Errorf("second Run() = %+v, %v with calls %q, want the git identity set again and the login checked", again, err, w.docker.Calls)
+	}
+}
+
+func TestStart_OnANameWithAMainRepoStartsInItOnItsKindsImageAndASecondRunChangesNothing(t *testing.T) {
+	w := newWorld()
+	withWeb(w)
+	const dockerfile = "ARG BASE\nFROM ${BASE}\nRUN apt-get install -y node\n"
+	w.tracker.RepoFiles = map[string][]ng.RepoFile{webRepo().Mirror(mirrorsDir): {
+		{Path: ".ng/agents/worker/" + ng.Dockerfile, Data: []byte(dockerfile)},
+		{Path: ".ng/agents/worker/" + ng.PromptName, Data: []byte("Build the web.\n")},
+	}}
+	w.docker.ImageThere, w.docker.NetworkThere = true, true
+	request := StartInput{Request: ng.StartRequest{Target: "scratch", Kind: "worker", Main: "web"}}
+
+	result, err := w.start().Run(t.Context(), request)
+
+	if err != nil || result.Failed() || result.Prompt.Where() != "github.com/northgain/web/.ng/agents/worker/prompt.md" {
+		t.Fatalf("Run() = %+v, %v, want it started on the main repo's prompt", result, err)
+	}
+	image := ng.Image{Repository: "ng-kind-worker", Args: map[string]string{"BASE": agenttest.Base().Tag()}, Files: map[string]ng.ImageFile{
+		ng.Dockerfile: {Text: dockerfile}, ng.PromptName: {Text: "Build the web.\n"},
+	}}
+	wantCalls := []string{
+		"build ng-kind-worker", "remove-older ng-kind-worker", "create ng-scratch", "boot ng-scratch",
+		"set-git-identity ng-scratch Dev <dev@example.com>",
+		"clone-repo ng-scratch /home/agent/scratch/web github.com/northgain/web",
+		"clone-repo ng-scratch /home/agent/scratch/monorepo github.com/northgain/monorepo",
+		"write-home ng-scratch /home/agent/scratch/web", "clear-status ng-scratch",
+		"start-harness ng-scratch /home/agent/scratch/web fake --model small", "check-login ng-scratch acme",
+	}
+	if !slices.Equal(w.docker.Calls, wantCalls) || w.docker.Spec.Image != image.Tag() {
+		t.Errorf("calls = %q on %s,\nwant %q on %s", w.docker.Calls, w.docker.Spec.Image, wantCalls, image.Tag())
 	}
 
 	w.docker.Calls = nil

@@ -229,8 +229,8 @@ func (d *Docker) RemoveContainer(_ context.Context, container string) error {
 }
 
 // CloneRepo returns CloneErr, or waits until it is given up on when CloneHangs.
-func (d *Docker) CloneRepo(ctx context.Context, container string, clone ng.Clone, branch string, output func(string)) error {
-	d.record("clone-repo " + container + " " + clone.Dir + " " + clone.Repo.Name + " " + branch)
+func (d *Docker) CloneRepo(ctx context.Context, container string, clone ng.Clone, output func(string)) error {
+	d.record("clone-repo " + container + " " + clone.Dir + " " + clone.Repo.Name)
 	if d.CloneHangs {
 		<-ctx.Done()
 		return ctx.Err() //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
@@ -482,12 +482,12 @@ func Monorepo() ng.Repo {
 	return ng.Repo{URL: "https://github.com/northgain/monorepo", Name: "github.com/northgain/monorepo", Site: "https://github.com"}
 }
 
-// TicketTracker is a Tracker that defines the prefix api on this Mac, with Monorepo mirrored, and puts every ticket in Monorepo on a branch named for it.
+// TicketTracker is a Tracker that defines the prefix api on this Mac, with Monorepo mirrored, and puts every ticket in Monorepo.
 func TicketTracker() *Tracker {
 	return &Tracker{
 		OnMac:       []ng.TrackerFile{APIFile()},
 		Origins:     map[string]string{Monorepo().Mirror(MirrorsDir): Monorepo().URL},
-		Details:     ng.TicketDetails{Title: "Fix it", Repo: Monorepo(), Branch: "api-42"},
+		Details:     ng.TicketDetails{Title: "Fix it", Repo: Monorepo()},
 		GitIdentity: Identity(),
 	}
 }

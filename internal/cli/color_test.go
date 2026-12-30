@@ -25,3 +25,25 @@ func TestWantsColor(t *testing.T) {
 		})
 	}
 }
+
+func TestShowsFullColor(t *testing.T) {
+	tests := []struct {
+		name      string
+		colorTerm string
+		want      bool
+	}{
+		{name: "truecolor says so", colorTerm: "truecolor", want: true},
+		{name: "24bit says so", colorTerm: "24bit", want: true},
+		{name: "nothing set says 256 colours", colorTerm: "", want: false},
+		{name: "any other word says 256 colours", colorTerm: "yes", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := ShowsFullColor(tt.colorTerm)
+
+			if got != tt.want {
+				t.Errorf("ShowsFullColor(%q) = %t, want %t", tt.colorTerm, got, tt.want)
+			}
+		})
+	}
+}
