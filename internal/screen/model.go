@@ -108,13 +108,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		wasBeside := m.beside()
 		m.width, m.height = msg.Width, msg.Height
-		if m.browsing && !m.beside() {
+		ended := m.browsing && !m.beside()
+		if ended {
 			m = m.leave()
 		}
-		if m.live != nil && !m.tooSmall() {
+		if m.showing() {
 			m.live.resize(m.sessionArea().Size())
 		}
-		if wasBeside {
+		if wasBeside && !ended {
 			return m, nil
 		}
 		return m.readChange()
@@ -169,10 +170,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if msg.on != nil && msg.on.copying != notCopying {
 				ended.text = strings.TrimSpace(msg.why + " " + unsentNote(msg.on).text)
 			}
-			wasTyping := m.takesInput()
+			hadKeys := m.takesInput()
 			m.live, m.browsing, m.note, m.selection = nil, false, ended, selection{}
 			var settle tea.Cmd
-			if wasTyping {
+			if hadKeys {
 				m, settle = m.stillTyping()
 			}
 			next, read := m.readChange()
@@ -235,8 +236,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// toList gives the list the keys, and keeps the session showing beside it until enter picks another agent.
-// A window too narrow to show both ends the attach.
+// toList ends the attach in a window too narrow to show the session beside the list, since no one could see it.
 func (m model) toList() (tea.Model, tea.Cmd) {
 	if !m.beside() {
 		return m.leave().readChange()
@@ -255,12 +255,15 @@ func (m model) stillTyping() (model, tea.Cmd) {
 }
 
 // takesInput is false in a window too small to show the session, where no one sees what they would answer.
-func (m model) takesInput() bool { return m.live != nil && !m.browsing && !m.tooSmall() }
+func (m model) takesInput() bool { return m.showing() && !m.browsing }
+
+func (m model) showing() bool { return m.live != nil && !m.tooSmall() }
 
 func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := press.String()
 	m.note = note{}
 	if key == "ctrl+c" {
+		m.dropCopy()
 		return m, tea.Interrupt
 	}
 	if open, has := m.dialog(); has {
@@ -327,16 +330,17 @@ func (m model) leave() model {
 	return m
 }
 
-// attach ends the attach to the agent showing, if any, before it opens the next.
 func (m model) attach(to ng.Agent) model {
 	if m.live != nil {
 		m = m.leave()
 	}
 	live, err := m.openSession(to, m.theme, m.sessionArea().Size())
 	if err != nil {
-		m.note = note{text: err.Error(), stays: true}
+		// After what leaving dropped, if it dropped anything.
+		m.note = note{text: strings.TrimSpace(m.note.text + " " + err.Error()), stays: true}
 		return m
 	}
+
 	m.live = live
 	return m
 }

@@ -104,13 +104,41 @@ func TestClick_OnlyTheLeftButtonSelects(t *testing.T) {
 	}
 }
 
-func TestClick_DoesNothingUnderADialog(t *testing.T) {
-	m := press(t, shown(t, 140, 42, someAgents(t)...), "?")
+func TestMouse_DoesNothingUnderADialog(t *testing.T) {
+	m := press(t, shown(t, 80, 24, manyWorking(30)...), "?")
 
 	m = click(t, m, image.Pt(10, 5))
+	m, _ = update(t, m, tea.MouseWheelMsg{X: 10, Y: 5, Button: tea.MouseWheelDown})
 
-	if m.selected != "ng-125" || !m.help {
-		t.Errorf("a click under the help selected %s, and the help is open: %t", m.selected, m.help)
+	if m.selected != "agent-00" || m.scrolls[workersPane].wheeled || !m.help {
+		t.Errorf("under the help a click selected %s, the wheel scrolled %t, and the help is open %t; want nothing done", m.selected, m.scrolls[workersPane].wheeled, m.help)
+	}
+}
+
+func TestClick_AnOlderClicksTimeDoesNotEndTheNextDoubleClick(t *testing.T) {
+	m := shown(t, 140, 42, someAgents(t)...)
+	m = click(t, click(t, m, image.Pt(10, 4)), image.Pt(10, 4))
+	first := doubleClickOverMsg{number: m.clicked.number}
+
+	m = click(t, m, image.Pt(10, 5))
+	m, _ = update(t, m, first)
+	m = click(t, m, image.Pt(10, 5))
+
+	if got := m.bottomBar(); !strings.Contains(got, "no session opens for ng-94 in this test") {
+		t.Errorf("the bottom bar says %q, want the double-click on ng-94 to attach", got)
+	}
+}
+
+func TestPress_QuittingDuringACopySaysAfterTheScreenWhatDidNotReachTheAgent(t *testing.T) {
+	m, _ := attachedTo(t, &agenttest.Docker{}, &agenttest.Clipboard{})
+	m.controls.left = &leftBehind{}
+	m, _ = update(t, m, tea.PasteMsg{Content: "/Users/nick/notes.txt"})
+	m, _ = update(t, m, tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})
+
+	m, quit := update(t, m, key("q"))
+
+	if left := m.controls.left.all(); quit == nil || len(left) != 1 || !strings.Contains(left[0].Summary, "did not reach alpha") {
+		t.Errorf("quitting left %+v, want what the copy did not deliver", left)
 	}
 }
 

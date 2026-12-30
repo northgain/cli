@@ -165,7 +165,6 @@ type listPanel struct {
 
 func (p listPanel) inside() image.Rectangle { return p.at.Inset(1) }
 
-// lastTop shows the end of the list at the bottom of the panel.
 func (p listPanel) lastTop() int { return max(0, len(p.block.lines)-p.inside().Dy()) }
 
 // listPanels gives Other agents only the lines it needs, up to a third of the height, so that Workers has the most room.

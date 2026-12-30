@@ -46,8 +46,11 @@ func (m model) spotAt(at image.Point) spot {
 }
 
 // mouse selects text in the live session, and copies it when the button is let go somewhere other than where it went down.
-// A left click anywhere else is the screen's, unless a dialog is open.
+// A left click anywhere else is the screen's. An open dialog has the mouse to itself, and takes none of it.
 func (m model) mouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	if _, open := m.dialog(); open {
+		return m, nil
+	}
 	in := m.sessionArea()
 	mouse := msg.Mouse()
 	at := image.Pt(mouse.X, mouse.Y)
@@ -55,10 +58,10 @@ func (m model) mouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	case tea.MouseWheelMsg:
 		return m.wheel(msg, at)
 	case tea.MouseClickMsg:
-		if _, open := m.dialog(); mouse.Button != tea.MouseLeft || open {
+		if mouse.Button != tea.MouseLeft {
 			return m, nil
 		}
-		if m.live == nil || m.tooSmall() || !at.In(in) {
+		if !m.showing() || !at.In(in) {
 			return m.click(m.spotAt(at))
 		}
 		start := at.Sub(in.Min)
@@ -81,9 +84,9 @@ func (m model) mouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// wheel scrolls what is under the pointer: the live session's history, or a list, whose selection stays where it is.
+// wheel leaves a list's selection where it is.
 func (m model) wheel(turn tea.MouseWheelMsg, at image.Point) (tea.Model, tea.Cmd) {
-	if in := m.sessionArea(); m.live != nil && !m.tooSmall() && at.In(in) {
+	if in := m.sessionArea(); m.showing() && at.In(in) {
 		turn.X, turn.Y = turn.X-in.Min.X, turn.Y-in.Min.Y
 		return m.input(turn)
 	}
@@ -100,7 +103,6 @@ func (m model) wheel(turn tea.MouseWheelMsg, at image.Point) (tea.Model, tea.Cmd
 	return m, nil
 }
 
-// click on a list gives it the keys, and leaves any live session showing until enter picks another agent.
 func (m model) click(on spot) (tea.Model, tea.Cmd) {
 	// As a key is, since a click meant for a session that just ended would otherwise start it again.
 	if m.typing || on.in == nowhere {
@@ -112,7 +114,7 @@ func (m model) click(on spot) (tea.Model, tea.Cmd) {
 		m.browsing = m.live != nil
 		return m.clickRow(on.row)
 	case onPanel:
-		m.browsing, m.clicked = m.live != nil, clicked{}
+		m.browsing, m.clicked.open = m.live != nil, false
 		return m.jump(on.pane)
 	case inSession:
 		if m.live != nil {
@@ -127,7 +129,8 @@ func (m model) click(on spot) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// clicked is the agent a click selected. A second click on it is a double-click until doubleClickOverMsg with its number comes.
+// clicked is the agent a click selected. A second click on it is a double-click until doubleClickOverMsg with its number comes,
+// so the number only goes up: a reused one would let an older click's message close a newer one's window.
 type clicked struct {
 	target string
 	number int
@@ -138,11 +141,11 @@ type doubleClickOverMsg struct{ number int }
 
 const doubleClick = 500 * time.Millisecond
 
-// clickRow selects the row, and a double-click on it does what enter does.
 func (m model) clickRow(row int) (tea.Model, tea.Cmd) {
 	at := m.rows[row]
 	if m.clicked.open && m.clicked.target == at.Target {
-		m.clicked = clicked{}
+		m.clicked.open = false
+
 		if row != m.index {
 			m = m.pick(row)
 		}

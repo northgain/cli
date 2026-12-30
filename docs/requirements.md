@@ -177,8 +177,7 @@ Every line is `v1` or `v2`.
   - Decided 2026-12-30 by Nick at QA: in a window too narrow for the session beside the lists, ctrl-] ends the attach as before, since nothing could show the session, and so does making the window that narrow while the list has the keys.
   - Decided 2026-12-30 by Nick at QA: the wheel scrolls the list under the pointer, and the selection stays where it is.
     Once the selection moves, the list scrolls to it again.
-  - Clicks under an open dialog do nothing, and dragging over a live session still selects and copies.
-
+  - The mouse does nothing under an open dialog, and dragging over a live session still selects and copies.
   - Decided 2026-12-30 by Nick: when a session ends by itself, the list takes no clicks until the user pauses, as it takes no keys, so a click meant for the session does not start its agent again.
   Not in #139: the Orchestrators panel, the hub's health and the cap, which need the hub, a pull request's state on a row, and the update notice.
 - v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.
