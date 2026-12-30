@@ -21,6 +21,7 @@ import (
 	"github.com/northgain/cli/internal/config"
 	"github.com/northgain/cli/internal/docker"
 	"github.com/northgain/cli/internal/harness/claudecode"
+	"github.com/northgain/cli/internal/harness/opencode"
 	"github.com/northgain/cli/internal/lock"
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/terminaltest"
@@ -60,6 +61,35 @@ func TestAttach_HarnessThatQuitsWhileAttachedSaysHowToStartItAgain(t *testing.T)
 		t.Fatalf("ng attach ended with %v; the screen was:\n%s", err, s.Text())
 	}
 	s.waitFor(t, "ng to say how to start it again", s.Shows("Fix: ng start worker "+name))
+}
+
+func TestAttach_DrawsInAsManyColoursAsTheTerminalShows(t *testing.T) {
+	_, home, name, _ := startedWorker(t, madeUpLogin)
+	const fullColor, colors256 = "\x1b[38;2;", "\x1b[38;5;"
+	tests := []struct {
+		name     string
+		terminal []string
+		want     string
+		notWant  string
+	}{
+		{name: "full colour where the terminal shows it", terminal: []string{"TERM=xterm-256color", "COLORTERM=truecolor"}, want: fullColor},
+		{name: "256 colours where it does not", terminal: []string{"TERM=xterm-256color"}, want: colors256, notWant: fullColor},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := onATerminalOf(t, tt.terminal, home, "attach", name)
+			s.waitFor(t, "the harness's screen", s.Shows("~/"+name))
+			s.waitFor(t, "a colour", s.Shows(tt.want))
+			s.Press(t, "\x02d")
+
+			if err := s.exited(t); err != nil {
+				t.Fatalf("ng attach ended with %v; the screen was:\n%s", err, s.Text())
+			}
+			if tt.notWant != "" && strings.Contains(s.Text(), tt.notWant) {
+				t.Errorf("the terminal was sent %q, which it cannot show:\n%q", tt.notWant, s.Text())
+			}
+		})
+	}
 }
 
 // startedWorker is a worker running a real harness in a real sandbox with this login, removed when the test ends,
@@ -104,6 +134,26 @@ func newWorker(t *testing.T, login string) (engine docker.CLI, home, name string
 	return engine, home, name, offline(newStart(engine, files, keys, testDirs(home)))
 }
 
+// newWorkerOn is a worker not yet started, as newWorker makes it, on harness, logged in with a made-up login its provider takes.
+func newWorkerOn(t *testing.T, harness ng.Harness) (engine docker.CLI, home, name string, start agent.Start) {
+	t.Helper()
+	logins := map[string]string{
+		claudecode.Harness{}.ID(): madeUpLogin,
+		opencode.Harness{}.ID():   madeUpAPIKey,
+	}
+	login, ok := logins[harness.ID()]
+	if !ok {
+		t.Fatalf("no made-up login for %s: add one of the shape its provider takes", harness.ID())
+	}
+	engine, home, name, start = newWorker(t, login)
+	files := config.New(filepath.Join(home, ".config", "ng"), ng.HarnessIDs(harnesses()))
+	if err := files.AddHarness(t.Context(), harness.ID(), false); err != nil {
+		t.Fatal(err)
+	}
+	start.Keychain = agenttest.Keychain{ng.LoginAccount(harness.ID(), ng.ProviderIDs(harness)[0]): login}
+	return engine, home, name, start
+}
+
 type shownNG struct {
 	*terminaltest.Terminal
 	done chan error
@@ -111,10 +161,11 @@ type shownNG struct {
 
 func onATerminal(t *testing.T, home string, args ...string) *shownNG {
 	t.Helper()
-	return onATerminalOf(t, "xterm-256color", home, args...)
+	return onATerminalOf(t, []string{"TERM=xterm-256color"}, home, args...)
 }
 
-func onATerminalOf(t *testing.T, kind, home string, args ...string) *shownNG {
+// onATerminalOf runs ng with args on a terminal, whose kind the variables in terminal, such as TERM and COLORTERM, say.
+func onATerminalOf(t *testing.T, terminal []string, home string, args ...string) *shownNG {
 	t.Helper()
 	realHome, err := os.UserHomeDir()
 	if err != nil {
@@ -123,7 +174,7 @@ func onATerminalOf(t *testing.T, kind, home string, args ...string) *shownNG {
 	s := &shownNG{Terminal: terminaltest.Open(t, 120, 40), done: make(chan error, 1)}
 	process := exec.CommandContext(t.Context(), os.Args[0], args...)
 	// docker finds Docker Desktop through its own config, which stays in the real home.
-	process.Env = []string{runAsNG + "=1", "TERM=" + kind, "HOME=" + home, "PATH=" + os.Getenv("PATH"), "DOCKER_CONFIG=" + filepath.Join(realHome, ".docker")}
+	process.Env = append([]string{runAsNG + "=1", "HOME=" + home, "PATH=" + os.Getenv("PATH"), "DOCKER_CONFIG=" + filepath.Join(realHome, ".docker")}, terminal...)
 	process.Stdin, process.Stdout, process.Stderr = s.Inner, s.Inner, s.Inner
 	// As in a shell, the terminal controls ng's session, so ng is told of a resize.
 	process.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
