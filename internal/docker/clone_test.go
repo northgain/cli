@@ -15,30 +15,30 @@ import (
 
 const cloneDir = "/home/agent/api-42"
 
-func TestClone_IsOnTheTicketsBranchWhenTheRemoteHasItElseNewFromTheDefaultBranch(t *testing.T) {
+func TestClone_IsOnTheRemotesDefaultBranchAtItsLatestCommitWithNoOtherBranch(t *testing.T) {
 	tests := []struct {
-		name   string
-		branch string
-		// pushed is whether the remote has the branch api-42.
-		pushed bool
-		// want is the ref of the remote whose commit the clone is on.
-		want string
+		name string
+		// trunk is whether the remote's default branch is now trunk, not the mirror's main.
+		trunk bool
+		want  string
 	}{
-		{name: "the remote has the branch", branch: "api-42", pushed: true, want: "refs/heads/api-42"},
-		{name: "the remote lacks the branch", branch: "api-42", pushed: false, want: "refs/heads/main"},
-		{name: "the branch is the default branch, which the clone already made", branch: "main", want: "refs/heads/main"},
+		{name: "the default branch the mirror has", want: "main"},
+		{name: "a default branch the remote changed since the mirror was made", trunk: true, want: "trunk"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			container := clonedContainer(t, tt.pushed)
+			container := clonedContainer(t, true)
+			if tt.trunk {
+				commandtest.Docker(t, asAgent(container, "sh", "-c", `cd ~/remote.git && git update-ref refs/heads/trunk "$(git -c user.name=ng -c user.email=ng@example.com commit-tree -p main -m trunk "main^{tree}")" && git symbolic-ref HEAD refs/heads/trunk`)...)
+			}
 
-			cloneOn(t, container, tt.branch)
+			clone(t, container)
 
-			branch := asAgentOutput(t, container, "git", "-C", cloneDir, "symbolic-ref", "--short", "HEAD")
+			branches := asAgentOutput(t, container, "git", "-C", cloneDir, "for-each-ref", "--format=%(refname:short)", "refs/heads")
 			head := asAgentOutput(t, container, "git", "-C", cloneDir, "rev-parse", "HEAD")
 			want := asAgentOutput(t, container, "git", "-C", "/home/agent/remote.git", "rev-parse", tt.want)
-			if branch != tt.branch || head != want {
-				t.Errorf("clone is on %s at %s, want %s at %s, the remote's %s", branch, head, tt.branch, want, tt.want)
+			if branches != tt.want || head != want {
+				t.Errorf("clone has branches %q at %s, want only %s at %s, the remote's", branches, head, tt.want, want)
 			}
 		})
 	}
@@ -72,12 +72,12 @@ func readsAnothersMirror(t *testing.T, at string) {
 	}
 	// Docker Desktop shows a mount as owned by whoever reads it, so root copies the mirror as its own, as Linux would show it.
 	script := `mkdir -p ` + ng.OtherMirrors + ` && cp -r /source ` + at + ` && chown -R root:root ` + at + ` &&
-		su agent -c "git clone --quiet --bare ` + at + ` ~/remote.git && ` + clonePath + ` ` + at + ` ` + cloneDir + `/api file:///home/agent/remote.git https://example.com api-42"`
+		su agent -c "git clone --quiet --bare ` + at + ` ~/remote.git && ` + clonePath + ` ` + at + ` ` + cloneDir + `/api file:///home/agent/remote.git https://example.com"`
 
 	said := commandtest.Docker(t, "run", "--rm", "--label", "ng.test=1", "--mount", mount, "--entrypoint", "bash", baseImage(t).Tag(), "-c", script)
 
-	if !strings.Contains(said, "ng-clone: on api-42") {
-		t.Errorf("the clone said %q, want it on api-42", said)
+	if !strings.Contains(said, "ng-clone: on main") {
+		t.Errorf("the clone said %q, want it on main", said)
 	}
 }
 
@@ -99,14 +99,14 @@ func TestClone_ARestartKeepsTheCloneAndTheHome(t *testing.T) {
 	}
 }
 
-func TestClone_OfARepoWithNoCommitsIsOnTheBranch(t *testing.T) {
+func TestClone_OfARepoWithNoCommitsIsOnItsDefaultBranch(t *testing.T) {
 	container := clonedContainer(t, false)
-	commandtest.Docker(t, asAgent(container, "sh", "-c", "rm -rf ~/remote.git && git init --quiet --bare ~/remote.git && cp -r ~/remote.git ~/empty.git")...)
+	commandtest.Docker(t, asAgent(container, "sh", "-c", "rm -rf ~/remote.git && git init --quiet --bare --initial-branch trunk ~/remote.git && cp -r ~/remote.git ~/empty.git")...)
 
-	asAgentOutput(t, container, clonePath, "/home/agent/empty.git", cloneDir, "file:///home/agent/remote.git", "https://example.com", "api-42")
+	asAgentOutput(t, container, clonePath, "/home/agent/empty.git", cloneDir, "file:///home/agent/remote.git", "https://example.com")
 
-	if got := asAgentOutput(t, container, "git", "-C", cloneDir, "status", "--porcelain", "--branch"); got != "## No commits yet on api-42" {
-		t.Errorf("git status = %q, want a clone on api-42 with no commits", got)
+	if got := asAgentOutput(t, container, "git", "-C", cloneDir, "symbolic-ref", "--short", "HEAD"); got != "trunk" {
+		t.Errorf("the clone is on %q, want trunk, with no commits", got)
 	}
 }
 
@@ -116,8 +116,8 @@ func TestClone_ACloneCutShortIsMadeAgainWhole(t *testing.T) {
 
 	clone(t, container)
 
-	if got := asAgentOutput(t, container, "git", "-C", cloneDir, "status", "--porcelain", "--branch"); got != "## api-42" {
-		t.Errorf("git status = %q, want a whole clone on api-42 with nothing changed", got)
+	if got := asAgentOutput(t, container, "git", "-C", cloneDir, "status", "--porcelain", "--branch"); got != "## main...origin/main" {
+		t.Errorf("git status = %q, want a whole clone on main with nothing changed", got)
 	}
 }
 
@@ -186,13 +186,7 @@ func mirrorOnTheMac(t *testing.T) string {
 // clone runs the clone script as CloneRepo does, but from the remote inside the container, and returns what it said.
 func clone(t *testing.T, container string) string {
 	t.Helper()
-	return cloneOn(t, container, "api-42")
-}
-
-// cloneOn is clone onto branch.
-func cloneOn(t *testing.T, container, branch string) string {
-	t.Helper()
-	return asAgentOutput(t, container, clonePath, ng.FirstMirror, cloneDir, "file:///home/agent/remote.git", "https://example.com", branch)
+	return asAgentOutput(t, container, clonePath, ng.FirstMirror, cloneDir, "file:///home/agent/remote.git", "https://example.com")
 }
 
 func asAgentOutput(t *testing.T, container string, command ...string) string {

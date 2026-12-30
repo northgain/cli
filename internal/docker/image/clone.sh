@@ -1,9 +1,10 @@
 #!/bin/bash
-# Clones one of the agent's repos from its mirror into a folder, then brings it up to date from the remote, on the agent's branch.
+# Clones one of the agent's repos from its mirror into a folder, then brings it up to date from the remote, on the remote's default branch.
+# It makes no branch of its own: the agent names its branch by the repo's rules.
 # A clone is made beside the folder and moved there only once whole, so one cut short is never taken for one that is.
 set -euo pipefail
 export GIT_TERMINAL_PROMPT=0
-mirror=$1 dir=$2 remote=$3 site=$4 branch=$5
+mirror=$1 dir=$2 remote=$3 site=$4
 
 # With several repos the agent sees their parent folder, so the lock and the partial clone are hidden.
 parent=$(dirname "$dir") name=$(basename "$dir")
@@ -33,18 +34,18 @@ git config "credential.$site.helper" /usr/local/lib/ng/git-credential
 echo "ng-clone: fetching from $remote"
 git fetch --quiet --prune origin
 if [ -z "$(git for-each-ref --count=1 refs/remotes/origin)" ]; then
-	git symbolic-ref HEAD "refs/heads/$branch"
-	echo "ng-clone: on $branch, with no commit, as the remote has none"
+	echo "ng-clone: on $(git symbolic-ref --short HEAD), with no commit, as the remote has none"
 else
 	git remote set-head origin --auto >/dev/null
-	if git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null; then
-		# -B, since the clone already made a branch of the default branch's name, which may be the agent's.
-		git checkout --quiet --track -B "$branch" "origin/$branch"
-		echo "ng-clone: on $branch, as the remote has it"
-	else
-		git checkout --quiet --no-track -B "$branch" origin/HEAD
-		echo "ng-clone: on $branch, new from $(git rev-parse --abbrev-ref origin/HEAD)"
-	fi
+	default=$(git symbolic-ref --short refs/remotes/origin/HEAD)
+	default=${default#origin/}
+	# -B, since the clone already made a branch of the mirror's default branch, which is most likely this one.
+	git checkout --quiet --track -B "$default" "origin/$default"
+	# The mirror's default branch may be one the remote has since replaced, and the agent starts with the remote's alone.
+	git for-each-ref --format='%(refname)' refs/heads | while read -r ref; do
+		[ "$ref" = "refs/heads/$default" ] || git update-ref -d "$ref"
+	done
+	echo "ng-clone: on $default, the default branch, as the remote has it"
 fi
 cd /
 mv "$partial" "$dir"

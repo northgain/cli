@@ -39,7 +39,6 @@ const (
 	labelModel   = "ng.model"
 	labelTicket  = "ng.ticket"
 	labelRepo    = "ng.repo"
-	labelBranch  = "ng.branch"
 
 	owned    = "1"
 	onTicket = "1"
@@ -235,7 +234,7 @@ func (a Agent) Labels() map[string]string {
 		addresses = append(addresses, repo.URL)
 	}
 	// No repo's address holds a space.
-	labels[labelRepo], labels[labelBranch] = strings.Join(addresses, " "), a.Checkout.Branch
+	labels[labelRepo] = strings.Join(addresses, " ")
 	return labels
 }
 
@@ -273,11 +272,8 @@ func AgentFromLabels(labels map[string]string) (Agent, bool) {
 		return Agent{}, false
 	}
 	// A container with no repo label clones nothing: it was started with no repo, or made before agents cloned.
-	if addresses := labels[labelRepo]; addresses != "" || labels[labelBranch] != "" {
-		if !isBranch(labels[labelBranch]) {
-			return Agent{}, false
-		}
-		agent.Checkout.Branch = labels[labelBranch]
+	// A container made before agents started on the default branch also has a branch label, which ng no longer reads.
+	if addresses := labels[labelRepo]; addresses != "" {
 		for address := range strings.SplitSeq(addresses, " ") {
 			repo, err := ParseRepo(address)
 			if err != nil {
@@ -583,7 +579,7 @@ const (
 	// SetGitIdentity sets the name and email the agent commits with in its global git config, on every start of an agent that clones a repo,
 	// so an agent made before ng set them gets them too.
 	SetGitIdentity StartAction = "set-git-identity"
-	// CloneRepo clones each of the agent's repos, on its branch, before its harness first starts, and does nothing to one already cloned.
+	// CloneRepo clones each of the agent's repos, on its default branch, before its harness first starts, and does nothing to one already cloned.
 	CloneRepo StartAction = "clone-repo"
 	// StartHarness does nothing when the harness already runs, as one still coming up does.
 	StartHarness StartAction = "start-harness"
@@ -648,7 +644,10 @@ func (p StartPlan) stepName(action StartAction) string {
 	case SetGitIdentity:
 		return "Setting git to commit as " + p.GitIdentity.String()
 	case CloneRepo:
-		return "Cloning " + repoNames(p.Agent.Checkout.Repos) + " on " + p.Agent.Checkout.Branch
+		if len(p.Agent.Checkout.Repos) > 1 {
+			return "Cloning " + repoNames(p.Agent.Checkout.Repos) + ", each on its default branch"
+		}
+		return "Cloning " + repoNames(p.Agent.Checkout.Repos) + " on its default branch"
 	case StartHarness:
 		return "Starting " + harness + withModel(p.Agent.Model)
 	case ResumeHarness:
@@ -822,16 +821,15 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 	}
 	plan.Agent.OnTicket = ticket != nil
 	var main *Repo
-	branch := asked.Target
 	if ticket != nil {
 		details := lookup.Ticket
 		repo, listed := FindRepo(settings.Repos, details.Repo)
 		if !listed {
 			return StartPlan{Refused: unlistedRepo(ticket.Ticket, details.Repo)}
 		}
-		main, branch = &repo, details.Branch
+		main = &repo
 	}
-	if plan.Agent.Checkout, refused = checkoutOf(main, picked, branch); refused != nil {
+	if plan.Agent.Checkout, refused = checkoutOf(main, picked); refused != nil {
 		refused.Fix = plan.Agent.StartCommand() + " --repo " + plan.Agent.Checkout.Repos[0].Name
 		return StartPlan{Refused: refused}
 	}

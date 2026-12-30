@@ -43,7 +43,7 @@ func TestGet_RunsTheScriptWithTheSettingsAndReadsItsReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ng.TicketDetails{Title: "Fix login", Repo: repo, Branch: "42-fix-login", Closing: "Closes northgain/cli#42"}
+	want := ng.TicketDetails{Title: "Fix login", Repo: repo, Closing: "Closes northgain/cli#42"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Get = %+v, want %+v", got, want)
 	}

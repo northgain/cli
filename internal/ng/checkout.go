@@ -6,10 +6,9 @@ import (
 	"strings"
 )
 
-// Checkout is the repos an agent clones, and the branch it works on in each. An agent on a ticket has its ticket's repo first.
+// Checkout is the repos an agent clones, each on its default branch. An agent on a ticket has its ticket's repo first.
 type Checkout struct {
-	Repos  []Repo
-	Branch string
+	Repos []Repo
 }
 
 // Where an agent finds its repos' mirrors, read-only: its first repo's is FirstMirror, and each other's a numbered folder of OtherMirrors.
@@ -154,8 +153,8 @@ func withMain(main *Repo, picked []Repo) []Repo {
 	return repos
 }
 
-// checkoutOf is what a new agent clones, all on branch. The refusal has no fix, since only its caller knows the command to run.
-func checkoutOf(main *Repo, picked []Repo, branch string) (Checkout, *Diagnostic) {
+// checkoutOf is what a new agent clones. The refusal has no fix, since only its caller knows the command to run.
+func checkoutOf(main *Repo, picked []Repo) (Checkout, *Diagnostic) {
 	repos := withMain(main, picked)
 	if len(repos) == 0 {
 		return Checkout{}, nil
@@ -170,7 +169,7 @@ func checkoutOf(main *Repo, picked []Repo, branch string) (Checkout, *Diagnostic
 			}
 		}
 	}
-	return Checkout{Repos: repos, Branch: branch}, nil
+	return Checkout{Repos: repos}, nil
 }
 
 // refuseOthers refuses a start that names other repos than existing cloned.

@@ -266,11 +266,11 @@ func readOnlyMount(source, target string) (string, error) {
 	return strings.TrimSuffix(line.String(), "\n"), nil
 }
 
-// CloneRepo makes the clone from the mirror the container was made with, as the agent, on branch,
+// CloneRepo makes the clone from the mirror the container was made with, as the agent, on the remote's default branch,
 // passing each line it writes to output. It does nothing when the clone is already made.
-func (c CLI) CloneRepo(ctx context.Context, container string, clone ng.Clone, branch string, output func(string)) error {
+func (c CLI) CloneRepo(ctx context.Context, container string, clone ng.Clone, output func(string)) error {
 	opts := command.Options{Output: func(line command.Line) { output(line.Text) }}
-	args := asAgent(container, clonePath, clone.Mirror, clone.Dir, clone.Repo.Remote(), clone.Repo.Site, branch)
+	args := asAgent(container, clonePath, clone.Mirror, clone.Dir, clone.Repo.Remote(), clone.Repo.Site)
 	if result, err := c.runner.RunWithOptions(ctx, opts, "docker", args...); err != nil {
 		return fmt.Errorf("clone %s in %s: %w", clone.Repo.Name, container, result.Explain(err))
 	}

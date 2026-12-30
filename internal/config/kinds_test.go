@@ -115,7 +115,7 @@ func TestCheckKindSettings_ABadFileInARepoIsNamedByItsPlaceThere(t *testing.T) {
 
 func TestBuiltInPrompts_EachFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
 	repo := ngtest.Repo("git@github.com:northgain/monorepo.git")
-	onTicket := ng.Agent{Target: "api-42", Kind: "worker", OnTicket: true, Checkout: ng.Checkout{Repos: []ng.Repo{repo}, Branch: "42-fix-login"}}
+	onTicket := ng.Agent{Target: "api-42", Kind: "worker", OnTicket: true, Checkout: ng.Checkout{Repos: []ng.Repo{repo}}}
 	ticket := &ng.TicketDetails{Title: "Fix login", Body: "Login fails on Safari.", Closing: "Closes #42"}
 	tests := []struct {
 		name   string
@@ -128,7 +128,7 @@ func TestBuiltInPrompts_EachFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
 			name:   "on a ticket",
 			agent:  onTicket,
 			ticket: ticket,
-			holds:  []string{"# Worker", "api-42", "github.com/northgain/monorepo", "`42-fix-login`", "<ticket>\nTitle: Fix login\n\nLogin fails on Safari.\n</ticket>", "draft pull request", "\n  Closes #42\n"},
+			holds:  []string{"# Worker", "api-42", "github.com/northgain/monorepo", "latest commit of its default branch", "<ticket>\nTitle: Fix login\n\nLogin fails on Safari.\n</ticket>", "draft pull request", "\n  Closes #42\n"},
 			lacks:  []string{"{{", "placeholders"},
 		},
 		{

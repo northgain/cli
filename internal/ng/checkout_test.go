@@ -65,7 +65,7 @@ func TestPlanStart_NewAgentClonesTheReposPicked(t *testing.T) {
 	api := repoNamed("gitlab.com/northgain/api")
 	onCLI := &TicketLookup{
 		Prefixes: TrackerIndex{Winners: map[string]TrackerFile{"ng": {Tracker: "github", Prefix: "ng"}}},
-		Ticket:   &TicketDetails{Repo: cli, Branch: "7-steps"},
+		Ticket:   &TicketDetails{Repo: cli},
 	}
 	tests := []struct {
 		name   string
@@ -76,16 +76,16 @@ func TestPlanStart_NewAgentClonesTheReposPicked(t *testing.T) {
 		// refused is the summary of what refuses the start.
 		refused string
 	}{
-		{name: "a name gets every repo on a branch of its name", listed: []Repo{cli, web}, want: Checkout{Repos: []Repo{cli, web}, Branch: "idea"}},
-		{name: "a repo by its own name", listed: []Repo{cli, web}, choice: RepoChoice{Only: []string{"WEB"}}, want: Checkout{Repos: []Repo{web}, Branch: "idea"}},
-		{name: "a repo by its path", listed: []Repo{web, otherWeb}, choice: RepoChoice{Only: []string{"acme/web"}}, want: Checkout{Repos: []Repo{otherWeb}, Branch: "idea"}},
-		{name: "a repo by its address", listed: []Repo{cli, web}, choice: RepoChoice{Only: []string{"git@github.com:northgain/web.git"}}, want: Checkout{Repos: []Repo{web}, Branch: "idea"}},
-		{name: "several are cloned in the order they are listed", listed: []Repo{cli, web}, choice: RepoChoice{Only: []string{"web", "cli"}}, want: Checkout{Repos: []Repo{cli, web}, Branch: "idea"}},
+		{name: "a name gets every repo", listed: []Repo{cli, web}, want: Checkout{Repos: []Repo{cli, web}}},
+		{name: "a repo by its own name", listed: []Repo{cli, web}, choice: RepoChoice{Only: []string{"WEB"}}, want: Checkout{Repos: []Repo{web}}},
+		{name: "a repo by its path", listed: []Repo{web, otherWeb}, choice: RepoChoice{Only: []string{"acme/web"}}, want: Checkout{Repos: []Repo{otherWeb}}},
+		{name: "a repo by its address", listed: []Repo{cli, web}, choice: RepoChoice{Only: []string{"git@github.com:northgain/web.git"}}, want: Checkout{Repos: []Repo{web}}},
+		{name: "several are cloned in the order they are listed", listed: []Repo{cli, web}, choice: RepoChoice{Only: []string{"web", "cli"}}, want: Checkout{Repos: []Repo{cli, web}}},
 		{name: "no repo", listed: []Repo{cli}, choice: RepoChoice{None: true}},
 		{name: "none listed", want: Checkout{}},
-		{name: "a ticket's repo is first, on the ticket's branch", listed: []Repo{web, cli}, lookup: onCLI, want: Checkout{Repos: []Repo{cli, web}, Branch: "7-steps"}},
-		{name: "a ticket's repo is cloned when another is picked", listed: []Repo{web, cli}, choice: RepoChoice{Only: []string{"web"}}, lookup: onCLI, want: Checkout{Repos: []Repo{cli, web}, Branch: "7-steps"}},
-		{name: "a ticket's repo is cloned when none is picked", listed: []Repo{web, cli}, choice: RepoChoice{None: true}, lookup: onCLI, want: Checkout{Repos: []Repo{cli}, Branch: "7-steps"}},
+		{name: "a ticket's repo is first", listed: []Repo{web, cli}, lookup: onCLI, want: Checkout{Repos: []Repo{cli, web}}},
+		{name: "a ticket's repo is cloned when another is picked", listed: []Repo{web, cli}, choice: RepoChoice{Only: []string{"web"}}, lookup: onCLI, want: Checkout{Repos: []Repo{cli, web}}},
+		{name: "a ticket's repo is cloned when none is picked", listed: []Repo{web, cli}, choice: RepoChoice{None: true}, lookup: onCLI, want: Checkout{Repos: []Repo{cli}}},
 		{name: "a repo ng does not work on", listed: []Repo{cli}, choice: RepoChoice{Only: []string{"web"}}, refused: `"web" is not one of the repos ng works on`},
 		{name: "a name two repos share", listed: []Repo{web, otherWeb}, choice: RepoChoice{Only: []string{"web"}}, refused: `"web" names more than one repo`},
 		{name: "repos on two servers", listed: []Repo{cli, api}, refused: "One agent cannot clone both github.com/northgain/cli and gitlab.com/northgain/api"},
@@ -115,7 +115,7 @@ func TestPlanStart_AnAgentOnANameAsksForTheMirrorsItNeeds(t *testing.T) {
 	cli, web := repoNamed("github.com/northgain/cli"), repoNamed("github.com/northgain/web")
 	settings := StartSettings{Supported: []string{"alpha"}, Added: []string{"alpha"}, Repos: []Repo{cli, web}, Git: GitIdentity{Name: "Dev", Email: "dev@example.com"}}
 	existing := func(repos ...Repo) StartSnapshot {
-		return StartSnapshot{Container: ContainerRunning, Existing: Agent{Target: "idea", Kind: "worker", Harness: "alpha", Checkout: Checkout{Repos: repos, Branch: "idea"}}}
+		return StartSnapshot{Container: ContainerRunning, Existing: Agent{Target: "idea", Kind: "worker", Harness: "alpha", Checkout: Checkout{Repos: repos}}}
 	}
 	tests := []struct {
 		name  string
@@ -140,9 +140,9 @@ func TestPlanStart_AnAgentOnANameAsksForTheMirrorsItNeeds(t *testing.T) {
 func TestPlanStart_AnAgentKeepsTheReposItStartedWith(t *testing.T) {
 	cli, web := repoNamed("github.com/northgain/cli"), repoNamed("github.com/northgain/web")
 	settings := StartSettings{Supported: []string{"alpha"}, Added: []string{"alpha"}, Repos: []Repo{cli, web}, Git: GitIdentity{Name: "Dev", Email: "dev@example.com"}}
-	onTicket := Agent{Target: "ng-7", Kind: "worker", Harness: "alpha", OnTicket: true, Checkout: Checkout{Repos: []Repo{cli}, Branch: "7-steps"}}
-	onName := Agent{Target: "idea", Kind: "worker", Harness: "alpha", Checkout: Checkout{Repos: []Repo{cli, web}, Branch: "idea"}}
-	onCLI := Agent{Target: "idea", Kind: "worker", Harness: "alpha", Checkout: Checkout{Repos: []Repo{cli}, Branch: "idea"}}
+	onTicket := Agent{Target: "ng-7", Kind: "worker", Harness: "alpha", OnTicket: true, Checkout: Checkout{Repos: []Repo{cli}}}
+	onName := Agent{Target: "idea", Kind: "worker", Harness: "alpha", Checkout: Checkout{Repos: []Repo{cli, web}}}
+	onCLI := Agent{Target: "idea", Kind: "worker", Harness: "alpha", Checkout: Checkout{Repos: []Repo{cli}}}
 	bare := Agent{Target: "idea", Kind: "worker", Harness: "alpha"}
 	tests := []struct {
 		name     string

@@ -87,8 +87,8 @@ type Containers interface {
 type Sandbox interface {
 	// SetGitIdentity sets the name and email the agent commits with in its global git config.
 	SetGitIdentity(ctx context.Context, container string, identity ng.GitIdentity) error
-	// CloneRepo makes the clone, on branch, from the mirror the container was made with, and does nothing when it is already made.
-	CloneRepo(ctx context.Context, container string, clone ng.Clone, branch string, output func(string)) error
+	// CloneRepo makes the clone, on its default branch, from the mirror the container was made with, and does nothing when it is already made.
+	CloneRepo(ctx context.Context, container string, clone ng.Clone, output func(string)) error
 	WriteHome(ctx context.Context, container, dir string, files []ng.AgentFile) error
 	StartHarness(ctx context.Context, container string, run ng.HarnessRun) error
 	ClearStatus(ctx context.Context, container string) error
@@ -694,7 +694,7 @@ func (r starting) clone(ctx context.Context, container string, result *StartResu
 func (r starting) cloneOne(ctx context.Context, container string, clone ng.Clone, result *StartResult) (stopped bool, err error) {
 	cloning, limit, cancel := withLimit(ctx, r.CloneLimit, defaultCloneLimit)
 	defer cancel()
-	err = r.Sandbox.CloneRepo(cloning, container, clone, r.plan.Agent.Checkout.Branch, r.progress.Output)
+	err = r.Sandbox.CloneRepo(cloning, container, clone, r.progress.Output)
 	switch {
 	case err == nil:
 		return false, nil
