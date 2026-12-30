@@ -65,9 +65,8 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 	// Standalone keeps the server in this process, which is the one that holds the providers' keys.
 	return ng.Launch{
 		Dir:    input.Dir,
-		Start:  append([]string{"opencode", "--standalone", "--auto"}, input.Extras.Args...),
-		Resume: append([]string{"opencode", "--standalone", "--auto", "--continue"}, input.Extras.Args...),
-		Env:    input.Extras.Env,
+		Start:  append([]string{"opencode", "--standalone", "--auto"}, input.Args...),
+		Resume: append([]string{"opencode", "--standalone", "--auto", "--continue"}, input.Args...),
 		Files: []ng.AgentFile{
 			ng.JSONFile(".config/opencode/opencode.json", config{Update: "disable", Model: input.Model}),
 			ng.ReadyFile(".config/opencode/plugins/ng-ready.js", ready),

@@ -554,9 +554,9 @@ func TestStartHarness_RunsEachWordAsItsOwnArgumentAsTheAgent(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			runner := &commandtest.Runner{}
-			launch := ng.Launch{Dir: "/home/agent/scratch", Env: tt.env}
+			run := ng.HarnessRun{Dir: "/home/agent/scratch", Command: []string{"harness", "--model", "large"}, Env: tt.env}
 
-			err := New(runner).StartHarness(t.Context(), "ng-scratch", launch, []string{"harness", "--model", "large"})
+			err := New(runner).StartHarness(t.Context(), "ng-scratch", run)
 
 			if err != nil || !slices.Equal(runner.Calls[0].Command(), tt.want) {
 				t.Errorf("StartHarness() = %v after running %q, want %q", err, runner.Calls[0].Command(), tt.want)

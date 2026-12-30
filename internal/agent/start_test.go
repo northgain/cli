@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -179,19 +178,19 @@ func TestStart_StoppedAgentResumesItsHarnessAndWritesNothing(t *testing.T) {
 	}
 }
 
-func TestStart_HarnessRunsWithTheArgsAndEnvTheSettingsAdd(t *testing.T) {
+func TestStart_HarnessRunsWithTheArgsAndEnvTheSettingsHoldNow(t *testing.T) {
 	tests := []struct {
 		name  string
 		setUp func(docker *agenttest.Docker)
 		want  string
 	}{
-		{name: "a new agent", setUp: func(*agenttest.Docker) {}, want: "start-harness ng-scratch /home/agent/scratch fake --model small --verbose"},
-		{name: "a stopped agent, which reads the settings as they stand now", setUp: func(docker *agenttest.Docker) { stopped(docker, string(ng.HarnessReady)) }, want: "start-harness ng-scratch /home/agent/scratch fake --continue --verbose"},
+		{name: "a new agent", setUp: func(*agenttest.Docker) {}, want: "start-harness ng-scratch /home/agent/scratch SOME_VAR=on fake --model small --verbose"},
+		{name: "a stopped agent", setUp: func(docker *agenttest.Docker) { stopped(docker, string(ng.HarnessReady)) }, want: "start-harness ng-scratch /home/agent/scratch SOME_VAR=on fake --continue --verbose"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld()
-			w.settings.Held.Extras = map[string]ng.HarnessExtras{"fake": {Args: []string{"--verbose"}, Env: map[string]string{"SOME_VAR": "on"}}}
+			w.settings.Held.Harness["fake"] = ng.HarnessSettings{DefaultModel: "small", Args: []string{"--verbose"}, Env: map[string]string{"SOME_VAR": "on"}}
 			tt.setUp(w.docker)
 
 			result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
@@ -202,10 +201,21 @@ func TestStart_HarnessRunsWithTheArgsAndEnvTheSettingsAdd(t *testing.T) {
 			if !slices.Contains(w.docker.Calls, tt.want) {
 				t.Errorf("calls = %q, want %q among them", w.docker.Calls, tt.want)
 			}
-			if want := map[string]string{"SOME_VAR": "on"}; !maps.Equal(w.docker.HarnessEnv, want) {
-				t.Errorf("the harness ran with env %q, want %q", w.docker.HarnessEnv, want)
-			}
 		})
+	}
+}
+
+func TestStart_EnvThatSetsALoginsVariableIsRefusedBeforeAnythingChanges(t *testing.T) {
+	w := newWorld()
+	w.settings.Held.Harness["fake"] = ng.HarnessSettings{DefaultModel: "small", Env: map[string]string{"ACME_TOKEN": "tok-old"}}
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || !result.Failed() || result.Diagnostics[0].Summary != "The env of fake sets ACME_TOKEN, which a login travels in" {
+		t.Errorf("Run() = %+v, %v, want the login's variable refused", result, err)
+	}
+	if len(w.docker.Calls) != 0 {
+		t.Errorf("calls = %q, want none", w.docker.Calls)
 	}
 }
 

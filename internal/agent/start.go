@@ -90,7 +90,7 @@ type Sandbox interface {
 	// CloneRepo makes the clone, on branch, from the mirror the container was made with, and does nothing when it is already made.
 	CloneRepo(ctx context.Context, container string, clone ng.Clone, branch string, output func(string)) error
 	WriteHome(ctx context.Context, container, dir string, files []ng.AgentFile) error
-	StartHarness(ctx context.Context, container string, launch ng.Launch, command []string) error
+	StartHarness(ctx context.Context, container string, run ng.HarnessRun) error
 	ClearStatus(ctx context.Context, container string) error
 	MarkTicketStarted(ctx context.Context, container string) error
 }
@@ -230,6 +230,13 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	if len(plan.Actions) == 0 {
 		return result, nil
 	}
+	harness, hasHarness := ng.FindHarness(s.Harnesses, plan.Agent.Harness)
+	harnessSettings := settings.Harness[plan.Agent.Harness]
+	if hasHarness && runsHarness(plan) {
+		if refused := harnessSettings.LoginInEnv(harness.ID(), harness.Providers()); refused != nil {
+			return StartResult{Diagnostics: append(problems, *refused)}, nil
+		}
+	}
 	// A harness started afresh is handed its kind's prompt; one resumed already has it, so its kind may be gone.
 	var prompt string
 	image := s.Base
@@ -268,10 +275,9 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		run.progress = silent{}
 	}
 	// A ready agent on a harness ng no longer has is only given its git identity, so it has no harness to launch.
-	if harness, has := ng.FindHarness(s.Harnesses, plan.Agent.Harness); has {
-		run.harness, run.launch = harness, harness.Launch(ng.LaunchInput{
-			Model: plan.Agent.Model, Prompt: prompt, Dir: plan.Agent.Dir(), Extras: settings.Extras[harness.ID()],
-		})
+	if hasHarness {
+		run.harness, run.env = harness, harnessSettings.Env
+		run.launch = harness.Launch(ng.LaunchInput{Model: plan.Agent.Model, Prompt: prompt, Dir: plan.Agent.Dir(), Args: harnessSettings.Args})
 	}
 	if slices.Contains(plan.Actions, ng.CreateContainer) {
 		spec, problems, specErr := s.containerSpec(ctx, run.harness, plan.Agent, image, settings)
@@ -437,7 +443,7 @@ func startSettings(settings ng.AgentSettings, harnesses []ng.Harness) ng.StartSe
 		DefaultHarness: settings.File.DefaultHarness,
 		Supported:      ng.HarnessIDs(harnesses),
 		Added:          settings.File.Harnesses,
-		DefaultModels:  settings.DefaultModels,
+		DefaultModels:  defaultModels(settings.Harness),
 		Repos:          settings.File.Repos,
 		Git:            settings.Git,
 	}
@@ -504,9 +510,11 @@ func (s Start) removeCancelled(ctx context.Context, agent ng.Agent, result *Star
 // starting is one start's apply: its plan, and what the plan's steps need.
 type starting struct {
 	Start
-	plan     ng.StartPlan
-	harness  ng.Harness
-	launch   ng.Launch
+	plan    ng.StartPlan
+	harness ng.Harness
+	launch  ng.Launch
+	// env is set in the harness's process, each time it is started.
+	env      map[string]string
 	image    ng.Image
 	spec     ng.ContainerSpec
 	ready    time.Duration
@@ -737,7 +745,7 @@ func (r starting) startHarness(ctx context.Context, container string, command []
 	if err := r.Sandbox.ClearStatus(ctx, container); err != nil {
 		return err //nolint:wrapcheck // the adapter names the container
 	}
-	return r.Sandbox.StartHarness(ctx, container, r.launch, command) //nolint:wrapcheck // the adapter names the container
+	return r.Sandbox.StartHarness(ctx, container, ng.HarnessRun{Dir: r.launch.Dir, Command: command, Env: r.env}) //nolint:wrapcheck // the adapter names the container
 }
 
 // waitForReady counts only what the harness itself writes, and stops early when the harness quits.
@@ -835,3 +843,17 @@ func (silent) Planned(ng.StartPlan) {}
 func (silent) Began(ng.StartAction) {}
 func (silent) Output(string)        {}
 func (silent) Ended(ng.StartAction) {}
+
+// runsHarness reports whether plan starts or resumes the harness.
+func runsHarness(plan ng.StartPlan) bool {
+	return slices.Contains(plan.Actions, ng.StartHarness) || slices.Contains(plan.Actions, ng.ResumeHarness)
+}
+
+// defaultModels is each harness's default model, by harness ID.
+func defaultModels(harnesses map[string]ng.HarnessSettings) map[string]string {
+	models := make(map[string]string, len(harnesses))
+	for id, harness := range harnesses {
+		models[id] = harness.DefaultModel
+	}
+	return models
+}

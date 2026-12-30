@@ -2,7 +2,6 @@
 package harnesstest
 
 import (
-	"maps"
 	"regexp"
 	"slices"
 	"testing"
@@ -43,19 +42,16 @@ func File(t *testing.T, launch ng.Launch, path string) string {
 	return ""
 }
 
-// CheckExtras fails the test unless harness runs with what config.toml adds: its args after every flag of its own, when it starts and when it resumes, and its env.
-func CheckExtras(t *testing.T, harness ng.Harness) {
+// CheckArgs fails the test unless harness passes the settings file's args after its own flags, on start and on resume.
+func CheckArgs(t *testing.T, harness ng.Harness) {
 	t.Helper()
-	extras := ng.HarnessExtras{Args: []string{"--verbose", "two words"}, Env: map[string]string{"SOME_VAR": "on"}}
+	args := []string{"--verbose", "two words"}
 
-	launch := harness.Launch(ng.LaunchInput{Model: "some-model", Dir: "/home/agent/scratch", Extras: extras})
+	launch := harness.Launch(ng.LaunchInput{Model: "some-model", Dir: "/home/agent/scratch", Args: args})
 
 	for name, command := range map[string][]string{"Start": launch.Start, "Resume": launch.Resume} {
-		if len(command) < len(extras.Args) || !slices.Equal(command[len(command)-len(extras.Args):], extras.Args) {
-			t.Errorf("%s = %q, want it to end with %q", name, command, extras.Args)
+		if len(command) < len(args) || !slices.Equal(command[len(command)-len(args):], args) {
+			t.Errorf("%s = %q, want it to end with %q", name, command, args)
 		}
-	}
-	if !maps.Equal(launch.Env, extras.Env) {
-		t.Errorf("Env = %q, want %q", launch.Env, extras.Env)
 	}
 }

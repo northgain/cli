@@ -414,17 +414,17 @@ func asAgentWith(flags []string, container string, command ...string) []string {
 	return slices.Concat([]string{"container", "exec", "--user", ng.AgentUser}, flags, []string{container}, command)
 }
 
-// StartHarness runs command in launch's folder through ng-harness, which starts it in the harness's tmux session as the agent, with launch's env.
+// StartHarness runs the harness through ng-harness, which starts it in the harness's tmux session as the agent.
 // The env goes through env and not exec's --env, because the session's processes take the environment of boot's tmux server, not of the exec.
-func (c CLI) StartHarness(ctx context.Context, container string, launch ng.Launch, command []string) error {
+func (c CLI) StartHarness(ctx context.Context, container string, run ng.HarnessRun) error {
 	harness := []string{"ng-harness"}
-	if len(launch.Env) > 0 {
+	if len(run.Env) > 0 {
 		harness = append(harness, envPath)
-		for _, name := range slices.Sorted(maps.Keys(launch.Env)) {
-			harness = append(harness, name+"="+launch.Env[name])
+		for _, name := range slices.Sorted(maps.Keys(run.Env)) {
+			harness = append(harness, name+"="+run.Env[name])
 		}
 	}
-	args := asAgentWith([]string{"--workdir", launch.Dir}, container, append(harness, command...)...)
+	args := asAgentWith([]string{"--workdir", run.Dir}, container, append(harness, run.Command...)...)
 	if result, err := c.runner.Run(ctx, "docker", args...); err != nil {
 		return fmt.Errorf("start the harness in %s: %w", container, result.Explain(err))
 	}

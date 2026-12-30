@@ -82,6 +82,10 @@ func TestLaunch_StartNamesTheModelOnlyWhenThereIsOne(t *testing.T) {
 	}
 }
 
+func TestLaunch_PassesTheArgsTheSettingsAddAfterItsOwnFlags(t *testing.T) {
+	harnesstest.CheckArgs(t, Harness{})
+}
+
 func TestLaunch_ResumeContinuesOnlyASavedConversationOfItsFolder(t *testing.T) {
 	tests := []struct {
 		name string
@@ -187,8 +191,4 @@ func write(t *testing.T, path, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o700); err != nil { //nolint:gosec // the stand-in harness must be executable
 		t.Fatal(err)
 	}
-}
-
-func TestLaunch_RunsWithTheArgsAndEnvConfigAdds(t *testing.T) {
-	harnesstest.CheckExtras(t, Harness{})
 }

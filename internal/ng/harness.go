@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"text/template"
 )
@@ -13,6 +15,7 @@ import (
 var (
 	harnessID = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	keyRest   = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	envName   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
 const addHarness = "ng harness add "
@@ -73,16 +76,8 @@ type LaunchInput struct {
 	Prompt string
 	// Dir is where the harness runs, a folder under AgentHome and never AgentHome itself.
 	Dir string
-	// Extras is what the settings file adds to how the harness runs.
-	Extras HarnessExtras
-}
-
-// HarnessExtras is what the settings file adds to how a harness runs, in every agent of it. It holds no secret.
-type HarnessExtras struct {
-	// Args follow every flag ng passes the harness.
+	// Args follow every flag ng passes the harness, when it starts and when it resumes.
 	Args []string
-	// Env is set in the harness's own process, over its container's.
-	Env map[string]string
 }
 
 // Launch is how a harness runs in an agent's container.
@@ -94,8 +89,6 @@ type Launch struct {
 	Start []string
 	// Resume runs the harness on the conversation it had, and runs it fresh when it had none.
 	Resume []string
-	// Env is set in the process of both commands.
-	Env map[string]string
 	// Files are written once, when the agent is created.
 	Files []AgentFile
 }
@@ -252,4 +245,50 @@ func FindProvider(harness Harness, id string) (Provider, bool) {
 // LoginAccount names the Keychain entry that holds a harness's login to one provider.
 func LoginAccount(harness, provider string) string {
 	return harness + "." + provider
+}
+
+// IsEnvName reports whether name can name an environment variable, so that NAME=value never reads as an option or ends the name early.
+func IsEnvName(name string) bool {
+	return envName.MatchString(name)
+}
+
+// HarnessSettings is what the settings file says about one harness, for every agent of it.
+type HarnessSettings struct {
+	// DefaultModel is empty when the harness picks its own model.
+	DefaultModel string
+	// Args follow every flag ng passes the harness.
+	Args []string
+	// Env is set in the harness's own process. It holds no secret.
+	Env map[string]string
+}
+
+// LoginInEnv refuses an env that sets a variable a login travels in, one of providers' or the git token's, naming the first by name.
+// Set in the harness's process, it would replace the Keychain's login there while ng's login check still tested the container's.
+func (s HarnessSettings) LoginInEnv(id string, providers []Provider) *Diagnostic {
+	logins := []string{GitTokenEnv}
+	for _, provider := range providers {
+		logins = append(logins, provider.Env)
+	}
+	for _, name := range slices.Sorted(maps.Keys(s.Env)) {
+		if slices.Contains(logins, name) {
+			return &Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonUnusable,
+				Summary:  "The env of " + id + " sets " + name + ", which a login travels in",
+				Detail:   "a login reaches an agent only from the Keychain, so env holds no secret",
+				Fix:      "remove " + name + " from env under [harness." + id + "] in config.toml",
+			}
+		}
+	}
+	return nil
+}
+
+// HarnessRun is one run of a harness in an agent's container.
+type HarnessRun struct {
+	// Dir is the folder it runs in.
+	Dir string
+	// Command is its launch's Start or Resume.
+	Command []string
+	// Env is set in its process, over its container's.
+	Env map[string]string
 }

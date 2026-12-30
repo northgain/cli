@@ -78,6 +78,10 @@ func TestProviders_EachKeyTravelsInItsProvidersVariable(t *testing.T) {
 	}
 }
 
+func TestLaunch_PassesTheArgsTheSettingsAddAfterItsOwnFlags(t *testing.T) {
+	harnesstest.CheckArgs(t, Harness{})
+}
+
 func TestLaunch_CommandsApproveEverythingAndResumeContinues(t *testing.T) {
 	launch := Harness{}.Launch(ng.LaunchInput{Model: "openai/gpt-5", Dir: "/home/agent/scratch"})
 
@@ -132,8 +136,4 @@ func TestLaunch_FilesCarryThePromptAndThePluginThatWritesReady(t *testing.T) {
 
 func TestInstall_PinsAVersionAndItsChecksum(t *testing.T) {
 	harnesstest.CheckInstall(t, Harness{}, "OPENCODE")
-}
-
-func TestLaunch_RunsWithTheArgsAndEnvConfigAdds(t *testing.T) {
-	harnesstest.CheckExtras(t, Harness{})
 }
