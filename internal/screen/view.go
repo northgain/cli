@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -307,23 +308,25 @@ func (m model) attachedBar() string {
 	return t.line(m.width, nil, left, m.barEnd(left))
 }
 
-// barEnd leaves out the newer release where it would cut what left, the bar's own words, says.
+// barEnd leaves out the refresh time, then the newer release, where they would cut what left, the bar's own words, says.
 func (m model) barEnd(left []span) []span {
 	if !m.beside() {
 		return nil
 	}
-	var end []span
+	var refreshed []span
 	if !m.at.IsZero() {
-		end = []span{m.theme.faint("refreshed " + m.at.Format("15:04:05") + " ")}
+		refreshed = []span{m.theme.faint("refreshed " + m.at.Format("15:04:05") + " ")}
 	}
 	if m.newer == "" {
-		return end
+		return refreshed
 	}
-	with := append([]span{m.theme.second("↑ " + m.newer + " is out: "), m.theme.bold("ng update"), m.theme.plain("   ")}, end...)
-	if !fits(m.width, left, with) {
-		return end
+	newer := []span{m.theme.second("↑ " + m.newer + " is out: "), m.theme.bold("ng update")}
+	for _, end := range [][]span{slices.Concat(newer, []span{m.theme.plain("   ")}, refreshed), slices.Concat(newer, []span{m.theme.plain(" ")})} {
+		if fits(m.width, left, end) {
+			return end
+		}
 	}
-	return with
+	return refreshed
 }
 
 type box struct {

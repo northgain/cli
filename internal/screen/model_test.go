@@ -401,23 +401,23 @@ func TestDraw_SaysOnlyANewerReleaseIsOutNamingNgUpdate(t *testing.T) {
 	}
 }
 
-func TestDraw_ANewerReleaseIsLeftOutBeforeTheBarsOwnWordsAreCut(t *testing.T) {
+func TestDraw_ACrowdedBarLeavesOutTheRefreshTimeThenANewerRelease(t *testing.T) {
 	newest, _ := ng.ParseVersion("v0.3.0")
-	longTarget := "a-worker-whose-name-takes-room"
+	longTarget := "a-worker-whose-name-takes-a-lot-of-room-"
 	for _, tt := range []struct {
-		name  string
-		build func(t *testing.T) model
-		words string
-		want  bool
+		name              string
+		build             func(t *testing.T) model
+		words             string
+		notice, refreshed bool
 	}{
-		{name: "the list's keys, narrow", build: func(t *testing.T) model { t.Helper(); return shown(t, leastBeside, 42, someAgents(t)...) }, words: "q quit"},
-		{name: "the list's keys, wide", build: func(t *testing.T) model { t.Helper(); return shown(t, 140, 42, someAgents(t)...) }, words: "q quit", want: true},
-		{name: "attached, narrow", build: func(t *testing.T) model {
+		{name: "room for both", build: func(t *testing.T) model { t.Helper(); return shown(t, 140, 42, someAgents(t)...) }, words: "q quit", notice: true, refreshed: true},
+		{name: "room for the release alone", build: func(t *testing.T) model { t.Helper(); return shown(t, leastBeside, 42, someAgents(t)...) }, words: "q quit", notice: true},
+		{name: "room for neither, attached", build: func(t *testing.T) model {
 			t.Helper()
 			m := onSession(t, shown(t, leastBeside, 42, someAgents(t)...), "marmalade")
 			m.live.agent.Target = longTarget
 			return m
-		}, words: "Keys go to " + longTarget + "."},
+		}, words: "Keys go to " + longTarget + ".", refreshed: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m, _ := update(t, tt.build(t), checkedMsg{CheckUpdateResult: setup.CheckUpdateResult{Newest: newest, Newer: true}})
@@ -426,8 +426,11 @@ func TestDraw_ANewerReleaseIsLeftOutBeforeTheBarsOwnWordsAreCut(t *testing.T) {
 			if !strings.Contains(bar, tt.words) {
 				t.Errorf("the bottom bar cuts %q:\n%s", tt.words, bar)
 			}
-			if got := strings.Contains(bar, "is out"); got != tt.want {
-				t.Errorf("says a newer ng is out: %t, want %t:\n%s", got, tt.want, bar)
+			if got := strings.Contains(bar, "↑ v0.3.0 is out:"); got != tt.notice {
+				t.Errorf("says a newer ng is out: %t, want %t:\n%s", got, tt.notice, bar)
+			}
+			if got := strings.Contains(bar, "refreshed"); got != tt.refreshed {
+				t.Errorf("says when it refreshed: %t, want %t:\n%s", got, tt.refreshed, bar)
 			}
 		})
 	}
