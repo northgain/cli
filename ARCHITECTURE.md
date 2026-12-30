@@ -252,6 +252,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Know whether an agent's kind exists, or refuse it naming every place ng looked | `ng.Agent.CheckKind` | `internal/ng` |
 | List the files ng reads in a kind's folder | `ng.KindFileNames` | `internal/ng` |
 | Name a file in a repo to the user | `ng.Repo.FileWhere` | `internal/ng` |
+| Split a repo path at a folder of an app's `.ng`, into the app's folder and the path inside | `inNgFolder` | `internal/ng` |
 | Fill the placeholders of a kind's prompt, for an agent on a ticket or on a name | `ng.Agent.Prompt` | `internal/ng` |
 | Fill a Go template, failing on a placeholder its data lacks | `fill` | `internal/ng` |
 | Prove a provider takes an agent's login, and pick which logins a start checks | `ng.LoginCheck`, `ng.BearerCheck`, `ng.CheckedLogins`, `ng.Agent.LoginProblem`, `ng.CheckFailed` | `internal/ng` |
