@@ -59,7 +59,6 @@ func (m model) choicesRead(msg choicesMsg) model {
 		form.unread = oneLine(msg.err.Error())
 	} else {
 		form.choices = &msg.result
-		form.kind = max(slices.Index(msg.result.Kinds, ng.WorkerKind), 0)
 		form.ticked = slices.Repeat([]bool{true}, len(msg.result.Repos))
 	}
 	m.form = &form

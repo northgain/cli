@@ -1570,3 +1570,22 @@ func TestAgentEnded(t *testing.T) {
 		})
 	}
 }
+
+func TestKindChoices(t *testing.T) {
+	tests := []struct {
+		name  string
+		kinds []string
+		want  []string
+	}{
+		{name: "the worker first, then the others in order", kinds: []string{"griller", "orchestrator", "worker"}, want: []string{"worker", "griller", "orchestrator"}},
+		{name: "the others in order when there is no worker", kinds: []string{"griller", "orchestrator"}, want: []string{"griller", "orchestrator"}},
+		{name: "none when there are none"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := KindChoices(tt.kinds); !slices.Equal(got, tt.want) {
+				t.Errorf("KindChoices(%q) = %q, want %q", tt.kinds, got, tt.want)
+			}
+		})
+	}
+}

@@ -229,10 +229,11 @@ It holds these files.
 | `trackers/<tracker>/ng-tracker` | Optional. A tracker's script: the program that talks to the tracker, by the contract below. `ng start` runs it on a ticket, and when it is missing says the tracker is not installed on this Mac, with the fix `ng setup`, then Install tracker. | The menu's Install tracker, with mode 0700, for a tracker ng ships, by the rule below. Otherwise the user. |
 | `trackers/<tracker>/<name>.toml` | Optional. Default settings for the tracker in that folder, used when no repo defines the same prefix. `ng start` reads only its prefix, and hands the file to the script unread. | The user. |
 
-`worker` is the only kind ng ships, and the only one built into ng. `ng setup` writes no kind file.
+`orchestrator` and `worker` are the kinds built into ng, and the only ones ng ships. `ng setup` writes no kind file.
+A `worker` writes code for one ticket or one named task. An `orchestrator` splits a piece of work among workers, answers what the work settles, asks the user the rest, and writes no code itself.
 `ng start <kind> <target>` takes a kind that is one of these, whose name is up to 31 lowercase letters, digits and dashes starting with a letter:
 
-- `worker`, built into ng;
+- `orchestrator` or `worker`, built into ng;
 - a directory under `~/.config/ng/agents/` on this Mac;
 - for an agent with a main repo, a kind whose `agent.toml` or `prompt.md` is in one of that repo's folders listed below.
 
@@ -255,14 +256,14 @@ In `--json` it is `prompt`: `from` is `app`, `root`, `mac` or `built-in`, `repo`
 1. `<app>/.ng/agents/<kind>/` in the agent's main repo, for an agent on a ticket, when the tracker file that defines the ticket's prefix is in that app's `.ng/`;
 2. `.ng/agents/<kind>/` at the root of the agent's main repo;
 3. `~/.config/ng/agents/<kind>/` on this Mac;
-4. the files built into ng, for `worker`.
+4. the files built into ng, for `orchestrator` and `worker`.
 
 A repo's files are read from its mirror's default branch, after `ng start` fetched it, as tracker files are; where `ng` was run from does not matter.
 A `prompt.md` larger than 64 KiB, an `agent.toml` larger than 4 KiB, or a mirror ng cannot read, stops the start before anything is made, and so does a prompt that fills to more than 256 KiB. A repo's `agent.toml`, `prompt.md` or `Dockerfile` that is a link stops the start too, naming it, even when a nearer copy hides it; a kind's folder that is itself a link is not looked in. An `agent.toml` or `prompt.md` on this Mac that links to nothing stops the start.
 An agent's main repo is its ticket's, or the only repo it clones. An agent on a name that clones several, or none, has no main repo, so it starts at this Mac's file. A kind none of them has a prompt for stops the start, saying to write this Mac's.
 Each kind file is looked up on its own, so an app's prompt and this Mac's `Dockerfile` are used together.
 `ng start` reads the prompt it takes as a Go template when it first starts an agent's harness: on a new agent, and on an agent whose harness never came up.
-Its placeholders are `{{.Repos}}`, `{{.Ticket.ID}}`, `{{.Ticket.Title}}`, `{{.Ticket.Body}}`, `{{.Ticket.Repo}}` and `{{.Ticket.Closing}}`, listed in a `{{/* */}}` comment at the top of the prompt built into ng, which the agent never sees.
+Its placeholders are `{{.Repos}}`, `{{.Ticket.ID}}`, `{{.Ticket.Title}}`, `{{.Ticket.Body}}`, `{{.Ticket.Repo}}` and `{{.Ticket.Closing}}`, listed in a `{{/* */}}` comment at the top of each prompt built into ng, which the agent never sees.
 `.Ticket` is empty for an agent started on a name, so its placeholders go inside `{{if .Ticket}} ... {{end}}`.
 A prompt may test its placeholders with `if`, `else`, `with`, `and`, `or`, `not`, `eq` and `ne`, and nothing else: one that loops with `range`, defines or calls a template, or calls any other function, such as `printf` or `len`, stops the start, since a repo's prompt is filled on the Mac.
 `{{.Repos}}` is each repo the agent cloned and its folder, one to a line, and empty for an agent that cloned none.

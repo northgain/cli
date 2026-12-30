@@ -71,6 +71,15 @@ func IsModel(model string) bool {
 // WorkerKind is the kind of agent that ng suggests starting, and that the screen lists by repo.
 const WorkerKind = "worker"
 
+// KindChoices is each of kinds a new agent may be started as, the worker first, then the others in the order given.
+func KindChoices(kinds []string) []string {
+	at := slices.Index(kinds, WorkerKind)
+	if at < 0 {
+		return kinds
+	}
+	return slices.Concat([]string{WorkerKind}, kinds[:at], kinds[at+1:])
+}
+
 // Agent is one harness in its own container. Target alone tells agents apart, whatever their kind.
 type Agent struct {
 	Target  string `json:"agent"`

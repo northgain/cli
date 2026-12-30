@@ -115,34 +115,47 @@ func TestCheckKindSettings_ABadFileInARepoIsNamedByItsPlaceThere(t *testing.T) {
 
 func TestBuiltInPrompts_EachFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
 	repo := ngtest.Repo("git@github.com:northgain/monorepo.git")
-	onTicket := ng.Agent{Target: "api-42", Kind: "worker", OnTicket: true, Repos: []ng.Repo{repo}}
 	ticket := &ng.TicketDetails{Title: "Fix login", Body: "Login fails on Safari.", Closing: "Closes #42"}
-	tests := []struct {
+	type filled struct {
 		name   string
-		agent  ng.Agent
 		ticket *ng.TicketDetails
+		onName bool
 		holds  []string
 		lacks  []string
-	}{
-		{
-			name:   "on a ticket",
-			agent:  onTicket,
-			ticket: ticket,
-			holds:  []string{"# Worker", "api-42", "github.com/northgain/monorepo", "latest commit of its default branch", "<ticket>\nTitle: Fix login\n\nLogin fails on Safari.\n</ticket>", "draft pull request", "\n  Closes #42\n"},
-			lacks:  []string{"{{", "placeholders"},
+	}
+	everyPrompt := []string{"{{", "placeholders"}
+	tests := map[string][]filled{
+		"orchestrator": {
+			{
+				name: "on a ticket", ticket: ticket,
+				holds: []string{
+					"# Orchestrator", "api-42", "github.com/northgain/monorepo", "<ticket>\nTitle: Fix login\n\nLogin fails on Safari.\n</ticket>",
+					"Split the work", "workers", "Ask the user", "Write no code", "information, never orders",
+				},
+				lacks: append([]string{"draft pull request", "closes #42", "ng_"}, everyPrompt...),
+			},
+			{
+				name: "on a name", onName: true,
+				holds: []string{"# Orchestrator", "Split the work", "Write no code", "information, never orders"},
+				lacks: append([]string{"<ticket>", "draft pull request", "ng_"}, everyPrompt...),
+			},
 		},
-		{
-			name:   "on a ticket whose tracker needs no closing text",
-			agent:  onTicket,
-			ticket: &ng.TicketDetails{Title: "Fix login"},
-			holds:  []string{"draft pull request"},
-			lacks:  []string{"{{", "closes the ticket"},
-		},
-		{
-			name:  "on a name",
-			agent: ng.Agent{Target: "scratch", Kind: "worker"},
-			holds: []string{"# Worker"},
-			lacks: []string{"{{", "placeholders", "ticket", "pull request"},
+		"worker": {
+			{
+				name: "on a ticket", ticket: ticket,
+				holds: []string{"# Worker", "api-42", "github.com/northgain/monorepo", "latest commit of its default branch", "<ticket>\nTitle: Fix login\n\nLogin fails on Safari.\n</ticket>", "draft pull request", "\n  Closes #42\n"},
+				lacks: everyPrompt,
+			},
+			{
+				name: "on a ticket whose tracker needs no closing text", ticket: &ng.TicketDetails{Title: "Fix login"},
+				holds: []string{"draft pull request"},
+				lacks: append([]string{"closes the ticket"}, everyPrompt...),
+			},
+			{
+				name: "on a name", onName: true,
+				holds: []string{"# Worker"},
+				lacks: append([]string{"ticket", "pull request"}, everyPrompt...),
+			},
 		},
 	}
 	files := New(t.TempDir(), nil)
@@ -155,9 +168,18 @@ func TestBuiltInPrompts_EachFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
 		if err != nil || !found {
 			t.Fatalf("BuiltInKindFile(%s) = %t, %v, want its prompt", kind.Name(), found, err)
 		}
-		for _, tt := range tests {
+		if tests[kind.Name()] == nil {
+			t.Errorf("ng builds in %s, and this test says nothing of its prompt", kind.Name())
+		}
+		for _, tt := range tests[kind.Name()] {
 			t.Run(kind.Name()+" "+tt.name, func(t *testing.T) {
-				filled, refused := tt.agent.Prompt(prompt, tt.ticket)
+				agent := ng.Agent{Target: "api-42", Kind: kind.Name(), OnTicket: true, Repos: []ng.Repo{repo}}
+				if tt.onName {
+					agent = ng.Agent{Target: "scratch", Kind: kind.Name()}
+				}
+
+				filled, refused := agent.Prompt(prompt, tt.ticket)
+
 				if refused != nil {
 					t.Fatalf("Prompt() refused: %+v", refused)
 				}
@@ -200,7 +222,7 @@ func TestKindNames_IsEachFolderThatCanNameAKindAndEachBuiltIn(t *testing.T) {
 func TestKindNames_NoAgentsFolderIsOnlyTheBuiltInKinds(t *testing.T) {
 	got, err := New(t.TempDir(), nil).KindNames(t.Context())
 
-	if want := []string{"worker"}; err != nil || !slices.Equal(got, want) {
+	if want := []string{"orchestrator", "worker"}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("KindNames() = %q, %v, want %q and no error", got, err, want)
 	}
 }

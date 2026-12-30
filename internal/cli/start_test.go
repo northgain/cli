@@ -40,6 +40,7 @@ func TestRun_Start(t *testing.T) {
 			tracker: failingGet(fmt.Errorf("fake get api-42: %w: no script at /home/dev/.config/ng/trackers/fake/ng-tracker", ng.ErrTrackerNotInstalled)), wantCode: exitError,
 		},
 		{name: "a new agent prints each step and its time", args: []string{"start", "worker", "scratch"}, wantCode: exitOK},
+		{name: "an orchestrator on a name starts on the prompt built into ng", args: []string{"start", "orchestrator", "checkout"}, wantCode: exitOK},
 		{name: "no repo clones nothing", args: []string{"start", "worker", "scratch", "--no-repo"}, wantCode: exitOK},
 		{name: "a repo ng does not work on is refused", args: []string{"start", "worker", "scratch", "--repo", "web"}, wantCode: exitError},
 		{name: "a repo and no repo is misuse", args: []string{"start", "worker", "scratch", "--repo", "monorepo", "--no-repo"}, wantCode: exitError},
@@ -100,7 +101,7 @@ func TestRun_Start(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			app := App{Stdout: &stdout, Stderr: &stderr, Version: "1.2.3", Now: ticking(), Start: agent.Start{
 				Settings: agenttest.AddedSettings(),
-				Kinds:    agenttest.Kinds{"worker": {Prompt: "Work.\n", Dockerfile: tt.dockerfile}, "griller": {Prompt: "Grill.\n"}},
+				Kinds:    agenttest.Kinds{"worker": {Prompt: "Work.\n", Dockerfile: tt.dockerfile}, "griller": {Prompt: "Grill.\n"}, "orchestrator": {BuiltInPrompt: "Orchestrate.\n"}},
 				Keychain: keychain, Locks: &agenttest.Locks{},
 				Base: agenttest.Base(), Images: &docker, Docker: &docker, Containers: &docker, Sandbox: &docker, Status: &docker,
 				Harnesses: []ng.Harness{ngtest.Harness{}}, Poll: time.Millisecond,
