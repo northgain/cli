@@ -8,8 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
+
+	"github.com/northgain/cli/internal/sqlitefile"
 )
 
 func TestOpen_CreatesAnEmptyIndex(t *testing.T) {
@@ -26,91 +27,6 @@ func TestOpen_CreatesAnEmptyIndex(t *testing.T) {
 	}
 	if commit != "" {
 		t.Errorf("commit = %q, want none", commit)
-	}
-}
-
-func TestOpen_LeavesTheFilePrivateToItsUser(t *testing.T) {
-	tests := []struct {
-		name  string
-		write func(t *testing.T, path string)
-	}{
-		{name: "a new file", write: func(*testing.T, string) {}},
-		{
-			name: "an index that other users could read",
-			write: func(t *testing.T, path string) {
-				t.Helper()
-				createIndex(t, path)
-				if err := os.Chmod(path, 0o644); err != nil {
-					t.Fatal(err)
-				}
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "index.db")
-			tt.write(t, path)
-
-			open(t, path)
-
-			info, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if mode := info.Mode().Perm(); mode != 0o600 {
-				t.Errorf("the index file has mode %o, want 600", mode)
-			}
-		})
-	}
-}
-
-func TestOpen_TwoAtOnceOnANewFileBothSucceed(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "index.db")
-	const openers = 8
-	failures := make(chan error, openers)
-	var group sync.WaitGroup
-
-	for range openers {
-		group.Go(func() {
-			index, err := Open(t.Context(), path)
-			if err != nil {
-				failures <- err
-				return
-			}
-			failures <- index.Close()
-		})
-	}
-	group.Wait()
-	close(failures)
-
-	for err := range failures {
-		if err != nil {
-			t.Errorf("Open: %v", err)
-		}
-	}
-}
-
-func TestOpen_DoesNotWaitForAnotherNgThatIsWriting(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "index.db")
-	writer := open(t, path)
-	writing, err := writer.db.BeginTx(t.Context(), nil)
-	if err != nil {
-		t.Fatalf("begin writing: %v", err)
-	}
-	if _, err := writing.ExecContext(t.Context(), `UPDATE built_from SET commit_hash = 'half'`); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-
-	commit, err := open(t, path).Commit(t.Context())
-
-	if err != nil {
-		t.Fatalf("Commit: %v", err)
-	}
-	if commit != "" {
-		t.Errorf("commit = %q, want the one before the unfinished write", commit)
-	}
-	if err := writing.Rollback(); err != nil {
-		t.Errorf("stop writing: %v", err)
 	}
 }
 
@@ -199,7 +115,7 @@ func TestOpen_RefusesAFileThatIsNotItsIndex(t *testing.T) {
 			write: func(t *testing.T, path string) {
 				t.Helper()
 				createIndex(t, path)
-				execute(t, path, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion+1))
+				execute(t, path, fmt.Sprintf(`PRAGMA user_version = %d`, len(schema().Upgrades)+1))
 			},
 			want: errNewerIndex,
 		},
@@ -293,7 +209,7 @@ func createIndex(t *testing.T, path string) {
 
 func execute(t *testing.T, path, statement string) {
 	t.Helper()
-	db, err := sql.Open(driver, path)
+	db, err := sql.Open(sqlitefile.Driver, path)
 	if err != nil {
 		t.Fatal(err)
 	}

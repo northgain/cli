@@ -30,6 +30,7 @@ func layers() []layer {
 	edge := append([]string{"internal/ng"}, useCases...)
 	adapter := []string{"internal/ng", "internal/command"}
 	harness := append([]string{"internal/harness/harnesstest"}, adapter...)
+	sqliteAdapter := append([]string{"internal/sqlitefile"}, adapter...)
 	return []layer{
 		{dir: "cmd/ng", internal: []string{"internal"}},
 		{dir: "internal/cli", internal: edge},
@@ -43,7 +44,7 @@ func layers() []layer {
 		{dir: "internal/setup/setuptest", internal: []string{"internal/ng"}},
 		{dir: "internal/epic", internal: []string{"internal/ng"}},
 		{dir: "internal/brain", internal: []string{"internal/ng"}},
-		{dir: "internal/brainindex", internal: adapter},
+		{dir: "internal/brainindex", internal: sqliteAdapter},
 		{dir: "internal/docker/image/activity", stdOnly: true},
 		{dir: "internal/docker", internal: adapter},
 		{dir: "internal/tracker", internal: adapter},
@@ -58,7 +59,8 @@ func layers() []layer {
 		{dir: "internal/keychain", internal: adapter},
 		{dir: "internal/lock", internal: adapter},
 		{dir: "internal/config", internal: adapter},
-		{dir: "internal/store", internal: adapter},
+		{dir: "internal/store", internal: sqliteAdapter},
+		{dir: "internal/sqlitefile"},
 		{dir: "internal/tmux", internal: adapter},
 		{dir: "internal/git", internal: adapter},
 		{dir: "internal/ng/ngtest", internal: []string{"internal/ng"}, stdOnly: true, pure: true},
@@ -77,7 +79,7 @@ func moduleOwners() map[string]string {
 		"github.com/BurntSushi/toml": "internal/config",
 		"github.com/creack/pty":      "internal/screen",
 		"golang.org/x/term":          "internal/cli",
-		"modernc.org/sqlite":         "internal/brainindex",
+		"modernc.org/sqlite":         "internal/sqlitefile",
 	}
 }
 
@@ -120,7 +122,7 @@ func TestCheck(t *testing.T) {
 		{name: "a test of the runner may import no other module", file: "internal/command/a_test.go", src: `package command; import _ "example.com/lib"`, want: "internal/command/a_test.go: internal/command may not import the module example.com/lib"},
 		{name: "the commands may import the module that reads a secret", file: "internal/cli/a.go", src: `package cli; import _ "golang.org/x/term"`},
 		{name: "a module is imported only by the package that owns it", file: "internal/hub/a.go", src: `package hub; import _ "golang.org/x/term"`, want: "internal/hub/a.go: internal/hub may not import the module golang.org/x/term, which only internal/cli imports"},
-		{name: "a package inside an owned module is owned too", file: "internal/hub/a.go", src: `package hub; import _ "modernc.org/sqlite/lib"`, want: "internal/hub/a.go: internal/hub may not import the module modernc.org/sqlite/lib, which only internal/brainindex imports"},
+		{name: "a package inside an owned module is owned too", file: "internal/hub/a.go", src: `package hub; import _ "modernc.org/sqlite/lib"`, want: "internal/hub/a.go: internal/hub may not import the module modernc.org/sqlite/lib, which only internal/sqlitefile imports"},
 		{name: "a test may import a module another package owns", file: "internal/cli/a_test.go", src: `package cli; import _ "modernc.org/sqlite"`},
 		{name: "the domain may not do I/O", file: "internal/ng/a.go", src: `package ng; import _ "os"`, want: "internal/ng/a.go: internal/ng does no I/O, so it may not import os"},
 		{name: "the domain may not do I/O through a subpackage", file: "internal/ng/a.go", src: `package ng; import _ "net/http/httputil"`, want: "internal/ng/a.go: internal/ng does no I/O, so it may not import net/http/httputil"},

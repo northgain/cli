@@ -15,6 +15,10 @@ ADR 2 left the engine to the slice that adds it.
 `internal/brainindex` keeps the index in a SQLite file and searches it with SQLite's FTS5, through `modernc.org/sqlite`.
 Only `internal/brainindex` imports it.
 
+Amended 2026-12-30 (on #201): the hub's store keeps its agents, messages, requests and audit in a SQLite file through the same module.
+`internal/sqlitefile` alone imports it, and opens a file for `internal/brainindex` and `internal/store` alike: private to its user, marked as ng's in its header, and refused when it is not its kind or a newer ng wrote it.
+A store an older ng wrote is upgraded, one step at a time, to the version this ng writes.
+
 ## Why the standard library is not enough
 
 The standard library has `database/sql`, which is only the interface a driver plugs into; it ships no database.
@@ -50,5 +54,5 @@ Building those from `strings` and `sort` is the hand-written index weighed below
 - A test in `internal/brainindex` creates an FTS5 table and runs a `MATCH` query, so a build without the engine fails the tests and never reaches a user.
 - The index file carries an application id and a schema version in its SQLite header.
   ng refuses a file that is not its index, or that a newer ng wrote, and says to delete it; it never repairs or migrates a cache.
-- The hub will use this module for its own store. That needs a change to this ADR and to the one-owner rule in `architecture_test.go`, in the slice that adds it.
+- The hub uses this module for its own store, through `internal/sqlitefile`, which `architecture_test.go` names as the module's one owner.
 - The static Linux build still passes with cgo off.
