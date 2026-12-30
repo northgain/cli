@@ -99,11 +99,29 @@ type RepoChoice struct {
 	Names []string
 }
 
-// inConfig stands where findNamed takes a flag for a name written in default_repos, since that name is fixed in config.toml and not on the command line.
-const inConfig = "default_repos"
+// repoSource is where a repo's name was written, for the words of a refusal.
+type repoSource int
 
-// pick is each repo of listed the choice means, in the order they are listed. flag is the option its names were given to, or inConfig.
-func (c RepoChoice) pick(listed []Repo, flag string) ([]Repo, *Diagnostic) {
+const (
+	repoFlag repoSource = iota
+	mainFlag
+	defaultRepos
+)
+
+// flag is the option a name from a flag was given to.
+func (s repoSource) flag() string {
+	switch s {
+	case repoFlag:
+		return "--repo"
+	case mainFlag:
+		return "--main"
+	default:
+		panic("ng: repoSource names no flag")
+	}
+}
+
+// pick is each repo of listed the choice means, in the order they are listed. from is where its names were written.
+func (c RepoChoice) pick(listed []Repo, from repoSource) ([]Repo, *Diagnostic) {
 	switch c.Pick {
 	case ReposUnsaid, ReposAll:
 		return listed, nil
@@ -115,7 +133,7 @@ func (c RepoChoice) pick(listed []Repo, flag string) ([]Repo, *Diagnostic) {
 	}
 	var meant []Repo
 	for _, name := range c.Names {
-		repo, refused := findNamed(name, listed, flag)
+		repo, refused := findNamed(name, listed, from)
 		if refused != nil {
 			return nil, refused
 		}
@@ -124,8 +142,8 @@ func (c RepoChoice) pick(listed []Repo, flag string) ([]Repo, *Diagnostic) {
 	return slices.DeleteFunc(slices.Clone(listed), func(repo Repo) bool { _, is := FindRepo(meant, repo); return !is }), nil
 }
 
-// findNamed is the one of repos that name calls. flag is the option the user gave name to, such as --repo, or inConfig, so a refusal's fix says where to change it.
-func findNamed(name string, repos []Repo, flag string) (Repo, *Diagnostic) {
+// findNamed is the one of repos that name calls, or why it calls none or several, with the fix for where from says it was written.
+func findNamed(name string, repos []Repo, from repoSource) (Repo, *Diagnostic) {
 	var found []Repo
 	for _, repo := range repos {
 		if strings.EqualFold(name, repo.Name) {
@@ -135,36 +153,37 @@ func findNamed(name string, repos []Repo, flag string) (Repo, *Diagnostic) {
 			found = append(found, repo)
 		}
 	}
-	refused := Diagnostic{Severity: SeverityError}
-	switch len(found) {
-	case 1:
+	if len(found) == 1 {
 		return found[0], nil
-	case 0:
-		refused.Reason = ReasonNotFound
-		refused.Summary = strconv.Quote(name) + " is not one of the repos ng works on"
-		refused.Detail = "ng works on: " + repoNames(repos)
-		refused.Fix = "ng repo add <url>"
-		if flag == inConfig {
-			refused.Fix += ", or take the name out of default_repos in config.toml"
-		}
-	default:
+	}
+	refused := Diagnostic{Severity: SeverityError, Reason: ReasonNotFound}
+	refused.Summary, refused.Detail = strconv.Quote(name)+" is not one of the repos ng works on", "ng works on: "+repoNames(repos)
+	if len(found) > 1 {
 		refused.Reason = ReasonUnusable
-		refused.Summary = strconv.Quote(name) + " names more than one repo"
-		refused.Detail = "it may be any of: " + repoNames(found)
-		refused.Fix = "name it whole, such as " + flag + " " + found[0].Name
-		if flag == inConfig {
+		refused.Summary, refused.Detail = strconv.Quote(name)+" names more than one repo", "it may be any of: "+repoNames(found)
+	}
+	ambiguous := refused.Reason == ReasonUnusable
+	switch from {
+	case repoFlag, mainFlag:
+		refused.Fix = "ng repo add <url>"
+		if ambiguous {
+			refused.Fix = "name it whole, such as " + from.flag() + " " + found[0].Name
+		}
+	case defaultRepos:
+		refused.Summary = "default_repos in config.toml: " + refused.Summary
+		refused.Fix = "ng repo add <url>, or take the name out of default_repos in config.toml"
+		if ambiguous {
 			refused.Fix = "name it whole in default_repos in config.toml, such as " + strconv.Quote(found[0].Name)
 		}
-	}
-	if flag == inConfig {
-		refused.Summary = "default_repos in config.toml: " + refused.Summary
+	default:
+		panic("ng: unknown repoSource")
 	}
 	return Repo{}, &refused
 }
 
 // mainOf is the repo of picked that name calls, for agent, new and on a name, to start in.
 func mainOf(agent Agent, name string, picked, listed []Repo) (Repo, *Diagnostic) {
-	repo, refused := findOwn(name, picked, listed, "--main")
+	repo, refused := findOwn(name, picked, listed, mainFlag)
 	if refused != nil {
 		return Repo{}, refused
 	}
@@ -203,11 +222,11 @@ func mainOnTicket(agent Agent, ticketRepo *Repo) *Diagnostic {
 // findOwn is the repo name calls, matched to own first: an agent's repos, or those picked for it,
 // so a start is not refused for a repo listed beside them, or once the listed repos change.
 // A name two of own share stays refused, since the listed repos may no longer hold the one meant.
-func findOwn(name string, own, listed []Repo, flag string) (Repo, *Diagnostic) {
-	if repo, refused := findNamed(name, own, flag); refused == nil || refused.Reason != ReasonNotFound {
+func findOwn(name string, own, listed []Repo, from repoSource) (Repo, *Diagnostic) {
+	if repo, refused := findNamed(name, own, from); refused == nil || refused.Reason != ReasonNotFound {
 		return repo, refused
 	}
-	return findNamed(name, listed, flag)
+	return findNamed(name, listed, from)
 }
 
 // refuseOtherMain refuses a start that names another main repo than existing has.
@@ -223,7 +242,7 @@ func refuseOtherMain(name string, existing Agent, listed []Repo) *Diagnostic {
 		}
 		return mainOnTicket(existing, ticketRepo)
 	}
-	repo, refused := findOwn(name, existing.Repos, listed, "--main")
+	repo, refused := findOwn(name, existing.Repos, listed, mainFlag)
 	if refused != nil {
 		return refused
 	}
@@ -290,7 +309,7 @@ func (c RepoChoice) refuseOthers(existing Agent, listed []Repo) *Diagnostic {
 	cloned := existing.Repos
 	var picked []Repo
 	for _, name := range c.Names {
-		repo, refused := findOwn(name, cloned, listed, "--repo")
+		repo, refused := findOwn(name, cloned, listed, repoFlag)
 		if refused != nil {
 			return refused
 		}
@@ -316,7 +335,7 @@ func (c RepoChoice) refuseOthers(existing Agent, listed []Repo) *Diagnostic {
 
 // RepoDefaults is each listed repo a new agent clones when its start leaves the repos unsaid, or why default_repos cannot be used.
 func (s StartSettings) RepoDefaults() ([]Repo, *Diagnostic) {
-	return s.DefaultRepos.pick(s.Repos, inConfig)
+	return s.DefaultRepos.pick(s.Repos, defaultRepos)
 }
 
 // pickRepos is each listed repo a new agent clones beside its ticket's. default_repos is read only when the start leaves the repos unsaid, so a flag gets round a bad one.
@@ -324,5 +343,5 @@ func (s StartSettings) pickRepos(asked RepoChoice) ([]Repo, *Diagnostic) {
 	if asked.Pick == ReposUnsaid {
 		return s.RepoDefaults()
 	}
-	return asked.pick(s.Repos, "--repo")
+	return asked.pick(s.Repos, repoFlag)
 }

@@ -110,6 +110,12 @@ func TestPlanStart_NewAgentClonesTheReposPicked(t *testing.T) {
 		{name: "default_repos names a repo ng does not work on", listed: []Repo{cli}, defaults: RepoChoice{Pick: ReposNamed, Names: []string{"web"}}, refused: `default_repos in config.toml: "web" is not one of the repos ng works on`},
 		{name: "default_repos names a repo two repos share", listed: []Repo{web, otherWeb}, defaults: RepoChoice{Pick: ReposNamed, Names: []string{"web"}}, refused: `default_repos in config.toml: "web" names more than one repo`},
 		{name: "a repo asked for gets round a bad default_repos", listed: []Repo{cli}, defaults: RepoChoice{Pick: ReposNamed, Names: []string{"web"}}, choice: RepoChoice{Pick: ReposNamed, Names: []string{"cli"}}, want: []Repo{cli}},
+		{
+			name: "a main repo among those default_repos names", listed: []Repo{cli, web, otherWeb}, defaults: RepoChoice{Pick: ReposNamed, Names: []string{"cli", "northgain/web"}}, main: "northgain/web",
+			want: []Repo{web, cli}, marked: true,
+		},
+		{name: "a main repo default_repos leaves out", listed: []Repo{cli, web}, defaults: RepoChoice{Pick: ReposNamed, Names: []string{"cli"}}, main: "web", refused: "The main repo, github.com/northgain/web, is not one of the repos picked"},
+		{name: "a main repo does not get round a bad default_repos", listed: []Repo{cli, web}, defaults: RepoChoice{Pick: ReposNamed, Names: []string{"api"}}, main: "cli", refused: `default_repos in config.toml: "api" is not one of the repos ng works on`},
 		{name: "a name's main repo is cloned first", listed: []Repo{cli, web}, main: "web", want: []Repo{web, cli}, marked: true},
 		{
 			name: "a main repo among those picked", listed: []Repo{cli, web, otherWeb}, choice: RepoChoice{Pick: ReposNamed, Names: []string{"northgain/web", "cli"}}, main: "northgain/web",
