@@ -179,6 +179,10 @@ func unsentNote(of *liveSession) note {
 	return note{text: of.copying.what() + ", and what you typed after it, did not reach " + of.agent.Target + ".", stays: true}
 }
 
+func lostTypingNote(of *liveSession) note {
+	return note{text: "The last of what you typed did not reach " + of.agent.Target + ".", stays: true}
+}
+
 // selection is text being selected in a live session, from where the mouse went down to where it is now, in the session's cells.
 type selection struct {
 	from, to image.Point

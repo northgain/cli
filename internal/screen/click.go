@@ -145,7 +145,6 @@ func (m model) clickRow(row int) (tea.Model, tea.Cmd) {
 	at := m.rows[row]
 	if m.clicked.open && m.clicked.target == at.Target {
 		m.clicked.open = false
-
 		if row != m.index {
 			m = m.pick(row)
 		}

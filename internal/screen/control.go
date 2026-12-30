@@ -42,13 +42,6 @@ func (l *leftBehind) add(problems []ng.Diagnostic) {
 	}
 }
 
-// dropCopy says, once the screen is gone, what a copy into the session showing did not deliver because quitting cut it short.
-func (m model) dropCopy() {
-	if m.live != nil && m.live.copying != notCopying && m.controls.left != nil {
-		m.controls.left.add([]ng.Diagnostic{{Severity: ng.SeverityError, Summary: unsentNote(m.live).text}})
-	}
-}
-
 func (l *leftBehind) all() []ng.Diagnostic {
 
 	l.mu.Lock()
@@ -388,7 +381,6 @@ func (m model) removeDialog(asked askMsg) dialog {
 
 func (m model) quit() (model, tea.Cmd) {
 	if len(m.runningStarts()) == 0 {
-		m.dropCopy()
 		return m, tea.Quit
 	}
 	m.quitting = true
@@ -406,10 +398,7 @@ func (m model) quitDialog() dialog {
 		m.quitting = false
 		return m, nil
 	}
-	quit := func(m model) (model, tea.Cmd) {
-		m.dropCopy()
-		return m, tea.Quit
-	}
+	quit := func(m model) (model, tea.Cmd) { return m, tea.Quit }
 	return dialog{
 		title:  "Quit ng?",
 		lines:  m.theme.indented(lines),

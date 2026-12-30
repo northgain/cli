@@ -181,8 +181,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// What was typed before a paste is the lesser loss, and is said already by what the paste lost.
 		if msg.unsent && !msg.on.lostPaste {
-			m.note = note{text: "The last of what you typed did not reach " + msg.on.agent.Target + ".", stays: true}
+			m.note = lostTypingNote(msg.on)
 		}
+
 	case choicesMsg:
 		return m.choicesRead(msg), nil
 	case stepMsg:
@@ -263,8 +264,8 @@ func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := press.String()
 	m.note = note{}
 	if key == "ctrl+c" {
-		m.dropCopy()
 		return m, tea.Interrupt
+
 	}
 	if open, has := m.dialog(); has {
 		return open.press(m, press)
@@ -340,7 +341,6 @@ func (m model) attach(to ng.Agent) model {
 		m.note = note{text: strings.TrimSpace(m.note.text + " " + err.Error()), stays: true}
 		return m
 	}
-
 	m.live = live
 	return m
 }

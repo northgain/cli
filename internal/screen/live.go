@@ -70,6 +70,8 @@ type liveSession struct {
 	held    []tea.Msg
 	// lostPaste means the user left before a copy ended, so what they pasted never reached the agent.
 	lostPaste bool
+	// lostTyping is set as the attach ends, before endedMsg says the same to a screen that may have quit.
+	lostTyping bool
 }
 
 // sessions opens live sessions for one screen.
@@ -140,7 +142,9 @@ func (o sessions) open(ctx context.Context, to ng.Agent, colors theme, size imag
 		if broke := errors.Join(drawing, answering); broke != nil {
 			err = fmt.Errorf("ng left %s: %w", to.Target, broke)
 		}
+		s.lostTyping = unsent
 		o.send(endedMsg{on: s, why: whyEnded(result, err), unsent: unsent})
+
 	})
 	return s, nil
 }

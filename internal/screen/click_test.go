@@ -129,19 +129,6 @@ func TestClick_AnOlderClicksTimeDoesNotEndTheNextDoubleClick(t *testing.T) {
 	}
 }
 
-func TestPress_QuittingDuringACopySaysAfterTheScreenWhatDidNotReachTheAgent(t *testing.T) {
-	m, _ := attachedTo(t, &agenttest.Docker{}, &agenttest.Clipboard{})
-	m.controls.left = &leftBehind{}
-	m, _ = update(t, m, tea.PasteMsg{Content: "/Users/nick/notes.txt"})
-	m, _ = update(t, m, tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})
-
-	m, quit := update(t, m, key("q"))
-
-	if left := m.controls.left.all(); quit == nil || len(left) != 1 || !strings.Contains(left[0].Summary, "did not reach alpha") {
-		t.Errorf("quitting left %+v, want what the copy did not deliver", left)
-	}
-}
-
 func TestClick_TheSessionPanelAttachesAsEnterDoes(t *testing.T) {
 	m := shown(t, 140, 42, someAgents(t)...)
 
