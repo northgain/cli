@@ -43,7 +43,6 @@ func (l *leftBehind) add(problems []ng.Diagnostic) {
 }
 
 func (l *leftBehind) all() []ng.Diagnostic {
-
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return slices.Clone(l.problems)

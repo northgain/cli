@@ -183,7 +183,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.unsent && !msg.on.lostPaste {
 			m.note = lostTypingNote(msg.on)
 		}
-
 	case choicesMsg:
 		return m.choicesRead(msg), nil
 	case stepMsg:
@@ -265,7 +264,6 @@ func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	m.note = note{}
 	if key == "ctrl+c" {
 		return m, tea.Interrupt
-
 	}
 	if open, has := m.dialog(); has {
 		return open.press(m, press)

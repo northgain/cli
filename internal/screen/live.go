@@ -144,7 +144,6 @@ func (o sessions) open(ctx context.Context, to ng.Agent, colors theme, size imag
 		}
 		s.lostTyping = unsent
 		o.send(endedMsg{on: s, why: whyEnded(result, err), unsent: unsent})
-
 	})
 	return s, nil
 }
