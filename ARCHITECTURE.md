@@ -182,7 +182,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Say how a file ng ships for the user to edit, or shipped once and ships no more, stands on this Mac, a kind file or a tracker's, and what ng does to it | `ng.ShippedFile`, `ng.ShippedFile.Gone`, `ng.ShippedState`, `ng.ShippedAction` | `internal/ng` |
 | Read and write one folder of the files ng ships for the user to edit, keeping what the user edited and removing an unedited copy of one it ships no more | `config.Shipped`: `Find`, `Apply`, from `config.Files.Kinds` or `config.Files.Trackers` | `internal/config` |
 | Group the trackers ng ships, say how each stands on this Mac, and where its settings go | `ng.TrackerSeeds`, `ng.TrackerSeed.State`, `ng.SeedState.Installed`, `ng.TrackerSeed.SettingsWhere` | `internal/ng` |
-| Say how a harness is installed and run in an agent: its commands, its files, and each login's variable | `ng.Harness.Install`, `ng.Harness.Launch`, `ng.Provider.Env` | `internal/ng` |
+| Say how a harness is installed and run in an agent: its commands, its files, its env, what the settings file adds, and each login's variable | `ng.Harness.Install`, `ng.Harness.Launch` with `ng.HarnessExtras`, `ng.Provider.Env` | `internal/ng` |
 | Write a harness's JSON config into an agent's home | `ng.JSONFile` | `internal/ng` |
 | Write the hook or plugin that makes a harness say it is ready | `ng.ReadyFile` | `internal/ng` |
 | Name an agent's home, its working folder, its status file and the file that says its tracker was told, and read them as one | `ng.AgentHome`, `ng.Agent.Dir`, `ng.StatusFile`, `ng.TicketStartedFile`, `ng.AgentStatus` | `internal/ng` |
@@ -304,7 +304,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Compare a command's output to a file | `golden` | `internal/cli` tests |
 | Run ng in a test, on a terminal or with none | `startNg`, `runNg` | `internal/cli` tests |
 | Run a repo script in a test, read its exit code, and write the checksums line a release holds | `runScript`, `checksumLine` | root package tests |
-| Check a harness's install lines, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.File` | `internal/harness/harnesstest` |
+| Check a harness's install lines, check it runs with the args and env the settings file adds, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.CheckExtras`, `harnesstest.File` | `internal/harness/harnesstest` |
 | Fake a harness in a test | `ngtest.Harness` | `internal/ng/ngtest` |
 | Fake starting a process in an adapter's test, answering every run alike or each in turn, or run the real docker in a test | `commandtest.Runner`, `commandtest.Always`, `commandtest.InOrder`, `commandtest.Docker` | `internal/command/commandtest` |
 | Fake the settings file, the files ng ships, the Keychain, a prober, git's mirrors, with their locks, or ng's releases and installed program, in a test | `setuptest.Config`, `setuptest.Shipped`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git`, `setuptest.Releases` and `setuptest.Release`, `setuptest.Binary` | `internal/setup/setuptest` |

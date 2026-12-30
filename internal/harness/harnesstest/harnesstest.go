@@ -2,7 +2,9 @@
 package harnesstest
 
 import (
+	"maps"
 	"regexp"
+	"slices"
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
@@ -39,4 +41,21 @@ func File(t *testing.T, launch ng.Launch, path string) string {
 	}
 	t.Fatalf("Launch has no file %s", path)
 	return ""
+}
+
+// CheckExtras fails the test unless harness runs with what config.toml adds: its args after every flag of its own, when it starts and when it resumes, and its env.
+func CheckExtras(t *testing.T, harness ng.Harness) {
+	t.Helper()
+	extras := ng.HarnessExtras{Args: []string{"--verbose", "two words"}, Env: map[string]string{"SOME_VAR": "on"}}
+
+	launch := harness.Launch(ng.LaunchInput{Model: "some-model", Dir: "/home/agent/scratch", Extras: extras})
+
+	for name, command := range map[string][]string{"Start": launch.Start, "Resume": launch.Resume} {
+		if len(command) < len(extras.Args) || !slices.Equal(command[len(command)-len(extras.Args):], extras.Args) {
+			t.Errorf("%s = %q, want it to end with %q", name, command, extras.Args)
+		}
+	}
+	if !maps.Equal(launch.Env, extras.Env) {
+		t.Errorf("Env = %q, want %q", launch.Env, extras.Env)
+	}
 }

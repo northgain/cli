@@ -148,7 +148,9 @@ func (f Files) parse(path string, data []byte) (settings, error) {
 	// The module replaces a whole entry of a map, so a harness's table that leaves the key out is given its default back.
 	for id, harness := range defaults {
 		if !meta.IsDefined(harnessTable, id, "default_model") {
-			typed.Harness[id] = harness
+			read := typed.Harness[id]
+			read.DefaultModel = harness.DefaultModel
+			typed.Harness[id] = read
 		}
 	}
 	for _, key := range meta.Keys() {
@@ -243,14 +245,14 @@ func checkKeys(source string, keys []toml.Key, known map[string]reflect.Kind, as
 	return nil
 }
 
-// isKnown reports whether name is a key in known or a table of one.
+// isKnown reports whether name is a key in known, a table of one, or a key of a table whose keys the user names.
 // The module matches a key to a field whatever its case, so the name is compared here, exactly.
 func isKnown(known map[string]reflect.Kind, name string) bool {
 	if _, isKey := known[name]; isKey {
 		return true
 	}
 	for key := range known {
-		if strings.HasPrefix(key, name+".") {
+		if strings.HasPrefix(key, name+".") || (known[key] == reflect.Map && strings.HasPrefix(name, key+".")) {
 			return true
 		}
 	}
@@ -285,7 +287,7 @@ func addKeys(known map[string]reflect.Kind, table string, fields reflect.Type) {
 		switch {
 		case kind == reflect.Struct:
 			addKeys(known, name+".", field.Type)
-		case kind == reflect.Map:
+		case kind == reflect.Map && field.Type.Elem().Kind() == reflect.Struct:
 			addKeys(known, name+"."+anyHarness+".", field.Type.Elem())
 		case kind == reflect.Slice && field.Type.Elem().Kind() == reflect.Struct:
 			addKeys(known, name+".", field.Type.Elem())

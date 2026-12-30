@@ -90,7 +90,7 @@ type Sandbox interface {
 	// CloneRepo makes the clone, on branch, from the mirror the container was made with, and does nothing when it is already made.
 	CloneRepo(ctx context.Context, container string, clone ng.Clone, branch string, output func(string)) error
 	WriteHome(ctx context.Context, container, dir string, files []ng.AgentFile) error
-	StartHarness(ctx context.Context, container, dir string, command []string) error
+	StartHarness(ctx context.Context, container string, launch ng.Launch, command []string) error
 	ClearStatus(ctx context.Context, container string) error
 	MarkTicketStarted(ctx context.Context, container string) error
 }
@@ -269,7 +269,9 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	}
 	// A ready agent on a harness ng no longer has is only given its git identity, so it has no harness to launch.
 	if harness, has := ng.FindHarness(s.Harnesses, plan.Agent.Harness); has {
-		run.harness, run.launch = harness, harness.Launch(ng.LaunchInput{Model: plan.Agent.Model, Prompt: prompt, Dir: plan.Agent.Dir()})
+		run.harness, run.launch = harness, harness.Launch(ng.LaunchInput{
+			Model: plan.Agent.Model, Prompt: prompt, Dir: plan.Agent.Dir(), Extras: settings.Extras[harness.ID()],
+		})
 	}
 	if slices.Contains(plan.Actions, ng.CreateContainer) {
 		spec, problems, specErr := s.containerSpec(ctx, run.harness, plan.Agent, image, settings)
@@ -735,7 +737,7 @@ func (r starting) startHarness(ctx context.Context, container string, command []
 	if err := r.Sandbox.ClearStatus(ctx, container); err != nil {
 		return err //nolint:wrapcheck // the adapter names the container
 	}
-	return r.Sandbox.StartHarness(ctx, container, r.launch.Dir, command) //nolint:wrapcheck // the adapter names the container
+	return r.Sandbox.StartHarness(ctx, container, r.launch, command) //nolint:wrapcheck // the adapter names the container
 }
 
 // waitForReady counts only what the harness itself writes, and stops early when the harness quits.

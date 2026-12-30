@@ -133,3 +133,7 @@ func TestLaunch_FilesCarryThePromptAndThePluginThatWritesReady(t *testing.T) {
 func TestInstall_PinsAVersionAndItsChecksum(t *testing.T) {
 	harnesstest.CheckInstall(t, Harness{}, "OPENCODE")
 }
+
+func TestLaunch_RunsWithTheArgsAndEnvConfigAdds(t *testing.T) {
+	harnesstest.CheckExtras(t, Harness{})
+}

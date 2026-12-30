@@ -44,12 +44,13 @@ func (h Harness) Providers() []ng.Provider {
 // Install is no Dockerfile lines.
 func (Harness) Install() string { return "" }
 
-// Launch starts fake with the model, resumes it with --continue, and writes the prompt into its folder.
+// Launch starts fake with the model, resumes it with --continue, each followed by the extra args, and writes the prompt into its folder.
 func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 	return ng.Launch{
 		Dir:    input.Dir,
-		Start:  []string{"fake", "--model", input.Model},
-		Resume: []string{"fake", "--continue"},
+		Start:  append([]string{"fake", "--model", input.Model}, input.Extras.Args...),
+		Resume: append([]string{"fake", "--continue"}, input.Extras.Args...),
+		Env:    input.Extras.Env,
 		Files:  []ng.AgentFile{{Path: ".fake/prompt.md", Content: input.Prompt}},
 	}
 }

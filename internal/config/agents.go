@@ -4,22 +4,45 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/northgain/cli/internal/ng"
 )
 
-var memory = regexp.MustCompile(`^[1-9][0-9]*[mg]$`)
+var (
+	memory = regexp.MustCompile(`^[1-9][0-9]*[mg]$`)
+	// envName is a variable's name as a shell takes it, so env reads NAME=value as a variable and never as an option or the command.
+	envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+)
 
 type harnessSettings struct {
 	// DefaultModel is empty when the harness picks its own model.
-	DefaultModel string `toml:"default_model"`
+	DefaultModel string            `toml:"default_model"`
+	Args         []string          `toml:"args"`
+	Env          map[string]string `toml:"env"`
 }
+
+// nul ends a C string, so a process could never be handed a value that holds it.
+const nul = "\x00"
 
 func (h harnessSettings) check() error {
 	if !ng.IsModel(h.DefaultModel) {
 		return errors.New("default_model must be a model's name, or empty for the harness's own default")
+	}
+	if slices.ContainsFunc(h.Args, func(arg string) bool { return strings.Contains(arg, nul) }) {
+		return errors.New("args must not hold a NUL character")
+	}
+	for _, name := range slices.Sorted(maps.Keys(h.Env)) {
+		switch {
+		case !envName.MatchString(name):
+			return fmt.Errorf("env names %q, which is not a variable's name", name)
+		case strings.Contains(h.Env[name], nul):
+			return fmt.Errorf("env.%s must not hold a NUL character", name)
+		}
 	}
 	return nil
 }
@@ -57,12 +80,15 @@ func (f Files) Agents(ctx context.Context) (ng.AgentSettings, error) {
 		return ng.AgentSettings{File: file}, err
 	}
 	models := make(map[string]string, len(typed.Harness))
+	extras := make(map[string]ng.HarnessExtras, len(typed.Harness))
 	for id, harness := range typed.Harness {
 		models[id] = harness.DefaultModel
+		extras[id] = ng.HarnessExtras{Args: harness.Args, Env: harness.Env}
 	}
 	return ng.AgentSettings{
 		File:          file,
 		DefaultModels: models,
+		Extras:        extras,
 		Memory:        typed.Agents.Memory,
 		PIDs:          typed.Agents.PIDs,
 		Ready:         time.Duration(typed.Agents.ReadySeconds) * time.Second,

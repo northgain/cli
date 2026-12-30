@@ -38,6 +38,8 @@ type Docker struct {
 	MarkHangs     bool
 	// Harness is what the harness does once it is started.
 	Harness HarnessBehaviour
+	// HarnessEnv is the env the harness was last started with.
+	HarnessEnv map[string]string
 	// BootFails is boot's last line when it stops before the sandbox is sealed.
 	BootFails string
 	// BootHangs makes boot wait until it is given up on.
@@ -255,9 +257,10 @@ func (d *Docker) WriteHome(_ context.Context, container, dir string, files []ng.
 	return nil
 }
 
-// StartHarness runs the harness, which then does what Harness says.
-func (d *Docker) StartHarness(_ context.Context, container, dir string, command []string) error {
-	d.record("start-harness " + container + " " + dir + " " + strings.Join(command, " "))
+// StartHarness runs the harness, with its env kept in HarnessEnv, and the harness then does what Harness says.
+func (d *Docker) StartHarness(_ context.Context, container string, launch ng.Launch, command []string) error {
+	d.record("start-harness " + container + " " + launch.Dir + " " + strings.Join(command, " "))
+	d.HarnessEnv = launch.Env
 	switch d.Harness {
 	case BecomesReady:
 		d.Status, d.Runs = string(ng.HarnessReady), true

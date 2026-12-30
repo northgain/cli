@@ -73,6 +73,16 @@ type LaunchInput struct {
 	Prompt string
 	// Dir is where the harness runs, a folder under AgentHome and never AgentHome itself.
 	Dir string
+	// Extras is what the settings file adds to how the harness runs.
+	Extras HarnessExtras
+}
+
+// HarnessExtras is what the settings file adds to how a harness runs, in every agent of it. It holds no secret.
+type HarnessExtras struct {
+	// Args follow every flag ng passes the harness.
+	Args []string
+	// Env is set in the harness's own process, over its container's.
+	Env map[string]string
 }
 
 // Launch is how a harness runs in an agent's container.
@@ -84,6 +94,8 @@ type Launch struct {
 	Start []string
 	// Resume runs the harness on the conversation it had, and runs it fresh when it had none.
 	Resume []string
+	// Env is set in the process of both commands.
+	Env map[string]string
 	// Files are written once, when the agent is created.
 	Files []AgentFile
 }

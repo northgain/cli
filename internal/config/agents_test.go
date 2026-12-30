@@ -15,8 +15,10 @@ import (
 func TestAgents(t *testing.T) {
 	ids := shippedHarnesses(t)
 	shippedModels := map[string]string{}
+	noExtras := map[string]ng.HarnessExtras{}
 	for id, harness := range mustShipped(t).Harness {
 		shippedModels[id] = harness.DefaultModel
+		noExtras[id] = ng.HarnessExtras{}
 	}
 	tests := []struct {
 		name     string
@@ -30,6 +32,7 @@ func TestAgents(t *testing.T) {
 				return ng.AgentSettings{
 					File:          ng.ConfigFile{Path: filepath.Join(dir, "config.toml"), Exists: true, Harnesses: []string{ids[0]}, DefaultHarness: ids[0]},
 					DefaultModels: shippedModels,
+					Extras:        noExtras,
 					Memory:        "4g",
 					PIDs:          1024,
 					Ready:         120 * time.Second,
@@ -38,13 +41,16 @@ func TestAgents(t *testing.T) {
 		},
 		{
 			name:     "every key is read",
-			settings: fmt.Sprintf("[harness.%s]\ndefault_model = \"gpt\"\n\n[agents]\nmemory = \"512m\"\npids = 64\nready_seconds = 30\n\n[git]\nname = \"Dev at Home\"\nemail = \"dev@home.example\"\n", ids[0]),
+			settings: fmt.Sprintf("[harness.%s]\ndefault_model = \"gpt\"\nargs = [\"--verbose\"]\nenv = { SOME_VAR = \"on\" }\n\n[agents]\nmemory = \"512m\"\npids = 64\nready_seconds = 30\n\n[git]\nname = \"Dev at Home\"\nemail = \"dev@home.example\"\n", ids[0]),
 			want: func(dir string) ng.AgentSettings {
 				models := maps.Clone(shippedModels)
 				models[ids[0]] = "gpt"
+				extras := maps.Clone(noExtras)
+				extras[ids[0]] = ng.HarnessExtras{Args: []string{"--verbose"}, Env: map[string]string{"SOME_VAR": "on"}}
 				return ng.AgentSettings{
 					File:          ng.ConfigFile{Path: filepath.Join(dir, "config.toml"), Exists: true, Harnesses: []string{}},
 					DefaultModels: models,
+					Extras:        extras,
 					Memory:        "512m",
 					PIDs:          64,
 					Ready:         30 * time.Second,
@@ -59,6 +65,7 @@ func TestAgents(t *testing.T) {
 				return ng.AgentSettings{
 					File:          ng.ConfigFile{Path: filepath.Join(dir, "config.toml"), Exists: true, Harnesses: []string{}},
 					DefaultModels: shippedModels,
+					Extras:        noExtras,
 					Memory:        "4g",
 					PIDs:          1024,
 					Ready:         120 * time.Second,

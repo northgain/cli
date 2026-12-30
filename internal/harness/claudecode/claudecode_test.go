@@ -136,8 +136,8 @@ func TestLaunch_FilesAnswerOnboardingTrustAndThePermissionWarningAndCarryTheProm
 		Env                               map[string]string
 	}
 	read(t, launch, ".claude/settings.json", &settings)
-	if !settings.SkipDangerousModePermissionPrompt || settings.Env["DISABLE_UPDATES"] != "1" {
-		t.Errorf("settings.json = %+v, want the permission warning skipped and updates off", settings)
+	if !settings.SkipDangerousModePermissionPrompt || settings.Env["DISABLE_UPDATES"] != "1" || settings.Env["CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY"] != "1" {
+		t.Errorf("settings.json = %+v, want the permission warning skipped, and updates and the feedback survey off", settings)
 	}
 	if got := harnesstest.File(t, launch, ".claude/CLAUDE.md"); got != "You are a worker.\n" {
 		t.Errorf("CLAUDE.md = %q, want the kind's prompt", got)
@@ -187,4 +187,8 @@ func write(t *testing.T, path, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o700); err != nil { //nolint:gosec // the stand-in harness must be executable
 		t.Fatal(err)
 	}
+}
+
+func TestLaunch_RunsWithTheArgsAndEnvConfigAdds(t *testing.T) {
+	harnesstest.CheckExtras(t, Harness{})
 }

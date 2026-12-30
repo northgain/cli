@@ -533,13 +533,35 @@ func TestWriteHome_RefusesAPathOutsideTheHome(t *testing.T) {
 }
 
 func TestStartHarness_RunsEachWordAsItsOwnArgumentAsTheAgent(t *testing.T) {
-	runner := &commandtest.Runner{}
+	tests := []struct {
+		name string
+		env  map[string]string
+		want []string
+	}{
+		{
+			name: "no env",
+			want: []string{"docker", "container", "exec", "--user", "agent", "--workdir", "/home/agent/scratch", "ng-scratch", "ng-harness", "harness", "--model", "large"},
+		},
+		{
+			name: "env, set in the harness's own process in the order of its names",
+			env:  map[string]string{"ZED": "last", "ALPHA": "two words"},
+			want: []string{
+				"docker", "container", "exec", "--user", "agent", "--workdir", "/home/agent/scratch", "ng-scratch", "ng-harness",
+				"/usr/bin/env", "ALPHA=two words", "ZED=last", "harness", "--model", "large",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &commandtest.Runner{}
+			launch := ng.Launch{Dir: "/home/agent/scratch", Env: tt.env}
 
-	err := New(runner).StartHarness(t.Context(), "ng-scratch", "/home/agent/scratch", []string{"harness", "--model", "large"})
+			err := New(runner).StartHarness(t.Context(), "ng-scratch", launch, []string{"harness", "--model", "large"})
 
-	want := []string{"docker", "container", "exec", "--user", "agent", "--workdir", "/home/agent/scratch", "ng-scratch", "ng-harness", "harness", "--model", "large"}
-	if err != nil || !slices.Equal(runner.Calls[0].Command(), want) {
-		t.Errorf("StartHarness() = %v after running %q, want %q", err, runner.Calls[0].Command(), want)
+			if err != nil || !slices.Equal(runner.Calls[0].Command(), tt.want) {
+				t.Errorf("StartHarness() = %v after running %q, want %q", err, runner.Calls[0].Command(), tt.want)
+			}
+		})
 	}
 }
 

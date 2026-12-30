@@ -434,6 +434,8 @@ type AgentSettings struct {
 	File ConfigFile
 	// DefaultModels is each harness's default model, by harness ID.
 	DefaultModels map[string]string
+	// Extras is what each harness runs with besides what ng gives it, by harness ID.
+	Extras map[string]HarnessExtras
 	// Memory and PIDs limit each agent's container, as Docker's --memory and --pids-limit take them.
 	Memory string
 	PIDs   int
