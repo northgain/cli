@@ -18,7 +18,7 @@ const (
 	// The screen keeps ng.LeaveKey for itself, so no key it passes on is one.
 	detachKeys       = "ctrl-^,ctrl-^"
 	screenDetachKeys = ng.LeaveKey + "," + ng.LeaveKey
-	// attachTerm is a terminal every ng-base knows, with the colours a harness draws in.
+	// attachTerm is a terminal every ng-base knows.
 	attachTerm = "xterm-256color"
 	pkillPath  = "/usr/bin/pkill"
 	// mostDetaching bounds the clean-up after an attach that was cut short, which quitting ng waits for.

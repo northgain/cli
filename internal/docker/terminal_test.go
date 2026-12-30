@@ -93,7 +93,7 @@ func TestAttach_CutShortDetachesTmuxInTheContainerToo(t *testing.T) {
 				return command.Result{}, ctx.Err()
 			}
 
-			err := NewTerminal(runner, terminalFiles(t), false).Attach(ctx, "ng-scratch")
+			err := NewTerminal(runner, terminalFiles(t), shows256).Attach(ctx, "ng-scratch")
 
 			if !errors.Is(err, context.Canceled) || len(runner.Calls) != 1+len(tt.detaches) {
 				t.Fatalf("Attach = %v after %q, want it cancelled and %d tries to detach", err, runner.Commands(), len(tt.detaches))
@@ -111,7 +111,7 @@ func TestAttach_CutShortDetachesTmuxInTheContainerToo(t *testing.T) {
 func TestAttach_FailureSaysWhyInDockersWords(t *testing.T) {
 	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stderr: "Error response from daemon: container is not running\n"}, &command.ExitError{Name: "docker", Code: 1})}
 
-	err := NewTerminal(runner, terminalFiles(t), false).Attach(t.Context(), "ng-scratch")
+	err := NewTerminal(runner, terminalFiles(t), shows256).Attach(t.Context(), "ng-scratch")
 
 	var exit *command.ExitError
 	if !errors.As(err, &exit) || !strings.Contains(err.Error(), "show the harness of ng-scratch: Error response from daemon: container is not running") {
@@ -129,6 +129,9 @@ func terminalFiles(t *testing.T) command.Terminal {
 	t.Cleanup(func() { _ = in.Close() }) //nolint:errcheck // the test is over
 	return command.Terminal{In: in, Out: in}
 }
+
+// shows256 is a terminal that does not say it shows full colour.
+const shows256 = false
 
 func userTerminal(fullColor bool) func(runner, *os.File) Terminal {
 	return func(r runner, f *os.File) Terminal { return NewTerminal(r, command.Terminal{In: f, Out: f}, fullColor) }
