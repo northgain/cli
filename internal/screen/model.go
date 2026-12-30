@@ -76,9 +76,15 @@ type model struct {
 	asking []askMsg
 	starts []start
 	note   note
-	// live is the session the user types to, and is nil while the keys are the list's.
+	// live is the session attached and showing, and nil while none is.
+	// browsing means the keys are the list's while live shows beside it.
 	live      *liveSession
+	browsing  bool
 	selection selection
+	// scrolls is where the wheel left each list, until the selection moves.
+	scrolls [panes]listScroll
+	// clicked is the row a click selected, while a second click on it would be a double-click.
+	clicked clicked
 	// typing means a session ended by itself and the user may not have seen it, so keys are not the list's until they pause.
 	// typed counts the keys since, to know the last.
 	typing bool
@@ -102,7 +108,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		wasBeside := m.beside()
 		m.width, m.height = msg.Width, msg.Height
-		if m.takesInput() {
+		if m.browsing && !m.beside() {
+			m = m.leave()
+		}
+		if m.live != nil && !m.tooSmall() {
 			m.live.resize(m.sessionArea().Size())
 		}
 		if wasBeside {
@@ -160,8 +169,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if msg.on != nil && msg.on.copying != notCopying {
 				ended.text = strings.TrimSpace(msg.why + " " + unsentNote(msg.on).text)
 			}
-			m.live, m.note, m.selection = nil, ended, selection{}
-			m, settle := m.stillTyping()
+			wasTyping := m.takesInput()
+			m.live, m.browsing, m.note, m.selection = nil, false, ended, selection{}
+			var settle tea.Cmd
+			if wasTyping {
+				m, settle = m.stillTyping()
+			}
 			next, read := m.readChange()
 			return next, tea.Batch(settle, read)
 		}
@@ -184,6 +197,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.ended(msg)
 	case askMsg:
 		m.asking = append(slices.Clone(m.asking), msg)
+	case doubleClickOverMsg:
+		if msg.number == m.clicked.number {
+			m.clicked.open = false
+		}
 	case settledMsg:
 		if msg.typed == m.typed {
 			m.typing = false
@@ -195,22 +212,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.takesInput() {
 			return m.input(msg)
 		}
-	case tea.MouseWheelMsg:
-		if arrow, moves := arrowOf(msg); m.live == nil && moves {
-			// As the terminal sent it before the screen took the mouse.
-			return m.Update(arrow)
-		}
-		if in := m.sessionArea(); m.takesInput() && image.Pt(msg.X, msg.Y).In(in) {
-			msg.X, msg.Y = msg.X-in.Min.X, msg.Y-in.Min.Y
-			return m.input(msg)
-		}
 	case tea.MouseMsg:
 		return m.mouse(msg)
 	case tea.KeyPressMsg:
 		if m.live == nil && m.typing {
 			return m.stillTyping()
 		}
-		if m.live == nil {
+		if m.keysToList() {
 			return m.press(msg)
 		}
 		if !leavesSession(msg) {
@@ -222,10 +230,22 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m.input(msg)
 		}
-		return m.leave().readChange()
+		return m.toList()
 	}
 	return m, nil
 }
+
+// toList gives the list the keys, and keeps the session showing beside it until enter picks another agent.
+// A window too narrow to show both ends the attach.
+func (m model) toList() (tea.Model, tea.Cmd) {
+	if !m.beside() {
+		return m.leave().readChange()
+	}
+	m.browsing, m.selection = true, selection{}
+	return m, nil
+}
+
+func (m model) keysToList() bool { return m.live == nil || m.browsing }
 
 func (m model) stillTyping() (model, tea.Cmd) {
 	m.typing = true
@@ -235,7 +255,7 @@ func (m model) stillTyping() (model, tea.Cmd) {
 }
 
 // takesInput is false in a window too small to show the session, where no one sees what they would answer.
-func (m model) takesInput() bool { return m.live != nil && !m.tooSmall() }
+func (m model) takesInput() bool { return m.live != nil && !m.browsing && !m.tooSmall() }
 
 func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := press.String()
@@ -279,6 +299,10 @@ func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) enter(at ng.ListedAgent) (tea.Model, tea.Cmd) {
+	if m.live != nil && m.live.agent.Target == at.Target {
+		m.browsing = false
+		return m, nil
+	}
 	enter := enterOn(at)
 	if enter.does == startIt {
 		return m.startNow(m.requestFor(at.Agent))
@@ -299,11 +323,15 @@ func (m model) leave() model {
 		m.note, m.live.lostPaste = unsentNote(m.live), true
 	}
 	m.live.leave()
-	m.live, m.selection = nil, selection{}
+	m.live, m.browsing, m.selection = nil, false, selection{}
 	return m
 }
 
+// attach ends the attach to the agent showing, if any, before it opens the next.
 func (m model) attach(to ng.Agent) model {
+	if m.live != nil {
+		m = m.leave()
+	}
 	live, err := m.openSession(to, m.theme, m.sessionArea().Size())
 	if err != nil {
 		m.note = note{text: err.Error(), stays: true}
@@ -335,6 +363,7 @@ func (m model) choose(index int) (tea.Model, tea.Cmd) {
 func (m model) pick(index int) model {
 	m.lastSelected[m.focused()] = m.selected
 	m.index, m.selected = index, m.rows[index].Target
+	m.scrolls = [panes]listScroll{}
 	return m.forgetSession()
 }
 

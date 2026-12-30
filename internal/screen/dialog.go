@@ -30,7 +30,7 @@ type dialogKey struct {
 // and none is open while the user types to a session, so a question waits until they leave it.
 func (m model) dialog() (dialog, bool) {
 	switch {
-	case m.live != nil:
+	case !m.keysToList():
 		return dialog{}, false
 	case len(m.asking) > 0:
 		return m.removeDialog(m.asking[0]), true

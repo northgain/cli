@@ -79,7 +79,7 @@ func TestLive_WhatTheUserTypesReachesTheAgent(t *testing.T) {
 func TestLive_CtrlBracketGoesBackToTheListAndEndsOnlyTheAttach(t *testing.T) {
 	for name, key := range map[string]string{"alone": ng.LeaveKeySent, "with shift still down": "\x1b[93;6u", "on a Russian keyboard": "\x1b[1098::93;5u", "as ctrl-5": "\x1b[53;5u", "as ctrl-5 on a French keyboard": "\x1b[40:53:53;6u"} {
 		t.Run(name, func(t *testing.T) {
-			s := attachedScreen(t, &fakeSession{draws: "marmalade"}, 140, 42)
+			s := attachedScreen(t, &fakeSession{draws: "marmalade"}, 80, 24)
 
 			s.leave(t, key)
 
@@ -92,7 +92,7 @@ func TestLive_CtrlBracketGoesBackToTheListAndEndsOnlyTheAttach(t *testing.T) {
 }
 
 func TestLive_AnAgentThatReadsNothingHoldsUpNeitherTheListNorQuitting(t *testing.T) {
-	s := attachedScreen(t, &fakeSession{draws: "marmalade", deaf: true}, 140, 42)
+	s := attachedScreen(t, &fakeSession{draws: "marmalade", deaf: true}, 80, 24)
 	s.Press(t, "\x1b[200~"+strings.Repeat("more than a terminal holds ", 4000)+"\x1b[201~")
 
 	s.leave(t, ng.LeaveKeySent)
@@ -133,7 +133,7 @@ func TestLive_AHarnessThatQuitsLeavesTheListUsableAndSaysWhy(t *testing.T) {
 
 func TestLive_WhatAnAgentDrawsNeverHoldsUpTheScreen(t *testing.T) {
 	hold := strings.Repeat("x\x1b[2147483646b\x1b[2147483646X", 100)
-	s := attachedScreen(t, &fakeSession{draws: hold + "\r\nmarmalade"}, 140, 42)
+	s := attachedScreen(t, &fakeSession{draws: hold + "\r\nmarmalade"}, 80, 24)
 
 	s.leave(t, ng.LeaveKeySent)
 

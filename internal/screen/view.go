@@ -33,7 +33,7 @@ func (m model) View() tea.View {
 	v.WindowTitle = "ng"
 	// Even in the list, where clicks select: the terminal still selects text with its own modifier key, such as Option.
 	v.MouseMode = tea.MouseModeCellMotion
-	if m.live == nil {
+	if m.keysToList() {
 		return v
 	}
 	// A keyboard of another script has ctrl-] and ctrl-c only by the Latin keys in their place.
@@ -165,6 +165,9 @@ type listPanel struct {
 
 func (p listPanel) inside() image.Rectangle { return p.at.Inset(1) }
 
+// lastTop shows the end of the list at the bottom of the panel.
+func (p listPanel) lastTop() int { return max(0, len(p.block.lines)-p.inside().Dy()) }
+
 // listPanels gives Other agents only the lines it needs, up to a third of the height, so that Workers has the most room.
 func (m model) listPanels() [panes]listPanel {
 	area := m.listsArea()
@@ -177,15 +180,30 @@ func (m model) listPanels() [panes]listPanel {
 	split := area.Max.Y - min(len(others.lines)+2, most)
 	workersAt, othersAt := area, area
 	workersAt.Max.Y, othersAt.Min.Y = split, split
-	panel := func(at image.Rectangle, b block) listPanel {
+	panel := func(in pane, at image.Rectangle, b block) listPanel {
 		p := listPanel{at: at, block: b}
 		p.top = b.top(p.inside().Dy())
+		if scroll := m.scrolls[in]; scroll.wheeled {
+			p.top = min(scroll.top, p.lastTop())
+		}
 		return p
 	}
 	return [panes]listPanel{
-		workersPane: panel(workersAt, m.block(workersPane, width, workersAt.Inset(1).Dy())),
-		othersPane:  panel(othersAt, others),
+		workersPane: panel(workersPane, workersAt, m.block(workersPane, width, workersAt.Inset(1).Dy())),
+		othersPane:  panel(othersPane, othersAt, others),
 	}
+}
+
+// listScroll is where the wheel left a list, which keeps it there rather than where the selection is.
+type listScroll struct {
+	top     int
+	wheeled bool
+}
+
+func (m model) scroll(p pane, by int) model {
+	panel := m.listPanels()[p]
+	m.scrolls[p] = listScroll{top: min(max(panel.top+by, 0), panel.lastTop()), wheeled: true}
+	return m
 }
 
 func (m model) opening(width int) []string {
@@ -237,7 +255,7 @@ func (m model) topBar() string {
 
 func (m model) bottomBar() string {
 	t := m.theme
-	if m.live != nil {
+	if !m.keysToList() {
 		return m.attachedBar()
 	}
 	if m.note.text != "" {
@@ -352,7 +370,7 @@ func (m model) list(p pane, panel listPanel) []string {
 	if more != "" {
 		more += " "
 	}
-	return m.panel(box{width: panel.at.Dx(), height: panel.at.Dy(), title: title, more: more, focused: m.focused() == p && m.live == nil, lines: panel.block.lines[panel.top:]})
+	return m.panel(box{width: panel.at.Dx(), height: panel.at.Dy(), title: title, more: more, focused: m.focused() == p && m.keysToList(), lines: panel.block.lines[panel.top:]})
 }
 
 type block struct {
@@ -421,7 +439,7 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 	}
 	if selected {
 		fill, arrow = t.tint, span{text: " ▸ ", color: t.orange}
-		if m.live != nil {
+		if !m.keysToList() {
 			arrow.color = t.dim
 		}
 		title.bold, kind.color = true, t.secondary

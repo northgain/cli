@@ -131,7 +131,7 @@ Every line is `v1` or `v2`.
   Decided 2026-12-27 (on #142): a Docker that freezes with its connections open is not noticed by the screen yet. #152 handles it.
   Decided 2026-12-27 (on #143): enter opens the agent's live session beside the lists from 110 columns. Below that the session replaces the lists, and ng keeps its top and bottom bars, so other agents' questions and ctrl-] stay in view and the agent has 22 of 24 rows.
   Decided 2026-12-28 at QA (on #143):
-  - ctrl-] ends the attach, so nothing of ng's stays in the container, and the panel goes back to what it shows of an agent no one is attached to. ctrl-5 is the same key, for a keyboard without a `]`. Every other key reaches the agent, ctrl-c and ctrl-b included. Enter on a stopped agent still says which command starts it, until #146 (superseded 2026-12-29 on #146: enter starts it).
+  - ctrl-] ends the attach, so nothing of ng's stays in the container, and the panel goes back to what it shows of an agent no one is attached to. ctrl-5 is the same key, for a keyboard without a `]`. Every other key reaches the agent, ctrl-c and ctrl-b included. Enter on a stopped agent still says which command starts it, until #146 (superseded 2026-12-29 on #146: enter starts it). (Superseded 2026-12-30 on #183: beside the lists, ctrl-] gives the list the keys and the session stays attached and showing; only a window too narrow for both ends the attach.)
   - Of the mouse, only the wheel reaches the agent, and it scrolls the history of a harness that takes no mouse, as Claude Code does not. The next key goes back to what the harness shows now, and reaches it. While attached, the terminal selects text only with its own modifier key, such as Option (superseded 2026-12-28 on #145: dragging selects and copies).
   - `ng attach` turns tmux's mouse off again, so it selects text as before. tmux keeps one mouse setting for each agent, so with `ng attach` and the screen on the same agent, the last to attach decides for both.
   - In a window under 80x24 nothing typed reaches the agent but ctrl-] still leaves it, since the session is out of sight.
@@ -162,15 +162,23 @@ Every line is `v1` or `v2`.
   Decided 2026-12-30 (on #183):
   - Decided 2026-12-30 by Nick: the screen takes the mouse in the list view too, not only while attached.
     A plain drag there no longer selects text; Option-drag still does.
-    The wheel still moves the selection in the list, as it did when the terminal sent it as arrow keys.
-  - A click on a row in Workers or Other agents selects it, as `j` and `k` do, and never attaches.
+  - A click on a row in Workers or Other agents selects it, as `j` and `k` do.
+    Decided 2026-12-30 by Nick at QA: a double-click on a row does what enter does on it.
+    Two clicks on one row within half a second are a double-click.
   - A click on a panel's border, title or empty space focuses that panel, as `1` and `2` do.
     Decided 2026-12-30 by Nick: so does a click on a group's heading, which selects no agent.
   - Decided 2026-12-30 by Nick: a click on `[3] Session` while not attached does what enter does: attach, answer, or start a stopped agent.
-  - Decided 2026-12-30 by Nick: while attached, a click on a row leaves the session, as ctrl-] does, with the same note when a paste or typed text is dropped, and selects that row.
-    It does not attach to the clicked agent until enter.
-    Decided 2026-12-30 by Nick: while attached, a click on any other part of the lists does nothing, so only a row leaves the session.
+  - Decided 2026-12-30 by Nick at QA, replacing the choice that a click on a row while attached leaves the session: a click anywhere in the lists while attached gives the list the keys, as ctrl-] does, and the session stays attached and showing in its panel.
+    `?`, `N`, `j`, `k` and the other keys are then the list's.
+    Enter on another agent, or a double-click on it, ends that attach and attaches to it, with the same note as leaving when a paste or a screenshot is dropped.
+    Enter on the agent showing, or a click in its panel, gives the session the keys back.
+  - Decided 2026-12-30 by Nick at QA: ctrl-] does the same beside the lists, so the key and the mouse do one thing.
+    This replaces the 2026-12-28 decision that ctrl-] ends the attach.
+  - Decided 2026-12-30 by Nick at QA: in a window too narrow for the session beside the lists, ctrl-] ends the attach as before, since nothing could show the session, and so does making the window that narrow while the list has the keys.
+  - Decided 2026-12-30 by Nick at QA: the wheel scrolls the list under the pointer, and the selection stays where it is.
+    Once the selection moves, the list scrolls to it again.
   - Clicks under an open dialog do nothing, and dragging over a live session still selects and copies.
+
   - Decided 2026-12-30 by Nick: when a session ends by itself, the list takes no clicks until the user pauses, as it takes no keys, so a click meant for the session does not start its agent again.
   Not in #139: the Orchestrators panel, the hub's health and the cap, which need the hub, a pull request's state on a row, and the update notice.
 - v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.

@@ -136,18 +136,6 @@ func TestClick_TheSessionPanelStartsAStoppedAgentAsEnterDoes(t *testing.T) {
 	}
 }
 
-func TestClick_ARowWhileAttachedLeavesTheSessionAndSelectsIt(t *testing.T) {
-	m := shown(t, 140, 42, listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking}), listed("beta", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking}))
-	fake := &fakeSession{draws: "marmalade\x1b[?25h"}
-	m = onSessionOf(t, m, fake)
-
-	m = click(t, m, image.Pt(10, 4))
-
-	if m.live != nil || m.selected != "beta" {
-		t.Errorf("attached %t, %s selected; want the session left and beta selected, not attached", m.live != nil, m.selected)
-	}
-}
-
 func TestClick_DoesNothingUntilTheUserPausesAfterASessionEnded(t *testing.T) {
 	m := onSession(t, shown(t, 140, 42, someAgents(t)...), "")
 	m, _ = update(t, m, endedMsg{on: m.live, why: "fake quit"})
@@ -162,25 +150,147 @@ func TestClick_DoesNothingUntilTheUserPausesAfterASessionEnded(t *testing.T) {
 	}
 }
 
-func TestClick_TheListsBorderWhileAttachedStaysInTheSession(t *testing.T) {
+func TestClick_ADoubleClickOnARowDoesWhatEnterDoes(t *testing.T) {
+	tests := []struct {
+		name     string
+		lapsed   bool
+		attaches bool
+	}{
+		{name: "two clicks in time attach", attaches: true},
+		{name: "two clicks too far apart only select", lapsed: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := shown(t, 140, 42, someAgents(t)...)
+
+			m = click(t, m, image.Pt(10, 4))
+			if tt.lapsed {
+				m, _ = update(t, m, doubleClickOverMsg{number: m.clicked.number})
+			}
+			m = click(t, m, image.Pt(10, 4))
+
+			if tried := strings.Contains(m.bottomBar(), "no session opens for ng-135 in this test"); tried != tt.attaches || m.selected != "ng-135" {
+				t.Errorf("%s is selected, and the attach was tried: %t; want ng-135, and tried: %t", m.selected, tried, tt.attaches)
+			}
+		})
+	}
+}
+
+func TestClick_ARowWhileAttachedGivesTheListTheKeysAndKeepsTheSessionShowing(t *testing.T) {
+	m := onSession(t, shown(t, 140, 42, listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking}), listed("beta", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})), "marmalade")
+
+	m = press(t, click(t, m, image.Pt(10, 4)), "?")
+
+	if m.live == nil || m.live.agent.Target != "alpha" || m.selected != "beta" || !m.help {
+		t.Errorf("attached %t, %s selected, help open %t; want alpha still showing, beta selected and the keys the list's", m.live != nil, m.selected, m.help)
+	}
+}
+
+func TestClick_APanelTitleWhileAttachedGivesTheListTheKeys(t *testing.T) {
 	m, _ := attachedTo(t, &agenttest.Docker{}, &agenttest.Clipboard{})
 
 	m = click(t, m, image.Pt(5, 1))
 
-	if m.live == nil {
-		t.Error("a click on a panel's title left the session")
+	if m.live == nil || !m.browsing || !strings.Contains(text(m), "N new") {
+		t.Errorf("attached %t, the list has the keys %t; want the session showing, the list's keys and their hints:\n%s", m.live != nil, m.browsing, text(m))
 	}
 }
 
-func TestWheel_MovesTheSelectionInTheListAsTheArrowsDo(t *testing.T) {
-	m := shown(t, 140, 42, someAgents(t)...)
+func TestClick_TheSessionShowingTakesTheKeysBack(t *testing.T) {
+	m, _ := attachedTo(t, &agenttest.Docker{}, &agenttest.Clipboard{})
+	m = click(t, m, image.Pt(5, 1))
 
-	m, _ = update(t, m, tea.MouseWheelMsg{X: 10, Y: 5, Button: tea.MouseWheelDown})
-	m, _ = update(t, m, tea.MouseWheelMsg{X: 10, Y: 5, Button: tea.MouseWheelDown})
-	m, _ = update(t, m, tea.MouseWheelMsg{X: 10, Y: 5, Button: tea.MouseWheelUp})
+	m = click(t, m, m.sessionArea().Min)
 
-	if m.selected != "ng-135" {
-		t.Errorf("%s is selected, want ng-135", m.selected)
+	if m.live == nil || m.browsing {
+		t.Errorf("attached %t, the list has the keys %t; want the session to have them", m.live != nil, m.browsing)
+	}
+}
+
+func TestPress_CtrlBracketBesideTheListGivesItTheKeysAndKeepsTheSessionShowing(t *testing.T) {
+	m, _ := attachedTo(t, &agenttest.Docker{}, &agenttest.Clipboard{})
+
+	m, _ = update(t, m, tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})
+	m = press(t, m, "?")
+
+	if m.live == nil || !m.help {
+		t.Errorf("attached %t, help open %t; want the session showing and the keys the list's", m.live != nil, m.help)
+	}
+}
+
+func TestPress_EnterOnTheAgentShowingGivesItTheKeysBack(t *testing.T) {
+	m, _ := attachedTo(t, &agenttest.Docker{}, &agenttest.Clipboard{})
+	shows := m.live
+	m, _ = update(t, m, tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})
+
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	if m.live != shows || m.browsing {
+		t.Errorf("the same session shows %t, the list has the keys %t; want the same session to have them", m.live == shows, m.browsing)
+	}
+}
+
+func TestPress_EnterOnAnotherAgentEndsTheAttachAndAttachesToIt(t *testing.T) {
+	m := onSession(t, shown(t, 140, 42, listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking}), listed("beta", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})), "marmalade")
+	m.openSession = sized(t, 140, 42).openSession
+	m = click(t, m, image.Pt(10, 4))
+
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	if m.live != nil || !strings.Contains(m.bottomBar(), "no session opens for beta in this test") {
+		t.Errorf("attached %t, the bottom bar says %q; want alpha's attach ended and beta's tried", m.live != nil, m.bottomBar())
+	}
+}
+
+func TestUpdate_ANarrowerWindowEndsASessionTheListHasTheKeysOf(t *testing.T) {
+	m, _ := attachedTo(t, &agenttest.Docker{}, &agenttest.Clipboard{})
+	m, _ = update(t, m, tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})
+
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+
+	if m.live != nil || m.browsing {
+		t.Error("a session no one can see is still attached")
+	}
+}
+
+func TestUpdate_ASessionThatEndsWhileTheListHasTheKeysDoesNotHoldThem(t *testing.T) {
+	m := onSession(t, shown(t, 140, 42, listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking}), listed("beta", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})), "marmalade")
+	m, _ = update(t, m, tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})
+
+	m, _ = update(t, m, endedMsg{on: m.live, why: "fake quit"})
+	m = press(t, m, "j")
+
+	if m.selected != "beta" {
+		t.Errorf("%s is selected, want beta: the list was not being typed to the session", m.selected)
+	}
+}
+
+func TestWheel_ScrollsTheListUnderThePointerAndLeavesTheSelection(t *testing.T) {
+	m := shown(t, 80, 24, manyWorking(30)...)
+	wheel := func(m model, button tea.MouseButton, times int) model {
+		for range times {
+			m, _ = update(t, m, tea.MouseWheelMsg{X: 10, Y: 5, Button: button})
+		}
+		return m
+	}
+	row := func(m model, at image.Point) string {
+		if on := m.spotAt(at); on.in == onRow {
+			return m.rows[on.row].Target
+		}
+		return ""
+	}
+
+	if m = wheel(m, tea.MouseWheelUp, 1); row(m, image.Pt(10, 3)) != "agent-00" {
+		t.Errorf("the wheel scrolled past the top: %q is on the first row", row(m, image.Pt(10, 3)))
+	}
+	if m = wheel(m, tea.MouseWheelDown, 3); row(m, image.Pt(10, 2)) != "agent-02" || m.selected != "agent-00" {
+		t.Errorf("%q is at the top and %s selected; want agent-02 at the top and agent-00 still selected", row(m, image.Pt(10, 2)), m.selected)
+	}
+	if m = wheel(m, tea.MouseWheelDown, 40); row(m, image.Pt(10, 18)) != "agent-29" {
+		t.Errorf("%q is at the bottom, want the last agent", row(m, image.Pt(10, 18)))
+	}
+	if m = press(t, m, "j"); row(m, image.Pt(10, 3)) != "agent-00" {
+		t.Errorf("the list did not go back to the selection when it moved: %q is on the first row", row(m, image.Pt(10, 3)))
 	}
 }
 
