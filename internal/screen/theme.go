@@ -245,7 +245,8 @@ func cut(text string, width int) string {
 	for len(runes) > 0 && lipgloss.Width(string(runes))+1 > width {
 		runes = runes[:len(runes)-1]
 	}
-	return string(runes) + "…"
+	// A cut that ends between words, or after a separator, would leave it hanging before the mark.
+	return strings.TrimSuffix(strings.TrimRight(string(runes), " "), strings.TrimRight(dot, " ")) + "…"
 }
 
 func wrap(text string, width int) []string {

@@ -204,6 +204,25 @@ Every line is `v1` or `v2`.
   - Decided 2026-12-30 by Nick at QA: once the screen ends, ng says what a session never got that no note said: a copy into it still running, or typing its agent had not read.
   - Decided 2026-12-30 by Nick: when a session ends by itself, the list takes no clicks until the user pauses, as it takes no keys, so a click meant for the session does not start its agent again.
   Not in #139: the Orchestrators panel, the hub's health and the cap, which need the hub, a pull request's state on a row, and the update notice.
+  - Decided 2026-12-30 (#147, reopened by Nick): an agent on a ticket shows its ticket's title, since a number alone says nothing once several agents run.
+    A ticket has one title, used on the ticket, on the screen, and as its pull request's title, which adds only the type before it and the ticket after it.
+    The session panel's header names the ticket and its title, selected and attached.
+    In a window too narrow for the panel, the top bar shows them in place of `Workers` while attached.
+    A title too long for its place is cut with `…`, and the ticket and `attached` are never cut for it.
+    The title is read when the agent is created, from the `get` ng already runs, and kept as a label on its container.
+    The screen never asks the tracker, so a ticket renamed later keeps its old title there.
+    A title is text from outside: control characters are dropped and its length is limited before it is kept or drawn.
+    An agent on a name, or made before this, looks as it did.
+    `ng ls` shows no title.
+    The worker's prompt says to use the ticket's title, word for word, as the summary of its pull request's title, in the repo's own title format.
+  - Decided 2026-12-30 by Nick (on #147): the row follows the design, not the ticket's table: the title on the first line, bold when selected, and the ticket under it in a fainter colour, whatever the agent's state and panel.
+    A question or an error still shows below.
+    The title is shown as the tracker gives it, with no change to its capitals.
+    A row shows no pull request, which waits for the screen to know of one.
+    The header follows the ticket: `[3] Session · <ticket> · <title>` when selected, and `[3] <ticket> · <title> · attached` when attached.
+  - Chosen in the pull request for #147: the label is `ng.title`, written only for a title that is not empty, and ignored on an agent started on a name.
+    A title is kept on one line, every run of spaces, tabs or line ends becoming one space, and cut to 100 characters.
+    It is made safe again when read back from the label, since anyone with Docker can set one.
 - v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.
 
 ## Harness and model
