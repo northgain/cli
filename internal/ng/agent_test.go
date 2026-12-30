@@ -110,7 +110,7 @@ func TestAgentLabels_CarryTheWholeAgent(t *testing.T) {
 		},
 		{
 			name:   "an agent on a ticket, with its ticket's title",
-			agent:  Agent{Target: "ng-105", Kind: "worker", Harness: "alpha", Model: "sonnet", OnTicket: true, Title: "read a service's files"},
+			agent:  Agent{Target: "ng-105", Kind: "worker", Harness: "alpha", Model: "sonnet", OnTicket: true, TicketTitle: "read a service's files"},
 			ticket: "1",
 			title:  "read a service's files",
 		},
@@ -179,9 +179,9 @@ func TestAgentFromLabels(t *testing.T) {
 	several := clonesAsName
 	several.Repos = append(slices.Clone(cloning.Repos), Repo{URL: "git@github.com:northgain/web.git", Name: "github.com/northgain/web", Site: "https://github.com"})
 	titled := onTicket
-	titled.Title = "read a service's files"
+	titled.TicketTitle = "read a service's files"
 	madeSafe := onTicket
-	madeSafe.Title = "read[2J a service's files"
+	madeSafe.TicketTitle = "read[2J a service's files"
 	cloningWith := func(key, value string) map[string]string {
 		labels := cloning.Labels()
 		labels[key] = value
@@ -911,7 +911,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 	cloning := onTicket
 	cloning.Repos = []Repo{listed}
 	titled := cloning
-	titled.Title = "Fix it"
+	titled.TicketTitle = "Fix it"
 	// The tracker names the repo by another of its addresses, and the agent clones the one ng lists.
 	got := TicketDetails{Title: "Fix it", Repo: Repo{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api", Site: "https://github.com"}}
 	built := StartSnapshot{BaseImage: true, Network: true, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got}}

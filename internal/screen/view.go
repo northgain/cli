@@ -253,13 +253,12 @@ func (m model) topBar() string {
 	if blocked > 0 {
 		right = append([]span{t.badge(ng.AgentBlocked), {text: fmt.Sprintf(" %d blocked   ", blocked), color: t.yellow}}, right...)
 	}
-	start, name := []span{t.plain(" "), t.chip("ng", t.orange)}, "Workers"
+	name := t.bold(" Workers")
 	// The session fills a narrow window, so the bar names it in place of the lists it hides.
-	if m.live != nil && !m.beside() && m.live.agent.Title != "" {
-		// Less the blank before the name and the one before the bar's right side.
-		name = titled("", m.live.agent, "", m.width-widthOf(start)-widthOf(right)-2)
+	if m.listsArea().Empty() && m.live.agent.TicketTitle != "" {
+		name.text = " " + titled(m.live.agent)
 	}
-	return t.line(m.width, t.bar, append(start, t.bold(" "+name)), right)
+	return t.line(m.width, t.bar, []span{t.plain(" "), t.chip("ng", t.orange), name}, right)
 }
 
 func (m model) bottomBar() string {
@@ -322,6 +321,8 @@ func (m model) refreshed() []span {
 type box struct {
 	width, height int
 	title         string
+	// kept ends the title, and is never cut to fit it.
+	kept string
 	// more says what is out of view, at the other end of the title's border.
 	more    string
 	focused bool
@@ -331,12 +332,12 @@ type box struct {
 
 func (m model) panel(b box) []string {
 	t := m.theme
-	edge, name := t.border, t.second(" "+b.title+" ")
+	text := cut(" "+b.title, b.width-5-lipgloss.Width(b.more)-lipgloss.Width(b.kept)) + b.kept + " "
+	edge, name := t.border, t.second(text)
 	if b.focused {
-		edge, name = t.orange, t.bold(" "+b.title+" ")
+		edge, name = t.orange, t.bold(text)
 	}
 	in := func(text string) string { return span{text: text, color: edge}.render(t.background) }
-	name.text = cut(name.text, b.width-4-lipgloss.Width(b.more))
 	rule := strings.Repeat("─", b.width-3-lipgloss.Width(name.text)-lipgloss.Width(b.more))
 	drawn := []string{in("╭") + name.render(t.background) + in(rule) + t.faint(b.more).render(t.background) + in("─╮")}
 	for _, line := range m.fill(b.width-2, b.height-2, b.lines) {
@@ -442,8 +443,8 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 	arrow := t.plain("   ")
 	var fill color.Color
 	named := a.Target
-	if a.Title != "" {
-		named = a.Title
+	if a.TicketTitle != "" {
+		named = a.TicketTitle
 	}
 	title, kind := t.plain(named), t.faint(cut(a.Kind, width/3)+" ")
 	// One cell more, where a blocked agent's name starts.
@@ -468,7 +469,7 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 		right = []span{kind}
 	}
 	lines := []string{t.line(width, fill, []span{arrow, t.badge(a.State), title}, right)}
-	if a.Title != "" {
+	if a.TicketTitle != "" {
 		ticket := t.faint(strings.Repeat(" ", starts) + a.Target)
 		if selected {
 			ticket.color = t.secondary

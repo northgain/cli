@@ -215,7 +215,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Find the newest release of ng and download its files, over HTTPS with no token | `release.GitHub`: `Latest`, `Download` | `internal/release` |
 | Find the file of the ng that runs, stage a program beside it, run its `version`, and move it over in one step | `install.Binary`: `Path`, `Stage`, `Version`, `Replace`, `Discard` | `internal/install` |
 | Show text from inside a container without its control characters | `ng.Printable` | `internal/ng` |
-| Keep a ticket's title on one line, without control characters, and cut to 100 characters, as an agent keeps and the screen draws it | `safeTitle`, held in `ng.Agent.Title` | `internal/ng` |
+| Keep a ticket's title on one line, without control characters, and cut to 100 characters, as an agent keeps and the screen draws it | `safeTitle`, held in `ng.Agent.TicketTitle` | `internal/ng` |
 | Name an agent to the user | `ng.Agent.Named` | `internal/ng` |
 | Say the command that starts, attaches to, stops or removes an agent, or that the next start tells its tracker | `ng.Agent.StartCommand`, `ng.Agent.SaysToStart` for a problem whose fix is that command, `ng.Agent.AttachCommand`, `ng.Agent.StopCommand`, `ng.Agent.RemoveCommand`, `ng.Agent.TellAgain` | `internal/ng` |
 | Say the command that logs in to a harness, or logs gh in to a host, and refuse a start gh has no token for | `ng.LoginCommand`, `ng.GhLoginCommand`, `ng.NoGitToken` | `internal/ng` |
@@ -240,7 +240,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Show or copy a cell of a session only when it can be read | `readable` | `internal/screen` |
 | Put an error on the one line of the bottom bar | `oneLine` | `internal/screen` |
 | Draw what went wrong and its fix in the session panel | `model.explained` | `internal/screen` |
-| Name an agent in a title, its ticket's title alone cut to fit: the session panel's and, while attached in a narrow window, the top bar's | `titled` | `internal/screen` |
+| Name an agent in a title, its target before its ticket's title so a cut leaves the target whole, and end a panel's title with words never cut, such as `attached` | `titled`, and `box.kept` | `internal/screen` |
 | Read a paste as files dropped on the terminal, name them in a new folder of the agent's home, and write their paths there to paste | `ng.DroppedPaths`, `ng.PlanDrop`, `ng.DropFolder`, `ng.PastedPaths` | `internal/ng` |
 | Refuse a drop that is not a plain file of at most 100 MB, with the words from the one limit | `ng.DropTooLarge`, inside `ng.PlanDrop`, and `ng.MostDropped` | `internal/ng` |
 | Know whether a character acts on a terminal rather than shows | `actsOnTerminal`, which `ng.Printable` builds on | `internal/ng` |

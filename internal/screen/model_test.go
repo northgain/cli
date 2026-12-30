@@ -786,7 +786,7 @@ func withTitles(t *testing.T) []ng.ListedAgent {
 	agents := someAgents(t)
 	for i, a := range agents {
 		if a.Kind == ng.WorkerKind {
-			agents[i].OnTicket, agents[i].Title = true, titles[a.Target]
+			agents[i].OnTicket, agents[i].TicketTitle = true, titles[a.Target]
 		}
 	}
 	return agents
@@ -802,6 +802,6 @@ func insidePanels(screen string) string {
 
 func longTitled() ng.ListedAgent {
 	long := listed("ng-125", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})
-	long.OnTicket, long.Title = true, strings.Repeat("word ", 20)
+	long.OnTicket, long.TicketTitle = true, strings.Repeat("word ", 20)[:99]
 	return long
 }
