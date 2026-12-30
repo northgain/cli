@@ -166,7 +166,13 @@ A new block that more than one caller will use is added to this table in the sam
 | Read the tracker files, from a repo's files or on this Mac, each with its prefix | `config.Files`: `RepoTrackerFiles`, `TrackerFiles`, with `ng.TrackerFilesIn` and `ng.CheckPrefix` | `internal/config`, `internal/ng` |
 | Decide which file defines each prefix, and which prefixes two files define | `ng.IndexTrackers`, `ng.TrackerIndex` | `internal/ng` |
 | Read a ticket, decide whether a target is a ticket and on which tracker, and check what a tracker's script says of it | `ng.ParseTicket`, `ng.TrackerIndex.TicketOf`, `ng.ParseTicketReply` | `internal/ng` |
-| Know whether an agent was started on a ticket, and which, whether it clones a repo, and the repo and branch it clones | `ng.Agent.Ticket`, `ng.Agent.HasRepo`, `ng.Agent.Checkout` | `internal/ng` |
+| Know whether an agent was started on a ticket, and which, whether it clones a repo, and the repos and branch it clones | `ng.Agent.Ticket`, `ng.Agent.HasRepo`, `ng.Agent.Checkout` | `internal/ng` |
+| Know the one repo an agent's harness starts in, if any, and where each of its clones and their mirrors are in its container | `ng.Agent.MainRepo`, `ng.Agent.Dir`, `ng.Agent.Clones` | `internal/ng` |
+| Pick repos among those listed by what the user calls them, or all, or none | `ng.RepoChoice` | `internal/ng` |
+| Look at a repo's mirror and fetch it before a start reads or clones from it | `Mirrors.freshen`, or `Mirrors.freshenAll` for several | `internal/agent` |
+| Group and order the screen's workers by repo | `groupOf` | `internal/screen` |
+| Say how many lines of a list are out of view | `outOfView` | `internal/screen` |
+| Draw a line of the new-agent form | `theme.fieldRow` | `internal/screen` |
 | Run a tracker's script, handing it its settings file, or say it is not installed on this Mac and name the setup menu's choice that installs it | `tracker.Scripts`: `Get`, `Start`, with `ng.ErrTrackerNotInstalled`, `ng.TrackerNotInstalled` and `ng.InstallTracker` | `internal/tracker`, `internal/ng` |
 | Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |
 | Find a harness's provider, or list them | `ng.FindProvider`, `ng.ProviderIDs` | `internal/ng` |
@@ -213,10 +219,10 @@ A new block that more than one caller will use is added to this table in the sam
 | Hand Docker files as an archive on standard input | `tarOf` | `internal/docker` |
 | Read what every agent's start needs from the settings file, or the kinds on this Mac and built into ng | `config.Files.Agents`, `KindNames`, `KindFile`, `BuiltInKindFile`, `CheckKindSettings` | `internal/config` |
 | Take one agent's lock, without waiting | `lock.Dir.Take` | `internal/lock` |
-| Hold one repo's mirror while fetching or making it, waiting for any other ng that holds it | `lock.Dir.TakeMirror`, taken by `Tickets.fetch` and by `Mirrors.fetch` and `Mirrors.mirror`, each through its package's `MirrorLocks` | `internal/lock`, `internal/agent`, `internal/setup` |
+| Hold one repo's mirror while fetching or making it, waiting for any other ng that holds it | `lock.Dir.TakeMirror`, taken by `Mirrors.fetch` in both packages and by setup's `Mirrors.mirror`, each through its package's `MirrorLocks` | `internal/lock`, `internal/agent`, `internal/setup` |
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
 | Find an agent by its container, and know whether its labels are an agent's | `findAgent` | `internal/agent` |
-| Make, boot, find and remove an agent's container, clone its ticket's repo, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `ListAgents`, `StopContainer`, `RemoveContainer`, `CloneRepo`, `WriteHome`, `StartHarness`, `HarnessRuns`, `AgentStatus`, `Activity`, `ClearStatus`, `MarkTicketStarted`, `SetGitIdentity`, `Screen`, `CheckLogin` | `internal/docker` |
+| Make, boot, find and remove an agent's container, clone its repos, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `ListAgents`, `StopContainer`, `RemoveContainer`, `CloneRepo`, `WriteHome`, `StartHarness`, `HarnessRuns`, `AgentStatus`, `Activity`, `ClearStatus`, `MarkTicketStarted`, `SetGitIdentity`, `Screen`, `CheckLogin` | `internal/docker` |
 | Show an agent's harness on a terminal, the user's or one the screen opened, with or without the wheel scrolling its history | `docker.Terminal.Attach`, with `ng.BackToLive` to leave the history, `ng.ToHarnessCtrlB` for the key tmux keeps, and `ng.LeaveKey` for the key the screen keeps | `internal/docker`, `internal/ng` |
 | Show an agent's live session on the screen, and pass on what the user types to it without waiting on the agent | `sessions.open`, `liveSession` and its `outbox`, and `ownBytes` for the keys the emulator sends wrongly | `internal/screen` |
 | Hold what the user types to a live session while a copy for it runs, and send it after in order | `model.input`, `model.copiedIn`, `model.sendHeld` | `internal/screen` |
@@ -236,7 +242,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Read the picture on the Mac's clipboard, and put text on it | `clipboard.Mac`: `ReadPicture`, `SetText` | `internal/clipboard` |
 | Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
-| Pick a file of a kind, such as its prompt, for an agent: the kind's folders in the repo it clones, then the nearest of the app's, the root's, this Mac's and the one built into ng, and name it | `ng.Agent.KindDirs`, `ng.KindFilesFound.Nearest`, `ng.KindFile`, `ng.KindFile.Where`, `ng.KindLevel` | `internal/ng` |
+| Pick a file of a kind, such as its prompt, for an agent: the kind's folders in its main repo, then the nearest of the app's, the root's, this Mac's and the one built into ng, and name it | `ng.Agent.KindDirs`, `ng.KindFilesFound.Nearest`, `ng.KindFile`, `ng.KindFile.Where`, `ng.KindLevel` | `internal/ng` |
 | Know whether an agent's kind exists, or refuse it naming every place ng looked | `ng.Agent.CheckKind` | `internal/ng` |
 | List the files ng reads in a kind's folder | `ng.KindFileNames` | `internal/ng` |
 | Name a file in a repo to the user | `ng.Repo.FileWhere` | `internal/ng` |
@@ -349,6 +355,7 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
 - A snapshot that is costly and that only some plans need is read when a first plan asks for it, then the run plans again: `ng start` looks a ticket up, fetching every mirror and asking its tracker, only once the plan has refused nothing else, with `ng.StartPlan.ReadTicket`, which says whether the plan needs the ticket's details or only its tracker.
   It reads the name and email of this Mac's global git config only for an agent that clones a repo, and only when the `[git]` table of `config.toml` leaves out a name or an email, with `ng.StartPlan.ReadGitIdentity`, and refuses a plan that asks again for what it has read.
   It reads a new agent's kind files, and looks for its kind's image, only once a plan says which repo the agent clones, then plans again.
+  It looks at and fetches the mirrors of a new agent on a name only once the plan has refused nothing else, with `ng.StartPlan.ReadMirrors`; looking a ticket up already does it for every listed repo.
 
 ## Errors
 
@@ -392,7 +399,7 @@ internal/cli/                4  commands
 internal/screen/             4  the full-screen list of agents, and their live sessions
 internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
-internal/agent/              3  start.go, choices.go, stop.go, remove.go, list.go, watch.go, last_lines.go, paste.go, screenshot.go, copy.go
+internal/agent/              3  start.go, choices.go, stop.go, remove.go, list.go, mirrors.go, watch.go, last_lines.go, paste.go, screenshot.go, copy.go
 internal/setup/              3  setup, doctor, harness login, repos, installing a tracker and updating ng
 internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/agent/agenttest/    -  fakes for tests of the agent use cases and their commands

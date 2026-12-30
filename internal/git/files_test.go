@@ -125,10 +125,23 @@ func TestReadFiles_ReadsMoreThanARunKeepsByDefault(t *testing.T) {
 	}
 }
 
-func TestReadFiles_OfAnEmptyMirrorFails(t *testing.T) {
+func TestReadFiles_OfAMirrorWithNoCommitsReadsNone(t *testing.T) {
 	isolateGit(t)
 	dir := filepath.Join(t.TempDir(), "empty.git")
 	run(t, t.TempDir(), "init", "--quiet", "--bare", dir)
+
+	files, err := New(command.Runner{}).ReadFiles(t.Context(), dir, ng.TrackerPathspec)
+
+	if err != nil || len(files) != 0 {
+		t.Errorf("ReadFiles = %v, %v, want no files and no error", files, err)
+	}
+}
+
+func TestReadFiles_OfAMirrorWhoseDefaultBranchIsMissingFails(t *testing.T) {
+	r := newRemote(t)
+	commitFiles(t, r, map[string]string{"README.md": "Hello.\n"})
+	dir := mirrored(t, r)
+	run(t, dir, "symbolic-ref", "HEAD", "refs/heads/gone")
 
 	_, err := New(command.Runner{}).ReadFiles(t.Context(), dir, ng.TrackerPathspec)
 

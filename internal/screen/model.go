@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"cmp"
 	"image"
 	"slices"
 	"strings"
@@ -431,7 +432,7 @@ func withFix(problem ng.Diagnostic) string {
 	return runElsewhere(problem.Fix, ": ") + problem.Summary + "."
 }
 
-// arrange orders agents as they are drawn: workers by repo, those with none last, then the others. A status never decides, so no row moves with one.
+// arrange orders agents as they are drawn: workers by group, then the others. A status never decides, so no row moves with one.
 func arrange(agents []ng.ListedAgent) []ng.ListedAgent {
 	rows := slices.Clone(agents)
 	slices.SortStableFunc(rows, func(a, b ng.ListedAgent) int {
@@ -441,15 +442,48 @@ func arrange(agents []ng.ListedAgent) []ng.ListedAgent {
 		if paneOf(a) == othersPane {
 			return 0
 		}
-		if a.HasRepo() != b.HasRepo() {
-			if a.HasRepo() {
-				return -1
-			}
-			return 1
-		}
-		return a.Checkout.Repo.Compare(b.Checkout.Repo)
+		return groupOf(a).compare(groupOf(b))
 	})
 	return rows
+}
+
+// group is the workers listed under one heading: those with one main repo, then those with several repos and no main one, then those with none.
+type group struct {
+	rank groupRank
+	repo ng.Repo
+}
+
+type groupRank int
+
+const (
+	mainRepo groupRank = iota
+	severalRepos
+	noRepo
+)
+
+func groupOf(a ng.ListedAgent) group {
+	if repo, has := a.MainRepo(); has {
+		return group{rank: mainRepo, repo: repo}
+	}
+	if a.HasRepo() {
+		return group{rank: severalRepos}
+	}
+	return group{rank: noRepo}
+}
+
+func (g group) compare(other group) int {
+	return cmp.Or(cmp.Compare(g.rank, other.rank), g.repo.Compare(other.repo))
+}
+
+func (g group) heading() string {
+	switch g.rank {
+	case mainRepo:
+		return g.repo.Path()
+	case severalRepos:
+		return "Several repos"
+	case noRepo:
+	}
+	return "No repo"
 }
 
 func paneOf(a ng.ListedAgent) pane {

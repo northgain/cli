@@ -234,7 +234,7 @@ It holds these files.
 
 - `worker`, built into ng;
 - a directory under `~/.config/ng/agents/` on this Mac;
-- for an agent on a ticket, a kind whose `agent.toml` or `prompt.md` is in one of the repo's folders listed below. An agent on a name never sees these.
+- for an agent with a main repo, a kind whose `agent.toml` or `prompt.md` is in one of that repo's folders listed below.
 
 A kind found nowhere stops the start before anything is made, naming every folder ng looked in and the kinds on this Mac and built into ng.
 
@@ -252,22 +252,33 @@ It is read strictly: any other key, `description` in another letter case, a valu
 In `--json` it is `prompt`: `from` is `app`, `root`, `mac` or `built-in`, `repo` names the repo for `app` and `root`, and `path` is the file's path from the repo's root, on this Mac, or among the files built into ng, such as `worker/prompt.md`.
 `prompt` is left out when the start handed no harness a prompt.
 
-1. `<app>/.ng/agents/<kind>/`, for an agent on a ticket, when the tracker file that defines the ticket's prefix is in that app's `.ng/` in the repo the agent clones;
-2. `.ng/agents/<kind>/` at the root of the repo the agent clones, for an agent on a ticket;
+1. `<app>/.ng/agents/<kind>/` in the agent's main repo, for an agent on a ticket, when the tracker file that defines the ticket's prefix is in that app's `.ng/`;
+2. `.ng/agents/<kind>/` at the root of the agent's main repo;
 3. `~/.config/ng/agents/<kind>/` on this Mac;
 4. the files built into ng, for `worker`.
 
-A repo's files are read from its mirror's default branch, after the fetch that looked the ticket up, as tracker files are; where `ng` was run from does not matter.
+A repo's files are read from its mirror's default branch, after `ng start` fetched it, as tracker files are; where `ng` was run from does not matter.
 A `prompt.md` larger than 64 KiB, an `agent.toml` larger than 4 KiB, or a mirror ng cannot read, stops the start before anything is made, and so does a prompt that fills to more than 256 KiB. A repo's `agent.toml`, `prompt.md` or `Dockerfile` that is a link stops the start too, naming it, even when a nearer copy hides it; a kind's folder that is itself a link is not looked in. An `agent.toml` or `prompt.md` on this Mac that links to nothing stops the start.
-An agent started on a name clones no repo, so it starts at this Mac's file. A kind none of them has a prompt for stops the start, saying to write this Mac's.
+An agent's main repo is its ticket's, or the only repo it clones. An agent on a name that clones several, or none, has no main repo, so it starts at this Mac's file. A kind none of them has a prompt for stops the start, saying to write this Mac's.
 Each kind file is looked up on its own, so an app's prompt and this Mac's `Dockerfile` are used together.
 `ng start` reads the prompt it takes as a Go template when it first starts an agent's harness: on a new agent, and on an agent whose harness never came up.
-Its placeholders are `{{.Ticket.ID}}`, `{{.Ticket.Title}}`, `{{.Ticket.Body}}`, `{{.Ticket.Repo}}`, `{{.Ticket.Branch}}` and `{{.Ticket.Closing}}`, listed in a `{{/* */}}` comment at the top of the prompt built into ng, which the agent never sees.
+Its placeholders are `{{.Repos}}`, `{{.Branch}}`, `{{.Ticket.ID}}`, `{{.Ticket.Title}}`, `{{.Ticket.Body}}`, `{{.Ticket.Repo}}`, `{{.Ticket.Branch}}` and `{{.Ticket.Closing}}`, listed in a `{{/* */}}` comment at the top of the prompt built into ng, which the agent never sees.
 `.Ticket` is empty for an agent started on a name, so its placeholders go inside `{{if .Ticket}} ... {{end}}`.
 A prompt may test its placeholders with `if`, `else`, `with`, `and`, `or`, `not`, `eq` and `ne`, and nothing else: one that loops with `range`, defines or calls a template, or calls any other function, such as `printf` or `len`, stops the start, since a repo's prompt is filled on the Mac.
-`{{.Ticket.Repo}}` is the repo the agent cloned, named by its host and path, `{{.Ticket.Branch}}` the branch it works on, and the rest what the tracker's `get` said.
+`{{.Repos}}` is each repo the agent cloned and its folder, one to a line, and empty for an agent that cloned none. `{{.Branch}}` is the branch each is on.
+`{{.Ticket.Repo}}` is the ticket's own repo, named by its host and path, `{{.Ticket.Branch}}` the branch it works on, and the rest what the tracker's `get` said.
 A prompt with any other placeholder, a `.Ticket` placeholder outside `{{if .Ticket}}` on an agent started on a name, or a template error stops the start before anything is made, with `ng cannot fill the placeholders of` and where the prompt came from, what Go's template said, and the placeholders it may use.
 An agent on a ticket whose harness never came up asks the tracker's `get` again, so its prompt holds the ticket as it stands, and runs `start` once it is ready, since its first start ended before the tracker was told. It asks only once nothing else stops the start. A start whose ticket's prefix no tracker file defines any more stops, and says to define it again or remove the agent; so does one whose ticket `get` now places in another repo than the one the agent cloned, naming both repos and saying to remove the agent.
+
+A new agent clones every repo `config.toml` lists, on a ticket or on a name.
+`ng start --repo <repo>`, repeated for more, clones only those, each named by its last part, its path, its host and path, or its address. `--no-repo` clones none.
+A ticket's own repo is cloned whatever is picked. The screen's `N` form lists the repos, all ticked, and space ticks or unticks one.
+Each repo is on the ticket's branch, or on a branch with the agent's name: the remote's when it has one, otherwise new from the default branch.
+One repo is cloned into `/home/agent/<agent>`. Several are each a folder of it, named for the repo, such as `/home/agent/<agent>/cli`, or for its host and path when two share a name.
+The harness starts in the main repo's clone, or in `/home/agent/<agent>` when the agent has no main repo.
+An agent keeps the repos it started with: a start that picks others is refused with `already exists with other repos`.
+Repos on different servers cannot be in one agent, since it holds one server's git token: that start is refused with `One agent cannot clone both`, and `--repo` picks those of one server.
+A mirror that is missing or broken stops the start before anything is made, with the fix `ng setup`. One that cannot be fetched only warns.
 
 An agent that clones a repo commits with the `git.name` and `git.email` of `config.toml`.
 For either one the file leaves out, or sets to `""` or only blank space, it takes this Mac's git name or email: `user.name` or `user.email` of the global git config, `~/.gitconfig`, and of any file it includes.
@@ -278,10 +289,10 @@ So does one whose name or email from this Mac's git holds a control character, w
 Every start of the agent sets them again in its own global git config, `/home/agent/.gitconfig`, after the sandbox is sealed, shown as `Setting git to commit as` the name and email.
 So an agent made before ng did this gets them at its next start, and a name or email the agent set in its own global git config is replaced; one it set in its clone's own config still wins.
 A start that cannot set them only warns, with `may not commit as`, and the next start tries again.
-An agent started on a name clones no repo, so ng neither reads nor sets them.
+For an agent that clones no repo, ng neither reads nor sets them.
 
 `ng setup` does not look at a kind's `Dockerfile`.
-When `ng start` creates a new agent, it takes the kind's `Dockerfile` from the first of the same places as `agent.toml` and `prompt.md` that has one: the app's folder, the repo root's, then this Mac's. ng has none built in. An agent started on a name sees only this Mac's.
+When `ng start` creates a new agent, it takes the kind's `Dockerfile` from the first of the same places as `agent.toml` and `prompt.md` that has one: the app's folder, the repo root's, then this Mac's. ng has none built in. An agent with no main repo sees only this Mac's.
 It then builds the image `ng-kind-<kind>:<hash>` and makes the agent's container from it. A kind without one runs on `ng-base`.
 The `Dockerfile` never names ng. Its first instruction must be `ARG BASE`, which may carry a default such as `ARG BASE=golang:1.25` for a build outside ng, and its second exactly `FROM ${BASE}` or `FROM $BASE`, with no stage name or flag. Blank lines and `#` lines may come before or between them. Anything else stops the start before anything is made, with `ng cannot use`, the file in the repo or on this Mac, and the line it found. A repo's is corrected on its default branch.
 A kind whose name ends in a dash cannot have a `Dockerfile`, because an image's name cannot end in one; its start stops the same way.
@@ -372,6 +383,7 @@ What ng does not do yet:
 
 - No command writes a key other than `harnesses`, `default_harness` and `repos.url`. To set one, the user edits the file.
 - No command removes a repo. To remove one, the user deletes its `[[repos]]` table, and its mirror under `~/.cache/ng/repos` if they want the space back.
+  An agent that cloned the repo cannot start again without the mirror, so delete the mirror only once every such agent is removed.
 
 ## Changing a setting
 

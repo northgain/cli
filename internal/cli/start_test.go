@@ -40,6 +40,9 @@ func TestRun_Start(t *testing.T) {
 			tracker: failingGet(fmt.Errorf("fake get api-42: %w: no script at /home/dev/.config/ng/trackers/fake/ng-tracker", ng.ErrTrackerNotInstalled)), wantCode: exitError,
 		},
 		{name: "a new agent prints each step and its time", args: []string{"start", "worker", "scratch"}, wantCode: exitOK},
+		{name: "no repo clones nothing", args: []string{"start", "worker", "scratch", "--no-repo"}, wantCode: exitOK},
+		{name: "a repo ng does not work on is refused", args: []string{"start", "worker", "scratch", "--repo", "web"}, wantCode: exitError},
+		{name: "a repo and no repo is misuse", args: []string{"start", "worker", "scratch", "--repo", "monorepo", "--no-repo"}, wantCode: exitError},
 		{name: "json prints the agent and the steps to stderr", args: []string{"start", "worker", "scratch", "--json"}, wantCode: exitOK},
 		{
 			name:     "a running agent is already running",
@@ -101,7 +104,7 @@ func TestRun_Start(t *testing.T) {
 				Keychain: keychain, Locks: &agenttest.Locks{},
 				Base: agenttest.Base(), Images: &docker, Docker: &docker, Containers: &docker, Sandbox: &docker, Status: &docker,
 				Harnesses: []ng.Harness{ngtest.Harness{}}, Poll: time.Millisecond,
-				Tickets: agent.Tickets{Git: tracker, Locks: tracker, MirrorsDir: agenttest.MirrorsDir, Files: tracker, Trackers: tracker, Tokens: &agenttest.Tokens{}},
+				Tickets: agent.Tickets{Mirrors: agent.Mirrors{Git: tracker, Locks: tracker, Dir: agenttest.MirrorsDir}, Files: tracker, Trackers: tracker, Tokens: &agenttest.Tokens{}},
 			}}
 
 			code := app.Run(t.Context(), tt.args)

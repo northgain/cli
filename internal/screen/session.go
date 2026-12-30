@@ -48,7 +48,11 @@ func (m model) about(a ng.ListedAgent, width, height int) [][]span {
 	status.text += " " + string(a.State)
 	where := a.Kind
 	if a.HasRepo() {
-		where += dot + a.Checkout.Repo.Path()
+		paths := make([]string, 0, len(a.Checkout.Repos))
+		for _, repo := range a.Checkout.Repos {
+			paths = append(paths, repo.Path())
+		}
+		where += dot + strings.Join(paths, ", ")
 	}
 	text := [][]span{{t.bold(a.Target)}, {t.second(cut(where, width-lipgloss.Width(dot+status.text)) + dot), status}, nil}
 	after := m.needed(a.Target, width)

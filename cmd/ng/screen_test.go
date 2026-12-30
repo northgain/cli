@@ -17,10 +17,12 @@ import (
 func TestScreen_ShowsAnAgentAsItChangesAndLeavesNothingBehind(t *testing.T) {
 	_, home, name, _ := startedWorker(t, madeUpLogin)
 	container := ng.Agent{Target: name}.Container()
-	runs := func(program string) bool {
-		return strings.Contains(commandtest.Docker(t, "container", "top", container, "-o", "pid,args"), program)
+	running := func(program string) int {
+		return strings.Count(commandtest.Docker(t, "container", "top", container, "-o", "pid,args"), program)
 	}
-	watched := func() bool { return runs("/usr/bin/tail") }
+	// Any other ng open on this Mac watches the agent too.
+	otherTails, otherCats := running("/usr/bin/tail"), running("/usr/bin/cat")
+	watched := func() bool { return running("/usr/bin/tail") > otherTails }
 
 	s := onATerminal(t, home)
 	// Only changed cells are drawn, so the terminal is searched for one word at a time.
@@ -38,7 +40,7 @@ func TestScreen_ShowsAnAgentAsItChangesAndLeavesNothingBehind(t *testing.T) {
 	if err := s.exited(t); err != nil {
 		t.Fatalf("ng ended with %v; the screen was:\n%s", err, s.Text())
 	}
-	s.waitFor(t, "its watchers to end with it", func() bool { return !watched() && !runs("/usr/bin/cat") })
+	s.waitFor(t, "its watchers to end with it", func() bool { return !watched() && running("/usr/bin/cat") <= otherCats })
 }
 
 func TestScreen_ALiveSessionShowsWhatTheAgentsOwnTerminalDoes(t *testing.T) {

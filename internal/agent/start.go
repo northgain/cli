@@ -87,8 +87,8 @@ type Containers interface {
 type Sandbox interface {
 	// SetGitIdentity sets the name and email the agent commits with in its global git config.
 	SetGitIdentity(ctx context.Context, container string, identity ng.GitIdentity) error
-	// CloneRepo clones checkout's repo into dir, on its branch, from the mirror the container was made with, and does nothing when dir is already a clone.
-	CloneRepo(ctx context.Context, container, dir string, checkout ng.Checkout, output func(string)) error
+	// CloneRepo makes the clone, on branch, from the mirror the container was made with, and does nothing when it is already made.
+	CloneRepo(ctx context.Context, container string, clone ng.Clone, branch string, output func(string)) error
 	WriteHome(ctx context.Context, container, dir string, files []ng.AgentFile) error
 	StartHarness(ctx context.Context, container, dir string, command []string) error
 	ClearStatus(ctx context.Context, container string) error
@@ -134,7 +134,7 @@ type Start struct {
 	BootLimit time.Duration
 	// MarkLimit is how long recording that the tracker was told may take. Zero means ten seconds.
 	MarkLimit time.Duration
-	// CloneLimit is how long an agent on a ticket may take to clone its repo. Zero means ten minutes.
+	// CloneLimit is how long an agent may take to clone each repo. Zero means ten minutes.
 	CloneLimit time.Duration
 }
 
@@ -187,12 +187,22 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		return StartResult{}, err
 	}
 	var problems []ng.Diagnostic
-	// A plan asks for what is costly or needed only by some agents, the ticket and this Mac's git identity, and is made again once it is read.
+	// A plan asks for what is costly or needed only by some agents, the ticket, the mirrors and this Mac's git identity, and is made again once it is read.
 	// Each is asked for once, so the loop ends.
 	plan := ng.PlanStart(asked, wanted, found)
-	for plan.ReadTicket != ng.ReadNoTicket || plan.ReadGitIdentity {
-		if (plan.ReadGitIdentity && found.GitIdentity != nil) || (plan.ReadTicket != ng.ReadNoTicket && found.Lookup != nil) {
+	for plan.ReadTicket != ng.ReadNoTicket || plan.ReadGitIdentity || len(plan.ReadMirrors) > 0 {
+		if (plan.ReadGitIdentity && found.GitIdentity != nil) || (plan.ReadTicket != ng.ReadNoTicket && found.Lookup != nil) ||
+			(len(plan.ReadMirrors) > 0 && found.MirrorsRead) {
 			return StartResult{Diagnostics: problems}, errors.New("plan: the start asked again for what it had read")
+		}
+		if len(plan.ReadMirrors) > 0 {
+			more, err := s.Tickets.freshenAll(ctx, plan.ReadMirrors)
+			if problems = append(problems, more...); err != nil || ng.Stopped(problems) {
+				return StartResult{Diagnostics: problems}, err
+			}
+			found.MirrorsRead = true
+			plan = ng.PlanStart(asked, wanted, found)
+			continue
 		}
 		if plan.ReadGitIdentity {
 			identity, err := s.Tickets.Git.Identity(ctx)
@@ -307,7 +317,7 @@ func (s Start) checkedPrompt(ctx context.Context, agent ng.Agent, found ng.KindF
 		Severity: ng.SeverityError,
 		Reason:   ng.ReasonNotFound,
 		Summary:  "ng has no prompt for the kind " + agent.Kind,
-		Detail:   "neither the repo the agent clones, this Mac nor ng has a " + ng.PromptName + " for " + agent.Kind,
+		Detail:   "neither the agent's main repo, this Mac nor ng has a " + ng.PromptName + " for " + agent.Kind,
 		Fix:      "write " + found.MacDir + ng.PromptName,
 	}, nil
 }
@@ -319,7 +329,8 @@ func (s Start) findKindFiles(ctx context.Context, plan ng.StartPlan) (ng.KindFil
 		names = slices.DeleteFunc(names, func(name string) bool { return name == ng.Dockerfile })
 	}
 	kind := plan.Agent.Kind
-	found := ng.KindFilesFound{Repo: plan.Agent.Checkout.Repo, Dirs: plan.KindDirs, Mac: map[string]ng.KindFile{}, BuiltIn: map[string]ng.KindFile{}}
+	main, _ := plan.Agent.MainRepo()
+	found := ng.KindFilesFound{Repo: main, Dirs: plan.KindDirs, Mac: map[string]ng.KindFile{}, BuiltIn: map[string]ng.KindFile{}}
 	var refused *ng.Diagnostic
 	var err error
 	if found.Read, refused, err = s.Tickets.readKindFiles(ctx, plan, names); err != nil || refused != nil {
@@ -440,11 +451,12 @@ func (s Start) containerSpec(ctx context.Context, harness ng.Harness, agent ng.A
 	if !agent.HasRepo() {
 		return spec, problems, nil
 	}
-	token, refused, err := s.Tickets.token(ctx, agent.Checkout.Repo)
+	// The plan refuses repos on more than one server, so one token does for them all.
+	token, refused, err := s.Tickets.token(ctx, agent.Checkout.Repos[0])
 	if err != nil || refused != nil {
 		return ng.ContainerSpec{}, append(problems, listed(refused)...), err
 	}
-	spec.MirrorsDir, spec.GitToken = s.Tickets.MirrorsDir, token
+	spec.MirrorsDir, spec.GitToken = s.Tickets.Dir, token
 	return spec, problems, nil
 }
 
@@ -664,11 +676,20 @@ func (r starting) boot(ctx context.Context, container string, result *StartResul
 	return true, nil
 }
 
-// clone gives up on a clone that is not done in time.
+// clone makes each of the agent's clones, and gives up on one that is not done in time.
 func (r starting) clone(ctx context.Context, container string, result *StartResult) (stopped bool, err error) {
+	for _, clone := range r.plan.Agent.Clones() {
+		if stopped, err := r.cloneOne(ctx, container, clone, result); stopped || err != nil {
+			return stopped, err
+		}
+	}
+	return false, nil
+}
+
+func (r starting) cloneOne(ctx context.Context, container string, clone ng.Clone, result *StartResult) (stopped bool, err error) {
 	cloning, limit, cancel := withLimit(ctx, r.CloneLimit, defaultCloneLimit)
 	defer cancel()
-	err = r.Sandbox.CloneRepo(cloning, container, r.plan.Agent.Dir(), r.plan.Agent.Checkout, r.progress.Output)
+	err = r.Sandbox.CloneRepo(cloning, container, clone, r.plan.Agent.Checkout.Branch, r.progress.Output)
 	switch {
 	case err == nil:
 		return false, nil
@@ -677,8 +698,11 @@ func (r starting) clone(ctx context.Context, container string, result *StartResu
 	case ctx.Err() != nil:
 		return false, err
 	}
-	result.Diagnostics = append(result.Diagnostics, r.notRunning(
-		"The code of "+r.plan.Agent.Named()+" could not be cloned", ng.Printable(err.Error())))
+	summary := "The code of " + r.plan.Agent.Named() + " could not be cloned"
+	if len(r.plan.Agent.Checkout.Repos) > 1 {
+		summary = clone.Repo.Name + " could not be cloned for " + r.plan.Agent.Named()
+	}
+	result.Diagnostics = append(result.Diagnostics, r.notRunning(summary, ng.Printable(err.Error())))
 	return true, nil
 }
 

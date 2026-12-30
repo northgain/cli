@@ -34,18 +34,25 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 		Use:   "start <kind> <ticket-or-name>",
 		Short: "Start an agent in its own sandbox",
 		Long: "Start an agent of a kind in its own sandboxed container, running a harness in tmux.\n\n" +
-			"The kind is a folder under ~/.config/ng/agents/, one built into ng, such as worker, or, for an agent on a ticket,\n" +
-			"a folder under .ng/agents/ of the repo it clones. Its agent.toml and its prompt.md are each the nearest there is:\n" +
+			"The kind is a folder under ~/.config/ng/agents/, one built into ng, such as worker, or\n" +
+			"a folder under .ng/agents/ of the repo its harness starts in. Its agent.toml and its prompt.md are each the nearest there is:\n" +
 			"first the app's whose tracker file defines the ticket's prefix, then the repo root's, then this Mac's, then ng's own.\n" +
 			"A new agent runs on --harness, or on default_harness in config.toml, with --model or the harness's default_model.\n" +
 			"An agent keeps its harness and model. A stopped agent is started again on the conversation it had.\n\n" +
 			"A target written <prefix>-<number>, such as api-42, whose prefix a tracker file defines, is a ticket.\n" +
-			"A new agent on a ticket asks its tracker for it before anything is built, clones the ticket's repo from its mirror\n" +
-			"onto the ticket's branch, and tells the tracker once the agent is ready.\n" +
-			"Anything else is a name. An agent keeps what it was started on.",
+			"A new agent on a ticket asks its tracker for it before anything is built, clones its repos from their mirrors,\n" +
+			"and tells the tracker once the agent is ready.\n" +
+			"Anything else is a name. An agent keeps what it was started on.\n\n" +
+			"A new agent clones every repo in config.toml, or only each --repo, and a ticket's own repo whatever is picked.\n" +
+			"Each is on the ticket's branch, or, for an agent on a name, on a branch of that name: the remote's when it has one,\n" +
+			"otherwise new from the default branch. The harness starts in the ticket's repo, or in the only one.\n" +
+			"With several and no ticket it starts in the folder that holds them. An agent keeps the repos it started with.",
 		Args: exactArgs("a kind and a ticket or a name", 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			request.Kind, request.Target = args[0], args[1]
+			if request.Repos.None && len(request.Repos.Only) > 0 {
+				return usageError{command: cmd.CommandPath(), err: errors.New("--repo and --no-repo cannot be used together")}
+			}
 			progress := cmd.OutOrStdout()
 			if asJSON {
 				progress = cmd.ErrOrStderr()
@@ -69,6 +76,8 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 	}
 	cmd.Flags().StringVar(&request.Harness, "harness", "", "The harness a new agent runs on")
 	cmd.Flags().StringVar(&request.Model, "model", "", "The model a new agent's harness uses")
+	cmd.Flags().StringArrayVar(&request.Repos.Only, "repo", nil, "A repo a new agent clones, such as cli or northgain/cli; repeat it for more (default all)")
+	cmd.Flags().BoolVar(&request.Repos.None, "no-repo", false, "Clone no repo but a ticket's own")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the result as JSON, and the steps to stderr")
 	return cmd
 }

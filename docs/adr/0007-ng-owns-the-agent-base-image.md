@@ -20,6 +20,7 @@ A kind's `Dockerfile` is the user's own code and is trusted as such.
 Amended 2026-12-22: the repo an agent clones, or an app in it, may ship the kind's `Dockerfile` too, and ng builds it without asking, from the folder it is in.
 The `docker run` flags (dropped capabilities, `no-new-privileges`, no Docker socket, no Mac mount) still bound what any image can do.
 Amended 2026-12-21 (on #114): an agent on a ticket has one Mac mount, its repo's mirror, read-only at `/mirror`, which it clones from. It holds only what the agent's gh token can already read.
+Amended 2026-12-29 (on #177): an agent that clones several repos has one such mount for each, the first at `/mirror` and the others at `/mirrors/2` and on. They are the only Mac mounts, all read-only.
 ng does not force its own boot script or user on a kind's image, so a `Dockerfile` that sets `ENTRYPOINT` or `USER` skips the firewall and keeps the boot capabilities, at the user's own risk (decided 2026-12-19).
 
 Amended 2026-12-22 (on #141): `ng-base` has a build stage that compiles ng's own activity program from source inside ng, with a Go image pinned by digest.

@@ -55,7 +55,7 @@ type KindFile struct {
 	Text string
 }
 
-// InRepo means the file is in the repo the agent clones, in an app or at its root.
+// InRepo means the file is in the agent's main repo, in an app or at its root.
 func (f KindFile) InRepo() bool {
 	return f.Level == KindInApp || f.Level == KindInRoot
 }
@@ -71,15 +71,16 @@ func (f KindFile) Where() string {
 	return f.Path
 }
 
-// KindDirs is the folders of the agent's kind in the repo it cloned, nearest first:
+// KindDirs is the folders of the agent's kind in its main repo, nearest first:
 // the app's whose tracker file defines its ticket's prefix, when that file is in the same repo, then the repo root's.
-// An agent on a name has no repo, so it has none.
+// An agent with no main repo has none. One on a name has no tracker file, so it has only the root's.
 func (a Agent) KindDirs(tracker TrackerFile) []KindDir {
-	if !a.HasRepo() {
+	main, has := a.MainRepo()
+	if !has {
 		return nil
 	}
 	root := KindDir{Level: KindInRoot, Path: repoKindsDir + "/" + a.Kind + "/"}
-	if tracker.Level != TrackerInApp || !tracker.Repo.Is(a.Checkout.Repo) {
+	if tracker.Level != TrackerInApp || !tracker.Repo.Is(main) {
 		return []KindDir{root}
 	}
 	return []KindDir{{Level: KindInApp, Path: tracker.App + root.Path}, root}
@@ -87,7 +88,7 @@ func (a Agent) KindDirs(tracker TrackerFile) []KindDir {
 
 // KindFilesFound is every copy of a kind's files that a start found for an agent.
 type KindFilesFound struct {
-	// Repo is the repo the agent cloned, and Read every one of the kind's files in Dirs, all from one commit.
+	// Repo is the agent's main repo, and Read every one of the kind's files in Dirs, all from one commit.
 	Repo Repo
 	Dirs []KindDir
 	Read []RepoFile
@@ -116,7 +117,7 @@ func (f KindFilesFound) Nearest(name string) (KindFile, bool) {
 }
 
 // CheckKind refuses a kind found nowhere, naming every place ng looked.
-// A kind exists when this Mac or ng has it, as known lists, or when the repo the agent clones holds its agent.toml or its prompt.
+// A kind exists when this Mac or ng has it, as known lists, or when the agent's main repo holds its agent.toml or its prompt.
 func (a Agent) CheckKind(known []string, found KindFilesFound) error {
 	inRepo := slices.ContainsFunc(found.Read, func(file RepoFile) bool { return path.Base(file.Path) != Dockerfile })
 	if slices.Contains(known, a.Kind) || inRepo {
@@ -150,6 +151,18 @@ func (f KindFile) Unusable(err error) *Diagnostic {
 type promptData struct {
 	// Ticket is nil for an agent started on a name.
 	Ticket *promptTicket
+	// Repos lists each repo the agent cloned and its folder, one to a line, since a prompt may not loop. It is empty for an agent that clones none.
+	Repos string
+	// Branch is the branch every repo is on.
+	Branch string
+}
+
+func (a Agent) repoLines() string {
+	var lines []string
+	for _, clone := range a.Clones() {
+		lines = append(lines, "- "+clone.Repo.Name+" in "+clone.Dir)
+	}
+	return strings.Join(lines, "\n")
 }
 
 type promptTicket struct {
@@ -157,7 +170,7 @@ type promptTicket struct {
 	ID    string
 	Title string
 	Body  string
-	// Repo is the repo the agent cloned, named by its host and path.
+	// Repo is the ticket's own repo, named by its host and path.
 	Repo    string
 	Branch  string
 	Closing string
@@ -167,16 +180,17 @@ type promptTicket struct {
 // The ticket's text is data and is never read as a placeholder. A prompt ng cannot fill is refused, naming where it came from.
 // It panics when an agent on a ticket is given no ticket, since its prompt would quietly lack it.
 func (a Agent) Prompt(prompt KindFile, ticket *TicketDetails) (string, *Diagnostic) {
-	var data promptData
+	data := promptData{Repos: a.repoLines(), Branch: a.Checkout.Branch}
 	if id, on := a.Ticket(); on {
 		if ticket == nil {
 			panic(fmt.Sprintf("ng: the prompt of %s was filled with no ticket", a.Named()))
 		}
+		main, _ := a.MainRepo()
 		data.Ticket = &promptTicket{
 			ID:      id.String(),
 			Title:   ticket.Title,
 			Body:    ticket.Body,
-			Repo:    a.Checkout.Repo.Name,
+			Repo:    main.Name,
 			Branch:  a.Checkout.Branch,
 			Closing: ticket.Closing,
 		}
@@ -261,16 +275,18 @@ func unusablePrompt(where string, err error) *Diagnostic {
 		Reason:   ReasonUnusable,
 		Summary:  "ng cannot fill the placeholders of " + where,
 		Detail:   Printable(err.Error()),
-		Fix:      "use only " + placeholders() + ", each inside {{if .Ticket}} ... {{end}}",
+		Fix:      "use only " + placeholders(reflect.TypeFor[promptData](), "") + ", and, each inside {{if .Ticket}} ... {{end}}, " + placeholders(reflect.TypeFor[promptTicket](), ".Ticket"),
 	}
 }
 
-// placeholders lists every placeholder a prompt may name, read from what fills them so the list cannot fall behind.
-func placeholders() string {
-	ticket := reflect.TypeFor[promptTicket]()
-	names := make([]string, 0, ticket.NumField())
-	for field := range ticket.Fields() {
-		names = append(names, "{{.Ticket."+field.Name+"}}")
+// placeholders lists every placeholder of data, one struct of what a prompt may name, each under prefix.
+// It reads them from the struct that fills them, so the list cannot fall behind. A field that is itself such a struct is left out.
+func placeholders(data reflect.Type, prefix string) string {
+	var names []string
+	for field := range data.Fields() {
+		if field.Type.Kind() == reflect.String {
+			names = append(names, "{{"+prefix+"."+field.Name+"}}")
+		}
 	}
 	return strings.Join(names, ", ")
 }

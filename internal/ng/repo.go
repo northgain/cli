@@ -3,6 +3,7 @@ package ng
 import (
 	"errors"
 	"fmt"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -41,8 +42,8 @@ func ParseRepo(address string) (Repo, error) {
 		return Repo{}, errNotARepoAddress
 	}
 	host := strings.ToLower(parts.host)
-	path := strings.TrimSuffix(strings.Trim(parts.path, "/"), ".git")
-	folders := strings.Split(path, "/")
+	repoPath := strings.TrimSuffix(strings.Trim(parts.path, "/"), ".git")
+	folders := strings.Split(repoPath, "/")
 	// A folder ending .git would hold another repo's mirror inside it.
 	unusable := func(part string) bool { return !repoPart.MatchString(part) || strings.HasSuffix(part, ".git") }
 	if !repoHost.MatchString(host) || slices.ContainsFunc(folders, unusable) {
@@ -52,7 +53,7 @@ func ParseRepo(address string) (Repo, error) {
 	if parts.https && parts.port != "" {
 		site += ":" + parts.port
 	}
-	return Repo{URL: address, Name: host + "/" + path, Site: site}, nil
+	return Repo{URL: address, Name: host + "/" + repoPath, Site: site}, nil
 }
 
 // addressParts is what an address names: the host, the port when it gives one, and the path.
@@ -122,6 +123,25 @@ func (r Repo) Host() string {
 func (r Repo) Path() string {
 	_, path, _ := strings.Cut(r.Name, "/")
 	return path
+}
+
+func (r Repo) short() string { return path.Base(r.Name) }
+
+// shortened reports whether the user may mean r by name, which is not its whole name: its last part, its path on its host, or its address.
+func (r Repo) shortened(name string) bool {
+	return strings.EqualFold(name, r.short()) || strings.EqualFold(name, r.Path()) || SameRepo(name, r.URL)
+}
+
+// repoNames lists the repos for the user, or says there are none.
+func repoNames(repos []Repo) string {
+	if len(repos) == 0 {
+		return "none"
+	}
+	names := make([]string, 0, len(repos))
+	for _, repo := range repos {
+		names = append(names, repo.Name)
+	}
+	return strings.Join(names, ", ")
 }
 
 // Remote is the https address an agent fetches and pushes the repo at, signed in with the user's gh token.

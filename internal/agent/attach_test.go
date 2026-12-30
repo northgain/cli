@@ -2,6 +2,7 @@ package agent
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -133,7 +134,7 @@ func TestAttach_PutsTheTerminalOnARunningHarness(t *testing.T) {
 	if err != nil || len(result.Diagnostics) != 0 {
 		t.Fatalf("Run = %+v, %v; want an attach with no diagnostic", result, err)
 	}
-	if result.Agent != agenttest.Scratch() {
+	if !reflect.DeepEqual(result.Agent, agenttest.Scratch()) {
 		t.Errorf("agent = %+v, want %+v", result.Agent, agenttest.Scratch())
 	}
 	if want := []string{"attach ng-scratch"}; !slices.Equal(w.docker.Calls, want) {

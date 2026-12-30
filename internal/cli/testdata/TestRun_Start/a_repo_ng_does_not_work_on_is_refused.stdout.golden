@@ -1,0 +1,3 @@
+"web" is not one of the repos ng works on
+  ng works on: github.com/northgain/monorepo
+  Fix: ng repo add <url>

@@ -16,11 +16,12 @@ type field int
 const (
 	kindField field = iota
 	targetField
+	reposField
 	harnessField
 	modelField
 )
 
-const fieldCount = 4
+const fieldCount = 5
 
 // startForm is what the user asks a new agent to be. Its choices are nil until they are read.
 type startForm struct {
@@ -29,11 +30,20 @@ type startForm struct {
 	unread, problem string
 	field           field
 	kind, harness   int
-	target, model   string
+	// ticked is whether each repo of choices is to be cloned, and repo the one the cursor is on.
+	ticked        []bool
+	repo          int
+	target, model string
 }
 
 // mostTyped is longer than any ticket, name or model, so a paste of something else stops there.
 const mostTyped = 64
+
+// labelWidth is the cells a field's name takes, with the space after it.
+const labelWidth = 11
+
+// mostRepos is how many repos the form lists at once, so it fits the smallest screen.
+const mostRepos = 4
 
 func (m model) openForm() (model, tea.Cmd) {
 	m.form = &startForm{field: targetField}
@@ -50,6 +60,7 @@ func (m model) choicesRead(msg choicesMsg) model {
 	} else {
 		form.choices = &msg.result
 		form.kind = max(slices.Index(msg.result.Kinds, ng.WorkerKind), 0)
+		form.ticked = slices.Repeat([]bool{true}, len(msg.result.Repos))
 	}
 	m.form = &form
 	return m
@@ -57,18 +68,23 @@ func (m model) choicesRead(msg choicesMsg) model {
 
 func (m model) formDialog(form startForm) dialog {
 	t := m.theme
-	const label = 11
 	row := func(f field, name string, value ...span) []span {
-		arrow, named := t.plain("  "), t.second(name)
-		if form.field == f {
-			arrow, named = span{text: "▸ ", color: t.orange}, t.plain(name)
-		}
-		named.text = " " + named.text + strings.Repeat(" ", max(label-lipgloss.Width(name), 1))
-		return append([]span{arrow, named}, value...)
+		return t.fieldRow(name, form.field == f, form.field == f, value...)
 	}
-	under := func(text string, in span) []span {
-		in.text = strings.Repeat(" ", label+3) + text
-		return []span{in}
+	choose, ticks := "choose", ""
+	if form.field == reposField {
+		choose, ticks = "", "tick"
+	}
+	keys := []dialogKey{
+		{keys: []string{"tab"}, words: "next field", act: moveField(1)},
+		{keys: []string{"space"}, words: ticks, act: tick},
+		{keys: []string{"shift+tab"}, act: moveField(fieldCount - 1)},
+		{keys: []string{"down"}, act: moveDown},
+		{keys: []string{"up"}, act: moveUp},
+		{keys: []string{"left"}, act: pick(-1)},
+		{keys: []string{"right"}, words: choose, act: pick(1)},
+		{keys: []string{"enter"}, words: "start", act: submit},
+		{keys: []string{"backspace"}, act: erase},
 	}
 	lines := [][]span{nil}
 	switch {
@@ -78,17 +94,21 @@ func (m model) formDialog(form startForm) dialog {
 		}
 		return dialog{title: "New agent", lines: lines, cancel: closeForm}
 	case form.choices == nil:
-		return dialog{title: "New agent", lines: append(lines, []span{t.second("  Reading the kinds and harnesses…")}), cancel: closeForm}
+		return dialog{title: "New agent", lines: append(lines, []span{t.second("  Reading the kinds, harnesses and repos…")}), cancel: closeForm}
 	}
 	lines = append(lines,
 		row(kindField, "Kind", m.picked(form.choices.Kinds, form.kind, form.field == kindField, "none")...),
 		nil,
 		row(targetField, "Ticket", m.typedValue(form.target, form.field == targetField)...),
-		under("A ticket, such as ng-141, or a name of your own.", t.faint("")),
+		t.fieldRow("", false, false, t.faint("A ticket, such as ng-141, or a name of your own.")),
+		nil,
+	)
+	lines = append(lines, m.repoRows(form)...)
+	lines = append(lines,
 		nil,
 		row(harnessField, "Harness", m.pickedHarness(form)...),
 		row(modelField, "Model", m.typedValue(form.model, form.field == modelField)...),
-		under("Empty for the harness's default model.", t.faint("")),
+		t.fieldRow("", false, false, t.faint("Empty for the harness's default model.")),
 	)
 	if refused := form.refused(); refused != nil {
 		lines = append(lines, nil)
@@ -99,19 +119,48 @@ func (m model) formDialog(form startForm) dialog {
 		lines = append(lines, nil, []span{{text: "  " + form.problem, color: t.rose}})
 	}
 	return dialog{
-		title: "New agent",
-		lines: lines,
-		keys: []dialogKey{
-			{keys: []string{"tab", "down"}, words: "next field", act: moveField(1)},
-			{keys: []string{"shift+tab", "up"}, act: moveField(fieldCount - 1)},
-			{keys: []string{"left"}, act: pick(-1)},
-			{keys: []string{"right"}, words: "choose", act: pick(1)},
-			{keys: []string{"enter"}, words: "start", act: submit},
-			{keys: []string{"backspace"}, act: erase},
-		},
+		title:  "New agent",
+		lines:  lines,
+		keys:   keys,
 		typed:  typeInto,
 		cancel: closeForm,
 	}
+}
+
+// fieldRow is a line of the form: the arrow when the cursor is on it, the field's name, empty on any line but its first, and value.
+func (t theme) fieldRow(name string, focused, cursor bool, value ...span) []span {
+	arrow, named := t.plain("  "), t.second(name)
+	if cursor {
+		arrow = span{text: "▸ ", color: t.orange}
+	}
+	if focused {
+		named = t.plain(name)
+	}
+	named.text = " " + named.text + strings.Repeat(" ", labelWidth-lipgloss.Width(name))
+	return append([]span{arrow, named}, value...)
+}
+
+// repoRows lists the repos around the cursor, each ticked or not. The arrow marks the repo the cursor is on, not only the field.
+func (m model) repoRows(form startForm) [][]span {
+	t := m.theme
+	repos, focused := form.choices.Repos, form.field == reposField
+	if len(repos) == 0 {
+		return [][]span{t.fieldRow("Repos", focused, focused, t.faint("none, add one with ng repo add <url>"))}
+	}
+	from := max(form.repo-mostRepos+1, 0)
+	to := min(from+mostRepos, len(repos))
+	var rows [][]span
+	name := "Repos"
+	for i := from; i < to; i++ {
+		path := cut(repos[i].Path(), dialogWidth-labelWidth-8)
+		mark, shown := t.faint("○ "), t.faint(path)
+		if form.ticked[i] {
+			mark, shown = t.plain("● "), t.bold(path)
+		}
+		rows = append(rows, t.fieldRow(name, focused, focused && i == form.repo, mark, shown))
+		name = ""
+	}
+	return append(rows, t.fieldRow("", false, false, t.faint("A ticket's own repo is always loaded."+outOfView(from, len(repos)-to))))
 }
 
 func (m model) picked(choices []string, at int, focused bool, none string) []span {
@@ -158,6 +207,37 @@ func moveField(by field) func(model) (model, tea.Cmd) {
 	}
 }
 
+func moveDown(m model) (model, tea.Cmd) {
+	form := *m.form
+	if form.field != reposField || form.repo+1 >= len(form.ticked) {
+		return moveField(1)(m)
+	}
+	form.repo++
+	m.form = &form
+	return m, nil
+}
+
+func moveUp(m model) (model, tea.Cmd) {
+	form := *m.form
+	if form.field != reposField || form.repo == 0 {
+		return moveField(fieldCount - 1)(m)
+	}
+	form.repo--
+	m.form = &form
+	return m, nil
+}
+
+func tick(m model) (model, tea.Cmd) {
+	form := *m.form
+	if form.field == reposField && len(form.ticked) > 0 {
+		// An older model may still hold the list.
+		form.ticked = slices.Clone(form.ticked)
+		form.ticked[form.repo] = !form.ticked[form.repo]
+		m.form = &form
+	}
+	return m, nil
+}
+
 func pick(by int) func(model) (model, tea.Cmd) {
 	return func(m model) (model, tea.Cmd) {
 		form := *m.form
@@ -174,7 +254,7 @@ func pick(by int) func(model) (model, tea.Cmd) {
 			turn(&form.kind, form.choices.Kinds)
 		case harnessField:
 			turn(&form.harness, form.choices.Harnesses)
-		case targetField, modelField:
+		case targetField, reposField, modelField:
 		}
 		m.form = &form
 		return m, nil
@@ -204,7 +284,7 @@ func editField(m model, edit func(text string) string) (model, tea.Cmd) {
 		form.target = edit(form.target)
 	case modelField:
 		form.model = edit(form.model)
-	case kindField, harnessField:
+	case kindField, reposField, harnessField:
 		return m, nil
 	}
 	form.problem = ""
@@ -221,7 +301,22 @@ func (f startForm) request() ng.StartRequest {
 	if len(f.choices.Harnesses) > 0 && f.choices.Harnesses[f.harness] != f.choices.DefaultHarness {
 		request.Harness = f.choices.Harnesses[f.harness]
 	}
+	request.Repos = f.repoChoice()
 	return request
+}
+
+// repoChoice leaves every repo ticked unsaid, as ng start leaves it without --repo, so a stopped agent with other repos still starts.
+func (f startForm) repoChoice() ng.RepoChoice {
+	if !slices.Contains(f.ticked, false) {
+		return ng.RepoChoice{}
+	}
+	var only []string
+	for i, repo := range f.choices.Repos {
+		if f.ticked[i] {
+			only = append(only, repo.Name)
+		}
+	}
+	return ng.RepoChoice{Only: only, None: len(only) == 0}
 }
 
 // refused is why ng start would refuse what is typed so far, checked as it is typed, and nil before anything is.

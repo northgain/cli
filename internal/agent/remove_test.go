@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -32,7 +33,7 @@ func TestRemove_YesRemovesAndASecondRunPlansNothing(t *testing.T) {
 	first, firstErr := w.remove().Run(t.Context(), RemoveInput{Target: "scratch", Yes: true})
 	second, secondErr := w.remove().Run(t.Context(), RemoveInput{Target: "scratch", Yes: true})
 
-	if firstErr != nil || first.Agent != agenttest.Scratch() || !first.Found || !slices.Equal(first.Actions, []ng.EndAction{ng.RemoveContainer}) {
+	if firstErr != nil || !reflect.DeepEqual(first.Agent, agenttest.Scratch()) || !first.Found || !slices.Equal(first.Actions, []ng.EndAction{ng.RemoveContainer}) {
 		t.Errorf("first Run() = %+v, %v, want worker scratch found and removed", first, firstErr)
 	}
 	if secondErr != nil || second.Found || len(second.Actions) != 0 {
@@ -64,7 +65,7 @@ func TestRemove_AsksWhetherTheAgentRunsThenRemovesOnYes(t *testing.T) {
 			result, err := w.remove().Run(t.Context(), RemoveInput{Target: "scratch", Ask: ask})
 
 			want := []RemoveQuestion{{Agent: agenttest.Scratch(), Running: tt.wantRunning}}
-			if !slices.Equal(ask.asked, want) {
+			if !reflect.DeepEqual(ask.asked, want) {
 				t.Errorf("asked %+v, want %+v", ask.asked, want)
 			}
 			if err != nil || w.docker.Container != ng.ContainerMissing || len(result.Actions) != 1 {

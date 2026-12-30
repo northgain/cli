@@ -229,8 +229,8 @@ func (d *Docker) RemoveContainer(_ context.Context, container string) error {
 }
 
 // CloneRepo returns CloneErr, or waits until it is given up on when CloneHangs.
-func (d *Docker) CloneRepo(ctx context.Context, container, dir string, checkout ng.Checkout, output func(string)) error {
-	d.record("clone-repo " + container + " " + dir + " " + checkout.Repo.Name + " " + checkout.Branch)
+func (d *Docker) CloneRepo(ctx context.Context, container string, clone ng.Clone, branch string, output func(string)) error {
+	d.record("clone-repo " + container + " " + clone.Dir + " " + clone.Repo.Name + " " + branch)
 	if d.CloneHangs {
 		<-ctx.Done()
 		return ctx.Err() //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing

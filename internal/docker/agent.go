@@ -45,9 +45,8 @@ const (
 	loginMissing = "missing"
 	// loginTimeout bounds each provider's answer, and a start may check several in turn.
 	loginTimeout = 10 * time.Second
-	// mirrorPath is where an agent on a ticket finds its repo's mirror, read-only, and clonePath the script that clones from it.
-	mirrorPath = "/mirror"
-	clonePath  = "/usr/local/lib/ng/clone"
+	// clonePath is the script that clones a repo from its mirror.
+	clonePath = "/usr/local/lib/ng/clone"
 )
 
 // containerCapabilities are what ng-boot needs to apply the firewall and become the agent, all dropped before the harness runs,
@@ -229,12 +228,15 @@ func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 		args = append(args, "--env", variable)
 		secrets[variable] = spec.Logins[variable]
 	}
-	if checkout := spec.Agent.Checkout; spec.Agent.HasRepo() {
-		mount, err := readOnlyMount(checkout.Repo.Mirror(spec.MirrorsDir), mirrorPath)
+	for _, clone := range spec.Agent.Clones() {
+		mount, err := readOnlyMount(clone.Repo.Mirror(spec.MirrorsDir), clone.Mirror)
 		if err != nil {
 			return fmt.Errorf("create %s: %w", name, err)
 		}
-		args = append(args, "--mount", mount, "--env", ng.GitTokenEnv)
+		args = append(args, "--mount", mount)
+	}
+	if spec.Agent.HasRepo() {
+		args = append(args, "--env", ng.GitTokenEnv)
 		secrets[ng.GitTokenEnv] = spec.GitToken
 	}
 	args = append(args, spec.Image)
@@ -263,14 +265,13 @@ func readOnlyMount(source, target string) (string, error) {
 	return strings.TrimSuffix(line.String(), "\n"), nil
 }
 
-// CloneRepo clones checkout's repo into dir from the mirror the container was made with, as the agent, on checkout's branch,
-// passing each line the clone writes to output. It does nothing when dir is already a clone.
-func (c CLI) CloneRepo(ctx context.Context, container, dir string, checkout ng.Checkout, output func(string)) error {
+// CloneRepo makes the clone from the mirror the container was made with, as the agent, on branch,
+// passing each line it writes to output. It does nothing when the clone is already made.
+func (c CLI) CloneRepo(ctx context.Context, container string, clone ng.Clone, branch string, output func(string)) error {
 	opts := command.Options{Output: func(line command.Line) { output(line.Text) }}
-	repo := checkout.Repo
-	args := asAgent(container, clonePath, mirrorPath, dir, repo.Remote(), repo.Site, checkout.Branch)
+	args := asAgent(container, clonePath, clone.Mirror, clone.Dir, clone.Repo.Remote(), clone.Repo.Site, branch)
 	if result, err := c.runner.RunWithOptions(ctx, opts, "docker", args...); err != nil {
-		return fmt.Errorf("clone the repo in %s: %w", container, result.Explain(err))
+		return fmt.Errorf("clone %s in %s: %w", clone.Repo.Name, container, result.Explain(err))
 	}
 	return nil
 }

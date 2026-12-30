@@ -103,7 +103,7 @@ func TestAgentLabels_CarryTheWholeAgent(t *testing.T) {
 			name: "an agent on a ticket, with the repo it clones as ng lists it",
 			agent: Agent{
 				Target: "api-42", Kind: "worker", Harness: "alpha", Model: "sonnet", OnTicket: true,
-				Checkout: Checkout{Repo: Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"}, Branch: "api-42"},
+				Checkout: Checkout{Repos: []Repo{{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"}}, Branch: "api-42"},
 			},
 			ticket: "1",
 			repo:   "git@github.com:northgain/api.git",
@@ -166,7 +166,11 @@ func TestAgentFromLabels(t *testing.T) {
 	asName := onTicket
 	asName.OnTicket = false
 	cloning := onTicket
-	cloning.Checkout = Checkout{Repo: Repo{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api", Site: "https://github.com"}, Branch: "api-42"}
+	cloning.Checkout = Checkout{Repos: []Repo{{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api", Site: "https://github.com"}}, Branch: "api-42"}
+	clonesAsName := cloning
+	clonesAsName.OnTicket = false
+	several := clonesAsName
+	several.Checkout.Repos = append(slices.Clone(cloning.Checkout.Repos), Repo{URL: "git@github.com:northgain/web.git", Name: "github.com/northgain/web", Site: "https://github.com"})
 	cloningWith := func(key, value string) map[string]string {
 		labels := cloning.Labels()
 		labels[key] = value
@@ -200,13 +204,15 @@ func TestAgentFromLabels(t *testing.T) {
 		{name: "a branch git would refuse", labels: cloningWith("ng.branch", "../main")},
 		{name: "a repo with no branch", labels: cloningWith("ng.branch", "")},
 		{name: "a branch with no repo", labels: cloningWith("ng.repo", "")},
-		{name: "a repo on an agent started on a name", labels: cloningWith("ng.ticket", "")},
+		{name: "a repo on an agent started on a name", labels: cloningWith("ng.ticket", ""), want: clonesAsName, found: true},
+		{name: "an agent that clones several repos", labels: several.Labels(), want: several, found: true},
+		{name: "several repos, one of them no address", labels: cloningWith("ng.repo", "https://github.com/northgain/api --upload-pack=x")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, found := AgentFromLabels(tt.labels)
 
-			if got != tt.want || found != tt.found {
+			if !reflect.DeepEqual(got, tt.want) || found != tt.found {
 				t.Errorf("AgentFromLabels(%v) = %+v, %v, want %+v, %v", tt.labels, got, found, tt.want, tt.found)
 			}
 		})
@@ -245,7 +251,7 @@ func TestAgentContainer_Listed(t *testing.T) {
 
 			got, found := container.Listed()
 
-			if found != tt.found || got.State != tt.want || (found && got.Agent != agent) {
+			if found != tt.found || got.State != tt.want || (found && !reflect.DeepEqual(got.Agent, agent)) {
 				t.Errorf("Listed() = %+v, %v, want %+v in state %q, %v", got, found, agent, tt.want, tt.found)
 			}
 		})
@@ -285,7 +291,7 @@ func TestPlanStart_RunningAgentOnlyChecksItsLogin(t *testing.T) {
 
 			plan := PlanStart(tt.asked, tt.settings, found)
 
-			if plan.Agent != existing || !slices.Equal(plan.Actions, tt.want) || plan.Refused != nil {
+			if !reflect.DeepEqual(plan.Agent, existing) || !slices.Equal(plan.Actions, tt.want) || plan.Refused != nil {
 				t.Errorf("PlanStart() = %+v, want %+v with %v and nothing refused", plan, existing, tt.want)
 			}
 		})
@@ -380,7 +386,7 @@ func TestPlanStart_Actions(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			plan := PlanStart(asked, settings, tt.found)
 
-			if plan.Agent != tt.agent || !slices.Equal(plan.Actions, tt.want) || plan.Refused != nil {
+			if !reflect.DeepEqual(plan.Agent, tt.agent) || !slices.Equal(plan.Actions, tt.want) || plan.Refused != nil {
 				t.Errorf("PlanStart() = %+v, want %+v with actions %v and nothing refused", plan, tt.agent, tt.want)
 			}
 		})
@@ -564,7 +570,7 @@ func TestPlanStart_NewAgentHarnessAndModel(t *testing.T) {
 				return
 			}
 			want := Agent{Target: "42", Kind: "worker", Harness: tt.harness, Model: tt.model}
-			if plan.Agent != want || plan.Refused != nil {
+			if !reflect.DeepEqual(plan.Agent, want) || plan.Refused != nil {
 				t.Errorf("PlanStart() = %+v, want %+v and nothing refused", plan, want)
 			}
 		})
@@ -783,17 +789,11 @@ func TestPlanStart_RefusesANameThatCannotBeUsed(t *testing.T) {
 
 func assertRefused(t *testing.T, plan StartPlan, want Diagnostic) {
 	t.Helper()
-	if plan.Agent != (Agent{}) || len(plan.Actions) != 0 {
+	if !reflect.DeepEqual(plan.Agent, Agent{}) || len(plan.Actions) != 0 {
 		t.Errorf("PlanStart() = %+v, want no agent and nothing planned", plan)
 	}
 	if plan.Refused == nil || *plan.Refused != want {
 		t.Errorf("PlanStart() refused with %+v, want %+v", plan.Refused, want)
-	}
-}
-
-func TestAgentDir_IsAFolderOfItsOwnUnderTheHome(t *testing.T) {
-	if got := (Agent{Target: "scratch"}).Dir(); got != "/home/agent/scratch" {
-		t.Errorf("Dir() = %q, want /home/agent/scratch", got)
 	}
 }
 
@@ -868,7 +868,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 	onTicket := Agent{Target: "api-42", Kind: "worker", Harness: "alpha", OnTicket: true}
 	asName := Agent{Target: "api-42", Kind: "worker", Harness: "alpha"}
 	cloning := onTicket
-	cloning.Checkout = Checkout{Repo: listed, Branch: "api-42"}
+	cloning.Checkout = Checkout{Repos: []Repo{listed}, Branch: "api-42"}
 	// The tracker names the repo by another of its addresses, and the agent clones the one ng lists.
 	got := TicketDetails{Title: "Fix it", Repo: Repo{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api", Site: "https://github.com"}, Branch: "api-42"}
 	built := StartSnapshot{BaseImage: true, Network: true, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got}}
@@ -925,8 +925,9 @@ func TestPlanStart_Ticket(t *testing.T) {
 			name:   "a ticket's shape whose prefix no file defines is a name",
 			target: "web-1",
 			found:  built,
-			agent:  Agent{Target: "web-1", Kind: "worker", Harness: "alpha"},
-			want:   []StartAction{CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin},
+			agent:  Agent{Target: "web-1", Kind: "worker", Harness: "alpha", Checkout: Checkout{Repos: []Repo{listed}, Branch: "web-1"}},
+			dirs:   []KindDir{{Level: KindInRoot, Path: ".ng/agents/worker/"}},
+			want:   []StartAction{CreateContainer, StartContainer, SetGitIdentity, CloneRepo, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:   "an agent started on a name stays one after its prefix is defined",
@@ -1119,7 +1120,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 			tt.found.GitIdentity = &GitIdentity{Name: "Dev", Email: "dev@example.com"}
 			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker"}, settings, tt.found)
 
-			if plan.Agent != tt.agent || !slices.Equal(plan.Actions, tt.want) || !reflect.DeepEqual(plan.Ticket, tt.ticket) || plan.ReadTicket != tt.read ||
+			if !reflect.DeepEqual(plan.Agent, tt.agent) || !slices.Equal(plan.Actions, tt.want) || !reflect.DeepEqual(plan.Ticket, tt.ticket) || plan.ReadTicket != tt.read ||
 				plan.Details != tt.details || !slices.Equal(plan.KindDirs, tt.dirs) || !slices.Equal(plan.Warnings, tt.warnings) || !reflect.DeepEqual(plan.Refused, tt.refused) {
 				t.Errorf("PlanStart() = %+v,\nwant %+v on %+v with details %+v, kind folders %+v, actions %v, read %q, warnings %+v, refused %+v",
 					plan, tt.agent, tt.ticket, tt.details, tt.dirs, tt.want, tt.read, tt.warnings, tt.refused)
@@ -1131,7 +1132,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 func TestPlanStart_GitIdentity(t *testing.T) {
 	listed := Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"}
 	settings := StartSettings{Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"}, Repos: []Repo{listed}}
-	cloning := Agent{Target: "api-42", Kind: "worker", Harness: "alpha", OnTicket: true, Checkout: Checkout{Repo: listed, Branch: "api-42"}}
+	cloning := Agent{Target: "api-42", Kind: "worker", Harness: "alpha", OnTicket: true, Checkout: Checkout{Repos: []Repo{listed}, Branch: "api-42"}}
 	ready := StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, TicketStarted: true, Existing: cloning}
 	gone := cloning
 	gone.Harness = "gone"
@@ -1277,7 +1278,7 @@ func TestPlanStart_GitIdentity(t *testing.T) {
 			wanted := settings
 			wanted.Git = tt.config
 
-			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker"}, wanted, found)
+			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker", Repos: RepoChoice{None: true}}, wanted, found)
 
 			if !slices.Equal(plan.Actions, tt.want) || plan.GitIdentity != tt.set || plan.ReadGitIdentity != tt.read || !reflect.DeepEqual(plan.Refused, tt.refused) {
 				t.Errorf("PlanStart() = actions %v, identity %+v, read %v, refused %+v,\nwant %v, %+v, %v, %+v",
@@ -1327,7 +1328,7 @@ func TestAgentState_Runs(t *testing.T) {
 }
 
 func TestStartPlanSteps(t *testing.T) {
-	worker := Agent{Target: "ng-7", Kind: "worker", Harness: "alpha", Checkout: Checkout{Repo: Repo{Name: "github.com/northgain/cli"}, Branch: "7-steps"}}
+	worker := Agent{Target: "ng-7", Kind: "worker", Harness: "alpha", Checkout: Checkout{Repos: []Repo{{Name: "github.com/northgain/cli"}}, Branch: "7-steps"}}
 	ticket := &TicketOn{Ticket: Ticket{Prefix: "ng", Number: 7}, Tracker: TrackerFile{Tracker: "github"}}
 	tests := []struct {
 		name string

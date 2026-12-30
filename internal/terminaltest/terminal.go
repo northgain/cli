@@ -15,6 +15,9 @@ import (
 // patience is long, since a test of a real harness cannot be told when it has drawn.
 const patience = 30 * time.Second
 
+// mostTries is how often a terminal that does not open is tried.
+const mostTries = 5
+
 // Terminal is a pseudo-terminal that keeps everything drawn on it.
 type Terminal struct {
 	// Inner is the end to hand to what runs on the terminal.
@@ -28,6 +31,10 @@ type Terminal struct {
 func Open(t *testing.T, columns, rows uint16) *Terminal {
 	t.Helper()
 	outer, inner, err := pty.Open()
+	// macOS now and then fails to open one of many opened at once.
+	for tries := 1; err != nil && tries < mostTries; tries++ {
+		outer, inner, err = pty.Open()
+	}
 	if err != nil {
 		t.Fatalf("open a pseudo-terminal: %v", err)
 	}
