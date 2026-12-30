@@ -1,4 +1,5 @@
-// Package sqlitefile opens a SQLite file that only ng writes: private to its user, marked as ng's in its header, and brought up to the version of its tables this ng writes.
+// Package sqlitefile opens a SQLite file that only ng writes.
+// The file is private to its user, marked as ng's in its header, and brought up to the version of its tables this ng writes.
 package sqlitefile
 
 import (
@@ -17,9 +18,7 @@ import (
 )
 
 const (
-	// Driver is the name the SQLite driver is registered under, for a test that opens a file around Open.
-	Driver = "sqlite"
-
+	driver      = "sqlite"
 	busyTimeout = 5 * time.Second
 	privateMode = 0o600
 
@@ -30,14 +29,20 @@ SELECT
 	(SELECT count(*) FROM sqlite_schema)`
 )
 
+var (
+	// ErrForeign is returned for a file that is not the schema's, or is damaged.
+	ErrForeign = errors.New("the file is not the one ng expected there")
+	// ErrNewer is returned for a file a newer ng wrote.
+	ErrNewer = errors.New("a newer ng wrote the file")
+)
+
 // Schema says whose file it is and how its tables are made.
 type Schema struct {
 	// ApplicationID is kept in the file's header, to say which of ng's files it is.
 	ApplicationID int32
-	// Upgrades[v] takes the tables from version v to v+1, so a new file runs them all and the version this ng writes is their count.
+	// Upgrades[v] takes the tables from version v to v+1; their count is the version this ng writes.
+	// A change to the tables is a new upgrade at the end, because a file that ran one already never runs it again.
 	Upgrades []string
-	// Foreign is returned for a file that is not this schema's, and Newer for one a newer ng wrote.
-	Foreign, Newer error
 }
 
 // Open opens the file at path, creating it and its tables when they are missing and upgrading tables an older ng wrote.
@@ -49,7 +54,7 @@ func Open(ctx context.Context, path string, schema Schema) (*sql.DB, error) {
 	if err := createPrivate(absolute); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open(Driver, dsn(absolute))
+	db, err := sql.Open(driver, dsn(absolute))
 	if err != nil {
 		return nil, fmt.Errorf("open the database: %w", err)
 	}
@@ -96,8 +101,8 @@ func dsn(absolute string) string {
 	return (&url.URL{Scheme: "file", Path: absolute, RawQuery: query.Encode()}).String()
 }
 
-// Recognize returns err, marked as Foreign when SQLite says the file is not a database or is damaged.
-func (s Schema) Recognize(err error) error {
+// Recognize returns err, marked with ErrForeign when SQLite says the file is not a database or is damaged.
+func Recognize(err error) error {
 	var failure *sqlite.Error
 	if !errors.As(err, &failure) {
 		return err
@@ -105,12 +110,12 @@ func (s Schema) Recognize(err error) error {
 	// The low byte is the primary result code; the rest says which variant of it.
 	switch failure.Code() & 0xff {
 	case sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_CORRUPT:
-		return fmt.Errorf("%w: %w", s.Foreign, err)
+		return fmt.Errorf("%w: %w", ErrForeign, err)
 	}
 	return err
 }
 
-// querier is the part of a database and of a transaction that the header is read through.
+// querier is the part of a database, a connection and a transaction that the header is read through.
 type querier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
@@ -121,12 +126,51 @@ func (s Schema) prepare(ctx context.Context, db *sql.DB, path string) error {
 	if err != nil || version == len(s.Upgrades) {
 		return err
 	}
-	// The write lock makes a second ng opening the same file wait, and then find the tables made.
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("take a connection: %w", Recognize(err))
+	}
+	// SQLite ignores this pragma inside a transaction. With foreign keys on, an upgrade that rebuilds a table would delete every row that names it.
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+		return errors.Join(fmt.Errorf("turn off foreign keys: %w", Recognize(err)), conn.Close())
+	}
+	upgradeErr := InTx(ctx, conn, func(tx *sql.Tx) error { return s.upgrade(ctx, tx, path) })
+	// When this fails the connection goes back with foreign keys off, but Open then fails and closes the database.
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`); err != nil {
+		upgradeErr = errors.Join(upgradeErr, fmt.Errorf("turn foreign keys back on: %w", err))
+	}
+	return errors.Join(upgradeErr, conn.Close())
+}
+
+// inspect returns the version of the file's tables, 0 for a database with nothing in it yet, and refuses a file this schema cannot use.
+func (s Schema) inspect(ctx context.Context, db querier) (int, error) {
+	var id, version, tables int
+	if err := db.QueryRowContext(ctx, readHeader).Scan(&id, &version, &tables); err != nil {
+		return 0, fmt.Errorf("read the header: %w", Recognize(err))
+	}
+	switch {
+	case id == 0 && version == 0 && tables == 0:
+		return 0, nil
+	case id != int(s.ApplicationID) || version == 0:
+		return 0, ErrForeign
+	case version > len(s.Upgrades):
+		return 0, ErrNewer
+	}
+	return version, nil
+}
+
+// Beginner is a database or one of its connections, which a transaction is begun on.
+type Beginner interface {
+	BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error)
+}
+
+// InTx runs do in one transaction, committed when do succeeds and rolled back when it fails.
+func InTx(ctx context.Context, db Beginner, do func(tx *sql.Tx) error) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin: %w", s.Recognize(err))
+		return fmt.Errorf("begin: %w", Recognize(err))
 	}
-	if err := s.upgrade(ctx, tx, path); err != nil {
+	if err := do(tx); err != nil {
 		// database/sql has already rolled back a transaction whose context ended.
 		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
 			return errors.Join(err, fmt.Errorf("roll back: %w", rollbackErr))
@@ -139,23 +183,7 @@ func (s Schema) prepare(ctx context.Context, db *sql.DB, path string) error {
 	return nil
 }
 
-// inspect returns the version of the file's tables, 0 for a database with nothing in it yet, and refuses a file this schema cannot use.
-func (s Schema) inspect(ctx context.Context, db querier) (int, error) {
-	var id, version, tables int
-	if err := db.QueryRowContext(ctx, readHeader).Scan(&id, &version, &tables); err != nil {
-		return 0, fmt.Errorf("read the header: %w", s.Recognize(err))
-	}
-	switch {
-	case id == 0 && version == 0 && tables == 0:
-		return 0, nil
-	case id != int(s.ApplicationID) || version == 0:
-		return 0, s.Foreign
-	case version > len(s.Upgrades):
-		return 0, s.Newer
-	}
-	return version, nil
-}
-
+// upgrade runs the upgrades the file lacks. Its transaction's write lock makes a second ng wait, then find them done.
 func (s Schema) upgrade(ctx context.Context, tx *sql.Tx, path string) error {
 	version, err := s.inspect(ctx, tx)
 	if err != nil {
@@ -168,13 +196,20 @@ func (s Schema) upgrade(ctx context.Context, tx *sql.Tx, path string) error {
 			return fmt.Errorf("measure the file: %w", withoutPath(err))
 		}
 		if info.Size() != 0 {
-			return s.Foreign
+			return ErrForeign
 		}
 	}
 	for v := version; v < len(s.Upgrades); v++ {
 		if _, err := tx.ExecContext(ctx, s.Upgrades[v]); err != nil {
 			return fmt.Errorf("upgrade the tables to version %d: %w", v+1, err)
 		}
+	}
+	var broken bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pragma_foreign_key_check)`).Scan(&broken); err != nil {
+		return fmt.Errorf("check the upgraded tables: %w", err)
+	}
+	if broken {
+		return fmt.Errorf("upgrade the tables to version %d: it left rows that name rows that are gone", len(s.Upgrades))
 	}
 	stamp := fmt.Sprintf(`PRAGMA application_id = %d; PRAGMA user_version = %d`, s.ApplicationID, len(s.Upgrades))
 	if _, err := tx.ExecContext(ctx, stamp); err != nil {

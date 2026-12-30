@@ -53,6 +53,7 @@ Building those from `strings` and `sort` is the hand-written index weighed below
   The index holds a few thousand short cards, so a search still takes milliseconds.
 - A test in `internal/brainindex` creates an FTS5 table and runs a `MATCH` query, so a build without the engine fails the tests and never reaches a user.
 - The index file carries an application id and a schema version in its SQLite header.
-  ng refuses a file that is not its index, or that a newer ng wrote, and says to delete it; it never repairs or migrates a cache.
+  ng refuses a file that is not its index, or that a newer ng wrote, and says to delete it; it never repairs a cache.
+  Amended 2026-12-30 (on #201): an index an older ng wrote is upgraded, as the store is, through the upgrades `internal/sqlitefile` runs.
 - The hub uses this module for its own store, through `internal/sqlitefile`, which `architecture_test.go` names as the module's one owner.
 - The static Linux build still passes with cgo off.

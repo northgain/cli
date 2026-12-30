@@ -1,5 +1,5 @@
 // Package store keeps what the hub knows in a SQLite file, so the hub loses nothing when it restarts.
-// It stores and reads; what may be stored, and who may read it, the hub decides.
+// It stores and reads; who may store or read what, the hub decides.
 package store
 
 import (
@@ -15,20 +15,14 @@ import (
 	"github.com/northgain/cli/internal/sqlitefile"
 )
 
-const (
-	// mostText is the most bytes of one text the store keeps.
-	mostText = 64 << 10
-	// callsKept is how long the audit keeps a call.
-	callsKept = 30 * 24 * time.Hour
-)
-
 var (
-	errNotStore   = errors.New("the file is not the hub's store")
-	errNewerStore = errors.New("the hub's store was written by a newer ng; upgrade ng")
-	errNoToken    = errors.New("an agent's token is empty")
+	errNotStore      = errors.New("the file is not the hub's store; move it aside and ng makes a new store")
+	errNewerStore    = errors.New("the hub's store was written by a newer ng; upgrade ng")
+	errNoToken       = errors.New("an agent's token is empty")
+	errUnknownAction = errors.New("no such action")
 )
 
-// schema is the store's tables. Its application id is "nghb" in ASCII. A change to the tables is a new upgrade at the end, never an edit of one that shipped.
+// schema is the store's tables. Its application id is "nghb" in ASCII.
 func schema() sqlitefile.Schema {
 	return sqlitefile.Schema{
 		ApplicationID: 0x6e676862,
@@ -38,14 +32,14 @@ CREATE TABLE agents (
 	role TEXT NOT NULL,
 	token_hash BLOB NOT NULL UNIQUE
 ) STRICT;
-CREATE TABLE orchestrators (
+CREATE TABLE worker_orchestrator (
 	worker TEXT PRIMARY KEY REFERENCES agents (target) ON DELETE CASCADE,
 	orchestrator TEXT NOT NULL REFERENCES agents (target) ON DELETE CASCADE
 ) STRICT;
 CREATE TABLE messages (
 	id INTEGER PRIMARY KEY,
 	sender TEXT NOT NULL,
-	recipient TEXT NOT NULL REFERENCES agents (target) ON DELETE CASCADE,
+	recipient TEXT NOT NULL,
 	text TEXT NOT NULL,
 	sent_at INTEGER NOT NULL,
 	woken_at INTEGER,
@@ -73,8 +67,6 @@ CREATE TABLE calls (
 ) STRICT;
 CREATE INDEX calls_by_time ON calls (at);
 `},
-		Foreign: errNotStore,
-		Newer:   errNewerStore,
 	}
 }
 
@@ -87,9 +79,20 @@ type Store struct {
 func Open(ctx context.Context, path string) (*Store, error) {
 	db, err := sqlitefile.Open(ctx, path, schema())
 	if err != nil {
-		return nil, fmt.Errorf("open the hub's store %s: %w", path, err)
+		return nil, fmt.Errorf("open the hub's store %s: %w", path, explain(err))
 	}
 	return &Store{db: db}, nil
+}
+
+// explain puts what sqlitefile refused in the store's words, which never say to delete it.
+func explain(err error) error {
+	switch {
+	case errors.Is(err, sqlitefile.ErrForeign):
+		return fmt.Errorf("%w: %w", errNotStore, err)
+	case errors.Is(err, sqlitefile.ErrNewer):
+		return fmt.Errorf("%w: %w", errNewerStore, err)
+	}
+	return err
 }
 
 // Close releases the store's file.
@@ -100,15 +103,28 @@ func (s *Store) Close() error {
 	return nil
 }
 
-// PutAgent records an agent and its token, replacing the token it had, so only the newest finds it.
+// PutAgent records an agent and its token. A new token or role makes it a new agent, with no orchestrator and no workers.
 func (s *Store) PutAgent(ctx context.Context, agent ng.HubAgent, token ng.Secret) error {
 	if token.Reveal() == "" {
 		return fmt.Errorf("record agent %s: %w", agent.Target, errNoToken)
 	}
-	_, err := s.db.ExecContext(ctx, `
-INSERT INTO agents (target, role, token_hash) VALUES (?, ?, ?)
-ON CONFLICT (target) DO UPDATE SET role = excluded.role, token_hash = excluded.token_hash`,
-		agent.Target, string(agent.Role), hash(token))
+	if err := checkText(agent.Target, string(agent.Role)); err != nil {
+		return fmt.Errorf("record agent %s: %w", agent.Target, err)
+	}
+	err := sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {
+		// Deleting the row takes its orchestrator and its workers with it; a rerun with the same token deletes nothing.
+		_, err := tx.ExecContext(ctx, `DELETE FROM agents WHERE target = ? AND (role != ? OR token_hash != ?)`,
+			agent.Target, string(agent.Role), hash(token))
+		if err != nil {
+			return fmt.Errorf("forget the agent it replaces: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO agents (target, role, token_hash) VALUES (?, ?, ?) ON CONFLICT (target) DO NOTHING`,
+			agent.Target, string(agent.Role), hash(token))
+		if err != nil {
+			return fmt.Errorf("add it: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
 		return fmt.Errorf("record agent %s: %w", agent.Target, err)
 	}
@@ -135,7 +151,7 @@ func (s *Store) AgentByToken(ctx context.Context, token ng.Secret) (ng.HubAgent,
 	return agent, true, nil
 }
 
-// RemoveAgent forgets an agent: its token, its orchestrator, the workers it orchestrates and the messages sent to it.
+// RemoveAgent revokes an agent's token, and drops its link to its orchestrator and to its workers. Its messages stay.
 func (s *Store) RemoveAgent(ctx context.Context, target string) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM agents WHERE target = ?`, target); err != nil {
 		return fmt.Errorf("remove agent %s: %w", target, err)
@@ -145,10 +161,10 @@ func (s *Store) RemoveAgent(ctx context.Context, target string) error {
 
 // SetOrchestrator makes orchestrator the worker's orchestrator, and refuses with ng.ErrHasOrchestrator when it has another.
 func (s *Store) SetOrchestrator(ctx context.Context, worker, orchestrator string) error {
-	// The worker is its row's key, so it has one orchestrator at most, and RETURNING says which in the same statement.
+	// The update changes nothing; it is there so that RETURNING gives the stored orchestrator when the worker has one.
 	var current string
 	err := s.db.QueryRowContext(ctx, `
-INSERT INTO orchestrators (worker, orchestrator) VALUES (?, ?)
+INSERT INTO worker_orchestrator (worker, orchestrator) VALUES (?, ?)
 ON CONFLICT (worker) DO UPDATE SET worker = excluded.worker
 RETURNING orchestrator`, worker, orchestrator).Scan(&current)
 	if err != nil {
@@ -162,7 +178,7 @@ RETURNING orchestrator`, worker, orchestrator).Scan(&current)
 
 // ClearOrchestrator leaves the worker with no orchestrator.
 func (s *Store) ClearOrchestrator(ctx context.Context, worker string) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM orchestrators WHERE worker = ?`, worker); err != nil {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM worker_orchestrator WHERE worker = ?`, worker); err != nil {
 		return fmt.Errorf("take worker %s from its orchestrator: %w", worker, err)
 	}
 	return nil
@@ -171,7 +187,7 @@ func (s *Store) ClearOrchestrator(ctx context.Context, worker string) error {
 // OrchestratorOf returns the worker's orchestrator.
 func (s *Store) OrchestratorOf(ctx context.Context, worker string) (string, bool, error) {
 	var orchestrator string
-	err := s.db.QueryRowContext(ctx, `SELECT orchestrator FROM orchestrators WHERE worker = ?`, worker).Scan(&orchestrator)
+	err := s.db.QueryRowContext(ctx, `SELECT orchestrator FROM worker_orchestrator WHERE worker = ?`, worker).Scan(&orchestrator)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -181,36 +197,35 @@ func (s *Store) OrchestratorOf(ctx context.Context, worker string) (string, bool
 	return orchestrator, true, nil
 }
 
-// Send keeps a message to an agent the store knows, and returns its ID. Only its sender, recipient, text and time are read.
-func (s *Store) Send(ctx context.Context, message ng.Message) (int64, error) {
-	if len(message.Text) > mostText {
-		return 0, fmt.Errorf("keep a message to %s: %w", message.To, ng.ErrTextTooLong)
-	}
-	result, err := s.db.ExecContext(ctx, `INSERT INTO messages (sender, recipient, text, sent_at) VALUES (?, ?, ?, ?)`,
-		message.From, message.To, message.Text, millis(message.SentAt))
-	if err != nil {
+// Send keeps a message and returns its ID. Only its sender, recipient, text and time are read.
+func (s *Store) Send(ctx context.Context, message ng.HubMessage) (int64, error) {
+	if err := checkText(message.From, message.To, message.Text); err != nil {
 		return 0, fmt.Errorf("keep a message to %s: %w", message.To, err)
 	}
-	id, err := result.LastInsertId()
+	id, err := s.insert(ctx, `INSERT INTO messages (sender, recipient, text, sent_at) VALUES (?, ?, ?, ?)`,
+		message.From, message.To, message.Text, millis(message.SentAt))
 	if err != nil {
 		return 0, fmt.Errorf("keep a message to %s: %w", message.To, err)
 	}
 	return id, nil
 }
 
-// Mark records when a step happened to a message. The first time is kept, and a message that is gone is left alone.
-func (s *Store) Mark(ctx context.Context, id int64, step ng.MessageStep, at time.Time) error {
-	var statement string
-	switch step {
-	case ng.MessageWoken:
-		statement = `UPDATE messages SET woken_at = coalesce(woken_at, ?) WHERE id = ?`
-	case ng.MessageRead:
-		statement = `UPDATE messages SET read_at = coalesce(read_at, ?) WHERE id = ?`
-	case ng.MessageAcked:
-		statement = `UPDATE messages SET acked_at = coalesce(acked_at, ?) WHERE id = ?`
-	default:
-		panic(fmt.Sprintf("no message step %d", step))
-	}
+// MarkWoken records when the message's recipient was woken for it. The first time is kept, and a message that is gone is left alone.
+func (s *Store) MarkWoken(ctx context.Context, id int64, at time.Time) error {
+	return s.mark(ctx, `UPDATE messages SET woken_at = coalesce(woken_at, ?) WHERE id = ?`, id, at)
+}
+
+// MarkRead records when the message was read. The first time is kept, and a message that is gone is left alone.
+func (s *Store) MarkRead(ctx context.Context, id int64, at time.Time) error {
+	return s.mark(ctx, `UPDATE messages SET read_at = coalesce(read_at, ?) WHERE id = ?`, id, at)
+}
+
+// MarkAcked records when the message was acknowledged. The first time is kept, and a message that is gone is left alone.
+func (s *Store) MarkAcked(ctx context.Context, id int64, at time.Time) error {
+	return s.mark(ctx, `UPDATE messages SET acked_at = coalesce(acked_at, ?) WHERE id = ?`, id, at)
+}
+
+func (s *Store) mark(ctx context.Context, statement string, id int64, at time.Time) error {
 	if _, err := s.db.ExecContext(ctx, statement, millis(at), id); err != nil {
 		return fmt.Errorf("mark message %d: %w", id, err)
 	}
@@ -218,7 +233,7 @@ func (s *Store) Mark(ctx context.Context, id int64, step ng.MessageStep, at time
 }
 
 // Messages returns the messages sent to an agent, oldest first.
-func (s *Store) Messages(ctx context.Context, recipient string) ([]ng.Message, error) {
+func (s *Store) Messages(ctx context.Context, recipient string) ([]ng.HubMessage, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, sender, recipient, text, sent_at, woken_at, read_at, acked_at
 FROM messages WHERE recipient = ? ORDER BY id`, recipient)
@@ -226,16 +241,16 @@ FROM messages WHERE recipient = ? ORDER BY id`, recipient)
 		return nil, fmt.Errorf("read the messages to %s: %w", recipient, err)
 	}
 	defer rows.Close() //nolint:errcheck // rows.Err below reports what went wrong while reading
-	var messages []ng.Message
+	var messages []ng.HubMessage
 	for rows.Next() {
-		var message ng.Message
+		var message ng.HubMessage
 		var sent int64
 		var woken, read, acked sql.NullInt64
 		if err := rows.Scan(&message.ID, &message.From, &message.To, &message.Text, &sent, &woken, &read, &acked); err != nil {
 			return nil, fmt.Errorf("read the messages to %s: %w", recipient, err)
 		}
-		message.SentAt = time.UnixMilli(sent).UTC()
-		message.WokenAt, message.ReadAt, message.AckedAt = moment(woken), moment(read), moment(acked)
+		message.SentAt = moment(sent)
+		message.WokenAt, message.ReadAt, message.AckedAt = momentIf(woken), momentIf(read), momentIf(acked)
 		messages = append(messages, message)
 	}
 	if err := rows.Err(); err != nil {
@@ -245,64 +260,72 @@ FROM messages WHERE recipient = ? ORDER BY id`, recipient)
 }
 
 // AddRequest keeps what an orchestrator asked, and returns its ID. Its answer is kept by Answer.
-func (s *Store) AddRequest(ctx context.Context, request ng.Request) (int64, error) {
-	if len(request.Details) > mostText {
-		return 0, fmt.Errorf("keep a request from %s: %w", request.Orchestrator, ng.ErrTextTooLong)
+func (s *Store) AddRequest(ctx context.Context, request ng.HubRequest) (int64, error) {
+	if !request.Action.Known() {
+		return 0, fmt.Errorf("keep a request from %s: %w %q", request.Orchestrator, errUnknownAction, request.Action)
 	}
-	result, err := s.db.ExecContext(ctx, `
-INSERT INTO requests (orchestrator, worker, action, details, made_at) VALUES (?, ?, ?, ?, ?)`,
-		request.Orchestrator, request.Worker, string(request.Action), request.Details, millis(request.MadeAt))
-	if err != nil {
+	if err := checkText(request.Orchestrator, request.Worker, request.Details); err != nil {
 		return 0, fmt.Errorf("keep a request from %s: %w", request.Orchestrator, err)
 	}
-	id, err := result.LastInsertId()
+	id, err := s.insert(ctx, `INSERT INTO requests (orchestrator, worker, action, details, made_at) VALUES (?, ?, ?, ?, ?)`,
+		request.Orchestrator, request.Worker, string(request.Action), request.Details, millis(request.MadeAt))
 	if err != nil {
 		return 0, fmt.Errorf("keep a request from %s: %w", request.Orchestrator, err)
 	}
 	return id, nil
 }
 
-// Answer keeps ng's answer to a request. The first answer is kept.
-func (s *Store) Answer(ctx context.Context, id int64, answer string, at time.Time) error {
-	if len(answer) > mostText {
-		return fmt.Errorf("answer request %d: %w", id, ng.ErrTextTooLong)
-	}
-	_, err := s.db.ExecContext(ctx, `UPDATE requests SET answer = ?, answered_at = ? WHERE id = ? AND answered_at IS NULL`,
-		answer, millis(at), id)
+// Answer keeps ng's answer to a request, cut to what the store keeps, and reports whether it was kept.
+// Only the first answer is kept, and a request that does not exist keeps none.
+func (s *Store) Answer(ctx context.Context, id int64, answer string, at time.Time) (bool, error) {
+	result, err := s.db.ExecContext(ctx, `UPDATE requests SET answer = ?, answered_at = ? WHERE id = ? AND answered_at IS NULL`,
+		cut(answer), millis(at), id)
 	if err != nil {
-		return fmt.Errorf("answer request %d: %w", id, err)
+		return false, fmt.Errorf("answer request %d: %w", id, err)
 	}
-	return nil
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("answer request %d: %w", id, err)
+	}
+	return changed == 1, nil
 }
 
 // Request returns a request and its answer.
-func (s *Store) Request(ctx context.Context, id int64) (ng.Request, bool, error) {
-	request := ng.Request{ID: id}
+func (s *Store) Request(ctx context.Context, id int64) (ng.HubRequest, bool, error) {
+	request := ng.HubRequest{ID: id}
 	var made int64
 	var answered sql.NullInt64
 	err := s.db.QueryRowContext(ctx, `
 SELECT orchestrator, worker, action, details, made_at, answer, answered_at FROM requests WHERE id = ?`, id).
 		Scan(&request.Orchestrator, &request.Worker, &request.Action, &request.Details, &made, &request.Answer, &answered)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ng.Request{}, false, nil
+		return ng.HubRequest{}, false, nil
 	}
 	if err != nil {
-		return ng.Request{}, false, fmt.Errorf("read request %d: %w", id, err)
+		return ng.HubRequest{}, false, fmt.Errorf("read request %d: %w", id, err)
 	}
-	request.MadeAt = time.UnixMilli(made).UTC()
-	request.AnsweredAt = moment(answered)
+	request.MadeAt = moment(made)
+	request.AnsweredAt = momentIf(answered)
 	return request, true, nil
 }
 
-// Record adds a call to the audit, its input and output cut to what the store keeps, and deletes calls older than the audit keeps.
+// Record adds a call to the audit, each text cut to what the store keeps, and deletes calls older than the audit keeps.
+// The call's time is the hub's clock, so it says which calls are old.
 func (s *Store) Record(ctx context.Context, call ng.HubCall) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO calls (at, caller, tool, input, output) VALUES (?, ?, ?, ?, ?)`,
-		millis(call.At), call.Caller, call.Tool, cut(call.Input), cut(call.Output))
+	err := sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO calls (at, caller, tool, input, output) VALUES (?, ?, ?, ?, ?)`,
+			millis(call.At), cut(call.Caller), cut(call.Tool), cut(call.Input), cut(call.Output))
+		if err != nil {
+			return fmt.Errorf("add it: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM calls WHERE at < ?`, millis(call.At.Add(-ng.HubCallsKept)))
+		if err != nil {
+			return fmt.Errorf("delete calls older than the audit keeps: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
-		return fmt.Errorf("audit a call to %s: %w", call.Tool, err)
-	}
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM calls WHERE at < ?`, millis(call.At.Add(-callsKept))); err != nil {
-		return fmt.Errorf("delete calls older than the audit keeps: %w", err)
+		return fmt.Errorf("audit a call to %s: %w", cut(call.Tool), err)
 	}
 	return nil
 }
@@ -321,7 +344,7 @@ func (s *Store) Calls(ctx context.Context) ([]ng.HubCall, error) {
 		if err := rows.Scan(&at, &call.Caller, &call.Tool, &call.Input, &call.Output); err != nil {
 			return nil, fmt.Errorf("read the audit: %w", err)
 		}
-		call.At = time.UnixMilli(at).UTC()
+		call.At = moment(at)
 		calls = append(calls, call)
 	}
 	if err := rows.Err(); err != nil {
@@ -330,12 +353,34 @@ func (s *Store) Calls(ctx context.Context) ([]ng.HubCall, error) {
 	return calls, nil
 }
 
-// cut shortens text to what the store keeps, never splitting a character.
+func (s *Store) insert(ctx context.Context, statement string, args ...any) (int64, error) {
+	result, err := s.db.ExecContext(ctx, statement, args...)
+	if err != nil {
+		return 0, fmt.Errorf("insert: %w", err)
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		return 0, fmt.Errorf("read the new row's ID: %w", err)
+	}
+	return id, nil
+}
+
+// checkText refuses a text an agent gave that is longer than the store keeps.
+func checkText(texts ...string) error {
+	for _, text := range texts {
+		if len(text) > ng.MostHubText {
+			return ng.ErrTextTooLong
+		}
+	}
+	return nil
+}
+
+// cut shortens a text ng wrote to what the store keeps, never splitting a character.
 func cut(text string) string {
-	if len(text) <= mostText {
+	if len(text) <= ng.MostHubText {
 		return text
 	}
-	end := mostText
+	end := ng.MostHubText
 	for end > 0 && !utf8.RuneStart(text[end]) {
 		end--
 	}
@@ -343,16 +388,17 @@ func cut(text string) string {
 }
 
 // millis is how the store keeps a time, to the millisecond; a zero time is kept as none.
-func millis(t time.Time) any {
-	if t.IsZero() {
-		return nil
-	}
-	return t.UnixMilli()
+func millis(t time.Time) sql.NullInt64 {
+	return sql.NullInt64{Int64: t.UnixMilli(), Valid: !t.IsZero()}
 }
 
-func moment(stored sql.NullInt64) time.Time {
+func moment(stored int64) time.Time {
+	return time.UnixMilli(stored).UTC()
+}
+
+func momentIf(stored sql.NullInt64) time.Time {
 	if !stored.Valid {
 		return time.Time{}
 	}
-	return time.UnixMilli(stored.Int64).UTC()
+	return moment(stored.Int64)
 }

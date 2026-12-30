@@ -144,7 +144,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Job | Block | Where |
 | --- | --- | --- |
 | Start a process | `command.Runner`: `Run`, and `RunWithOptions` for environment, input, streamed output, input held open, output kept whole, or a terminal (`command.Terminal`): the user's, or one of the process's own | `internal/command` |
-| Open a SQLite file only ng writes, private to its user, refusing one that is not its kind or that a newer ng wrote, and upgrading one an older ng wrote | `sqlitefile.Open`, with `sqlitefile.Schema` and `Schema.Recognize` | `internal/sqlitefile` |
+| Open a SQLite file only ng writes, private to its user, refusing one that is not its kind or that a newer ng wrote, and upgrading one an older ng wrote | `sqlitefile.Open`, with `sqlitefile.Schema`, `sqlitefile.ErrForeign`, `sqlitefile.ErrNewer` and `sqlitefile.Recognize` | `internal/sqlitefile` |
+| Run statements in one SQLite transaction, rolled back when one fails | `sqlitefile.InTx` | `internal/sqlitefile` |
 | List what Docker holds, parsed from `--format '{{json .}}'` | `list` | `internal/docker` |
 | Say what ng-base is built from | `docker.BaseImage` | `internal/docker` |
 | Name an image by a hash of its files and build arguments | `ng.Image.Tag`, with `ng.ImageFile` | `internal/ng` |

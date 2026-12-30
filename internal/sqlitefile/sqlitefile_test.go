@@ -1,26 +1,33 @@
 package sqlitefile
 
 import (
+	"bytes"
 	"database/sql"
 	"errors"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 )
 
-var (
-	errForeign = errors.New("not a test file")
-	errNewer   = errors.New("a test file from a newer ng")
-)
-
 func testSchema(upgrades ...string) Schema {
-	return Schema{ApplicationID: 0x74657374, Upgrades: upgrades, Foreign: errForeign, Newer: errNewer}
+	return Schema{ApplicationID: 0x74657374, Upgrades: upgrades}
 }
 
 const (
-	makeNotes = `CREATE TABLE notes (text TEXT NOT NULL); INSERT INTO notes (text) VALUES ('kept')`
-	makeTags  = `CREATE TABLE tags (name TEXT NOT NULL)`
+	makeNotes  = `CREATE TABLE notes (text TEXT NOT NULL); INSERT INTO notes (text) VALUES ('kept')`
+	makeTags   = `CREATE TABLE tags (name TEXT NOT NULL)`
+	makeFamily = `
+CREATE TABLE parents (id INTEGER PRIMARY KEY);
+CREATE TABLE children (parent INTEGER NOT NULL REFERENCES parents (id) ON DELETE CASCADE);
+INSERT INTO parents (id) VALUES (1);
+INSERT INTO children (parent) VALUES (1)`
+	rebuildParents = `
+CREATE TABLE new_parents (id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '');
+INSERT INTO new_parents (id) SELECT id FROM parents;
+DROP TABLE parents;
+ALTER TABLE new_parents RENAME TO parents`
 )
 
 func TestOpen_UpgradesTablesAnOlderNgWroteAndKeepsWhatTheyHold(t *testing.T) {
@@ -60,7 +67,7 @@ func TestOpen_RefusesAFileItCannotUse(t *testing.T) {
 				t.Helper()
 				closeDB(t, open(t, path, testSchema(makeNotes, makeTags)))
 			},
-			want: errNewer,
+			want: ErrNewer,
 		},
 		{
 			name: "another of ng's files",
@@ -70,13 +77,13 @@ func TestOpen_RefusesAFileItCannotUse(t *testing.T) {
 				other.ApplicationID++
 				closeDB(t, open(t, path, other))
 			},
-			want: errForeign,
+			want: ErrForeign,
 		},
 		{
 			name: "a database no ng made",
 			write: func(t *testing.T, path string) {
 				t.Helper()
-				db, err := sql.Open(Driver, path)
+				db, err := sql.Open(driver, path)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -85,20 +92,105 @@ func TestOpen_RefusesAFileItCannotUse(t *testing.T) {
 				}
 				closeDB(t, db)
 			},
-			want: errForeign,
+			want: ErrForeign,
+		},
+		{
+			name: "random bytes",
+			write: func(t *testing.T, path string) {
+				t.Helper()
+				writeFile(t, path, noise(t, 8192))
+			},
+			want: ErrForeign,
+		},
+		{
+			name: "one byte, which SQLite reads as an empty database",
+			write: func(t *testing.T, path string) {
+				t.Helper()
+				writeFile(t, path, []byte("x"))
+			},
+			want: ErrForeign,
+		},
+		{
+			name: "a file damaged after its header",
+			write: func(t *testing.T, path string) {
+				t.Helper()
+				closeDB(t, open(t, path, testSchema(makeNotes)))
+				const header = 100
+				damage(t, path, header)
+			},
+			want: ErrForeign,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "test.db")
 			tt.write(t, path)
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-			_, err := Open(t.Context(), path, testSchema(makeNotes))
+			_, err = Open(t.Context(), path, testSchema(makeNotes))
 
 			if !errors.Is(err, tt.want) {
 				t.Errorf("Open: %v, want %v", err, tt.want)
 			}
+			after, readErr := os.ReadFile(path)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if !bytes.Equal(after, before) {
+				t.Error("Open changed a file it refused, want it left as it was")
+			}
 		})
+	}
+}
+
+func TestRecognize_SaysAFileDamagedPastItsFirstPageIsNotTheOneExpected(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	closeDB(t, open(t, path, testSchema(makeNotes)))
+	const firstPage = 4096
+	damage(t, path, firstPage)
+	db := open(t, path, testSchema(makeNotes))
+
+	_, err := db.ExecContext(t.Context(), `UPDATE notes SET text = 'changed'`)
+
+	if !errors.Is(Recognize(err), ErrForeign) {
+		t.Errorf("Recognize(%v), want %v", err, ErrForeign)
+	}
+}
+
+func TestOpen_AnUpgradeThatRebuildsATableKeepsTheRowsThatNameIt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	closeDB(t, open(t, path, testSchema(makeFamily)))
+
+	db := open(t, path, testSchema(makeFamily, rebuildParents))
+
+	var children int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM children`).Scan(&children); err != nil {
+		t.Fatal(err)
+	}
+	if children != 1 {
+		t.Errorf("%d children after the upgrade, want 1", children)
+	}
+}
+
+func TestOpen_RefusesAnUpgradeThatLeavesRowsNamingWhatIsGone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	closeDB(t, open(t, path, testSchema(makeFamily)))
+
+	_, err := Open(t.Context(), path, testSchema(makeFamily, `DROP TABLE parents; CREATE TABLE parents (id INTEGER PRIMARY KEY)`))
+
+	if err == nil {
+		t.Fatal("Open upgraded the tables into rows that name a parent that is gone, want it refused")
+	}
+	db := open(t, path, testSchema(makeFamily))
+	var parents int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM parents`).Scan(&parents); err != nil {
+		t.Fatal(err)
+	}
+	if parents != 1 {
+		t.Errorf("%d parents after a refused upgrade, want the 1 there before", parents)
 	}
 }
 
@@ -189,17 +281,16 @@ func TestOpen_DoesNotWaitForAnotherNgThatIsWriting(t *testing.T) {
 }
 
 func TestOpen_EnforcesForeignKeys(t *testing.T) {
-	db := open(t, filepath.Join(t.TempDir(), "test.db"), testSchema(
-		`CREATE TABLE parents (id INTEGER PRIMARY KEY); CREATE TABLE children (parent INTEGER NOT NULL REFERENCES parents (id))`))
+	db := open(t, filepath.Join(t.TempDir(), "test.db"), testSchema(makeFamily))
 
-	_, err := db.ExecContext(t.Context(), `INSERT INTO children (parent) VALUES (1)`)
+	_, err := db.ExecContext(t.Context(), `INSERT INTO children (parent) VALUES (2)`)
 
 	if err == nil {
 		t.Error("a row that names a missing parent was written, want it refused")
 	}
 }
 
-// open opens the file and closes it when the test ends; closing twice is harmless.
+// open closes the file when the test ends, which is harmless after the test closed it itself.
 func open(t *testing.T, path string, schema Schema) *sql.DB {
 	t.Helper()
 	db, err := Open(t.Context(), path, schema)
@@ -215,4 +306,39 @@ func closeDB(t *testing.T, db *sql.DB) {
 	if err := db.Close(); err != nil {
 		t.Errorf("Close: %v", err)
 	}
+}
+
+func writeFile(t *testing.T, path string, content []byte) {
+	t.Helper()
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// damage overwrites the file at path with noise, from the offset to its end.
+func damage(t *testing.T, path string, offset int64) {
+	t.Helper()
+	file, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.WriteAt(noise(t, int(info.Size()-offset)), offset); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func noise(t *testing.T, size int) []byte {
+	t.Helper()
+	data := make([]byte, size)
+	if _, err := rand.NewChaCha8([32]byte{1}).Read(data); err != nil {
+		t.Fatal(err)
+	}
+	return data
 }

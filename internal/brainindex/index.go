@@ -28,8 +28,6 @@ CREATE TABLE built_from (
 );
 INSERT INTO built_from (id, commit_hash) VALUES (1, '');
 `},
-		Foreign: errNotIndex,
-		Newer:   errNewerIndex,
 	}
 }
 
@@ -42,7 +40,7 @@ type Index struct {
 func Open(ctx context.Context, path string) (*Index, error) {
 	db, err := sqlitefile.Open(ctx, path, schema())
 	if err != nil {
-		return nil, fmt.Errorf("open brain index %s: %w", path, err)
+		return nil, fmt.Errorf("open brain index %s: %w", path, explain(err))
 	}
 	return &Index{db: db}, nil
 }
@@ -59,7 +57,7 @@ func (i *Index) Close() error {
 func (i *Index) Commit(ctx context.Context) (string, error) {
 	var commit string
 	if err := i.db.QueryRowContext(ctx, `SELECT commit_hash FROM built_from`).Scan(&commit); err != nil {
-		return "", fmt.Errorf("read the commit the brain index was built from: %w", schema().Recognize(err))
+		return "", fmt.Errorf("read the commit the brain index was built from: %w", explain(sqlitefile.Recognize(err)))
 	}
 	return commit, nil
 }
@@ -67,7 +65,18 @@ func (i *Index) Commit(ctx context.Context) (string, error) {
 // SetCommit records the commit of the brain repo the index was built from.
 func (i *Index) SetCommit(ctx context.Context, commit string) error {
 	if _, err := i.db.ExecContext(ctx, `UPDATE built_from SET commit_hash = ?`, commit); err != nil {
-		return fmt.Errorf("record the commit the brain index was built from: %w", schema().Recognize(err))
+		return fmt.Errorf("record the commit the brain index was built from: %w", explain(sqlitefile.Recognize(err)))
 	}
 	return nil
+}
+
+// explain puts what sqlitefile refused in the index's words, which say the file is only a cache.
+func explain(err error) error {
+	switch {
+	case errors.Is(err, sqlitefile.ErrForeign):
+		return fmt.Errorf("%w: %w", errNotIndex, err)
+	case errors.Is(err, sqlitefile.ErrNewer):
+		return fmt.Errorf("%w: %w", errNewerIndex, err)
+	}
+	return err
 }

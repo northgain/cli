@@ -1,7 +1,6 @@
 package brainindex
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -9,8 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/northgain/cli/internal/sqlitefile"
 )
 
 func TestOpen_CreatesAnEmptyIndex(t *testing.T) {
@@ -87,26 +84,6 @@ func TestOpen_RefusesAFileThatIsNotItsIndex(t *testing.T) {
 				if err := os.WriteFile(path, noise(t, 8192), 0o600); err != nil {
 					t.Fatal(err)
 				}
-			},
-			want: errNotIndex,
-		},
-		{
-			name: "one byte, which SQLite reads as an empty database",
-			write: func(t *testing.T, path string) {
-				t.Helper()
-				if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			},
-			want: errNotIndex,
-		},
-		{
-			name: "an index damaged after its header",
-			write: func(t *testing.T, path string) {
-				t.Helper()
-				createIndex(t, path)
-				const header = 100
-				damage(t, path, header)
 			},
 			want: errNotIndex,
 		},
@@ -209,14 +186,14 @@ func createIndex(t *testing.T, path string) {
 
 func execute(t *testing.T, path, statement string) {
 	t.Helper()
-	db, err := sql.Open(sqlitefile.Driver, path)
+	index, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(t.Context(), statement); err != nil {
+	if _, err := index.db.ExecContext(t.Context(), statement); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Close(); err != nil {
+	if err := index.Close(); err != nil {
 		t.Fatal(err)
 	}
 }
