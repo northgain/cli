@@ -82,6 +82,7 @@ func main() {
 	attach := func(terminal docker.Terminal) agent.Attach {
 		return agent.Attach{Kinds: files, Containers: engine, Status: engine, Terminal: terminal}
 	}
+	releases := release.New()
 	app := cli.App{
 		Stdout: os.Stdout, Stderr: os.Stderr, Version: version(), Color: color, Terminal: terminal,
 		Setup: ready, Repos: setup.Repos{Config: files, Mirrors: mirrors}, Seeds: files.Trackers(), Brain: brainCommands, Start: start,
@@ -89,7 +90,7 @@ func main() {
 		List:   agents,
 		Stop:   stopAgent,
 		Remove: removeAgent,
-		Update: setup.Update{Releases: release.New(), Binary: install.New(runner)},
+		Update: setup.Update{Releases: releases, Binary: install.New(runner)},
 	}
 	if terminal != nil && !cli.IsDumbTerminal(term) {
 		pasteboard := clipboard.New(runner)
@@ -98,14 +99,15 @@ func main() {
 			Attach: func(terminal *os.File) agent.Attach {
 				return attach(docker.NewScreenTerminal(runner, terminal))
 			},
-			Paste:      agent.Paste{Files: macfile.Files{}, Drops: engine, Now: time.Now},
-			Screenshot: agent.Screenshot{Clipboard: pasteboard, Drops: engine, Now: time.Now},
-			Copy:       agent.Copy{Files: macfile.Files{}, Clipboard: pasteboard},
-			Choices:    agent.Choices{Settings: files, Kinds: files, Harnesses: harnesses()},
-			Start:      start,
-			Stop:       stopAgent,
-			Remove:     removeAgent,
-			In:         os.Stdin, Out: os.Stdout, Now: time.Now,
+			Paste:       agent.Paste{Files: macfile.Files{}, Drops: engine, Now: time.Now},
+			Screenshot:  agent.Screenshot{Clipboard: pasteboard, Drops: engine, Now: time.Now},
+			Copy:        agent.Copy{Files: macfile.Files{}, Clipboard: pasteboard},
+			Choices:     agent.Choices{Settings: files, Kinds: files, Harnesses: harnesses()},
+			Start:       start,
+			Stop:        stopAgent,
+			Remove:      removeAgent,
+			CheckUpdate: setup.CheckUpdate{Releases: releases}, Version: version(),
+			In: os.Stdin, Out: os.Stdout, Now: time.Now,
 		}.Run
 	}
 	code := app.Run(ctx, os.Args[1:])

@@ -16,6 +16,7 @@ import (
 
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/setup"
 )
 
 // framesPerSecond is Bubble Tea's most: at its default a key typed to a busy agent is late to show.
@@ -36,9 +37,12 @@ type Screen struct {
 	Start   agent.Start
 	Stop    agent.Stop
 	Remove  agent.Remove
-	In      io.Reader
-	Out     io.Writer
-	Now     func() time.Time
+	// CheckUpdate looks once whether a release newer than Version, the ng that runs, is out.
+	CheckUpdate setup.CheckUpdate
+	Version     string
+	In          io.Reader
+	Out         io.Writer
+	Now         func() time.Time
 }
 
 // Run shows the screen until the user quits it or ctx ends, and gives the terminal back as it was.
@@ -75,6 +79,10 @@ func (s Screen) Run(ctx context.Context) (left []ng.Diagnostic, err error) {
 		_, _ = s.Watch.Run(reading, agent.WatchInput{Show: func(update agent.WatchUpdate) { //nolint:errcheck // it ends only when reading does
 			program.Send(agentsMsg{WatchUpdate: update, at: s.Now()})
 		}})
+	})
+	background.Go(func() {
+		result, err := s.CheckUpdate.Run(reading, setup.CheckUpdateInput{Version: s.Version})
+		program.Send(checkedMsg{CheckUpdateResult: result, err: err})
 	})
 	final, err := program.Run()
 	// A start cancelled with the screen cleans up as it ends.

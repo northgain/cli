@@ -76,23 +76,17 @@ func (u Update) Run(ctx context.Context, in UpdateInput) (UpdateResult, error) {
 		return UpdateResult{}, fmt.Errorf("find this program's file: %w", err)
 	}
 	result := UpdateResult{Path: path, Before: in.Version, After: in.Version}
-	running, refused := ng.RunningRelease(in.Version)
-	if refused != nil {
-		result.Diagnostics = []ng.Diagnostic{*refused}
-		return result, nil
-	}
-	latest, err := u.Releases.Latest(ctx)
-	if err != nil {
-		return UpdateResult{}, fmt.Errorf("find the latest release: %w", err)
-	}
-	newest, install, refused := ng.PlanUpdate(running, latest)
+	check, err := CheckUpdate{Releases: u.Releases}.Run(ctx, CheckUpdateInput(in))
 	switch {
-	case refused != nil:
-		result.Diagnostics = []ng.Diagnostic{*refused}
+	case err != nil:
+		return UpdateResult{}, err
+	case len(check.Diagnostics) > 0:
+		result.Diagnostics = check.Diagnostics
 		return result, nil
-	case !install:
+	case !check.Newer:
 		return result, nil
 	}
+	newest := check.Newest
 	binary, refused, err := u.download(ctx, newest)
 	if err != nil {
 		return UpdateResult{}, err

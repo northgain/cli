@@ -15,6 +15,7 @@ import (
 
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/setup"
 )
 
 func TestDraw_SmallestWindowHoldsBothListsWithTheQuestionUnderItsRow(t *testing.T) {
@@ -376,6 +377,38 @@ func TestDraw_SaysWhenItRefreshedOnlyOnceDockerAnswered(t *testing.T) {
 	}
 	if got := text(shown(t, 140, 42)); !strings.Contains(got, "refreshed") {
 		t.Errorf("does not say when it refreshed:\n%s", got)
+	}
+}
+
+func TestDraw_SaysOnlyANewerReleaseIsOutNamingNgUpdate(t *testing.T) {
+	newest, _ := ng.ParseVersion("v0.3.0")
+	for _, tt := range []struct {
+		name  string
+		check checkedMsg
+		want  bool
+	}{
+		{name: "newer", check: checkedMsg{CheckUpdateResult: setup.CheckUpdateResult{Newest: newest, Newer: true}}, want: true},
+		{name: "not newer", check: checkedMsg{CheckUpdateResult: setup.CheckUpdateResult{Newest: newest}}},
+		{name: "a build that is no release", check: checkedMsg{CheckUpdateResult: setup.CheckUpdateResult{Diagnostics: []ng.Diagnostic{{Summary: "built from source"}}}}},
+		{name: "a failed check", check: checkedMsg{err: errors.New("no network")}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m, _ := update(t, shown(t, 140, 42), tt.check)
+
+			if got := text(m); strings.Contains(got, "↑ v0.3.0 is out: ng update") != tt.want {
+				t.Errorf("says a newer ng is out: %t, want %t:\n%s", !tt.want, tt.want, got)
+			}
+		})
+	}
+}
+
+func TestDraw_TheSmallestWindowLeavesOutANewerRelease(t *testing.T) {
+	newest, _ := ng.ParseVersion("v0.3.0")
+
+	m, _ := update(t, shown(t, 80, 24), checkedMsg{CheckUpdateResult: setup.CheckUpdateResult{Newest: newest, Newer: true}})
+
+	if got := text(m); strings.Contains(got, "is out") {
+		t.Errorf("says a newer ng is out in a window too narrow for it:\n%s", got)
 	}
 }
 

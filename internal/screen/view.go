@@ -289,7 +289,7 @@ func (m model) bottomBar() string {
 	hint("N", "new")
 	hint("?", "help")
 	hint("q", "quit")
-	return t.line(m.width, nil, left, m.refreshed())
+	return t.line(m.width, nil, left, m.barEnd())
 }
 
 func (m model) attachedBar() string {
@@ -303,14 +303,22 @@ func (m model) attachedBar() string {
 	case m.note.text != "":
 		return t.line(m.width, nil, append(left, t.plain(m.note.text)), nil)
 	}
-	return t.line(m.width, nil, append(left, t.plain("Keys go to "+m.live.agent.Target+".")), m.refreshed())
+	return t.line(m.width, nil, append(left, t.plain("Keys go to "+m.live.agent.Target+".")), m.barEnd())
 }
 
-func (m model) refreshed() []span {
-	if m.at.IsZero() || !m.beside() {
+// barEnd says a newer ng is out and when the list was refreshed, in a window wide enough for them.
+func (m model) barEnd() []span {
+	if !m.beside() {
 		return nil
 	}
-	return []span{m.theme.faint("refreshed " + m.at.Format("15:04:05") + " ")}
+	var end []span
+	if m.newer != "" {
+		end = append(end, m.theme.second("↑ "+m.newer+" is out: "), m.theme.bold("ng update"), m.theme.plain("   "))
+	}
+	if !m.at.IsZero() {
+		end = append(end, m.theme.faint("refreshed "+m.at.Format("15:04:05")+" "))
+	}
+	return end
 }
 
 type box struct {

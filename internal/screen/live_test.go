@@ -728,6 +728,7 @@ func attachedScreenWith(t *testing.T, session *fakeSession, columns, rows uint16
 	t.Cleanup(func() { cancel(); running.Wait() })
 	shows := Screen{
 		Watch: agent.Watch{List: agent.List{Containers: d}, Changes: d}, LastLines: agent.LastLines{Screens: d}, Attach: session.attach,
+		CheckUpdate: latestRelease(), Version: released,
 		In: terminal.Inner, Out: terminal.Inner, Now: func() time.Time { return time.Date(2026, 12, 24, 10, 18, 4, 0, time.UTC) },
 	}
 	change(&shows)
