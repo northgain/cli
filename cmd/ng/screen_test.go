@@ -57,8 +57,7 @@ func TestScreen_ALiveSessionShowsWhatTheAgentsOwnTerminalDoes(t *testing.T) {
 
 	s := onATerminal(t, home)
 	s.waitFor(t, "the agent's row", s.Shows(name))
-	s.Press(t, "\r")
-	s.waitFor(t, "the session", s.Shows("ATTACHED"))
+	attachOnScreen(t, s, name)
 	// What is left of 120 columns and 40 rows once the lists, the panel's edges and the bars are drawn.
 	const columns, rows = 77, 36
 	same := func(columns, rows int) func() bool {
@@ -111,6 +110,24 @@ func TestScreen_ALiveSessionShowsWhatTheAgentsOwnTerminalDoes(t *testing.T) {
 	if tmux("#{session_name}") != ng.HarnessSession {
 		t.Error("the agent's session ended with ng")
 	}
+}
+
+// attachOnScreen selects this agent and attaches to it. Another agent on this Mac can be listed first, and must never get the test's keys.
+func attachOnScreen(t *testing.T, s *shownNG, name string) {
+	t.Helper()
+	title := func() string {
+		columns, rows := s.Size(t)
+		_, after, _ := strings.Cut(sessionOn(t, s, columns, rows), "[3] ")
+		title, _, _ := strings.Cut(after, " ─")
+		return title
+	}
+	for title() != "Session · "+name {
+		before := title()
+		s.Press(t, "j")
+		s.waitFor(t, "the next agent to be selected", func() bool { return title() != before })
+	}
+	s.Press(t, "\r")
+	s.waitFor(t, "the session of "+name, func() bool { return title() == name+" · attached" })
 }
 
 // sessionOn is the text of the live session on ng's screen, read as a person would see it: what ng drew, put on a terminal.
