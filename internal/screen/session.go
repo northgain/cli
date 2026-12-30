@@ -50,8 +50,8 @@ func (m model) about(a ng.ListedAgent, width, height int) [][]span {
 	status.text += " " + string(a.State)
 	where := a.Kind
 	if a.HasRepo() {
-		paths := make([]string, 0, len(a.Checkout.Repos))
-		for _, repo := range a.Checkout.Repos {
+		paths := make([]string, 0, len(a.Repos))
+		for _, repo := range a.Repos {
 			paths = append(paths, repo.Path())
 		}
 		where += dot + strings.Join(paths, ", ")

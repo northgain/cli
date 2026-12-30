@@ -153,8 +153,6 @@ type promptData struct {
 	Ticket *promptTicket
 	// Repos lists each repo the agent cloned and its folder, one to a line, since a prompt may not loop. It is empty for an agent that clones none.
 	Repos string
-	// Branch is the branch every repo is on.
-	Branch string
 }
 
 func (a Agent) repoLines() string {
@@ -172,7 +170,6 @@ type promptTicket struct {
 	Body  string
 	// Repo is the ticket's own repo, named by its host and path.
 	Repo    string
-	Branch  string
 	Closing string
 }
 
@@ -180,7 +177,7 @@ type promptTicket struct {
 // The ticket's text is data and is never read as a placeholder. A prompt ng cannot fill is refused, naming where it came from.
 // It panics when an agent on a ticket is given no ticket, since its prompt would quietly lack it.
 func (a Agent) Prompt(prompt KindFile, ticket *TicketDetails) (string, *Diagnostic) {
-	data := promptData{Repos: a.repoLines(), Branch: a.Checkout.Branch}
+	data := promptData{Repos: a.repoLines()}
 	if id, on := a.Ticket(); on {
 		if ticket == nil {
 			panic(fmt.Sprintf("ng: the prompt of %s was filled with no ticket", a.Named()))
@@ -191,7 +188,6 @@ func (a Agent) Prompt(prompt KindFile, ticket *TicketDetails) (string, *Diagnost
 			Title:   ticket.Title,
 			Body:    ticket.Body,
 			Repo:    main.Name,
-			Branch:  a.Checkout.Branch,
 			Closing: ticket.Closing,
 		}
 	}

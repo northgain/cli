@@ -400,7 +400,7 @@ func TestPress_TheFormStartsAnAgentOnTheReposTicked(t *testing.T) {
 			start()
 
 			var got []string
-			for _, repo := range docker.Spec.Agent.Checkout.Repos {
+			for _, repo := range docker.Spec.Agent.Repos {
 				got = append(got, strings.TrimPrefix(repo.Name, "github.com/northgain/"))
 			}
 			if docker.Container != ng.ContainerRunning || !slices.Equal(got, tt.want) {
@@ -554,9 +554,8 @@ func TestPress_TheFormStartsAStoppedAgentWithOtherReposThanDefaultRepos(t *testi
 		t.Run(tt.name, func(t *testing.T) {
 			stopped := agenttest.Scratch()
 			for i := range 3 {
-				stopped.Checkout.Repos = append(stopped.Checkout.Repos, ngtest.Repo(fmt.Sprintf("https://github.com/northgain/repo-%d", i)))
+				stopped.Repos = append(stopped.Repos, ngtest.Repo(fmt.Sprintf("https://github.com/northgain/repo-%d", i)))
 			}
-			stopped.Checkout.Branch = "scratch"
 			docker := agenttest.Ready(stopped)
 			docker.Container, docker.Runs = ng.ContainerStopped, false
 			m, _ := controlled(t, &docker, agenttest.Keychain{"fake.acme": "tok-s3cret"})

@@ -262,11 +262,11 @@ A `prompt.md` larger than 64 KiB, an `agent.toml` larger than 4 KiB, or a mirror
 An agent's main repo is its ticket's, or the only repo it clones. An agent on a name that clones several, or none, has no main repo, so it starts at this Mac's file. A kind none of them has a prompt for stops the start, saying to write this Mac's.
 Each kind file is looked up on its own, so an app's prompt and this Mac's `Dockerfile` are used together.
 `ng start` reads the prompt it takes as a Go template when it first starts an agent's harness: on a new agent, and on an agent whose harness never came up.
-Its placeholders are `{{.Repos}}`, `{{.Branch}}`, `{{.Ticket.ID}}`, `{{.Ticket.Title}}`, `{{.Ticket.Body}}`, `{{.Ticket.Repo}}`, `{{.Ticket.Branch}}` and `{{.Ticket.Closing}}`, listed in a `{{/* */}}` comment at the top of the prompt built into ng, which the agent never sees.
+Its placeholders are `{{.Repos}}`, `{{.Ticket.ID}}`, `{{.Ticket.Title}}`, `{{.Ticket.Body}}`, `{{.Ticket.Repo}}` and `{{.Ticket.Closing}}`, listed in a `{{/* */}}` comment at the top of the prompt built into ng, which the agent never sees.
 `.Ticket` is empty for an agent started on a name, so its placeholders go inside `{{if .Ticket}} ... {{end}}`.
 A prompt may test its placeholders with `if`, `else`, `with`, `and`, `or`, `not`, `eq` and `ne`, and nothing else: one that loops with `range`, defines or calls a template, or calls any other function, such as `printf` or `len`, stops the start, since a repo's prompt is filled on the Mac.
-`{{.Repos}}` is each repo the agent cloned and its folder, one to a line, and empty for an agent that cloned none. `{{.Branch}}` is the branch each is on.
-`{{.Ticket.Repo}}` is the ticket's own repo, named by its host and path, `{{.Ticket.Branch}}` the branch it works on, and the rest what the tracker's `get` said.
+`{{.Repos}}` is each repo the agent cloned and its folder, one to a line, and empty for an agent that cloned none.
+`{{.Ticket.Repo}}` is the ticket's own repo, named by its host and path, and the rest what the tracker's `get` said.
 A prompt with any other placeholder, a `.Ticket` placeholder outside `{{if .Ticket}}` on an agent started on a name, or a template error stops the start before anything is made, with `ng cannot fill the placeholders of` and where the prompt came from, what Go's template said, and the placeholders it may use.
 An agent on a ticket whose harness never came up asks the tracker's `get` again, so its prompt holds the ticket as it stands, and runs `start` once it is ready, since its first start ended before the tracker was told. It asks only once nothing else stops the start. A start whose ticket's prefix no tracker file defines any more stops, and says to define it again or remove the agent; so does one whose ticket `get` now places in another repo than the one the agent cloned, naming both repos and saying to remove the agent.
 
@@ -274,7 +274,8 @@ A new agent clones the repos `default_repos` names, on a ticket or on a name, or
 `ng start --repo <repo>`, repeated for more, clones only those, each named by its last part, its path, its host and path, or its address. `--no-repo` clones none, and `--all-repos` every listed repo, whatever `default_repos` names. Only one of the three may be given.
 A ticket's own repo is cloned whatever is picked. The screen's `N` form lists every listed repo, those `default_repos` picks ticked, and space ticks or unticks one.
 A `default_repos` name that is no listed repo, or that fits more than one, stops a new agent whose start picks no repos, before anything is made, with `default_repos in config.toml:`, why and its fix. `--repo`, `--no-repo` or `--all-repos` gets round it. The screen's form shows it in red under the repos while they are ticked as they started, nothing ticked, and enter then shows the refusal on the agent's row; ticking a repo starts the agent. A stopped agent started again keeps its repos and never reads `default_repos`.
-Each repo is on the ticket's branch, or on a branch with the agent's name: the remote's when it has one, otherwise new from the default branch.
+Each repo is on its default branch, at the remote's latest commit, with no other local branch.
+ng makes no branch, locally or on the remote: the agent makes its own, by the repo's rules.
 One repo is cloned into `/home/agent/<agent>`. Several are each a folder of it, named for the repo, such as `/home/agent/<agent>/cli`, or for its host and path when two share a name.
 The harness starts in the main repo's clone, or in `/home/agent/<agent>` when the agent has no main repo.
 An agent keeps the repos it started with: a start that picks others is refused with `already exists with other repos`.
@@ -319,12 +320,12 @@ A tracker's script is any program, and ng holds it to this contract:
 - It exits 0 when it did the work. Otherwise the first line it wrote to standard error is what the user sees.
 - Each command is an event ng tells the tracker about, and what the script does about it is its own business.
   `start` says work on the ticket has begun. It prints nothing ng reads. It may run more than once for one ticket, as when an agent's harness stopped before it came up and a start begins it afresh, so a second run changes nothing the first did.
-- `get` prints one JSON object and nothing else, holding exactly these string keys, all required:
+- `get` prints one JSON object and nothing else, holding these string keys, all required:
   `title`, which is not blank;
   `body`, which may be empty;
   `repo`, the https or ssh address of the repo the ticket's code is in, by the rules of `ng repo add <url>`'s address;
-  `branch`, the branch the work goes on: letters, digits and `. _ / -`, starting with a letter or digit, up to 200 characters, with no `..`, `//` or `/.`, and not ending in `/`, `.` or `.lock`;
   `closing`, the text that closes the ticket when a merged pull request's body holds it, empty for a tracker that needs none.
+  A `branch` key, which an older script prints, is ignored, whatever it holds.
   Any other key, or a reply that breaks these rules, is an error naming the script and the ticket.
 
 The `github-projects` tracker that ng ships treats a ticket's number as a GitHub issue's number, and reaches GitHub only through the user's `gh`.
@@ -335,8 +336,8 @@ Its settings, beside `prefix`, are top-level keys written on one line each:
 A missing or malformed key is an error naming it.
 Its `get` prints the issue's title and body, the issue's repo as an https address, and `Closes <owner>/<repo>#<number>` as the closing text.
 An issue moved to another repo is refused by both commands, because GitHub gives it a new number there.
-It names the branch in one function, `branch_name`: the branch of the issue's own repo already linked to the issue, else the ticket as typed, such as `api-42`.
-Its `start` links that branch to the issue with `gh issue develop` when none is linked and the repo has no branch of that name, which makes it on GitHub from the default branch, then adds the issue to the Project and sets its Status to `In Progress`, a name written in the script.
+Its `start` makes no branch: it adds the issue to the Project and sets its Status to `In Progress`, a name written in the script.
+A copy an older ng installed still links a branch named for the ticket on GitHub until Install tracker, in `ng setup`, replaces it; the menu shows such a copy as outdated.
 `start` needs `gh` logged in with the `project` scope, which `gh auth refresh -s project` adds.
 
 ng never overwrites a `config.toml` that exists, and never rewrites it to make it read.

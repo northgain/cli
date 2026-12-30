@@ -57,12 +57,6 @@ func (gh fakeGH) answer(t *testing.T, name, text string) {
 	}
 }
 
-// linkBranch makes the issue's answer list a branch linked to it.
-func (gh fakeGH) linkBranch(t *testing.T, branch string) {
-	t.Helper()
-	gh.answer(t, "issue", readData(t, "issue")+branch+"\n")
-}
-
 func (gh fakeGH) assertCalls(t *testing.T, wantFile string) {
 	t.Helper()
 	got, err := os.ReadFile(filepath.Join(string(gh), "calls"))
@@ -78,65 +72,36 @@ func settingsFile(settings string) ng.TrackerFile {
 	return ng.TrackerFile{Tracker: "github-projects", Prefix: "api", Settings: []byte(settings)}
 }
 
-func TestGithubProjects_GetDescribesTheIssueAndNamesItsBranch(t *testing.T) {
-	tests := []struct {
-		name, linked, wantBranch string
-	}{
-		{name: "an issue with no linked branch is named for the ticket", wantBranch: "api-42"},
-		{name: "an issue's linked branch is its branch", linked: "42-speed-up", wantBranch: "42-speed-up"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			scripts, gh := githubProjects(t)
-			if tt.linked != "" {
-				gh.linkBranch(t, tt.linked)
-			}
+func TestGithubProjects_GetDescribesTheIssue(t *testing.T) {
+	scripts, gh := githubProjects(t)
 
-			got, err := scripts.Get(t.Context(), settingsFile(githubProjectsSettings), ng.Ticket{Prefix: "api", Number: 42})
+	got, err := scripts.Get(t.Context(), settingsFile(githubProjectsSettings), ng.Ticket{Prefix: "api", Number: 42})
 
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := ng.TicketDetails{
-				Title: "Speed up the API", Body: "Make it \"fast\".\n",
-				Repo:   ng.Repo{URL: "https://github.com/northgain/monorepo", Name: "github.com/northgain/monorepo", Site: "https://github.com"},
-				Branch: tt.wantBranch, Closing: "Closes northgain/monorepo#42",
-			}
-			if got != want {
-				t.Errorf("Get = %+v, want %+v", got, want)
-			}
-			gh.assertCalls(t, "get.calls")
-		})
+	if err != nil {
+		t.Fatal(err)
 	}
+	want := ng.TicketDetails{
+		Title:   "Speed up the API",
+		Body:    "Make it \"fast\".\n",
+		Repo:    ng.Repo{URL: "https://github.com/northgain/monorepo", Name: "github.com/northgain/monorepo", Site: "https://github.com"},
+		Closing: "Closes northgain/monorepo#42",
+	}
+	if got != want {
+		t.Errorf("Get = %+v, want %+v", got, want)
+	}
+	gh.assertCalls(t, "get.calls")
 }
 
-func TestGithubProjects_StartMakesABranchOnlyWhenThereIsNoneAndSetsInProgress(t *testing.T) {
-	tests := []struct {
-		name, linked, wantCalls string
-		branchExists            bool
-	}{
-		{name: "an issue with no linked branch gets one named for the ticket", wantCalls: "start.calls"},
-		{name: "an issue with a linked branch keeps it", linked: "42-speed-up", wantCalls: "start-linked.calls"},
-		{name: "a branch named for the ticket that is there already is not made again", branchExists: true, wantCalls: "start-existing.calls"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			scripts, gh := githubProjects(t)
-			if tt.linked != "" {
-				gh.linkBranch(t, tt.linked)
-			}
-			if tt.branchExists {
-				gh.answer(t, "branch", "")
-			}
+// An agent makes its own branch by its repo's rules, so start makes none on GitHub.
+func TestGithubProjects_StartSetsInProgressAndMakesNoBranch(t *testing.T) {
+	scripts, gh := githubProjects(t)
 
-			err := scripts.Start(t.Context(), settingsFile(githubProjectsSettings), ng.Ticket{Prefix: "api", Number: 42})
+	err := scripts.Start(t.Context(), settingsFile(githubProjectsSettings), ng.Ticket{Prefix: "api", Number: 42})
 
-			if err != nil {
-				t.Fatal(err)
-			}
-			gh.assertCalls(t, tt.wantCalls)
-		})
+	if err != nil {
+		t.Fatal(err)
 	}
+	gh.assertCalls(t, "start.calls")
 }
 
 func TestGithubProjects_FailureSaysWhyOnItsFirstLine(t *testing.T) {
@@ -144,7 +109,6 @@ func TestGithubProjects_FailureSaysWhyOnItsFirstLine(t *testing.T) {
 		name     string
 		settings string
 		answer   map[string]string
-		linked   string
 		start    bool
 		want     string
 	}{
@@ -161,10 +125,6 @@ func TestGithubProjects_FailureSaysWhyOnItsFirstLine(t *testing.T) {
 			want: "github-projects: the settings need repo, the repo whose issues the tickets are, such as repo = \"northgain/monorepo\"",
 		},
 		{
-			name: "a linked branch ng could not use", settings: githubProjectsSettings, linked: "-x",
-			want: "github-projects: the branch linked to api-42 is not one ng can use: -x",
-		},
-		{
 			name: "a Project with no In Progress", settings: githubProjectsSettings, start: true,
 			answer: map[string]string{"options": "PVTSSF_9\tf75\tTodo\n"},
 			want:   "github-projects: Project 2 of northgain has no Status option named In Progress",
@@ -175,9 +135,6 @@ func TestGithubProjects_FailureSaysWhyOnItsFirstLine(t *testing.T) {
 			scripts, gh := githubProjects(t)
 			for name, text := range tt.answer {
 				gh.answer(t, name, text)
-			}
-			if tt.linked != "" {
-				gh.linkBranch(t, tt.linked)
 			}
 
 			var err error

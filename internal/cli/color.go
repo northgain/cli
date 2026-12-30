@@ -8,6 +8,9 @@ func WantsColor(noColor, term string, isTerminal bool) bool {
 // IsDumbTerminal reports whether a terminal of this kind takes no escape codes, so nothing can be drawn or colored on it.
 func IsDumbTerminal(term string) bool { return term == "dumb" }
 
+// ShowsFullColor reports whether a terminal whose COLORTERM is colorTerm says it shows full colour, as most that do say.
+func ShowsFullColor(colorTerm string) bool { return colorTerm == "truecolor" || colorTerm == "24bit" }
+
 const (
 	green = "\x1b[32m"
 	red   = "\x1b[31m"

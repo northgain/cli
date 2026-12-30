@@ -13,15 +13,19 @@ import (
 )
 
 func TestAttach_HandsTheTerminalToTmuxInTheAgentsSession(t *testing.T) {
+	userSetUp := []string{"set-option", "-t", "=agent:", "mouse", "off", ";"}
+	fullColor := []string{"-T", "RGB"}
 	tests := []struct {
 		name  string
 		on    func(runner, *os.File) Terminal
 		own   bool
 		keys  string
+		color []string
 		setUp []string
 	}{
-		{name: "the user's terminal keeps its mouse", on: func(r runner, f *os.File) Terminal { return NewTerminal(r, command.Terminal{In: f, Out: f}) }, keys: "ctrl-^,ctrl-^", setUp: []string{"set-option", "-t", "=agent:", "mouse", "off", ";"}},
-		{name: "one the screen opened scrolls with the wheel", on: NewScreenTerminal, own: true, keys: "ctrl-],ctrl-]", setUp: []string{
+		{name: "the user's terminal keeps its mouse and 256 colours", on: userTerminal(false), keys: "ctrl-^,ctrl-^", setUp: userSetUp},
+		{name: "the user's terminal that shows full colour gets it", on: userTerminal(true), keys: "ctrl-^,ctrl-^", color: fullColor, setUp: userSetUp},
+		{name: "one the screen opened scrolls with the wheel and shows full colour", on: NewScreenTerminal, own: true, keys: "ctrl-],ctrl-]", color: fullColor, setUp: []string{
 			"set-option", "-s", "user-keys[0]", "\x1b[9143~", ";",
 			"bind-key", "-n", "User0", "set-option", "-s", "-q", "@ng-live", "1", ";",
 			"unbind-key", "-q", "-n", "MouseDown3Pane", ";", "unbind-key", "-q", "-n", "M-MouseDown3Pane", ";",
@@ -43,8 +47,8 @@ func TestAttach_HandsTheTerminalToTmuxInTheAgentsSession(t *testing.T) {
 			want := slices.Concat([]string{
 				"docker", "container", "exec", "--user", "agent", "--interactive", "--tty", "--detach-keys", tt.keys,
 				"--env", "TERM=xterm-256color", "ng-scratch", "/bin/sh", "-c", `"$@"; exit $?`, attachName(t, runner.Calls[0]),
-				"/usr/bin/tmux", "copy-mode", "-q", "-t", "=agent:", ";",
-			}, tt.setUp, []string{"attach-session", "-t", "=agent"})
+				"/usr/bin/tmux",
+			}, tt.color, []string{"copy-mode", "-q", "-t", "=agent:", ";"}, tt.setUp, []string{"attach-session", "-t", "=agent"})
 			if got := runner.Calls[0].Command(); !slices.Equal(got, want) {
 				t.Errorf("ran %q, want %q", got, want)
 			}
@@ -89,7 +93,7 @@ func TestAttach_CutShortDetachesTmuxInTheContainerToo(t *testing.T) {
 				return command.Result{}, ctx.Err()
 			}
 
-			err := NewTerminal(runner, terminalFiles(t)).Attach(ctx, "ng-scratch")
+			err := NewTerminal(runner, terminalFiles(t), shows256).Attach(ctx, "ng-scratch")
 
 			if !errors.Is(err, context.Canceled) || len(runner.Calls) != 1+len(tt.detaches) {
 				t.Fatalf("Attach = %v after %q, want it cancelled and %d tries to detach", err, runner.Commands(), len(tt.detaches))
@@ -107,7 +111,7 @@ func TestAttach_CutShortDetachesTmuxInTheContainerToo(t *testing.T) {
 func TestAttach_FailureSaysWhyInDockersWords(t *testing.T) {
 	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stderr: "Error response from daemon: container is not running\n"}, &command.ExitError{Name: "docker", Code: 1})}
 
-	err := NewTerminal(runner, terminalFiles(t)).Attach(t.Context(), "ng-scratch")
+	err := NewTerminal(runner, terminalFiles(t), shows256).Attach(t.Context(), "ng-scratch")
 
 	var exit *command.ExitError
 	if !errors.As(err, &exit) || !strings.Contains(err.Error(), "show the harness of ng-scratch: Error response from daemon: container is not running") {
@@ -124,4 +128,11 @@ func terminalFiles(t *testing.T) command.Terminal {
 	}
 	t.Cleanup(func() { _ = in.Close() }) //nolint:errcheck // the test is over
 	return command.Terminal{In: in, Out: in}
+}
+
+// shows256 is a terminal that does not say it shows full colour.
+const shows256 = false
+
+func userTerminal(fullColor bool) func(runner, *os.File) Terminal {
+	return func(r runner, f *os.File) Terminal { return NewTerminal(r, command.Terminal{In: f, Out: f}, fullColor) }
 }

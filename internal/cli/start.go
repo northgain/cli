@@ -47,8 +47,8 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 			"Anything else is a name. An agent keeps what it was started on.\n\n" +
 			"A new agent clones the repos default_repos in config.toml names, or every repo listed there without default_repos,\n" +
 			"or only each --repo, none with --no-repo, or every listed repo with --all-repos, and a ticket's own repo whatever is picked.\n" +
-			"Each is on the ticket's branch, or, for an agent on a name, on a branch of that name: the remote's when it has one,\n" +
-			"otherwise new from the default branch. The harness starts in the ticket's repo, or in the only one.\n" +
+			"Each is on its default branch, at the remote's latest commit; ng makes no branch, and the agent makes its own.\n" +
+			"The harness starts in the ticket's repo, or in the only one.\n" +
 			"With several and no ticket it starts in the folder that holds them. An agent keeps the repos it started with.",
 		Args: exactArgs("a kind and a ticket or a name", 2),
 		RunE: func(cmd *cobra.Command, args []string) error {

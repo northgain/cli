@@ -11,11 +11,9 @@ import (
 	"time"
 
 	"github.com/northgain/cli/internal/agent"
-	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/cli"
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/command/commandtest"
-	"github.com/northgain/cli/internal/config"
 	"github.com/northgain/cli/internal/docker"
 	"github.com/northgain/cli/internal/harness/claudecode"
 	"github.com/northgain/cli/internal/harness/opencode"
@@ -28,20 +26,17 @@ func TestLs_SaysWhatARealHarnessIsDoing(t *testing.T) {
 	done := ng.Activity{State: ng.AgentDone}
 	tests := []struct {
 		harness ng.Harness
-		login   string
 		asks    string
 		// fails is what the harness signals once a turn ends in an error.
 		fails ng.Activity
 	}{
 		{
 			harness: claudecode.Harness{},
-			login:   madeUpLogin,
 			asks:    "answer: Tea or coffee? (Tea · Coffee)",
 			fails:   ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnError, Message: "API Error: 400 the model is out of tea"},
 		},
 		{
 			harness: opencode.Harness{},
-			login:   "sk-ant-api03-made-up-for-the-test",
 			asks:    "Input needs response",
 			// It signals idle after an error, which ng cannot tell from work that is done.
 			fails: done,
@@ -50,12 +45,7 @@ func TestLs_SaysWhatARealHarnessIsDoing(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.harness.ID(), func(t *testing.T) {
 			t.Parallel()
-			engine, home, name, start := newWorker(t, tt.login)
-			files := config.New(filepath.Join(home, ".config", "ng"), ng.HarnessIDs(harnesses()))
-			if err := files.AddHarness(t.Context(), tt.harness.ID(), false); err != nil {
-				t.Fatal(err)
-			}
-			start.Keychain = agenttest.Keychain{ng.LoginAccount(tt.harness.ID(), ng.ProviderIDs(tt.harness)[0]): tt.login}
+			engine, _, name, start := newWorkerOn(t, tt.harness)
 			start.Harnesses = []ng.Harness{offlineHarness{onFakeModel{Harness: tt.harness, files: model[tt.harness.ID()]}}}
 			startOn(t, start, name, tt.harness.ID())
 			a := talkingAgent{engine: engine, name: name}

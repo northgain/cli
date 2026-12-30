@@ -39,7 +39,6 @@ const (
 	labelModel   = "ng.model"
 	labelTicket  = "ng.ticket"
 	labelRepo    = "ng.repo"
-	labelBranch  = "ng.branch"
 
 	owned    = "1"
 	onTicket = "1"
@@ -81,8 +80,8 @@ type Agent struct {
 	Model string `json:"model"`
 	// OnTicket means the agent was started on a ticket, which its target names, and not on a name.
 	OnTicket bool `json:"-"`
-	// Checkout is the code the agent clones, and is empty for one that clones none.
-	Checkout Checkout `json:"-"`
+	// Repos are the repos the agent clones, each on its default branch, its ticket's first. It is empty for one that clones none.
+	Repos []Repo `json:"-"`
 }
 
 // Ticket is the ticket the agent was started on, and reports false for an agent started on a name.
@@ -230,12 +229,12 @@ func (a Agent) Labels() map[string]string {
 	if a.OnTicket {
 		labels[labelTicket] = onTicket
 	}
-	addresses := make([]string, 0, len(a.Checkout.Repos))
-	for _, repo := range a.Checkout.Repos {
+	addresses := make([]string, 0, len(a.Repos))
+	for _, repo := range a.Repos {
 		addresses = append(addresses, repo.URL)
 	}
 	// No repo's address holds a space.
-	labels[labelRepo], labels[labelBranch] = strings.Join(addresses, " "), a.Checkout.Branch
+	labels[labelRepo] = strings.Join(addresses, " ")
 	return labels
 }
 
@@ -273,17 +272,14 @@ func AgentFromLabels(labels map[string]string) (Agent, bool) {
 		return Agent{}, false
 	}
 	// A container with no repo label clones nothing: it was started with no repo, or made before agents cloned.
-	if addresses := labels[labelRepo]; addresses != "" || labels[labelBranch] != "" {
-		if !isBranch(labels[labelBranch]) {
-			return Agent{}, false
-		}
-		agent.Checkout.Branch = labels[labelBranch]
+	// An ng.branch label, which an older container carries, is ignored, since every agent starts on its default branch.
+	if addresses := labels[labelRepo]; addresses != "" {
 		for address := range strings.SplitSeq(addresses, " ") {
 			repo, err := ParseRepo(address)
 			if err != nil {
 				return Agent{}, false
 			}
-			agent.Checkout.Repos = append(agent.Checkout.Repos, repo)
+			agent.Repos = append(agent.Repos, repo)
 		}
 	}
 	return agent, true
@@ -585,7 +581,7 @@ const (
 	// SetGitIdentity sets the name and email the agent commits with in its global git config, on every start of an agent that clones a repo,
 	// so an agent made before ng set them gets them too.
 	SetGitIdentity StartAction = "set-git-identity"
-	// CloneRepo clones each of the agent's repos, on its branch, before its harness first starts, and does nothing to one already cloned.
+	// CloneRepo clones each of the agent's repos, on its default branch, before its harness first starts, and does nothing to one already cloned.
 	CloneRepo StartAction = "clone-repo"
 	// StartHarness does nothing when the harness already runs, as one still coming up does.
 	StartHarness StartAction = "start-harness"
@@ -650,7 +646,11 @@ func (p StartPlan) stepName(action StartAction) string {
 	case SetGitIdentity:
 		return "Setting git to commit as " + p.GitIdentity.String()
 	case CloneRepo:
-		return "Cloning " + repoNames(p.Agent.Checkout.Repos) + " on " + p.Agent.Checkout.Branch
+		branch := " on its default branch"
+		if len(p.Agent.Repos) > 1 {
+			branch = ", each on its default branch"
+		}
+		return "Cloning " + repoNames(p.Agent.Repos) + branch
 	case StartHarness:
 		return "Starting " + harness + withModel(p.Agent.Model)
 	case ResumeHarness:
@@ -824,17 +824,16 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 	}
 	plan.Agent.OnTicket = ticket != nil
 	var main *Repo
-	branch := asked.Target
 	if ticket != nil {
 		details := lookup.Ticket
 		repo, listed := FindRepo(settings.Repos, details.Repo)
 		if !listed {
 			return StartPlan{Refused: unlistedRepo(ticket.Ticket, details.Repo)}
 		}
-		main, branch = &repo, details.Branch
+		main = &repo
 	}
-	if plan.Agent.Checkout, refused = checkoutOf(main, picked, branch); refused != nil {
-		refused.Fix = plan.Agent.StartCommand() + " --repo " + plan.Agent.Checkout.Repos[0].Name
+	if plan.Agent.Repos, refused = reposOf(main, picked); refused != nil {
+		refused.Fix = plan.Agent.StartCommand() + " --repo " + plan.Agent.Repos[0].Name
 		return StartPlan{Refused: refused}
 	}
 	if ticket != nil {
@@ -865,7 +864,7 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 	}
 	if plan.Agent.HasRepo() {
 		if found.Lookup == nil && !found.MirrorsRead {
-			return StartPlan{Agent: plan.Agent, ReadMirrors: plan.Agent.Checkout.Repos}
+			return StartPlan{Agent: plan.Agent, ReadMirrors: plan.Agent.Repos}
 		}
 		plan.Actions = append(plan.Actions, CloneRepo)
 	}
