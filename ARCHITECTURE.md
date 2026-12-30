@@ -172,6 +172,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Know whether an agent was started on a ticket, and which, whether it clones a repo, and the repos it clones | `ng.Agent.Ticket`, `ng.Agent.HasRepo`, `ng.Agent.Repos` | `internal/ng` |
 | Know the one repo an agent's harness starts in, if any, and where each of its clones and their mirrors are in its container | `ng.Agent.MainRepo`, `ng.Agent.Dir`, `ng.Agent.Clones` | `internal/ng` |
 | Pick repos among those listed by what the user calls them, or all, or none | `ng.RepoChoice` | `internal/ng` |
+| Find the repo a name calls among a set of an agent's own repos first, those it clones or those picked for it, then those listed | `findOwn` | `internal/ng` |
 | Look at a repo's mirror and fetch it before a start reads or clones from it | `Mirrors.freshen`, or `Mirrors.freshenAll` for several | `internal/agent` |
 | Group and order the screen's workers by repo | `groupOf` | `internal/screen` |
 | Say how many lines of a list are out of view | `outOfView` | `internal/screen` |

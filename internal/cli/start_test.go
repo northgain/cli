@@ -44,6 +44,8 @@ func TestRun_Start(t *testing.T) {
 		{name: "no repo clones nothing", args: []string{"start", "worker", "scratch", "--no-repo"}, wantCode: exitOK},
 		{name: "a repo ng does not work on is refused", args: []string{"start", "worker", "scratch", "--repo", "web"}, wantCode: exitError},
 		{name: "a repo and no repo is misuse", args: []string{"start", "worker", "scratch", "--repo", "monorepo", "--no-repo"}, wantCode: exitError},
+		{name: "a main repo on a ticket is refused", args: []string{"start", "worker", "api-42", "--main", "monorepo"}, wantCode: exitError},
+		{name: "a main repo and no repo is misuse", args: []string{"start", "worker", "scratch", "--main", "monorepo", "--no-repo"}, wantCode: exitError},
 		{name: "json prints the agent and the steps to stderr", args: []string{"start", "worker", "scratch", "--json"}, wantCode: exitOK},
 		{
 			name:     "a running agent is already running",

@@ -1470,6 +1470,45 @@ func TestStart_OnANameClonesEveryRepoFromItsFetchedMirrorAndASecondRunChangesNot
 	}
 }
 
+func TestStart_OnANameWithAMainRepoStartsInItOnItsKindsImageAndASecondRunChangesNothing(t *testing.T) {
+	w := newWorld()
+	withWeb(w)
+	const dockerfile = "ARG BASE\nFROM ${BASE}\nRUN apt-get install -y node\n"
+	w.tracker.RepoFiles = map[string][]ng.RepoFile{webRepo().Mirror(mirrorsDir): {
+		{Path: ".ng/agents/worker/" + ng.Dockerfile, Data: []byte(dockerfile)},
+		{Path: ".ng/agents/worker/" + ng.PromptName, Data: []byte("Build the web.\n")},
+	}}
+	w.docker.ImageThere, w.docker.NetworkThere = true, true
+	request := StartInput{Request: ng.StartRequest{Target: "scratch", Kind: "worker", Main: "web"}}
+
+	result, err := w.start().Run(t.Context(), request)
+
+	if err != nil || result.Failed() || result.Prompt.Where() != "github.com/northgain/web/.ng/agents/worker/prompt.md" {
+		t.Fatalf("Run() = %+v, %v, want it started on the main repo's prompt", result, err)
+	}
+	image := ng.Image{Repository: "ng-kind-worker", Args: map[string]string{"BASE": agenttest.Base().Tag()}, Files: map[string]ng.ImageFile{
+		ng.Dockerfile: {Text: dockerfile}, ng.PromptName: {Text: "Build the web.\n"},
+	}}
+	wantCalls := []string{
+		"build ng-kind-worker", "remove-older ng-kind-worker", "create ng-scratch", "boot ng-scratch",
+		"set-git-identity ng-scratch Dev <dev@example.com>",
+		"clone-repo ng-scratch /home/agent/scratch/web github.com/northgain/web",
+		"clone-repo ng-scratch /home/agent/scratch/monorepo github.com/northgain/monorepo",
+		"write-home ng-scratch /home/agent/scratch/web", "clear-status ng-scratch",
+		"start-harness ng-scratch /home/agent/scratch/web fake --model small", "check-login ng-scratch acme",
+	}
+	if !slices.Equal(w.docker.Calls, wantCalls) || w.docker.Spec.Image != image.Tag() {
+		t.Errorf("calls = %q on %s,\nwant %q on %s", w.docker.Calls, w.docker.Spec.Image, wantCalls, image.Tag())
+	}
+
+	w.docker.Calls = nil
+	again, err := w.start().Run(t.Context(), request)
+
+	if err != nil || again.Failed() || !slices.Equal(w.docker.Calls, []string{"set-git-identity ng-scratch Dev <dev@example.com>", "check-login ng-scratch acme"}) {
+		t.Errorf("second Run() = %+v, %v with calls %q, want the git identity set again and the login checked", again, err, w.docker.Calls)
+	}
+}
+
 func TestStart_OnANameWithOneRepoTakesItsKindFromThatRepo(t *testing.T) {
 	w := newWorld()
 	repo := monorepo()
