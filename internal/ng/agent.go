@@ -73,6 +73,21 @@ func IsModel(model string) bool {
 // WorkerKind is the kind of agent that ng suggests starting, and that the screen lists by repo.
 const WorkerKind = "worker"
 
+// KindChoices is kinds with the worker first, then the others in alphabetical order.
+func KindChoices(kinds []string) []string {
+	return slices.SortedFunc(slices.Values(kinds), func(a, b string) int {
+		switch {
+		case a == b:
+			return 0
+		case a == WorkerKind:
+			return -1
+		case b == WorkerKind:
+			return 1
+		}
+		return strings.Compare(a, b)
+	})
+}
+
 // Agent is one harness in its own container. Target alone tells agents apart, whatever their kind.
 type Agent struct {
 	Target  string `json:"agent"`
@@ -476,6 +491,8 @@ type StartSettings struct {
 	Logins map[string][]string
 	// Repos is every repo the settings file lists, the only ones an agent may clone.
 	Repos []Repo
+	// DefaultRepos is what default_repos picks of Repos, for a start that leaves it unsaid.
+	DefaultRepos RepoChoice
 	// Git is the name and email an agent that clones a repo commits with. What it leaves empty comes from this Mac's global git config.
 	Git GitIdentity
 }
@@ -829,7 +846,7 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 	if refused := settings.loginInEnv(harness); refused != nil {
 		return StartPlan{Refused: refused}
 	}
-	picked, refused := asked.Repos.pick(settings.Repos)
+	picked, refused := settings.pickRepos(asked.Repos)
 	if refused != nil {
 		return StartPlan{Refused: refused}
 	}

@@ -1331,7 +1331,7 @@ func TestPlanStart_GitIdentity(t *testing.T) {
 			wanted := settings
 			wanted.Git = tt.config
 
-			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker", Repos: RepoChoice{None: true}}, wanted, found)
+			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker", Repos: RepoChoice{Pick: ReposNone}}, wanted, found)
 
 			if !slices.Equal(plan.Actions, tt.want) || plan.GitIdentity != tt.set || plan.ReadGitIdentity != tt.read || !reflect.DeepEqual(plan.Refused, tt.refused) {
 				t.Errorf("PlanStart() = actions %v, identity %+v, read %v, refused %+v,\nwant %v, %+v, %v, %+v",
@@ -1595,6 +1595,25 @@ func TestAgentEnded(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := scratch.Ended(tt.ending, tt.found, tt.applied); got != tt.want {
 				t.Errorf("Ended = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestKindChoices(t *testing.T) {
+	tests := []struct {
+		name  string
+		kinds []string
+		want  []string
+	}{
+		{name: "the worker first, then the others in alphabetical order", kinds: []string{"orchestrator", "worker", "griller"}, want: []string{"worker", "griller", "orchestrator"}},
+		{name: "the others in alphabetical order when there is no worker", kinds: []string{"orchestrator", "griller"}, want: []string{"griller", "orchestrator"}},
+		{name: "none when there are none"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := KindChoices(tt.kinds); !slices.Equal(got, tt.want) {
+				t.Errorf("KindChoices(%q) = %q, want %q", tt.kinds, got, tt.want)
 			}
 		})
 	}

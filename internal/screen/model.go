@@ -12,11 +12,17 @@ import (
 
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/setup"
 )
 
 type agentsMsg struct {
 	agent.WatchUpdate
 	at time.Time
+}
+
+type checkedMsg struct {
+	setup.CheckUpdateResult
+	err error
 }
 
 // lastLinesMsg answers the read with its number. It has no lines when the read failed.
@@ -103,6 +109,8 @@ type model struct {
 	// typed counts the keys since, to know the last.
 	typing bool
 	typed  int
+	// newer is empty until a check finds a newer release.
+	newer string
 }
 
 // settledMsg says no key came for a while after the one numbered typed.
@@ -150,6 +158,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.FocusMsg:
 		// The terminal may have turned light or dark since.
 		return m, tea.RequestBackgroundColor
+	case checkedMsg:
+		// A check that failed, or could not tell, says nothing: the notice is only a nudge, and ng update says why.
+		if msg.err == nil && msg.Newer {
+			m.newer = msg.Newest.String()
+		}
+		return m, nil
 	case agentsMsg:
 		before, _ := m.current()
 		failedBefore := m.problem != nil

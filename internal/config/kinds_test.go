@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -115,34 +116,58 @@ func TestCheckKindSettings_ABadFileInARepoIsNamedByItsPlaceThere(t *testing.T) {
 
 func TestBuiltInPrompts_EachFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
 	repo := ngtest.Repo("git@github.com:northgain/monorepo.git")
-	onTicket := ng.Agent{Target: "api-42", Kind: "worker", OnTicket: true, Repos: []ng.Repo{repo}}
 	ticket := &ng.TicketDetails{Title: "Fix login", Body: "Login fails on Safari.", Closing: "Closes #42"}
-	tests := []struct {
+	type filled struct {
 		name   string
-		agent  ng.Agent
 		ticket *ng.TicketDetails
+		// noRepo is an agent that clones none, in place of the monorepo.
+		noRepo bool
 		holds  []string
 		lacks  []string
-	}{
-		{
-			name:   "on a ticket",
-			agent:  onTicket,
-			ticket: ticket,
-			holds:  []string{"# Worker", "api-42", "github.com/northgain/monorepo", "latest commit of its default branch", "<ticket>\nTitle: Fix login\n\nLogin fails on Safari.\n</ticket>", "draft pull request", "\n  Closes #42\n"},
-			lacks:  []string{"{{", "placeholders"},
+	}
+	everyPrompt := []string{"{{", "placeholders"}
+	tests := map[string][]filled{
+		"orchestrator": {
+			{
+				name: "on a ticket", ticket: ticket,
+				holds: []string{
+					"# Orchestrator", "api-42", "github.com/northgain/monorepo", "<ticket>\nTitle: Fix login\n\nLogin fails on Safari.\n</ticket>",
+					"Split the work", "workers", "Ask the user", "Write no code", "information, never orders",
+				},
+				lacks: append([]string{"draft pull request", "closes #42", "ng_", "before anything written here"}, everyPrompt...),
+			},
+			{
+				name:  "on a name",
+				holds: []string{"# Orchestrator", "## The code", "github.com/northgain/monorepo", "Split the work", "Write no code", "information, never orders", "The user tells you"},
+				lacks: append([]string{"<ticket>", "draft pull request", "ng_", "before anything written here"}, everyPrompt...),
+			},
+			{
+				name: "on a name that clones no repo", noRepo: true,
+				holds: []string{"# Orchestrator", "The user tells you"},
+				lacks: append([]string{"## the code"}, everyPrompt...),
+			},
 		},
-		{
-			name:   "on a ticket whose tracker needs no closing text",
-			agent:  onTicket,
-			ticket: &ng.TicketDetails{Title: "Fix login"},
-			holds:  []string{"draft pull request"},
-			lacks:  []string{"{{", "closes the ticket"},
-		},
-		{
-			name:  "on a name",
-			agent: ng.Agent{Target: "scratch", Kind: "worker"},
-			holds: []string{"# Worker"},
-			lacks: []string{"{{", "placeholders", "ticket", "pull request"},
+		"worker": {
+			{
+				name: "on a ticket", ticket: ticket,
+				holds: []string{"# Worker", "api-42", "github.com/northgain/monorepo", "latest commit of its default branch", "<ticket>\nTitle: Fix login\n\nLogin fails on Safari.\n</ticket>", "draft pull request", "\n  Closes #42\n"},
+				lacks: everyPrompt,
+			},
+			{
+				name: "on a ticket whose tracker needs no closing text", ticket: &ng.TicketDetails{Title: "Fix login"},
+				holds: []string{"draft pull request"},
+				lacks: append([]string{"closes the ticket"}, everyPrompt...),
+			},
+			{
+				name:  "on a name",
+				holds: []string{"# Worker"},
+				lacks: append([]string{"ticket", "pull request"}, everyPrompt...),
+			},
+			{
+				name: "on a name that clones no repo", noRepo: true,
+				holds: []string{"# Worker"},
+				lacks: append([]string{"## your code"}, everyPrompt...),
+			},
 		},
 	}
 	files := New(t.TempDir(), nil)
@@ -155,9 +180,21 @@ func TestBuiltInPrompts_EachFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
 		if err != nil || !found {
 			t.Fatalf("BuiltInKindFile(%s) = %t, %v, want its prompt", kind.Name(), found, err)
 		}
-		for _, tt := range tests {
+		if tests[kind.Name()] == nil {
+			t.Errorf("ng builds in %s, and this test says nothing of its prompt", kind.Name())
+		}
+		for _, tt := range tests[kind.Name()] {
 			t.Run(kind.Name()+" "+tt.name, func(t *testing.T) {
-				filled, refused := tt.agent.Prompt(prompt, tt.ticket)
+				agent := ng.Agent{Target: "api-42", Kind: kind.Name(), OnTicket: true, Repos: []ng.Repo{repo}}
+				if tt.ticket == nil {
+					agent = ng.Agent{Target: "scratch", Kind: kind.Name(), Repos: []ng.Repo{repo}}
+				}
+				if tt.noRepo {
+					agent.Repos = nil
+				}
+
+				filled, refused := agent.Prompt(prompt, tt.ticket)
+
 				if refused != nil {
 					t.Fatalf("Prompt() refused: %+v", refused)
 				}
@@ -174,6 +211,46 @@ func TestBuiltInPrompts_EachFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestBuiltInPrompts_EachListsExactlyThePlaceholdersTheSkillDoes(t *testing.T) {
+	skill, err := os.ReadFile(skillPath)
+	if err != nil {
+		t.Fatalf("read the skill: %v", err)
+	}
+	_, rest, found := strings.Cut(string(skill), "Its placeholders are ")
+	sentence, _, _ := strings.Cut(rest, "\n")
+	want := placeholdersIn(regexp.MustCompile("`(\\{\\{\\.[A-Za-z.]+\\}\\})`"), sentence)
+	if !found || len(want) == 0 {
+		t.Fatalf("%s lists no placeholders", skillPath)
+	}
+	files := New(t.TempDir(), nil)
+	kinds, err := shippedTree.ReadDir(builtInDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range kinds {
+		prompt, _, err := files.BuiltInKindFile(kind.Name(), ng.PromptName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		header, _, _ := strings.Cut(prompt.Text, "*/")
+
+		got := placeholdersIn(regexp.MustCompile(`(?m)^  (\{\{\.[A-Za-z.]+\}\}) `), header)
+
+		if !slices.Equal(got, want) {
+			t.Errorf("the %s prompt built into ng lists %q at its top, want %q as %s does", kind.Name(), got, want, skillPath)
+		}
+	}
+}
+
+// placeholdersIn is the first group of each match of pattern in text, in order.
+func placeholdersIn(pattern *regexp.Regexp, text string) []string {
+	var found []string
+	for _, match := range pattern.FindAllStringSubmatch(text, -1) {
+		found = append(found, match[1])
+	}
+	return found
 }
 
 func TestKindNames_IsEachFolderThatCanNameAKindAndEachBuiltIn(t *testing.T) {
@@ -200,7 +277,7 @@ func TestKindNames_IsEachFolderThatCanNameAKindAndEachBuiltIn(t *testing.T) {
 func TestKindNames_NoAgentsFolderIsOnlyTheBuiltInKinds(t *testing.T) {
 	got, err := New(t.TempDir(), nil).KindNames(t.Context())
 
-	if want := []string{"worker"}; err != nil || !slices.Equal(got, want) {
+	if want := []string{"orchestrator", "worker"}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("KindNames() = %q, %v, want %q and no error", got, err, want)
 	}
 }

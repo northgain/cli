@@ -188,10 +188,7 @@ func (t theme) line(width int, fill color.Color, left, right []span) string {
 	if fill == nil {
 		fill = t.background
 	}
-	room := width - widthOf(right)
-	if len(right) > 0 {
-		room--
-	}
+	room := roomLeft(width, right)
 	var drawn strings.Builder
 	for _, s := range left {
 		s.text = cut(s.text, room)
@@ -207,6 +204,19 @@ func (t theme) line(width int, fill color.Color, left, right []span) string {
 		drawn.WriteString(s.render(fill))
 	}
 	return drawn.String()
+}
+
+// fits reports whether line draws left whole beside right.
+func fits(width int, left, right []span) bool {
+	return widthOf(left) <= roomLeft(width, right)
+}
+
+// roomLeft is the cells line leaves for its left spans: one cell always parts them from any right ones.
+func roomLeft(width int, right []span) int {
+	if len(right) == 0 {
+		return width
+	}
+	return width - widthOf(right) - 1
 }
 
 func (s span) render(fill color.Color) string {

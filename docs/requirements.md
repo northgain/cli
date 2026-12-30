@@ -103,6 +103,10 @@ Every line is `v1` or `v2`.
   Decided 2026-12-30 (on #179): with a main repo the harness starts in its clone, and the kind's `prompt.md` and `agent.toml` come from it too, as for a ticket's repo.
   Decided 2026-12-30 (on #179): an agent keeps its main repo, which the container's `ng.main` label records; a start that names another is refused, saying to remove the agent and start it again.
   Decided 2026-12-30 (on #179): a container with no `ng.main` label has none.
+  Decided 2026-12-30 (on #180): `default_repos = ["cli"]`, top level in `config.toml`, names the repos a new agent clones when none is picked, each named as `--repo` names it. Left out, every listed repo is the default, as before; `[]` means none. Those it names start ticked in the screen's `N` form, and the others are listed unticked.
+  Decided 2026-12-30 (on #180): `--repo` and `--no-repo` override `default_repos`, and `ng start --all-repos` picks every listed repo; only one of the three may be given. A ticket's own repo is cloned whatever `default_repos` says.
+  Decided 2026-12-30 (on #180): a `default_repos` name that is no listed repo, or that fits more than one, is refused with its fix before anything is made, and only when a start leans on `default_repos`: `--repo`, `--no-repo` and `--all-repos` get round a bad one, and the screen's form warns of it without refusing.
+  Decided 2026-12-30 (on #180): `ng start --all-repos` on an agent that exists is never refused and changes nothing, as a restart with no repo flag; the agent keeps the repos it started with.
 - v1. Status: working, blocked with the question, waiting, done. Atomic files in the container, reported to the hub. Decided 2026-12-22 (#139): it comes from the harness's own signal, not from hooks.
 - v1. Agents get the repo's own `CLAUDE.md`, skills and agents from their checkout, plus the prompts, skills and rules from `~/.config/ng/` (see Configuration). ng hard-codes no prompt text.
 - v1. Worker opens a draft pull request with the title format, body template and labels from `~/.config/ng/pr/`, and links the issue with a closing keyword.
@@ -175,6 +179,8 @@ Every line is `v1` or `v2`.
   Decided 2026-12-29 (on #146):
   - `N` (shift-n) opens a form of kind, ticket or name, harness and model, `S` stops the selected agent and `X` removes it, each through the use case its command runs, with its refusals and fixes. (Changed at QA 2026-12-29: capitals, which act on a container, so `N`, `S` and `X`, not `n`, `s` and `x`.)
   - Kind and harness are picked with the arrow keys from the kinds there are and the added harnesses, the default first. Picking the default names no harness, as `ng start` without `--harness`. Model is typed, and empty means the harness's default, as `ng start` without `--model`. The form checks a ticket or name as it is typed, with the rule `ng start` uses, and says why it cannot be used before enter (added at QA 2026-12-29).
+    Decided by Nick 2026-12-30 (on #198): the Kind line lists every kind that fits, as the design shows, the picked one in brackets, such as `[worker]  orchestrator`, and `…` where kinds are out of view.
+    `worker` comes first, then the others in alphabetical order, so the form opens on `worker`.
   - A start gets a row at once, which shows each step as it runs, and the rest of the screen stays usable. A start that fails keeps its row, marked `✗` with the problem and its fix, until `X` clears it. One that made a container is an agent Docker lists, and `X` removes it.
   - `X` asks what `ng rm` asks, in one wording for both: what removing loses, that it cannot be undone, and, for a running agent, to stop it instead. On the screen `S` answers it by stopping the agent.
   - `q` asks first while a start runs, since quitting cancels it as Ctrl-C does `ng start`.
@@ -259,12 +265,14 @@ Every line is `v1` or `v2`.
 ## Hub
 
 - v1. `ng-hub` container runs the same binary, serves MCP over HTTP, one random token per agent passed by env, stored as a hash, revoked on remove and for vanished containers.
+  Decided 2026-12-30 by Nick (on #200): the hub serves MCP with the official Go SDK, stateless, keeping nothing between one request and the next, so a restart is invisible to agents and no agent must notice a lost session and open a new one. `docs/adr/0012-mcp-go-sdk-for-the-hub.md` says why.
 - v1. Role-scoped tool sets: worker, orchestrator, review. Caller identity comes only from the token.
 - v1. Messaging: `ng_siblings`, `ng_message`, `ng_ask`, `ng_answer`, `ng_inbox`, `ng_ack`. Workers reach their issue's siblings and their epic's orchestrator. The orchestrator reaches its epic's workers.
   Decided 2026-12-30 (on #190): an orchestrator's workers are those it started and those the user handed it, whatever they work on, in place of its epic's workers. A worker's siblings are the other workers of its orchestrator. A worker has at most one orchestrator, and only the user moves one that already runs.
   Decided 2026-12-30 (on #190): an orchestrator sees what a worker asks on its own screen, but only a person answers it there. ng never types an answer into a session.
 - v1. Delivery wakes the receiver with a fixed line, never the message text, and never while it is blocked on a question. Unacked messages are re-woken once after 15 minutes and reported to the sender and orchestrator after 15 more. A message that was never delivered is reported too.
 - v1. Every tool call is audited with a size cap on stored results and a retention window.
+  Decided 2026-12-30 by Nick (on #201): the hub keeps a call in its audit for 30 days, and keeps at most 64 KiB of any one text; both are fixed in ng for now. It stores only a SHA-256 hash of each agent's token. Its store, a SQLite file, carries a version in its header: ng upgrades a store an older ng wrote, one step at a time, and refuses one a newer ng wrote.
 - v1. Decided 2026-12-15: the tracker is behind a `Tracker` interface, like the harness. It covers read issue, read epic tree (children, blockers, state, assignee), create branch link, add and remove blocker, assign, comment, append decision, and set status. GitHub Issues and Projects is the only implementation in v1. Nothing outside `internal/tracker/github` may name GitHub's issue, project or dependency APIs, and CI greps for it. Linear is the obvious second adapter and must be addable without touching the hub or the runner.
   Superseded 2026-12-19: a tracker is data, as a service is. A folder `~/.config/ng/trackers/<tracker>/` holds an `ng-tracker` script that answers a fixed set of commands, so ng never knows GitHub, Linear or Jira, and a new tracker needs no new ng. This replaces the `Tracker` Go interface above.
   Decided 2026-12-19: the `ng-tracker` script is a program that talks to its tracker and prints JSON, as `ng-service` does for a service. ng ships built-in seeds, and `ng setup`'s menu has Install tracker, which lists them and copies the chosen one into `~/.config/ng/trackers/<name>/`. v1 ships one seed, `github-projects`.
@@ -418,6 +426,11 @@ So the first requirement is about how setup feels, not what it checks.
   Accepted 2026-12-29 on Nick's call (on #158): the checksum comes from the same release as the binary, so it catches a broken download, not a forged release.
   Every agent holds the gh token that `scripts/deploy` publishes with, so an agent misled by an issue could publish a release that `ng update` installs on the Mac.
   Signing releases with a key kept only on the Mac is a ticket of its own.
+- v2. The screen says when a newer release than this ng is out, naming `ng update`, at the right of the bottom bar.
+  Decided 2026-12-30 by Nick (on #161): a bar too crowded for its own words, the notice and the refresh time leaves out the refresh time first, then the notice, so the key hints and the agent the keys go to always show.
+  Where only the refresh time fits, it shows alone, as before #161.
+  Decided 2026-12-30 by Nick (on #161): it reads `↑ v0.3.0 is out: ng update`, and a window too narrow for the lists beside the session leaves it out, as it leaves out the refresh time.
+  Decided 2026-12-30 by Nick (on #161): the screen looks once, as it opens, without waiting on the answer, and says nothing when the look fails or ng cannot tell, such as for a build from source.
 - v1. `ng uninstall` removes every container, volume, network, image, Keychain entry and config directory it created, after one confirmation that lists them.
 - v1. The monorepo carries a `/ng-setup` skill, so a Claude in the repo can drive setup without the checklist teaching it.
 - v2. Linux support for a second developer or the prod box.

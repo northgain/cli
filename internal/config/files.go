@@ -41,11 +41,14 @@ const anyHarness = "<id>"
 type settings struct {
 	Harnesses      []string                   `toml:"harnesses"`
 	DefaultHarness string                     `toml:"default_harness"`
+	DefaultRepos   []string                   `toml:"default_repos"`
 	Harness        map[string]harnessSettings `toml:"harness"`
 	Agents         agentSettings              `toml:"agents"`
 	Brain          brainSettings              `toml:"brain"`
 	Git            gitSettings                `toml:"git"`
 	Repos          []repoSettings             `toml:"repos"`
+	// defaultRepos is what DefaultRepos picks, read with the file, since only its metadata tells an empty list from none at all.
+	defaultRepos ng.RepoChoice
 }
 
 const reposTable = "repos"
@@ -104,6 +107,7 @@ func (f Files) Find(ctx context.Context) (ng.ConfigFile, error) {
 	if err != nil {
 		return found, tableError(found.Path, reposTable, err)
 	}
+	found.DefaultRepos = typed.defaultRepos
 	return found, nil
 }
 
@@ -145,6 +149,7 @@ func (f Files) parse(path string, data []byte) (settings, error) {
 	if err != nil {
 		return settings{}, fmt.Errorf("%s: %w", path, err)
 	}
+	typed.defaultRepos = pickOf(meta.IsDefined("default_repos"), typed.DefaultRepos)
 	// The module replaces a whole entry of a map, so a harness's table that leaves the key out is given its default back.
 	for id, harness := range defaults {
 		if !meta.IsDefined(harnessTable, id, "default_model") {
@@ -294,6 +299,9 @@ func keys() map[string]reflect.Kind {
 
 func addKeys(known map[string]reflect.Kind, table string, fields reflect.Type) {
 	for field := range fields.Fields() {
+		if !field.IsExported() {
+			continue
+		}
 		name := table + field.Tag.Get("toml")
 		kind := field.Type.Kind()
 		switch {
@@ -345,4 +353,15 @@ func writeNew(path string, data []byte, mode fs.FileMode) (written bool, err err
 		return false, fmt.Errorf("link it into place: %w", err)
 	}
 	return true, nil
+}
+
+// pickOf is what a default_repos key picks: nothing said when the file leaves it out, no repo when it is empty, and otherwise the repos it names.
+func pickOf(defined bool, names []string) ng.RepoChoice {
+	switch {
+	case !defined:
+		return ng.RepoChoice{}
+	case len(names) == 0:
+		return ng.RepoChoice{Pick: ng.ReposNone}
+	}
+	return ng.RepoChoice{Pick: ng.ReposNamed, Names: names}
 }

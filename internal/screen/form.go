@@ -48,8 +48,11 @@ const labelWidth = 11
 // mostRepos is how many repos the form lists at once, so it fits the smallest screen.
 const mostRepos = 4
 
-// pathWidth is the most cells a repo's path takes on a line of the form, beside the dialog's edges, the arrow, the field's name and a mark.
-const pathWidth = dialogWidth - labelWidth - 8
+// valueWidth is the most cells a field's value takes on a line of the form, beside the dialog's edges, the arrow and the field's name.
+const valueWidth = dialogWidth - labelWidth - 6
+
+// pathWidth is the most cells a repo's path takes beside its mark.
+const pathWidth = valueWidth - 2
 
 // pickedEdges is the cells of the marks either side of a choice, "‹ " and " ›".
 const pickedEdges = 4
@@ -68,8 +71,7 @@ func (m model) choicesRead(msg choicesMsg) model {
 		form.unread = oneLine(msg.err.Error())
 	} else {
 		form.choices = &msg.result
-		form.kind = max(slices.Index(msg.result.Kinds, ng.WorkerKind), 0)
-		form.ticked = slices.Repeat([]bool{true}, len(msg.result.Repos))
+		form.ticked = defaultTicks(msg.result)
 	}
 	m.form = &form
 	return m
@@ -98,15 +100,13 @@ func (m model) formDialog(form startForm) dialog {
 	lines := [][]span{nil}
 	switch {
 	case form.unread != "":
-		for _, line := range wrap(form.unread, dialogWidth-6) {
-			lines = append(lines, []span{{text: "  " + line, color: t.rose}})
-		}
+		lines = append(lines, t.problem(form.unread)...)
 		return dialog{title: "New agent", lines: lines, cancel: closeForm}
 	case form.choices == nil:
 		return dialog{title: "New agent", lines: append(lines, []span{t.second("  Reading the kinds, harnesses and repos…")}), cancel: closeForm}
 	}
 	lines = append(lines,
-		row(kindField, "Kind", m.picked(form.choices.Kinds, form.kind, form.field == kindField, "none")...),
+		row(kindField, "Kind", m.pickedAmong(form.choices.Kinds, form.kind, form.field == kindField, "none")...),
 		nil,
 		row(targetField, "Ticket", m.typedValue(form.target, form.field == targetField)...),
 		t.fieldRow("", false, false, t.faint("A ticket, such as ng-141, or a name of your own.")),
@@ -128,12 +128,9 @@ func (m model) formDialog(form startForm) dialog {
 		t.fieldRow("", false, false, t.faint("Empty for the harness's default model.")),
 	)
 	if refused := form.refused(); refused != nil {
-		lines = append(lines, nil)
-		for _, line := range wrap(wording(*refused)+".", dialogWidth-6) {
-			lines = append(lines, []span{{text: "  " + line, color: t.rose}})
-		}
+		lines = append(append(lines, nil), t.problem(wording(*refused)+".")...)
 	} else if form.problem != "" {
-		lines = append(lines, nil, []span{{text: "  " + form.problem, color: t.rose}})
+		lines = append(append(lines, nil), t.problem(form.problem)...)
 	}
 	return dialog{
 		title:  "New agent",
@@ -162,7 +159,7 @@ func (m model) repoRows(form startForm) [][]span {
 	t := m.theme
 	repos, focused := form.choices.Repos, form.field == reposField
 	if len(repos) == 0 {
-		return [][]span{t.fieldRow("Repos", focused, focused, t.faint("none, add one with ng repo add <url>"))}
+		return append([][]span{t.fieldRow("Repos", focused, focused, t.faint("none, add one with ng repo add <url>"))}, m.badDefaults(form)...)
 	}
 	from := max(form.repo-mostRepos+1, 0)
 	to := min(from+mostRepos, len(repos))
@@ -177,7 +174,21 @@ func (m model) repoRows(form startForm) [][]span {
 		rows = append(rows, t.fieldRow(name, focused, focused && i == form.repo, mark, shown))
 		name = ""
 	}
-	return append(rows, t.fieldRow("", false, false, t.faint("A ticket's own repo is always loaded."+outOfView(from, len(repos)-to))))
+	rows = append(rows, t.fieldRow("", false, false, t.faint("A ticket's own repo is always loaded."+outOfView(from, len(repos)-to))))
+	return append(rows, m.badDefaults(form)...)
+}
+
+// badDefaults warns, while the repos are left unsaid, that the start will be refused for a default_repos ng cannot use.
+func (m model) badDefaults(form startForm) [][]span {
+	refused := form.choices.DefaultsRefused
+	if refused == nil || form.repoChoice().Pick != ng.ReposUnsaid {
+		return nil
+	}
+	warning := refused.Summary + "."
+	if len(form.choices.Repos) > 0 {
+		warning += " Tick a repo to start a new agent."
+	}
+	return m.theme.problem(warning)
 }
 
 // offersMain is whether the user may choose the repo the harness starts in: only an agent on a name that clones several has none of its own.
@@ -208,11 +219,77 @@ func (m model) picked(choices []string, at int, focused bool, none string) []spa
 	if len(choices) == 0 {
 		return []span{t.faint(none)}
 	}
-	edge := t.faint
-	if focused {
-		edge = t.second
-	}
+	edge := t.unpicked(focused)
 	return []span{edge("‹ "), t.bold(choices[at]), edge(" ›")}
+}
+
+// The marks between the choices of a line, and either side of it for choices out of view.
+const (
+	choiceGap  = "  "
+	moreBefore = "… "
+	moreAfter  = " …"
+)
+
+// pickedAmong keeps the picked choice in view when the choices do not fit the line.
+func (m model) pickedAmong(choices []string, at int, focused bool, none string) []span {
+	t := m.theme
+	if len(choices) == 0 {
+		return []span{t.faint(none)}
+	}
+	label := func(i int) string {
+		if i == at {
+			return "[" + choices[i] + "]"
+		}
+		return choices[i]
+	}
+	shownWidth := func(from, to int) int {
+		width := lipgloss.Width(choiceGap) * (to - from - 1)
+		for i := from; i < to; i++ {
+			width += lipgloss.Width(label(i))
+		}
+		if from > 0 {
+			width += lipgloss.Width(moreBefore)
+		}
+		if to < len(choices) {
+			width += lipgloss.Width(moreAfter)
+		}
+		return width
+	}
+	from := 0
+	for from < at && shownWidth(from, at+1) > valueWidth {
+		from++
+	}
+	to := at + 1
+	for to < len(choices) && shownWidth(from, to+1) <= valueWidth {
+		to++
+	}
+	other := t.unpicked(focused)
+	var shown []span
+	if from > 0 {
+		shown = append(shown, t.faint(moreBefore))
+	}
+	for i := from; i < to; i++ {
+		if i > from {
+			shown = append(shown, t.plain(choiceGap))
+		}
+		if i == at {
+			shown = append(shown, t.bold(label(i)))
+		} else {
+			shown = append(shown, other(label(i)))
+		}
+	}
+	if to < len(choices) {
+		shown = append(shown, t.faint(moreAfter))
+	}
+	return shown
+}
+
+// unpicked draws what stands beside a field's picked choice, brighter while the field is focused.
+func (t theme) unpicked(focused bool) func(string) span {
+	if focused {
+		return t.second
+	}
+	return t.faint
 }
 
 // pickedHarness marks the default, which a start that names no harness runs on.
@@ -358,16 +435,32 @@ func (f startForm) request() ng.StartRequest {
 	return request
 }
 
-// repoChoice leaves every repo ticked unsaid, as ng start leaves it without --repo, so a stopped agent with other repos still starts.
+// defaultTicks is whether each repo of choices starts ticked: the ones a start clones when its repos are left unsaid.
+func defaultTicks(choices agent.ChoicesResult) []bool {
+	ticks := make([]bool, len(choices.Repos))
+	for i, repo := range choices.Repos {
+		_, ticks[i] = ng.FindRepo(choices.DefaultRepos, repo)
+	}
+	return ticks
+}
+
+// repoChoice leaves the repos unsaid while they are ticked as they started, as ng start leaves them without a flag.
+// A stopped agent with other repos then still starts.
 func (f startForm) repoChoice() ng.RepoChoice {
-	if !slices.Contains(f.ticked, false) {
+	if slices.Equal(f.ticked, defaultTicks(*f.choices)) {
 		return ng.RepoChoice{}
 	}
 	var only []string
 	for _, repo := range f.tickedRepos() {
 		only = append(only, repo.Name)
 	}
-	return ng.RepoChoice{Only: only, None: len(only) == 0}
+	switch len(only) {
+	case 0:
+		return ng.RepoChoice{Pick: ng.ReposNone}
+	case len(f.choices.Repos):
+		return ng.RepoChoice{Pick: ng.ReposAll}
+	}
+	return ng.RepoChoice{Pick: ng.ReposNamed, Names: only}
 }
 
 // refused is why ng start would refuse what is typed so far, checked as it is typed, and nil before anything is.

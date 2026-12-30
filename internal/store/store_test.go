@@ -1,0 +1,523 @@
+package store
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/sqlitefile"
+)
+
+const (
+	orchestrator = "split-epic"
+	other        = "other-epic"
+	worker       = "201"
+	sibling      = "202"
+)
+
+func agent(target string) ng.HubAgent {
+	if target == orchestrator || target == other {
+		return ng.HubAgent{Target: target, Role: ng.RoleOrchestrator}
+	}
+	return ng.HubAgent{Target: target, Role: ng.RoleWorker}
+}
+
+func token(target string) ng.Secret {
+	return ng.NewSecret(target + "-token-6f1d0c2a9b8e7d6c5b4a3928")
+}
+
+// minutes counts from when the tests send their first message.
+func minutes(n int) time.Time {
+	return time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC).Add(time.Duration(n) * time.Minute)
+}
+
+func TestStore_WhatIsWrittenIsReadBackAfterReopening(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	first := open(t, path)
+	putAgents(t, first)
+	if err := first.SetOrchestrator(t.Context(), worker, orchestrator); err != nil {
+		t.Fatalf("SetOrchestrator: %v", err)
+	}
+	message := ng.HubMessage{From: orchestrator, To: worker, Text: "Take the store slice.", SentAt: minutes(0)}
+	message.ID = send(t, first, message)
+	message.WokenAt, message.ReadAt, message.AckedAt = minutes(1), minutes(2), minutes(3)
+	for _, mark := range []func() error{
+		func() error { return first.MarkWoken(t.Context(), message.ID, message.WokenAt) },
+		func() error { return first.MarkRead(t.Context(), message.ID, message.ReadAt) },
+		func() error { return first.MarkAcked(t.Context(), message.ID, message.AckedAt) },
+	} {
+		if err := mark(); err != nil {
+			t.Fatalf("mark: %v", err)
+		}
+	}
+	request := ng.HubRequest{Orchestrator: orchestrator, Worker: worker, Action: ng.RequestStart, Details: `{"kind":"worker"}`, MadeAt: minutes(0)}
+	request.ID = makeRequest(t, first, request)
+	request.Answer, request.AnsweredAt = "started", minutes(1)
+	answer(t, first, request.ID, request.Answer, request.AnsweredAt)
+	call := ng.HubCall{At: minutes(0), Caller: orchestrator, Tool: "ng_message", Input: `{"to":"201"}`, Output: `{"id":1}`}
+	if err := first.Record(t.Context(), call); err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+	closeStore(t, first)
+
+	again := open(t, path)
+
+	if got, found, err := again.AgentByToken(t.Context(), token(worker)); err != nil || !found || got != agent(worker) {
+		t.Errorf("AgentByToken = %+v, %t, %v, want %+v", got, found, err, agent(worker))
+	}
+	if got, found, err := again.OrchestratorOf(t.Context(), worker); err != nil || !found || got != orchestrator {
+		t.Errorf("OrchestratorOf = %q, %t, %v, want %q", got, found, err, orchestrator)
+	}
+	messages, err := again.Messages(t.Context(), worker)
+	if err != nil || !slices.Equal(messages, []ng.HubMessage{message}) {
+		t.Errorf("Messages = %+v, %v, want [%+v]", messages, err, message)
+	}
+	if got, found, err := again.Request(t.Context(), request.ID); err != nil || !found || got != request {
+		t.Errorf("Request = %+v, %t, %v, want %+v", got, found, err, request)
+	}
+	calls, err := again.Calls(t.Context())
+	if err != nil || !slices.Equal(calls, []ng.HubCall{call}) {
+		t.Errorf("Calls = %+v, %v, want [%+v]", calls, err, call)
+	}
+}
+
+func TestSetOrchestrator_RefusesASecondOrchestratorForOneWorker(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	putAgents(t, store)
+	if err := store.SetOrchestrator(t.Context(), worker, orchestrator); err != nil {
+		t.Fatalf("SetOrchestrator: %v", err)
+	}
+
+	err := store.SetOrchestrator(t.Context(), worker, other)
+
+	if !errors.Is(err, ng.ErrHasOrchestrator) {
+		t.Errorf("SetOrchestrator to a second orchestrator: %v, want %v", err, ng.ErrHasOrchestrator)
+	}
+	if err := store.SetOrchestrator(t.Context(), worker, orchestrator); err != nil {
+		t.Errorf("SetOrchestrator to the same orchestrator again: %v, want it to change nothing", err)
+	}
+	if got, found, err := store.OrchestratorOf(t.Context(), worker); err != nil || !found || got != orchestrator {
+		t.Errorf("OrchestratorOf = %q, %t, %v, want %q", got, found, err, orchestrator)
+	}
+	_, err = store.db.ExecContext(t.Context(), `INSERT INTO worker_orchestrator (worker, orchestrator) VALUES (?, ?)`, worker, other)
+	if err == nil {
+		t.Error("the database took a second orchestrator written past the store, want it refused")
+	}
+}
+
+func TestClearOrchestrator_LetsAnotherOrchestratorHaveTheWorker(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	putAgents(t, store)
+	if err := store.SetOrchestrator(t.Context(), worker, orchestrator); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.ClearOrchestrator(t.Context(), worker); err != nil {
+		t.Fatalf("ClearOrchestrator: %v", err)
+	}
+
+	if _, found, err := store.OrchestratorOf(t.Context(), worker); err != nil || found {
+		t.Errorf("OrchestratorOf = %t, %v, want none", found, err)
+	}
+	if err := store.SetOrchestrator(t.Context(), worker, other); err != nil {
+		t.Errorf("SetOrchestrator after the worker was taken back: %v", err)
+	}
+}
+
+func TestAgentByToken_FindsItsAgentAndTheFileHoldsNoToken(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	store := open(t, path)
+	putAgents(t, store)
+
+	got, found, err := store.AgentByToken(t.Context(), token(orchestrator))
+
+	if err != nil || !found || got != agent(orchestrator) {
+		t.Errorf("AgentByToken = %+v, %t, %v, want %+v", got, found, err, agent(orchestrator))
+	}
+	if _, found, err := store.AgentByToken(t.Context(), token("nobody")); err != nil || found {
+		t.Errorf("AgentByToken of a token no agent has = %t, %v, want none", found, err)
+	}
+	closeStore(t, store)
+	file, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range targets() {
+		if bytes.Contains(file, []byte(token(target).Reveal())) {
+			t.Errorf("the store's file holds the token of %s, want only its hash", target)
+		}
+	}
+}
+
+func TestPutAgent_ANewTokenMakesANewAgentWithNoOrchestratorOrWorkers(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	putAgents(t, store)
+	for _, w := range []string{worker, sibling} {
+		if err := store.SetOrchestrator(t.Context(), w, orchestrator); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remade := ng.NewSecret("201-token-remade-a9b8c7d6e5f40312a1b2c3d4e5")
+
+	if err := store.PutAgent(t.Context(), agent(worker), remade); err != nil {
+		t.Fatalf("PutAgent of the remade worker: %v", err)
+	}
+	if err := store.PutAgent(t.Context(), agent(orchestrator), ng.NewSecret("split-epic-token-remade-0f1e2d3c4b5a")); err != nil {
+		t.Fatalf("PutAgent of the remade orchestrator: %v", err)
+	}
+
+	if _, found, err := store.AgentByToken(t.Context(), token(worker)); err != nil || found {
+		t.Errorf("AgentByToken of the old token = %t, %v, want none", found, err)
+	}
+	if got, found, err := store.AgentByToken(t.Context(), remade); err != nil || !found || got != agent(worker) {
+		t.Errorf("AgentByToken of the new token = %+v, %t, %v, want %+v", got, found, err, agent(worker))
+	}
+	for _, w := range []string{worker, sibling} {
+		if got, found, err := store.OrchestratorOf(t.Context(), w); err != nil || found {
+			t.Errorf("OrchestratorOf %s = %q, %t, %v, want none", w, got, found, err)
+		}
+	}
+}
+
+func TestPutAgent_AgainWithTheSameTokenChangesNothing(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	putAgents(t, store)
+	if err := store.SetOrchestrator(t.Context(), worker, orchestrator); err != nil {
+		t.Fatal(err)
+	}
+
+	putAgents(t, store)
+
+	if got, found, err := store.OrchestratorOf(t.Context(), worker); err != nil || !found || got != orchestrator {
+		t.Errorf("OrchestratorOf = %q, %t, %v, want %q", got, found, err, orchestrator)
+	}
+}
+
+func TestPutAgent_RefusesARoleTheHubDoesNotGive(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+
+	err := store.PutAgent(t.Context(), ng.HubAgent{Target: worker, Role: "review"}, token(worker))
+
+	if !errors.Is(err, errUnknownRole) {
+		t.Errorf("PutAgent: %v, want %v", err, errUnknownRole)
+	}
+}
+
+func TestPutAgent_RefusesAnEmptyToken(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+
+	err := store.PutAgent(t.Context(), agent(worker), ng.NewSecret(""))
+
+	if !errors.Is(err, errNoToken) {
+		t.Errorf("PutAgent: %v, want %v", err, errNoToken)
+	}
+}
+
+func TestRemoveAgent_RevokesItsTokenAndLinksButKeepsItsMessages(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	putAgents(t, store)
+	if err := store.SetOrchestrator(t.Context(), worker, orchestrator); err != nil {
+		t.Fatal(err)
+	}
+	sent := ng.HubMessage{From: worker, To: orchestrator, Text: "Done.", SentAt: minutes(0)}
+	sent.ID = send(t, store, sent)
+
+	if err := store.RemoveAgent(t.Context(), orchestrator); err != nil {
+		t.Fatalf("RemoveAgent: %v", err)
+	}
+
+	if _, found, err := store.AgentByToken(t.Context(), token(orchestrator)); err != nil || found {
+		t.Errorf("AgentByToken of a removed agent = %t, %v, want none", found, err)
+	}
+	if _, found, err := store.OrchestratorOf(t.Context(), worker); err != nil || found {
+		t.Errorf("OrchestratorOf a removed orchestrator's worker = %t, %v, want none", found, err)
+	}
+	if messages, err := store.Messages(t.Context(), orchestrator); err != nil || !slices.Equal(messages, []ng.HubMessage{sent}) {
+		t.Errorf("Messages to a removed agent = %+v, %v, want [%+v], for whoever reports it undelivered", messages, err, sent)
+	}
+}
+
+func TestMark_KeepsTheFirstTime(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	putAgents(t, store)
+	id := send(t, store, ng.HubMessage{From: orchestrator, To: worker, Text: "Ready?", SentAt: minutes(0)})
+	if err := store.MarkRead(t.Context(), id, minutes(1)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.MarkRead(t.Context(), id, minutes(60)); err != nil {
+		t.Fatalf("MarkRead: %v", err)
+	}
+
+	messages, err := store.Messages(t.Context(), worker)
+	if err != nil || len(messages) != 1 || !messages[0].ReadAt.Equal(minutes(1)) {
+		t.Errorf("Messages = %+v, %v, want one read at %s", messages, err, minutes(1))
+	}
+}
+
+func TestAnswer_KeepsOnlyTheFirstAndSaysSo(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	id := makeRequest(t, store, ng.HubRequest{Orchestrator: orchestrator, Worker: worker, Action: ng.RequestStop, MadeAt: minutes(0)})
+	answer(t, store, id, "stopped", minutes(1))
+
+	kept, err := store.Answer(t.Context(), id, "stopped again", minutes(2))
+
+	if err != nil || kept {
+		t.Errorf("a second Answer = %t, %v, want it not kept", kept, err)
+	}
+	if got, _, err := store.Request(t.Context(), id); err != nil || got.Answer != "stopped" {
+		t.Errorf("Request = %+v, %v, want the first answer", got, err)
+	}
+	if kept, err := store.Answer(t.Context(), id+1, "started", minutes(2)); err != nil || kept {
+		t.Errorf("Answer to a request that does not exist = %t, %v, want it not kept", kept, err)
+	}
+}
+
+func TestAddRequest_RefusesAnActionNgDoesNotKnow(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+
+	_, err := store.AddRequest(t.Context(), ng.HubRequest{Orchestrator: orchestrator, Worker: worker, Action: "rebuild", MadeAt: minutes(0)})
+
+	if !errors.Is(err, errUnknownAction) {
+		t.Errorf("AddRequest: %v, want %v", err, errUnknownAction)
+	}
+}
+
+func TestStore_RefusesAZeroTime(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	putAgents(t, store)
+	message := send(t, store, ng.HubMessage{From: orchestrator, To: worker, Text: "Ready?", SentAt: minutes(0)})
+	request := makeRequest(t, store, ng.HubRequest{Orchestrator: orchestrator, Worker: worker, Action: ng.RequestStop, MadeAt: minutes(0)})
+	tests := []struct {
+		name  string
+		write func() error
+	}{
+		{name: "Send", write: func() error {
+			_, err := store.Send(t.Context(), ng.HubMessage{From: orchestrator, To: worker, Text: "Ready?"})
+			return err
+		}},
+		{name: "MarkWoken", write: func() error { return store.MarkWoken(t.Context(), message, time.Time{}) }},
+		{name: "MarkRead", write: func() error { return store.MarkRead(t.Context(), message, time.Time{}) }},
+		{name: "MarkAcked", write: func() error { return store.MarkAcked(t.Context(), message, time.Time{}) }},
+		{name: "AddRequest", write: func() error {
+			_, err := store.AddRequest(t.Context(), ng.HubRequest{Orchestrator: orchestrator, Worker: worker, Action: ng.RequestStop})
+			return err
+		}},
+		{name: "Answer", write: func() error {
+			_, err := store.Answer(t.Context(), request, "stopped", time.Time{})
+			return err
+		}},
+		{name: "Record", write: func() error { return store.Record(t.Context(), ng.HubCall{Caller: worker, Tool: "ng_inbox"}) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.write(); !errors.Is(err, errNoTime) {
+				t.Errorf("%s with no time: %v, want %v", tt.name, err, errNoTime)
+			}
+		})
+	}
+	answer(t, store, request, "stopped", minutes(1))
+}
+
+func TestRecord_DeletesCallsOlderThanTheAuditKeeps(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	now := minutes(0).Add(90 * 24 * time.Hour)
+	tooOld := ng.HubCall{At: now.Add(-ng.HubCallsKept - time.Millisecond), Caller: worker, Tool: "ng_inbox"}
+	justKept := ng.HubCall{At: now.Add(-ng.HubCallsKept), Caller: worker, Tool: "ng_inbox"}
+	newest := ng.HubCall{At: now, Caller: worker, Tool: "ng_ack"}
+	for _, call := range []ng.HubCall{tooOld, justKept} {
+		if err := store.Record(t.Context(), call); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := store.Record(t.Context(), newest); err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+
+	calls, err := store.Calls(t.Context())
+	if err != nil {
+		t.Fatalf("Calls: %v", err)
+	}
+	if want := []ng.HubCall{justKept, newest}; !slices.Equal(calls, want) {
+		t.Errorf("Calls = %+v, want %+v", calls, want)
+	}
+}
+
+func TestStore_TextAnAgentGaveOverTheLimitIsRefused(t *testing.T) {
+	atLimit := strings.Repeat("a", ng.MostHubText)
+	overLimit := atLimit + "a"
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	tests := []struct {
+		name  string
+		store func(text string) error
+	}{
+		{name: "a message's text", store: func(text string) error {
+			_, err := store.Send(t.Context(), ng.HubMessage{From: orchestrator, To: worker, Text: text, SentAt: minutes(0)})
+			return err
+		}},
+		{name: "a message's recipient", store: func(text string) error {
+			_, err := store.Send(t.Context(), ng.HubMessage{From: orchestrator, To: text, SentAt: minutes(0)})
+			return err
+		}},
+		{name: "a request's details", store: func(text string) error {
+			_, err := store.AddRequest(t.Context(), ng.HubRequest{Orchestrator: orchestrator, Worker: worker, Action: ng.RequestStart, Details: text, MadeAt: minutes(0)})
+			return err
+		}},
+		{name: "an agent's target", store: func(text string) error {
+			return store.PutAgent(t.Context(), ng.HubAgent{Target: text, Role: ng.RoleWorker}, token(worker))
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.store(overLimit); !errors.Is(err, ng.ErrTextTooLong) {
+				t.Errorf("over the limit: %v, want %v", err, ng.ErrTextTooLong)
+			}
+			if err := tt.store(atLimit); err != nil {
+				t.Errorf("at the limit: %v", err)
+			}
+		})
+	}
+}
+
+func TestStore_TextNgWroteOverTheLimitIsCutBeforeACharacter(t *testing.T) {
+	atLimit := strings.Repeat("a", ng.MostHubText)
+	accented := strings.Repeat("a", ng.MostHubText-1) + "é"
+	cutAccented := accented[:ng.MostHubText-1]
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	id := makeRequest(t, store, ng.HubRequest{Orchestrator: orchestrator, Worker: worker, Action: ng.RequestRemove, MadeAt: minutes(0)})
+
+	answer(t, store, id, accented, minutes(1))
+	call := ng.HubCall{At: minutes(0), Caller: accented, Tool: accented, Input: atLimit, Output: accented}
+	if err := store.Record(t.Context(), call); err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+
+	if got, _, err := store.Request(t.Context(), id); err != nil || got.Answer != cutAccented {
+		t.Errorf("the answer is %d bytes, %v, want %d", len(got.Answer), err, len(cutAccented))
+	}
+	calls, err := store.Calls(t.Context())
+	if err != nil || len(calls) != 1 {
+		t.Fatalf("Calls = %d calls, %v, want one", len(calls), err)
+	}
+	want := ng.HubCall{At: call.At, Caller: cutAccented, Tool: cutAccented, Input: atLimit, Output: cutAccented}
+	if calls[0] != want {
+		t.Errorf("the call holds texts of %d, %d, %d and %d bytes, want %d, %d, %d and %d",
+			len(calls[0].Caller), len(calls[0].Tool), len(calls[0].Input), len(calls[0].Output),
+			len(want.Caller), len(want.Tool), len(want.Input), len(want.Output))
+	}
+}
+
+func TestOpen_RefusesAStoreItCannotUseByName(t *testing.T) {
+	tests := []struct {
+		name  string
+		write func(t *testing.T, path string)
+		want  error
+		words string
+	}{
+		{
+			name: "a store a newer ng wrote",
+			write: func(t *testing.T, path string) {
+				t.Helper()
+				store := open(t, path)
+				if _, err := store.db.ExecContext(t.Context(), fmt.Sprintf(`PRAGMA user_version = %d`, len(schema().Upgrades)+1)); err != nil {
+					t.Fatal(err)
+				}
+				closeStore(t, store)
+			},
+			want:  errNewerStore,
+			words: "the hub's store was written by a newer ng",
+		},
+		{
+			name: "another of ng's files",
+			write: func(t *testing.T, path string) {
+				t.Helper()
+				db, err := sqlitefile.Open(t.Context(), path, sqlitefile.Schema{ApplicationID: 1, Upgrades: []string{`CREATE TABLE cards (path TEXT)`}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := db.Close(); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want:  errNotStore,
+			words: "is not the hub's store",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "hub.db")
+			tt.write(t, path)
+
+			_, err := Open(t.Context(), path)
+
+			if !errors.Is(err, tt.want) || !strings.Contains(err.Error(), tt.words) || !strings.Contains(err.Error(), path) {
+				t.Errorf("Open: %v, want it to name %s and say %q", err, path, tt.words)
+			}
+		})
+	}
+}
+
+func targets() []string {
+	return []string{orchestrator, other, worker, sibling}
+}
+
+func open(t *testing.T, path string) *Store {
+	t.Helper()
+	store, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { closeStore(t, store) })
+	return store
+}
+
+// closeStore is harmless on a store already closed, as open's cleanup closes it again.
+func closeStore(t *testing.T, store *Store) {
+	t.Helper()
+	if err := store.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+}
+
+func putAgents(t *testing.T, store *Store) {
+	t.Helper()
+	for _, target := range targets() {
+		if err := store.PutAgent(t.Context(), agent(target), token(target)); err != nil {
+			t.Fatalf("PutAgent %s: %v", target, err)
+		}
+	}
+}
+
+func send(t *testing.T, store *Store, message ng.HubMessage) int64 {
+	t.Helper()
+	id, err := store.Send(t.Context(), message)
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	return id
+}
+
+func makeRequest(t *testing.T, store *Store, request ng.HubRequest) int64 {
+	t.Helper()
+	id, err := store.AddRequest(t.Context(), request)
+	if err != nil {
+		t.Fatalf("AddRequest: %v", err)
+	}
+	return id
+}
+
+func answer(t *testing.T, store *Store, id int64, text string, at time.Time) {
+	t.Helper()
+	kept, err := store.Answer(t.Context(), id, text, at)
+	if err != nil || !kept {
+		t.Fatalf("Answer = %t, %v, want it kept", kept, err)
+	}
+}

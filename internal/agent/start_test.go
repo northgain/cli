@@ -17,7 +17,7 @@ import (
 
 // scratchRequest asks for an agent on a name that clones nothing.
 func scratchRequest() ng.StartRequest {
-	return ng.StartRequest{Target: "scratch", Kind: "worker", Repos: ng.RepoChoice{None: true}}
+	return ng.StartRequest{Target: "scratch", Kind: "worker", Repos: ng.RepoChoice{Pick: ng.ReposNone}}
 }
 
 type world struct {
@@ -536,7 +536,7 @@ func TestStart_UnknownKindIsANameErrorListingTheKinds(t *testing.T) {
 	w := newWorld()
 	w.kinds["griller"] = agenttest.Kind{Prompt: "Grill.\n"}
 
-	_, err := w.start().Run(t.Context(), StartInput{Request: ng.StartRequest{Target: "scratch", Kind: "writer", Repos: ng.RepoChoice{None: true}}})
+	_, err := w.start().Run(t.Context(), StartInput{Request: ng.StartRequest{Target: "scratch", Kind: "writer", Repos: ng.RepoChoice{Pick: ng.ReposNone}}})
 
 	want := ng.NameError{
 		What: "a kind", Name: "writer", Valid: []string{"griller", "worker"},
@@ -1430,7 +1430,7 @@ func TestStart_AKindOnlyARepoDefinesIsUnknownToAnAgentThatClonesNothing(t *testi
 	w := newWorld()
 	reviewerInApp(w)
 
-	_, err := w.start().Run(t.Context(), StartInput{Request: ng.StartRequest{Target: "scratch", Kind: "reviewer", Repos: ng.RepoChoice{None: true}}})
+	_, err := w.start().Run(t.Context(), StartInput{Request: ng.StartRequest{Target: "scratch", Kind: "reviewer", Repos: ng.RepoChoice{Pick: ng.ReposNone}}})
 
 	var unknown ng.NameError
 	if !errors.As(err, &unknown) || len(w.tracker.Calls) != 0 || len(w.docker.Calls) != 0 {
@@ -1711,5 +1711,23 @@ func TestStart_AMirrorWhoseLockCannotBeTakenIsReadAsLastFetchedWithAWarning(t *t
 	}
 	if slices.Contains(w.tracker.Calls, "fetch "+mirror) {
 		t.Errorf("tracker calls = %q, want no fetch without the lock", w.tracker.Calls)
+	}
+}
+
+func TestStart_OnANameClonesOnlyTheRepoDefaultReposNamesAndStartsInIt(t *testing.T) {
+	w := newWorld()
+	withWeb(w)
+	w.settings.Held.File.DefaultRepos = ng.RepoChoice{Pick: ng.ReposNamed, Names: []string{"web"}}
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ng.StartRequest{Target: "scratch", Kind: "worker"}})
+
+	if err != nil || result.Failed() {
+		t.Fatalf("Run() = %+v, %v, want it started", result, err)
+	}
+	if want := []ng.Repo{webRepo()}; !reflect.DeepEqual(w.docker.Spec.Agent.Repos, want) {
+		t.Errorf("repos = %+v, want %+v", w.docker.Spec.Agent.Repos, want)
+	}
+	if !slices.Contains(w.docker.Calls, "start-harness ng-scratch /home/agent/scratch fake --model small") {
+		t.Errorf("calls = %q, want the harness started in web's clone", w.docker.Calls)
 	}
 }

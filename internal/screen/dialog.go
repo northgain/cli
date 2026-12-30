@@ -112,3 +112,12 @@ func (d dialog) hints(t theme) []span {
 	}
 	return hints
 }
+
+// problem is why a dialog cannot go on, wrapped and indented as its plain lines are, in the colour of a problem.
+func (t theme) problem(text string) [][]span {
+	var lines [][]span
+	for _, line := range wrap(text, dialogWidth-6) {
+		lines = append(lines, []span{{text: "  " + line, color: t.rose}})
+	}
+	return lines
+}

@@ -161,3 +161,11 @@ func writeJSON(out io.Writer, view any) error {
 	encoder.SetEscapeHTML(false)
 	return encoder.Encode(view) //nolint:wrapcheck // the caller says what was being printed
 }
+
+// inWords joins items as a sentence does: "a", "a and b", "a, b and c".
+func inWords(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
+}

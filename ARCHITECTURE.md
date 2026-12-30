@@ -29,7 +29,8 @@ The exact imports each package may make:
 - An adapter imports `internal/ng` and `internal/command`, never another adapter.
   `internal/docker/image/activity` is not part of the `ng` binary: it is a program of its own, compiled inside `ng-base`, so it imports only the standard library and starts the harness itself.
   `internal/config` alone imports `github.com/BurntSushi/toml`, which reads the settings file; `docs/adr/0005-burntsushi-toml-for-settings.md` says why.
-  `internal/brainindex` alone imports `modernc.org/sqlite`, which is the full-text engine behind the brain's index; `docs/adr/0006-modernc-sqlite-for-the-brain-index.md` says why.
+  `internal/brainindex` and `internal/store` also import `internal/sqlitefile`, which opens a SQLite file only ng writes and imports only the standard library and `modernc.org/sqlite`.
+  `internal/sqlitefile` alone imports `modernc.org/sqlite`, which is the engine behind the brain's index and the hub's store; `docs/adr/0006-modernc-sqlite-for-the-brain-index.md` says why.
   The tests of a harness alone import `internal/harness/harnesstest`, which holds what every harness's tests share.
 - A use-case package imports `internal/ng`, never an adapter and never another use-case package. It reaches both through the interfaces it declares.
 - `internal/cli`, `internal/screen`, `internal/hub` and `internal/runner` import use-case packages and `internal/ng`, never each other.
@@ -144,6 +145,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Job | Block | Where |
 | --- | --- | --- |
 | Start a process | `command.Runner`: `Run`, and `RunWithOptions` for environment, input, streamed output, input held open, output kept whole, or a terminal (`command.Terminal`): the user's, or one of the process's own | `internal/command` |
+| Open a SQLite file only ng writes, private to its user, refusing one that is not its kind or that a newer ng wrote, and upgrading one an older ng wrote | `sqlitefile.Open`, with `sqlitefile.Schema`, `sqlitefile.ErrForeign`, `sqlitefile.ErrNewer` and `sqlitefile.Recognize` | `internal/sqlitefile` |
+| Run statements in one SQLite transaction, rolled back when one fails | `sqlitefile.InTx` | `internal/sqlitefile` |
 | List what Docker holds, parsed from `--format '{{json .}}'` | `list` | `internal/docker` |
 | Say what ng-base is built from | `docker.BaseImage` | `internal/docker` |
 | Name an image by a hash of its files and build arguments | `ng.Image.Tag`, with `ng.ImageFile` | `internal/ng` |
@@ -172,13 +175,13 @@ A new block that more than one caller will use is added to this table in the sam
 | Read what a service's `add-agent` printed, its secrets held apart, check an app's `[services.<name>]` tables, and name each value by the variable the app maps it to | `ng.ParseServiceReply`, `ng.ServiceValues`, `ng.ServiceMappings.Check`, `ng.ServiceMappings.Env`, `ng.ServiceEnv` | `internal/ng` |
 | Know whether an agent was started on a ticket, and which, whether it clones a repo, and the repos it clones | `ng.Agent.Ticket`, `ng.Agent.HasRepo`, `ng.Agent.Repos` | `internal/ng` |
 | Know the one repo an agent's harness starts in, if any, and where each of its clones and their mirrors are in its container | `ng.Agent.MainRepo`, `ng.Agent.Dir`, `ng.Agent.Clones` | `internal/ng` |
-| Pick repos among those listed by what the user calls them, or all, or none | `ng.RepoChoice` | `internal/ng` |
+| Pick repos among those listed by what the user calls them, or all, or none, or leave them to what `default_repos` picks | `ng.RepoChoice` with `ng.RepoPick`, `ng.StartSettings.RepoDefaults` | `internal/ng` |
 | Find the repo a name calls among a set of an agent's own repos first, those it clones or those picked for it, then those listed | `findOwn` | `internal/ng` |
 | Look at a repo's mirror and fetch it before a start reads or clones from it | `Mirrors.freshen`, or `Mirrors.freshenAll` for several | `internal/agent` |
 | Group and order the screen's workers by repo | `groupOf` | `internal/screen` |
 | Say how many lines of a list are out of view | `outOfView` | `internal/screen` |
 | Lay out the lists and the session's panel, for drawing and for clicks, and say what a click at a cell lands on: a panel, and the row there | `model.middle`, `model.listsArea`, `model.sessionPanel` and `model.sessionArea` built on it, `model.listPanels` with `listPanel.inside`, `block.top` and the wheel's `model.scroll`, and `model.spotAt` | `internal/screen` |
-| Draw a line of the new-agent form | `theme.fieldRow` | `internal/screen` |
+| Draw a line of the new-agent form, and its picked choice: alone, or among every choice that fits | `theme.fieldRow`, `model.picked`, `model.pickedAmong`, with `theme.unpicked` for the choices beside it | `internal/screen` |
 | Run a tracker's script, handing it its settings file, or say it is not installed on this Mac and name the setup menu's choice that installs it | `tracker.Scripts`: `Get`, `Start`, with `ng.ErrTrackerNotInstalled`, `ng.TrackerNotInstalled` and `ng.InstallTracker` | `internal/tracker`, `internal/ng` |
 | Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |
 | Find a harness's provider, or list them | `ng.FindProvider`, `ng.ProviderIDs` | `internal/ng` |
@@ -197,7 +200,7 @@ A new block that more than one caller will use is added to this table in the sam
 | List the IDs of harnesses | `ng.HarnessIDs` | `internal/ng` |
 | Say whether a harness is logged in, or why ng could not tell | `ng.LoggedIn`, `ng.Unchecked` | `internal/ng` |
 | Say whether a stored login is missing, stored or malformed, and what an agent made now could not use of a harness's logins | `ng.JudgeLogin`, `ng.Agent.LoginProblems` | `internal/ng` |
-| Know a worker from an agent of any other kind | `ng.WorkerKind` | `internal/ng` |
+| Know a worker from an agent of any other kind, and list the kinds a new agent may be, the worker first | `ng.WorkerKind`, `ng.KindChoices` | `internal/ng` |
 | Check an agent's target or kind before it becomes a name or a path | `ng.IsAgentTarget`, `ng.IsAgentKind`, and `ng.CheckTarget` for the diagnostic | `internal/ng` |
 | Name an agent's container, or label it | `ng.Agent.Container`, `ng.Agent.Labels` | `internal/ng` |
 | Read an agent back from its container's labels | `ng.AgentFromLabels` | `internal/ng` |
@@ -214,6 +217,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Refuse a name a use case cannot take, listing the ones it can and where ng looked | `ng.NameError` | `internal/ng` |
 | Write text as one word a shell reads back, such as a path in a fix | `ng.ShellWord` | `internal/ng` |
 | Read a release's version, refuse a build that is no release, decide whether to update, check a download's checksum and the version it says, and say what `ng version` prints | `ng.ParseVersion`, `ng.Version`, `ng.RunningRelease`, `ng.PlanUpdate`, `ng.CheckDownload`, `ng.CheckVersionSaid`, `ng.VersionLine`, with `ng.ReleaseBinary` and `ng.ReleaseChecksums` | `internal/ng` |
+| Know whether a release newer than the ng that runs is out, for `ng update` and the screen | `setup.CheckUpdate` | `internal/setup` |
 | Find the newest release of ng and download its files, over HTTPS with no token | `release.GitHub`: `Latest`, `Download` | `internal/release` |
 | Find the file of the ng that runs, stage a program beside it, run its `version`, and move it over in one step | `install.Binary`: `Path`, `Stage`, `Version`, `Replace`, `Discard` | `internal/install` |
 | Show text from inside a container without its control characters | `ng.Printable` | `internal/ng` |
@@ -237,7 +241,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Hold what the user types to a live session while a copy for it runs, and send it after in order | `model.input`, `model.copiedIn`, `model.sendHeld` | `internal/screen` |
 | Select a live session's text with the mouse; select a row, focus a panel, give the list or the session the keys, or do what enter does, with a click or a double-click; scroll with the wheel | `model.mouse`, `selection`, `liveSession.text`, `model.click`, `model.clickRow`, `model.wheel` | `internal/screen` |
 | Run the screen's slow work where it never waits | `inBackground` in `Screen.Run` | `internal/screen` |
-| Draw a box over the dimmed screen that takes every key while it is open: help, the new-agent form, a removal's question and quitting's | `dialog`, `dialogKey`, `model.dialog`, `model.over`, and `theme.indented` for its plain lines | `internal/screen` |
+| Draw a box over the dimmed screen that takes every key while it is open: help, the new-agent form, a removal's question and quitting's | `dialog`, `dialogKey`, `model.dialog`, `model.over`, `theme.indented` for its plain lines, and `theme.problem` for why it cannot go on | `internal/screen` |
 | Start, stop and remove an agent from the screen through the use case its command runs, show a start's steps on its row, and ask a removal's question | `controls`, `stepSender`, `asker`, `start`, and `leftBehind` for what a start, stop or removal cancelled at quit left undone, worded by `ng.Agent.EndCancelled` for a stop or removal | `internal/screen` |
 | Show or copy a cell of a session only when it can be read | `readable` | `internal/screen` |
 | Put an error on the one line of the bottom bar | `oneLine` | `internal/screen` |
@@ -306,7 +310,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Know whether a command was given `--json` | `wantsJSON` | `internal/cli` |
 | Show a numbered menu | `menu`, `menuPage`, `choice` | `internal/cli` |
 | Hold subcommands | `newGroupCommand` | `internal/cli` |
-| Refuse arguments, or read one the command may not have been given | `noArgs`, `atMostArgs`, `exactArgs`, `arg` | `internal/cli` |
+| Refuse arguments, or read one the command may not have been given, and refuse flags that pick one thing several ways | `noArgs`, `atMostArgs`, `exactArgs`, `arg`, `exclusiveFlags` | `internal/cli` |
+| Join words as a sentence does | `inWords` | `internal/cli` |
 | Colour text | `paint` | `internal/cli` |
 | Know whether a terminal takes escape codes, and whether it says it shows full colour | `cli.IsDumbTerminal`, `cli.ShowsFullColor` | `internal/cli` |
 | Pick the screen's colours for a terminal's background: a `palette` for text, and fills mixed from the background | `newTheme`, `darkPalette`, `lightPalette`, `contrast`, and `sessionColors` for a live session | `internal/screen` |
@@ -435,7 +440,8 @@ internal/release/            2  ng's releases on GitHub, over HTTPS with no toke
 internal/install/            2  the ng program installed on this Mac, which ng update replaces
 internal/lock/               2  one lock file per agent
 internal/config/             2  the files under ~/.config/ng
-internal/store/              2
+internal/store/              2  what the hub knows: agents, their tokens' hashes, orchestrators, messages, requests and the audit
+internal/sqlitefile/         -  opens a SQLite file only ng writes, for internal/brainindex and internal/store
 internal/tmux/               2
 internal/git/                2
 internal/terminaltest/       -  a pseudo-terminal for the tests of whatever draws on one

@@ -38,6 +38,8 @@ type ConfigFile struct {
 	DefaultHarness string
 	// Repos is each repo the file lists, in its order.
 	Repos []Repo
+	// DefaultRepos is what the file's default_repos picks of Repos.
+	DefaultRepos RepoChoice
 	// Problem says why the file can be neither read nor written, and is empty when it can.
 	Problem string
 }

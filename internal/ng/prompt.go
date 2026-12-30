@@ -147,7 +147,7 @@ func (f KindFile) Unusable(err error) *Diagnostic {
 }
 
 // promptData is what a kind's prompt may name, in Go's template syntax, such as {{.Ticket.Title}}.
-// Its fields are the placeholders the shipped prompt lists at its top, so a field renamed here breaks a user's prompt.
+// Its fields are the placeholders each prompt built into ng lists at its top, so a field renamed here breaks a user's prompt.
 type promptData struct {
 	// Ticket is nil for an agent started on a name.
 	Ticket *promptTicket

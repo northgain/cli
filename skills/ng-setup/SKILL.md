@@ -229,10 +229,13 @@ It holds these files.
 | `trackers/<tracker>/ng-tracker` | Optional. A tracker's script: the program that talks to the tracker, by the contract below. `ng start` runs it on a ticket, and when it is missing says the tracker is not installed on this Mac, with the fix `ng setup`, then Install tracker. | The menu's Install tracker, with mode 0700, for a tracker ng ships, by the rule below. Otherwise the user. |
 | `trackers/<tracker>/<name>.toml` | Optional. Default settings for the tracker in that folder, used when no repo defines the same prefix. `ng start` reads only its prefix, and hands the file to the script unread. | The user. |
 
-`worker` is the only kind ng ships, and the only one built into ng. `ng setup` writes no kind file.
+`orchestrator` and `worker` are the kinds built into ng, and the only ones ng ships.
+`ng setup` writes no kind file.
+The built-in `worker` prompt asks it to write code for one ticket or one named task.
+The built-in `orchestrator` prompt asks it to split a piece of work among workers and write no code itself; ng gives it no way yet to start or reach a worker.
 `ng start <kind> <target>` takes a kind that is one of these, whose name is up to 31 lowercase letters, digits and dashes starting with a letter:
 
-- `worker`, built into ng;
+- `orchestrator` or `worker`, built into ng;
 - a directory under `~/.config/ng/agents/` on this Mac;
 - for an agent with a main repo, a kind whose `agent.toml` or `prompt.md` is in one of that repo's folders listed below.
 
@@ -255,7 +258,7 @@ In `--json` it is `prompt`: `from` is `app`, `root`, `mac` or `built-in`, `repo`
 1. `<app>/.ng/agents/<kind>/` in the agent's main repo, for an agent on a ticket, when the tracker file that defines the ticket's prefix is in that app's `.ng/`;
 2. `.ng/agents/<kind>/` at the root of the agent's main repo;
 3. `~/.config/ng/agents/<kind>/` on this Mac;
-4. the files built into ng, for `worker`.
+4. the files built into ng, for `orchestrator` and `worker`.
 
 A repo's files are read from its mirror's default branch, after `ng start` fetched it, as tracker files are; where `ng` was run from does not matter.
 A `prompt.md` larger than 64 KiB, an `agent.toml` larger than 4 KiB, or a mirror ng cannot read, stops the start before anything is made, and so does a prompt that fills to more than 256 KiB. A repo's `agent.toml`, `prompt.md` or `Dockerfile` that is a link stops the start too, naming it, even when a nearer copy hides it; a kind's folder that is itself a link is not looked in. An `agent.toml` or `prompt.md` on this Mac that links to nothing stops the start.
@@ -264,7 +267,7 @@ An agent on a name that clones several with none picked, or none, has no main re
 A kind none of them has a prompt for stops the start, saying to write this Mac's.
 Each kind file is looked up on its own, so an app's prompt and this Mac's `Dockerfile` are used together.
 `ng start` reads the prompt it takes as a Go template when it first starts an agent's harness: on a new agent, and on an agent whose harness never came up.
-Its placeholders are `{{.Repos}}`, `{{.Ticket.ID}}`, `{{.Ticket.Title}}`, `{{.Ticket.Body}}`, `{{.Ticket.Repo}}` and `{{.Ticket.Closing}}`, listed in a `{{/* */}}` comment at the top of the prompt built into ng, which the agent never sees.
+Its placeholders are `{{.Repos}}`, `{{.Ticket.ID}}`, `{{.Ticket.Title}}`, `{{.Ticket.Body}}`, `{{.Ticket.Repo}}` and `{{.Ticket.Closing}}`, listed in a `{{/* */}}` comment at the top of each prompt built into ng, which the agent never sees.
 `.Ticket` is empty for an agent started on a name, so its placeholders go inside `{{if .Ticket}} ... {{end}}`.
 A prompt may test its placeholders with `if`, `else`, `with`, `and`, `or`, `not`, `eq` and `ne`, and nothing else: one that loops with `range`, defines or calls a template, or calls any other function, such as `printf` or `len`, stops the start, since a repo's prompt is filled on the Mac.
 `{{.Repos}}` is each repo the agent cloned and its folder, one to a line, and empty for an agent that cloned none.
@@ -272,9 +275,10 @@ A prompt may test its placeholders with `if`, `else`, `with`, `and`, `or`, `not`
 A prompt with any other placeholder, a `.Ticket` placeholder outside `{{if .Ticket}}` on an agent started on a name, or a template error stops the start before anything is made, with `ng cannot fill the placeholders of` and where the prompt came from, what Go's template said, and the placeholders it may use.
 An agent on a ticket whose harness never came up asks the tracker's `get` again, so its prompt holds the ticket as it stands, and runs `start` once it is ready, since its first start ended before the tracker was told. It asks only once nothing else stops the start. A start whose ticket's prefix no tracker file defines any more stops, and says to define it again or remove the agent; so does one whose ticket `get` now places in another repo than the one the agent cloned, naming both repos and saying to remove the agent.
 
-A new agent clones every repo `config.toml` lists, on a ticket or on a name.
-`ng start --repo <repo>`, repeated for more, clones only those, each named by its last part, its path, its host and path, or its address. `--no-repo` clones none.
-A ticket's own repo is cloned whatever is picked. The screen's `N` form lists the repos, all ticked, and space ticks or unticks one.
+A new agent clones the repos `default_repos` names, on a ticket or on a name, or every repo `config.toml` lists when the file has no `default_repos`. `default_repos = []` clones none.
+`ng start --repo <repo>`, repeated for more, clones only those, each named by its last part, its path, its host and path, or its address. `--no-repo` clones none, and `--all-repos` every listed repo, whatever `default_repos` names. Only one of the three may be given.
+A ticket's own repo is cloned whatever is picked. The screen's `N` form lists every listed repo, those `default_repos` picks ticked, and space ticks or unticks one.
+A `default_repos` name that is no listed repo, or that fits more than one, stops a new agent whose start picks no repos, before anything is made, with `default_repos in config.toml:`, why and its fix. `--repo`, `--no-repo` or `--all-repos` gets round it. The screen's form shows it in red under the repos while they are ticked as they started, nothing ticked, and enter then shows the refusal on the agent's row; ticking a repo starts the agent. A stopped agent started again keeps its repos and never reads `default_repos`.
 `ng start --main <repo>` picks the main repo of an agent on a name, named as `--repo` names one; it must be one the agent clones, and it is refused on a ticket, whose own repo is its main repo, and with `--no-repo`.
 The screen's form shows `Main repo` for a name with two or more repos ticked, none until ←→ picks one of them.
 It never shows it for a target shaped like a ticket, such as `web-2`, even one no tracker defines: `--main` picks a main repo for such a name.
@@ -373,6 +377,7 @@ Do not tell the user any other value is valid or invalid.
 | --- | --- | --- |
 | `harnesses` | slice | The IDs of the harnesses ng runs agents with, such as `["claude-code"]`. ng supports `claude-code` and `opencode`. `[]` means none is added. `ng setup` adds one when the user picks it, `ng harness add` adds the one it names, and `ng harness rm` takes out the one it names. Top level, not inside a table. |
 | `default_harness` | string | The ID of the default harness. Default `""`, which means none. `ng harness add` sets it when it is empty, `ng harness default` sets it to the harness it names, and `ng harness rm` empties it when it removes that harness. `ng start` uses it when `--harness` is not given. A value that is not an added harness ng supports is read, and makes the `Default` check `broken` when a harness is added. Top level, not inside a table. |
+| `default_repos` | slice | The repos a new agent clones when `ng start` is given none of `--repo`, `--no-repo` and `--all-repos`, and those the screen's form starts with ticked, such as `["cli"]`. Each is named as `--repo` names it: its last part, its path, its host and path, or its address. No default, and ng does not write it into the file: left out, a new agent clones every listed repo. `[]` means none. A name that is no listed repo, or that fits more than one, stops a new agent whose start picks no repos, before anything is made. The `Config` check does not check the names; only `ng start` and the screen's form do. A ticket's own repo is cloned whatever it says. Top level, not inside a table, so it goes above the first table. |
 | `harness.<id>.default_model` | string | The model a new agent of that harness starts with when `ng start` is not given `--model`. Default `sonnet` for `claude-code` and `""` for `opencode`. `""` means the harness's own default. Otherwise it starts with a letter or digit and holds only letters, digits and `. _ : / @ [ ] -`. |
 | `harness.<id>.args` | slice | Arguments passed to every agent's harness after the flags ng passes it, each a string, such as `["--disallowedTools", "Bash"]`. No default, and ng does not write it into the file: left out, the harness gets only ng's flags. An argument must not hold a NUL character. It reaches each harness ng starts after the edit, on a new agent or a stopped one started again; a harness that already runs keeps what it started with. |
 | `harness.<id>.env` | map | Environment variables set in every agent's harness, a table of strings by name, such as `env = { SOME_VAR = "1" }`. No default, and ng does not write it into the file. A name starts with a letter or `_` and holds only letters, digits and `_`, and a value must not hold a NUL character. It holds no secret: logins stay in the Keychain, and `ng start` refuses a name a login of the harness or the gh token travels in, such as `CLAUDE_CODE_OAUTH_TOKEN` or `GH_TOKEN`, before it changes anything. The `Config` check does not refuse such a name; only `ng start` does. Any other variable is set as written, also one the harness relies on to find the files ng wrote, such as `HOME`, and a harness that cannot find them may never say it is up, so the start fails after `agents.ready_seconds`. It reaches each harness ng starts after the edit, as `args` does. |
