@@ -14,8 +14,9 @@ import (
 	"github.com/northgain/cli/internal/terminaltest"
 )
 
-// The numbers of two of the library's profiles, whose module ng does not import.
+// The numbers of some of the library's profiles, whose module ng does not import.
 const (
+	noColours = 2
 	ansi256   = 4
 	trueColor = 5
 )
@@ -33,6 +34,8 @@ func TestNewTheme_EveryTextReadsWhateverTheTerminalsBackground(t *testing.T) {
 		{name: "white", background: "#FFFFFF", palette: lightPalette()},
 		{name: "Solarized light", background: "#FDF6E3", palette: lightPalette()},
 		{name: "Catppuccin Latte", background: "#EFF1F5", palette: lightPalette()},
+		{name: "Tokyo Night Day", background: "#E1E2E7", palette: lightPalette()},
+		{name: "Gruvbox light, soft", background: "#F2E5BC", palette: lightPalette()},
 		{name: "mid grey", background: "#808080", ownBackground: true},
 		{name: "green", background: "#13773D", ownBackground: true},
 		{name: "blue", background: "#0000FF", ownBackground: true},
@@ -43,7 +46,7 @@ func TestNewTheme_EveryTextReadsWhateverTheTerminalsBackground(t *testing.T) {
 					t.Fatalf("the profile is %s, want %s", got, name)
 				}
 				background := lipgloss.Color(terminal.background)
-				theme := newTheme(background, profile.Profile != trueColor)
+				theme := newTheme(background, profile.Convert)
 				if own := theme.background != nil; own != terminal.ownBackground {
 					t.Fatalf("ng draws its own background: %t, want %t", own, terminal.ownBackground)
 				}
@@ -117,12 +120,43 @@ func TestDraw_ALiveSessionIsDarkOnALightTerminalAndTheTerminalsOwnOnADarkOne(t *
 }
 
 func TestUpdate_ABackgroundThatCannotBeReadChangesNothing(t *testing.T) {
-	before := shown(t, 140, 42)
+	before, _ := update(t, shown(t, 140, 42), tea.BackgroundColorMsg{Color: color.White})
 
 	after, _ := update(t, before, tea.BackgroundColorMsg{})
 
 	if after.theme != before.theme {
 		t.Error("the colours changed")
+	}
+}
+
+func TestUpdate_TheColoursFitTheTerminalWhicheverOfItsAnswersComesFirst(t *testing.T) {
+	solarized, few := tea.BackgroundColorMsg{Color: lipgloss.Color("#002B36")}, tea.ColorProfileMsg{Profile: ansi256}
+	want := newTheme(solarized.Color, few.Convert)
+	if want == newTheme(solarized.Color, everyColour) {
+		t.Fatal("256 colours change nothing")
+	}
+	for name, answers := range map[string][]tea.Msg{"its background": {solarized, few}, "its number of colours": {few, solarized}} {
+		t.Run(name, func(t *testing.T) {
+			m := shown(t, 140, 42)
+
+			for _, answer := range answers {
+				m, _ = update(t, m, answer)
+			}
+
+			if m.theme != want {
+				t.Error("the colours are not those for its background with 256 colours")
+			}
+		})
+	}
+}
+
+func TestUpdate_ATerminalWithoutColoursIsStillDrawn(t *testing.T) {
+	m, _ := update(t, shown(t, 140, 42), tea.ColorProfileMsg{Profile: noColours})
+
+	m, _ = update(t, m, tea.BackgroundColorMsg{Color: color.White})
+
+	if got := text(m); !strings.Contains(got, "Workers") {
+		t.Errorf("the screen is %q", got)
 	}
 }
 

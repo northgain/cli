@@ -48,9 +48,9 @@ type note struct {
 // model is all the screen shows. Nothing in it waits: what is slow runs in a command and comes back as a message.
 type model struct {
 	theme theme
-	// background is the terminal's own, and nil until it says. fewColours is a terminal that cannot show every colour.
+	// background is the terminal's own, and nil until it says. shown is a colour as the terminal shows it.
 	background    color.Color
-	fewColours    bool
+	shown         func(color.Color) color.Color
 	readSession   func(read int, of ng.Agent) tea.Cmd
 	openSession   func(of ng.Agent, size image.Point) (*liveSession, error)
 	transfers     transfers
@@ -96,8 +96,10 @@ type settledMsg struct{ typed int }
 const settles = 500 * time.Millisecond
 
 func newModel(readSession func(read int, of ng.Agent) tea.Cmd, openSession func(of ng.Agent, size image.Point) (*liveSession, error), moves transfers, control controls) model {
-	return model{theme: newTheme(nil, false), readSession: readSession, openSession: openSession, transfers: moves, controls: control}
+	return model{theme: newTheme(nil, everyColour), shown: everyColour, readSession: readSession, openSession: openSession, transfers: moves, controls: control}
 }
+
+func everyColour(c color.Color) color.Color { return c }
 
 func (m model) Init() tea.Cmd { return tea.RequestBackgroundColor }
 
@@ -117,12 +119,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// It is nil when the terminal's answer could not be read.
 		if msg.Color != nil {
 			m.background = msg.Color
-			m.theme = newTheme(m.background, m.fewColours)
+			m.theme = newTheme(m.background, m.shown)
 		}
 	case tea.ColorProfileMsg:
-		orange := darkPalette().orange
-		m.fewColours = msg.Convert(orange) != orange
-		m.theme = newTheme(m.background, m.fewColours)
+		// Every colour is nil on a terminal that shows none, where any theme does.
+		if msg.Convert(color.Black) != nil {
+			m.shown = msg.Convert
+			m.theme = newTheme(m.background, m.shown)
+		}
 	case tea.FocusMsg:
 		// The terminal may have turned light or dark since.
 		return m, tea.RequestBackgroundColor

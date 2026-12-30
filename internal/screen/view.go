@@ -85,8 +85,8 @@ func (m model) frame() string {
 	return canvas.Render()
 }
 
-// finishCells replaces what no one could read, then colours what the agent left in the terminal's own colours and what is selected.
-// An agent can pile marks on one character until a redraw takes seconds, and the emulator keeps some characters as text that the user's terminal would obey.
+// finishCells guards the redraw: an agent can pile marks on one character until it takes seconds,
+// and the emulator keeps some characters as text that the user's terminal would obey.
 func (m model) finishCells(canvas *lipgloss.Canvas, in image.Rectangle) {
 	session := m.theme.session
 	for y := in.Min.Y; y < in.Max.Y; y++ {

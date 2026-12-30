@@ -47,34 +47,34 @@ func darkPalette() palette {
 
 func lightPalette() palette {
 	return palette{
-		ink: lipgloss.Color("#FFFFFF"), text: lipgloss.Color("#1F2126"), secondary: lipgloss.Color("#474B55"), dim: lipgloss.Color("#565B66"),
+		ink: lipgloss.Color("#FFFFFF"), text: lipgloss.Color("#1F2126"), secondary: lipgloss.Color("#41454E"), dim: lipgloss.Color("#505560"),
 		orange: lipgloss.Color("#C2410C"),
-		blue:   lipgloss.Color("#1A56B0"), yellow: lipgloss.Color("#7A4900"), green: lipgloss.Color("#146437"), rose: lipgloss.Color("#AB1F2B"),
+		blue:   lipgloss.Color("#1A56B0"), yellow: lipgloss.Color("#704300"), green: lipgloss.Color("#146437"), rose: lipgloss.Color("#AB1F2B"),
 		// A harness already running stays in its dark colours, which do not read on a light background.
 		session: sessionColors{background: lipgloss.Color(darkBackground), text: lipgloss.Color(darkText)},
 	}
 }
 
 // newTheme is the palette that reads on the terminal's background, or on ng's own dark one when neither does or background is nil.
-// fewColours is a terminal that cannot show every colour.
-func newTheme(background color.Color, fewColours bool) theme {
+// shown is a colour as the terminal shows it, which is another when it has only 256.
+func newTheme(background color.Color, shown func(color.Color) color.Color) theme {
 	if background != nil {
 		for _, p := range []palette{darkPalette(), lightPalette()} {
-			if t := p.on(background, fewColours); t.reads(background) {
+			if t := p.on(background, shown); t.reads(background, shown) {
 				return t
 			}
 		}
 	}
 	own := lipgloss.Color(darkBackground)
-	t := darkPalette().on(own, fewColours)
+	t := darkPalette().on(own, shown)
 	t.background, t.session = own, sessionColors{background: own, text: t.text}
 	return t
 }
 
 // on mixes the fills from the terminal's background, so they stand out from any by as much.
-func (p palette) on(background color.Color, fewColours bool) theme {
+func (p palette) on(background color.Color, shown func(color.Color) color.Color) theme {
 	const barPercent, tintPercent, borderPercent = 5, 9, 25
-	if fewColours {
+	if shown(background) != background {
 		// The nearest of few colours to a mix can be a strong one. Ink is near black or white, so its mixes stay grey.
 		background = p.ink
 	}
@@ -86,9 +86,11 @@ func (p palette) on(background color.Color, fewColours bool) theme {
 	return t
 }
 
-func (t theme) reads(background color.Color) bool {
+func (t theme) reads(background color.Color, shown func(color.Color) color.Color) bool {
+	bar, tint := shown(t.bar), shown(t.tint)
 	for _, text := range []color.Color{t.text, t.secondary, t.dim, t.blue, t.yellow, t.green, t.rose} {
-		if min(contrast(text, background), contrast(text, t.bar), contrast(text, t.tint)) < leastContrast {
+		text = shown(text)
+		if min(contrast(text, background), contrast(text, bar), contrast(text, tint)) < leastContrast {
 			return false
 		}
 	}

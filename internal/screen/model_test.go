@@ -200,7 +200,7 @@ func TestDraw_TheTopBarBlamesDockerOnlyWhenItDoesNotAnswer(t *testing.T) {
 }
 
 func TestDraw_EachStatusHasItsOwnSymbolAndNoneIsOrange(t *testing.T) {
-	theme := newTheme(nil, false)
+	theme := newTheme(nil, everyColour)
 	seen := map[string]ng.AgentState{}
 	for _, state := range []ng.AgentState{ng.AgentRunning, ng.AgentWorking, ng.AgentBlocked, ng.AgentWaiting, ng.AgentDone, ng.AgentStopped, ng.AgentFailed, "paused"} {
 		looks := theme.badge(state)
