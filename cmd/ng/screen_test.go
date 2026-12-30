@@ -52,8 +52,7 @@ func TestScreen_ALiveSessionShowsWhatTheAgentsOwnTerminalDoes(t *testing.T) {
 	tmux := func(of string) string {
 		return strings.TrimSpace(inAgent("tmux", "display-message", "-p", "-t", ng.HarnessSession, of))
 	}
-	// A shell in the harness's place, so the test says what is drawn. This one shows no prompt and echoes keys as a harness does.
-	inAgent("tmux", "respawn-pane", "-k", "-t", ng.HarnessSession, "env PS1= bash --norc --noprofile")
+	quietShell(t, container)
 
 	s := onATerminal(t, home)
 	s.waitFor(t, "the agent's row", s.Shows(name))
@@ -130,7 +129,7 @@ func TestScreen_ALiveSessionShowsWhatTheAgentsOwnTerminalDoes(t *testing.T) {
 func TestScreen_ALiveSessionDrawsInAsManyColoursAsTheTerminalShows(t *testing.T) {
 	_, home, name, _ := startedWorker(t, madeUpLogin)
 	container := ng.Agent{Target: name}.Container()
-	commandtest.Docker(t, "exec", "--user", ng.AgentUser, container, "tmux", "respawn-pane", "-k", "-t", ng.HarnessSession, "env PS1= bash --norc --noprofile")
+	quietShell(t, container)
 	// A colour no theme of ng's uses, so only the session can have sent it.
 	const fullColor = "38;2;1;2;3"
 	tests := []struct {
@@ -160,6 +159,12 @@ func TestScreen_ALiveSessionDrawsInAsManyColoursAsTheTerminalShows(t *testing.T)
 			}
 		})
 	}
+}
+
+// quietShell puts a shell in the harness's place, so a test says what is drawn. It shows no prompt and echoes keys as a harness does.
+func quietShell(t *testing.T, container string) {
+	t.Helper()
+	commandtest.Docker(t, "exec", "--user", ng.AgentUser, container, "tmux", "respawn-pane", "-k", "-t", ng.HarnessSession, "env PS1= bash --norc --noprofile")
 }
 
 // attachOnScreen selects this agent and attaches to it. Another agent on this Mac can be listed first, and must never get the test's keys.

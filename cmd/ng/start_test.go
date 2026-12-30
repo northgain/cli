@@ -9,11 +9,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/cli"
 	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/command/commandtest"
 	"github.com/northgain/cli/internal/config"
 	"github.com/northgain/cli/internal/docker"
 	"github.com/northgain/cli/internal/harness/claudecode"
@@ -22,6 +24,9 @@ import (
 
 // A made-up login of the right shape: ready means the harness came up, not that its login works.
 const madeUpLogin = "sk-ant-oat01-made-up-for-the-test"
+
+// A made-up API key of the right shape, for a harness that logs in with one.
+const madeUpAPIKey = "sk-ant-api03-made-up-for-the-test"
 
 func TestStart_WorkerReachesReadyInARealSandboxAndASecondStartChangesNothing(t *testing.T) {
 	_, _, name, start := newWorker(t, madeUpLogin)
@@ -155,5 +160,31 @@ func ready(t *testing.T, files config.Files) {
 	}
 	if err := files.AddHarness(t.Context(), claudecode.Harness{}.ID(), true); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestStart_EveryHarnessDrawsInFullColour starts each harness ng ships, so one that picks 256 colours inside tmux fails here.
+func TestStart_EveryHarnessDrawsInFullColour(t *testing.T) {
+	for _, harness := range harnesses() {
+		t.Run(harness.ID(), func(t *testing.T) {
+			t.Parallel()
+			_, _, name, start := newWorkerOn(t, harness)
+			startOn(t, start, name, harness.ID())
+			container := ng.Agent{Target: name}.Container()
+			shown := func() string {
+				return commandtest.Docker(t, "exec", "--user", ng.AgentUser, container, "tmux", "capture-pane", "-e", "-p", "-t", ng.HarnessSession)
+			}
+
+			poll := time.NewTicker(100 * time.Millisecond)
+			defer poll.Stop()
+			late := time.After(20 * time.Second)
+			for last := shown(); !strings.Contains(last, "\x1b[38;2;") && !strings.Contains(last, "\x1b[48;2;"); last = shown() {
+				select {
+				case <-poll.C:
+				case <-late:
+					t.Fatalf("%s drew no full colour inside tmux; it shows:\n%q", harness.ID(), last)
+				}
+			}
+		})
 	}
 }

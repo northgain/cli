@@ -21,6 +21,7 @@ import (
 	"github.com/northgain/cli/internal/config"
 	"github.com/northgain/cli/internal/docker"
 	"github.com/northgain/cli/internal/harness/claudecode"
+	"github.com/northgain/cli/internal/harness/opencode"
 	"github.com/northgain/cli/internal/lock"
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/terminaltest"
@@ -131,6 +132,26 @@ func newWorker(t *testing.T, login string) (engine docker.CLI, home, name string
 		}
 	})
 	return engine, home, name, offline(newStart(engine, files, keys, testDirs(home)))
+}
+
+// newWorkerOn is a worker not yet started, as newWorker makes it, on harness, logged in with a made-up login its provider takes.
+func newWorkerOn(t *testing.T, harness ng.Harness) (engine docker.CLI, home, name string, start agent.Start) {
+	t.Helper()
+	logins := map[string]string{
+		claudecode.Harness{}.ID(): madeUpLogin,
+		opencode.Harness{}.ID():   madeUpAPIKey,
+	}
+	login, ok := logins[harness.ID()]
+	if !ok {
+		t.Fatalf("no made-up login for %s: add one of the shape its provider takes", harness.ID())
+	}
+	engine, home, name, start = newWorker(t, login)
+	files := config.New(filepath.Join(home, ".config", "ng"), ng.HarnessIDs(harnesses()))
+	if err := files.AddHarness(t.Context(), harness.ID(), false); err != nil {
+		t.Fatal(err)
+	}
+	start.Keychain = agenttest.Keychain{ng.LoginAccount(harness.ID(), ng.ProviderIDs(harness)[0]): login}
+	return engine, home, name, start
 }
 
 type shownNG struct {
