@@ -89,12 +89,20 @@ Every line is `v1` or `v2`.
   Decided 2026-12-29 (on #177): a new agent clones every repo `config.toml` lists, on a ticket or on a name, unless the user picks some, in the screen's `N` form or with `ng start --repo`, or none, with `--no-repo`. One agent holds them all, never one agent for each repo.
   Decided 2026-12-29 (on #177): a ticket's own repo is always cloned, whatever is picked.
   Decided 2026-12-29 (on #177): an agent's main repo is its ticket's, or the only one it clones, and its harness starts there. An agent on a name with several repos has none, and its harness starts in the folder above them.
+  Changed 2026-12-30 (on #179): an agent on a name with several repos has a main repo when the user picks one.
   Decided 2026-12-30 (on #177): a kind's files come from the main repo, for an agent on a name too, in place of the rule of #129 and #134 that it has no repo. With no main repo they come from the Mac, then ng.
   Decided 2026-12-29 (on #177): every repo of an agent is on one branch, the ticket's or one named for the agent: the remote's when that repo has it, otherwise new from its default branch. Superseded 2026-12-30 (on #191), below.
   Decided 2026-12-30 (on #191, Nick): every new agent, on a ticket or a name, clones each repo on its default branch at the remote's latest commit, with no other local branch, and ng makes no branch, locally or on the remote. A branch ng named ignored the repo's own rules for branch names, so the agent makes its own, by its repo's `AGENTS.md`. Accepted cost: an agent made again on a ticket no longer finds the ticket's pushed branch by itself.
   Decided 2026-12-30 (on #191): the prompt placeholders `{{.Branch}}` and `{{.Ticket.Branch}}` are gone, and a prompt that uses one is refused. ng no longer writes the `ng.branch` label, and still reads an agent made before.
   Decided 2026-12-30 (on #177): an agent keeps the repos it started with, as it keeps its harness and model.
   Decided 2026-12-30 (on #177): repos on different servers are refused in one agent, since it holds one git token. More than one server waits for #165.
+  Decided 2026-12-30 (on #179): the user may pick the main repo of an agent on a name with several repos, in the screen's `N` form or with `ng start --main <repo>`.
+  Decided 2026-12-30 (on #179): its `Dockerfile` wins; the repos' `Dockerfile`s are never merged or built on one another.
+  Decided 2026-12-30 (on #179): the form shows a `Main repo` field only for a name with two or more repos ticked, choosing with ←→ among those ticked, and it is none until the user picks one.
+  Decided 2026-12-30 (on #179): `--main` names one of the repos the agent clones, as `--repo` names it, and is refused on a ticket, whose repo is always its main repo.
+  Decided 2026-12-30 (on #179): with a main repo the harness starts in its clone, and the kind's `prompt.md` and `agent.toml` come from it too, as for a ticket's repo.
+  Decided 2026-12-30 (on #179): an agent keeps its main repo, which the container's `ng.main` label records; a start that names another is refused, saying to remove the agent and start it again.
+  Decided 2026-12-30 (on #179): a container with no `ng.main` label has none.
 - v1. Status: working, blocked with the question, waiting, done. Atomic files in the container, reported to the hub. Decided 2026-12-22 (#139): it comes from the harness's own signal, not from hooks.
 - v1. Agents get the repo's own `CLAUDE.md`, skills and agents from their checkout, plus the prompts, skills and rules from `~/.config/ng/` (see Configuration). ng hard-codes no prompt text.
 - v1. Worker opens a draft pull request with the title format, body template and labels from `~/.config/ng/pr/`, and links the issue with a closing keyword.
@@ -196,6 +204,25 @@ Every line is `v1` or `v2`.
   - Decided 2026-12-30 by Nick at QA: once the screen ends, ng says what a session never got that no note said: a copy into it still running, or typing its agent had not read.
   - Decided 2026-12-30 by Nick: when a session ends by itself, the list takes no clicks until the user pauses, as it takes no keys, so a click meant for the session does not start its agent again.
   Not in #139: the Orchestrators panel, the hub's health and the cap, which need the hub, a pull request's state on a row, and the update notice.
+  - Decided 2026-12-30 (#147, reopened by Nick): an agent on a ticket shows its ticket's title, since a number alone says nothing once several agents run.
+    A ticket has one title, used on the ticket, on the screen, and as its pull request's title, which adds only the type before it and the ticket after it.
+    The session panel's header names the ticket and its title, selected and attached.
+    In a window too narrow for the panel, the top bar shows them in place of `Workers` while attached.
+    A title too long for its place is cut with `…`, and the ticket and `attached` are never cut for it.
+    The title is read when the agent is created, from the `get` ng already runs, and kept as a label on its container.
+    The screen never asks the tracker, so a ticket renamed later keeps its old title there.
+    A title is text from outside: control characters are dropped and its length is limited before it is kept or drawn.
+    An agent on a name, or made before this, looks as it did.
+    `ng ls` shows no title.
+    The worker's prompt says to use the ticket's title, word for word, as the summary of its pull request's title, in the repo's own title format.
+  - Decided 2026-12-30 by Nick (on #147): the row follows the design, not the ticket's table: the title on the first line, bold when selected, and the ticket under it in a fainter colour, whatever the agent's state and panel.
+    A question or an error still shows below.
+    The title is shown as the tracker gives it, with no change to its capitals.
+    A row shows no pull request, which waits for the screen to know of one.
+    The header follows the ticket: `[3] Session · <ticket> · <title>` when selected, and `[3] <ticket> · <title> · attached` when attached.
+  - Chosen in the pull request for #147: the label is `ng.title`, written only for a title that is not empty, and ignored on an agent started on a name.
+    A title is kept on one line, every run of spaces, tabs or line ends becoming one space, and cut to 100 characters.
+    It is made safe again when read back from the label, since anyone with Docker can set one.
 - v2. Mobile apps: `ios/` and `android/` are "no serve, no services" apps whose agents edit code only; builds run on Xcode Cloud and Gradle outside the container.
 
 ## Harness and model

@@ -6,6 +6,7 @@ import (
 	"image"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -765,5 +766,45 @@ func (s runningScreen) quit(t *testing.T) {
 		case <-late:
 			t.Fatal("the screen did not end")
 		}
+	}
+}
+
+func TestDraw_TheSessionPanelNamesTheTicketAndItsTitle(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		attached bool
+		want     string
+	}{
+		{name: "selected", want: "╭ [3] Session · ng-125 · one fetch at a time for each repo's mirror ─"},
+		{name: "attached", attached: true, want: "╭ [3] ng-125 · one fetch at a time for each repo's mirror · attached ─"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := shown(t, 140, 42, withTitles(t)...)
+			if tt.attached {
+				m = onSession(t, m, "marmalade")
+			}
+
+			if got := text(m); !strings.Contains(got, tt.want) {
+				t.Errorf("the screen does not say %q:\n%s", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestDraw_ATitleTooLongForTheSessionPanelIsCutAndTheTicketAndAttachedShow(t *testing.T) {
+	want := regexp.MustCompile(`╮╭ \[3\] ng-125 · word[ a-z]*… · attached ─+╮`)
+
+	got := text(onSession(t, shown(t, 110, 24, longTitled()), "marmalade"))
+
+	if !want.MatchString(got) {
+		t.Errorf("the session panel's title does not match %s:\n%s", want, got)
+	}
+}
+
+func TestDraw_InANarrowWindowTheTopBarNamesTheAttachedTicketAndAsMuchOfItsTitleAsFits(t *testing.T) {
+	m := onSession(t, shown(t, 80, 24, withTitles(t)...), "marmalade")
+
+	if got, want := strings.Split(text(m), "\n")[0], "  ng  ng-125 · one fetch at a time for each repo's mi…  ?  1 blocked   docker ●"; got != want {
+		t.Errorf("the top bar is\n%q\nwant\n%q", got, want)
 	}
 }

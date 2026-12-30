@@ -49,6 +49,7 @@ Title: {{.Ticket.Title}}
 When the work is done and the repo's checks pass, push your branch and open a draft pull request from it.
 
 - Use the repo's own pull request template, title format and labels, as its `AGENTS.md`, its `.github` folder and its recent pull requests show them.
+- Use the ticket's title, word for word, as the summary in that title format.
 - If the ticket needs a change in another of your repos, push your branch there and open a draft pull request there too.
 - Open one pull request only in each repo. If one is already open from your branch, push to it.
 {{- if .Ticket.Closing}}
