@@ -635,22 +635,42 @@ func TestDraw_TheFormListsEveryKindAndMarksThePickedOne(t *testing.T) {
 }
 
 func TestDraw_TheFormKeepsThePickedKindInViewWhenTheKindsDoNotFit(t *testing.T) {
-	m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
-	m.width, m.height = leastWidth, leastHeight
-	kinds := agenttest.Kinds{"worker": {}}
-	for _, kind := range []string{"alpha-reviewer", "bravo-reviewer", "charlie-reviewer", "delta-reviewer", "echo-reviewer"} {
-		kinds[kind] = agenttest.Kind{}
+	tests := []struct {
+		name  string
+		moves []tea.KeyPressMsg
+		want  string
+	}{
+		{name: "the first picked, with a mark for those after", want: "Kind       [worker]  alpha-reviewer  bravo-reviewer …"},
+		{
+			name:  "one in the middle picked, with a mark on either side",
+			moves: slices.Repeat([]tea.KeyPressMsg{{Code: tea.KeyRight}}, 3),
+			want:  "Kind       … bravo-reviewer  [charlie-reviewer] …",
+		},
+		{
+			name:  "the last picked, with a mark for those before",
+			moves: []tea.KeyPressMsg{{Code: tea.KeyLeft}},
+			want:  "Kind       … charlie-reviewer  delta-reviewer  [echo-reviewer]",
+		},
 	}
-	m.controls.choices.Kinds = kinds
-	m = openedForm(t, m)
-	if got := text(m); !strings.Contains(got, "Kind       [worker]  alpha-reviewer  bravo-reviewer …") {
-		t.Fatalf("the form does not list the kinds that fit, then a mark for the rest:\n%s", got)
-	}
-	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+			m.width, m.height = leastWidth, leastHeight
+			kinds := agenttest.Kinds{"worker": {}}
+			for _, kind := range []string{"alpha-reviewer", "bravo-reviewer", "charlie-reviewer", "delta-reviewer", "echo-reviewer"} {
+				kinds[kind] = agenttest.Kind{}
+			}
+			m.controls.choices.Kinds = kinds
+			m = openedForm(t, m)
+			m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 
-	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyLeft})
+			for _, move := range tt.moves {
+				m, _ = update(t, m, move)
+			}
 
-	if got := text(m); !strings.Contains(got, "Kind       … charlie-reviewer  delta-reviewer  [echo-reviewer]") {
-		t.Errorf("the last kind, picked, is not in view behind a mark for those before it:\n%s", got)
+			if got := text(m); !strings.Contains(got, tt.want) {
+				t.Errorf("the form does not show %q:\n%s", tt.want, got)
+			}
+		})
 	}
 }

@@ -108,7 +108,7 @@ func (m model) formDialog(form startForm) dialog {
 		return dialog{title: "New agent", lines: append(lines, []span{t.second("  Reading the kinds, harnesses and repos…")}), cancel: closeForm}
 	}
 	lines = append(lines,
-		row(kindField, "Kind", m.pickedAmong(form.choices.Kinds, form.kind, form.field == kindField)...),
+		row(kindField, "Kind", m.pickedAmong(form.choices.Kinds, form.kind, form.field == kindField, "none")...),
 		nil,
 		row(targetField, "Ticket", m.typedValue(form.target, form.field == targetField)...),
 		t.fieldRow("", false, false, t.faint("A ticket, such as ng-141, or a name of your own.")),
@@ -210,18 +210,22 @@ func (m model) picked(choices []string, at int, focused bool, none string) []spa
 	if len(choices) == 0 {
 		return []span{t.faint(none)}
 	}
-	edge := t.faint
-	if focused {
-		edge = t.second
-	}
+	edge := t.unpicked(focused)
 	return []span{edge("‹ "), t.bold(choices[at]), edge(" ›")}
 }
 
-// pickedAmong shows every choice that fits, the picked one in brackets, and marks with … the choices out of view on either side.
-func (m model) pickedAmong(choices []string, at int, focused bool) []span {
+// The marks between the choices of a line, and either side of it for choices out of view.
+const (
+	choiceGap  = "  "
+	moreBefore = "… "
+	moreAfter  = " …"
+)
+
+// pickedAmong keeps the picked choice in view when the choices do not fit the line.
+func (m model) pickedAmong(choices []string, at int, focused bool, none string) []span {
 	t := m.theme
 	if len(choices) == 0 {
-		return []span{t.faint("none")}
+		return []span{t.faint(none)}
 	}
 	label := func(i int) string {
 		if i == at {
@@ -230,15 +234,15 @@ func (m model) pickedAmong(choices []string, at int, focused bool) []span {
 		return choices[i]
 	}
 	shownWidth := func(from, to int) int {
-		width := 2 * (to - from - 1)
+		width := lipgloss.Width(choiceGap) * (to - from - 1)
 		for i := from; i < to; i++ {
 			width += lipgloss.Width(label(i))
 		}
 		if from > 0 {
-			width += 2
+			width += lipgloss.Width(moreBefore)
 		}
 		if to < len(choices) {
-			width += 2
+			width += lipgloss.Width(moreAfter)
 		}
 		return width
 	}
@@ -250,17 +254,14 @@ func (m model) pickedAmong(choices []string, at int, focused bool) []span {
 	for to < len(choices) && shownWidth(from, to+1) <= valueWidth {
 		to++
 	}
-	other := t.faint
-	if focused {
-		other = t.second
-	}
+	other := t.unpicked(focused)
 	var shown []span
 	if from > 0 {
-		shown = append(shown, t.faint("… "))
+		shown = append(shown, t.faint(moreBefore))
 	}
 	for i := from; i < to; i++ {
 		if i > from {
-			shown = append(shown, t.plain("  "))
+			shown = append(shown, t.plain(choiceGap))
 		}
 		if i == at {
 			shown = append(shown, t.bold(label(i)))
@@ -269,9 +270,17 @@ func (m model) pickedAmong(choices []string, at int, focused bool) []span {
 		}
 	}
 	if to < len(choices) {
-		shown = append(shown, t.faint(" …"))
+		shown = append(shown, t.faint(moreAfter))
 	}
 	return shown
+}
+
+// unpicked draws what stands beside a field's picked choice, brighter while the field is focused.
+func (t theme) unpicked(focused bool) func(string) span {
+	if focused {
+		return t.second
+	}
+	return t.faint
 }
 
 // pickedHarness marks the default, which a start that names no harness runs on.
