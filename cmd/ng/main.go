@@ -115,7 +115,7 @@ func main() {
 			},
 			Ping: hub.Ping,
 		},
-		Checkouts: cli.Checkouts{Check: checkout.Check{Tree: macfile.Files{}, Services: files, Trackers: files, Git: gitCLI}, Dir: workDir, Problem: workDirErr},
+		Checkouts: cli.Checkouts{Check: checkout.Check{Tree: macfile.Files{}, Settings: files, Trackers: files, Git: gitCLI}, Dir: workDir, Problem: workDirErr},
 	}
 	if terminal != nil && !cli.IsDumbTerminal(term) {
 		pasteboard := clipboard.New(runner)
@@ -195,10 +195,11 @@ func version() string {
 // newServices is the service commands, which look for services' folders in dir and below.
 func newServices(engine docker.CLI, files config.Files, locks lock.Dir, dir string) cli.ServiceCommands {
 	services := service.Services{Locks: locks, Docker: engine, Containers: engine, Inside: engine, Users: engine}
+	checkout := service.Checkout{Tree: macfile.Files{}, Settings: files}
 	return cli.ServiceCommands{
 		Dir:     dir,
-		Start:   service.Start{Checkout: files, Services: services},
+		Start:   service.Start{Checkout: checkout, Services: services},
 		Stop:    service.Stop{Services: services},
-		Restart: service.Restart{Checkout: files, Services: services},
+		Restart: service.Restart{Checkout: checkout, Services: services},
 	}
 }

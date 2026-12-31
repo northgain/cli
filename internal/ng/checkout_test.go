@@ -1,7 +1,10 @@
 package ng
 
 import (
+	"errors"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -83,244 +86,6 @@ func file(path, data string) RepoFile {
 	return RepoFile{Path: path, Data: []byte(data)}
 }
 
-// alike names the folders of each group of a service's copies, as the user sees them.
-func alike(copies []serviceCopy) map[string][][]string {
-	got := map[string][][]string{}
-	for _, c := range copies {
-		for _, group := range c.alike {
-			var where []string
-			for _, folder := range group {
-				where = append(where, folder.Where)
-			}
-			got[c.name] = append(got[c.name], where)
-		}
-	}
-	return got
-}
-
-func TestServiceCopies(t *testing.T) {
-	const (
-		apiToml = "apps/api/.ng/services/postgres-18/service.toml"
-		apiSh   = "apps/api/.ng/services/postgres-18/ng-service"
-		webToml = "apps/web/.ng/services/postgres-18/service.toml"
-		webSh   = "apps/web/.ng/services/postgres-18/ng-service"
-		api     = "./apps/api/.ng/services/postgres-18"
-		web     = "./apps/web/.ng/services/postgres-18"
-	)
-	tests := []struct {
-		name  string
-		repos []RepoFiles
-		want  map[string][][]string
-	}{
-		{name: "no services finds none", repos: []RepoFiles{checkout(".", file(".ng/trackers/github-projects/api.toml", "prefix = 'api'"))}, want: map[string][][]string{}},
-		{name: "one copy is one group", repos: []RepoFiles{checkout(".", file(apiToml, "a"))}, want: map[string][][]string{"postgres-18": {{api}}}},
-		{
-			name:  "identical copies are one group",
-			repos: []RepoFiles{checkout(".", file(apiToml, "a"), file(apiSh, "s"), file(webSh, "s"), file(webToml, "a"))},
-			want:  map[string][][]string{"postgres-18": {{api, web}}},
-		},
-		{
-			name:  "a script that differs makes two groups",
-			repos: []RepoFiles{checkout(".", file(apiToml, "a"), file(apiSh, "s"), file(webToml, "a"), file(webSh, "changed"))},
-			want:  map[string][][]string{"postgres-18": {{api}, {web}}},
-		},
-		{
-			name:  "a script only one copy holds makes two groups",
-			repos: []RepoFiles{checkout(".", file(apiToml, "a"), file(apiSh, "s"), file(webToml, "a"))},
-			want:  map[string][][]string{"postgres-18": {{api}, {web}}},
-		},
-		{
-			name:  "a file other than service.toml and ng-service is not compared",
-			repos: []RepoFiles{checkout(".", file(apiToml, "a"), file("apps/api/.ng/services/postgres-18/README.md", "mine"), file(webToml, "a"))},
-			want:  map[string][][]string{"postgres-18": {{api, web}}},
-		},
-		{
-			name: "three copies make a group of the two alike and one of the odd one",
-			repos: []RepoFiles{checkout(".",
-				file(apiToml, "a"), file("apps/odd/.ng/services/postgres-18/service.toml", "b"), file(webToml, "a"))},
-			want: map[string][][]string{"postgres-18": {{api, web}, {"./apps/odd/.ng/services/postgres-18"}}},
-		},
-		{
-			name: "copies in two checkouts are compared",
-			repos: []RepoFiles{
-				checkout("repos/cli", file(".ng/services/redis-8/service.toml", "a")),
-				checkout("repos/web", file(".ng/services/redis-8/service.toml", "b")),
-			},
-			want: map[string][][]string{"redis-8": {{"repos/cli/.ng/services/redis-8"}, {"repos/web/.ng/services/redis-8"}}},
-		},
-		{
-			name: "folders whose names differ only by a control character stay apart",
-			repos: []RepoFiles{checkout(".",
-				file("a/.ng/services/redis-8/service.toml", "1"), file("a\x1b/.ng/services/redis-8/service.toml", "2"))},
-			want: map[string][][]string{"redis-8": {{"./a/.ng/services/redis-8"}, {"./a/.ng/services/redis-8"}}},
-		},
-		{
-			name:  "a folder with no service.toml is no service",
-			repos: []RepoFiles{checkout(".", file(apiToml, "a"), file("apps/web/.ng/services/postgres-18/ng-service", "s"))},
-			want:  map[string][][]string{"postgres-18": {{api}}},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := alike(serviceCopies(read(tt.repos...)))
-
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("serviceCopies() = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestServiceCopy_Diagnostic(t *testing.T) {
-	copies := serviceCopies(read(checkout(".",
-		file("a/.ng/services/redis-8/service.toml", "1"),
-		file("b/.ng/services/redis-8/service.toml", "2"),
-		file("c/.ng/services/redis-8/service.toml", "1"),
-	)))
-
-	got := copies[0].diagnostic()
-
-	want := Diagnostic{
-		Severity: SeverityError,
-		Reason:   ReasonAlreadyExists,
-		Summary:  "the copies of redis-8 differ",
-		Detail:   "one copy is in ./a/.ng/services/redis-8 and ./c/.ng/services/redis-8, another in ./b/.ng/services/redis-8",
-		Fix:      "make every copy the same, or give the one that changed a new version",
-	}
-	if got != want || !copies[0].differs() {
-		t.Errorf("diagnostic() = %#v, differs() = %t\nwant %#v, true", got, copies[0].differs(), want)
-	}
-}
-
-func TestCheckCheckouts(t *testing.T) {
-	prefix := func(repo, path, prefix string) TrackerFile {
-		return TrackerFile{Tracker: "github-projects", Repo: Repo{Name: repo}, Path: path, Level: TrackerInRoot, Prefix: prefix, Settings: []byte(prefix)}
-	}
-	differing := []RepoFiles{checkout(".", file("a/.ng/services/redis-8/service.toml", "1"), file("b/.ng/services/redis-8/service.toml", "2"))}
-	servicesOK := Check{Name: "Services", State: CheckOK}
-	trackersOK := Check{Name: "Trackers", State: CheckOK}
-	tests := []struct {
-		name  string
-		found CheckoutSnapshot
-		want  []Check
-	}{
-		{name: "nothing found passes both checks", want: []Check{servicesOK, trackersOK}},
-		{
-			name:  "differing copies fail",
-			found: snapshot(CheckoutsFound{Checkouts: clones(differing...)}),
-			want:  []Check{{Name: "redis-8", Group: "Services", State: CheckBroken, Diagnostic: serviceCopies(read(differing...))[0].diagnostic()}, trackersOK},
-		},
-		{
-			name: "copies alike with a file not read are a warning",
-			found: snapshot(CheckoutsFound{
-				Checkouts: clones(checkout(".", file("a/.ng/services/redis-8/service.toml", "1"), file("b/.ng/services/redis-8/service.toml", "1"))),
-				Unread:    []Unread{{Repo: Repo{Name: "."}, Path: "b/.ng/services/redis-8/ng-service", Why: "it is a link, which is not followed"}},
-			}),
-			want: []Check{
-				{Name: "redis-8", Group: "Services", State: CheckBroken, Diagnostic: Diagnostic{
-					Severity: SeverityWarning, Reason: ReasonCheckFailed,
-					Summary: "ng could not compare every file of redis-8",
-					Detail:  "it could not read ./b/.ng/services/redis-8/ng-service",
-				}},
-				trackersOK,
-				{Name: "./b/.ng/services/redis-8/ng-service", Group: "Not read", State: CheckBroken, Diagnostic: Diagnostic{
-					Severity: SeverityWarning, Reason: ReasonCheckFailed,
-					Summary: "ng could not read ./b/.ng/services/redis-8/ng-service, so it checked nothing in it",
-					Detail:  "it is a link, which is not followed",
-				}},
-			},
-		},
-		{
-			name: "a copy whose service.toml was not read is a warning",
-			found: snapshot(CheckoutsFound{
-				Checkouts: clones(checkout("repos/cli", file(".ng/services/redis-8/service.toml", "1"))),
-				Unread:    []Unread{{Repo: Repo{Name: "repos/web"}, Path: ".ng/services/redis-8/service.toml", Why: "permission denied"}},
-			}),
-			want: []Check{
-				{Name: "redis-8", Group: "Services", State: CheckBroken, Diagnostic: Diagnostic{
-					Severity: SeverityWarning, Reason: ReasonCheckFailed,
-					Summary: "ng could not compare every file of redis-8",
-					Detail:  "it could not read repos/web/.ng/services/redis-8/service.toml",
-				}},
-				trackersOK,
-				{Name: "repos/web/.ng/services/redis-8/service.toml", Group: "Not read", State: CheckBroken, Diagnostic: Diagnostic{
-					Severity: SeverityWarning, Reason: ReasonCheckFailed,
-					Summary: "ng could not read repos/web/.ng/services/redis-8/service.toml, so it checked nothing in it",
-					Detail:  "permission denied",
-				}},
-			},
-		},
-		{
-			name: "a service's name is shown without the characters that drive a terminal",
-			found: snapshot(CheckoutsFound{Checkouts: clones(checkout(".",
-				file(".ng/services/x\x1b[2J-1/service.toml", "1")))}),
-			want: []Check{{Name: "x[2J-1", Group: "Services", State: CheckOK}, trackersOK},
-		},
-		{
-			name:  "a prefix one repo defines passes",
-			found: tracked(prefix("repos/cli", ".ng/trackers/github-projects/cli.toml", "cli")),
-			want:  []Check{servicesOK, {Name: "cli", Group: "Trackers", State: CheckOK}},
-		},
-		{
-			name: "a prefix two repos define fails",
-			found: tracked(
-				prefix("repos/web", ".ng/trackers/github-projects/web.toml", "api"),
-				prefix("repos/cli", ".ng/trackers/github-projects/api.toml", "api"),
-			),
-			want: []Check{servicesOK, {Name: "api", Group: "Trackers", State: CheckBroken, Diagnostic: Diagnostic{
-				Severity: SeverityError, Reason: ReasonAlreadyExists,
-				Summary: `two tracker files define the prefix "api"`,
-				Detail:  "repos/cli/.ng/trackers/github-projects/api.toml and repos/web/.ng/trackers/github-projects/web.toml",
-			}}},
-		},
-		{
-			name:  "tracker files that cannot be read fail",
-			found: CheckoutSnapshot{Checkouts: []CheckoutChecked{{CheckoutFiles: CheckoutFiles{RepoFiles: checkout("repos/cli")}, TrackerProblem: "repos/cli/.ng/trackers/github-projects/api.toml: has no prefix"}}},
-			want: []Check{servicesOK, {Name: "repos/cli/", Group: "Tracker files", State: CheckBroken, Diagnostic: Diagnostic{
-				Severity: SeverityError, Reason: ReasonUnusable,
-				Summary: "the tracker files in repos/cli/ cannot be read",
-				Detail:  "repos/cli/.ng/trackers/github-projects/api.toml: has no prefix",
-			}}},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := CheckCheckouts(tt.found)
-
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("CheckCheckouts() =\n%#v\nwant\n%#v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestCheckCheckouts_AFolderNotReadThatMayHoldACopyIsAWarning(t *testing.T) {
-	tests := []struct {
-		name   string
-		unread string
-		want   CheckState
-	}{
-		{name: "a file of a copy", unread: "b/.ng/services/redis-8/ng-service", want: CheckBroken},
-		{name: "the copy's folder", unread: "b/.ng/services/redis-8", want: CheckBroken},
-		{name: "the services folder above it", unread: "b/.ng/services", want: CheckBroken},
-		{name: "the .ng above it", unread: "b/.ng", want: CheckBroken},
-		{name: "another service's folder", unread: "b/.ng/services/postgres-18", want: CheckOK},
-		{name: "a folder beside the apps", unread: "docs", want: CheckOK},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := CheckCheckouts(snapshot(CheckoutsFound{
-				Checkouts: clones(checkout(".", file("a/.ng/services/redis-8/service.toml", "1"))),
-				Unread:    []Unread{{Repo: Repo{Name: "."}, Path: tt.unread, Why: "permission denied"}},
-			}))
-
-			if got[0].Name != "redis-8" || got[0].State != tt.want {
-				t.Errorf("CheckCheckouts() first line = %+v, want redis-8 %s", got[0], tt.want)
-			}
-		})
-	}
-}
-
 func TestCheckCheckouts_TwoCheckoutsOfOneRepoAreOne(t *testing.T) {
 	cli, web := Repo{Name: "github.com/northgain/cli"}, Repo{Name: "github.com/northgain/web"}
 	clone := func(dir string, origin *Repo) CheckoutChecked {
@@ -372,24 +137,6 @@ func TestCheckCheckouts_ACheckoutWhoseOriginGitCannotTellIsAWarning(t *testing.T
 	}
 }
 
-// snapshot is what ng check found in the files, before reading any tracker file or origin.
-func snapshot(found CheckoutsFound) CheckoutSnapshot {
-	s := CheckoutSnapshot{Unread: found.Unread}
-	for _, files := range found.Checkouts {
-		s.Checkouts = append(s.Checkouts, CheckoutChecked{CheckoutFiles: files, Services: readServices(files.RepoFiles)})
-	}
-	return s
-}
-
-// tracked is a checkout with no origin for each tracker file's repo, holding that file.
-func tracked(files ...TrackerFile) CheckoutSnapshot {
-	var s CheckoutSnapshot
-	for _, file := range files {
-		s.Checkouts = append(s.Checkouts, CheckoutChecked{CheckoutFiles: CheckoutFiles{RepoFiles: checkout(file.Repo.Name)}, Trackers: []TrackerFile{file}})
-	}
-	return s
-}
-
 func TestCheckCheckouts_PlacesNotReadOutsideEveryNgAreOneWarning(t *testing.T) {
 	here := Repo{Name: "."}
 	got := CheckCheckouts(snapshot(CheckoutsFound{Unread: []Unread{
@@ -423,37 +170,6 @@ func TestCheckCheckouts_APlaceNotReadInACheckoutInsideANgIsNamed(t *testing.T) {
 	}
 }
 
-// clones is each of repos as a clone.
-func clones(repos ...RepoFiles) []CheckoutFiles {
-	var all []CheckoutFiles
-	for _, r := range repos {
-		all = append(all, CheckoutFiles{RepoFiles: r, Clone: true})
-	}
-	return all
-}
-
-// readServices reads each copy of a service in files as if its service.toml named its image in its text, and a missing ng-service were empty.
-func readServices(files RepoFiles) []ServiceRead {
-	var reads []ServiceRead
-	for _, folder := range ServiceFoldersIn(files.Files) {
-		copied := ServiceCopy{Where: files.Repo.FileWhere(folder.Path), Service: Service{Name: folder.Name, Image: string(folder.Settings.Data)}}
-		if folder.Script != nil {
-			copied.Script = folder.Script.Data
-		}
-		reads = append(reads, ServiceRead{Name: folder.Name, Copy: copied})
-	}
-	return reads
-}
-
-// read is each of repos as a clone whose services are read.
-func read(repos ...RepoFiles) []CheckoutChecked {
-	var checked []CheckoutChecked
-	for _, r := range repos {
-		checked = append(checked, CheckoutChecked{CheckoutFiles: CheckoutFiles{RepoFiles: r, Clone: true}, Services: readServices(r)})
-	}
-	return checked
-}
-
 func TestServiceFoldersIn(t *testing.T) {
 	toml := file("apps/api/.ng/services/redis-8/service.toml", "a")
 	script := file("apps/api/.ng/services/redis-8/ng-service", "s")
@@ -474,18 +190,305 @@ func TestServiceFoldersIn(t *testing.T) {
 	}
 }
 
-func TestCheckCheckouts_ACopyThatCannotBeReadFailsItsService(t *testing.T) {
-	good := ServiceRead{Name: "redis-8", Copy: ServiceCopy{Where: "./a/.ng/services/redis-8", Service: Service{Name: "redis-8", Image: "redis:8"}}}
-	bad := ServiceRead{Name: "redis-8", Copy: ServiceCopy{Where: "./b/.ng/services/redis-8"}, Problem: "./b/.ng/services/redis-8/service.toml: unknown key \"imgae\""}
+// settings reads a service.toml as if it named its image in its text, and refuses one that says "broken".
+func settings(repo Repo, f RepoFile) (Service, error) {
+	if string(f.Data) == "broken" {
+		return Service{}, errors.New(repo.FileWhere(f.Path) + `: unknown key "imgae"`)
+	}
+	name, _ := ServiceOf(f.Path) // ServiceReads hands it only a service.toml
+	return Service{Name: name, Image: string(f.Data)}, nil
+}
 
-	got := CheckCheckouts(CheckoutSnapshot{Checkouts: []CheckoutChecked{{Services: []ServiceRead{bad, good}}}})
+// reads reads every copy of a service in repos.
+func reads(repos ...RepoFiles) []ServiceRead {
+	var all []ServiceRead
+	for _, r := range repos {
+		all = append(all, ServiceReads(r, settings)...)
+	}
+	return all
+}
 
-	want := Check{Name: "redis-8", Group: "Services", State: CheckBroken, Diagnostic: Diagnostic{
-		Severity: SeverityError, Reason: ReasonUnusable,
-		Summary: "ng cannot read every copy of redis-8",
-		Detail:  "./b/.ng/services/redis-8/service.toml: unknown key \"imgae\"",
-	}}
-	if !reflect.DeepEqual(got[0], want) {
-		t.Errorf("CheckCheckouts() first line =\n%#v\nwant\n%#v", got[0], want)
+// snapshot is what ng check found in the files, with their services read and before reading any tracker file or origin.
+func snapshot(found CheckoutsFound) CheckoutSnapshot {
+	s := CheckoutSnapshot{Unread: found.Unread}
+	for _, files := range found.Checkouts {
+		s.Checkouts = append(s.Checkouts, CheckoutChecked{CheckoutFiles: files, Services: ServiceReads(files.RepoFiles, settings)})
+	}
+	return s
+}
+
+// clones is each of repos as a clone.
+func clones(repos ...RepoFiles) []CheckoutFiles {
+	var all []CheckoutFiles
+	for _, r := range repos {
+		all = append(all, CheckoutFiles{RepoFiles: r, Clone: true})
+	}
+	return all
+}
+
+// tracked is a checkout with no origin for each tracker file's repo, holding that file.
+func tracked(files ...TrackerFile) CheckoutSnapshot {
+	var s CheckoutSnapshot
+	for _, file := range files {
+		s.Checkouts = append(s.Checkouts, CheckoutChecked{CheckoutFiles: CheckoutFiles{RepoFiles: checkout(file.Repo.Name)}, Trackers: []TrackerFile{file}})
+	}
+	return s
+}
+
+// redis is the files of a copy of redis-8 in the folder app: a service.toml naming image, and an ng-service.
+func redis(app, image string) []RepoFile {
+	return []RepoFile{file(app+"/.ng/services/redis-8/service.toml", image), file(app+"/.ng/services/redis-8/ng-service", "#!/bin/sh")}
+}
+
+func TestServiceReads(t *testing.T) {
+	const toml, script = "a/.ng/services/redis-8/service.toml", "a/.ng/services/redis-8/ng-service"
+	tests := []struct {
+		name  string
+		files []RepoFile
+		want  ServiceRead
+	}{
+		{
+			name:  "a copy with its ng-service is read",
+			files: []RepoFile{file(toml, "redis:8"), file(script, "#!/bin/sh")},
+			want: ServiceRead{Name: "redis-8", Copy: ServiceCopy{
+				Where: "./a/.ng/services/redis-8", Service: Service{Name: "redis-8", Image: "redis:8"}, Script: []byte("#!/bin/sh"),
+			}},
+		},
+		{
+			name:  "a service.toml refused cannot be used",
+			files: []RepoFile{file(toml, "broken"), file(script, "#!/bin/sh")},
+			want:  ServiceRead{Name: "redis-8", Copy: ServiceCopy{Where: "./a/.ng/services/redis-8"}, Problem: `./a/.ng/services/redis-8/service.toml: unknown key "imgae"`},
+		},
+		{
+			name:  "a copy with no ng-service cannot be used",
+			files: []RepoFile{file(toml, "redis:8")},
+			want:  ServiceRead{Name: "redis-8", Copy: ServiceCopy{Where: "./a/.ng/services/redis-8"}, Problem: "./a/.ng/services/redis-8: holds no ng-service"},
+		},
+		{
+			name:  "an ng-service of the most bytes is read",
+			files: []RepoFile{file(toml, "redis:8"), file(script, strings.Repeat("#", MostServiceScript))},
+			want: ServiceRead{Name: "redis-8", Copy: ServiceCopy{
+				Where: "./a/.ng/services/redis-8", Service: Service{Name: "redis-8", Image: "redis:8"}, Script: []byte(strings.Repeat("#", MostServiceScript)),
+			}},
+		},
+		{
+			name:  "an ng-service one byte larger cannot be used",
+			files: []RepoFile{file(toml, "redis:8"), file(script, strings.Repeat("#", MostServiceScript+1))},
+			want:  ServiceRead{Name: "redis-8", Copy: ServiceCopy{Where: "./a/.ng/services/redis-8"}, Problem: "./a/.ng/services/redis-8/ng-service: larger than 65536 bytes"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := ServiceReads(checkout(".", tt.files...), settings)
+
+			if !reflect.DeepEqual(got, []ServiceRead{tt.want}) {
+				t.Errorf("ServiceReads() =\n%#v\nwant\n%#v", got, []ServiceRead{tt.want})
+			}
+		})
+	}
+}
+
+func TestServiceNames(t *testing.T) {
+	got := ServiceNames(reads(checkout(".", slices.Concat(redis("b", "redis:8"), redis("a", "redis:8"),
+		[]RepoFile{file("c/.ng/services/Bad_Name/service.toml", "x"), file("c/.ng/services/postgres-18/service.toml", "broken")})...)))
+
+	if want := []string{"postgres-18", "redis-8"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("ServiceNames() = %v, want %v", got, want)
+	}
+}
+
+func TestPickServiceCopy(t *testing.T) {
+	tests := []struct {
+		name        string
+		repos       []RepoFiles
+		unread      []Unread
+		wantWhere   string
+		wantRefusal *Diagnostic
+	}{
+		{name: "one copy is picked", repos: []RepoFiles{checkout(".", redis("a", "redis:8")...)}, wantWhere: "./a/.ng/services/redis-8"},
+		{
+			name:      "copies that run as one pick the first",
+			repos:     []RepoFiles{checkout(".", slices.Concat(redis("b", "redis:8"), redis("a", "redis:8"), []RepoFile{file("b/.ng/services/redis-8/README.md", "not compared")})...)},
+			wantWhere: "./a/.ng/services/redis-8",
+		},
+		{
+			name:  "copies that differ are refused, naming every group",
+			repos: []RepoFiles{checkout(".", slices.Concat(redis("a", "redis:8"), redis("b", "redis:8.2"), redis("c", "redis:8"))...)},
+			wantRefusal: &Diagnostic{
+				Severity: SeverityError, Reason: ReasonAlreadyExists,
+				Summary: "the copies of redis-8 differ",
+				Detail:  "one copy is in ./a/.ng/services/redis-8 and ./c/.ng/services/redis-8, another in ./b/.ng/services/redis-8",
+				Fix:     "make every copy the same, or give the one that changed a new version",
+			},
+		},
+		{
+			name: "a copy that cannot be used is refused before copies that differ",
+			repos: []RepoFiles{
+				checkout(".", slices.Concat(redis("a", "redis:8"), redis("b", "redis:8.2"))...),
+				checkout("repos/web", file(".ng/services/redis-8/service.toml", "broken"), file(".ng/services/redis-8/ng-service", "#!/bin/sh")),
+			},
+			wantRefusal: &Diagnostic{
+				Severity: SeverityError, Reason: ReasonUnusable,
+				Summary: "ng cannot use every copy of redis-8",
+				Detail:  `repos/web/.ng/services/redis-8/service.toml: unknown key "imgae"`,
+				Fix:     "fix the file named, or add the ng-service a copy lacks",
+			},
+		},
+		{
+			name:   "a place not read that may hide a copy is refused",
+			repos:  []RepoFiles{checkout(".", redis("a", "redis:8")...)},
+			unread: []Unread{{Repo: Repo{Name: "."}, Path: "b/.ng/services/redis-8/service.toml", Why: "it is a link, which is not followed"}},
+			wantRefusal: &Diagnostic{
+				Severity: SeverityError, Reason: ReasonUnusable,
+				Summary: "ng could not read every copy of redis-8",
+				Detail:  "it could not read ./b/.ng/services/redis-8/service.toml",
+				Fix:     "make it readable, or put the file in place of a link",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, refused, _ := PickServiceCopy(reads(tt.repos...), tt.unread, "redis-8")
+
+			if !reflect.DeepEqual(refused, tt.wantRefusal) || got.Where != tt.wantWhere {
+				t.Errorf("PickServiceCopy() = %q, %#v\nwant %q, %#v", got.Where, refused, tt.wantWhere, tt.wantRefusal)
+			}
+		})
+	}
+}
+
+func TestPickServiceCopy_APlaceNotReadThatMayHideACopy(t *testing.T) {
+	tests := []struct {
+		name    string
+		unread  string
+		refused bool
+	}{
+		{name: "a copy's service.toml", unread: "b/.ng/services/redis-8/service.toml", refused: true},
+		{name: "a copy's ng-service", unread: "b/.ng/services/redis-8/ng-service", refused: true},
+		{name: "the copy's folder", unread: "b/.ng/services/redis-8", refused: true},
+		{name: "the services folder above it", unread: "b/.ng/services", refused: true},
+		{name: "the .ng above it", unread: "b/.ng", refused: true},
+		{name: "a file a copy holds that is not compared", unread: "b/.ng/services/redis-8/README.md"},
+		{name: "another service's folder", unread: "b/.ng/services/postgres-18"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, refused, _ := PickServiceCopy(reads(checkout(".", redis("a", "redis:8")...)), []Unread{{Repo: Repo{Name: "."}, Path: tt.unread, Why: "permission denied"}}, "redis-8")
+
+			if (refused != nil) != tt.refused {
+				t.Errorf("PickServiceCopy() refused = %v, want refused %t", refused, tt.refused)
+			}
+		})
+	}
+}
+
+func TestCheckCheckouts(t *testing.T) {
+	prefix := func(repo, path, prefix string) TrackerFile {
+		return TrackerFile{Tracker: "github-projects", Repo: Repo{Name: repo}, Path: path, Level: TrackerInRoot, Prefix: prefix, Settings: []byte(prefix)}
+	}
+	servicesOK := Check{Name: "Services", State: CheckOK}
+	trackersOK := Check{Name: "Trackers", State: CheckOK}
+	tests := []struct {
+		name  string
+		found CheckoutSnapshot
+		want  []Check
+	}{
+		{name: "nothing found passes both checks", want: []Check{servicesOK, trackersOK}},
+		{
+			name:  "copies that run as one pass",
+			found: snapshot(CheckoutsFound{Checkouts: clones(checkout(".", slices.Concat(redis("a", "redis:8"), redis("b", "redis:8"))...))}),
+			want:  []Check{{Name: "redis-8", Group: "Services", State: CheckOK}, trackersOK},
+		},
+		{
+			name:  "copies a start refuses fail, with the start's refusal",
+			found: snapshot(CheckoutsFound{Checkouts: clones(checkout(".", slices.Concat(redis("a", "redis:8"), redis("b", "redis:8.2"))...))}),
+			want: []Check{{Name: "redis-8", Group: "Services", State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonAlreadyExists,
+				Summary: "the copies of redis-8 differ",
+				Detail:  "one copy is in ./a/.ng/services/redis-8, another in ./b/.ng/services/redis-8",
+				Fix:     "make every copy the same, or give the one that changed a new version",
+			}}, trackersOK},
+		},
+		{
+			name: "a copy a link hides fails, and the link is named",
+			found: snapshot(CheckoutsFound{
+				Checkouts: clones(checkout(".", redis("a", "redis:8")...)),
+				Unread:    []Unread{{Repo: Repo{Name: "."}, Path: "b/.ng/services/redis-8/service.toml", Why: "it is a link, which is not followed"}},
+			}),
+			want: []Check{
+				{Name: "redis-8", Group: "Services", State: CheckBroken, Diagnostic: Diagnostic{
+					Severity: SeverityError, Reason: ReasonUnusable,
+					Summary: "ng could not read every copy of redis-8",
+					Detail:  "it could not read ./b/.ng/services/redis-8/service.toml",
+					Fix:     "make it readable, or put the file in place of a link",
+				}},
+				trackersOK,
+				{Name: "./b/.ng/services/redis-8/service.toml", Group: "Not read", State: CheckBroken, Diagnostic: Diagnostic{
+					Severity: SeverityWarning, Reason: ReasonCheckFailed,
+					Summary: "ng could not read ./b/.ng/services/redis-8/service.toml, so it checked nothing in it",
+					Detail:  "it is a link, which is not followed",
+				}},
+			},
+		},
+		{
+			name:  "a service's name is shown without the characters that drive a terminal",
+			found: snapshot(CheckoutsFound{Checkouts: clones(checkout(".", file(".ng/services/x\x1b[2J-1/service.toml", "1"), file(".ng/services/x\x1b[2J-1/ng-service", "s")))}),
+			want:  []Check{{Name: "x[2J-1", Group: "Services", State: CheckOK}, trackersOK},
+		},
+		{
+			name:  "a prefix one repo defines passes",
+			found: tracked(prefix("repos/cli", ".ng/trackers/github-projects/cli.toml", "cli")),
+			want:  []Check{servicesOK, {Name: "cli", Group: "Trackers", State: CheckOK}},
+		},
+		{
+			name: "a prefix two repos define fails",
+			found: tracked(
+				prefix("repos/web", ".ng/trackers/github-projects/web.toml", "api"),
+				prefix("repos/cli", ".ng/trackers/github-projects/api.toml", "api"),
+			),
+			want: []Check{servicesOK, {Name: "api", Group: "Trackers", State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonAlreadyExists,
+				Summary: `two tracker files define the prefix "api"`,
+				Detail:  "repos/cli/.ng/trackers/github-projects/api.toml and repos/web/.ng/trackers/github-projects/web.toml",
+			}}},
+		},
+		{
+			name:  "tracker files that cannot be read fail",
+			found: CheckoutSnapshot{Checkouts: []CheckoutChecked{{CheckoutFiles: CheckoutFiles{RepoFiles: checkout("repos/cli")}, TrackerProblem: "repos/cli/.ng/trackers/github-projects/api.toml: has no prefix"}}},
+			want: []Check{servicesOK, {Name: "repos/cli/", Group: "Tracker files", State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityError, Reason: ReasonUnusable,
+				Summary: "the tracker files in repos/cli/ cannot be read",
+				Detail:  "repos/cli/.ng/trackers/github-projects/api.toml: has no prefix",
+			}}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := CheckCheckouts(tt.found)
+
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("CheckCheckouts() =\n%#v\nwant\n%#v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPickServiceCopy_FindsNoCopyOfANameNothingHides(t *testing.T) {
+	tests := []struct {
+		name     string
+		unread   []Unread
+		wantFind bool
+	}{
+		{name: "nothing hides one", wantFind: false},
+		{name: "a link hides its only copy", unread: []Unread{{Repo: Repo{Name: "."}, Path: "b/.ng/services/postgres-18/service.toml", Why: "it is a link"}}, wantFind: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, refused, found := PickServiceCopy(reads(checkout(".", redis("a", "redis:8")...)), tt.unread, "postgres-18")
+
+			if found != tt.wantFind || (refused != nil) != tt.wantFind {
+				t.Errorf("PickServiceCopy() = %v, %t, want found %t", refused, found, tt.wantFind)
+			}
+		})
 	}
 }

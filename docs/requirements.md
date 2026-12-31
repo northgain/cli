@@ -78,7 +78,7 @@ Every line is `v1` or `v2`.
   Decided by Nick 2026-12-31 (on #107): two checkouts of one repo, such as a second clone or a worktree, are one repo for the prefix check.
   `ng check` reads each checkout's origin, and keeps the tracker files of the first checkout of each repo by folder, among those that hold any, as `ng start` reads one copy of a repo.
   A checkout with no origin ng can read is a repo of its own, and when git could not tell, `ng check` warns of it and exits 0.
-  Decided by Nick 2026-12-31 (on #107): `ng check` reads every folder inside a `.ng`, hidden and dependency folders included, since a copy of a service is all of its files.
+  Superseded 2026-12-31 on Nick's call (on #107), since only `service.toml` and `ng-service` are compared: `ng check` reads every folder inside a `.ng`, hidden and dependency folders included, since a copy of a service is all of its files.
   Superseded 2026-12-31 on Nick's call (on #107), since only `service.toml` and `ng-service` are compared: Finder's `.DS_Store` is left out of a copy, as it is left out of a kind's image.
   Every other file is compared.
   Decided by Nick 2026-12-31 (on #107): `ng check` warns of each place it could not read in or as a `.ng`, and of every other place in one line that counts them and names the first, so a run from `~` stays readable.
@@ -95,7 +95,10 @@ Every line is `v1` or `v2`.
   Decided 2026-12-30 (on #105): `service.toml` holds `image` and `ports`, read strictly. `ports` is required: at least one whole number from 1 to 65535, with no repeats.
   Decided 2026-12-30 (on #105): each variable an app maps a value to is a variable's name, `[A-Za-z_][A-Za-z0-9_]*`, and two values never share one. A clash with a variable ng sets itself, such as `GH_TOKEN`, is checked once services reach agents.
   Decided by Nick 2026-12-31 (on #106): `ng service start` and `ng service restart` look for `.ng/services/<name>/` in the folder they run in and every folder below it. A monorepo can define each service once, in its root's `.ng/services/`, and each app names those it uses in `app.toml`.
-  Decided 2026-12-31 (on #106): that search never looks in Git's folder or in `node_modules`, which hold no app's `.ng` and can be large.
+  Superseded 2026-12-31 on Nick's call (on #107), since `ng service` now finds copies as `ng check` does: that search never looks in Git's folder or in `node_modules`, which hold no app's `.ng` and can be large.
+  Decided by Nick 2026-12-31 (on #107): `ng service start`, `ng service restart` and `ng check` find and read a service's copies with one reader, so a check says exactly what a start refuses.
+  They leave out the folders `ng check` leaves out, follow no link, and refuse an `ng-service` larger than 64 KiB.
+  A start refuses copies when one cannot be used, when a place it could not read may hide one, or when they differ, in the words `ng check` fails the service with.
   Decided by Nick 2026-12-31 (on #106): which agents use a service is a label on each agent's container, `ng.uses.<name>`, which `ng service stop` reads. The slice that starts services for agents sets it.
   Decided by Nick 2026-12-31 (on #106): a service has one labelled volume for each folder its stock image declares for its data, and none when it declares none. This refines the 2026-12-19 line: volumes, not one volume. A volume for a folder a newer image no longer declares is kept.
   Decided by Nick 2026-12-31 (on #106): a stopped service whose image or ports changed in `service.toml` is made again by its next start or restart, and keeps its data in its volumes. A running one is left as it is, with a warning that a restart applies the change.

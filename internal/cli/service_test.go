@@ -14,7 +14,8 @@ import (
 func serviceApp(docker *servicetest.Docker, copies []ng.ServiceCopy) ServiceCommands {
 	locks := &servicetest.Locks{}
 	services := service.Services{Locks: locks, Docker: docker, Containers: docker, Inside: docker, Users: docker, Poll: time.Millisecond}
-	checkout := servicetest.Checkout{Copies: copies}
+	fake := servicetest.Checkout{Copies: copies}
+	checkout := service.Checkout{Tree: fake, Settings: fake}
 	return ServiceCommands{
 		Dir:     "/code/monorepo",
 		Start:   service.Start{Checkout: checkout, Services: services},
@@ -32,7 +33,7 @@ func TestRun_Service(t *testing.T) {
 		return d
 	}
 	differing := servicetest.Postgres()
-	differing.Where, differing.Script = "apps/web/.ng/services/postgres-18", []byte("#!/bin/sh\nexit 1\n")
+	differing.Where, differing.Script = "./apps/web/.ng/services/postgres-18", []byte("#!/bin/sh\nexit 1\n")
 	tests := []struct {
 		name     string
 		args     []string

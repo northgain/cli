@@ -175,10 +175,9 @@ func TestNgFiles_SaysANgFolderThatIsALinkIsNotRead(t *testing.T) {
 	}
 }
 
-func TestNgFiles_ReadsEveryFolderInsideANgButLeavesOutFindersFile(t *testing.T) {
+func TestNgFiles_ReadsEveryFolderInsideANg(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, ".ng/services/pg-18/vendor/init.sql"), "x")
-	write(t, filepath.Join(root, ".ng/services/pg-18/.DS_Store"), "finder")
 
 	tree, err := Files{}.NgFiles(t.Context(), root)
 	if err != nil {

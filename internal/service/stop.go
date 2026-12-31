@@ -20,5 +20,5 @@ type StopInput struct {
 
 // Run stops a service that runs, asking first when running agents use it. A stopped or missing one is left as it is.
 func (s Stop) Run(ctx context.Context, in StopInput) (Result, error) {
-	return s.Services.run(ctx, nil, run{Kind: stopping, Name: in.Name, Yes: in.Yes, Ask: in.Ask})
+	return s.Services.run(ctx, Checkout{}, run{Kind: stopping, Name: in.Name, Yes: in.Yes, Ask: in.Ask})
 }

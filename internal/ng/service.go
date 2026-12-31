@@ -238,14 +238,69 @@ func ServiceFoldersIn(files []RepoFile) []ServiceFolder {
 	return folders
 }
 
-// ServiceRead is one copy of a service as ng check read it, the way ng service start reads it: the copy, with Where always set, or why it could not be read.
+// MostServiceScript is the largest ng-service ng runs, in bytes: far more than any needs, so a folder that holds something else is refused.
+const MostServiceScript = 64 << 10
+
+// ServiceRead is one copy of a service as ng reads it for a start or a check: the copy, with Where always set, or why it cannot be used.
+// Name is the folder's, so a copy that could not be read still names its service.
 type ServiceRead struct {
 	Name    string
 	Copy    ServiceCopy
 	Problem string
 }
 
-// serviceCopy is every copy of one service, in groups of copies ng service start runs as one, and the copies it could not read.
+// ServiceReads reads each copy of a service in files, its service.toml through settings, which reads one strictly and refuses a service ng cannot use.
+// A copy with no ng-service, or one larger than MostServiceScript, cannot be used.
+func ServiceReads(files RepoFiles, settings func(Repo, RepoFile) (Service, error)) []ServiceRead {
+	var reads []ServiceRead
+	for _, folder := range ServiceFoldersIn(files.Files) {
+		where := files.Repo.FileWhere(folder.Path)
+		read := ServiceRead{Name: folder.Name, Copy: ServiceCopy{Where: where}}
+		service, err := settings(files.Repo, folder.Settings)
+		switch {
+		case err != nil:
+			read.Problem = err.Error()
+		case folder.Script == nil:
+			read.Problem = where + ": holds no " + ServiceScriptName
+		case len(folder.Script.Data) > MostServiceScript:
+			read.Problem = where + "/" + ServiceScriptName + ": larger than " + strconv.Itoa(MostServiceScript) + " bytes"
+		default:
+			read.Copy.Service, read.Copy.Script = service, folder.Script.Data
+		}
+		reads = append(reads, read)
+	}
+	return reads
+}
+
+// ServiceNames is the name of every service reads define that ng can use, in order.
+func ServiceNames(reads []ServiceRead) []string {
+	var names []string
+	for _, read := range reads {
+		if CheckServiceName(read.Name) == nil && !slices.Contains(names, read.Name) {
+			names = append(names, read.Name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// PickServiceCopy is the one copy of the service named name that reads describe, or why a start refuses them: a copy it cannot read, a place
+// it could not read that may hide one, or copies that differ. It reports false when there is no copy of name and nothing hides one.
+func PickServiceCopy(reads []ServiceRead, unread []Unread, name string) (ServiceCopy, *Diagnostic, bool) {
+	c, copies := serviceCopy{name: name}, serviceCopies(reads)
+	if at := slices.IndexFunc(copies, func(c serviceCopy) bool { return c.name == name }); at >= 0 {
+		c = copies[at]
+	}
+	if refused := c.refusal(unread); refused != nil {
+		return ServiceCopy{}, refused, true
+	}
+	if len(c.alike) == 0 {
+		return ServiceCopy{}, nil, false
+	}
+	return c.alike[0][0], nil, true
+}
+
+// serviceCopy is every copy of one service, in groups of copies a start runs as one, and the copies it cannot use.
 type serviceCopy struct {
 	name string
 	// alike are the groups, each in the order of where, and ordered by their first copy.
@@ -253,20 +308,18 @@ type serviceCopy struct {
 	unusable []ServiceRead
 }
 
-// serviceCopies groups the copies of each service the checkouts hold, by name.
-func serviceCopies(checkouts []CheckoutChecked) []serviceCopy {
+// serviceCopies groups the copies of each service, by name.
+func serviceCopies(reads []ServiceRead) []serviceCopy {
 	byName := map[string][]ServiceRead{}
-	for _, c := range checkouts {
-		for _, read := range c.Services {
-			byName[read.Name] = append(byName[read.Name], read)
-		}
+	for _, read := range reads {
+		byName[read.Name] = append(byName[read.Name], read)
 	}
 	var copies []serviceCopy
 	for _, name := range slices.Sorted(maps.Keys(byName)) {
 		c := serviceCopy{name: name}
-		reads := byName[name]
-		slices.SortFunc(reads, func(a, b ServiceRead) int { return strings.Compare(a.Copy.Where, b.Copy.Where) })
-		for _, read := range reads {
+		named := byName[name]
+		slices.SortFunc(named, func(a, b ServiceRead) int { return strings.Compare(a.Copy.Where, b.Copy.Where) })
+		for _, read := range named {
 			if read.Problem != "" {
 				c.unusable = append(c.unusable, read)
 				continue
@@ -283,12 +336,33 @@ func serviceCopies(checkouts []CheckoutChecked) []serviceCopy {
 	return copies
 }
 
-func (c serviceCopy) differs() bool {
-	return len(c.alike) > 1
-}
-
-// diagnostic says the copies differ and where each kind of copy is. ng cannot know which copy is right, so the fix is advice, not a command.
-func (c serviceCopy) diagnostic() Diagnostic {
+// refusal is why a start refuses the copies, which ng check fails the service for, or nil: one it cannot use, one a place not read may hide, or copies that differ.
+func (c serviceCopy) refusal(unread []Unread) *Diagnostic {
+	if len(c.unusable) > 0 {
+		problems := make([]string, 0, len(c.unusable))
+		for _, read := range c.unusable {
+			problems = append(problems, Printable(read.Problem))
+		}
+		return &Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonUnusable,
+			Summary:  "ng cannot use every copy of " + Printable(c.name),
+			Detail:   strings.Join(problems, "; "),
+			Fix:      "fix the file named, or add the " + ServiceScriptName + " a copy lacks",
+		}
+	}
+	if hiding := unreadIn(c, unread); len(hiding) > 0 {
+		return &Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonUnusable,
+			Summary:  "ng could not read every copy of " + Printable(c.name),
+			Detail:   "it could not read " + InWords(hiding),
+			Fix:      "make it readable, or put the file in place of a link",
+		}
+	}
+	if len(c.alike) < 2 {
+		return nil
+	}
 	groups := make([]string, 0, len(c.alike))
 	for _, group := range c.alike {
 		where := make([]string, 0, len(group))
@@ -297,25 +371,12 @@ func (c serviceCopy) diagnostic() Diagnostic {
 		}
 		groups = append(groups, InWords(where))
 	}
-	return Diagnostic{
+	// ng cannot know which copy is right, so the fix is advice, not a command.
+	return &Diagnostic{
 		Severity: SeverityError,
 		Reason:   ReasonAlreadyExists,
 		Summary:  "the copies of " + Printable(c.name) + " differ",
 		Detail:   "one copy is in " + strings.Join(groups, ", another in "),
 		Fix:      "make every copy the same, or give the one that changed a new version",
-	}
-}
-
-// unusableDiagnostic says which copies ng service start could not read, so neither it nor ng check can compare them.
-func (c serviceCopy) unusableDiagnostic() Diagnostic {
-	problems := make([]string, 0, len(c.unusable))
-	for _, read := range c.unusable {
-		problems = append(problems, Printable(read.Problem))
-	}
-	return Diagnostic{
-		Severity: SeverityError,
-		Reason:   ReasonUnusable,
-		Summary:  "ng cannot read every copy of " + Printable(c.name),
-		Detail:   strings.Join(problems, "; "),
 	}
 }

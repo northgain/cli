@@ -25,7 +25,7 @@ const (
 )
 
 // SkipsFolder reports whether ng check leaves out a folder, by its path from where it runs, and all below it:
-// a hidden folder other than .ng, or one of a project's dependencies. It reads every folder inside a .ng, since a copy of a service is all of its files.
+// a hidden folder other than .ng, or one of a project's dependencies. It reads every folder inside a .ng.
 func SkipsFolder(folder string) bool {
 	if folder == "." || UnderNg(folder) {
 		return false
@@ -94,9 +94,9 @@ type CheckoutSnapshot struct {
 // CheckoutChecked is one checkout as ng check read it.
 type CheckoutChecked struct {
 	CheckoutFiles
-	// Trackers are its tracker files with their prefixes. TrackerProblem says why they could not be read, and is empty when they could.
 	// Services are the copies of services it holds, each read as ng service start reads it.
-	Services       []ServiceRead
+	Services []ServiceRead
+	// Trackers are its tracker files with their prefixes. TrackerProblem says why they could not be read, and is empty when they could.
 	Trackers       []TrackerFile
 	TrackerProblem string
 	// Origin is the repo it was cloned from, read only for a clone that holds tracker files.
@@ -148,25 +148,19 @@ func checkUnread(unread []Unread) []Check {
 }
 
 func checkServiceCopies(found CheckoutSnapshot) []Check {
-	copies := serviceCopies(found.Checkouts)
+	var reads []ServiceRead
+	for _, c := range found.Checkouts {
+		reads = append(reads, c.Services...)
+	}
+	copies := serviceCopies(reads)
 	if len(copies) == 0 {
 		return []Check{{Name: servicesGroup, State: CheckOK}}
 	}
 	var checks []Check
 	for _, c := range copies {
 		check := Check{Name: Printable(c.name), Group: servicesGroup, State: CheckOK}
-		switch unread := unreadIn(c, found.Unread); {
-		case len(c.unusable) > 0:
-			check.State, check.Diagnostic = CheckBroken, c.unusableDiagnostic()
-		case c.differs():
-			check.State, check.Diagnostic = CheckBroken, c.diagnostic()
-		case len(unread) > 0:
-			check.State, check.Diagnostic = CheckBroken, Diagnostic{
-				Severity: SeverityWarning,
-				Reason:   ReasonCheckFailed,
-				Summary:  "ng could not compare every file of " + Printable(c.name),
-				Detail:   "it could not read " + InWords(unread),
-			}
+		if refused := c.refusal(found.Unread); refused != nil {
+			check.State, check.Diagnostic = CheckBroken, *refused
 		}
 		checks = append(checks, check)
 	}
@@ -216,7 +210,8 @@ func unreadIn(c serviceCopy, unread []Unread) []string {
 	for _, u := range unread {
 		_, name, inside, inFolder := serviceFileOf(u.Path)
 		inFolder = inFolder && (inside == ServiceSettingsName || inside == ServiceScriptName)
-		_, folderName, _, isFolder := serviceFileOf(u.Path + "/" + ServiceSettingsName)
+		_, folderName, folderInside, isFolder := serviceFileOf(u.Path + "/" + ServiceSettingsName)
+		isFolder = isFolder && folderInside == ServiceSettingsName
 		above := pathpkg.Base(u.Path) == NgFolder || u.Path == repoServicesDir || strings.HasSuffix(u.Path, "/"+repoServicesDir)
 		if inFolder && name == c.name || isFolder && folderName == c.name || above {
 			hiding = append(hiding, u.Where())

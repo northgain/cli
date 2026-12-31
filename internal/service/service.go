@@ -18,10 +18,20 @@ const (
 	defaultReadyLimit = 2 * time.Minute
 )
 
-// Checkout is the folders on this Mac a service is defined in.
-type Checkout interface {
-	// ServiceCopies reads the folders of the service named name in dir and below it, and names every service defined there.
-	ServiceCopies(ctx context.Context, dir, name string) (copies []ng.ServiceCopy, names []string, err error)
+// Checkout is how a service's copies are found on this Mac, the way ng check finds them: the .ng files below a folder, and a service.toml read strictly.
+type Checkout struct {
+	Tree     Tree
+	Settings Settings
+}
+
+// Tree reads every file of every .ng below root, by the checkout it is in, and lists each place it could not read.
+type Tree interface {
+	NgFiles(ctx context.Context, root string) (ng.CheckoutsFound, error)
+}
+
+// Settings reads a service.toml strictly, refusing a service ng cannot use.
+type Settings interface {
+	Service(repo ng.Repo, file ng.RepoFile) (ng.Service, error)
 }
 
 // Locks holds one lock for each service.
@@ -149,7 +159,7 @@ func (s Services) run(ctx context.Context, checkout Checkout, r run) (result Res
 	var picked ng.ServiceCopy
 	if r.Kind.starts() {
 		var refused *ng.Diagnostic
-		if picked, refused, err = pick(ctx, checkout, r.Dir, r.Name); err != nil || refused != nil {
+		if picked, refused, err = checkout.pick(ctx, r.Dir, r.Name); err != nil || refused != nil {
 			result.Diagnostics = listed(refused)
 			return result, err
 		}
@@ -216,18 +226,23 @@ func unlock(release io.Closer, err *error) {
 	}
 }
 
-func pick(ctx context.Context, checkout Checkout, dir, name string) (ng.ServiceCopy, *ng.Diagnostic, error) {
-	copies, names, err := checkout.ServiceCopies(ctx, dir, name)
+// pick reads every copy of every service in dir and below, then picks the one copy of name they describe, or the refusal ng check fails it for.
+func (c Checkout) pick(ctx context.Context, dir, name string) (ng.ServiceCopy, *ng.Diagnostic, error) {
+	found, err := c.Tree.NgFiles(ctx, dir)
 	if err != nil {
 		return ng.ServiceCopy{}, nil, fmt.Errorf("read the services: %w", err)
 	}
-	if len(copies) == 0 {
+	var reads []ng.ServiceRead
+	for _, files := range found.Checkouts {
+		reads = append(reads, ng.ServiceReads(files.RepoFiles, c.Settings.Service)...)
+	}
+	picked, refused, ok := ng.PickServiceCopy(reads, found.Unread, name)
+	if !ok {
 		return ng.ServiceCopy{}, nil, ng.NameError{
-			What: "a service defined here", Name: name, Valid: names, Looked: []string{dir},
+			What: "a service defined here", Name: name, Valid: ng.ServiceNames(reads), Looked: []string{dir},
 			Empty: "no .ng/services/<name>/ folder is here or below: run this in a checkout that defines one",
 		}
 	}
-	picked, refused := ng.PickServiceCopy(copies)
 	return picked, refused, nil
 }
 

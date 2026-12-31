@@ -61,7 +61,7 @@ func (f Files) NgFiles(ctx context.Context, root string) (ng.CheckoutsFound, err
 			}
 		case isLink && ng.InNg(rel):
 			unread = append(unread, notRead(rel, checkouts, notFollowed))
-		case !ng.UnderNg(rel), entry.Name() == ng.FinderFile:
+		case !ng.UnderNg(rel):
 		default:
 			data, err := f.Read(ctx, at, ng.MostNgFile)
 			if err != nil {

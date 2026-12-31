@@ -21,6 +21,10 @@ func TestRun_Check(t *testing.T) {
 		at(".", file("apps/api/.ng/services/redis-8/service.toml", "redis:8"), file("apps/api/.ng/services/redis-8/ng-service", "s"),
 			file("apps/web/.ng/services/redis-8/service.toml", "redis:8.2"), file("apps/web/.ng/services/redis-8/ng-service", "s")),
 	}}
+	unusable := ng.CheckoutsFound{Checkouts: []ng.CheckoutFiles{
+		at(".", file("apps/api/.ng/services/redis-8/service.toml", "redis:8"), file("apps/api/.ng/services/redis-8/ng-service", "s"),
+			file("apps/web/.ng/services/redis-8/service.toml", "redis:8")),
+	}}
 	unread := ng.CheckoutsFound{Unread: []ng.Unread{{Repo: ng.Repo{Name: "."}, Path: "private", Why: "open /home/dev/src/private: permission denied"}}}
 	tests := []struct {
 		name     string
@@ -32,6 +36,7 @@ func TestRun_Check(t *testing.T) {
 	}{
 		{name: "identical copies pass and exit 0", args: []string{"check"}, tree: &checkouttest.Tree{Found: alike}, wantCode: exitOK, wantRead: true},
 		{name: "differing copies fail naming both folders and exit 1", args: []string{"check"}, tree: &checkouttest.Tree{Found: differ}, wantCode: exitError, wantRead: true},
+		{name: "a copy ng service start cannot use fails and exits 1", args: []string{"check"}, tree: &checkouttest.Tree{Found: unusable}, wantCode: exitError, wantRead: true},
 		{name: "nothing found passes", args: []string{"check"}, tree: &checkouttest.Tree{}, wantCode: exitOK, wantRead: true},
 		{name: "a place not read is a warning and exits 0", args: []string{"check"}, tree: &checkouttest.Tree{Found: unread}, wantCode: exitOK, wantRead: true},
 		{name: "a pass as JSON carries the same facts", args: []string{"check", "--json"}, tree: &checkouttest.Tree{Found: alike}, wantCode: exitOK, wantRead: true},
@@ -44,7 +49,7 @@ func TestRun_Check(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			app := App{Stdout: &stdout, Stderr: &stderr, Checkouts: Checkouts{
-				Check: checkout.Check{Tree: tt.tree, Services: checkouttest.Services{}, Trackers: checkouttest.Trackers{}, Git: &checkouttest.Git{}}, Dir: "/home/dev/src", Problem: tt.problem,
+				Check: checkout.Check{Tree: tt.tree, Settings: checkouttest.Settings{}, Trackers: checkouttest.Trackers{}, Git: &checkouttest.Git{}}, Dir: "/home/dev/src", Problem: tt.problem,
 			}}
 
 			code := app.Run(t.Context(), tt.args)
