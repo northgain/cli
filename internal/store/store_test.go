@@ -66,8 +66,8 @@ func TestStore_WhatIsWrittenIsReadBackAfterReopening(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Record: %v", err)
 	}
-	call.Output = `{"id":1}`
-	if err := first.RecordAnswer(t.Context(), callID, call.Output); err != nil {
+	audited := ng.AuditedCall{HubCall: call, Output: `{"id":1}`}
+	if err := first.RecordAnswer(t.Context(), callID, audited.Output); err != nil {
 		t.Fatalf("RecordAnswer: %v", err)
 	}
 	closeStore(t, first)
@@ -88,7 +88,7 @@ func TestStore_WhatIsWrittenIsReadBackAfterReopening(t *testing.T) {
 		t.Errorf("Request = %+v, %t, %v, want %+v", got, found, err, request)
 	}
 	calls, err := again.Calls(t.Context())
-	if err != nil || !slices.Equal(calls, []ng.HubCall{call}) {
+	if err != nil || !slices.Equal(calls, []ng.AuditedCall{audited}) {
 		t.Errorf("Calls = %+v, %v, want [%+v]", calls, err, call)
 	}
 }
@@ -361,16 +361,6 @@ func TestStore_RefusesAZeroTime(t *testing.T) {
 	answer(t, store, request, "stopped", minutes(1))
 }
 
-func TestRecord_RefusesAnAnswerSoOnlyRecordAnswerWritesOne(t *testing.T) {
-	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
-
-	_, err := store.Record(t.Context(), ng.HubCall{At: minutes(0), Caller: worker, Tool: "ng_siblings", Output: "written early"})
-
-	if !errors.Is(err, errAnswerTooSoon) {
-		t.Errorf("Record error = %v, want %v", err, errAnswerTooSoon)
-	}
-}
-
 func TestRecordAnswer_FillsInTheCallsOutput(t *testing.T) {
 	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
 	id, err := store.Record(t.Context(), ng.HubCall{At: minutes(0), Caller: worker, Tool: "ng_siblings"})
@@ -408,7 +398,7 @@ func TestRecord_DeletesCallsOlderThanTheAuditKeeps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Calls: %v", err)
 	}
-	if want := []ng.HubCall{justKept, newest}; !slices.Equal(calls, want) {
+	if want := []ng.AuditedCall{{HubCall: justKept}, {HubCall: newest}}; !slices.Equal(calls, want) {
 		t.Errorf("Calls = %+v, want %+v", calls, want)
 	}
 }
@@ -473,7 +463,7 @@ func TestStore_TextNgWroteOverTheLimitIsCutBeforeACharacter(t *testing.T) {
 	if err != nil || len(calls) != 1 {
 		t.Fatalf("Calls = %d calls, %v, want one", len(calls), err)
 	}
-	want := ng.HubCall{At: call.At, Caller: cutAccented, Tool: cutAccented, Input: atLimit, Output: cutAccented}
+	want := ng.AuditedCall{HubCall: ng.HubCall{At: call.At, Caller: cutAccented, Tool: cutAccented, Input: atLimit}, Output: cutAccented}
 	if calls[0] != want {
 		t.Errorf("the call holds texts of %d, %d, %d and %d bytes, want %d, %d, %d and %d",
 			len(calls[0].Caller), len(calls[0].Tool), len(calls[0].Input), len(calls[0].Output),

@@ -22,7 +22,6 @@ var (
 	errUnknownAction = errors.New("no such action")
 	errUnknownRole   = errors.New("no such role")
 	errNoTime        = errors.New("no time was given")
-	errAnswerTooSoon = errors.New("a call's answer is recorded by RecordAnswer, once it has one")
 )
 
 // schema is the store's tables. Its application id is "nghb" in ASCII.
@@ -349,14 +348,10 @@ SELECT orchestrator, worker, action, details, made_at, answer, answered_at FROM 
 }
 
 // Record adds a call to the audit, each text cut to what the store keeps, deletes calls older than the audit keeps, and returns its ID.
-// It refuses an output, which RecordAnswer adds once the call is answered.
 // The call's time is the hub's clock, so it says which calls are old.
 func (s *Store) Record(ctx context.Context, call ng.HubCall) (int64, error) {
 	if err := checkTime(call.At); err != nil {
 		return 0, fmt.Errorf("audit a call to %s: %w", cut(call.Tool), err)
-	}
-	if call.Output != "" {
-		return 0, fmt.Errorf("audit a call to %s: %w", cut(call.Tool), errAnswerTooSoon)
 	}
 	var id int64
 	err := sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -386,15 +381,15 @@ func (s *Store) RecordAnswer(ctx context.Context, id int64, output string) error
 }
 
 // Calls returns the audit, oldest first.
-func (s *Store) Calls(ctx context.Context) ([]ng.HubCall, error) {
+func (s *Store) Calls(ctx context.Context) ([]ng.AuditedCall, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT at, caller, tool, input, output FROM calls ORDER BY at, id`)
 	if err != nil {
 		return nil, fmt.Errorf("read the audit: %w", err)
 	}
 	defer rows.Close() //nolint:errcheck // rows.Err below reports what went wrong while reading
-	var calls []ng.HubCall
+	var calls []ng.AuditedCall
 	for rows.Next() {
-		var call ng.HubCall
+		var call ng.AuditedCall
 		var at int64
 		if err := rows.Scan(&at, &call.Caller, &call.Tool, &call.Input, &call.Output); err != nil {
 			return nil, fmt.Errorf("read the audit: %w", err)

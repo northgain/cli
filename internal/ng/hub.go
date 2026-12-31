@@ -85,12 +85,17 @@ type HubRequest struct {
 	AnsweredAt time.Time
 }
 
-// HubCall is one call to a tool of the hub, as its audit keeps it.
+// HubCall is one call to a tool of the hub: who asked what, and when.
 type HubCall struct {
 	At     time.Time
 	Caller string
 	Tool   string
 	Input  string
+}
+
+// AuditedCall is a call as the hub's audit keeps it, with what the hub answered.
+type AuditedCall struct {
+	HubCall
 	Output string
 }
 

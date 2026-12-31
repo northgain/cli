@@ -440,7 +440,7 @@ func waitUntilRefused(t *testing.T, address string) {
 	}
 }
 
-func audited(t *testing.T, agents *store.Store) []ng.HubCall {
+func audited(t *testing.T, agents *store.Store) []ng.AuditedCall {
 	t.Helper()
 	calls, err := agents.Calls(t.Context())
 	if err != nil {
