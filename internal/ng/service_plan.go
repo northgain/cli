@@ -97,24 +97,6 @@ func (c ServiceCopy) Same(other ServiceCopy) bool {
 	return c.Service.Name == other.Service.Name && c.Service.settings() == other.Service.settings() && bytes.Equal(c.Script, other.Script)
 }
 
-// PickServiceCopy is the one service that copies of a name describe, and refuses copies that differ, naming two that do.
-// copies holds at least one.
-func PickServiceCopy(copies []ServiceCopy) (ServiceCopy, *Diagnostic) {
-	first := copies[0]
-	for _, other := range copies[1:] {
-		if !first.Same(other) {
-			return ServiceCopy{}, &Diagnostic{
-				Severity: SeverityError,
-				Reason:   ReasonUnusable,
-				Summary:  "Two copies of " + first.Service.Name + " differ",
-				Detail:   first.Where + " and " + other.Where + " define it differently",
-				Fix:      "make the two copies the same, or remove one",
-			}
-		}
-	}
-	return first, nil
-}
-
 // ServiceAction is one step of a service's start or stop.
 type ServiceAction string
 

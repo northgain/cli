@@ -39,18 +39,19 @@ type App struct {
 	// Repos is what the repo commands work on, and the same settings file and mirrors as Setup's.
 	Repos setup.Repos
 	// Seeds is the trackers ng ships, which the setup menu installs.
-	Seeds    setup.Shipped
-	Brain    Brain
-	Update   setup.Update
-	Start    agent.Start
-	Attach   agent.Attach
-	Logs     agent.Logs
-	Diff     agent.Diff
-	List     agent.List
-	Stop     agent.Stop
-	Remove   agent.Remove
-	Services ServiceCommands
-	Hub      Hub
+	Seeds     setup.Shipped
+	Brain     Brain
+	Checkouts Checkouts
+	Update    setup.Update
+	Start     agent.Start
+	Attach    agent.Attach
+	Logs      agent.Logs
+	Diff      agent.Diff
+	List      agent.List
+	Stop      agent.Stop
+	Remove    agent.Remove
+	Services  ServiceCommands
+	Hub       Hub
 	// Live opens the live list of agents, and is nil when there is no terminal to draw it on.
 	// It returns what the starts, stops and removals it cancelled as it ended left undone.
 	Live func(ctx context.Context) ([]ng.Diagnostic, error)
@@ -81,7 +82,7 @@ func newRootCommand(a App) *cobra.Command {
 		now = time.Now
 	}
 	root := newGroupCommand("ng", "NorthGain's engineering CLI",
-		newAttachCommand(a.Attach, scr), newBrainCommand(a.Brain), newDiffCommand(a.Diff), newHarnessCommand(a.Setup.Machine, scr), newHubCommand(a.Hub, scr), newSetupCommand(a.Setup, a.Repos, a.Seeds, scr),
+		newAttachCommand(a.Attach, scr), newBrainCommand(a.Brain), newCheckCommand(a.Checkouts, scr), newDiffCommand(a.Diff), newHarnessCommand(a.Setup.Machine, scr), newHubCommand(a.Hub, scr), newSetupCommand(a.Setup, a.Repos, a.Seeds, scr),
 		newLogsCommand(a.Logs), newLsCommand(a.List), newRepoCommand(a.Repos), newRmCommand(a.Remove, scr), newServiceCommand(a.Services, scr, now), newStartCommand(a.Start, scr, now), newStopCommand(a.Stop), newUpdateCommand(a.Update, a.Version), newVersionCommand(a.Version))
 	root.Long = newBanner(a.Color) + "\n" + root.Short + "\n\nOn a terminal, ng with no command opens a live list of every agent."
 	if a.Live != nil {

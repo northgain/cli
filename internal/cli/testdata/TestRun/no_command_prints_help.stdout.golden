@@ -13,6 +13,7 @@ Usage:
 Available Commands:
   attach      Put this terminal on an agent's harness
   brain       Work with the brain, the cards every NorthGain repo shares
+  check       Check the repos below this folder for settings that clash
   completion  Generate the autocompletion script for the specified shell
   diff        Print what an agent changed in each repo
   harness     Manage the harnesses ng runs agents with

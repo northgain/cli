@@ -105,39 +105,6 @@ func TestServiceFound_RestartedIsStoppedOnlyWhenTheStopActedOnIt(t *testing.T) {
 	}
 }
 
-func TestPickServiceCopy(t *testing.T) {
-	api := ServiceCopy{Where: "apps/api/.ng/services/postgres-18", Service: postgres(), Script: []byte("a")}
-	web := api
-	web.Where = "apps/web/.ng/services/postgres-18"
-	otherScript, otherPorts := web, web
-	otherScript.Script = []byte("b")
-	otherPorts.Service.Ports = []int{5433}
-	tests := []struct {
-		name    string
-		copies  []ServiceCopy
-		refused bool
-	}{
-		{name: "one copy", copies: []ServiceCopy{api}},
-		{name: "identical copies run once", copies: []ServiceCopy{api, web}},
-		{name: "a different script is refused", copies: []ServiceCopy{api, otherScript}, refused: true},
-		{name: "different ports are refused", copies: []ServiceCopy{api, otherPorts}, refused: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, refused := PickServiceCopy(tt.copies)
-			if (refused != nil) != tt.refused {
-				t.Fatalf("refused = %v, want refused %t", refused, tt.refused)
-			}
-			if refused != nil && (!strings.Contains(refused.Detail, api.Where) || !strings.Contains(refused.Detail, web.Where)) {
-				t.Errorf("detail %q does not name both copies", refused.Detail)
-			}
-			if refused == nil && got.Where != api.Where {
-				t.Errorf("picked %q, want the first", got.Where)
-			}
-		})
-	}
-}
-
 func TestService_VolumeIsNamedByItsPathNotItsPlace(t *testing.T) {
 	s := postgres()
 	a, b := s.Volume("/var/lib/postgresql"), s.Volume("/data")
