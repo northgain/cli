@@ -21,6 +21,8 @@ type ChangingDocker struct {
 	Answers  bool
 	Slow     time.Duration
 	watching map[string]func()
+	// watches counts the watches of each name, so one that ends after another started leaves the other's callback.
+	watches map[string]int
 	// registered is closed once a watch of its name is waiting, so Change never runs before one.
 	registered map[string]chan struct{}
 }
@@ -82,7 +84,10 @@ func (d *ChangingDocker) watch(ctx context.Context, what string, changed func())
 		d.watching = map[string]func(){}
 	}
 	d.watching[what] = changed
-	// A watch that starts again before the last one ended finds the channel closed already.
+	if d.watches == nil {
+		d.watches = map[string]int{}
+	}
+	d.watches[what]++
 	if registered := d.registration(what); !isClosed(registered) {
 		close(registered)
 	}
@@ -90,8 +95,10 @@ func (d *ChangingDocker) watch(ctx context.Context, what string, changed func())
 	<-ctx.Done()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	delete(d.watching, what)
-	delete(d.registered, what)
+	if d.watches[what]--; d.watches[what] == 0 {
+		delete(d.watching, what)
+		delete(d.registered, what)
+	}
 	return ctx.Err() //nolint:wrapcheck // only its end matters
 }
 
