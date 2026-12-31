@@ -34,12 +34,12 @@ func ReadApps(repo Repo, read FilesRead, mappings func(Repo, RepoFile) (ServiceM
 		problems = append(problems, repo.unusableFile(path, why))
 	}
 	for _, file := range read.Unread(MostRepoTOML) {
-		if !InSkippedFolder(file.Path) {
+		if !inSkippedFolder(file.Path) {
 			refuse(file.Path, file.Why)
 		}
 	}
 	for _, file := range read.Files {
-		if InSkippedFolder(file.Path) {
+		if inSkippedFolder(file.Path) {
 			continue
 		}
 		services, err := mappings(repo, file)

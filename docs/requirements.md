@@ -13,7 +13,8 @@ Every line is `v1` or `v2`.
   Superseded 2026-12-19 on Nick's call: ng works on any number of repos, and nothing in it is built for one monorepo. A monorepo is one repo among them, its apps directories in it.
 - ~~v1. App definitions live in the repo under `.ng/apps/<name>/` (`app.toml`, optional `Dockerfile`, `setup.sh`), read from the branch the agent runs. Nothing is copied into `~/.config`.~~
   Superseded 2026-12-19: each app's own folder has a `.ng/` holding `app.toml`, its optional `Dockerfile` and `setup.sh`, and `services/<name>/` for each shared service it defines, read from the branch the agent runs. In a monorepo that is `apps/api/.ng/`; a repo of one app has it at its root. Nothing is copied into `~/.config`.
-  Decided by Nick 2026-12-31 (on #245): `ng start` reads every `app.toml` from the mirror's default branch, the branch a new agent starts on since #191. Only the start that makes an agent reads it.
+  Decided by Nick 2026-12-31 (on #245): `ng start` reads every `app.toml` from the mirror's default branch, the branch a new agent starts on since #191.
+  Only the start that makes an agent reads it.
   Decided 2026-12-19: an app's `Dockerfile` starts `ARG BASE` then `FROM ${BASE}`, and never names ng. ng passes the agent's image as `BASE`, so the agent holds the code and every app's tools, and the same file builds the app for production with another `BASE`. Each app's `Dockerfile` builds on the one before, so one worker runs the whole stack. `FROM ng-base`, which a kind's `Dockerfile` uses, was too tight a coupling for apps.
   Decided 2026-12-19: a kind's `Dockerfile` follows the same rule, `ARG BASE` then `FROM ${BASE}`, so every `Dockerfile` ng loads has one rule. An agent's image is built in a chain, each layer passed to the next as `BASE`: `ng-base`, then the kind's `Dockerfile`, then each app's. The kind comes first because it is fixed when the agent is made, and the apps come from the branch.
 - v1. A ticket is a GitHub issue number. Branches are `<number>-<slug>` (superseded 2026-12-20 on #112: the tracker's script names the branch), GitHub's own default, created with `gh issue develop` so the branch is linked on the issue's Development panel. The pattern is `branch` in `config.toml`. Container, role and volume names derive from the number and the app: `ng-42-api`, role `ng_42_api`.
@@ -110,10 +111,14 @@ Every line is `v1` or `v2`.
   Decided by Nick 2026-12-31 (on #104): `ng service start`, `stop` and `restart` act on the repo of the folder they run in, and `--repo <owner>/<name>` names another. Outside a repo and without `--repo`, they refuse and list the repos running that service.
   Decided by Nick 2026-12-31 (on #104): an agent gets every service that any app of its repo names in `app.toml`, whatever its ticket is about.
   Decided by Nick 2026-12-31 (on #104): when two apps put different values in one variable, `ng start` refuses and names both `app.toml` files. Two apps that map the same value of the same service to one variable share it.
-  Decided by Nick 2026-12-31 (on #245): an agent that clones several repos gets the services of every one of them, not only its main repo's, and each repo's are kept apart. Two apps clash only within one repo. Two repos may both use `DATABASE_URL`, and each repo's code reaches its own service; #108 decides how.
+  Decided by Nick 2026-12-31 (on #245): an agent that clones several repos gets the services of every one of them, not only its main repo's, and each repo's are kept apart.
+  Two apps clash only within one repo.
+  Two repos may both use `DATABASE_URL`, and each repo's code reaches its own service; #108 decides how.
   Decided by Nick 2026-12-31 (on #245): a mistake in any cloned repo's `app.toml` refuses a new agent's start, though the start gives no services until #108.
-  Decided by Nick 2026-12-31 (on #245): an `app.toml` in a folder `ng check` leaves out, such as `vendor`, is not read. `ng check` reports the mistakes `ng start` would refuse in a ticket of its own, #251.
-  Chosen in the pull request for #245: an `app.toml` that is a link is refused, naming it, since passing over it would lose the app's services without a word. A start reports every `app.toml` it cannot use, and every clash, in one run.
+  Decided by Nick 2026-12-31 (on #245): an `app.toml` in a folder `ng check` leaves out, such as `vendor`, is not read.
+  `ng check` reports the mistakes `ng start` would refuse in a ticket of its own, #251.
+  Chosen in the pull request for #245: an `app.toml` that is a link is refused, naming it, since passing over it would lose the app's services without a word.
+  A start reports every `app.toml` it cannot use, and every clash, in one run.
   Decided by Nick 2026-12-31 (on #104): `service.toml` has an `[env]` table of the variables the service's container starts with. Its values are plain text in the repo, an admin password included, because services are for local development: ng neither generates nor stores one. So agents are kept out of each other's data by accident, not against one that uses the admin password; a service's script may refuse admin logins over the network.
 - v1. `ng-proxy` on 127.0.0.1 with `http://<app>.<id>.ng.localhost:<port>`, two-port trust model, same URL works inside the container.
 - v1. Mirror clone with `--reference --dissociate`, idempotent boot script, `--continue` on restart, supervised dev server with backoff, seed once.

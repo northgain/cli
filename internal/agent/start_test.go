@@ -1448,6 +1448,11 @@ func TestStart_ARepoFileOfAKindNgCannotReadIsRefusedByName(t *testing.T) {
 	}{
 		{name: "a link", unread: ng.FilesRead{NotFiles: []string{prompt}}, want: ng.NotAFile(prompt).Error()},
 		{name: "a file too large", unread: ng.FilesRead{TooLarge: []string{prompt}}, want: ng.FileTooLarge(prompt, ng.MostRepoFile).Error()},
+		{
+			name:   "both",
+			unread: ng.FilesRead{NotFiles: []string{".ng/agents/worker/agent.toml"}, TooLarge: []string{prompt}},
+			want:   ng.NotAFile(".ng/agents/worker/agent.toml").Error() + "; " + ng.FileTooLarge(prompt, ng.MostRepoFile).Error(),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1460,6 +1465,17 @@ func TestStart_ARepoFileOfAKindNgCannotReadIsRefusedByName(t *testing.T) {
 				t.Errorf("Run() = %+v, %v with calls %q, want %q and nothing made", result.Diagnostics, err, w.docker.Calls, tt.want)
 			}
 		})
+	}
+}
+
+func TestStart_ALinkInAFolderNamedLikeAKindsFileIsPassedOver(t *testing.T) {
+	w := newWorld()
+	w.tracker.Unread = map[string]ng.FilesRead{monorepo().Mirror(mirrorsDir): {NotFiles: []string{".ng/agents/worker/Dockerfile/link"}}}
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	if err != nil || result.Failed() {
+		t.Errorf("Run() = %+v, %v, want it started", result, err)
 	}
 }
 

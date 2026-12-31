@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
+	"strings"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -164,7 +166,10 @@ func (t Tickets) repoFiles(ctx context.Context, target string, repo ng.Repo) ([]
 		return nil, append(problems, ng.UnknownTarget(target, repo, err.Error(), "ng setup")), nil
 	case len(read.TooLarge) > 0:
 		// Only the repo can mend a file it holds.
-		return nil, append(problems, ng.UnknownTarget(target, repo, ng.FileTooLarge(read.TooLarge[0], ng.MostRepoTOML).Error(), "")), nil
+		for _, path := range read.TooLarge {
+			problems = append(problems, ng.UnknownTarget(target, repo, ng.FileTooLarge(path, ng.MostRepoTOML).Error(), ""))
+		}
+		return nil, problems, nil
 	}
 	found, err := t.Files.RepoTrackerFiles(repo, read.Files)
 	if err != nil {
@@ -188,15 +193,29 @@ func (t Tickets) readKindFiles(ctx context.Context, plan ng.StartPlan, names []s
 	}
 	repo, _ := plan.Agent.MainRepo()
 	read, err := t.Git.ReadFiles(ctx, repo.Mirror(t.Dir), pathspecs...)
-	// One matched and not read would be taken for missing.
-	if unread := read.Unread(ng.MostRepoFile); err == nil && len(unread) > 0 {
-		err = unread[0].Why
+	if err == nil {
+		err = unreadKindFiles(read, pathspecs)
 	}
 	refused, err := failedWith(ctx, err, ng.Diagnostic{
 		Severity: ng.SeverityError,
 		Summary:  "ng could not read the files of the kind " + plan.Agent.Kind + " from " + ng.Printable(repo.Name),
 	})
 	return read.Files, refused, err
+}
+
+// unreadKindFiles refuses each file pathspecs name that was not read, since the start would take it for missing.
+// A pathspec also matches what is in a folder of its name, which is no file of the kind.
+func unreadKindFiles(read ng.FilesRead, pathspecs []string) error {
+	var why []string
+	for _, file := range read.Unread(ng.MostRepoFile) {
+		if slices.Contains(pathspecs, ng.LiteralPathspec(file.Path)) {
+			why = append(why, file.Why.Error())
+		}
+	}
+	if len(why) == 0 {
+		return nil
+	}
+	return errors.New(strings.Join(why, "; "))
 }
 
 // readKindFolder reads the folder dockerfile was found in, from the mirror of its repo.

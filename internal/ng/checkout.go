@@ -41,8 +41,8 @@ func SkipsFolder(folder string) bool {
 	return strings.HasPrefix(name, ".")
 }
 
-// InSkippedFolder reports whether SkipsFolder leaves out a folder the file at path is in, by its path from the repo's root.
-func InSkippedFolder(path string) bool {
+// inSkippedFolder reports whether SkipsFolder leaves out a folder the file at path is in, by its path from the repo's root.
+func inSkippedFolder(path string) bool {
 	for folder := pathpkg.Dir(path); folder != "."; folder = pathpkg.Dir(folder) {
 		if SkipsFolder(folder) {
 			return true

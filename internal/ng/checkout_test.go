@@ -53,8 +53,8 @@ func TestInSkippedFolder(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := InSkippedFolder(tt.path); got != tt.want {
-				t.Errorf("InSkippedFolder(%q) = %t, want %t", tt.path, got, tt.want)
+			if got := inSkippedFolder(tt.path); got != tt.want {
+				t.Errorf("inSkippedFolder(%q) = %t, want %t", tt.path, got, tt.want)
 			}
 		})
 	}

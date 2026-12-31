@@ -334,7 +334,8 @@ A tracker's folder and a settings file's name, without `.toml`, are up to 31 low
 A repo's `.ng/trackers/<tracker>/<name>.toml`, at its root or in an app's `.ng/`, beats this Mac's file for the same prefix, and an app's beats the root's.
 A prefix that two repos define, or two files at the level that wins, such as two apps of one repo or two files on this Mac, is refused, naming both files.
 
-An app says which shared services it uses in its `app.toml`: `.ng/app.toml` at the root of a repo of one app, and `<app>/.ng/app.toml` in each app's folder otherwise. It is optional, and is TOML of at most 4 KiB with a `[services.<name>]` table for each service, such as:
+An app says which shared services it uses in its `app.toml`: `.ng/app.toml` at the root of a repo of one app, and `<app>/.ng/app.toml` in each app's folder otherwise.
+It is optional, and is TOML of at most 4 KiB with a `[services.<name>]` table for each service, such as:
 
 ```toml
 [services.redis-8]
@@ -342,13 +343,21 @@ url = "REDIS_URL"
 prefix = "CACHE_PREFIX"
 ```
 
-`<name>` is the service's: lowercase words joined by dashes, ending in its version, at most 40 characters. Each key is a value the service gives, a letter then at most 63 letters, digits, `_` and `-`, and what it is set to is the environment variable the value goes in. No variable is set twice in one file. A table with no keys uses the service and maps none of its values.
+`<name>` is the service's: lowercase words joined by dashes, ending in its version, at most 40 characters.
+Each key is a value the service gives, a letter then at most 63 letters, digits, `_` and `-`, and what it is set to is the environment variable the value goes in.
+No variable is set twice in one file.
+A table with no keys uses the service and maps none of its values.
 It is read strictly: any other key, a key in another letter case, a value of the wrong type, or text that is not TOML is refused, and `detail` names the file and says what is wrong.
-A new agent's start reads every `app.toml` of each repo the agent clones, from its mirror's default branch after fetching it. An agent that already has its container is started again without reading any.
-Each repo stands alone: two apps of one repo that put different values in one variable are refused, naming every file that sets it, and the same value of the same service is shared. Two repos may put different values in one variable.
-An `app.toml` ng cannot use, one that is a link, or a clash stops the start before anything is made, whichever cloned repo it is in, and one start reports every one. It is corrected on the repo's default branch; until then, `--repo` can leave out any repo but the ticket's own.
-ng leaves out an `app.toml` below a folder of dependencies (`node_modules`, `vendor`, `bower_components`, `__pycache__`) or a hidden folder other than `.ng`. A `.ng` folder that is itself a link is not looked in.
-`ng start` only checks these tables today: it starts none of the services and sets none of the variables. `ng check` does not read `app.toml`.
+A new agent's start reads every `app.toml` of each repo the agent clones, from its mirror's default branch after fetching it.
+An agent that already has its container is started again without reading any.
+Each repo stands alone: two apps of one repo that put different values in one variable are refused, naming every file that sets it, and the same value of the same service is shared.
+Two repos may put different values in one variable.
+An `app.toml` ng cannot use, one that is a link, or a clash stops the start before anything is made, whichever cloned repo it is in, and one start reports every one.
+It is corrected on the repo's default branch; until then, `--repo` can leave out any repo but the ticket's own.
+ng leaves out an `app.toml` below a folder of dependencies (`node_modules`, `vendor`, `bower_components`, `__pycache__`) or a hidden folder other than `.ng`.
+A `.ng` folder that is itself a link is not looked in.
+`ng start` only checks these tables today: it starts none of the services and sets none of the variables.
+`ng check` does not read `app.toml`.
 
 A tracker's script is any program, and ng holds it to this contract:
 

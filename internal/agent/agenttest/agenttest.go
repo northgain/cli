@@ -695,7 +695,7 @@ func matches(pathspec, path string) bool {
 	case ng.AppPathspec:
 		return strings.HasSuffix("/"+path, "/"+ng.NgFolder+"/"+ng.AppSettingsName)
 	}
-	return pathspec == ng.LiteralPathspec(path)
+	return pathspec == ng.LiteralPathspec(path) || strings.HasPrefix(ng.LiteralPathspec(path), pathspec+"/")
 }
 
 // Apps is the services each app.toml maps, by the file as ng names it to the user. Any other app.toml is one ng cannot use.
