@@ -85,6 +85,8 @@ func main() {
 	agents := agent.List{Containers: engine}
 	stopAgent, removeAgent := agent.Stop{Locks: locks, Containers: engine}, agent.Remove{Locks: locks, Containers: engine}
 	start := newStart(engine, files, keys, startDirs{Config: configDir, Locks: locks, Mirrors: mirrorsDir}, hubs)
+	logs := agent.Logs{Kinds: files, Containers: engine, Readers: engine, ReaderList: engine, Secrets: engine, Screens: engine, Harnesses: harnesses(), Now: time.Now}
+	diff := agent.Diff{Kinds: files, Containers: engine, Readers: engine, ReaderList: engine, Secrets: engine, Harnesses: harnesses(), Now: time.Now}
 	// A folder ng cannot name is looked in as ".".
 	workDir, err := os.Getwd()
 	if err != nil {
@@ -98,6 +100,8 @@ func main() {
 		Stdout: os.Stdout, Stderr: os.Stderr, Version: running, Color: color, Terminal: terminal,
 		Setup: ready, Repos: setup.Repos{Config: files, Mirrors: mirrors}, Seeds: files.Trackers(), Brain: brainCommands, Start: start,
 		Attach:   attach(docker.NewTerminal(runner, attachTo, cli.ShowsFullColor(os.Getenv("COLORTERM")))),
+		Logs:     logs,
+		Diff:     diff,
 		List:     agents,
 		Stop:     stopAgent,
 		Remove:   removeAgent,

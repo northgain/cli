@@ -54,7 +54,7 @@ func diffWorld(t *testing.T, state ng.ContainerState) (*world, []ng.Clone) {
 	w.docker.Labels = agent.Labels()
 	clones := agent.Clones()
 	w.docker.Printed = map[string]string{
-		clones[0].Dir: diffArchive(t, map[string]string{"default": "main", "commits": "commit abc\n    push with ghp_s3cret\n", "uncommitted": "+changed\n", "untracked": "new.txt\x00"}),
+		clones[0].Dir: diffArchive(t, map[string]string{"default": "main", "commits": "commit abc\n    push with ghp_s3cret\n", "uncommitted": "+changed\n", "untracked": "new.txt\x00notes/ghp_s3cret.md\x00"}),
 		clones[1].Dir: diffArchive(t, map[string]string{"default": "trunk"}),
 	}
 	return w, clones
@@ -72,8 +72,8 @@ func TestDiff_ReadsEachRepoOfARunningAgentInItsOwnReadWithTokensRedacted(t *test
 		t.Fatalf("Repos = %+v, want api on main then web on trunk", got.Repos)
 	}
 	api := got.Repos[0]
-	if api.Commits.Text != "commit abc\n    push with [redacted]\n" || api.Uncommitted.Text != "+changed\n" || !slices.Equal(api.UntrackedNames(), []string{"new.txt"}) {
-		t.Errorf("api = %+v, want its commit redacted, its change and new.txt", api)
+	if api.Commits.Text != "commit abc\n    push with [redacted]\n" || api.Uncommitted.Text != "+changed\n" || !slices.Equal(api.UntrackedNames(), []string{"new.txt", "notes/[redacted].md"}) {
+		t.Errorf("api = %+v, want its commit redacted, its change, and both untracked files with the token redacted", api)
 	}
 	want := []string{"read ng-scratch " + clones[0].Dir, "read ng-scratch " + clones[1].Dir}
 	if !slices.Equal(w.docker.Calls, want) || len(got.Diagnostics) != 0 {

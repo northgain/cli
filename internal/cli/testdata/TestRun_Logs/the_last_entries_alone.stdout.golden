@@ -1,0 +1,8 @@
+The conversation's first 2048 bytes were left out, past the size ng reads.
+
+tool Read
+  │ package api
+
+On its screen now:
+  ✓ tests pass
+  >

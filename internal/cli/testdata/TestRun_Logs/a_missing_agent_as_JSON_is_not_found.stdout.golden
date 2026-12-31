@@ -1,0 +1,20 @@
+{
+  "agent": "",
+  "kind": "",
+  "harness": "",
+  "model": "",
+  "ticket": "",
+  "container": "",
+  "left_out": 0,
+  "entries": [],
+  "screen": [],
+  "diagnostics": [
+    {
+      "severity": "error",
+      "reason": "NotFound",
+      "summary": "No agent is named scratch",
+      "detail": "the kinds on this Mac and built into ng are worker",
+      "fix": "ng start worker scratch"
+    }
+  ]
+}

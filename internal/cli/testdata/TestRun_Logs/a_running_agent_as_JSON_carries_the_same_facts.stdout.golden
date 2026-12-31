@@ -1,0 +1,44 @@
+{
+  "agent": "scratch",
+  "kind": "worker",
+  "harness": "fake",
+  "model": "small",
+  "ticket": "",
+  "container": "ng-scratch",
+  "left_out": 2048,
+  "entries": [
+    {
+      "speaker": "person",
+      "text": "fix the login, the token is [redacted]"
+    },
+    {
+      "speaker": "agent",
+      "text": "I will run the tests."
+    },
+    {
+      "tool": {
+        "name": "Bash",
+        "input": "",
+        "output": [
+          "1"
+        ],
+        "lines_left": 0
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "input": "",
+        "output": [
+          "package api"
+        ],
+        "lines_left": 0
+      }
+    }
+  ],
+  "screen": [
+    "✓ tests pass",
+    ">"
+  ],
+  "diagnostics": []
+}

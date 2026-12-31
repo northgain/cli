@@ -88,9 +88,16 @@ func (d Diff) repo(ctx context.Context, r reading, found readable, clone ng.Clon
 		diagnostics = append(diagnostics, treeTooLarge(found.agent, clone))
 	}
 	for _, part := range []*ng.DiffPart{&diff.Commits, &diff.Uncommitted, &diff.Untracked} {
-		part.Text = ng.Redact(part.Text, found.secrets)
 		part.Failed = ng.Redact(part.Failed, found.secrets)
 	}
+	diff.Commits.Text = ng.Redact(diff.Commits.Text, found.secrets)
+	diff.Uncommitted.Text = ng.Redact(diff.Uncommitted.Text, found.secrets)
+	// Each name is redacted on its own, because redacting drops the NUL that ends it.
+	names := strings.Split(diff.Untracked.Text, "\x00")
+	for i, name := range names {
+		names[i] = ng.Redact(name, found.secrets)
+	}
+	diff.Untracked.Text = strings.Join(names, "\x00")
 	diff.Default = ng.Redact(diff.Default, found.secrets)
 	return &diff, diagnostics, nil
 }

@@ -161,12 +161,12 @@ func TestCopyIn_CopiesWhatItKeepsUnderTheFoldersAboveItAndStopsAtTheMost(t *test
 		return tarEntry{header: owned(tar.TypeReg, name, 0o644), content: content}
 	}
 	archive, err := tarOf([]tarEntry{
-		{header: owned(tar.TypeDir, "opencode/", 0o700)},
-		file("opencode/.ng", "mark\n"),
-		file("opencode/log.txt", "left out by keep\n"),
-		file("opencode/opencode.db", "12345"),
-		file("opencode/opencode.db-wal", "678"),
-		file("opencode/opencode.db-shm", "past the most"),
+		{header: owned(tar.TypeDir, "harness/", 0o700)},
+		file("harness/.ng", "mark\n"),
+		file("harness/log.txt", "left out by keep\n"),
+		file("harness/talk.db", "12345"),
+		file("harness/talk.db-wal", "678"),
+		file("harness/talk.db-shm", "past the most"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -177,15 +177,15 @@ func TestCopyIn_CopiesWhatItKeepsUnderTheFoldersAboveItAndStopsAtTheMost(t *test
 		}
 		return command.Result{}, nil
 	}}
-	spec := ng.CopySpec{From: "ng-api", To: "r", Folder: ".local/share/opencode", Keep: []string{"opencode.db"}, Most: 8}
+	spec := ng.CopySpec{From: "ng-api", To: "r", Folder: ".local/share/harness", Keep: []string{"talk.db"}, Most: 8}
 
 	got, err := New(runner).CopyIn(t.Context(), spec)
 
 	if err != nil {
 		t.Fatalf("CopyIn: %v", err)
 	}
-	if got.CutAt != "opencode.db-shm" {
-		t.Errorf("CutAt = %q, want opencode.db-shm", got.CutAt)
+	if got.CutAt != "talk.db-shm" {
+		t.Errorf("CutAt = %q, want talk.db-shm", got.CutAt)
 	}
 	var into commandtest.Call
 	for _, call := range runner.Calls {
@@ -197,20 +197,20 @@ func TestCopyIn_CopiesWhatItKeepsUnderTheFoldersAboveItAndStopsAtTheMost(t *test
 		t.Errorf("copied in with %q, want %q", into.Command(), want)
 	}
 	names := archiveNames(t, into.Streamed)
-	want := []string{"home/agent/.local/", "home/agent/.local/share/", "home/agent/.local/share/opencode/",
-		"home/agent/.local/share/opencode/opencode.db", "home/agent/.local/share/opencode/opencode.db-wal"}
+	want := []string{"home/agent/.local/", "home/agent/.local/share/", "home/agent/.local/share/harness/",
+		"home/agent/.local/share/harness/talk.db", "home/agent/.local/share/harness/talk.db-wal"}
 	if !slices.Equal(names, want) {
 		t.Errorf("copied %q, want %q", names, want)
 	}
 }
 
 func TestKeepWithin_RefusesAnEntryOutsideTheFolder(t *testing.T) {
-	archive, err := tarOf([]tarEntry{{header: owned(tar.TypeReg, "opencode/../../.bashrc", 0o644), content: "x"}})
+	archive, err := tarOf([]tarEntry{{header: owned(tar.TypeReg, "harness/../../.bashrc", 0o644), content: "x"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := keepWithin(strings.NewReader(archive), io.Discard, ".local/share/opencode", nil, 1<<20); err == nil {
+	if _, err := keepWithin(strings.NewReader(archive), io.Discard, ".local/share/harness", nil, 1<<20); err == nil {
 		t.Error("keepWithin passed on an entry outside the folder")
 	}
 }

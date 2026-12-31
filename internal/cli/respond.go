@@ -164,3 +164,13 @@ func writeJSON(out io.Writer, view any) error {
 	encoder.SetEscapeHTML(false)
 	return encoder.Encode(view) //nolint:wrapcheck // the caller says what was being printed
 }
+
+// writeIndented writes each line of lines indented by two spaces, leaving a blank line blank.
+func writeIndented(text *strings.Builder, lines string) {
+	for line := range strings.Lines(lines) {
+		if line = strings.TrimSuffix(line, "\n"); line != "" {
+			text.WriteString("  " + line)
+		}
+		text.WriteString("\n")
+	}
+}
