@@ -41,3 +41,22 @@ func TestHubAction_Known(t *testing.T) {
 		})
 	}
 }
+
+func TestRoleOf_GivesAnyKindButAnOrchestratorAWorkersRole(t *testing.T) {
+	tests := []struct {
+		kind string
+		want HubRole
+	}{
+		{kind: "orchestrator", want: RoleOrchestrator},
+		{kind: "worker", want: RoleWorker},
+		{kind: "review", want: RoleWorker},
+		{kind: "Orchestrator", want: RoleWorker},
+	}
+	for _, tt := range tests {
+		t.Run(tt.kind, func(t *testing.T) {
+			if got := RoleOf(tt.kind); got != tt.want {
+				t.Errorf("RoleOf(%q) = %q, want %q", tt.kind, got, tt.want)
+			}
+		})
+	}
+}

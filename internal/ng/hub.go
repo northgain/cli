@@ -26,6 +26,14 @@ func (r HubRole) Known() bool {
 	return r == RoleWorker || r == RoleOrchestrator
 }
 
+// RoleOf is the role the hub gives an agent of a kind: an orchestrator's, or a worker's for every other kind.
+func RoleOf(kind string) HubRole {
+	if kind == OrchestratorKind {
+		return RoleOrchestrator
+	}
+	return RoleWorker
+}
+
 // HubAgent is an agent the hub knows, by its target. The hub knows who calls only from the agent's token.
 type HubAgent struct {
 	Target string
@@ -77,12 +85,17 @@ type HubRequest struct {
 	AnsweredAt time.Time
 }
 
-// HubCall is one call to a tool of the hub, as its audit keeps it.
+// HubCall is one call to a tool of the hub: who asked what, and when.
 type HubCall struct {
 	At     time.Time
 	Caller string
 	Tool   string
 	Input  string
+}
+
+// AuditedCall is a call as the hub's audit keeps it, with what the hub answered.
+type AuditedCall struct {
+	HubCall
 	Output string
 }
 

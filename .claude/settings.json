@@ -1,3 +1,4 @@
 {
-  "outputStyle": "ng"
+  "outputStyle": "ng",
+  "diffSidebarOpen": false
 }

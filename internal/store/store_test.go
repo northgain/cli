@@ -61,9 +61,14 @@ func TestStore_WhatIsWrittenIsReadBackAfterReopening(t *testing.T) {
 	request.ID = makeRequest(t, first, request)
 	request.Answer, request.AnsweredAt = "started", minutes(1)
 	answer(t, first, request.ID, request.Answer, request.AnsweredAt)
-	call := ng.HubCall{At: minutes(0), Caller: orchestrator, Tool: "ng_message", Input: `{"to":"201"}`, Output: `{"id":1}`}
-	if err := first.Record(t.Context(), call); err != nil {
+	call := ng.HubCall{At: minutes(0), Caller: orchestrator, Tool: "ng_message", Input: `{"to":"201"}`}
+	callID, err := first.Record(t.Context(), call)
+	if err != nil {
 		t.Fatalf("Record: %v", err)
+	}
+	audited := ng.AuditedCall{HubCall: call, Output: `{"id":1}`}
+	if err := first.RecordAnswer(t.Context(), callID, audited.Output); err != nil {
+		t.Fatalf("RecordAnswer: %v", err)
 	}
 	closeStore(t, first)
 
@@ -83,7 +88,7 @@ func TestStore_WhatIsWrittenIsReadBackAfterReopening(t *testing.T) {
 		t.Errorf("Request = %+v, %t, %v, want %+v", got, found, err, request)
 	}
 	calls, err := again.Calls(t.Context())
-	if err != nil || !slices.Equal(calls, []ng.HubCall{call}) {
+	if err != nil || !slices.Equal(calls, []ng.AuditedCall{audited}) {
 		t.Errorf("Calls = %+v, %v, want [%+v]", calls, err, call)
 	}
 }
@@ -128,6 +133,33 @@ func TestClearOrchestrator_LetsAnotherOrchestratorHaveTheWorker(t *testing.T) {
 	}
 	if err := store.SetOrchestrator(t.Context(), worker, other); err != nil {
 		t.Errorf("SetOrchestrator after the worker was taken back: %v", err)
+	}
+}
+
+func TestWorkersOf_ListsOnlyTheOrchestratorsOwnWorkersInOrder(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	putAgents(t, store)
+	for _, w := range []string{sibling, worker} {
+		if err := store.SetOrchestrator(t.Context(), w, orchestrator); err != nil {
+			t.Fatalf("SetOrchestrator: %v", err)
+		}
+	}
+	tests := []struct {
+		name         string
+		orchestrator string
+		want         []string
+	}{
+		{name: "an orchestrator with workers", orchestrator: orchestrator, want: []string{worker, sibling}},
+		{name: "an orchestrator with none", orchestrator: other, want: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := store.WorkersOf(t.Context(), tt.orchestrator)
+
+			if err != nil || !slices.Equal(got, tt.want) {
+				t.Errorf("WorkersOf(%s) = %q, %v, want %q", tt.orchestrator, got, err, tt.want)
+			}
+		})
 	}
 }
 
@@ -314,7 +346,10 @@ func TestStore_RefusesAZeroTime(t *testing.T) {
 			_, err := store.Answer(t.Context(), request, "stopped", time.Time{})
 			return err
 		}},
-		{name: "Record", write: func() error { return store.Record(t.Context(), ng.HubCall{Caller: worker, Tool: "ng_inbox"}) }},
+		{name: "Record", write: func() error {
+			_, err := store.Record(t.Context(), ng.HubCall{Caller: worker, Tool: "ng_inbox"})
+			return err
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -326,6 +361,23 @@ func TestStore_RefusesAZeroTime(t *testing.T) {
 	answer(t, store, request, "stopped", minutes(1))
 }
 
+func TestRecordAnswer_FillsInTheCallsOutput(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	id, err := store.Record(t.Context(), ng.HubCall{At: minutes(0), Caller: worker, Tool: "ng_siblings"})
+	if err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+
+	if err := store.RecordAnswer(t.Context(), id, `{"workers":["202"]}`); err != nil {
+		t.Fatalf("RecordAnswer: %v", err)
+	}
+
+	calls, err := store.Calls(t.Context())
+	if err != nil || len(calls) != 1 || calls[0].Output != `{"workers":["202"]}` {
+		t.Errorf("Calls = %+v, %v, want one call with its answer", calls, err)
+	}
+}
+
 func TestRecord_DeletesCallsOlderThanTheAuditKeeps(t *testing.T) {
 	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
 	now := minutes(0).Add(90 * 24 * time.Hour)
@@ -333,12 +385,12 @@ func TestRecord_DeletesCallsOlderThanTheAuditKeeps(t *testing.T) {
 	justKept := ng.HubCall{At: now.Add(-ng.HubCallsKept), Caller: worker, Tool: "ng_inbox"}
 	newest := ng.HubCall{At: now, Caller: worker, Tool: "ng_ack"}
 	for _, call := range []ng.HubCall{tooOld, justKept} {
-		if err := store.Record(t.Context(), call); err != nil {
+		if _, err := store.Record(t.Context(), call); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	if err := store.Record(t.Context(), newest); err != nil {
+	if _, err := store.Record(t.Context(), newest); err != nil {
 		t.Fatalf("Record: %v", err)
 	}
 
@@ -346,7 +398,7 @@ func TestRecord_DeletesCallsOlderThanTheAuditKeeps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Calls: %v", err)
 	}
-	if want := []ng.HubCall{justKept, newest}; !slices.Equal(calls, want) {
+	if want := []ng.AuditedCall{{HubCall: justKept}, {HubCall: newest}}; !slices.Equal(calls, want) {
 		t.Errorf("Calls = %+v, want %+v", calls, want)
 	}
 }
@@ -395,9 +447,13 @@ func TestStore_TextNgWroteOverTheLimitIsCutBeforeACharacter(t *testing.T) {
 	id := makeRequest(t, store, ng.HubRequest{Orchestrator: orchestrator, Worker: worker, Action: ng.RequestRemove, MadeAt: minutes(0)})
 
 	answer(t, store, id, accented, minutes(1))
-	call := ng.HubCall{At: minutes(0), Caller: accented, Tool: accented, Input: atLimit, Output: accented}
-	if err := store.Record(t.Context(), call); err != nil {
+	call := ng.HubCall{At: minutes(0), Caller: accented, Tool: accented, Input: atLimit}
+	callID, err := store.Record(t.Context(), call)
+	if err != nil {
 		t.Fatalf("Record: %v", err)
+	}
+	if err := store.RecordAnswer(t.Context(), callID, accented); err != nil {
+		t.Fatalf("RecordAnswer: %v", err)
 	}
 
 	if got, _, err := store.Request(t.Context(), id); err != nil || got.Answer != cutAccented {
@@ -407,7 +463,7 @@ func TestStore_TextNgWroteOverTheLimitIsCutBeforeACharacter(t *testing.T) {
 	if err != nil || len(calls) != 1 {
 		t.Fatalf("Calls = %d calls, %v, want one", len(calls), err)
 	}
-	want := ng.HubCall{At: call.At, Caller: cutAccented, Tool: cutAccented, Input: atLimit, Output: cutAccented}
+	want := ng.AuditedCall{HubCall: ng.HubCall{At: call.At, Caller: cutAccented, Tool: cutAccented, Input: atLimit}, Output: cutAccented}
 	if calls[0] != want {
 		t.Errorf("the call holds texts of %d, %d, %d and %d bytes, want %d, %d, %d and %d",
 			len(calls[0].Caller), len(calls[0].Tool), len(calls[0].Input), len(calls[0].Output),
