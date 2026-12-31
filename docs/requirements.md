@@ -78,7 +78,7 @@ Every line is `v1` or `v2`.
   Decided by Nick 2026-12-31 (on #107): two checkouts of one repo, such as a second clone or a worktree, are one repo for the prefix check.
   `ng check` reads each checkout's origin, and keeps the tracker files of the first checkout of each repo by folder, among those that hold any, as `ng start` reads one copy of a repo.
   A checkout with no origin ng can read is a repo of its own, and when git could not tell, `ng check` warns of it and exits 0.
-  Superseded 2026-12-31 on Nick's call (on #107), since only `service.toml` and `ng-service` are compared: `ng check` reads every folder inside a `.ng`, hidden and dependency folders included, since a copy of a service is all of its files.
+  Decided by Nick 2026-12-31 (on #107): `ng check` and `ng service` read every folder inside a `.ng`, hidden and dependency folders included, since a tracker's folder may have any name a tracker can have, such as `vendor`.
   Superseded 2026-12-31 on Nick's call (on #107), since only `service.toml` and `ng-service` are compared: Finder's `.DS_Store` is left out of a copy, as it is left out of a kind's image.
   Every other file is compared.
   Decided by Nick 2026-12-31 (on #107): `ng check` warns of each place it could not read in or as a `.ng`, and of every other place in one line that counts them and names the first, so a run from `~` stays readable.
