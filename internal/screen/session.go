@@ -220,7 +220,7 @@ func (m model) trouble(width int) [][]span {
 func (m model) emptyPanel() [][]span {
 	t := m.theme
 	back := m.back()
-	return [][]span{{t.bold("No " + strings.ToLower(m.focus.name()) + ".")}, nil, {t.bold(fmt.Sprint(int(back))), t.second("  " + back.name())}}
+	return [][]span{{t.bold("No " + strings.ToLower(m.focus.name()) + ".")}, nil, {t.bold(back.key()), t.second("  " + back.name())}}
 }
 
 // back is the panel the focus came from, or the first with agents when that has none.

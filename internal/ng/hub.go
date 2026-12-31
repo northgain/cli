@@ -18,7 +18,7 @@ type HubRole string
 // The roles the hub gives agents.
 const (
 	RoleWorker       HubRole = WorkerKind
-	RoleOrchestrator HubRole = "orchestrator"
+	RoleOrchestrator HubRole = OrchestratorKind
 )
 
 // Known reports whether the role is one the hub gives.

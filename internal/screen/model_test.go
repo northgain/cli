@@ -55,7 +55,7 @@ func TestDraw_AnAgentsKindDecidesItsPanel(t *testing.T) {
 	cli := ng.Repo{Name: "github.com/northgain/cli"}
 	working := ng.Activity{State: ng.AgentWorking}
 
-	got := text(shown(t, 80, 24, listed("ideas", "griller", ng.Repo{}, working), listed("ng-190", "orchestrator", cli, working), listed("ng-7", "researcher", cli, working), listed("qa-one", "worker", ng.Repo{}, working), listed("ng-125", "worker", cli, working)))
+	got := text(shown(t, 80, 24, listed("ideas", "griller", ng.Repo{}, working), listed("ng-190", ng.OrchestratorKind, cli, working), listed("ng-7", "researcher", cli, working), listed("qa-one", "worker", ng.Repo{}, working), listed("ng-125", "worker", cli, working)))
 
 	for _, want := range []string{
 		`\[0\] Orchestrators \(1\) .*\n│    ● ng-190 +│\n╰`,
@@ -878,20 +878,20 @@ func longTitled() ng.ListedAgent {
 
 func TestPress_EachPanelsKeyGoesToItAndBackToTheRowItHeld(t *testing.T) {
 	m := shown(t, 140, 42, inEachPanel(2)...)
-	for _, step := range []struct{ keys, want string }{
-		{keys: "", want: "worker-00"},
-		{keys: "j", want: "worker-01"},
-		{keys: "0", want: "orchestrator-00"},
-		{keys: "j", want: "orchestrator-01"},
-		{keys: "2", want: "other-00"},
-		{keys: "1", want: "worker-01"},
-		{keys: "0", want: "orchestrator-01"},
-		{keys: "2", want: "other-00"},
+	// Each step goes on from where the one before left the screen.
+	for _, step := range []struct{ name, keys, want string }{
+		{name: "the screen opens on Workers", want: "worker-00"},
+		{name: "a row lower in Workers", keys: "j", want: "worker-01"},
+		{name: "0 goes to the first orchestrator", keys: "0", want: "orchestrator-00"},
+		{name: "a row lower in Orchestrators", keys: "j", want: "orchestrator-01"},
+		{name: "2 goes to the first other agent", keys: "2", want: "other-00"},
+		{name: "1 goes back to the worker it held", keys: "1", want: "worker-01"},
+		{name: "0 goes back to the orchestrator it held", keys: "0", want: "orchestrator-01"},
 	} {
 		m = press(t, m, step.keys)
 
 		if at, _ := m.current(); at.Target != step.want {
-			t.Fatalf("after %q %s is selected, want %s", step.keys, at.Target, step.want)
+			t.Fatalf("%s: %s is selected, want %s", step.name, at.Target, step.want)
 		}
 	}
 }
@@ -909,10 +909,9 @@ func TestDraw_TheSmallestWindowShowsEachPanelsSelectedRow(t *testing.T) {
 	}
 }
 
-// inEachPanel is count orchestrators, workers and other agents, each kind in order.
 func inEachPanel(count int) []ng.ListedAgent {
 	var agents []ng.ListedAgent
-	for _, kind := range []string{"orchestrator", "worker", "other"} {
+	for _, kind := range []string{ng.OrchestratorKind, ng.WorkerKind, "other"} {
 		for i := range count {
 			agents = append(agents, listed(fmt.Sprintf("%s-%02d", kind, i), kind, ng.Repo{}, ng.Activity{State: ng.AgentWorking}))
 		}

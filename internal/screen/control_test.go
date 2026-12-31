@@ -742,3 +742,30 @@ func TestDraw_TheFormWithABadDefaultReposFitsTheSmallestScreen(t *testing.T) {
 		}
 	}
 }
+
+func TestPress_KeysThatActOnTheSelectionActOnAnOrchestrator(t *testing.T) {
+	tests := []struct {
+		name string
+		key  tea.KeyPressMsg
+		// says is what the screen says at once, or empty for a key that works in the background, as X asks its question there.
+		says string
+	}{
+		{name: "S stops it", key: key("S"), says: "Stopping orchestrator scratch…"},
+		{name: "X starts its removal", key: key("X")},
+		{name: "enter attaches", key: tea.KeyPressMsg{Code: tea.KeyEnter}, says: "no session opens for scratch in this test"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			docker := agenttest.Ready(agenttest.Scratch())
+			m, _ := controlled(t, &docker, agenttest.Keychain{})
+			m.openSession = sized(t, 140, 42).openSession
+			m, _ = update(t, m, list(listed("scratch", ng.OrchestratorKind, ng.Repo{}, ng.Activity{State: ng.AgentWorking}), listed("ng-125", ng.WorkerKind, ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
+
+			m, act := update(t, press(t, m, "0"), tt.key)
+
+			if got := text(m); tt.says != "" && !strings.Contains(got, tt.says) || tt.says == "" && act == nil {
+				t.Errorf("the key did nothing on the orchestrator, want %q or a command:\n%s", tt.says, got)
+			}
+		})
+	}
+}

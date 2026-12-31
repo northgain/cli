@@ -2,6 +2,7 @@ package screen
 
 import (
 	"fmt"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -11,9 +12,13 @@ import (
 func (m model) helpDialog() dialog {
 	t := m.theme
 	var lines [][]span
+	var panels []string
+	for p := range panes {
+		panels = append(panels, p.key())
+	}
 	for _, key := range [][2]string{
 		{"↑ ↓ / j k", "Move the selection"},
-		{"0 1 2", "Jump to a panel"},
+		{strings.Join(panels, " "), "Jump to a panel"},
 		{"enter", "Type to an agent, or start a stopped one again"},
 		{ng.LeaveKey, "Back to the list. Every other key goes to the agent"},
 		{"N", "Start a new agent"},

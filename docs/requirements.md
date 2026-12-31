@@ -139,9 +139,8 @@ Every line is `v1` or `v2`.
   Decided 2026-12-24 (on #142): an agent's kind decides its panel. Every worker is in Workers, grouped by the repo it clones, one started on a name included. An agent of any other kind is in Other agents with its kind on the right, even one that clones a repo. This replaces the earlier choice that a worker with no repo is in Other agents, which Nick rejected at QA.
   Decided 2026-12-27 (on #142): a worker that clones no repo is under the heading `No repo`, after the repos.
   Decided 2026-12-30 (on #177): a worker with several repos and no main one is under the heading `Several repos`, between the repos and `No repo`.
-  Decided 2026-12-31 (on #199): an agent of kind `orchestrator` is in `[0] Orchestrators`, above Workers, whatever repos it clones. Its row is drawn as a worker's; the design's bar of its progress waits for the count, which needs the hub.
-  Decided 2026-12-31 by Nick (on #199): with none, the panel says `None yet. Press N to start one.` on one line, and takes three lines with its border. It and Other agents each take only the lines they need, up to a third of the height, and Workers the rest.
-  Decided 2026-12-31 (on #199): the screen opens on Workers when it has agents, as before Orchestrators came.
+  Decided 2026-12-31 by Nick (on #199): an orchestrator's row is drawn as a worker's; the design's bar of its progress waits for the count, which needs the hub.
+  Decided 2026-12-31 by Nick (on #199): with none, the panel says `None yet. Press N to start one.` on one line.
   Decided 2026-12-24 (on #142): the screen follows the design.
   Decided 2026-12-30 (on #185): its colours no longer do. The screen leaves the terminal's own background and fills only the top bar, the selected row and chips, in shades mixed from that background. ng has a dark and a light palette, and picks one by asking the terminal for its background colour, at the start and each time the terminal gets the focus. A terminal that does not answer, or whose background neither palette reads on, gets the dark one on ng's own dark background. Themes of the user's own may come later.
   On a light terminal a live session is drawn on a dark panel, since a harness that is already running keeps its dark colours.
@@ -199,7 +198,8 @@ Every line is `v1` or `v2`.
     Decided 2026-12-30 by Nick: so does a click on a group's heading, which selects no agent.
     Decided 2026-12-30 by Nick at QA: a panel with no agents takes the focus too, by a click or its key, and then nothing is selected, so `j`, `k`, enter, `S` and `X` do nothing until the focus moves; going back selects the agent selected there before.
     Decided 2026-12-30 by Nick at QA: the session panel then says the panel has none, such as `No other agents.`, and names the key back; and an agent that comes into that panel while it has the focus is selected.
-    Decided 2026-12-31 by Nick (on #199): the key back is to the panel the focus came from, or to the first panel with agents when that one has none.
+    Decided 2026-12-31 by Nick (on #199): the key back is to the panel the focus came from.
+    When that panel has no agents either, the key back is to the first panel with agents.
   - Decided 2026-12-30 by Nick: a click on `[3] Session` while not attached does what enter does: attach, answer, or start a stopped agent.
   - Decided 2026-12-30 by Nick at QA, replacing the choice that a click on a row while attached leaves the session: a click anywhere in the lists while attached gives the list the keys, as ctrl-] does, and the session stays attached and showing in its panel.
     `?`, `N`, `j`, `k` and the other keys are then the list's.

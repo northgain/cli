@@ -188,7 +188,7 @@ func (m model) listPanels() [panes]listPanel {
 	at[orchestratorsPane].Max.Y = area.Min.Y + min(len(orchestrators.lines)+2, most)
 	at[othersPane].Min.Y = area.Max.Y - min(len(others.lines)+2, most)
 	at[workersPane].Min.Y, at[workersPane].Max.Y = at[orchestratorsPane].Max.Y, at[othersPane].Min.Y
-	blocks := [panes]block{orchestrators, m.block(workersPane, width, at[workersPane].Inset(1).Dy()), others}
+	blocks := [panes]block{orchestratorsPane: orchestrators, workersPane: m.block(workersPane, width, at[workersPane].Inset(1).Dy()), othersPane: others}
 	var panels [panes]listPanel
 	for p := range panels {
 		panels[p] = listPanel{at: at[p], block: blocks[p]}
@@ -292,7 +292,7 @@ func (m model) bottomBar() string {
 		}
 	}
 	if m.beside() && len(m.rows) > 0 || m.emptyFocus() {
-		hint("0-2", "panel")
+		hint(orchestratorsPane.key()+"-"+(panes-1).key(), "panel")
 	}
 	hint("N", "new")
 	hint("?", "help")
@@ -389,7 +389,7 @@ func outOfView(above, below int) string {
 
 func (m model) list(p pane, panel listPanel) []string {
 	rows, _ := m.inPane(p)
-	title := fmt.Sprintf("[%d] %s", p, p.name())
+	title := "[" + p.key() + "] " + p.name()
 	if m.seen && !m.noAgentsToShow() {
 		title += fmt.Sprintf(" (%d)", len(rows))
 	}
@@ -531,9 +531,8 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 
 func (m model) empty(p pane, width int) []string {
 	t := m.theme
-	say := func(s span) string {
-		s.text = " " + s.text
-		return t.line(width, nil, []span{s}, nil)
+	say := func(spans ...span) string {
+		return t.line(width, nil, append([]span{t.plain(" ")}, spans...), nil)
 	}
 	switch {
 	case !m.seen && p == workersPane:
@@ -552,7 +551,7 @@ func (m model) empty(p pane, width int) []string {
 	case p == othersPane:
 		return []string{say(t.faint("None yet."))}
 	case p == orchestratorsPane:
-		return []string{t.line(width, nil, []span{t.faint(" None yet. Press "), t.bold("N"), t.faint(" to start one.")}, nil)}
+		return []string{say(t.faint("None yet. Press "), t.bold("N"), t.faint(" to start one."))}
 	}
 	return []string{say(t.second("No workers yet. Start one with:")), say(t.bold(startWorker("<ticket>")))}
 }

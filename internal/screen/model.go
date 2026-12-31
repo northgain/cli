@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,8 +38,11 @@ type readAgainMsg struct{ change int }
 // readAgain is how long after a change was read the session is read once more: an agent can say it is blocked before it draws its question.
 const readAgain = 2 * time.Second
 
-// pane is a list panel, numbered as its key and its title number it.
+// pane is a list panel.
 type pane int
+
+// key jumps to the panel, and numbers it in its title.
+func (p pane) key() string { return strconv.Itoa(int(p)) }
 
 func (p pane) name() string {
 	return [panes]string{orchestratorsPane: "Orchestrators", workersPane: "Workers", othersPane: "Other agents"}[p]
@@ -79,7 +83,6 @@ type model struct {
 	index        int
 	lastSelected [panes]string
 	// focus is the panel with the keys. While it has no agents nothing is selected, and selected keeps the agent to go back to.
-	// cameFrom is the panel that had the focus before it.
 	focus, cameFrom pane
 	// lastLines is empty unless it is of the selected agent as it is now.
 	lastLines []string
@@ -167,12 +170,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case agentsMsg:
 		before, _ := m.current()
-		failedBefore := m.problem != nil
+		failedBefore, opening := m.problem != nil, !m.seen
 		m.seen, m.problem, m.listed = true, msg.Problem, msg.Agents
 		if m.problem == nil {
 			m.at = msg.at
 		}
 		m = m.arrange()
+		// The screen opens on Workers, as it did before Orchestrators came above it.
+		if workers, from := m.inPane(workersPane); opening && len(workers) > 0 {
+			m = m.pick(from)
+		}
 		if at, _ := m.current(); at.Target != before.Target || !at.Created.Equal(before.Created) || at.Activity != before.Activity {
 			m = m.forgetSession()
 			if !m.note.stays {
@@ -323,8 +330,10 @@ func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "N":
 		return m.openForm()
 	}
-	if p := slices.Index([]string{"0", "1", "2"}, key); p >= 0 {
-		return m.jump(pane(p))
+	for p := range panes {
+		if key == p.key() {
+			return m.jump(p)
+		}
 	}
 	at, found := m.current()
 	if !found {
@@ -459,9 +468,7 @@ func (m model) reselect(onEmpty bool) model {
 	at := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return a.Target == m.selected })
 	if at < 0 {
 		at = min(m.index, len(m.rows)-1)
-		// With nothing selected yet, a panel with agents keeps the focus, so the screen opens on Workers.
-		rows, _ := m.inPane(m.focus)
-		if !onEmpty && (m.selected != "" || len(rows) == 0) {
+		if !onEmpty {
 			m.focus = paneOf(m.rows[at])
 		}
 	}
@@ -632,13 +639,14 @@ func paneOf(a ng.ListedAgent) pane {
 
 // inPane is the rows of p, which arrange keeps together, and the index of the first.
 func (m model) inPane(p pane) (rows []ng.ListedAgent, from int) {
-	from = len(m.rows)
-	if at := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return paneOf(a) >= p }); at >= 0 {
-		from = at
+	for i, a := range m.rows {
+		if paneOf(a) != p {
+			continue
+		}
+		if rows == nil {
+			from = i
+		}
+		rows = m.rows[from : i+1]
 	}
-	to := len(m.rows)
-	if at := slices.IndexFunc(m.rows[from:], func(a ng.ListedAgent) bool { return paneOf(a) > p }); at >= 0 {
-		to = from + at
-	}
-	return m.rows[from:to], from
+	return rows, from
 }
