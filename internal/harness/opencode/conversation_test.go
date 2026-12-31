@@ -66,3 +66,12 @@ func TestConversation_ReadWithNoDatabasePrintsThatItLeftNothingOut(t *testing.T)
 		t.Errorf("Read printed %q, want %q", got.Stdout, "0\n")
 	}
 }
+
+func TestConversation_ReadOpensTheDatabaseItCopies(t *testing.T) {
+	conversation := Harness{}.Conversation("/home/agent/scratch")
+
+	copied := filepath.Join(conversation.Folder, conversation.Keep[0])
+	if conversation.Read[4] != copied {
+		t.Errorf("the read opens %q, want %q, the database a reader is given", conversation.Read[4], copied)
+	}
+}

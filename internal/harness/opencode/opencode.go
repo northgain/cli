@@ -98,7 +98,7 @@ func (Harness) Conversation(string) ng.Conversation {
 	return ng.Conversation{
 		Folder: dataFolder,
 		Keep:   []string{database},
-		Read:   []string{"/bin/sh", "-c", readScript, "sh", readQuery},
+		Read:   []string{"/bin/sh", "-c", readScript, "sh", dataFolder + "/" + database, readQuery},
 		Turns:  turns,
 	}
 }

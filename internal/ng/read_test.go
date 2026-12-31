@@ -68,8 +68,8 @@ func TestReaderStale_OnlyOnceNoReadCouldStillUseIt(t *testing.T) {
 		want    bool
 	}{
 		{name: "just made", created: now, want: false},
-		{name: "as old as the longest read", created: now.Add(-MostReaderAge), want: false},
-		{name: "older than the longest read", created: now.Add(-MostReaderAge - time.Second), want: true},
+		{name: "as old as the longest read", created: now.Add(-mostReaderAge), want: false},
+		{name: "older than the longest read", created: now.Add(-mostReaderAge - time.Second), want: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -1,7 +1,6 @@
 package ng
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -82,13 +81,14 @@ type ToolShown struct {
 	Name string
 	// Input is on one line, at most mostToolInput characters.
 	Input string
-	// Output is its first mostToolLines lines, and LinesLeft how many more there were.
+	// Output is its first MostToolLines lines, and LinesLeft how many more there were.
 	Output    []string
 	LinesLeft int
 }
 
 const (
-	mostToolLines = 10
+	// MostToolLines is how many lines of what a tool answered a log shows.
+	MostToolLines = 10
 	mostToolInput = 100
 )
 
@@ -130,31 +130,9 @@ func toolShown(call ToolCall) *ToolShown {
 		return shown
 	}
 	lines := strings.Split(output, "\n")
-	shown.Output = lines[:min(len(lines), mostToolLines)]
+	shown.Output = lines[:min(len(lines), MostToolLines)]
 	shown.LinesLeft = len(lines) - len(shown.Output)
 	return shown
-}
-
-// secretPiece is how many characters of a secret in a row Redact replaces wherever they are,
-// so a secret a line's end, a border or a cut split in two is still replaced.
-const secretPiece = 12
-
-// Redact makes text safe to show: control characters dropped, then each secret replaced with [redacted], whole or in pieces.
-// Dropping first means a control character inside a token cannot hide it from the replacement.
-func Redact(text string, secrets []Secret) string {
-	text = Printable(text)
-	values := make([]string, 0, len(secrets))
-	for _, secret := range secrets {
-		if value := Printable(secret.Reveal()); value != "" {
-			values = append(values, value)
-		}
-	}
-	// A longer value first, so one that holds another is replaced whole.
-	slices.SortFunc(values, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
-	for _, value := range values {
-		text = strings.ReplaceAll(text, value, redacted)
-	}
-	return withoutPieces(text, values)
 }
 
 // withoutPieces replaces each run of text made of secretPiece characters in a row of one of values, and as much after it as goes on so.

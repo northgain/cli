@@ -49,6 +49,15 @@ type Harness interface {
 // AgentHome is the home of the user every agent runs as, in its container.
 const AgentHome = "/home/agent"
 
+// InHome is a full path in an agent's container as a path under AgentHome, and whether it is one: the home itself is not.
+func InHome(full string) (string, bool) {
+	inHome, ok := strings.CutPrefix(path.Clean(full), AgentHome+"/")
+	if !ok {
+		return "", false
+	}
+	return inHome, ok
+}
+
 // StatusFile is where a harness writes how far it got, from its own hook or plugin. It writes HarnessReady once it is up.
 // The file outlives a stop, so a start removes it before it waits for the harness.
 // Its folder is root's and sticky, so the agent can replace the file but never remove the folder.

@@ -85,6 +85,6 @@ func noScreen(agent ng.Agent) ng.Diagnostic {
 		Severity: ng.SeverityWarning,
 		Reason:   ng.ReasonNotRunning,
 		Summary:  agent.Named() + " is stopped, so its screen shows nothing",
-		Detail:   "what it saved of its conversation is above",
+		Detail:   "the log holds only what it saved of its conversation",
 	}
 }

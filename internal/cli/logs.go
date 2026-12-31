@@ -21,7 +21,7 @@ func newLogsCommand(logs agent.Logs) *cobra.Command {
 		Use:   "logs <name>",
 		Short: "Print what an agent said and did, oldest first",
 		Long: "Print the conversation an agent's harness saved, oldest first, then the end of what its screen shows now.\n\n" +
-			"Each tool the agent ran is one line, followed by the first 10 lines of what it answered.\n" +
+			"Each tool the agent ran is one line, followed by the first " + strconv.Itoa(ng.MostToolLines) + " lines of what it answered.\n" +
 			"A stopped agent is read from a copy, and is never started. The logins and tokens ng gave the agent are shown as [redacted].",
 		Args: exactArgs("an agent's name", 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -45,9 +45,12 @@ func newLogsCommand(logs agent.Logs) *cobra.Command {
 func logsText(result agent.LogsResult) string {
 	var text strings.Builder
 	if result.LeftOut > 0 {
-		text.WriteString("The conversation's first " + strconv.Itoa(result.LeftOut) + " bytes were left out, past the size ng reads.\n\n")
+		text.WriteString("The conversation's first " + strconv.Itoa(result.LeftOut) + " bytes were left out, past the size ng reads.\n")
+		if len(result.Entries) > 0 {
+			text.WriteString("\n")
+		}
 	}
-	if result.Agent.Target != "" && len(result.Entries) == 0 && !ng.Stopped(result.Diagnostics) {
+	if result.Agent.Target != "" && len(result.Entries) == 0 && result.LeftOut == 0 && !ng.Stopped(result.Diagnostics) {
 		text.WriteString(result.Agent.Named() + " has saved no conversation yet.\n")
 	}
 	for _, entry := range result.Entries {

@@ -255,7 +255,7 @@ func controlled(t *testing.T, docker *agenttest.Docker, keychain agenttest.Keych
 			Hubs:    agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Images: hubs, Containers: hubs, Store: hubs},
 		},
 		stop:   agent.Stop{Locks: &agenttest.Locks{}, Containers: docker},
-		remove: agent.Remove{Locks: &agenttest.Locks{}, Containers: docker, Readers: docker},
+		remove: agent.Remove{Locks: &agenttest.Locks{}, Containers: docker, Cleanup: docker},
 		inBackground: func(do func(context.Context) tea.Msg) tea.Cmd {
 			return func() tea.Msg { return do(t.Context()) }
 		},

@@ -18,7 +18,7 @@ func readNow() time.Time { return time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
 
 func (w *world) reading() Reading {
 	return Reading{
-		Kinds: w.kinds, Containers: w.docker, Readers: w.docker, ReaderList: w.docker, Inspector: w.docker,
+		Kinds: w.kinds, Containers: w.docker, Readers: w.docker, Cleanup: w.docker, Inspector: w.docker,
 		Harnesses: []ng.Harness{ngtest.Harness{HarnessID: "fake"}}, Now: readNow,
 	}
 }

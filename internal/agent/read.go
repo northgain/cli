@@ -29,12 +29,12 @@ type Readers interface {
 	CreateReader(ctx context.Context, spec ng.ReaderSpec) error
 	CopyIn(ctx context.Context, spec ng.CopySpec) (ng.Copied, error)
 	RunReader(ctx context.Context, name string) (string, error)
-	RemoveReader(ctx context.Context, name string) error
 }
 
-// ReaderList finds readers by their labels.
-type ReaderList interface {
+// ReaderCleanup finds an agent's readers by their labels and removes them, so no copy of what ng read of it stays behind.
+type ReaderCleanup interface {
 	Readers(ctx context.Context, labels map[string]string) ([]ng.Reader, error)
+	RemoveReader(ctx context.Context, name string) error
 }
 
 // Inspector reads what an agent's container holds that a read needs: the secrets ng gave it, and the image it was made from.
@@ -48,7 +48,7 @@ type Reading struct {
 	Kinds      Kinds
 	Containers Containers
 	Readers    Readers
-	ReaderList ReaderList
+	Cleanup    ReaderCleanup
 	Inspector  Inspector
 	// Harnesses is every harness ng supports, each of whose logins is redacted.
 	Harnesses []ng.Harness
@@ -86,15 +86,16 @@ func (r Reading) find(ctx context.Context, target string) (readTarget, []ng.Diag
 	if read.image, err = r.Inspector.ImageOf(ctx, found.Container()); err != nil {
 		return readTarget{}, nil, err //nolint:wrapcheck // the adapter names the container
 	}
-	return read, r.removeStale(ctx, read), nil
+	stale := func(reader ng.Reader) bool { return ng.ReaderStale(reader.Created, r.Now()) }
+	return read, removeReaders(ctx, r.Cleanup, read.agent, read.secrets, stale), nil
 }
 
 // toCopy is the folder a reader needs, what of it to keep, and whether a read may still run on a copy cut short.
 type toCopy struct {
 	folder string
 	keep   []string
-	// mayCut is set for a repo, whose read needs only its history whole.
-	mayCut bool
+	// mayCut says whether a read still runs on a copy cut at a path, as a repo's does while its history is whole; nil runs none.
+	mayCut func(cutAt string) bool
 	// tooLarge names what is too large, in the diagnostic of a copy cut where no read can run.
 	tooLarge string
 }
@@ -116,7 +117,9 @@ func (r Reading) run(ctx context.Context, found readTarget, read ng.ReadSpec, co
 	}
 	name := found.agent.ReaderContainer(suffix)
 	// A create that failed may still have made the reader, so it is removed whatever happens next.
-	defer func() { diagnostics = append(diagnostics, r.remove(ctx, found, name)...) }()
+	defer func() {
+		diagnostics = append(diagnostics, removeReader(ctx, r.Cleanup, found.agent, found.secrets, name)...)
+	}()
 	spec := ng.ReaderSpec{Name: name, Image: found.image, Labels: found.agent.ReaderLabels(), Dir: read.Dir, Command: read.Command}
 	if err := r.Readers.CreateReader(ctx, spec); err != nil {
 		return "", "", nil, err //nolint:wrapcheck // the adapter names the reader
@@ -129,7 +132,7 @@ func (r Reading) run(ctx context.Context, found readTarget, read ng.ReadSpec, co
 	switch {
 	case err != nil:
 		return "", "", nil, err //nolint:wrapcheck // the adapter names the containers
-	case left.CutAt != "" && (!copying.mayCut || ng.InGit(left.CutAt)):
+	case left.CutAt != "" && (copying.mayCut == nil || !copying.mayCut(left.CutAt)):
 		return "", "", []ng.Diagnostic{tooLargeToCopy(found.agent, ng.SeverityError, "The "+copying.tooLarge+" of "+found.agent.Named()+" is too large to read while it is stopped")}, nil
 	}
 	readCtx, cancelRead := context.WithTimeout(ctx, readTimeout)
@@ -138,48 +141,40 @@ func (r Reading) run(ctx context.Context, found readTarget, read ng.ReadSpec, co
 	return printed, left.CutAt, nil, err //nolint:wrapcheck // the adapter names the reader
 }
 
-// remove removes the reader, with a context of its own, so a read cancelled with Ctrl-C leaves no copy of the agent behind.
-func (r Reading) remove(ctx context.Context, found readTarget, name string) []ng.Diagnostic {
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
-	defer cancel()
-	if err := r.Readers.RemoveReader(cleanup, name); err != nil {
-		return []ng.Diagnostic{readerLeft(found, name, err)}
-	}
-	return nil
-}
-
-// removeStale removes the readers of the agent an ng that ended left behind, which hold a copy of what it read.
-func (r Reading) removeStale(ctx context.Context, found readTarget) []ng.Diagnostic {
-	readers, err := r.ReaderList.Readers(ctx, found.agent.ReaderLabels())
+// removeReaders removes each reader of agent that picked chooses, each with a context of its own,
+// so a run cancelled with Ctrl-C leaves no copy of the agent behind.
+func removeReaders(ctx context.Context, cleanup ReaderCleanup, agent ng.Agent, secrets []ng.Secret, picked func(ng.Reader) bool) []ng.Diagnostic {
+	readers, err := cleanup.Readers(ctx, agent.ReaderLabels())
 	if err != nil {
-		return []ng.Diagnostic{readersUnlisted(found, err)}
+		return []ng.Diagnostic{{
+			Severity: ng.SeverityWarning,
+			Reason:   ng.ReasonListFailed,
+			Summary:  "ng could not look for readers of " + agent.Named() + " an earlier ng left behind",
+			Detail:   ng.Redact(err.Error(), secrets),
+		}}
 	}
 	var diagnostics []ng.Diagnostic
 	for _, reader := range readers {
-		if ng.ReaderStale(reader.Created, r.Now()) {
-			diagnostics = append(diagnostics, r.remove(ctx, found, reader.Name)...)
+		if picked(reader) {
+			diagnostics = append(diagnostics, removeReader(ctx, cleanup, agent, secrets, reader.Name)...)
 		}
 	}
 	return diagnostics
 }
 
-func readersUnlisted(found readTarget, err error) ng.Diagnostic {
-	return ng.Diagnostic{
-		Severity: ng.SeverityWarning,
-		Reason:   ng.ReasonListFailed,
-		Summary:  "ng could not look for readers of " + found.agent.Named() + " an earlier ng left behind",
-		Detail:   ng.Redact(err.Error(), found.secrets),
+func removeReader(ctx context.Context, cleanup ReaderCleanup, agent ng.Agent, secrets []ng.Secret, name string) []ng.Diagnostic {
+	removing, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+	defer cancel()
+	if err := cleanup.RemoveReader(removing, name); err != nil {
+		return []ng.Diagnostic{{
+			Severity: ng.SeverityWarning,
+			Reason:   ng.ReasonCheckFailed,
+			Summary:  name + " may still be there, holding a copy of what ng read of " + agent.Named(),
+			Detail:   ng.Redact(err.Error(), secrets),
+			Fix:      "docker container rm --force " + name,
+		}}
 	}
-}
-
-func readerLeft(found readTarget, name string, err error) ng.Diagnostic {
-	return ng.Diagnostic{
-		Severity: ng.SeverityWarning,
-		Reason:   ng.ReasonCheckFailed,
-		Summary:  name + " may still be there, holding a copy of what ng read of " + found.agent.Named(),
-		Detail:   ng.Redact(err.Error(), found.secrets),
-		Fix:      "docker container rm --force " + name,
-	}
+	return nil
 }
 
 // redactedError is an error whose words have an agent's secrets replaced, and that still matches what it wraps.

@@ -16,7 +16,6 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// gitIn runs git in dir as a fixed author, and fails the test when it fails.
 func gitIn(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	env := command.Options{Env: map[string]string{

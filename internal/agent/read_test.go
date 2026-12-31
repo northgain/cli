@@ -103,7 +103,7 @@ func TestReading_SaysAReaderItCouldNotRemoveMayHoldACopy(t *testing.T) {
 func TestReading_RemovesOnlyReadersAnEarlierNgLeftBehind(t *testing.T) {
 	w := readingWorld(ng.ContainerStopped, "0\n")
 	w.docker.ReadersThere = []ng.Reader{
-		{Name: "ng-scratch_read-old", Created: readNow().Add(-ng.MostReaderAge - time.Second)},
+		{Name: "ng-scratch_read-old", Created: readNow().Add(-time.Hour)},
 		{Name: "ng-scratch_read-busy", Created: readNow().Add(-time.Second)},
 	}
 

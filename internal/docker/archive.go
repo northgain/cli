@@ -99,7 +99,6 @@ func entryIn(name, base string) (string, bool) {
 	return inFolder, ok && inFolder != ".." && !strings.HasPrefix(inFolder, "../")
 }
 
-// linksWithin reports whether a link at inFolder points at a path inside the folder.
 func linksWithin(inFolder, target string) bool {
 	if path.IsAbs(target) {
 		return false

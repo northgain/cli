@@ -90,7 +90,7 @@ type Docker struct {
 	ReaderReadErr error
 	// RemoveReaderErr is what removing a reader fails with.
 	RemoveReaderErr error
-	reads           []ng.ReaderSpec
+	readerSpecs     []ng.ReaderSpec
 }
 
 // FakeImage is the ID of the image the fake Docker says every agent container is made from.
@@ -336,7 +336,6 @@ func (d *Docker) ClearStatus(_ context.Context, container string) error {
 	return nil
 }
 
-// Screen is Shown.
 // Screen returns Shown, and records whether it was asked for joined lines in ScreenJoined.
 func (d *Docker) Screen(_ context.Context, _ string, _ int, joined bool) (string, error) {
 	d.ScreenJoined = joined
@@ -729,7 +728,7 @@ func (d *Docker) Read(_ context.Context, spec ng.ReadSpec) (string, error) {
 func (d *Docker) CreateReader(_ context.Context, spec ng.ReaderSpec) error {
 	d.record("create-reader " + spec.Name + " from " + spec.Image)
 	d.ReadersThere = append(d.ReadersThere, ng.Reader{Name: spec.Name})
-	d.reads = append(d.reads, spec)
+	d.readerSpecs = append(d.readerSpecs, spec)
 	return nil
 }
 
@@ -745,7 +744,7 @@ func (d *Docker) RunReader(_ context.Context, name string) (string, error) {
 	if d.ReaderReadErr != nil {
 		return "", d.ReaderReadErr
 	}
-	for _, spec := range d.reads {
+	for _, spec := range d.readerSpecs {
 		if spec.Name == name {
 			return d.Printed[spec.Dir], nil
 		}

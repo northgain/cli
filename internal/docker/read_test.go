@@ -2,7 +2,9 @@ package docker
 
 import (
 	"archive/tar"
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"reflect"
 	"slices"
@@ -137,7 +139,7 @@ func TestRemoveReader_IsDoneWhenItIsAlreadyGone(t *testing.T) {
 	if err := New(runner).RemoveReader(t.Context(), "r"); err != nil {
 		t.Errorf("RemoveReader = %v, want done", err)
 	}
-	if call := runner.Calls[0].Command(); !slices.Equal(call, []string{"docker", "container", "rm", "--force", "r"}) {
+	if call := runner.Calls[0].Command(); !slices.Equal(call, []string{"docker", "container", "rm", "--force", "--volumes", "r"}) {
 		t.Errorf("ran %q", call)
 	}
 }
@@ -268,5 +270,27 @@ func archiveNames(t *testing.T, archive string) []string {
 			t.Fatalf("read the archive: %v", err)
 		}
 		names = append(names, header.Name)
+	}
+}
+
+func TestCopyIn_ARefusedArchiveIsAnErrorAndNotACancel(t *testing.T) {
+	escaping := owned(tar.TypeSymlink, "harness/notes", 0o777)
+	escaping.Linkname = "../../.ssh"
+	archive, err := tarOf([]tarEntry{{header: escaping}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &commandtest.Runner{Reply: func(call commandtest.Call) (command.Result, error) {
+		if call.Options.Stdout != nil {
+			// The refusal ends the copy out of the agent, as a cancel kills docker cp.
+			return command.Result{Stdout: archive}, fmt.Errorf("run docker: %w", context.Canceled)
+		}
+		return command.Result{}, nil
+	}}
+
+	_, err = New(runner).CopyIn(t.Context(), ng.CopySpec{From: "ng-api", To: "r", Folder: ".local/share/harness", Most: 1 << 20})
+
+	if err == nil || errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "leaves it") {
+		t.Errorf("CopyIn = %v, want the refusal, not a cancel", err)
 	}
 }

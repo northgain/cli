@@ -30,7 +30,7 @@ func TestRun_Rm(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			docker := tt.docker
 			var stdout, stderr bytes.Buffer
-			app := App{Stdout: &stdout, Stderr: &stderr, Remove: agent.Remove{Locks: &agenttest.Locks{}, Containers: &docker, Readers: &docker}}
+			app := App{Stdout: &stdout, Stderr: &stderr, Remove: agent.Remove{Locks: &agenttest.Locks{}, Containers: &docker, Cleanup: &docker}}
 
 			code := app.Run(t.Context(), tt.args)
 
@@ -60,7 +60,7 @@ func TestRun_RmOnATerminalAsksThenRemovesOnlyOnYes(t *testing.T) {
 		t.Run("answer "+tt.answer, func(t *testing.T) {
 			docker := agenttest.Ready(agenttest.Scratch())
 			keyboard, terminal := openTerminal(t)
-			app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Remove: agent.Remove{Locks: &agenttest.Locks{}, Containers: &docker, Readers: &docker}}
+			app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Remove: agent.Remove{Locks: &agenttest.Locks{}, Containers: &docker, Cleanup: &docker}}
 			code := make(chan int, 1)
 			go func() { code <- app.Run(t.Context(), []string{"rm", "scratch"}) }()
 			p := prompt{keyboard: keyboard, terminal: terminal}

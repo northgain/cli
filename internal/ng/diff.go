@@ -102,21 +102,6 @@ func (d RepoDiff) Redacted(secrets []Secret) RepoDiff {
 	return d
 }
 
-// withoutSecretStart drops the end of text when it is how a secret starts, as text cut short inside one ends.
-func withoutSecretStart(text string, secrets []Secret) string {
-	cut := 0
-	for _, secret := range secrets {
-		value := Printable(secret.Reveal())
-		for n := min(len(value)-1, len(text)); n > cut; n-- {
-			if strings.HasSuffix(text, value[:n]) {
-				cut = n
-				break
-			}
-		}
-	}
-	return text[:len(text)-cut]
-}
-
 // archiveFiles is the content of each file in the archive, by its clean path.
 func archiveFiles(printed string) (map[string]string, error) {
 	files := map[string]string{}
@@ -139,7 +124,9 @@ func archiveFiles(printed string) (map[string]string, error) {
 	}
 }
 
-// InGit reports whether a path in a clone is in its .git folder, which holds its history.
-func InGit(inClone string) bool {
-	return inClone == ".git" || strings.HasPrefix(inClone, ".git/")
+// HistoryCopied reports whether a copy of a clone cut at a path still holds the whole .git folder, its history.
+// Docker's archive lists a folder's entries in the order of their names, so a cut before .git or inside it left it out.
+func HistoryCopied(cutAt string) bool {
+	first, _, _ := strings.Cut(cutAt, "/")
+	return cutAt == "" || first > ".git"
 }

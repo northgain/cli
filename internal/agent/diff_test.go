@@ -121,7 +121,6 @@ func TestDiff_SaysWhatACopyCutAtTheLimitLeftOut(t *testing.T) {
 	tests := []struct {
 		name        string
 		cutAt       string
-		gitFails    bool
 		wantRepos   int
 		wantSummary string
 	}{
@@ -130,20 +129,11 @@ func TestDiff_SaysWhatACopyCutAtTheLimitLeftOut(t *testing.T) {
 			wantSummary: "are too large to read while worker scratch is stopped, so only its commits are shown",
 		},
 		{name: "history past the limit shows nothing of the repo", cutAt: ".git/objects/pack/big.pack", wantSummary: "is too large to read while it is stopped"},
-		{
-			name: "files past the limit before the history was copied show nothing of the repo", cutAt: ".cache/big.bin", gitFails: true,
-			wantSummary: "is too large to read while worker scratch is stopped",
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			w, clones := diffWorld(ng.ContainerStopped)
+			w, _ := diffWorld(ng.ContainerStopped)
 			w.docker.CutAt = tt.cutAt
-			if tt.gitFails {
-				for _, clone := range clones {
-					w.docker.Printed[clone.Dir] = agenttest.DiffArchive(map[string]string{"default": "", "commits.failed": "fatal: not a git repository"})
-				}
-			}
 
 			got, err := w.diff().Run(t.Context(), DiffInput{Target: "scratch"})
 
@@ -154,8 +144,8 @@ func TestDiff_SaysWhatACopyCutAtTheLimitLeftOut(t *testing.T) {
 				t.Errorf("Repos = %d, want %d", len(got.Repos), tt.wantRepos)
 			}
 			for _, repo := range got.Repos {
-				if repo.Uncommitted.Text != "" || len(repo.Untracked.Names) != 0 {
-					t.Errorf("repo %s = %+v, want nothing uncommitted shown from a cut copy", repo.Repo.Name, repo)
+				if repo.Uncommitted.Text != "" || len(repo.Untracked.Names) != 0 || repo.Uncommitted.Failed == "" || repo.Untracked.Failed == "" {
+					t.Errorf("repo %s = %+v, want what was not copied shown as not read, never as none", repo.Repo.Name, repo)
 				}
 			}
 			if !slices.ContainsFunc(got.Diagnostics, func(d ng.Diagnostic) bool { return strings.Contains(d.Summary, tt.wantSummary) }) {

@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -56,11 +55,13 @@ func (d Diff) Run(ctx context.Context, in DiffInput) (DiffResult, error) {
 	return result, nil
 }
 
-// readRepo reads one clone's changes, or says why they could not be read.
 func readRepo(ctx context.Context, r Reading, found readTarget, clone ng.Clone, share int) (*ng.RepoDiff, []ng.Diagnostic) {
 	read := ng.ReadSpec{Container: found.agent.Container(), Dir: clone.Dir, Command: ng.DiffRead(clone.Dir, share)}
-	history := "history of " + clone.Repo.Name
-	copying := toCopy{folder: strings.TrimPrefix(clone.Dir, ng.AgentHome+"/"), mayCut: true, tooLarge: history}
+	folder, ok := ng.InHome(clone.Dir)
+	if !ok {
+		return nil, []ng.Diagnostic{repoUnread(clone, clone.Dir+" is not in the agent's home")}
+	}
+	copying := toCopy{folder: folder, mayCut: ng.HistoryCopied, tooLarge: "history of " + clone.Repo.Name}
 	printed, cutAt, diagnostics, err := r.run(ctx, found, read, copying)
 	switch cannot := lacksProgram(found.agent, "repos", err); {
 	case cannot != nil:
@@ -75,12 +76,9 @@ func readRepo(ctx context.Context, r Reading, found readTarget, clone ng.Clone, 
 		return nil, append(diagnostics, repoUnread(clone, ng.Redact(err.Error(), found.secrets)))
 	}
 	if cutAt != "" {
-		// Docker may copy a folder past the limit before .git, which leaves git nothing to read.
-		if diff.Commits.Failed != "" {
-			return nil, append(diagnostics, tooLargeToCopy(found.agent, ng.SeverityError, "The "+history+" is too large to read while "+found.agent.Named()+" is stopped"))
-		}
 		// Files past the copy's limit are missing from the reader, so git would count them as deleted.
-		diff.Uncommitted, diff.Untracked = ng.DiffPart{}, ng.Untracked{}
+		const notCopied = "its files are too large to copy while the agent is stopped"
+		diff.Uncommitted, diff.Untracked = ng.DiffPart{Failed: notCopied}, ng.Untracked{Failed: notCopied}
 		diagnostics = append(diagnostics, tooLargeToCopy(found.agent, ng.SeverityWarning,
 			"The files of "+clone.Repo.Name+" are too large to read while "+found.agent.Named()+" is stopped, so only its commits are shown"))
 	}

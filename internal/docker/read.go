@@ -57,7 +57,7 @@ func (c CLI) CreateReader(ctx context.Context, spec ng.ReaderSpec) error {
 		return fmt.Errorf("create %s: it has no read to run", spec.Name)
 	}
 	args := slices.Concat(
-		sealedCreate(spec.Name, noNetwork, nil, readerMemory, readerPIDs),
+		sealed{Name: spec.Name, Network: noNetwork, Memory: readerMemory, PIDs: readerPIDs}.create(),
 		[]string{"--user", ng.AgentUser, "--workdir", spec.Dir},
 		labelArgs(spec.Labels),
 		[]string{"--entrypoint", spec.Command[0], spec.Image},
@@ -89,9 +89,9 @@ func (c CLI) RunReader(ctx context.Context, name string) (string, error) {
 	return result.Stdout, readFailure(name, result, err)
 }
 
-// RemoveReader removes the reader, and is done when it is already gone.
+// RemoveReader removes the reader with any volume its image made it, which may hold the copy, and is done when it is already gone.
 func (c CLI) RemoveReader(ctx context.Context, name string) error {
-	result, err := c.runner.Run(ctx, "docker", "container", "rm", "--force", name)
+	result, err := c.runner.Run(ctx, "docker", "container", "rm", "--force", "--volumes", name)
 	return settled(ctx, result, err, "remove "+name, func() (bool, error) {
 		there, err := c.containerNamed(ctx, name)
 		return !there, err
@@ -163,8 +163,10 @@ func (c CLI) CopyIn(ctx context.Context, spec ng.CopySpec) (ng.Copied, error) {
 	copying.Wait()
 	// Each side that fails ends the others, so a side is named only when it failed of its own.
 	switch {
-	case filterErr != nil && !errors.Is(filterErr, errCopyEnded):
+	case filterErr != nil && !errors.Is(filterErr, errCopyEnded) && fromErr != nil && !errors.Is(fromErr, context.Canceled):
 		return ng.Copied{}, fmt.Errorf("copy %s out of %s: %w", spec.Folder, spec.From, errors.Join(filterErr, fromRun.Explain(fromErr)))
+	case filterErr != nil && !errors.Is(filterErr, errCopyEnded):
+		return ng.Copied{}, fmt.Errorf("copy %s out of %s: %w", spec.Folder, spec.From, filterErr)
 	case toErr != nil:
 		return ng.Copied{}, fmt.Errorf("copy %s into %s: %w", spec.Folder, spec.To, toRun.Explain(toErr))
 	case fromErr != nil && copied.CutAt == "":

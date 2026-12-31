@@ -60,7 +60,7 @@ func diffText(result agent.DiffResult) string {
 func writePart(text *strings.Builder, heading string, part ng.DiffPart) {
 	switch {
 	case part.Failed != "":
-		text.WriteString(heading + ": git could not read them: " + part.Failed + "\n")
+		text.WriteString(heading + ": not read, " + part.Failed + "\n")
 		return
 	case part.Text == "":
 		text.WriteString(heading + ": none\n")

@@ -24,7 +24,7 @@ func readable(state ng.ContainerState, printed map[string]string) agenttest.Dock
 
 func readingOf(docker *agenttest.Docker) agent.Reading {
 	return agent.Reading{
-		Kinds: agenttest.Kinds{"worker": {}}, Containers: docker, Readers: docker, ReaderList: docker, Inspector: docker,
+		Kinds: agenttest.Kinds{"worker": {}}, Containers: docker, Readers: docker, Cleanup: docker, Inspector: docker,
 		Harnesses: []ng.Harness{ngtest.Harness{HarnessID: "fake"}}, Now: readNow,
 	}
 }
@@ -51,6 +51,12 @@ func TestRun_Logs(t *testing.T) {
 			wantCode: exitOK,
 		},
 		{name: "an agent that saved nothing says so", args: []string{"logs", "scratch"}, docker: readable(ng.ContainerRunning, map[string]string{"/home/agent/scratch": "0\n"}), wantCode: exitOK},
+		{
+			name:     "a conversation all past the size limit says only what was left out",
+			args:     []string{"logs", "scratch"},
+			docker:   readable(ng.ContainerRunning, map[string]string{"/home/agent/scratch": "900000\n"}),
+			wantCode: exitOK,
+		},
 		{name: "a missing agent lists the kinds", args: []string{"logs", "scratch"}, wantCode: exitError},
 		{name: "a missing agent as JSON is not found", args: []string{"logs", "scratch", "--json"}, wantCode: exitError},
 		{name: "no entries is misuse", args: []string{"logs", "scratch", "-n", "0"}, docker: running, wantCode: exitError},
@@ -87,6 +93,11 @@ func TestRun_Diff(t *testing.T) {
 		clones[1].Dir: agenttest.DiffArchive(map[string]string{"default": "main"}),
 	})
 	running.Labels = cloning.Labels()
+	failing := readable(ng.ContainerRunning, map[string]string{
+		clones[0].Dir: agenttest.DiffArchive(map[string]string{"default": "main", "commits.failed": "fatal: bad object HEAD"}),
+		clones[1].Dir: agenttest.DiffArchive(map[string]string{"default": "main"}),
+	})
+	failing.Labels = cloning.Labels()
 	tests := []struct {
 		name     string
 		args     []string
@@ -96,6 +107,7 @@ func TestRun_Diff(t *testing.T) {
 		{name: "a running agent prints the commits, changes and untracked files of each repo", args: []string{"diff", "scratch"}, docker: running, wantCode: exitOK},
 		{name: "a running agent as JSON carries the same facts", args: []string{"diff", "scratch", "--json"}, docker: running, wantCode: exitOK},
 		{name: "an agent that clones no repo says so", args: []string{"diff", "scratch"}, docker: readable(ng.ContainerRunning, nil), wantCode: exitOK},
+		{name: "a part git could not read says so", args: []string{"diff", "scratch"}, docker: failing, wantCode: exitOK},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -21,7 +21,7 @@ func TestStopStartRm_StoppedWorkerResumesItsHarnessThenRmRemovesIt(t *testing.T)
 		return cli.App{
 			Stdout: out, Stderr: out, Start: start,
 			Stop:   agent.Stop{Locks: locks, Containers: engine},
-			Remove: agent.Remove{Locks: locks, Containers: engine, Readers: engine},
+			Remove: agent.Remove{Locks: locks, Containers: engine, Cleanup: engine},
 		}
 	}
 	run := func(args ...string) string {

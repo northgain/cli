@@ -137,3 +137,28 @@ func TestSecretEnv_IsTheGitTokenAndEveryLoginOfEveryHarness(t *testing.T) {
 		t.Errorf("SecretEnv() = %q, want %q", got, want)
 	}
 }
+
+func TestInHome(t *testing.T) {
+	tests := []struct {
+		name   string
+		path   string
+		want   string
+		wantOK bool
+	}{
+		{name: "a folder in the home", path: "/home/agent/api", want: "api", wantOK: true},
+		{name: "a path made clean", path: "/home/agent/api/../web/", want: "web", wantOK: true},
+		{name: "the home itself", path: "/home/agent"},
+		{name: "a path that climbs out", path: "/home/agent/../root"},
+		{name: "a home's sibling that starts alike", path: "/home/agentx/api"},
+		{name: "a path in the home without it", path: "api"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := InHome(tt.path)
+
+			if got != tt.want || ok != tt.wantOK {
+				t.Errorf("InHome(%q) = %q, %t, want %q, %t", tt.path, got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}

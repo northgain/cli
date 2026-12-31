@@ -239,7 +239,7 @@ func containerState(status string) ng.ContainerState {
 // Each login reaches Docker by its variable's name, so no value is ever an argument.
 func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 	name := spec.Agent.Container()
-	args := append(sealedCreate(name, ng.AgentNetwork, containerCapabilities(), spec.Memory, spec.PIDs),
+	args := append(sealed{Name: name, Network: ng.AgentNetwork, Capabilities: containerCapabilities(), Memory: spec.Memory, PIDs: spec.PIDs}.create(),
 		// Boot checks the firewall blocks the Mac by this name, which not every Docker defines.
 		"--add-host", "host.docker.internal:host-gateway",
 	)
@@ -279,13 +279,22 @@ func ngCreate(name, network string) []string {
 	}
 }
 
-// sealedCreate is ngCreate for a container whose image ng builds: every capability dropped but capabilities, and memory and processes bounded.
-func sealedCreate(name, network string, capabilities []string, memory string, pids int) []string {
-	args := append(ngCreate(name, network), "--init", "--cap-drop", "ALL")
-	for _, capability := range capabilities {
+// sealed is a container whose image ng builds: every capability dropped but Capabilities, and memory and processes bounded.
+type sealed struct {
+	Name         string
+	Network      string
+	Capabilities []string
+	Memory       string
+	PIDs         int
+}
+
+// create is ngCreate's arguments for the container, sealed.
+func (s sealed) create() []string {
+	args := append(ngCreate(s.Name, s.Network), "--init", "--cap-drop", "ALL")
+	for _, capability := range s.Capabilities {
 		args = append(args, "--cap-add", capability)
 	}
-	return append(args, "--memory", memory, "--pids-limit", strconv.Itoa(pids))
+	return append(args, "--memory", s.Memory, "--pids-limit", strconv.Itoa(s.PIDs))
 }
 
 // readOnlyMount is docker's --mount of the folder source on this Mac at target, read-only.
@@ -420,8 +429,8 @@ func (c CLI) WriteHome(ctx context.Context, container, dir string, files []ng.Ag
 
 // homeArchive holds dir, files, and every folder above them under the home, each once and before what it holds.
 func homeArchive(dir string, files []ng.AgentFile) (string, error) {
-	inHome, err := underHome(strings.TrimPrefix(dir, ng.AgentHome+"/"))
-	if err != nil || !strings.HasPrefix(dir, ng.AgentHome+"/") {
+	inHome, ok := ng.InHome(dir)
+	if !ok {
 		return "", fmt.Errorf("%s is not a folder under %s", dir, ng.AgentHome)
 	}
 	var entries []tarEntry

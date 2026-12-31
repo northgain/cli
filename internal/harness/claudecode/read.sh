@@ -2,6 +2,7 @@
 # Every program is named by its full path, because the agent can change what its PATH finds.
 folder=$HOME/$1
 most=$2
+case $most in '' | *[!0-9]*) echo "the most bytes is not a number: $most" >&2; exit 2 ;; esac
 export LC_ALL=C
 newest=$(/usr/bin/ls -t "$folder" 2>/dev/null | /usr/bin/grep '\.jsonl$' | /usr/bin/head -n 1)
 if [ -z "$newest" ]; then

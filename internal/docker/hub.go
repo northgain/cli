@@ -45,7 +45,7 @@ func (c CLI) RemoveVolume(ctx context.Context, hub ng.Hub) error {
 // CreateHub makes hub's container: no port on the Mac, no mount of it, no login, no capability, and nothing written outside its store.
 // Docker starts it again after a crash or a restart of Docker, until it is stopped.
 func (c CLI) CreateHub(ctx context.Context, hub ng.Hub) error {
-	args := append(sealedCreate(hub.Container, ng.AgentNetwork, nil, ng.HubMemory, ng.HubPIDs),
+	args := append(sealed{Name: hub.Container, Network: ng.AgentNetwork, Memory: ng.HubMemory, PIDs: ng.HubPIDs}.create(),
 		"--read-only",
 		"--tmpfs", "/tmp:size=64m",
 		"--restart", "unless-stopped",

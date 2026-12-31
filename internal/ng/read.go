@@ -18,8 +18,8 @@ const (
 // labelReaderOf is the label on a reader, naming the agent it reads. A reader carries none of an agent's labels, so ng ls never lists it.
 const labelReaderOf = "ng.reader-of"
 
-// MostReaderAge is longer than any read takes, its cleanup included: a reader older than it is one an ng that ended left behind.
-const MostReaderAge = 5 * time.Minute
+// mostReaderAge is longer than any read takes, its cleanup included: a reader older than it is one an ng that ended left behind.
+const mostReaderAge = 5 * time.Minute
 
 // ReadRouteOf says how to read an agent whose container is in state, or why it cannot be read now.
 // A missing container is refused before, by whoever found the agent.
@@ -52,7 +52,7 @@ func (a Agent) ReaderLabels() map[string]string {
 
 // ReaderStale reports whether a reader created then is one no read can still be using at now.
 func ReaderStale(created, now time.Time) bool {
-	return now.Sub(created) > MostReaderAge
+	return now.Sub(created) > mostReaderAge
 }
 
 // CannotRead says the agent's image lacks a program reading it needs, because the agent was made before ng read it so.
