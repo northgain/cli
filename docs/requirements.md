@@ -79,7 +79,7 @@ Every line is `v1` or `v2`.
   Decided by Nick 2026-12-31 (on #106): a stopped service whose image or ports changed in `service.toml` is made again by its next start or restart, and keeps its data in its volumes. A running one is left as it is, with a warning that a restart applies the change.
   Decided by Nick 2026-12-31 (on #106): ng does not reserve agent names. An agent named `service-<name>` has the container a service of that name would have, and whichever comes second fails with Docker's own error.
   Decided by Nick 2026-12-31 (on #106): a service's container keeps Docker's default capabilities and has no memory or process limit in v1. Dropping `NET_RAW`, or all but what stock entrypoints need, and bounding it are #237, `v2`.
-  Decided by Nick 2026-12-31 (on #106): settings a stock image needs to start, such as Postgres's password, are #238, a slice of their own; #106's `docker` test uses Redis until then.
+  Decided by Nick 2026-12-31 (on #106): settings a stock image needs to start, such as Postgres's password, are #238, `v1`, a slice of their own; #106's `docker` test uses Redis until then.
 - v1. `ng-proxy` on 127.0.0.1 with `http://<app>.<id>.ng.localhost:<port>`, two-port trust model, same URL works inside the container.
 - v1. Mirror clone with `--reference --dissociate`, idempotent boot script, `--continue` on restart, supervised dev server with backoff, seed once.
   Decided 2026-12-19: ng mounts the repo's mirror into the agent read-only. Boot clones from it, then fetches the newest commits from the remote with the user's `gh` token, so a clone takes seconds and the agent cannot write to the mirror.
