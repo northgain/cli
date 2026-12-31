@@ -1,4 +1,4 @@
-// Package config owns the files under ~/.config/ng.
+// Package config owns the files under ~/.config/ng, and ng's state file.
 package config
 
 import (
@@ -29,7 +29,7 @@ const (
 //go:embed config.toml
 var defaultSettings []byte
 
-var errNoHome = errors.New("the home directory is not known, so ng has nowhere to keep its config")
+var errNoHome = errors.New("the home directory is not known, so ng has nowhere to keep its files")
 
 // harnessTable is the table that holds one table of settings for each harness, named by the harness's ID.
 const harnessTable = "harness"
@@ -89,7 +89,7 @@ func New(dir string, harnesses []string) Files {
 // Find reports where the settings file is and whether it is there, and returns the path also with an error.
 // A file that is not TOML, or that has a key ng does not know, is an error.
 func (f Files) Find(ctx context.Context) (ng.ConfigFile, error) {
-	if err := f.checkUsable(ctx); err != nil {
+	if err := checkUsable(ctx, f.dir); err != nil {
 		return ng.ConfigFile{}, fmt.Errorf("find config: %w", err)
 	}
 	found := ng.ConfigFile{Path: filepath.Join(f.dir, settingsName)}
@@ -202,12 +202,12 @@ func (f Files) unknownHarness(path string, data []byte, id string) error {
 		where, harnessTable, id, strings.Join(f.harnesses, ", "))
 }
 
-// checkUsable is why f can be neither read nor written now: the run was cancelled, or the home directory is not known.
-func (f Files) checkUsable(ctx context.Context) error {
+// checkUsable is why the files in dir can be neither read nor written now: the run was cancelled, or the home directory is not known.
+func checkUsable(ctx context.Context, dir string) error {
 	if err := ctx.Err(); err != nil {
 		return err //nolint:wrapcheck // each caller says what it was doing
 	}
-	if f.dir == "" {
+	if dir == "" {
 		return errNoHome
 	}
 	return nil
@@ -319,7 +319,7 @@ func addKeys(known map[string]reflect.Kind, table string, fields reflect.Type) {
 
 // WriteDefault writes the settings file ng ships. It reports false, and changes nothing, when a file is already there.
 func (f Files) WriteDefault(ctx context.Context) (written bool, err error) {
-	if err := f.checkUsable(ctx); err != nil {
+	if err := checkUsable(ctx, f.dir); err != nil {
 		return false, fmt.Errorf("write default config: %w", err)
 	}
 	written, err = writeNew(filepath.Join(f.dir, settingsName), defaultSettings, 0o600)

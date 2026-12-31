@@ -220,6 +220,18 @@ Every line is `v1` or `v2`.
   - The mouse does nothing under an open dialog, and dragging over a live session still selects and copies.
   - Decided 2026-12-30 by Nick at QA: once the screen ends, ng says what a session never got that no note said: a copy into it still running, or typing its agent had not read.
   - Decided 2026-12-30 by Nick: when a session ends by itself, the list takes no clicks until the user pauses, as it takes no keys, so a click meant for the session does not start its agent again.
+  Decided 2026-12-31 by Nick (on #225, `v1`): a drag on a panel's border resizes the panels on its sides, and the next `ng` opens with the sizes.
+  - The border between the lists and `[3] Session` moves left or right, and every list panel takes the new width together.
+    The session is only ever resized in width.
+  - The border between two list panels moves up or down, changing their heights.
+    Chosen in the pull request for #225, once #223 added Orchestrators: Workers takes what Orchestrators, above it, and Other agents, under it, leave; a drag on the border under Orchestrators sets Orchestrators' height, and one on the border above Other agents sets theirs.
+    When both cannot have the height picked, Orchestrators keep theirs and Other agents give way.
+  - A drag never makes a panel smaller than its least: the lists no narrower than before this, the session no narrower than the room it had beside them in the narrowest window that shows both, and a list panel never shorter than one line inside its border.
+  - A smaller window keeps the same limits, and a larger one gives back the sizes picked.
+  - The sizes are kept in `~/.local/state/ng/state.json`, as lazygit keeps its own, not in `config.toml` and not in the hub's store.
+    Only ng writes it, so a file ng cannot read is read as no sizes.
+  - Chosen in the pull request for #225: the file is JSON, which the standard library reads and writes, and a press on a border that changes no size does what a click there did before, so #183's clicks stay.
+    A save that fails says `Not saved:` and why, once; no later drag in that run saves, and quitting does not try again.
   Not in #139: the Orchestrators panel, the hub's health and the cap, which need the hub, a pull request's state on a row, and the update notice.
   - Decided 2026-12-30 (#147, reopened by Nick): an agent on a ticket shows its ticket's title, since a number alone says nothing once several agents run.
     A ticket has one title, used on the ticket, on the screen, and as its pull request's title, which adds only the type before it and the ticket after it.

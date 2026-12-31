@@ -3,6 +3,7 @@ package screen
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -114,9 +115,11 @@ func latestRelease() setup.CheckUpdate {
 }
 
 func screenOn(term *terminaltest.Terminal, d *heldDocker) Screen {
+	layouts := &setuptest.Layouts{}
 	return Screen{
 		Watch: agent.Watch{List: agent.List{Containers: d}, Changes: d}, LastLines: agent.LastLines{Screens: d},
 		CheckUpdate: latestRelease(), Version: released,
+		ReadLayout: setup.ReadLayout{Layouts: layouts}, SaveLayout: setup.SaveLayout{Layouts: layouts},
 		In: term.Inner, Out: term.Inner, Now: func() time.Time { return time.Date(2026, 12, 24, 10, 18, 4, 0, time.UTC) },
 	}
 }
@@ -198,4 +201,65 @@ func leftUnread(target string, lostPaste bool) *liveSession {
 	s := &liveSession{agent: ng.Agent{Target: target}, lostPaste: lostPaste}
 	s.lostTyping.Store(true)
 	return s
+}
+
+func TestRun_OpensWithTheSizesLastSaved(t *testing.T) {
+	terminal := terminaltest.Open(t, 140, 42)
+	s := screenOn(terminal, &heldDocker{held: make(chan struct{})})
+	s.ReadLayout = setup.ReadLayout{Layouts: &setuptest.Layouts{Saved: ng.ScreenLayout{ListsWidth: 60}}}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() {
+		_, err := s.Run(ctx)
+		ended <- err
+	}()
+
+	// The lists' panel and the session's meet where the lists end.
+	terminal.WaitUntil(t, "the lists 60 cells wide", ended, terminal.Shows("╰"+strings.Repeat("─", 58)+"╯╰"))
+
+	cancel()
+	if err := <-ended; !errors.Is(err, context.Canceled) {
+		t.Errorf("Run() = %v, want context.Canceled", err)
+	}
+}
+
+func TestSaveUnsaved_SavesWhatTheScreenEndedBeforeSavingEvenAfterCtrlC(t *testing.T) {
+	tests := []struct {
+		name   string
+		picked ng.ScreenLayout
+		saved  ng.ScreenLayout
+		want   ng.ScreenLayout
+	}{
+		{name: "a drag whose save never ended", picked: ng.ScreenLayout{ListsWidth: 60}, want: ng.ScreenLayout{ListsWidth: 60}},
+		{name: "sizes already saved are not written again", picked: ng.ScreenLayout{ListsWidth: 60}, saved: ng.ScreenLayout{ListsWidth: 60}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			file := &setuptest.Layouts{}
+			s := Screen{SaveLayout: setup.SaveLayout{Layouts: file}}
+			m := sized(t, 140, 42)
+			m.layouts.picked, m.layouts.saved = tt.picked, tt.saved
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+
+			left := s.saveUnsaved(ctx, m)
+
+			if file.Saved != tt.want || len(left) != 0 {
+				t.Errorf("the file holds %+v and the screen left %v; want %+v and nothing left", file.Saved, left, tt.want)
+			}
+		})
+	}
+}
+
+func TestSaveUnsaved_SaysWhenTheSaveFails(t *testing.T) {
+	file := &setuptest.Layouts{SaveErr: errors.New("save the screen's sizes: permission denied")}
+	m := sized(t, 140, 42)
+	m.layouts.picked = ng.ScreenLayout{ListsWidth: 60}
+
+	left := (Screen{SaveLayout: setup.SaveLayout{Layouts: file}}).saveUnsaved(t.Context(), m)
+
+	if summary := summaryOf(left); summary != "Not saved: save the screen's sizes: permission denied" {
+		t.Errorf("the screen left %q, want why the sizes were not saved", summary)
+	}
 }

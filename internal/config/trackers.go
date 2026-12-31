@@ -19,7 +19,7 @@ type trackerSettings struct {
 // TrackerFiles reads each tracker settings file on this Mac, <tracker>/<name>.toml in the trackers folder, with its prefix.
 // A folder or file whose name cannot name a tracker is not one.
 func (f Files) TrackerFiles(ctx context.Context) ([]ng.TrackerFile, error) {
-	if err := f.checkUsable(ctx); err != nil {
+	if err := checkUsable(ctx, f.dir); err != nil {
 		return nil, fmt.Errorf("find tracker files: %w", err)
 	}
 	root := filepath.Join(f.dir, ng.TrackersDir)

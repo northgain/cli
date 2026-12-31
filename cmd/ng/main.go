@@ -44,10 +44,10 @@ func main() {
 	context.AfterFunc(ctx, stop)
 
 	// Only setup, the brain, the repos and the agents need the home directory, so a Mac with none still runs every other command.
-	home, configDir, locksDir, mirrorsDir := "", "", "", ""
+	home, configDir, stateDir, locksDir, mirrorsDir := "", "", "", "", ""
 	if found, err := os.UserHomeDir(); err == nil {
-		home, configDir = found, filepath.Join(found, ".config", "ng")
-		locksDir, mirrorsDir = filepath.Join(found, ".local", "state", "ng", "locks"), filepath.Join(found, ".cache", "ng", "repos")
+		home, configDir, stateDir = found, filepath.Join(found, ".config", "ng"), filepath.Join(found, ".local", "state", "ng")
+		locksDir, mirrorsDir = filepath.Join(stateDir, "locks"), filepath.Join(found, ".cache", "ng", "repos")
 	}
 	runner := command.Runner{}
 	files := config.New(configDir, ng.HarnessIDs(harnesses()))
@@ -102,6 +102,7 @@ func main() {
 	}
 	if terminal != nil && !cli.IsDumbTerminal(term) {
 		pasteboard := clipboard.New(runner)
+		state := config.NewState(stateDir)
 		app.Live = screen.Screen{
 			Watch: agent.Watch{List: agents, Changes: engine}, LastLines: agent.LastLines{Screens: engine},
 			Attach: func(terminal *os.File) agent.Attach {
@@ -115,6 +116,7 @@ func main() {
 			Stop:        stopAgent,
 			Remove:      removeAgent,
 			CheckUpdate: setup.CheckUpdate{Releases: releases}, Version: running,
+			ReadLayout: setup.ReadLayout{Layouts: state}, SaveLayout: setup.SaveLayout{Layouts: state},
 			In: os.Stdin, Out: os.Stdout, Now: time.Now,
 		}.Run
 	}

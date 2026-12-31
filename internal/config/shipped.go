@@ -59,7 +59,7 @@ func shippedMode(name string) fs.FileMode {
 // Find reports, for each file ng ships in the folder, and each it shipped once and ships no more, where it is on this Mac and how it compares to ng's own.
 // A file ng cannot use is reported with its problem, and is not an error.
 func (s Shipped) Find(ctx context.Context) ([]ng.ShippedFile, error) {
-	if err := s.files.checkUsable(ctx); err != nil {
+	if err := checkUsable(ctx, s.files.dir); err != nil {
 		return nil, fmt.Errorf("find the files ng ships in %s: %w", s.folder, err)
 	}
 	shipped, err := s.catalog()
@@ -82,7 +82,7 @@ func (s Shipped) Find(ctx context.Context) ([]ng.ShippedFile, error) {
 // and removes one an older ng wrote that ng ships no more.
 // It reports false, and changes nothing, when there is nothing to do.
 func (s Shipped) Apply(ctx context.Context, name string) (changed bool, err error) {
-	if err := s.files.checkUsable(ctx); err != nil {
+	if err := checkUsable(ctx, s.files.dir); err != nil {
 		return false, fmt.Errorf("apply %s: %w", name, err)
 	}
 	shipped, err := s.catalog()

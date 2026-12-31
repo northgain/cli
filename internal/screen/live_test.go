@@ -21,6 +21,8 @@ import (
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/setup"
+	"github.com/northgain/cli/internal/setup/setuptest"
 	"github.com/northgain/cli/internal/terminaltest"
 )
 
@@ -727,9 +729,11 @@ func attachedScreenWith(t *testing.T, session *fakeSession, columns, rows uint16
 	s := runningScreen{Terminal: terminal, agent: session, cancel: cancel, ended: make(chan error, 1)}
 	var running sync.WaitGroup
 	t.Cleanup(func() { cancel(); running.Wait() })
+	layouts := &setuptest.Layouts{}
 	shows := Screen{
 		Watch: agent.Watch{List: agent.List{Containers: d}, Changes: d}, LastLines: agent.LastLines{Screens: d}, Attach: session.attach,
 		CheckUpdate: latestRelease(), Version: released,
+		ReadLayout: setup.ReadLayout{Layouts: layouts}, SaveLayout: setup.SaveLayout{Layouts: layouts},
 		In: terminal.Inner, Out: terminal.Inner, Now: func() time.Time { return time.Date(2026, 12, 24, 10, 18, 4, 0, time.UTC) },
 	}
 	change(&shows)
@@ -808,5 +812,45 @@ func TestDraw_InANarrowWindowTheTopBarNamesTheAttachedTicketAndAsMuchOfItsTitleA
 
 	if got, want := strings.Split(text(m), "\n")[0], "  ng  ng-125 · one fetch at a time for each repo's mi…  ?  1 blocked   docker ●"; got != want {
 		t.Errorf("the top bar is\n%q\nwant\n%q", got, want)
+	}
+}
+
+func TestDrag_TheAgentsTerminalTakesTheNewWidthOnlyWhenTheDragEnds(t *testing.T) {
+	m := onSession(t, shown(t, 140, 42, listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})), "")
+	m.saveSizes = func(ng.ScreenLayout) tea.Cmd { return nil }
+
+	m, _ = update(t, m, tea.MouseClickMsg{X: leastListsWidth - 1, Y: 10, Button: tea.MouseLeft})
+	m, _ = update(t, m, tea.MouseMotionMsg{X: 49, Y: 10, Button: tea.MouseLeft})
+	_, during, errDuring := pty.Getsize(m.live.terminal)
+	shownDuring := m.live.shown.Width()
+	m, _ = update(t, m, tea.MouseReleaseMsg{X: 49, Y: 10, Button: tea.MouseLeft})
+	_, after, errAfter := pty.Getsize(m.live.terminal)
+
+	if errDuring != nil || errAfter != nil || during != 97 || shownDuring != 97 || after != 86 || m.live.shown.Width() != 86 {
+		t.Errorf("the agent's terminal is %d columns during the drag (%v) and %d after (%v), and ng's copy %d during and %d after; want both 97, then 86",
+			during, errDuring, after, errAfter, shownDuring, m.live.shown.Width())
+	}
+}
+
+func TestDraw_ASessionDuringADragIsCutToItsPanelAndTheScreenStillFitsTheWindow(t *testing.T) {
+	m := onSession(t, shown(t, 140, 42, listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})), strings.Repeat("x", 97))
+	m.saveSizes = func(ng.ScreenLayout) tea.Cmd { return nil }
+
+	m, _ = update(t, m, tea.MouseClickMsg{X: leastListsWidth - 1, Y: 10, Button: tea.MouseLeft})
+	m, _ = update(t, m, tea.MouseMotionMsg{X: 59, Y: 10, Button: tea.MouseLeft})
+
+	lines := strings.Split(m.draw(), "\n")
+	if len(lines) != 42 {
+		t.Fatalf("the screen is %d lines, want 42", len(lines))
+	}
+	for i, line := range lines {
+		if got := lipgloss.Width(line); got != 140 {
+			t.Errorf("line %d is %d cells, want 140: %q", i, got, line)
+		}
+	}
+	for i, line := range strings.Split(text(m), "\n")[1:41] {
+		if !strings.HasSuffix(line, "╮") && !strings.HasSuffix(line, "│") && !strings.HasSuffix(line, "╯") {
+			t.Errorf("line %d does not end in the session panel's right border: %q", i+1, line)
+		}
 	}
 }

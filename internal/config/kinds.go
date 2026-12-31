@@ -27,7 +27,7 @@ type kindSettings struct {
 
 // KindNames is each kind on this Mac or built into ng: each folder under the agents directory whose name can name a kind, and each kind built into ng, in order.
 func (f Files) KindNames(ctx context.Context) ([]string, error) {
-	if err := f.checkUsable(ctx); err != nil {
+	if err := checkUsable(ctx, f.dir); err != nil {
 		return nil, fmt.Errorf("list kinds: %w", err)
 	}
 	builtIn, err := fs.ReadDir(f.ships, builtInDir)
@@ -58,7 +58,7 @@ func checkKindName(kind string) error {
 // KindFile reads the file name, such as prompt.md, of kind on this Mac, and reports false when there is none.
 // Its Path is where ng looked, whether it found the file or not.
 func (f Files) KindFile(ctx context.Context, kind, name string) (file ng.KindFile, found bool, err error) {
-	if err := f.checkUsable(ctx); err != nil {
+	if err := checkUsable(ctx, f.dir); err != nil {
 		return ng.KindFile{}, false, fmt.Errorf("read the %s of %s: %w", name, kind, err)
 	}
 	if err := checkKindName(kind); err != nil {
@@ -85,7 +85,7 @@ func (f Files) KindFile(ctx context.Context, kind, name string) (file ng.KindFil
 // KindFolder reads every file in kind's folder on this Mac, each by its path there with slashes, for its image to be built from.
 // A link is refused, except in place of a file of the kind itself, which KindFile reads through a link too.
 func (f Files) KindFolder(ctx context.Context, kind string) (map[string]ng.ImageFile, error) {
-	if err := f.checkUsable(ctx); err != nil {
+	if err := checkUsable(ctx, f.dir); err != nil {
 		return nil, fmt.Errorf("read the folder of %s: %w", kind, err)
 	}
 	if err := checkKindName(kind); err != nil {
