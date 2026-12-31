@@ -1,7 +1,7 @@
-[1/4] Creating ng-service-postgres-18 from postgres:18-alpine (0.0 s)
-[2/4] Copying ng-service into ng-service-postgres-18 (0.0 s)
-[3/4] Starting ng-service-postgres-18 (0.0 s)
+[1/4] Creating ng-service-northgain-monorepo-postgres-18 from postgres:18-alpine (0.0 s)
+[2/4] Copying ng-service into ng-service-northgain-monorepo-postgres-18 (0.0 s)
+[3/4] Starting ng-service-northgain-monorepo-postgres-18 (0.0 s)
 [4/4] Waiting for postgres-18 to say ready
 postgres-18 stopped before it was ready
   its ng-service never said ready; its container is kept
-  Fix: docker logs ng-service-postgres-18
+  Fix: docker logs ng-service-northgain-monorepo-postgres-18

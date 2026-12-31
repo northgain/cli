@@ -68,6 +68,8 @@ func serviceFileOf(path string) (folder, name, inside string, ok bool) {
 
 // Service is one shared service, as its folder and its service.toml describe it.
 type Service struct {
+	// Repo is the one the service is of, which alone uses it. A service.toml does not say it, so it is empty until its checkout's repo is known.
+	Repo Repo
 	// Name is its folder's, and carries its version, such as postgres-18.
 	Name string
 	// Image is the stock image its container runs, such as postgres:18-alpine.

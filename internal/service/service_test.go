@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 	"github.com/northgain/cli/internal/service"
 	"github.com/northgain/cli/internal/service/servicetest"
 )
@@ -25,7 +26,7 @@ func starter(docker *servicetest.Docker, locks *servicetest.Locks, copies ...ng.
 }
 
 func startInput() service.StartInput {
-	return service.StartInput{Dir: "/code/monorepo", Name: "postgres-18"}
+	return service.StartInput{Dir: servicetest.Dir, Name: "postgres-18"}
 }
 
 type asker struct {
@@ -130,7 +131,7 @@ func TestStart_RefusesCopiesThatDifferBeforeAnythingChanges(t *testing.T) {
 }
 
 func TestStart_ANameNoFolderDefinesIsANameError(t *testing.T) {
-	_, err := starter(&servicetest.Docker{}, &servicetest.Locks{}).Run(t.Context(), service.StartInput{Dir: "/code", Name: "redis-8"})
+	_, err := starter(&servicetest.Docker{}, &servicetest.Locks{}).Run(t.Context(), service.StartInput{Dir: servicetest.Dir, Name: "redis-8"})
 
 	var bad ng.NameError
 	if !errors.As(err, &bad) || !slices.Equal(bad.Valid, []string{"postgres-18"}) {
@@ -139,7 +140,7 @@ func TestStart_ANameNoFolderDefinesIsANameError(t *testing.T) {
 }
 
 func TestStart_ANameNoServiceCanHaveIsANameError(t *testing.T) {
-	_, err := starter(&servicetest.Docker{}, &servicetest.Locks{}).Run(t.Context(), service.StartInput{Dir: "/code", Name: "../postgres"})
+	_, err := starter(&servicetest.Docker{}, &servicetest.Locks{}).Run(t.Context(), service.StartInput{Dir: servicetest.Dir, Name: "../postgres"})
 
 	var bad ng.NameError
 	if !errors.As(err, &bad) {
@@ -152,7 +153,7 @@ func TestStart_AServiceThatStopsBeforeReadyIsKeptAndPointsAtItsLog(t *testing.T)
 
 	result, err := starter(docker, &servicetest.Locks{}).Run(t.Context(), startInput())
 
-	if err != nil || !result.Failed() || result.Diagnostics[0].Fix != "docker logs ng-service-postgres-18" || docker.State == ng.ContainerMissing {
+	if err != nil || !result.Failed() || result.Diagnostics[0].Fix != "docker logs ng-service-northgain-monorepo-postgres-18" || docker.State == ng.ContainerMissing {
 		t.Errorf("Run() = %+v, %v; want a failure pointing at the log, container kept", result, err)
 	}
 	if slices.Contains(result.Actions, ng.ServiceWaitForReady) {
@@ -189,16 +190,16 @@ func TestStart_RefusesAPausedContainer(t *testing.T) {
 
 	result, err := starter(docker, &servicetest.Locks{}).Run(t.Context(), startInput())
 
-	if err != nil || !result.Failed() || result.Diagnostics[0].Fix != "ng service stop postgres-18" || len(docker.Calls) != 0 {
+	if err != nil || !result.Failed() || result.Diagnostics[0].Fix != "ng service stop postgres-18 --repo github.com/northgain/monorepo" || len(docker.Calls) != 0 {
 		t.Errorf("Run() = %+v, %v; want refused with the stop as its fix", result, err)
 	}
 }
 
 func TestStop_StopsAndKeepsTheContainer(t *testing.T) {
 	docker := servicetest.Running(servicetest.Postgres().Service)
-	stop := service.Stop{Services: services(docker, &servicetest.Locks{})}
+	stop := service.Stop{Checkout: checkout(servicetest.Checkout{}), Services: services(docker, &servicetest.Locks{})}
 
-	result, err := stop.Run(t.Context(), service.StopInput{Name: "postgres-18"})
+	result, err := stop.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18"})
 
 	if err != nil || !slices.Equal(docker.Calls, []string{"stop-container"}) || docker.State != ng.ContainerStopped {
 		t.Errorf("Run() = %+v, %v, calls %q; want only a stop", result, err, docker.Calls)
@@ -207,13 +208,13 @@ func TestStop_StopsAndKeepsTheContainer(t *testing.T) {
 
 func TestStop_SecondRunChangesNothing(t *testing.T) {
 	docker := servicetest.Running(servicetest.Postgres().Service)
-	stop := service.Stop{Services: services(docker, &servicetest.Locks{})}
-	if _, err := stop.Run(t.Context(), service.StopInput{Name: "postgres-18"}); err != nil {
+	stop := service.Stop{Checkout: checkout(servicetest.Checkout{}), Services: services(docker, &servicetest.Locks{})}
+	if _, err := stop.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18"}); err != nil {
 		t.Fatal(err)
 	}
 	docker.Calls = nil
 
-	result, err := stop.Run(t.Context(), service.StopInput{Name: "postgres-18"})
+	result, err := stop.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18"})
 
 	if err != nil || len(docker.Calls) != 0 || len(result.Actions) != 0 || !result.Found {
 		t.Errorf("second Run() = %+v, %v, calls %q; want nothing done", result, err, docker.Calls)
@@ -235,11 +236,11 @@ func TestStop_AsksNamingTheRunningAgentsThatUseIt(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			docker := servicetest.Running(servicetest.Postgres().Service)
-			docker.Users = []ng.AgentContainer{servicetest.User("api-42", "postgres-18")}
+			docker.Users = []ng.AgentContainer{servicetest.User("api-42")}
 			ask := &asker{answer: tt.answer}
-			stop := service.Stop{Services: services(docker, &servicetest.Locks{})}
+			stop := service.Stop{Checkout: checkout(servicetest.Checkout{}), Services: services(docker, &servicetest.Locks{})}
 
-			result, err := stop.Run(t.Context(), service.StopInput{Name: "postgres-18", Yes: tt.yes, Ask: ask})
+			result, err := stop.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18", Yes: tt.yes, Ask: ask})
 
 			if err != nil || !slices.Equal(docker.Calls, tt.wantCalls) || result.Declined != (tt.wantAsked && !tt.answer) {
 				t.Errorf("Run() = %+v, %v, calls %q, want %q", result, err, docker.Calls, tt.wantCalls)
@@ -256,10 +257,10 @@ func TestStop_AsksNamingTheRunningAgentsThatUseIt(t *testing.T) {
 
 func TestStop_WithNoOneToAskChangesNothing(t *testing.T) {
 	docker := servicetest.Running(servicetest.Postgres().Service)
-	docker.Users = []ng.AgentContainer{servicetest.User("api-42", "postgres-18")}
-	stop := service.Stop{Services: services(docker, &servicetest.Locks{})}
+	docker.Users = []ng.AgentContainer{servicetest.User("api-42")}
+	stop := service.Stop{Checkout: checkout(servicetest.Checkout{}), Services: services(docker, &servicetest.Locks{})}
 
-	_, err := stop.Run(t.Context(), service.StopInput{Name: "postgres-18"})
+	_, err := stop.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18"})
 
 	if !errors.Is(err, ng.ErrNoOneToAsk) || len(docker.Calls) != 0 {
 		t.Errorf("Run() error = %v, calls %q; want ErrNoOneToAsk and nothing done", err, docker.Calls)
@@ -268,12 +269,12 @@ func TestStop_WithNoOneToAskChangesNothing(t *testing.T) {
 
 func TestStop_NeverNamesAContainerWhoseLabelsAreNotAnAgents(t *testing.T) {
 	docker := servicetest.Running(servicetest.Postgres().Service)
-	forged := servicetest.User("api-42", "postgres-18")
+	forged := servicetest.User("api-42")
 	forged.Name = "something-else"
 	docker.Users = []ng.AgentContainer{forged}
-	stop := service.Stop{Services: services(docker, &servicetest.Locks{})}
+	stop := service.Stop{Checkout: checkout(servicetest.Checkout{}), Services: services(docker, &servicetest.Locks{})}
 
-	_, err := stop.Run(t.Context(), service.StopInput{Name: "postgres-18"})
+	_, err := stop.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18"})
 
 	if err != nil || !slices.Equal(docker.Calls, []string{"stop-container"}) {
 		t.Errorf("Run() error = %v, calls %q; want a stop with no question", err, docker.Calls)
@@ -283,10 +284,10 @@ func TestStop_NeverNamesAContainerWhoseLabelsAreNotAnAgents(t *testing.T) {
 func TestStop_AStoppedServiceIsNeverAskedAbout(t *testing.T) {
 	docker := servicetest.Running(servicetest.Postgres().Service)
 	docker.State = ng.ContainerStopped
-	docker.Users = []ng.AgentContainer{servicetest.User("api-42", "postgres-18")}
-	stop := service.Stop{Services: services(docker, &servicetest.Locks{})}
+	docker.Users = []ng.AgentContainer{servicetest.User("api-42")}
+	stop := service.Stop{Checkout: checkout(servicetest.Checkout{}), Services: services(docker, &servicetest.Locks{})}
 
-	result, err := stop.Run(t.Context(), service.StopInput{Name: "postgres-18"})
+	result, err := stop.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18"})
 
 	if err != nil || len(result.Users) != 0 || len(docker.Calls) != 0 {
 		t.Errorf("Run() = %+v, %v; want nothing asked or done", result, err)
@@ -296,9 +297,9 @@ func TestStop_AStoppedServiceIsNeverAskedAbout(t *testing.T) {
 func TestStop_RefusesWhenAnotherNgHoldsTheService(t *testing.T) {
 	docker := servicetest.Running(servicetest.Postgres().Service)
 	locks := &servicetest.Locks{Held: "postgres-18"}
-	stop := service.Stop{Services: services(docker, locks)}
+	stop := service.Stop{Checkout: checkout(servicetest.Checkout{}), Services: services(docker, locks)}
 
-	result, err := stop.Run(t.Context(), service.StopInput{Name: "postgres-18"})
+	result, err := stop.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18"})
 
 	if err != nil || !result.Failed() || result.Diagnostics[0].Reason != ng.ReasonAlreadyExists || !slices.Equal(locks.Waited, []bool{false}) {
 		t.Errorf("Run() = %+v, %v, waited %v; want refused without waiting", result, err, locks.Waited)
@@ -308,9 +309,9 @@ func TestStop_RefusesWhenAnotherNgHoldsTheService(t *testing.T) {
 func TestStop_StopsARestartingContainer(t *testing.T) {
 	docker := servicetest.Running(servicetest.Postgres().Service)
 	docker.State = ng.ContainerRestarting
-	stop := service.Stop{Services: services(docker, &servicetest.Locks{})}
+	stop := service.Stop{Checkout: checkout(servicetest.Checkout{}), Services: services(docker, &servicetest.Locks{})}
 
-	_, err := stop.Run(t.Context(), service.StopInput{Name: "postgres-18"})
+	_, err := stop.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18"})
 
 	if err != nil || !slices.Equal(docker.Calls, []string{"stop-container"}) {
 		t.Errorf("Run() error = %v, calls %q; want a stop", err, docker.Calls)
@@ -326,7 +327,7 @@ func TestRestart_StopsThenStartsUnderOneLock(t *testing.T) {
 	docker := servicetest.Running(servicetest.Postgres().Service)
 	locks := &servicetest.Locks{}
 
-	result, err := restarter(docker, locks).Run(t.Context(), service.RestartInput{Dir: "/code", Name: "postgres-18"})
+	result, err := restarter(docker, locks).Run(t.Context(), service.RestartInput{Dir: servicetest.Dir, Name: "postgres-18"})
 
 	want := []string{"stop-container", "copy-script", "start-container"}
 	if err != nil || result.Failed() || !slices.Equal(docker.Calls, want) {
@@ -342,7 +343,7 @@ func TestRestart_NeverStopsAServiceItCannotStart(t *testing.T) {
 	other.Where, other.Script = "./apps/web/.ng/services/postgres-18", []byte("#!/bin/sh\nexit 1\n")
 	docker := servicetest.Running(servicetest.Postgres().Service)
 
-	result, err := restarter(docker, &servicetest.Locks{}, servicetest.Postgres(), other).Run(t.Context(), service.RestartInput{Dir: "/code", Name: "postgres-18", Yes: true})
+	result, err := restarter(docker, &servicetest.Locks{}, servicetest.Postgres(), other).Run(t.Context(), service.RestartInput{Dir: servicetest.Dir, Name: "postgres-18", Yes: true})
 
 	if err != nil || !result.Failed() || len(docker.Calls) != 0 {
 		t.Errorf("Run() = %+v, %v, calls %q; want refused with nothing stopped", result, err, docker.Calls)
@@ -351,9 +352,9 @@ func TestRestart_NeverStopsAServiceItCannotStart(t *testing.T) {
 
 func TestRestart_AsksAsStopDoes(t *testing.T) {
 	docker := servicetest.Running(servicetest.Postgres().Service)
-	docker.Users = []ng.AgentContainer{servicetest.User("api-42", "postgres-18")}
+	docker.Users = []ng.AgentContainer{servicetest.User("api-42")}
 
-	_, err := restarter(docker, &servicetest.Locks{}).Run(t.Context(), service.RestartInput{Dir: "/code", Name: "postgres-18"})
+	_, err := restarter(docker, &servicetest.Locks{}).Run(t.Context(), service.RestartInput{Dir: servicetest.Dir, Name: "postgres-18"})
 
 	if !errors.Is(err, ng.ErrNoOneToAsk) || len(docker.Calls) != 0 {
 		t.Errorf("Run() error = %v, calls %q; want ErrNoOneToAsk and nothing done", err, docker.Calls)
@@ -365,7 +366,7 @@ func TestRestart_AppliesAChangedImageAndPullsBeforeStopping(t *testing.T) {
 	changed := servicetest.Postgres()
 	changed.Service.Image = "postgres:18.2-alpine"
 
-	_, err := restarter(docker, &servicetest.Locks{}, changed).Run(t.Context(), service.RestartInput{Dir: "/code", Name: "postgres-18"})
+	_, err := restarter(docker, &servicetest.Locks{}, changed).Run(t.Context(), service.RestartInput{Dir: servicetest.Dir, Name: "postgres-18"})
 
 	want := []string{"stop-container", "remove-container", "create-volume /var/lib/postgresql", "create-container postgres:18.2-alpine", "copy-script", "start-container"}
 	if err != nil || !slices.Equal(docker.Calls, want) || docker.Pulls != 1 {
@@ -413,8 +414,8 @@ func TestStart_WaitsForTheLockWhileStopAndRestartRefuseAtOnce(t *testing.T) {
 	docker := servicetest.Running(servicetest.Postgres().Service)
 
 	_, startErr := starter(docker, locks).Run(t.Context(), startInput())
-	stopped, stopErr := service.Stop{Services: services(docker, locks)}.Run(t.Context(), service.StopInput{Name: "postgres-18"})
-	restarted, restartErr := restarter(docker, locks).Run(t.Context(), service.RestartInput{Dir: "/code", Name: "postgres-18"})
+	stopped, stopErr := service.Stop{Checkout: checkout(servicetest.Checkout{}), Services: services(docker, locks)}.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18"})
+	restarted, restartErr := restarter(docker, locks).Run(t.Context(), service.RestartInput{Dir: servicetest.Dir, Name: "postgres-18"})
 
 	if startErr != nil || stopErr != nil || restartErr != nil {
 		t.Fatalf("errors %v, %v, %v", startErr, stopErr, restartErr)
@@ -426,11 +427,11 @@ func TestStart_WaitsForTheLockWhileStopAndRestartRefuseAtOnce(t *testing.T) {
 
 func TestStop_AsksBeforeItTakesTheLock(t *testing.T) {
 	docker := servicetest.Running(servicetest.Postgres().Service)
-	docker.Users = []ng.AgentContainer{servicetest.User("api-42", "postgres-18")}
+	docker.Users = []ng.AgentContainer{servicetest.User("api-42")}
 	locks := &servicetest.Locks{}
 	ask := &lockedAsker{locks: locks}
 
-	_, err := service.Stop{Services: services(docker, locks)}.Run(t.Context(), service.StopInput{Name: "postgres-18", Ask: ask})
+	_, err := service.Stop{Checkout: checkout(servicetest.Checkout{}), Services: services(docker, locks)}.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18", Ask: ask})
 
 	if err != nil || ask.takenWhenAsked != 0 || len(locks.Waited) != 1 {
 		t.Errorf("Run() = %v; locks taken when asked %d, after %d; want asked before any lock", err, ask.takenWhenAsked, len(locks.Waited))
@@ -449,10 +450,10 @@ func (a *lockedAsker) ConfirmStopService(context.Context, service.StopQuestion) 
 
 func TestStop_RefusesWhenAnAgentBeganToUseTheServiceWhileTheUserWasAsked(t *testing.T) {
 	docker := servicetest.Running(servicetest.Postgres().Service)
-	docker.Users = []ng.AgentContainer{servicetest.User("api-42", "postgres-18")}
+	docker.Users = []ng.AgentContainer{servicetest.User("api-42")}
 	ask := joinsWhileAsked{docker: docker}
 
-	result, err := service.Stop{Services: services(docker, &servicetest.Locks{})}.Run(t.Context(), service.StopInput{Name: "postgres-18", Ask: ask})
+	result, err := service.Stop{Checkout: checkout(servicetest.Checkout{}), Services: services(docker, &servicetest.Locks{})}.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18", Ask: ask})
 
 	if err != nil || !result.Failed() || result.Diagnostics[0].Reason != ng.ReasonOutdated || len(docker.Calls) != 0 {
 		t.Errorf("Run() = %+v, %v, calls %q; want it refused with nothing stopped", result, err, docker.Calls)
@@ -463,7 +464,7 @@ func TestStop_RefusesWhenAnAgentBeganToUseTheServiceWhileTheUserWasAsked(t *test
 type joinsWhileAsked struct{ docker *servicetest.Docker }
 
 func (a joinsWhileAsked) ConfirmStopService(context.Context, service.StopQuestion) (bool, error) {
-	a.docker.Users = append(a.docker.Users, servicetest.User("web-7", "postgres-18"))
+	a.docker.Users = append(a.docker.Users, servicetest.User("web-7"))
 	return true, nil
 }
 
@@ -481,10 +482,10 @@ func TestStop_WithNoOneToAskRefusesWhenAnAgentBeganToUseTheService(t *testing.T)
 	docker := &servicetest.Docker{Network: true, State: ng.ContainerStopped}
 	locks := &servicetest.Locks{OnTake: func() {
 		docker.State = ng.ContainerRunning
-		docker.Users = []ng.AgentContainer{servicetest.User("api-42", "postgres-18")}
+		docker.Users = []ng.AgentContainer{servicetest.User("api-42")}
 	}}
 
-	_, err := service.Stop{Services: services(docker, locks)}.Run(t.Context(), service.StopInput{Name: "postgres-18"})
+	_, err := service.Stop{Checkout: checkout(servicetest.Checkout{}), Services: services(docker, locks)}.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18"})
 
 	if !errors.Is(err, ng.ErrNoOneToAsk) || len(docker.Calls) != 0 {
 		t.Errorf("Run() error = %v, calls %q; want ng.ErrNoOneToAsk with nothing stopped", err, docker.Calls)
@@ -495,7 +496,7 @@ func TestRestart_MakesADeadServiceAgain(t *testing.T) {
 	docker := servicetest.Running(servicetest.Postgres().Service)
 	docker.State = ng.ContainerDead
 
-	result, err := restarter(docker, &servicetest.Locks{}).Run(t.Context(), service.RestartInput{Dir: "/code", Name: "postgres-18"})
+	result, err := restarter(docker, &servicetest.Locks{}).Run(t.Context(), service.RestartInput{Dir: servicetest.Dir, Name: "postgres-18"})
 
 	want := []string{"remove-container", "create-volume /var/lib/postgresql", "create-container postgres:18-alpine", "copy-script", "start-container"}
 	if err != nil || result.Failed() || !slices.Equal(docker.Calls, want) {
@@ -505,5 +506,182 @@ func TestRestart_MakesADeadServiceAgain(t *testing.T) {
 
 // checkout finds copies through fake, as ng finds them through the .ng files and their service.toml.
 func checkout(fake servicetest.Checkout) service.Checkout {
-	return service.Checkout{Tree: fake, Settings: fake}
+	return service.Checkout{Tree: fake, Settings: fake, Git: fake}
+}
+
+const cliDir = servicetest.Dir + "/cli"
+
+// twoRepos is a folder in no clone, with a clone of monorepo and one of cli below it that define postgres-18 differently.
+func twoRepos() servicetest.Checkout {
+	mono, cli := servicetest.Postgres(), servicetest.Postgres()
+	mono.Where, cli.Where = "mono/.ng/services/postgres-18", "cli/.ng/services/postgres-18"
+	cli.Service.Image = "postgres:18.2-alpine"
+	return servicetest.Checkout{Outside: true, Copies: []ng.ServiceCopy{mono, cli}, Origins: map[string]string{
+		servicetest.Dir + "/mono": servicetest.Monorepo().URL,
+		cliDir:                    "git@github.com:northgain/cli.git",
+	}}
+}
+
+func TestStart_ActsOnTheRepoNamedAmongTheCheckoutsBelow(t *testing.T) {
+	for repo, image := range map[string]string{"northgain/monorepo": "postgres:18-alpine", "northgain/cli": "postgres:18.2-alpine"} {
+		t.Run(repo, func(t *testing.T) {
+			docker := &servicetest.Docker{Network: true}
+			in := startInput()
+			in.Repo = repo
+
+			result, err := service.Start{Checkout: checkout(twoRepos()), Services: services(docker, &servicetest.Locks{})}.Run(t.Context(), in)
+
+			if err != nil || result.Failed() || result.Service.Repo.Path() != repo || docker.Calls[0] != "create-container "+image {
+				t.Errorf("Run() = %+v, %v, calls %q; want %s's, made from %s", result, err, docker.Calls, repo, image)
+			}
+		})
+	}
+}
+
+func TestStart_ANestedCloneOfAnotherRepoIsNoCopy(t *testing.T) {
+	nested := servicetest.Postgres()
+	nested.Where, nested.Service.Image = "cli/.ng/services/postgres-18", "postgres:18.2-alpine"
+	fake := servicetest.Checkout{Copies: []ng.ServiceCopy{servicetest.Postgres(), nested}, Origins: map[string]string{cliDir: "https://github.com/northgain/cli"}}
+	docker := &servicetest.Docker{Network: true}
+
+	result, err := service.Start{Checkout: checkout(fake), Services: services(docker, &servicetest.Locks{})}.Run(t.Context(), startInput())
+
+	if err != nil || result.Failed() || docker.Calls[0] != "create-container postgres:18-alpine" {
+		t.Errorf("Run() = %+v, %v, calls %q; want monorepo's copy alone", result, err, docker.Calls)
+	}
+}
+
+func TestStart_RefusesARepoWithNoCheckoutHere(t *testing.T) {
+	in := startInput()
+	in.Repo = "northgain/web"
+	docker := &servicetest.Docker{}
+
+	result, err := service.Start{Checkout: checkout(twoRepos()), Services: services(docker, &servicetest.Locks{})}.Run(t.Context(), in)
+
+	if err != nil || !result.Failed() || result.Diagnostics[0].Reason != ng.ReasonNotFound || len(docker.Calls) != 0 {
+		t.Errorf("Run() = %+v, %v; want it refused with nothing done", result, err)
+	}
+}
+
+func TestStart_WarnsOfACloneGitCouldNotPlace(t *testing.T) {
+	for repo, wantFailed := range map[string]bool{"northgain/monorepo": false, "northgain/cli": true} {
+		t.Run(repo, func(t *testing.T) {
+			fake := twoRepos()
+			fake.GitErr = map[string]error{cliDir: errors.New("detected dubious ownership")}
+			in := startInput()
+			in.Repo = repo
+
+			result, err := service.Start{Checkout: checkout(fake), Services: services(&servicetest.Docker{}, &servicetest.Locks{})}.Run(t.Context(), in)
+
+			if err != nil || result.Failed() != wantFailed {
+				t.Fatalf("Run() = %+v, %v, want failed %t", result, err, wantFailed)
+			}
+			if first := result.Diagnostics[0]; first.Severity != ng.SeverityWarning || !strings.Contains(first.Summary, "cli/") || first.Detail != "detected dubious ownership" {
+				t.Errorf("first diagnostic = %+v, want a warning that names cli/ and says why", first)
+			}
+		})
+	}
+}
+
+func TestStop_AsksAboutAndStopsTheNamedReposServiceAlone(t *testing.T) {
+	cli := ng.Service{Repo: ngtest.Repo("https://github.com/northgain/cli"), Name: "postgres-18"}
+	docker := servicetest.Running(servicetest.Postgres().Service)
+	docker.Others = []ng.AgentContainer{servicetest.Held(cli)}
+	docker.Users = []ng.AgentContainer{servicetest.User("api-42"), servicetest.UserOf(cli, "cli-7")}
+	ask := &asker{answer: true}
+
+	_, err := service.Stop{Checkout: checkout(servicetest.Checkout{}), Services: services(docker, &servicetest.Locks{})}.Run(t.Context(),
+		service.StopInput{Dir: servicetest.Dir, Name: "postgres-18", Repo: "northgain/cli", Ask: ask})
+
+	if err != nil || docker.State != ng.ContainerRunning || docker.Others[0].State != ng.ContainerStopped {
+		t.Errorf("Run() = %v, monorepo's %q and cli's %q; want only cli's stopped", err, docker.State, docker.Others[0].State)
+	}
+	if len(ask.asked) != 1 || len(ask.asked[0].Users) != 1 || ask.asked[0].Users[0].Target != "cli-7" || !ask.asked[0].Service.Repo.Is(cli.Repo) {
+		t.Errorf("asked %+v, want it asked about cli's one agent", ask.asked)
+	}
+}
+
+func TestRestart_ActsOnTheRepoNamed(t *testing.T) {
+	docker := servicetest.Running(servicetest.Postgres().Service)
+
+	result, err := service.Restart{Checkout: checkout(twoRepos()), Services: services(docker, &servicetest.Locks{})}.Run(t.Context(),
+		service.RestartInput{Dir: servicetest.Dir, Name: "postgres-18", Repo: "northgain/monorepo"})
+
+	if err != nil || result.Failed() || !slices.Equal(docker.Calls, []string{"stop-container", "copy-script", "start-container"}) {
+		t.Errorf("Run() = %+v, %v, calls %q; want monorepo's restarted", result, err, docker.Calls)
+	}
+}
+
+func TestEachRun_OutsideARepoWithNoneNamedListsTheReposRunningIt(t *testing.T) {
+	noOrigin := servicetest.Checkout{Origins: map[string]string{servicetest.Dir: "/srv/git/monorepo.git"}}
+	for name, fake := range map[string]servicetest.Checkout{"in no clone": twoRepos(), "in a clone whose origin names no repo": noOrigin} {
+		t.Run(name, func(t *testing.T) {
+			docker := servicetest.Running(servicetest.Postgres().Service)
+			s, folder := services(docker, &servicetest.Locks{}), checkout(fake)
+			started, startErr := service.Start{Checkout: folder, Services: s}.Run(t.Context(), startInput())
+			stopped, stopErr := service.Stop{Checkout: folder, Services: s}.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18"})
+			restarted, restartErr := service.Restart{Checkout: folder, Services: s}.Run(t.Context(), service.RestartInput{Dir: servicetest.Dir, Name: "postgres-18"})
+
+			if err := errors.Join(startErr, stopErr, restartErr); err != nil {
+				t.Fatal(err)
+			}
+			for _, result := range []service.Result{started, stopped, restarted} {
+				if !result.Failed() || result.Diagnostics[0].Detail != "it is running for: github.com/northgain/monorepo" || len(docker.Calls) != 0 {
+					t.Errorf("Run() = %+v, calls %q; want it refused, listing monorepo", result, docker.Calls)
+				}
+			}
+		})
+	}
+}
+
+func TestStop_ActsOnTheRepoNamedFromAnyFolder(t *testing.T) {
+	docker := servicetest.Running(servicetest.Postgres().Service)
+	stop := service.Stop{Checkout: checkout(servicetest.Checkout{Outside: true}), Services: services(docker, &servicetest.Locks{})}
+
+	mistyped, mistypedErr := stop.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18", Repo: "northgain/monorep"})
+	callsMistyped := slices.Clone(docker.Calls)
+	named, namedErr := stop.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18", Repo: "northgain/monorepo"})
+
+	if mistypedErr != nil || !mistyped.Failed() || len(callsMistyped) != 0 {
+		t.Errorf("a repo with none: Run() = %+v, %v, calls %q; want it refused", mistyped, mistypedErr, callsMistyped)
+	}
+	if namedErr != nil || named.Failed() || !slices.Equal(docker.Calls, []string{"stop-container"}) {
+		t.Errorf("Run() = %+v, %v, calls %q; want only a stop", named, namedErr, docker.Calls)
+	}
+}
+
+func TestStop_AContainerOfTheNameThatIsAnotherServicesIsNoneOfThisOne(t *testing.T) {
+	holder := ng.Service{Repo: ngtest.Repo("https://gitlab.com/northgain/monorepo"), Name: "postgres-18"}
+	docker := servicetest.Running(holder)
+	docker.Users = []ng.AgentContainer{servicetest.User("api-42")}
+	ask := &asker{answer: true}
+
+	result, err := service.Stop{Checkout: checkout(servicetest.Checkout{}), Services: services(docker, &servicetest.Locks{})}.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18", Ask: ask})
+
+	if err != nil || result.Failed() || result.Found || len(docker.Calls) != 0 || len(ask.asked) != 0 {
+		t.Errorf("Run() = %+v, %v, calls %q, asked %d; want nothing found, asked or done", result, err, docker.Calls, len(ask.asked))
+	}
+}
+
+func TestStartAndRestart_RefuseAContainerOfTheNameThatIsAnotherServices(t *testing.T) {
+	docker := servicetest.Running(ng.Service{Repo: ngtest.Repo("https://gitlab.com/northgain/monorepo"), Name: "postgres-18"})
+	ask := &asker{answer: true}
+
+	started, startErr := starter(docker, &servicetest.Locks{}).Run(t.Context(), startInput())
+	restarted, restartErr := service.Restart{Checkout: checkout(servicetest.Checkout{Copies: []ng.ServiceCopy{servicetest.Postgres()}}), Services: services(docker, &servicetest.Locks{})}.Run(t.Context(), service.RestartInput{Dir: servicetest.Dir, Name: "postgres-18", Ask: ask})
+
+	if startErr != nil || restartErr != nil || !started.Failed() || !restarted.Failed() || len(docker.Calls) != 0 || len(ask.asked) != 0 {
+		t.Errorf("start %+v, %v, restart %+v, %v, calls %q, asked %d; want both refused before anything is asked or done", started, startErr, restarted, restartErr, docker.Calls, len(ask.asked))
+	}
+}
+
+func TestStop_AFolderGitCannotReadSaysToNameTheRepo(t *testing.T) {
+	docker := servicetest.Running(servicetest.Postgres().Service)
+	fake := servicetest.Checkout{GitErr: map[string]error{servicetest.Dir: errors.New("detected dubious ownership")}}
+
+	result, err := service.Stop{Checkout: checkout(fake), Services: services(docker, &servicetest.Locks{})}.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18"})
+
+	if err != nil || !result.Failed() || !strings.Contains(result.Diagnostics[0].Detail, "dubious ownership") || !strings.Contains(result.Diagnostics[0].Fix, "--repo") {
+		t.Errorf("Run() = %+v, %v; want it refused with git's words, saying to pass --repo", result, err)
+	}
 }

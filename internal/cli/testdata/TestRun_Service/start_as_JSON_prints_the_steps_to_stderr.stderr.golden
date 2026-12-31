@@ -1,5 +1,5 @@
 [1/5] Creating network ng (0.0 s)
-[2/5] Creating ng-service-postgres-18 from postgres:18-alpine (0.0 s)
-[3/5] Copying ng-service into ng-service-postgres-18 (0.0 s)
-[4/5] Starting ng-service-postgres-18 (0.0 s)
+[2/5] Creating ng-service-northgain-monorepo-postgres-18 from postgres:18-alpine (0.0 s)
+[3/5] Copying ng-service into ng-service-northgain-monorepo-postgres-18 (0.0 s)
+[4/5] Starting ng-service-northgain-monorepo-postgres-18 (0.0 s)
 [5/5] Waiting for postgres-18 to say ready (0.0 s)

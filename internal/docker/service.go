@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 
 	"github.com/northgain/cli/internal/command"
@@ -51,21 +52,29 @@ func (c CLI) CreateServiceVolume(ctx context.Context, service ng.Service, path s
 	return c.create(ctx, "volume", service.Volume(path), service.VolumeLabels(path))
 }
 
-// FindService finds the container of the service named name by its labels and its name, and reports its state and every label it has.
-// The state is ng.ContainerMissing when there is none, or when only a container ng did not label as the service's has its name.
-func (c CLI) FindService(ctx context.Context, name string) (ng.ContainerState, map[string]string, error) {
-	container := ng.Service{Name: name}.Container()
-	filters := slices.Concat([]string{"--filter", "name=^" + container + "$"}, labelFilters(ng.ServiceSelector(name)))
-	found, err := c.containers(ctx, filters)
-	switch {
-	case err != nil:
-		return "", nil, fmt.Errorf("find service %s: %w", name, err)
-	case len(found) == 0:
-		return ng.ContainerMissing, nil, nil
-	case len(found) > 1:
-		return "", nil, fmt.Errorf("find service %s: %d containers are labelled as it", name, len(found))
+// FindService finds the container of service's name, and reports its state and every label it has, which may say it is another service's.
+// The state is ng.ContainerMissing when there is none, or when only a container that is no service's has the name.
+func (c CLI) FindService(ctx context.Context, service ng.Service) (ng.ContainerState, map[string]string, error) {
+	// A repo's name may hold a dot, which Docker's filter would take for any character.
+	found, err := c.containers(ctx, []string{"--filter", "name=^" + regexp.QuoteMeta(service.Container()) + "$"})
+	if err != nil {
+		return "", nil, fmt.Errorf("find service %s: %w", service.Name, err)
 	}
-	return found[0].State, found[0].Labels, nil
+	for _, container := range found {
+		if _, ok := ng.ServiceFromLabels(container.Labels); ok {
+			return container.State, container.Labels, nil
+		}
+	}
+	return ng.ContainerMissing, nil, nil
+}
+
+// ServiceContainers lists the container of every repo's service named name, running or not.
+func (c CLI) ServiceContainers(ctx context.Context, name string) ([]ng.AgentContainer, error) {
+	found, err := c.containers(ctx, labelFilters(ng.ServiceSelector(name)))
+	if err != nil {
+		return nil, fmt.Errorf("list the services named %s: %w", name, err)
+	}
+	return found, nil
 }
 
 // CreateServiceContainer makes the service's container from its stock image, already pulled, on the agents' network, with each volume.
@@ -87,8 +96,8 @@ func (c CLI) CreateServiceContainer(ctx context.Context, spec ng.ServiceSpec) er
 	args = append(args, service.Image)
 	result, err := c.runner.Run(ctx, "docker", args...)
 	return settled(ctx, result, err, "create "+name, func() (bool, error) {
-		state, _, err := c.FindService(ctx, service.Name)
-		return state != ng.ContainerMissing, err
+		state, labels, err := c.FindService(ctx, service)
+		return state != ng.ContainerMissing && service.NameTaken(labels) == nil, err
 	})
 }
 
@@ -123,12 +132,12 @@ func (c CLI) ServiceReady(ctx context.Context, container string) (bool, error) {
 	return false, fmt.Errorf("ask %s whether it is ready: %w", container, result.Explain(err))
 }
 
-// ServiceUsers lists the running containers labelled as using the service named name.
-func (c CLI) ServiceUsers(ctx context.Context, name string) ([]ng.AgentContainer, error) {
-	filters := slices.Concat(labelFilters(ng.ServiceUsersSelector(name)), []string{"--filter", "status=running"})
+// ServiceUsers lists the running containers labelled as using the service.
+func (c CLI) ServiceUsers(ctx context.Context, service ng.Service) ([]ng.AgentContainer, error) {
+	filters := slices.Concat(labelFilters(service.UsersSelector()), []string{"--filter", "status=running"})
 	found, err := c.containers(ctx, filters)
 	if err != nil {
-		return nil, fmt.Errorf("list the agents that use %s: %w", name, err)
+		return nil, fmt.Errorf("list the agents that use %s: %w", service.Name, err)
 	}
 	return found, nil
 }

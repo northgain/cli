@@ -222,17 +222,17 @@ func TestTakeHub_RefusesANameThatCouldLeaveItsDirectory(t *testing.T) {
 
 func TestTakeService_RefusesAtOnceOrWaitsAsAsked(t *testing.T) {
 	locks := Dir{path: filepath.Join(t.TempDir(), "locks")}
-	held, taken, err := locks.TakeService(t.Context(), "postgres-18", false)
+	held, taken, err := locks.TakeService(t.Context(), monorepoService("postgres-18"), false)
 	if err != nil || !taken {
 		t.Fatalf("first TakeService = %t, %v, want it taken", taken, err)
 	}
 	t.Cleanup(func() { _ = held.Close() }) //nolint:errcheck // the test is over
 
-	_, refused, refusedErr := locks.TakeService(t.Context(), "postgres-18", false)
-	other, otherTaken, otherErr := locks.TakeService(t.Context(), "redis-8", false)
+	_, refused, refusedErr := locks.TakeService(t.Context(), monorepoService("postgres-18"), false)
+	other, otherTaken, otherErr := locks.TakeService(t.Context(), monorepoService("redis-8"), false)
 	waiting, stop := context.WithTimeout(t.Context(), time.Millisecond)
 	defer stop()
-	_, _, waitErr := locks.TakeService(waiting, "postgres-18", true)
+	_, _, waitErr := locks.TakeService(waiting, monorepoService("postgres-18"), true)
 
 	if refused || refusedErr != nil {
 		t.Errorf("TakeService without waiting = %t, %v, want it refused at once", refused, refusedErr)
@@ -249,13 +249,13 @@ func TestTakeService_RefusesAtOnceOrWaitsAsAsked(t *testing.T) {
 
 func TestTakeService_TakesOnceTheHolderLetsGo(t *testing.T) {
 	locks := New(filepath.Join(t.TempDir(), "locks"))
-	held, _, err := locks.TakeService(t.Context(), "postgres-18", false)
+	held, _, err := locks.TakeService(t.Context(), monorepoService("postgres-18"), false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	locks.pause = func(context.Context) error { return held.Close() }
 
-	release, taken, err := locks.TakeService(t.Context(), "postgres-18", true)
+	release, taken, err := locks.TakeService(t.Context(), monorepoService("postgres-18"), true)
 
 	if err != nil || !taken {
 		t.Fatalf("TakeService waiting = %t, %v, want it taken once released", taken, err)
@@ -268,9 +268,31 @@ func TestTakeService_TakesOnceTheHolderLetsGo(t *testing.T) {
 func TestTakeService_RefusesANameThatCannotNameAService(t *testing.T) {
 	dir := t.TempDir()
 
-	_, _, err := New(filepath.Join(dir, "locks")).TakeService(t.Context(), "../escape-1", false)
+	_, _, err := New(filepath.Join(dir, "locks")).TakeService(t.Context(), ng.Service{Repo: ngtest.Repo(cliAddress), Name: "../escape-1"}, false)
 
 	if err == nil {
 		t.Error("TakeService(../escape-1) took a lock, want it refused")
 	}
+}
+
+func TestTakeService_OneReposServiceNeverHoldsBackAnothers(t *testing.T) {
+	locks := New(filepath.Join(t.TempDir(), "locks"))
+	held, _, err := locks.TakeService(t.Context(), monorepoService("postgres-18"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = held.Close() }) //nolint:errcheck // the test is over
+
+	other, taken, err := locks.TakeService(t.Context(), ng.Service{Repo: ngtest.Repo(cliAddress), Name: "postgres-18"}, false)
+
+	if err != nil || !taken {
+		t.Fatalf("TakeService of another repo's = %t, %v, want it taken at once", taken, err)
+	}
+	if err := other.Close(); err != nil {
+		t.Error(err)
+	}
+}
+
+func monorepoService(name string) ng.Service {
+	return ng.Service{Repo: ngtest.Repo("https://github.com/northgain/monorepo"), Name: name}
 }

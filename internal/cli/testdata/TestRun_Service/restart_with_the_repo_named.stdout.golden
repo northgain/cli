@@ -1,0 +1,6 @@
+[1/4] Stopping ng-service-northgain-monorepo-postgres-18 (0.0 s)
+[2/4] Copying ng-service into ng-service-northgain-monorepo-postgres-18 (0.0 s)
+[3/4] Starting ng-service-northgain-monorepo-postgres-18 (0.0 s)
+[4/4] Waiting for postgres-18 to say ready (0.0 s)
+
+Restarted postgres-18 of northgain/monorepo.

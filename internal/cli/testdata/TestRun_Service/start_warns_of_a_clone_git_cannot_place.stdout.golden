@@ -1,0 +1,5 @@
+ng could not tell which repo mono/ was cloned from, so it counts it as a repo of its own
+  detected dubious ownership
+no checkout of "northgain/monorepo" here or below defines postgres-18
+  a service is started from its folder in a checkout
+  Fix: run this in a checkout of that repo, in the folder that holds .ng/services/postgres-18/ or one above it

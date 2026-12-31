@@ -1,0 +1,2 @@
+ng: "redis-8" is not a service northgain/monorepo defines here, and no .ng/services/<name>/ folder of it is here or below: run this in a checkout that defines one; ng looked in /code/monorepo
+Run 'ng service start --help' for usage.
