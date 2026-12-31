@@ -929,3 +929,14 @@ func TestUpdate_AgentsThatComeOnceDockerAnswersOpenOnWorkers(t *testing.T) {
 		t.Errorf("%s is selected, want worker-00", at.Target)
 	}
 }
+
+func TestUpdate_AgentsThatComeLaterKeepTheFocusOnOrchestrators(t *testing.T) {
+	m := press(t, shown(t, 140, 42, inEachPanel(1)...), "0")
+	m, _ = update(t, m, list())
+
+	m, _ = update(t, m, list(inEachPanel(1)...))
+
+	if at, _ := m.current(); at.Target != "orchestrator-00" {
+		t.Errorf("%s is selected, want orchestrator-00 in the panel that kept the focus", at.Target)
+	}
+}

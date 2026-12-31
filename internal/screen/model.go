@@ -115,6 +115,8 @@ type model struct {
 	typed  int
 	// newer is empty until a check finds a newer release.
 	newer string
+	// opened is set by the first list with agents, which alone picks where the screen opens.
+	opened bool
 }
 
 // settledMsg says no key came for a while after the one numbered typed.
@@ -170,15 +172,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case agentsMsg:
 		before, _ := m.current()
-		failedBefore, opening := m.problem != nil, m.selected == ""
+		failedBefore := m.problem != nil
 		m.seen, m.problem, m.listed = true, msg.Problem, msg.Agents
 		if m.problem == nil {
 			m.at = msg.at
 		}
 		m = m.arrange()
-		// With nothing selected yet, the screen opens on Workers, as it did before Orchestrators came above it.
-		if workers, from := m.inPane(workersPane); opening && len(workers) > 0 {
-			m = m.pick(from)
+		if !m.opened && len(m.rows) > 0 {
+			// The screen opens on Workers, though Orchestrators is listed above it.
+			if workers, from := m.inPane(workersPane); len(workers) > 0 {
+				m = m.pick(from)
+			}
+			m.opened = true
 		}
 		if at, _ := m.current(); at.Target != before.Target || !at.Created.Equal(before.Created) || at.Activity != before.Activity {
 			m = m.forgetSession()
