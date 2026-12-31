@@ -170,13 +170,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case agentsMsg:
 		before, _ := m.current()
-		failedBefore, opening := m.problem != nil, !m.seen
+		failedBefore, opening := m.problem != nil, m.selected == ""
 		m.seen, m.problem, m.listed = true, msg.Problem, msg.Agents
 		if m.problem == nil {
 			m.at = msg.at
 		}
 		m = m.arrange()
-		// The screen opens on Workers, as it did before Orchestrators came above it.
+		// With nothing selected yet, the screen opens on Workers, as it did before Orchestrators came above it.
 		if workers, from := m.inPane(workersPane); opening && len(workers) > 0 {
 			m = m.pick(from)
 		}

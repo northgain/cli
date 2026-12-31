@@ -918,3 +918,14 @@ func inEachPanel(count int) []ng.ListedAgent {
 	}
 	return agents
 }
+
+func TestUpdate_AgentsThatComeOnceDockerAnswersOpenOnWorkers(t *testing.T) {
+	down := agentsMsg{WatchUpdate: agent.WatchUpdate{Problem: &ng.Diagnostic{Reason: ng.ReasonNotRunning, Summary: "Docker Desktop is not running"}}}
+	m, _ := update(t, sized(t, 140, 42), down)
+
+	m, _ = update(t, m, list(inEachPanel(1)...))
+
+	if at, _ := m.current(); at.Target != "worker-00" {
+		t.Errorf("%s is selected, want worker-00", at.Target)
+	}
+}
