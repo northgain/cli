@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -91,6 +92,12 @@ func TestRunWithOptions_RefusesATerminalWithAnotherInputOrOutput(t *testing.T) {
 		{name: "its output passed on", opts: Options{Terminal: both, Output: func(Line) {}}},
 		{name: "no output", opts: Options{Terminal: Terminal{In: file}}},
 		{name: "no input", opts: Options{Terminal: Terminal{Out: file}}},
+		{name: "input streamed and written", opts: Options{Stdin: strings.NewReader("x"), Input: "typed"}},
+		{name: "input streamed and held open", opts: Options{Stdin: strings.NewReader("x"), HoldInput: true}},
+		{name: "input streamed and the terminal's", opts: Options{Stdin: strings.NewReader("x"), Terminal: both}},
+		{name: "output streamed and passed on", opts: Options{Stdout: io.Discard, Output: func(Line) {}}},
+		{name: "output streamed and kept", opts: Options{Stdout: io.Discard, KeepAll: true}},
+		{name: "output streamed and the terminal's", opts: Options{Stdout: io.Discard, Terminal: both}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
