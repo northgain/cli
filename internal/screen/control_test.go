@@ -149,8 +149,7 @@ func TestPress_XAsksTheRemovalQuestionThenDoesWhatTheAnswerSays(t *testing.T) {
 		t.Run(tt.answer.String(), func(t *testing.T) {
 			docker := agenttest.Ready(agenttest.Scratch())
 			m, told := controlled(t, &docker, agenttest.Keychain{})
-			m, _ = update(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
-			m = press(t, m, "j")
+			m, _ = chooseFirst(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
 			m, removal := update(t, m, key("X"))
 			removed := make(chan tea.Msg, 1)
 			go func() { removed <- removal() }()
@@ -181,8 +180,7 @@ func TestPress_XAsksTheRemovalQuestionThenDoesWhatTheAnswerSays(t *testing.T) {
 func TestPress_SStopsTheSelectedAgent(t *testing.T) {
 	docker := agenttest.Ready(agenttest.Scratch())
 	m, _ := controlled(t, &docker, agenttest.Keychain{})
-	m, _ = update(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
-	m = press(t, m, "j")
+	m, _ = chooseFirst(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
 
 	m, stop := update(t, m, key("S"))
 	if !strings.Contains(text(m), "Stopping worker scratch…") {
@@ -320,8 +318,7 @@ func TestPress_EnterStartsAStoppedAgentAndShowsItsStepsOnItsRow(t *testing.T) {
 	stopped := agenttest.Container("scratch", ng.ContainerStopped)
 	docker := &agenttest.Docker{Container: ng.ContainerStopped, Labels: stopped.Labels}
 	m, told := controlled(t, docker, agenttest.Keychain{"fake.acme": "tok-s3cret"})
-	m, _ = update(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentStopped})))
-	m = press(t, m, "j")
+	m, _ = chooseFirst(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentStopped})))
 
 	m, start := update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if got := text(m); !strings.Contains(got, "◌ scratch") || !strings.Contains(got, "Starting…") {
@@ -622,8 +619,7 @@ func TestPress_OnlyCapitalSAndXStopAndRemove(t *testing.T) {
 	for _, lower := range []string{"s", "x"} {
 		docker := agenttest.Ready(agenttest.Scratch())
 		m, _ := controlled(t, &docker, agenttest.Keychain{})
-		m, _ = update(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
-		m = press(t, m, "j")
+		m, _ = chooseFirst(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
 
 		if _, cmd := update(t, m, key(lower)); cmd != nil {
 			t.Errorf("%s acts on the agent, want only %s", lower, strings.ToUpper(lower))
@@ -766,8 +762,7 @@ func TestPress_KeysThatActOnTheSelectionActOnAnOrchestrator(t *testing.T) {
 			docker := agenttest.Ready(agenttest.Scratch())
 			m, _ := controlled(t, &docker, agenttest.Keychain{})
 			m.openSession = sized(t, 140, 42).openSession
-			m, _ = update(t, m, list(listed("scratch", ng.OrchestratorKind, ng.Repo{}, ng.Activity{State: ng.AgentWorking}), listed("ng-125", ng.WorkerKind, ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
-			m = press(t, m, "j")
+			m, _ = chooseFirst(t, m, list(listed("scratch", ng.OrchestratorKind, ng.Repo{}, ng.Activity{State: ng.AgentWorking}), listed("ng-125", ng.WorkerKind, ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
 
 			m, act := update(t, press(t, m, "0"), tt.key)
 

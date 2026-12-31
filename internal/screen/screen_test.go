@@ -36,7 +36,8 @@ func TestRun_MovingTheSelectionNeverWaitsOnDocker(t *testing.T) {
 	}
 
 	terminal.Forget()
-	terminal.Press(t, "jj")
+	terminal.Press(t, "j")
+	terminal.Press(t, "j")
 	// Only the cells that differ are drawn again.
 	terminal.WaitUntil(t, "bravo", ended, terminal.Shows("bravo"))
 	terminal.Press(t, "q")

@@ -115,7 +115,7 @@ type model struct {
 	typed  int
 	// newer is empty until a check finds a newer release.
 	newer string
-	// chosen is set once the user picks a row or a panel. Until then nothing is selected, so no key acts on an agent they did not choose.
+	// chosen is set once the user picks a row or a panel. Until then focus is only a default, read through focused, and nothing is selected, so no key acts on an agent they did not choose.
 	chosen bool
 }
 
@@ -333,22 +333,22 @@ func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m.jump(p)
 		}
 	}
-	if !m.chosen && len(m.rows) > 0 && slices.Contains([]string{"down", "j", "up", "k"}, key) {
+	by, moves := moveBy(key)
+	if moves && m.unpicked() {
 		return m.choose(0)
 	}
 	at, found := m.current()
 	if !found {
 		return m, nil
 	}
+	if moves {
+		return m.choose(min(max(m.index+by, 0), len(m.rows)-1))
+	}
 	switch key {
 	case "S":
 		return m.stopSelected()
 	case "X":
 		return m.removeSelected()
-	case "down", "j":
-		return m.choose(min(m.index+1, len(m.rows)-1))
-	case "up", "k":
-		return m.choose(max(m.index-1, 0))
 	case "enter":
 		return m.enter(at)
 	}
@@ -401,7 +401,7 @@ func (m model) attach(to ng.Agent) model {
 }
 
 func (m model) jump(to pane) (tea.Model, tea.Cmd) {
-	if to == m.focus && m.chosen {
+	if focus, has := m.focused(); has && to == focus {
 		return m, nil
 	}
 	rows, from := m.inPane(to)
@@ -418,8 +418,29 @@ func (m model) jump(to pane) (tea.Model, tea.Cmd) {
 
 // emptyFocus means the user picked a panel with no agents while another has some.
 func (m model) emptyFocus() bool {
-	rows, _ := m.inPane(m.focus)
-	return m.chosen && len(rows) == 0 && len(m.rows) > 0
+	focus, has := m.focused()
+	rows, _ := m.inPane(focus)
+	return has && len(rows) == 0 && len(m.rows) > 0
+}
+
+// focused is the panel with the keys, which there is none of until the user picks a row or a panel.
+func (m model) focused() (pane, bool) { return m.focus, m.chosen }
+
+// unpicked means there are agents and the user has yet to pick one, which a first move does.
+func (m model) unpicked() bool {
+	_, has := m.focused()
+	return !has && len(m.rows) > 0
+}
+
+// moveBy is how many rows key moves the selection, if it moves it.
+func moveBy(key string) (by int, moves bool) {
+	switch key {
+	case "down", "j":
+		return 1, true
+	case "up", "k":
+		return -1, true
+	}
+	return 0, false
 }
 
 func (m model) choose(index int) (model, tea.Cmd) {
@@ -440,8 +461,8 @@ func (m model) refocus(p pane) model {
 	if _, found := m.current(); found {
 		m.lastSelected[m.focus] = m.selected
 	}
-	if p != m.focus {
-		m.cameFrom = m.focus
+	if focus, has := m.focused(); has && p != focus {
+		m.cameFrom = focus
 	}
 	m.focus, m.clicked.open, m.chosen = p, false, true
 	return m.forgetSession()
@@ -462,7 +483,7 @@ func (m model) followSelection() model {
 
 // reselect finds the selection again in a new list. onEmpty means the focus was on a panel with no agents, which keeps it.
 func (m model) reselect(onEmpty bool) model {
-	if !m.chosen {
+	if _, has := m.focused(); !has {
 		return m
 	}
 	if len(m.rows) == 0 {
@@ -488,7 +509,7 @@ func (m model) reselect(onEmpty bool) model {
 }
 
 func (m model) current() (ng.ListedAgent, bool) {
-	if !m.chosen || m.index >= len(m.rows) || paneOf(m.rows[m.index]) != m.focus {
+	if focus, has := m.focused(); !has || m.index >= len(m.rows) || paneOf(m.rows[m.index]) != focus {
 		return ng.ListedAgent{}, false
 	}
 	return m.rows[m.index], true

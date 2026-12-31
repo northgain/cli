@@ -201,10 +201,11 @@ Every line is `v1` or `v2`.
     Decided 2026-12-30 by Nick at QA: the session panel then says the panel has none, such as `No other agents.`, and names the key back; and an agent that comes into that panel while it has the focus is selected.
     Decided 2026-12-31 by Nick (on #199): the key back is to the panel the focus came from.
     Decided 2026-12-31 by Nick in QA of #199: when that panel has no agents either, the key back is to the first panel with agents.
-  - Decided 2026-12-31 by Nick in QA of #199: the screen opens with nothing selected and no panel focused, until the user picks a row or a panel.
-    The first `j` or `k` selects the top row of the list: the first orchestrator, or the first worker when there is none.
-    Until then the session panel says `Select an agent and it shows here.`, and the bottom bar `↑↓/jk select`.
-    Decided 2026-12-31 by Nick in QA of #199: when every agent leaves the list and comes back, the panel and row the user was on are selected again (#224).
+  - Decided 2026-12-31 by Nick in QA of #199: the screen opens with nothing selected, until the user selects something.
+    Decided 2026-12-31 by Nick in QA of #199: the first `j` or `k` selects the top row of the list: the first orchestrator, or the first worker when there is none.
+  - Until the user picks, no panel shows the focus, the session panel says `Select an agent and it shows here.`, and the bottom bar `↑↓/jk select`.
+    A panel's key or a click on a panel is a pick, as a row is.
+  - Decided 2026-12-31 by Nick in QA of #199: when every agent leaves the list and comes back, the panel and row the user was on are selected again (#224).
   - Decided 2026-12-30 by Nick: a click on `[3] Session` while not attached does what enter does: attach, answer, or start a stopped agent.
   - Decided 2026-12-30 by Nick at QA, replacing the choice that a click on a row while attached leaves the session: a click anywhere in the lists while attached gives the list the keys, as ctrl-] does, and the session stays attached and showing in its panel.
     `?`, `N`, `j`, `k` and the other keys are then the list's.

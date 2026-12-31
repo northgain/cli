@@ -771,14 +771,13 @@ func sized(t *testing.T, width, height int) model {
 	return m
 }
 
-// chooseFirst lists agents and selects the top row as the user's first move does, giving what that selection starts.
+// chooseFirst lists agents then presses j, since the screen selects nothing until the user picks a row.
 func chooseFirst(t *testing.T, m model, agents agentsMsg) (model, tea.Cmd) {
 	t.Helper()
 	m, _ = update(t, m, agents)
 	return update(t, m, key("j"))
 }
 
-// shown lists agents on a screen of the size, with the top row selected as the user's first move selects it.
 func shown(t *testing.T, width, height int, agents ...ng.ListedAgent) model {
 	t.Helper()
 	m, _ := chooseFirst(t, sized(t, width, height), list(agents...))
@@ -931,32 +930,74 @@ func inEachPanel(count int) []ng.ListedAgent {
 func TestUpdate_NothingIsSelectedWhenTheScreenOpens(t *testing.T) {
 	m, _ := update(t, sized(t, 140, 42), list(inEachPanel(1)...))
 
-	if at, found := m.current(); found || strings.Contains(text(m), "▸") || !strings.Contains(text(m), "Select an agent and it shows here.") || !strings.Contains(text(m), "↑↓/jk select") {
-		t.Errorf("%s is selected, want nothing until the user picks a row, and the screen to say how:\n%s", at.Target, text(m))
+	if at, found := m.current(); found || strings.Contains(text(m), "▸") {
+		t.Errorf("%s is selected, want nothing until the user picks a row:\n%s", at.Target, text(m))
+	}
+	for _, want := range []string{"Select an agent and it shows here.", "↑↓/jk select"} {
+		if !strings.Contains(text(m), want) {
+			t.Errorf("the screen does not say %q:\n%s", want, text(m))
+		}
 	}
 }
 
-func TestPress_TheFirstMoveSelectsTheTopOfTheList(t *testing.T) {
+func TestUpdate_BeforeTheUserPicksNoKeyOrClickActsOnAnAgent(t *testing.T) {
+	for name, msg := range map[string]tea.Msg{
+		"enter":                        tea.KeyPressMsg{Code: tea.KeyEnter},
+		"S":                            key("S"),
+		"X":                            key("X"),
+		"a click on the session panel": tea.MouseClickMsg{X: 80, Y: 20, Button: tea.MouseLeft},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, _ := update(t, sized(t, 140, 42), list(inEachPanel(1)...))
+
+			m, cmd := update(t, m, msg)
+
+			if _, found := m.current(); found || cmd != nil || m.live != nil || m.note.text != "" {
+				t.Errorf("selected %t, a command %t, attached %t, the note %q; want nothing done", found, cmd != nil, m.live != nil, m.note.text)
+			}
+		})
+	}
+}
+
+func TestPress_TheFirstMoveOrPanelKeySelectsTheTopOfTheList(t *testing.T) {
 	tests := []struct {
 		name   string
 		agents []ng.ListedAgent
-		key    tea.KeyPressMsg
+		key    string
 		want   string
 	}{
-		{name: "j, the first orchestrator", agents: inEachPanel(2), key: key("j"), want: "orchestrator-00"},
-		{name: "k, the first orchestrator", agents: inEachPanel(2), key: key("k"), want: "orchestrator-00"},
-		{name: "j with no orchestrators, the first worker", agents: inEachPanel(1)[1:], key: key("j"), want: "worker-00"},
-		{name: "down, the first orchestrator", agents: inEachPanel(2), key: tea.KeyPressMsg{Code: tea.KeyDown}, want: "orchestrator-00"},
+		{name: "j, the first orchestrator", agents: inEachPanel(2), key: "j", want: "orchestrator-00"},
+		{name: "k with no orchestrators, the first worker", agents: inEachPanel(1)[1:], key: "k", want: "worker-00"},
+		{name: "0, the first orchestrator", agents: inEachPanel(2), key: "0", want: "orchestrator-00"},
+		{name: "1, the first worker", agents: inEachPanel(2), key: "1", want: "worker-00"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m, _ := update(t, sized(t, 140, 42), list(tt.agents...))
 
-			m, _ = update(t, m, tt.key)
+			m = press(t, m, tt.key)
 
 			if at, _ := m.current(); at.Target != tt.want {
 				t.Errorf("%s is selected, want %s", at.Target, tt.want)
 			}
 		})
+	}
+}
+
+func TestUpdate_APanelPickedBeforeDockerAnswersKeepsTheFocus(t *testing.T) {
+	m := press(t, sized(t, 140, 42), "1")
+
+	m, _ = update(t, m, list(inEachPanel(1)...))
+
+	if at, _ := m.current(); at.Target != "worker-00" {
+		t.Errorf("%s is selected, want worker-00 in the panel the user picked", at.Target)
+	}
+}
+
+func TestDraw_AnEmptyPanelOffersNoKeyToMove(t *testing.T) {
+	m := press(t, shown(t, 140, 42, inEachPanel(1)[:2]...), "2")
+
+	if got := text(m); strings.Contains(got, moveKeys) || !strings.Contains(got, "No other agents.") {
+		t.Errorf("the empty panel offers %s, or does not say it has none:\n%s", moveKeys, got)
 	}
 }

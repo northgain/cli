@@ -142,8 +142,7 @@ func TestClick_TheSessionPanelAttachesAsEnterDoes(t *testing.T) {
 func TestClick_TheSessionPanelStartsAStoppedAgentAsEnterDoes(t *testing.T) {
 	stopped := agenttest.Container("scratch", ng.ContainerStopped)
 	m, _ := controlled(t, &agenttest.Docker{Container: ng.ContainerStopped, Labels: stopped.Labels}, agenttest.Keychain{"fake.acme": "tok-s3cret"})
-	m, _ = update(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentStopped})))
-	m = press(t, m, "j")
+	m, _ = chooseFirst(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentStopped})))
 
 	m, start := update(t, m, tea.MouseClickMsg{X: 80, Y: 20, Button: tea.MouseLeft})
 

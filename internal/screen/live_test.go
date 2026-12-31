@@ -738,7 +738,8 @@ func attachedScreenWith(t *testing.T, session *fakeSession, columns, rows uint16
 		s.ended <- err
 	})
 	s.WaitUntil(t, "the agent's row", s.ended, s.Shows("alpha"))
-	s.Press(t, "j\r")
+	s.Press(t, "j")
+	s.Press(t, "\r")
 	s.WaitUntil(t, "the live session", s.ended, s.Shows("marmalade"))
 	return s
 }

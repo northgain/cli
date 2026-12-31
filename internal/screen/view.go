@@ -264,6 +264,9 @@ func (m model) topBar() string {
 	return t.line(m.width, t.bar, []span{t.plain(" "), t.chip("ng", t.orange), name}, right)
 }
 
+// moveKeys move the selection, and make the first choice while nothing is selected.
+const moveKeys = "↑↓/jk"
+
 func (m model) bottomBar() string {
 	t := m.theme
 	if !m.keysToList() {
@@ -278,7 +281,7 @@ func (m model) bottomBar() string {
 	left := []span{t.plain(" ")}
 	hint := func(key, does string) { left = append(left, t.bold(key), t.faint(" "+does+"  ")) }
 	if at, found := m.current(); found {
-		hint("↑↓/jk", "move")
+		hint(moveKeys, "move")
 		if does := enterOn(at).does.hint(); does != "" {
 			hint("enter", does)
 		}
@@ -290,8 +293,8 @@ func (m model) bottomBar() string {
 		} else {
 			hint("X", "remove")
 		}
-	} else if len(m.rows) > 0 {
-		hint("↑↓/jk", "select")
+	} else if m.unpicked() {
+		hint(moveKeys, "select")
 	}
 	if m.beside() && len(m.rows) > 0 || m.emptyFocus() {
 		hint(orchestratorsPane.key()+"-"+(panes-1).key(), "panel")
@@ -399,7 +402,8 @@ func (m model) list(p pane, panel listPanel) []string {
 	if more != "" {
 		more += " "
 	}
-	return m.panel(box{width: panel.at.Dx(), height: panel.at.Dy(), title: title, more: more, focused: m.focus == p && m.chosen && m.keysToList(), lines: panel.block.lines[panel.top:]})
+	focus, has := m.focused()
+	return m.panel(box{width: panel.at.Dx(), height: panel.at.Dy(), title: title, more: more, focused: has && focus == p && m.keysToList(), lines: panel.block.lines[panel.top:]})
 }
 
 type block struct {
