@@ -49,7 +49,7 @@ Setup and configuration
 8. Configurability: nothing a user might want to change is hard-coded. Defaults are files.
 9. Operability: `ng ls` and `ng status` explain why anything is not as expected. Failures show the log and the fix.
 10. Cost: free tiers only. The Claude plan pays for agents; no API key is required.
-11. Platform: macOS on Apple silicon, Docker Desktop, tmux. Linux is v2.
+11. Platform: macOS on Apple silicon, Docker Desktop. Linux is v2.
 12. Release: signed, notarized, checksummed, from a script that refuses unless `main` is clean and CI is green.
 
 ## Not in v1

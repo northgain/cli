@@ -129,8 +129,8 @@ Never a list of options.
 
 Example:
 
-Title: The stderr fallback is written three times
-Body: `internal/tmux/probe.go:37`, `internal/tracker/github/probe.go:49` and `internal/docker/probe.go:58` each take the first line of stderr or the exit text. A change to that rule has to be made three times. Make it one method on `command.Result`.
+Title: The stderr fallback is written twice
+Body: `internal/gh/probe.go` and `internal/docker/probe.go` each take the first line of stderr or the exit text. A change to that rule has to be made twice. Make it one method on `command.Result`.
 
 ## Severity
 

@@ -117,7 +117,7 @@ type mac struct {
 // Whether the config file is there, and what it adds, is up to config.
 func readyMac(config *setuptest.Config) Setup {
 	return Setup{
-		Docker: working(), Tmux: working(), GitHub: working(), Config: config, Kinds: &setuptest.Shipped{},
+		Docker: working(), GitHub: working(), Config: config, Kinds: &setuptest.Shipped{},
 		Keychain:  &setuptest.Keychain{Stored: map[string]string{"one.acme": "tok-good"}},
 		Harnesses: []ng.Harness{&ngtest.Harness{HarnessID: "one"}, &ngtest.Harness{HarnessID: "two"}},
 	}
@@ -154,10 +154,10 @@ func TestSetup_WritesTheDefaultConfigWhenNoneExists(t *testing.T) {
 	if want := []ng.SetupAction{ng.WriteDefaultConfig}; !slices.Equal(result.Applied, want) {
 		t.Errorf("applied %v, want %v", result.Applied, want)
 	}
-	if want := []string{"Docker ok", "tmux ok", "GitHub ok", "Config ok", "Harnesses missing"}; !slices.Equal(states(result.Checks), want) {
+	if want := []string{"Docker ok", "GitHub ok", "Config ok", "Harnesses missing"}; !slices.Equal(states(result.Checks), want) {
 		t.Errorf("checks %v, want %v", states(result.Checks), want)
 	}
-	if result.Checks[3].Wrote == "" {
+	if result.Checks[2].Wrote == "" {
 		t.Error("the Config check does not say it was written")
 	}
 	open(t, result)
@@ -212,14 +212,14 @@ func TestSetup_ReportsEveryOpenProgramAndStillWritesTheConfig(t *testing.T) {
 	config := &setuptest.Config{}
 	setup := readyMac(config)
 	setup.Docker = setuptest.Prober{Found: ng.Probe{State: ng.ProbeBroken, Saw: "Cannot connect"}}
-	setup.Tmux = setuptest.Prober{}
+	setup.GitHub = setuptest.Prober{}
 
 	result, err := setup.Run(t.Context(), Input{})
 
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	open(t, result, "Docker broken", "tmux missing")
+	open(t, result, "Docker broken", "GitHub missing")
 	if config.Writes != 1 {
 		t.Errorf("wrote the config %d times, want 1", config.Writes)
 	}
@@ -238,14 +238,14 @@ func TestSetup_ProbeThatCannotLookIsAFailedCheckBesideTheOthers(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			setup := readyMac(&setuptest.Config{Exists: true, Harnesses: []string{"one"}})
 			setup.Docker = setuptest.Prober{Err: tt.err}
-			setup.Tmux = setuptest.Prober{}
+			setup.GitHub = setuptest.Prober{}
 
 			result, err := setup.Run(t.Context(), Input{Check: true})
 
 			if err != nil {
 				t.Fatalf("Run: %v", err)
 			}
-			left := open(t, result, "Docker broken", "tmux missing")
+			left := open(t, result, "Docker broken", "GitHub missing")
 			if got := left[0].Diagnostic; got.Reason != ng.ReasonCheckFailed || got.Detail != tt.wantDetail {
 				t.Errorf("diagnostic = %+v, want reason %s and detail %q", got, ng.ReasonCheckFailed, tt.wantDetail)
 			}
@@ -265,14 +265,14 @@ func TestSetup_ConfigThatCannotBeUsedIsABrokenCheckBesideTheOthers(t *testing.T)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			setup := readyMac(tt.config)
-			setup.Tmux = setuptest.Prober{}
+			setup.GitHub = setuptest.Prober{}
 
 			result, err := setup.Run(t.Context(), Input{})
 
 			if err != nil {
 				t.Fatalf("Run: %v", err)
 			}
-			left := open(t, result, "tmux missing", "Config broken", "Harnesses broken")
+			left := open(t, result, "GitHub missing", "Config broken", "Harnesses broken")
 			if got := left[1].Diagnostic; got.Reason != ng.ReasonUnusable {
 				t.Errorf("reason = %s, want %s", got.Reason, ng.ReasonUnusable)
 			}
@@ -322,7 +322,7 @@ func TestSetup_KeychainThatCannotBeReadIsReportedOnTheHarness(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if got := result.Checks[4]; got.Diagnostic.Detail != "keychain: read one.acme: user interaction is not allowed" {
+	if got := result.Checks[3]; got.Diagnostic.Detail != "keychain: read one.acme: user interaction is not allowed" {
 		t.Errorf("harness check = %+v, want the Keychain's error as its detail", got)
 	}
 }
@@ -336,7 +336,7 @@ func TestSetup_HarnessListedTwiceIsOneCheck(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if want := []string{"Docker ok", "tmux ok", "GitHub ok", "Config ok", "Harness one missing", "Harness two ok", "Default ok"}; !slices.Equal(states(result.Checks), want) {
+	if want := []string{"Docker ok", "GitHub ok", "Config ok", "Harness one missing", "Harness two ok", "Default ok"}; !slices.Equal(states(result.Checks), want) {
 		t.Errorf("checks %v, want %v", states(result.Checks), want)
 	}
 }
@@ -362,7 +362,7 @@ func TestSetup_RemovesAKindFileNgNoLongerShipsThatWasNeverEdited(t *testing.T) {
 	if want := []ng.SetupAction{ng.RemoveKindFile}; !slices.Equal(result.Applied, want) {
 		t.Errorf("applied %v, want %v", result.Applied, want)
 	}
-	if got := result.Checks[4]; got.Name != "worker/prompt.md" || got.State != ng.CheckOK || got.Removed != kinds.Files[1].Path {
+	if got := result.Checks[3]; got.Name != "worker/prompt.md" || got.State != ng.CheckOK || got.Removed != kinds.Files[1].Path {
 		t.Errorf("the prompt's check is %+v, want it ok and saying it was removed", got)
 	}
 
@@ -371,7 +371,7 @@ func TestSetup_RemovesAKindFileNgNoLongerShipsThatWasNeverEdited(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second Run: %v", err)
 	}
-	want := []string{"Docker ok", "tmux ok", "GitHub ok", "Config ok", "Harnesses missing"}
+	want := []string{"Docker ok", "GitHub ok", "Config ok", "Harnesses missing"}
 	if len(again.Applied) != 0 || kinds.Applies != 1 || !slices.Equal(states(again.Checks), want) {
 		t.Errorf("second run applied %v, wrote %d times, checks %v, want nothing new and no check of the prompt", again.Applied, kinds.Applies, states(again.Checks))
 	}
