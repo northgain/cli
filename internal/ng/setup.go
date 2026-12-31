@@ -120,7 +120,6 @@ func (h HarnessFound) Supported() bool {
 // SetupSnapshot is what setup found on this Mac.
 type SetupSnapshot struct {
 	Docker Probe
-	Tmux   Probe
 	GitHub Probe
 	Config ConfigFile
 	// WroteConfig means this run wrote the config file.
@@ -200,15 +199,6 @@ type SetupPlan struct {
 func PlanSetup(found SetupSnapshot) SetupPlan {
 	plan := SetupPlan{Checks: []Check{
 		CheckDocker(found.Docker),
-		checkProgram(found.Tmux, program{
-			name:          "tmux",
-			binary:        "tmux",
-			install:       "brew install tmux",
-			asked:         "tmux -V",
-			brokenReason:  ReasonNotRunning,
-			brokenSummary: "tmux does not run",
-			repair:        "brew reinstall tmux",
-		}),
 		checkProgram(found.GitHub, program{
 			name:          "GitHub",
 			binary:        "gh",

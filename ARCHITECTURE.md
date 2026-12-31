@@ -15,7 +15,7 @@ Each layer may import the layers below it, never above.
 | 5 | `cmd/ng` | Wiring: build adapters, hand them to commands | Logic |
 | 4 | Commands | Flags, calling one use case, rendering text or `--json`, exit codes | Docker, GitHub, files, decisions |
 | 3 | Use cases | One verb each (`start`, `stop`, `setup`): the order of steps and when to stop | Printing, reading flags or env, naming Docker or GitHub |
-| 2 | Adapters | One outside thing each: Docker, tracker, harness, Keychain, config files, store, tmux | Importing each other, deciding anything |
+| 2 | Adapters | One outside thing each: Docker, tracker, harness, Keychain, config files, store | Importing each other, deciding anything |
 | 1 | Domain | Pure types and rules: agent names, desired and actual state, what differs | Any I/O, any import outside the standard library |
 | 0 | `command.Runner` | Starting processes | Everything else |
 
@@ -452,7 +452,6 @@ internal/lock/               2  one lock file per agent
 internal/config/             2  the files under ~/.config/ng, and ng's state file in ~/.local/state/ng
 internal/store/              2  what the hub knows: agents, their tokens' hashes, orchestrators, messages, requests and the audit
 internal/sqlitefile/         -  opens a SQLite file only ng writes, for internal/brainindex and internal/store
-internal/tmux/               2
 internal/git/                2
 internal/terminaltest/       -  a pseudo-terminal for the tests of whatever draws on one
 internal/command/            0  Runner

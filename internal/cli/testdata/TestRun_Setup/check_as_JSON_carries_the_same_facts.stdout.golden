@@ -14,19 +14,15 @@
       }
     },
     {
-      "name": "tmux",
+      "name": "GitHub",
       "state": "missing",
       "diagnostic": {
         "severity": "error",
         "reason": "NotFound",
-        "summary": "tmux is not installed",
-        "detail": "tmux: not found on PATH",
-        "fix": "brew install tmux"
+        "summary": "gh is not installed",
+        "detail": "gh: not found on PATH",
+        "fix": "brew install gh"
       }
-    },
-    {
-      "name": "GitHub",
-      "state": "ok"
     },
     {
       "name": "Config",

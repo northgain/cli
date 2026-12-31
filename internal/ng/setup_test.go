@@ -27,7 +27,6 @@ func TestPlanSetup(t *testing.T) {
 	working := Probe{State: ProbeWorking, Saw: "1.2.3"}
 	ready := SetupSnapshot{
 		Docker:  working,
-		Tmux:    working,
 		GitHub:  working,
 		Config:  ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"},
 		Offered: []string{"fake", "other"},
@@ -59,22 +58,6 @@ func TestPlanSetup(t *testing.T) {
 			wantNotOK: []Check{{Name: "Docker", State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonNotRunning,
 				Summary: "Docker is not running", Detail: "docker version: Cannot connect to the Docker daemon", Fix: "open -a Docker",
-			}}},
-		},
-		{
-			name:   "tmux not installed is missing",
-			change: func(s *SetupSnapshot) { s.Tmux = Probe{} },
-			wantNotOK: []Check{{Name: "tmux", State: CheckMissing, Diagnostic: Diagnostic{
-				Severity: SeverityError, Reason: ReasonNotFound,
-				Summary: "tmux is not installed", Detail: "tmux: not found on PATH", Fix: "brew install tmux",
-			}}},
-		},
-		{
-			name:   "tmux that fails is broken",
-			change: func(s *SetupSnapshot) { s.Tmux = Probe{State: ProbeBroken, Saw: "dyld: Library not loaded"} },
-			wantNotOK: []Check{{Name: "tmux", State: CheckBroken, Diagnostic: Diagnostic{
-				Severity: SeverityError, Reason: ReasonNotRunning,
-				Summary: "tmux does not run", Detail: "tmux -V: dyld: Library not loaded", Fix: "brew reinstall tmux",
 			}}},
 		},
 		{
@@ -364,7 +347,7 @@ func TestPlanSetup_ListsEveryCheckInOrder(t *testing.T) {
 	for _, check := range plan.Checks {
 		names = append(names, check.Name)
 	}
-	if want := []string{"Docker", "tmux", "GitHub", "Config", "Harnesses"}; !slices.Equal(names, want) {
+	if want := []string{"Docker", "GitHub", "Config", "Harnesses"}; !slices.Equal(names, want) {
 		t.Errorf("checks = %v, want %v", names, want)
 	}
 }
@@ -380,7 +363,7 @@ func TestPlanSetup_ListsEachAddedHarnessUnderOneGroupWithItsLogins(t *testing.T)
 		},
 	}
 
-	checks := PlanSetup(found).Checks[4:]
+	checks := PlanSetup(found).Checks[3:]
 
 	want := []Check{
 		{Name: "One", Group: "Harnesses", State: CheckOK, LoggedIn: []string{"acme"}},
@@ -395,7 +378,7 @@ func TestPlanSetup_ListsEachAddedHarnessUnderOneGroupWithItsLogins(t *testing.T)
 func TestPlanSetup_ConfigWrittenInThisRunIsOkAndSaysWhere(t *testing.T) {
 	found := SetupSnapshot{Config: ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: true}, WroteConfig: true}
 
-	got := PlanSetup(found).Checks[3]
+	got := PlanSetup(found).Checks[2]
 
 	if want := (Check{Name: "Config", State: CheckOK, Wrote: "/home/dev/.config/ng/config.toml"}); !reflect.DeepEqual(got, want) {
 		t.Errorf("config check = %+v, want %+v", got, want)
@@ -409,7 +392,7 @@ func TestPlanSetup_KindFileRemovedInThisRunIsOkAndSaysWhere(t *testing.T) {
 
 	plan := PlanSetup(found)
 
-	if got, want := plan.Checks[4], (Check{Name: "worker/prompt.md", Group: "Agents", State: CheckOK, Removed: "/agents/worker/prompt.md"}); !reflect.DeepEqual(got, want) {
+	if got, want := plan.Checks[3], (Check{Name: "worker/prompt.md", Group: "Agents", State: CheckOK, Removed: "/agents/worker/prompt.md"}); !reflect.DeepEqual(got, want) {
 		t.Errorf("kind file check = %+v, want %+v", got, want)
 	}
 	if !slices.Equal(plan.Actions, []SetupAction{WriteDefaultConfig}) {
@@ -421,7 +404,7 @@ func TestOpenChecks_LeavesOutWarnings(t *testing.T) {
 	broken := Check{Name: "Docker", State: CheckBroken, Diagnostic: Diagnostic{Severity: SeverityError}}
 	warning := Check{Name: "Fake", State: CheckMissing, Diagnostic: Diagnostic{Severity: SeverityWarning}}
 
-	open := OpenChecks([]Check{{Name: "tmux", State: CheckOK}, broken, warning})
+	open := OpenChecks([]Check{{Name: "GitHub", State: CheckOK}, broken, warning})
 
 	if want := []Check{broken}; !reflect.DeepEqual(open, want) {
 		t.Errorf("open checks = %+v, want %+v", open, want)

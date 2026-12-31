@@ -65,7 +65,6 @@ type Setup struct {
 	// Kinds is the kind files an older ng wrote.
 	Kinds  Shipped
 	Docker Prober
-	Tmux   Prober
 	GitHub Prober
 }
 
@@ -186,9 +185,6 @@ func (s Setup) snapshot(ctx context.Context) (ng.SetupSnapshot, error) {
 		err   error
 	)
 	if found.Docker, err = probe(ctx, s.Docker); err != nil {
-		return ng.SetupSnapshot{}, err
-	}
-	if found.Tmux, err = probe(ctx, s.Tmux); err != nil {
 		return ng.SetupSnapshot{}, err
 	}
 	if found.GitHub, err = probe(ctx, s.GitHub); err != nil {
