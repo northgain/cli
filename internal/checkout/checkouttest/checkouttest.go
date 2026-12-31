@@ -55,8 +55,8 @@ type Git struct {
 	Asked   []string
 }
 
-// Origin hands back the folder's origin, or Err.
-func (g *Git) Origin(_ context.Context, dir string) (string, bool, error) {
+// CheckoutOrigin hands back the folder's origin, or Err.
+func (g *Git) CheckoutOrigin(_ context.Context, dir string) (string, bool, error) {
 	g.Asked = append(g.Asked, dir)
 	return g.Origins[dir], true, g.Err
 }

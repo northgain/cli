@@ -3,7 +3,7 @@
   Not read
     ✗ outside every .ng   broken
 
-ng could not read a place outside every .ng, so it checked nothing in it
+ng could not read a place outside every .ng, so it checked nothing there
   the first is ./private: open /home/dev/src/private: permission denied
 
 All checks pass.

@@ -54,15 +54,24 @@ func (c CLI) runWithOptions(ctx context.Context, opts command.Options, args ...s
 // Origin reports whether anything is at dir, and the address the clone there came from.
 // The address is empty when what is there is not the top of a clone with an origin.
 func (c CLI) Origin(ctx context.Context, dir string) (origin string, occupied bool, err error) {
-	return c.origin(ctx, dir, false)
+	// Only the top of a clone has its .git right here.
+	return c.origin(ctx, dir, []string{"--git-dir", "--is-bare-repository"}, ".git\nfalse")
+}
+
+// CheckoutOrigin is Origin for the top of a clone or of a worktree, whose .git is a file naming the clone's.
+func (c CLI) CheckoutOrigin(ctx context.Context, dir string) (origin string, occupied bool, err error) {
+	// Only the top of a work tree is in one with no prefix.
+	return c.origin(ctx, dir, []string{"--is-inside-work-tree", "--show-prefix"}, "true")
 }
 
 // MirrorOrigin is Origin for a mirror, which is a bare repo with no checkout.
 func (c CLI) MirrorOrigin(ctx context.Context, dir string) (origin string, occupied bool, err error) {
-	return c.origin(ctx, dir, true)
+	// Only the top of a bare repo is its own git directory.
+	return c.origin(ctx, dir, []string{"--git-dir", "--is-bare-repository"}, ".\ntrue")
 }
 
-func (c CLI) origin(ctx context.Context, dir string, bare bool) (origin string, occupied bool, err error) {
+// origin asks git rev-parse with args whether dir is the top it should be, which it is when git answers want, since inside another repo git answers for that repo.
+func (c CLI) origin(ctx context.Context, dir string, args []string, want string) (origin string, occupied bool, err error) {
 	entries, err := os.ReadDir(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -76,12 +85,6 @@ func (c CLI) origin(ctx context.Context, dir string, bare bool) (origin string, 
 		return "", false, nil
 	}
 
-	// Inside another repo git answers for that repo: only the top of a clone or a worktree is in a work tree with no prefix,
-	// and only the top of a bare repo is its own git directory.
-	args, want := []string{"--is-inside-work-tree", "--show-prefix"}, "true"
-	if bare {
-		args, want = []string{"--git-dir", "--is-bare-repository"}, ".\ntrue"
-	}
 	var exit *command.ExitError
 	result, err := c.run(ctx, append([]string{"-C", dir, "rev-parse"}, args...)...)
 	switch {

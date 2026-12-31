@@ -20,10 +20,10 @@ type Trackers interface {
 	RepoTrackerFiles(repo ng.Repo, files []ng.RepoFile) ([]ng.TrackerFile, error)
 }
 
-// Git reads where the clone at dir came from.
+// Git reads where the checkout at dir was cloned from.
 type Git interface {
-	// Origin is empty when dir is not the top of a clone or a worktree with an origin.
-	Origin(ctx context.Context, dir string) (origin string, occupied bool, err error)
+	// CheckoutOrigin is empty when dir is not the top of a clone or a worktree with an origin.
+	CheckoutOrigin(ctx context.Context, dir string) (origin string, occupied bool, err error)
 }
 
 // Check reports what is wrong across the checkouts below a folder: services whose copies differ, and prefixes two files define.
@@ -49,33 +49,37 @@ func (c Check) Run(ctx context.Context, in CheckInput) (CheckResult, error) {
 	if err != nil {
 		return CheckResult{}, fmt.Errorf("read the .ng folders: %w", err)
 	}
-	found := ng.CheckoutSnapshot{Files: tree, TrackerProblems: map[string]string{}, Origins: map[string]ng.Repo{}}
-	for _, checkout := range tree.Checkouts {
-		trackers, err := c.Trackers.RepoTrackerFiles(checkout.Repo, checkout.Files)
-		if err != nil {
-			found.TrackerProblems[checkout.Repo.Name] = err.Error()
-			continue
-		}
-		if len(trackers) == 0 {
-			continue
-		}
-		found.Trackers = append(found.Trackers, trackers...)
-		if err := c.readOrigin(ctx, in.Root, checkout.Repo.Name, found.Origins); err != nil {
-			return CheckResult{}, err
-		}
+	found := ng.CheckoutSnapshot{Unread: tree.Unread}
+	for _, files := range tree.Checkouts {
+		found.Checkouts = append(found.Checkouts, c.checkout(ctx, in.Root, files))
+	}
+	// A cancelled run is no problem with a checkout, so it ends the run rather than becoming a warning.
+	if err := ctx.Err(); err != nil {
+		return CheckResult{}, fmt.Errorf("check the checkouts: %w", err)
 	}
 	return CheckResult{Checks: ng.CheckCheckouts(found)}, nil
 }
 
-// readOrigin notes the repo the checkout in the folder dir was cloned from, so two clones of one repo count as one.
-// An origin ng cannot read as a repo, such as a path on this Mac, leaves the checkout a repo of its own.
-func (c Check) readOrigin(ctx context.Context, root, dir string, origins map[string]ng.Repo) error {
-	origin, _, err := c.Git.Origin(ctx, filepath.Join(root, dir))
+// checkout reads a checkout's tracker files, and for one that holds any, the repo it was cloned from, so two clones of one repo count as one.
+func (c Check) checkout(ctx context.Context, root string, files ng.RepoFiles) ng.CheckoutChecked {
+	checked := ng.CheckoutChecked{RepoFiles: files}
+	trackers, err := c.Trackers.RepoTrackerFiles(files.Repo, files.Files)
 	if err != nil {
-		return fmt.Errorf("read where %s came from: %w", dir, err)
+		checked.TrackerProblem = err.Error()
+		return checked
 	}
+	if len(trackers) == 0 {
+		return checked
+	}
+	checked.Trackers = trackers
+	origin, _, err := c.Git.CheckoutOrigin(ctx, filepath.Join(root, files.Repo.Name))
+	if err != nil {
+		checked.OriginProblem = err.Error()
+		return checked
+	}
+	// An origin that names no repo, such as a path on this Mac, leaves the checkout a repo of its own.
 	if repo, err := ng.ParseRepo(origin); err == nil {
-		origins[dir] = repo
+		checked.Origin = &repo
 	}
-	return nil
+	return checked
 }

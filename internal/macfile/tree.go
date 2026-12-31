@@ -57,7 +57,7 @@ func (f Files) NgFiles(ctx context.Context, root string) (ng.CheckoutsFound, err
 			if isCheckout(at) {
 				checkouts[rel] = true
 			}
-		case isLink && entry.Name() == ng.NgFolder, isLink && ng.UnderNg(rel):
+		case isLink && ng.InNg(rel):
 			unread = append(unread, notRead(rel, checkouts, notFollowed))
 		case !ng.UnderNg(rel), entry.Name() == ng.FinderFile:
 		default:

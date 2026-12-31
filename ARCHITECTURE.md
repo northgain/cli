@@ -173,7 +173,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Know whether two addresses are one repo, order repos by name, or find one in a list | `ng.SameRepo`, `ng.Repo.Is`, `ng.Repo.Compare`, `ng.FindRepo` | `internal/ng` |
 | Say where a repo's mirror stands, in ng's words, refuse one that cannot be read from, and plan a repo's add | `ng.FoundMirror`, `ng.RepoFound.State`, `ng.MirrorState.Words`, `ng.RepoFound.Unready`, `ng.PlanRepoAdd` | `internal/ng` |
 | Say a directory holds something other than the clone or mirror wanted | `ng.NotACopy`, `ng.Copy` | `internal/ng` |
-| Clone a repo, or mirror it, and say where a clone, a worktree or a mirror came from | `git.CLI`: `Clone`, `Mirror`, `Origin`, `MirrorOrigin` | `internal/git` |
+| Clone a repo, or mirror it, and say where a clone, a worktree or a mirror came from | `git.CLI`: `Clone`, `Mirror`, `Origin`, `CheckoutOrigin` for a worktree too, `MirrorOrigin` | `internal/git` |
 | Read the name and email of this Mac's global git config, put the `[git]` table of `config.toml` before it, refuse a value that is not one line of text, name their keys, and show them as git does | `git.CLI.Identity`, `ng.GitIdentity`, merged in `ng.PlanStart`, `ng.IsGitIdentityText`, `ng.GitNameKey`, `ng.GitEmailKey` | `internal/git`, `internal/ng` |
 | Read the files pathspecs match on a mirror's default branch, in a fixed number of git runs, and match a path alone | `git.CLI.ReadFiles`, `ng.RepoFile`, `ng.LiteralPathspec` | `internal/git`, `internal/ng` |
 | Read every file of a kind's folder, of any size, for its image to be built from, refusing a link | `git.CLI.ReadFolder` on a mirror, `config.Files.KindFolder` on this Mac, with `ng.NotAFile` | `internal/git`, `internal/config`, `internal/ng` |
@@ -184,7 +184,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Read what a script printed as one JSON object, refusing a key ng does not know | `decodeReply` | `internal/ng` |
 | Read a service's name from where its `service.toml` sits, or split the path of any file in its folder, refuse a name, image or ports ng cannot use, and read the file strictly | `ng.ServiceOf`, `serviceFileOf`, `ng.Service.Check`, `config.Files.Service` | `internal/ng`, `internal/config` |
 | Find every copy of each service across repos, group the copies alike byte for byte, and say when they differ, naming where each is | `serviceCopies`, `serviceCopy.differs`, `serviceCopy.diagnostic`, with `ng.RepoFiles` | `internal/ng` |
-| Check the checkouts below a folder: a line for each service and each tracker prefix, and a warning for each place not read | `ng.CheckCheckouts`, with `ng.CheckoutSnapshot` | `internal/ng` |
+| Check the checkouts below a folder: a line for each service and each tracker prefix, and a warning for each place not read | `ng.CheckCheckouts`, with `ng.CheckoutSnapshot` and `ng.CheckoutChecked` | `internal/ng` |
 | Read what a service's `add-agent` printed, its secrets held apart, check an app's `[services.<name>]` tables, and name each value by the variable the app maps it to | `ng.ParseServiceReply`, `ng.ServiceValues`, `ng.ServiceMappings.Check`, `ng.ServiceMappings.Env`, `ng.ServiceEnv` | `internal/ng` |
 | Know whether an agent was started on a ticket, and which, whether it clones a repo, and the repos it clones | `ng.Agent.Ticket`, `ng.Agent.HasRepo`, `ng.Agent.Repos` | `internal/ng` |
 | Know the one repo an agent's harness starts in, if any, and where each of its clones and their mirrors are in its container | `ng.Agent.MainRepo`, `ng.Agent.Dir`, `ng.Agent.Clones` | `internal/ng` |
@@ -270,7 +270,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Copy what a paste names, or the clipboard's picture, into an agent | `agent.Paste`, `agent.Screenshot`, with `findOnMac` and `dropIn` | `internal/agent` |
 | Put a session's text on the clipboard unless it names files on this Mac | `agent.Copy` | `internal/agent` |
 | Find a file on this Mac without following a link, and read a plain one of at most a size, opening no link | `macfile.Files`: `Find`, `Read` | `internal/macfile` |
-| Read every file of every `.ng` below a folder, by the checkout it is in, following no link, leaving out the folders ng check skips, and listing each place it could not read | `macfile.Files.NgFiles`, with `ng.SkipsFolder`, `ng.UnderNg`, `ng.CheckoutsFound` and `ng.MostNgFile` | `internal/macfile`, `internal/ng` |
+| Read every file of every `.ng` below a folder, by the checkout it is in, following no link, leaving out the folders ng check skips, and listing each place it could not read | `macfile.Files.NgFiles`, with `ng.SkipsFolder`, `ng.UnderNg`, `ng.InNg`, `ng.CheckoutsFound` and `ng.MostNgFile` | `internal/macfile`, `internal/ng` |
 | Read the picture on the Mac's clipboard, and put text on it | `clipboard.Mac`: `ReadPicture`, `SetText` | `internal/clipboard` |
 | Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
 | Make, find and remove the hub's sealed container and its store's volume, and read its log | `docker.CLI`: `CreateHub`, `FindHub`, `VolumeExists`, `CreateVolume`, `RemoveVolume`, `HubLogs`, with `sealedCreate` shared with `CreateContainer` | `internal/docker` |

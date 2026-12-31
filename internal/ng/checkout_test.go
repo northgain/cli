@@ -55,6 +55,26 @@ func TestUnderNg(t *testing.T) {
 	}
 }
 
+func TestInNg(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{name: "an app's .ng", path: "apps/api/.ng", want: true},
+		{name: "a file in a .ng", path: "apps/api/.ng/services/redis-8/service.toml", want: true},
+		{name: "a folder beside .ng", path: "apps/api"},
+		{name: "a folder whose name ends in .ng", path: "apps/x.ng"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := InNg(tt.path); got != tt.want {
+				t.Errorf("InNg(%q) = %t, want %t", tt.path, got, tt.want)
+			}
+		})
+	}
+}
+
 func checkout(name string, files ...RepoFile) RepoFiles {
 	return RepoFiles{Repo: Repo{Name: name}, Files: files}
 }
@@ -182,15 +202,15 @@ func TestCheckCheckouts(t *testing.T) {
 		{name: "nothing found passes both checks", want: []Check{servicesOK, trackersOK}},
 		{
 			name:  "differing copies fail",
-			found: CheckoutSnapshot{Files: CheckoutsFound{Checkouts: differing}},
+			found: snapshot(CheckoutsFound{Checkouts: differing}),
 			want:  []Check{{Name: "redis-8", Group: "Services", State: CheckBroken, Diagnostic: serviceCopies(differing)[0].diagnostic()}, trackersOK},
 		},
 		{
 			name: "copies alike with a file not read are a warning",
-			found: CheckoutSnapshot{Files: CheckoutsFound{
+			found: snapshot(CheckoutsFound{
 				Checkouts: []RepoFiles{checkout(".", file("a/.ng/services/redis-8/service.toml", "1"), file("b/.ng/services/redis-8/service.toml", "1"))},
 				Unread:    []Unread{{Repo: Repo{Name: "."}, Path: "b/.ng/services/redis-8/ng-service", Why: "it is a link, which is not followed"}},
-			}},
+			}),
 			want: []Check{
 				{Name: "redis-8", Group: "Services", State: CheckBroken, Diagnostic: Diagnostic{
 					Severity: SeverityWarning, Reason: ReasonCheckFailed,
@@ -207,10 +227,10 @@ func TestCheckCheckouts(t *testing.T) {
 		},
 		{
 			name: "a copy whose service.toml was not read is a warning",
-			found: CheckoutSnapshot{Files: CheckoutsFound{
+			found: snapshot(CheckoutsFound{
 				Checkouts: []RepoFiles{checkout("repos/cli", file(".ng/services/redis-8/service.toml", "1"))},
 				Unread:    []Unread{{Repo: Repo{Name: "repos/web"}, Path: ".ng/services/redis-8/service.toml", Why: "permission denied"}},
-			}},
+			}),
 			want: []Check{
 				{Name: "redis-8", Group: "Services", State: CheckBroken, Diagnostic: Diagnostic{
 					Severity: SeverityWarning, Reason: ReasonCheckFailed,
@@ -227,21 +247,21 @@ func TestCheckCheckouts(t *testing.T) {
 		},
 		{
 			name: "a service's name is shown without the characters that drive a terminal",
-			found: CheckoutSnapshot{Files: CheckoutsFound{Checkouts: []RepoFiles{checkout(".",
-				file(".ng/services/x\x1b[2J-1/service.toml", "1"))}}},
+			found: snapshot(CheckoutsFound{Checkouts: []RepoFiles{checkout(".",
+				file(".ng/services/x\x1b[2J-1/service.toml", "1"))}}),
 			want: []Check{{Name: "x[2J-1", Group: "Services", State: CheckOK}, trackersOK},
 		},
 		{
 			name:  "a prefix one repo defines passes",
-			found: CheckoutSnapshot{Trackers: []TrackerFile{prefix("repos/cli", ".ng/trackers/github-projects/cli.toml", "cli")}},
+			found: tracked(prefix("repos/cli", ".ng/trackers/github-projects/cli.toml", "cli")),
 			want:  []Check{servicesOK, {Name: "cli", Group: "Trackers", State: CheckOK}},
 		},
 		{
 			name: "a prefix two repos define fails",
-			found: CheckoutSnapshot{Trackers: []TrackerFile{
+			found: tracked(
 				prefix("repos/web", ".ng/trackers/github-projects/web.toml", "api"),
 				prefix("repos/cli", ".ng/trackers/github-projects/api.toml", "api"),
-			}},
+			),
 			want: []Check{servicesOK, {Name: "api", Group: "Trackers", State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonAlreadyExists,
 				Summary: `two tracker files define the prefix "api"`,
@@ -250,7 +270,7 @@ func TestCheckCheckouts(t *testing.T) {
 		},
 		{
 			name:  "tracker files that cannot be read fail",
-			found: CheckoutSnapshot{TrackerProblems: map[string]string{"repos/cli": "repos/cli/.ng/trackers/github-projects/api.toml: has no prefix"}},
+			found: CheckoutSnapshot{Checkouts: []CheckoutChecked{{RepoFiles: checkout("repos/cli"), TrackerProblem: "repos/cli/.ng/trackers/github-projects/api.toml: has no prefix"}}},
 			want: []Check{servicesOK, {Name: "repos/cli", Group: "Tracker files", State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonUnusable,
 				Summary: "the tracker files in repos/cli cannot be read",
@@ -284,10 +304,10 @@ func TestCheckCheckouts_AFolderNotReadThatMayHoldACopyIsAWarning(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := CheckCheckouts(CheckoutSnapshot{Files: CheckoutsFound{
+			got := CheckCheckouts(snapshot(CheckoutsFound{
 				Checkouts: []RepoFiles{checkout(".", file("a/.ng/services/redis-8/service.toml", "1"))},
 				Unread:    []Unread{{Repo: Repo{Name: "."}, Path: tt.unread, Why: "permission denied"}},
-			}})
+			}))
 
 			if got[0].Name != "redis-8" || got[0].State != tt.want {
 				t.Errorf("CheckCheckouts() first line = %+v, want redis-8 %s", got[0], tt.want)
@@ -298,23 +318,26 @@ func TestCheckCheckouts_AFolderNotReadThatMayHoldACopyIsAWarning(t *testing.T) {
 
 func TestCheckCheckouts_TwoCheckoutsOfOneRepoAreOne(t *testing.T) {
 	cli, web := Repo{Name: "github.com/northgain/cli"}, Repo{Name: "github.com/northgain/web"}
-	trackers := []TrackerFile{
-		{Tracker: "github-projects", Repo: Repo{Name: "cli"}, Path: ".ng/trackers/github-projects/api.toml", Level: TrackerInRoot, Prefix: "api"},
-		{Tracker: "github-projects", Repo: Repo{Name: "cli-2"}, Path: ".ng/trackers/github-projects/api.toml", Level: TrackerInRoot, Prefix: "api"},
+	clone := func(dir string, origin *Repo) CheckoutChecked {
+		return CheckoutChecked{
+			RepoFiles: checkout(dir),
+			Trackers:  []TrackerFile{{Tracker: "github-projects", Repo: Repo{Name: dir}, Path: ".ng/trackers/github-projects/api.toml", Level: TrackerInRoot, Prefix: "api"}},
+			Origin:    origin,
+		}
 	}
 	tests := []struct {
-		name    string
-		origins map[string]Repo
-		want    CheckState
+		name      string
+		checkouts []CheckoutChecked
+		want      CheckState
 	}{
-		{name: "two clones of one repo pass", origins: map[string]Repo{"cli": cli, "cli-2": cli}, want: CheckOK},
-		{name: "one repo's address written another way is still one repo", origins: map[string]Repo{"cli": cli, "cli-2": {Name: "github.com/Northgain/CLI"}}, want: CheckOK},
-		{name: "two repos fail", origins: map[string]Repo{"cli": cli, "cli-2": web}, want: CheckBroken},
-		{name: "two folders with no origin are two repos", want: CheckBroken},
+		{name: "two clones of one repo pass", checkouts: []CheckoutChecked{clone("cli", &cli), clone("cli-2", &cli)}, want: CheckOK},
+		{name: "one repo's address written another way is still one repo", checkouts: []CheckoutChecked{clone("cli-2", &Repo{Name: "github.com/Northgain/CLI"}), clone("cli", &cli)}, want: CheckOK},
+		{name: "two repos fail", checkouts: []CheckoutChecked{clone("cli", &cli), clone("cli-2", &web)}, want: CheckBroken},
+		{name: "two folders with no origin are two repos", checkouts: []CheckoutChecked{clone("cli", nil), clone("cli-2", nil)}, want: CheckBroken},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := CheckCheckouts(CheckoutSnapshot{Trackers: trackers, Origins: tt.origins})
+			got := CheckCheckouts(CheckoutSnapshot{Checkouts: tt.checkouts})
 
 			if got[1].Name != "api" || got[1].State != tt.want {
 				t.Errorf("CheckCheckouts() prefix line = %+v, want api %s", got[1], tt.want)
@@ -323,13 +346,52 @@ func TestCheckCheckouts_TwoCheckoutsOfOneRepoAreOne(t *testing.T) {
 	}
 }
 
+func TestCheckCheckouts_ACheckoutWhoseOriginGitCannotTellIsAWarning(t *testing.T) {
+	got := CheckCheckouts(CheckoutSnapshot{Checkouts: []CheckoutChecked{{
+		RepoFiles:     checkout("cli"),
+		Trackers:      []TrackerFile{{Tracker: "github-projects", Repo: Repo{Name: "cli"}, Path: ".ng/trackers/github-projects/api.toml", Level: TrackerInRoot, Prefix: "api"}},
+		OriginProblem: "git rev-parse: git not found",
+	}}})
+
+	want := []Check{
+		{Name: "Services", State: CheckOK},
+		{Name: "cli", Group: "Tracker files", State: CheckBroken, Diagnostic: Diagnostic{
+			Severity: SeverityWarning, Reason: ReasonCheckFailed,
+			Summary: "ng could not tell which repo cli was cloned from, so it counts it as a repo of its own",
+			Detail:  "git rev-parse: git not found",
+		}},
+		{Name: "api", Group: "Trackers", State: CheckOK},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("CheckCheckouts() =\n%#v\nwant\n%#v", got, want)
+	}
+}
+
+// snapshot is what ng check found in the files, before reading any tracker file or origin.
+func snapshot(found CheckoutsFound) CheckoutSnapshot {
+	s := CheckoutSnapshot{Unread: found.Unread}
+	for _, files := range found.Checkouts {
+		s.Checkouts = append(s.Checkouts, CheckoutChecked{RepoFiles: files})
+	}
+	return s
+}
+
+// tracked is a checkout with no origin for each tracker file's repo, holding that file.
+func tracked(files ...TrackerFile) CheckoutSnapshot {
+	var s CheckoutSnapshot
+	for _, file := range files {
+		s.Checkouts = append(s.Checkouts, CheckoutChecked{RepoFiles: checkout(file.Repo.Name), Trackers: []TrackerFile{file}})
+	}
+	return s
+}
+
 func TestCheckCheckouts_PlacesNotReadOutsideEveryNgAreOneWarning(t *testing.T) {
 	here := Repo{Name: "."}
-	got := CheckCheckouts(CheckoutSnapshot{Files: CheckoutsFound{Unread: []Unread{
+	got := CheckCheckouts(snapshot(CheckoutsFound{Unread: []Unread{
 		{Repo: here, Path: "Library/Mail", Why: "permission denied"},
 		{Repo: here, Path: "apps/api/.ng/services/redis-8/ng-service", Why: "it is a link, which is not followed"},
 		{Repo: here, Path: "Library/Safari", Why: "permission denied"},
-	}}})
+	}}))
 
 	want := []Check{
 		{Name: "./apps/api/.ng/services/redis-8/ng-service", Group: "Not read", State: CheckBroken, Diagnostic: Diagnostic{
@@ -339,7 +401,7 @@ func TestCheckCheckouts_PlacesNotReadOutsideEveryNgAreOneWarning(t *testing.T) {
 		}},
 		{Name: "outside every .ng", Group: "Not read", State: CheckBroken, Diagnostic: Diagnostic{
 			Severity: SeverityWarning, Reason: ReasonCheckFailed,
-			Summary: "ng could not read 2 places outside every .ng, so it checked nothing in them",
+			Summary: "ng could not read 2 places outside every .ng, so it checked nothing there",
 			Detail:  "the first is ./Library/Mail: permission denied",
 		}},
 	}

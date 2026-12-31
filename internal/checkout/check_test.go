@@ -1,6 +1,7 @@
 package checkout
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"testing"
@@ -125,19 +126,34 @@ func TestCheck_TwoClonesOfOneRepoDoNotClash(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := map[string]ng.CheckState{"/Services": ng.CheckOK, "Trackers/api": ng.CheckOK}
-	if !reflect.DeepEqual(states(got.Checks), want) || !reflect.DeepEqual(git.Asked, []string{"/home/dev/src/cli", "/home/dev/src/cli-2"}) {
-		t.Errorf("Run() = %v after asking git of %v, want %v after asking of the two clones only", states(got.Checks), git.Asked, want)
+	if states(got.Checks)["Trackers/api"] != ng.CheckOK || !reflect.DeepEqual(git.Asked, []string{"/home/dev/src/cli", "/home/dev/src/cli-2"}) {
+		t.Errorf("Run() = %v after asking git of %v, want api passing after asking of the two clones only", states(got.Checks), git.Asked)
 	}
 }
 
-func TestCheck_FailsWhenGitCannotSayWhereACloneCameFrom(t *testing.T) {
+func TestCheck_ACloneGitCannotPlaceIsAWarning(t *testing.T) {
 	found := tree(checkouttest.Checkout("cli", checkouttest.File(".ng/trackers/github-projects/api.toml", "api")))
-	broken := errors.New("git rev-parse: exec: \"git\": executable file not found in $PATH")
+	git := &checkouttest.Git{Err: errors.New(`git rev-parse: exec: "git": executable file not found in $PATH`)}
 
-	_, err := Check{Tree: found, Trackers: checkouttest.Trackers{}, Git: &checkouttest.Git{Err: broken}}.Run(t.Context(), CheckInput{Root: "/home/dev/src"})
+	got, err := Check{Tree: found, Trackers: checkouttest.Trackers{}, Git: git}.Run(t.Context(), CheckInput{Root: "/home/dev/src"})
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	if !errors.Is(err, broken) {
-		t.Errorf("Run() = %v, want %v", err, broken)
+	want := map[string]ng.CheckState{"/Services": ng.CheckOK, "Tracker files/cli": ng.CheckBroken, "Trackers/api": ng.CheckOK}
+	if !reflect.DeepEqual(states(got.Checks), want) || len(ng.OpenChecks(got.Checks)) > 0 {
+		t.Errorf("Run() = %v, want %v with only a warning open", states(got.Checks), want)
+	}
+}
+
+func TestCheck_FailsWhenCancelled(t *testing.T) {
+	found := tree(checkouttest.Checkout("cli", checkouttest.File(".ng/trackers/github-projects/api.toml", "api")))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := Check{Tree: found, Trackers: checkouttest.Trackers{}, Git: &checkouttest.Git{Err: context.Canceled}}.Run(ctx, CheckInput{Root: "/home/dev/src"})
+
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("Run() = %v, want %v", err, context.Canceled)
 	}
 }

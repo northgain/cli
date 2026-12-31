@@ -150,7 +150,7 @@ func TestOrigin(t *testing.T) {
 		{name: "a missing directory holds nothing", dir: filepath.Join(empty, "gone")},
 		{name: "an empty directory holds nothing", dir: empty},
 		{name: "a clone has the address it was cloned from", dir: clone, wantOrigin: r.address, wantOccupied: true},
-		{name: "a worktree of a clone has the address the clone came from", dir: worktree, wantOrigin: r.address, wantOccupied: true},
+		{name: "a worktree is not itself a clone", dir: worktree, wantOccupied: true},
 		{name: "a directory of other files is no clone", dir: files, wantOccupied: true},
 		{name: "a file is no clone", dir: filepath.Join(files, "notes.txt"), wantOccupied: true},
 		{name: "a folder inside a clone is not itself a clone", dir: inside, wantOccupied: true},
@@ -349,6 +349,40 @@ func (dyingRunner) RunWithOptions(_ context.Context, _ command.Options, _ string
 	return command.Result{}, context.Canceled
 }
 
+func TestCheckoutOrigin(t *testing.T) {
+	r := newRemote(t)
+	git, clone := cloned(t, r)
+	worktree := filepath.Join(t.TempDir(), "worktree")
+	run(t, clone, "worktree", "add", "--quiet", "--detach", worktree)
+	inside := filepath.Join(clone, "cards")
+	if err := os.Mkdir(inside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(inside, "card.md"), "a card")
+	tests := []struct {
+		name       string
+		dir        string
+		wantOrigin string
+	}{
+		{name: "a clone has the address it was cloned from", dir: clone, wantOrigin: r.address},
+		{name: "a worktree has the address its clone came from", dir: worktree, wantOrigin: r.address},
+		{name: "a folder inside a clone has none", dir: inside},
+		{name: "a mirror has none", dir: mirrored(t, r)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			origin, occupied, err := git.CheckoutOrigin(t.Context(), tt.dir)
+
+			if err != nil {
+				t.Fatalf("CheckoutOrigin: %v", err)
+			}
+			if origin != tt.wantOrigin || !occupied {
+				t.Errorf("origin = %q, occupied = %t, want %q and true", origin, occupied, tt.wantOrigin)
+			}
+		})
+	}
+}
+
 func TestOrigin_ReturnsAFailureItCannotExplain(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "notes.txt"), "mine")
@@ -358,7 +392,7 @@ func TestOrigin_ReturnsAFailureItCannotExplain(t *testing.T) {
 	}{
 		{name: "git is not installed", runner: &commandtest.Runner{Reply: commandtest.Always(command.Result{}, command.ErrNotFound)}},
 		{name: "git cannot read the clone's config", runner: &commandtest.Runner{Reply: commandtest.InOrder(
-			commandtest.Response{Result: command.Result{Stdout: "true\n\n"}},
+			commandtest.Response{Result: command.Result{Stdout: ".git\nfalse\n"}},
 			commandtest.Response{Result: command.Result{Stderr: "fatal: bad config line 3\n"}, Err: &command.ExitError{Name: "git", Code: 128}},
 		)}},
 	}
