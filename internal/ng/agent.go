@@ -516,8 +516,8 @@ type StartSettings struct {
 	Added     []string
 	// Harness is each harness's settings, by harness ID.
 	Harness map[string]HarnessSettings
-	// Logins is the variable each login of a harness travels in, by harness ID.
-	Logins map[string][]string
+	// Secrets is the variables an agent of a harness gets a secret in, its logins and the git token, by harness ID.
+	Secrets map[string][]string
 	// Repos is every repo the settings file lists, the only ones an agent may clone.
 	Repos []Repo
 	// DefaultRepos is what default_repos picks of Repos, for a start that leaves it unsaid.
@@ -528,7 +528,7 @@ type StartSettings struct {
 
 // loginInEnv refuses the env of the harness an agent runs on when it sets a variable a login travels in.
 func (s StartSettings) loginInEnv(harness string) *Diagnostic {
-	return s.Harness[harness].loginInEnv(harness, s.Logins[harness])
+	return s.Harness[harness].loginInEnv(harness, s.Secrets[harness])
 }
 
 // HarnessChoices is each harness a new agent may run on, the default first, then the others as added.

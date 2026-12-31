@@ -448,7 +448,7 @@ func startSettings(settings ng.AgentSettings, harnesses []ng.Harness) ng.StartSe
 		Supported:      ng.HarnessIDs(harnesses),
 		Added:          settings.File.Harnesses,
 		Harness:        settings.Harness,
-		Logins:         loginVariables(harnesses),
+		Secrets:        secretVariables(harnesses),
 		Repos:          settings.File.Repos,
 		DefaultRepos:   settings.File.DefaultRepos,
 		Git:            settings.Git,
@@ -863,13 +863,11 @@ func (silent) Began(ng.StartAction) {}
 func (silent) Output(string)        {}
 func (silent) Ended(ng.StartAction) {}
 
-// loginVariables is the variable each login of each harness travels in, by harness ID.
-func loginVariables(harnesses []ng.Harness) map[string][]string {
+// secretVariables is the variables an agent of each harness gets its secrets in, by harness ID.
+func secretVariables(harnesses []ng.Harness) map[string][]string {
 	variables := make(map[string][]string, len(harnesses))
 	for _, harness := range harnesses {
-		for _, provider := range harness.Providers() {
-			variables[harness.ID()] = append(variables[harness.ID()], provider.Env)
-		}
+		variables[harness.ID()] = ng.SecretEnv(harness)
 	}
 	return variables
 }

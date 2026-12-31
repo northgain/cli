@@ -2,6 +2,7 @@ package ng
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -91,7 +92,7 @@ func TestIsEnvName(t *testing.T) {
 }
 
 func TestHarnessSettings_LoginInEnv(t *testing.T) {
-	logins := []string{"ACME_TOKEN", "BETA_KEY"}
+	secrets := SecretEnv(loginHarness{"acme", "beta"})
 	tests := []struct {
 		name string
 		env  map[string]string
@@ -100,13 +101,13 @@ func TestHarnessSettings_LoginInEnv(t *testing.T) {
 	}{
 		{name: "no env", want: ""},
 		{name: "variables no login travels in", env: map[string]string{"SOME_VAR": "on", "acme_token": "x"}},
-		{name: "a provider's variable", env: map[string]string{"SOME_VAR": "on", "BETA_KEY": "x"}, want: "BETA_KEY"},
+		{name: "a provider's variable", env: map[string]string{"SOME_VAR": "on", "BETA_TOKEN": "x"}, want: "BETA_TOKEN"},
 		{name: "the git token's variable", env: map[string]string{GitTokenEnv: "x"}, want: GitTokenEnv},
-		{name: "two, of which the first by name is named", env: map[string]string{"BETA_KEY": "x", "ACME_TOKEN": "x"}, want: "ACME_TOKEN"},
+		{name: "two, of which the first by name is named", env: map[string]string{"BETA_TOKEN": "x", "ACME_TOKEN": "x"}, want: "ACME_TOKEN"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := HarnessSettings{Env: tt.env}.loginInEnv("kit", logins)
+			got := HarnessSettings{Env: tt.env}.loginInEnv("kit", secrets)
 
 			switch {
 			case tt.want == "" && got != nil:
@@ -126,5 +127,13 @@ func TestHarnessSettings_LoginInEnv(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSecretEnv_IsTheGitTokenAndEveryLoginOfEveryHarness(t *testing.T) {
+	got := SecretEnv(loginHarness{"acme"}, loginHarness{"beta", "zeta"})
+
+	if want := []string{GitTokenEnv, "ACME_TOKEN", "BETA_TOKEN", "ZETA_TOKEN"}; !slices.Equal(got, want) {
+		t.Errorf("SecretEnv() = %q, want %q", got, want)
 	}
 }
