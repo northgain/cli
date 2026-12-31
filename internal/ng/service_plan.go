@@ -16,52 +16,109 @@ const (
 	servicePrefix = "ng-service-"
 
 	labelService         = "ng.service"
+	labelServiceRepo     = "ng.service-repo"
 	labelServiceSettings = "ng.service-settings"
 	labelVolumePath      = "ng.volume-path"
-	// labelUses, then a service's name, marks an agent's container as using that service.
+	// labelUses, then a service's repo and name, marks an agent's container as using that repo's service.
 	labelUses = "ng.uses."
 	used      = "1"
 
-	// pathHash is how many hex digits of a path's hash name its volume: enough that two paths of one image never share one.
-	pathHash = 8
+	// nameHash is how many hex digits of a hash a container's or a volume's name ends in or holds: enough that two never share one.
+	nameHash = 8
+	// maxHostname is the longest name agents can reach a container by.
+	maxHostname = 63
 	// settingsHash is how many hex digits of a service's image and ports its container's label keeps.
 	settingsHash = 16
 )
 
-// Container is the name of the service's one container, which every agent shares.
+// Container is the name of the service's one container, which every agent of its repo shares: the repo's owner and name, then the service's.
+// A name too long to reach the container by has its repo cut, and a hash of the whole repo after it.
 func (s Service) Container() string {
-	return servicePrefix + s.Name
+	repo := strings.ReplaceAll(strings.ToLower(s.Repo.Path()), "/", "-")
+	if name := servicePrefix + repo + "-" + s.Name; len(name) <= maxHostname {
+		return name
+	}
+	end := "-" + hashOf(nameHash, s.repoLabel()) + "-" + s.Name
+	return servicePrefix + strings.TrimRight(repo[:maxHostname-len(servicePrefix)-len(end)], "-._") + end
 }
 
 // Volume names the volume the service keeps the data of path in, one of the paths its image declares.
 // It is named by the path, not its place in the image's list, so a new image that adds a path moves no data.
+// Its hash holds the whole repo too, since two services whose containers would share a name must never share data.
 func (s Service) Volume(path string) string {
-	sum := sha256.Sum256([]byte(path))
-	return s.Container() + "-" + hex.EncodeToString(sum[:])[:pathHash]
+	return s.Container() + "-" + hashOf(nameHash, s.repoLabel(), s.Name, path)
+}
+
+// Named is how the service is named to the user where its repo may be in doubt.
+func (s Service) Named() string {
+	return s.Name + " of " + s.Repo.Path()
+}
+
+// repoLabel is the service's repo, host included, the same however its address was written.
+func (s Service) repoLabel() string {
+	return strings.ToLower(s.Repo.Name)
+}
+
+// hashOf is the first digits hex digits of the hash of parts, one to a line.
+func hashOf(digits int, parts ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))
+	return hex.EncodeToString(sum[:])[:digits]
 }
 
 // Labels are what the service's container carries. The settings label changes with its image and ports, so a changed service.toml is seen.
 func (s Service) Labels() map[string]string {
-	labels := ServiceSelector(s.Name)
+	labels := s.selector()
 	labels[labelServiceSettings] = s.settings()
 	return labels
 }
 
 // VolumeLabels are what the volume of path carries.
 func (s Service) VolumeLabels(path string) map[string]string {
-	labels := ServiceSelector(s.Name)
+	labels := s.selector()
 	labels[labelVolumePath] = path
 	return labels
 }
 
-// ServiceSelector finds what ng made for the service named name: its container and its volumes.
+func (s Service) selector() map[string]string {
+	labels := ServiceSelector(s.Name)
+	labels[labelServiceRepo] = s.repoLabel()
+	return labels
+}
+
+// ServiceSelector finds what ng made for the services named name, whatever repo each is of: their containers and their volumes.
 func ServiceSelector(name string) map[string]string {
 	return map[string]string{labelOwned: owned, labelService: name}
 }
 
-// ServiceUsersSelector finds the containers of agents that use the service named name.
-func ServiceUsersSelector(name string) map[string]string {
-	return map[string]string{labelOwned: owned, labelUses + name: used}
+// UsersSelector finds the containers of agents that use the service.
+func (s Service) UsersSelector() map[string]string {
+	return map[string]string{labelOwned: owned, labelUses + s.repoLabel() + "/" + s.Name: used}
+}
+
+// ServiceFromLabels is the repo and the name of the service a container's labels say it is. It reports false for a container that is no service's.
+func ServiceFromLabels(labels map[string]string) (Service, bool) {
+	name := labels[labelService]
+	repo, err := ParseRepo("https://" + labels[labelServiceRepo])
+	if err != nil || labels[labelOwned] != owned || CheckServiceName(name) != nil {
+		return Service{}, false
+	}
+	return Service{Repo: repo, Name: name}, true
+}
+
+// NameTaken is why ng cannot work on the service when the container of its name, which carries labels, is another service's, or nil.
+// Dashes join a repo's owner and name to the service's, so two services can come to one name, as a/b-c and a-b/c do.
+func (s Service) NameTaken(labels map[string]string) *Diagnostic {
+	holder, ok := ServiceFromLabels(labels)
+	if !ok || holder.Name == s.Name && holder.Repo.Is(s.Repo) {
+		return nil
+	}
+	return &Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonAlreadyExists,
+		Summary:  s.Name + " of " + s.Repo.Name + " needs the container name " + s.Container() + ", which " + holder.Name + " of " + holder.Repo.Name + " has",
+		Detail:   "only one of them can have a container at a time",
+		Fix:      holder.StopCommand() + " && docker container rm " + s.Container(),
+	}
 }
 
 // settings stands for everything service.toml says of the service, so two that differ in any of it differ here.
@@ -70,13 +127,22 @@ func (s Service) settings() string {
 	for i, port := range s.Ports {
 		ports[i] = strconv.Itoa(port)
 	}
-	sum := sha256.Sum256([]byte(s.Image + "\n" + strings.Join(ports, ",")))
-	return hex.EncodeToString(sum[:])[:settingsHash]
+	return hashOf(settingsHash, s.Image, strings.Join(ports, ","))
 }
 
-// StopCommand is the command that stops the service.
+// StopCommand is the command that stops the service, from any folder.
 func (s Service) StopCommand() string {
-	return "ng service stop " + s.Name
+	return "ng service stop " + s.Name + s.repoArgs()
+}
+
+// restartCommand is the command that restarts the service, from the folder its last start ran in.
+func (s Service) restartCommand() string {
+	return "ng service restart " + s.Name + s.repoArgs()
+}
+
+// repoArgs names the repo whole, since repos on two hosts may share an owner and a name.
+func (s Service) repoArgs() string {
+	return " " + string(repoFlag) + " " + s.Repo.Name
 }
 
 // LogsCommand is the command that shows what the service's container logged, which says why it never got ready.
@@ -159,7 +225,7 @@ func PlanServiceStart(service Service, found ServiceFound) ServicePlan {
 				Reason:   ReasonOutdated,
 				Summary:  service.Name + " runs an older image or ports than its service.toml names",
 				Detail:   "a running service is left as it is",
-				Fix:      "ng service restart " + service.Name,
+				Fix:      service.restartCommand(),
 			})
 		}
 		plan.Actions = []ServiceAction{ServiceWaitForReady}
@@ -215,17 +281,22 @@ func (f ServiceFound) Restarted() ServiceFound {
 
 // StopWarning names the running agents that use the service, then asks whether to stop it.
 func (s Service) StopWarning(users []Agent) Warning {
-	lines := []string{s.Name + " is used by:"}
+	lines := []string{s.Named() + " is used by:"}
 	for _, user := range users {
 		lines = append(lines, "  · "+user.Named())
 	}
 	lines = append(lines, "They lose their connection to it until it starts again. Their data is kept.")
-	return Warning{Lines: lines, Question: "Stop " + s.Name + "?"}
+	return Warning{Lines: lines, Question: "Stop " + s.Named() + "?"}
 }
 
 // Stopped says what a service's stop that was neither refused nor declined did. found means the service had a container.
 func (s Service) Stopped(found bool, applied []ServiceAction) string {
-	return stopWords().say(s.Name, "service", found, slices.Contains(applied, ServiceStopContainer))
+	named := s.Name
+	if !found {
+		// Another repo may have a service of the name.
+		named = s.Named()
+	}
+	return stopWords().say(named, "service", found, slices.Contains(applied, ServiceStopContainer))
 }
 
 // Started says what a service's start or restart that got it ready did.

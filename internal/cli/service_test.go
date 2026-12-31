@@ -15,11 +15,11 @@ func serviceApp(docker *servicetest.Docker, copies []ng.ServiceCopy) ServiceComm
 	locks := &servicetest.Locks{}
 	services := service.Services{Locks: locks, Docker: docker, Containers: docker, Inside: docker, Users: docker, Poll: time.Millisecond}
 	fake := servicetest.Checkout{Copies: copies}
-	checkout := service.Checkout{Tree: fake, Settings: fake}
+	checkout := service.Checkout{Tree: fake, Settings: fake, Git: fake}
 	return ServiceCommands{
-		Dir:     "/code/monorepo",
+		Dir:     servicetest.Dir,
 		Start:   service.Start{Checkout: checkout, Services: services},
-		Stop:    service.Stop{Services: services},
+		Stop:    service.Stop{Checkout: checkout, Services: services},
 		Restart: service.Restart{Checkout: checkout, Services: services},
 	}
 }
@@ -29,7 +29,7 @@ func TestRun_Service(t *testing.T) {
 	running := func() *servicetest.Docker { return servicetest.Running(servicetest.Postgres().Service) }
 	used := func() *servicetest.Docker {
 		d := running()
-		d.Users = []ng.AgentContainer{servicetest.User("api-42", "postgres-18")}
+		d.Users = []ng.AgentContainer{servicetest.User("api-42")}
 		return d
 	}
 	differing := servicetest.Postgres()
@@ -49,6 +49,11 @@ func TestRun_Service(t *testing.T) {
 		{name: "start of a service no folder defines is misuse", args: []string{"service", "start", "redis-8"}, docker: missing(), wantCode: exitError},
 		{name: "start of a service that never gets ready", args: []string{"service", "start", "postgres-18"},
 			docker: &servicetest.Docker{Network: true, NotReady: 1 << 30, States: []ng.ContainerState{ng.ContainerStopped}}, wantCode: exitError},
+		{name: "start in a repo other than the one named refuses", args: []string{"service", "start", "postgres-18", "--repo", "northgain/cli"}, docker: missing(), wantCode: exitError},
+		{name: "start as JSON refused with no repo found", args: []string{"service", "start", "postgres-18", "--repo", "northgain/cli", "--json"}, docker: missing(), wantCode: exitError},
+		{name: "stop with the repo named", args: []string{"service", "stop", "postgres-18", "--repo", "northgain/monorepo"}, docker: running(), wantCode: exitOK},
+		{name: "stop of a repo that has none lists the repos that do", args: []string{"service", "stop", "postgres-18", "--repo", "northgain/monorep"}, docker: running(), wantCode: exitError},
+		{name: "restart with the repo named", args: []string{"service", "restart", "postgres-18", "--repo", "northgain/monorepo"}, docker: running(), wantCode: exitOK},
 		{name: "stop of a service no agent uses", args: []string{"service", "stop", "postgres-18"}, docker: running(), wantCode: exitOK},
 		{name: "stop as JSON", args: []string{"service", "stop", "postgres-18", "--json"}, docker: running(), wantCode: exitOK},
 		{name: "stop of a missing service", args: []string{"service", "stop", "postgres-18"}, docker: &servicetest.Docker{}, wantCode: exitOK},
@@ -91,7 +96,7 @@ func TestRun_ServiceStopOnATerminalNamesTheAgentsThenStopsOnlyOnYes(t *testing.T
 	for _, tt := range tests {
 		t.Run("answer "+tt.answer, func(t *testing.T) {
 			docker := servicetest.Running(servicetest.Postgres().Service)
-			docker.Users = []ng.AgentContainer{servicetest.User("api-42", "postgres-18")}
+			docker.Users = []ng.AgentContainer{servicetest.User("api-42")}
 			keyboard, terminal := openTerminal(t)
 			app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Services: serviceApp(docker, nil)}
 			code := make(chan int, 1)

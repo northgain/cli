@@ -56,6 +56,15 @@ func ParseRepo(address string) (Repo, error) {
 	return Repo{URL: address, Name: host + "/" + repoPath, Site: site}, nil
 }
 
+// OriginRepo is the repo a checkout's origin names, without any password or token in it, or nil when it names none, such as a path on this Mac.
+func OriginRepo(origin string) *Repo {
+	repo, err := ParseRepo(WithoutCredentials(origin))
+	if err != nil {
+		return nil
+	}
+	return &repo
+}
+
 // addressParts is what an address names: the host, the port when it gives one, and the path.
 type addressParts struct {
 	host, port, path string

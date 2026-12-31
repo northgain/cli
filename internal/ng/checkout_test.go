@@ -127,7 +127,7 @@ func TestCheckCheckouts_ACheckoutWhoseOriginGitCannotTellIsAWarning(t *testing.T
 
 	want := []Check{
 		{Name: "Services", State: CheckOK},
-		{Name: "cli/", Group: "Tracker files", State: CheckBroken, Diagnostic: Diagnostic{
+		{Name: "cli/", Group: "Checkouts", State: CheckBroken, Diagnostic: Diagnostic{
 			Severity: SeverityWarning, Reason: ReasonCheckFailed,
 			Summary: "ng could not tell which repo cli/ was cloned from, so it counts it as a repo of its own",
 			Detail:  "git rev-parse: git not found",
@@ -219,11 +219,11 @@ func snapshot(found CheckoutsFound) CheckoutSnapshot {
 	return s
 }
 
-// clones is each of repos as a clone.
+// clones is each of repos as a checkout.
 func clones(repos ...RepoFiles) []CheckoutFiles {
 	var all []CheckoutFiles
 	for _, r := range repos {
-		all = append(all, CheckoutFiles{RepoFiles: r, Clone: true})
+		all = append(all, CheckoutFiles{RepoFiles: r})
 	}
 	return all
 }

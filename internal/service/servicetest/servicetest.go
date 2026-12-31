@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,37 +15,76 @@ import (
 	"github.com/northgain/cli/internal/ng/ngtest"
 )
 
+// Dir is the folder the tests run ng in, the top of a clone of Monorepo.
+const Dir = "/code/monorepo"
+
+// Monorepo is the repo of the service the tests start.
+func Monorepo() ng.Repo {
+	return ngtest.Repo("https://github.com/northgain/monorepo")
+}
+
 // Postgres is the copy of a service the tests start, as a checkout defines it.
 func Postgres() ng.ServiceCopy {
 	return ng.ServiceCopy{
 		Where:   "./apps/api/.ng/services/postgres-18",
-		Service: ng.Service{Name: "postgres-18", Image: "postgres:18-alpine", Ports: []int{5432}},
+		Service: ng.Service{Repo: Monorepo(), Name: "postgres-18", Image: "postgres:18-alpine", Ports: []int{5432}},
 		Script:  []byte("#!/bin/sh\n"),
 	}
 }
 
-// Checkout is the folder ng runs in, holding Copies, each in the folder its Where names.
-// A copy's service.toml is written as its image and ports, as ngtest.ServiceSettings reads one, and read back as the service its folder names.
+// Checkout is the folder ng runs in, a clone of Monorepo holding Copies, each in the folder its Where names:
+// in that clone when it starts ./, and otherwise in the clone in its first folder. A copy's service.toml is written as its image and ports, as ngtest.ServiceSettings reads one, and read back as the service its folder names.
 type Checkout struct {
 	Copies []ng.ServiceCopy
 	Err    error
+	// Outside means the folder is in no clone.
+	Outside bool
+	// Origins is where each clone other than Dir came from, by its folder, or Dir too when it holds it.
+	Origins map[string]string
+	// GitErr is what git fails with, by the clone's folder.
+	GitErr map[string]error
+}
+
+// CheckoutTop is Dir, or empty when the folder is Outside.
+func (c Checkout) CheckoutTop(context.Context, string) (string, error) {
+	if c.Outside {
+		return "", nil
+	}
+	return Dir, nil
+}
+
+// CheckoutOrigin is the clone's origin, or its error in GitErr.
+func (c Checkout) CheckoutOrigin(_ context.Context, dir string) (string, bool, error) {
+	origin, ok := c.Origins[dir]
+	if !ok && dir == Dir {
+		origin = Monorepo().URL
+	}
+	return origin, true, c.GitErr[dir]
 }
 
 // NgFiles is the files of every copy, a service.toml and its ng-service when it has a script, or Err.
 func (c Checkout) NgFiles(context.Context, string) (ng.CheckoutsFound, error) {
-	var files []ng.RepoFile
+	files := map[string][]ng.RepoFile{}
 	for _, copied := range c.Copies {
-		folder := strings.TrimPrefix(copied.Where, "./")
+		dir, folder, _ := strings.Cut(copied.Where, "/")
 		settings := []string{copied.Service.Image}
 		for _, port := range copied.Service.Ports {
 			settings = append(settings, strconv.Itoa(port))
 		}
-		files = append(files, ng.RepoFile{Path: folder + "/" + ng.ServiceSettingsName, Data: []byte(strings.Join(settings, " "))})
+		files[dir] = append(files[dir], ng.RepoFile{Path: folder + "/" + ng.ServiceSettingsName, Data: []byte(strings.Join(settings, " "))})
 		if copied.Script != nil {
-			files = append(files, ng.RepoFile{Path: folder + "/" + ng.ServiceScriptName, Data: copied.Script})
+			files[dir] = append(files[dir], ng.RepoFile{Path: folder + "/" + ng.ServiceScriptName, Data: copied.Script})
 		}
 	}
-	return ng.CheckoutsFound{Checkouts: []ng.CheckoutFiles{{RepoFiles: ng.RepoFiles{Repo: ng.Repo{Name: "."}, Files: files}}}}, c.Err
+	var found ng.CheckoutsFound
+	for _, dir := range slices.Sorted(maps.Keys(files)) {
+		top := path.Join(Dir, dir)
+		if dir == "." && c.Outside {
+			top = ""
+		}
+		found.Checkouts = append(found.Checkouts, ng.CheckoutFiles{RepoFiles: ng.RepoFiles{Repo: ng.Repo{Name: dir}, Files: files[dir]}, Top: top})
+	}
+	return found, c.Err
 }
 
 // Service reads a service.toml NgFiles wrote.
@@ -54,7 +94,7 @@ func (Checkout) Service(repo ng.Repo, file ng.RepoFile) (ng.Service, error) {
 
 // Locks is the services' locks.
 type Locks struct {
-	// Held is the service another ng holds.
+	// Held is the name of the service another ng holds.
 	Held string
 	// Waited is whether each take would wait, in order.
 	Waited   []bool
@@ -64,9 +104,9 @@ type Locks struct {
 }
 
 // TakeService takes the lock unless it is Held and the take would not wait.
-func (l *Locks) TakeService(_ context.Context, name string, wait bool) (io.Closer, bool, error) {
+func (l *Locks) TakeService(_ context.Context, service ng.Service, wait bool) (io.Closer, bool, error) {
 	l.Waited = append(l.Waited, wait)
-	if name == l.Held && !wait {
+	if service.Name == l.Held && !wait {
 		return nil, false, nil
 	}
 	if l.OnTake != nil {
@@ -90,6 +130,8 @@ type Docker struct {
 	States []ng.ContainerState
 	Asks   int
 	Users  []ng.AgentContainer
+	// Others are other services' containers.
+	Others []ng.AgentContainer
 	Script []byte
 	Calls  []string
 	// FailOn names a call that fails, as Calls records it.
@@ -136,8 +178,20 @@ func (d *Docker) CreateServiceVolume(_ context.Context, _ ng.Service, path strin
 	return d.call("create-volume " + path)
 }
 
+// ServiceContainers lists the container and Others, leaving out those of another name.
+func (d *Docker) ServiceContainers(_ context.Context, name string) ([]ng.AgentContainer, error) {
+	all := slices.Clone(d.Others)
+	if d.State != ng.ContainerMissing {
+		all = append(all, ng.AgentContainer{Labels: maps.Clone(d.Labels), State: d.State})
+	}
+	return slices.DeleteFunc(all, func(c ng.AgentContainer) bool {
+		service, ok := ng.ServiceFromLabels(c.Labels)
+		return !ok || service.Name != name
+	}), nil
+}
+
 // FindService reports State and Labels.
-func (d *Docker) FindService(context.Context, string) (ng.ContainerState, map[string]string, error) {
+func (d *Docker) FindService(context.Context, ng.Service) (ng.ContainerState, map[string]string, error) {
 	return d.State, maps.Clone(d.Labels), nil
 }
 
@@ -181,14 +235,14 @@ func (d *Docker) ServiceReady(context.Context, string) (bool, error) {
 }
 
 // ServiceUsers is Users.
-func (d *Docker) ServiceUsers(context.Context, string) ([]ng.AgentContainer, error) {
+func (d *Docker) ServiceUsers(context.Context, ng.Service) ([]ng.AgentContainer, error) {
 	return d.Users, nil
 }
 
-// User is the running container of a worker on target that uses the service named service.
-func User(target, service string) ng.AgentContainer {
+// User is the running container of a worker on target that uses the service Postgres describes.
+func User(target string) ng.AgentContainer {
 	agent := ng.Agent{Target: target, Kind: ng.WorkerKind, Harness: "fake", Model: "small"}
 	labels := agent.Labels()
-	maps.Copy(labels, ng.ServiceUsersSelector(service))
+	maps.Copy(labels, Postgres().Service.UsersSelector())
 	return ng.AgentContainer{Name: agent.Container(), Labels: labels, State: ng.ContainerRunning}
 }

@@ -1,6 +1,7 @@
 package ng
 
 import (
+	"cmp"
 	"maps"
 	pathpkg "path"
 	"slices"
@@ -21,6 +22,7 @@ const (
 	servicesGroup     = "Services"
 	trackersGroup     = "Trackers"
 	trackerFilesGroup = "Tracker files"
+	checkoutsGroup    = "Checkouts"
 	unreadGroup       = "Not read"
 )
 
@@ -62,14 +64,16 @@ type RepoFiles struct {
 // CheckoutsFound is what ng check read below the folder it runs in: every file of every .ng, by the checkout it is in, and each place it could not read.
 type CheckoutsFound struct {
 	// Checkouts are each the nearest folder holding .git, or the folder ng check runs in, which holds every file in no checkout below it.
+	// One with no file read is listed when a place in a .ng of it could not be.
 	Checkouts []CheckoutFiles
 	Unread    []Unread
 }
 
-// CheckoutFiles is the files of one checkout, and whether it holds .git, which the folder ng check runs in may not.
+// CheckoutFiles is the files of one checkout.
 type CheckoutFiles struct {
 	RepoFiles
-	Clone bool
+	// Top is the folder that holds the checkout's .git. The folder ng check runs in may be below its own, and it is empty when that is in no clone.
+	Top string
 }
 
 // Unread is a place in a checkout that ng check could not read, and why.
@@ -91,7 +95,7 @@ type CheckoutSnapshot struct {
 	Unread    []Unread
 }
 
-// CheckoutChecked is one checkout as ng check read it.
+// CheckoutChecked is one checkout as ng check read it, or a service's start, which reads no tracker file.
 type CheckoutChecked struct {
 	CheckoutFiles
 	// Services are the copies of services it holds, each read as ng service start reads it.
@@ -99,10 +103,56 @@ type CheckoutChecked struct {
 	// Trackers are its tracker files with their prefixes. TrackerProblem says why they could not be read, and is empty when they could.
 	Trackers       []TrackerFile
 	TrackerProblem string
-	// Origin is the repo it was cloned from, read only for a clone that holds tracker files.
+	// Origin is the repo it was cloned from, read only for a clone that holds tracker files, or a service, or may hide one.
 	// It is nil when there is none ng can read, which leaves the checkout a repo of its own, and OriginProblem says why when git could not tell.
 	Origin        *Repo
 	OriginProblem string
+}
+
+// MayHoldServices reports whether the checkout holds a copy of a service, or one of unread is a place in a .ng of it, which may hide one.
+func (c CheckoutChecked) MayHoldServices(unread []Unread) bool {
+	return len(c.Services) > 0 || slices.ContainsFunc(unread, func(u Unread) bool {
+		return u.Repo.Name == c.Repo.Name && InNg(pathpkg.Join(u.Repo.Name, u.Path))
+	})
+}
+
+// RepoServices is what the checkouts of one repo hold of its services, the copies a start compares: each repo has services of its own.
+type RepoServices struct {
+	// Origin is nil for a checkout ng cannot name the repo of, which is a repo of its own.
+	Origin *Repo
+	Reads  []ServiceRead
+	Unread []Unread
+	// named is how the repo is named to the user.
+	named string
+}
+
+// ServicesByRepo groups what checkouts hold of services, and the places of them not read, by repo, in the order the checkouts are in.
+func ServicesByRepo(checkouts []CheckoutChecked, unread []Unread) []RepoServices {
+	var repos []RepoServices
+	for _, c := range checkouts {
+		if !c.MayHoldServices(unread) {
+			continue
+		}
+		at := -1
+		if c.Origin != nil {
+			at = slices.IndexFunc(repos, func(r RepoServices) bool { return r.Origin != nil && r.Origin.Is(*c.Origin) })
+		}
+		if at < 0 {
+			at = len(repos)
+			named := c.Repo.FileWhere("")
+			if c.Origin != nil {
+				named = c.Origin.Name
+			}
+			repos = append(repos, RepoServices{Origin: c.Origin, named: named})
+		}
+		repos[at].Reads = append(repos[at].Reads, c.Services...)
+		for _, u := range unread {
+			if u.Repo.Name == c.Repo.Name {
+				repos[at].Unread = append(repos[at].Unread, u)
+			}
+		}
+	}
+	return repos
 }
 
 // CheckCheckouts is ng check's checklist: a line for each service and each prefix, and a warning for each place it could not read.
@@ -147,20 +197,32 @@ func checkUnread(unread []Unread) []Check {
 	}})
 }
 
+// checkServiceCopies is a line for each service of each repo, naming the repo only when two define a service of the name.
 func checkServiceCopies(found CheckoutSnapshot) []Check {
-	var reads []ServiceRead
-	for _, c := range found.Checkouts {
-		reads = append(reads, c.Services...)
+	type line struct {
+		name, repo string
+		refused    *Diagnostic
 	}
-	copies := serviceCopies(reads)
-	if len(copies) == 0 {
+	var lines []line
+	defining := map[string]int{}
+	for _, repo := range ServicesByRepo(found.Checkouts, found.Unread) {
+		for _, c := range serviceCopies(repo.Reads) {
+			lines = append(lines, line{name: c.name, repo: repo.named, refused: c.refusal(repo.Unread)})
+			defining[c.name]++
+		}
+	}
+	if len(lines) == 0 {
 		return []Check{{Name: servicesGroup, State: CheckOK}}
 	}
-	var checks []Check
-	for _, c := range copies {
-		check := Check{Name: Printable(c.name), Group: servicesGroup, State: CheckOK}
-		if refused := c.refusal(found.Unread); refused != nil {
-			check.State, check.Diagnostic = CheckBroken, *refused
+	slices.SortFunc(lines, func(a, b line) int { return cmp.Or(strings.Compare(a.name, b.name), strings.Compare(a.repo, b.repo)) })
+	checks := make([]Check, 0, len(lines))
+	for _, l := range lines {
+		check := Check{Name: Printable(l.name), Group: servicesGroup, State: CheckOK}
+		if defining[l.name] > 1 {
+			check.Name += " of " + l.repo
+		}
+		if l.refused != nil {
+			check.State, check.Diagnostic = CheckBroken, *l.refused
 		}
 		checks = append(checks, check)
 	}
@@ -171,16 +233,16 @@ func checkTrackerPrefixes(checkouts []CheckoutChecked) []Check {
 	var checks []Check
 	for _, c := range checkouts {
 		where := c.Repo.FileWhere("")
-		switch {
-		case c.TrackerProblem != "":
+		if c.TrackerProblem != "" {
 			checks = append(checks, Check{Name: where, Group: trackerFilesGroup, State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityError,
 				Reason:   ReasonUnusable,
 				Summary:  "the tracker files in " + where + " cannot be read",
 				Detail:   Printable(c.TrackerProblem),
 			}})
-		case c.OriginProblem != "":
-			checks = append(checks, Check{Name: where, Group: trackerFilesGroup, State: CheckBroken, Diagnostic: Diagnostic{
+		}
+		if c.OriginProblem != "" {
+			checks = append(checks, Check{Name: where, Group: checkoutsGroup, State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityWarning,
 				Reason:   ReasonCheckFailed,
 				Summary:  "ng could not tell which repo " + where + " was cloned from, so it counts it as a repo of its own",

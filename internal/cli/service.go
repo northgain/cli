@@ -18,7 +18,7 @@ var errServiceStopped = errors.New("the service was not changed as asked")
 // nothingStopped is what a stop or a restart the user declined says.
 const nothingStopped = "Nothing stopped.\n"
 
-// ServiceCommands is the service use cases, and the folder ng runs in, where a start looks for services' folders.
+// ServiceCommands is the service use cases, and the folder ng runs in, whose repo they act on and where a start looks for services' folders.
 type ServiceCommands struct {
 	Dir     string
 	Start   service.Start
@@ -29,6 +29,11 @@ type ServiceCommands struct {
 func newServiceCommand(services ServiceCommands, s screen, now func() time.Time) *cobra.Command {
 	return newGroupCommand("service", "Start and stop the shared services agents use",
 		newServiceRestartCommand(services, s, now), newServiceStartCommand(services, s, now), newServiceStopCommand(services, s))
+}
+
+// addRepoFlag adds the flag that names another repo than the folder's.
+func addRepoFlag(cmd *cobra.Command, repo *string) {
+	cmd.Flags().StringVar(repo, "repo", "", "The service's `owner/name` repo, in place of the one this folder is in")
 }
 
 // serviceSteps prints the steps of a service's start or restart.
@@ -79,7 +84,9 @@ func respondService(cmd *cobra.Command, r serviceResponse) error {
 }
 
 type serviceJSON struct {
-	Service   string `json:"service"`
+	Service string `json:"service"`
+	// Repo and Container are empty for a run that found no repo.
+	Repo      string `json:"repo"`
 	Container string `json:"container"`
 	Image     string `json:"image,omitempty"`
 	// From is the folder a start read the service from.
@@ -96,8 +103,12 @@ func writeServiceJSON(out io.Writer, result service.Result) error {
 	for _, user := range result.Users {
 		users = append(users, newAgentJSON(user))
 	}
-	return writeJSON(out, serviceJSON{
-		Service: result.Service.Name, Container: result.Service.Container(), Image: result.Service.Image, From: result.From,
+	view := serviceJSON{
+		Service: result.Service.Name, Repo: result.Service.Repo.Name, Image: result.Service.Image, From: result.From,
 		Found: result.Found, Actions: orEmpty(result.Actions), Users: users, Diagnostics: orEmpty(result.Diagnostics),
-	})
+	}
+	if view.Repo != "" {
+		view.Container = result.Service.Container()
+	}
+	return writeJSON(out, view)
 }

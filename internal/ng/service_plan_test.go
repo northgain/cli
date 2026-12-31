@@ -7,12 +7,16 @@ import (
 )
 
 func postgres() Service {
-	return Service{Name: "postgres-18", Image: "postgres:18-alpine", Ports: []int{5432}}
+	return Service{Repo: monorepo(), Name: "postgres-18", Image: "postgres:18-alpine", Ports: []int{5432}}
+}
+
+func monorepo() Repo {
+	return Repo{URL: "https://github.com/northgain/monorepo", Name: "github.com/northgain/monorepo", Site: "https://github.com"}
 }
 
 func TestPlanServiceStart(t *testing.T) {
 	current := postgres().Labels()
-	older := Service{Name: "postgres-18", Image: "postgres:18.1-alpine", Ports: []int{5432}}.Labels()
+	older := Service{Repo: monorepo(), Name: "postgres-18", Image: "postgres:18.1-alpine", Ports: []int{5432}}.Labels()
 	image := []string{"/var/lib/postgresql"}
 	tests := []struct {
 		name        string
@@ -108,8 +112,8 @@ func TestServiceFound_RestartedIsStoppedOnlyWhenTheStopActedOnIt(t *testing.T) {
 func TestService_VolumeIsNamedByItsPathNotItsPlace(t *testing.T) {
 	s := postgres()
 	a, b := s.Volume("/var/lib/postgresql"), s.Volume("/data")
-	if a == b || !strings.HasPrefix(a, "ng-service-postgres-18-") || len(a) != len("ng-service-postgres-18-")+8 {
-		t.Errorf("volumes %q and %q, want two names of ng-service-postgres-18- and 8 hex digits", a, b)
+	if a == b || !strings.HasPrefix(a, s.Container()+"-") || len(a) != len(s.Container()+"-")+8 {
+		t.Errorf("volumes %q and %q, want two names of the container, a dash and 8 hex digits", a, b)
 	}
 	if a != s.Volume("/var/lib/postgresql") {
 		t.Error("one path named two volumes")
@@ -135,7 +139,7 @@ func TestService_LabelsTieItToNgAndChangeWithItsSettings(t *testing.T) {
 func TestService_StopWarningNamesEachUser(t *testing.T) {
 	warning := postgres().StopWarning([]Agent{{Target: "api-42"}, {Target: "web-7"}})
 	text := strings.Join(warning.Lines, "\n")
-	if !strings.Contains(text, "api-42") || !strings.Contains(text, "web-7") || warning.Question != "Stop postgres-18?" {
+	if !strings.Contains(text, "api-42") || !strings.Contains(text, "web-7") || warning.Question != "Stop postgres-18 of northgain/monorepo?" {
 		t.Errorf("warning = %+v", warning)
 	}
 }
@@ -148,7 +152,7 @@ func TestService_StoppedAndStarted(t *testing.T) {
 	}{
 		{name: "stopped", got: postgres().Stopped(true, []ServiceAction{ServiceStopContainer}), want: "Stopped postgres-18."},
 		{name: "already stopped", got: postgres().Stopped(true, nil), want: "postgres-18 is already stopped."},
-		{name: "missing", got: postgres().Stopped(false, nil), want: "No service is named postgres-18, so there is nothing to stop."},
+		{name: "missing", got: postgres().Stopped(false, nil), want: "No service is named postgres-18 of northgain/monorepo, so there is nothing to stop."},
 		{name: "started", got: postgres().Started([]ServiceAction{ServiceStartContainer, ServiceWaitForReady}), want: "Started postgres-18."},
 		{name: "already running, only asked", got: postgres().Started([]ServiceAction{ServiceWaitForReady}), want: "postgres-18 is already running."},
 		{name: "restarted", got: postgres().Started([]ServiceAction{ServiceStopContainer, ServiceStartContainer, ServiceWaitForReady}), want: "Restarted postgres-18."},
@@ -180,11 +184,11 @@ func TestServicePlan_StepsMakeOneStepOfCreatingTheContainer(t *testing.T) {
 	}
 
 	want := []string{
-		"Stopping ng-service-postgres-18",
+		"Stopping ng-service-northgain-monorepo-postgres-18",
 		"Creating network ng",
-		"Creating ng-service-postgres-18 from postgres:18-alpine",
-		"Copying ng-service into ng-service-postgres-18",
-		"Starting ng-service-postgres-18",
+		"Creating ng-service-northgain-monorepo-postgres-18 from postgres:18-alpine",
+		"Copying ng-service into ng-service-northgain-monorepo-postgres-18",
+		"Starting ng-service-northgain-monorepo-postgres-18",
 		"Waiting for postgres-18 to say ready",
 	}
 	if !slices.Equal(got, want) {

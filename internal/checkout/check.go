@@ -4,7 +4,6 @@ package checkout
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -61,7 +60,7 @@ func (c Check) Run(ctx context.Context, in CheckInput) (CheckResult, error) {
 		if err := ctx.Err(); err != nil {
 			return CheckResult{}, fmt.Errorf("check the checkouts: %w", err)
 		}
-		found.Checkouts = append(found.Checkouts, c.checkout(ctx, in.Root, files))
+		found.Checkouts = append(found.Checkouts, c.checkout(ctx, files, tree.Unread))
 	}
 	// A git run the cancel cut short looks like a checkout git could not place.
 	if err := ctx.Err(); err != nil {
@@ -70,27 +69,24 @@ func (c Check) Run(ctx context.Context, in CheckInput) (CheckResult, error) {
 	return CheckResult{Checks: ng.CheckCheckouts(found)}, nil
 }
 
-// checkout reads a checkout's services and tracker files, and for a clone that holds any, the repo it was cloned from, so two clones of one repo count as one.
-func (c Check) checkout(ctx context.Context, root string, files ng.CheckoutFiles) ng.CheckoutChecked {
+// checkout reads a checkout's services and tracker files, and for a clone that holds any or may hide a service, the repo it was cloned from, so two clones of one repo count as one.
+func (c Check) checkout(ctx context.Context, files ng.CheckoutFiles, unread []ng.Unread) ng.CheckoutChecked {
 	checked := ng.CheckoutChecked{CheckoutFiles: files, Services: ng.ServiceReads(files.RepoFiles, c.Settings.Service)}
 	trackers, err := c.Trackers.RepoTrackerFiles(files.Repo, files.Files)
 	if err != nil {
 		checked.TrackerProblem = err.Error()
-		return checked
 	}
 	checked.Trackers = trackers
-	// A folder that holds no .git, such as a folder of repos ng check runs in, is no clone, so git has nothing to say of it.
-	if len(trackers) == 0 || !files.Clone {
+	// A folder in no clone, such as a folder of repos ng check runs in, is nothing git can place.
+	if files.Top == "" || len(trackers) == 0 && !checked.MayHoldServices(unread) {
 		return checked
 	}
-	origin, _, err := c.Git.CheckoutOrigin(ctx, filepath.Join(root, files.Repo.Name))
+	origin, _, err := c.Git.CheckoutOrigin(ctx, files.Top)
 	if err != nil {
 		checked.OriginProblem = err.Error()
 		return checked
 	}
-	// An origin that names no repo, such as a path on this Mac, leaves the checkout a repo of its own.
-	if repo, err := ng.ParseRepo(ng.WithoutCredentials(origin)); err == nil {
-		checked.Origin = &repo
-	}
+	// An origin that names no repo leaves the checkout a repo of its own.
+	checked.Origin = ng.OriginRepo(origin)
 	return checked
 }

@@ -160,7 +160,7 @@ func TestCheck_ACloneGitCannotPlaceIsAWarning(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := map[string]ng.CheckState{"/Services": ng.CheckOK, "Tracker files/cli/": ng.CheckBroken, "Trackers/api": ng.CheckOK}
+	want := map[string]ng.CheckState{"/Services": ng.CheckOK, "Checkouts/cli/": ng.CheckBroken, "Trackers/api": ng.CheckOK}
 	if !reflect.DeepEqual(states(got.Checks), want) || len(ng.OpenChecks(got.Checks)) > 0 {
 		t.Errorf("Run() = %v, want %v with only a warning open", states(got.Checks), want)
 	}
@@ -222,7 +222,7 @@ func (g *cancellingGit) CheckoutOrigin(context.Context, string) (string, bool, e
 
 func TestCheck_AFolderThatIsNoCloneIsNotAskedOf(t *testing.T) {
 	folder := checkouttest.Checkout(".", checkouttest.File("apps/api/.ng/trackers/github-projects/api.toml", "api"))
-	folder.Clone = false
+	folder.Top = ""
 	git := &checkouttest.Git{Err: errors.New("fatal: not a git repository")}
 
 	got, err := Check{Tree: tree(folder), Settings: checkouttest.Settings{}, Trackers: checkouttest.Trackers{}, Git: git}.Run(t.Context(), CheckInput{Root: "/home/dev/src"})

@@ -78,13 +78,14 @@ func (d Dir) TakeHub(ctx context.Context, container string) (io.Closer, error) {
 	return release, nil
 }
 
-// TakeService locks the service named name, waiting until the process holding it lets go or ctx ends when wait is set,
+// TakeService locks service by its container's name, which is what two runs would both change, waiting until the process holding it lets go or ctx ends when wait is set,
 // and otherwise reporting false at once when another process holds it. Closing what it returns releases the lock, as for Take.
-func (d Dir) TakeService(ctx context.Context, name string, wait bool) (release io.Closer, taken bool, err error) {
-	if err := ng.CheckServiceName(name); err != nil {
-		return nil, false, fmt.Errorf("lock %s: %w", name, err)
+func (d Dir) TakeService(ctx context.Context, service ng.Service, wait bool) (release io.Closer, taken bool, err error) {
+	container := service.Container()
+	if !filepath.IsLocal(container) || filepath.Base(container) != container {
+		return nil, false, fmt.Errorf("lock %s: it cannot name a service's container", container)
 	}
-	path := filepath.Join(d.path, "services", name+".lock")
+	path := filepath.Join(d.path, "services", container+".lock")
 	if wait {
 		release, err = d.wait(ctx, path)
 		taken = err == nil
@@ -92,7 +93,7 @@ func (d Dir) TakeService(ctx context.Context, name string, wait bool) (release i
 		release, taken, err = lock(ctx, path)
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("lock %s: %w", name, err)
+		return nil, false, fmt.Errorf("lock %s: %w", container, err)
 	}
 	return release, taken, nil
 }
