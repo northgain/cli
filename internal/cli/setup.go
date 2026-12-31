@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -36,7 +35,7 @@ func newSetupCommand(ready setup.Setup, repos setup.Repos, seeds setup.Shipped, 
 				if asJSON {
 					return writeSetupJSON(out, result)
 				}
-				return writeAfterQuestions(out, ask, setupText(result, scr.color))
+				return writeAfterQuestions(out, ask, checklistText(result.Checks, scr.color, setupReady))
 			})
 			if err != nil {
 				return err
@@ -80,7 +79,7 @@ func runSetupMenu(ctx context.Context, s setup.Setup, menu setupMenu, first setu
 	if sameChecks(first.Checks, again.Checks) {
 		return again, nil
 	}
-	if err := menu.ask.paragraph(setupText(again, menu.ask.color)); err != nil {
+	if err := menu.ask.paragraph(checklistText(again.Checks, menu.ask.color, setupReady)); err != nil {
 		return setup.Result{}, fmt.Errorf("print setup: %w", err)
 	}
 	return again, nil
@@ -94,52 +93,7 @@ func sameChecks(a, b []ng.Check) bool {
 	})
 }
 
-// setupText is the checklist, then every item that is not ok, warnings included, so the user sees each fix.
-func setupText(result setup.Result, color bool) string {
-	var text strings.Builder
-	writeChecklist(&text, result.Checks, color)
-	for _, check := range ng.NotOK(result.Checks) {
-		text.WriteString("\n")
-		writeDiagnostic(&text, check.Diagnostic)
-	}
-	if len(ng.OpenChecks(result.Checks)) == 0 {
-		text.WriteString("\nReady.\n")
-	}
-	return text.String()
-}
-
-func writeChecklist(text *strings.Builder, checks []ng.Check, color bool) {
-	widths := map[string]int{}
-	for _, check := range checks {
-		widths[check.Group] = max(widths[check.Group], len(check.Name))
-	}
-	group := ""
-	for _, check := range checks {
-		indent := "  "
-		if check.Group != "" {
-			if check.Group != group {
-				text.WriteString("  " + check.Group + "\n")
-			}
-			indent = "    "
-		}
-		group = check.Group
-		width := widths[check.Group]
-		switch {
-		case check.State != ng.CheckOK:
-			fmt.Fprintf(text, "%s%s %-*s   %s\n", indent, checkMark(false, color), width, check.Name, check.State)
-		case check.Wrote != "":
-			fmt.Fprintf(text, "%s%s %-*s   wrote %s\n", indent, checkMark(true, color), width, check.Name, check.Wrote)
-		case check.Removed != "":
-			fmt.Fprintf(text, "%s%s %-*s   removed %s, which ng no longer ships\n", indent, checkMark(true, color), width, check.Name, check.Removed)
-		case len(check.LoggedIn) > 0:
-			fmt.Fprintf(text, "%s%s %-*s   logged in to %s\n", indent, checkMark(true, color), width, check.Name, strings.Join(check.LoggedIn, ", "))
-		case check.Default != "":
-			fmt.Fprintf(text, "%s%s %-*s   %s\n", indent, checkMark(true, color), width, check.Name, unsupportedID(check.Default))
-		default:
-			text.WriteString(indent + checkMark(true, color) + " " + check.Name + "\n")
-		}
-	}
-}
+const setupReady = "Ready."
 
 type setupJSON struct {
 	Ready   bool             `json:"ready"`
@@ -147,32 +101,10 @@ type setupJSON struct {
 	Checks  []checkJSON      `json:"checks"`
 }
 
-type checkJSON struct {
-	Name       string         `json:"name"`
-	Group      string         `json:"group,omitempty"`
-	State      ng.CheckState  `json:"state"`
-	LoggedIn   []string       `json:"logged_in,omitempty"`
-	Wrote      string         `json:"wrote,omitempty"`
-	Removed    string         `json:"removed,omitempty"`
-	Default    string         `json:"default,omitempty"`
-	Diagnostic *ng.Diagnostic `json:"diagnostic,omitempty"`
-}
-
 func writeSetupJSON(out io.Writer, result setup.Result) error {
-	view := setupJSON{
+	return writeJSON(out, setupJSON{
 		Ready:   len(ng.OpenChecks(result.Checks)) == 0,
 		Applied: orEmpty(result.Applied),
-		Checks:  make([]checkJSON, 0, len(result.Checks)),
-	}
-	for _, check := range result.Checks {
-		item := checkJSON{
-			Name: check.Name, Group: check.Group, State: check.State,
-			LoggedIn: check.LoggedIn, Wrote: check.Wrote, Removed: check.Removed, Default: check.Default,
-		}
-		if check.State != ng.CheckOK {
-			item.Diagnostic = &check.Diagnostic
-		}
-		view.Checks = append(view.Checks, item)
-	}
-	return writeJSON(out, view)
+		Checks:  newChecksJSON(result.Checks),
+	})
 }

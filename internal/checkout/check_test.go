@@ -1,0 +1,109 @@
+package checkout
+
+import (
+	"errors"
+	"reflect"
+	"testing"
+
+	"github.com/northgain/cli/internal/checkout/checkouttest"
+	"github.com/northgain/cli/internal/ng"
+)
+
+const (
+	apiRedis = "apps/api/.ng/services/redis-8/service.toml"
+	webRedis = "apps/web/.ng/services/redis-8/service.toml"
+)
+
+func tree(checkouts ...ng.RepoFiles) *checkouttest.Tree {
+	return &checkouttest.Tree{Found: ng.CheckoutsFound{Checkouts: checkouts}}
+}
+
+func states(checks []ng.Check) map[string]ng.CheckState {
+	got := map[string]ng.CheckState{}
+	for _, check := range checks {
+		got[check.Group+"/"+check.Name] = check.State
+	}
+	return got
+}
+
+func TestCheck_Run(t *testing.T) {
+	file := checkouttest.File
+	tests := []struct {
+		name     string
+		tree     *checkouttest.Tree
+		trackers checkouttest.Trackers
+		want     map[string]ng.CheckState
+	}{
+		{
+			name: "identical copies of a service pass",
+			tree: tree(checkouttest.Checkout(".", file(apiRedis, "image = 'redis:8'"), file(webRedis, "image = 'redis:8'"))),
+			want: map[string]ng.CheckState{"Services/redis-8": ng.CheckOK, "/Trackers": ng.CheckOK},
+		},
+		{
+			name: "differing copies of a service fail",
+			tree: tree(checkouttest.Checkout(".", file(apiRedis, "image = 'redis:8'"), file(webRedis, "image = 'redis:8.2'"))),
+			want: map[string]ng.CheckState{"Services/redis-8": ng.CheckBroken, "/Trackers": ng.CheckOK},
+		},
+		{
+			name: "no services pass",
+			tree: tree(),
+			want: map[string]ng.CheckState{"/Services": ng.CheckOK, "/Trackers": ng.CheckOK},
+		},
+		{
+			name: "a prefix two checkouts define fails",
+			tree: tree(
+				checkouttest.Checkout("repos/cli", file(".ng/trackers/github-projects/api.toml", "api")),
+				checkouttest.Checkout("repos/web", file(".ng/trackers/github-projects/web.toml", "api")),
+			),
+			want: map[string]ng.CheckState{"/Services": ng.CheckOK, "Trackers/api": ng.CheckBroken},
+		},
+		{
+			name: "tracker files that cannot be read fail, and the other checkouts are still checked",
+			tree: tree(
+				checkouttest.Checkout("repos/cli", file(".ng/trackers/github-projects/cli.toml", "cli")),
+				checkouttest.Checkout("repos/web", file(".ng/trackers/github-projects/web.toml", "web")),
+			),
+			trackers: checkouttest.Trackers{Problems: map[string]error{"repos/web": errors.New("repos/web/.ng/trackers/github-projects/web.toml: has no prefix")}},
+			want:     map[string]ng.CheckState{"/Services": ng.CheckOK, "Trackers/cli": ng.CheckOK, "Tracker files/repos/web": ng.CheckBroken},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Check{Tree: tt.tree, Trackers: tt.trackers}.Run(t.Context(), CheckInput{Root: "/home/dev/src"})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !reflect.DeepEqual(states(got.Checks), tt.want) {
+				t.Errorf("Run() = %v, want %v", states(got.Checks), tt.want)
+			}
+		})
+	}
+}
+
+func TestCheck_SecondRunFindsTheSame(t *testing.T) {
+	found := tree(checkouttest.Checkout(".", checkouttest.File(apiRedis, "a"), checkouttest.File(webRedis, "b")))
+	check := Check{Tree: found, Trackers: checkouttest.Trackers{}}
+
+	first, err := check.Run(t.Context(), CheckInput{Root: "/home/dev/src"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := check.Run(t.Context(), CheckInput{Root: "/home/dev/src"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(first, second) || found.Reads != 2 {
+		t.Errorf("second Run() = %v after %v, with %d reads", second, first, found.Reads)
+	}
+}
+
+func TestCheck_FailsWhenTheTreeCannotBeRead(t *testing.T) {
+	walk := errors.New("lstat /home/dev/src: no such file or directory")
+	check := Check{Tree: &checkouttest.Tree{Err: walk}, Trackers: checkouttest.Trackers{}}
+
+	if _, err := check.Run(t.Context(), CheckInput{Root: "/home/dev/src"}); !errors.Is(err, walk) {
+		t.Errorf("Run() = %v, want %v", err, walk)
+	}
+}

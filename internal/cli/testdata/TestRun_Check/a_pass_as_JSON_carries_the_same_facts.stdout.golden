@@ -1,0 +1,15 @@
+{
+  "pass": true,
+  "checks": [
+    {
+      "name": "redis-8",
+      "group": "Services",
+      "state": "ok"
+    },
+    {
+      "name": "cli",
+      "group": "Trackers",
+      "state": "ok"
+    }
+  ]
+}

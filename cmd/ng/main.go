@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -15,6 +16,7 @@ import (
 	source "github.com/northgain/cli"
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/brain"
+	"github.com/northgain/cli/internal/checkout"
 	"github.com/northgain/cli/internal/cli"
 	"github.com/northgain/cli/internal/clipboard"
 	"github.com/northgain/cli/internal/command"
@@ -88,6 +90,11 @@ func main() {
 	attach := func(terminal docker.Terminal) agent.Attach {
 		return agent.Attach{Kinds: files, Containers: engine, Status: engine, Terminal: terminal}
 	}
+	// Only ng check needs the folder ng runs in, so a folder that is gone stops only it.
+	workDir, workDirErr := os.Getwd()
+	if workDirErr != nil {
+		workDirErr = fmt.Errorf("find the folder ng runs in: %w", workDirErr)
+	}
 	app := cli.App{
 		Stdout: os.Stdout, Stderr: os.Stderr, Version: running, Color: color, Terminal: terminal,
 		Setup: ready, Repos: setup.Repos{Config: files, Mirrors: mirrors}, Seeds: files.Trackers(), Brain: brainCommands, Start: start,
@@ -105,6 +112,7 @@ func main() {
 			},
 			Ping: hub.Ping,
 		},
+		Checkouts: cli.Checkouts{Check: checkout.Check{Tree: macfile.Files{}, Trackers: files}, Dir: workDir, Problem: workDirErr},
 	}
 	if terminal != nil && !cli.IsDumbTerminal(term) {
 		pasteboard := clipboard.New(runner)

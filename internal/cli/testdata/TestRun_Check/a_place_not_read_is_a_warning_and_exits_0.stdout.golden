@@ -1,0 +1,9 @@
+  ✓ Services
+  ✓ Trackers
+  Not read
+    ✗ ./private   broken
+
+ng could not read ./private, so it checked nothing in it
+  open /home/dev/src/private: permission denied
+
+All checks pass.

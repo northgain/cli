@@ -136,7 +136,7 @@ type SetupSnapshot struct {
 	Repos []RepoFound
 }
 
-// CheckState is where one item of the setup checklist stands.
+// CheckState is where one item of a checklist stands.
 type CheckState string
 
 // The states a check can be in.
@@ -159,7 +159,7 @@ const defaultHarness = "Default"
 
 const makeDefault = "ng harness default <harness>"
 
-// Check is one line of the setup checklist. Diagnostic is set when State is not CheckOK.
+// Check is one line of a checklist, as ng setup and ng check print. Diagnostic is set when State is not CheckOK.
 type Check struct {
 	Name string
 	// Group is the heading the check is listed under, and is empty for a check that stands alone.

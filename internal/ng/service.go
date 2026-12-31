@@ -1,6 +1,8 @@
 package ng
 
 import (
+	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -14,7 +16,7 @@ import (
 const ServiceSettingsName = "service.toml"
 
 const (
-	repoServicesDir = ".ng/services"
+	repoServicesDir = NgFolder + "/services"
 
 	maxServiceName = 40
 	// maxImage is Docker's 255 for the name, then a tag of 128 and a digest.
@@ -48,12 +50,22 @@ func checkServiceName(name string) error {
 // ServiceOf reads a service's name from where its service.toml sits in a repo, <app>/.ng/services/<name>/service.toml.
 // It reports false for any other file. The name is not checked yet.
 func ServiceOf(path string) (name string, ok bool) {
-	_, inServices, ok := inNgFolder(path, repoServicesDir)
+	_, name, inside, ok := serviceFileOf(path)
+	return name, ok && inside == ServiceSettingsName
+}
+
+// serviceFileOf splits the path of a file in a service's folder, <app>/.ng/services/<name>/<inside>, into the folder, the service's name and the path inside the folder.
+// It reports false for a file in no service's folder.
+func serviceFileOf(path string) (folder, name, inside string, ok bool) {
+	app, inServices, ok := inNgFolder(path, repoServicesDir)
 	if !ok {
-		return "", false
+		return "", "", "", false
 	}
-	name, file, ok := strings.Cut(inServices, "/")
-	return name, ok && name != "" && file == ServiceSettingsName
+	name, inside, ok = strings.Cut(inServices, "/")
+	if !ok || name == "" || inside == "" {
+		return "", "", "", false
+	}
+	return app + repoServicesDir + "/" + name, name, inside, true
 }
 
 // Service is one shared service, as its folder and its service.toml describe it.
@@ -193,4 +205,105 @@ func (m ServiceMappings) Env(service string, values ServiceValues) (ServiceEnv, 
 		}
 	}
 	return env, nil
+}
+
+// serviceFolder is one copy of a service: its folder in a repo, and every file in it.
+type serviceFolder struct {
+	repo Repo
+	// path is the folder's, from the repo's root, such as apps/api/.ng/services/postgres-18.
+	path string
+	// files are by their path inside the folder, in order.
+	files []RepoFile
+}
+
+func (f serviceFolder) where() string {
+	return f.repo.FileWhere(f.path)
+}
+
+// alike reports whether two copies hold the same files, byte for byte. A file's mode is not compared.
+func (f serviceFolder) alike(other serviceFolder) bool {
+	return slices.EqualFunc(f.files, other.files, func(a, b RepoFile) bool {
+		return a.Path == b.Path && bytes.Equal(a.Data, b.Data)
+	})
+}
+
+// serviceCopy is every copy of one service, in groups of copies alike byte for byte.
+type serviceCopy struct {
+	name string
+	// alike are the groups, each in the order of where, and ordered by their first copy.
+	alike [][]serviceFolder
+}
+
+// serviceCopies finds every copy of each service in repos, by name. A folder counts only when it holds a service.toml.
+func serviceCopies(repos []RepoFiles) []serviceCopy {
+	type place struct{ repo, path string }
+	type found struct {
+		folder serviceFolder
+		name   string
+	}
+	folders := map[place]*found{}
+	for _, repo := range repos {
+		for _, file := range repo.Files {
+			folder, name, inside, ok := serviceFileOf(file.Path)
+			if !ok {
+				continue
+			}
+			at := place{repo.Repo.Name, folder}
+			if folders[at] == nil {
+				folders[at] = &found{folder: serviceFolder{repo: repo.Repo, path: folder}}
+			}
+			folders[at].folder.files = append(folders[at].folder.files, RepoFile{Path: inside, Data: file.Data})
+			if inside == ServiceSettingsName {
+				folders[at].name = name
+			}
+		}
+	}
+	byName := map[string][]serviceFolder{}
+	for _, f := range folders {
+		if f.name == "" {
+			continue
+		}
+		slices.SortFunc(f.folder.files, func(a, b RepoFile) int { return strings.Compare(a.Path, b.Path) })
+		byName[f.name] = append(byName[f.name], f.folder)
+	}
+	var copies []serviceCopy
+	for _, name := range slices.Sorted(maps.Keys(byName)) {
+		c := serviceCopy{name: name}
+		slices.SortFunc(byName[name], func(a, b serviceFolder) int {
+			return cmp.Or(a.repo.Compare(b.repo), strings.Compare(a.path, b.path))
+		})
+		for _, folder := range byName[name] {
+			at := slices.IndexFunc(c.alike, func(group []serviceFolder) bool { return group[0].alike(folder) })
+			if at < 0 {
+				c.alike = append(c.alike, []serviceFolder{folder})
+				continue
+			}
+			c.alike[at] = append(c.alike[at], folder)
+		}
+		copies = append(copies, c)
+	}
+	return copies
+}
+
+func (c serviceCopy) differs() bool {
+	return len(c.alike) > 1
+}
+
+// diagnostic says the copies differ and where each kind of copy is. ng cannot know which copy is right, so the fix is advice, not a command.
+func (c serviceCopy) diagnostic() Diagnostic {
+	groups := make([]string, 0, len(c.alike))
+	for _, group := range c.alike {
+		where := make([]string, 0, len(group))
+		for _, folder := range group {
+			where = append(where, folder.where())
+		}
+		groups = append(groups, InWords(where))
+	}
+	return Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonAlreadyExists,
+		Summary:  "the copies of " + Printable(c.name) + " differ",
+		Detail:   "one copy is in " + strings.Join(groups, ", another in "),
+		Fix:      "make every copy the same, or give the one that changed a new version",
+	}
 }
