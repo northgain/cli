@@ -40,6 +40,7 @@ The exact imports each package may make:
   `internal/screen` alone imports `charm.land/bubbletea/v2`, which runs the screen, `charm.land/lipgloss/v2`, which styles it, and `charm.land/cvt`, which emulates the terminal an agent's session is drawn from; `docs/adr/0008-bubble-tea-for-the-screen.md`, `0009-lip-gloss-for-styling-the-screen.md` and `0010-cvt-for-a-live-session.md` say why.
   Outside tests it alone imports `github.com/creack/pty`, which opens the pseudo-terminal a session runs on; any package's tests may import it, to hand a process a terminal. `docs/adr/0003-creack-pty-for-pseudo-terminals.md` says why.
 - `internal/terminaltest`, which only tests import, imports the standard library and `github.com/creack/pty`.
+- The root package, `source`, embeds ng's own source, which the hub's image is compiled from, so `go run` and `go build` carry it. It imports only the standard library, and only `cmd/ng` imports it. Its tests are the checks of the whole repo, and import `internal/command`.
 - `cmd/ng` imports anything; it is where adapters are built and handed down.
 
 The screen, the hub's MCP server and the `ng run` loop are edges at layer 4, beside the commands.
@@ -107,7 +108,7 @@ func newVersionCommand(version string) *cobra.Command {
 - Every command sets `Args`, using `noArgs` when it takes none, so a wrong argument is reported as misuse.
 - A command that only holds other commands is built with `newGroupCommand`, so a mistyped subcommand fails and does not print help and succeed.
 - `RunE` reads flags, builds the use case's input, calls one `Run` with `cmd.Context()` as its first argument, and renders the result to `cmd.OutOrStdout()`.
-  A command that runs a long-running edge, such as `ng hub serve`, calls the function `cmd/ng` hands it in `App` in place of `Run`, as `ng` with no command calls `Live`; that function opens the adapters the edge needs and closes them once it returns.
+  A command that runs a long-running edge, such as `ng hub serve`, or the hub's health check `ng hub ping`, calls the function `cmd/ng` hands it in `App` in place of `Run`, as `ng` with no command calls `Live`; that function opens the adapters the edge needs and closes them once it returns.
 - A command an agent may call has a `--json` flag, and renders the same result as JSON.
 - `RunE` returns an error. It never prints one and never exits.
 - A use case's error becomes what `RunE` returns through `commandError` in `respond.go`: a bad name is misuse, and no one to ask exits 2, saying to pass `--yes` when the command has it, or that `--json` asks nothing.
@@ -154,9 +155,14 @@ A new block that more than one caller will use is added to this table in the sam
 | Serve a hub tool only to the roles that may see and call it, with every call audited before it runs and its answer after | `tool`, listed in `Hub.tools`, and `Hub.audit`, over `store.Store`: `Record`, `RecordAnswer` | `internal/hub`, `internal/store` |
 | List what Docker holds, parsed from `--format '{{json .}}'` | `list` | `internal/docker` |
 | Say what ng-base is built from | `docker.BaseImage` | `internal/docker` |
-| Name an image by a hash of its files and build arguments | `ng.Image.Tag`, with `ng.ImageFile` | `internal/ng` |
+| Say what the hub's image is built from: ng's own source, compiled in a build stage | `docker.HubImage`, with `source.Files` | `internal/docker`, root package |
+| Name this ng's hub: a release's shared one or a build's own, its store, image and labels | `ng.HubFor`, `ng.Hub`, `ng.Hub.Line`, `ng.HubLine.StopRemoves` | `internal/ng` |
+| Read the hub from what Docker lists, plan its bring-up and stop, say how it stands with the fix, and list the hubs other builds left | `ng.Hub.Found`, `ng.PlanHub`, `ng.PlanHubStop`, `ng.Hub.Report`, `ng.HubReport`, `ng.Hub.Others`, `ng.Hub.Stopped` | `internal/ng` |
+| Bring the hub up under its lock, or stop it, for a start and `ng hub stop` | `agent.Hubs`: `down`, `ensure`, `apply` | `internal/agent` |
+| Ask the hub whether it and its store answer, for its health check | `hub.Ping` | `internal/hub` |
+| Name an image by a hash of its files and build arguments | `ng.Image.Tag` and `ng.Image.Hash`, with `ng.ImageFile` | `internal/ng` |
 | Check a kind's `Dockerfile` starts `ARG BASE` then `FROM ${BASE}`, and build its image on ng-base from the `Dockerfile`'s folder | `ng.KindImage` | `internal/ng` |
-| Know whether an image is built, build it, and remove older ones of its repository no container uses | `docker.CLI`: `ImageExists`, `BuildImage`, `RemoveOlderImages` | `internal/docker` |
+| Know whether an image is built, build it, and remove older ones of its repository no container uses | `docker.CLI`: `ImageExists`, `BuildImage`, `RemoveOlderImages`, `RemoveImage` | `internal/docker` |
 | Say why a process failed, in its own words | `command.Result.Complaint`, or `Explain` to keep the error | `internal/command` |
 | Hold a secret | `ng.Secret` | `internal/ng` |
 | Report a problem with its fix | `ng.Diagnostic` | `internal/ng` |
@@ -218,7 +224,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Find an agent's container by its labels | `ng.AgentSelector` | `internal/ng` |
 | Say why no one can attach to an agent as it stands, with the fix | `ng.Agent.AttachRefused` | `internal/ng` |
 | Say whether Docker is there and answers, with the fix, from a probe with a time limit | `ng.CheckDocker`, `ng.ProbeOf` | `internal/ng` |
-| Show every agent again whenever one changes, through Docker stopping and coming back | `agent.Watch` | `internal/agent` |
+| Show every agent again whenever one changes, through Docker stopping and coming back | `agent.Watch`, with the hub's state in `agent.WatchUpdate.Hub` | `internal/agent` |
 | Read the end of an agent's session without attaching | `agent.LastLines`, and `lastLines` inside the package | `internal/agent` |
 | Be told that a container or an agent's status changed | `docker.CLI`: `WatchAgents`, `WatchActivity` | `internal/docker` |
 | Say how far a harness got, from its status and whether it runs | `ng.HarnessStateOf` | `internal/ng` |
@@ -241,9 +247,10 @@ A new block that more than one caller will use is added to this table in the sam
 | Read what every agent's start needs from the settings file, or the kinds on this Mac and built into ng | `config.Files.Agents`, `KindNames`, `KindFile`, `BuiltInKindFile`, `CheckKindSettings` | `internal/config` |
 | Take one agent's lock, without waiting | `lock.Dir.Take` | `internal/lock` |
 | Hold one repo's mirror while fetching or making it, waiting for any other ng that holds it | `lock.Dir.TakeMirror`, taken by `Mirrors.fetch` in both packages and by setup's `Mirrors.mirror`, each through its package's `MirrorLocks` | `internal/lock`, `internal/agent`, `internal/setup` |
+| Hold the hub while bringing it up or stopping it, waiting for any other ng that holds it | `lock.Dir.TakeHub`, through `agent.HubLocks` | `internal/lock`, `internal/agent` |
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
 | Find an agent by its container, and know whether its labels are an agent's | `findAgent` | `internal/agent` |
-| Make, boot, find and remove an agent's container, clone its repos, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `FindAgent`, `ListAgents`, `StopContainer`, `RemoveContainer`, `CloneRepo`, `WriteHome`, `StartHarness`, `HarnessRuns`, `AgentStatus`, `Activity`, `ClearStatus`, `MarkTicketStarted`, `SetGitIdentity`, `Screen`, `CheckLogin` | `internal/docker` |
+| Make, boot, find and remove an agent's container, clone its repos, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `StartContainer`, `FindAgent`, `ListAgents`, `StopContainer`, `RemoveContainer`, `CloneRepo`, `WriteHome`, `StartHarness`, `HarnessRuns`, `AgentStatus`, `Activity`, `ClearStatus`, `MarkTicketStarted`, `SetGitIdentity`, `Screen`, `CheckLogin` | `internal/docker` |
 | Show an agent's harness on a terminal, the user's or one the screen opened, with or without the wheel scrolling its history, in full colour where the terminal shows it | `docker.Terminal.Attach`, with `ng.BackToLive` to leave the history, `ng.ToHarnessCtrlB` for the key tmux keeps, and `ng.LeaveKey` for the key the screen keeps | `internal/docker`, `internal/ng` |
 | Show an agent's live session on the screen, pass on what the user types to it without waiting on the agent, and keep it showing while the list has the keys | `sessions.open`, `liveSession` and its `outbox`, `ownBytes` for the keys the emulator sends wrongly, `model.browsing` with `model.toList`, and `cutShort` for what ending the screen kept from it | `internal/screen` |
 | Hold what the user types to a live session while a copy for it runs, and send it after in order | `model.input`, `model.copiedIn`, `model.sendHeld` | `internal/screen` |
@@ -263,6 +270,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Find a file on this Mac without following a link, and read a plain one of at most a size, opening no link | `macfile.Files`: `Find`, `Read` | `internal/macfile` |
 | Read the picture on the Mac's clipboard, and put text on it | `clipboard.Mac`: `ReadPicture`, `SetText` | `internal/clipboard` |
 | Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
+| Make, find and remove the hub's sealed container and its store's volume, and read its log | `docker.CLI`: `CreateHub`, `FindHub`, `VolumeExists`, `CreateVolume`, `RemoveVolume`, `HubLogs`, with `sealedCreate` shared with `CreateContainer` | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
 | Pick a file of a kind, such as its prompt, for an agent: the kind's folders in its main repo, then the nearest of the app's, the root's, this Mac's and the one built into ng, and name it | `ng.Agent.KindDirs`, `ng.KindFilesFound.Nearest`, `ng.KindFile`, `ng.KindFile.Where`, `ng.KindLevel` | `internal/ng` |
 | Know whether an agent's kind exists, or refuse it naming every place ng looked | `ng.Agent.CheckKind` | `internal/ng` |
@@ -421,12 +429,13 @@ Domain types live in one package named for the project, and every other package 
 Terraform's layout is the closest model.
 
 ```
+source.go                    -  the root package: ng's own source, embedded for the hub's image, and the checks of the whole repo
 cmd/ng/                      5  wiring
 internal/cli/                4  commands
 internal/screen/             4  the full-screen list of agents, and their live sessions
 internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
-internal/agent/              3  start.go, choices.go, stop.go, remove.go, list.go, mirrors.go, watch.go, last_lines.go, paste.go, screenshot.go, copy.go
+internal/agent/              3  start.go, choices.go, stop.go, remove.go, list.go, mirrors.go, watch.go, last_lines.go, paste.go, screenshot.go, copy.go, hub.go, hub_status.go, hub_stop.go, hub_logs.go
 internal/setup/              3  setup, doctor, harness login, repos, installing a tracker, updating ng, and the screen's panel sizes
 internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/agent/agenttest/    -  fakes for tests of the agent use cases and their commands
