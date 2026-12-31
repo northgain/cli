@@ -12,6 +12,7 @@
       "remove_commands": [
         "docker container rm --force ng-hub-85caed177f70b473",
         "docker volume rm ng-hub-store-85caed177f70b473",
+        "docker network rm ng-hub-network-85caed177f70b473",
         "docker image rm ng-hub-build:85caed177f70b473"
       ]
     }

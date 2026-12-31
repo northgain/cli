@@ -1,15 +1,16 @@
-[1/8] Building ng-base
+[1/9] Building ng-base
       #1 building ng-base
       done in 0.3 s
-[2/8] Creating ng-scratch (0.3 s)
-[3/8] Starting the sandbox
+[2/9] Creating ng-scratch (0.3 s)
+[3/9] Making ng-scratch known to the hub (0.3 s)
+[4/9] Starting the sandbox
       ng-boot: applying the firewall
       ng-boot: the sandbox is sealed
       done in 0.3 s
-[4/8] Setting git to commit as Dev <dev@example.com> (0.3 s)
-[5/8] Cloning github.com/northgain/monorepo on its default branch
+[5/9] Setting git to commit as Dev <dev@example.com> (0.3 s)
+[6/9] Cloning github.com/northgain/monorepo on its default branch
       ng-clone: fetching
       done in 0.3 s
-[6/8] Starting fake, model small (0.3 s)
-[7/8] Waiting for fake to be ready (0.3 s)
-[8/8] Checking the login of fake (0.3 s)
+[7/9] Starting fake, model small (0.3 s)
+[8/9] Waiting for fake to be ready (0.3 s)
+[9/9] Checking the login of fake (0.3 s)

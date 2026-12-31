@@ -23,6 +23,8 @@ type RemoveQuestion struct {
 type Remove struct {
 	Locks      Locks
 	Containers Containers
+	// Hubs is this ng's hub, which revokes the token of an agent made to reach it.
+	Hubs Hubs
 }
 
 // RemoveInput is the agent to remove.
@@ -36,7 +38,20 @@ type RemoveInput struct {
 
 // Run removes the agent once it is confirmed. A missing agent is never asked about.
 func (r Remove) Run(ctx context.Context, in RemoveInput) (EndResult, error) {
-	removal := ending{plan: ng.PlanRemove}
+	removal := ending{
+		plan: func(found ng.Agent, state ng.ContainerState) ([]ng.EndAction, *ng.Diagnostic) {
+			return ng.PlanRemove(found, state, r.Hubs.Hub.Container)
+		},
+		revoke: func(ctx context.Context, found ng.Agent) (*ng.Diagnostic, error) {
+			revoked, err := r.Hubs.revoke(ctx, found)
+			return warnUnless(ctx, revoked, err, ng.Diagnostic{
+				Severity: ng.SeverityWarning,
+				Reason:   ng.ReasonNotRunning,
+				Summary:  "The hub has not revoked the token of " + found.Named() + " yet",
+				Detail:   "The hub is not running as this ng's. The next start of an agent revokes it.",
+			})
+		},
+	}
 	if !in.Yes {
 		removal.confirm = func(ctx context.Context, found ng.Agent, state ng.ContainerState) (bool, error) {
 			if in.Ask == nil {

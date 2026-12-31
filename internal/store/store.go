@@ -4,7 +4,6 @@ package store
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -132,9 +131,9 @@ func (s *Store) Close() error {
 	return nil
 }
 
-// PutAgent records an agent and its token. A new token or role makes it a new agent, with no orchestrator and no workers.
-func (s *Store) PutAgent(ctx context.Context, agent ng.HubAgent, token ng.Secret) error {
-	if token.Reveal() == "" {
+// PutAgent records an agent by the hash of its token. A new token or role makes it a new agent, with no orchestrator and no workers.
+func (s *Store) PutAgent(ctx context.Context, agent ng.HubAgent) error {
+	if agent.TokenHash.IsZero() {
 		return fmt.Errorf("record agent %s: %w", agent.Target, errNoToken)
 	}
 	if !agent.Role.Known() {
@@ -146,12 +145,12 @@ func (s *Store) PutAgent(ctx context.Context, agent ng.HubAgent, token ng.Secret
 	err := sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		// Deleting the row takes its orchestrator and its workers with it; a rerun with the same token deletes nothing.
 		_, err := tx.ExecContext(ctx, `DELETE FROM agents WHERE target = ? AND (role != ? OR token_hash != ?)`,
-			agent.Target, string(agent.Role), hash(token))
+			agent.Target, string(agent.Role), agent.TokenHash[:])
 		if err != nil {
 			return fmt.Errorf("forget the agent it replaces: %w", err)
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO agents (target, role, token_hash) VALUES (?, ?, ?) ON CONFLICT (target) DO NOTHING`,
-			agent.Target, string(agent.Role), hash(token))
+			agent.Target, string(agent.Role), agent.TokenHash[:])
 		if err != nil {
 			return fmt.Errorf("add it: %w", err)
 		}
@@ -163,16 +162,10 @@ func (s *Store) PutAgent(ctx context.Context, agent ng.HubAgent, token ng.Secret
 	return nil
 }
 
-// hash is all the store keeps of a token. A token is long and random, so one fast hash is enough to keep it from being read back.
-func hash(token ng.Secret) []byte {
-	sum := sha256.Sum256([]byte(token.Reveal()))
-	return sum[:]
-}
-
 // AgentByToken finds the agent a token was given to.
 func (s *Store) AgentByToken(ctx context.Context, token ng.Secret) (ng.HubAgent, bool, error) {
-	var agent ng.HubAgent
-	err := s.db.QueryRowContext(ctx, `SELECT target, role FROM agents WHERE token_hash = ?`, hash(token)).
+	agent := ng.HubAgent{TokenHash: ng.HashToken(token)}
+	err := s.db.QueryRowContext(ctx, `SELECT target, role FROM agents WHERE token_hash = ?`, agent.TokenHash[:]).
 		Scan(&agent.Target, &agent.Role)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ng.HubAgent{}, false, nil
@@ -184,11 +177,38 @@ func (s *Store) AgentByToken(ctx context.Context, token ng.Secret) (ng.HubAgent,
 }
 
 // RemoveAgent revokes an agent's token, and drops its link to its orchestrator and to its workers. Its messages stay.
-func (s *Store) RemoveAgent(ctx context.Context, target string) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM agents WHERE target = ?`, target); err != nil {
-		return fmt.Errorf("remove agent %s: %w", target, err)
+// It removes the agent only while it holds that token, so a token a start gave it since is kept.
+func (s *Store) RemoveAgent(ctx context.Context, agent ng.HubAgent) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM agents WHERE target = ? AND token_hash = ?`, agent.Target, agent.TokenHash[:]); err != nil {
+		return fmt.Errorf("remove agent %s: %w", agent.Target, err)
 	}
 	return nil
+}
+
+// Agents is every agent the hub knows, by target.
+func (s *Store) Agents(ctx context.Context) ([]ng.HubAgent, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT target, role, token_hash FROM agents ORDER BY target`)
+	if err != nil {
+		return nil, fmt.Errorf("list agents: %w", err)
+	}
+	defer rows.Close() //nolint:errcheck // rows.Err below reports what went wrong while reading
+	var agents []ng.HubAgent
+	for rows.Next() {
+		var agent ng.HubAgent
+		var hash []byte
+		if err := rows.Scan(&agent.Target, &agent.Role, &hash); err != nil {
+			return nil, fmt.Errorf("list agents: %w", err)
+		}
+		if len(hash) != len(agent.TokenHash) {
+			return nil, fmt.Errorf("list agents: %s has a token hash of %d bytes", agent.Target, len(hash))
+		}
+		copy(agent.TokenHash[:], hash)
+		agents = append(agents, agent)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list agents: %w", err)
+	}
+	return agents, nil
 }
 
 // SetOrchestrator makes orchestrator the worker's orchestrator, and refuses with ng.ErrHasOrchestrator when it has another.

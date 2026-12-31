@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/northgain/cli/internal/agent"
@@ -14,10 +15,10 @@ import (
 func hubApp(stdout, stderr *bytes.Buffer, docker *agenttest.Docker, hubs *agenttest.Hubs, hub ng.Hub) App {
 	return App{Stdout: stdout, Stderr: stderr, Hub: Hub{
 		Status: agent.HubStatus{Hub: hub, Containers: docker},
-		Stop:   agent.HubStop{Hubs: agent.Hubs{Hub: hub, Locks: hubs, Images: hubs, Containers: hubs, Store: hubs}},
+		Stop:   agent.HubStop{Hubs: agent.Hubs{Hub: hub, Locks: hubs, Images: hubs, Containers: hubs, Store: hubs, Networks: docker, Members: docker}},
 		Logs:   agent.HubLogs{Hub: hub, Logs: hubs},
 		Ping: func(_ context.Context, address string) error {
-			if address != defaultHubAddress {
+			if address != defaultHubAddress() {
 				return errors.New("no hub at " + address)
 			}
 			return nil
@@ -40,8 +41,8 @@ func TestRun_Hub(t *testing.T) {
 		wantCode int
 	}{
 		{name: "status of a hub that answers", args: []string{"hub", "status"}, docker: agenttest.Docker{Listed: []ng.AgentContainer{answering}}, wantCode: exitOK},
-		{name: "status lists the hubs of other builds", args: []string{"hub", "status"}, docker: agenttest.Docker{Listed: []ng.AgentContainer{answering, otherHub}}, wantCode: exitOK},
-		{name: "status as json", args: []string{"hub", "status", "--json"}, docker: agenttest.Docker{Listed: []ng.AgentContainer{answering, otherHub}}, wantCode: exitOK},
+		{name: "status lists the hubs of other builds", args: []string{"hub", "status"}, docker: agenttest.Docker{Listed: []ng.AgentContainer{answering, otherHub}, OtherNetworks: []string{"ng-hub-network-85caed177f70b473", "ng-hub-network-0123456789abcdef"}}, wantCode: exitOK},
+		{name: "status as json", args: []string{"hub", "status", "--json"}, docker: agenttest.Docker{Listed: []ng.AgentContainer{answering, otherHub}, OtherNetworks: []string{"ng-hub-network-85caed177f70b473"}}, wantCode: exitOK},
 		{name: "status of no hub says what brings it up", args: []string{"hub", "status"}, wantCode: exitOK},
 		{name: "status of a hub that does not answer fails", args: []string{"hub", "status"}, docker: agenttest.Docker{Listed: []ng.AgentContainer{{Name: release.Container, Labels: release.Labels(), State: ng.ContainerRunning, Image: release.Image.Tag(), Health: ng.HealthUnhealthy}}}, wantCode: exitError},
 		{name: "status with docker down says so", args: []string{"hub", "status", "--json"}, docker: agenttest.Docker{ListErr: errors.New("Cannot connect to the Docker daemon")}, wantCode: exitError},
@@ -69,6 +70,70 @@ func TestRun_Hub(t *testing.T) {
 
 			if code != tt.wantCode {
 				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
+			}
+			golden(t, "stdout", stdout.Bytes())
+			golden(t, "stderr", stderr.Bytes())
+		})
+	}
+}
+
+// hubStore is a hub's store, which the hidden commands ng runs in the hub's container change.
+type hubStore struct {
+	path   string
+	agents []ng.HubAgent
+}
+
+func (s *hubStore) open(_ context.Context, path string, use func(HubAgents) error) error {
+	s.path = path
+	return use(s)
+}
+
+func (s *hubStore) Agents(context.Context) ([]ng.HubAgent, error) { return s.agents, nil }
+
+func (s *hubStore) PutAgent(_ context.Context, agent ng.HubAgent) error {
+	s.agents = append(s.agents, agent)
+	return nil
+}
+
+func (s *hubStore) RemoveAgent(_ context.Context, agent ng.HubAgent) error {
+	s.agents = slices.DeleteFunc(s.agents, func(a ng.HubAgent) bool { return a.Target == agent.Target && a.TokenHash == agent.TokenHash })
+	return nil
+}
+
+func TestRun_HubMembers(t *testing.T) {
+	hash := ng.HashToken(ng.NewSecret("a token"))
+	worker := ng.HubAgent{Target: "api-42", Role: ng.RoleWorker, TokenHash: hash}
+	tests := []struct {
+		name     string
+		args     []string
+		known    []ng.HubAgent
+		want     []ng.HubAgent
+		wantCode int
+	}{
+		{name: "agents lists what the store knows as JSON", args: []string{"hub", "agents", "--store", "/data/hub.db"}, known: []ng.HubAgent{worker}, want: []ng.HubAgent{worker}, wantCode: exitOK},
+		{name: "agents of an empty store is an empty list", args: []string{"hub", "agents", "--store", "/data/hub.db"}, wantCode: exitOK},
+		{name: "join makes the agent known", args: []string{"hub", "join", "api-42", "--role", "worker", "--token-hash", hash.String(), "--store", "/data/hub.db"}, want: []ng.HubAgent{worker}, wantCode: exitOK},
+		{name: "join refuses a role the hub does not give", args: []string{"hub", "join", "api-42", "--role", "review", "--token-hash", hash.String(), "--store", "/data/hub.db"}, wantCode: exitError},
+		{name: "join refuses a hash that is not one", args: []string{"hub", "join", "api-42", "--role", "worker", "--token-hash", "secret", "--store", "/data/hub.db"}, wantCode: exitError},
+		{name: "join refuses a name no agent may have", args: []string{"hub", "join", "../api", "--role", "worker", "--token-hash", hash.String(), "--store", "/data/hub.db"}, wantCode: exitError},
+		{name: "leave revokes the token it names", args: []string{"hub", "leave", "api-42", "--token-hash", hash.String(), "--store", "/data/hub.db"}, known: []ng.HubAgent{worker}, wantCode: exitOK},
+		{name: "leave keeps a token it does not name", args: []string{"hub", "leave", "api-42", "--token-hash", ng.HashToken(ng.NewSecret("another")).String(), "--store", "/data/hub.db"}, known: []ng.HubAgent{worker}, want: []ng.HubAgent{worker}, wantCode: exitOK},
+		{name: "leave needs the store", args: []string{"hub", "leave", "api-42", "--token-hash", hash.String()}, known: []ng.HubAgent{worker}, want: []ng.HubAgent{worker}, wantCode: exitError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := &hubStore{agents: tt.known}
+			var stdout, stderr bytes.Buffer
+			app := hubApp(&stdout, &stderr, &agenttest.Docker{}, &agenttest.Hubs{}, agenttest.Hub())
+			app.Hub.Open = store.open
+
+			code := app.Run(t.Context(), tt.args)
+
+			if code != tt.wantCode || !slices.Equal(store.agents, tt.want) {
+				t.Errorf("exit code = %d with agents %+v, want %d with %+v", code, store.agents, tt.wantCode, tt.want)
+			}
+			if code == exitOK && store.path != "/data/hub.db" {
+				t.Errorf("opened the store at %q, want /data/hub.db", store.path)
 			}
 			golden(t, "stdout", stdout.Bytes())
 			golden(t, "stderr", stderr.Bytes())

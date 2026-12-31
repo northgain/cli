@@ -19,7 +19,7 @@ func TestEnding_RefusesAndChangesNothing(t *testing.T) {
 		plan       func(ng.Agent, ng.ContainerState) ([]ng.EndAction, *ng.Diagnostic)
 		wantReason ng.Reason
 	}{
-		{name: "a name ng cannot use", target: "-rf", plan: ng.PlanRemove, wantReason: ng.ReasonUnusable},
+		{name: "a name ng cannot use", target: "-rf", plan: removePlan, wantReason: ng.ReasonUnusable},
 		{name: "a plan that refuses", target: "scratch", plan: refuse, wantReason: ng.ReasonNotRunning},
 	}
 	for _, tt := range tests {
@@ -42,7 +42,7 @@ func TestEnding_RefusesAndChangesNothing(t *testing.T) {
 func TestEnding_MissingAgentConfirmsAndPlansNothing(t *testing.T) {
 	w := newWorld()
 	confirmed := false
-	end := ending{plan: ng.PlanRemove, confirm: func(context.Context, ng.Agent, ng.ContainerState) (bool, error) {
+	end := ending{plan: removePlan, confirm: func(context.Context, ng.Agent, ng.ContainerState) (bool, error) {
 		confirmed = true
 		return true, nil
 	}}
@@ -80,4 +80,8 @@ func TestEnding_UnknownActionIsAnError(t *testing.T) {
 	if err == nil || len(result.Actions) != 0 {
 		t.Errorf("run() = %+v, %v, want an error and nothing applied", result, err)
 	}
+}
+
+func removePlan(found ng.Agent, state ng.ContainerState) ([]ng.EndAction, *ng.Diagnostic) {
+	return ng.PlanRemove(found, state, "ng-hub")
 }

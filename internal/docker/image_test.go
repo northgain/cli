@@ -7,8 +7,10 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/command/commandtest"
@@ -375,5 +377,27 @@ func unarchive(t *testing.T, archive string) map[string]ng.ImageFile {
 			t.Fatalf("read %s from the archive sent: %v", header.Name, err)
 		}
 		files[header.Name] = ng.ImageFile{Text: string(content), Executable: header.Mode == 0o755}
+	}
+}
+
+func TestHubImage_StampsTheVersionOfTheNgThatMadeIt(t *testing.T) {
+	source := fstest.MapFS{"go.mod": &fstest.MapFile{Data: []byte("module example\n")}}
+
+	release, other := HubImage(source, "v1.2.3"), HubImage(source, "v1.2.4")
+
+	if release.Args[hubVersionArg] != "v1.2.3" || !strings.Contains(release.Files[ng.Dockerfile].Text, "-X main.stamped=${"+hubVersionArg+"}") {
+		t.Errorf("HubImage() args = %v, Dockerfile %q; want the version passed in and stamped", release.Args, release.Files[ng.Dockerfile].Text)
+	}
+	if release.Hash() == other.Hash() {
+		t.Errorf("two versions give one hash %s, want the version part of it", release.Hash())
+	}
+}
+
+func TestHubImage_ServesAtThePortAndStoreNgReaches(t *testing.T) {
+	dockerfile := HubImage(fstest.MapFS{}, "v1.2.3").Files[ng.Dockerfile].Text
+
+	want := `ENTRYPOINT ["/ng", "hub", "serve", "--listen", ":` + strconv.Itoa(ng.HubPort) + `", "--store", "` + ng.HubStoreFile + `"]`
+	if !strings.Contains(dockerfile, want) {
+		t.Errorf("the hub's Dockerfile does not end %s, so the firewall or ng hub join would miss the hub:\n%s", want, dockerfile)
 	}
 }

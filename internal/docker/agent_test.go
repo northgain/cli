@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"net/netip"
 	"reflect"
 	"slices"
 	"strings"
@@ -37,60 +38,27 @@ func TestServerArch_NoServerIsAnError(t *testing.T) {
 	}
 }
 
-func TestNetworkExists_IsAFilteredListMatchedByTheWholeName(t *testing.T) {
+func TestHubNetworkExists_IsAFilteredListMatchedByTheWholeName(t *testing.T) {
 	tests := []struct {
 		name   string
 		stdout string
 		want   bool
 	}{
-		{name: "the network is listed", stdout: `{"Name":"ng","Driver":"bridge"}` + "\n", want: true},
-		{name: "only a network whose name holds it is listed", stdout: `{"Name":"ng-other","Driver":"bridge"}` + "\n"},
+		{name: "the network is listed", stdout: `{"Name":"ng-hub-network","Driver":"bridge"}` + "\n", want: true},
+		{name: "only a network whose name holds it is listed", stdout: `{"Name":"ng-hub-network-probe","Driver":"bridge"}` + "\n"},
 		{name: "nothing is listed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: tt.stdout}, nil)}
 
-			got, err := New(runner).NetworkExists(t.Context(), "ng")
+			got, err := New(runner).HubNetworkExists(t.Context(), testHub())
 
 			if err != nil || got != tt.want {
-				t.Errorf("NetworkExists() = %t, %v, want %t", got, err, tt.want)
+				t.Errorf("HubNetworkExists() = %t, %v, want %t", got, err, tt.want)
 			}
-			want := []string{"docker", "network", "ls", "--filter", "name=ng", "--filter", "label=ng=1", "--format", "{{json .}}"}
+			want := []string{"docker", "network", "ls", "--filter", "name=ng-hub-network", "--filter", "label=ng=1", "--filter", "label=ng.hub=ng-hub", "--format", "{{json .}}"}
 			if !slices.Equal(runner.Calls[0].Command(), want) {
-				t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
-			}
-		})
-	}
-}
-
-func TestCreateNetwork_LabelsItAsNgsAndToleratesOneMadeFirst(t *testing.T) {
-	tests := []struct {
-		name    string
-		create  error
-		listed  string
-		wantErr bool
-	}{
-		{name: "it is made"},
-		{name: "another ng made it first", create: &command.ExitError{Name: "docker", Code: 1}, listed: `{"Name":"ng"}` + "\n"},
-		{name: "it could not be made", create: &command.ExitError{Name: "docker", Code: 1}, wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			runner := &commandtest.Runner{Reply: func(call commandtest.Call) (command.Result, error) {
-				args := call.Args
-				if args[1] == "create" {
-					return command.Result{Stderr: "network with name ng already exists\n"}, tt.create
-				}
-				return command.Result{Stdout: tt.listed}, nil
-			}}
-
-			err := New(runner).CreateNetwork(t.Context(), "ng")
-
-			if (err != nil) != tt.wantErr {
-				t.Errorf("CreateNetwork() = %v, want error %t", err, tt.wantErr)
-			}
-			if want := []string{"docker", "network", "create", "--label", "ng=1", "ng"}; !slices.Equal(runner.Calls[0].Command(), want) {
 				t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
 			}
 		})
@@ -240,33 +208,38 @@ func TestCreateContainer_SealsTheSandboxAndPassesLoginsByNameOnly(t *testing.T) 
 	runner := &commandtest.Runner{}
 	spec := ng.ContainerSpec{
 		Agent: ng.Agent{Target: "scratch", Kind: "worker", Harness: "some-harness", Model: "large"}, Image: "ng-base:0123456789abcdef", Memory: "4g", PIDs: 1024,
-		Logins: map[string]ng.Secret{"SOME_LOGIN": ng.NewSecret("tok-s3cret")},
+		Logins:  map[string]ng.Secret{"SOME_LOGIN": ng.NewSecret("tok-s3cret")},
+		Network: "ng-hub-network", Hub: netip.MustParseAddrPort("172.18.0.2:7878"), HubToken: ng.NewSecret("hub-s3cret"),
 	}
+	spec.Agent.Hub, spec.Agent.HubToken = "ng-hub", ng.HashToken(spec.HubToken)
 
 	if err := New(runner).CreateContainer(t.Context(), spec); err != nil {
 		t.Fatalf("CreateContainer: %v", err)
 	}
 
 	want := []string{
-		"docker", "container", "create", "--name", "ng-scratch", "--pull", "never", "--security-opt", "no-new-privileges", "--network", "ng",
+		"docker", "container", "create", "--name", "ng-scratch", "--pull", "never", "--security-opt", "no-new-privileges", "--network", "ng-hub-network",
 		"--init", "--cap-drop", "ALL",
 		"--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP", "--cap-add", "KILL",
 		"--memory", "4g", "--pids-limit", "1024",
 		"--add-host", "host.docker.internal:host-gateway",
-		"--label", "ng=1", "--label", "ng.agent=scratch", "--label", "ng.harness=some-harness", "--label", "ng.kind=worker", "--label", "ng.main=",
-		"--label", "ng.model=large", "--label", "ng.repo=", "--label", "ng.ticket=",
-		"--env", "SOME_LOGIN", "ng-base:0123456789abcdef",
+		"--label", "ng=1", "--label", "ng.agent=scratch", "--label", "ng.harness=some-harness", "--label", "ng.hub-token-hash=" + spec.Agent.HubToken.String(),
+		"--label", "ng.joins=ng-hub", "--label", "ng.kind=worker", "--label", "ng.main=", "--label", "ng.model=large", "--label", "ng.repo=", "--label", "ng.ticket=",
+		"--env", "NG_HUB=172.18.0.2:7878", "--env", "NG_HUB_TOKEN", "--env", "SOME_LOGIN", "ng-base:0123456789abcdef",
 	}
 	if !slices.Equal(runner.Calls[0].Command(), want) {
 		t.Errorf("ran %q,\nwant %q", runner.Calls[0].Command(), want)
 	}
 	for _, arg := range runner.Calls[0].Command() {
 		if strings.Contains(arg, "s3cret") {
-			t.Errorf("an argument holds the login: %q", arg)
+			t.Errorf("an argument holds a login or the hub token: %q", arg)
 		}
 	}
 	if got := runner.Calls[0].Options.Secrets["SOME_LOGIN"]; got == nil || got.Reveal() != "tok-s3cret" {
 		t.Errorf("the login reached docker as %v, want it in SOME_LOGIN", got)
+	}
+	if got := runner.Calls[0].Options.Secrets["NG_HUB_TOKEN"]; got == nil || got.Reveal() != "hub-s3cret" {
+		t.Errorf("the hub token reached docker as %v, want it in NG_HUB_TOKEN", got)
 	}
 }
 
@@ -811,5 +784,64 @@ func TestWatchActivity_HoldsTheInputItsWatcherEndsWith(t *testing.T) {
 	}
 	if last := r.Last(); !last.Options.HoldInput || !slices.Contains(last.Args, "--interactive") || !slices.Contains(last.Args, "ng-alpha") {
 		t.Errorf("ran %q holding its input %t, want ng-alpha's input open", last.Args, last.Options.HoldInput)
+	}
+}
+func TestNetworkExists_IsAFilteredListMatchedByTheWholeName(t *testing.T) {
+	tests := []struct {
+		name   string
+		stdout string
+		want   bool
+	}{
+		{name: "the network is listed", stdout: `{"Name":"ng","Driver":"bridge"}` + "\n", want: true},
+		{name: "only a network whose name holds it is listed", stdout: `{"Name":"ng-other","Driver":"bridge"}` + "\n"},
+		{name: "nothing is listed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: tt.stdout}, nil)}
+
+			got, err := New(runner).NetworkExists(t.Context(), "ng")
+
+			if err != nil || got != tt.want {
+				t.Errorf("NetworkExists() = %t, %v, want %t", got, err, tt.want)
+			}
+			want := []string{"docker", "network", "ls", "--filter", "name=ng", "--filter", "label=ng=1", "--format", "{{json .}}"}
+			if !slices.Equal(runner.Calls[0].Command(), want) {
+				t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
+			}
+		})
+	}
+}
+
+func TestCreateNetwork_LabelsItAsNgsAndToleratesOneMadeFirst(t *testing.T) {
+	tests := []struct {
+		name    string
+		create  error
+		listed  string
+		wantErr bool
+	}{
+		{name: "it is made"},
+		{name: "another ng made it first", create: &command.ExitError{Name: "docker", Code: 1}, listed: `{"Name":"ng"}` + "\n"},
+		{name: "it could not be made", create: &command.ExitError{Name: "docker", Code: 1}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &commandtest.Runner{Reply: func(call commandtest.Call) (command.Result, error) {
+				args := call.Args
+				if args[1] == "create" {
+					return command.Result{Stderr: "network with name ng already exists\n"}, tt.create
+				}
+				return command.Result{Stdout: tt.listed}, nil
+			}}
+
+			err := New(runner).CreateNetwork(t.Context(), "ng")
+
+			if (err != nil) != tt.wantErr {
+				t.Errorf("CreateNetwork() = %v, want error %t", err, tt.wantErr)
+			}
+			if want := []string{"docker", "network", "create", "--label", "ng=1", "ng"}; !slices.Equal(runner.Calls[0].Command(), want) {
+				t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
+			}
+		})
 	}
 }

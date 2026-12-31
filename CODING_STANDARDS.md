@@ -36,6 +36,7 @@ How the binary is structured, layer by layer, is in [ARCHITECTURE.md](ARCHITECTU
 - A struct's zero value is usable, or the struct has one constructor that every caller uses.
 - Fields are exported plainly; no getters and setters.
 - No package-level mutable state, and no `init` with side effects.
+  The one exception: a string only the linker sets, with `-X`, such as the version stamped into the hub's binary.
 
 ## Errors
 
@@ -188,6 +189,7 @@ Decided 2026-12-15.
   Decided 2026-12-30 on #147.
 - A breaking change has `!` after the type and a `BREAKING CHANGE:` footer.
   A diagnostic that gains a reason of its own, for a cause ng now tells apart, is not a breaking change: `docs/requirements.md`, decided 2026-12-28 on #162.
+  Nor is a new step among the actions a command's `--json` lists: decided 2026-12-31 on #204.
 - A commit made straight to `main` follows the same rule: `docs: status says #11 is next`.
 - This is the one place a Go convention does not win: Go's `package: summary` subject is not used.
 - Nothing checks this automatically.

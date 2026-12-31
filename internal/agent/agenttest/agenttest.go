@@ -2,12 +2,14 @@
 package agenttest
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"maps"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -16,13 +18,21 @@ import (
 	"github.com/northgain/cli/internal/ng/ngtest"
 )
 
-// Docker is ng-base, a kind's own image, the ng network and one agent's container, as a start sees them.
+// Docker is ng-base, a kind's own image, the hub's network and one agent's container, as a start sees them.
 // Each call that changes something is recorded in Calls.
 type Docker struct {
 	// ImageThere is ng-base, and KindImageThere the kind's own image.
 	ImageThere     bool
 	KindImageThere bool
-	NetworkThere   bool
+	// NetworkThere is the hub's network, on Subnet, or 172.18.0.0/16 when it is empty, and NetworkUsed means an agent is on it.
+	NetworkThere bool
+	Subnet       string
+	NetworkUsed  bool
+	// OtherNetworks are the networks ng made besides the hub's.
+	OtherNetworks []string
+	// HubKnows is what the hub's store knows, and HubErr what asking it fails with.
+	HubKnows []ng.HubAgent
+	HubErr   error
 	// Arch is Docker's server architecture, and is arm64 when empty.
 	Arch      string
 	Container ng.ContainerState
@@ -73,9 +83,15 @@ type Docker struct {
 	WriteErr error
 }
 
-// Scratch is the agent the tests work on: a worker named scratch on the fake harness.
+// Scratch is the agent the tests work on: a worker named scratch on the fake harness, made to reach Hub with HubToken.
 func Scratch() ng.Agent {
-	return ng.Agent{Target: "scratch", Kind: "worker", Harness: "fake", Model: "small"}
+	return Joined(ng.Agent{Target: "scratch", Kind: "worker", Harness: "fake", Model: "small"})
+}
+
+// Joined is agent made to reach Hub with HubToken.
+func Joined(agent ng.Agent) ng.Agent {
+	agent.Hub, agent.HubToken = Hub().Container, ng.HashToken(ng.NewSecret(HubToken))
+	return agent
 }
 
 // Container is a worker's container as Docker lists it.
@@ -84,9 +100,17 @@ func Container(target string, state ng.ContainerState) ng.AgentContainer {
 	return ng.AgentContainer{Name: agent.Container(), Labels: agent.Labels(), State: state}
 }
 
-// Ready is Docker holding the agent's container, running, with its harness ready.
+// Ready is Docker holding the agent's container, running, with its harness ready, and the hub knowing it when it was made to reach Hub.
 func Ready(agent ng.Agent) Docker {
-	return Docker{Container: ng.ContainerRunning, Labels: agent.Labels(), Status: "ready", Runs: true}
+	return Docker{Container: ng.ContainerRunning, Labels: agent.Labels(), Status: "ready", Runs: true, HubKnows: KnownTo(agent)}
+}
+
+// KnownTo is what Hub knows of agent: it, when it was made to reach Hub, as a start made it known.
+func KnownTo(agent ng.Agent) []ng.HubAgent {
+	if !agent.Reaches(Hub().Container) {
+		return nil
+	}
+	return []ng.HubAgent{agent.HubAgent()}
 }
 
 // HarnessBehaviour is what a harness does once it is started.
@@ -146,13 +170,64 @@ func (d *Docker) ServerArch(context.Context) (string, error) {
 	return d.Arch, nil
 }
 
-// NetworkExists reports NetworkThere.
-func (d *Docker) NetworkExists(context.Context, string) (bool, error) { return d.NetworkThere, nil }
+// HubNetworkExists reports NetworkThere.
+func (d *Docker) HubNetworkExists(context.Context, ng.Hub) (bool, error) { return d.NetworkThere, nil }
 
-// CreateNetwork makes the network there.
-func (d *Docker) CreateNetwork(_ context.Context, name string) error {
-	d.record("create-network " + name)
+// CreateHubNetwork makes the hub's network there.
+func (d *Docker) CreateHubNetwork(_ context.Context, hub ng.Hub) error {
+	d.record("create-network " + hub.Network)
 	d.NetworkThere = true
+	return nil
+}
+
+// HubNetwork lays out Subnet.
+func (d *Docker) HubNetwork(context.Context, ng.Hub) (ng.HubNetwork, error) {
+	subnet := cmp.Or(d.Subnet, "172.18.0.0/16")
+	laid, ok := ng.LayOutHubNetwork(netip.MustParsePrefix(subnet))
+	if !ok {
+		return ng.HubNetwork{}, errors.New("a hub cannot be on " + subnet)
+	}
+	return laid, nil
+}
+
+// Networks names the hub's network when it is there, and OtherNetworks.
+func (d *Docker) Networks(context.Context) ([]string, error) {
+	networks := slices.Clone(d.OtherNetworks)
+	if d.NetworkThere {
+		networks = append(networks, Hub().Network)
+	}
+	return networks, nil
+}
+
+// NetworkInUse reports NetworkUsed.
+func (d *Docker) NetworkInUse(context.Context, ng.Hub) (bool, error) { return d.NetworkUsed, nil }
+
+// RemoveHubNetwork makes the network gone.
+func (d *Docker) RemoveHubNetwork(_ context.Context, hub ng.Hub) error {
+	d.record("remove-network " + hub.Network)
+	d.NetworkThere = false
+	return nil
+}
+
+// HubAgents reports HubKnows, or HubErr.
+func (d *Docker) HubAgents(context.Context, ng.Hub) ([]ng.HubAgent, error) {
+	return slices.Clone(d.HubKnows), d.HubErr
+}
+
+// JoinHub makes agent known to the hub, unless HubErr says it cannot.
+func (d *Docker) JoinHub(_ context.Context, _ ng.Hub, agent ng.HubAgent) error {
+	d.record("join-hub " + agent.Target)
+	if d.HubErr != nil {
+		return d.HubErr
+	}
+	d.HubKnows = append(d.HubKnows, agent)
+	return nil
+}
+
+// LeaveHub has the hub forget agent with its token.
+func (d *Docker) LeaveHub(_ context.Context, _ ng.Hub, agent ng.HubAgent) error {
+	d.record("leave-hub " + agent.Target)
+	d.HubKnows = slices.DeleteFunc(d.HubKnows, func(a ng.HubAgent) bool { return a == agent })
 	return nil
 }
 
@@ -161,9 +236,14 @@ func (d *Docker) FindAgent(context.Context, string) (ng.ContainerState, map[stri
 	return d.Container, maps.Clone(d.Labels), nil
 }
 
-// ListAgents reports Listed, or ListErr.
+// ListAgents reports Listed, with the agent's own container when it is there and not listed already, or ListErr.
 func (d *Docker) ListAgents(context.Context) ([]ng.AgentContainer, error) {
-	return slices.Clone(d.Listed), d.ListErr
+	listed := slices.Clone(d.Listed)
+	if own, ok := ng.AgentFromLabels(d.Labels); ok && d.Container != ng.ContainerMissing &&
+		!slices.ContainsFunc(listed, func(c ng.AgentContainer) bool { return c.Name == own.Container() }) {
+		listed = append(listed, ng.AgentContainer{Name: own.Container(), Labels: maps.Clone(d.Labels), State: d.Container})
+	}
+	return listed, d.ListErr
 }
 
 // WatchAgents tells of no change, and ends with ctx.

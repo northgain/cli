@@ -125,14 +125,16 @@ func newWorker(t *testing.T, login string) (engine docker.CLI, home, name string
 	harness := claudecode.Harness{}.ID()
 	keys := agenttest.Keychain{ng.LoginAccount(harness, ng.ProviderIDs(claudecode.Harness{})[0]): login}
 	name = "test-" + strings.ToLower(rand.Text()[:8])
+	dirs := testDirs(home)
+	// Its hub is made first, so the hub's cleanups run after the agent's container, which is on the hub's network, is gone.
+	hubs := testHubs(t, engine, dirs.Locks)
 	container := ng.Agent{Target: name}.Container()
 	t.Cleanup(func() {
 		if result, err := runner.Run(context.Background(), "docker", "container", "rm", "--force", container); err != nil {
 			t.Errorf("remove %s: %v", container, result.Explain(err))
 		}
 	})
-	dirs := testDirs(home)
-	return engine, home, name, offline(newStart(engine, files, keys, dirs, testHubs(t, engine, dirs.Locks)))
+	return engine, home, name, offline(newStart(engine, files, keys, dirs, hubs))
 }
 
 // newWorkerOn is a worker not yet started, as newWorker makes it, on harness, logged in with a made-up login its provider takes.

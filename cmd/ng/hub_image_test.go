@@ -14,7 +14,7 @@ import (
 // The hub's image builds from nothing but the files ng carries, so a file the embed leaves out fails here, without Docker.
 func TestHubImage_BuildsNgFromTheSourceItCarries(t *testing.T) {
 	dir := t.TempDir()
-	for name, file := range docker.HubImage(source.Files()).Files {
+	for name, file := range docker.HubImage(source.Files(), "(devel)").Files {
 		path := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)

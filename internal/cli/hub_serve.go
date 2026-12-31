@@ -4,12 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"strconv"
 
 	"github.com/spf13/cobra"
+
+	"github.com/northgain/cli/internal/ng"
 )
 
 // defaultHubAddress listens on this machine alone, as the hub carries tokens over plain HTTP; its container asks for more.
-const defaultHubAddress = "127.0.0.1:7878"
+func defaultHubAddress() string {
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(ng.HubPort))
+}
 
 // ServeHub serves the hub until ctx is done, then lets the calls in progress finish.
 // It calls serving with the address it listens on, once it does.
@@ -27,11 +33,11 @@ func newHubServeCommand(serve ServeHub) *cobra.Command {
 		Short: "Serve the hub's tools to agents over HTTP until stopped",
 		Args:  noArgs,
 	}
-	listen := cmd.Flags().String("listen", defaultHubAddress, "the address to listen on")
+	listen := cmd.Flags().String("listen", defaultHubAddress(), "the address to listen on")
 	store := cmd.Flags().String("store", "", "the file of the hub's store, made when it is missing")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
-		if *store == "" {
-			return usageError{command: cmd.CommandPath(), err: fmt.Errorf("%q needs --store", cmd.CommandPath())}
+		if err := requireStore(cmd, *store); err != nil {
+			return err
 		}
 		out := cmd.OutOrStdout()
 		var written error

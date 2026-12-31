@@ -17,7 +17,7 @@ func newHubPingCommand(ping PingHub) *cobra.Command {
 		Args:   noArgs,
 		Hidden: true,
 	}
-	address := cmd.Flags().String("address", defaultHubAddress, "the address the hub listens on")
+	address := cmd.Flags().String("address", defaultHubAddress(), "the address the hub listens on")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		return ping(cmd.Context(), *address)
 	}

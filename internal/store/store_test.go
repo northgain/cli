@@ -24,9 +24,16 @@ const (
 
 func agent(target string) ng.HubAgent {
 	if target == orchestrator || target == other {
-		return ng.HubAgent{Target: target, Role: ng.RoleOrchestrator}
+		return ng.HubAgent{Target: target, Role: ng.RoleOrchestrator, TokenHash: ng.HashToken(token(target))}
 	}
-	return ng.HubAgent{Target: target, Role: ng.RoleWorker}
+	return ng.HubAgent{Target: target, Role: ng.RoleWorker, TokenHash: ng.HashToken(token(target))}
+}
+
+// remade is the agent made again, with a new token.
+func remade(target string, token ng.Secret) ng.HubAgent {
+	again := agent(target)
+	again.TokenHash = ng.HashToken(token)
+	return again
 }
 
 func token(target string) ng.Secret {
@@ -193,20 +200,20 @@ func TestPutAgent_ANewTokenMakesANewAgentWithNoOrchestratorOrWorkers(t *testing.
 			t.Fatal(err)
 		}
 	}
-	remade := ng.NewSecret("201-token-remade-a9b8c7d6e5f40312a1b2c3d4e5")
+	newToken := ng.NewSecret("201-token-remade-a9b8c7d6e5f40312a1b2c3d4e5")
 
-	if err := store.PutAgent(t.Context(), agent(worker), remade); err != nil {
+	if err := store.PutAgent(t.Context(), remade(worker, newToken)); err != nil {
 		t.Fatalf("PutAgent of the remade worker: %v", err)
 	}
-	if err := store.PutAgent(t.Context(), agent(orchestrator), ng.NewSecret("split-epic-token-remade-0f1e2d3c4b5a")); err != nil {
+	if err := store.PutAgent(t.Context(), remade(orchestrator, ng.NewSecret("split-epic-token-remade-0f1e2d3c4b5a"))); err != nil {
 		t.Fatalf("PutAgent of the remade orchestrator: %v", err)
 	}
 
 	if _, found, err := store.AgentByToken(t.Context(), token(worker)); err != nil || found {
 		t.Errorf("AgentByToken of the old token = %t, %v, want none", found, err)
 	}
-	if got, found, err := store.AgentByToken(t.Context(), remade); err != nil || !found || got != agent(worker) {
-		t.Errorf("AgentByToken of the new token = %+v, %t, %v, want %+v", got, found, err, agent(worker))
+	if got, found, err := store.AgentByToken(t.Context(), newToken); err != nil || !found || got != remade(worker, newToken) {
+		t.Errorf("AgentByToken of the new token = %+v, %t, %v, want %+v", got, found, err, remade(worker, newToken))
 	}
 	for _, w := range []string{worker, sibling} {
 		if got, found, err := store.OrchestratorOf(t.Context(), w); err != nil || found {
@@ -232,17 +239,17 @@ func TestPutAgent_AgainWithTheSameTokenChangesNothing(t *testing.T) {
 func TestPutAgent_RefusesARoleTheHubDoesNotGive(t *testing.T) {
 	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
 
-	err := store.PutAgent(t.Context(), ng.HubAgent{Target: worker, Role: "review"}, token(worker))
+	err := store.PutAgent(t.Context(), ng.HubAgent{Target: worker, Role: "review", TokenHash: ng.HashToken(token(worker))})
 
 	if !errors.Is(err, errUnknownRole) {
 		t.Errorf("PutAgent: %v, want %v", err, errUnknownRole)
 	}
 }
 
-func TestPutAgent_RefusesAnEmptyToken(t *testing.T) {
+func TestPutAgent_RefusesAnAgentWithNoToken(t *testing.T) {
 	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
 
-	err := store.PutAgent(t.Context(), agent(worker), ng.NewSecret(""))
+	err := store.PutAgent(t.Context(), ng.HubAgent{Target: worker, Role: ng.RoleWorker})
 
 	if !errors.Is(err, errNoToken) {
 		t.Errorf("PutAgent: %v, want %v", err, errNoToken)
@@ -258,7 +265,7 @@ func TestRemoveAgent_RevokesItsTokenAndLinksButKeepsItsMessages(t *testing.T) {
 	sent := ng.HubMessage{Kind: ng.MessagePlain, From: worker, To: orchestrator, Text: "Done.", SentAt: minutes(0)}
 	sent.ID = send(t, store, sent)
 
-	if err := store.RemoveAgent(t.Context(), orchestrator); err != nil {
+	if err := store.RemoveAgent(t.Context(), agent(orchestrator)); err != nil {
 		t.Fatalf("RemoveAgent: %v", err)
 	}
 
@@ -441,7 +448,7 @@ func TestStore_TextAnAgentGaveOverTheLimitIsRefused(t *testing.T) {
 			return err
 		}},
 		{name: "an agent's target", store: func(text string) error {
-			return store.PutAgent(t.Context(), ng.HubAgent{Target: text, Role: ng.RoleWorker}, token(worker))
+			return store.PutAgent(t.Context(), ng.HubAgent{Target: text, Role: ng.RoleWorker, TokenHash: ng.HashToken(token(worker))})
 		}},
 	}
 	for _, tt := range tests {
@@ -563,7 +570,7 @@ func closeStore(t *testing.T, store *Store) {
 func putAgents(t *testing.T, store *Store) {
 	t.Helper()
 	for _, target := range targets() {
-		if err := store.PutAgent(t.Context(), agent(target), token(target)); err != nil {
+		if err := store.PutAgent(t.Context(), agent(target)); err != nil {
 			t.Fatalf("PutAgent %s: %v", target, err)
 		}
 	}
@@ -725,5 +732,31 @@ func TestOpenMessages_LeavesWhatDoesNotFitUnreadAndSaysSo(t *testing.T) {
 	}
 	if err != nil || len(next) != 1 || next[0].ID != waiting || !next[0].ReadAt.Equal(minutes(3)) {
 		t.Errorf("the next look = %+v, %v; want message %d first read at %s", next, err, waiting, minutes(3))
+	}
+}
+
+func TestRemoveAgent_KeepsTheAgentWhenItsTokenIsAnother(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	putAgents(t, store)
+
+	if err := store.RemoveAgent(t.Context(), remade(worker, ng.NewSecret("a token made since"))); err != nil {
+		t.Fatalf("RemoveAgent: %v", err)
+	}
+
+	if got, found, err := store.AgentByToken(t.Context(), token(worker)); err != nil || !found || got != agent(worker) {
+		t.Errorf("AgentByToken = %+v, %t, %v, want %+v still known", got, found, err, agent(worker))
+	}
+}
+
+func TestAgents_ListsEveryAgentByTarget(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	putAgents(t, store)
+
+	got, err := store.Agents(t.Context())
+
+	want := []ng.HubAgent{agent(orchestrator), agent(other), agent(sibling), agent(worker)}
+	slices.SortFunc(want, func(a, b ng.HubAgent) int { return strings.Compare(a.Target, b.Target) })
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("Agents() = %+v, %v, want %+v", got, err, want)
 	}
 }

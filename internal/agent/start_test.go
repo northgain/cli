@@ -74,7 +74,8 @@ func (w *world) start() Start {
 		Base: agenttest.Base(), Images: w.docker, Docker: w.docker, Containers: w.docker, Sandbox: w.docker, Status: w.docker,
 		Harnesses: []ng.Harness{ngtest.Harness{}},
 		Tickets:   Tickets{Mirrors: Mirrors{Git: w.tracker, Locks: w.tracker, Dir: mirrorsDir}, Files: w.tracker, Trackers: w.tracker, Seeds: w.tracker, Tokens: w.tokens},
-		Hubs:      Hubs{Hub: agenttest.Hub(), Locks: w.hubs, Images: w.hubs, Containers: w.hubs, Store: w.hubs},
+		Hubs:      Hubs{Hub: agenttest.Hub(), Locks: w.hubs, Images: w.hubs, Containers: w.hubs, Store: w.hubs, Networks: w.docker, Members: w.docker},
+		HubTokens: agenttest.HubTokens{},
 		Poll:      time.Millisecond,
 	}
 }
@@ -100,7 +101,7 @@ func TestStart_FreshStartRunsThePlanInOrder(t *testing.T) {
 		t.Fatalf("Run() = %+v, %v, want it started", result, err)
 	}
 	wantCalls := []string{
-		"build ng-base", "remove-older ng-base", "create-network ng", "create ng-scratch", "boot ng-scratch",
+		"build ng-base", "remove-older ng-base", "create-network ng-hub-network", "create ng-scratch", "join-hub scratch", "boot ng-scratch",
 		"write-home ng-scratch /home/agent/scratch", "clear-status ng-scratch",
 		"start-harness ng-scratch /home/agent/scratch fake --model small", "check-login ng-scratch acme",
 	}
@@ -116,6 +117,7 @@ func TestStart_FreshStartRunsThePlanInOrder(t *testing.T) {
 		"began build-base-image", "  #1 building ng-base", "ended build-base-image",
 		"began create-network", "ended create-network",
 		"began create-container", "ended create-container",
+		"began sync-hub", "ended sync-hub",
 		"began start-container", "  ng-boot: applying the firewall", "  ng-boot: the sandbox is sealed", "ended start-container",
 		"began start-harness", "ended start-harness",
 		"began wait-for-ready", "ended wait-for-ready",
@@ -226,7 +228,7 @@ func TestStart_RunningAgentWhoseHarnessComesUpIsNotStartedTwice(t *testing.T) {
 	w := newWorld()
 	agent := agenttest.Scratch()
 	w.docker.ImageThere, w.docker.NetworkThere = true, true
-	w.docker.Container, w.docker.Labels, w.docker.Runs = ng.ContainerRunning, agent.Labels(), true
+	w.docker.Container, w.docker.Labels, w.docker.Runs, w.docker.HubKnows = ng.ContainerRunning, agent.Labels(), true, agenttest.KnownTo(agent)
 	start := w.start()
 	start.Status = readyAfter{Docker: w.docker, polls: new(int)}
 
@@ -465,7 +467,7 @@ func TestStart_FailingToResumeAnAgentSaysToStartItAgainNotToRemoveIt(t *testing.
 func stopped(docker *agenttest.Docker, status string) {
 	agent := agenttest.Scratch()
 	docker.ImageThere, docker.NetworkThere = true, true
-	docker.Container, docker.Labels, docker.Status = ng.ContainerStopped, agent.Labels(), status
+	docker.Container, docker.Labels, docker.Status, docker.HubKnows = ng.ContainerStopped, agent.Labels(), status, agenttest.KnownTo(agent)
 }
 
 func TestStart_AMalformedLoginRefusesBeforeAnythingIsMade(t *testing.T) {
@@ -921,7 +923,7 @@ func TestStart_AnOutdatedTrackerThatCannotGetTheTicketStillWarnsItIsOutdated(t *
 func TestStart_AReadyAgentWhoseOutdatedTrackerWasNeverToldWarnsOnceWithoutGettingTheTicket(t *testing.T) {
 	w := newWorld()
 	w.tracker.Seeds = agenttest.OutdatedSeed()
-	agent := ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", OnTicket: true}
+	agent := agenttest.Joined(ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", OnTicket: true})
 	w.docker.Container, w.docker.Labels, w.docker.Status, w.docker.Runs = ng.ContainerRunning, agent.Labels(), string(ng.HarnessReady), true
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
@@ -937,7 +939,7 @@ func TestStart_AReadyAgentWhoseOutdatedTrackerWasNeverToldWarnsOnceWithoutGettin
 func TestStart_AReadyAgentWhoseLoginIsRefusedRunsNoScriptAndWarnsOfNoOutdatedTracker(t *testing.T) {
 	w := newWorld()
 	w.tracker.Seeds = agenttest.OutdatedSeed()
-	agent := ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", OnTicket: true}
+	agent := agenttest.Joined(ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", OnTicket: true})
 	w.docker.Container, w.docker.Labels, w.docker.Status, w.docker.Runs = ng.ContainerRunning, agent.Labels(), string(ng.HarnessReady), true
 	w.docker.Replies = map[string]ng.LoginReply{"acme": {Status: 401}}
 
@@ -1026,8 +1028,9 @@ func TestStart_TrackerFilesThatCannotBeReadOnlyWarnWhenTheStartOnlyTellsTheTrack
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld()
-			agent := ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", OnTicket: true}
+			agent := agenttest.Joined(ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", OnTicket: true})
 			w.docker.Container, w.docker.Labels, w.docker.Status, w.docker.Runs = ng.ContainerRunning, agent.Labels(), string(ng.HarnessReady), true
+			w.docker.HubKnows = agenttest.KnownTo(agent)
 			tt.breaks(w.tracker)
 
 			result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
@@ -1562,7 +1565,7 @@ func TestStart_OnANameClonesEveryRepoFromItsFetchedMirrorAndASecondRunChangesNot
 		t.Fatalf("Run() = %+v, %v, want it started", result, err)
 	}
 	wantCalls := []string{
-		"build ng-base", "remove-older ng-base", "create-network ng", "create ng-scratch", "boot ng-scratch",
+		"build ng-base", "remove-older ng-base", "create-network ng-hub-network", "create ng-scratch", "join-hub scratch", "boot ng-scratch",
 		"set-git-identity ng-scratch Dev <dev@example.com>",
 		"clone-repo ng-scratch /home/agent/scratch/monorepo github.com/northgain/monorepo",
 		"clone-repo ng-scratch /home/agent/scratch/web github.com/northgain/web",
@@ -1607,7 +1610,7 @@ func TestStart_OnANameWithAMainRepoStartsInItOnItsKindsImageAndASecondRunChanges
 		ng.Dockerfile: {Text: dockerfile}, ng.PromptName: {Text: "Build the web.\n"},
 	}}
 	wantCalls := []string{
-		"build ng-kind-worker", "remove-older ng-kind-worker", "create ng-scratch", "boot ng-scratch",
+		"build ng-kind-worker", "remove-older ng-kind-worker", "create ng-scratch", "join-hub scratch", "boot ng-scratch",
 		"set-git-identity ng-scratch Dev <dev@example.com>",
 		"clone-repo ng-scratch /home/agent/scratch/web github.com/northgain/web",
 		"clone-repo ng-scratch /home/agent/scratch/monorepo github.com/northgain/monorepo",

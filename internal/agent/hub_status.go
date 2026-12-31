@@ -7,9 +7,10 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// HubLister reads every container ng labelled, every hub's among them, and asks Docker whether it answers.
+// HubLister reads every container and network ng labelled, every hub's among them, and asks Docker whether it answers.
 type HubLister interface {
 	ListAgents(ctx context.Context) ([]ng.AgentContainer, error)
+	Networks(ctx context.Context) ([]string, error)
 	Probe(ctx context.Context) (ng.Probe, error)
 }
 
@@ -37,7 +38,11 @@ func (s HubStatus) Run(ctx context.Context, _ HubStatusInput) (HubStatusResult, 
 	if err != nil {
 		return HubStatusResult{}, fmt.Errorf("look at the hub: %w", err)
 	}
+	networks, err := s.Containers.Networks(ctx)
+	if err != nil {
+		return HubStatusResult{}, fmt.Errorf("look at the hub: %w", err)
+	}
 	report := s.Hub.Report(s.Hub.Found(containers))
-	report.Others = s.Hub.Others(containers)
+	report.Others = s.Hub.Others(containers, networks)
 	return HubStatusResult{Report: report}, nil
 }

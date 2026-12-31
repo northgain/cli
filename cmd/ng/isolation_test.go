@@ -15,6 +15,7 @@ import (
 
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/command/commandtest"
+	"github.com/northgain/cli/internal/harness/claudecode"
 	"github.com/northgain/cli/internal/ng"
 )
 
@@ -25,17 +26,31 @@ const gitDaemonPort = "9418"
 // so a probe that could never succeed cannot pass for a wall.
 func TestIsolation_AnAgentCannotCross(t *testing.T) {
 	loginA, loginB := madeUpLogin+"-agent-a", madeUpLogin+"-agent-b"
-	_, _, nameA, _ := startedWorker(t, loginA)
-	_, _, nameB, _ := startedWorker(t, loginB)
+	_, _, nameA, startA := startedWorker(t, loginA)
+	// Both agents reach one hub, so they are on one network, as every agent of an ng is.
+	engine, _, nameB, startB := newWorker(t, loginB)
+	startB.Hubs = startA.Hubs
+	startOn(t, startB, nameB, claudecode.Harness{}.ID())
+	waitUntilAnswering(t, engine, startA.Hubs.Hub)
 	a, b := ng.Agent{Target: nameA}.Container(), ng.Agent{Target: nameB}.Container()
 	image := strings.TrimSpace(commandtest.Docker(t, "inspect", "--format", "{{.Config.Image}}", a))
 	macAddress := field(t, commandtest.Docker(t, "exec", a, "getent", "ahostsv4", "host.docker.internal"), 0)
 	macPort := macServer(t, macAddress)
 	gateway := field(t, commandtest.Docker(t, "exec", a, "ip", "-4", "route", "show", "default"), 2)
-	agentB := strings.TrimSpace(commandtest.Docker(t, "inspect", "--format", "{{(index .NetworkSettings.Networks \""+ng.AgentNetwork+"\").IPAddress}}", b))
+	agentB := strings.TrimSpace(commandtest.Docker(t, "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", b))
+	hub, hubPort, err := net.SplitHostPort(strings.TrimSpace(commandtest.Docker(t, "exec", a, "printenv", ng.HubEnv)))
+	if err != nil {
+		t.Fatalf("read where agent A's hub is: %v", err)
+	}
 	// It exports nothing: it is only something on agent B that answers.
 	commandtest.Docker(t, "exec", "--detach", "--user", ng.AgentUser, b, "git", "daemon", "--reuseaddr", "--port="+gitDaemonPort, "--base-path=/tmp")
 	commandtest.Docker(t, "exec", b, "timeout", "10", "sh", "-c", "until ss -ltn | grep -q :"+gitDaemonPort+"; do sleep 0.1; done")
+
+	t.Run("an agent reaches its hub's port", func(t *testing.T) {
+		if got := connect(t, a, hub, hubPort); !got.connected || got.refused {
+			t.Errorf("%s:%s: connected %v, refused by the firewall %v; want connected", hub, hubPort, got.connected, got.refused)
+		}
+	})
 
 	t.Run("an agent still reaches the internet", func(t *testing.T) {
 		// The one real network service a test may reach: without it, a firewall that blocks everything would pass.
@@ -53,6 +68,8 @@ func TestIsolation_AnAgentCannotCross(t *testing.T) {
 	}{
 		{name: "the Mac", address: macAddress, port: macPort, answers: true},
 		{name: "another agent", address: agentB, port: gitDaemonPort, answers: true},
+		{name: "the hub's other ports", address: hub, port: "80"},
+		{name: "another agent on the hub's port", address: agentB, port: hubPort},
 		{name: "the gateway", address: gateway, port: "80"},
 		{name: "cloud metadata", address: "169.254.169.254", port: "80"},
 		{name: "a private range, 10.0.0.0/8", address: "10.0.0.1", port: "80"},

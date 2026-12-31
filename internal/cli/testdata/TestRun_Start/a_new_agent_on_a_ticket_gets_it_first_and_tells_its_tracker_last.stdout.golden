@@ -1,19 +1,20 @@
-[1/9] Building ng-base
+[1/10] Building ng-base
       #1 building ng-base
       done in 0.3 s
-[2/9] Creating ng-api-42 (0.3 s)
-[3/9] Starting the sandbox
+[2/10] Creating ng-api-42 (0.3 s)
+[3/10] Making ng-api-42 known to the hub (0.3 s)
+[4/10] Starting the sandbox
       ng-boot: applying the firewall
       ng-boot: the sandbox is sealed
       done in 0.3 s
-[4/9] Setting git to commit as Dev <dev@example.com> (0.3 s)
-[5/9] Cloning github.com/northgain/monorepo on its default branch
+[5/10] Setting git to commit as Dev <dev@example.com> (0.3 s)
+[6/10] Cloning github.com/northgain/monorepo on its default branch
       ng-clone: fetching
       done in 0.3 s
-[6/9] Starting fake, model small (0.3 s)
-[7/9] Waiting for fake to be ready (0.3 s)
-[8/9] Checking the login of fake (0.3 s)
-[9/9] Telling fake work on api-42 has begun (0.3 s)
+[7/10] Starting fake, model small (0.3 s)
+[8/10] Waiting for fake to be ready (0.3 s)
+[9/10] Checking the login of fake (0.3 s)
+[10/10] Telling fake work on api-42 has begun (0.3 s)
 
 Started worker api-42.
 Prompt from: /home/dev/.config/ng/agents/worker/prompt.md

@@ -336,37 +336,37 @@ func TestPlanStart_Actions(t *testing.T) {
 			name:  "nothing exists",
 			found: StartSnapshot{ServerArch: BaseImageArch},
 			agent: fresh,
-			want:  []StartAction{BuildBaseImage, CreateNetwork, CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin},
+			want:  []StartAction{BuildBaseImage, CreateNetwork, CreateContainer, SyncHub, StartContainer, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:  "the base image exists",
 			found: StartSnapshot{BaseImage: true},
 			agent: fresh,
-			want:  []StartAction{CreateNetwork, CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin},
+			want:  []StartAction{CreateNetwork, CreateContainer, SyncHub, StartContainer, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:  "the base image and the network exist",
 			found: StartSnapshot{BaseImage: true, Network: true},
 			agent: fresh,
-			want:  []StartAction{CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin},
+			want:  []StartAction{CreateContainer, SyncHub, StartContainer, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:  "a kind with its own Dockerfile builds its image on ng-base",
 			found: StartSnapshot{ServerArch: BaseImageArch, KindImage: true, Network: true},
 			agent: fresh,
-			want:  []StartAction{BuildBaseImage, BuildKindImage, CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin},
+			want:  []StartAction{BuildBaseImage, BuildKindImage, CreateContainer, SyncHub, StartContainer, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:  "a kind whose own image is built builds nothing",
 			found: StartSnapshot{BaseImage: true, KindImage: true, KindImageBuilt: true, Network: true},
 			agent: fresh,
-			want:  []StartAction{CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin},
+			want:  []StartAction{CreateContainer, SyncHub, StartContainer, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:  "a hub that is down is brought up once the images are built and the network is made",
 			found: StartSnapshot{ServerArch: BaseImageArch, KindImage: true, HubDown: true},
 			agent: fresh,
-			want:  []StartAction{BuildBaseImage, BuildKindImage, CreateNetwork, EnsureHub, CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin},
+			want:  []StartAction{BuildBaseImage, BuildKindImage, CreateNetwork, EnsureHub, CreateContainer, SyncHub, StartContainer, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:  "a hub that is down is brought up before a stopped container starts",
@@ -907,7 +907,7 @@ func TestPlanStopAndPlanRemove(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			stop, refused := PlanStop(worker, tt.state)
-			remove, removeRefused := PlanRemove(worker, tt.state)
+			remove, removeRefused := PlanRemove(worker, tt.state, "ng-hub")
 
 			if !slices.Equal(stop, tt.wantStop) || (refused != nil) != tt.wantRefused {
 				t.Errorf("PlanStop(%q) = %v, %+v, want %v and refused %t", tt.state, stop, refused, tt.wantStop, tt.wantRefused)
@@ -940,12 +940,15 @@ func TestPlanStart_Ticket(t *testing.T) {
 	api := TrackerFile{Tracker: "github-projects", Path: "/config/trackers/github-projects/api.toml", Level: TrackerOnMac, Prefix: "api"}
 	defined := TrackerIndex{Winners: map[string]TrackerFile{"api": api}}
 	ticket := &TicketOn{Ticket: Ticket{Prefix: "api", Number: 42}, Tracker: api}
-	onTicket := Agent{Target: "api-42", Kind: "worker", Harness: "alpha", OnTicket: true}
-	asName := Agent{Target: "api-42", Kind: "worker", Harness: "alpha"}
+	// Every agent here reaches this ng's hub, which could not be read, so no plan of an agent already made syncs it.
+	token := HashToken(NewSecret("a token"))
+	onTicket := Agent{Target: "api-42", Kind: "worker", Harness: "alpha", OnTicket: true, Hub: "ng-hub", HubToken: token}
+	asName := Agent{Target: "api-42", Kind: "worker", Harness: "alpha", Hub: "ng-hub", HubToken: token}
 	cloning := onTicket
 	cloning.Repos = []Repo{listed}
+	// A new agent's token is made as its container is, after the plan.
 	titled := cloning
-	titled.TicketTitle = "Fix it"
+	titled.TicketTitle, titled.HubToken = "Fix it", TokenHash{}
 	// The tracker names the repo by another of its addresses, and the agent clones the one ng lists.
 	got := TicketDetails{Title: "Fix it", Repo: Repo{URL: "https://github.com/northgain/api", Name: "github.com/northgain/api", Site: "https://github.com"}}
 	built := StartSnapshot{BaseImage: true, Network: true, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got}}
@@ -981,13 +984,13 @@ func TestPlanStart_Ticket(t *testing.T) {
 			ticket:  ticket,
 			details: &got,
 			dirs:    inRoot,
-			want:    []StartAction{CreateContainer, StartContainer, SetGitIdentity, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
+			want:    []StartAction{CreateContainer, SyncHub, StartContainer, SetGitIdentity, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
 		},
 		{
 			name:   "a new agent on a ticket's shape asks for its ticket first",
 			target: "api-42",
 			found:  StartSnapshot{BaseImage: true, Network: true},
-			agent:  Agent{Target: "api-42", Kind: "worker", Harness: "alpha"},
+			agent:  Agent{Target: "api-42", Kind: "worker", Harness: "alpha", Hub: "ng-hub"},
 			read:   ReadTicketDetails,
 		},
 		{
@@ -1005,9 +1008,9 @@ func TestPlanStart_Ticket(t *testing.T) {
 			name:   "a ticket's shape whose prefix no file defines is a name",
 			target: "web-1",
 			found:  built,
-			agent:  Agent{Target: "web-1", Kind: "worker", Harness: "alpha", Repos: []Repo{listed}},
+			agent:  Agent{Target: "web-1", Kind: "worker", Harness: "alpha", Repos: []Repo{listed}, Hub: "ng-hub"},
 			dirs:   []KindDir{{Level: KindInRoot, Path: ".ng/agents/worker/"}},
-			want:   []StartAction{CreateContainer, StartContainer, SetGitIdentity, CloneRepo, StartHarness, WaitForReady, CheckLogin},
+			want:   []StartAction{CreateContainer, SyncHub, StartContainer, SetGitIdentity, CloneRepo, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name:   "an agent started on a name stays one after its prefix is defined",
@@ -1117,7 +1120,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 			ticket:  ticket,
 			details: &got,
 			dirs:    inRoot,
-			want:    []StartAction{CreateContainer, StartContainer, SetGitIdentity, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
+			want:    []StartAction{CreateContainer, SyncHub, StartContainer, SetGitIdentity, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
 		},
 		{
 			name:   "a ready agent whose tracker was told runs no script, so no outdated tracker is warned of",
@@ -1146,8 +1149,8 @@ func TestPlanStart_Ticket(t *testing.T) {
 		{
 			name:   "a ready agent on a harness ng does not support checks no login, so tells no tracker",
 			target: "api-42",
-			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, Existing: Agent{Target: "api-42", Kind: "worker", Harness: "gone", OnTicket: true}},
-			agent:  Agent{Target: "api-42", Kind: "worker", Harness: "gone", OnTicket: true},
+			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, Existing: Agent{Target: "api-42", Kind: "worker", Harness: "gone", OnTicket: true, Hub: "ng-hub", HubToken: token}},
+			agent:  Agent{Target: "api-42", Kind: "worker", Harness: "gone", OnTicket: true, Hub: "ng-hub", HubToken: token},
 		},
 		{
 			name:   "an agent whose tracker files could not be read starts, and warns once why its tracker is not told",
@@ -1224,6 +1227,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.found.GitIdentity = &GitIdentity{Name: "Dev", Email: "dev@example.com"}
+			tt.found.Hub, tt.found.HubRead = "ng-hub", true
 			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker"}, settings, tt.found)
 
 			if !reflect.DeepEqual(plan.Agent, tt.agent) || !slices.Equal(plan.Actions, tt.want) || !reflect.DeepEqual(plan.Ticket, tt.ticket) || plan.ReadTicket != tt.read ||
@@ -1375,7 +1379,7 @@ func TestPlanStart_GitIdentity(t *testing.T) {
 			name:     "an agent that clones no repo needs no name or email",
 			target:   "scratch",
 			existing: StartSnapshot{BaseImage: true, Network: true},
-			want:     []StartAction{CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin},
+			want:     []StartAction{CreateContainer, SyncHub, StartContainer, StartHarness, WaitForReady, CheckLogin},
 		},
 	}
 	for _, tt := range tests {
@@ -1671,6 +1675,7 @@ func TestAgentEnded(t *testing.T) {
 		{name: "nothing to do", ending: StopContainer, found: true, want: "worker scratch is already stopped."},
 		{name: "stopped", ending: StopContainer, found: true, applied: []EndAction{StopContainer}, want: "Stopped worker scratch."},
 		{name: "removed", ending: RemoveContainer, found: true, applied: []EndAction{RemoveContainer}, want: "Removed worker scratch."},
+		{name: "removed and its token revoked", ending: RemoveContainer, found: true, applied: []EndAction{RemoveContainer, RevokeHubToken}, want: "Removed worker scratch and revoked its token for the hub."},
 		{name: "an action it does not name", ending: "pause-container", found: true, applied: []EndAction{"pause-container"}, want: "pause-container worker scratch."},
 	}
 	for _, tt := range tests {

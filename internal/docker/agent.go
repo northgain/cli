@@ -239,12 +239,14 @@ func containerState(status string) ng.ContainerState {
 // Each login reaches Docker by its variable's name, so no value is ever an argument.
 func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 	name := spec.Agent.Container()
-	args := append(sealedCreate(name, containerCapabilities(), spec.Memory, spec.PIDs),
+	args := append(sealedCreate(sealed{Name: name, Network: spec.Network, Capabilities: containerCapabilities(), Memory: spec.Memory, PIDs: spec.PIDs}),
 		// Boot checks the firewall blocks the Mac by this name, which not every Docker defines.
 		"--add-host", "host.docker.internal:host-gateway",
 	)
 	args = append(args, labelArgs(spec.Agent.Labels())...)
-	secrets := map[string]command.Secret{}
+	// The hub's address is no secret, and boot opens the firewall to it alone.
+	args = append(args, "--env", ng.HubEnv+"="+spec.Hub.String(), "--env", ng.HubTokenEnv)
+	secrets := map[string]command.Secret{ng.HubTokenEnv: spec.HubToken}
 	for _, variable := range slices.Sorted(maps.Keys(spec.Logins)) {
 		args = append(args, "--env", variable)
 		secrets[variable] = spec.Logins[variable]
@@ -268,24 +270,32 @@ func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 	})
 }
 
-// ngCreate is the start of docker container create for every container of ng's, on the agents' network with no new privileges.
-func ngCreate(name string) []string {
+// ngCreate is the start of docker container create for every container of ng's, on network with no new privileges.
+func ngCreate(name, network string) []string {
 	return []string{
 		"container", "create", "--name", name,
 		// An image that is gone, such as a kind's older one another start removed, fails here and is never pulled from a registry.
 		"--pull", "never",
 		"--security-opt", "no-new-privileges",
-		"--network", ng.AgentNetwork,
+		"--network", network,
 	}
 }
 
-// sealedCreate is ngCreate for a container whose image ng builds: every capability dropped but capabilities, and memory and processes bounded.
-func sealedCreate(name string, capabilities []string, memory string, pids int) []string {
-	args := append(ngCreate(name), "--init", "--cap-drop", "ALL")
-	for _, capability := range capabilities {
+// sealed is a container whose image ng builds, on a hub's network, with every capability dropped but Capabilities, and memory and processes bounded.
+type sealed struct {
+	Name, Network string
+	Capabilities  []string
+	Memory        string
+	PIDs          int
+}
+
+// sealedCreate is ngCreate for c.
+func sealedCreate(c sealed) []string {
+	args := append(ngCreate(c.Name, c.Network), "--init", "--cap-drop", "ALL")
+	for _, capability := range c.Capabilities {
 		args = append(args, "--cap-add", capability)
 	}
-	return append(args, "--memory", memory, "--pids-limit", strconv.Itoa(pids))
+	return append(args, "--memory", c.Memory, "--pids-limit", strconv.Itoa(c.PIDs))
 }
 
 // readOnlyMount is docker's --mount of the folder source on this Mac at target, read-only.

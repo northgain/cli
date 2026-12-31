@@ -22,7 +22,7 @@ rejected() {
 blocked() {
 	local before
 	before=$(rejected)
-	timeout 5 bash -c ': </dev/tcp/"$1"/80' bash "$1" 2>/dev/null || true
+	timeout 5 bash -c ': </dev/tcp/"$1"/"$2"' bash "$1" "$2" 2>/dev/null || true
 	(($(rejected) > before))
 }
 
@@ -45,7 +45,22 @@ fi
 mac=$(getent ahostsv4 host.docker.internal | awk 'NR == 1 {print $1}') || true
 [ -n "$mac" ] || refuse "host.docker.internal does not resolve, so the firewall cannot be checked"
 for address in "$mac" 192.168.0.1 169.254.169.254; do
-	blocked "$address" || refuse "the firewall does not block $address"
+	blocked "$address" 80 || refuse "the firewall does not block $address"
+done
+
+# The firewall checked NG_HUB as it applied it. Only the hub's port is open: the gateway, its other ports and another agent are refused.
+# The rule is checked, not tried, as a hub that is down leaves a try waiting on an address no one answers.
+hub=${NG_HUB%:*} hub_port=${NG_HUB##*:}
+iptables -C OUTPUT -d "$hub" -p tcp --dport "$hub_port" -j ACCEPT 2>/dev/null || refuse "the firewall does not let it reach the hub at $NG_HUB"
+other_port=80
+((hub_port != other_port)) || other_port=81
+blocked "$hub" "$other_port" || refuse "the firewall does not block the hub's port $other_port"
+# Agents are given addresses from the upper half of the network, as this one was, so the one beside it is where another agent would be.
+own=$(ip -4 -o addr show scope global | awk 'NR == 1 {sub("/.*", "", $4); print $4}')
+last=${own##*.}
+neighbour=${own%.*}.$((last < 254 ? last + 1 : last - 1))
+for address in $(ip -4 route | awk '/^default/ {print $3}') "$neighbour"; do
+	blocked "$address" "$hub_port" || refuse "the firewall does not block $address on the agents' network"
 done
 
 export HOME=/home/agent USER=agent PATH=/home/agent/.local/bin:/usr/local/bin:/usr/bin:/bin

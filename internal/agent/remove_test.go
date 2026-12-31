@@ -12,7 +12,7 @@ import (
 )
 
 func (w *world) remove() Remove {
-	return Remove{Locks: w.locks, Containers: w.docker}
+	return Remove{Locks: w.locks, Containers: w.docker, Hubs: w.start().Hubs}
 }
 
 // asker gives the one answer yes to every question, and keeps each question.
@@ -33,13 +33,13 @@ func TestRemove_YesRemovesAndASecondRunPlansNothing(t *testing.T) {
 	first, firstErr := w.remove().Run(t.Context(), RemoveInput{Target: "scratch", Yes: true})
 	second, secondErr := w.remove().Run(t.Context(), RemoveInput{Target: "scratch", Yes: true})
 
-	if firstErr != nil || !reflect.DeepEqual(first.Agent, agenttest.Scratch()) || !first.Found || !slices.Equal(first.Actions, []ng.EndAction{ng.RemoveContainer}) {
-		t.Errorf("first Run() = %+v, %v, want worker scratch found and removed", first, firstErr)
+	if firstErr != nil || !reflect.DeepEqual(first.Agent, agenttest.Scratch()) || !first.Found || !slices.Equal(first.Actions, []ng.EndAction{ng.RemoveContainer, ng.RevokeHubToken}) {
+		t.Errorf("first Run() = %+v, %v, want worker scratch found, removed and its token revoked", first, firstErr)
 	}
 	if secondErr != nil || second.Found || len(second.Actions) != 0 {
 		t.Errorf("second Run() = %+v, %v, want nothing found and nothing planned", second, secondErr)
 	}
-	if want := []string{"remove ng-scratch"}; !slices.Equal(w.docker.Calls, want) {
+	if want := []string{"remove ng-scratch", "leave-hub scratch"}; !slices.Equal(w.docker.Calls, want) {
 		t.Errorf("calls = %v, want %v", w.docker.Calls, want)
 	}
 	if w.locks.Released != 2 {
@@ -68,8 +68,8 @@ func TestRemove_AsksWhetherTheAgentRunsThenRemovesOnYes(t *testing.T) {
 			if !reflect.DeepEqual(ask.asked, want) {
 				t.Errorf("asked %+v, want %+v", ask.asked, want)
 			}
-			if err != nil || w.docker.Container != ng.ContainerMissing || len(result.Actions) != 1 {
-				t.Errorf("Run() = %+v, %v with the container %q, want it removed", result, err, w.docker.Container)
+			if err != nil || w.docker.Container != ng.ContainerMissing || len(result.Actions) != 2 {
+				t.Errorf("Run() = %+v, %v with the container %q, want it removed and its token revoked", result, err, w.docker.Container)
 			}
 		})
 	}

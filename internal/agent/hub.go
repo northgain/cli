@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -18,7 +19,8 @@ type HubLocks interface {
 type HubContainers interface {
 	// FindHub reports ng.ContainerMissing when the hub has no container.
 	FindHub(ctx context.Context, hub ng.Hub) (ng.HubContainer, error)
-	CreateHub(ctx context.Context, hub ng.Hub) error
+	// CreateHub makes the hub's container on its network, at address.
+	CreateHub(ctx context.Context, hub ng.Hub, address netip.Addr) error
 	StartContainer(ctx context.Context, container string) error
 	StopContainer(ctx context.Context, container string) error
 	RemoveContainer(ctx context.Context, container string) error
@@ -32,6 +34,25 @@ type HubStore interface {
 	RemoveImage(ctx context.Context, image ng.Image) error
 }
 
+// HubNetworks is the hub's network, which every agent made to reach the hub is on too.
+type HubNetworks interface {
+	HubNetworkExists(ctx context.Context, hub ng.Hub) (bool, error)
+	// CreateHubNetwork makes the hub's network on a subnet Docker picks, laid out as ng.LayOutHubNetwork says.
+	CreateHubNetwork(ctx context.Context, hub ng.Hub) error
+	HubNetwork(ctx context.Context, hub ng.Hub) (ng.HubNetwork, error)
+	// NetworkInUse reports whether a container other than the hub is on its network.
+	NetworkInUse(ctx context.Context, hub ng.Hub) (bool, error)
+	RemoveHubNetwork(ctx context.Context, hub ng.Hub) error
+}
+
+// HubRoster is the agents the hub knows, which ng changes inside its container, and every container of ng's, which says which agents it should know.
+type HubRoster interface {
+	HubAgents(ctx context.Context, hub ng.Hub) ([]ng.HubAgent, error)
+	JoinHub(ctx context.Context, hub ng.Hub, agent ng.HubAgent) error
+	LeaveHub(ctx context.Context, hub ng.Hub, agent ng.HubAgent) error
+	ListAgents(ctx context.Context) ([]ng.AgentContainer, error)
+}
+
 // Hubs is this ng's hub, and what it is made with. A start brings it up; HubStatus, HubStop and HubLogs look at it and stop it.
 type Hubs struct {
 	Hub        ng.Hub
@@ -39,6 +60,8 @@ type Hubs struct {
 	Images     Images
 	Containers HubContainers
 	Store      HubStore
+	Networks   HubNetworks
+	Members    HubRoster
 }
 
 func (h Hubs) snapshot(ctx context.Context) (ng.HubSnapshot, error) {
@@ -51,20 +74,22 @@ func (h Hubs) snapshot(ctx context.Context) (ng.HubSnapshot, error) {
 	if err == nil {
 		found.Container, err = h.Containers.FindHub(ctx, h.Hub)
 	}
+	if err == nil {
+		found.Network, err = h.Networks.HubNetworkExists(ctx, h.Hub)
+	}
 	if err != nil {
 		return ng.HubSnapshot{}, fmt.Errorf("look at the hub: %w", err)
 	}
 	return found, nil
 }
 
-// down reports whether the hub needs bringing up, and why it is left as it is, as a warning: the hub never stops an agent's start.
-func (h Hubs) down(ctx context.Context) (bool, *ng.Diagnostic, error) {
-	found, err := h.snapshot(ctx)
-	if err != nil {
-		return false, nil, err
+// down is how the hub stands, whether it needs bringing up, and why it is left as it is, as a warning: the hub never stops an agent's start.
+func (h Hubs) down(ctx context.Context) (found ng.HubSnapshot, down bool, left *ng.Diagnostic, err error) {
+	if found, err = h.snapshot(ctx); err != nil {
+		return ng.HubSnapshot{}, false, nil, err
 	}
 	actions, left := ng.PlanHub(h.Hub, found)
-	return len(actions) > 0, asWarning(left), nil
+	return found, len(actions) > 0, asWarning(left), nil
 }
 
 // ensure brings the hub up under its lock. It looks again once it holds the lock, since another ng may have brought it up meanwhile.
@@ -101,7 +126,10 @@ func (h Hubs) apply(ctx context.Context, actions []ng.HubAction, output func(str
 		case ng.RemoveHubContainer:
 			err = h.Containers.RemoveContainer(ctx, h.Hub.Container)
 		case ng.CreateHubContainer:
-			err = h.Containers.CreateHub(ctx, h.Hub)
+			var address netip.AddrPort
+			if address, err = h.address(ctx); err == nil {
+				err = h.Containers.CreateHub(ctx, h.Hub, address.Addr())
+			}
 		case ng.StartHubContainer:
 			err = h.Containers.StartContainer(ctx, h.Hub.Container)
 			// Only now is the older image no container's, so it can go.
@@ -110,6 +138,8 @@ func (h Hubs) apply(ctx context.Context, actions []ng.HubAction, output func(str
 			}
 		case ng.RemoveHubVolume:
 			err = h.Store.RemoveVolume(ctx, h.Hub)
+		case ng.RemoveHubNetwork:
+			err = h.Networks.RemoveHubNetwork(ctx, h.Hub)
 		case ng.RemoveHubImage:
 			err = h.Store.RemoveImage(ctx, h.Hub.Image)
 		default:
@@ -155,4 +185,123 @@ func asWarning(d *ng.Diagnostic) *ng.Diagnostic {
 	warning := *d
 	warning.Severity = ng.SeverityWarning
 	return &warning
+}
+
+// network makes the hub's network under the hub's lock, looking again once it holds it, since another ng may have made it meanwhile.
+// Every agent made to reach the hub is on it, so it is made even when the hub cannot be brought up.
+func (h Hubs) network(ctx context.Context) (err error) {
+	release, err := h.Locks.TakeHub(ctx, h.Hub.Container)
+	if err != nil {
+		return fmt.Errorf("lock the hub: %w", err)
+	}
+	defer unlock(release, &err)
+	return h.makeNetwork(ctx)
+}
+
+// onNetwork runs use with the hub's address under the hub's lock, making the network again if it is gone,
+// so a build's ng hub stop never removes the network while an agent is being made on it.
+func (h Hubs) onNetwork(ctx context.Context, use func(hub netip.AddrPort) error) (err error) {
+	release, err := h.Locks.TakeHub(ctx, h.Hub.Container)
+	if err != nil {
+		return fmt.Errorf("lock the hub: %w", err)
+	}
+	defer unlock(release, &err)
+	if err := h.makeNetwork(ctx); err != nil {
+		return err
+	}
+	address, err := h.address(ctx)
+	if err != nil {
+		return err
+	}
+	return use(address)
+}
+
+func (h Hubs) makeNetwork(ctx context.Context) error {
+	there, err := h.Networks.HubNetworkExists(ctx, h.Hub)
+	if err != nil || there {
+		return err //nolint:wrapcheck // the adapter names the network
+	}
+	return h.Networks.CreateHubNetwork(ctx, h.Hub) //nolint:wrapcheck // the adapter names the network
+}
+
+// members is what the hub in found knows and the agents made to reach it, and is nil when the hub does not run as this ng's, so it cannot be asked.
+func (h Hubs) members(ctx context.Context, found ng.HubContainer) (*ng.HubMembers, error) {
+	if !h.Hub.Joinable(found) {
+		return nil, nil
+	}
+	known, err := h.Members.HubAgents(ctx, h.Hub)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the adapter names the hub
+	}
+	containers, err := h.Members.ListAgents(ctx)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the adapter says what it was listing
+	}
+	return &ng.HubMembers{Known: known, Made: h.Hub.MadeFor(containers)}, nil
+}
+
+// sync has the hub know every agent made to reach it, and forget every other, under the hub's lock.
+// It reports false when the hub does not run as this ng's, so a later start does it.
+func (h Hubs) sync(ctx context.Context) (synced bool, err error) {
+	release, err := h.Locks.TakeHub(ctx, h.Hub.Container)
+	if err != nil {
+		return false, fmt.Errorf("lock the hub: %w", err)
+	}
+	defer unlock(release, &err)
+	found, err := h.Containers.FindHub(ctx, h.Hub)
+	if err != nil {
+		return false, err //nolint:wrapcheck // the adapter names the hub
+	}
+	members, err := h.members(ctx, found)
+	if err != nil || members == nil {
+		return false, err
+	}
+	join, leave := members.Plan()
+	for _, agent := range leave {
+		if err := h.Members.LeaveHub(ctx, h.Hub, agent); err != nil {
+			return false, err //nolint:wrapcheck // the adapter names the agent
+		}
+	}
+	for _, agent := range join {
+		if err := h.Members.JoinHub(ctx, h.Hub, agent); err != nil {
+			return false, err //nolint:wrapcheck // the adapter names the agent
+		}
+	}
+	return true, nil
+}
+
+// revoke has the hub forget agent's token, and only it, under the hub's lock, so a token another start gave since is kept.
+// It reports false when the hub does not run as this ng's, so a later start does it.
+func (h Hubs) revoke(ctx context.Context, agent ng.Agent) (revoked bool, err error) {
+	release, err := h.Locks.TakeHub(ctx, h.Hub.Container)
+	if err != nil {
+		return false, fmt.Errorf("lock the hub: %w", err)
+	}
+	defer unlock(release, &err)
+	found, err := h.Containers.FindHub(ctx, h.Hub)
+	if err != nil || !h.Hub.Joinable(found) {
+		return false, err //nolint:wrapcheck // the adapter names the hub
+	}
+	if err := h.Members.LeaveHub(ctx, h.Hub, agent.HubAgent()); err != nil {
+		return false, err //nolint:wrapcheck // the adapter names the agent
+	}
+	return true, nil
+}
+
+// warnUnless gives warning back when the hub could not be told, as an agent works without it and a later start tells it.
+func warnUnless(ctx context.Context, told bool, err error, warning ng.Diagnostic) (*ng.Diagnostic, error) {
+	failed, err := failedWith(ctx, err, warning)
+	if failed == nil && err == nil && !told {
+		failed = &warning
+	}
+	return failed, err
+}
+
+// address is where the hub listens on its network, which the network's subnet alone decides.
+func (h Hubs) address(ctx context.Context) (netip.AddrPort, error) {
+	laid, err := h.Networks.HubNetwork(ctx, h.Hub)
+	if err != nil {
+		return netip.AddrPort{}, err //nolint:wrapcheck // the adapter names the network
+	}
+	return laid.Hub, nil
 }

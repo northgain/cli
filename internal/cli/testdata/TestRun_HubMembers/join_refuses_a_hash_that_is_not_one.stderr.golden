@@ -1,0 +1,2 @@
+ng: "ng hub join" needs --token-hash, 64 lowercase hex digits
+Run 'ng hub join --help' for usage.
