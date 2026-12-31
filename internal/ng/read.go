@@ -81,3 +81,29 @@ type Copied struct {
 	// It is empty when everything fit.
 	CutAt string
 }
+
+// ReadSpec is one read, run as the agent from Dir.
+type ReadSpec struct {
+	Container string
+	Dir       string
+	Command   []string
+}
+
+// ReaderSpec is a container made from an agent's image only to run one read, sealed from every network.
+type ReaderSpec struct {
+	// Agent is the container whose image the reader is made from.
+	Agent  string
+	Name   string
+	Labels map[string]string
+	Read   ReadSpec
+}
+
+// CopySpec is a folder copied from one container into the same place in another, kept to what it says.
+type CopySpec struct {
+	From, To string
+	// Folder is under AgentHome, and Keep is what of it to copy, as Conversation.Keep says.
+	Folder string
+	Keep   []string
+	// Most is the most bytes of files copied. Entries past it are left out, the first named in the copy's result.
+	Most int64
+}

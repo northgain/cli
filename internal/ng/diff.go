@@ -110,3 +110,8 @@ func archiveFiles(printed string) (map[string]string, error) {
 		files[path.Clean(header.Name)] = string(content)
 	}
 }
+
+// InGit reports whether a path in a clone is in its .git folder, which holds its history.
+func InGit(inClone string) bool {
+	return inClone == ".git" || strings.HasPrefix(inClone, ".git/")
+}

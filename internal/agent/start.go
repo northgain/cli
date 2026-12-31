@@ -17,7 +17,7 @@ import (
 const (
 	// defaultPoll is how often a start looks at the harness's status while it waits for it.
 	defaultPoll = 250 * time.Millisecond
-	// screenLines is how much of the harness's screen a start that timed out shows.
+	// screenLines is how much of the harness's screen a start that timed out shows, and an agent's log ends with.
 	screenLines = 40
 	// cleanupTimeout bounds removing the container after Ctrl-C, which no longer has the run's context to end it.
 	cleanupTimeout = 30 * time.Second

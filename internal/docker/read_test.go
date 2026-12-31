@@ -18,7 +18,7 @@ import (
 func TestRead_RunsTheReadAsTheAgentFromItsFolder(t *testing.T) {
 	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: "0\n"}, nil)}
 
-	got, err := New(runner).Read(t.Context(), ReadSpec{Container: "ng-api", Dir: "/home/agent/api", Command: []string{"/bin/sh", "-c", "x"}})
+	got, err := New(runner).Read(t.Context(), ng.ReadSpec{Container: "ng-api", Dir: "/home/agent/api", Command: []string{"/bin/sh", "-c", "x"}})
 
 	if err != nil || got != "0\n" {
 		t.Fatalf("Read = %q, %v, want what it printed", got, err)
@@ -42,7 +42,7 @@ func TestRead_SaysWhenTheContainerLacksAProgram(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stderr: "sh: 1: exec: /usr/bin/sqlite3: not found\n"}, &command.ExitError{Name: "docker", Code: tt.code})}
 
-			_, err := New(runner).Read(t.Context(), ReadSpec{Container: "ng-api", Dir: "/home/agent/api", Command: []string{"x"}})
+			_, err := New(runner).Read(t.Context(), ng.ReadSpec{Container: "ng-api", Dir: "/home/agent/api", Command: []string{"x"}})
 
 			if err == nil || errors.Is(err, ng.ErrLacksProgram) != tt.wantLacking {
 				t.Errorf("Read error = %v, want lacking a program %t", err, tt.wantLacking)
@@ -54,7 +54,7 @@ func TestRead_SaysWhenTheContainerLacksAProgram(t *testing.T) {
 func TestRead_RefusesOutputThatFilledWhatNgKeeps(t *testing.T) {
 	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: strings.Repeat("x", command.MaxCapture)}, nil)}
 
-	if _, err := New(runner).Read(t.Context(), ReadSpec{Container: "ng-api", Dir: "/home/agent/api", Command: []string{"x"}}); err == nil {
+	if _, err := New(runner).Read(t.Context(), ng.ReadSpec{Container: "ng-api", Dir: "/home/agent/api", Command: []string{"x"}}); err == nil {
 		t.Error("Read took output ng may have cut")
 	}
 }
@@ -64,9 +64,9 @@ func TestCreateReader_SealsItFromEveryNetworkAndRunsTheReadAsItsEntrypoint(t *te
 		commandtest.Response{Result: command.Result{Stdout: `"sha256:abc"` + "\n"}},
 		commandtest.Response{},
 	)}
-	spec := ReaderSpec{
+	spec := ng.ReaderSpec{
 		Agent: "ng-api", Name: "ng-api_read-0a1b2c3d", Labels: map[string]string{"ng.reader-of": "api"},
-		Read: ReadSpec{Dir: "/home/agent/api", Command: []string{"/bin/sh", "-c", "x", "sh"}},
+		Read: ng.ReadSpec{Dir: "/home/agent/api", Command: []string{"/bin/sh", "-c", "x", "sh"}},
 	}
 
 	if err := New(runner).CreateReader(t.Context(), spec); err != nil {
@@ -88,7 +88,7 @@ func TestCreateReader_SealsItFromEveryNetworkAndRunsTheReadAsItsEntrypoint(t *te
 
 func TestCreateReader_RefusesAnImageThatIsNotAnID(t *testing.T) {
 	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: `"--privileged"` + "\n"}, nil)}
-	spec := ReaderSpec{Agent: "ng-api", Name: "r", Read: ReadSpec{Dir: "/home/agent/api", Command: []string{"x"}}}
+	spec := ng.ReaderSpec{Agent: "ng-api", Name: "r", Read: ng.ReadSpec{Dir: "/home/agent/api", Command: []string{"x"}}}
 
 	if err := New(runner).CreateReader(t.Context(), spec); err == nil || len(runner.Calls) != 1 {
 		t.Errorf("CreateReader = %v after %d runs, want a refusal before it creates anything", err, len(runner.Calls))
@@ -177,7 +177,7 @@ func TestCopyIn_CopiesWhatItKeepsUnderTheFoldersAboveItAndStopsAtTheMost(t *test
 		}
 		return command.Result{}, nil
 	}}
-	spec := CopySpec{From: "ng-api", To: "r", Folder: ".local/share/opencode", Keep: []string{"opencode.db"}, Most: 8}
+	spec := ng.CopySpec{From: "ng-api", To: "r", Folder: ".local/share/opencode", Keep: []string{"opencode.db"}, Most: 8}
 
 	got, err := New(runner).CopyIn(t.Context(), spec)
 

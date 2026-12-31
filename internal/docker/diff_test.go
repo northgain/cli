@@ -1,23 +1,26 @@
-package ng
+package docker
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/ng"
 )
 
 // gitIn runs git in dir as a fixed author, and fails the test when it fails.
 func gitIn(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@example.com", "GIT_COMMITTER_NAME=a",
-		"GIT_COMMITTER_EMAIL=a@example.com", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	env := command.Options{Env: map[string]string{
+		"GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@example.com", "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@example.com",
+		"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+	}}
+	if result, err := (command.Runner{}).RunWithOptions(t.Context(), env, "git", append([]string{"-C", dir}, args...)...); err != nil {
+		t.Fatalf("git %s: %v", strings.Join(args, " "), result.Explain(err))
 	}
 }
 
@@ -40,20 +43,19 @@ func cloned(t *testing.T) string {
 	return clone
 }
 
-func runDiff(t *testing.T, most int, dirs ...string) []RepoDiff {
+func runDiff(t *testing.T, most int, dirs ...string) []ng.RepoDiff {
 	t.Helper()
-	clones := make([]Clone, 0, len(dirs))
+	clones := make([]ng.Clone, 0, len(dirs))
 	for _, dir := range dirs {
-		clones = append(clones, Clone{Repo: Repo{Name: filepath.Base(dir)}, Dir: dir})
+		clones = append(clones, ng.Clone{Repo: ng.Repo{Name: filepath.Base(dir)}, Dir: dir})
 	}
-	read := DiffRead(clones, most)
-	cmd := exec.CommandContext(t.Context(), read[0], read[1:]...)
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
-	printed, err := cmd.Output()
+	read := ng.DiffRead(clones, most)
+	env := command.Options{Env: map[string]string{"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}}
+	printed, err := command.Runner{}.RunWithOptions(t.Context(), env, read[0], read[1:]...)
 	if err != nil {
-		t.Fatalf("the diff read failed: %v", err)
+		t.Fatalf("the diff read failed: %v", printed.Explain(err))
 	}
-	diffs, err := ParseDiffs(string(printed), clones)
+	diffs, err := ng.ParseDiffs(printed.Stdout, clones)
 	if err != nil {
 		t.Fatalf("ParseDiffs: %v", err)
 	}

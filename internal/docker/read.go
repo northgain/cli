@@ -24,16 +24,9 @@ const (
 	notFoundStatus = 127
 )
 
-// ReadSpec is one read, run as the agent from Dir.
-type ReadSpec struct {
-	Container string
-	Dir       string
-	Command   []string
-}
-
 // Read runs the read in the agent's container, which runs, and returns what it printed.
 // The error is ng.ErrLacksProgram when the container has no program the read needs.
-func (c CLI) Read(ctx context.Context, spec ReadSpec) (string, error) {
+func (c CLI) Read(ctx context.Context, spec ng.ReadSpec) (string, error) {
 	result, err := c.runner.Run(ctx, "docker", asAgentWith([]string{"--workdir", spec.Dir}, spec.Container, spec.Command...)...)
 	return result.Stdout, readFailure(spec.Container, result, err)
 }
@@ -51,18 +44,9 @@ func readFailure(container string, result command.Result, err error) error {
 	return fmt.Errorf("read %s: %w", container, result.Explain(err))
 }
 
-// ReaderSpec is a container made from an agent's image only to run one read, sealed from every network.
-type ReaderSpec struct {
-	// Agent is the container whose image the reader is made from.
-	Agent  string
-	Name   string
-	Labels map[string]string
-	Read   ReadSpec
-}
-
 // CreateReader makes the reader, and leaves it created and not started, so files can be copied into it before it runs.
 // Its entrypoint is the read, not ng-boot, which needs capabilities a reader is never given.
-func (c CLI) CreateReader(ctx context.Context, spec ReaderSpec) error {
+func (c CLI) CreateReader(ctx context.Context, spec ng.ReaderSpec) error {
 	image, err := c.imageOf(ctx, spec.Agent)
 	if err != nil {
 		return err
@@ -149,19 +133,9 @@ func (c CLI) Readers(ctx context.Context, labels map[string]string) ([]ng.Reader
 // dockerTime is how docker container ls writes a time.
 const dockerTime = "2006-01-02 15:04:05 -0700 MST"
 
-// CopySpec is a folder copied from one container into the same place in another, kept to what it says.
-type CopySpec struct {
-	From, To string
-	// Folder is under ng.AgentHome, and Keep is what of it to copy, as ng.Conversation.Keep says.
-	Folder string
-	Keep   []string
-	// Most is the most bytes of files copied. Entries past it are left out, the first named in the copy's result.
-	Most int64
-}
-
 // CopyIn copies the folder as an archive that never passes whole through ng, owned as it was.
 // Docker's archive lists a folder before what it holds, in the order of their names.
-func (c CLI) CopyIn(ctx context.Context, spec CopySpec) (ng.Copied, error) {
+func (c CLI) CopyIn(ctx context.Context, spec ng.CopySpec) (ng.Copied, error) {
 	inHome, err := underHome(spec.Folder)
 	if err != nil {
 		return ng.Copied{}, fmt.Errorf("copy into %s: %w", spec.To, err)
@@ -180,13 +154,13 @@ func (c CLI) CopyIn(ctx context.Context, spec CopySpec) (ng.Copied, error) {
 	copying.Go(func() {
 		fromRun, fromErr = c.runner.RunWithOptions(ctx, command.Options{Stdout: intoFilter},
 			"docker", "container", "cp", "--archive", spec.From+":"+ng.AgentHome+"/"+inHome, "-")
-		intoFilter.CloseWithError(fromErr) //nolint:errcheck // a pipe's close never fails, and a nil error closes it cleanly
+		intoFilter.CloseWithError(fromErr) // a nil error closes the pipe cleanly
 	})
 	copying.Go(func() {
 		copied, filterErr = keepWithin(outOfFrom, intoTo, inHome, spec.Keep, spec.Most)
 		// The rest of what From writes is left unread, which ends its copy.
-		outOfFrom.CloseWithError(errCopyEnded) //nolint:errcheck // a pipe's close never fails
-		intoTo.CloseWithError(filterErr)       //nolint:errcheck // a pipe's close never fails, and a nil error closes it cleanly
+		outOfFrom.CloseWithError(errCopyEnded)
+		intoTo.CloseWithError(filterErr) // a nil error closes the pipe cleanly
 		if filterErr != nil {
 			cancel()
 		}
@@ -194,7 +168,7 @@ func (c CLI) CopyIn(ctx context.Context, spec CopySpec) (ng.Copied, error) {
 	copying.Go(func() {
 		toRun, toErr = c.runner.RunWithOptions(ctx, command.Options{Stdin: outOfFilter},
 			"docker", "container", "cp", "--archive", "-", spec.To+":/")
-		outOfFilter.CloseWithError(errCopyEnded) //nolint:errcheck // a pipe's close never fails
+		outOfFilter.CloseWithError(errCopyEnded)
 	})
 	copying.Wait()
 	switch {

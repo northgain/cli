@@ -71,6 +71,20 @@ type Docker struct {
 	Files  []ng.AgentFile
 	// WriteErr is what writing files into the home fails with.
 	WriteErr error
+	// Printed is what a read prints, by the folder it runs from, and ReadErr what every read fails with.
+	Printed map[string]string
+	ReadErr error
+	// Env is the agent container's environment.
+	Env map[string]string
+	// CutAt is where a copy into a reader stops, and CopyErr what it fails with.
+	CutAt   string
+	CopyErr error
+	// ReadersThere is each reader there, and ReaderReadErr what a reader's read fails with.
+	ReadersThere  []ng.Reader
+	ReaderReadErr error
+	// RemoveReaderErr is what removing a reader fails with.
+	RemoveReaderErr error
+	reads           []ng.ReaderSpec
 }
 
 // Scratch is the agent the tests work on: a worker named scratch on the fake harness.
@@ -686,4 +700,67 @@ func (m Mac) Read(_ context.Context, path string, most int64) (string, error) {
 		return "", fmt.Errorf("read %s: it is over %d bytes", path, most)
 	}
 	return content, nil
+}
+
+// Read returns what Printed holds for the read's folder, or ReadErr.
+func (d *Docker) Read(_ context.Context, spec ng.ReadSpec) (string, error) {
+	d.record("read " + spec.Container + " " + spec.Dir)
+	if d.ReadErr != nil {
+		return "", d.ReadErr
+	}
+	return d.Printed[spec.Dir], nil
+}
+
+// CreateReader makes the reader there, its read remembered.
+func (d *Docker) CreateReader(_ context.Context, spec ng.ReaderSpec) error {
+	d.record("create-reader " + spec.Name + " of " + spec.Agent)
+	d.ReadersThere = append(d.ReadersThere, ng.Reader{Name: spec.Name})
+	d.reads = append(d.reads, spec)
+	return nil
+}
+
+// CopyIn stops where CutAt says, or fails with CopyErr.
+func (d *Docker) CopyIn(_ context.Context, spec ng.CopySpec) (ng.Copied, error) {
+	d.record("copy-in " + spec.Folder + " " + strings.Join(spec.Keep, ","))
+	return ng.Copied{CutAt: d.CutAt}, d.CopyErr
+}
+
+// RunReader returns what Printed holds for the folder of the reader's read, or ReaderReadErr.
+func (d *Docker) RunReader(_ context.Context, name string) (string, error) {
+	d.record("run-reader " + name)
+	if d.ReaderReadErr != nil {
+		return "", d.ReaderReadErr
+	}
+	for _, spec := range d.reads {
+		if spec.Name == name {
+			return d.Printed[spec.Read.Dir], nil
+		}
+	}
+	return "", fmt.Errorf("agenttest: no reader named %s", name)
+}
+
+// RemoveReader removes the reader, unless RemoveReaderErr says it cannot.
+func (d *Docker) RemoveReader(_ context.Context, name string) error {
+	d.record("remove-reader " + name)
+	if d.RemoveReaderErr != nil {
+		return d.RemoveReaderErr
+	}
+	d.ReadersThere = slices.DeleteFunc(d.ReadersThere, func(r ng.Reader) bool { return r.Name == name })
+	return nil
+}
+
+// Readers is every reader there.
+func (d *Docker) Readers(context.Context, map[string]string) ([]ng.Reader, error) {
+	return slices.Clone(d.ReadersThere), nil
+}
+
+// GivenSecrets is the value in Env of each of names.
+func (d *Docker) GivenSecrets(_ context.Context, _ string, names []string) ([]ng.Secret, error) {
+	var secrets []ng.Secret
+	for _, name := range names {
+		if value, found := d.Env[name]; found {
+			secrets = append(secrets, ng.NewSecret(value))
+		}
+	}
+	return secrets, nil
 }
