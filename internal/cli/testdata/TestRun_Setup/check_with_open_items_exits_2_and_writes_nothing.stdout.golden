@@ -1,11 +1,15 @@
   ✗ Docker      broken
-  ✓ GitHub
+  ✗ GitHub      missing
   ✗ Config      missing
   ✗ Harnesses   missing
 
 Docker is not running
   docker version: Cannot connect to the Docker daemon
   Fix: open -a Docker
+
+gh is not installed
+  gh: not found on PATH
+  Fix: brew install gh
 
 ng has no config file
   /home/dev/.config/ng/config.toml: not found

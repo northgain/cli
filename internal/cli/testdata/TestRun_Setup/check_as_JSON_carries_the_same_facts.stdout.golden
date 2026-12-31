@@ -15,7 +15,14 @@
     },
     {
       "name": "GitHub",
-      "state": "ok"
+      "state": "missing",
+      "diagnostic": {
+        "severity": "error",
+        "reason": "NotFound",
+        "summary": "gh is not installed",
+        "detail": "gh: not found on PATH",
+        "fix": "brew install gh"
+      }
     },
     {
       "name": "Config",
