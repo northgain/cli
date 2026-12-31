@@ -10,6 +10,7 @@ import (
 )
 
 // ChangingDocker is a Docker a test changes while it is watched, and each watch ends only with its context.
+// Its fields are set before the watch starts, or while it waits in a synctest bubble; after that Docker changes only through Change.
 type ChangingDocker struct {
 	mu     sync.Mutex
 	Docker Docker
@@ -20,7 +21,12 @@ type ChangingDocker struct {
 	Answers  bool
 	Slow     time.Duration
 	watching map[string]func()
+	// registered is closed once a watch of its name is waiting, so Change never runs before one.
+	registered map[string]chan struct{}
 }
+
+// mostWaited is how long Change waits for a watch before the test is wrong.
+const mostWaited = 10 * time.Second
 
 // ListAgents reports what Docker lists now.
 func (d *ChangingDocker) ListAgents(ctx context.Context) ([]ng.AgentContainer, error) {
@@ -76,12 +82,28 @@ func (d *ChangingDocker) watch(ctx context.Context, what string, changed func())
 		d.watching = map[string]func(){}
 	}
 	d.watching[what] = changed
+	// A watch that starts again before the last one ended finds the channel closed already.
+	if registered := d.registration(what); !isClosed(registered) {
+		close(registered)
+	}
 	d.mu.Unlock()
 	<-ctx.Done()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	delete(d.watching, what)
+	delete(d.registered, what)
 	return ctx.Err() //nolint:wrapcheck // only its end matters
+}
+
+// registration is the channel closed once a watch of what waits. d.mu is held.
+func (d *ChangingDocker) registration(what string) chan struct{} {
+	if d.registered == nil {
+		d.registered = map[string]chan struct{}{}
+	}
+	if d.registered[what] == nil {
+		d.registered[what] = make(chan struct{})
+	}
+	return d.registered[what]
 }
 
 // Watched names the containers whose activity is watched now.
@@ -98,13 +120,33 @@ func (d *ChangingDocker) Watched() []string {
 	return names
 }
 
-// Change edits Docker, then tells the watch of what, "" for the list or a container's name, times times.
+// Change edits Docker, then tells the watch of what, "" for the list or a container's name, times times, once that watch waits.
 func (d *ChangingDocker) Change(what string, times int, edit func(*Docker)) {
 	d.mu.Lock()
 	edit(&d.Docker)
+	registered := d.registration(what)
+	d.mu.Unlock()
+	if times == 0 {
+		return
+	}
+	select {
+	case <-registered:
+	case <-time.After(mostWaited):
+		panic("no watch of " + what + " waited for a change")
+	}
+	d.mu.Lock()
 	changed := d.watching[what]
 	d.mu.Unlock()
 	for range times {
 		changed()
+	}
+}
+
+func isClosed(c chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
 	}
 }
