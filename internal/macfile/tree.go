@@ -29,8 +29,8 @@ func (f Files) NgFiles(ctx context.Context, root string) (ng.CheckoutsFound, err
 	if err != nil {
 		return ng.CheckoutsFound{}, fmt.Errorf("find %s: %w", root, err)
 	}
-	// checkouts holds each checkout, and whether it holds .git: root is one either way.
-	checkouts := map[string]bool{".": false}
+	// root is a checkout whether or not it holds .git; every other checkout holds one.
+	checkouts, rootIsClone := map[string]bool{".": true}, false
 	files := map[string][]ng.RepoFile{}
 	var unread []ng.Unread
 	err = filepath.WalkDir(walked, func(at string, entry fs.DirEntry, err error) error {
@@ -57,6 +57,7 @@ func (f Files) NgFiles(ctx context.Context, root string) (ng.CheckoutsFound, err
 		case entry.IsDir():
 			if isCheckout(at) {
 				checkouts[rel] = true
+				rootIsClone = rootIsClone || rel == "."
 			}
 		case isLink && ng.InNg(rel):
 			unread = append(unread, notRead(rel, checkouts, notFollowed))
@@ -77,7 +78,7 @@ func (f Files) NgFiles(ctx context.Context, root string) (ng.CheckoutsFound, err
 	}
 	found := ng.CheckoutsFound{Unread: unread}
 	for _, dir := range slices.Sorted(maps.Keys(files)) {
-		found.Checkouts = append(found.Checkouts, ng.CheckoutFiles{RepoFiles: ng.RepoFiles{Repo: ng.Repo{Name: dir}, Files: files[dir]}, Clone: checkouts[dir]})
+		found.Checkouts = append(found.Checkouts, ng.CheckoutFiles{RepoFiles: ng.RepoFiles{Repo: ng.Repo{Name: dir}, Files: files[dir]}, Clone: dir != "." || rootIsClone})
 	}
 	return found, nil
 }
@@ -91,10 +92,7 @@ func isCheckout(dir string) bool {
 // checkoutOf splits a path from the root at the nearest of checkouts above it, into the checkout and the path inside it. The walk lists a folder before what it holds, so each is known by then.
 func checkoutOf(rel string, checkouts map[string]bool) (dir, inside string) {
 	dir = path.Dir(rel)
-	for {
-		if _, ok := checkouts[dir]; ok {
-			break
-		}
+	for !checkouts[dir] {
 		dir = path.Dir(dir)
 	}
 	if dir == "." {
