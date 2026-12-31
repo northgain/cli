@@ -138,7 +138,17 @@ func serveHub(ctx context.Context, in cli.HubServeInput, version string, serving
 	}
 	defer func() { err = errors.Join(err, agents.Close()) }()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	return hub.Hub{Store: agents, Siblings: message.Siblings{Teams: agents}, Version: version, Log: log}.Serve(ctx, in.Listen, serving) //nolint:wrapcheck // the hub says what it was doing
+	server := hub.Hub{
+		Store:    agents,
+		Siblings: message.Siblings{Teams: agents},
+		Send:     message.Send{Teams: agents, Mailbox: agents},
+		Answer:   message.Answer{Teams: agents, Mailbox: agents},
+		Inbox:    message.Inbox{Mailbox: agents},
+		Ack:      message.Ack{Mailbox: agents},
+		Version:  version,
+		Log:      log,
+	}
+	return server.Serve(ctx, in.Listen, serving) //nolint:wrapcheck // the hub says what it was doing
 }
 
 func harnesses() []ng.Harness {

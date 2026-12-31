@@ -50,7 +50,16 @@ func calledAt() time.Time {
 }
 
 func newHub(agents *store.Store) Hub {
-	return Hub{Store: agents, Siblings: message.Siblings{Teams: agents}, Version: "test", now: calledAt}
+	return Hub{
+		Store:    agents,
+		Siblings: message.Siblings{Teams: agents},
+		Send:     message.Send{Teams: agents, Mailbox: agents},
+		Answer:   message.Answer{Teams: agents, Mailbox: agents},
+		Inbox:    message.Inbox{Mailbox: agents},
+		Ack:      message.Ack{Mailbox: agents},
+		Version:  "test",
+		now:      calledAt,
+	}
 }
 
 // testHub is a hub serving on a real port, over a real store holding every agent of the tests.
@@ -63,7 +72,11 @@ type testHub struct {
 
 func newTestHub(t *testing.T, tools func(Hub) []tool) testHub {
 	t.Helper()
-	agents := openStore(t)
+	return newTestHubOn(t, openStore(t), tools)
+}
+
+func newTestHubOn(t *testing.T, agents *store.Store, tools func(Hub) []tool) testHub {
+	t.Helper()
 	h := newHub(agents)
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -86,7 +99,13 @@ func newTestHub(t *testing.T, tools func(Hub) []tool) testHub {
 
 func openStore(t *testing.T) *store.Store {
 	t.Helper()
-	agents, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "hub.db"))
+	return openStoreAt(t, filepath.Join(t.TempDir(), "hub.db"))
+}
+
+// openStoreAt opens a store at path holding every agent of the tests, and closes it when the test ends, if it is still open.
+func openStoreAt(t *testing.T, path string) *store.Store {
+	t.Helper()
+	agents, err := store.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,8 +167,8 @@ func TestHub_GivesAWorkerNoOrchestratorTool(t *testing.T) {
 		caller string
 		want   []string
 	}{
-		{name: "a worker", caller: worker, want: []string{"ng_siblings"}},
-		{name: "an orchestrator", caller: splitEpic, want: []string{"ng_siblings", "orchestrators_only"}},
+		{name: "a worker", caller: worker, want: messaging()},
+		{name: "an orchestrator", caller: splitEpic, want: append(messaging(), "orchestrators_only")},
 	}
 	for _, protocol := range protocols() {
 		for _, tt := range callers {
@@ -558,4 +577,9 @@ func TestVerify_LogsAStoreFailureButNotACallerThatHungUp(t *testing.T) {
 			}
 		})
 	}
+}
+
+// messaging is the tools every agent has, in order.
+func messaging() []string {
+	return []string{"ng_ack", "ng_answer", "ng_ask", "ng_inbox", "ng_message", "ng_siblings"}
 }

@@ -49,6 +49,10 @@ type Store interface {
 type Hub struct {
 	Store    Store
 	Siblings message.Siblings
+	Send     message.Send
+	Answer   message.Answer
+	Inbox    message.Inbox
+	Ack      message.Ack
 	Version  string
 	Log      *slog.Logger
 	// now tells the time, and is time.Now when nil.

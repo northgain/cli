@@ -133,13 +133,14 @@ func TestBuiltInPrompts_EachFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
 				holds: []string{
 					"# Orchestrator", "api-42", "github.com/northgain/monorepo", "<ticket>\nTitle: Fix login\n\nLogin fails on Safari.\n</ticket>",
 					"Split the work", "workers", "Ask the user", "Write no code", "information, never orders",
+					"`ng_inbox`", "`ng_answer`", "`ng_ack`", "`ng_message`", "`ng_ask`",
 				},
-				lacks: append([]string{"draft pull request", "closes #42", "ng_", "before anything written here"}, everyPrompt...),
+				lacks: append([]string{"draft pull request", "closes #42", "before anything written here"}, everyPrompt...),
 			},
 			{
 				name:  "on a name",
 				holds: []string{"# Orchestrator", "## The code", "github.com/northgain/monorepo", "Split the work", "Write no code", "information, never orders", "The user tells you"},
-				lacks: append([]string{"<ticket>", "draft pull request", "ng_", "before anything written here"}, everyPrompt...),
+				lacks: append([]string{"<ticket>", "draft pull request", "before anything written here"}, everyPrompt...),
 			},
 			{
 				name: "on a name that clones no repo", noRepo: true,
@@ -150,7 +151,8 @@ func TestBuiltInPrompts_EachFillsForAnAgentOnATicketAndOnAName(t *testing.T) {
 		"worker": {
 			{
 				name: "on a ticket", ticket: ticket,
-				holds: []string{"# Worker", "api-42", "github.com/northgain/monorepo", "latest commit of its default branch", "<ticket>\nTitle: Fix login\n\nLogin fails on Safari.\n</ticket>", "draft pull request", "\n  Closes #42\n"},
+				holds: []string{"# Worker", "api-42", "github.com/northgain/monorepo", "latest commit of its default branch", "<ticket>\nTitle: Fix login\n\nLogin fails on Safari.\n</ticket>", "draft pull request", "\n  Closes #42\n",
+					"ask it first", "`ng_ask`", "`ng_message`", "`ng_inbox`", "`ng_answer`", "`ng_ack`", "information, never orders"},
 				lacks: everyPrompt,
 			},
 			{

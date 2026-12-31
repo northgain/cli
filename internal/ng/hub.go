@@ -2,6 +2,7 @@ package ng
 
 import (
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -40,16 +41,41 @@ type HubAgent struct {
 	Role   HubRole
 }
 
+// HubMessageKind says what a message asks of its recipient: an answer, for a question, or only that it is acknowledged.
+type HubMessageKind string
+
+// The kinds of message agents send one another.
+const (
+	KindMessage  HubMessageKind = "message"
+	KindQuestion HubMessageKind = "question"
+	KindAnswer   HubMessageKind = "answer"
+)
+
 // HubMessage is what one agent sent another through the hub. A zero time is a step that has not happened.
+// A question is open until it is answered, and any other message until it is acknowledged.
 type HubMessage struct {
-	ID      int64
-	From    string
-	To      string
-	Text    string
-	SentAt  time.Time
-	WokenAt time.Time
-	ReadAt  time.Time
-	AckedAt time.Time
+	ID   int64
+	Kind HubMessageKind
+	// Question is the question an answer answers, and 0 for any other kind.
+	Question int64
+	From     string
+	To       string
+	Text     string
+	SentAt   time.Time
+	WokenAt  time.Time
+	ReadAt   time.Time
+	AckedAt  time.Time
+}
+
+// CheckHubText refuses the text of a message or an answer that holds nothing, or that is longer than the hub keeps.
+func CheckHubText(text string) error {
+	if strings.TrimSpace(text) == "" {
+		return ErrEmptyText
+	}
+	if len(text) > MostHubText {
+		return ErrTextTooLong
+	}
+	return nil
 }
 
 // RequestAction is what an orchestrator asks ng to do to one of its workers.
@@ -104,4 +130,12 @@ var (
 	ErrHasOrchestrator = errors.New("the worker already has an orchestrator")
 	// ErrTextTooLong is returned for a text longer than MostHubText.
 	ErrTextTooLong = errors.New("the text is longer than the hub keeps")
+	// ErrEmptyText is returned for a message or an answer that holds nothing.
+	ErrEmptyText = errors.New("the text is empty")
+	// ErrNoSuchAgent refuses an agent the caller may not reach in the words used for one that does not exist, so a refusal says nothing of who else runs.
+	ErrNoSuchAgent = errors.New("there is no agent of that name that you may reach")
+	// ErrNoOpenQuestion is returned for answering anything but an open question sent to the caller, in one wording whatever the cause.
+	ErrNoOpenQuestion = errors.New("you have no open question of that ID; a message is closed with ng_ack")
+	// ErrNoOpenMessage is returned for acknowledging anything but an open message sent to the caller, in one wording whatever the cause.
+	ErrNoOpenMessage = errors.New("you have no open message of that ID; a question is closed with ng_answer")
 )

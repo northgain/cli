@@ -54,3 +54,8 @@ func (s Siblings) Run(ctx context.Context, in SiblingsInput) (SiblingsResult, er
 	others := slices.DeleteFunc(team, func(worker string) bool { return worker == in.Caller.Target })
 	return SiblingsResult{Orchestrator: orchestrator, Workers: others}, nil
 }
+
+// Reaches reports whether target is on the team: the caller's orchestrator or one of the workers listed.
+func (r SiblingsResult) Reaches(target string) bool {
+	return target != "" && (target == r.Orchestrator || slices.Contains(r.Workers, target))
+}

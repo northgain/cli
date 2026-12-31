@@ -18,8 +18,14 @@ type tool struct {
 }
 
 func (h Hub) tools() []tool {
+	everyone := []ng.HubRole{ng.RoleWorker, ng.RoleOrchestrator}
 	return []tool{
-		{roles: []ng.HubRole{ng.RoleWorker, ng.RoleOrchestrator}, add: h.addSiblings},
+		{roles: everyone, add: h.addSiblings},
+		{roles: everyone, add: h.addMessage},
+		{roles: everyone, add: h.addAsk},
+		{roles: everyone, add: h.addAnswer},
+		{roles: everyone, add: h.addInbox},
+		{roles: everyone, add: h.addAck},
 	}
 }
 

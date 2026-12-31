@@ -1,6 +1,10 @@
 package ng
 
-import "testing"
+import (
+	"errors"
+	"strings"
+	"testing"
+)
 
 func TestHubRole_Known(t *testing.T) {
 	tests := []struct {
@@ -56,6 +60,27 @@ func TestRoleOf_GivesAnyKindButAnOrchestratorAWorkersRole(t *testing.T) {
 		t.Run(tt.kind, func(t *testing.T) {
 			if got := RoleOf(tt.kind); got != tt.want {
 				t.Errorf("RoleOf(%q) = %q, want %q", tt.kind, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCheckHubText_RefusesEmptyTextAndTextOverTheLimit(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want error
+	}{
+		{name: "no text", text: "", want: ErrEmptyText},
+		{name: "only spaces and line ends", text: " \t\n ", want: ErrEmptyText},
+		{name: "one word", text: "Done."},
+		{name: "exactly the limit", text: strings.Repeat("a", MostHubText)},
+		{name: "one byte over the limit", text: strings.Repeat("a", MostHubText+1), want: ErrTextTooLong},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := CheckHubText(tt.text); !errors.Is(err, tt.want) {
+				t.Errorf("CheckHubText = %v, want %v", err, tt.want)
 			}
 		})
 	}

@@ -153,6 +153,10 @@ A new block that more than one caller will use is added to this table in the sam
 | Know who a worker's orchestrator is, and list an orchestrator's workers | `store.Store`: `OrchestratorOf`, `WorkersOf` | `internal/store` |
 | Know the hub role of an agent's kind: an orchestrator's, or a worker's for every other kind | `ng.RoleOf` | `internal/ng` |
 | Serve a hub tool only to the roles that may see and call it, with every call audited before it runs and its answer after | `tool`, listed in `Hub.tools`, and `Hub.audit`, over `store.Store`: `Record`, `RecordAnswer` | `internal/hub`, `internal/store` |
+| Know whether an agent may reach another through the hub: its orchestrator and that orchestrator's other workers, or an orchestrator's own workers | `message.Siblings` with `SiblingsResult.Reaches` | `internal/message` |
+| Refuse the text of a message or an answer that holds nothing or that the hub would not keep | `ng.CheckHubText`, with `ng.ErrEmptyText` and `ng.ErrTextTooLong` | `internal/ng` |
+| Keep a message, a question or an answer, list a recipient's open ones, and close each only for its recipient: a question by its one answer, anything else by its acknowledgement | `ng.HubMessage` with `ng.HubMessageKind`, `store.Store`: `Send`, `OpenQuestion`, `AnswerQuestion`, `OpenMessages`, `Ack`, over the view `open_messages` | `internal/ng`, `internal/store` |
+| Give a hub tool's caller a refusal in its one fixed sentence, whatever wrapped it, and log any other failure | `Hub.refusal` | `internal/hub` |
 | List what Docker holds, parsed from `--format '{{json .}}'` | `list` | `internal/docker` |
 | Say what ng-base is built from | `docker.BaseImage` | `internal/docker` |
 | Say what the hub's image is built from: ng's own source, compiled in a build stage | `docker.HubImage`, with `source.Files` | `internal/docker`, root package |
@@ -441,7 +445,7 @@ internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/agent/agenttest/    -  fakes for tests of the agent use cases and their commands
 internal/epic/               3  scheduling
 internal/brain/              3  sync.go
-internal/message/            3  siblings.go: what agents do through the hub to reach one another
+internal/message/            3  siblings.go, send.go, answer.go, inbox.go, ack.go, mailbox.go: what agents do through the hub to reach one another
 internal/ng/                 1  Agent, Diagnostic, plans, Harness, tracker files and tickets
 internal/ng/ngtest/          -  fakes of the interfaces internal/ng declares
 internal/brainindex/         2  the brain's local full-text index
