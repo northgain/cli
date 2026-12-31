@@ -18,11 +18,14 @@ import (
 	"github.com/northgain/cli/internal/setup"
 )
 
-func TestDraw_SmallestWindowHoldsBothListsWithTheQuestionUnderItsRow(t *testing.T) {
+func TestDraw_SmallestWindowHoldsEveryListWithTheQuestionUnderItsRow(t *testing.T) {
 	m := shown(t, 80, 24, someAgents(t)...)
 
 	want := strings.TrimPrefix(`
   ng  Workers                                           ?  1 blocked   docker ●
+╭ [0] Orchestrators (0) ───────────────────────────────────────────────────────╮
+│ None yet. Press N to start one.                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
 ╭ [1] Workers (4) ─────────────────────────────────────────────────────────────╮
 │ northgain/cli                                                              3 │
 │ ▸  ● ng-125                                                                  │
@@ -31,9 +34,6 @@ func TestDraw_SmallestWindowHoldsBothListsWithTheQuestionUnderItsRow(t *testing.
 │       Should I drop support for 256-colour terminals?                        │
 │ northgain/monorepo                                                         1 │
 │    ✗ api-42                                                                  │
-│                                                                              │
-│                                                                              │
-│                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -55,9 +55,10 @@ func TestDraw_AnAgentsKindDecidesItsPanel(t *testing.T) {
 	cli := ng.Repo{Name: "github.com/northgain/cli"}
 	working := ng.Activity{State: ng.AgentWorking}
 
-	got := text(shown(t, 80, 24, listed("ideas", "griller", ng.Repo{}, working), listed("ng-7", "researcher", cli, working), listed("qa-one", "worker", ng.Repo{}, working), listed("ng-125", "worker", cli, working)))
+	got := text(shown(t, 80, 24, listed("ideas", "griller", ng.Repo{}, working), listed("ng-190", "orchestrator", cli, working), listed("ng-7", "researcher", cli, working), listed("qa-one", "worker", ng.Repo{}, working), listed("ng-125", "worker", cli, working)))
 
 	for _, want := range []string{
+		`\[0\] Orchestrators \(1\) .*\n│    ● ng-190 +│\n╰`,
 		`\[1\] Workers \(2\) .*\n│ northgain/cli +1 │\n│ ▸  ● ng-125 +│\n│ No repo +1 │\n│    ● qa-one +│\n`,
 		`\[2\] Other agents \(2\) .*\n│    ● ideas +griller │\n│    ● ng-7 +researcher │\n`,
 	} {
@@ -179,7 +180,7 @@ func TestDraw_TheHelpIsCentredOverTheScreen(t *testing.T) {
 
 	want := map[int]string{
 		0:  "  ng ╭ Help ──────────────────────────────────────────────────────────────╮er ●",
-		1:  "╭ [1]│  ↑ ↓ / j k   Move the selection                                    │────╮",
+		1:  "╭ [0]│  ↑ ↓ / j k   Move the selection                                    │────╮",
 		15: "│    │  ●  working   It is at work                                        │    │",
 		23: " ↑↓/j╰────────────────────────────────────────────────────────────────────╯",
 	}
@@ -873,4 +874,48 @@ func longTitled() ng.ListedAgent {
 	long := listed("ng-125", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})
 	long.OnTicket, long.TicketTitle = true, strings.Repeat("word ", 20)[:99]
 	return long
+}
+
+func TestPress_EachPanelsKeyGoesToItAndBackToTheRowItHeld(t *testing.T) {
+	m := shown(t, 140, 42, inEachPanel(2)...)
+	for _, step := range []struct{ keys, want string }{
+		{keys: "", want: "worker-00"},
+		{keys: "j", want: "worker-01"},
+		{keys: "0", want: "orchestrator-00"},
+		{keys: "j", want: "orchestrator-01"},
+		{keys: "2", want: "other-00"},
+		{keys: "1", want: "worker-01"},
+		{keys: "0", want: "orchestrator-01"},
+		{keys: "2", want: "other-00"},
+	} {
+		m = press(t, m, step.keys)
+
+		if at, _ := m.current(); at.Target != step.want {
+			t.Fatalf("after %q %s is selected, want %s", step.keys, at.Target, step.want)
+		}
+	}
+}
+
+func TestDraw_TheSmallestWindowShowsEachPanelsSelectedRow(t *testing.T) {
+	m := shown(t, 80, 24, inEachPanel(10)...)
+	for _, p := range []pane{orchestratorsPane, workersPane, othersPane} {
+		rows, from := m.inPane(p)
+		m, _ = m.choose(from + len(rows) - 1)
+
+		want := regexp.MustCompile(`\[` + fmt.Sprint(int(p)) + `\] ` + p.name() + ` \(10\)[^╰]*▸  ● ` + rows[len(rows)-1].Target + ` `)
+		if got := text(m); !want.MatchString(got) {
+			t.Errorf("the selected row of %s is not in view, want %s:\n%s", p.name(), want, got)
+		}
+	}
+}
+
+// inEachPanel is count orchestrators, workers and other agents, each kind in order.
+func inEachPanel(count int) []ng.ListedAgent {
+	var agents []ng.ListedAgent
+	for _, kind := range []string{"orchestrator", "worker", "other"} {
+		for i := range count {
+			agents = append(agents, listed(fmt.Sprintf("%s-%02d", kind, i), kind, ng.Repo{}, ng.Activity{State: ng.AgentWorking}))
+		}
+	}
+	return agents
 }

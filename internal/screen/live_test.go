@@ -497,7 +497,7 @@ func TestDraw_ALiveSessionIsBesideTheListOrBetweenTheBars(t *testing.T) {
 		width, height int
 		want          []string
 	}{
-		{name: "beside the list", width: 140, height: 42, want: []string{"╮╭ [3] ng-125 · attached ─", "│ northgain/cli                     3 ││ 日本 marmalade ", " ATTACHED   ctrl-] back to the list  Keys go to ng-125."}},
+		{name: "beside the list", width: 140, height: 42, want: []string{"╮╭ [3] ng-125 · attached ─", "│ None yet. Press N to start one.     ││ 日本 marmalade ", " ATTACHED   ctrl-] back to the list  Keys go to ng-125."}},
 		{name: "between the bars", width: 80, height: 24, want: []string{"?  1 blocked   docker ●\n日本 marmalade\n", " ATTACHED   ctrl-] back to the list  Keys go to ng-125."}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

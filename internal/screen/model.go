@@ -37,16 +37,16 @@ type readAgainMsg struct{ change int }
 // readAgain is how long after a change was read the session is read once more: an agent can say it is blocked before it draws its question.
 const readAgain = 2 * time.Second
 
+// pane is a list panel, numbered as its key and its title number it.
 type pane int
 
 func (p pane) name() string {
-	return [panes]string{workersPane: "Workers", othersPane: "Other agents"}[p]
+	return [panes]string{orchestratorsPane: "Orchestrators", workersPane: "Workers", othersPane: "Other agents"}[p]
 }
 
-func (p pane) other() pane { return panes - 1 - p }
-
 const (
-	workersPane pane = iota
+	orchestratorsPane pane = iota
+	workersPane
 	othersPane
 	panes
 )
@@ -79,7 +79,8 @@ type model struct {
 	index        int
 	lastSelected [panes]string
 	// focus is the panel with the keys. While it has no agents nothing is selected, and selected keeps the agent to go back to.
-	focus pane
+	// cameFrom is the panel that had the focus before it.
+	focus, cameFrom pane
 	// lastLines is empty unless it is of the selected agent as it is now.
 	lastLines []string
 	// reads counts the reads of a session, and asked is the one still to answer, or 0. The answer to any other is dropped.
@@ -120,7 +121,7 @@ type settledMsg struct{ typed int }
 const settles = 500 * time.Millisecond
 
 func newModel(readSession func(read int, of ng.Agent) tea.Cmd, openSession func(of ng.Agent, size image.Point) (*liveSession, error), moves transfers, control controls) model {
-	return model{theme: newTheme(nil, everyColour), shown: everyColour, readSession: readSession, openSession: openSession, transfers: moves, controls: control}
+	return model{theme: newTheme(nil, everyColour), shown: everyColour, readSession: readSession, openSession: openSession, transfers: moves, controls: control, focus: workersPane}
 }
 
 func everyColour(c color.Color) color.Color { return c }
@@ -322,11 +323,8 @@ func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "N":
 		return m.openForm()
 	}
-	switch key {
-	case "1":
-		return m.jump(workersPane)
-	case "2":
-		return m.jump(othersPane)
+	if p := slices.Index([]string{"0", "1", "2"}, key); p >= 0 {
+		return m.jump(pane(p))
 	}
 	at, found := m.current()
 	if !found {
@@ -432,6 +430,9 @@ func (m model) refocus(p pane) model {
 	if _, found := m.current(); found {
 		m.lastSelected[m.focus] = m.selected
 	}
+	if p != m.focus {
+		m.cameFrom = m.focus
+	}
 	m.focus, m.clicked.open = p, false
 	return m.forgetSession()
 }
@@ -458,7 +459,9 @@ func (m model) reselect(onEmpty bool) model {
 	at := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return a.Target == m.selected })
 	if at < 0 {
 		at = min(m.index, len(m.rows)-1)
-		if !onEmpty {
+		// With nothing selected yet, a panel with agents keeps the focus, so the screen opens on Workers.
+		rows, _ := m.inPane(m.focus)
+		if !onEmpty && (m.selected != "" || len(rows) == 0) {
 			m.focus = paneOf(m.rows[at])
 		}
 	}
@@ -563,14 +566,14 @@ func withFix(problem ng.Diagnostic) string {
 	return runElsewhere(problem.Fix, ": ") + problem.Summary + "."
 }
 
-// arrange orders agents as they are drawn: workers by group, then the others. A status never decides, so no row moves with one.
+// arrange orders agents as they are drawn: orchestrators, then workers by group, then the others. A status never decides, so no row moves with one.
 func arrange(agents []ng.ListedAgent) []ng.ListedAgent {
 	rows := slices.Clone(agents)
 	slices.SortStableFunc(rows, func(a, b ng.ListedAgent) int {
 		if paneOf(a) != paneOf(b) {
 			return int(paneOf(a) - paneOf(b))
 		}
-		if paneOf(a) == othersPane {
+		if paneOf(a) != workersPane {
 			return 0
 		}
 		return groupOf(a).compare(groupOf(b))
@@ -618,19 +621,24 @@ func (g group) heading() string {
 }
 
 func paneOf(a ng.ListedAgent) pane {
-	if a.Kind == ng.WorkerKind {
+	switch a.Kind {
+	case ng.OrchestratorKind:
+		return orchestratorsPane
+	case ng.WorkerKind:
 		return workersPane
 	}
 	return othersPane
 }
 
+// inPane is the rows of p, which arrange keeps together, and the index of the first.
 func (m model) inPane(p pane) (rows []ng.ListedAgent, from int) {
-	first := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return paneOf(a) == othersPane })
-	if first < 0 {
-		first = len(m.rows)
+	from = len(m.rows)
+	if at := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return paneOf(a) >= p }); at >= 0 {
+		from = at
 	}
-	if p == workersPane {
-		return m.rows[:first], 0
+	to := len(m.rows)
+	if at := slices.IndexFunc(m.rows[from:], func(a ng.ListedAgent) bool { return paneOf(a) > p }); at >= 0 {
+		to = from + at
 	}
-	return m.rows[first:], first
+	return m.rows[from:to], from
 }

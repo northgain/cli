@@ -13,7 +13,7 @@ func (m model) helpDialog() dialog {
 	var lines [][]span
 	for _, key := range [][2]string{
 		{"↑ ↓ / j k", "Move the selection"},
-		{"1 2", "Jump to a panel"},
+		{"0 1 2", "Jump to a panel"},
 		{"enter", "Type to an agent, or start a stopped one again"},
 		{ng.LeaveKey, "Back to the list. Every other key goes to the agent"},
 		{"N", "Start a new agent"},
