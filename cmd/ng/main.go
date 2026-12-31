@@ -29,7 +29,6 @@ import (
 	"github.com/northgain/cli/internal/keychain"
 	"github.com/northgain/cli/internal/lock"
 	"github.com/northgain/cli/internal/macfile"
-	"github.com/northgain/cli/internal/message"
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/release"
 	"github.com/northgain/cli/internal/screen"
@@ -146,7 +145,7 @@ func serveHub(ctx context.Context, in cli.HubServeInput, version string, serving
 	}
 	defer func() { err = errors.Join(err, agents.Close()) }()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	return hub.Hub{Store: agents, Siblings: message.Siblings{Teams: agents}, Version: version, Log: log}.Serve(ctx, in.Listen, serving) //nolint:wrapcheck // the hub says what it was doing
+	return hub.New(agents, version, log).Serve(ctx, in.Listen, serving) //nolint:wrapcheck // the hub says what it was doing
 }
 
 func harnesses() []ng.Harness {

@@ -1,6 +1,10 @@
 package ng
 
-import "testing"
+import (
+	"errors"
+	"strings"
+	"testing"
+)
 
 func TestHubRole_Known(t *testing.T) {
 	tests := []struct {
@@ -58,5 +62,58 @@ func TestRoleOf_GivesAnyKindButAnOrchestratorAWorkersRole(t *testing.T) {
 				t.Errorf("RoleOf(%q) = %q, want %q", tt.kind, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestCheckHubText_RefusesEmptyTextAndTextOverTheLimit(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want error
+	}{
+		{name: "no text", text: "", want: ErrEmptyText},
+		{name: "only spaces and line ends", text: " \t\n ", want: ErrEmptyText},
+		{name: "one word", text: "Done."},
+		{name: "exactly the limit", text: strings.Repeat("a", MostHubText)},
+		{name: "one byte over the limit", text: strings.Repeat("a", MostHubText+1), want: ErrTextTooLong},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := CheckHubText(tt.text); !errors.Is(err, tt.want) {
+				t.Errorf("CheckHubText = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestFitsInbox_TakesTheFirstAlwaysThenOnlyWhatFits(t *testing.T) {
+	tests := []struct {
+		name        string
+		sofar, next int
+		want        bool
+	}{
+		{name: "the first, however long", sofar: 0, next: MostInbox + 1, want: true},
+		{name: "one that fills it exactly", sofar: MostInbox / 2, next: MostInbox / 2, want: true},
+		{name: "one a byte past it", sofar: MostInbox / 2, next: MostInbox/2 + 1, want: false},
+		{name: "any after a full one", sofar: MostInbox, next: 1, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := FitsInbox(tt.sofar, tt.next); got != tt.want {
+				t.Errorf("FitsInbox(%d, %d) = %t, want %t", tt.sofar, tt.next, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestHubMessage_InboxSizeCountsEachEntryAndTheTextAsEscaped(t *testing.T) {
+	plain := HubMessage{From: "301", Text: "a"}
+	control := HubMessage{From: "301", Text: "\x01"}
+
+	if got := plain.InboxSize(); got < 256 {
+		t.Errorf("a one-byte message takes %d bytes, want room for its entry and notice, so many short ones cannot flood a look", got)
+	}
+	if got, want := control.InboxSize()-plain.InboxSize(), len(`"\u0001"`)-len(`"a"`); got != want {
+		t.Errorf("a control character adds %d bytes over a letter, want %d, as JSON escapes it", got, want)
 	}
 }

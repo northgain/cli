@@ -1,5 +1,5 @@
 // Package store keeps what the hub knows in a SQLite file, so the hub loses nothing when it restarts.
-// It stores and reads; who may store or read what, the hub decides.
+// Who may reach whom, the hub decides; the store closes a question or a message only for its recipient, in the statement that closes it.
 package store
 
 import (
@@ -22,6 +22,7 @@ var (
 	errUnknownAction = errors.New("no such action")
 	errUnknownRole   = errors.New("no such role")
 	errNoTime        = errors.New("no time was given")
+	errNotSent       = errors.New("an agent sends only a message or a question")
 )
 
 // schema is the store's tables. Its application id is "nghb" in ASCII.
@@ -68,6 +69,32 @@ CREATE TABLE calls (
 	output TEXT NOT NULL
 ) STRICT;
 CREATE INDEX calls_by_time ON calls (at);
+`,
+			// SQLite adds a CHECK on two columns only by making the table again.
+			`
+CREATE TABLE messages_new (
+	id INTEGER PRIMARY KEY,
+	kind TEXT NOT NULL CHECK (kind IN ('message', 'question', 'answer')),
+	answers INTEGER REFERENCES messages (id),
+	sender TEXT NOT NULL,
+	recipient TEXT NOT NULL,
+	text TEXT NOT NULL,
+	sent_at INTEGER NOT NULL,
+	woken_at INTEGER,
+	read_at INTEGER,
+	acked_at INTEGER,
+	CHECK ((kind = 'answer') = (answers IS NOT NULL))
+) STRICT;
+INSERT INTO messages_new (id, kind, answers, sender, recipient, text, sent_at, woken_at, read_at, acked_at)
+	SELECT id, 'message', NULL, sender, recipient, text, sent_at, woken_at, read_at, acked_at FROM messages;
+DROP TABLE messages;
+ALTER TABLE messages_new RENAME TO messages;
+CREATE INDEX messages_by_recipient ON messages (recipient);
+CREATE UNIQUE INDEX messages_one_answer ON messages (answers) WHERE answers IS NOT NULL;
+CREATE VIEW open_messages AS SELECT * FROM messages AS m WHERE CASE m.kind
+	WHEN 'question' THEN NOT EXISTS (SELECT 1 FROM messages AS a WHERE a.answers = m.id)
+	ELSE m.acked_at IS NULL
+END;
 `},
 	}
 }
@@ -223,75 +250,174 @@ func (s *Store) WorkersOf(ctx context.Context, orchestrator string) ([]string, e
 	return workers, nil
 }
 
-// Send keeps a message and returns its ID. Only its sender, recipient, text and time are read.
+// Send keeps a message or a question and returns its ID. An answer is kept only by AnswerQuestion.
 func (s *Store) Send(ctx context.Context, message ng.HubMessage) (int64, error) {
-	if err := checkTime(message.SentAt); err != nil {
-		return 0, fmt.Errorf("keep a message to %s: %w", message.To, err)
+	if message.Kind != ng.MessagePlain && message.Kind != ng.MessageQuestion {
+		return 0, fmt.Errorf("keep a message to %s: %w, not %q", message.To, errNotSent, message.Kind)
 	}
-	if err := checkText(message.From, message.To, message.Text); err != nil {
-		return 0, fmt.Errorf("keep a message to %s: %w", message.To, err)
+	if err := checkMessage(message); err != nil {
+		return 0, fmt.Errorf("keep a %s to %s: %w", message.Kind, message.To, err)
 	}
-	id, err := s.insert(ctx, `INSERT INTO messages (sender, recipient, text, sent_at) VALUES (?, ?, ?, ?)`,
-		message.From, message.To, message.Text, millis(message.SentAt))
+	id, err := s.insert(ctx, `INSERT INTO messages (kind, sender, recipient, text, sent_at) VALUES (?, ?, ?, ?, ?)`,
+		string(message.Kind), message.From, message.To, message.Text, millis(message.SentAt))
 	if err != nil {
-		return 0, fmt.Errorf("keep a message to %s: %w", message.To, err)
+		return 0, fmt.Errorf("keep a %s to %s: %w", message.Kind, message.To, err)
 	}
 	return id, nil
 }
 
+// OpenQuestion returns the question of that ID when it was sent to recipient and is not yet answered.
+func (s *Store) OpenQuestion(ctx context.Context, id int64, recipient string) (ng.HubMessage, bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+messageColumns+` FROM open_messages
+WHERE id = ? AND recipient = ? AND kind = 'question'`, id, recipient)
+	if err != nil {
+		return ng.HubMessage{}, false, fmt.Errorf("find question %d: %w", id, err)
+	}
+	questions, _, err := scanMessages(rows, func(ng.HubMessage) bool { return true })
+	if err != nil {
+		return ng.HubMessage{}, false, fmt.Errorf("find question %d: %w", id, err)
+	}
+	if len(questions) == 0 {
+		return ng.HubMessage{}, false, nil
+	}
+	return questions[0], true, nil
+}
+
+// AnswerQuestion keeps its recipient's answer to an open question, sent to its asker, and returns the answer's ID.
+// It refuses anything else with ng.ErrNoOpenQuestion in the one statement that keeps it, so two answers never both land.
+func (s *Store) AnswerQuestion(ctx context.Context, question int64, answer ng.HubMessage) (int64, error) {
+	if err := checkMessage(answer); err != nil {
+		return 0, fmt.Errorf("answer question %d: %w", question, err)
+	}
+	var id int64
+	err := s.db.QueryRowContext(ctx, `
+INSERT INTO messages (kind, answers, sender, recipient, text, sent_at)
+SELECT 'answer', id, recipient, sender, ?, ? FROM open_messages
+WHERE id = ? AND kind = 'question' AND recipient = ? AND sender = ?
+RETURNING id`, answer.Text, millis(answer.SentAt), question, answer.From, answer.To).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("answer question %d: %w", question, ng.ErrNoOpenQuestion)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("answer question %d: %w", question, err)
+	}
+	return id, nil
+}
+
+// OpenMessages returns the oldest open messages to recipient that fit in one look, by ng.FitsInbox, and whether more wait.
+// It reads no row past the first that does not fit, and records at as when each it returns was first read.
+func (s *Store) OpenMessages(ctx context.Context, recipient string, at time.Time) ([]ng.HubMessage, bool, error) {
+	if err := checkTime(at); err != nil {
+		return nil, false, fmt.Errorf("read the messages to %s: %w", recipient, err)
+	}
+	var kept []ng.HubMessage
+	var more bool
+	err := sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT `+messageColumns+` FROM open_messages WHERE recipient = ? ORDER BY id`, recipient)
+		if err != nil {
+			return fmt.Errorf("list them: %w", err)
+		}
+		sofar := 0
+		kept, more, err = scanMessages(rows, func(next ng.HubMessage) bool {
+			size := next.InboxSize()
+			if !ng.FitsInbox(sofar, size) {
+				return false
+			}
+			sofar += size
+			return true
+		})
+		if err != nil {
+			return err
+		}
+		if len(kept) == 0 {
+			return nil
+		}
+		// What one look keeps is the oldest, so the last one's ID bounds them.
+		_, err = tx.ExecContext(ctx, `UPDATE messages SET read_at = ?
+WHERE read_at IS NULL AND id <= ? AND id IN (SELECT id FROM open_messages WHERE recipient = ?)`, millis(at), kept[len(kept)-1].ID, recipient)
+		if err != nil {
+			return fmt.Errorf("mark them read: %w", err)
+		}
+		for i := range kept {
+			if kept[i].ReadAt.IsZero() {
+				kept[i].ReadAt = moment(millis(at))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, false, fmt.Errorf("read the messages to %s: %w", recipient, err)
+	}
+	return kept, more, nil
+}
+
 // MarkWoken records when the message's recipient was woken for it. The first time is kept, and a message that is gone is left alone.
 func (s *Store) MarkWoken(ctx context.Context, id int64, at time.Time) error {
-	return s.mark(ctx, `UPDATE messages SET woken_at = coalesce(woken_at, ?) WHERE id = ?`, id, at)
-}
-
-// MarkRead records when the message was read. The first time is kept, and a message that is gone is left alone.
-func (s *Store) MarkRead(ctx context.Context, id int64, at time.Time) error {
-	return s.mark(ctx, `UPDATE messages SET read_at = coalesce(read_at, ?) WHERE id = ?`, id, at)
-}
-
-// MarkAcked records when the message was acknowledged. The first time is kept, and a message that is gone is left alone.
-func (s *Store) MarkAcked(ctx context.Context, id int64, at time.Time) error {
-	return s.mark(ctx, `UPDATE messages SET acked_at = coalesce(acked_at, ?) WHERE id = ?`, id, at)
-}
-
-func (s *Store) mark(ctx context.Context, statement string, id int64, at time.Time) error {
 	if err := checkTime(at); err != nil {
-		return fmt.Errorf("mark message %d: %w", id, err)
+		return fmt.Errorf("mark message %d woken: %w", id, err)
 	}
-	if _, err := s.db.ExecContext(ctx, statement, millis(at), id); err != nil {
-		return fmt.Errorf("mark message %d: %w", id, err)
+	if _, err := s.db.ExecContext(ctx, `UPDATE messages SET woken_at = coalesce(woken_at, ?) WHERE id = ?`, millis(at), id); err != nil {
+		return fmt.Errorf("mark message %d woken: %w", id, err)
 	}
 	return nil
 }
 
-// Messages returns the messages sent to an agent, oldest first.
-func (s *Store) Messages(ctx context.Context, recipient string) ([]ng.HubMessage, error) {
-	rows, err := s.db.QueryContext(ctx, `
-SELECT id, sender, recipient, text, sent_at, woken_at, read_at, acked_at
-FROM messages WHERE recipient = ? ORDER BY id`, recipient)
-	if err != nil {
-		return nil, fmt.Errorf("read the messages to %s: %w", recipient, err)
+// Ack closes an open message, of any kind but a question, sent to recipient, and refuses anything else with ng.ErrNoOpenMessage.
+func (s *Store) Ack(ctx context.Context, id int64, recipient string, at time.Time) error {
+	if err := checkTime(at); err != nil {
+		return fmt.Errorf("acknowledge message %d: %w", id, err)
 	}
+	result, err := s.db.ExecContext(ctx, `UPDATE messages SET acked_at = ?
+WHERE id IN (SELECT id FROM open_messages WHERE id = ? AND recipient = ? AND kind != 'question')`, millis(at), id, recipient)
+	if err != nil {
+		return fmt.Errorf("acknowledge message %d: %w", id, err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("acknowledge message %d: %w", id, err)
+	}
+	if changed == 0 {
+		return fmt.Errorf("acknowledge message %d: %w", id, ng.ErrNoOpenMessage)
+	}
+	return nil
+}
+
+const messageColumns = `id, kind, coalesce(answers, 0), sender, recipient, text, sent_at, woken_at, read_at, acked_at`
+
+// scanMessages reads rows of messageColumns while keep takes each, and closes them. It reports whether keep refused one, which ends the reading.
+func scanMessages(rows *sql.Rows, keep func(next ng.HubMessage) bool) ([]ng.HubMessage, bool, error) {
 	defer rows.Close() //nolint:errcheck // rows.Err below reports what went wrong while reading
 	var messages []ng.HubMessage
 	for rows.Next() {
 		var message ng.HubMessage
 		var sent int64
 		var woken, read, acked sql.NullInt64
-		if err := rows.Scan(&message.ID, &message.From, &message.To, &message.Text, &sent, &woken, &read, &acked); err != nil {
-			return nil, fmt.Errorf("read the messages to %s: %w", recipient, err)
+		err := rows.Scan(&message.ID, &message.Kind, &message.Question, &message.From, &message.To, &message.Text, &sent, &woken, &read, &acked)
+		if err != nil {
+			return nil, false, fmt.Errorf("read a message: %w", err)
 		}
 		message.SentAt = moment(sent)
 		message.WokenAt, message.ReadAt, message.AckedAt = momentIf(woken), momentIf(read), momentIf(acked)
+		if !keep(message) {
+			return messages, true, nil
+		}
 		messages = append(messages, message)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read the messages to %s: %w", recipient, err)
+		return nil, false, fmt.Errorf("read a message: %w", err)
 	}
-	return messages, nil
+	return messages, false, nil
 }
 
-// AddRequest keeps what an orchestrator asked, and returns its ID. Its answer is kept by Answer.
+// checkMessage refuses a message with no time, or with a text longer than the store keeps.
+func checkMessage(message ng.HubMessage) error {
+	if err := checkTime(message.SentAt); err != nil {
+		return err
+	}
+	return checkText(message.From, message.To, message.Text)
+}
+
+// AddRequest keeps what an orchestrator asked, and returns its ID. Its answer is kept by AnswerRequest.
 func (s *Store) AddRequest(ctx context.Context, request ng.HubRequest) (int64, error) {
 	if !request.Action.Known() {
 		return 0, fmt.Errorf("keep a request from %s: %w %q", request.Orchestrator, errUnknownAction, request.Action)
@@ -310,9 +436,9 @@ func (s *Store) AddRequest(ctx context.Context, request ng.HubRequest) (int64, e
 	return id, nil
 }
 
-// Answer keeps ng's answer to a request, cut to what the store keeps, and reports whether it was kept.
+// AnswerRequest keeps ng's answer to a request, cut to what the store keeps, and reports whether it was kept.
 // Only the first answer is kept, and a request that does not exist keeps none.
-func (s *Store) Answer(ctx context.Context, id int64, answer string, at time.Time) (bool, error) {
+func (s *Store) AnswerRequest(ctx context.Context, id int64, answer string, at time.Time) (bool, error) {
 	if err := checkTime(at); err != nil {
 		return false, fmt.Errorf("answer request %d: %w", id, err)
 	}
