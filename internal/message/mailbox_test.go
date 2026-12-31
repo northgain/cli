@@ -16,9 +16,7 @@ type mailbox struct {
 	// inbox and more are what OpenMessages answers.
 	inbox []ng.HubMessage
 	more  bool
-	// ackErr is what Ack answers.
-	ackErr error
-	err    error
+	err   error
 
 	sent     []ng.HubMessage
 	answered []int64
@@ -64,11 +62,8 @@ func (f *mailbox) OpenMessages(_ context.Context, recipient string, at time.Time
 }
 
 func (f *mailbox) Ack(_ context.Context, id int64, recipient string, at time.Time) error {
-	if f.err != nil {
-		return f.err
-	}
 	f.acked = append(f.acked, ackCall{id: id, recipient: recipient, at: at})
-	return f.ackErr
+	return f.err
 }
 
 func sentAt() time.Time {

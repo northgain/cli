@@ -274,7 +274,7 @@ WHERE id = ? AND recipient = ? AND kind = 'question'`, id, recipient)
 	if err != nil {
 		return ng.HubMessage{}, false, fmt.Errorf("find question %d: %w", id, err)
 	}
-	questions, err := scanMessages(rows)
+	questions, _, err := scanMessages(rows, func(ng.HubMessage) bool { return true })
 	if err != nil {
 		return ng.HubMessage{}, false, fmt.Errorf("find question %d: %w", id, err)
 	}
@@ -305,7 +305,8 @@ RETURNING id`, answer.Text, millis(answer.SentAt), question, answer.From, answer
 	return id, nil
 }
 
-// OpenMessages returns the oldest open questions and messages sent to recipient that ng.FitInbox keeps, and whether more wait behind them.
+// OpenMessages returns the oldest open questions and messages sent to recipient that fit in one look, by ng.FitsInbox, and whether more wait behind them.
+// It reads no row past the first that does not fit.
 // It records at as when each it returns was first read.
 func (s *Store) OpenMessages(ctx context.Context, recipient string, at time.Time) ([]ng.HubMessage, bool, error) {
 	if err := checkTime(at); err != nil {
@@ -318,15 +319,21 @@ func (s *Store) OpenMessages(ctx context.Context, recipient string, at time.Time
 		if err != nil {
 			return fmt.Errorf("list them: %w", err)
 		}
-		open, err := scanMessages(rows)
+		sofar := 0
+		kept, more, err = scanMessages(rows, func(next ng.HubMessage) bool {
+			if !ng.FitsInbox(sofar, len(next.Text)) {
+				return false
+			}
+			sofar += len(next.Text)
+			return true
+		})
 		if err != nil {
 			return err
 		}
-		kept, more = ng.FitInbox(open)
 		if len(kept) == 0 {
 			return nil
 		}
-		// What FitInbox keeps is the oldest, so the last one's ID bounds them.
+		// What one look keeps is the oldest, so the last one's ID bounds them.
 		_, err = tx.ExecContext(ctx, `UPDATE messages SET read_at = ?
 WHERE read_at IS NULL AND id <= ? AND id IN (SELECT id FROM open_messages WHERE recipient = ?)`, millis(at), kept[len(kept)-1].ID, recipient)
 		if err != nil {
@@ -378,8 +385,8 @@ WHERE id IN (SELECT id FROM open_messages WHERE id = ? AND recipient = ? AND kin
 
 const messageColumns = `id, kind, coalesce(answers, 0), sender, recipient, text, sent_at, woken_at, read_at, acked_at`
 
-// scanMessages reads rows of messageColumns, and closes them.
-func scanMessages(rows *sql.Rows) ([]ng.HubMessage, error) {
+// scanMessages reads rows of messageColumns while keep takes each, and closes them. It reports whether keep refused one, which ends the reading.
+func scanMessages(rows *sql.Rows, keep func(next ng.HubMessage) bool) ([]ng.HubMessage, bool, error) {
 	defer rows.Close() //nolint:errcheck // rows.Err below reports what went wrong while reading
 	var messages []ng.HubMessage
 	for rows.Next() {
@@ -388,16 +395,19 @@ func scanMessages(rows *sql.Rows) ([]ng.HubMessage, error) {
 		var woken, read, acked sql.NullInt64
 		err := rows.Scan(&message.ID, &message.Kind, &message.Question, &message.From, &message.To, &message.Text, &sent, &woken, &read, &acked)
 		if err != nil {
-			return nil, fmt.Errorf("read a message: %w", err)
+			return nil, false, fmt.Errorf("read a message: %w", err)
 		}
 		message.SentAt = moment(sent)
 		message.WokenAt, message.ReadAt, message.AckedAt = momentIf(woken), momentIf(read), momentIf(acked)
+		if !keep(message) {
+			return messages, true, nil
+		}
 		messages = append(messages, message)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read a message: %w", err)
+		return nil, false, fmt.Errorf("read a message: %w", err)
 	}
-	return messages, nil
+	return messages, false, nil
 }
 
 // checkMessage refuses a message with no time, or with a text longer than the store keeps.

@@ -23,7 +23,7 @@ func TestAck_PassesOnARefusalOrAStoreFailure(t *testing.T) {
 	broken := errors.New("disk I/O error")
 	for _, want := range []error{ng.ErrNoOpenMessage, broken} {
 		t.Run(want.Error(), func(t *testing.T) {
-			a := Ack{Mailbox: &mailbox{ackErr: want}}
+			a := Ack{Mailbox: &mailbox{err: want}}
 
 			err := a.Run(t.Context(), AckInput{Caller: workerAgent("301"), Message: 7, At: sentAt()})
 

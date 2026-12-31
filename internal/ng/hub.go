@@ -69,16 +69,9 @@ type HubMessage struct {
 	AckedAt  time.Time
 }
 
-// FitInbox keeps the oldest of an inbox's messages whose texts fit in MostInboxText, always at least one, and says whether more wait behind them.
-func FitInbox(messages []HubMessage) ([]HubMessage, bool) {
-	total := 0
-	for i, m := range messages {
-		total += len(m.Text)
-		if i > 0 && total > MostInboxText {
-			return messages[:i], true
-		}
-	}
-	return messages, false
+// FitsInbox reports whether a message of next bytes of text still fits in one look at an inbox that holds sofar: always the first, then any within MostInboxText.
+func FitsInbox(sofar, next int) bool {
+	return sofar == 0 || sofar+next <= MostInboxText
 }
 
 // CheckHubText refuses the text of a message or an answer that holds nothing, or that is longer than the hub keeps.
