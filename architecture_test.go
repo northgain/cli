@@ -190,11 +190,12 @@ func check(t *testing.T, tree fs.FS) []string {
 			if err != nil {
 				return fmt.Errorf("unquote import in %s: %w", file, err)
 			}
-			if strings.HasSuffix(file, "_test.go") {
+			testFile := strings.HasSuffix(file, "_test.go")
+			if testFile {
 				own.pure = false
 				own.test = true
 			}
-			if reason := refuse(own, imported); reason != "" {
+			if reason := refuse(own, imported, testFile); reason != "" {
 				violations = append(violations, file+": "+reason)
 			}
 		}
@@ -215,10 +216,10 @@ func layerOf(dir string) (layer, bool) {
 	return layer{}, false
 }
 
-func refuse(own layer, imported string) string {
+func refuse(own layer, imported string, testFile bool) string {
 	if dir, ok := strings.CutPrefix(imported, module+"/"); ok {
 		allowed := own.internal
-		if own.test {
+		if testFile {
 			allowed = append(slices.Clone(allowed), own.testInternal...)
 		}
 		if within(dir, own.dir) || slices.ContainsFunc(allowed, func(a string) bool { return within(dir, a) }) {

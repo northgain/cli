@@ -96,7 +96,7 @@ func main() {
 		Stop:   stopAgent,
 		Remove: removeAgent,
 		Update: setup.Update{Releases: releases, Binary: install.New(runner)},
-		ServeHub: func(ctx context.Context, in cli.HubServe, serving func(string)) error {
+		ServeHub: func(ctx context.Context, in cli.HubServeInput, serving func(string)) error {
 			return serveHub(ctx, in, running, serving)
 		},
 	}
@@ -123,8 +123,7 @@ func main() {
 	os.Exit(code)
 }
 
-// serveHub serves the hub over its store, which it closes once the hub has stopped.
-func serveHub(ctx context.Context, in cli.HubServe, version string, serving func(string)) (err error) {
+func serveHub(ctx context.Context, in cli.HubServeInput, version string, serving func(string)) (err error) {
 	agents, err := store.Open(ctx, in.Store)
 	if err != nil {
 		return err //nolint:wrapcheck // the store names its file and what went wrong

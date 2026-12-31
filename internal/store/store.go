@@ -347,15 +347,16 @@ SELECT orchestrator, worker, action, details, made_at, answer, answered_at FROM 
 	return request, true, nil
 }
 
-// Record adds a call to the audit, each text cut to what the store keeps, and deletes calls older than the audit keeps.
+// Record adds a call to the audit, each text cut to what the store keeps, deletes calls older than the audit keeps, and returns its ID.
 // The call's time is the hub's clock, so it says which calls are old.
-func (s *Store) Record(ctx context.Context, call ng.HubCall) error {
+func (s *Store) Record(ctx context.Context, call ng.HubCall) (int64, error) {
 	if err := checkTime(call.At); err != nil {
-		return fmt.Errorf("audit a call to %s: %w", cut(call.Tool), err)
+		return 0, fmt.Errorf("audit a call to %s: %w", cut(call.Tool), err)
 	}
+	var id int64
 	err := sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO calls (at, caller, tool, input, output) VALUES (?, ?, ?, ?, ?)`,
-			millis(call.At), cut(call.Caller), cut(call.Tool), cut(call.Input), cut(call.Output))
+		err := tx.QueryRowContext(ctx, `INSERT INTO calls (at, caller, tool, input, output) VALUES (?, ?, ?, ?, ?) RETURNING id`,
+			millis(call.At), cut(call.Caller), cut(call.Tool), cut(call.Input), cut(call.Output)).Scan(&id)
 		if err != nil {
 			return fmt.Errorf("add it: %w", err)
 		}
@@ -366,7 +367,15 @@ func (s *Store) Record(ctx context.Context, call ng.HubCall) error {
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("audit a call to %s: %w", cut(call.Tool), err)
+		return 0, fmt.Errorf("audit a call to %s: %w", cut(call.Tool), err)
+	}
+	return id, nil
+}
+
+// RecordAnswer keeps what the hub answered a call Record added, cut to what the store keeps.
+func (s *Store) RecordAnswer(ctx context.Context, id int64, output string) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE calls SET output = ? WHERE id = ?`, cut(output), id); err != nil {
+		return fmt.Errorf("audit the answer to call %d: %w", id, err)
 	}
 	return nil
 }

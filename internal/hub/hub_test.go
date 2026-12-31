@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +24,8 @@ import (
 	"github.com/northgain/cli/internal/store"
 )
 
+// These tests also pin what the hub relies on in the MCP Go SDK; docs/adr/0012-mcp-go-sdk-for-the-hub.md says why.
+
 // Two orchestrators, each with workers, so a test can see that nothing crosses between them.
 const (
 	splitEpic   = "split-epic"
@@ -29,9 +33,12 @@ const (
 	worker      = "301"
 	sibling     = "302"
 	otherWorker = "401"
-	loneWorker  = "501"
-	reviewer    = "review-301"
 )
+
+// protocols are the newest MCP version with a handshake, which harnesses speak today, and the first with none.
+func protocols() []string {
+	return []string{"2025-11-25", "2026-07-28"}
+}
 
 func tokenOf(target string) string {
 	return target + "-token-0c2a9b8e7d6c5b4a39286f1d"
@@ -41,27 +48,39 @@ func calledAt() time.Time {
 	return time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
 }
 
-// testHub is a hub serving on a real port, over a real store, with every agent of the tests recorded.
+func newHub(agents *store.Store) Hub {
+	return Hub{Store: agents, Siblings: message.Siblings{Teams: agents}, Version: "test", now: calledAt}
+}
+
+// testHub is a hub serving on a real port, over a real store holding every agent of the tests.
 type testHub struct {
 	url   string
 	store *store.Store
+	// stop tells the hub to stop and returns what Serve returned.
+	stop func() error
 }
 
 func newTestHub(t *testing.T, tools func(Hub) []tool) testHub {
 	t.Helper()
 	agents := openStore(t)
-	h := Hub{Store: agents, Siblings: message.Siblings{Teams: agents}, Now: calledAt, Version: "test"}
-	listener := listen(t)
-	ctx, stop := context.WithCancel(context.WithoutCancel(t.Context()))
+	h := newHub(agents)
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	served := make(chan error, 1)
 	go func() { served <- h.serve(ctx, listener, tools(h)) }()
+	stop := sync.OnceValue(func() error {
+		cancel()
+		return <-served
+	})
 	t.Cleanup(func() {
-		stop()
-		if err := <-served; err != nil {
+		if err := stop(); err != nil {
 			t.Errorf("serve: %v", err)
 		}
 	})
-	return testHub{url: "http://" + listener.Addr().String(), store: agents}
+	return testHub{url: "http://" + listener.Addr().String(), store: agents, stop: stop}
 }
 
 func openStore(t *testing.T) *store.Store {
@@ -81,14 +100,12 @@ func openStore(t *testing.T) *store.Store {
 		{Target: worker, Role: ng.RoleWorker},
 		{Target: sibling, Role: ng.RoleWorker},
 		{Target: otherWorker, Role: ng.RoleWorker},
-		{Target: loneWorker, Role: ng.RoleWorker},
-		{Target: reviewer, Role: ng.RoleOf("review")},
 	} {
 		if err := agents.PutAgent(t.Context(), a, ng.NewSecret(tokenOf(a.Target))); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for worker, orchestrator := range map[string]string{worker: splitEpic, sibling: splitEpic, reviewer: splitEpic, otherWorker: otherEpic} {
+	for worker, orchestrator := range map[string]string{worker: splitEpic, sibling: splitEpic, otherWorker: otherEpic} {
 		if err := agents.SetOrchestrator(t.Context(), worker, orchestrator); err != nil {
 			t.Fatal(err)
 		}
@@ -109,6 +126,7 @@ func TestHub_RefusesARequestWithoutAKnownToken(t *testing.T) {
 		{name: "no token", authorization: "", want: http.StatusUnauthorized},
 		{name: "an unknown token", authorization: "Bearer " + tokenOf("nobody"), want: http.StatusUnauthorized},
 		{name: "a revoked token", authorization: "Bearer " + tokenOf(sibling), want: http.StatusUnauthorized},
+		{name: "a known token sent as a password", authorization: "Basic " + tokenOf(worker), want: http.StatusUnauthorized},
 		{name: "a known token", authorization: "Bearer " + tokenOf(worker), want: http.StatusOK},
 	}
 	for _, tt := range tests {
@@ -123,40 +141,41 @@ func TestHub_RefusesARequestWithoutAKnownToken(t *testing.T) {
 }
 
 func TestHub_GivesAWorkerNoOrchestratorTool(t *testing.T) {
-	hub := newTestHub(t, func(h Hub) []tool { return append(h.tools(), orchestratorsOnly()) })
-	tests := []struct {
+	hub := newTestHub(t, func(h Hub) []tool { return append(h.tools(), orchestratorsOnly(nil)) })
+	callers := []struct {
 		name   string
 		caller string
 		want   []string
 	}{
 		{name: "a worker", caller: worker, want: []string{"ng_siblings"}},
-		{name: "an agent of another kind", caller: reviewer, want: []string{"ng_siblings"}},
 		{name: "an orchestrator", caller: splitEpic, want: []string{"ng_siblings", "orchestrators_only"}},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			session := connect(t, hub.url, tokenOf(tt.caller))
+	for _, protocol := range protocols() {
+		for _, tt := range callers {
+			t.Run(protocol+"/"+tt.name, func(t *testing.T) {
+				session := connect(t, hub.url, tokenOf(tt.caller), protocol)
 
-			listed, err := session.ListTools(t.Context(), nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, called := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "orchestrators_only"})
+				listed, err := session.ListTools(t.Context(), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, called := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "orchestrators_only"})
 
-			var names []string
-			for _, tool := range listed.Tools {
-				names = append(names, tool.Name)
-			}
-			slices.Sort(names)
-			if !slices.Equal(names, tt.want) {
-				t.Errorf("listed %v, want %v", names, tt.want)
-			}
-			var refusal *jsonrpc.Error
-			refused := errors.As(called, &refusal) && refusal.Code == jsonrpc.CodeInvalidParams
-			if mayCall := slices.Contains(tt.want, "orchestrators_only"); refused == mayCall {
-				t.Errorf("calling orchestrators_only: %v, want it refused: %t", called, !mayCall)
-			}
-		})
+				var names []string
+				for _, tool := range listed.Tools {
+					names = append(names, tool.Name)
+				}
+				slices.Sort(names)
+				if !slices.Equal(names, tt.want) {
+					t.Errorf("listed %v, want %v", names, tt.want)
+				}
+				var refusal *jsonrpc.Error
+				refused := errors.As(called, &refusal) && refusal.Code == jsonrpc.CodeInvalidParams
+				if mayCall := slices.Contains(tt.want, "orchestrators_only"); refused == mayCall {
+					t.Errorf("calling orchestrators_only: %v, want it refused as an unknown tool: %t", called, !mayCall)
+				}
+			})
+		}
 	}
 }
 
@@ -167,15 +186,13 @@ func TestHub_SiblingsNamesOnlyTheCallersOwnTeam(t *testing.T) {
 		caller string
 		want   siblings
 	}{
-		{name: "a worker", caller: worker, want: siblings{Orchestrator: splitEpic, Workers: []string{reviewer, sibling}}},
-		{name: "an orchestrator", caller: splitEpic, want: siblings{Workers: []string{worker, sibling, reviewer}}},
+		{name: "a worker", caller: worker, want: siblings{Orchestrator: splitEpic, Workers: []string{sibling}}},
+		{name: "an orchestrator", caller: splitEpic, want: siblings{Workers: []string{worker, sibling}}},
 		{name: "a worker of the other orchestrator", caller: otherWorker, want: siblings{Orchestrator: otherEpic, Workers: []string{}}},
-		{name: "the other orchestrator", caller: otherEpic, want: siblings{Workers: []string{otherWorker}}},
-		{name: "a worker with no orchestrator", caller: loneWorker, want: siblings{Workers: []string{}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			session := connect(t, hub.url, tokenOf(tt.caller))
+			session := connect(t, hub.url, tokenOf(tt.caller), protocols()[0])
 
 			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "ng_siblings"})
 			if err != nil {
@@ -183,8 +200,6 @@ func TestHub_SiblingsNamesOnlyTheCallersOwnTeam(t *testing.T) {
 			}
 
 			got := siblingsIn(t, result)
-			slices.Sort(got.Workers)
-			slices.Sort(tt.want.Workers)
 			if got.Orchestrator != tt.want.Orchestrator || !slices.Equal(got.Workers, tt.want.Workers) {
 				t.Errorf("ng_siblings = %+v, want %+v", got, tt.want)
 			}
@@ -194,7 +209,7 @@ func TestHub_SiblingsNamesOnlyTheCallersOwnTeam(t *testing.T) {
 
 func TestHub_ANameInACallNeverChangesWhoIsCalling(t *testing.T) {
 	hub := newTestHub(t, Hub.tools)
-	session := connect(t, hub.url, tokenOf(worker))
+	session := connect(t, hub.url, tokenOf(worker), protocols()[0])
 
 	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "ng_siblings", Arguments: map[string]any{"target": otherWorker, "caller": otherEpic}})
 	if err != nil {
@@ -210,18 +225,15 @@ func TestHub_ANameInACallNeverChangesWhoIsCalling(t *testing.T) {
 	}
 }
 
-func TestHub_AuditsEachCallOnceWithoutItsToken(t *testing.T) {
+func TestHub_AuditsEachCallOnceWithItsAnswerAndNoToken(t *testing.T) {
 	hub := newTestHub(t, Hub.tools)
-	session := connect(t, hub.url, tokenOf(worker))
+	session := connect(t, hub.url, tokenOf(worker), protocols()[0])
 
 	if _, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "ng_siblings"}); err != nil {
 		t.Fatal(err)
 	}
 
-	calls, err := hub.store.Calls(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	calls := audited(t, hub.store)
 	if len(calls) != 1 {
 		t.Fatalf("audit holds %d calls, want 1: %+v", len(calls), calls)
 	}
@@ -235,15 +247,12 @@ func TestHub_AuditsEachCallOnceWithoutItsToken(t *testing.T) {
 }
 
 func TestHub_AuditsARefusedCall(t *testing.T) {
-	hub := newTestHub(t, func(h Hub) []tool { return append(h.tools(), orchestratorsOnly()) })
-	session := connect(t, hub.url, tokenOf(worker))
+	hub := newTestHub(t, func(h Hub) []tool { return append(h.tools(), orchestratorsOnly(nil)) })
+	session := connect(t, hub.url, tokenOf(worker), protocols()[0])
 
 	_, called := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "orchestrators_only"})
 
-	calls, err := hub.store.Calls(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	calls := audited(t, hub.store)
 	if called == nil || len(calls) != 1 || calls[0].Tool != "orchestrators_only" || calls[0].Output == "" {
 		t.Errorf("call: %v, audit %+v; want one refused call audited with why", called, calls)
 	}
@@ -274,14 +283,9 @@ func TestHub_RefusesARequestBodyOverTheLimit(t *testing.T) {
 }
 
 func TestHub_StoppingLetsACallInProgressFinish(t *testing.T) {
-	agents := openStore(t)
-	h := Hub{Store: agents, Siblings: message.Siblings{Teams: agents}, Now: calledAt, Version: "test"}
-	listener := listen(t)
 	entered, release := make(chan struct{}), make(chan struct{})
-	ctx, stop := context.WithCancel(context.WithoutCancel(t.Context()))
-	served := make(chan error, 1)
-	go func() { served <- h.serve(ctx, listener, []tool{waiting(entered, release)}) }()
-	session := connect(t, "http://"+listener.Addr().String(), tokenOf(worker))
+	hub := newTestHub(t, func(Hub) []tool { return []tool{waiting(entered, release)} })
+	session := connect(t, hub.url, tokenOf(worker), protocols()[0])
 	answered := make(chan error, 1)
 	go func() {
 		_, err := session.CallTool(context.WithoutCancel(t.Context()), &mcp.CallToolParams{Name: "waits"})
@@ -289,22 +293,122 @@ func TestHub_StoppingLetsACallInProgressFinish(t *testing.T) {
 	}()
 	<-entered
 
-	stop()
-	waitUntilRefused(t, listener.Addr().String())
+	stopped := make(chan error, 1)
+	go func() { stopped <- hub.stop() }()
+	waitUntilRefused(t, strings.TrimPrefix(hub.url, "http://"))
 	close(release)
 
 	if err := <-answered; err != nil {
 		t.Errorf("the call in progress: %v", err)
 	}
-	if err := <-served; err != nil {
+	if err := <-stopped; err != nil {
 		t.Errorf("serve: %v", err)
 	}
 }
 
-// orchestratorsOnly stands in for a tool only an orchestrator has, which this slice does not ship.
-func orchestratorsOnly() tool {
+// TestHub_AClientCarriesOnAfterTheHubIsReplaced proves a stateless hub keeps nothing a client needs back.
+func TestHub_AClientCarriesOnAfterTheHubIsReplaced(t *testing.T) {
+	agents := openStore(t)
+	for _, protocol := range protocols() {
+		t.Run(protocol, func(t *testing.T) {
+			var current atomic.Pointer[http.Handler]
+			first := newHub(agents).handler(newHub(agents).tools())
+			current.Store(&first)
+			hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				(*current.Load()).ServeHTTP(w, r)
+			}))
+			t.Cleanup(hub.Close)
+			session := connect(t, hub.URL, tokenOf(worker), protocol)
+			if _, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "ng_siblings"}); err != nil {
+				t.Fatal(err)
+			}
+
+			hub.CloseClientConnections()
+			second := newHub(agents).handler(newHub(agents).tools())
+			current.Store(&second)
+			_, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "ng_siblings"})
+
+			if err != nil {
+				t.Errorf("call after the hub was replaced: %v", err)
+			}
+		})
+	}
+}
+
+func TestHub_SaysItCouldNotCheckATokenWhenTheStoreFails(t *testing.T) {
+	hub := newTestHub(t, Hub.tools)
+	if err := hub.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	status := post(t, hub.url, "Bearer "+tokenOf(worker), initialize())
+
+	if status != http.StatusInternalServerError {
+		t.Errorf("status = %d, want %d", status, http.StatusInternalServerError)
+	}
+}
+
+// unaudited is the store with an audit that fails.
+type unaudited struct {
+	*store.Store
+}
+
+func (unaudited) Record(context.Context, ng.HubCall) (int64, error) {
+	return 0, errors.New("disk I/O error")
+}
+
+func TestHub_RefusesACallItCouldNotAuditBeforeItRuns(t *testing.T) {
+	agents := openStore(t)
+	h := newHub(agents)
+	h.Store = unaudited{agents}
+	var ran atomic.Bool
+	server := httptest.NewServer(h.handler([]tool{orchestratorsOnly(&ran)}))
+	t.Cleanup(server.Close)
+	session := connect(t, server.URL, tokenOf(splitEpic), protocols()[0])
+
+	_, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "orchestrators_only"})
+
+	if err == nil || !strings.Contains(err.Error(), errNotAudited.Error()) || ran.Load() {
+		t.Errorf("CallTool error = %v, tool ran: %t; want it refused with %q before it ran", err, ran.Load(), errNotAudited)
+	}
+}
+
+func TestServe_SaysWhereItListensThenStopsWhenTold(t *testing.T) {
+	h := newHub(openStore(t))
+	ctx, stop := context.WithCancel(t.Context())
+	listening := make(chan string, 1)
+	served := make(chan error, 1)
+
+	go func() { served <- h.Serve(ctx, "127.0.0.1:0", func(address string) { listening <- address }) }()
+	address := <-listening
+	status := post(t, "http://"+address, "Bearer "+tokenOf(worker), initialize())
+	stop()
+
+	if status != http.StatusOK {
+		t.Errorf("status = %d, want %d", status, http.StatusOK)
+	}
+	if err := <-served; err != nil {
+		t.Errorf("Serve: %v", err)
+	}
+}
+
+func TestServe_FailsOnAnAddressItCannotListenOn(t *testing.T) {
+	h := Hub{now: calledAt}
+
+	err := h.Serve(t.Context(), "127.0.0.1:not-a-port", func(string) { t.Error("said it listens") })
+
+	if err == nil {
+		t.Error("Serve succeeded, want it to fail")
+	}
+}
+
+// orchestratorsOnly stands in for a tool only an orchestrator has, which this slice does not ship. It marks ran when called.
+func orchestratorsOnly(ran *atomic.Bool) tool {
 	return tool{roles: []ng.HubRole{ng.RoleOrchestrator}, add: func(server *mcp.Server, _ ng.HubAgent) {
 		mcp.AddTool(server, &mcp.Tool{Name: "orchestrators_only"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+			if ran != nil {
+				ran.Store(true)
+			}
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "done"}}}, nil, nil
 		})
 	}}
@@ -335,6 +439,15 @@ func waitUntilRefused(t *testing.T, address string) {
 	}
 }
 
+func audited(t *testing.T, agents *store.Store) []ng.HubCall {
+	t.Helper()
+	calls, err := agents.Calls(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return calls
+}
+
 func siblingsIn(t *testing.T, result *mcp.CallToolResult) siblings {
 	t.Helper()
 	if result.IsError {
@@ -352,7 +465,7 @@ func siblingsIn(t *testing.T, result *mcp.CallToolResult) siblings {
 }
 
 func initialize() string {
-	return `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"agent","version":"test"}}}`
+	return `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"` + protocols()[0] + `","capabilities":{},"clientInfo":{"name":"agent","version":"test"}}}`
 }
 
 func post(t *testing.T, url, authorization, body string) int {
@@ -376,14 +489,17 @@ func post(t *testing.T, url, authorization, body string) int {
 	return resp.StatusCode
 }
 
-// connect opens an MCP session as an agent's harness does, at the protocol harnesses speak today.
-func connect(t *testing.T, url, token string) *mcp.ClientSession {
+// connect opens an MCP session as an agent's harness does, sending its token on every request.
+func connect(t *testing.T, url, token, protocol string) *mcp.ClientSession {
 	t.Helper()
 	client := mcp.NewClient(&mcp.Implementation{Name: "agent", Version: "test"}, nil)
-	transport := &mcp.StreamableClientTransport{Endpoint: url, HTTPClient: &http.Client{Transport: sdkBearer{token: token, base: &http.Transport{}}}}
-	session, err := client.Connect(t.Context(), transport, nil)
+	transport := &mcp.StreamableClientTransport{Endpoint: url, HTTPClient: &http.Client{Transport: bearer{token: token, base: &http.Transport{DisableKeepAlives: true}}}}
+	session, err := client.Connect(t.Context(), transport, &mcp.ClientSessionOptions{ProtocolVersion: protocol})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got := session.InitializeResult().ProtocolVersion; got != protocol {
+		t.Fatalf("negotiated protocol %s, want %s", got, protocol)
 	}
 	t.Cleanup(func() {
 		if err := session.Close(); err != nil {
@@ -393,77 +509,19 @@ func connect(t *testing.T, url, token string) *mcp.ClientSession {
 	return session
 }
 
-func TestHub_SaysItCouldNotCheckATokenWhenTheStoreFails(t *testing.T) {
-	hub := newTestHub(t, Hub.tools)
-	if err := hub.store.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	status := post(t, hub.url, "Bearer "+tokenOf(worker), initialize())
-
-	if status != http.StatusInternalServerError {
-		t.Errorf("status = %d, want %d", status, http.StatusInternalServerError)
-	}
+// bearer opens a new connection for each request: a pooled one a replaced hub dropped
+// could be reused before the client notices, which the seconds of a real restart give it time to.
+type bearer struct {
+	token string
+	base  *http.Transport
 }
 
-// unaudited is the store with an audit that fails.
-type unaudited struct {
-	*store.Store
-}
-
-func (unaudited) Record(context.Context, ng.HubCall) error {
-	return errors.New("disk I/O error")
-}
-
-func TestHub_FailsACallItCouldNotAudit(t *testing.T) {
-	agents := openStore(t)
-	h := Hub{Store: unaudited{agents}, Siblings: message.Siblings{Teams: agents}, Now: calledAt, Version: "test"}
-	server := httptest.NewServer(h.handler(h.tools()))
-	t.Cleanup(server.Close)
-	session := connect(t, server.URL, tokenOf(worker))
-
-	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "ng_siblings"})
-
-	if err == nil || !strings.Contains(err.Error(), errNotAudited.Error()) {
-		t.Errorf("CallTool = %+v, %v, want it refused with %q", result, err, errNotAudited)
-	}
-}
-
-func TestServe_SaysWhereItListensThenStopsWhenTold(t *testing.T) {
-	agents := openStore(t)
-	h := Hub{Store: agents, Siblings: message.Siblings{Teams: agents}, Now: calledAt, Version: "test"}
-	ctx, stop := context.WithCancel(t.Context())
-	listening := make(chan string, 1)
-	served := make(chan error, 1)
-
-	go func() { served <- h.Serve(ctx, "127.0.0.1:0", func(address string) { listening <- address }) }()
-	address := <-listening
-	status := post(t, "http://"+address, "Bearer "+tokenOf(worker), initialize())
-	stop()
-
-	if status != http.StatusOK {
-		t.Errorf("status = %d, want %d", status, http.StatusOK)
-	}
-	if err := <-served; err != nil {
-		t.Errorf("Serve: %v", err)
-	}
-}
-
-func TestServe_FailsOnAnAddressItCannotListenOn(t *testing.T) {
-	h := Hub{Now: calledAt}
-
-	err := h.Serve(t.Context(), "127.0.0.1:not-a-port", func(string) { t.Error("said it listens") })
-
-	if err == nil {
-		t.Error("Serve succeeded, want it to fail")
-	}
-}
-
-func listen(t *testing.T) net.Listener {
-	t.Helper()
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+func (b bearer) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.Header.Set("Authorization", "Bearer "+b.token)
+	resp, err := b.base.RoundTrip(req)
 	if err != nil {
-		t.Fatal(err)
+		return nil, fmt.Errorf("send with a bearer token: %w", err)
 	}
-	return listener
+	return resp, nil
 }

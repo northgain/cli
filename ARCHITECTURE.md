@@ -150,7 +150,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Run statements in one SQLite transaction, rolled back when one fails | `sqlitefile.InTx` | `internal/sqlitefile` |
 | Know who a worker's orchestrator is, and list an orchestrator's workers | `store.Store`: `OrchestratorOf`, `WorkersOf` | `internal/store` |
 | Know the hub role of an agent's kind: an orchestrator's, or a worker's for every other kind | `ng.RoleOf` | `internal/ng` |
-| Serve a hub tool only to the roles that may see and call it, with every call audited | `tool`, listed in `Hub.tools`, and `Hub.audit` | `internal/hub` |
+| Serve a hub tool only to the roles that may see and call it, with every call audited before it runs and its answer after | `tool`, listed in `Hub.tools`, and `Hub.audit`, over `store.Store`: `Record`, `RecordAnswer` | `internal/hub`, `internal/store` |
 | List what Docker holds, parsed from `--format '{{json .}}'` | `list` | `internal/docker` |
 | Say what ng-base is built from | `docker.BaseImage` | `internal/docker` |
 | Name an image by a hash of its files and build arguments | `ng.Image.Tag`, with `ng.ImageFile` | `internal/ng` |
@@ -401,10 +401,11 @@ type Diagnostic struct {
 - Code branches on `Reason`, never on message text.
 - Commands are the only place that prints a diagnostic or picks an exit code.
 - `--json` prints the same fields.
+- A long-running edge, such as the hub, logs what it cannot tell its caller to an `*slog.Logger` that `cmd/ng` hands it, and never both logs and returns the same error.
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | Success |
+| 0 | Success, and a server such as `ng hub serve` that stopped cleanly when told to, by Ctrl-C or a stop signal |
 | 1 | Error |
 | 2 | It ran, and left work it could not do: `--check`, or a question with no terminal to ask it on |
 | 130 | Cancelled with Ctrl-C |

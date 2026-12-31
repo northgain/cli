@@ -2,7 +2,7 @@ package hub
 
 import (
 	"context"
-	"fmt"
+	"errors"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -10,20 +10,19 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// tool is one of the hub's tools, and the roles that may see and call it.
+var errNoSiblings = errors.New("the hub could not find your siblings")
+
 type tool struct {
 	roles []ng.HubRole
 	add   func(server *mcp.Server, caller ng.HubAgent)
 }
 
-// tools are every tool the hub serves.
 func (h Hub) tools() []tool {
 	return []tool{
 		{roles: []ng.HubRole{ng.RoleWorker, ng.RoleOrchestrator}, add: h.addSiblings},
 	}
 }
 
-// siblings is what ng_siblings answers.
 type siblings struct {
 	Orchestrator string   `json:"orchestrator,omitempty" jsonschema:"the caller's orchestrator, when it is a worker that has one"`
 	Workers      []string `json:"workers" jsonschema:"the other workers of the caller's team: an orchestrator's workers, or a worker's siblings"`
@@ -38,8 +37,9 @@ func (h Hub) addSiblings(server *mcp.Server, caller ng.HubAgent) {
 		found, err := h.Siblings.Run(ctx, message.SiblingsInput{Caller: caller})
 		if err != nil {
 			h.log().ErrorContext(ctx, "answer ng_siblings", "caller", caller.Target, "error", err)
-			return nil, siblings{}, fmt.Errorf("the hub could not find your siblings")
+			return nil, siblings{}, errNoSiblings
 		}
+		// The tool's schema says workers is a list, which JSON's null is not.
 		workers := found.Workers
 		if workers == nil {
 			workers = []string{}

@@ -8,15 +8,15 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// defaultHubAddress is where the hub listens when --listen is not given.
-const defaultHubAddress = ":7878"
+// defaultHubAddress listens on this machine alone, as the hub carries tokens over plain HTTP; its container asks for more.
+const defaultHubAddress = "127.0.0.1:7878"
 
 // ServeHub serves the hub until ctx is done, then lets the calls in progress finish.
 // It calls serving with the address it listens on, once it does.
-type ServeHub func(ctx context.Context, in HubServe, serving func(address string)) error
+type ServeHub func(ctx context.Context, in HubServeInput, serving func(address string)) error
 
-// HubServe is where the hub listens, and the file of its store.
-type HubServe struct {
+// HubServeInput is where the hub listens, and the file of its store.
+type HubServeInput struct {
 	Listen string
 	Store  string
 }
@@ -35,7 +35,7 @@ func newHubServeCommand(serve ServeHub) *cobra.Command {
 		}
 		out := cmd.OutOrStdout()
 		var written error
-		err := serve(cmd.Context(), HubServe{Listen: *listen, Store: *store}, func(address string) {
+		err := serve(cmd.Context(), HubServeInput{Listen: *listen, Store: *store}, func(address string) {
 			if err := writeText(out, "Serving the hub on "+address+". Stop it with Ctrl-C.\n"); err != nil {
 				written = fmt.Errorf("say where the hub listens: %w", err)
 			}

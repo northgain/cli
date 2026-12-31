@@ -62,7 +62,7 @@ func TestStore_WhatIsWrittenIsReadBackAfterReopening(t *testing.T) {
 	request.Answer, request.AnsweredAt = "started", minutes(1)
 	answer(t, first, request.ID, request.Answer, request.AnsweredAt)
 	call := ng.HubCall{At: minutes(0), Caller: orchestrator, Tool: "ng_message", Input: `{"to":"201"}`, Output: `{"id":1}`}
-	if err := first.Record(t.Context(), call); err != nil {
+	if _, err := first.Record(t.Context(), call); err != nil {
 		t.Fatalf("Record: %v", err)
 	}
 	closeStore(t, first)
@@ -341,7 +341,10 @@ func TestStore_RefusesAZeroTime(t *testing.T) {
 			_, err := store.Answer(t.Context(), request, "stopped", time.Time{})
 			return err
 		}},
-		{name: "Record", write: func() error { return store.Record(t.Context(), ng.HubCall{Caller: worker, Tool: "ng_inbox"}) }},
+		{name: "Record", write: func() error {
+			_, err := store.Record(t.Context(), ng.HubCall{Caller: worker, Tool: "ng_inbox"})
+			return err
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -353,6 +356,38 @@ func TestStore_RefusesAZeroTime(t *testing.T) {
 	answer(t, store, request, "stopped", minutes(1))
 }
 
+func TestRecordAnswer_FillsInTheCallsOutputCutToWhatTheStoreKeeps(t *testing.T) {
+	tests := []struct {
+		name   string
+		answer string
+		want   string
+	}{
+		{name: "an answer", answer: `{"workers":["202"]}`, want: `{"workers":["202"]}`},
+		{name: "an answer over the limit", answer: strings.Repeat("x", ng.MostHubText+1), want: strings.Repeat("x", ng.MostHubText)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+			id, err := store.Record(t.Context(), ng.HubCall{At: minutes(0), Caller: worker, Tool: "ng_siblings"})
+			if err != nil {
+				t.Fatalf("Record: %v", err)
+			}
+
+			if err := store.RecordAnswer(t.Context(), id, tt.answer); err != nil {
+				t.Fatalf("RecordAnswer: %v", err)
+			}
+
+			calls, err := store.Calls(t.Context())
+			if err != nil {
+				t.Fatalf("Calls: %v", err)
+			}
+			if len(calls) != 1 || calls[0].Output != tt.want {
+				t.Errorf("audit = %d calls, output of %d bytes, want one with %d bytes", len(calls), len(calls[0].Output), len(tt.want))
+			}
+		})
+	}
+}
+
 func TestRecord_DeletesCallsOlderThanTheAuditKeeps(t *testing.T) {
 	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
 	now := minutes(0).Add(90 * 24 * time.Hour)
@@ -360,12 +395,12 @@ func TestRecord_DeletesCallsOlderThanTheAuditKeeps(t *testing.T) {
 	justKept := ng.HubCall{At: now.Add(-ng.HubCallsKept), Caller: worker, Tool: "ng_inbox"}
 	newest := ng.HubCall{At: now, Caller: worker, Tool: "ng_ack"}
 	for _, call := range []ng.HubCall{tooOld, justKept} {
-		if err := store.Record(t.Context(), call); err != nil {
+		if _, err := store.Record(t.Context(), call); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	if err := store.Record(t.Context(), newest); err != nil {
+	if _, err := store.Record(t.Context(), newest); err != nil {
 		t.Fatalf("Record: %v", err)
 	}
 
@@ -423,7 +458,7 @@ func TestStore_TextNgWroteOverTheLimitIsCutBeforeACharacter(t *testing.T) {
 
 	answer(t, store, id, accented, minutes(1))
 	call := ng.HubCall{At: minutes(0), Caller: accented, Tool: accented, Input: atLimit, Output: accented}
-	if err := store.Record(t.Context(), call); err != nil {
+	if _, err := store.Record(t.Context(), call); err != nil {
 		t.Fatalf("Record: %v", err)
 	}
 

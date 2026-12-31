@@ -36,20 +36,20 @@ func (s Siblings) Run(ctx context.Context, in SiblingsInput) (SiblingsResult, er
 	if in.Caller.Role == ng.RoleOrchestrator {
 		workers, err := s.Teams.WorkersOf(ctx, in.Caller.Target)
 		if err != nil {
-			return SiblingsResult{}, fmt.Errorf("find the siblings of %s: %w", in.Caller.Target, err)
+			return SiblingsResult{}, fmt.Errorf("list the workers of orchestrator %s: %w", in.Caller.Target, err)
 		}
 		return SiblingsResult{Workers: workers}, nil
 	}
 	orchestrator, found, err := s.Teams.OrchestratorOf(ctx, in.Caller.Target)
 	if err != nil {
-		return SiblingsResult{}, fmt.Errorf("find the siblings of %s: %w", in.Caller.Target, err)
+		return SiblingsResult{}, fmt.Errorf("find the orchestrator of worker %s: %w", in.Caller.Target, err)
 	}
 	if !found {
 		return SiblingsResult{}, nil
 	}
 	team, err := s.Teams.WorkersOf(ctx, orchestrator)
 	if err != nil {
-		return SiblingsResult{}, fmt.Errorf("find the siblings of %s: %w", in.Caller.Target, err)
+		return SiblingsResult{}, fmt.Errorf("list the team of worker %s: %w", in.Caller.Target, err)
 	}
 	others := slices.DeleteFunc(team, func(worker string) bool { return worker == in.Caller.Target })
 	return SiblingsResult{Orchestrator: orchestrator, Workers: others}, nil

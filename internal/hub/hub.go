@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -20,38 +21,38 @@ import (
 )
 
 const (
-	// mostRequestBytes is the largest request body the hub reads, far above any call a tool takes.
+	// mostRequestBytes is far above any call a tool takes, and keeps one request from filling the hub's memory.
 	mostRequestBytes = 1 << 20
-	// mostReading and mostWriting bound one request, so a client that stalls cannot hold a connection open.
-	mostReading = 30 * time.Second
-	mostWriting = 30 * time.Second
-	// mostStopping is how long calls in progress have to finish once the hub is told to stop.
+	// mostReading and mostWriting keep a client that stalls from holding a connection open.
+	mostReading  = 30 * time.Second
+	mostWriting  = 30 * time.Second
 	mostStopping = 10 * time.Second
 )
 
-// roleKey holds the caller's role in what the token check hands each request.
 const roleKey = "role"
 
 var (
 	// errNoAnswer is all a caller is told when the store cannot say whose a token is, since the middleware sends the text.
 	errNoAnswer = errors.New("the hub could not check the token")
-	// errNotAudited replaces the answer to a call the hub could not audit, so no call goes unrecorded.
+	// errNotAudited refuses a call before it runs, so no call goes unrecorded.
 	errNotAudited = errors.New("the hub could not audit the call")
 )
 
 // Store is what the hub keeps of its callers: whose each token is, and the audit of every call.
 type Store interface {
 	AgentByToken(ctx context.Context, token ng.Secret) (ng.HubAgent, bool, error)
-	Record(ctx context.Context, call ng.HubCall) error
+	Record(ctx context.Context, call ng.HubCall) (int64, error)
+	RecordAnswer(ctx context.Context, id int64, output string) error
 }
 
 // Hub serves the agents' tools. Log is where it reports what it cannot tell a caller, and discards it when nil.
 type Hub struct {
 	Store    Store
 	Siblings message.Siblings
-	Now      func() time.Time
 	Version  string
 	Log      *slog.Logger
+	// now tells the time, and is time.Now when nil.
+	now func() time.Time
 }
 
 // Serve answers agents at address until ctx is done, then lets the calls in progress finish.
@@ -65,9 +66,16 @@ func (h Hub) Serve(ctx context.Context, address string, serving func(address str
 	return h.serve(ctx, listener, h.tools())
 }
 
+// serve returns only once every request has returned, even one cut off after mostStopping, so the store outlives them all.
 func (h Hub) serve(ctx context.Context, listener net.Listener, tools []tool) error {
+	var requests sync.WaitGroup
+	handler := http.MaxBytesHandler(h.handler(tools), mostRequestBytes)
 	server := &http.Server{
-		Handler:      http.MaxBytesHandler(h.handler(tools), mostRequestBytes),
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests.Add(1)
+			defer requests.Done()
+			handler.ServeHTTP(w, r)
+		}),
 		ReadTimeout:  mostReading,
 		WriteTimeout: mostWriting,
 		ErrorLog:     slog.NewLogLogger(h.log().Handler(), slog.LevelError),
@@ -76,6 +84,9 @@ func (h Hub) serve(ctx context.Context, listener net.Listener, tools []tool) err
 	go func() { served <- server.Serve(listener) }()
 	select {
 	case err := <-served:
+		// Closing ends the connections still open, so none starts a request while the hub waits.
+		err = errors.Join(err, server.Close())
+		requests.Wait()
 		return fmt.Errorf("serve the hub: %w", err)
 	case <-ctx.Done():
 	}
@@ -88,13 +99,13 @@ func (h Hub) serve(ctx context.Context, listener net.Listener, tools []tool) err
 	if err := <-served; !errors.Is(err, http.ErrServerClosed) {
 		stopped = errors.Join(stopped, err)
 	}
+	requests.Wait()
 	if stopped != nil {
 		return fmt.Errorf("stop the hub: %w", stopped)
 	}
 	return nil
 }
 
-// handler checks the token, then serves MCP with a server holding only the caller's tools, keeping nothing between requests.
 func (h Hub) handler(tools []tool) http.Handler {
 	schemas := mcp.NewSchemaCache()
 	serve := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
@@ -131,7 +142,6 @@ func callerOf(info *auth.TokenInfo) (ng.HubAgent, bool) {
 	return ng.HubAgent{Target: info.UserID, Role: role}, ok
 }
 
-// server is an MCP server for one request, with the tools of the caller's role and every call audited.
 func (h Hub) server(caller ng.HubAgent, tools []tool, schemas *mcp.SchemaCache) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "ng-hub", Version: h.Version}, &mcp.ServerOptions{SchemaCache: schemas})
 	for _, t := range tools {
@@ -143,7 +153,8 @@ func (h Hub) server(caller ng.HubAgent, tools []tool, schemas *mcp.SchemaCache) 
 	return server
 }
 
-// audit records each tool call, refused ones too, and fails a call it could not record.
+// audit records a call before it runs, so a call that acts is never reported as failed, then records the answer.
+// It sees calls to tools the caller lacks too, so a refused call is audited.
 func (h Hub) audit(caller ng.HubAgent) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -151,19 +162,22 @@ func (h Hub) audit(caller ng.HubAgent) mcp.Middleware {
 			if !ok {
 				return next(ctx, method, req)
 			}
-			result, err := next(ctx, method, req)
-			record := ng.HubCall{At: h.now(), Caller: caller.Target, Tool: call.Params.Name, Input: string(call.Params.Arguments), Output: said(result, err)}
 			// A caller that hangs up mid-call is still audited.
-			if recordErr := h.Store.Record(context.WithoutCancel(ctx), record); recordErr != nil {
-				h.log().ErrorContext(ctx, "audit a call", "caller", caller.Target, "tool", call.Params.Name, "error", recordErr)
+			auditing := context.WithoutCancel(ctx)
+			id, err := h.Store.Record(auditing, ng.HubCall{At: h.clock(), Caller: caller.Target, Tool: call.Params.Name, Input: string(call.Params.Arguments)})
+			if err != nil {
+				h.log().ErrorContext(ctx, "audit a call", "caller", caller.Target, "tool", call.Params.Name, "error", err)
 				return nil, errNotAudited
+			}
+			result, err := next(ctx, method, req)
+			if answerErr := h.Store.RecordAnswer(auditing, id, said(result, err)); answerErr != nil {
+				h.log().ErrorContext(ctx, "audit an answer", "caller", caller.Target, "tool", call.Params.Name, "error", answerErr)
 			}
 			return result, err
 		}
 	}
 }
 
-// said is what the hub answered a call, as the audit keeps it.
 func said(result mcp.Result, err error) string {
 	if err != nil {
 		return err.Error()
@@ -175,11 +189,11 @@ func said(result mcp.Result, err error) string {
 	return string(text)
 }
 
-func (h Hub) now() time.Time {
-	if h.Now == nil {
+func (h Hub) clock() time.Time {
+	if h.now == nil {
 		return time.Now()
 	}
-	return h.Now()
+	return h.now()
 }
 
 func (h Hub) log() *slog.Logger {

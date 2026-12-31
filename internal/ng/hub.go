@@ -18,7 +18,7 @@ type HubRole string
 // The roles the hub gives agents.
 const (
 	RoleWorker       HubRole = WorkerKind
-	RoleOrchestrator HubRole = "orchestrator"
+	RoleOrchestrator HubRole = OrchestratorKind
 )
 
 // Known reports whether the role is one the hub gives.
@@ -28,7 +28,7 @@ func (r HubRole) Known() bool {
 
 // RoleOf is the role the hub gives an agent of a kind: an orchestrator's, or a worker's for every other kind.
 func RoleOf(kind string) HubRole {
-	if kind == string(RoleOrchestrator) {
+	if kind == OrchestratorKind {
 		return RoleOrchestrator
 	}
 	return RoleWorker
