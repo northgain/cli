@@ -706,9 +706,10 @@ func TestOpen_UpgradesAStoreOfTheFirstVersionAndKeepsItsMessages(t *testing.T) {
 
 func TestOpenMessages_LeavesWhatDoesNotFitUnreadAndSaysSo(t *testing.T) {
 	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
-	whole := strings.Repeat("a", ng.MostInboxText)
-	first := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: whole, SentAt: minutes(0)})
-	waiting := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: sibling, To: worker, Text: "Rebased.", SentAt: minutes(0)})
+	first := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: strings.Repeat("a", ng.MostInboxText/2), SentAt: minutes(0)})
+	waiting := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: sibling, To: worker, Text: strings.Repeat("a", ng.MostInboxText), SentAt: minutes(0)})
+	// A short message after a long one that does not fit waits its turn, and is not read ahead of it.
+	send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: sibling, To: worker, Text: "Rebased.", SentAt: minutes(0)})
 
 	kept, more, err := store.OpenMessages(t.Context(), worker, minutes(1))
 	if err != nil {
