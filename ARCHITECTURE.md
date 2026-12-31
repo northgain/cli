@@ -327,7 +327,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Show a numbered menu | `menu`, `menuPage`, `choice` | `internal/cli` |
 | Hold subcommands | `newGroupCommand` | `internal/cli` |
 | Refuse arguments, or read one the command may not have been given, and refuse flags that pick one thing several ways | `noArgs`, `atMostArgs`, `exactArgs`, `arg`, `exclusiveFlags` | `internal/cli` |
-| Join words as a sentence does | `inWords` | `internal/cli` |
+| Join words as a sentence does | `ng.InWords` | `internal/ng` |
 | Colour text | `paint` | `internal/cli` |
 | Know whether a terminal takes escape codes, and whether it says it shows full colour | `cli.IsDumbTerminal`, `cli.ShowsFullColor` | `internal/cli` |
 | Pick the screen's colours for a terminal's background: a `palette` for text, and fills mixed from the background | `newTheme`, `darkPalette`, `lightPalette`, `contrast`, and `sessionColors` for a live session | `internal/screen` |

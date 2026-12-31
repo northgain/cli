@@ -237,5 +237,5 @@ func exclusiveFlags(cmd *cobra.Command, names ...string) error {
 	if len(given) < 2 {
 		return nil
 	}
-	return usageError{command: cmd.CommandPath(), err: errors.New(inWords(given) + " cannot be used together")}
+	return usageError{command: cmd.CommandPath(), err: errors.New(ng.InWords(given) + " cannot be used together")}
 }

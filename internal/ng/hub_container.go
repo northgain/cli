@@ -351,10 +351,7 @@ func (h Hub) removed(actions []HubAction) string {
 			gone = append(gone, "its image "+h.Image.Tag())
 		}
 	}
-	if len(gone) > 1 {
-		return strings.Join(gone[:len(gone)-1], ", ") + " and " + gone[len(gone)-1]
-	}
-	return strings.Join(gone, "")
+	return InWords(gone)
 }
 
 // Stopped says what stopping the hub did, from the actions its stop took.
