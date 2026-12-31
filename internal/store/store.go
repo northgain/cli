@@ -250,8 +250,7 @@ func (s *Store) WorkersOf(ctx context.Context, orchestrator string) ([]string, e
 	return workers, nil
 }
 
-// Send keeps a message or a question and returns its ID. Its kind, sender, recipient, text and time are read.
-// An answer is kept only by AnswerQuestion, which ties it to its question.
+// Send keeps a message or a question and returns its ID. An answer is kept only by AnswerQuestion.
 func (s *Store) Send(ctx context.Context, message ng.HubMessage) (int64, error) {
 	if message.Kind != ng.MessagePlain && message.Kind != ng.MessageQuestion {
 		return 0, fmt.Errorf("keep a message to %s: %w, not %q", message.To, errNotSent, message.Kind)
@@ -284,8 +283,8 @@ WHERE id = ? AND recipient = ? AND kind = 'question'`, id, recipient)
 	return questions[0], true, nil
 }
 
-// AnswerQuestion keeps the answer to an open question, sent by its recipient to its asker, and returns the answer's ID.
-// It refuses anything else with ng.ErrNoOpenQuestion, in the one statement that keeps it, so two answers never both land.
+// AnswerQuestion keeps its recipient's answer to an open question, sent to its asker, and returns the answer's ID.
+// It refuses anything else with ng.ErrNoOpenQuestion in the one statement that keeps it, so two answers never both land.
 func (s *Store) AnswerQuestion(ctx context.Context, question int64, answer ng.HubMessage) (int64, error) {
 	if err := checkMessage(answer); err != nil {
 		return 0, fmt.Errorf("answer question %d: %w", question, err)
@@ -305,9 +304,8 @@ RETURNING id`, answer.Text, millis(answer.SentAt), question, answer.From, answer
 	return id, nil
 }
 
-// OpenMessages returns the oldest open questions and messages sent to recipient that fit in one look, by ng.FitsInbox, and whether more wait behind them.
-// It reads no row past the first that does not fit.
-// It records at as when each it returns was first read.
+// OpenMessages returns the oldest open messages to recipient that fit in one look, by ng.FitsInbox, and whether more wait.
+// It reads no row past the first that does not fit, and records at as when each it returns was first read.
 func (s *Store) OpenMessages(ctx context.Context, recipient string, at time.Time) ([]ng.HubMessage, bool, error) {
 	if err := checkTime(at); err != nil {
 		return nil, false, fmt.Errorf("read the messages to %s: %w", recipient, err)
@@ -321,10 +319,10 @@ func (s *Store) OpenMessages(ctx context.Context, recipient string, at time.Time
 		}
 		sofar := 0
 		kept, more, err = scanMessages(rows, func(next ng.HubMessage) bool {
-			if !ng.FitsInbox(sofar, len(next.Text)) {
+			if !ng.FitsInbox(sofar, next.InboxSize()) {
 				return false
 			}
-			sofar += len(next.Text)
+			sofar += next.InboxSize()
 			return true
 		})
 		if err != nil {

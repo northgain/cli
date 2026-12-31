@@ -92,10 +92,10 @@ func TestFitsInbox_TakesTheFirstAlwaysThenOnlyWhatFits(t *testing.T) {
 		sofar, next int
 		want        bool
 	}{
-		{name: "the first, however long", sofar: 0, next: MostInboxText + 1, want: true},
-		{name: "one that fills it exactly", sofar: MostInboxText / 2, next: MostInboxText / 2, want: true},
-		{name: "one a byte past it", sofar: MostInboxText / 2, next: MostInboxText/2 + 1, want: false},
-		{name: "any after a full one", sofar: MostInboxText, next: 1, want: false},
+		{name: "the first, however long", sofar: 0, next: MostInbox + 1, want: true},
+		{name: "one that fills it exactly", sofar: MostInbox / 2, next: MostInbox / 2, want: true},
+		{name: "one a byte past it", sofar: MostInbox / 2, next: MostInbox/2 + 1, want: false},
+		{name: "any after a full one", sofar: MostInbox, next: 1, want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -103,5 +103,17 @@ func TestFitsInbox_TakesTheFirstAlwaysThenOnlyWhatFits(t *testing.T) {
 				t.Errorf("FitsInbox(%d, %d) = %t, want %t", tt.sofar, tt.next, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestHubMessage_InboxSizeCountsEachEntryAndTheTextAsEscaped(t *testing.T) {
+	plain := HubMessage{From: "301", Text: "a"}
+	control := HubMessage{From: "301", Text: "\x01"}
+
+	if got := plain.InboxSize(); got < 256 {
+		t.Errorf("a one-byte message takes %d bytes, want room for its entry and notice, so many short ones cannot flood a look", got)
+	}
+	if got, want := control.InboxSize()-plain.InboxSize(), len(`"\u0001"`)-len(`"a"`); got != want {
+		t.Errorf("a control character adds %d bytes over a letter, want %d, as JSON escapes it", got, want)
 	}
 }

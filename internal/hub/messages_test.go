@@ -199,7 +199,7 @@ func refused(t *testing.T, result *mcp.CallToolResult) string {
 func TestHub_InboxSaysWhenMoreWaitThanOneLookHolds(t *testing.T) {
 	hub := newTestHub(t, Hub.tools)
 	sender := connect(t, hub.url, tokenOf(splitEpic), protocols()[0])
-	for _, text := range []string{strings.Repeat("a", ng.MostInboxText), "Rebased."} {
+	for _, text := range []string{strings.Repeat("a", ng.MostInbox), "Rebased."} {
 		sent(t, call(t, sender, "ng_message", map[string]any{"to": worker, "text": text}))
 	}
 

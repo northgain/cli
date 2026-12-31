@@ -1,6 +1,7 @@
 package ng
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -9,8 +10,8 @@ import (
 const (
 	// MostHubText is the most bytes of one text the hub keeps.
 	MostHubText = 64 << 10
-	// MostInboxText is the most bytes of text one look at an inbox returns, so two long messages never make an inbox too large to read.
-	MostInboxText = MostHubText
+	// MostInbox is the most bytes one look at an inbox returns, by HubMessage.InboxSize, so no flood of messages makes it too large to read.
+	MostInbox = MostHubText
 	// HubCallsKept is how long the hub's audit keeps a call.
 	HubCallsKept = 30 * 24 * time.Hour
 )
@@ -69,9 +70,18 @@ type HubMessage struct {
 	AckedAt  time.Time
 }
 
-// FitsInbox reports whether a message of next bytes of text still fits in one look at an inbox that holds sofar: always the first, then any within MostInboxText.
+// inboxEntry is far above what an inbox entry holds besides its text and sender: its ID, kind, time, field names and notice.
+const inboxEntry = 512
+
+// InboxSize is how many bytes the message takes in an inbox, its text counted as JSON escapes it, which can make it six times longer.
+func (m HubMessage) InboxSize() int {
+	text, _ := json.Marshal(m.Text) //nolint:errcheck // a string always encodes
+	return len(text) + len(m.From) + inboxEntry
+}
+
+// FitsInbox reports whether a message of next bytes, by InboxSize, fits in a look at an inbox that holds sofar: always the first, then any within MostInbox.
 func FitsInbox(sofar, next int) bool {
-	return sofar == 0 || sofar+next <= MostInboxText
+	return sofar == 0 || sofar+next <= MostInbox
 }
 
 // CheckHubText refuses the text of a message or an answer that holds nothing, or that is longer than the hub keeps.
