@@ -147,7 +147,7 @@ A new block that more than one caller will use is added to this table in the sam
 
 | Job | Block | Where |
 | --- | --- | --- |
-| Start a process | `command.Runner`: `Run`, and `RunWithOptions` for environment, input, streamed output, input held open, output kept whole, or a terminal (`command.Terminal`): the user's, or one of the process's own | `internal/command` |
+| Start a process | `command.Runner`: `Run`, and `RunWithOptions` for environment, input, streamed output, input held open, output kept whole, a reader or a writer streamed whole through it, or a terminal (`command.Terminal`): the user's, or one of the process's own | `internal/command` |
 | Open a SQLite file only ng writes, private to its user, refusing one that is not its kind or that a newer ng wrote, and upgrading one an older ng wrote | `sqlitefile.Open`, with `sqlitefile.Schema`, `sqlitefile.ErrForeign`, `sqlitefile.ErrNewer` and `sqlitefile.Recognize` | `internal/sqlitefile` |
 | Run statements in one SQLite transaction, rolled back when one fails | `sqlitefile.InTx` | `internal/sqlitefile` |
 | Know who a worker's orchestrator is, and list an orchestrator's workers | `store.Store`: `OrchestratorOf`, `WorkersOf` | `internal/store` |
@@ -170,6 +170,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Know whether an image is built, build it, and remove older ones of its repository no container uses | `docker.CLI`: `ImageExists`, `BuildImage`, `RemoveOlderImages`, `RemoveImage` | `internal/docker` |
 | Say why a process failed, in its own words | `command.Result.Complaint`, or `Explain` to keep the error | `internal/command` |
 | Hold a secret | `ng.Secret` | `internal/ng` |
+| Name every variable an agent gets a secret in: the git token and each login of its harnesses, and replace those secrets in text from inside it with `[redacted]`, its control characters dropped | `ng.SecretEnv`, `ng.Redact` | `internal/ng` |
 | Report a problem with its fix | `ng.Diagnostic` | `internal/ng` |
 | Know whether a run's diagnostics stopped it, and which one did | `ng.Stopped`, `ng.StoppedBy` | `internal/ng` |
 | Drop a password or token from a git address | `ng.WithoutCredentials` | `internal/ng` |
@@ -217,6 +218,9 @@ A new block that more than one caller will use is added to this table in the sam
 | Read and write one folder of the files ng ships for the user to edit, keeping what the user edited and removing an unedited copy of one it ships no more | `config.Shipped`: `Find`, `Apply`, from `config.Files.Kinds` or `config.Files.Trackers` | `internal/config` |
 | Group the trackers ng ships, find one by its name, say how each stands on this Mac, and where its settings go | `ng.TrackerSeeds`, `ng.FindSeed`, `ng.TrackerSeed.State`, `ng.SeedState.Installed`, `ng.TrackerSeed.SettingsWhere` | `internal/ng` |
 | Say how a harness is installed and run in an agent: its commands, its files, and each login's variable | `ng.Harness.Install`, `ng.Harness.Launch`, `ng.Provider.Env` | `internal/ng` |
+| Say where a harness saves its conversation, what of it to copy, how to read it, and how what it read becomes turns; keep its folder there from the agent's start; and turn turns into what a log shows | `ng.Harness.Conversation`, `ng.Conversation`, `ng.ConversationMark`, `ng.LogEntries` | `internal/ng` |
+| Say how to read an agent as its container stands, name and label a reader of it, know a reader another ng left, and say an image lacks what a read needs | `ng.ReadRouteOf`, `ng.Agent.ReaderContainer`, `ng.Agent.ReaderLabels`, `ng.ReaderStale`, `ng.Agent.CannotRead` | `internal/ng` |
+| Read what each clone holds that its remote's default branch does not, in one run of git's read-only commands per clone, each part cut at a size | `ng.DiffRead`, `ng.ParseDiffs`, `ng.RepoDiff` | `internal/ng` |
 | Hold what the settings file says of one harness, and run it once with its env | `ng.HarnessSettings`, `ng.HarnessRun` | `internal/ng` |
 | Know whether a name can name an environment variable, and whether text can be an argument or a variable's value | `ng.IsEnvName`, `ng.HasNUL` | `internal/ng` |
 | Write a harness's JSON config into an agent's home | `ng.JSONFile` | `internal/ng` |
@@ -262,6 +266,9 @@ A new block that more than one caller will use is added to this table in the sam
 | Hold the hub while bringing it up or stopping it, waiting for any other ng that holds it | `lock.Dir.TakeHub`, through `agent.HubLocks` | `internal/lock`, `internal/agent` |
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
 | Find an agent by its container, and know whether its labels are an agent's | `findAgent` | `internal/agent` |
+| Find an agent by its container and labels, or say no agent has that name, listing the kinds | `findLabelled`, `missing` | `internal/agent` |
+| Read an agent without starting it: in itself when it runs, otherwise in a sealed reader removed once read, within a limit on size and time | `reading`, with `readable` and `copied` | `internal/agent` |
+| Run a read in an agent, make, run, list and remove a reader, copy a folder into one kept within a size, and read the secrets an agent was given | `docker.CLI`: `Read`, `CreateReader`, `RunReader`, `Readers`, `RemoveReader`, `CopyIn` with `keepWithin`, `GivenSecrets` | `internal/docker` |
 | Make, boot, find and remove an agent's container, clone its repos, and work in it as the agent | `docker.CLI`: `CreateContainer`, `Boot`, `StartContainer`, `FindAgent`, `ListAgents`, `StopContainer`, `RemoveContainer`, `CloneRepo`, `WriteHome`, `StartHarness`, `HarnessRuns`, `AgentStatus`, `Activity`, `ClearStatus`, `MarkTicketStarted`, `SetGitIdentity`, `Screen`, `CheckLogin` | `internal/docker` |
 | Show an agent's harness on a terminal, the user's or one the screen opened, with or without the wheel scrolling its history, in full colour where the terminal shows it | `docker.Terminal.Attach`, with `ng.BackToLive` to leave the history, `ng.ToHarnessCtrlB` for the key tmux keeps, and `ng.LeaveKey` for the key the screen keeps | `internal/docker`, `internal/ng` |
 | Show an agent's live session on the screen, pass on what the user types to it without waiting on the agent, and keep it showing while the list has the keys | `sessions.open`, `liveSession` and its `outbox`, `ownBytes` for the keys the emulator sends wrongly, `model.browsing` with `model.toList`, and `cutShort` for what ending the screen kept from it | `internal/screen` |
@@ -323,6 +330,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Mark a row ok or not | `checkMark` | `internal/cli` |
 | List rows under a menu's heading, each a mark, a name and how it stands | `stateRows`, `stateRow` | `internal/cli` |
 | Print text | `writeText` | `internal/cli` |
+| Indent text under a heading, leaving a blank line blank | `writeIndented` | `internal/cli` |
 | Print a diagnostic as text | `writeDiagnostic`, or `writeDiagnostics` for a run's list | `internal/cli` |
 | Print what a command says after its questions | `writeAfterQuestions` | `internal/cli` |
 | Print JSON, naming an agent and its container, with a list that is never null | `writeJSON`, `agentJSON` and `newAgentJSON`, `orEmpty` | `internal/cli` |
@@ -450,7 +458,7 @@ internal/cli/                4  commands
 internal/screen/             4  the full-screen list of agents, and their live sessions
 internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
-internal/agent/              3  start.go, choices.go, stop.go, remove.go, list.go, mirrors.go, watch.go, last_lines.go, paste.go, screenshot.go, copy.go, hub.go, hub_status.go, hub_stop.go, hub_logs.go
+internal/agent/              3  start.go, choices.go, stop.go, remove.go, list.go, mirrors.go, watch.go, last_lines.go, read.go, logs.go, diff.go, paste.go, screenshot.go, copy.go, hub.go, hub_status.go, hub_stop.go, hub_logs.go
 internal/setup/              3  setup, doctor, harness login, repos, installing a tracker, updating ng, and the screen's panel sizes
 internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/agent/agenttest/    -  fakes for tests of the agent use cases and their commands
