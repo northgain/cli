@@ -143,6 +143,7 @@ func TestClick_TheSessionPanelStartsAStoppedAgentAsEnterDoes(t *testing.T) {
 	stopped := agenttest.Container("scratch", ng.ContainerStopped)
 	m, _ := controlled(t, &agenttest.Docker{Container: ng.ContainerStopped, Labels: stopped.Labels}, agenttest.Keychain{"fake.acme": "tok-s3cret"})
 	m, _ = update(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentStopped})))
+	m = press(t, m, "j")
 
 	m, start := update(t, m, tea.MouseClickMsg{X: 80, Y: 20, Button: tea.MouseLeft})
 
@@ -490,7 +491,7 @@ func TestClick_ARowOfOrchestratorsSelectsIt(t *testing.T) {
 }
 
 func TestWheel_ScrollsOrchestratorsUnderThePointerAndNotWorkers(t *testing.T) {
-	m := shown(t, 80, 24, inEachPanel(10)...)
+	m := press(t, shown(t, 80, 24, inEachPanel(10)...), "1")
 
 	for range 3 {
 		m, _ = update(t, m, tea.MouseWheelMsg{X: 10, Y: 3, Button: tea.MouseWheelDown})

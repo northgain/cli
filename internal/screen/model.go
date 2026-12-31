@@ -115,8 +115,8 @@ type model struct {
 	typed  int
 	// newer is empty until a check finds a newer release.
 	newer string
-	// opened is set by the first list with agents, which alone picks where the screen opens.
-	opened bool
+	// chosen is set once the user picks a row or a panel. Until then nothing is selected, so no key acts on an agent they did not choose.
+	chosen bool
 }
 
 // settledMsg says no key came for a while after the one numbered typed.
@@ -178,13 +178,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.at = msg.at
 		}
 		m = m.arrange()
-		if !m.opened && len(m.rows) > 0 {
-			// The screen opens on Workers, though Orchestrators is listed above it.
-			if workers, from := m.inPane(workersPane); len(workers) > 0 {
-				m = m.pick(from)
-			}
-			m.opened = true
-		}
 		if at, _ := m.current(); at.Target != before.Target || !at.Created.Equal(before.Created) || at.Activity != before.Activity {
 			m = m.forgetSession()
 			if !m.note.stays {
@@ -340,6 +333,9 @@ func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m.jump(p)
 		}
 	}
+	if !m.chosen && len(m.rows) > 0 && slices.Contains([]string{"down", "j", "up", "k"}, key) {
+		return m.choose(0)
+	}
 	at, found := m.current()
 	if !found {
 		return m, nil
@@ -405,7 +401,7 @@ func (m model) attach(to ng.Agent) model {
 }
 
 func (m model) jump(to pane) (tea.Model, tea.Cmd) {
-	if to == m.focus {
+	if to == m.focus && m.chosen {
 		return m, nil
 	}
 	rows, from := m.inPane(to)
@@ -420,10 +416,10 @@ func (m model) jump(to pane) (tea.Model, tea.Cmd) {
 	return m.choose(from + max(at, 0))
 }
 
-// emptyFocus means the panel with the focus has no agents while the other has some.
+// emptyFocus means the user picked a panel with no agents while another has some.
 func (m model) emptyFocus() bool {
 	rows, _ := m.inPane(m.focus)
-	return len(rows) == 0 && len(m.rows) > 0
+	return m.chosen && len(rows) == 0 && len(m.rows) > 0
 }
 
 func (m model) choose(index int) (model, tea.Cmd) {
@@ -447,7 +443,7 @@ func (m model) refocus(p pane) model {
 	if p != m.focus {
 		m.cameFrom = m.focus
 	}
-	m.focus, m.clicked.open = p, false
+	m.focus, m.clicked.open, m.chosen = p, false, true
 	return m.forgetSession()
 }
 
@@ -466,6 +462,9 @@ func (m model) followSelection() model {
 
 // reselect finds the selection again in a new list. onEmpty means the focus was on a panel with no agents, which keeps it.
 func (m model) reselect(onEmpty bool) model {
+	if !m.chosen {
+		return m
+	}
 	if len(m.rows) == 0 {
 		m.selected, m.index = "", 0
 		return m
@@ -489,7 +488,7 @@ func (m model) reselect(onEmpty bool) model {
 }
 
 func (m model) current() (ng.ListedAgent, bool) {
-	if m.index >= len(m.rows) || paneOf(m.rows[m.index]) != m.focus {
+	if !m.chosen || m.index >= len(m.rows) || paneOf(m.rows[m.index]) != m.focus {
 		return ng.ListedAgent{}, false
 	}
 	return m.rows[m.index], true

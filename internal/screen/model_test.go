@@ -58,8 +58,8 @@ func TestDraw_AnAgentsKindDecidesItsPanel(t *testing.T) {
 	got := text(shown(t, 80, 24, listed("ideas", "griller", ng.Repo{}, working), listed("ng-190", ng.OrchestratorKind, cli, working), listed("ng-7", "researcher", cli, working), listed("qa-one", "worker", ng.Repo{}, working), listed("ng-125", "worker", cli, working)))
 
 	for _, want := range []string{
-		`\[0\] Orchestrators \(1\) .*\n│    ● ng-190 +│\n╰`,
-		`\[1\] Workers \(2\) .*\n│ northgain/cli +1 │\n│ ▸  ● ng-125 +│\n│ No repo +1 │\n│    ● qa-one +│\n`,
+		`\[0\] Orchestrators \(1\) .*\n│ ▸  ● ng-190 +│\n╰`,
+		`\[1\] Workers \(2\) .*\n│ northgain/cli +1 │\n│    ● ng-125 +│\n│ No repo +1 │\n│    ● qa-one +│\n`,
 		`\[2\] Other agents \(2\) .*\n│    ● ideas +griller │\n│    ● ng-7 +researcher │\n`,
 	} {
 		if !regexp.MustCompile(want).MatchString(got) {
@@ -126,6 +126,7 @@ func TestDraw_SaysWhatTheUserNeedsToKnow(t *testing.T) {
 			if tt.msg != nil {
 				m, _ = update(t, m, tt.msg)
 			}
+			m = press(t, m, "j")
 
 			got := text(m)
 
@@ -320,7 +321,7 @@ func TestUpdate_ReadsTheSessionOfOnlyABlockedAgentAndDropsOneTheUserLeft(t *test
 
 func TestUpdate_ReadsABlockedAgentsSessionOnceMoreThenStops(t *testing.T) {
 	asks := list(listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked}))
-	m, first := update(t, sized(t, 140, 42), asks)
+	m, first := chooseFirst(t, sized(t, 140, 42), asks)
 
 	m, later := update(t, m, first())
 	m, second := update(t, m, readAgainMsg{change: m.changes})
@@ -351,7 +352,7 @@ func TestUpdate_AChangeIsFollowedByAReadThatStartsLater(t *testing.T) {
 		{name: "while the first read runs", slow: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			m, read := update(t, sized(t, 140, 42), asks)
+			m, read := chooseFirst(t, sized(t, 140, 42), asks)
 			if !tt.slow {
 				m, _ = update(t, m, read())
 			}
@@ -466,7 +467,7 @@ func TestDraw_AQuestionStaysUnderItsRowWhenAReadFailed(t *testing.T) {
 
 func TestUpdate_ReadsASessionOnlyOnceAtATime(t *testing.T) {
 	agents := []ng.ListedAgent{listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked})}
-	m, first := update(t, sized(t, 140, 42), list(agents...))
+	m, first := chooseFirst(t, sized(t, 140, 42), list(agents...))
 
 	m, second := update(t, m, list(agents...))
 	m, _ = update(t, m, first())
@@ -481,7 +482,7 @@ func TestUpdate_AnAnsweredQuestionsLastLinesAreNotShownUnderTheNext(t *testing.T
 	doing := func(state ng.AgentState) agentsMsg {
 		return list(listed("alpha", "worker", ng.Repo{}, ng.Activity{State: state, Message: "Input needs response"}))
 	}
-	m, first := update(t, sized(t, 140, 42), doing(ng.AgentBlocked))
+	m, first := chooseFirst(t, sized(t, 140, 42), doing(ng.AgentBlocked))
 	late, _ := update(t, m, doing(ng.AgentWorking))
 	late, _ = update(t, late, doing(ng.AgentBlocked))
 	held, _ := update(t, m, first())
@@ -501,7 +502,7 @@ func TestUpdate_AnAgentMadeAgainDoesNotShowTheOldOnesLastLines(t *testing.T) {
 	old := listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked, BlockedOn: ng.BlockedOnError, Message: "Usage limit reached."})
 	again := old
 	again.Created = old.Created.Add(time.Hour)
-	m, first := update(t, sized(t, 140, 42), list(old))
+	m, first := chooseFirst(t, sized(t, 140, 42), list(old))
 	m, _ = update(t, m, first())
 
 	m, _ = update(t, m, list(again))
@@ -513,7 +514,7 @@ func TestUpdate_AnAgentMadeAgainDoesNotShowTheOldOnesLastLines(t *testing.T) {
 
 func TestUpdate_AFailedReadKeepsTheLinesOfTheSameQuestion(t *testing.T) {
 	asks := list(listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentBlocked}))
-	m, first := update(t, sized(t, 140, 42), asks)
+	m, first := chooseFirst(t, sized(t, 140, 42), asks)
 	m, _ = update(t, m, first())
 	m, _ = update(t, m, asks)
 
@@ -565,7 +566,7 @@ func TestUpdate_TheNoteGoesOnceItsAgentChanged(t *testing.T) {
 	as := func(state ng.AgentState) agentsMsg {
 		return list(listed("alpha", "worker", ng.Repo{}, ng.Activity{State: state}))
 	}
-	m, _ := update(t, sized(t, 80, 24), as("paused"))
+	m, _ := chooseFirst(t, sized(t, 80, 24), as("paused"))
 	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	same, _ := update(t, m, as("paused"))
@@ -650,7 +651,7 @@ func TestDraw_TheSessionPanelSaysTheWholeReasonTheListFailed(t *testing.T) {
 	failed := list(listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking}))
 	failed.Problem = &ng.Diagnostic{Reason: ng.ReasonListFailed, Summary: "ng could not list the agents", Detail: strings.Repeat("docker is busy ", 10) + "until noon"}
 
-	m, _ := update(t, sized(t, 110, 24), failed)
+	m, _ := chooseFirst(t, sized(t, 110, 24), failed)
 
 	if got := text(m); !strings.Contains(got, "until noon") {
 		t.Errorf("the reason is cut off:\n%s", got)
@@ -675,7 +676,7 @@ func TestDraw_AQuestionKeepsItsRoomInTheSessionPanel(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			failed := list(append([]ng.ListedAgent{listed("alpha", "worker", ng.Repo{}, asks)}, tt.others...)...)
 			failed.Problem = &ng.Diagnostic{Reason: ng.ReasonListFailed, Summary: "ng could not list the agents", Detail: strings.Repeat("docker is busy ", 60)}
-			m, _ := update(t, sized(t, 110, 24), failed)
+			m, _ := chooseFirst(t, sized(t, 110, 24), failed)
 
 			got := strings.Join(m.session(110-sideWidth, 22), "\n")
 
@@ -770,9 +771,17 @@ func sized(t *testing.T, width, height int) model {
 	return m
 }
 
+// chooseFirst lists agents and selects the top row as the user's first move does, giving what that selection starts.
+func chooseFirst(t *testing.T, m model, agents agentsMsg) (model, tea.Cmd) {
+	t.Helper()
+	m, _ = update(t, m, agents)
+	return update(t, m, key("j"))
+}
+
+// shown lists agents on a screen of the size, with the top row selected as the user's first move selects it.
 func shown(t *testing.T, width, height int, agents ...ng.ListedAgent) model {
 	t.Helper()
-	m, _ := update(t, sized(t, width, height), list(agents...))
+	m, _ := chooseFirst(t, sized(t, width, height), list(agents...))
 	return m
 }
 
@@ -880,9 +889,9 @@ func TestPress_EachPanelsKeyGoesToItAndBackToTheRowItHeld(t *testing.T) {
 	m := shown(t, 140, 42, inEachPanel(2)...)
 	// Each step goes on from where the one before left the screen.
 	for _, step := range []struct{ name, keys, want string }{
-		{name: "the screen opens on Workers", want: "worker-00"},
+		{name: "1 goes to the first worker", keys: "1", want: "worker-00"},
 		{name: "a row lower in Workers", keys: "j", want: "worker-01"},
-		{name: "0 goes to the first orchestrator", keys: "0", want: "orchestrator-00"},
+		{name: "0 goes back to the orchestrator selected first", keys: "0", want: "orchestrator-00"},
 		{name: "a row lower in Orchestrators", keys: "j", want: "orchestrator-01"},
 		{name: "2 goes to the first other agent", keys: "2", want: "other-00"},
 		{name: "1 goes back to the worker it held", keys: "1", want: "worker-01"},
@@ -919,24 +928,35 @@ func inEachPanel(count int) []ng.ListedAgent {
 	return agents
 }
 
-func TestUpdate_AgentsThatComeOnceDockerAnswersOpenOnWorkers(t *testing.T) {
-	down := agentsMsg{WatchUpdate: agent.WatchUpdate{Problem: &ng.Diagnostic{Reason: ng.ReasonNotRunning, Summary: "Docker Desktop is not running"}}}
-	m, _ := update(t, sized(t, 140, 42), down)
+func TestUpdate_NothingIsSelectedWhenTheScreenOpens(t *testing.T) {
+	m, _ := update(t, sized(t, 140, 42), list(inEachPanel(1)...))
 
-	m, _ = update(t, m, list(inEachPanel(1)...))
-
-	if at, _ := m.current(); at.Target != "worker-00" {
-		t.Errorf("%s is selected, want worker-00", at.Target)
+	if at, found := m.current(); found || strings.Contains(text(m), "▸") || !strings.Contains(text(m), "Select an agent and it shows here.") || !strings.Contains(text(m), "↑↓/jk select") {
+		t.Errorf("%s is selected, want nothing until the user picks a row, and the screen to say how:\n%s", at.Target, text(m))
 	}
 }
 
-func TestUpdate_AgentsThatComeLaterKeepTheFocusOnOrchestrators(t *testing.T) {
-	m := press(t, shown(t, 140, 42, inEachPanel(1)...), "0")
-	m, _ = update(t, m, list())
+func TestPress_TheFirstMoveSelectsTheTopOfTheList(t *testing.T) {
+	tests := []struct {
+		name   string
+		agents []ng.ListedAgent
+		key    tea.KeyPressMsg
+		want   string
+	}{
+		{name: "j, the first orchestrator", agents: inEachPanel(2), key: key("j"), want: "orchestrator-00"},
+		{name: "k, the first orchestrator", agents: inEachPanel(2), key: key("k"), want: "orchestrator-00"},
+		{name: "j with no orchestrators, the first worker", agents: inEachPanel(1)[1:], key: key("j"), want: "worker-00"},
+		{name: "down, the first orchestrator", agents: inEachPanel(2), key: tea.KeyPressMsg{Code: tea.KeyDown}, want: "orchestrator-00"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, _ := update(t, sized(t, 140, 42), list(tt.agents...))
 
-	m, _ = update(t, m, list(inEachPanel(1)...))
+			m, _ = update(t, m, tt.key)
 
-	if at, _ := m.current(); at.Target != "orchestrator-00" {
-		t.Errorf("%s is selected, want orchestrator-00 in the panel that kept the focus", at.Target)
+			if at, _ := m.current(); at.Target != tt.want {
+				t.Errorf("%s is selected, want %s", at.Target, tt.want)
+			}
+		})
 	}
 }

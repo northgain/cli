@@ -290,6 +290,8 @@ func (m model) bottomBar() string {
 		} else {
 			hint("X", "remove")
 		}
+	} else if len(m.rows) > 0 {
+		hint("↑↓/jk", "select")
 	}
 	if m.beside() && len(m.rows) > 0 || m.emptyFocus() {
 		hint(orchestratorsPane.key()+"-"+(panes-1).key(), "panel")
@@ -397,7 +399,7 @@ func (m model) list(p pane, panel listPanel) []string {
 	if more != "" {
 		more += " "
 	}
-	return m.panel(box{width: panel.at.Dx(), height: panel.at.Dy(), title: title, more: more, focused: m.focus == p && m.keysToList(), lines: panel.block.lines[panel.top:]})
+	return m.panel(box{width: panel.at.Dx(), height: panel.at.Dy(), title: title, more: more, focused: m.focus == p && m.chosen && m.keysToList(), lines: panel.block.lines[panel.top:]})
 }
 
 type block struct {

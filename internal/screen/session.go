@@ -28,6 +28,8 @@ func (m model) session(width, height int) []string {
 		text = m.about(at, textWidth, inside)
 	case m.emptyFocus():
 		text = m.emptyPanel()
+	case len(m.rows) > 0:
+		text = [][]span{{t.faint("Select an agent and it shows here.")}}
 	default:
 		text = m.welcome(textWidth)
 	}

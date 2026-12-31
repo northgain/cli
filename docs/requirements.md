@@ -183,6 +183,7 @@ Every line is `v1` or `v2`.
   - Kind and harness are picked with the arrow keys from the kinds there are and the added harnesses, the default first. Picking the default names no harness, as `ng start` without `--harness`. Model is typed, and empty means the harness's default, as `ng start` without `--model`. The form checks a ticket or name as it is typed, with the rule `ng start` uses, and says why it cannot be used before enter (added at QA 2026-12-29).
     Decided by Nick 2026-12-30 (on #198): the Kind line lists every kind that fits, as the design shows, the picked one in brackets, such as `[worker]  orchestrator`, and `…` where kinds are out of view.
     `worker` comes first, then the others in alphabetical order, so the form opens on `worker`.
+    Decided 2026-12-31 by Nick in QA of #199: `N` opens on `worker` from every panel, Orchestrators included.
   - A start gets a row at once, which shows each step as it runs, and the rest of the screen stays usable. A start that fails keeps its row, marked `✗` with the problem and its fix, until `X` clears it. One that made a container is an agent Docker lists, and `X` removes it.
   - `X` asks what `ng rm` asks, in one wording for both: what removing loses, that it cannot be undone, and, for a running agent, to stop it instead. On the screen `S` answers it by stopping the agent.
   - `q` asks first while a start runs, since quitting cancels it as Ctrl-C does `ng start`.
@@ -199,7 +200,11 @@ Every line is `v1` or `v2`.
     Decided 2026-12-30 by Nick at QA: a panel with no agents takes the focus too, by a click or its key, and then nothing is selected, so `j`, `k`, enter, `S` and `X` do nothing until the focus moves; going back selects the agent selected there before.
     Decided 2026-12-30 by Nick at QA: the session panel then says the panel has none, such as `No other agents.`, and names the key back; and an agent that comes into that panel while it has the focus is selected.
     Decided 2026-12-31 by Nick (on #199): the key back is to the panel the focus came from.
-    When that panel has no agents either, the key back is to the first panel with agents.
+    Decided 2026-12-31 by Nick in QA of #199: when that panel has no agents either, the key back is to the first panel with agents.
+  - Decided 2026-12-31 by Nick in QA of #199: the screen opens with nothing selected and no panel focused, until the user picks a row or a panel.
+    The first `j` or `k` selects the top row of the list: the first orchestrator, or the first worker when there is none.
+    Until then the session panel says `Select an agent and it shows here.`, and the bottom bar `↑↓/jk select`.
+    Decided 2026-12-31 by Nick in QA of #199: when every agent leaves the list and comes back, the panel and row the user was on are selected again (#224).
   - Decided 2026-12-30 by Nick: a click on `[3] Session` while not attached does what enter does: attach, answer, or start a stopped agent.
   - Decided 2026-12-30 by Nick at QA, replacing the choice that a click on a row while attached leaves the session: a click anywhere in the lists while attached gives the list the keys, as ctrl-] does, and the session stays attached and showing in its panel.
     `?`, `N`, `j`, `k` and the other keys are then the list's.

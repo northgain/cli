@@ -120,6 +120,7 @@ func TestUpdate_AFailedStartKeepsItsRowWithTheFixUntilXClearsIt(t *testing.T) {
 	m, start := update(t, press(t, openedForm(t, m), "scratch"), tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	m, _ = update(t, m, start())
+	m = press(t, m, "j")
 
 	got := text(m)
 	for _, want := range []string{"✗ scratch", "Run ng harness login fake in", "Run: ng harness login fake", "Press enter to start it again, or X to clear this.", "X clear"} {
@@ -149,6 +150,7 @@ func TestPress_XAsksTheRemovalQuestionThenDoesWhatTheAnswerSays(t *testing.T) {
 			docker := agenttest.Ready(agenttest.Scratch())
 			m, told := controlled(t, &docker, agenttest.Keychain{})
 			m, _ = update(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
+			m = press(t, m, "j")
 			m, removal := update(t, m, key("X"))
 			removed := make(chan tea.Msg, 1)
 			go func() { removed <- removal() }()
@@ -180,6 +182,7 @@ func TestPress_SStopsTheSelectedAgent(t *testing.T) {
 	docker := agenttest.Ready(agenttest.Scratch())
 	m, _ := controlled(t, &docker, agenttest.Keychain{})
 	m, _ = update(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
+	m = press(t, m, "j")
 
 	m, stop := update(t, m, key("S"))
 	if !strings.Contains(text(m), "Stopping worker scratch…") {
@@ -318,6 +321,7 @@ func TestPress_EnterStartsAStoppedAgentAndShowsItsStepsOnItsRow(t *testing.T) {
 	docker := &agenttest.Docker{Container: ng.ContainerStopped, Labels: stopped.Labels}
 	m, told := controlled(t, docker, agenttest.Keychain{"fake.acme": "tok-s3cret"})
 	m, _ = update(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentStopped})))
+	m = press(t, m, "j")
 
 	m, start := update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if got := text(m); !strings.Contains(got, "◌ scratch") || !strings.Contains(got, "Starting…") {
@@ -340,6 +344,7 @@ func TestPress_EnterOnAFailedStartAsksForTheSameStartAgain(t *testing.T) {
 	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
 	m, start := update(t, press(t, m, "opus"), tea.KeyPressMsg{Code: tea.KeyEnter})
 	m, _ = update(t, m, start())
+	m = press(t, m, "j")
 
 	m, again := update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
@@ -534,6 +539,7 @@ func TestDraw_AFailedStartWhoseFixIsToStartAgainSaysEnterNotACommand(t *testing.
 	scratch := ng.Agent{Kind: "worker", Target: "scratch"}
 	failed := scratch.NotRunning("The sandbox of worker scratch stopped before it was sealed", "killed")
 	m = m.withStart(start{agent: scratch, failed: true, problems: []ng.Diagnostic{failed}})
+	m = press(t, m, "j")
 
 	got := text(m)
 
@@ -617,6 +623,7 @@ func TestPress_OnlyCapitalSAndXStopAndRemove(t *testing.T) {
 		docker := agenttest.Ready(agenttest.Scratch())
 		m, _ := controlled(t, &docker, agenttest.Keychain{})
 		m, _ = update(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
+		m = press(t, m, "j")
 
 		if _, cmd := update(t, m, key(lower)); cmd != nil {
 			t.Errorf("%s acts on the agent, want only %s", lower, strings.ToUpper(lower))
@@ -760,6 +767,7 @@ func TestPress_KeysThatActOnTheSelectionActOnAnOrchestrator(t *testing.T) {
 			m, _ := controlled(t, &docker, agenttest.Keychain{})
 			m.openSession = sized(t, 140, 42).openSession
 			m, _ = update(t, m, list(listed("scratch", ng.OrchestratorKind, ng.Repo{}, ng.Activity{State: ng.AgentWorking}), listed("ng-125", ng.WorkerKind, ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
+			m = press(t, m, "j")
 
 			m, act := update(t, press(t, m, "0"), tt.key)
 
