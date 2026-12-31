@@ -1,11 +1,11 @@
 module github.com/northgain/cli
 
-go 1.27.1 // go:v1.27.1
+go 1.27.5 // go:v1.27.5
 
 require (
-	charm.land/bubbletea/v2 v2.4.1
-	charm.land/cvt v1.0.1
-	charm.land/lipgloss/v2 v2.1.1
+	charm.land/bubbletea/v2 v2.4.2
+	charm.land/cvt v1.1.0
+	charm.land/lipgloss/v2 v2.1.2
 	github.com/BurntSushi/toml v1.6.0
 	github.com/creack/pty v1.1.24
 	github.com/modelcontextprotocol/go-sdk v1.9.1
@@ -17,7 +17,7 @@ require (
 require (
 	github.com/bits-and-blooms/bitset v1.24.6 // indirect
 	github.com/charmbracelet/colorprofile v0.4.3 // indirect
-	github.com/charmbracelet/ultraviolet v0.0.0-20261204153200-39a299002c94 // indirect
+	github.com/charmbracelet/ultraviolet v0.0.0-20261229025949-248a43a2084f // indirect
 	github.com/charmbracelet/x/ansi v0.12.1 // indirect
 	github.com/charmbracelet/x/exp/ordered v0.1.0 // indirect
 	github.com/charmbracelet/x/term v0.2.2 // indirect

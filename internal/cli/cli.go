@@ -48,6 +48,7 @@ type App struct {
 	List      agent.List
 	Stop      agent.Stop
 	Remove    agent.Remove
+	Services  ServiceCommands
 	Hub       Hub
 	// Live opens the live list of agents, and is nil when there is no terminal to draw it on.
 	// It returns what the starts, stops and removals it cancelled as it ended left undone.
@@ -80,7 +81,7 @@ func newRootCommand(a App) *cobra.Command {
 	}
 	root := newGroupCommand("ng", "NorthGain's engineering CLI",
 		newAttachCommand(a.Attach, scr), newBrainCommand(a.Brain), newCheckCommand(a.Checkouts, scr), newHarnessCommand(a.Setup.Machine, scr), newHubCommand(a.Hub, scr), newSetupCommand(a.Setup, a.Repos, a.Seeds, scr),
-		newLsCommand(a.List), newRepoCommand(a.Repos), newRmCommand(a.Remove, scr), newStartCommand(a.Start, scr, now), newStopCommand(a.Stop), newUpdateCommand(a.Update, a.Version), newVersionCommand(a.Version))
+		newLsCommand(a.List), newRepoCommand(a.Repos), newRmCommand(a.Remove, scr), newServiceCommand(a.Services, scr, now), newStartCommand(a.Start, scr, now), newStopCommand(a.Stop), newUpdateCommand(a.Update, a.Version), newVersionCommand(a.Version))
 	root.Long = newBanner(a.Color) + "\n" + root.Short + "\n\nOn a terminal, ng with no command opens a live list of every agent."
 	if a.Live != nil {
 		root.RunE = func(cmd *cobra.Command, _ []string) error {
@@ -175,7 +176,7 @@ type needsYesError struct {
 }
 
 func (e needsYesError) Error() string {
-	return e.command + " asks nothing, so it removes nothing without --yes"
+	return e.command + " asks nothing, so it changes nothing without --yes"
 }
 
 // exactArgs takes n arguments, which what names, as in "a kind and a name".

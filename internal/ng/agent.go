@@ -208,31 +208,46 @@ func (a Agent) EndCancelled(ending EndAction) Diagnostic {
 // Ended says what a stop or a removal that was neither refused nor declined did. ending is the action that stops or removes,
 // found means the agent had a container, and applied is what the run did to it.
 func (a Agent) Ended(ending EndAction, found bool, applied []EndAction) string {
-	verb, done, did := string(ending), string(ending), string(ending)
+	words := endWords{verb: string(ending), done: string(ending), did: string(ending)}
 	switch ending {
 	case StopContainer:
-		verb, done, did = "stop", "stopped", "Stopped"
+		words = stopWords()
 	case RemoveContainer:
-		verb, done, did = "remove", "removed", "Removed"
+		words = endWords{verb: "remove", done: "removed", did: "Removed"}
 	}
-	switch {
-	case !found:
-		return "No agent is named " + a.Named() + ", so there is nothing to " + verb + "."
-	case len(applied) == 0:
-		return a.Named() + " is already " + done + "."
-	}
-	return did + " " + a.Named() + "."
+	return words.say(a.Named(), "agent", found, len(applied) > 0)
 }
 
-// RemoveWarning is what the user is told before an agent is removed, then the question they answer.
-type RemoveWarning struct {
+// endWords are how a stop or a removal is worded: what it does, what it leaves, and what it did.
+type endWords struct {
+	verb, done, did string
+}
+
+// stopWords word a stop, an agent's or a service's.
+func stopWords() endWords {
+	return endWords{verb: "stop", done: "stopped", did: "Stopped"}
+}
+
+// say words a stop or a removal of named that was neither refused nor declined. what is its kind, as in "agent".
+func (w endWords) say(named, what string, found, changed bool) string {
+	switch {
+	case !found:
+		return "No " + what + " is named " + named + ", so there is nothing to " + w.verb + "."
+	case !changed:
+		return named + " is already " + w.done + "."
+	}
+	return w.did + " " + named + "."
+}
+
+// Warning is what the user is told before a change that may cost them something, then the question they answer.
+type Warning struct {
 	Lines    []string
 	Question string
 }
 
 // RemoveWarning warns that removing the agent loses its work. stopInstead is how the user stops it, in the words of where they are asked,
 // and is said only of an agent that runs, since a stopped one already keeps everything.
-func (a Agent) RemoveWarning(running bool, stopInstead string) RemoveWarning {
+func (a Agent) RemoveWarning(running bool, stopInstead string) Warning {
 	var lines []string
 	if running {
 		lines = append(lines, a.Named()+" is still running.")
@@ -246,7 +261,7 @@ func (a Agent) RemoveWarning(running bool, stopInstead string) RemoveWarning {
 	if running {
 		lines = append(lines, "To pause it and keep everything, "+stopInstead+" instead.")
 	}
-	return RemoveWarning{Lines: lines, Question: "Remove " + a.Named() + "?"}
+	return Warning{Lines: lines, Question: "Remove " + a.Named() + "?"}
 }
 
 // Labels are what the agent's container carries.
@@ -281,7 +296,7 @@ func AgentSelector(target string) map[string]string {
 	return map[string]string{labelOwned: owned, labelAgent: target}
 }
 
-// ImageLabels are what an image ng builds carries, and every agent's container too.
+// ImageLabels are what an image ng builds carries, and every container ng makes: an agent's or a service's.
 func ImageLabels() map[string]string {
 	return map[string]string{labelOwned: owned}
 }
@@ -538,7 +553,14 @@ const (
 	ContainerStopped ContainerState = "stopped"
 	// ContainerRestarting is a container Docker is starting again after it stopped, by its restart policy.
 	ContainerRestarting ContainerState = "restarting"
+	// ContainerDead is a container Docker could not remove or stop cleanly; it never runs again.
+	ContainerDead ContainerState = "dead"
 )
+
+// Up reports whether the container runs, or Docker's restart policy is bringing it back.
+func (s ContainerState) Up() bool {
+	return s == ContainerRunning || s == ContainerRestarting
+}
 
 // HarnessState is how far the harness in an agent's container got, as the harness itself said.
 // The zero value is HarnessNeverReady.
@@ -657,42 +679,58 @@ const (
 	StartTicket StartAction = "start-ticket"
 )
 
-// StartStep is one step of a start as the user is shown it, and the actions it is made of.
-type StartStep struct {
+// Step is one step of a run as the user is shown it, and the actions it is made of.
+type Step[A comparable] struct {
 	Name    string
-	Actions []StartAction
+	Actions []A
 }
 
-// StartSteps is a start's steps, in order.
-type StartSteps []StartStep
+// Steps is a run's steps, in order.
+type Steps[A comparable] []Step[A]
 
-// Steps is the plan's actions as the user is shown them. Creating the network is part of what needs it next, the hub or the container, so both are one step.
+// StartStep is one step of an agent's start.
+type StartStep = Step[StartAction]
+
+// StartSteps is an agent's start's steps, in order.
+type StartSteps = Steps[StartAction]
+
+// Steps is the plan's actions as the user is shown them. Creating the network is part of what needs it next, the hub or the container,
+// so it takes that step's name and both are one step.
 func (p StartPlan) Steps() StartSteps {
-	var steps StartSteps
-	for i, action := range p.Actions {
-		if i > 0 && (action == CreateContainer || action == EnsureHub) && p.Actions[i-1] == CreateNetwork {
-			last := &steps[len(steps)-1]
-			last.Name = p.stepName(action)
-			last.Actions = append(last.Actions, action)
+	return stepsOf(p.Actions, func(i int) string {
+		if p.Actions[i] == CreateNetwork && i+1 < len(p.Actions) && (p.Actions[i+1] == CreateContainer || p.Actions[i+1] == EnsureHub) {
+			return p.stepName(p.Actions[i+1])
+		}
+		return p.stepName(p.Actions[i])
+	})
+}
+
+// stepsOf groups actions in order into steps by the name of each, so neighbours named alike are one step.
+func stepsOf[A comparable](actions []A, name func(i int) string) Steps[A] {
+	var steps Steps[A]
+	for i, action := range actions {
+		named := name(i)
+		if last := len(steps) - 1; last >= 0 && steps[last].Name == named {
+			steps[last].Actions = append(steps[last].Actions, action)
 			continue
 		}
-		steps = append(steps, StartStep{Name: p.stepName(action), Actions: []StartAction{action}})
+		steps = append(steps, Step[A]{Name: named, Actions: []A{action}})
 	}
 	return steps
 }
 
 // Of is the step that holds action, and its number, counted from 1. found is false when no step holds it.
-func (s StartSteps) Of(action StartAction) (number int, step StartStep, found bool) {
+func (s Steps[A]) Of(action A) (number int, step Step[A], found bool) {
 	for i, step := range s {
 		if slices.Contains(step.Actions, action) {
 			return i + 1, step, true
 		}
 	}
-	return 0, StartStep{}, false
+	return 0, Step[A]{}, false
 }
 
 // Ends reports whether action is the step's last, so the step is done once it is.
-func (s StartStep) Ends(action StartAction) bool {
+func (s Step[A]) Ends(action A) bool {
 	return len(s.Actions) > 0 && s.Actions[len(s.Actions)-1] == action
 }
 

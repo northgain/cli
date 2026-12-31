@@ -1,0 +1,10 @@
+{
+  "service": "postgres-18",
+  "container": "ng-service-postgres-18",
+  "found": true,
+  "actions": [
+    "stop-container"
+  ],
+  "users": [],
+  "diagnostics": []
+}

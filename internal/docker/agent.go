@@ -141,7 +141,7 @@ func settled(ctx context.Context, result command.Result, err error, doing string
 // Every later command reaches the container by its name, so a labelled container under another name is not the agent's.
 func (c CLI) FindAgent(ctx context.Context, target string) (ng.ContainerState, map[string]string, error) {
 	filters := slices.Concat([]string{"--filter", "name=^" + ng.Agent{Target: target}.Container() + "$"}, labelFilters(ng.AgentSelector(target)))
-	found, err := c.agentContainers(ctx, filters)
+	found, err := c.containers(ctx, filters)
 	switch {
 	case err != nil:
 		return "", nil, fmt.Errorf("find agent %s: %w", target, err)
@@ -156,15 +156,15 @@ func (c CLI) FindAgent(ctx context.Context, target string) (ng.ContainerState, m
 // ListAgents describes every container labelled as ng's, every hub's too, in one list and one inspect.
 func (c CLI) ListAgents(ctx context.Context) ([]ng.AgentContainer, error) {
 	filters := labelFilters(ng.ImageLabels())
-	found, err := c.agentContainers(ctx, filters)
+	found, err := c.containers(ctx, filters)
 	if err != nil {
 		return nil, fmt.Errorf("list agents: %w", err)
 	}
 	return found, nil
 }
 
-// agentContainers lists the containers filterArgs match, then describes them all in one inspect.
-func (c CLI) agentContainers(ctx context.Context, filterArgs []string) ([]ng.AgentContainer, error) {
+// containers lists the containers filterArgs match, an agent's, a hub's or a service's, then describes them all in one inspect.
+func (c CLI) containers(ctx context.Context, filterArgs []string) ([]ng.AgentContainer, error) {
 	found, err := list[containerEntry](ctx, c.runner, slices.Concat([]string{"container", "ls", "--all"}, filterArgs)...)
 	if err != nil || len(found) == 0 {
 		return nil, err
@@ -268,32 +268,44 @@ func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 	})
 }
 
-// sealedCreate is the start of docker container create for a container of ng's on the agents' network: every capability dropped but capabilities,
-// no new privileges, and memory and processes bounded.
-func sealedCreate(name string, capabilities []string, memory string, pids int) []string {
-	args := []string{"container", "create", "--name", name, "--init", "--cap-drop", "ALL"}
-	for _, capability := range capabilities {
-		args = append(args, "--cap-add", capability)
-	}
-	return append(args,
+// ngCreate is the start of docker container create for every container of ng's, on the agents' network with no new privileges.
+func ngCreate(name string) []string {
+	return []string{
+		"container", "create", "--name", name,
 		// An image that is gone, such as a kind's older one another start removed, fails here and is never pulled from a registry.
 		"--pull", "never",
 		"--security-opt", "no-new-privileges",
-		"--memory", memory,
-		"--pids-limit", strconv.Itoa(pids),
 		"--network", ng.AgentNetwork,
-	)
+	}
 }
 
-// readOnlyMount is docker's --mount of source at target, read-only.
-// The value is a line of CSV, so a comma or a quote in a folder's name stays in the name.
+// sealedCreate is ngCreate for a container whose image ng builds: every capability dropped but capabilities, and memory and processes bounded.
+func sealedCreate(name string, capabilities []string, memory string, pids int) []string {
+	args := append(ngCreate(name), "--init", "--cap-drop", "ALL")
+	for _, capability := range capabilities {
+		args = append(args, "--cap-add", capability)
+	}
+	return append(args, "--memory", memory, "--pids-limit", strconv.Itoa(pids))
+}
+
+// readOnlyMount is docker's --mount of the folder source on this Mac at target, read-only.
 func readOnlyMount(source, target string) (string, error) {
 	if !filepath.IsAbs(source) {
 		return "", fmt.Errorf("mount %s: it is not a full path", source)
 	}
+	return mountValue(source, "type=bind", "source="+source, "target="+target, "readonly")
+}
+
+// volumeMount is docker's --mount of the volume named volume at target.
+func volumeMount(volume, target string) (string, error) {
+	return mountValue(volume, "type=volume", "source="+volume, "target="+target)
+}
+
+// mountValue is the value of docker's --mount of source. It is a line of CSV, so a comma or a quote in a path stays in the path.
+func mountValue(source string, fields ...string) (string, error) {
 	var line strings.Builder
 	writer := csv.NewWriter(&line)
-	if err := writer.Write([]string{"type=bind", "source=" + source, "target=" + target, "readonly"}); err != nil {
+	if err := writer.Write(fields); err != nil {
 		return "", fmt.Errorf("mount %s: %w", source, err)
 	}
 	writer.Flush()

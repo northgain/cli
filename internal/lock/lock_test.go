@@ -219,3 +219,58 @@ func TestTakeHub_RefusesANameThatCouldLeaveItsDirectory(t *testing.T) {
 		}
 	}
 }
+
+func TestTakeService_RefusesAtOnceOrWaitsAsAsked(t *testing.T) {
+	locks := Dir{path: filepath.Join(t.TempDir(), "locks")}
+	held, taken, err := locks.TakeService(t.Context(), "postgres-18", false)
+	if err != nil || !taken {
+		t.Fatalf("first TakeService = %t, %v, want it taken", taken, err)
+	}
+	t.Cleanup(func() { _ = held.Close() }) //nolint:errcheck // the test is over
+
+	_, refused, refusedErr := locks.TakeService(t.Context(), "postgres-18", false)
+	other, otherTaken, otherErr := locks.TakeService(t.Context(), "redis-8", false)
+	waiting, stop := context.WithTimeout(t.Context(), time.Millisecond)
+	defer stop()
+	_, _, waitErr := locks.TakeService(waiting, "postgres-18", true)
+
+	if refused || refusedErr != nil {
+		t.Errorf("TakeService without waiting = %t, %v, want it refused at once", refused, refusedErr)
+	}
+	if !otherTaken || otherErr != nil {
+		t.Errorf("TakeService(redis-8) = %t, %v, want one service never to hold back another", otherTaken, otherErr)
+	} else if err := other.Close(); err != nil {
+		t.Error(err)
+	}
+	if !errors.Is(waitErr, context.DeadlineExceeded) {
+		t.Errorf("TakeService waiting = %v, want it to wait until its context ended", waitErr)
+	}
+}
+
+func TestTakeService_TakesOnceTheHolderLetsGo(t *testing.T) {
+	locks := New(filepath.Join(t.TempDir(), "locks"))
+	held, _, err := locks.TakeService(t.Context(), "postgres-18", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	locks.pause = func(context.Context) error { return held.Close() }
+
+	release, taken, err := locks.TakeService(t.Context(), "postgres-18", true)
+
+	if err != nil || !taken {
+		t.Fatalf("TakeService waiting = %t, %v, want it taken once released", taken, err)
+	}
+	if err := release.Close(); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestTakeService_RefusesANameThatCannotNameAService(t *testing.T) {
+	dir := t.TempDir()
+
+	_, _, err := New(filepath.Join(dir, "locks")).TakeService(t.Context(), "../escape-1", false)
+
+	if err == nil {
+		t.Error("TakeService(../escape-1) took a lock, want it refused")
+	}
+}

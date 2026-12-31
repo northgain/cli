@@ -92,6 +92,7 @@ func withInstalls(text string, installs []string) string {
 type imageEntry struct {
 	Repository string
 	Tag        string
+	Digest     string
 }
 
 type imageDetail struct {
@@ -112,12 +113,35 @@ func (c CLI) ImageExists(ctx context.Context, image ng.Image) (bool, error) {
 	return exists(ctx, c.runner, image.Tag())
 }
 
+// exists reports whether Docker holds the image reference names, by its tag or its digest, written with or without docker.io.
 func exists(ctx context.Context, r runner, reference string) (bool, error) {
-	images, err := list[imageEntry](ctx, r, "image", "ls", "--filter", "reference="+reference)
+	repository, tag, digest := splitImage(reference)
+	args := []string{"image", "ls", "--filter", "reference=" + repository + ":" + tag}
+	if digest != "" {
+		args = []string{"image", "ls", "--digests", "--filter", "reference=" + repository}
+	}
+	images, err := list[imageEntry](ctx, r, args...)
 	if err != nil {
 		return false, fmt.Errorf("list images: %w", err)
 	}
-	return slices.ContainsFunc(images, func(image imageEntry) bool { return image.reference() == reference }), nil
+	return slices.ContainsFunc(images, func(image imageEntry) bool {
+		return image.Repository == repository && ((digest != "" && image.Digest == digest) || (digest == "" && image.Tag == tag))
+	}), nil
+}
+
+// splitImage is an image's repository as docker image ls prints it, its tag, latest when it names none, and its digest.
+func splitImage(image string) (repository, tag, digest string) {
+	image, digest, _ = strings.Cut(image, "@")
+	repository, tag = image, ""
+	if at := strings.LastIndex(image, ":"); at > strings.LastIndex(image, "/") {
+		repository, tag = image[:at], image[at+1:]
+	}
+	if tag == "" && digest == "" {
+		tag = "latest"
+	}
+	repository = strings.TrimPrefix(repository, "docker.io/")
+	repository = strings.TrimPrefix(repository, "library/")
+	return repository, tag, digest
 }
 
 // BuildImage builds image, passing each line Docker writes to output as it comes.

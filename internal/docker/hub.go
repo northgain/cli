@@ -12,7 +12,7 @@ import (
 // FindHub describes hub's container, whose State is ng.ContainerMissing when there is none.
 func (c CLI) FindHub(ctx context.Context, hub ng.Hub) (ng.HubContainer, error) {
 	filters := slices.Concat([]string{"--filter", "name=^" + hub.Container + "$"}, labelFilters(hub.Selector()))
-	found, err := c.agentContainers(ctx, filters)
+	found, err := c.containers(ctx, filters)
 	if err != nil {
 		return ng.HubContainer{}, fmt.Errorf("find %s: %w", hub.Container, err)
 	}

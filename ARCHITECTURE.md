@@ -185,6 +185,12 @@ A new block that more than one caller will use is added to this table in the sam
 | Read a service's name from where its `service.toml` sits, or split the path of any file in its folder, refuse a name, image or ports ng cannot use, and read the file strictly | `ng.ServiceOf`, `serviceFileOf`, `ng.Service.Check`, `config.Files.Service` | `internal/ng`, `internal/config` |
 | Find every copy of each service across repos, group the copies alike byte for byte, and say when they differ, naming where each is | `serviceCopies`, `serviceCopy.differs`, `serviceCopy.diagnostic`, with `ng.RepoFiles` | `internal/ng` |
 | Check the checkouts below a folder: a line for each service and each tracker prefix, and a warning for each place not read | `ng.CheckCheckouts`, with `ng.CheckoutSnapshot`, `ng.CheckoutChecked` and `ng.CheckoutFiles` | `internal/ng` |
+| Find every copy of every service in a folder of this Mac and below, and pick the one its copies describe, refusing copies that differ | `config.Files.ServiceCopies`, `ng.ServiceCopy`, `ng.PickServiceCopy`, with `ng.CheckServiceName` for a name alone | `internal/config`, `internal/ng` |
+| Name and label a service's container and volumes, find the agents that use it, and plan its start and stop | `ng.Service.Container`, `ng.Service.Volume`, `ng.Service.Labels`, `ng.Service.VolumeLabels`, `ng.ServiceSelector`, `ng.ServiceUsersSelector`, `ng.PlanServiceStart`, `ng.PlanServiceStop`, `ng.ServiceSpec` | `internal/ng` |
+| Start, stop and restart a service: ask, lock, find, plan, apply, and wait for it to say ready | `service.Services`, with `Services.run`, `confirmStop`, `planStart`, `apply` and `waitForReady` | `internal/service` |
+| Say another ng holds the lock of an agent or a service | `ng.HeldElsewhere` | `internal/ng` |
+| Know whether Docker holds an image, by tag or digest, written with or without docker.io | `exists`, with `splitImage` | `internal/docker` |
+| Pull a service's stock image and read the folders it keeps its data in, and make, find, start and ask a service's container | `docker.CLI`: `ImageVolumes`, `CreateServiceVolume`, `FindService`, `CreateServiceContainer`, `StartContainer`, `CopyScript`, `ServiceReady`, `ServiceUsers` | `internal/docker` |
 | Read what a service's `add-agent` printed, its secrets held apart, check an app's `[services.<name>]` tables, and name each value by the variable the app maps it to | `ng.ParseServiceReply`, `ng.ServiceValues`, `ng.ServiceMappings.Check`, `ng.ServiceMappings.Env`, `ng.ServiceEnv` | `internal/ng` |
 | Know whether an agent was started on a ticket, and which, whether it clones a repo, and the repos it clones | `ng.Agent.Ticket`, `ng.Agent.HasRepo`, `ng.Agent.Repos` | `internal/ng` |
 | Know the one repo an agent's harness starts in, if any, and where each of its clones and their mirrors are in its container | `ng.Agent.MainRepo`, `ng.Agent.Dir`, `ng.Agent.Clones` | `internal/ng` |
@@ -248,6 +254,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Hand Docker files as an archive on standard input | `tarOf` | `internal/docker` |
 | Read what every agent's start needs from the settings file, or the kinds on this Mac and built into ng | `config.Files.Agents`, `KindNames`, `KindFile`, `BuiltInKindFile`, `CheckKindSettings` | `internal/config` |
 | Take one agent's lock, without waiting | `lock.Dir.Take` | `internal/lock` |
+| Take one service's lock, waiting for it or not | `lock.Dir.TakeService`, which shares `Dir.wait` with `TakeMirror` | `internal/lock` |
 | Hold one repo's mirror while fetching or making it, waiting for any other ng that holds it | `lock.Dir.TakeMirror`, taken by `Mirrors.fetch` in both packages and by setup's `Mirrors.mirror`, each through its package's `MirrorLocks` | `internal/lock`, `internal/agent`, `internal/setup` |
 | Hold the hub while bringing it up or stopping it, waiting for any other ng that holds it | `lock.Dir.TakeHub`, through `agent.HubLocks` | `internal/lock`, `internal/agent` |
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
@@ -273,7 +280,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Read every file of every `.ng` below a folder, by the checkout it is in, following no link, leaving out the folders ng check skips, and listing each place it could not read | `macfile.Files.NgFiles`, with `ng.SkipsFolder`, `ng.UnderNg`, `ng.InNg`, `ng.CheckoutsFound` and `ng.MostNgFile` | `internal/macfile`, `internal/ng` |
 | Read the picture on the Mac's clipboard, and put text on it | `clipboard.Mac`: `ReadPicture`, `SetText` | `internal/clipboard` |
 | Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
-| Make, find and remove the hub's sealed container and its store's volume, and read its log | `docker.CLI`: `CreateHub`, `FindHub`, `VolumeExists`, `CreateVolume`, `RemoveVolume`, `HubLogs`, with `sealedCreate` shared with `CreateContainer` | `internal/docker` |
+| Make, find and remove the hub's sealed container and its store's volume, and read its log | `docker.CLI`: `CreateHub`, `FindHub`, `VolumeExists`, `CreateVolume`, `RemoveVolume`, `HubLogs`, with `sealedCreate` shared with `CreateContainer`, both built on `ngCreate`, which `CreateServiceContainer` builds on too | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
 | Pick a file of a kind, such as its prompt, for an agent: the kind's folders in its main repo, then the nearest of the app's, the root's, this Mac's and the one built into ng, and name it | `ng.Agent.KindDirs`, `ng.KindFilesFound.Nearest`, `ng.KindFile`, `ng.KindFile.Where`, `ng.KindLevel` | `internal/ng` |
 | Know whether an agent's kind exists, or refuse it naming every place ng looked | `ng.Agent.CheckKind` | `internal/ng` |
@@ -284,8 +291,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Fill a Go template, failing on a placeholder its data lacks | `fill` | `internal/ng` |
 | Prove a provider takes an agent's login, and pick which logins a start checks | `ng.LoginCheck`, `ng.BearerCheck`, `ng.CheckedLogins`, `ng.Agent.LoginProblem`, `ng.CheckFailed` | `internal/ng` |
 | Plan an agent's stop or removal | `ng.PlanStop`, `ng.PlanRemove` | `internal/ng` |
-| Warn of what removing an agent loses, then ask, in one wording for `ng rm` and the screen | `ng.Agent.RemoveWarning` | `internal/ng` |
-| Name each step of a start for the user, and find the step of an action | `ng.StartPlan.Steps`, `ng.StartSteps.Of`, `ng.StartStep.Ends` | `internal/ng` |
+| Warn of what removing an agent loses, or of the agents a service's stop cuts off, then ask, in one wording wherever it is asked | `ng.Warning`, from `ng.Agent.RemoveWarning` and `ng.Service.StopWarning`, shown by `terminalAsker.confirmWarning` | `internal/ng`, `internal/cli` |
+| Name each step of an agent's or a service's start for the user, find the step of an action, and print the steps as they run | `ng.Step`, `ng.Steps`, from `ng.StartPlan.Steps` and `ng.ServicePlan.Steps`, both grouped by `stepsOf`, `ng.Steps.Of`, `ng.Step.Ends`, `stepPrinter` built by `newStepPrinter` | `internal/ng`, `internal/cli` |
 | Know which harnesses a new agent may run on, the default first | `ng.StartSettings.HarnessChoices`, read with the kinds by `agent.Choices` | `internal/ng`, `internal/agent` |
 | Stop or remove an agent: lock, find, plan, confirm, apply | `ending`, `EndResult` | `internal/agent` |
 | Say a run needed an answer and had no one to ask | `ng.ErrNoOneToAsk` | `internal/ng` |
@@ -321,8 +328,9 @@ A new block that more than one caller will use is added to this table in the sam
 | Word how a login stands, to a person or a program | `ng.CredentialState.Words` | `internal/ng` |
 | List a row for each provider's login of each harness, with none for a harness ng does not support | `loginRows` | `internal/cli` |
 | Print a table, or get its lines to print something between them | `writeTable`, `tableLines` | `internal/cli` |
-| Say what a stop or a removal found and did, in one wording for the commands and the screen | `ng.Agent.Ended` | `internal/ng` |
+| Say what a stop or a removal found and did, in one wording for the commands and the screen, an agent's or a service's | `ng.Agent.Ended`, `ng.Service.Stopped` and `ng.Service.Started`, worded by `endWords.say` | `internal/ng` |
 | End `ng stop` and `ng rm`: say what they found and did, as text or JSON | `respondEnd`, `endLines`, `writeEndJSON` | `internal/cli` |
+| End `ng service start`, `stop` and `restart`: say what they found and did, as text or JSON | `respondService` with `serviceResponse`, `writeServiceJSON` | `internal/cli` |
 | Ask a question on the terminal, or know there is no one to ask, and hand the asker to a use case | `askerFor`, `terminalAsker`, `asker` and `orNone`, `screen` | `internal/cli` |
 | Ask for one line of text in a menu | `terminalAsker.askText` | `internal/cli` |
 | Word a question, a saved login, a new default harness, or a harness ng does not support | `providerQuestion`, `savedLogin`, `madeDefaultLine`, `unsupportedID`, `notSupported` | `internal/cli` |
@@ -347,6 +355,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Fake the folders below where ng check runs, reading their tracker files, and where each clone came from, in a test | `checkouttest.Tree`, `checkouttest.Trackers`, `checkouttest.Git`, `checkouttest.File`, `checkouttest.Checkout` | `internal/checkout/checkouttest` |
 | Fake the settings file, the files ng ships, the Keychain, a prober, git's mirrors, with their locks, or ng's releases and installed program, or the state file the screen's sizes are kept in, in a test | `setuptest.Config`, `setuptest.Shipped`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git`, `setuptest.Releases` and `setuptest.Release`, `setuptest.Binary`, `setuptest.Layouts` | `internal/setup/setuptest` |
 | Fake Docker, the settings, the kinds, the Keychain, the locks, or the mirrors with their locks, tracker files, trackers' scripts, gh tokens and the Mac's git name and email in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Tracker`, `agenttest.TicketTracker`, `agenttest.Monorepo`, `agenttest.Tokens`, `agenttest.Identity`, `agenttest.APIFile`, `agenttest.Scratch`, `agenttest.Container`, `agenttest.Ready`, and `agenttest.Clipboard` and `agenttest.Mac` for the Mac's clipboard and files | `internal/agent/agenttest` |
+| Fake the service folders of a checkout, the services' locks, and Docker as the service use cases see it, with a service's copy and its users | `servicetest.Checkout`, `servicetest.Locks`, `servicetest.Docker`, `servicetest.Running`, `servicetest.Postgres`, `servicetest.User` | `internal/service/servicetest` |
 | Run a real harness on a fake model in a test, type to it, and wait for what `ng ls` says of it | `fakeModel`, `onFakeModel`, `talkingAgent`, `listedAgent` | `cmd/ng` tests |
 | Make a worker in a test on any harness ng ships, with a made-up login its provider takes, or put a quiet shell in its harness's place | `newWorkerOn`, `quietShell` | `cmd/ng` tests |
 | Run a full-screen program on a terminal in a test, type to it, resize it, and wait for what it draws | `terminaltest.Terminal`, `onATerminal` for ng itself, and `sessionOn` for the live session on its screen | `internal/terminaltest`, `cmd/ng` tests |
@@ -373,7 +382,7 @@ type Containers interface {
 ## Plan, then apply
 
 Decided 2026-12-15.
-Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, `setup`, and the runner's loop.
+Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, `setup`, `ng service`, and the runner's loop.
 
 1. Snapshot: adapters read what exists now.
 2. Plan: a pure domain function compares the snapshot to what is wanted and returns a list of actions. It does no I/O.
@@ -383,6 +392,7 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
 - Nothing changes until the whole plan exists.
 - A refusal that needs what only an adapter knows comes from the use case, before anything changes: `ng start` refuses a kind's `Dockerfile` as it reads the kind's files, because building it needs ng-base's tag.
 - The use case holds a per-agent lock from snapshot to the end of apply.
+  A run that asks, and shares a lock with one that waits for it, asks before it takes the lock and reads again under it, refusing when what it asked about changed: `ng service stop` asks which agents a stop cuts off, so `ng service start`, which waits, never waits on a question.
 - Every action tolerates "already exists" and "already gone".
 - There is no rollback. An interrupted run leaves things partly done, and the next run plans and finishes what is left.
   The one exception: Ctrl-C during `ng start` removes the container when the plan held `create-container` and the harness was not yet ready, so a cancelled start never leaves a login in a container no one asked for. Once the harness is ready the agent is the user's, and Ctrl-C keeps it. A cancelled restart keeps its container, and with it the conversation.
@@ -444,6 +454,8 @@ internal/agent/              3  start.go, choices.go, stop.go, remove.go, list.g
 internal/setup/              3  setup, doctor, harness login, repos, installing a tracker, updating ng, and the screen's panel sizes
 internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/agent/agenttest/    -  fakes for tests of the agent use cases and their commands
+internal/service/            3  start.go, stop.go, restart.go: the shared services agents use
+internal/service/servicetest/ -  fakes for tests of the service use cases and their commands
 internal/epic/               3  scheduling
 internal/brain/              3  sync.go
 internal/checkout/           3  check.go: what ng check finds across the checkouts below a folder
