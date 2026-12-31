@@ -405,10 +405,10 @@ type Diagnostic struct {
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | Success, and a server such as `ng hub serve` that stopped cleanly when told to, by Ctrl-C or a stop signal |
+| 0 | Success, and a server such as `ng hub serve` that stopped cleanly when told to, by Ctrl-C or a stop signal (decided by Nick 2026-12-31, on #202, so Docker and launchd never read a planned stop as a crash) |
 | 1 | Error |
 | 2 | It ran, and left work it could not do: `--check`, or a question with no terminal to ask it on |
-| 130 | Cancelled with Ctrl-C |
+| 130 | Cancelled with Ctrl-C, for any command but a server |
 
 ## Package layout
 

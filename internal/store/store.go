@@ -348,6 +348,7 @@ SELECT orchestrator, worker, action, details, made_at, answer, answered_at FROM 
 }
 
 // Record adds a call to the audit, each text cut to what the store keeps, deletes calls older than the audit keeps, and returns its ID.
+// It keeps no output: RecordAnswer adds that once the call is answered.
 // The call's time is the hub's clock, so it says which calls are old.
 func (s *Store) Record(ctx context.Context, call ng.HubCall) (int64, error) {
 	if err := checkTime(call.At); err != nil {
@@ -355,8 +356,8 @@ func (s *Store) Record(ctx context.Context, call ng.HubCall) (int64, error) {
 	}
 	var id int64
 	err := sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, `INSERT INTO calls (at, caller, tool, input, output) VALUES (?, ?, ?, ?, ?) RETURNING id`,
-			millis(call.At), cut(call.Caller), cut(call.Tool), cut(call.Input), cut(call.Output)).Scan(&id)
+		err := tx.QueryRowContext(ctx, `INSERT INTO calls (at, caller, tool, input, output) VALUES (?, ?, ?, ?, '') RETURNING id`,
+			millis(call.At), cut(call.Caller), cut(call.Tool), cut(call.Input)).Scan(&id)
 		if err != nil {
 			return fmt.Errorf("add it: %w", err)
 		}
