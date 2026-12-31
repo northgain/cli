@@ -225,7 +225,7 @@ A new block that more than one caller will use is added to this table in the sam
 | List the IDs of harnesses | `ng.HarnessIDs` | `internal/ng` |
 | Say whether a harness is logged in, or why ng could not tell | `ng.LoggedIn`, `ng.Unchecked` | `internal/ng` |
 | Say whether a stored login is missing, stored or malformed, and what an agent made now could not use of a harness's logins | `ng.JudgeLogin`, `ng.Agent.LoginProblems` | `internal/ng` |
-| Pick a new agent's kind from its ticket's direct children, and say why; refuse a name with no kind; say why the children could not be read, with how to name the kind or mend the script | `ng.PickKind`, `ng.KindPick`, `ng.NeedsKind`, `ng.ChildrenUnread`, read in a start with `ng.StartPlan.ReadChildren`, and for the screen's form with `agent.PickKind` | `internal/ng`, `internal/agent` |
+| Pick a new agent's kind from its ticket's direct children, and say why; refuse a name with no kind; say why the children could not be read, with how to name the kind or mend the script | `ng.PickKind`, `ng.KindPick` with `ng.KindPick.WithArticle`, `ng.TrackerIndex.TicketToPick`, `ng.NeedsKind`, `ng.ChildrenUnread`, read in a start with `ng.StartPlan.ReadChildren`, and for the screen's form with `agent.PickKind` | `internal/ng`, `internal/agent` |
 | Know a worker or an orchestrator from an agent of any other kind, and list the kinds a new agent may be, the worker first | `ng.WorkerKind`, `ng.OrchestratorKind`, `ng.KindChoices` | `internal/ng` |
 | Check an agent's target or kind before it becomes a name or a path | `ng.IsAgentTarget`, `ng.IsAgentKind`, and `ng.CheckTarget` for the diagnostic | `internal/ng` |
 | Name an agent's container, or label it | `ng.Agent.Container`, `ng.Agent.Labels` | `internal/ng` |
