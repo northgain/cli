@@ -115,7 +115,7 @@ type model struct {
 	typed  int
 	// newer is empty until a check finds a newer release.
 	newer string
-	// chosen is set once the user picks a row or a panel. Until then focus is only a default, read through focused, and nothing is selected, so no key acts on an agent they did not choose.
+	// chosen is set once the user picks a row or a panel. Until then focus is only a default and nothing is selected, so no key acts on an agent they did not choose.
 	chosen bool
 }
 
