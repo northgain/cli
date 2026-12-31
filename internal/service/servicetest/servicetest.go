@@ -25,7 +25,7 @@ func Postgres() ng.ServiceCopy {
 }
 
 // Checkout is the folder ng runs in, holding Copies, each in the folder its Where names.
-// A copy's service.toml is written as its image and ports, and read back as the service its folder names, as checkouttest.Settings reads one.
+// A copy's service.toml is written as its image and ports, and read back as the service its folder names.
 type Checkout struct {
 	Copies []ng.ServiceCopy
 	Err    error

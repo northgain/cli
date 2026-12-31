@@ -357,7 +357,7 @@ func (c serviceCopy) refusal(unread []Unread) *Diagnostic {
 			Reason:   ReasonUnusable,
 			Summary:  "ng could not read every copy of " + Printable(c.name),
 			Detail:   "it could not read " + InWords(hiding),
-			Fix:      "make each place named readable, a plain file in place of any link, and no larger than ng reads",
+			Fix:      "make each place named readable, and a file of at most the size named, not a link",
 		}
 	}
 	if len(c.alike) < 2 {

@@ -342,7 +342,7 @@ func TestPickServiceCopy(t *testing.T) {
 				Severity: SeverityError, Reason: ReasonUnusable,
 				Summary: "ng could not read every copy of redis-8",
 				Detail:  "it could not read ./b/.ng/services/redis-8/service.toml (it is a link, which is not followed)",
-				Fix:     "make each place named readable, a plain file in place of any link, and no larger than ng reads",
+				Fix:     "make each place named readable, and a file of at most the size named, not a link",
 			},
 		},
 	}
@@ -420,7 +420,7 @@ func TestCheckCheckouts(t *testing.T) {
 					Severity: SeverityError, Reason: ReasonUnusable,
 					Summary: "ng could not read every copy of redis-8",
 					Detail:  "it could not read ./b/.ng/services/redis-8/service.toml (it is a link, which is not followed)",
-					Fix:     "make each place named readable, a plain file in place of any link, and no larger than ng reads",
+					Fix:     "make each place named readable, and a file of at most the size named, not a link",
 				}},
 				trackersOK,
 				{Name: "./b/.ng/services/redis-8/service.toml", Group: "Not read", State: CheckBroken, Diagnostic: Diagnostic{
