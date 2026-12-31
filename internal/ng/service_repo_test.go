@@ -199,7 +199,7 @@ func TestOutsideServiceRepo_SaysWhyAndListsTheReposRunningIt(t *testing.T) {
 	if want := "it is running for: github.com/northgain/monorepo"; outside.Detail != want || noOrigin.Detail != want {
 		t.Errorf("details %q and %q, want %q", outside.Detail, noOrigin.Detail, want)
 	}
-	if want := "dubious ownership; it is running for: github.com/northgain/monorepo"; unread.Detail != want || !strings.Contains(unread.Summary, "could not read the origin of /code/x") {
+	if want := "dubious ownership; it is running for: github.com/northgain/monorepo"; unread.Reason != ReasonCheckFailed || unread.Detail != want || !strings.Contains(unread.Summary, "could not read the origin of /code/x") {
 		t.Errorf("git failed: %+v, want the detail %q", unread, want)
 	}
 }

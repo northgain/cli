@@ -8,19 +8,21 @@ import (
 // OutsideServiceRepo is why a run that names no repo cannot tell whose service it is asked for: it runs in no checkout,
 // or in the one at top, whose origin names no repo or, for problem, could not be read. containers are those of every service of the name.
 func OutsideServiceRepo(service, top, problem string, containers []AgentContainer) Diagnostic {
-	why, detail := "this folder is in no repo", runningFor(containers)
+	reason, why, detail := ReasonNotFound, "this folder is in no repo", runningFor(containers)
+	fix := "run this in the repo's folder, or pass " + string(repoFlag) + " <owner>/<name>"
 	switch {
 	case problem != "":
 		why, detail = "git could not read the origin of "+Printable(top), Printable(problem)+"; "+detail
+		reason, fix = ReasonCheckFailed, "mend what git says, then run this again; a stop can pass "+string(repoFlag)+" <owner>/<name> instead"
 	case top != "":
 		why = Printable(top) + " has no origin that names one"
 	}
 	return Diagnostic{
 		Severity: SeverityError,
-		Reason:   ReasonNotFound,
+		Reason:   reason,
 		Summary:  "ng cannot tell which repo's " + service + " you mean, since " + why,
 		Detail:   detail,
-		Fix:      "run this in the repo's folder, or pass " + string(repoFlag) + " <owner>/<name>",
+		Fix:      fix,
 	}
 }
 
