@@ -69,20 +69,6 @@ func TestStart_LeavesANewerReleasesHubWithAWarning(t *testing.T) {
 	}
 }
 
-func TestStart_WarnsOfAHubThatRunsAndDoesNotAnswer(t *testing.T) {
-	w := newWorld()
-	w.hubs.Container.Health = ng.HealthUnhealthy
-
-	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
-
-	if err != nil || result.Failed() || len(w.hubs.Calls) > 0 {
-		t.Fatalf("Run() = %+v, %v with hub calls %q; want the agent started and the hub left", result, err, w.hubs.Calls)
-	}
-	if !slices.ContainsFunc(result.Diagnostics, func(d ng.Diagnostic) bool { return d.Severity == ng.SeverityWarning && d.Fix == "ng hub logs" }) {
-		t.Errorf("diagnostics = %+v, want a warning that says to read the hub's log", result.Diagnostics)
-	}
-}
-
 func TestStart_CancelledWhileLookingAtTheHubStops(t *testing.T) {
 	w := newWorld()
 	ctx, cancel := context.WithCancel(t.Context())

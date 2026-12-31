@@ -57,17 +57,13 @@ func (h Hubs) snapshot(ctx context.Context) (ng.HubSnapshot, error) {
 	return found, nil
 }
 
-// down reports whether the hub needs bringing up, and as a warning why it is left as it is or fails as it runs: the hub never stops an agent's start.
+// down reports whether the hub needs bringing up, and why it is left as it is, as a warning: the hub never stops an agent's start.
 func (h Hubs) down(ctx context.Context) (bool, *ng.Diagnostic, error) {
 	found, err := h.snapshot(ctx)
 	if err != nil {
 		return false, nil, err
 	}
 	actions, left := ng.PlanHub(h.Hub, found)
-	// Nothing a start does mends a hub that runs and fails, but the user is told.
-	if report := h.Hub.Report(found.Container); report.State == ng.HubNotAnswering || report.State == ng.HubRestarting {
-		left = report.Problem
-	}
 	return len(actions) > 0, asWarning(left), nil
 }
 

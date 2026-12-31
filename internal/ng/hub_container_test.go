@@ -101,8 +101,14 @@ func TestPlanHub(t *testing.T) {
 			found: HubSnapshot{Image: true, Volume: true, Container: hubContainer(hub, ContainerRunning, HealthStarting)},
 		},
 		{
-			name:  "a hub Docker is restarting needs nothing",
-			found: HubSnapshot{Image: true, Volume: true, Container: hubContainer(hub, ContainerRestarting, HealthNone)},
+			name:    "a hub Docker keeps restarting is left, saying to read its log",
+			found:   HubSnapshot{Image: true, Volume: true, Container: hubContainer(hub, ContainerRestarting, HealthNone)},
+			refused: ReasonNotRunning,
+		},
+		{
+			name:    "a hub that runs and does not answer is left, saying to read its log",
+			found:   HubSnapshot{Image: true, Volume: true, Container: hubContainer(hub, ContainerRunning, HealthUnhealthy)},
+			refused: ReasonNotRunning,
 		},
 		{
 			name:    "a paused hub is refused",
@@ -274,7 +280,8 @@ func TestHub_Stopped(t *testing.T) {
 	}{
 		{name: "a release's hub stopped", hub: release, actions: []HubAction{StopHubContainer}, want: "Stopped the hub ng-hub. Its store ng-hub-store is kept, and the next agent's start starts it again."},
 		{name: "a release's hub not running", hub: release, want: "The hub ng-hub is not running."},
-		{name: "a build's hub removed", hub: build, actions: []HubAction{RemoveHubVolume}, want: "Removed the hub " + build.Container + " of this build of ng, with its store and image."},
+		{name: "a build's hub removed", hub: build, actions: []HubAction{RemoveHubContainer, RemoveHubVolume, RemoveHubImage}, want: "Removed this build's hub: its container " + build.Container + ", its store " + build.Volume + " and its image " + build.Image.Tag() + "."},
+		{name: "a build's hub whose stop failed after its container", hub: build, actions: []HubAction{RemoveHubContainer}, want: "Removed this build's hub: its container " + build.Container + "."},
 		{name: "a build with no hub", hub: build, want: "This build of ng has no hub."},
 	}
 	for _, tt := range tests {

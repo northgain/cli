@@ -138,12 +138,12 @@ const (
 	RemoveHubImage     HubAction = "remove-hub-image"
 )
 
-// PlanHub is what brings this hub up from what Docker holds, and why it is left as it is when it is.
+// PlanHub is what brings this hub up from what Docker holds, and why it is left as it is when it is: refused, or running and failing, which no start mends.
 // A hub another ng made is made again, keeping its store, unless a newer release made it: an older hub refuses a store a newer one upgraded.
 func PlanHub(hub Hub, found HubSnapshot) ([]HubAction, *Diagnostic) {
 	state, problem := hub.stateOf(found.Container)
 	switch {
-	case problem != nil && (problem.Reason == ReasonUnusable || problem.Reason == ReasonOutdated):
+	case state == HubUnusable, state == HubNotAnswering, state == HubRestarting, problem != nil && problem.Reason == ReasonOutdated:
 		return nil, problem
 	case state == HubMissing:
 		return append(hub.made(found), CreateHubContainer, StartHubContainer), nil
@@ -338,13 +338,32 @@ func (h Hub) Others(containers []AgentContainer) []OtherHub {
 	return others
 }
 
+// removed names what each of actions removed, so a stop that failed part way names only what is gone.
+func (h Hub) removed(actions []HubAction) string {
+	var gone []string
+	for _, action := range actions {
+		switch action {
+		case RemoveHubContainer:
+			gone = append(gone, "its container "+h.Container)
+		case RemoveHubVolume:
+			gone = append(gone, "its store "+h.Volume)
+		case RemoveHubImage:
+			gone = append(gone, "its image "+h.Image.Tag())
+		}
+	}
+	if len(gone) > 1 {
+		return strings.Join(gone[:len(gone)-1], ", ") + " and " + gone[len(gone)-1]
+	}
+	return strings.Join(gone, "")
+}
+
 // Stopped says what stopping the hub did, from the actions its stop took.
 func (h Hub) Stopped(actions []HubAction) string {
 	switch {
 	case slices.Contains(actions, StopHubContainer):
 		return "Stopped the hub " + h.Container + ". Its store " + h.Volume + " is kept, and the next agent's start starts it again."
 	case len(actions) > 0:
-		return "Removed the hub " + h.Container + " of this build of ng, with its store and image."
+		return "Removed this build's hub: " + h.removed(actions) + "."
 	case h.Line == BuildHub:
 		return "This build of ng has no hub."
 	}
