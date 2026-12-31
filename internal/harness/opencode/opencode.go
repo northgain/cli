@@ -19,6 +19,10 @@ var (
 	install string
 	//go:embed ready.js
 	ready string
+	//go:embed read.sh
+	readScript string
+	//go:embed read.sql
+	readQuery string
 )
 
 var anthropicRest = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9_-]+$`)
@@ -78,4 +82,17 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 type config struct {
 	Update string `json:"update"`
 	Model  string `json:"model,omitempty"`
+}
+
+// database is where OpenCode keeps its sessions under the home, with the files SQLite keeps beside it while it writes.
+const database = ".local/share/opencode/opencode.db"
+
+// Conversation reads the newest top-level session in OpenCode's database, with sqlite3, read-only.
+// OpenCode runs only in the agent's folder, so the newest session is the folder's.
+func (Harness) Conversation(string) ng.Conversation {
+	return ng.Conversation{
+		Paths: []string{database, database + "-wal", database + "-shm"},
+		Read:  []string{"/bin/sh", "-c", readScript, "sh", readQuery},
+		Turns: turns,
+	}
 }

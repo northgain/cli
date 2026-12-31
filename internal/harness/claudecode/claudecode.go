@@ -17,9 +17,14 @@ var (
 	settings string
 	//go:embed resume.sh
 	resume string
+	//go:embed read.sh
+	readScript string
 )
 
-var tokenRest = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9_-]+$`)
+var (
+	tokenRest     = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9_-]+$`)
+	notFolderName = regexp.MustCompile(`[^A-Za-z0-9]`)
+)
 
 // Harness is Claude Code.
 type Harness struct{}
@@ -58,7 +63,7 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 	return ng.Launch{
 		Dir:    input.Dir,
 		Start:  append([]string{"claude"}, flags...),
-		Resume: append([]string{"sh", "-c", resume, "sh", input.Dir}, flags...),
+		Resume: append([]string{"sh", "-c", resume, "sh", projectFolder(input.Dir)}, flags...),
 		Files: []ng.AgentFile{
 			ng.JSONFile(".claude.json", firstRun{
 				HasCompletedOnboarding: true,
@@ -78,4 +83,20 @@ type firstRun struct {
 
 type project struct {
 	HasTrustDialogAccepted bool `json:"hasTrustDialogAccepted"`
+}
+
+// projectFolder is where Claude Code keeps the conversations of dir, under the home:
+// the folder's path with all but its letters and digits as a -.
+func projectFolder(dir string) string {
+	return ".claude/projects/" + notFolderName.ReplaceAllString(dir, "-")
+}
+
+// Conversation reads the newest conversation Claude Code saved for dir, a file of one JSON record a line.
+func (Harness) Conversation(dir string) ng.Conversation {
+	folder := projectFolder(dir)
+	return ng.Conversation{
+		Paths: []string{folder},
+		Read:  []string{"/bin/sh", "-c", readScript, "sh", folder},
+		Turns: turns,
+	}
 }

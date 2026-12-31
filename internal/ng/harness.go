@@ -42,6 +42,8 @@ type Harness interface {
 	Install() string
 	// Launch is how the harness runs in a new agent's container.
 	Launch(input LaunchInput) Launch
+	// Conversation is where the harness saves the conversation of an agent that runs in dir, and how ng reads it.
+	Conversation(dir string) Conversation
 }
 
 // AgentHome is the home of the user every agent runs as, in its container.
