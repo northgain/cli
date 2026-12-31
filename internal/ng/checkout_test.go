@@ -25,8 +25,9 @@ func TestSkipsFolder(t *testing.T) {
 		{name: "a name that only starts like one is walked", folder: "vendors"},
 		{name: "a dependency folder below an app is skipped", folder: "apps/web/node_modules", want: true},
 		{name: "the folder ng check runs in is walked", folder: "."},
-		{name: "a dependency folder inside a .ng is skipped", folder: "apps/web/.ng/services/pg-18/vendor", want: true},
-		{name: "a hidden folder inside a .ng is skipped", folder: ".ng/services/pg-18/.conf", want: true},
+		{name: "a dependency folder inside a .ng is walked", folder: "apps/web/.ng/services/pg-18/vendor"},
+		{name: "a hidden folder inside a .ng is walked", folder: ".ng/services/pg-18/.conf"},
+		{name: "a tracker named vendor is walked", folder: ".ng/trackers/vendor"},
 		{name: "a service folder inside a .ng is walked", folder: ".ng/services/pg-18"},
 	}
 	for _, tt := range tests {

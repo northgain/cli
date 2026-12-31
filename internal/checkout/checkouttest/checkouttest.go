@@ -3,12 +3,10 @@ package checkouttest
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 )
 
 // Tree is the folders below where ng check runs, as Found says. Reads counts the walks.
@@ -64,28 +62,15 @@ func (g *Git) CheckoutOrigin(_ context.Context, dir string) (string, bool, error
 	return g.Origins[dir], true, g.Err
 }
 
-// Settings reads a service.toml written as its image and ports, as servicetest.Checkout writes one, as the service its folder names, or fails with Problems, by the file's path.
+// Settings reads a service.toml as ngtest.ServiceSettings does, or fails with Problems, by the file's path.
 type Settings struct {
 	Problems map[string]error
 }
 
 // Service hands back the service, or its problem.
-func (s Settings) Service(_ ng.Repo, file ng.RepoFile) (ng.Service, error) {
+func (s Settings) Service(repo ng.Repo, file ng.RepoFile) (ng.Service, error) {
 	if err := s.Problems[file.Path]; err != nil {
 		return ng.Service{}, err
 	}
-	name, _ := ng.ServiceOf(file.Path) // ng hands it only a service.toml
-	settings := strings.Fields(string(file.Data))
-	if len(settings) == 0 {
-		return ng.Service{}, errors.New(file.Path + ": names no image")
-	}
-	service := ng.Service{Name: name, Image: settings[0]}
-	for _, port := range settings[1:] {
-		p, err := strconv.Atoi(port)
-		if err != nil {
-			return ng.Service{}, fmt.Errorf("port %q: %w", port, err)
-		}
-		service.Ports = append(service.Ports, p)
-	}
-	return service, nil
+	return ngtest.ServiceSettings(repo, file) //nolint:wrapcheck // a fake stands in for the reader, whose errors name the file
 }

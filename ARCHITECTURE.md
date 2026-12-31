@@ -364,7 +364,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Run a real harness on a fake model in a test, type to it, and wait for what `ng ls` says of it | `fakeModel`, `onFakeModel`, `talkingAgent`, `listedAgent` | `cmd/ng` tests |
 | Make a worker in a test on any harness ng ships, with a made-up login its provider takes, or put a quiet shell in its harness's place | `newWorkerOn`, `quietShell` | `cmd/ng` tests |
 | Run a full-screen program on a terminal in a test, type to it, resize it, and wait for what it draws | `terminaltest.Terminal`, `onATerminal` for ng itself, and `sessionOn` for the live session on its screen | `internal/terminaltest`, `cmd/ng` tests |
-| Name a repo in a test, or fake what a lock hands back to release | `ngtest.Repo`, `ngtest.Closer` | `internal/ng/ngtest` |
+| Name a repo in a test, fake what a lock hands back to release, or read a service.toml written as its image and ports | `ngtest.Repo`, `ngtest.Closer`, `ngtest.ServiceSettings` | `internal/ng/ngtest` |
 
 ## Interfaces
 

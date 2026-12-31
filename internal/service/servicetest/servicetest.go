@@ -4,7 +4,6 @@ package servicetest
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"maps"
 	"slices"
@@ -25,7 +24,7 @@ func Postgres() ng.ServiceCopy {
 }
 
 // Checkout is the folder ng runs in, holding Copies, each in the folder its Where names.
-// A copy's service.toml is written as its image and ports, as checkouttest.Settings reads one, and read back as the service its folder names.
+// A copy's service.toml is written as its image and ports, as ngtest.ServiceSettings reads one, and read back as the service its folder names.
 type Checkout struct {
 	Copies []ng.ServiceCopy
 	Err    error
@@ -49,21 +48,8 @@ func (c Checkout) NgFiles(context.Context, string) (ng.CheckoutsFound, error) {
 }
 
 // Service reads a service.toml NgFiles wrote.
-func (Checkout) Service(_ ng.Repo, file ng.RepoFile) (ng.Service, error) {
-	name, _ := ng.ServiceOf(file.Path) // ng hands it only a service.toml
-	settings := strings.Fields(string(file.Data))
-	if len(settings) == 0 {
-		return ng.Service{}, errors.New(file.Path + ": names no image")
-	}
-	service := ng.Service{Name: name, Image: settings[0]}
-	for _, port := range settings[1:] {
-		p, err := strconv.Atoi(port)
-		if err != nil {
-			return ng.Service{}, fmt.Errorf("port %q: %w", port, err)
-		}
-		service.Ports = append(service.Ports, p)
-	}
-	return service, nil
+func (Checkout) Service(repo ng.Repo, file ng.RepoFile) (ng.Service, error) {
+	return ngtest.ServiceSettings(repo, file) //nolint:wrapcheck // a fake stands in for the reader, whose errors name the file
 }
 
 // Locks is the services' locks.

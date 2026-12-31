@@ -2,6 +2,9 @@
 package ngtest
 
 import (
+	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/northgain/cli/internal/ng"
@@ -70,4 +73,23 @@ type Closer func()
 func (c Closer) Close() error {
 	c()
 	return nil
+}
+
+// ServiceSettings reads a service.toml written as its image then its ports, such as "postgres:18-alpine 5432", as the service its folder names.
+// It stands for the settings reader ng.ServiceReads takes.
+func ServiceSettings(_ ng.Repo, file ng.RepoFile) (ng.Service, error) {
+	name, _ := ng.ServiceOf(file.Path) // ng hands it only a service.toml
+	settings := strings.Fields(string(file.Data))
+	if len(settings) == 0 {
+		return ng.Service{}, errors.New(file.Path + ": names no image")
+	}
+	service := ng.Service{Name: name, Image: settings[0]}
+	for _, port := range settings[1:] {
+		p, err := strconv.Atoi(port)
+		if err != nil {
+			return ng.Service{}, fmt.Errorf("port %q: %w", port, err)
+		}
+		service.Ports = append(service.Ports, p)
+	}
+	return service, nil
 }

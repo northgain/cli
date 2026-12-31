@@ -351,7 +351,7 @@ func (c serviceCopy) refusal(unread []Unread) *Diagnostic {
 			Fix:      "fix the file named, or add the " + ServiceScriptName + " a copy lacks",
 		}
 	}
-	if hiding := unreadIn(c, unread, len(c.alike)+len(c.unusable) > 0); len(hiding) > 0 {
+	if hiding := unreadIn(c, unread); len(hiding) > 0 {
 		return &Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonUnusable,
