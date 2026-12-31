@@ -340,10 +340,13 @@ func baseImage(t *testing.T) ng.Image {
 	return image
 }
 
+// testNetwork is laid out as a hub's, so a container on it boots with the hub's address in NG_HUB, as an agent does.
 func testNetwork(t *testing.T) string {
 	t.Helper()
 	name := uniqueName(t)
-	commandtest.Docker(t, "network", "create", "--label", "ng.test=1", name)
+	if err := New(command.Runner{}).CreateHubNetwork(t.Context(), ng.Hub{Container: name, Network: name}); err != nil {
+		t.Fatalf("CreateHubNetwork: %v", err)
+	}
 	t.Cleanup(func() { cleanup(t, "network", "rm", name) })
 	return name
 }
@@ -369,7 +372,11 @@ func runContainerWith(t *testing.T, image ng.Image, network string, opts command
 		args = append(args, "--cap-add", c)
 	}
 	if network != "" {
-		args = append(args, "--network", network)
+		laid, err := New(command.Runner{}).layOut(t.Context(), network)
+		if err != nil {
+			t.Fatalf("lay out %s: %v", network, err)
+		}
+		args = append(args, "--network", network, "--env", ng.HubEnv+"="+laid.Hub.String())
 	}
 	// Each variable reaches the container by name, as an agent's login does.
 	for name := range opts.Env {
