@@ -410,3 +410,25 @@ func (b *Binary) Discard(_ context.Context, staged string) error {
 	delete(b.Staged, staged)
 	return nil
 }
+
+// Layouts is the state file the screen's sizes are saved in, holding Saved.
+type Layouts struct {
+	Saved ng.ScreenLayout
+	// ReadErr fails every read, and SaveErr every save.
+	ReadErr error
+	SaveErr error
+}
+
+// ScreenLayout returns Saved, unless ReadErr says it cannot.
+func (l *Layouts) ScreenLayout(context.Context) (ng.ScreenLayout, error) {
+	return l.Saved, l.ReadErr
+}
+
+// SaveScreenLayout keeps layout as Saved, unless SaveErr says it cannot.
+func (l *Layouts) SaveScreenLayout(_ context.Context, layout ng.ScreenLayout) error {
+	if l.SaveErr != nil {
+		return l.SaveErr
+	}
+	l.Saved = layout
+	return nil
+}

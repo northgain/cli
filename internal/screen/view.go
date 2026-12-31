@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"cmp"
 	"fmt"
 	"image"
 	"image/color"
@@ -16,10 +17,14 @@ import (
 const (
 	leastWidth  = 80
 	leastHeight = 24
-	// sideWidth is the lists beside the session, and leastBeside the narrowest window they fit beside it in.
-	sideWidth   = 39
-	leastBeside = 110
-	dialogWidth = 70
+	// leastListsWidth is the lists beside the session, unless the user drags them wider, and leastSession the session beside them.
+	// leastBeside is the narrowest window both fit in.
+	leastListsWidth = 39
+	leastSession    = 71
+	leastBeside     = leastListsWidth + leastSession
+	// leastListHeight is a list panel's border and one line inside it.
+	leastListHeight = 3
+	dialogWidth     = 70
 	// indent is the cells before a row's title: its arrow and its status, three each.
 	indent = 6
 	// mostLastLines is how much of a blocked agent's session is shown.
@@ -40,7 +45,7 @@ func (m model) View() tea.View {
 	}
 	// A keyboard of another script has ctrl-] and ctrl-c only by the Latin keys in their place.
 	v.KeyboardEnhancements.ReportAlternateKeys = true
-	if at, shown := m.live.cursor(); shown && !m.tooSmall() {
+	if at, shown := m.live.cursor(); shown && !m.tooSmall() && at.In(image.Rectangle{Max: m.sessionArea().Size()}) {
 		at = at.Add(m.sessionArea().Min)
 		v.Cursor = tea.NewCursor(at.X, at.Y)
 		v.Cursor.Color = m.theme.session.text
@@ -81,9 +86,26 @@ func (m model) frame() string {
 	canvas := lipgloss.NewCanvas(m.width, m.height)
 	canvas.Compose(lipgloss.NewLayer(frame))
 	area := m.sessionArea()
-	m.live.shown.Draw(canvas, area)
+	m.drawSession(canvas, area)
 	m.finishCells(canvas, area)
 	return canvas.Render()
+}
+
+// drawSession draws the live session in area. While a drag resizes its panel the session keeps the size it had until the drag ends,
+// since the harness redraws only for a new size and the emulator drops what a smaller one cuts, so it is drawn cut to area.
+func (m model) drawSession(canvas *lipgloss.Canvas, area image.Rectangle) {
+	shown := m.live.shown
+	if shown.Width() == area.Dx() && shown.Height() == area.Dy() {
+		shown.Draw(canvas, area)
+		return
+	}
+	whole := lipgloss.NewCanvas(shown.Width(), shown.Height())
+	shown.Draw(whole, whole.Bounds())
+	for y := range min(area.Dy(), shown.Height()) {
+		for x := range min(area.Dx(), shown.Width()) {
+			canvas.SetCell(area.Min.X+x, area.Min.Y+y, whole.CellAt(x, y))
+		}
+	}
 }
 
 // finishCells guards the redraw: an agent can pile marks on one character until it takes seconds,
@@ -146,16 +168,29 @@ func (m model) sessionPanel() image.Rectangle {
 		return image.Rectangle{}
 	}
 	panel := m.middle()
-	panel.Min.X = sideWidth
+	panel.Min.X = m.listsWidth()
 	return panel
 }
+
+// listsWidth is the width the user picked for the lists beside the session, or the least, kept within the window.
+func (m model) listsWidth() int {
+	return m.fitListsWidth(cmp.Or(m.layouts.picked.ListsWidth, leastListsWidth))
+}
+
+// fitListsWidth keeps a width of the lists from the least to what leaves the session its least.
+func (m model) fitListsWidth(width int) int {
+	return clampSize(width, leastListsWidth, m.width-leastSession)
+}
+
+// clampSize keeps size from least to most, and at least when most is smaller.
+func clampSize(size, least, most int) int { return max(least, min(size, most)) }
 
 // listsArea is empty while a live session fills a window too narrow for both.
 func (m model) listsArea() image.Rectangle {
 	area := m.middle()
 	switch {
 	case m.beside():
-		area.Max.X = sideWidth
+		area.Max.X = m.listsWidth()
 	case m.live != nil:
 		return image.Rectangle{}
 	}
@@ -172,32 +207,64 @@ func (p listPanel) inside() image.Rectangle { return p.at.Inset(1) }
 
 func (p listPanel) lastTop() int { return max(0, len(p.block.lines)-p.inside().Dy()) }
 
-// listPanels gives Orchestrators and Other agents only the lines each needs, up to a third of the height, so that Workers has the most room.
+// listPanels gives Orchestrators and Other agents the heights the user picked, kept so every list panel has a line.
+// Until then each gets only the lines it needs, up to a third of the height, so that Workers has the most room.
 func (m model) listPanels() [panes]listPanel {
 	area := m.listsArea()
 	if area.Empty() {
 		return [panes]listPanel{}
 	}
 	width := area.Inset(1).Dx()
-	most := max(area.Dy()/3, 3)
-	orchestrators, others := m.block(orchestratorsPane, width, most-2), m.block(othersPane, width, most-2)
+	heights, blocks := m.listHeights(area, width)
 	var at [panes]image.Rectangle
 	for p := range at {
 		at[p] = area
 	}
-	at[orchestratorsPane].Max.Y = area.Min.Y + min(len(orchestrators.lines)+2, most)
-	at[othersPane].Min.Y = area.Max.Y - min(len(others.lines)+2, most)
+	at[orchestratorsPane].Max.Y = area.Min.Y + heights[orchestratorsPane]
+	at[othersPane].Min.Y = area.Max.Y - heights[othersPane]
 	at[workersPane].Min.Y, at[workersPane].Max.Y = at[orchestratorsPane].Max.Y, at[othersPane].Min.Y
-	blocks := [panes]block{orchestratorsPane: orchestrators, workersPane: m.block(workersPane, width, at[workersPane].Inset(1).Dy()), othersPane: others}
 	var panels [panes]listPanel
 	for p := range panels {
-		panels[p] = listPanel{at: at[p], block: blocks[p]}
-		panels[p].top = blocks[p].top(panels[p].inside().Dy())
+		b := blocks[p]
+		if b.lines == nil {
+			b = m.block(pane(p), width, at[p].Inset(1).Dy())
+		}
+		panels[p] = listPanel{at: at[p], block: b}
+		panels[p].top = b.top(panels[p].inside().Dy())
 		if scroll := m.scrolls[p]; scroll.wheeled {
 			panels[p].top = min(scroll.top, panels[p].lastTop())
 		}
 	}
 	return panels
+}
+
+// listHeights is the heights of Orchestrators and Other agents in area, and the block of each that took only the lines it needs,
+// which fits the height it was given.
+func (m model) listHeights(area image.Rectangle, width int) (heights [panes]int, blocks [panes]block) {
+	most := max(area.Dy()/3, leastListHeight)
+	for _, p := range []pane{orchestratorsPane, othersPane} {
+		heights[p] = *m.layouts.height(p)
+		if heights[p] == 0 {
+			blocks[p] = m.block(p, width, most-2)
+			heights[p] = min(len(blocks[p].lines)+2, most)
+		}
+		fitted := fitListHeight(p, heights[p], area.Dy(), heights[orchestratorsPane])
+		if fitted != heights[p] {
+			blocks[p] = block{}
+		}
+		heights[p] = fitted
+	}
+	return heights, blocks
+}
+
+// fitListHeight keeps the height of the panel above or under Workers from the least to what leaves Workers its least.
+// Orchestrators are kept first, so Other agents give way to them: drawn and dragged alike.
+func fitListHeight(p pane, height, listsHeight, orchestrators int) int {
+	facing := leastListHeight
+	if p == othersPane {
+		facing = orchestrators
+	}
+	return clampSize(height, leastListHeight, listsHeight-leastListHeight-facing)
 }
 
 // listScroll is where the wheel left a list, which keeps it there rather than where the selection is.
@@ -208,7 +275,7 @@ type listScroll struct {
 
 func (m model) scroll(p pane, by int) model {
 	panel := m.listPanels()[p]
-	m.scrolls[p] = listScroll{top: min(max(panel.top+by, 0), panel.lastTop()), wheeled: true}
+	m.scrolls[p] = listScroll{top: clampSize(panel.top+by, 0, panel.lastTop()), wheeled: true}
 	return m
 }
 

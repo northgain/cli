@@ -186,7 +186,9 @@ A new block that more than one caller will use is added to this table in the sam
 | Group and order the screen's workers by repo | `groupOf` | `internal/screen` |
 | Name a list panel and the key that jumps to it, which numbers it in its title | `pane.name`, `pane.key` | `internal/screen` |
 | Say how many lines of a list are out of view | `outOfView` | `internal/screen` |
-| Lay out the lists and the session's panel, for drawing and for clicks, and say what a click at a cell lands on: a panel, and the row there | `model.middle`, `model.listsArea`, `model.sessionPanel` and `model.sessionArea` built on it, `model.listPanels` with `listPanel.inside`, `block.top` and the wheel's `model.scroll`, and `model.spotAt` | `internal/screen` |
+| Lay out the lists and the session's panel at the sizes the user dragged them to, kept within the least sizes, for drawing and for clicks, and say what a click at a cell lands on: a panel, and the row there | `model.middle`, `model.listsArea`, `model.listsWidth`, `model.sessionPanel` and `model.sessionArea` built on it, `model.listPanels` with `listPanel.inside`, `block.top` and the wheel's `model.scroll`, `clampSize` with `model.fitListsWidth`, `model.listHeights` and `fitListHeight`, and `model.spotAt` | `internal/screen` |
+| Know which border a cell is on, and resize the panels by dragging it, saving the sizes one save at a time | `model.borderAt`, `border`, `dragging`, `model.dropDrag` for a drag whose release never came, `model.drawSession` to draw a session cut to its panel while dragging, `layouts`, `model.saveLayout`, `border.heights` for which panel a border across resizes, `layouts.height` for its picked height, and `Screen.saveUnsaved` for sizes the screen ended before saving | `internal/screen` |
+| Keep the sizes of the screen's panels between runs, in a file only ng writes, reading one it cannot use as no sizes | `ng.ScreenLayout`, `config.State`: `ScreenLayout`, `SaveScreenLayout`, through `setup.ReadLayout` and `setup.SaveLayout` | `internal/ng`, `internal/config`, `internal/setup` |
 | Draw a line of the new-agent form, and its picked choice: alone, or among every choice that fits | `theme.fieldRow`, `model.picked`, `model.pickedAmong`, with `theme.unpicked` for the choices beside it | `internal/screen` |
 | Run a tracker's script, handing it its settings file, or say it is not installed on this Mac and name the setup menu's choice that installs it | `tracker.Scripts`: `Get`, `Start`, with `ng.ErrTrackerNotInstalled`, `ng.TrackerNotInstalled` and `ng.InstallTracker` | `internal/tracker`, `internal/ng` |
 | Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |
@@ -290,8 +292,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Ask for a token and store it | `login` | `internal/setup` |
 | Look up which logins are stored | `loginLookup` | `internal/setup` |
 | Change top-level lines of the user's config, or add a table at its end, in one write | `editLines` | `internal/config` |
-| Write a file under `~/.config/ng` safely | `writeNew` for one that must not be there, with its mode, `replaceFile` through any link, `writeTemporary` | `internal/config` |
-| Know whether the files under `~/.config/ng` can be read or written now | `Files.checkUsable` | `internal/config` |
+| Write a file under `~/.config/ng`, or ng's state file, safely | `writeNew` for one that must not be there, with its mode, `replaceFile` through any link, `writeOver` in place of anything there, `writeTemporary` | `internal/config` |
+| Know whether the files under `~/.config/ng`, or ng's state file, can be read or written now | `checkUsable` | `internal/config` |
 | Refuse a kind's file ng cannot use, wherever it was found | `ng.KindFile.Unusable` | `internal/ng` |
 | Decode a TOML file a repo may ship, refusing one too large to decode safely | `decodeSmall` | `internal/config` |
 | Refuse a key ng does not know in a TOML file, and read a file a repo may ship strictly | `checkKeys`, `decodeStrict` | `internal/config` |
@@ -330,7 +332,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Check a harness's install lines, check it passes the args the settings file adds, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.CheckArgs`, `harnesstest.File` | `internal/harness/harnesstest` |
 | Fake a harness in a test | `ngtest.Harness` | `internal/ng/ngtest` |
 | Fake starting a process in an adapter's test, answering every run alike or each in turn, or run the real docker in a test | `commandtest.Runner`, `commandtest.Always`, `commandtest.InOrder`, `commandtest.Docker` | `internal/command/commandtest` |
-| Fake the settings file, the files ng ships, the Keychain, a prober, git's mirrors, with their locks, or ng's releases and installed program, in a test | `setuptest.Config`, `setuptest.Shipped`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git`, `setuptest.Releases` and `setuptest.Release`, `setuptest.Binary` | `internal/setup/setuptest` |
+| Fake the settings file, the files ng ships, the Keychain, a prober, git's mirrors, with their locks, or ng's releases and installed program, or the state file the screen's sizes are kept in, in a test | `setuptest.Config`, `setuptest.Shipped`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git`, `setuptest.Releases` and `setuptest.Release`, `setuptest.Binary`, `setuptest.Layouts` | `internal/setup/setuptest` |
 | Fake Docker, the settings, the kinds, the Keychain, the locks, or the mirrors with their locks, tracker files, trackers' scripts, gh tokens and the Mac's git name and email in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Tracker`, `agenttest.TicketTracker`, `agenttest.Monorepo`, `agenttest.Tokens`, `agenttest.Identity`, `agenttest.APIFile`, `agenttest.Scratch`, `agenttest.Container`, `agenttest.Ready`, and `agenttest.Clipboard` and `agenttest.Mac` for the Mac's clipboard and files | `internal/agent/agenttest` |
 | Run a real harness on a fake model in a test, type to it, and wait for what `ng ls` says of it | `fakeModel`, `onFakeModel`, `talkingAgent`, `listedAgent` | `cmd/ng` tests |
 | Make a worker in a test on any harness ng ships, with a made-up login its provider takes, or put a quiet shell in its harness's place | `newWorkerOn`, `quietShell` | `cmd/ng` tests |
@@ -425,7 +427,7 @@ internal/screen/             4  the full-screen list of agents, and their live s
 internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
 internal/agent/              3  start.go, choices.go, stop.go, remove.go, list.go, mirrors.go, watch.go, last_lines.go, paste.go, screenshot.go, copy.go
-internal/setup/              3  setup, doctor, harness login, repos, installing a tracker and updating ng
+internal/setup/              3  setup, doctor, harness login, repos, installing a tracker, updating ng, and the screen's panel sizes
 internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/agent/agenttest/    -  fakes for tests of the agent use cases and their commands
 internal/epic/               3  scheduling
@@ -447,7 +449,7 @@ internal/macfile/            2  the files on this Mac a user hands an agent
 internal/release/            2  ng's releases on GitHub, over HTTPS with no token
 internal/install/            2  the ng program installed on this Mac, which ng update replaces
 internal/lock/               2  one lock file per agent
-internal/config/             2  the files under ~/.config/ng
+internal/config/             2  the files under ~/.config/ng, and ng's state file in ~/.local/state/ng
 internal/store/              2  what the hub knows: agents, their tokens' hashes, orchestrators, messages, requests and the audit
 internal/sqlitefile/         -  opens a SQLite file only ng writes, for internal/brainindex and internal/store
 internal/tmux/               2

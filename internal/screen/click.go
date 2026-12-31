@@ -46,9 +46,12 @@ func (m model) spotAt(at image.Point) spot {
 }
 
 // mouse selects text in the live session, and copies it when the button is let go somewhere other than where it went down.
-// A left click anywhere else is the screen's. An open dialog has the mouse to itself, and takes none of it.
+// A drag on a border resizes the panels on its sides, and a left click anywhere else is the screen's. An open dialog has the mouse to itself, and takes none of it.
 func (m model) mouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if _, open := m.dialog(); open {
+		if _, released := msg.(tea.MouseReleaseMsg); released && m.dragging.active {
+			return m.dropDrag()
+		}
 		return m, nil
 	}
 	in := m.sessionArea()
@@ -61,16 +64,32 @@ func (m model) mouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		if mouse.Button != tea.MouseLeft {
 			return m, nil
 		}
+		if m.dragging.active {
+			// The terminal never sent its release.
+			m, save := m.dropDrag()
+			next, does := m.mouse(msg)
+			return next, tea.Batch(save, does)
+		}
+		// While the user pauses after a session ended, a press meant for it is no drag, as it is no click.
+		if on, found := m.borderAt(at); found && !m.typing {
+			return m.startDrag(on, at), nil
+		}
 		if !m.showing() || !at.In(in) {
 			return m.click(m.spotAt(at))
 		}
 		start := at.Sub(in.Min)
 		m.browsing, m.selection = false, selection{from: start, to: start, active: true}
 	case tea.MouseMotionMsg:
+		if m.dragging.active {
+			return m.dragTo(at), nil
+		}
 		if m.selection.active {
 			m.selection.to = within(at, in).Sub(in.Min)
 		}
 	case tea.MouseReleaseMsg:
+		if m.dragging.active {
+			return m.endDrag()
+		}
 		chosen := m.selection
 		chosen.to = within(at, in).Sub(in.Min)
 		m.selection = selection{}

@@ -87,7 +87,7 @@ func (f Files) SetDefaultHarness(ctx context.Context, id string) error {
 // Change makes the edit in the settings it is given and returns the edit to the file, which is empty when it leaves them as they were,
 // and then nothing is written.
 func (f Files) editLines(ctx context.Context, doing string, change func(s *settings) (edit, error)) error {
-	if err := f.checkUsable(ctx); err != nil {
+	if err := checkUsable(ctx, f.dir); err != nil {
 		return fmt.Errorf("%s: %w", doing, err)
 	}
 	path := filepath.Join(f.dir, settingsName)
@@ -208,11 +208,16 @@ func replaceFile(path string, data []byte) error {
 	if err != nil {
 		return err //nolint:wrapcheck // the caller says what was being written
 	}
-	temporary, err := writeTemporary(target, data, info.Mode().Perm())
+	return writeOver(target, data, info.Mode().Perm())
+}
+
+// writeOver puts a file with data and mode at path, in place of anything there, through a temporary file so an interrupted write never leaves half a file.
+func writeOver(path string, data []byte, mode os.FileMode) error {
+	temporary, err := writeTemporary(path, data, mode)
 	if err != nil {
 		return err
 	}
-	if err := os.Rename(temporary, target); err != nil {
+	if err := os.Rename(temporary, path); err != nil {
 		_ = os.Remove(temporary) //nolint:errcheck // the rename's own failure is the one worth reporting
 		return err               //nolint:wrapcheck // the caller says what was being written
 	}

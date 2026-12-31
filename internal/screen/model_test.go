@@ -533,7 +533,7 @@ func TestDraw_BlockedAgentsNamesWrapWholeInTheNarrowestPanel(t *testing.T) {
 
 	m := shown(t, 110, 24, agents...)
 
-	got := strings.Join(m.session(110-sideWidth, 22), "\n")
+	got := strings.Join(m.session(110-leastListsWidth, 22), "\n")
 	for _, a := range agents {
 		if !strings.Contains(got, a.Target) {
 			t.Errorf("%s is not named whole:\n%s", a.Target, got)
@@ -678,7 +678,7 @@ func TestDraw_AQuestionKeepsItsRoomInTheSessionPanel(t *testing.T) {
 			failed.Problem = &ng.Diagnostic{Reason: ng.ReasonListFailed, Summary: "ng could not list the agents", Detail: strings.Repeat("docker is busy ", 60)}
 			m, _ := chooseFirst(t, sized(t, 110, 24), failed)
 
-			got := strings.Join(m.session(110-sideWidth, 22), "\n")
+			got := strings.Join(m.session(110-leastListsWidth, 22), "\n")
 
 			for _, want := range tt.want {
 				if !strings.Contains(got, want) {
@@ -761,13 +761,13 @@ func list(agents ...ng.ListedAgent) agentsMsg {
 
 func sized(t *testing.T, width, height int) model {
 	t.Helper()
-	m, _ := update(t, newModel(func(read int, of ng.Agent) tea.Cmd {
+	m, _ := update(t, newModel(wiring{readSession: func(read int, of ng.Agent) tea.Cmd {
 		return func() tea.Msg {
 			return lastLinesMsg{read: read, lines: []string{"the end of " + of.Target}}
 		}
-	}, func(of ng.Agent, _ image.Point) (*liveSession, error) {
+	}, openSession: func(of ng.Agent, _ image.Point) (*liveSession, error) {
 		return nil, errors.New("no session opens for " + of.Target + " in this test")
-	}, transfers{}, controls{}), tea.WindowSizeMsg{Width: width, Height: height})
+	}, saveSizes: func(ng.ScreenLayout) tea.Cmd { return nil }}), tea.WindowSizeMsg{Width: width, Height: height})
 	return m
 }
 

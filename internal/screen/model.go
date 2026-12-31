@@ -65,12 +65,9 @@ type note struct {
 type model struct {
 	theme theme
 	// background is the terminal's own, and nil until it says. shown is a colour as the terminal shows it.
-	background    color.Color
-	shown         func(color.Color) color.Color
-	readSession   func(read int, of ng.Agent) tea.Cmd
-	openSession   func(of ng.Agent, size image.Point) (*liveSession, error)
-	transfers     transfers
-	controls      controls
+	background color.Color
+	shown      func(color.Color) color.Color
+	wiring
 	width, height int
 	seen          bool
 	at            time.Time
@@ -103,6 +100,9 @@ type model struct {
 	live      *liveSession
 	browsing  bool
 	selection selection
+	// dragging is a drag on a border, while the button is down.
+	dragging dragging
+	layouts  layouts
 	// scrolls is where the wheel left each list, until the selection moves.
 	scrolls [panes]listScroll
 	// clicked is the row a click selected, while a second click on it would be a double-click.
@@ -125,8 +125,19 @@ type settledMsg struct{ typed int }
 // settles is longer than between two keys of someone typing.
 const settles = 500 * time.Millisecond
 
-func newModel(readSession func(read int, of ng.Agent) tea.Cmd, openSession func(of ng.Agent, size image.Point) (*liveSession, error), moves transfers, control controls) model {
-	return model{theme: newTheme(nil, everyColour), shown: everyColour, readSession: readSession, openSession: openSession, transfers: moves, controls: control, focus: workersPane}
+// wiring is what a model is built from: how it reads and opens sessions, and runs the work its keys and drags ask for.
+type wiring struct {
+	readSession func(read int, of ng.Agent) tea.Cmd
+	openSession func(of ng.Agent, size image.Point) (*liveSession, error)
+	transfers   transfers
+	controls    controls
+	// opened is the panels' sizes the screen opens with, and saveSizes saves the sizes a drag picks.
+	opened    ng.ScreenLayout
+	saveSizes func(ng.ScreenLayout) tea.Cmd
+}
+
+func newModel(w wiring) model {
+	return model{theme: newTheme(nil, everyColour), shown: everyColour, wiring: w, layouts: layouts{picked: w.opened, saved: w.opened}, focus: workersPane}
 }
 
 func everyColour(c color.Color) color.Color { return c }
@@ -142,9 +153,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if ended {
 			m = m.leave()
 		}
-		if m.showing() {
-			m.live.resize(m.sessionArea().Size())
-		}
+		m.fitSession()
 		if wasBeside && !ended {
 			return m, nil
 		}
@@ -249,6 +258,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.ended(msg)
 	case askMsg:
 		m.asking = append(slices.Clone(m.asking), msg)
+	case savedLayoutMsg:
+		return m.savedLayout(msg)
 	case doubleClickOverMsg:
 		if msg.number == m.clicked.number {
 			m.clicked.open = false
@@ -309,6 +320,13 @@ func (m model) stillTyping() (model, tea.Cmd) {
 func (m model) takesInput() bool { return m.showing() && !m.browsing }
 
 func (m model) showing() bool { return m.live != nil && !m.tooSmall() }
+
+// fitSession gives a session showing the cells its panel has now.
+func (m model) fitSession() {
+	if m.showing() {
+		m.live.resize(m.sessionArea().Size())
+	}
+}
 
 func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := press.String()
