@@ -20,7 +20,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/northgain/cli/internal/message"
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/store"
 )
@@ -50,7 +49,9 @@ func calledAt() time.Time {
 }
 
 func newHub(agents *store.Store) Hub {
-	return Hub{Store: agents, Siblings: message.Siblings{Teams: agents}, Version: "test", now: calledAt}
+	h := New(agents, "test", nil)
+	h.now = calledAt
+	return h
 }
 
 // testHub is a hub serving on a real port, over a real store holding every agent of the tests.
@@ -63,7 +64,11 @@ type testHub struct {
 
 func newTestHub(t *testing.T, tools func(Hub) []tool) testHub {
 	t.Helper()
-	agents := openStore(t)
+	return newTestHubOn(t, openStore(t), tools)
+}
+
+func newTestHubOn(t *testing.T, agents *store.Store, tools func(Hub) []tool) testHub {
+	t.Helper()
 	h := newHub(agents)
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -86,7 +91,12 @@ func newTestHub(t *testing.T, tools func(Hub) []tool) testHub {
 
 func openStore(t *testing.T) *store.Store {
 	t.Helper()
-	agents, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "hub.db"))
+	return openStoreAt(t, filepath.Join(t.TempDir(), "hub.db"))
+}
+
+func openStoreAt(t *testing.T, path string) *store.Store {
+	t.Helper()
+	agents, err := store.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,8 +158,8 @@ func TestHub_GivesAWorkerNoOrchestratorTool(t *testing.T) {
 		caller string
 		want   []string
 	}{
-		{name: "a worker", caller: worker, want: []string{"ng_siblings"}},
-		{name: "an orchestrator", caller: splitEpic, want: []string{"ng_siblings", "orchestrators_only"}},
+		{name: "a worker", caller: worker, want: messaging()},
+		{name: "an orchestrator", caller: splitEpic, want: append(messaging(), "orchestrators_only")},
 	}
 	for _, protocol := range protocols() {
 		for _, tt := range callers {
@@ -200,7 +210,7 @@ func TestHub_SiblingsNamesOnlyTheCallersOwnTeam(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			got := siblingsIn(t, result)
+			got := structured[siblings](t, result)
 			if got.Orchestrator != tt.want.Orchestrator || !slices.Equal(got.Workers, tt.want.Workers) {
 				t.Errorf("ng_siblings = %+v, want %+v", got, tt.want)
 			}
@@ -361,7 +371,7 @@ func (unaudited) Record(context.Context, ng.HubCall) (int64, error) {
 func TestHub_RefusesACallItCouldNotAuditBeforeItRuns(t *testing.T) {
 	agents := openStore(t)
 	h := newHub(agents)
-	h.Store = unaudited{agents}
+	h.store = unaudited{agents}
 	var ran atomic.Bool
 	server := httptest.NewServer(h.handler([]tool{orchestratorsOnly(&ran)}))
 	t.Cleanup(server.Close)
@@ -449,22 +459,6 @@ func audited(t *testing.T, agents *store.Store) []ng.AuditedCall {
 	return calls
 }
 
-func siblingsIn(t *testing.T, result *mcp.CallToolResult) siblings {
-	t.Helper()
-	if result.IsError {
-		t.Fatalf("ng_siblings failed: %+v", result.Content)
-	}
-	raw, err := json.Marshal(result.StructuredContent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got siblings
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatal(err)
-	}
-	return got
-}
-
 func initialize() string {
 	return `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"` + protocols()[0] + `","capabilities":{},"clientInfo":{"name":"agent","version":"test"}}}`
 }
@@ -544,7 +538,7 @@ func TestVerify_LogsAStoreFailureButNotACallerThatHungUp(t *testing.T) {
 			}
 			var logged strings.Builder
 			h := newHub(agents)
-			h.Log = slog.New(slog.NewTextHandler(&logged, nil))
+			h.logger = slog.New(slog.NewTextHandler(&logged, nil))
 			ctx, cancel := context.WithCancel(t.Context())
 			if tt.hungUp {
 				cancel()
@@ -558,4 +552,8 @@ func TestVerify_LogsAStoreFailureButNotACallerThatHungUp(t *testing.T) {
 			}
 		})
 	}
+}
+
+func messaging() []string {
+	return []string{"ng_ack", "ng_answer", "ng_ask", "ng_inbox", "ng_message", "ng_siblings"}
 }

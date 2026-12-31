@@ -10,7 +10,7 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-var errNoSiblings = errors.New("the hub could not find your siblings")
+var errFailed = errors.New("the hub could not do it; try again, and tell the user if it keeps failing")
 
 type tool struct {
 	roles []ng.HubRole
@@ -18,9 +18,27 @@ type tool struct {
 }
 
 func (h Hub) tools() []tool {
+	everyone := []ng.HubRole{ng.RoleWorker, ng.RoleOrchestrator}
 	return []tool{
-		{roles: []ng.HubRole{ng.RoleWorker, ng.RoleOrchestrator}, add: h.addSiblings},
+		{roles: everyone, add: h.addSiblings},
+		{roles: everyone, add: h.addMessage},
+		{roles: everyone, add: h.addAsk},
+		{roles: everyone, add: h.addAnswer},
+		{roles: everyone, add: h.addInbox},
+		{roles: everyone, add: h.addAck},
 	}
+}
+
+// refusal gives a tool's caller a refusal as its one fixed sentence, dropping what wrapped it, so two causes of one refusal read alike.
+// Anything else is logged, and the caller is told only that the hub failed.
+func (h Hub) refusal(ctx context.Context, caller ng.HubAgent, tool string, err error) error {
+	for _, r := range []error{ng.ErrNoSuchAgent, ng.ErrNoOpenQuestion, ng.ErrNoOpenMessage, ng.ErrEmptyText, ng.ErrTextTooLong} {
+		if errors.Is(err, r) {
+			return r
+		}
+	}
+	h.log().ErrorContext(ctx, "answer "+tool, "caller", caller.Target, "error", err)
+	return errFailed
 }
 
 type siblings struct {
@@ -30,14 +48,14 @@ type siblings struct {
 
 // addSiblings takes no input, so a caller can ask only about itself.
 func (h Hub) addSiblings(server *mcp.Server, caller ng.HubAgent) {
-	mcp.AddTool(server, &mcp.Tool{
+	tool := &mcp.Tool{
 		Name:        "ng_siblings",
 		Description: "List the agents you may reach: your orchestrator and its other workers, or, for an orchestrator, its workers.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, siblings, error) {
-		found, err := h.Siblings.Run(ctx, message.SiblingsInput{Caller: caller})
+	}
+	mcp.AddTool(server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, siblings, error) {
+		found, err := h.siblings.Run(ctx, message.SiblingsInput{Caller: caller})
 		if err != nil {
-			h.log().ErrorContext(ctx, "answer ng_siblings", "caller", caller.Target, "error", err)
-			return nil, siblings{}, errNoSiblings
+			return nil, siblings{}, h.refusal(ctx, caller, tool.Name, err)
 		}
 		// The tool's schema says workers is a list, which JSON's null is not.
 		workers := found.Workers
