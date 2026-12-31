@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,16 +38,19 @@ type readAgainMsg struct{ change int }
 // readAgain is how long after a change was read the session is read once more: an agent can say it is blocked before it draws its question.
 const readAgain = 2 * time.Second
 
+// pane is a list panel.
 type pane int
 
+// key jumps to the panel, and numbers it in its title.
+func (p pane) key() string { return strconv.Itoa(int(p)) }
+
 func (p pane) name() string {
-	return [panes]string{workersPane: "Workers", othersPane: "Other agents"}[p]
+	return [panes]string{orchestratorsPane: "Orchestrators", workersPane: "Workers", othersPane: "Other agents"}[p]
 }
 
-func (p pane) other() pane { return panes - 1 - p }
-
 const (
-	workersPane pane = iota
+	orchestratorsPane pane = iota
+	workersPane
 	othersPane
 	panes
 )
@@ -79,7 +83,7 @@ type model struct {
 	index        int
 	lastSelected [panes]string
 	// focus is the panel with the keys. While it has no agents nothing is selected, and selected keeps the agent to go back to.
-	focus pane
+	focus, cameFrom pane
 	// lastLines is empty unless it is of the selected agent as it is now.
 	lastLines []string
 	// reads counts the reads of a session, and asked is the one still to answer, or 0. The answer to any other is dropped.
@@ -111,6 +115,8 @@ type model struct {
 	typed  int
 	// newer is empty until a check finds a newer release.
 	newer string
+	// chosen is set once the user picks a row or a panel. Until then focus is only a default and nothing is selected, so no key acts on an agent they did not choose.
+	chosen bool
 }
 
 // settledMsg says no key came for a while after the one numbered typed.
@@ -120,7 +126,7 @@ type settledMsg struct{ typed int }
 const settles = 500 * time.Millisecond
 
 func newModel(readSession func(read int, of ng.Agent) tea.Cmd, openSession func(of ng.Agent, size image.Point) (*liveSession, error), moves transfers, control controls) model {
-	return model{theme: newTheme(nil, everyColour), shown: everyColour, readSession: readSession, openSession: openSession, transfers: moves, controls: control}
+	return model{theme: newTheme(nil, everyColour), shown: everyColour, readSession: readSession, openSession: openSession, transfers: moves, controls: control, focus: workersPane}
 }
 
 func everyColour(c color.Color) color.Color { return c }
@@ -322,25 +328,27 @@ func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "N":
 		return m.openForm()
 	}
-	switch key {
-	case "1":
-		return m.jump(workersPane)
-	case "2":
-		return m.jump(othersPane)
+	for p := range panes {
+		if key == p.key() {
+			return m.jump(p)
+		}
+	}
+	by, moves := moveBy(key)
+	if moves && m.unpicked() {
+		return m.choose(0)
 	}
 	at, found := m.current()
 	if !found {
 		return m, nil
+	}
+	if moves {
+		return m.choose(min(max(m.index+by, 0), len(m.rows)-1))
 	}
 	switch key {
 	case "S":
 		return m.stopSelected()
 	case "X":
 		return m.removeSelected()
-	case "down", "j":
-		return m.choose(min(m.index+1, len(m.rows)-1))
-	case "up", "k":
-		return m.choose(max(m.index-1, 0))
 	case "enter":
 		return m.enter(at)
 	}
@@ -393,7 +401,7 @@ func (m model) attach(to ng.Agent) model {
 }
 
 func (m model) jump(to pane) (tea.Model, tea.Cmd) {
-	if to == m.focus {
+	if focus, has := m.focused(); has && to == focus {
 		return m, nil
 	}
 	rows, from := m.inPane(to)
@@ -408,10 +416,31 @@ func (m model) jump(to pane) (tea.Model, tea.Cmd) {
 	return m.choose(from + max(at, 0))
 }
 
-// emptyFocus means the panel with the focus has no agents while the other has some.
+// emptyFocus means the user picked a panel with no agents while another has some.
 func (m model) emptyFocus() bool {
-	rows, _ := m.inPane(m.focus)
-	return len(rows) == 0 && len(m.rows) > 0
+	focus, has := m.focused()
+	rows, _ := m.inPane(focus)
+	return has && len(rows) == 0 && len(m.rows) > 0
+}
+
+// focused is the panel with the keys, which there is none of until the user picks a row or a panel.
+func (m model) focused() (pane, bool) { return m.focus, m.chosen }
+
+// unpicked means there are agents and the user has yet to pick one, which a first move does.
+func (m model) unpicked() bool {
+	_, has := m.focused()
+	return !has && len(m.rows) > 0
+}
+
+// moveBy is how many rows key moves the selection, if it moves it.
+func moveBy(key string) (by int, moves bool) {
+	switch key {
+	case "down", "j":
+		return 1, true
+	case "up", "k":
+		return -1, true
+	}
+	return 0, false
 }
 
 func (m model) choose(index int) (model, tea.Cmd) {
@@ -432,7 +461,13 @@ func (m model) refocus(p pane) model {
 	if _, found := m.current(); found {
 		m.lastSelected[m.focus] = m.selected
 	}
-	m.focus, m.clicked.open = p, false
+	if focus, has := m.focused(); !has {
+		// A first pick came from no panel, so the key back from an empty one falls to the first with agents.
+		m.cameFrom = p
+	} else if p != focus {
+		m.cameFrom = focus
+	}
+	m.focus, m.clicked.open, m.chosen = p, false, true
 	return m.forgetSession()
 }
 
@@ -451,6 +486,9 @@ func (m model) followSelection() model {
 
 // reselect finds the selection again in a new list. onEmpty means the focus was on a panel with no agents, which keeps it.
 func (m model) reselect(onEmpty bool) model {
+	if _, has := m.focused(); !has {
+		return m
+	}
 	if len(m.rows) == 0 {
 		m.selected, m.index = "", 0
 		return m
@@ -474,7 +512,7 @@ func (m model) reselect(onEmpty bool) model {
 }
 
 func (m model) current() (ng.ListedAgent, bool) {
-	if m.index >= len(m.rows) || paneOf(m.rows[m.index]) != m.focus {
+	if focus, has := m.focused(); !has || m.index >= len(m.rows) || paneOf(m.rows[m.index]) != focus {
 		return ng.ListedAgent{}, false
 	}
 	return m.rows[m.index], true
@@ -563,14 +601,14 @@ func withFix(problem ng.Diagnostic) string {
 	return runElsewhere(problem.Fix, ": ") + problem.Summary + "."
 }
 
-// arrange orders agents as they are drawn: workers by group, then the others. A status never decides, so no row moves with one.
+// arrange orders agents as they are drawn: orchestrators, then workers by group, then the others. A status never decides, so no row moves with one.
 func arrange(agents []ng.ListedAgent) []ng.ListedAgent {
 	rows := slices.Clone(agents)
 	slices.SortStableFunc(rows, func(a, b ng.ListedAgent) int {
 		if paneOf(a) != paneOf(b) {
 			return int(paneOf(a) - paneOf(b))
 		}
-		if paneOf(a) == othersPane {
+		if paneOf(a) != workersPane {
 			return 0
 		}
 		return groupOf(a).compare(groupOf(b))
@@ -618,19 +656,25 @@ func (g group) heading() string {
 }
 
 func paneOf(a ng.ListedAgent) pane {
-	if a.Kind == ng.WorkerKind {
+	switch a.Kind {
+	case ng.OrchestratorKind:
+		return orchestratorsPane
+	case ng.WorkerKind:
 		return workersPane
 	}
 	return othersPane
 }
 
+// inPane is the rows of p, which arrange keeps together, and the index of the first.
 func (m model) inPane(p pane) (rows []ng.ListedAgent, from int) {
-	first := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return paneOf(a) == othersPane })
-	if first < 0 {
-		first = len(m.rows)
+	for i, a := range m.rows {
+		if paneOf(a) != p {
+			continue
+		}
+		if rows == nil {
+			from = i
+		}
+		rows = m.rows[from : i+1]
 	}
-	if p == workersPane {
-		return m.rows[:first], 0
-	}
-	return m.rows[first:], first
+	return rows, from
 }

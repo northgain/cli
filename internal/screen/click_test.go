@@ -29,23 +29,23 @@ func TestSpotAt_IsThePanelAndRowUnderACell(t *testing.T) {
 	}{
 		{name: "the top bar is no panel", m: narrow, at: image.Pt(5, 0)},
 		{name: "the bottom bar is no panel", m: narrow, at: image.Pt(5, 23)},
-		{name: "a row", m: narrow, at: image.Pt(10, 3), in: onRow, pane: workersPane, row: "ng-125"},
-		{name: "the question under a row is its row", m: narrow, at: image.Pt(10, 6), in: onRow, pane: workersPane, row: "ng-94"},
-		{name: "a group's heading is only its panel", m: narrow, at: image.Pt(10, 2), in: onPanel, pane: workersPane},
-		{name: "a panel's title", m: narrow, at: image.Pt(5, 1), in: onPanel, pane: workersPane},
-		{name: "a panel's border beside a row", m: narrow, at: image.Pt(0, 3), in: onPanel, pane: workersPane},
-		{name: "a panel's empty space", m: narrow, at: image.Pt(10, 12), in: onPanel, pane: workersPane},
+		{name: "a row", m: narrow, at: image.Pt(10, 6), in: onRow, pane: workersPane, row: "ng-125"},
+		{name: "the question under a row is its row", m: narrow, at: image.Pt(10, 9), in: onRow, pane: workersPane, row: "ng-94"},
+		{name: "a group's heading is only its panel", m: narrow, at: image.Pt(10, 5), in: onPanel, pane: workersPane},
+		{name: "a panel's title", m: narrow, at: image.Pt(5, 4), in: onPanel, pane: workersPane},
+		{name: "a panel's border beside a row", m: narrow, at: image.Pt(0, 6), in: onPanel, pane: workersPane},
+		{name: "a panel's empty space", m: narrow, at: image.Pt(10, 15), in: onPanel, pane: workersPane},
 		{name: "a row of the lower panel", m: narrow, at: image.Pt(10, 21), in: onRow, pane: othersPane, row: "ui-ideas"},
 		{name: "the lower panel's title", m: narrow, at: image.Pt(5, 19), in: onPanel, pane: othersPane},
-		{name: "a row beside the session", m: beside, at: image.Pt(10, 3), in: onRow, pane: workersPane, row: "ng-125"},
-		{name: "each line of a wrapped question is its row", m: beside, at: image.Pt(10, 7), in: onRow, pane: workersPane, row: "ng-94"},
-		{name: "the blank line between groups is only its panel", m: beside, at: image.Pt(10, 8), in: onPanel, pane: workersPane},
-		{name: "a row under the blank line between groups", m: beside, at: image.Pt(10, 10), in: onRow, pane: workersPane, row: "api-42"},
+		{name: "a row beside the session", m: beside, at: image.Pt(10, 6), in: onRow, pane: workersPane, row: "ng-125"},
+		{name: "each line of a wrapped question is its row", m: beside, at: image.Pt(10, 10), in: onRow, pane: workersPane, row: "ng-94"},
+		{name: "the blank line between groups is only its panel", m: beside, at: image.Pt(10, 11), in: onPanel, pane: workersPane},
+		{name: "a row under the blank line between groups", m: beside, at: image.Pt(10, 13), in: onRow, pane: workersPane, row: "api-42"},
 		{name: "a row of the lower panel beside the session", m: beside, at: image.Pt(10, 38), in: onRow, pane: othersPane, row: "standards"},
-		{name: "the lists' right border", m: beside, at: image.Pt(sideWidth-1, 3), in: onPanel, pane: workersPane},
+		{name: "the lists' right border", m: beside, at: image.Pt(sideWidth-1, 6), in: onPanel, pane: workersPane},
 		{name: "the session's border", m: beside, at: image.Pt(sideWidth, 3), in: inSession},
 		{name: "inside the session's panel", m: beside, at: image.Pt(80, 20), in: inSession},
-		{name: "the first row of a scrolled list", m: scrolled, at: image.Pt(10, 2), in: onRow, pane: workersPane, row: "agent-09"},
+		{name: "the first row of a scrolled list", m: scrolled, at: image.Pt(10, 5), in: onRow, pane: workersPane, row: "agent-12"},
 		{name: "the last row of a scrolled list", m: scrolled, at: image.Pt(10, 18), in: onRow, pane: workersPane, row: "agent-25"},
 		{name: "the lists while a session fills a narrow window", m: attachedNarrow, at: image.Pt(10, 3)},
 		{name: "a window too small to draw in", m: shown(t, 60, 20, someAgents(t)...), at: image.Pt(10, 3)},
@@ -71,12 +71,12 @@ func TestClick_SelectsTheRowOrFocusesThePanelAsTheKeysDo(t *testing.T) {
 		clicks []image.Point
 		want   string
 	}{
-		{name: "a row is selected", clicks: []image.Point{{10, 5}}, want: "ng-94"},
-		{name: "the line under a row selects it", clicks: []image.Point{{10, 7}}, want: "ng-94"},
-		{name: "the selected row again stays", clicks: []image.Point{{10, 3}}, want: "ng-125"},
+		{name: "a row is selected", clicks: []image.Point{{10, 8}}, want: "ng-94"},
+		{name: "the line under a row selects it", clicks: []image.Point{{10, 10}}, want: "ng-94"},
+		{name: "the selected row again stays", clicks: []image.Point{{10, 6}}, want: "ng-125"},
 		{name: "the other panel's title goes to its first agent", clicks: []image.Point{{5, 37}}, want: "standards"},
-		{name: "a panel's empty space goes back to the agent it had", clicks: []image.Point{{10, 4}, {5, 37}, {10, 20}}, want: "ng-135"},
-		{name: "a group's heading in the panel it is in stays", clicks: []image.Point{{10, 4}, {10, 9}}, want: "ng-135"},
+		{name: "a panel's empty space goes back to the agent it had", clicks: []image.Point{{10, 7}, {5, 37}, {10, 23}}, want: "ng-135"},
+		{name: "a group's heading in the panel it is in stays", clicks: []image.Point{{10, 7}, {10, 12}}, want: "ng-135"},
 		{name: "the bars select nothing", clicks: []image.Point{{10, 0}, {10, 41}}, want: "ng-125"},
 	}
 	for _, tt := range tests {
@@ -107,7 +107,7 @@ func TestClick_OnlyTheLeftButtonSelects(t *testing.T) {
 func TestMouse_DoesNothingUnderADialog(t *testing.T) {
 	m := press(t, shown(t, 80, 24, manyWorking(30)...), "?")
 
-	m = click(t, m, image.Pt(10, 5))
+	m = click(t, m, rowOf(t, m, "agent-05"))
 	m, _ = update(t, m, tea.MouseWheelMsg{X: 10, Y: 5, Button: tea.MouseWheelDown})
 
 	if m.selected != "agent-00" || m.scrolls[workersPane].wheeled || !m.help {
@@ -117,12 +117,12 @@ func TestMouse_DoesNothingUnderADialog(t *testing.T) {
 
 func TestClick_AnOlderClicksTimeDoesNotEndTheNextDoubleClick(t *testing.T) {
 	m := shown(t, 140, 42, someAgents(t)...)
-	m = click(t, click(t, m, image.Pt(10, 4)), image.Pt(10, 4))
+	m = click(t, click(t, m, rowOf(t, m, "ng-135")), rowOf(t, m, "ng-135"))
 	first := doubleClickOverMsg{number: m.clicked.number}
 
-	m = click(t, m, image.Pt(10, 5))
+	m = click(t, m, rowOf(t, m, "ng-94"))
 	m, _ = update(t, m, first)
-	m = click(t, m, image.Pt(10, 5))
+	m = click(t, m, rowOf(t, m, "ng-94"))
 
 	if got := m.bottomBar(); !strings.Contains(got, "no session opens for ng-94 in this test") {
 		t.Errorf("the bottom bar says %q, want the double-click on ng-94 to attach", got)
@@ -142,7 +142,7 @@ func TestClick_TheSessionPanelAttachesAsEnterDoes(t *testing.T) {
 func TestClick_TheSessionPanelStartsAStoppedAgentAsEnterDoes(t *testing.T) {
 	stopped := agenttest.Container("scratch", ng.ContainerStopped)
 	m, _ := controlled(t, &agenttest.Docker{Container: ng.ContainerStopped, Labels: stopped.Labels}, agenttest.Keychain{"fake.acme": "tok-s3cret"})
-	m, _ = update(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentStopped})))
+	m, _ = chooseFirst(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentStopped})))
 
 	m, start := update(t, m, tea.MouseClickMsg{X: 80, Y: 20, Button: tea.MouseLeft})
 
@@ -155,12 +155,12 @@ func TestClick_DoesNothingUntilTheUserPausesAfterASessionEnded(t *testing.T) {
 	m := onSession(t, shown(t, 140, 42, someAgents(t)...), "")
 	m, _ = update(t, m, endedMsg{on: m.live, why: "fake quit"})
 
-	m = click(t, m, image.Pt(10, 5))
+	m = click(t, m, rowOf(t, m, "ng-94"))
 	if m.selected != "ng-125" {
 		t.Errorf("a click as the session ended selected %s", m.selected)
 	}
 	m, _ = update(t, m, settledMsg{typed: m.typed})
-	if m = click(t, m, image.Pt(10, 5)); m.selected != "ng-94" {
+	if m = click(t, m, rowOf(t, m, "ng-94")); m.selected != "ng-94" {
 		t.Errorf("%s is selected once the user paused, want ng-94", m.selected)
 	}
 }
@@ -180,11 +180,11 @@ func TestClick_ADoubleClickOnARowDoesWhatEnterDoes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			m := shown(t, 140, 42, someAgents(t)...)
 
-			m = click(t, m, image.Pt(10, 4))
+			m = click(t, m, rowOf(t, m, "ng-135"))
 			if tt.lapsed {
 				m, _ = update(t, m, doubleClickOverMsg{number: m.clicked.number})
 			}
-			m = click(t, press(t, m, tt.keys), image.Pt(10, 4))
+			m = click(t, press(t, m, tt.keys), rowOf(t, m, "ng-135"))
 
 			if tried := strings.Contains(m.bottomBar(), "no session opens for ng-135 in this test"); tried != tt.attaches || m.selected != "ng-135" {
 				t.Errorf("%s is selected, and the attach was tried: %t; want ng-135, and tried: %t", m.selected, tried, tt.attaches)
@@ -196,7 +196,7 @@ func TestClick_ADoubleClickOnARowDoesWhatEnterDoes(t *testing.T) {
 func TestClick_ARowWhileAttachedGivesTheListTheKeysAndKeepsTheSessionShowing(t *testing.T) {
 	m := onSession(t, shown(t, 140, 42, listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking}), listed("beta", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})), "marmalade")
 
-	m = press(t, click(t, m, image.Pt(10, 4)), "?")
+	m = press(t, click(t, m, rowOf(t, m, "beta")), "?")
 
 	if m.live == nil || m.live.agent.Target != "alpha" || m.selected != "beta" || !m.help {
 		t.Errorf("attached %t, %s selected, help open %t; want alpha still showing, beta selected and the keys the list's", m.live != nil, m.selected, m.help)
@@ -250,7 +250,7 @@ func TestPress_EnterOnTheAgentShowingGivesItTheKeysBack(t *testing.T) {
 func TestPress_EnterOnAnotherAgentEndsTheAttachAndAttachesToIt(t *testing.T) {
 	m := onSession(t, shown(t, 140, 42, listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking}), listed("beta", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})), "marmalade")
 	m.openSession = sized(t, 140, 42).openSession
-	m = click(t, m, image.Pt(10, 4))
+	m = click(t, m, rowOf(t, m, "beta"))
 
 	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
@@ -285,27 +285,27 @@ func TestUpdate_ASessionThatEndsWhileTheListHasTheKeysDoesNotHoldThem(t *testing
 func TestWheel_ScrollsTheListUnderThePointerAndLeavesTheSelection(t *testing.T) {
 	m := shown(t, 80, 24, manyWorking(30)...)
 
-	if m = turnWheel(t, m, tea.MouseWheelUp, 1); rowAt(m, image.Pt(10, 3)) != "agent-00" {
-		t.Errorf("the wheel scrolled past the top: %q is on the first row", rowAt(m, image.Pt(10, 3)))
+	if m = turnWheel(t, m, tea.MouseWheelUp, 1); rowAt(m, underHeading(m)) != "agent-00" {
+		t.Errorf("the wheel scrolled past the top: %q is on the first row", rowAt(m, underHeading(m)))
 	}
-	if m = turnWheel(t, m, tea.MouseWheelDown, 3); rowAt(m, image.Pt(10, 2)) != "agent-02" || m.selected != "agent-00" {
-		t.Errorf("%q is at the top and %s selected; want agent-02 at the top and agent-00 still selected", rowAt(m, image.Pt(10, 2)), m.selected)
+	if m = turnWheel(t, m, tea.MouseWheelDown, 3); rowAt(m, topOf(m, workersPane)) != "agent-02" || m.selected != "agent-00" {
+		t.Errorf("%q is at the top and %s selected; want agent-02 at the top and agent-00 still selected", rowAt(m, topOf(m, workersPane)), m.selected)
 	}
-	if m = turnWheel(t, m, tea.MouseWheelDown, 40); rowAt(m, image.Pt(10, 18)) != "agent-29" {
-		t.Errorf("%q is at the bottom, want the last agent", rowAt(m, image.Pt(10, 18)))
+	if m = turnWheel(t, m, tea.MouseWheelDown, 40); rowAt(m, bottomOf(m, workersPane)) != "agent-29" {
+		t.Errorf("%q is at the bottom, want the last agent", rowAt(m, bottomOf(m, workersPane)))
 	}
-	if m = press(t, m, "j"); rowAt(m, image.Pt(10, 3)) != "agent-00" {
-		t.Errorf("the list did not go back to the selection when it moved: %q is on the first row", rowAt(m, image.Pt(10, 3)))
+	if m = press(t, m, "j"); rowAt(m, underHeading(m)) != "agent-00" {
+		t.Errorf("the list did not go back to the selection when it moved: %q is on the first row", rowAt(m, underHeading(m)))
 	}
 }
 
 func TestClick_ARowInViewKeepsTheListWhereTheWheelLeftIt(t *testing.T) {
 	m := turnWheel(t, shown(t, 80, 24, manyWorking(30)...), tea.MouseWheelDown, 3)
 
-	m = click(t, m, image.Pt(10, 10))
+	m = click(t, m, rowOf(t, m, "agent-10"))
 
-	if m.selected != "agent-10" || rowAt(m, image.Pt(10, 2)) != "agent-02" {
-		t.Errorf("%s is selected and %q is at the top; want agent-10 selected and the list not moved", m.selected, rowAt(m, image.Pt(10, 2)))
+	if m.selected != "agent-10" || rowAt(m, topOf(m, workersPane)) != "agent-02" {
+		t.Errorf("%s is selected and %q is at the top; want agent-10 selected and the list not moved", m.selected, rowAt(m, topOf(m, workersPane)))
 	}
 }
 
@@ -315,8 +315,8 @@ func TestUpdate_ASelectionMovedOutOfViewByTheListBringsItBack(t *testing.T) {
 
 	m, _ = update(t, m, list(agents[1:]...))
 
-	if m.selected != "agent-01" || rowAt(m, image.Pt(10, 3)) != "agent-01" {
-		t.Errorf("%s is selected and %q is on the first row; want agent-01 selected and in view", m.selected, rowAt(m, image.Pt(10, 3)))
+	if m.selected != "agent-01" || rowAt(m, underHeading(m)) != "agent-01" {
+		t.Errorf("%s is selected and %q is on the first row; want agent-01 selected and in view", m.selected, rowAt(m, underHeading(m)))
 	}
 }
 
@@ -390,7 +390,7 @@ func TestEmptyPanel_TakesTheFocusAndNothingIsSelected(t *testing.T) {
 			if _, found := m.current(); found || m.focus != othersPane {
 				t.Errorf("an agent is selected: %t, and %d has the focus; want none, and Other agents", found, m.focus)
 			}
-			if strings.Contains(text(m), "▸") || !strings.Contains(m.bottomBar(), "1-2") {
+			if strings.Contains(text(m), "▸") || !strings.Contains(m.bottomBar(), "0-2") {
 				t.Errorf("the screen shows a selection, or the bottom bar does not say how to leave the panel:\n%s", text(m))
 			}
 		})
@@ -434,11 +434,11 @@ func TestEmptyPanel_KeepsTheOtherListWhereTheSelectionHadIt(t *testing.T) {
 	for range 25 {
 		m = press(t, m, "j")
 	}
-	before := rowAt(m, image.Pt(10, 3))
+	before := rowAt(m, underHeading(m))
 
 	m = press(t, m, "2")
 
-	if after := rowAt(m, image.Pt(10, 3)); after != before {
+	if after := rowAt(m, underHeading(m)); after != before {
 		t.Errorf("%q is on the first row, want %q: the list moved when the focus left it", after, before)
 	}
 }
@@ -477,4 +477,75 @@ func panelAt(t *testing.T, m model, p pane) image.Point {
 	}
 	t.Fatalf("no line of panel %d is at x 5", p)
 	return image.Point{}
+}
+
+func TestClick_ARowOfOrchestratorsSelectsIt(t *testing.T) {
+	m := shown(t, 80, 24, inEachPanel(10)...)
+
+	m = click(t, m, rowOf(t, m, "orchestrator-01"))
+
+	if m.selected != "orchestrator-01" || m.focus != orchestratorsPane {
+		t.Errorf("%s is selected and %d has the focus; want orchestrator-01 and Orchestrators", m.selected, m.focus)
+	}
+}
+
+func TestWheel_ScrollsOrchestratorsUnderThePointerAndNotWorkers(t *testing.T) {
+	m := press(t, shown(t, 80, 24, inEachPanel(10)...), "1")
+
+	for range 3 {
+		m, _ = update(t, m, tea.MouseWheelMsg{X: 10, Y: 3, Button: tea.MouseWheelDown})
+	}
+
+	if rowAt(m, topOf(m, orchestratorsPane)) != "orchestrator-03" || m.scrolls[workersPane].wheeled || m.selected != "worker-00" {
+		t.Errorf("%q is at the top of Orchestrators, Workers was scrolled %t, and %s is selected; want orchestrator-03, Workers not scrolled and worker-00 still selected", rowAt(m, topOf(m, orchestratorsPane)), m.scrolls[workersPane].wheeled, m.selected)
+	}
+}
+
+func TestEmptyPanel_NamesTheKeyBackToThePanelItCameFrom(t *testing.T) {
+	other := listed("standards", "griller", ng.Repo{}, ng.Activity{State: ng.AgentWaiting})
+	tests := []struct {
+		name   string
+		agents []ng.ListedAgent
+		keys   string
+		want   string
+	}{
+		{name: "from Workers", agents: manyWorking(2), keys: "0", want: "1  Workers"},
+		{name: "from Other agents", agents: append(manyWorking(2), other), keys: "20", want: "2  Other agents"},
+		{name: "from another empty panel, the first with agents", agents: manyWorking(2), keys: "20", want: "1  Workers"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := press(t, shown(t, 140, 42, tt.agents...), tt.keys)
+
+			if got := text(m); !strings.Contains(got, "No orchestrators.") || !strings.Contains(got, tt.want) {
+				t.Errorf("the session panel does not say Orchestrators is empty and %q:\n%s", tt.want, got)
+			}
+		})
+	}
+}
+
+// rowOf is a cell on the first line of target's row, as it is drawn now.
+func rowOf(t *testing.T, m model, target string) image.Point {
+	t.Helper()
+	for y := range m.height {
+		if rowAt(m, image.Pt(10, y)) == target {
+			return image.Pt(10, y)
+		}
+	}
+	t.Fatalf("no row of %s is in view at x 10", target)
+	return image.Point{}
+}
+
+// topOf and bottomOf are cells on the first and last lines inside panel p.
+func topOf(m model, p pane) image.Point {
+	return image.Pt(10, m.listPanels()[p].inside().Min.Y)
+}
+
+func bottomOf(m model, p pane) image.Point {
+	return image.Pt(10, m.listPanels()[p].inside().Max.Y-1)
+}
+
+// underHeading is the line of Workers under its first group's heading, while the list is not scrolled.
+func underHeading(m model) image.Point {
+	return topOf(m, workersPane).Add(image.Pt(0, 1))
 }

@@ -172,7 +172,7 @@ func (p listPanel) inside() image.Rectangle { return p.at.Inset(1) }
 
 func (p listPanel) lastTop() int { return max(0, len(p.block.lines)-p.inside().Dy()) }
 
-// listPanels gives Other agents only the lines it needs, up to a third of the height, so that Workers has the most room.
+// listPanels gives Orchestrators and Other agents only the lines each needs, up to a third of the height, so that Workers has the most room.
 func (m model) listPanels() [panes]listPanel {
 	area := m.listsArea()
 	if area.Empty() {
@@ -180,22 +180,24 @@ func (m model) listPanels() [panes]listPanel {
 	}
 	width := area.Inset(1).Dx()
 	most := max(area.Dy()/3, 3)
-	others := m.block(othersPane, width, most-2)
-	split := area.Max.Y - min(len(others.lines)+2, most)
-	workersAt, othersAt := area, area
-	workersAt.Max.Y, othersAt.Min.Y = split, split
-	panel := func(in pane, at image.Rectangle, b block) listPanel {
-		p := listPanel{at: at, block: b}
-		p.top = b.top(p.inside().Dy())
-		if scroll := m.scrolls[in]; scroll.wheeled {
-			p.top = min(scroll.top, p.lastTop())
+	orchestrators, others := m.block(orchestratorsPane, width, most-2), m.block(othersPane, width, most-2)
+	var at [panes]image.Rectangle
+	for p := range at {
+		at[p] = area
+	}
+	at[orchestratorsPane].Max.Y = area.Min.Y + min(len(orchestrators.lines)+2, most)
+	at[othersPane].Min.Y = area.Max.Y - min(len(others.lines)+2, most)
+	at[workersPane].Min.Y, at[workersPane].Max.Y = at[orchestratorsPane].Max.Y, at[othersPane].Min.Y
+	blocks := [panes]block{orchestratorsPane: orchestrators, workersPane: m.block(workersPane, width, at[workersPane].Inset(1).Dy()), othersPane: others}
+	var panels [panes]listPanel
+	for p := range panels {
+		panels[p] = listPanel{at: at[p], block: blocks[p]}
+		panels[p].top = blocks[p].top(panels[p].inside().Dy())
+		if scroll := m.scrolls[p]; scroll.wheeled {
+			panels[p].top = min(scroll.top, panels[p].lastTop())
 		}
-		return p
 	}
-	return [panes]listPanel{
-		workersPane: panel(workersPane, workersAt, m.block(workersPane, width, workersAt.Inset(1).Dy())),
-		othersPane:  panel(othersPane, othersAt, others),
-	}
+	return panels
 }
 
 // listScroll is where the wheel left a list, which keeps it there rather than where the selection is.
@@ -262,6 +264,9 @@ func (m model) topBar() string {
 	return t.line(m.width, t.bar, []span{t.plain(" "), t.chip("ng", t.orange), name}, right)
 }
 
+// moveKeys move the selection, and make the first choice while nothing is selected.
+const moveKeys = "↑↓/jk"
+
 func (m model) bottomBar() string {
 	t := m.theme
 	if !m.keysToList() {
@@ -276,7 +281,7 @@ func (m model) bottomBar() string {
 	left := []span{t.plain(" ")}
 	hint := func(key, does string) { left = append(left, t.bold(key), t.faint(" "+does+"  ")) }
 	if at, found := m.current(); found {
-		hint("↑↓/jk", "move")
+		hint(moveKeys, "move")
 		if does := enterOn(at).does.hint(); does != "" {
 			hint("enter", does)
 		}
@@ -288,9 +293,11 @@ func (m model) bottomBar() string {
 		} else {
 			hint("X", "remove")
 		}
+	} else if m.unpicked() {
+		hint(moveKeys, "select")
 	}
 	if m.beside() && len(m.rows) > 0 || m.emptyFocus() {
-		hint("1-2", "panel")
+		hint(orchestratorsPane.key()+"-"+(panes-1).key(), "panel")
 	}
 	hint("N", "new")
 	hint("?", "help")
@@ -387,7 +394,7 @@ func outOfView(above, below int) string {
 
 func (m model) list(p pane, panel listPanel) []string {
 	rows, _ := m.inPane(p)
-	title := fmt.Sprintf("[%d] %s", p+1, p.name())
+	title := "[" + p.key() + "] " + p.name()
 	if m.seen && !m.noAgentsToShow() {
 		title += fmt.Sprintf(" (%d)", len(rows))
 	}
@@ -395,7 +402,8 @@ func (m model) list(p pane, panel listPanel) []string {
 	if more != "" {
 		more += " "
 	}
-	return m.panel(box{width: panel.at.Dx(), height: panel.at.Dy(), title: title, more: more, focused: m.focus == p && m.keysToList(), lines: panel.block.lines[panel.top:]})
+	focus, has := m.focused()
+	return m.panel(box{width: panel.at.Dx(), height: panel.at.Dy(), title: title, more: more, focused: has && focus == p && m.keysToList(), lines: panel.block.lines[panel.top:]})
 }
 
 type block struct {
@@ -529,9 +537,8 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 
 func (m model) empty(p pane, width int) []string {
 	t := m.theme
-	say := func(s span) string {
-		s.text = " " + s.text
-		return t.line(width, nil, []span{s}, nil)
+	say := func(spans ...span) string {
+		return t.line(width, nil, append([]span{t.plain(" ")}, spans...), nil)
 	}
 	switch {
 	case !m.seen && p == workersPane:
@@ -549,6 +556,8 @@ func (m model) empty(p pane, width int) []string {
 		return []string{say(t.plain(""))}
 	case p == othersPane:
 		return []string{say(t.faint("None yet."))}
+	case p == orchestratorsPane:
+		return []string{say(t.faint("None yet. Press "), t.bold("N"), t.faint(" to start one."))}
 	}
 	return []string{say(t.second("No workers yet. Start one with:")), say(t.bold(startWorker("<ticket>")))}
 }

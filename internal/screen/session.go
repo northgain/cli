@@ -28,6 +28,8 @@ func (m model) session(width, height int) []string {
 		text = m.about(at, textWidth, inside)
 	case m.emptyFocus():
 		text = m.emptyPanel()
+	case m.unpicked():
+		text = [][]span{{t.faint("Select an agent and it shows here.")}}
 	default:
 		text = m.welcome(textWidth)
 	}
@@ -219,8 +221,16 @@ func (m model) trouble(width int) [][]span {
 
 func (m model) emptyPanel() [][]span {
 	t := m.theme
-	back := m.focus.other()
-	return [][]span{{t.bold("No " + strings.ToLower(m.focus.name()) + ".")}, nil, {t.bold(fmt.Sprint(back + 1)), t.second("  " + back.name())}}
+	back := m.back()
+	return [][]span{{t.bold("No " + strings.ToLower(m.focus.name()) + ".")}, nil, {t.bold(back.key()), t.second("  " + back.name())}}
+}
+
+// back is the panel the focus came from, or the first with agents when that has none.
+func (m model) back() pane {
+	if rows, _ := m.inPane(m.cameFrom); len(rows) > 0 {
+		return m.cameFrom
+	}
+	return paneOf(m.rows[0])
 }
 
 func (m model) welcome(width int) [][]span {

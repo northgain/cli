@@ -136,9 +136,11 @@ Every line is `v1` or `v2`.
   Found 2026-12-22 (on #141): the pinned Claude Code signals its question and its errors. The pinned OpenCode signals a fixed "Input needs response" in place of its question, and idle after a turn that failed, so ng shows that turn as done. A test pins what each one signals.
   Decided 2026-12-22 (#139): changes are pushed, from Docker's event stream and each agent's status, and a burst becomes one read. No read runs on the drawing path.
   Decided 2026-12-22 (#139): a row never moves because a status changed, and a dialog is drawn in the same program, never by another process.
-  Decided 2026-12-24 (on #142): an agent's kind decides its panel. Every worker is in Workers, grouped by the repo it clones, one started on a name included. An agent of any other kind is in Other agents with its kind on the right, even one that clones a repo. This replaces the earlier choice that a worker with no repo is in Other agents, which Nick rejected at QA.
+  Decided 2026-12-24 (on #142): an agent's kind decides its panel. Every worker is in Workers, grouped by the repo it clones, one started on a name included. An agent of any other kind is in Other agents with its kind on the right, even one that clones a repo (superseded in part 2026-12-30 on #190: an agent of kind `orchestrator` is in `[0] Orchestrators`, above Workers, whatever repos it clones). This replaces the earlier choice that a worker with no repo is in Other agents, which Nick rejected at QA.
   Decided 2026-12-27 (on #142): a worker that clones no repo is under the heading `No repo`, after the repos.
   Decided 2026-12-30 (on #177): a worker with several repos and no main one is under the heading `Several repos`, between the repos and `No repo`.
+  Decided 2026-12-31 by Nick (on #199): an orchestrator's row is drawn as a worker's; the design's bar of its progress waits for the count, which needs the hub.
+  Decided 2026-12-31 by Nick (on #199): with none, the panel says `None yet. Press N to start one.` on one line.
   Decided 2026-12-24 (on #142): the screen follows the design.
   Decided 2026-12-30 (on #185): its colours no longer do. The screen leaves the terminal's own background and fills only the top bar, the selected row and chips, in shades mixed from that background. ng has a dark and a light palette, and picks one by asking the terminal for its background colour, at the start and each time the terminal gets the focus. A terminal that does not answer, or whose background neither palette reads on, gets the dark one on ng's own dark background. Themes of the user's own may come later.
   On a light terminal a live session is drawn on a dark panel, since a harness that is already running keeps its dark colours.
@@ -181,6 +183,7 @@ Every line is `v1` or `v2`.
   - Kind and harness are picked with the arrow keys from the kinds there are and the added harnesses, the default first. Picking the default names no harness, as `ng start` without `--harness`. Model is typed, and empty means the harness's default, as `ng start` without `--model`. The form checks a ticket or name as it is typed, with the rule `ng start` uses, and says why it cannot be used before enter (added at QA 2026-12-29).
     Decided by Nick 2026-12-30 (on #198): the Kind line lists every kind that fits, as the design shows, the picked one in brackets, such as `[worker]  orchestrator`, and `…` where kinds are out of view.
     `worker` comes first, then the others in alphabetical order, so the form opens on `worker`.
+    Decided 2026-12-31 by Nick in QA of #199: `N` opens on `worker` from every panel, Orchestrators included.
   - A start gets a row at once, which shows each step as it runs, and the rest of the screen stays usable. A start that fails keeps its row, marked `✗` with the problem and its fix, until `X` clears it. One that made a container is an agent Docker lists, and `X` removes it.
   - `X` asks what `ng rm` asks, in one wording for both: what removing loses, that it cannot be undone, and, for a running agent, to stop it instead. On the screen `S` answers it by stopping the agent.
   - `q` asks first while a start runs, since quitting cancels it as Ctrl-C does `ng start`.
@@ -192,10 +195,18 @@ Every line is `v1` or `v2`.
   - A click on a row in Workers or Other agents selects it, as `j` and `k` do.
     Decided 2026-12-30 by Nick at QA: a double-click on a row does what enter does on it.
     Two clicks on one row within half a second are a double-click.
-  - A click on a panel's border, title or empty space focuses that panel, as `1` and `2` do.
+  - A click on a panel's border, title or empty space focuses that panel, as its key does.
     Decided 2026-12-30 by Nick: so does a click on a group's heading, which selects no agent.
     Decided 2026-12-30 by Nick at QA: a panel with no agents takes the focus too, by a click or its key, and then nothing is selected, so `j`, `k`, enter, `S` and `X` do nothing until the focus moves; going back selects the agent selected there before.
     Decided 2026-12-30 by Nick at QA: the session panel then says the panel has none, such as `No other agents.`, and names the key back; and an agent that comes into that panel while it has the focus is selected.
+    Decided 2026-12-31 by Nick (on #199): the key back is to the panel the focus came from.
+    Decided 2026-12-31 by Nick in QA of #199: when that panel has no agents either, the key back is to the first panel with agents.
+  - Decided 2026-12-31 by Nick in QA of #199: the screen opens with nothing selected, until the user selects something.
+    Decided 2026-12-31 by Nick in QA of #199: the first `j` or `k` selects the top row of the list: the first orchestrator, or the first worker when there is none.
+  - Until the user picks, no panel shows the focus, the session panel says `Select an agent and it shows here.`, and the bottom bar `↑↓/jk select`.
+    A panel's key or a click on a panel is a pick, as a row is.
+  - Decided 2026-12-31 by Nick in QA of #199: when every agent leaves the list and comes back, the panel and row the user was on are selected again.
+    Not built yet: #224.
   - Decided 2026-12-30 by Nick: a click on `[3] Session` while not attached does what enter does: attach, answer, or start a stopped agent.
   - Decided 2026-12-30 by Nick at QA, replacing the choice that a click on a row while attached leaves the session: a click anywhere in the lists while attached gives the list the keys, as ctrl-] does, and the session stays attached and showing in its panel.
     `?`, `N`, `j`, `k` and the other keys are then the list's.

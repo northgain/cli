@@ -73,7 +73,7 @@ func IsModel(model string) bool {
 // WorkerKind is the kind of agent that ng suggests starting, and that the screen lists by repo.
 const WorkerKind = "worker"
 
-// OrchestratorKind is the kind of agent that runs a group of workers, built into ng as the worker is.
+// OrchestratorKind is the kind of agent that runs a group of workers, built into ng as the worker is, and listed in a panel of its own.
 const OrchestratorKind = "orchestrator"
 
 // KindChoices is kinds with the worker first, then the others in alphabetical order.

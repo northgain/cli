@@ -87,7 +87,7 @@ func TestScreen_ALiveSessionShowsWhatTheAgentsOwnTerminalDoes(t *testing.T) {
 	screen := func() string { width, height := s.Size(t); return sessionOn(t, s, width, height) }
 	s.Press(t, ng.LeaveKeySent)
 	s.waitFor(t, "the list to take the keys while scrolled up", func() bool {
-		return strings.Contains(screen(), "1-2 panel") && inAgent("tmux", "list-clients") != ""
+		return strings.Contains(screen(), "0-2 panel") && inAgent("tmux", "list-clients") != ""
 	})
 	s.Press(t, "\r")
 	s.waitFor(t, "the session to take the keys again", func() bool { return strings.Contains(screen(), "ATTACHED") })

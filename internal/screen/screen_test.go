@@ -28,8 +28,7 @@ func TestRun_MovingTheSelectionNeverWaitsOnDocker(t *testing.T) {
 		_, err := screenOn(terminal, d).Run(t.Context())
 		ended <- err
 	}()
-	// The panel may be drawn before the agents are listed, and then only the name is added to its title.
-	terminal.WaitUntil(t, "alpha's session", ended, terminal.Shows("· alpha"))
+	terminal.WaitUntil(t, "alpha's row", ended, terminal.Shows("alpha"))
 	select {
 	case <-d.held:
 	case <-time.After(10 * time.Second):
@@ -37,6 +36,7 @@ func TestRun_MovingTheSelectionNeverWaitsOnDocker(t *testing.T) {
 	}
 
 	terminal.Forget()
+	terminal.Press(t, "j")
 	terminal.Press(t, "j")
 	// Only the cells that differ are drawn again.
 	terminal.WaitUntil(t, "bravo", ended, terminal.Shows("bravo"))
