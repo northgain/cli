@@ -90,7 +90,7 @@ func alike(copies []serviceCopy) map[string][][]string {
 		for _, group := range c.alike {
 			var where []string
 			for _, folder := range group {
-				where = append(where, folder.where())
+				where = append(where, folder.Where)
 			}
 			got[c.name] = append(got[c.name], where)
 		}
@@ -125,9 +125,14 @@ func TestServiceCopies(t *testing.T) {
 			want:  map[string][][]string{"postgres-18": {{api}, {web}}},
 		},
 		{
-			name:  "a file only one copy holds makes two groups",
+			name:  "a script only one copy holds makes two groups",
 			repos: []RepoFiles{checkout(".", file(apiToml, "a"), file(apiSh, "s"), file(webToml, "a"))},
 			want:  map[string][][]string{"postgres-18": {{api}, {web}}},
+		},
+		{
+			name:  "a file other than service.toml and ng-service is not compared",
+			repos: []RepoFiles{checkout(".", file(apiToml, "a"), file("apps/api/.ng/services/postgres-18/README.md", "mine"), file(webToml, "a"))},
+			want:  map[string][][]string{"postgres-18": {{api, web}}},
 		},
 		{
 			name: "three copies make a group of the two alike and one of the odd one",
@@ -157,7 +162,7 @@ func TestServiceCopies(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := alike(serviceCopies(tt.repos))
+			got := alike(serviceCopies(read(tt.repos...)))
 
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("serviceCopies() = %v, want %v", got, tt.want)
@@ -167,11 +172,11 @@ func TestServiceCopies(t *testing.T) {
 }
 
 func TestServiceCopy_Diagnostic(t *testing.T) {
-	copies := serviceCopies([]RepoFiles{checkout(".",
+	copies := serviceCopies(read(checkout(".",
 		file("a/.ng/services/redis-8/service.toml", "1"),
 		file("b/.ng/services/redis-8/service.toml", "2"),
 		file("c/.ng/services/redis-8/service.toml", "1"),
-	)})
+	)))
 
 	got := copies[0].diagnostic()
 
@@ -203,7 +208,7 @@ func TestCheckCheckouts(t *testing.T) {
 		{
 			name:  "differing copies fail",
 			found: snapshot(CheckoutsFound{Checkouts: clones(differing...)}),
-			want:  []Check{{Name: "redis-8", Group: "Services", State: CheckBroken, Diagnostic: serviceCopies(differing)[0].diagnostic()}, trackersOK},
+			want:  []Check{{Name: "redis-8", Group: "Services", State: CheckBroken, Diagnostic: serviceCopies(read(differing...))[0].diagnostic()}, trackersOK},
 		},
 		{
 			name: "copies alike with a file not read are a warning",
@@ -371,7 +376,7 @@ func TestCheckCheckouts_ACheckoutWhoseOriginGitCannotTellIsAWarning(t *testing.T
 func snapshot(found CheckoutsFound) CheckoutSnapshot {
 	s := CheckoutSnapshot{Unread: found.Unread}
 	for _, files := range found.Checkouts {
-		s.Checkouts = append(s.Checkouts, CheckoutChecked{CheckoutFiles: files})
+		s.Checkouts = append(s.Checkouts, CheckoutChecked{CheckoutFiles: files, Services: readServices(files.RepoFiles)})
 	}
 	return s
 }
@@ -425,4 +430,62 @@ func clones(repos ...RepoFiles) []CheckoutFiles {
 		all = append(all, CheckoutFiles{RepoFiles: r, Clone: true})
 	}
 	return all
+}
+
+// readServices reads each copy of a service in files as if its service.toml named its image in its text, and a missing ng-service were empty.
+func readServices(files RepoFiles) []ServiceRead {
+	var reads []ServiceRead
+	for _, folder := range ServiceFoldersIn(files.Files) {
+		copied := ServiceCopy{Where: files.Repo.FileWhere(folder.Path), Service: Service{Name: folder.Name, Image: string(folder.Settings.Data)}}
+		if folder.Script != nil {
+			copied.Script = folder.Script.Data
+		}
+		reads = append(reads, ServiceRead{Name: folder.Name, Copy: copied})
+	}
+	return reads
+}
+
+// read is each of repos as a clone whose services are read.
+func read(repos ...RepoFiles) []CheckoutChecked {
+	var checked []CheckoutChecked
+	for _, r := range repos {
+		checked = append(checked, CheckoutChecked{CheckoutFiles: CheckoutFiles{RepoFiles: r, Clone: true}, Services: readServices(r)})
+	}
+	return checked
+}
+
+func TestServiceFoldersIn(t *testing.T) {
+	toml := file("apps/api/.ng/services/redis-8/service.toml", "a")
+	script := file("apps/api/.ng/services/redis-8/ng-service", "s")
+	got := ServiceFoldersIn([]RepoFile{
+		file("apps/web/.ng/services/redis-8/service.toml", "a"),
+		script,
+		file("apps/api/.ng/services/redis-8/README.md", "mine"),
+		toml,
+		file("apps/odd/.ng/services/redis-8/ng-service", "no service.toml beside it"),
+	})
+
+	want := []ServiceFolder{
+		{Path: "apps/api/.ng/services/redis-8", Name: "redis-8", Settings: toml, Script: &script},
+		{Path: "apps/web/.ng/services/redis-8", Name: "redis-8", Settings: file("apps/web/.ng/services/redis-8/service.toml", "a")},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ServiceFoldersIn() =\n%#v\nwant\n%#v", got, want)
+	}
+}
+
+func TestCheckCheckouts_ACopyThatCannotBeReadFailsItsService(t *testing.T) {
+	good := ServiceRead{Name: "redis-8", Copy: ServiceCopy{Where: "./a/.ng/services/redis-8", Service: Service{Name: "redis-8", Image: "redis:8"}}}
+	bad := ServiceRead{Name: "redis-8", Copy: ServiceCopy{Where: "./b/.ng/services/redis-8"}, Problem: "./b/.ng/services/redis-8/service.toml: unknown key \"imgae\""}
+
+	got := CheckCheckouts(CheckoutSnapshot{Checkouts: []CheckoutChecked{{Services: []ServiceRead{bad, good}}}})
+
+	want := Check{Name: "redis-8", Group: "Services", State: CheckBroken, Diagnostic: Diagnostic{
+		Severity: SeverityError, Reason: ReasonUnusable,
+		Summary: "ng cannot read every copy of redis-8",
+		Detail:  "./b/.ng/services/redis-8/service.toml: unknown key \"imgae\"",
+	}}
+	if !reflect.DeepEqual(got[0], want) {
+		t.Errorf("CheckCheckouts() first line =\n%#v\nwant\n%#v", got[0], want)
+	}
 }

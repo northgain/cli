@@ -13,11 +13,13 @@ import (
 func TestRun_Check(t *testing.T) {
 	file, at := checkouttest.File, checkouttest.Checkout
 	alike := ng.CheckoutsFound{Checkouts: []ng.CheckoutFiles{
-		at(".", file("apps/api/.ng/services/redis-8/service.toml", "image = 'redis:8'"), file("apps/web/.ng/services/redis-8/service.toml", "image = 'redis:8'")),
+		at(".", file("apps/api/.ng/services/redis-8/service.toml", "redis:8"), file("apps/api/.ng/services/redis-8/ng-service", "s"),
+			file("apps/web/.ng/services/redis-8/service.toml", "redis:8"), file("apps/web/.ng/services/redis-8/ng-service", "s")),
 		at("repos/cli", file(".ng/trackers/github-projects/cli.toml", "cli")),
 	}}
 	differ := ng.CheckoutsFound{Checkouts: []ng.CheckoutFiles{
-		at(".", file("apps/api/.ng/services/redis-8/service.toml", "image = 'redis:8'"), file("apps/web/.ng/services/redis-8/service.toml", "image = 'redis:8.2'")),
+		at(".", file("apps/api/.ng/services/redis-8/service.toml", "redis:8"), file("apps/api/.ng/services/redis-8/ng-service", "s"),
+			file("apps/web/.ng/services/redis-8/service.toml", "redis:8.2"), file("apps/web/.ng/services/redis-8/ng-service", "s")),
 	}}
 	unread := ng.CheckoutsFound{Unread: []ng.Unread{{Repo: ng.Repo{Name: "."}, Path: "private", Why: "open /home/dev/src/private: permission denied"}}}
 	tests := []struct {
@@ -42,7 +44,7 @@ func TestRun_Check(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			app := App{Stdout: &stdout, Stderr: &stderr, Checkouts: Checkouts{
-				Check: checkout.Check{Tree: tt.tree, Trackers: checkouttest.Trackers{}, Git: &checkouttest.Git{}}, Dir: "/home/dev/src", Problem: tt.problem,
+				Check: checkout.Check{Tree: tt.tree, Services: checkouttest.Services{}, Trackers: checkouttest.Trackers{}, Git: &checkouttest.Git{}}, Dir: "/home/dev/src", Problem: tt.problem,
 			}}
 
 			code := app.Run(t.Context(), tt.args)

@@ -60,12 +60,15 @@ Every line is `v1` or `v2`.
   Decided 2026-12-19: the service interface starts with three commands: `ready` says it can take work, `add-agent <name>` gives an agent its own space and prints how to connect, and `remove-agent <name>` deletes that space. Postgres, Redis, Elasticsearch and a mail catcher all fit them; Redis and Elasticsearch also print a key or index prefix.
   Decided 2026-12-19: a service is a folder, `.ng/services/<name>/`, holding `service.toml`, which names a stock image such as `postgres:18-alpine`, and `ng-service`, a plain `sh` script that answers the interface. ng copies the script into the stock container when it starts it, so no image is built for ng.
   Decided 2026-12-19: two apps may define the same service. When the copies are identical ng runs one; when they differ ng refuses to start and names both files. `ng check` runs from any folder, finds every `.ng/` in it and below it, and reports services whose copies differ. It is the place for other repo checks later.
-  Decided by Nick 2026-12-31 (on #107): two copies of a service are identical when their folders hold the same files, byte for byte, so `ng-service` counts as much as `service.toml`.
+  Superseded 2026-12-31 on Nick's call (on #107): two copies of a service are identical when their folders hold the same files, byte for byte, so `ng-service` counts as much as `service.toml`.
   A file's mode, such as its execute bit, is not compared.
+  Decided by Nick 2026-12-31 (on #107): `ng check` compares copies as `ng service start` does: the settings `service.toml` says, however it is written, and the bytes of `ng-service`.
+  No other file of a copy is compared, so a check says exactly what a start refuses.
+  A copy `ng service start` cannot read, a `service.toml` it refuses or a missing `ng-service`, fails its service.
   Decided by Nick 2026-12-31 (on #107): `ng check` reports one failure for each service whose copies differ.
   It groups the copies that are alike and names every folder of every group, so three copies are never reported pair by pair.
   Decided by Nick 2026-12-31 (on #107): `ng check` follows no link, and leaves out every hidden folder but `.ng` and every dependency folder: `node_modules`, `vendor`, `bower_components` and `__pycache__`, the last three named by the worker and approved with the plan.
-  Decided by Nick 2026-12-31 (on #107): `ng check` compares copies only, and does not check what a `service.toml` says.
+  Superseded 2026-12-31 on Nick's call (on #107), since comparing settings means reading them as a start does: `ng check` compares copies only, and does not check what a `service.toml` says.
   Checking each service's settings is a check of its own, later.
   Decided 2026-12-31 (on #107), approved by Nick with the plan: `ng check` also reports a tracker prefix two files define, by the rule `ng start` refuses it with.
   A checkout is the nearest folder at or below where `ng check` runs that holds `.git`, or that folder itself, and every place is named from there.
@@ -76,7 +79,7 @@ Every line is `v1` or `v2`.
   `ng check` reads each checkout's origin, and keeps the tracker files of the first checkout of each repo by folder, among those that hold any, as `ng start` reads one copy of a repo.
   A checkout with no origin ng can read is a repo of its own, and when git could not tell, `ng check` warns of it and exits 0.
   Decided by Nick 2026-12-31 (on #107): `ng check` reads every folder inside a `.ng`, hidden and dependency folders included, since a copy of a service is all of its files.
-  Decided by Nick 2026-12-31 (on #107): Finder's `.DS_Store` is left out of a copy, as it is left out of a kind's image.
+  Superseded 2026-12-31 on Nick's call (on #107), since only `service.toml` and `ng-service` are compared: Finder's `.DS_Store` is left out of a copy, as it is left out of a kind's image.
   Every other file is compared.
   Decided by Nick 2026-12-31 (on #107): `ng check` warns of each place it could not read in or as a `.ng`, and of every other place in one line that counts them and names the first, so a run from `~` stays readable.
   Decided 2026-12-19: `ng start` starts each service the agent's apps use when it is not running, waits for `ready`, and uses one that already runs. It is a step of the start's plan.

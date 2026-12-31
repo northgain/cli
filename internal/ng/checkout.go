@@ -95,6 +95,8 @@ type CheckoutSnapshot struct {
 type CheckoutChecked struct {
 	CheckoutFiles
 	// Trackers are its tracker files with their prefixes. TrackerProblem says why they could not be read, and is empty when they could.
+	// Services are the copies of services it holds, each read as ng service start reads it.
+	Services       []ServiceRead
 	Trackers       []TrackerFile
 	TrackerProblem string
 	// Origin is the repo it was cloned from, read only for a clone that holds tracker files.
@@ -146,20 +148,19 @@ func checkUnread(unread []Unread) []Check {
 }
 
 func checkServiceCopies(found CheckoutSnapshot) []Check {
-	repos := make([]RepoFiles, 0, len(found.Checkouts))
-	for _, c := range found.Checkouts {
-		repos = append(repos, c.RepoFiles)
-	}
-	copies := serviceCopies(repos)
+	copies := serviceCopies(found.Checkouts)
 	if len(copies) == 0 {
 		return []Check{{Name: servicesGroup, State: CheckOK}}
 	}
 	var checks []Check
 	for _, c := range copies {
 		check := Check{Name: Printable(c.name), Group: servicesGroup, State: CheckOK}
-		if c.differs() {
+		switch unread := unreadIn(c, found.Unread); {
+		case len(c.unusable) > 0:
+			check.State, check.Diagnostic = CheckBroken, c.unusableDiagnostic()
+		case c.differs():
 			check.State, check.Diagnostic = CheckBroken, c.diagnostic()
-		} else if unread := unreadIn(c, found.Unread); len(unread) > 0 {
+		case len(unread) > 0:
 			check.State, check.Diagnostic = CheckBroken, Diagnostic{
 				Severity: SeverityWarning,
 				Reason:   ReasonCheckFailed,
@@ -209,11 +210,12 @@ func checkTrackerPrefixes(checkouts []CheckoutChecked) []Check {
 	return checks
 }
 
-// unreadIn names each place ng check could not read that may hold a copy of c's service or a file of one: in a folder of it, the folder itself, or a .ng or its services folder above one.
+// unreadIn names each place ng check could not read that may hold a copy of c's service or a file it compares: its service.toml or ng-service, the folder itself, or a .ng or its services folder above one.
 func unreadIn(c serviceCopy, unread []Unread) []string {
 	var hiding []string
 	for _, u := range unread {
-		_, name, _, inFolder := serviceFileOf(u.Path)
+		_, name, inside, inFolder := serviceFileOf(u.Path)
+		inFolder = inFolder && (inside == ServiceSettingsName || inside == ServiceScriptName)
 		_, folderName, _, isFolder := serviceFileOf(u.Path + "/" + ServiceSettingsName)
 		above := pathpkg.Base(u.Path) == NgFolder || u.Path == repoServicesDir || strings.HasSuffix(u.Path, "/"+repoServicesDir)
 		if inFolder && name == c.name || isFolder && folderName == c.name || above {

@@ -20,6 +20,11 @@ type Trackers interface {
 	RepoTrackerFiles(repo ng.Repo, files []ng.RepoFile) ([]ng.TrackerFile, error)
 }
 
+// Services reads a service.toml strictly, refusing a service ng cannot use, as ng service start reads it.
+type Services interface {
+	Service(repo ng.Repo, file ng.RepoFile) (ng.Service, error)
+}
+
 // Git reads where the checkout at dir was cloned from.
 type Git interface {
 	// CheckoutOrigin is empty when dir is not the top of a clone or a worktree with an origin.
@@ -29,6 +34,7 @@ type Git interface {
 // Check reports what is wrong across the checkouts below a folder: services whose copies differ, and prefixes two files define.
 type Check struct {
 	Tree     Tree
+	Services Services
 	Trackers Trackers
 	Git      Git
 }
@@ -64,9 +70,9 @@ func (c Check) Run(ctx context.Context, in CheckInput) (CheckResult, error) {
 	return CheckResult{Checks: ng.CheckCheckouts(found)}, nil
 }
 
-// checkout reads a checkout's tracker files, and for a clone that holds any, the repo it was cloned from, so two clones of one repo count as one.
+// checkout reads a checkout's services and tracker files, and for a clone that holds any, the repo it was cloned from, so two clones of one repo count as one.
 func (c Check) checkout(ctx context.Context, root string, files ng.CheckoutFiles) ng.CheckoutChecked {
-	checked := ng.CheckoutChecked{CheckoutFiles: files}
+	checked := ng.CheckoutChecked{CheckoutFiles: files, Services: c.services(files.RepoFiles)}
 	trackers, err := c.Trackers.RepoTrackerFiles(files.Repo, files.Files)
 	if err != nil {
 		checked.TrackerProblem = err.Error()
@@ -87,4 +93,24 @@ func (c Check) checkout(ctx context.Context, root string, files ng.CheckoutFiles
 		checked.Origin = &repo
 	}
 	return checked
+}
+
+// services reads each copy of a service in a checkout the way ng service start does, so ng check compares what it would.
+func (c Check) services(files ng.RepoFiles) []ng.ServiceRead {
+	var reads []ng.ServiceRead
+	for _, folder := range ng.ServiceFoldersIn(files.Files) {
+		where := files.Repo.FileWhere(folder.Path)
+		read := ng.ServiceRead{Name: folder.Name, Copy: ng.ServiceCopy{Where: where}}
+		service, err := c.Services.Service(files.Repo, folder.Settings)
+		switch {
+		case err != nil:
+			read.Problem = err.Error()
+		case folder.Script == nil:
+			read.Problem = where + ": holds no " + ng.ServiceScriptName + " ng could read"
+		default:
+			read.Copy.Service, read.Copy.Script = service, folder.Script.Data
+		}
+		reads = append(reads, read)
+	}
+	return reads
 }

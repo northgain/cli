@@ -1,8 +1,6 @@
 package ng
 
 import (
-	"bytes"
-	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -207,78 +205,78 @@ func (m ServiceMappings) Env(service string, values ServiceValues) (ServiceEnv, 
 	return env, nil
 }
 
-// serviceFolder is one copy of a service: its folder in a repo, and every file in it.
-type serviceFolder struct {
-	repo Repo
-	// path is the folder's, from the repo's root, such as apps/api/.ng/services/postgres-18.
-	path string
-	// files are by their path inside the folder, in order.
-	files []RepoFile
+// ServiceFolder is a service's folder in a checkout, as ng check finds it: its service.toml and, when it has one, its ng-service.
+type ServiceFolder struct {
+	// Path is the folder's, from the checkout, such as apps/api/.ng/services/postgres-18.
+	Path     string
+	Name     string
+	Settings RepoFile
+	Script   *RepoFile
 }
 
-func (f serviceFolder) where() string {
-	return f.repo.FileWhere(f.path)
+// ServiceFoldersIn finds each folder among files that holds a service.toml, in the order of its path. A file of any other name is not part of a copy.
+func ServiceFoldersIn(files []RepoFile) []ServiceFolder {
+	byPath := map[string]*ServiceFolder{}
+	scripts := map[string]RepoFile{}
+	for _, file := range files {
+		folder, name, inside, ok := serviceFileOf(file.Path)
+		switch {
+		case ok && inside == ServiceSettingsName:
+			byPath[folder] = &ServiceFolder{Path: folder, Name: name, Settings: file}
+		case ok && inside == ServiceScriptName:
+			scripts[folder] = file
+		}
+	}
+	folders := make([]ServiceFolder, 0, len(byPath))
+	for _, at := range slices.Sorted(maps.Keys(byPath)) {
+		folder := *byPath[at]
+		if script, ok := scripts[at]; ok {
+			folder.Script = &script
+		}
+		folders = append(folders, folder)
+	}
+	return folders
 }
 
-// alike reports whether two copies hold the same files, byte for byte. A file's mode is not compared.
-func (f serviceFolder) alike(other serviceFolder) bool {
-	return slices.EqualFunc(f.files, other.files, func(a, b RepoFile) bool {
-		return a.Path == b.Path && bytes.Equal(a.Data, b.Data)
-	})
+// ServiceRead is one copy of a service as ng check read it, the way ng service start reads it: the copy, with Where always set, or why it could not be read.
+type ServiceRead struct {
+	Name    string
+	Copy    ServiceCopy
+	Problem string
 }
 
-// serviceCopy is every copy of one service, in groups of copies alike byte for byte.
+// serviceCopy is every copy of one service, in groups of copies ng service start runs as one, and the copies it could not read.
 type serviceCopy struct {
 	name string
 	// alike are the groups, each in the order of where, and ordered by their first copy.
-	alike [][]serviceFolder
+	alike    [][]ServiceCopy
+	unusable []ServiceRead
 }
 
-// serviceCopies finds every copy of each service in repos, by name. A folder counts only when it holds a service.toml.
-func serviceCopies(repos []RepoFiles) []serviceCopy {
-	type place struct{ repo, path string }
-	type found struct {
-		folder serviceFolder
-		name   string
-	}
-	folders := map[place]*found{}
-	for _, repo := range repos {
-		for _, file := range repo.Files {
-			folder, name, inside, ok := serviceFileOf(file.Path)
-			if !ok {
-				continue
-			}
-			at := place{repo.Repo.Name, folder}
-			if folders[at] == nil {
-				folders[at] = &found{folder: serviceFolder{repo: repo.Repo, path: folder}}
-			}
-			folders[at].folder.files = append(folders[at].folder.files, RepoFile{Path: inside, Data: file.Data})
-			if inside == ServiceSettingsName {
-				folders[at].name = name
-			}
+// serviceCopies groups the copies of each service the checkouts hold, by name.
+func serviceCopies(checkouts []CheckoutChecked) []serviceCopy {
+	byName := map[string][]ServiceRead{}
+	for _, c := range checkouts {
+		for _, read := range c.Services {
+			byName[read.Name] = append(byName[read.Name], read)
 		}
-	}
-	byName := map[string][]serviceFolder{}
-	for _, f := range folders {
-		if f.name == "" {
-			continue
-		}
-		slices.SortFunc(f.folder.files, func(a, b RepoFile) int { return strings.Compare(a.Path, b.Path) })
-		byName[f.name] = append(byName[f.name], f.folder)
 	}
 	var copies []serviceCopy
 	for _, name := range slices.Sorted(maps.Keys(byName)) {
 		c := serviceCopy{name: name}
-		slices.SortFunc(byName[name], func(a, b serviceFolder) int {
-			return cmp.Or(a.repo.Compare(b.repo), strings.Compare(a.path, b.path))
-		})
-		for _, folder := range byName[name] {
-			at := slices.IndexFunc(c.alike, func(group []serviceFolder) bool { return group[0].alike(folder) })
-			if at < 0 {
-				c.alike = append(c.alike, []serviceFolder{folder})
+		reads := byName[name]
+		slices.SortFunc(reads, func(a, b ServiceRead) int { return strings.Compare(a.Copy.Where, b.Copy.Where) })
+		for _, read := range reads {
+			if read.Problem != "" {
+				c.unusable = append(c.unusable, read)
 				continue
 			}
-			c.alike[at] = append(c.alike[at], folder)
+			at := slices.IndexFunc(c.alike, func(group []ServiceCopy) bool { return group[0].Same(read.Copy) })
+			if at < 0 {
+				c.alike = append(c.alike, []ServiceCopy{read.Copy})
+				continue
+			}
+			c.alike[at] = append(c.alike[at], read.Copy)
 		}
 		copies = append(copies, c)
 	}
@@ -294,8 +292,8 @@ func (c serviceCopy) diagnostic() Diagnostic {
 	groups := make([]string, 0, len(c.alike))
 	for _, group := range c.alike {
 		where := make([]string, 0, len(group))
-		for _, folder := range group {
-			where = append(where, folder.where())
+		for _, copied := range group {
+			where = append(where, copied.Where)
 		}
 		groups = append(groups, InWords(where))
 	}
@@ -305,5 +303,19 @@ func (c serviceCopy) diagnostic() Diagnostic {
 		Summary:  "the copies of " + Printable(c.name) + " differ",
 		Detail:   "one copy is in " + strings.Join(groups, ", another in "),
 		Fix:      "make every copy the same, or give the one that changed a new version",
+	}
+}
+
+// unusableDiagnostic says which copies ng service start could not read, so neither it nor ng check can compare them.
+func (c serviceCopy) unusableDiagnostic() Diagnostic {
+	problems := make([]string, 0, len(c.unusable))
+	for _, read := range c.unusable {
+		problems = append(problems, Printable(read.Problem))
+	}
+	return Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonUnusable,
+		Summary:  "ng cannot read every copy of " + Printable(c.name),
+		Detail:   strings.Join(problems, "; "),
 	}
 }

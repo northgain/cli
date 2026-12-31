@@ -60,3 +60,17 @@ func (g *Git) CheckoutOrigin(_ context.Context, dir string) (string, bool, error
 	g.Asked = append(g.Asked, dir)
 	return g.Origins[dir], true, g.Err
 }
+
+// Services reads a service.toml as the service its folder names, running the image its text names, or fails with Problems, by the file's path.
+type Services struct {
+	Problems map[string]error
+}
+
+// Service hands back the service, or its problem.
+func (s Services) Service(_ ng.Repo, file ng.RepoFile) (ng.Service, error) {
+	if err := s.Problems[file.Path]; err != nil {
+		return ng.Service{}, err
+	}
+	name, _ := ng.ServiceOf(file.Path)
+	return ng.Service{Name: name, Image: strings.TrimSpace(string(file.Data))}, nil
+}
