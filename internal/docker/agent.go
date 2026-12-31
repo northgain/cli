@@ -56,7 +56,8 @@ func containerCapabilities() []string {
 	return []string{"NET_ADMIN", "SETUID", "SETGID", "SETPCAP", "KILL"}
 }
 
-type networkEntry struct {
+// namedEntry is a network or a volume, as docker lists it.
+type namedEntry struct {
 	Name string
 }
 
@@ -67,8 +68,13 @@ type containerDetail struct {
 		Status    string
 		StartedAt string
 		ExitCode  int
+		// Health is nil for a container whose image has no health check.
+		Health *struct {
+			Status string
+		}
 	}
 	Config struct {
+		Image  string
 		Labels map[string]string
 	}
 }
@@ -93,20 +99,30 @@ func (c CLI) ServerArch(ctx context.Context) (string, error) {
 
 // NetworkExists reports whether Docker holds a network named name that ng made.
 func (c CLI) NetworkExists(ctx context.Context, name string) (bool, error) {
-	args := slices.Concat([]string{"network", "ls", "--filter", "name=" + name}, labelFilters(ng.ImageLabels()))
-	networks, err := list[networkEntry](ctx, c.runner, args...)
-	if err != nil {
-		return false, fmt.Errorf("list networks: %w", err)
-	}
-	// Docker's name filter also matches a name that only holds this one.
-	return slices.ContainsFunc(networks, func(n networkEntry) bool { return n.Name == name }), nil
+	return c.holds(ctx, "network", name, ng.ImageLabels())
 }
 
 // CreateNetwork makes a network named name, labelled as ng's, and is done when another ng made it first.
 func (c CLI) CreateNetwork(ctx context.Context, name string) error {
-	args := slices.Concat([]string{"network", "create"}, labelArgs(ng.ImageLabels()), []string{name})
+	return c.create(ctx, "network", name, ng.ImageLabels())
+}
+
+// holds reports whether Docker holds an object of kind, network or volume, named name and carrying every label in labels.
+func (c CLI) holds(ctx context.Context, kind, name string, labels map[string]string) (bool, error) {
+	args := slices.Concat([]string{kind, "ls", "--filter", "name=" + name}, labelFilters(labels))
+	found, err := list[namedEntry](ctx, c.runner, args...)
+	if err != nil {
+		return false, fmt.Errorf("list %ss: %w", kind, err)
+	}
+	// Docker's name filter also matches a name that only holds this one.
+	return slices.ContainsFunc(found, func(n namedEntry) bool { return n.Name == name }), nil
+}
+
+// create makes an object of kind named name, carrying labels, and is done when another ng made it first.
+func (c CLI) create(ctx context.Context, kind, name string, labels map[string]string) error {
+	args := slices.Concat([]string{kind, "create"}, labelArgs(labels), []string{name})
 	result, err := c.runner.Run(ctx, "docker", args...)
-	return settled(ctx, result, err, "create network "+name, func() (bool, error) { return c.NetworkExists(ctx, name) })
+	return settled(ctx, result, err, "create "+kind+" "+name, func() (bool, error) { return c.holds(ctx, kind, name, labels) })
 }
 
 // settled is nil when a docker command succeeded, or failed because another ng got there first, as done reports.
@@ -139,7 +155,7 @@ func (c CLI) FindAgent(ctx context.Context, target string) (ng.ContainerState, m
 	return found[0].State, found[0].Labels, nil
 }
 
-// ListAgents describes every container labelled as ng's, in one list and one inspect.
+// ListAgents describes every container labelled as ng's, every hub's too, in one list and one inspect.
 func (c CLI) ListAgents(ctx context.Context) ([]ng.AgentContainer, error) {
 	filters := labelFilters(ng.ImageLabels())
 	found, err := c.agentContainers(ctx, filters)
@@ -178,6 +194,8 @@ func (c CLI) agentContainers(ctx context.Context, filterArgs []string) ([]ng.Age
 			State:    containerState(detail.State.Status),
 			ExitCode: detail.State.ExitCode,
 			Created:  detail.Created,
+			Image:    detail.Config.Image,
+			Health:   detail.health(),
 		})
 	}
 	return containers, nil
@@ -209,17 +227,7 @@ func containerState(status string) ng.ContainerState {
 // Each login reaches Docker by its variable's name, so no value is ever an argument.
 func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 	name := spec.Agent.Container()
-	args := []string{"container", "create", "--name", name, "--init", "--cap-drop", "ALL"}
-	for _, capability := range containerCapabilities() {
-		args = append(args, "--cap-add", capability)
-	}
-	args = append(args,
-		// An image that is gone, such as a kind's older one another start removed, fails here and is never pulled from a registry.
-		"--pull", "never",
-		"--security-opt", "no-new-privileges",
-		"--memory", spec.Memory,
-		"--pids-limit", strconv.Itoa(spec.PIDs),
-		"--network", ng.AgentNetwork,
+	args := append(sealedCreate(name, containerCapabilities(), spec.Memory, spec.PIDs),
 		// Boot checks the firewall blocks the Mac by this name, which not every Docker defines.
 		"--add-host", "host.docker.internal:host-gateway",
 	)
@@ -246,6 +254,23 @@ func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 		state, _, err := c.FindAgent(ctx, spec.Agent.Target)
 		return state != ng.ContainerMissing, err
 	})
+}
+
+// sealedCreate is the start of docker container create for a container of ng's on the agents' network: every capability dropped but capabilities,
+// no new privileges, and memory and processes bounded.
+func sealedCreate(name string, capabilities []string, memory string, pids int) []string {
+	args := []string{"container", "create", "--name", name, "--init", "--cap-drop", "ALL"}
+	for _, capability := range capabilities {
+		args = append(args, "--cap-add", capability)
+	}
+	return append(args,
+		// An image that is gone, such as a kind's older one another start removed, fails here and is never pulled from a registry.
+		"--pull", "never",
+		"--security-opt", "no-new-privileges",
+		"--memory", memory,
+		"--pids-limit", strconv.Itoa(pids),
+		"--network", ng.AgentNetwork,
+	)
 }
 
 // readOnlyMount is docker's --mount of source at target, read-only.
@@ -280,8 +305,8 @@ func (c CLI) CloneRepo(ctx context.Context, container string, clone ng.Clone, ou
 // Boot starts the container and passes each line ng-boot logs to output, until it says the sandbox is sealed.
 // It reports false, with boot's last line, when the container stopped first.
 func (c CLI) Boot(ctx context.Context, container string, output func(string)) (sealed bool, last string, err error) {
-	if result, err := c.runner.Run(ctx, "docker", "container", "start", container); err != nil {
-		return false, "", fmt.Errorf("start %s: %w", container, result.Explain(err))
+	if err := c.StartContainer(ctx, container); err != nil {
+		return false, "", err
 	}
 	detail, err := c.inspect(ctx, container)
 	if err != nil {
@@ -309,6 +334,14 @@ func (c CLI) Boot(ctx context.Context, container string, output func(string)) (s
 		return false, "", fmt.Errorf("follow the boot of %s: %w", container, result.Explain(err))
 	}
 	return false, last, nil
+}
+
+// StartContainer starts the container, and is done when it already runs.
+func (c CLI) StartContainer(ctx context.Context, container string) error {
+	if result, err := c.runner.Run(ctx, "docker", "container", "start", container); err != nil {
+		return fmt.Errorf("start %s: %w", container, result.Explain(err))
+	}
+	return nil
 }
 
 // StopContainer stops the container and keeps it, and is done when it is already stopped or gone.
@@ -491,8 +524,8 @@ func (c CLI) Activity(ctx context.Context, container string) (ng.Activity, error
 func (c CLI) WatchAgents(ctx context.Context, changed func()) error {
 	// Since the start of time, so Docker tells again of what happened just before, and nothing is missed between a list and this.
 	args := []string{"events", "--since", "1", "--format", "{{.Action}}", "--filter", "type=container"}
-	// Not every event, since each command ng runs in a container is one too.
-	for _, event := range []string{"create", "start", "die", "destroy", "pause", "unpause"} {
+	// Not every event, since each command ng runs in a container is one too. Docker matches health_status to each of its answers.
+	for _, event := range []string{"create", "start", "die", "destroy", "pause", "unpause", "health_status"} {
 		args = append(args, "--filter", "event="+event)
 	}
 	opts := command.Options{Output: func(command.Line) { changed() }}
@@ -590,4 +623,11 @@ func (c CLI) CheckLogin(ctx context.Context, container string, provider ng.Provi
 		err = errors.New("curl wrote something other than a status")
 	}
 	return ng.LoginReply{}, fmt.Errorf("check the %s login in %s: %w", provider.ID, container, result.Explain(err))
+}
+
+func (d containerDetail) health() ng.ContainerHealth {
+	if d.State.Health == nil {
+		return ng.HealthNone
+	}
+	return ng.ContainerHealth(d.State.Health.Status)
 }

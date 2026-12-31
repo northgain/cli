@@ -183,3 +183,39 @@ func TestTakeMirror_WaitsOnItsOwnWhenNothingSetsHowToPause(t *testing.T) {
 		t.Errorf("TakeMirror = %v, want it to wait until its context ended", err)
 	}
 }
+
+func TestTakeHub_WaitsForTheHolderAndHoldsNoOtherHubNorAgent(t *testing.T) {
+	locks := New(filepath.Join(t.TempDir(), "locks"))
+	first, err := locks.TakeHub(t.Context(), "ng-hub")
+	if err != nil {
+		t.Fatalf("TakeHub: %v", err)
+	}
+	other, err := locks.TakeHub(t.Context(), "ng-hub-0123456789abcdef")
+	if err != nil {
+		t.Fatalf("TakeHub of another build's hub = %v, want it taken at once", err)
+	}
+	t.Cleanup(func() { _ = other.Close() }) //nolint:errcheck // the test is over
+	waits := 0
+	locks.pause = func(context.Context) error {
+		waits++
+		return first.Close()
+	}
+
+	second, err := locks.TakeHub(t.Context(), "ng-hub")
+
+	if err != nil || waits != 1 {
+		t.Fatalf("TakeHub = %v after %d waits, want it taken after waiting once for the holder", err, waits)
+	}
+	if err := second.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+}
+
+func TestTakeHub_RefusesANameThatCouldLeaveItsDirectory(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"../escape", "a/b", ""} {
+		if _, err := New(filepath.Join(dir, "locks")).TakeHub(t.Context(), name); err == nil {
+			t.Errorf("TakeHub(%q) took a lock, want it refused", name)
+		}
+	}
+}

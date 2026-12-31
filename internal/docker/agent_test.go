@@ -786,7 +786,7 @@ func TestWatchAgents_TellsOfEachEventOfOnlyNgsContainers(t *testing.T) {
 		t.Errorf("WatchAgents() = %v after %d changes, want an error, since docker stopped, after 2", err, changes)
 	}
 	command := strings.Join(r.Last().Command(), " ")
-	for _, want := range []string{"docker events", "--filter type=container", "--filter event=start", "--filter event=die", strings.Join(labelFilters(ng.ImageLabels()), " ")} {
+	for _, want := range []string{"docker events", "--filter type=container", "--filter event=start", "--filter event=die", "--filter event=health_status", strings.Join(labelFilters(ng.ImageLabels()), " ")} {
 		if !strings.Contains(command, want) {
 			t.Errorf("ran %q, want it to hold %q", command, want)
 		}
