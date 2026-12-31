@@ -319,10 +319,11 @@ func (s *Store) OpenMessages(ctx context.Context, recipient string, at time.Time
 		}
 		sofar := 0
 		kept, more, err = scanMessages(rows, func(next ng.HubMessage) bool {
-			if !ng.FitsInbox(sofar, next.InboxSize()) {
+			size := next.InboxSize()
+			if !ng.FitsInbox(sofar, size) {
 				return false
 			}
-			sofar += next.InboxSize()
+			sofar += size
 			return true
 		})
 		if err != nil {

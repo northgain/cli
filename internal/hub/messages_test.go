@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -207,5 +208,20 @@ func TestHub_InboxSaysWhenMoreWaitThanOneLookHolds(t *testing.T) {
 
 	if len(got.Messages) != 1 || !got.More {
 		t.Errorf("the inbox held %d messages, more %t; want one, and more", len(got.Messages), got.More)
+	}
+}
+
+// TestHub_AnInboxEntryIsNoLargerThanItsMessageSaysItIs keeps ng.HubMessage.InboxSize true to the entry and notice this package sends.
+func TestHub_AnInboxEntryIsNoLargerThanItsMessageSaysItIs(t *testing.T) {
+	m := ng.HubMessage{ID: 1<<63 - 1, Kind: ng.MessageQuestion, Question: 1<<63 - 1, From: "301", Text: "Which \"table\"?\n\x01",
+		SentAt: time.Date(2026, 12, 31, 23, 59, 59, 999999999, time.FixedZone("", -12*3600))}
+
+	encoded, err := json.Marshal(entry{ID: m.ID, Kind: string(m.Kind), Question: m.Question, From: m.From, Text: m.Text, SentAt: m.SentAt, Notice: notice})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(encoded) > m.InboxSize() {
+		t.Errorf("an inbox entry is %d bytes, but its message says %d: raise ng's inboxEntry, or shorten notice.txt or entry", len(encoded), m.InboxSize())
 	}
 }
