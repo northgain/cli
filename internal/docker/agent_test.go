@@ -190,41 +190,47 @@ func TestListAgents_NoContainerInspectsNothing(t *testing.T) {
 	}
 }
 
-func TestListAgents_ReadsAgainOnlyWhenTheInspectFails(t *testing.T) {
+func TestListAgents_AContainerRemovedBeforeTheInspectHidesNoOther(t *testing.T) {
 	failed := errors.New("exit status 1")
 	tests := []struct {
 		name      string
 		listFails bool
-		inspects  []bool
-		wantCalls int
+		c2Listed  bool
+		want      []string
 		wantErr   bool
 	}{
-		{name: "a container gone before the inspect is read again", inspects: []bool{false, true}, wantCalls: 4},
-		{name: "an inspect that fails twice is an error", inspects: []bool{false, false}, wantCalls: 4, wantErr: true},
-		{name: "a list that fails is not read again", listFails: true, wantCalls: 1, wantErr: true},
+		{name: "the removed container is left out", want: []string{"ng-scratch"}},
+		{name: "a container still there that cannot be inspected is an error", c2Listed: true, wantErr: true},
+		{name: "a list that fails is an error", listFails: true, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			inspects := 0
 			runner := &commandtest.Runner{Reply: func(call commandtest.Call) (command.Result, error) {
-				args := call.Args
-				if args[1] != "inspect" {
-					if tt.listFails {
-						return command.Result{Stderr: "Cannot connect to the Docker daemon"}, failed
+				args := strings.Join(call.Args, " ")
+				switch {
+				case tt.listFails:
+					return command.Result{Stderr: "Cannot connect to the Docker daemon"}, failed
+				case strings.HasPrefix(args, "container ls --all --filter id=c2"):
+					if tt.c2Listed {
+						return command.Result{Stdout: `{"ID":"c2"}` + "\n"}, nil
 					}
-					return command.Result{Stdout: `{"ID":"c1"}` + "\n"}, nil
+					return command.Result{}, nil
+				case strings.HasPrefix(args, "container ls"):
+					return command.Result{Stdout: `{"ID":"c1"}` + "\n" + `{"ID":"c2"}` + "\n"}, nil
+				case strings.HasPrefix(args, "container inspect c1 --format"):
+					return command.Result{Stdout: `{"Name":"/ng-scratch","State":{"Status":"running"}}` + "\n"}, nil
 				}
-				inspects++
-				if !tt.inspects[inspects-1] {
-					return command.Result{Stderr: "Error: No such container: c1"}, failed
-				}
-				return command.Result{Stdout: `{"Name":"/ng-scratch","State":{"Status":"running"}}` + "\n"}, nil
+				return command.Result{Stderr: "Error: No such container: c2"}, failed
 			}}
 
 			got, err := New(runner).ListAgents(t.Context())
 
-			if (err != nil) != tt.wantErr || len(runner.Calls) != tt.wantCalls || (err == nil && len(got) != 1) {
-				t.Errorf("ListAgents() = %v, %v after %q, want error %t after %d calls", got, err, runner.Commands(), tt.wantErr, tt.wantCalls)
+			var names []string
+			for _, c := range got {
+				names = append(names, c.Name)
+			}
+			if (err != nil) != tt.wantErr || !slices.Equal(names, tt.want) {
+				t.Errorf("ListAgents() = %q, %v after %q; want %q, error %t", names, err, runner.Commands(), tt.want, tt.wantErr)
 			}
 		})
 	}

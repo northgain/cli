@@ -157,18 +157,11 @@ func (c CLI) FindAgent(ctx context.Context, target string) (ng.ContainerState, m
 func (c CLI) ListAgents(ctx context.Context) ([]ng.AgentContainer, error) {
 	filters := labelFilters(ng.ImageLabels())
 	found, err := c.agentContainers(ctx, filters)
-	if errors.Is(err, errInspect) && ctx.Err() == nil {
-		// A container removed between the list and the inspect fails the inspect of them all, so the list is read again.
-		found, err = c.agentContainers(ctx, filters)
-	}
 	if err != nil {
 		return nil, fmt.Errorf("list agents: %w", err)
 	}
 	return found, nil
 }
-
-// errInspect marks an inspect that failed after its list succeeded.
-var errInspect = errors.New("inspect")
 
 // agentContainers lists the containers filterArgs match, then describes them all in one inspect.
 func (c CLI) agentContainers(ctx context.Context, filterArgs []string) ([]ng.AgentContainer, error) {
@@ -181,8 +174,12 @@ func (c CLI) agentContainers(ctx context.Context, filterArgs []string) ([]ng.Age
 		inspect = append(inspect, entry.ID)
 	}
 	details, err := list[containerDetail](ctx, c.runner, inspect...)
+	if err != nil && ctx.Err() == nil {
+		// A container removed between the list and the inspect fails the inspect of them all, so each is inspected alone.
+		details, err = c.inspectEach(ctx, found)
+	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errInspect, err)
+		return nil, err
 	}
 	containers := make([]ng.AgentContainer, 0, len(details))
 	for _, detail := range details {
@@ -197,6 +194,23 @@ func (c CLI) agentContainers(ctx context.Context, filterArgs []string) ([]ng.Age
 		})
 	}
 	return containers, nil
+}
+
+// inspectEach leaves out a container a list no longer shows, so one removed meanwhile hides no other.
+func (c CLI) inspectEach(ctx context.Context, found []containerEntry) ([]containerDetail, error) {
+	var details []containerDetail
+	for _, entry := range found {
+		detail, err := c.inspect(ctx, entry.ID)
+		if err == nil {
+			details = append(details, detail)
+			continue
+		}
+		still, listErr := list[containerEntry](ctx, c.runner, "container", "ls", "--all", "--filter", "id="+entry.ID)
+		if listErr != nil || len(still) > 0 {
+			return nil, err
+		}
+	}
+	return details, nil
 }
 
 func (c CLI) inspect(ctx context.Context, container string) (containerDetail, error) {

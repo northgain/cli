@@ -33,8 +33,9 @@ func testHub(t *testing.T) ng.Hub {
 	image.Repository = "ng-hub-test"
 	name := "ng-hub-test-" + strings.ToLower(rand.Text()[:8])
 	hub := ng.Hub{Container: name, Volume: name + "-store", Image: image, Version: "v0.0.1", Line: ng.ReleaseHub}
-	removeAtEnd(t, "container", "rm", "--force", hub.Container)
+	// Cleanups run last first, so the container goes before the store it uses.
 	removeAtEnd(t, "volume", "rm", "--force", hub.Volume)
+	removeAtEnd(t, "container", "rm", "--force", hub.Container)
 	return hub
 }
 
@@ -90,14 +91,20 @@ func stopHub(t *testing.T, hubs agent.Hubs) {
 }
 
 func TestHub_AnswersAndKeepsItsStoreWhenItsContainerIsMadeAgain(t *testing.T) {
+	againImage := docker.HubImage(source.Files())
+	againImage.Repository = "ng-hub-test-again"
+	t.Cleanup(func() {
+		if err := docker.New(command.Runner{}).RemoveImage(context.Background(), againImage); err != nil {
+			t.Error(err)
+		}
+	})
 	engine, name, start := startedHub(t)
 	token := ng.NewSecret("kept-token-" + rand.Text())
 	stopHub(t, start.Hubs)
 	putAgent(t, start.Hubs.Hub, ng.HubAgent{Target: "kept", Role: ng.RoleWorker}, token)
 	// The same files under another repository are another tag, so the next start makes the hub's container again as another ng would.
 	again := start
-	again.Hubs.Hub.Image.Repository = "ng-hub-test-again"
-	removeAtEnd(t, "image", "rm", "--force", again.Hubs.Hub.Image.Tag())
+	again.Hubs.Hub.Image = againImage
 
 	startOn(t, again, name, claudecode.Harness{}.ID())
 	waitUntilAnswering(t, engine, again.Hubs.Hub)
