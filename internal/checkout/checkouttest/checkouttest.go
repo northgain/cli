@@ -3,6 +3,9 @@ package checkouttest
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/northgain/cli/internal/ng"
@@ -61,7 +64,7 @@ func (g *Git) CheckoutOrigin(_ context.Context, dir string) (string, bool, error
 	return g.Origins[dir], true, g.Err
 }
 
-// Settings reads a service.toml as the service its folder names, running the image its text names, or fails with Problems, by the file's path.
+// Settings reads a service.toml written as its image and ports, as servicetest.Checkout writes one, as the service its folder names, or fails with Problems, by the file's path.
 type Settings struct {
 	Problems map[string]error
 }
@@ -72,5 +75,17 @@ func (s Settings) Service(_ ng.Repo, file ng.RepoFile) (ng.Service, error) {
 		return ng.Service{}, err
 	}
 	name, _ := ng.ServiceOf(file.Path) // ng hands it only a service.toml
-	return ng.Service{Name: name, Image: strings.TrimSpace(string(file.Data))}, nil
+	settings := strings.Fields(string(file.Data))
+	if len(settings) == 0 {
+		return ng.Service{}, errors.New(file.Path + ": names no image")
+	}
+	service := ng.Service{Name: name, Image: settings[0]}
+	for _, port := range settings[1:] {
+		p, err := strconv.Atoi(port)
+		if err != nil {
+			return ng.Service{}, fmt.Errorf("port %q: %w", port, err)
+		}
+		service.Ports = append(service.Ports, p)
+	}
+	return service, nil
 }

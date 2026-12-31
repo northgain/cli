@@ -175,16 +175,17 @@ func TestNgFiles_SaysANgFolderThatIsALinkIsNotRead(t *testing.T) {
 	}
 }
 
-func TestNgFiles_ReadsEveryFolderInsideANg(t *testing.T) {
+func TestNgFiles_LeavesOutDependencyFoldersInsideANg(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, ".ng/services/pg-18/vendor/init.sql"), "x")
+	write(t, filepath.Join(root, ".ng/services/pg-18/service.toml"), "image = 'postgres:18'")
 
 	tree, err := Files{}.NgFiles(t.Context(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if got := paths(tree); !reflect.DeepEqual(got, map[string][]string{".": {".ng/services/pg-18/vendor/init.sql"}}) {
+	if got := paths(tree); !reflect.DeepEqual(got, map[string][]string{".": {".ng/services/pg-18/service.toml"}}) {
 		t.Errorf("NgFiles() read %v, could not read %v", got, tree.Unread)
 	}
 }

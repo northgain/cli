@@ -25,8 +25,9 @@ func TestSkipsFolder(t *testing.T) {
 		{name: "a name that only starts like one is walked", folder: "vendors"},
 		{name: "a dependency folder below an app is skipped", folder: "apps/web/node_modules", want: true},
 		{name: "the folder ng check runs in is walked", folder: "."},
-		{name: "a dependency folder inside a .ng is walked", folder: "apps/web/.ng/services/pg-18/vendor"},
-		{name: "a hidden folder inside a .ng is walked", folder: ".ng/services/pg-18/.conf"},
+		{name: "a dependency folder inside a .ng is skipped", folder: "apps/web/.ng/services/pg-18/vendor", want: true},
+		{name: "a hidden folder inside a .ng is skipped", folder: ".ng/services/pg-18/.conf", want: true},
+		{name: "a service folder inside a .ng is walked", folder: ".ng/services/pg-18"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -480,6 +481,7 @@ func TestPickServiceCopy_FindsNoCopyOfANameNothingHides(t *testing.T) {
 		wantFind bool
 	}{
 		{name: "nothing hides one", wantFind: false},
+		{name: "a .ng not read hides no copy of a name nothing defines", unread: []Unread{{Repo: Repo{Name: "."}, Path: "c/.ng", Why: "it is a link"}}, wantFind: false},
 		{name: "a link hides its only copy", unread: []Unread{{Repo: Repo{Name: "."}, Path: "b/.ng/services/postgres-18/service.toml", Why: "it is a link"}}, wantFind: true},
 	}
 	for _, tt := range tests {

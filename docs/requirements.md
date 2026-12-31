@@ -62,7 +62,7 @@ Every line is `v1` or `v2`.
   Decided 2026-12-19: two apps may define the same service. When the copies are identical ng runs one; when they differ ng refuses to start and names both files. `ng check` runs from any folder, finds every `.ng/` in it and below it, and reports services whose copies differ. It is the place for other repo checks later.
   Superseded 2026-12-31 on Nick's call (on #107): two copies of a service are identical when their folders hold the same files, byte for byte, so `ng-service` counts as much as `service.toml`.
   A file's mode, such as its execute bit, is not compared.
-  Decided by Nick 2026-12-31 (on #107): `ng check` compares copies as `ng service start` does: the settings `service.toml` says, however it is written, and the bytes of `ng-service`.
+  Decided by Nick 2026-12-31 (on #107): `ng check` compares copies as `ng service start` does: the image and ports `service.toml` names, in order, however the file is laid out, and the bytes of `ng-service`.
   No other file of a copy is compared, so a check says exactly what a start refuses.
   A copy `ng service start` cannot read, a `service.toml` it refuses or a missing `ng-service`, fails its service.
   Decided by Nick 2026-12-31 (on #107): `ng check` reports one failure for each service whose copies differ.
@@ -97,7 +97,7 @@ Every line is `v1` or `v2`.
   Decided by Nick 2026-12-31 (on #106): `ng service start` and `ng service restart` look for `.ng/services/<name>/` in the folder they run in and every folder below it. A monorepo can define each service once, in its root's `.ng/services/`, and each app names those it uses in `app.toml`.
   Superseded 2026-12-31 on Nick's call (on #107), since `ng service` now finds copies as `ng check` does: that search never looks in Git's folder or in `node_modules`, which hold no app's `.ng` and can be large.
   Decided by Nick 2026-12-31 (on #107): `ng service start`, `ng service restart` and `ng check` find and read a service's copies with one reader, so a check says exactly what a start refuses.
-  They leave out the folders `ng check` leaves out, follow no link, and refuse an `ng-service` larger than 64 KiB.
+  They leave out the folders `ng check` leaves out, inside a `.ng` too, follow no link, and refuse an `ng-service` larger than 64 KiB.
   A start refuses copies when one cannot be used, when a place it could not read may hide one, or when they differ, in the words `ng check` fails the service with.
   Decided by Nick 2026-12-31 (on #106): which agents use a service is a label on each agent's container, `ng.uses.<name>`, which `ng service stop` reads. The slice that starts services for agents sets it.
   Decided by Nick 2026-12-31 (on #106): a service has one labelled volume for each folder its stock image declares for its data, and none when it declares none. This refines the 2026-12-19 line: volumes, not one volume. A volume for a folder a newer image no longer declares is kept.

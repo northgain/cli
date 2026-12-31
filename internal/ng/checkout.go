@@ -25,9 +25,9 @@ const (
 )
 
 // SkipsFolder reports whether ng check and ng service leave out a folder, by its path from where it runs, and all below it:
-// a hidden folder other than .ng, or one of a project's dependencies. It reads every folder inside a .ng.
+// a hidden folder other than .ng, or one of a project's dependencies, inside a .ng too, since only a service.toml, its ng-service and a tracker's file are read there.
 func SkipsFolder(folder string) bool {
-	if folder == "." || UnderNg(folder) {
+	if folder == "." {
 		return false
 	}
 	name := pathpkg.Base(folder)
@@ -204,15 +204,16 @@ func checkTrackerPrefixes(checkouts []CheckoutChecked) []Check {
 	return checks
 }
 
-// unreadIn names each place ng check could not read that may hold a copy of c's service or a file it compares: its service.toml or ng-service, the folder itself, or a .ng or its services folder above one.
-func unreadIn(c serviceCopy, unread []Unread) []string {
+// unreadIn names each place not read that may hide a copy of c's service or a file it compares: its service.toml or ng-service, the folder itself,
+// or, withAbove, a .ng or its services folder, which may hide a copy of any service, so it counts only once c has a copy.
+func unreadIn(c serviceCopy, unread []Unread, withAbove bool) []string {
 	var hiding []string
 	for _, u := range unread {
 		_, name, inside, inFolder := serviceFileOf(u.Path)
 		inFolder = inFolder && (inside == ServiceSettingsName || inside == ServiceScriptName)
 		_, folderName, folderInside, isFolder := serviceFileOf(u.Path + "/" + ServiceSettingsName)
 		isFolder = isFolder && folderInside == ServiceSettingsName
-		above := pathpkg.Base(u.Path) == NgFolder || u.Path == repoServicesDir || strings.HasSuffix(u.Path, "/"+repoServicesDir)
+		above := withAbove && (pathpkg.Base(u.Path) == NgFolder || u.Path == repoServicesDir || strings.HasSuffix(u.Path, "/"+repoServicesDir))
 		if inFolder && name == c.name || isFolder && folderName == c.name || above {
 			hiding = append(hiding, u.Where()+" ("+Printable(u.Why)+")")
 		}
