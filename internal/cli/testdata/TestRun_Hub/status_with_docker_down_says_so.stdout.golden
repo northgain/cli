@@ -1,0 +1,14 @@
+{
+  "container": "ng-hub",
+  "volume": "ng-hub-store",
+  "state": "",
+  "wanted": "v1.2.3",
+  "diagnostic": {
+    "severity": "error",
+    "reason": "NotRunning",
+    "summary": "Docker is not running",
+    "detail": "docker version: Cannot connect to the Docker daemon",
+    "fix": "open -a Docker"
+  },
+  "others": []
+}

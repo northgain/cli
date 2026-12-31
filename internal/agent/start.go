@@ -556,11 +556,14 @@ func (r starting) step(ctx context.Context, action ng.StartAction, container str
 		return false, r.Docker.CreateNetwork(ctx, ng.AgentNetwork) //nolint:wrapcheck // the adapter names the network
 	case ng.EnsureHub:
 		problems, err := r.Hubs.ensure(ctx, r.progress.Output)
-		if err != nil && ctx.Err() == nil {
-			problems = append(problems, hubFailed(err))
-		}
 		result.Diagnostics = append(result.Diagnostics, problems...)
-		return false, ctx.Err()
+		if err := ctx.Err(); err != nil {
+			return false, fmt.Errorf("bring up the hub: %w", err)
+		}
+		if err != nil {
+			result.Diagnostics = append(result.Diagnostics, hubFailed(err))
+		}
+		return false, nil
 	case ng.CreateContainer:
 		// Another start of the same kind may have removed this image as older since the snapshot.
 		there, err := r.Images.ImageExists(ctx, r.image)

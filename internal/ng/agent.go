@@ -625,9 +625,9 @@ type StartAction string
 
 // The steps a start can take, in the order it takes them.
 const (
-	BuildBaseImage  StartAction = "build-base-image"
-	BuildKindImage  StartAction = "build-kind-image"
-	CreateNetwork   StartAction = "create-network"
+	BuildBaseImage StartAction = "build-base-image"
+	BuildKindImage StartAction = "build-kind-image"
+	CreateNetwork  StartAction = "create-network"
 	// EnsureHub brings up this ng's hub on the agents' network, before an agent that will reach it.
 	EnsureHub       StartAction = "ensure-hub"
 	CreateContainer StartAction = "create-container"

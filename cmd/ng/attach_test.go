@@ -131,7 +131,8 @@ func newWorker(t *testing.T, login string) (engine docker.CLI, home, name string
 			t.Errorf("remove %s: %v", container, result.Explain(err))
 		}
 	})
-	return engine, home, name, offline(newStart(engine, files, keys, testDirs(home)))
+	dirs := testDirs(home)
+	return engine, home, name, offline(newStart(engine, files, keys, dirs, testHubs(t, engine, dirs.Locks)))
 }
 
 // newWorkerOn is a worker not yet started, as newWorker makes it, on harness, logged in with a made-up login its provider takes.

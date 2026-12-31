@@ -22,7 +22,7 @@ type HubStatus struct {
 // HubStatusInput asks for the hub.
 type HubStatusInput struct{}
 
-// HubStatusResult is how the hub stands. Report is empty when Docker did not answer.
+// HubStatusResult is how the hub stands. Its state is ng.HubUnknown when Docker did not answer.
 type HubStatusResult struct {
 	Report ng.HubReport
 	// Diagnostics is what is wrong, with its fix: Docker, or the hub.
@@ -35,7 +35,8 @@ func (s HubStatus) Run(ctx context.Context, _ HubStatusInput) (HubStatusResult, 
 	found, err := s.Containers.Probe(asking)
 	cancel()
 	if check := ng.CheckDocker(ng.ProbeOf(found, err, mostReading)); check.State != ng.CheckOK {
-		return HubStatusResult{Diagnostics: []ng.Diagnostic{check.Diagnostic}}, nil
+		report := ng.HubReport{Container: s.Hub.Container, Volume: s.Hub.Volume, Wanted: s.Hub.Version, Problem: &check.Diagnostic}
+		return HubStatusResult{Report: report, Diagnostics: listed(report.Problem)}, nil
 	}
 	containers, err := s.Containers.ListAgents(ctx)
 	if err != nil {

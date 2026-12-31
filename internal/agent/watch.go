@@ -73,7 +73,7 @@ func (w Watch) Run(ctx context.Context, in WatchInput) (WatchResult, error) {
 			return WatchResult{}, fmt.Errorf("watch the agents: %w", ctx.Err())
 		case update := <-state.updates:
 			if update.Problem != nil && update.Problem.Reason == ng.ReasonListFailed {
-				update.Agents = state.last.Agents
+				update.Agents, update.Hub = state.last.Agents, state.last.Hub
 			}
 			state.last = update
 			state.follow(ctx)

@@ -22,7 +22,7 @@ func TestDraw_SmallestWindowHoldsEveryListWithTheQuestionUnderItsRow(t *testing.
 	m := shown(t, 80, 24, someAgents(t)...)
 
 	want := strings.TrimPrefix(`
-  ng  Workers                                           ?  1 blocked   docker ●
+  ng  Workers                                    ?  1 blocked   docker ●  hub ○
 ╭ [0] Orchestrators (0) ───────────────────────────────────────────────────────╮
 │ None yet. Press N to start one.                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
@@ -180,7 +180,7 @@ func TestDraw_TheHelpIsCentredOverTheScreen(t *testing.T) {
 	lines := strings.Split(text(m), "\n")
 
 	want := map[int]string{
-		0:  "  ng ╭ Help ──────────────────────────────────────────────────────────────╮er ●",
+		0:  "  ng ╭ Help ──────────────────────────────────────────────────────────────╮ub ○",
 		1:  "╭ [0]│  ↑ ↓ / j k   Move the selection                                    │────╮",
 		15: "│    │  ●  working   It is at work                                        │    │",
 		23: " ↑↓/j╰────────────────────────────────────────────────────────────────────╯",
@@ -189,6 +189,37 @@ func TestDraw_TheHelpIsCentredOverTheScreen(t *testing.T) {
 		if len(lines) <= i || lines[i] != line {
 			t.Errorf("line %d is not %q:\n%s", i, line, strings.Join(lines, "\n"))
 		}
+	}
+}
+
+func TestHubLight_IsGreenRedYellowOrGreyEachWithItsOwnSymbol(t *testing.T) {
+	theme := newTheme(nil, everyColour)
+	tests := []struct {
+		name    string
+		seen    bool
+		problem *ng.Diagnostic
+		hub     ng.HubState
+		want    span
+	}{
+		{name: "before Docker answers", hub: ng.HubAnswering, want: theme.second("○")},
+		{name: "Docker not running", seen: true, problem: &ng.Diagnostic{Reason: ng.ReasonNotRunning}, hub: ng.HubAnswering, want: theme.second("○")},
+		{name: "answering", seen: true, hub: ng.HubAnswering, want: span{text: "●", color: theme.green}},
+		{name: "answering while a list failed", seen: true, problem: &ng.Diagnostic{Reason: ng.ReasonListFailed}, hub: ng.HubAnswering, want: span{text: "●", color: theme.green}},
+		{name: "not answering", seen: true, hub: ng.HubNotAnswering, want: span{text: "✗", color: theme.rose}},
+		{name: "missing", seen: true, hub: ng.HubMissing, want: span{text: "○", color: theme.yellow}},
+		{name: "stopped", seen: true, hub: ng.HubStopped, want: span{text: "○", color: theme.yellow}},
+		{name: "starting", seen: true, hub: ng.HubStarting, want: span{text: "○", color: theme.yellow}},
+		{name: "restarting", seen: true, hub: ng.HubRestarting, want: span{text: "○", color: theme.yellow}},
+		{name: "another ng's version", seen: true, hub: ng.HubOtherVersion, want: span{text: "○", color: theme.yellow}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := model{theme: theme, seen: tt.seen, problem: tt.problem, hub: tt.hub}
+
+			if got := m.hubLight(); got != tt.want {
+				t.Errorf("hubLight() = %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }
 

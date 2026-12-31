@@ -136,14 +136,23 @@ func TestHubStatus(t *testing.T) {
 	}
 }
 
-func TestHubLogs_PassesOnEachLine(t *testing.T) {
-	fake := &agenttest.Hubs{Logged: []string{"one", "two"}}
+func TestHubLogs_PassesOnEachLineWithoutWhatActsOnTheTerminal(t *testing.T) {
+	fake := agenttest.HubUp(agenttest.Hub())
+	fake.Logged = []string{"one", "two\x1b[2J"}
 	var lines []string
 
 	_, err := HubLogs{Hub: agenttest.Hub(), Logs: fake}.Run(t.Context(), HubLogsInput{Output: func(line string) { lines = append(lines, line) }})
 
-	if err != nil || !slices.Equal(lines, fake.Logged) {
-		t.Errorf("Run() = %v passing %q, want %q", err, lines, fake.Logged)
+	if want := []string{"one", "two[2J"}; err != nil || !slices.Equal(lines, want) {
+		t.Errorf("Run() = %v passing %q, want %q", err, lines, want)
+	}
+}
+
+func TestHubLogs_SaysThereIsNoHub(t *testing.T) {
+	result, err := HubLogs{Hub: agenttest.Hub(), Logs: &agenttest.Hubs{}}.Run(t.Context(), HubLogsInput{Output: func(string) { t.Error("a line was passed on") }})
+
+	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Summary != "There is no hub ng-hub" {
+		t.Errorf("Run() = %+v, %v; want that there is no hub", result, err)
 	}
 }
 

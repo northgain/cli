@@ -118,7 +118,8 @@ func TestStart_TicketOfATrackerNotInstalledSaysToInstallIt(t *testing.T) {
 	}
 	harness := claudecode.Harness{}.ID()
 	keys := agenttest.Keychain{ng.LoginAccount(harness, ng.ProviderIDs(claudecode.Harness{})[0]): madeUpLogin}
-	start := offline(newStart(docker.New(command.Runner{}), files, keys, testDirs(home)))
+	engine, dirs := docker.New(command.Runner{}), testDirs(home)
+	start := offline(newStart(engine, files, keys, dirs, testHubs(t, engine, dirs.Locks)))
 	var stdout, stderr bytes.Buffer
 	app := cli.App{Stdout: &stdout, Stderr: &stderr, Start: start}
 

@@ -1,6 +1,9 @@
 package ng
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 const (
 	// hubWord names the hub, and no agent may take it, alone or as the start of a name.
@@ -12,9 +15,10 @@ const (
 	hubRepository      = "ng-hub"
 	hubBuildRepository = "ng-hub-build"
 	hubVolumeWord      = "store"
-	// HubMemory and HubPIDs bound the hub's container.
+	// HubMemory bounds the memory of the hub's container.
 	HubMemory = "512m"
-	HubPIDs   = 256
+	// HubPIDs bounds the processes of the hub's container.
+	HubPIDs = 256
 	// HubStoreDir is where the hub's container mounts its volume.
 	HubStoreDir = "/data"
 )
@@ -244,17 +248,17 @@ func (h Hub) Report(c HubContainer) HubReport {
 func (h Hub) stateOf(c HubContainer) (HubState, *Diagnostic) {
 	switch {
 	case c.State == ContainerMissing:
-		return HubMissing, h.notUp("There is no hub "+h.Container, "it is made")
+		return HubMissing, h.notUp("There is no hub "+h.Container, "makes it")
 	case c.State != ContainerRunning && c.State != ContainerStopped && c.State != ContainerRestarting:
 		return HubNotAnswering, h.unusable(c.State)
 	case c.Image != h.Image.Tag() && h.newerThanThis(c):
 		return HubOtherVersion, h.newer(c)
 	case c.Image != h.Image.Tag():
-		return HubOtherVersion, h.notUp("The hub "+h.Container+" is "+madeBy(c.Version)+", not this ng's "+h.Version, "it is made again as this ng's")
+		return HubOtherVersion, h.notUp("The hub "+h.Container+" is "+madeBy(c.Version)+", not this ng's "+h.Version, "makes it again as this ng's, keeping its store")
 	case c.State == ContainerStopped:
-		return HubStopped, h.notUp("The hub "+h.Container+" is stopped", "it is started")
+		return HubStopped, h.notUp("The hub "+h.Container+" is stopped", "starts it")
 	case c.State == ContainerRestarting:
-		return HubRestarting, h.notUp("Docker is starting the hub "+h.Container+" again", "")
+		return HubRestarting, h.settling("Docker is starting the hub "+h.Container+" again", "It stopped, and Docker starts it again until ng hub stop stops it.")
 	case c.Health == HealthHealthy:
 		return HubAnswering, nil
 	case c.Health == HealthUnhealthy:
@@ -265,22 +269,23 @@ func (h Hub) stateOf(c HubContainer) (HubState, *Diagnostic) {
 			Fix:      "ng hub logs",
 		}
 	}
-	return HubStarting, h.notUp("The hub "+h.Container+" is starting", "")
+	return HubStarting, h.settling("The hub "+h.Container+" is starting", "It answers once its health check passes.")
 }
 
-// notUp is a hub not up as this ng wants it, which the next agent's start brings up. what is what that start does to it.
-func (h Hub) notUp(summary, what string) *Diagnostic {
-	detail := "The next agent's start waits for it to answer."
-	if what != "" {
-		detail = "The next agent's start does it: " + what + "."
-	}
+// notUp is a hub not up as this ng wants it, which the next agent's start brings up. does is what that start does to it.
+func (h Hub) notUp(summary, does string) *Diagnostic {
 	return &Diagnostic{
 		Severity: SeverityWarning,
 		Reason:   ReasonNotRunning,
 		Summary:  summary,
-		Detail:   detail,
+		Detail:   "The next agent's start " + does + ".",
 		Fix:      "ng start <kind> <ticket-or-name>",
 	}
+}
+
+// settling is a hub Docker is bringing up by itself, whose log says how it goes.
+func (h Hub) settling(summary, detail string) *Diagnostic {
+	return &Diagnostic{Severity: SeverityWarning, Reason: ReasonNotRunning, Summary: summary, Detail: detail, Fix: "ng hub logs"}
 }
 
 func (h Hub) newer(c HubContainer) *Diagnostic {
@@ -345,4 +350,17 @@ func (h Hub) Others(containers []AgentContainer) []OtherHub {
 		others = append(others, OtherHub{Container: c.Name, State: c.State, Version: Printable(c.Labels[labelVersion]), RemoveCommands: commands})
 	}
 	return others
+}
+
+// Stopped says what stopping the hub did, from the actions its stop took.
+func (h Hub) Stopped(actions []HubAction) string {
+	switch {
+	case slices.Contains(actions, StopHubContainer):
+		return "Stopped the hub " + h.Container + ". Its store " + h.Volume + " is kept, and the next agent's start starts it again."
+	case len(actions) > 0:
+		return "Removed the hub " + h.Container + " of this build of ng, with its store and image."
+	case h.Line().StopRemoves():
+		return "This build of ng has no hub."
+	}
+	return "The hub " + h.Container + " is not running."
 }

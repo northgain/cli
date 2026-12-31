@@ -5,7 +5,10 @@ Usage:
   ng hub [command]
 
 Available Commands:
+  logs        Print what the hub logged
   serve       Serve the hub's tools to agents over HTTP until stopped
+  status      Say whether the hub runs, answers, and is this ng's version
+  stop        Stop the hub, keeping its store
 
 Flags:
   -h, --help   help for hub

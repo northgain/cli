@@ -62,7 +62,9 @@ func (h *Hubs) RemoveOlderImages(_ context.Context, image ng.Image) error {
 }
 
 // FindHub reports Container, or FindErr.
-func (h *Hubs) FindHub(context.Context, ng.Hub) (ng.HubContainer, error) { return h.Container, h.FindErr }
+func (h *Hubs) FindHub(context.Context, ng.Hub) (ng.HubContainer, error) {
+	return h.Container, h.FindErr
+}
 
 // CreateHub makes hub's container, stopped.
 func (h *Hubs) CreateHub(_ context.Context, hub ng.Hub) error {

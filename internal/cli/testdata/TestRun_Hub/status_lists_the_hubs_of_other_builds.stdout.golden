@@ -1,0 +1,8 @@
+✓ The hub ng-hub runs, answers, and is this ng's
+  Store: the volume ng-hub-store
+
+Other builds' hubs, which ng never removes:
+  ng-hub-85caed177f70b473 (stopped, ng (devel))
+    docker container rm --force ng-hub-85caed177f70b473
+    docker volume rm ng-hub-store-85caed177f70b473
+    docker image rm ng-hub-build:85caed177f70b473

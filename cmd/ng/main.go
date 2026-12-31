@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	source "github.com/northgain/cli"
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/brain"
 	"github.com/northgain/cli/internal/cli"
@@ -81,13 +82,14 @@ func main() {
 	if cli.IsTerminal(os.Stdin) && cli.IsTerminal(os.Stdout) {
 		terminal, attachTo = os.Stdin, command.Terminal{In: os.Stdin, Out: os.Stdout}
 	}
-	agents := agent.List{Containers: engine}
+	releases, running := release.New(), version()
+	hubs := agent.Hubs{Hub: ng.HubFor(running, docker.HubImage(source.Files())), Locks: locks, Images: engine, Containers: engine, Store: engine}
+	agents := agent.List{Containers: engine, Hub: hubs.Hub}
 	stopAgent, removeAgent := agent.Stop{Locks: locks, Containers: engine}, agent.Remove{Locks: locks, Containers: engine}
-	start := newStart(engine, files, keys, startDirs{Config: configDir, Locks: locks, Mirrors: mirrorsDir})
+	start := newStart(engine, files, keys, startDirs{Config: configDir, Locks: locks, Mirrors: mirrorsDir}, hubs)
 	attach := func(terminal docker.Terminal) agent.Attach {
 		return agent.Attach{Kinds: files, Containers: engine, Status: engine, Terminal: terminal}
 	}
-	releases, running := release.New(), version()
 	app := cli.App{
 		Stdout: os.Stdout, Stderr: os.Stderr, Version: running, Color: color, Terminal: terminal,
 		Setup: ready, Repos: setup.Repos{Config: files, Mirrors: mirrors}, Seeds: files.Trackers(), Brain: brainCommands, Start: start,
@@ -96,8 +98,14 @@ func main() {
 		Stop:   stopAgent,
 		Remove: removeAgent,
 		Update: setup.Update{Releases: releases, Binary: install.New(runner)},
-		ServeHub: func(ctx context.Context, in cli.HubServeInput, serving func(string)) error {
-			return serveHub(ctx, in, running, serving)
+		Hub: cli.Hub{
+			Status: agent.HubStatus{Hub: hubs.Hub, Containers: engine},
+			Stop:   agent.HubStop{Hubs: hubs},
+			Logs:   agent.HubLogs{Hub: hubs.Hub, Logs: engine},
+			Serve: func(ctx context.Context, in cli.HubServeInput, serving func(string)) error {
+				return serveHub(ctx, in, running, serving)
+			},
+			Ping: hub.Ping,
 		},
 	}
 	if terminal != nil && !cli.IsDumbTerminal(term) {
@@ -145,7 +153,7 @@ type startDirs struct {
 	Locks           lock.Dir
 }
 
-func newStart(engine docker.CLI, files config.Files, keys agent.Keychain, dirs startDirs) agent.Start {
+func newStart(engine docker.CLI, files config.Files, keys agent.Keychain, dirs startDirs, hubs agent.Hubs) agent.Start {
 	runner := command.Runner{}
 	return agent.Start{
 		Settings: files, Kinds: files, Keychain: keys, Locks: dirs.Locks,
@@ -154,6 +162,7 @@ func newStart(engine docker.CLI, files config.Files, keys agent.Keychain, dirs s
 		Tickets: agent.Tickets{
 			Mirrors: agent.Mirrors{Git: git.New(runner), Locks: dirs.Locks, Dir: dirs.Mirrors}, Files: files, Trackers: tracker.New(runner, dirs.Config), Tokens: gh.New(runner),
 		},
+		Hubs: hubs,
 	}
 }
 

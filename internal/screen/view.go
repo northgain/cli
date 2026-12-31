@@ -312,7 +312,7 @@ func (m model) topBar() string {
 	case m.problem != nil && m.problem.Reason != ng.ReasonListFailed:
 		docker = span{text: "✗", color: t.rose}
 	}
-	right := []span{t.second("docker "), docker, t.plain(" ")}
+	right := []span{t.second("docker "), docker, t.plain("  "), t.second("hub "), m.hubLight(), t.plain(" ")}
 	blocked := 0
 	for _, a := range m.rows {
 		if a.State == ng.AgentBlocked {
@@ -329,6 +329,24 @@ func (m model) topBar() string {
 		name.text = " " + titled(m.live.agent)
 	}
 	return t.line(m.width, t.bar, []span{t.plain(" "), t.chip("ng", t.orange), name}, right)
+}
+
+// hubLight is green when the hub answers as this ng's, red when it runs and does not answer, yellow while the next start or Docker brings it up,
+// and grey until Docker says. Each has its own symbol, so it reads without telling colours apart.
+func (m model) hubLight() span {
+	t := m.theme
+	if !m.seen || (m.problem != nil && m.problem.Reason != ng.ReasonListFailed) {
+		return t.second("○")
+	}
+	switch m.hub {
+	case ng.HubAnswering:
+		return span{text: "●", color: t.green}
+	case ng.HubNotAnswering:
+		return span{text: "✗", color: t.rose}
+	case ng.HubMissing, ng.HubStopped, ng.HubStarting, ng.HubRestarting, ng.HubOtherVersion:
+		return span{text: "○", color: t.yellow}
+	}
+	return t.second("○")
 }
 
 // moveKeys move the selection, and make the first choice while nothing is selected.

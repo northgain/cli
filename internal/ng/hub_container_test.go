@@ -174,7 +174,7 @@ func TestPlanHubStop(t *testing.T) {
 func TestHub_Found(t *testing.T) {
 	hub := releaseHub()
 	labels := hub.Labels()
-	agent := Agent{Target: "42", Kind: "worker", Harness: "claude-code", OnTicket: true}
+	agent := Agent{Target: "42", Kind: "worker", Harness: "some-harness", OnTicket: true}
 	tests := []struct {
 		name       string
 		containers []AgentContainer
@@ -250,7 +250,7 @@ func TestHub_OtherBuildHubs(t *testing.T) {
 		{Name: hub.Container, Labels: hub.Labels(), State: ContainerRunning},
 		{Name: "ng-hub", Labels: releaseHub().Labels(), State: ContainerRunning, Image: "ng-hub:2222222222222222"},
 		{Name: other, Labels: map[string]string{"ng": "1", "ng.hub": other, "ng.version": "(devel)"}, State: ContainerStopped, Image: "ng-hub-build:0123456789abcdef"},
-		{Name: "ng-42", Labels: Agent{Target: "42", Kind: "worker", Harness: "claude-code", OnTicket: true}.Labels(), State: ContainerRunning},
+		{Name: "ng-42", Labels: Agent{Target: "42", Kind: "worker", Harness: "some-harness", OnTicket: true}.Labels(), State: ContainerRunning},
 	}
 
 	got := hub.Others(containers)
@@ -265,5 +265,27 @@ func TestHub_OtherBuildHubs(t *testing.T) {
 	}
 	if !slices.Equal(got[0].RemoveCommands, want) {
 		t.Errorf("RemoveCommands = %q, want %q", got[0].RemoveCommands, want)
+	}
+}
+
+func TestHub_Stopped(t *testing.T) {
+	release, build := releaseHub(), HubFor("(devel)", hubImage())
+	tests := []struct {
+		name    string
+		hub     Hub
+		actions []HubAction
+		want    string
+	}{
+		{name: "a release's hub stopped", hub: release, actions: []HubAction{StopHubContainer}, want: "Stopped the hub ng-hub. Its store ng-hub-store is kept, and the next agent's start starts it again."},
+		{name: "a release's hub not running", hub: release, want: "The hub ng-hub is not running."},
+		{name: "a build's hub removed", hub: build, actions: []HubAction{RemoveHubVolume}, want: "Removed the hub " + build.Container + " of this build of ng, with its store and image."},
+		{name: "a build with no hub", hub: build, want: "This build of ng has no hub."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.hub.Stopped(tt.actions); got != tt.want {
+				t.Errorf("Stopped() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
