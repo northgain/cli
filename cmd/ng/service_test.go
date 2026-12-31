@@ -19,8 +19,8 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// redisImage is a stock image that needs no setting to start, and declares /data for its data.
-const redisImage = "redis:8-alpine" // redis:v8
+// redisImage is a stock image that needs no setting to start, and declares /data for its data, as Redis 8's images no longer do.
+const redisImage = "redis:7.4.1-alpine" // redis:v7.4.1
 
 // redisScript answers ready by asking Redis itself.
 const redisScript = "#!/bin/sh\nset -eu\ncase \"$1\" in\nready) redis-cli ping | grep -q PONG ;;\n*) echo \"ng-service: no command $1\" >&2; exit 2 ;;\nesac\n"
@@ -34,12 +34,9 @@ func TestService_StartsAnswersReadyStopsAndKeepsItsVolume(t *testing.T) {
 	engine := docker.New(command.Runner{})
 	app := cli.App{Services: newServices(engine, config.New(t.TempDir(), nil), lock.New(t.TempDir()), checkout)}
 	created := ng.Service{Name: name}
-	t.Cleanup(func() {
-		commandtest.Docker(t, "container", "rm", "--force", created.Container())
-		for _, volume := range strings.Fields(commandtest.Docker(t, "volume", "ls", "--quiet", "--filter", "label=ng.service="+name)) {
-			commandtest.Docker(t, "volume", "rm", volume)
-		}
-	})
+	// Cleanups run last first, so the container goes before its volume.
+	removeAtEnd(t, "volume", "rm", "--force", created.Volume("/data"))
+	removeAtEnd(t, "container", "rm", "--force", created.Container())
 	run := func(args ...string) string {
 		t.Helper()
 		var out bytes.Buffer
