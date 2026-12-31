@@ -2,20 +2,22 @@ package ng
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
 // loginHarness is a harness with the providers named, each refusing a credential with 401.
 type loginHarness []string
 
-func (loginHarness) ID() string                { return "kit" }
-func (loginHarness) Name() string              { return "Kit" }
-func (loginHarness) Install() string           { return "" }
-func (loginHarness) Launch(LaunchInput) Launch { return Launch{} }
+func (loginHarness) ID() string                       { return "kit" }
+func (loginHarness) Name() string                     { return "Kit" }
+func (loginHarness) Install() string                  { return "" }
+func (loginHarness) Launch(LaunchInput) Launch        { return Launch{} }
+func (loginHarness) Conversation(string) Conversation { return Conversation{} }
 func (h loginHarness) Providers() []Provider {
 	var providers []Provider
 	for _, id := range h {
-		providers = append(providers, Provider{ID: id, LoginCheck: LoginCheck{Refused: []int{401}}})
+		providers = append(providers, Provider{ID: id, Env: strings.ToUpper(id) + "_TOKEN", LoginCheck: LoginCheck{Refused: []int{401}}})
 	}
 	return providers
 }

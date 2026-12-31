@@ -45,6 +45,8 @@ type App struct {
 	Update    setup.Update
 	Start     agent.Start
 	Attach    agent.Attach
+	Logs      agent.Logs
+	Diff      agent.Diff
 	List      agent.List
 	Stop      agent.Stop
 	Remove    agent.Remove
@@ -80,8 +82,8 @@ func newRootCommand(a App) *cobra.Command {
 		now = time.Now
 	}
 	root := newGroupCommand("ng", "NorthGain's engineering CLI",
-		newAttachCommand(a.Attach, scr), newBrainCommand(a.Brain), newCheckCommand(a.Checkouts, scr), newHarnessCommand(a.Setup.Machine, scr), newHubCommand(a.Hub, scr), newSetupCommand(a.Setup, a.Repos, a.Seeds, scr),
-		newLsCommand(a.List), newRepoCommand(a.Repos), newRmCommand(a.Remove, scr), newServiceCommand(a.Services, scr, now), newStartCommand(a.Start, scr, now), newStopCommand(a.Stop), newUpdateCommand(a.Update, a.Version), newVersionCommand(a.Version))
+		newAttachCommand(a.Attach, scr), newBrainCommand(a.Brain), newCheckCommand(a.Checkouts, scr), newDiffCommand(a.Diff), newHarnessCommand(a.Setup.Machine, scr), newHubCommand(a.Hub, scr), newSetupCommand(a.Setup, a.Repos, a.Seeds, scr),
+		newLogsCommand(a.Logs), newLsCommand(a.List), newRepoCommand(a.Repos), newRmCommand(a.Remove, scr), newServiceCommand(a.Services, scr, now), newStartCommand(a.Start, scr, now), newStopCommand(a.Stop), newUpdateCommand(a.Update, a.Version), newVersionCommand(a.Version))
 	root.Long = newBanner(a.Color) + "\n" + root.Short + "\n\nOn a terminal, ng with no command opens a live list of every agent."
 	if a.Live != nil {
 		root.RunE = func(cmd *cobra.Command, _ []string) error {

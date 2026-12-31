@@ -6,3 +6,7 @@ RUN curl -fsSL -o /tmp/opencode.tar.gz "https://github.com/anomalyco/opencode/re
     && tar -xzf /tmp/opencode.tar.gz -C /usr/local/bin --no-same-owner opencode \
     && chmod 0755 /usr/local/bin/opencode \
     && rm /tmp/opencode.tar.gz
+# ng reads the conversation OpenCode saves in its SQLite database with sqlite3, read-only.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sqlite3 \
+    && rm -rf /var/lib/apt/lists/*

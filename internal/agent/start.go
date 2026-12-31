@@ -18,7 +18,7 @@ import (
 const (
 	// defaultPoll is how often a start looks at the harness's status while it waits for it.
 	defaultPoll = 250 * time.Millisecond
-	// screenLines is how much of the harness's screen a start that timed out shows.
+	// screenLines is how much of the harness's screen a start that timed out shows, and an agent's log ends with.
 	screenLines = 40
 	// cleanupTimeout bounds removing the container after Ctrl-C, which no longer has the run's context to end it.
 	cleanupTimeout = 30 * time.Second
@@ -485,7 +485,7 @@ func startSettings(settings ng.AgentSettings, harnesses []ng.Harness) ng.StartSe
 		Supported:      ng.HarnessIDs(harnesses),
 		Added:          settings.File.Harnesses,
 		Harness:        settings.Harness,
-		Logins:         loginVariables(harnesses),
+		Secrets:        secretVariables(harnesses),
 		Repos:          settings.File.Repos,
 		DefaultRepos:   settings.File.DefaultRepos,
 		Git:            settings.Git,
@@ -872,7 +872,7 @@ func (r starting) checkLogin(ctx context.Context, container string, result *Star
 
 // notReady shows the harness's screen, which says what it waits for: a question, a login, an error.
 func (r starting) notReady(ctx context.Context, container string) ng.Diagnostic {
-	lines, err := lastLines(ctx, r.Status, container, screenLines)
+	lines, err := lastLines(ctx, r.Status, screenRead{container: container, most: screenLines})
 	screen := strings.Join(lines, "\n")
 	if err != nil {
 		screen = ng.Printable("its screen could not be read: " + err.Error())
@@ -909,13 +909,11 @@ func (silent) Began(ng.StartAction) {}
 func (silent) Output(string)        {}
 func (silent) Ended(ng.StartAction) {}
 
-// loginVariables is the variable each login of each harness travels in, by harness ID.
-func loginVariables(harnesses []ng.Harness) map[string][]string {
+// secretVariables is the variables an agent of each harness gets its secrets in, by harness ID.
+func secretVariables(harnesses []ng.Harness) map[string][]string {
 	variables := make(map[string][]string, len(harnesses))
 	for _, harness := range harnesses {
-		for _, provider := range harness.Providers() {
-			variables[harness.ID()] = append(variables[harness.ID()], provider.Env)
-		}
+		variables[harness.ID()] = ng.SecretEnv(harness)
 	}
 	return variables
 }

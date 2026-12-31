@@ -1,0 +1,5 @@
+agent:
+  saved before it stopped
+
+worker scratch is stopped, so its screen shows nothing
+  the log holds only what it saved of its conversation

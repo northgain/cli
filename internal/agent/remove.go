@@ -23,6 +23,7 @@ type RemoveQuestion struct {
 type Remove struct {
 	Locks      Locks
 	Containers Containers
+	Cleanup    ReaderCleanup
 	// Hubs is this ng's hub, which revokes the token of an agent made to reach it.
 	Hubs Hubs
 }
@@ -64,5 +65,12 @@ func (r Remove) Run(ctx context.Context, in RemoveInput) (EndResult, error) {
 			return yes, nil
 		}
 	}
-	return removal.run(ctx, r.Locks, r.Containers, in.Target)
+	result, err := removal.run(ctx, r.Locks, r.Containers, in.Target)
+	if err != nil || result.Declined || result.Failed() {
+		return result, err
+	}
+	// A reader goes with its agent, even one removed before, so nothing ng read of it stays behind.
+	all := func(ng.Reader) bool { return true }
+	result.Diagnostics = append(result.Diagnostics, removeReaders(ctx, r.Cleanup, result.Agent, nil, all)...)
+	return result, nil
 }

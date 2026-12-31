@@ -2,6 +2,7 @@
 package agenttest
 
 import (
+	"archive/tar"
 	"cmp"
 	"context"
 	"errors"
@@ -60,8 +61,11 @@ type Docker struct {
 	BuildErr       error
 	RemoveOlderErr error
 	RemoveErr      error
-	// Screen is what the harness shows.
-	Shown              string
+	// Shown is what the harness shows, and ScreenJoined whether the last read of it asked for wrapped lines joined.
+	Shown        string
+	ScreenJoined bool
+	// ScreenErr fails a read of what the harness shows.
+	ScreenErr          error
 	AttachErr          error
 	QuitsWhileAttached bool
 	// Replies is what each provider, by its ID, answers about the agent's login. One not named accepts it.
@@ -81,7 +85,28 @@ type Docker struct {
 	Files  []ng.AgentFile
 	// WriteErr is what writing files into the home fails with.
 	WriteErr error
+	// Printed is what a read prints, by the folder it runs from, and ReadErr what every read fails with.
+	Printed map[string]string
+	ReadErr error
+	// Reads is each read run in an agent.
+	Reads []ng.ReadSpec
+	// Env is the agent container's environment.
+	Env map[string]string
+	// CutAt is where a copy into a reader stops, and CopyErr what it fails with.
+	CutAt   string
+	CopyErr error
+	// ReadersThere is each reader there, and ReaderReadErr what a reader's read fails with.
+	ReadersThere []ng.Reader
+	// ReaderLists is how many times the readers were listed.
+	ReaderLists   int
+	ReaderReadErr error
+	// RemoveReaderErr is what removing a reader fails with.
+	RemoveReaderErr error
+	readerSpecs     []ng.ReaderSpec
 }
+
+// FakeImage is the ID of the image the fake Docker says every agent container is made from.
+const FakeImage = "sha256:fake"
 
 // Scratch is the agent the tests work on: a worker named scratch on the fake harness, made to reach Hub with HubToken.
 func Scratch() ng.Agent {
@@ -398,8 +423,11 @@ func (d *Docker) ClearStatus(_ context.Context, container string) error {
 	return nil
 }
 
-// Screen is Shown.
-func (d *Docker) Screen(context.Context, string, int) (string, error) { return d.Shown, nil }
+// Screen returns Shown or ScreenErr, and records whether it was asked for joined lines in ScreenJoined.
+func (d *Docker) Screen(_ context.Context, _ string, _ int, joined bool) (string, error) {
+	d.ScreenJoined = joined
+	return d.Shown, d.ScreenErr
+}
 
 // CheckLogin returns LoginErr, or the provider's reply in Replies, and a login accepted when it has none.
 func (d *Docker) CheckLogin(_ context.Context, container string, provider ng.Provider) (ng.LoginReply, error) {
@@ -780,4 +808,94 @@ func (m Mac) Read(_ context.Context, path string, most int64) (string, error) {
 		return "", fmt.Errorf("read %s: it is over %d bytes", path, most)
 	}
 	return content, nil
+}
+
+// Read returns what Printed holds for the read's folder, or ReadErr.
+func (d *Docker) Read(_ context.Context, spec ng.ReadSpec) (string, error) {
+	d.record("read " + spec.Container + " " + spec.Dir)
+	d.Reads = append(d.Reads, spec)
+	if d.ReadErr != nil {
+		return "", d.ReadErr
+	}
+	return d.Printed[spec.Dir], nil
+}
+
+// CreateReader makes the reader there, its read remembered.
+func (d *Docker) CreateReader(_ context.Context, spec ng.ReaderSpec) error {
+	d.record("create-reader " + spec.Name + " from " + spec.Image)
+	d.ReadersThere = append(d.ReadersThere, ng.Reader{Name: spec.Name})
+	d.readerSpecs = append(d.readerSpecs, spec)
+	return nil
+}
+
+// CopyIn stops where CutAt says, or fails with CopyErr.
+func (d *Docker) CopyIn(_ context.Context, spec ng.CopySpec) (ng.Copied, error) {
+	d.record("copy-in " + spec.Folder + " " + strings.Join(spec.Keep, ","))
+	return ng.Copied{CutAt: d.CutAt}, d.CopyErr
+}
+
+// RunReader returns what Printed holds for the folder of the reader's read, or ReaderReadErr.
+func (d *Docker) RunReader(_ context.Context, name string) (string, error) {
+	d.record("run-reader " + name)
+	if d.ReaderReadErr != nil {
+		return "", d.ReaderReadErr
+	}
+	for _, spec := range d.readerSpecs {
+		if spec.Name == name {
+			return d.Printed[spec.Dir], nil
+		}
+	}
+	return "", fmt.Errorf("agenttest: no reader named %s", name)
+}
+
+// RemoveReader removes the reader, unless RemoveReaderErr says it cannot.
+func (d *Docker) RemoveReader(_ context.Context, name string) error {
+	d.record("remove-reader " + name)
+	if d.RemoveReaderErr != nil {
+		return d.RemoveReaderErr
+	}
+	d.ReadersThere = slices.DeleteFunc(d.ReadersThere, func(r ng.Reader) bool { return r.Name == name })
+	return nil
+}
+
+// Readers is every reader there, counted in ReaderLists.
+func (d *Docker) Readers(context.Context, map[string]string) ([]ng.Reader, error) {
+	d.ReaderLists++
+	return slices.Clone(d.ReadersThere), nil
+}
+
+// ImageOf is the image every agent container of the fake is made from.
+func (d *Docker) ImageOf(_ context.Context, container string) (string, error) {
+	d.record("image-of " + container)
+	return FakeImage, nil
+}
+
+// GivenSecrets is the value in Env of each of names.
+func (d *Docker) GivenSecrets(_ context.Context, _ string, names []string) ([]ng.Secret, error) {
+	var secrets []ng.Secret
+	for _, name := range names {
+		if value, found := d.Env[name]; found {
+			secrets = append(secrets, ng.NewSecret(value))
+		}
+	}
+	return secrets, nil
+}
+
+// DiffArchive is what the diff read prints for one repo, each file named as the read names it, such as commits or untracked.
+func DiffArchive(files map[string]string) string {
+	var archive strings.Builder
+	writer := tar.NewWriter(&archive)
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		header := &tar.Header{Typeflag: tar.TypeReg, Name: "./" + name, Size: int64(len(files[name])), Mode: 0o600}
+		if err := writer.WriteHeader(header); err != nil {
+			panic(fmt.Sprintf("agenttest: archive %s: %v", name, err))
+		}
+		if _, err := writer.Write([]byte(files[name])); err != nil {
+			panic(fmt.Sprintf("agenttest: archive %s: %v", name, err))
+		}
+	}
+	if err := writer.Close(); err != nil {
+		panic(fmt.Sprintf("agenttest: archive: %v", err))
+	}
+	return archive.String()
 }

@@ -60,11 +60,17 @@ type Options struct {
 	// Output is called with each line the process writes, while it runs, one line at a time.
 	Output func(Line)
 	// Input is written to the process's standard input, which is how a secret reaches it.
+	// It is the plain form of Stdin for text held whole, which most callers have, and the two are never set together.
 	Input string
 	// HoldInput keeps the process's standard input open and empty while it runs, for one that ends when its input does.
 	HoldInput bool
 	// KeepAll keeps all the process writes to its standard output, however much that is, for a caller that needs a file whole.
 	KeepAll bool
+	// Stdin is read into the process's standard input as it runs, for input too large to hold.
+	Stdin io.Reader
+	// Stdout gets what the process writes to its standard output as it writes it, for output too large to hold.
+	// Result.Stdout is then empty.
+	Stdout io.Writer
 	// Terminal is handed to the process as its standard input and output, so it draws on that terminal itself.
 	// Its stderr is still kept, so a failure can be explained. The zero value hands it no terminal.
 	Terminal Terminal
@@ -84,6 +90,10 @@ func (o Options) check() error {
 	switch t := o.Terminal; {
 	case o.Input != "" && o.HoldInput:
 		return errors.New("input held open is empty")
+	case o.Stdin != nil && (o.Input != "" || o.HoldInput || t != Terminal{}):
+		return errors.New("streamed input is the only input")
+	case o.Stdout != nil && (o.Output != nil || o.KeepAll || t != Terminal{}):
+		return errors.New("streamed output is the only output")
 	case t == Terminal{}:
 		return nil
 	case t.In == nil || t.Out == nil:
@@ -199,6 +209,12 @@ func run(ctx context.Context, opts Options, name string, args []string) (Result,
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, &stdout, &stderr
 	if opts.Input != "" {
 		cmd.Stdin = strings.NewReader(opts.Input)
+	}
+	if opts.Stdin != nil {
+		cmd.Stdin = opts.Stdin
+	}
+	if opts.Stdout != nil {
+		cmd.Stdout = opts.Stdout
 	}
 	if opts.HoldInput {
 		// A file, and not a reader, so nothing waits on it once the process has ended.

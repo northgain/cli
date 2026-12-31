@@ -656,7 +656,7 @@ func TestSetGitIdentity_SaysWhatGitSaidWhenItFails(t *testing.T) {
 func TestScreen_IsTheLastLinesShownWithoutTheBlankOnesBelow(t *testing.T) {
 	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: "one\ntwo\nthree\n\n\n   \n"}, nil)}
 
-	got, err := New(runner).Screen(t.Context(), "ng-scratch", 2)
+	got, err := New(runner).Screen(t.Context(), "ng-scratch", 2, false)
 
 	if err != nil || got != "two\nthree" {
 		t.Errorf("Screen() = %q, %v, want the last two lines shown", got, err)
@@ -664,6 +664,18 @@ func TestScreen_IsTheLastLinesShownWithoutTheBlankOnesBelow(t *testing.T) {
 	want := []string{"docker", "container", "exec", "--user", "agent", "ng-scratch", "/usr/bin/tmux", "capture-pane", "-p", "-t", "=agent:"}
 	if !slices.Equal(runner.Calls[0].Command(), want) {
 		t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
+	}
+}
+
+func TestScreen_JoinedAsksTmuxToJoinTheLinesItWrapped(t *testing.T) {
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: "one\n"}, nil)}
+
+	if _, err := New(runner).Screen(t.Context(), "ng-scratch", 2, true); err != nil {
+		t.Fatalf("Screen: %v", err)
+	}
+
+	if got := runner.Calls[0].Command(); got[len(got)-1] != "-J" {
+		t.Errorf("ran %q, want capture-pane -J", got)
 	}
 }
 
