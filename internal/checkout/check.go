@@ -51,11 +51,11 @@ func (c Check) Run(ctx context.Context, in CheckInput) (CheckResult, error) {
 	}
 	found := ng.CheckoutSnapshot{Unread: tree.Unread}
 	for _, files := range tree.Checkouts {
+		// A cancelled run is no problem with a checkout, so it ends the run rather than becoming a warning.
+		if err := ctx.Err(); err != nil {
+			return CheckResult{}, fmt.Errorf("check the checkouts: %w", err)
+		}
 		found.Checkouts = append(found.Checkouts, c.checkout(ctx, in.Root, files))
-	}
-	// A cancelled run is no problem with a checkout, so it ends the run rather than becoming a warning.
-	if err := ctx.Err(); err != nil {
-		return CheckResult{}, fmt.Errorf("check the checkouts: %w", err)
 	}
 	return CheckResult{Checks: ng.CheckCheckouts(found)}, nil
 }

@@ -148,12 +148,13 @@ func TestCheck_ACloneGitCannotPlaceIsAWarning(t *testing.T) {
 
 func TestCheck_FailsWhenCancelled(t *testing.T) {
 	found := tree(checkouttest.Checkout("cli", checkouttest.File(".ng/trackers/github-projects/api.toml", "api")))
+	git := &checkouttest.Git{}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := Check{Tree: found, Trackers: checkouttest.Trackers{}, Git: &checkouttest.Git{Err: context.Canceled}}.Run(ctx, CheckInput{Root: "/home/dev/src"})
+	_, err := Check{Tree: found, Trackers: checkouttest.Trackers{}, Git: git}.Run(ctx, CheckInput{Root: "/home/dev/src"})
 
-	if !errors.Is(err, context.Canceled) {
-		t.Errorf("Run() = %v, want %v", err, context.Canceled)
+	if !errors.Is(err, context.Canceled) || len(git.Asked) > 0 {
+		t.Errorf("Run() = %v after asking git of %v, want %v before asking", err, git.Asked, context.Canceled)
 	}
 }
