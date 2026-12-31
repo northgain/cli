@@ -60,6 +60,37 @@ func TestStart_WarnsOfAnotherRunningAgentItMakesKnownToTheHub(t *testing.T) {
 	}
 }
 
+func TestStart_WarnsOfAnAgentItMadeKnownWhenTheHubRefusesTheNext(t *testing.T) {
+	w := newWorld()
+	for _, target := range []string{"first", "second"} {
+		agent := agenttest.Joined(ng.Agent{Target: target, Kind: "worker", Harness: "fake", Model: "small"})
+		w.docker.Listed = append(w.docker.Listed, ng.AgentContainer{Name: agent.Container(), Labels: agent.Labels(), State: ng.ContainerRunning})
+	}
+	start := w.start()
+	start.Hubs.Members = refusing{Docker: w.docker, target: "second"}
+
+	result, err := start.Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || !slices.ContainsFunc(result.Diagnostics, func(d ng.Diagnostic) bool {
+		return d.Fix == "ng stop first, then ng start worker first"
+	}) {
+		t.Errorf("Run() = %+v, %v, want a warning that first may lack the hub's tools", result.Diagnostics, err)
+	}
+}
+
+// refusing is a hub that cannot be told of the agent on target.
+type refusing struct {
+	*agenttest.Docker
+	target string
+}
+
+func (r refusing) JoinHub(ctx context.Context, hub ng.Hub, agent ng.HubAgent) error {
+	if agent.Target == r.target {
+		return errors.New("exec failed")
+	}
+	return r.Docker.JoinHub(ctx, hub, agent) //nolint:wrapcheck // the fake it stands in for
+}
+
 func TestStart_GivesTheAgentItsOwnTokenAndTheHubItsHashAndRole(t *testing.T) {
 	w := newWorld()
 	w.kinds[ng.OrchestratorKind] = agenttest.Kind{Prompt: "You orchestrate.\n"}
