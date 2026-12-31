@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
-	"strings"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -86,18 +84,9 @@ func (a Attach) stillRuns(ctx context.Context, found ng.Agent) (bool, error) {
 
 // find is the agent named target when its harness runs, or the diagnostic that says why it cannot be attached to.
 func (a Attach) find(ctx context.Context, target string) (ng.Agent, *ng.Diagnostic, error) {
-	if refused := ng.CheckTarget(target); refused != nil {
-		return ng.Agent{}, refused, nil
-	}
-	found, labelled, state, err := findAgent(ctx, a.Containers, target)
-	switch {
-	case err != nil:
-		return ng.Agent{}, nil, err
-	case state == ng.ContainerMissing:
-		missing, err := a.missing(ctx, target)
-		return ng.Agent{}, missing, err
-	case !labelled:
-		return ng.Agent{}, unlabelled(target), nil
+	found, state, refused, err := findLabelled(ctx, a.Kinds, a.Containers, target)
+	if err != nil || refused != nil {
+		return ng.Agent{}, refused, err
 	}
 	if refused := found.AttachRefused(ng.AgentState(state)); refused != nil {
 		return ng.Agent{}, refused, nil
@@ -111,35 +100,4 @@ func (a Attach) find(ctx context.Context, target string) (ng.Agent, *ng.Diagnost
 		return ng.Agent{}, &gone, nil
 	}
 	return found, nil, nil
-}
-
-// missing says how to start the agent as a worker, with the kinds ng can start.
-func (a Attach) missing(ctx context.Context, target string) (*ng.Diagnostic, error) {
-	kinds, err := a.Kinds.KindNames(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list kinds: %w", err)
-	}
-	missing := ng.Diagnostic{
-		Severity: ng.SeverityError,
-		Reason:   ng.ReasonNotFound,
-		Summary:  "No agent is named " + target,
-		Detail:   "the kinds on this Mac and built into ng are " + strings.Join(kinds, ", "),
-		Fix:      ng.Agent{Kind: "<kind>", Target: target}.StartCommand(),
-	}
-	if slices.Contains(kinds, ng.WorkerKind) {
-		missing.Fix = ng.Agent{Kind: ng.WorkerKind, Target: target}.StartCommand()
-	}
-	return &missing, nil
-}
-
-// unlabelled refuses a container ng labelled as the agent whose other labels it cannot read.
-func unlabelled(target string) *ng.Diagnostic {
-	named := ng.Agent{Target: target}
-	return &ng.Diagnostic{
-		Severity: ng.SeverityError,
-		Reason:   ng.ReasonUnusable,
-		Summary:  named.Container() + " is labelled as agent " + target + ", and its other labels are not an agent's",
-		Detail:   "ng cannot tell its kind or harness",
-		Fix:      named.RemoveCommand(),
-	}
 }

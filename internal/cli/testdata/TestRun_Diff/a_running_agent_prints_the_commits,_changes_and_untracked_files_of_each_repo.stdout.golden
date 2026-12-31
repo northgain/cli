@@ -1,0 +1,22 @@
+github.com/northgain/api
+Commits not on main:
+  commit 1a2b3c
+  Author: a <a@example.com>
+
+      fix the login with [redacted]
+
+  diff --git a/auth.go b/auth.go
+  +return nil
+Not committed:
+  diff --git a/auth_test.go b/auth_test.go
+  +func TestLogin
+  … the rest was left out, past the size ng reads
+Not tracked:
+  notes.md
+  scratch/out.txt
+  "two\nlines.txt"
+
+github.com/northgain/web
+Commits not on main: none
+Not committed: none
+Not tracked: none

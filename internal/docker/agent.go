@@ -239,7 +239,7 @@ func containerState(status string) ng.ContainerState {
 // Each login reaches Docker by its variable's name, so no value is ever an argument.
 func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 	name := spec.Agent.Container()
-	args := append(sealedCreate(name, containerCapabilities(), spec.Memory, spec.PIDs),
+	args := append(sealed{Name: name, Network: ng.AgentNetwork, Capabilities: containerCapabilities(), Memory: spec.Memory, PIDs: spec.PIDs}.create(),
 		// Boot checks the firewall blocks the Mac by this name, which not every Docker defines.
 		"--add-host", "host.docker.internal:host-gateway",
 	)
@@ -268,24 +268,33 @@ func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 	})
 }
 
-// ngCreate is the start of docker container create for every container of ng's, on the agents' network with no new privileges.
-func ngCreate(name string) []string {
+// ngCreate is the start of docker container create for every container of ng's, on network with no new privileges.
+func ngCreate(name, network string) []string {
 	return []string{
 		"container", "create", "--name", name,
 		// An image that is gone, such as a kind's older one another start removed, fails here and is never pulled from a registry.
 		"--pull", "never",
 		"--security-opt", "no-new-privileges",
-		"--network", ng.AgentNetwork,
+		"--network", network,
 	}
 }
 
-// sealedCreate is ngCreate for a container whose image ng builds: every capability dropped but capabilities, and memory and processes bounded.
-func sealedCreate(name string, capabilities []string, memory string, pids int) []string {
-	args := append(ngCreate(name), "--init", "--cap-drop", "ALL")
-	for _, capability := range capabilities {
+// sealed is a container whose image ng builds: every capability dropped but Capabilities, and memory and processes bounded.
+type sealed struct {
+	Name         string
+	Network      string
+	Capabilities []string
+	Memory       string
+	PIDs         int
+}
+
+// create is ngCreate's arguments for the container, sealed.
+func (s sealed) create() []string {
+	args := append(ngCreate(s.Name, s.Network), "--init", "--cap-drop", "ALL")
+	for _, capability := range s.Capabilities {
 		args = append(args, "--cap-add", capability)
 	}
-	return append(args, "--memory", memory, "--pids-limit", strconv.Itoa(pids))
+	return append(args, "--memory", s.Memory, "--pids-limit", strconv.Itoa(s.PIDs))
 }
 
 // readOnlyMount is docker's --mount of the folder source on this Mac at target, read-only.
@@ -420,19 +429,14 @@ func (c CLI) WriteHome(ctx context.Context, container, dir string, files []ng.Ag
 
 // homeArchive holds dir, files, and every folder above them under the home, each once and before what it holds.
 func homeArchive(dir string, files []ng.AgentFile) (string, error) {
-	inHome, err := underHome(strings.TrimPrefix(dir, ng.AgentHome+"/"))
-	if err != nil || !strings.HasPrefix(dir, ng.AgentHome+"/") {
+	inHome, ok := ng.InHome(dir)
+	if !ok {
 		return "", fmt.Errorf("%s is not a folder under %s", dir, ng.AgentHome)
 	}
 	var entries []tarEntry
 	written := map[string]bool{}
 	folder := func(name string) {
-		var parents []string
-		for ; name != "." && !written[name]; name = path.Dir(name) {
-			parents = append(parents, name)
-		}
-		for _, parent := range slices.Backward(parents) {
-			written[parent] = true
+		for _, parent := range foldersDown(name, written) {
 			entries = append(entries, tarEntry{header: owned(tar.TypeDir, parent+"/", 0o755)})
 		}
 	}
@@ -446,6 +450,19 @@ func homeArchive(dir string, files []ng.AgentFile) (string, error) {
 		entries = append(entries, tarEntry{header: owned(tar.TypeReg, name, 0o644), content: file.Content})
 	}
 	return tarOf(entries)
+}
+
+// foldersDown is each folder from the top of a path in the home down to name itself, leaving out and then marking those already written.
+func foldersDown(name string, written map[string]bool) []string {
+	var parents []string
+	for ; name != "." && !written[name]; name = path.Dir(name) {
+		parents = append(parents, name)
+	}
+	slices.Reverse(parents)
+	for _, parent := range parents {
+		written[parent] = true
+	}
+	return parents
 }
 
 // underHome refuses a path that would leave the home, which only a harness's own code can give.
@@ -608,8 +625,13 @@ func (c CLI) ClearStatus(ctx context.Context, container string) error {
 }
 
 // Screen is the last lines the harness shows, with the blank ones below them left out.
-func (c CLI) Screen(ctx context.Context, container string, lines int) (string, error) {
-	result, err := c.runner.Run(ctx, "docker", asAgent(container, tmuxPath, "capture-pane", "-p", "-t", harnessPane)...)
+// Joined, a line tmux wrapped at the window's edge is one line again, as the harness wrote it.
+func (c CLI) Screen(ctx context.Context, container string, lines int, joined bool) (string, error) {
+	capture := []string{tmuxPath, "capture-pane", "-p", "-t", harnessPane}
+	if joined {
+		capture = append(capture, "-J")
+	}
+	result, err := c.runner.Run(ctx, "docker", asAgent(container, capture...)...)
 	if err != nil {
 		return "", fmt.Errorf("read the screen of %s: %w", container, result.Explain(err))
 	}

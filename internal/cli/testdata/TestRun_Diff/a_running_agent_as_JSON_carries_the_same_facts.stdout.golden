@@ -1,0 +1,53 @@
+{
+  "agent": "scratch",
+  "kind": "worker",
+  "harness": "fake",
+  "model": "",
+  "ticket": "",
+  "container": "ng-scratch",
+  "repos": [
+    {
+      "repo": "github.com/northgain/api",
+      "default": "main",
+      "commits": {
+        "text": "commit 1a2b3c\nAuthor: a <a@example.com>\n\n    fix the login with [redacted]\n\ndiff --git a/auth.go b/auth.go\n+return nil\n",
+        "cut": false,
+        "failed": ""
+      },
+      "uncommitted": {
+        "text": "diff --git a/auth_test.go b/auth_test.go\n+func TestLogin",
+        "cut": true,
+        "failed": ""
+      },
+      "untracked": {
+        "names": [
+          "notes.md",
+          "scratch/out.txt",
+          "two\nlines.txt"
+        ],
+        "cut": false,
+        "failed": ""
+      }
+    },
+    {
+      "repo": "github.com/northgain/web",
+      "default": "main",
+      "commits": {
+        "text": "",
+        "cut": false,
+        "failed": ""
+      },
+      "uncommitted": {
+        "text": "",
+        "cut": false,
+        "failed": ""
+      },
+      "untracked": {
+        "names": [],
+        "cut": false,
+        "failed": ""
+      }
+    }
+  ],
+  "diagnostics": []
+}

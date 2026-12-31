@@ -57,6 +57,27 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 	}
 }
 
+// Conversation is saved in .fake/conversation, and read by fake-read: each line is "person: words", "agent: words" or "tool name: output".
+func (Harness) Conversation(string) ng.Conversation {
+	return ng.Conversation{Folder: ".fake", Keep: []string{"conversation"}, Read: []string{"fake-read"}, Turns: fakeTurns}
+}
+
+func fakeTurns(printed []byte) ([]ng.Turn, error) {
+	var turns []ng.Turn
+	for line := range strings.Lines(string(printed)) {
+		said, words, found := strings.Cut(strings.TrimSuffix(line, "\n"), ": ")
+		switch name, isTool := strings.CutPrefix(said, "tool "); {
+		case !found:
+			return nil, fmt.Errorf("fake-read printed %q", line)
+		case isTool:
+			turns = append(turns, ng.Turn{Tool: &ng.ToolCall{Name: name, Output: words}})
+		default:
+			turns = append(turns, ng.Turn{Words: &ng.Words{Speaker: ng.Speaker(said), Text: words}})
+		}
+	}
+	return turns, nil
+}
+
 // Repo is the repo at url, which a test knows ng can name.
 func Repo(url string) ng.Repo {
 	repo, err := ng.ParseRepo(url)

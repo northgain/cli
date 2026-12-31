@@ -52,10 +52,10 @@ func (d *ChangingDocker) Activity(ctx context.Context, container string) (ng.Act
 }
 
 // Screen reports what Docker shows now.
-func (d *ChangingDocker) Screen(ctx context.Context, container string, lines int) (string, error) {
+func (d *ChangingDocker) Screen(ctx context.Context, container string, lines int, joined bool) (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.Docker.Screen(ctx, container, lines)
+	return d.Docker.Screen(ctx, container, lines, joined)
 }
 
 // WatchAgents waits for Change to tell it the list changed.

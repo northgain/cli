@@ -444,7 +444,7 @@ func TestPlanStart_RefusesEnvThatSetsALoginsVariableBeforeLookingUpATicket(t *te
 	settings := StartSettings{
 		Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"},
 		Harness: map[string]HarnessSettings{"alpha": {Env: map[string]string{"ALPHA_TOKEN": "old"}}},
-		Logins:  map[string][]string{"alpha": {"ALPHA_TOKEN"}},
+		Secrets: map[string][]string{"alpha": {"ALPHA_TOKEN"}},
 	}
 	existing := Agent{Target: "api-42", Kind: "worker", Harness: "alpha"}
 	tests := []struct {

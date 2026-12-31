@@ -1,0 +1,14 @@
+The conversation's first 2048 bytes were left out, past the size ng reads.
+
+person:
+  fix the login, the token is [redacted]
+agent:
+  I will run the tests.
+tool Bash
+  │ 1
+tool Read
+  │ package api
+
+On its screen now:
+  ✓ tests pass
+  >

@@ -412,6 +412,9 @@ Every line is `v1` or `v2`.
   Decided 2026-12-30 (on #190): a worker the user stopped by hand stays stopped. Its orchestrator is refused, and told to ask the user, until the user starts the worker or says it may.
   Decided 2026-12-30 (on #190): a remove request first answers with the uncommitted files and unpushed commits that would be lost, and removes at once when there are none. Otherwise the orchestrator asks again, saying to discard them. ng never needs the user for it.
   Decided 2026-12-30 (on #190): an orchestrator reads each of its workers without waking it: its state and question, its log, and its diff. The log is the conversation the harness saves, plus what its screen shows now. The logins and tokens ng gave the worker are removed from what it reads.
+  Decided by Nick 2026-12-31 (on #211): `ng logs` and `ng diff` read a stopped agent in a short-lived container made from the agent's own image, with no network and no capabilities, removed once read. The agent is never started, and git never runs on the Mac.
+  Decided by Nick 2026-12-31 (on #211): a log entry shows what the person and the agent said in full. A tool call is one line, its name and a short input, and what it answered is cut to its first 10 lines, saying how many were left out.
+  Decided by Nick 2026-12-31 (on #211): OpenCode's conversation is read with the `sqlite3` program, which its image installs, opening its database read-only with a fixed query.
 
 ## Brain and knowledge
 

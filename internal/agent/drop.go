@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -44,7 +43,11 @@ func dropIn(ctx context.Context, drops Drops, to ng.Agent, folder string, files 
 	written := make([]ng.AgentFile, len(files))
 	inAgent := make([]string, len(files))
 	for i, f := range files {
-		written[i] = ng.AgentFile{Path: strings.TrimPrefix(f.to, ng.AgentHome+"/"), Content: f.content}
+		inHome, ok := ng.InHome(f.to)
+		if !ok {
+			return "", fmt.Errorf("copy into %s: %s is not in its home", to.Named(), f.to)
+		}
+		written[i] = ng.AgentFile{Path: inHome, Content: f.content}
 		inAgent[i] = f.to
 	}
 	if err := drops.WriteHome(ctx, to.Container(), folder, written); err != nil {

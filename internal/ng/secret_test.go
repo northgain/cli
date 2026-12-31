@@ -64,3 +64,43 @@ func TestSecret_StringIsAPlaceholder(t *testing.T) {
 		t.Errorf("String() = %q, want %q", got, "[redacted]")
 	}
 }
+
+func TestRedact_ReplacesEachSecretAndDropsControlCharacters(t *testing.T) {
+	tests := []struct {
+		name    string
+		text    string
+		secrets []string
+		want    string
+	}{
+		{name: "a token", text: "GH_TOKEN=ghp_abc123 git push", secrets: []string{"ghp_abc123"}, want: "GH_TOKEN=[redacted] git push"},
+		{name: "a token twice", text: "ghp_abc ghp_abc", secrets: []string{"ghp_abc"}, want: "[redacted] [redacted]"},
+		{name: "a token split by a control character", text: "ghp_\x1babc", secrets: []string{"ghp_abc"}, want: "[redacted]"},
+		{name: "a token that holds another", text: "sk-ant-oat01-abc", secrets: []string{"abc", "sk-ant-oat01-abc"}, want: "[redacted]"},
+		{name: "an empty secret", text: "words", secrets: []string{""}, want: "words"},
+		{name: "control characters, no secrets", text: "\x1b[31mred\x1b[0m\tand\n", want: "[31mred[0m\tand\n"},
+		{name: "a long token split across two lines", text: "gho_0123456789abcdefgh\nijklmnopqrstuvwxyz0123", secrets: []string{"gho_0123456789abcdefghijklmnopqrstuvwxyz0123"}, want: "[redacted]\n[redacted]"},
+		{name: "the start of a long token cut short", text: "url https://x:gho_0123456789ab", secrets: []string{"gho_0123456789abcdefghijklmnopqrstuvwxyz0123"}, want: "url https://x:[redacted]"},
+		{name: "fewer characters of a token than a piece are left", text: "ends gho_0123", secrets: []string{"gho_0123456789abcdefghijklmnopqrstuvwxyz0123"}, want: "ends gho_0123"},
+		{name: "a short token whole", text: "pin 1234", secrets: []string{"1234"}, want: "pin [redacted]"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			secrets := make([]Secret, 0, len(tt.secrets))
+			for _, value := range tt.secrets {
+				secrets = append(secrets, NewSecret(value))
+			}
+
+			if got := Redact(tt.text, secrets); got != tt.want {
+				t.Errorf("Redact(%q) = %q, want %q", tt.text, got, tt.want)
+			}
+		})
+	}
+}
+
+func secretsOf(values []string) []Secret {
+	secrets := make([]Secret, 0, len(values))
+	for _, value := range values {
+		secrets = append(secrets, NewSecret(value))
+	}
+	return secrets
+}

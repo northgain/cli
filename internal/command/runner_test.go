@@ -1,6 +1,7 @@
 package command
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"slices"
@@ -312,5 +313,19 @@ func TestResult_Explain(t *testing.T) {
 				t.Errorf("Explain = %v, want %q wrapping %v", got, tt.want, tt.err)
 			}
 		})
+	}
+}
+
+func TestRunWithOptions_StreamsInputAndOutputWithoutKeepingThem(t *testing.T) {
+	var out bytes.Buffer
+	opts := Options{Stdin: strings.NewReader("streamed\n"), Stdout: &out}
+
+	got, err := Runner{}.RunWithOptions(t.Context(), opts, "cat")
+
+	if err != nil {
+		t.Fatalf("RunWithOptions: %v", err)
+	}
+	if out.String() != "streamed\n" || got.Stdout != "" {
+		t.Errorf("streamed %q and kept %q, want %q streamed and nothing kept", out.String(), got.Stdout, "streamed\n")
 	}
 }

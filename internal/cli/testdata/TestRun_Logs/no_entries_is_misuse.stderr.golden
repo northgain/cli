@@ -1,0 +1,2 @@
+ng: --last takes a number of entries, 1 or more
+Run 'ng logs --help' for usage.

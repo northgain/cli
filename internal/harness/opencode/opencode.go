@@ -19,6 +19,10 @@ var (
 	install string
 	//go:embed ready.js
 	ready string
+	//go:embed read.sh
+	readScript string
+	//go:embed read.sql
+	readQuery string
 )
 
 var anthropicRest = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9_-]+$`)
@@ -71,6 +75,7 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 			ng.JSONFile(".config/opencode/opencode.json", config{Update: "disable", Model: input.Model}),
 			ng.ReadyFile(".config/opencode/plugins/ng-ready.js", ready),
 			{Path: ".config/opencode/AGENTS.md", Content: input.Prompt},
+			ng.ConversationMark(dataFolder),
 		},
 	}
 }
@@ -78,4 +83,22 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 type config struct {
 	Update string `json:"update"`
 	Model  string `json:"model,omitempty"`
+}
+
+// dataFolder is where OpenCode keeps its data under the home, and database the file of its sessions there.
+// SQLite keeps database-wal and database-shm beside it while it writes.
+const (
+	dataFolder = ".local/share/opencode"
+	database   = "opencode.db"
+)
+
+// Conversation reads the newest top-level session in OpenCode's database, with sqlite3, read-only.
+// OpenCode runs only in the agent's folder, so the newest session is the folder's.
+func (Harness) Conversation(string) ng.Conversation {
+	return ng.Conversation{
+		Folder: dataFolder,
+		Keep:   []string{database},
+		Read:   []string{"/bin/sh", "-c", readScript, "sh", dataFolder + "/" + database, readQuery},
+		Turns:  turns,
+	}
 }

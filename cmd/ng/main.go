@@ -86,8 +86,10 @@ func main() {
 	releases, running := release.New(), version()
 	hubs := agent.Hubs{Hub: ng.HubFor(running, docker.HubImage(source.Files())), Locks: locks, Images: engine, Containers: engine, Store: engine}
 	agents := agent.List{Containers: engine}
-	stopAgent, removeAgent := agent.Stop{Locks: locks, Containers: engine}, agent.Remove{Locks: locks, Containers: engine}
+	stopAgent, removeAgent := agent.Stop{Locks: locks, Containers: engine}, agent.Remove{Locks: locks, Containers: engine, Cleanup: engine}
 	start := newStart(engine, files, keys, startDirs{Config: configDir, Locks: locks, Mirrors: mirrorsDir}, hubs)
+	reading := agent.Reading{Kinds: files, Containers: engine, Readers: engine, Cleanup: engine, Inspector: engine, Harnesses: harnesses(), Now: time.Now}
+	logs, diff := agent.Logs{Reading: reading, Screens: engine}, agent.Diff{Reading: reading}
 	// A folder that is gone stops only ng check; ng service looks in "." in its place.
 	workDir, workDirErr := os.Getwd()
 	if workDirErr != nil {
@@ -101,6 +103,8 @@ func main() {
 		Stdout: os.Stdout, Stderr: os.Stderr, Version: running, Color: color, Terminal: terminal,
 		Setup: ready, Repos: setup.Repos{Config: files, Mirrors: mirrors}, Seeds: files.Trackers(), Brain: brainCommands, Start: start,
 		Attach:   attach(docker.NewTerminal(runner, attachTo, cli.ShowsFullColor(os.Getenv("COLORTERM")))),
+		Logs:     logs,
+		Diff:     diff,
 		List:     agents,
 		Stop:     stopAgent,
 		Remove:   removeAgent,

@@ -15,9 +15,11 @@ Available Commands:
   brain       Work with the brain, the cards every NorthGain repo shares
   check       Check the repos below this folder for settings that clash
   completion  Generate the autocompletion script for the specified shell
+  diff        Print what an agent changed in each repo
   harness     Manage the harnesses ng runs agents with
   help        Help about any command
   hub         Run the hub agents reach one another through
+  logs        Print what an agent said and did, oldest first
   ls          List every agent and what it is doing
   repo        Manage the repos agents work on
   rm          Remove an agent and its container
