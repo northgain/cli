@@ -243,6 +243,7 @@ func controlled(t *testing.T, docker *agenttest.Docker, keychain agenttest.Keych
 	told := make(chan tea.Msg, 100)
 	harnesses := []ng.Harness{ngtest.Harness{}}
 	tracker := agenttest.TicketTracker()
+	hubs := agenttest.HubUp(agenttest.Hub())
 	m := sized(t, 140, 42)
 	m.controls = controls{
 		choices: agent.Choices{Settings: agenttest.AddedSettings(), Kinds: agenttest.Kinds{"worker": {Prompt: "Work.\n"}, "griller": {}}, Harnesses: harnesses},
@@ -251,6 +252,7 @@ func controlled(t *testing.T, docker *agenttest.Docker, keychain agenttest.Keych
 			Base: agenttest.Base(), Images: docker, Docker: docker, Containers: docker, Sandbox: docker, Status: docker,
 			Harnesses: harnesses, Poll: time.Millisecond,
 			Tickets: agent.Tickets{Mirrors: agent.Mirrors{Git: tracker, Locks: tracker, Dir: agenttest.MirrorsDir}, Files: tracker, Trackers: tracker, Tokens: &agenttest.Tokens{}},
+			Hubs:    agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Images: hubs, Containers: hubs, Store: hubs},
 		},
 		stop:   agent.Stop{Locks: &agenttest.Locks{}, Containers: docker},
 		remove: agent.Remove{Locks: &agenttest.Locks{}, Containers: docker},

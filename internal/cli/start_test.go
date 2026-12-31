@@ -105,6 +105,7 @@ func TestRun_Start(t *testing.T) {
 			if tracker == nil {
 				tracker = agenttest.TicketTracker()
 			}
+			hubs := agenttest.HubUp(agenttest.Hub())
 			var stdout, stderr bytes.Buffer
 			app := App{Stdout: &stdout, Stderr: &stderr, Version: "1.2.3", Now: ticking(), Start: agent.Start{
 				Settings: agenttest.AddedSettings(),
@@ -113,6 +114,7 @@ func TestRun_Start(t *testing.T) {
 				Base: agenttest.Base(), Images: &docker, Docker: &docker, Containers: &docker, Sandbox: &docker, Status: &docker,
 				Harnesses: []ng.Harness{ngtest.Harness{}}, Poll: time.Millisecond,
 				Tickets: agent.Tickets{Mirrors: agent.Mirrors{Git: tracker, Locks: tracker, Dir: agenttest.MirrorsDir}, Files: tracker, Trackers: tracker, Tokens: &agenttest.Tokens{}},
+				Hubs:    agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Images: hubs, Containers: hubs, Store: hubs},
 			}}
 
 			code := app.Run(t.Context(), tt.args)

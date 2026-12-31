@@ -1,0 +1,162 @@
+package agent
+
+import (
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/northgain/cli/internal/agent/agenttest"
+	"github.com/northgain/cli/internal/ng"
+)
+
+func TestStart_BringsUpAHubThatIsDownBeforeTheAgentAndASecondRunChangesNothing(t *testing.T) {
+	w := newWorld()
+	w.hubs = &agenttest.Hubs{}
+	progress := &recorder{}
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest(), Progress: progress})
+
+	if err != nil || result.Failed() {
+		t.Fatalf("Run() = %+v, %v, want it started", result, err)
+	}
+	wantHub := []string{"build ng-hub", "remove-older ng-hub", "create-volume ng-hub-store", "create ng-hub", "start ng-hub"}
+	if !slices.Equal(w.hubs.Calls, wantHub) || w.hubs.Released != 1 {
+		t.Errorf("hub calls = %q, released %d times; want %q under the lock", w.hubs.Calls, w.hubs.Released, wantHub)
+	}
+	if !slices.Contains(progress.events, "  #1 building ng-hub") {
+		t.Errorf("progress = %q, want the hub's build passed on", progress.events)
+	}
+	if i, j := slices.Index(result.Actions, ng.EnsureHub), slices.Index(result.Actions, ng.CreateContainer); i < 0 || i > j {
+		t.Errorf("actions = %q, want the hub brought up before the agent's container is made", result.Actions)
+	}
+
+	w.hubs.Calls = nil
+	again, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || slices.Contains(again.Actions, ng.EnsureHub) || len(w.hubs.Calls) > 0 {
+		t.Errorf("second Run() = %+v, %v with hub calls %q; want the hub left as it is", again, err, w.hubs.Calls)
+	}
+}
+
+func TestStart_GoesOnWithAWarningWhenTheHubCannotBeBroughtUp(t *testing.T) {
+	w := newWorld()
+	w.hubs = &agenttest.Hubs{BuildErr: errors.New("no space left on device")}
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || result.Failed() || !result.Running {
+		t.Fatalf("Run() = %+v, %v, want the agent started", result, err)
+	}
+	if !slices.ContainsFunc(result.Diagnostics, func(d ng.Diagnostic) bool {
+		return d.Severity == ng.SeverityWarning && d.Summary == "ng could not bring up the hub" && d.Fix == "ng hub logs"
+	}) {
+		t.Errorf("diagnostics = %+v, want a warning that the hub could not be brought up", result.Diagnostics)
+	}
+}
+
+func TestStart_LeavesANewerReleasesHubWithAWarning(t *testing.T) {
+	w := newWorld()
+	w.hubs = &agenttest.Hubs{ImageThere: true, VolumeThere: true, Container: ng.HubContainer{State: ng.ContainerRunning, Image: "ng-hub:1111111111111111", Version: "v9.0.0"}}
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || result.Failed() || len(w.hubs.Calls) > 0 {
+		t.Fatalf("Run() = %+v, %v with hub calls %q; want the agent started and the hub left", result, err, w.hubs.Calls)
+	}
+	if !slices.ContainsFunc(result.Diagnostics, func(d ng.Diagnostic) bool { return d.Reason == ng.ReasonOutdated && d.Fix == "ng update" }) {
+		t.Errorf("diagnostics = %+v, want one that says to update ng", result.Diagnostics)
+	}
+}
+
+func hubsOn(hub ng.Hub, fake *agenttest.Hubs) Hubs {
+	return Hubs{Hub: hub, Locks: fake, Images: fake, Containers: fake, Store: fake}
+}
+
+func TestHubStop(t *testing.T) {
+	release := agenttest.Hub()
+	build := ng.HubFor("(devel)", release.Image)
+	tests := []struct {
+		name string
+		hub  ng.Hub
+		want []string
+	}{
+		{name: "a release's hub is stopped and kept", hub: release, want: []string{"stop ng-hub"}},
+		{name: "a build's hub is removed with its store and image", hub: build, want: []string{"remove " + build.Container, "remove-volume " + build.Volume, "remove-image " + build.Image.Tag()}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := agenttest.HubUp(tt.hub)
+			stop := HubStop{Hubs: hubsOn(tt.hub, fake)}
+
+			_, err := stop.Run(t.Context(), HubStopInput{})
+
+			if err != nil || !slices.Equal(fake.Calls, tt.want) || fake.Released != 1 {
+				t.Fatalf("Run() = %v with calls %q, released %d times; want %q under the lock", err, fake.Calls, fake.Released, tt.want)
+			}
+
+			fake.Calls = nil
+			again, err := stop.Run(t.Context(), HubStopInput{})
+
+			if err != nil || len(again.Actions) > 0 || len(fake.Calls) > 0 {
+				t.Errorf("second Run() = %+v, %v with calls %q; want nothing done", again, err, fake.Calls)
+			}
+		})
+	}
+}
+
+func TestHubStatus(t *testing.T) {
+	hub := agenttest.Hub()
+	other := ng.HubFor("(devel)", ng.Image{Files: map[string]ng.ImageFile{ng.Dockerfile: {Text: "FROM other\n"}}})
+	answering := ng.AgentContainer{Name: hub.Container, Labels: hub.Labels(), State: ng.ContainerRunning, Image: hub.Image.Tag(), Health: ng.HealthHealthy}
+	tests := []struct {
+		name    string
+		docker  agenttest.Docker
+		state   ng.HubState
+		problem ng.Reason
+		others  int
+	}{
+		{name: "Docker is not running", docker: agenttest.Docker{ListErr: errors.New("connection refused")}, problem: ng.ReasonNotRunning},
+		{name: "no hub", state: ng.HubMissing, problem: ng.ReasonNotRunning},
+		{name: "a hub that answers, beside a build's", docker: agenttest.Docker{Listed: []ng.AgentContainer{answering, {Name: other.Container, Labels: other.Labels(), State: ng.ContainerStopped}}}, state: ng.HubAnswering, others: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := HubStatus{Hub: hub, Containers: &tt.docker}.Run(t.Context(), HubStatusInput{})
+
+			if err != nil || result.Report.State != tt.state || len(result.Report.Others) != tt.others {
+				t.Fatalf("Run() = %+v, %v; want state %q and %d other hubs", result, err, tt.state, tt.others)
+			}
+			switch {
+			case tt.problem == "" && len(result.Diagnostics) > 0:
+				t.Errorf("diagnostics = %+v, want none", result.Diagnostics)
+			case tt.problem != "" && (len(result.Diagnostics) != 1 || result.Diagnostics[0].Reason != tt.problem):
+				t.Errorf("diagnostics = %+v, want one %s", result.Diagnostics, tt.problem)
+			}
+		})
+	}
+}
+
+func TestHubLogs_PassesOnEachLine(t *testing.T) {
+	fake := &agenttest.Hubs{Logged: []string{"one", "two"}}
+	var lines []string
+
+	_, err := HubLogs{Hub: agenttest.Hub(), Logs: fake}.Run(t.Context(), HubLogsInput{Output: func(line string) { lines = append(lines, line) }})
+
+	if err != nil || !slices.Equal(lines, fake.Logged) {
+		t.Errorf("Run() = %v passing %q, want %q", err, lines, fake.Logged)
+	}
+}
+
+func TestList_SaysHowTheHubStandsFromTheSameList(t *testing.T) {
+	hub := agenttest.Hub()
+	docker := &agenttest.Docker{Listed: []ng.AgentContainer{
+		agenttest.Container("scratch", ng.ContainerStopped),
+		{Name: hub.Container, Labels: hub.Labels(), State: ng.ContainerRunning, Image: hub.Image.Tag(), Health: ng.HealthUnhealthy},
+	}}
+
+	agents, state, err := List{Containers: docker, Hub: hub}.agents(t.Context())
+
+	if err != nil || len(agents) != 1 || state != ng.HubNotAnswering {
+		t.Errorf("agents() = %d agents, %q, %v; want the one agent and the hub not answering", len(agents), state, err)
+	}
+}

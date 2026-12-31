@@ -48,6 +48,8 @@ type WatchUpdate struct {
 	Agents []ng.ListedAgent
 	// Problem is nil unless the agents could not be listed. Agents is then as last listed when Docker still answers, and empty when it does not.
 	Problem *ng.Diagnostic
+	// Hub is how this ng's hub stands, and ng.HubUnknown while the agents cannot be listed.
+	Hub ng.HubState
 }
 
 // WatchResult is empty: all a watch finds is shown while it runs.
@@ -126,8 +128,8 @@ func (w *watchState) found(read ng.ListedAgent) {
 func (w *watchState) list(ctx context.Context) error {
 	listing, cancel := context.WithTimeout(ctx, mostListing)
 	defer cancel()
-	agents, err := w.List.agents(listing)
-	update := WatchUpdate{Agents: agents}
+	agents, hub, err := w.List.agents(listing)
+	update := WatchUpdate{Agents: agents, Hub: hub}
 	if err != nil {
 		problem := w.problem(ctx, err)
 		update.Problem = &problem
@@ -194,7 +196,7 @@ func (w *watchState) followOne(ctx context.Context, agent ng.ListedAgent) {
 }
 
 func (w *watchState) update() (update WatchUpdate, whole bool) {
-	update, whole = WatchUpdate{Problem: w.last.Problem}, true
+	update, whole = WatchUpdate{Problem: w.last.Problem, Hub: w.last.Hub}, true
 	for _, agent := range w.last.Agents {
 		if known := w.runningAgents[agent.Container()]; known != nil {
 			if known.doing == nil {

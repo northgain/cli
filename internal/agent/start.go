@@ -128,6 +128,8 @@ type Start struct {
 	Status     Status
 	Harnesses  []ng.Harness
 	Tickets    Tickets
+	// Hubs is this ng's hub, which a start brings up before the agent that will reach it.
+	Hubs Hubs
 	// Poll is how often the start looks for the harness's status while it waits. Zero means every quarter second.
 	Poll time.Duration
 	// BootLimit is how long the sandbox may take to be sealed. Zero means a minute.
@@ -187,6 +189,11 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		return StartResult{}, err
 	}
 	var problems []ng.Diagnostic
+	var hubLeft *ng.Diagnostic
+	if found.HubDown, hubLeft, err = s.Hubs.down(ctx); err != nil {
+		problems = append(problems, hubFailed(err))
+	}
+	problems = append(problems, listed(hubLeft)...)
 	// A plan asks for what is costly or needed only by some agents, the ticket, the mirrors and this Mac's git identity, and is made again once it is read.
 	// Each is asked for once, so the loop ends.
 	plan := ng.PlanStart(asked, wanted, found)
@@ -547,6 +554,13 @@ func (r starting) step(ctx context.Context, action ng.StartAction, container str
 		return false, r.build(ctx, r.image, result)
 	case ng.CreateNetwork:
 		return false, r.Docker.CreateNetwork(ctx, ng.AgentNetwork) //nolint:wrapcheck // the adapter names the network
+	case ng.EnsureHub:
+		problems, err := r.Hubs.ensure(ctx, r.progress.Output)
+		if err != nil && ctx.Err() == nil {
+			problems = append(problems, hubFailed(err))
+		}
+		result.Diagnostics = append(result.Diagnostics, problems...)
+		return false, ctx.Err()
 	case ng.CreateContainer:
 		// Another start of the same kind may have removed this image as older since the snapshot.
 		there, err := r.Images.ImageExists(ctx, r.image)

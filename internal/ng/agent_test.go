@@ -363,6 +363,30 @@ func TestPlanStart_Actions(t *testing.T) {
 			want:  []StartAction{CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
+			name:  "a hub that is down is brought up once the images are built and the network is made",
+			found: StartSnapshot{ServerArch: BaseImageArch, KindImage: true, HubDown: true},
+			agent: fresh,
+			want:  []StartAction{BuildBaseImage, BuildKindImage, CreateNetwork, EnsureHub, CreateContainer, StartContainer, StartHarness, WaitForReady, CheckLogin},
+		},
+		{
+			name:  "a hub that is down is brought up before a stopped container starts",
+			found: StartSnapshot{BaseImage: true, Network: true, HubDown: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: existing},
+			agent: existing,
+			want:  []StartAction{EnsureHub, StartContainer, ResumeHarness, WaitForReady, CheckLogin},
+		},
+		{
+			name:  "a hub that is down makes the network it needs when it is gone",
+			found: StartSnapshot{BaseImage: true, HubDown: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: existing},
+			agent: existing,
+			want:  []StartAction{CreateNetwork, EnsureHub, StartContainer, ResumeHarness, WaitForReady, CheckLogin},
+		},
+		{
+			name:  "a running agent with the hub down brings only the hub up, then checks its login",
+			found: StartSnapshot{BaseImage: true, Network: true, HubDown: true, Container: ContainerRunning, Harness: HarnessReady, Existing: existing},
+			agent: existing,
+			want:  []StartAction{EnsureHub, CheckLogin},
+		},
+		{
 			name:  "a stopped container whose network is there creates none",
 			found: StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: existing},
 			agent: existing,
@@ -1394,6 +1418,14 @@ func TestStartPlanSteps(t *testing.T) {
 			want: StartSteps{
 				{Name: "Creating ng-ng-7", Actions: []StartAction{CreateNetwork, CreateContainer}},
 				{Name: "Starting the sandbox", Actions: []StartAction{StartContainer}},
+			},
+		},
+		{
+			name: "creating the network is part of bringing up the hub, which needs it first",
+			plan: StartPlan{Agent: worker, Actions: []StartAction{CreateNetwork, EnsureHub, CreateContainer}},
+			want: StartSteps{
+				{Name: "Bringing up the hub", Actions: []StartAction{CreateNetwork, EnsureHub}},
+				{Name: "Creating ng-ng-7", Actions: []StartAction{CreateContainer}},
 			},
 		},
 		{

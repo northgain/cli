@@ -23,6 +23,8 @@ const mostReading = 5 * time.Second
 // List lists every agent and how it is doing.
 type List struct {
 	Containers Lister
+	// Hub is this ng's hub, which a watch says how it stands from the same list.
+	Hub ng.Hub
 }
 
 // ListInput asks for every agent.
@@ -36,7 +38,7 @@ type ListResult struct {
 // Run lists the agents. A container ng labelled that is not an agent's is left out.
 // An agent whose status cannot be read, or not in time, is listed as running, with why, so it never hides the others.
 func (l List) Run(ctx context.Context, _ ListInput) (ListResult, error) {
-	agents, err := l.agents(ctx)
+	agents, _, err := l.agents(ctx)
 	if err != nil {
 		return ListResult{}, err
 	}
@@ -55,17 +57,17 @@ func (l List) Run(ctx context.Context, _ ListInput) (ListResult, error) {
 	return result, nil
 }
 
-// agents is every agent, by kind, then oldest first, with what each running one is doing not read yet.
-func (l List) agents(ctx context.Context) ([]ng.ListedAgent, error) {
+// agents is every agent, by kind, then oldest first, with what each running one is doing not read yet, and how this ng's hub stands.
+func (l List) agents(ctx context.Context) ([]ng.ListedAgent, ng.HubState, error) {
 	containers, err := l.Containers.ListAgents(ctx)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // the adapter says what it listed
+		return nil, ng.HubUnknown, err //nolint:wrapcheck // the adapter says what it listed
 	}
 	agents := agentsIn(containers)
 	slices.SortFunc(agents, func(a, b ng.ListedAgent) int {
 		return cmp.Or(cmp.Compare(a.Kind, b.Kind), a.Created.Compare(b.Created), cmp.Compare(a.Target, b.Target))
 	})
-	return agents, nil
+	return agents, l.Hub.Report(l.Hub.Found(containers)).State, nil
 }
 
 func (l List) doing(ctx context.Context, agent ng.ListedAgent) ng.ListedAgent {
