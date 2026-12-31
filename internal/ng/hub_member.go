@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"slices"
+	"time"
 )
 
 // HubTokenEnv is the variable that holds an agent's own token for the hub, which the hub knows it by.
@@ -12,6 +13,12 @@ const HubTokenEnv = "NG_HUB_TOKEN"
 
 // HubEnv is the variable that holds the address and port of the agent's hub, which its firewall lets it reach.
 const HubEnv = "NG_HUB"
+
+// HubServer is what each harness calls the hub among its MCP servers, unlike any name a repo's own config is likely to give one.
+const HubServer = "ng-hub"
+
+// MostHubCall is how long a harness waits for one hub tool. A tool may start an agent, whose images may have to be built first.
+const MostHubCall = time.Hour
 
 // TokenHash is all ng keeps of an agent's hub token outside its container. A token is long and random, so one fast hash keeps it from being read back.
 type TokenHash [sha256.Size]byte

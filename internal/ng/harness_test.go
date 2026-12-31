@@ -130,6 +130,16 @@ func TestHarnessSettings_LoginInEnv(t *testing.T) {
 	}
 }
 
+func TestHarnessSettings_LoginInEnvRefusesTheHubsAddress(t *testing.T) {
+	settings := HarnessSettings{Env: map[string]string{HubEnv: "elsewhere:80"}}
+
+	got := settings.loginInEnv("kit", SecretEnv(loginHarness{"acme"}))
+
+	if got == nil || got.Severity != SeverityError || got.Summary != "The env of kit sets NG_HUB, which says where the hub is" || got.Fix != "remove harness.kit.env.NG_HUB from config.toml" {
+		t.Errorf("loginInEnv() = %+v, want NG_HUB refused, since the harness sends its hub token there", got)
+	}
+}
+
 func TestSecretEnv_IsTheGitTokenTheHubTokenAndEveryLoginOfEveryHarness(t *testing.T) {
 	got := SecretEnv(loginHarness{"acme"}, loginHarness{"beta", "zeta"})
 

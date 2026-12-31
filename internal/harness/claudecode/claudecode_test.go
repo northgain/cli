@@ -148,6 +148,11 @@ func TestLaunch_FilesAnswerOnboardingTrustAndThePermissionWarningAndCarryTheProm
 	}
 }
 
+func TestLaunch_NamesTheHubsVariablesAndNeverWaitsToSearchForItsTools(t *testing.T) {
+	want := `{"type": "http", "url": "http://${NG_HUB}", "headers": {"Authorization": "Bearer ${NG_HUB_TOKEN}"}, "alwaysLoad": true, "timeout": 3600000}`
+	harnesstest.CheckHub(t, Harness{}, ".claude.json", want, "mcpServers", "ng-hub")
+}
+
 func TestLaunch_SessionStartHookWritesReady(t *testing.T) {
 	var settings struct {
 		Hooks struct {

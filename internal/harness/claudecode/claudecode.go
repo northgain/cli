@@ -65,9 +65,10 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 		Start:  append([]string{"claude"}, flags...),
 		Resume: append([]string{"sh", "-c", resume, "sh", projectFolder(input.Dir)}, flags...),
 		Files: []ng.AgentFile{
-			ng.JSONFile(".claude.json", firstRun{
+			ng.JSONFile(".claude.json", state{
 				HasCompletedOnboarding: true,
 				Projects:               map[string]project{input.Dir: {HasTrustDialogAccepted: true}},
+				MCPServers:             servers(input.ReachesHub),
 			}),
 			ng.ReadyFile(".claude/settings.json", settings),
 			{Path: ".claude/CLAUDE.md", Content: input.Prompt},
@@ -76,14 +77,40 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 	}
 }
 
-// firstRun answers the screens Claude Code shows in a new home, which would wait for a key and hold back its hooks.
-type firstRun struct {
+// state answers the screens Claude Code shows in a new home, which would wait for a key and hold back its hooks.
+// It holds the MCP servers of the user's own scope, which Claude Code uses without asking.
+type state struct {
 	HasCompletedOnboarding bool               `json:"hasCompletedOnboarding"`
 	Projects               map[string]project `json:"projects"`
+	MCPServers             map[string]server  `json:"mcpServers,omitempty"`
 }
 
 type project struct {
 	HasTrustDialogAccepted bool `json:"hasTrustDialogAccepted"`
+}
+
+// server is an MCP server. Claude Code fills ${NAME} in its URL and headers from its environment each time it connects.
+type server struct {
+	Type    string            `json:"type"`
+	URL     string            `json:"url"`
+	Headers map[string]string `json:"headers"`
+	// AlwaysLoad offers the tools from the first prompt, where Claude Code would have the model search for them.
+	AlwaysLoad bool `json:"alwaysLoad"`
+	// Timeout is how many milliseconds a call may take, and as long may pass with no word from the server.
+	Timeout int64 `json:"timeout"`
+}
+
+func servers(reachesHub bool) map[string]server {
+	if !reachesHub {
+		return nil
+	}
+	return map[string]server{ng.HubServer: {
+		Type:       "http",
+		URL:        "http://${" + ng.HubEnv + "}",
+		Headers:    map[string]string{"Authorization": "Bearer ${" + ng.HubTokenEnv + "}"},
+		AlwaysLoad: true,
+		Timeout:    ng.MostHubCall.Milliseconds(),
+	}}
 }
 
 // projectFolder is where Claude Code keeps the conversations of dir, under the home:

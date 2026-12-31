@@ -128,9 +128,10 @@ func (a talkingAgent) say(t *testing.T, text string) {
 	a.press(t, "Enter")
 }
 
+// letAnswer lets the model answer one request, once it has taken any it was let before.
 func (a talkingAgent) letAnswer(t *testing.T) {
 	t.Helper()
-	asHarness(t, ng.Agent{Target: a.name}.Container(), "touch /tmp/answer")
+	asHarness(t, ng.Agent{Target: a.name}.Container(), "timeout 20 sh -c 'while [ -e /tmp/answer ]; do sleep 0.05; done' && touch /tmp/answer")
 }
 
 // waitFor runs ng ls until it says the agent does what is wanted, and presses keys, when there are any, before each look.

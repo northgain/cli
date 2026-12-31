@@ -2,8 +2,11 @@
 package harnesstest
 
 import (
+	"encoding/json"
+	"reflect"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
@@ -52,6 +55,33 @@ func CheckArgs(t *testing.T, harness ng.Harness) {
 	for name, command := range map[string][]string{"Start": launch.Start, "Resume": launch.Resume} {
 		if len(command) < len(args) || !slices.Equal(command[len(command)-len(args):], args) {
 			t.Errorf("%s = %q, want it to end with %q", name, command, args)
+		}
+	}
+}
+
+// CheckHub fails the test unless the JSON file harness writes at path holds want at keys for an agent that reaches the hub, and nothing there for one that does not.
+func CheckHub(t *testing.T, harness ng.Harness, path, want string, keys ...string) {
+	t.Helper()
+	var wanted any
+	if err := json.Unmarshal([]byte(want), &wanted); err != nil {
+		t.Fatalf("want is not JSON: %v", err)
+	}
+	for reaches, wanted := range map[bool]any{true: wanted, false: nil} {
+		launch := harness.Launch(ng.LaunchInput{Dir: "/home/agent/scratch", ReachesHub: reaches})
+		var got any
+		if err := json.Unmarshal([]byte(File(t, launch, path)), &got); err != nil {
+			t.Fatalf("%s is not JSON: %v", path, err)
+		}
+		for _, key := range keys {
+			object, ok := got.(map[string]any)
+			if !ok {
+				got = nil
+				break
+			}
+			got = object[key]
+		}
+		if !reflect.DeepEqual(got, wanted) {
+			t.Errorf("with ReachesHub %t, %s holds %v at %s, want %v", reaches, path, got, strings.Join(keys, "."), wanted)
 		}
 	}
 }

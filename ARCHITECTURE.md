@@ -154,6 +154,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Know who a worker's orchestrator is, and list an orchestrator's workers | `store.Store`: `OrchestratorOf`, `WorkersOf` | `internal/store` |
 | Know the hub role of an agent's kind: an orchestrator's, or a worker's for every other kind | `ng.RoleOf` | `internal/ng` |
 | Keep only the hash of an agent's hub token outside its container, carry it in a label, a hub command or the JSON of `ng hub agents`, and read it back | `ng.TokenHash`, `ng.HashToken`, `ng.ParseTokenHash`, and `ng.HubAgent` for the JSON | `internal/ng` |
+| Name the hub among a harness's MCP servers, the variables its config names for the address and the token, and how long it waits for one hub tool | `ng.HubServer`, `ng.HubEnv`, `ng.HubTokenEnv`, `ng.MostHubCall`, written when `ng.LaunchInput` says `ReachesHub` | `internal/ng` |
 | Lay out a hub's network: Docker's gateway, the hub's fixed address and port, and the agents' range | `ng.LayOutHubNetwork`, `ng.HubNetwork`, `ng.HubPort` | `internal/ng` |
 | Plan which agents a hub knows: those made to reach it join, every other leaves, only a hub running this ng's image is changed, and a removal revokes its own token | `ng.HubMembers.Plan`, `ng.Hub.MadeFor`, `ng.Hub.Joinable`, `ng.Agent.Reaches`, planned by `ng.PlanStart` as `ng.SyncHub` and by `ng.PlanRemove` as `ng.RevokeHubToken` | `internal/ng` |
 | Serve a hub tool only to the roles that may see and call it, with every call audited before it runs and its answer after | `tool`, listed in `Hub.tools`, and `Hub.audit`, over `store.Store`: `Record`, `RecordAnswer` | `internal/hub`, `internal/store` |
@@ -374,7 +375,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Compare a command's output to a file | `golden` | `internal/cli` tests |
 | Run ng in a test, on a terminal or with none | `startNg`, `runNg` | `internal/cli` tests |
 | Run a repo script in a test, read its exit code, and write the checksums line a release holds | `runScript`, `checksumLine` | root package tests |
-| Check a harness's install lines, check it passes the args the settings file adds, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.CheckArgs`, `harnesstest.File` | `internal/harness/harnesstest` |
+| Check a harness's install lines, check it passes the args the settings file adds, check the hub it writes in its config, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.CheckArgs`, `harnesstest.CheckHub`, `harnesstest.File` | `internal/harness/harnesstest` |
 | Fake a harness in a test | `ngtest.Harness` | `internal/ng/ngtest` |
 | Fake starting a process in an adapter's test, answering every run alike or each in turn, or run the real docker in a test | `commandtest.Runner`, `commandtest.Always`, `commandtest.InOrder`, `commandtest.Docker` | `internal/command/commandtest` |
 | Fake the folders below where ng check runs, reading their services and tracker files, and where each clone came from, in a test | `checkouttest.Tree`, `checkouttest.Settings`, `checkouttest.Trackers`, `checkouttest.Git`, `checkouttest.File`, `checkouttest.Checkout` | `internal/checkout/checkouttest` |
