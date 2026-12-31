@@ -1,6 +1,9 @@
 package ng
 
-import "time"
+import (
+	"errors"
+	"time"
+)
 
 // ReadRoute is how ng reads an agent's conversation or its repos without changing it.
 type ReadRoute int
@@ -61,4 +64,20 @@ func (a Agent) CannotRead(what string) Diagnostic {
 		Detail:   "it was made before ng could read it: its image lacks a program the read needs",
 		Fix:      a.RemoveCommand() + ", then " + a.StartCommand(),
 	}
+}
+
+// ErrLacksProgram says a container has no program a read needs.
+var ErrLacksProgram = errors.New("the container lacks a program the read needs")
+
+// Reader is a container made only to read an agent, and when it was made.
+type Reader struct {
+	Name    string
+	Created time.Time
+}
+
+// Copied is what a copy into a reader left out.
+type Copied struct {
+	// CutAt is the path, in the folder copied, of the first entry past the most bytes: it and every later entry were left out.
+	// It is empty when everything fit.
+	CutAt string
 }

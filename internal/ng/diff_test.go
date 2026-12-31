@@ -1,0 +1,151 @@
+package ng
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+// gitIn runs git in dir as a fixed author, and fails the test when it fails.
+func gitIn(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@example.com", "GIT_COMMITTER_NAME=a",
+		"GIT_COMMITTER_EMAIL=a@example.com", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+}
+
+func writeFile(t *testing.T, file, content string) {
+	t.Helper()
+	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// cloned is a clone of a remote whose default branch is main, holding one commit.
+func cloned(t *testing.T) string {
+	t.Helper()
+	remote, clone := filepath.Join(t.TempDir(), "remote"), filepath.Join(t.TempDir(), "clone")
+	gitIn(t, t.TempDir(), "init", "-q", "-b", "main", remote)
+	writeFile(t, filepath.Join(remote, "a.txt"), "one\n")
+	gitIn(t, remote, "add", "a.txt")
+	gitIn(t, remote, "commit", "-q", "-m", "first")
+	gitIn(t, t.TempDir(), "clone", "-q", remote, clone)
+	return clone
+}
+
+func runDiff(t *testing.T, most int, dirs ...string) []RepoDiff {
+	t.Helper()
+	clones := make([]Clone, 0, len(dirs))
+	for _, dir := range dirs {
+		clones = append(clones, Clone{Repo: Repo{Name: filepath.Base(dir)}, Dir: dir})
+	}
+	read := DiffRead(clones, most)
+	cmd := exec.CommandContext(t.Context(), read[0], read[1:]...)
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	printed, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("the diff read failed: %v", err)
+	}
+	diffs, err := ParseDiffs(string(printed), clones)
+	if err != nil {
+		t.Fatalf("ParseDiffs: %v", err)
+	}
+	return diffs
+}
+
+func TestDiffRead_SaysCommitsNotOnTheDefaultBranchChangesNotCommittedAndUntrackedFiles(t *testing.T) {
+	clone := cloned(t)
+	gitIn(t, clone, "checkout", "-q", "-b", "feature")
+	writeFile(t, filepath.Join(clone, "a.txt"), "two\n")
+	gitIn(t, clone, "commit", "-q", "-am", "on feature")
+	gitIn(t, clone, "checkout", "-q", "-b", "other", "main")
+	writeFile(t, filepath.Join(clone, "b.txt"), "b\n")
+	gitIn(t, clone, "add", "b.txt")
+	gitIn(t, clone, "commit", "-q", "-m", "on another branch")
+	writeFile(t, filepath.Join(clone, "b.txt"), "changed\n")
+	writeFile(t, filepath.Join(clone, "new file.txt"), "new\n")
+
+	got := runDiff(t, 1<<20, clone)[0]
+
+	if got.Default != "main" {
+		t.Errorf("Default = %q, want main", got.Default)
+	}
+	for _, subject := range []string{"on feature", "on another branch"} {
+		if !strings.Contains(got.Commits.Text, subject) {
+			t.Errorf("Commits = %q, want it to hold %q", got.Commits.Text, subject)
+		}
+	}
+	if strings.Contains(got.Commits.Text, "first") {
+		t.Errorf("Commits = %q, want none on main", got.Commits.Text)
+	}
+	if !strings.Contains(got.Uncommitted.Text, "+changed") {
+		t.Errorf("Uncommitted = %q, want the change to b.txt", got.Uncommitted.Text)
+	}
+	if names := got.UntrackedNames(); !reflect.DeepEqual(names, []string{"new file.txt"}) {
+		t.Errorf("UntrackedNames = %q, want new file.txt", names)
+	}
+}
+
+func TestDiffRead_CutsEachPartAtTheMostAndSaysSo(t *testing.T) {
+	clone := cloned(t)
+	writeFile(t, filepath.Join(clone, "a.txt"), strings.Repeat("long line\n", 100))
+	writeFile(t, filepath.Join(clone, "first.txt"), "")
+	writeFile(t, filepath.Join(clone, "second.txt"), "")
+
+	got := runDiff(t, 12, clone)[0]
+
+	if !got.Uncommitted.Cut || len(got.Uncommitted.Text) != 12 || got.Uncommitted.Failed != "" {
+		t.Errorf("Uncommitted = %+v, want 12 bytes, cut, and no failure", got.Uncommitted)
+	}
+	if !got.Untracked.Cut || !reflect.DeepEqual(got.UntrackedNames(), []string{"first.txt"}) {
+		t.Errorf("Untracked = %+v, want first.txt alone and cut", got.Untracked)
+	}
+	if got.Commits.Cut || got.Commits.Text != "" {
+		t.Errorf("Commits = %+v, want none", got.Commits)
+	}
+}
+
+func TestDiffRead_WritesNothingInTheRepo(t *testing.T) {
+	clone := cloned(t)
+	// A file whose times changed and whose content did not is one git refreshes the index for, when it may write it.
+	stamp := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(filepath.Join(clone, "a.txt"), stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	index := filepath.Join(clone, ".git", "index")
+	before, err := os.Stat(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	runDiff(t, 1<<20, clone)
+
+	after, err := os.Stat(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.ModTime().Equal(before.ModTime()) {
+		t.Error("the diff read rewrote the repo's index")
+	}
+}
+
+func TestDiffRead_SaysWhatGitSaidOfARepoItCannotRead(t *testing.T) {
+	clone := cloned(t)
+	notRepo := t.TempDir()
+
+	got := runDiff(t, 1<<20, notRepo, clone)
+
+	if got[0].Commits.Failed == "" || got[0].Uncommitted.Failed == "" {
+		t.Errorf("first = %+v, want each part to say git failed", got[0])
+	}
+	if got[1].Default != "main" || got[1].Commits.Failed != "" {
+		t.Errorf("second = %+v, want it read", got[1])
+	}
+}
