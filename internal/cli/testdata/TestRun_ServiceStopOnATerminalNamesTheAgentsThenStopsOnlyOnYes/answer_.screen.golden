@@ -1,0 +1,7 @@
+postgres-18 is used by:
+  · worker api-42
+They lose their connection to it until it starts again. Their data is kept.
+
+Stop postgres-18? [y/N] 
+
+Nothing stopped.

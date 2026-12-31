@@ -1,0 +1,113 @@
+package cli
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/service"
+	"github.com/northgain/cli/internal/service/servicetest"
+)
+
+func serviceApp(docker *servicetest.Docker, copies []ng.ServiceCopy) ServiceCommands {
+	locks := &servicetest.Locks{}
+	services := service.Services{Locks: locks, Docker: docker, Containers: docker, Inside: docker, Users: docker, Poll: time.Millisecond}
+	checkout := servicetest.Checkout{Copies: copies}
+	return ServiceCommands{
+		Dir:     "/code/monorepo",
+		Start:   service.Start{Checkout: checkout, Services: services},
+		Stop:    service.Stop{Services: services},
+		Restart: service.Restart{Checkout: checkout, Services: services},
+	}
+}
+
+func TestRun_Service(t *testing.T) {
+	missing := func() *servicetest.Docker { return &servicetest.Docker{Declared: []string{"/var/lib/postgresql"}} }
+	running := func() *servicetest.Docker { return servicetest.Running(servicetest.Postgres().Service) }
+	used := func() *servicetest.Docker {
+		d := running()
+		d.Users = []ng.AgentContainer{servicetest.User("api-42", "postgres-18")}
+		return d
+	}
+	differing := servicetest.Postgres()
+	differing.Where, differing.Script = "apps/web/.ng/services/postgres-18", []byte("#!/bin/sh\nexit 1\n")
+	tests := []struct {
+		name     string
+		args     []string
+		docker   *servicetest.Docker
+		copies   []ng.ServiceCopy
+		wantCode int
+	}{
+		{name: "start makes a missing service and waits for it", args: []string{"service", "start", "postgres-18"}, docker: missing(), wantCode: exitOK},
+		{name: "start as JSON prints the steps to stderr", args: []string{"service", "start", "postgres-18", "--json"}, docker: missing(), wantCode: exitOK},
+		{name: "start on a running service only asks whether it is ready", args: []string{"service", "start", "postgres-18"}, docker: running(), wantCode: exitOK},
+		{name: "start refuses copies that differ", args: []string{"service", "start", "postgres-18"}, docker: missing(),
+			copies: []ng.ServiceCopy{servicetest.Postgres(), differing}, wantCode: exitError},
+		{name: "start of a service no folder defines is misuse", args: []string{"service", "start", "redis-8"}, docker: missing(), wantCode: exitError},
+		{name: "start of a service that never gets ready", args: []string{"service", "start", "postgres-18"},
+			docker: &servicetest.Docker{Network: true, NotReady: 1 << 30, States: []ng.ContainerState{ng.ContainerStopped}}, wantCode: exitError},
+		{name: "stop of a service no agent uses", args: []string{"service", "stop", "postgres-18"}, docker: running(), wantCode: exitOK},
+		{name: "stop as JSON", args: []string{"service", "stop", "postgres-18", "--json"}, docker: running(), wantCode: exitOK},
+		{name: "stop of a missing service", args: []string{"service", "stop", "postgres-18"}, docker: &servicetest.Docker{}, wantCode: exitOK},
+		{name: "stop of a used service with no terminal exits 2", args: []string{"service", "stop", "postgres-18"}, docker: used(), wantCode: exitCheckFoundWork},
+		{name: "stop of a used service as JSON with no yes exits 2", args: []string{"service", "stop", "postgres-18", "--json"}, docker: used(), wantCode: exitCheckFoundWork},
+		{name: "stop of a used service with yes", args: []string{"service", "stop", "postgres-18", "--yes", "--json"}, docker: used(), wantCode: exitOK},
+		{name: "stop of a name no service can have is misuse", args: []string{"service", "stop", "Postgres"}, docker: running(), wantCode: exitError},
+		{name: "restart stops then starts", args: []string{"service", "restart", "postgres-18"}, docker: running(), wantCode: exitOK},
+		{name: "restart of a used service with no terminal exits 2", args: []string{"service", "restart", "postgres-18"}, docker: used(), wantCode: exitCheckFoundWork},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			copies := tt.copies
+			if copies == nil {
+				copies = []ng.ServiceCopy{servicetest.Postgres()}
+			}
+			var stdout, stderr bytes.Buffer
+			app := App{Stdout: &stdout, Stderr: &stderr, Services: serviceApp(tt.docker, copies), Now: func() time.Time { return time.Time{} }}
+
+			code := app.Run(t.Context(), tt.args)
+
+			if code != tt.wantCode {
+				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
+			}
+			golden(t, "stdout", stdout.Bytes())
+			golden(t, "stderr", stderr.Bytes())
+		})
+	}
+}
+
+func TestRun_ServiceStopOnATerminalNamesTheAgentsThenStopsOnlyOnYes(t *testing.T) {
+	tests := []struct {
+		answer      string
+		wantEnd     string
+		wantStopped bool
+	}{
+		{answer: "y", wantEnd: "Stopped postgres-18.\r\n", wantStopped: true},
+		{answer: "", wantEnd: "Nothing stopped.\r\n"},
+	}
+	for _, tt := range tests {
+		t.Run("answer "+tt.answer, func(t *testing.T) {
+			docker := servicetest.Running(servicetest.Postgres().Service)
+			docker.Users = []ng.AgentContainer{servicetest.User("api-42", "postgres-18")}
+			keyboard, terminal := openTerminal(t)
+			app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Services: serviceApp(docker, nil)}
+			code := make(chan int, 1)
+			go func() { code <- app.Run(t.Context(), []string{"service", "stop", "postgres-18"}) }()
+			p := prompt{keyboard: keyboard, terminal: terminal}
+
+			screen := p.readUntil(t, "[y/N] ")
+			p.typeKeys(t, tt.answer+"\r")
+			screen += p.readUntil(t, tt.wantEnd)
+
+			if got := within(t, "the stop to end", func() int { return <-code }); got != exitOK {
+				t.Errorf("exit code = %d, want %d", got, exitOK)
+			}
+			golden(t, "screen", []byte(strings.ReplaceAll(screen, "\r", "")))
+			if stopped := docker.State == ng.ContainerStopped; stopped != tt.wantStopped {
+				t.Errorf("stopped = %t, want %t", stopped, tt.wantStopped)
+			}
+		})
+	}
+}

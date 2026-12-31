@@ -62,18 +62,14 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 				return err
 			}
 			request.Repos = repoChoice(repos, noRepo, allRepos)
-			progress := cmd.OutOrStdout()
-			if asJSON {
-				progress = cmd.ErrOrStderr()
-			}
-			steps := &stepPrinter{out: progress, color: s.color && !asJSON, now: now}
+			steps := startSteps{newStepPrinter[ng.StartAction](cmd, s, now, asJSON)}
 			result, err := start.Run(cmd.Context(), agent.StartInput{Request: request, Progress: steps})
 			stopped := errNotStarted
 			if result.Running {
 				stopped = errLoginRefused
 			}
-			if steps.failed != nil {
-				return fmt.Errorf("print the steps of start: %w", errors.Join(steps.failed, err))
+			if failed := steps.failure(cmd, err); failed != nil {
+				return failed
 			}
 			return respondDiagnosed(cmd, err, false, result.Diagnostics, stopped, func(out io.Writer) error {
 				if asJSON {
@@ -137,12 +133,12 @@ func writeStartJSON(out io.Writer, result agent.StartResult) error {
 	return writeJSON(out, view)
 }
 
-// stepPrinter prints each step of a start as it runs, its output beneath it, and how long it took.
-type stepPrinter struct {
+// stepPrinter prints each step of a run as it runs, its output beneath it, and how long it took.
+type stepPrinter[A comparable] struct {
 	out   io.Writer
 	color bool
 	now   func() time.Time
-	steps ng.StartSteps
+	steps ng.Steps[A]
 	step  int
 	began time.Time
 	// wrote means the current step has written output, so its time goes on a line of its own.
@@ -151,11 +147,31 @@ type stepPrinter struct {
 	failed error
 }
 
-func (p *stepPrinter) Planned(plan ng.StartPlan) {
+// newStepPrinter prints a run's steps to stdout, or to stderr uncoloured when the result is JSON.
+func newStepPrinter[A comparable](cmd *cobra.Command, s screen, now func() time.Time, asJSON bool) *stepPrinter[A] {
+	out := cmd.OutOrStdout()
+	if asJSON {
+		out = cmd.ErrOrStderr()
+	}
+	return &stepPrinter[A]{out: out, color: s.color && !asJSON, now: now}
+}
+
+// failure is the error that ends a command whose steps could not all be printed, and nil when they were.
+func (p *stepPrinter[A]) failure(cmd *cobra.Command, runErr error) error {
+	if p.failed == nil {
+		return nil
+	}
+	return fmt.Errorf("print the steps of %s: %w", commandName(cmd), errors.Join(p.failed, runErr))
+}
+
+// startSteps prints the steps of an agent's start.
+type startSteps struct{ *stepPrinter[ng.StartAction] }
+
+func (p startSteps) Planned(plan ng.StartPlan) {
 	p.steps = plan.Steps()
 }
 
-func (p *stepPrinter) Began(action ng.StartAction) {
+func (p *stepPrinter[A]) Began(action A) {
 	number, step, found := p.steps.Of(action)
 	if !found || number == p.step {
 		return
@@ -166,7 +182,7 @@ func (p *stepPrinter) Began(action ng.StartAction) {
 }
 
 // Output comes from processes in the container, so nothing in it may drive the terminal.
-func (p *stepPrinter) Output(line string) {
+func (p *stepPrinter[A]) Output(line string) {
 	if !p.wrote {
 		p.write("\n")
 		p.wrote = true
@@ -174,7 +190,7 @@ func (p *stepPrinter) Output(line string) {
 	p.write(paint(outputIndent+ng.Printable(line), dim, p.color) + "\n")
 }
 
-func (p *stepPrinter) Ended(action ng.StartAction) {
+func (p *stepPrinter[A]) Ended(action A) {
 	if _, step, found := p.steps.Of(action); !found || !step.Ends(action) {
 		return
 	}
@@ -186,7 +202,7 @@ func (p *stepPrinter) Ended(action ng.StartAction) {
 	p.write(" (" + took + ")\n")
 }
 
-func (p *stepPrinter) write(text string) {
+func (p *stepPrinter[A]) write(text string) {
 	if p.failed != nil {
 		return
 	}

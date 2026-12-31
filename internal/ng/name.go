@@ -73,3 +73,14 @@ func Printable(text string) string {
 func actsOnTerminal(r rune) bool {
 	return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)
 }
+
+// HeldElsewhere says another ng holds the lock of what it is changing. what is its kind, as in "agent".
+func HeldElsewhere(name, what string) Diagnostic {
+	return Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonAlreadyExists,
+		Summary:  "Another ng is already changing " + name,
+		Detail:   "ng changes one " + what + " from one place at a time",
+		Fix:      "wait for it to finish, then run this again",
+	}
+}
