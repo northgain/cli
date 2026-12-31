@@ -305,9 +305,9 @@ type HarnessRun struct {
 	Env map[string]string
 }
 
-// SecretEnv is every variable ng gives an agent a secret in: each login of each harness, and the git token.
+// SecretEnv is every variable ng gives an agent a secret in: the git token, the hub token, and each login of each harness.
 func SecretEnv(harnesses ...Harness) []string {
-	names := []string{GitTokenEnv}
+	names := []string{GitTokenEnv, HubTokenEnv}
 	for _, harness := range harnesses {
 		for _, provider := range harness.Providers() {
 			names = append(names, provider.Env)

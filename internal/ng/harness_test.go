@@ -130,10 +130,10 @@ func TestHarnessSettings_LoginInEnv(t *testing.T) {
 	}
 }
 
-func TestSecretEnv_IsTheGitTokenAndEveryLoginOfEveryHarness(t *testing.T) {
+func TestSecretEnv_IsTheGitTokenTheHubTokenAndEveryLoginOfEveryHarness(t *testing.T) {
 	got := SecretEnv(loginHarness{"acme"}, loginHarness{"beta", "zeta"})
 
-	if want := []string{GitTokenEnv, "ACME_TOKEN", "BETA_TOKEN", "ZETA_TOKEN"}; !slices.Equal(got, want) {
+	if want := []string{GitTokenEnv, HubTokenEnv, "ACME_TOKEN", "BETA_TOKEN", "ZETA_TOKEN"}; !slices.Equal(got, want) {
 		t.Errorf("SecretEnv() = %q, want %q", got, want)
 	}
 }
