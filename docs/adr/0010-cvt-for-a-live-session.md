@@ -63,7 +63,7 @@ The times are at 120 frames a second, Bubble Tea's default being 60, with a scri
   It keeps any number of marks on one character, so ng draws `?` for a character of more than 64 bytes.
   It keeps as text some control characters, and some that turn text around, which the user's terminal could obey, so ng draws none.
   cvt panics on a tab stop past the edge of a window made narrower, so ng turns a panic while it draws into the end of that session.
-  Amended 2026-12-31 (on #233): cvt 1.1.0 no longer panics there, and fixes the other panics fuzzing found. ng still turns a panic into the end of the session, since what an agent draws is not trusted, but no known input causes one, so no test does.
+  Amended 2026-12-31 (on #233): cvt 1.1.0 no longer panics there, and fixes the other panics fuzzing found. ng still turns a panic into the end of the session, since what an agent draws is not trusted, but no known input causes one, so no test does. Nick decided to keep it untested: without it, a panic would crash ng and leave the terminal as the screen had set it.
 - cvt ends a character with each write, so a mark at the start of the next one is lost.
   The screen holds the last character of a read back until more arrives, for at most 2 ms.
 - The harness's output arrives on one goroutine and is drawn on another, so the screen uses `cvt.SafeEmulator`, which locks.
