@@ -1,7 +1,7 @@
 # The hub is ng itself, compiled from the source ng carries, so go run and go build carry it too.
 # Each digest is the index's, so the same line serves either chip.
-# go:v1.27.1
-FROM golang:1.27.1-alpine@sha256:8a5910f31396cd4d89662f56c68b3ae31d374308270a1c3bd96672ee5ed43414 AS hub
+# go:v1.27.5
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS hub
 WORKDIR /src
 COPY . ./
 # Modules are fetched fresh and checked against go.sum. No cache mount: any Dockerfile built on this Docker could rewrite a cached module.
