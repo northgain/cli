@@ -77,7 +77,7 @@ type model struct {
 	// listed is every agent Docker listed, and rows them with each agent being started that it does not list yet, as they are drawn.
 	listed []ng.ListedAgent
 	rows   []ng.ListedAgent
-	// selected is the target of the selected agent, and index the row it was on when it was last listed.
+	// selected is the target of the selected agent, and index the row it was on when it was last listed, or past the list while it is not in it.
 	selected     string
 	index        int
 	lastSelected [panes]string

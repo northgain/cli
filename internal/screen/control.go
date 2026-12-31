@@ -354,20 +354,20 @@ func (m model) stopping(a ng.Agent) (model, tea.Cmd) {
 }
 
 func (m model) stopSelected() (model, tea.Cmd) {
-	m.awaited = awaiting{}
 	at, found := m.current()
 	if !found {
 		return m, nil
 	}
+	m.awaited = awaiting{}
 	return m.stopping(at.Agent)
 }
 
 func (m model) removeSelected() (model, tea.Cmd) {
-	m.awaited = awaiting{}
 	at, found := m.current()
 	if !found {
 		return m, nil
 	}
+	m.awaited = awaiting{}
 	if m.clearable(at.Target) {
 		return m.withoutStart(at.Target), nil
 	}
