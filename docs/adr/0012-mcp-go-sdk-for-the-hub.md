@@ -20,7 +20,7 @@ Decided 2026-12-30 by Nick, over sessions that each agent would have to notice w
 
 The docs read were those of v1.9.1: its `README.md`, `CONTRIBUTING.md`, `docs/server.md` and `docs/protocol.md`, and the code of `mcp/streamable.go` and `auth/auth.go`.
 
-ng relies on three things it does, and `internal/hub/libraries_test.go` pins each on a stand-in hub.
+ng relies on three things it does, and `internal/hub/hub_test.go` pins each on the hub itself.
 The second and third are pinned for a client on the newest protocol with a handshake, `2025-11-25`, which harnesses speak today, and on the first with none, `2026-07-28`:
 
 - `auth.RequireBearerToken` answers 401 to a request with no bearer token, or one the hub's own check refuses.
@@ -54,7 +54,7 @@ Writing it from `net/http` is the hand-written server weighed below.
 
 - It brings seven modules ng did not have: `github.com/google/jsonschema-go`, `github.com/segmentio/encoding`, `github.com/segmentio/asm`, `github.com/yosida95/uritemplate/v3`, `golang.org/x/oauth2` and `golang.org/x/time` in `go.mod`, and `github.com/golang-jwt/jwt/v5` in `go.sum` only.
   `go.sum` also names `github.com/google/go-cmp`, which only the SDK's tests use.
-- The binary does not grow until the hub is wired into `cmd/ng`, since only tests import the module for now.
+- The binary grows by the module, since `cmd/ng` wires the hub into `ng hub serve`.
 - It needs no cgo, and the static Linux build still passes with cgo off.
 - A stateless hub cannot send an agent a request or a message of its own between the agent's calls.
   ng never needs to: it wakes an agent by typing one fixed line, as `docs/requirements.md` decides, and the agent then calls the hub.
@@ -62,8 +62,9 @@ Writing it from `net/http` is the hand-written server weighed below.
   Once the hub is back, the next call is answered.
 - A token revoked when its agent is removed is refused at the next request, since nothing outlives one.
 - Every tool handler sees the request's headers and its `auth.TokenInfo`, so `TokenInfo.UserID` names the agent and never holds its token, and the hub keeps both out of its audit and logs.
-- The middleware sends the caller the text of whatever error the hub's check returns, so the check returns `auth.ErrInvalidToken` itself, never wrapped and never another error.
+- The middleware sends the caller the text of whatever error the hub's check returns, so the check returns `auth.ErrInvalidToken` itself, never wrapped, for a token it refuses.
+  When the store cannot say whose a token is, it returns one fixed sentence, which the middleware answers with 500, and the hub logs the cause.
+  Decided by Nick 2026-12-31 (on #202): a 401 there would tell a harness its token is bad when it is not.
 - The SDK marks stateless mode as still being defined by the spec.
   The test of a client that carries on after a restart fails if an upgrade changes what ng relies on.
-- Building a server for each request costs a schema for each tool on each call.
-  The SDK's `SchemaCache` shares them between servers, once the hub has real tools.
+- Building a server for each request would cost a schema for each tool on each call, so the hub shares one `SchemaCache` between them.

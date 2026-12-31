@@ -3,6 +3,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -21,14 +23,17 @@ import (
 	"github.com/northgain/cli/internal/git"
 	"github.com/northgain/cli/internal/harness/claudecode"
 	"github.com/northgain/cli/internal/harness/opencode"
+	"github.com/northgain/cli/internal/hub"
 	"github.com/northgain/cli/internal/install"
 	"github.com/northgain/cli/internal/keychain"
 	"github.com/northgain/cli/internal/lock"
 	"github.com/northgain/cli/internal/macfile"
+	"github.com/northgain/cli/internal/message"
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/release"
 	"github.com/northgain/cli/internal/screen"
 	"github.com/northgain/cli/internal/setup"
+	"github.com/northgain/cli/internal/store"
 	"github.com/northgain/cli/internal/tmux"
 	"github.com/northgain/cli/internal/tracker"
 )
@@ -91,6 +96,9 @@ func main() {
 		Stop:   stopAgent,
 		Remove: removeAgent,
 		Update: setup.Update{Releases: releases, Binary: install.New(runner)},
+		ServeHub: func(ctx context.Context, in cli.HubServeInput, serving func(string)) error {
+			return serveHub(ctx, in, running, serving)
+		},
 	}
 	if terminal != nil && !cli.IsDumbTerminal(term) {
 		pasteboard := clipboard.New(runner)
@@ -113,6 +121,16 @@ func main() {
 	code := app.Run(ctx, os.Args[1:])
 	stop()
 	os.Exit(code)
+}
+
+func serveHub(ctx context.Context, in cli.HubServeInput, version string, serving func(string)) (err error) {
+	agents, err := store.Open(ctx, in.Store)
+	if err != nil {
+		return err //nolint:wrapcheck // the store names its file and what went wrong
+	}
+	defer func() { err = errors.Join(err, agents.Close()) }()
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	return hub.Hub{Store: agents, Siblings: message.Siblings{Teams: agents}, Version: version, Log: log}.Serve(ctx, in.Listen, serving) //nolint:wrapcheck // the hub says what it was doing
 }
 
 func harnesses() []ng.Harness {

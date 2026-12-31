@@ -36,6 +36,7 @@ The exact imports each package may make:
 - `internal/cli`, `internal/screen`, `internal/hub` and `internal/runner` import use-case packages and `internal/ng`, never each other.
   `internal/cli` alone imports `golang.org/x/term`, which reads a secret from the terminal without showing it; `docs/adr/0004-x-term-for-reading-a-secret.md` says why.
   `internal/hub` alone imports `github.com/modelcontextprotocol/go-sdk`, which serves MCP to agents over HTTP; `docs/adr/0012-mcp-go-sdk-for-the-hub.md` says why.
+  The tests of `internal/hub` alone also import `internal/store`, because the hub is tested over real HTTP and a real SQLite store.
   `internal/screen` alone imports `charm.land/bubbletea/v2`, which runs the screen, `charm.land/lipgloss/v2`, which styles it, and `charm.land/cvt`, which emulates the terminal an agent's session is drawn from; `docs/adr/0008-bubble-tea-for-the-screen.md`, `0009-lip-gloss-for-styling-the-screen.md` and `0010-cvt-for-a-live-session.md` say why.
   Outside tests it alone imports `github.com/creack/pty`, which opens the pseudo-terminal a session runs on; any package's tests may import it, to hand a process a terminal. `docs/adr/0003-creack-pty-for-pseudo-terminals.md` says why.
 - `internal/terminaltest`, which only tests import, imports the standard library and `github.com/creack/pty`.
@@ -106,6 +107,7 @@ func newVersionCommand(version string) *cobra.Command {
 - Every command sets `Args`, using `noArgs` when it takes none, so a wrong argument is reported as misuse.
 - A command that only holds other commands is built with `newGroupCommand`, so a mistyped subcommand fails and does not print help and succeed.
 - `RunE` reads flags, builds the use case's input, calls one `Run` with `cmd.Context()` as its first argument, and renders the result to `cmd.OutOrStdout()`.
+  A command that runs a long-running edge, such as `ng hub serve`, calls the function `cmd/ng` hands it in `App` in place of `Run`, as `ng` with no command calls `Live`; that function opens the adapters the edge needs and closes them once it returns.
 - A command an agent may call has a `--json` flag, and renders the same result as JSON.
 - `RunE` returns an error. It never prints one and never exits.
 - A use case's error becomes what `RunE` returns through `commandError` in `respond.go`: a bad name is misuse, and no one to ask exits 2, saying to pass `--yes` when the command has it, or that `--json` asks nothing.
@@ -147,6 +149,9 @@ A new block that more than one caller will use is added to this table in the sam
 | Start a process | `command.Runner`: `Run`, and `RunWithOptions` for environment, input, streamed output, input held open, output kept whole, or a terminal (`command.Terminal`): the user's, or one of the process's own | `internal/command` |
 | Open a SQLite file only ng writes, private to its user, refusing one that is not its kind or that a newer ng wrote, and upgrading one an older ng wrote | `sqlitefile.Open`, with `sqlitefile.Schema`, `sqlitefile.ErrForeign`, `sqlitefile.ErrNewer` and `sqlitefile.Recognize` | `internal/sqlitefile` |
 | Run statements in one SQLite transaction, rolled back when one fails | `sqlitefile.InTx` | `internal/sqlitefile` |
+| Know who a worker's orchestrator is, and list an orchestrator's workers | `store.Store`: `OrchestratorOf`, `WorkersOf` | `internal/store` |
+| Know the hub role of an agent's kind: an orchestrator's, or a worker's for every other kind | `ng.RoleOf` | `internal/ng` |
+| Serve a hub tool only to the roles that may see and call it, with every call audited before it runs and its answer after | `tool`, listed in `Hub.tools`, and `Hub.audit`, over `store.Store`: `Record`, `RecordAnswer` | `internal/hub`, `internal/store` |
 | List what Docker holds, parsed from `--format '{{json .}}'` | `list` | `internal/docker` |
 | Say what ng-base is built from | `docker.BaseImage` | `internal/docker` |
 | Name an image by a hash of its files and build arguments | `ng.Image.Tag`, with `ng.ImageFile` | `internal/ng` |
@@ -397,13 +402,14 @@ type Diagnostic struct {
 - Code branches on `Reason`, never on message text.
 - Commands are the only place that prints a diagnostic or picks an exit code.
 - `--json` prints the same fields.
+- A long-running edge, such as the hub, logs what it cannot tell its caller to an `*slog.Logger` that `cmd/ng` hands it, and never both logs and returns the same error.
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | Success |
+| 0 | Success, and a server such as `ng hub serve` that stopped cleanly when told to, by Ctrl-C or a stop signal (decided by Nick 2026-12-31, on #202, so Docker and launchd never read a planned stop as a crash) |
 | 1 | Error |
 | 2 | It ran, and left work it could not do: `--check`, or a question with no terminal to ask it on |
-| 130 | Cancelled with Ctrl-C |
+| 130 | Cancelled with Ctrl-C, for any command but a server |
 
 ## Package layout
 
@@ -423,6 +429,7 @@ internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/agent/agenttest/    -  fakes for tests of the agent use cases and their commands
 internal/epic/               3  scheduling
 internal/brain/              3  sync.go
+internal/message/            3  siblings.go: what agents do through the hub to reach one another
 internal/ng/                 1  Agent, Diagnostic, plans, Harness, tracker files and tickets
 internal/ng/ngtest/          -  fakes of the interfaces internal/ng declares
 internal/brainindex/         2  the brain's local full-text index
