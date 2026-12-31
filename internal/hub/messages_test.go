@@ -131,17 +131,17 @@ func TestHub_AMessageSentBeforeTheHubRestartedIsStillInTheInbox(t *testing.T) {
 
 func TestRefusal_PassesOnARefusalAloneAndLogsAnythingElse(t *testing.T) {
 	var logged bytes.Buffer
-	h := Hub{Log: slog.New(slog.NewTextHandler(&logged, nil))}
+	h := Hub{logger: slog.New(slog.NewTextHandler(&logged, nil))}
 	broken := errors.New("disk I/O error")
 
-	refusedErr := h.refusal(t.Context(), worker, "ng_ack", errors.Join(errors.New("acknowledge message 9"), ng.ErrNoOpenMessage))
-	failedErr := h.refusal(t.Context(), worker, "ng_ack", broken)
+	refusedErr := h.refusal(t.Context(), ng.HubAgent{Target: worker}, "ng_ack", errors.Join(errors.New("acknowledge message 9"), ng.ErrNoOpenMessage))
+	failedErr := h.refusal(t.Context(), ng.HubAgent{Target: worker}, "ng_ack", broken)
 
 	if refusedErr == nil || refusedErr.Error() != ng.ErrNoOpenMessage.Error() {
 		t.Errorf("a refusal became %v, want only %q", refusedErr, ng.ErrNoOpenMessage)
 	}
-	if !errors.Is(failedErr, errNoMessages) || strings.Contains(failedErr.Error(), broken.Error()) {
-		t.Errorf("a store failure became %v, want only %q", failedErr, errNoMessages)
+	if !errors.Is(failedErr, errFailed) || strings.Contains(failedErr.Error(), broken.Error()) {
+		t.Errorf("a store failure became %v, want only %q", failedErr, errFailed)
 	}
 	if !strings.Contains(logged.String(), broken.Error()) || strings.Contains(logged.String(), ng.ErrNoOpenMessage.Error()) {
 		t.Errorf("logged %q, want the store failure alone", logged.String())
@@ -194,4 +194,18 @@ func refused(t *testing.T, result *mcp.CallToolResult) string {
 		t.Fatalf("the refusal is not text: %+v", result.Content[0])
 	}
 	return text.Text
+}
+
+func TestHub_InboxSaysWhenMoreWaitThanOneLookHolds(t *testing.T) {
+	hub := newTestHub(t, Hub.tools)
+	sender := connect(t, hub.url, tokenOf(splitEpic), protocols()[0])
+	for _, text := range []string{strings.Repeat("a", ng.MostInboxText), "Rebased."} {
+		sent(t, call(t, sender, "ng_message", map[string]any{"to": worker, "text": text}))
+	}
+
+	got := inboxOf(t, connect(t, hub.url, tokenOf(worker), protocols()[0]))
+
+	if len(got.Messages) != 1 || !got.More {
+		t.Errorf("the inbox held %d messages, more %t; want one, and more", len(got.Messages), got.More)
+	}
 }

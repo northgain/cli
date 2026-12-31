@@ -4,33 +4,19 @@ import (
 	"errors"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/northgain/cli/internal/ng"
 )
 
-func TestInbox_ListsWhatIsOpenOnEveryCallAndKeepsWhenItWasFirstRead(t *testing.T) {
-	box := asked()
-	box.messages = append(box.messages, ng.HubMessage{ID: 3, Kind: ng.KindMessage, From: "301", To: "302", Text: "Not yours.", SentAt: sentAt()})
+func TestInbox_ListsWhatTheStoreKeepsForTheCaller(t *testing.T) {
+	open := []ng.HubMessage{{ID: 7, Kind: ng.MessageQuestion, From: "301", To: "split-epic", Text: "Which table?"}}
+	box := &mailbox{inbox: open, more: true}
 	i := Inbox{Mailbox: box}
 
-	first, err := i.Run(t.Context(), InboxInput{Caller: orchestratorAgent("split-epic"), At: answeredAt()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := i.Run(t.Context(), InboxInput{Caller: orchestratorAgent("split-epic"), At: answeredAt().Add(time.Hour)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	result, err := i.Run(t.Context(), InboxInput{Caller: orchestratorAgent("split-epic"), At: sentAt()})
 
-	want := asked().messages
-	for n := range want {
-		want[n].ReadAt = answeredAt()
-	}
-	for _, got := range [][]ng.HubMessage{first.Messages, second.Messages} {
-		if !slices.Equal(got, want) {
-			t.Errorf("Run = %+v, want %+v", got, want)
-		}
+	if err != nil || !slices.Equal(result.Messages, open) || !result.More || !slices.Equal(box.looked, []string{"split-epic at 2026-12-31T09:00:00Z"}) {
+		t.Errorf("Run = %+v, %v, looked %v; want the caller's messages, more, and one look at its time", result, err, box.looked)
 	}
 }
 
@@ -38,7 +24,7 @@ func TestInbox_PassesOnAStoreFailure(t *testing.T) {
 	broken := errors.New("disk I/O error")
 	i := Inbox{Mailbox: &mailbox{err: broken}}
 
-	_, err := i.Run(t.Context(), InboxInput{Caller: workerAgent("301"), At: answeredAt()})
+	_, err := i.Run(t.Context(), InboxInput{Caller: workerAgent("301"), At: sentAt()})
 
 	if !errors.Is(err, broken) {
 		t.Errorf("Run error = %v, want it to wrap %v", err, broken)

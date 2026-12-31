@@ -20,7 +20,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/northgain/cli/internal/message"
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/store"
 )
@@ -50,16 +49,9 @@ func calledAt() time.Time {
 }
 
 func newHub(agents *store.Store) Hub {
-	return Hub{
-		Store:    agents,
-		Siblings: message.Siblings{Teams: agents},
-		Send:     message.Send{Teams: agents, Mailbox: agents},
-		Answer:   message.Answer{Teams: agents, Mailbox: agents},
-		Inbox:    message.Inbox{Mailbox: agents},
-		Ack:      message.Ack{Mailbox: agents},
-		Version:  "test",
-		now:      calledAt,
-	}
+	h := New(agents, "test", nil)
+	h.now = calledAt
+	return h
 }
 
 // testHub is a hub serving on a real port, over a real store holding every agent of the tests.
@@ -102,7 +94,6 @@ func openStore(t *testing.T) *store.Store {
 	return openStoreAt(t, filepath.Join(t.TempDir(), "hub.db"))
 }
 
-// openStoreAt opens a store at path holding every agent of the tests, and closes it when the test ends, if it is still open.
 func openStoreAt(t *testing.T, path string) *store.Store {
 	t.Helper()
 	agents, err := store.Open(t.Context(), path)
@@ -219,7 +210,7 @@ func TestHub_SiblingsNamesOnlyTheCallersOwnTeam(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			got := siblingsIn(t, result)
+			got := structured[siblings](t, result)
 			if got.Orchestrator != tt.want.Orchestrator || !slices.Equal(got.Workers, tt.want.Workers) {
 				t.Errorf("ng_siblings = %+v, want %+v", got, tt.want)
 			}
@@ -380,7 +371,7 @@ func (unaudited) Record(context.Context, ng.HubCall) (int64, error) {
 func TestHub_RefusesACallItCouldNotAuditBeforeItRuns(t *testing.T) {
 	agents := openStore(t)
 	h := newHub(agents)
-	h.Store = unaudited{agents}
+	h.store = unaudited{agents}
 	var ran atomic.Bool
 	server := httptest.NewServer(h.handler([]tool{orchestratorsOnly(&ran)}))
 	t.Cleanup(server.Close)
@@ -468,22 +459,6 @@ func audited(t *testing.T, agents *store.Store) []ng.AuditedCall {
 	return calls
 }
 
-func siblingsIn(t *testing.T, result *mcp.CallToolResult) siblings {
-	t.Helper()
-	if result.IsError {
-		t.Fatalf("ng_siblings failed: %+v", result.Content)
-	}
-	raw, err := json.Marshal(result.StructuredContent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got siblings
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatal(err)
-	}
-	return got
-}
-
 func initialize() string {
 	return `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"` + protocols()[0] + `","capabilities":{},"clientInfo":{"name":"agent","version":"test"}}}`
 }
@@ -563,7 +538,7 @@ func TestVerify_LogsAStoreFailureButNotACallerThatHungUp(t *testing.T) {
 			}
 			var logged strings.Builder
 			h := newHub(agents)
-			h.Log = slog.New(slog.NewTextHandler(&logged, nil))
+			h.logger = slog.New(slog.NewTextHandler(&logged, nil))
 			ctx, cancel := context.WithCancel(t.Context())
 			if tt.hungUp {
 				cancel()
@@ -579,7 +554,6 @@ func TestVerify_LogsAStoreFailureButNotACallerThatHungUp(t *testing.T) {
 	}
 }
 
-// messaging is the tools every agent has, in order.
 func messaging() []string {
 	return []string{"ng_ack", "ng_answer", "ng_ask", "ng_inbox", "ng_message", "ng_siblings"}
 }

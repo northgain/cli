@@ -9,6 +9,8 @@ import (
 const (
 	// MostHubText is the most bytes of one text the hub keeps.
 	MostHubText = 64 << 10
+	// MostInboxText is the most bytes of text one look at an inbox returns, so two long messages never make an inbox too large to read.
+	MostInboxText = MostHubText
 	// HubCallsKept is how long the hub's audit keeps a call.
 	HubCallsKept = 30 * 24 * time.Hour
 )
@@ -46,9 +48,9 @@ type HubMessageKind string
 
 // The kinds of message agents send one another.
 const (
-	KindMessage  HubMessageKind = "message"
-	KindQuestion HubMessageKind = "question"
-	KindAnswer   HubMessageKind = "answer"
+	MessagePlain    HubMessageKind = "message"
+	MessageQuestion HubMessageKind = "question"
+	MessageAnswer   HubMessageKind = "answer"
 )
 
 // HubMessage is what one agent sent another through the hub. A zero time is a step that has not happened.
@@ -65,6 +67,18 @@ type HubMessage struct {
 	WokenAt  time.Time
 	ReadAt   time.Time
 	AckedAt  time.Time
+}
+
+// FitInbox keeps the oldest of an inbox's messages whose texts fit in MostInboxText, always at least one, and says whether more wait behind them.
+func FitInbox(messages []HubMessage) ([]HubMessage, bool) {
+	total := 0
+	for i, m := range messages {
+		total += len(m.Text)
+		if i > 0 && total > MostInboxText {
+			return messages[:i], true
+		}
+	}
+	return messages, false
 }
 
 // CheckHubText refuses the text of a message or an answer that holds nothing, or that is longer than the hub keeps.

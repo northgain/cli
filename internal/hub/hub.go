@@ -45,18 +45,40 @@ type Store interface {
 	RecordAnswer(ctx context.Context, id int64, output string) error
 }
 
-// Hub serves the agents' tools. Log is where it reports what it cannot tell a caller, and discards it when nil.
+// Data is everything the hub keeps: its callers and their audit, the teams, and the messages.
+type Data interface {
+	Store
+	message.Teams
+	message.Mailbox
+}
+
+// Hub serves the agents' tools. Make one with New.
 type Hub struct {
-	Store    Store
-	Siblings message.Siblings
-	Send     message.Send
-	Answer   message.Answer
-	Inbox    message.Inbox
-	Ack      message.Ack
-	Version  string
-	Log      *slog.Logger
+	store    Store
+	siblings message.Siblings
+	send     message.Send
+	answer   message.Answer
+	inbox    message.Inbox
+	ack      message.Ack
+	version  string
+	// logger is where the hub reports what it cannot tell a caller, and discards it when nil.
+	logger *slog.Logger
 	// now tells the time, and is time.Now when nil.
 	now func() time.Time
+}
+
+// New makes a hub that serves every tool over data, and reports what it cannot tell a caller to log, or discards it when log is nil.
+func New(data Data, version string, log *slog.Logger) Hub {
+	return Hub{
+		store:    data,
+		siblings: message.Siblings{Teams: data},
+		send:     message.Send{Teams: data, Mailbox: data},
+		answer:   message.Answer{Teams: data, Mailbox: data},
+		inbox:    message.Inbox{Mailbox: data},
+		ack:      message.Ack{Mailbox: data},
+		version:  version,
+		logger:   log,
+	}
 }
 
 // Serve answers agents at address until ctx is done, then lets the calls in progress finish.
@@ -129,7 +151,7 @@ func (h Hub) handler(tools []tool) http.Handler {
 
 // verify returns auth.ErrInvalidToken itself, never wrapped, for a token it refuses, as the middleware answers only that with 401.
 func (h Hub) verify(ctx context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
-	caller, found, err := h.Store.AgentByToken(ctx, ng.NewSecret(token))
+	caller, found, err := h.store.AgentByToken(ctx, ng.NewSecret(token))
 	if err != nil {
 		// A caller that hung up mid-check is no fault of the store's.
 		if ctx.Err() == nil {
@@ -153,7 +175,7 @@ func callerOf(info *auth.TokenInfo) (ng.HubAgent, bool) {
 }
 
 func (h Hub) server(caller ng.HubAgent, tools []tool, schemas *mcp.SchemaCache) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "ng-hub", Version: h.Version}, &mcp.ServerOptions{SchemaCache: schemas})
+	server := mcp.NewServer(&mcp.Implementation{Name: "ng-hub", Version: h.version}, &mcp.ServerOptions{SchemaCache: schemas})
 	for _, t := range tools {
 		if slices.Contains(t.roles, caller.Role) {
 			t.add(server, caller)
@@ -174,13 +196,13 @@ func (h Hub) audit(caller ng.HubAgent) mcp.Middleware {
 			}
 			// A caller that hangs up mid-call is still audited.
 			auditing := context.WithoutCancel(ctx)
-			id, err := h.Store.Record(auditing, ng.HubCall{At: h.clock(), Caller: caller.Target, Tool: call.Params.Name, Input: string(call.Params.Arguments)})
+			id, err := h.store.Record(auditing, ng.HubCall{At: h.clock(), Caller: caller.Target, Tool: call.Params.Name, Input: string(call.Params.Arguments)})
 			if err != nil {
 				h.log().ErrorContext(ctx, "audit a call", "caller", caller.Target, "tool", call.Params.Name, "error", err)
 				return nil, errNotAudited
 			}
 			result, err := next(ctx, method, req)
-			if answerErr := h.Store.RecordAnswer(auditing, id, said(result, err)); answerErr != nil {
+			if answerErr := h.store.RecordAnswer(auditing, id, said(result, err)); answerErr != nil {
 				h.log().ErrorContext(ctx, "audit an answer", "caller", caller.Target, "tool", call.Params.Name, "error", answerErr)
 			}
 			return result, err
@@ -207,8 +229,8 @@ func (h Hub) clock() time.Time {
 }
 
 func (h Hub) log() *slog.Logger {
-	if h.Log == nil {
+	if h.logger == nil {
 		return slog.New(slog.DiscardHandler)
 	}
-	return h.Log
+	return h.logger
 }

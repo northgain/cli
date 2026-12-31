@@ -2,66 +2,46 @@ package message
 
 import (
 	"errors"
+	"slices"
 	"testing"
-	"time"
 
 	"github.com/northgain/cli/internal/ng"
 )
 
-// asked is a mailbox holding one question, from worker 301 to its orchestrator, and one plain message to it.
+// asked is a mailbox holding one open question, from worker 301 to its orchestrator.
 func asked() *mailbox {
-	return &mailbox{messages: []ng.HubMessage{
-		{ID: 1, Kind: ng.KindQuestion, From: "301", To: "split-epic", Text: "Which table?", SentAt: sentAt()},
-		{ID: 2, Kind: ng.KindMessage, From: "302", To: "split-epic", Text: "Done.", SentAt: sentAt()},
-	}}
+	return &mailbox{open: true, question: ng.HubMessage{ID: 7, Kind: ng.MessageQuestion, From: "301", To: "split-epic", Text: "Which table?", SentAt: sentAt()}}
 }
 
-func answeredAt() time.Time {
-	return sentAt().Add(time.Minute)
-}
-
-func TestAnswer_SendsTheAnswerToTheAskerOnce(t *testing.T) {
+func TestAnswer_SendsTheAnswerToTheAsker(t *testing.T) {
 	box := asked()
 	a := Answer{Teams: twoTeams(), Mailbox: box}
-	in := AnswerInput{Caller: orchestratorAgent("split-epic"), Question: 1, Text: "The messages table.", At: answeredAt()}
 
-	first, err := a.Run(t.Context(), in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, second := a.Run(t.Context(), in)
+	result, err := a.Run(t.Context(), AnswerInput{Caller: orchestratorAgent("split-epic"), Question: 7, Text: "The messages table.", At: sentAt()})
 
-	want := ng.HubMessage{ID: 3, Kind: ng.KindAnswer, Question: 1, From: "split-epic", To: "301", Text: "The messages table.", SentAt: answeredAt()}
-	if first.ID != 3 || len(box.messages) != 3 || box.messages[2] != want {
-		t.Errorf("kept %+v with ID %d, want the answer %+v", box.messages, first.ID, want)
-	}
-	if !errors.Is(second, ng.ErrNoOpenQuestion) || len(box.messages) != 3 {
-		t.Errorf("a second answer: %v, with %d messages kept, want %v and nothing more", second, len(box.messages), ng.ErrNoOpenQuestion)
+	want := []ng.HubMessage{{From: "split-epic", To: "301", Text: "The messages table.", SentAt: sentAt()}}
+	if err != nil || result.ID != 1 || !slices.Equal(box.answered, []int64{7}) || !slices.Equal(box.sent, want) {
+		t.Errorf("Run = %+v, %v, answered %v with %+v; want question 7 answered with %+v", result, err, box.answered, box.sent, want)
 	}
 }
 
-func TestAnswer_RefusesAllButAnOpenQuestionToTheCallerFromItsTeam(t *testing.T) {
+func TestAnswer_RefusesAQuestionThatIsNotOpenOrWhoseAskerIsOutOfReach(t *testing.T) {
 	tests := []struct {
-		name     string
-		teams    teams
-		caller   ng.HubAgent
-		question int64
+		name  string
+		box   *mailbox
+		teams teams
 	}{
-		{name: "another agent's question", teams: twoTeams(), caller: workerAgent("302"), question: 1},
-		{name: "a plain message", teams: twoTeams(), caller: orchestratorAgent("split-epic"), question: 2},
-		{name: "a question that does not exist", teams: twoTeams(), caller: orchestratorAgent("split-epic"), question: 9},
-		{name: "a question from a worker taken back since", teams: teams{orchestrators: map[string]string{"302": "split-epic"}},
-			caller: orchestratorAgent("split-epic"), question: 1},
+		{name: "a question the store has no open one of", box: &mailbox{}, teams: twoTeams()},
+		{name: "a question from a worker taken back since", box: asked(), teams: teams{orchestrators: map[string]string{"302": "split-epic"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			box := asked()
-			a := Answer{Teams: tt.teams, Mailbox: box}
+			a := Answer{Teams: tt.teams, Mailbox: tt.box}
 
-			_, err := a.Run(t.Context(), AnswerInput{Caller: tt.caller, Question: tt.question, Text: "Yes.", At: answeredAt()})
+			_, err := a.Run(t.Context(), AnswerInput{Caller: orchestratorAgent("split-epic"), Question: 7, Text: "Yes.", At: sentAt()})
 
-			if !errors.Is(err, ng.ErrNoOpenQuestion) || len(box.messages) != 2 {
-				t.Errorf("Run error = %v, with %d messages kept, want %v and nothing more", err, len(box.messages), ng.ErrNoOpenQuestion)
+			if !errors.Is(err, ng.ErrNoOpenQuestion) || len(tt.box.sent) != 0 {
+				t.Errorf("Run error = %v, sent %+v; want %v and nothing sent", err, tt.box.sent, ng.ErrNoOpenQuestion)
 			}
 		})
 	}
@@ -70,7 +50,7 @@ func TestAnswer_RefusesAllButAnOpenQuestionToTheCallerFromItsTeam(t *testing.T) 
 func TestAnswer_RefusesTextTheHubCannotKeep(t *testing.T) {
 	a := Answer{Teams: twoTeams(), Mailbox: asked()}
 
-	_, err := a.Run(t.Context(), AnswerInput{Caller: orchestratorAgent("split-epic"), Question: 1, Text: "", At: answeredAt()})
+	_, err := a.Run(t.Context(), AnswerInput{Caller: orchestratorAgent("split-epic"), Question: 7, Text: "", At: sentAt()})
 
 	if !errors.Is(err, ng.ErrEmptyText) {
 		t.Errorf("Run error = %v, want %v", err, ng.ErrEmptyText)
@@ -83,7 +63,7 @@ func TestAnswer_PassesOnAStoreFailure(t *testing.T) {
 	box.err = broken
 	a := Answer{Teams: twoTeams(), Mailbox: box}
 
-	_, err := a.Run(t.Context(), AnswerInput{Caller: orchestratorAgent("split-epic"), Question: 1, Text: "Yes.", At: answeredAt()})
+	_, err := a.Run(t.Context(), AnswerInput{Caller: orchestratorAgent("split-epic"), Question: 7, Text: "Yes.", At: sentAt()})
 
 	if !errors.Is(err, broken) {
 		t.Errorf("Run error = %v, want it to wrap %v", err, broken)

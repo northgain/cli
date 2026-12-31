@@ -85,3 +85,34 @@ func TestCheckHubText_RefusesEmptyTextAndTextOverTheLimit(t *testing.T) {
 		})
 	}
 }
+
+func TestFitInbox_KeepsTheOldestThatFitAndSaysMoreAreWaiting(t *testing.T) {
+	half := strings.Repeat("a", MostInboxText/2)
+	whole := strings.Repeat("a", MostInboxText)
+	tests := []struct {
+		name     string
+		texts    []string
+		wantKept int
+		wantMore bool
+	}{
+		{name: "none", texts: nil, wantKept: 0},
+		{name: "two that fill it exactly", texts: []string{half, half}, wantKept: 2},
+		{name: "a third past the limit waits", texts: []string{half, half, "a"}, wantKept: 2, wantMore: true},
+		{name: "one as long as the limit alone", texts: []string{whole, "a"}, wantKept: 1, wantMore: true},
+		{name: "a short one never jumps a long one", texts: []string{half, whole, "a"}, wantKept: 1, wantMore: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var messages []HubMessage
+			for i, text := range tt.texts {
+				messages = append(messages, HubMessage{ID: int64(i + 1), Text: text})
+			}
+
+			kept, more := FitInbox(messages)
+
+			if len(kept) != tt.wantKept || more != tt.wantMore {
+				t.Errorf("FitInbox kept %d, more %t; want %d, %t", len(kept), more, tt.wantKept, tt.wantMore)
+			}
+		})
+	}
+}

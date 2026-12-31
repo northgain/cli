@@ -40,9 +40,9 @@ func (s Send) Run(ctx context.Context, in SendInput) (SendResult, error) {
 	if !ok {
 		return SendResult{}, ng.ErrNoSuchAgent
 	}
-	kind := ng.KindMessage
+	kind := ng.MessagePlain
 	if in.Question {
-		kind = ng.KindQuestion
+		kind = ng.MessageQuestion
 	}
 	id, err := s.Mailbox.Send(ctx, ng.HubMessage{Kind: kind, From: in.Caller.Target, To: in.To, Text: in.Text, SentAt: in.At})
 	if err != nil {

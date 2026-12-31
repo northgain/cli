@@ -45,13 +45,13 @@ func TestStore_WhatIsWrittenIsReadBackAfterReopening(t *testing.T) {
 	if err := first.SetOrchestrator(t.Context(), worker, orchestrator); err != nil {
 		t.Fatalf("SetOrchestrator: %v", err)
 	}
-	message := ng.HubMessage{Kind: ng.KindMessage, From: orchestrator, To: worker, Text: "Take the store slice.", SentAt: minutes(0)}
+	message := ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "Take the store slice.", SentAt: minutes(0)}
 	message.ID = send(t, first, message)
 	message.WokenAt, message.ReadAt = minutes(1), minutes(2)
 	if err := first.MarkWoken(t.Context(), message.ID, message.WokenAt); err != nil {
 		t.Fatalf("MarkWoken: %v", err)
 	}
-	if _, err := first.OpenMessages(t.Context(), worker, message.ReadAt); err != nil {
+	if _, _, err := first.OpenMessages(t.Context(), worker, message.ReadAt); err != nil {
 		t.Fatalf("OpenMessages: %v", err)
 	}
 	request := ng.HubRequest{Orchestrator: orchestrator, Worker: worker, Action: ng.RequestStart, Details: `{"kind":"worker"}`, MadeAt: minutes(0)}
@@ -77,7 +77,7 @@ func TestStore_WhatIsWrittenIsReadBackAfterReopening(t *testing.T) {
 	if got, found, err := again.OrchestratorOf(t.Context(), worker); err != nil || !found || got != orchestrator {
 		t.Errorf("OrchestratorOf = %q, %t, %v, want %q", got, found, err, orchestrator)
 	}
-	messages, err := again.OpenMessages(t.Context(), worker, minutes(9))
+	messages, _, err := again.OpenMessages(t.Context(), worker, minutes(9))
 	if err != nil || !slices.Equal(messages, []ng.HubMessage{message}) {
 		t.Errorf("OpenMessages = %+v, %v, want [%+v]", messages, err, message)
 	}
@@ -255,7 +255,7 @@ func TestRemoveAgent_RevokesItsTokenAndLinksButKeepsItsMessages(t *testing.T) {
 	if err := store.SetOrchestrator(t.Context(), worker, orchestrator); err != nil {
 		t.Fatal(err)
 	}
-	sent := ng.HubMessage{Kind: ng.KindMessage, From: worker, To: orchestrator, Text: "Done.", SentAt: minutes(0)}
+	sent := ng.HubMessage{Kind: ng.MessagePlain, From: worker, To: orchestrator, Text: "Done.", SentAt: minutes(0)}
 	sent.ID = send(t, store, sent)
 
 	if err := store.RemoveAgent(t.Context(), orchestrator); err != nil {
@@ -269,7 +269,7 @@ func TestRemoveAgent_RevokesItsTokenAndLinksButKeepsItsMessages(t *testing.T) {
 		t.Errorf("OrchestratorOf a removed orchestrator's worker = %t, %v, want none", found, err)
 	}
 	sent.ReadAt = minutes(1)
-	if messages, err := store.OpenMessages(t.Context(), orchestrator, sent.ReadAt); err != nil || !slices.Equal(messages, []ng.HubMessage{sent}) {
+	if messages, _, err := store.OpenMessages(t.Context(), orchestrator, sent.ReadAt); err != nil || !slices.Equal(messages, []ng.HubMessage{sent}) {
 		t.Errorf("OpenMessages to a removed agent = %+v, %v, want [%+v], for whoever reports it undelivered", messages, err, sent)
 	}
 }
@@ -277,26 +277,26 @@ func TestRemoveAgent_RevokesItsTokenAndLinksButKeepsItsMessages(t *testing.T) {
 func TestOpenMessages_ListsOnlyOpenOnesAndKeepsTheFirstTimeEachWasRead(t *testing.T) {
 	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
 	putAgents(t, store)
-	question := send(t, store, ng.HubMessage{Kind: ng.KindQuestion, From: orchestrator, To: worker, Text: "Ready?", SentAt: minutes(0)})
-	unread := send(t, store, ng.HubMessage{Kind: ng.KindMessage, From: sibling, To: worker, Text: "Rebased.", SentAt: minutes(0)})
-	acked := send(t, store, ng.HubMessage{Kind: ng.KindMessage, From: sibling, To: worker, Text: "Done.", SentAt: minutes(0)})
-	answered := send(t, store, ng.HubMessage{Kind: ng.KindQuestion, From: sibling, To: worker, Text: "Merged?", SentAt: minutes(0)})
-	send(t, store, ng.HubMessage{Kind: ng.KindMessage, From: orchestrator, To: sibling, Text: "Not yours.", SentAt: minutes(0)})
+	question := send(t, store, ng.HubMessage{Kind: ng.MessageQuestion, From: orchestrator, To: worker, Text: "Ready?", SentAt: minutes(0)})
+	unread := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: sibling, To: worker, Text: "Rebased.", SentAt: minutes(0)})
+	acked := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: sibling, To: worker, Text: "Done.", SentAt: minutes(0)})
+	answered := send(t, store, ng.HubMessage{Kind: ng.MessageQuestion, From: sibling, To: worker, Text: "Merged?", SentAt: minutes(0)})
+	send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: sibling, Text: "Not yours.", SentAt: minutes(0)})
 	if err := store.Ack(t.Context(), acked, worker, minutes(1)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.AnswerQuestion(t.Context(), answered, ng.HubMessage{From: worker, To: sibling, Text: "Yes.", SentAt: minutes(1)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.OpenMessages(t.Context(), worker, minutes(2)); err != nil {
+	if _, _, err := store.OpenMessages(t.Context(), worker, minutes(2)); err != nil {
 		t.Fatal(err)
 	}
 
-	messages, err := store.OpenMessages(t.Context(), worker, minutes(60))
+	messages, _, err := store.OpenMessages(t.Context(), worker, minutes(60))
 
 	want := []ng.HubMessage{
-		{ID: question, Kind: ng.KindQuestion, From: orchestrator, To: worker, Text: "Ready?", SentAt: minutes(0), ReadAt: minutes(2)},
-		{ID: unread, Kind: ng.KindMessage, From: sibling, To: worker, Text: "Rebased.", SentAt: minutes(0), ReadAt: minutes(2)},
+		{ID: question, Kind: ng.MessageQuestion, From: orchestrator, To: worker, Text: "Ready?", SentAt: minutes(0), ReadAt: minutes(2)},
+		{ID: unread, Kind: ng.MessagePlain, From: sibling, To: worker, Text: "Rebased.", SentAt: minutes(0), ReadAt: minutes(2)},
 	}
 	if err != nil || !slices.Equal(messages, want) {
 		t.Errorf("OpenMessages = %+v, %v, want %+v", messages, err, want)
@@ -334,20 +334,20 @@ func TestAddRequest_RefusesAnActionNgDoesNotKnow(t *testing.T) {
 func TestStore_RefusesAZeroTime(t *testing.T) {
 	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
 	putAgents(t, store)
-	message := send(t, store, ng.HubMessage{Kind: ng.KindMessage, From: orchestrator, To: worker, Text: "Ready?", SentAt: minutes(0)})
-	question := send(t, store, ng.HubMessage{Kind: ng.KindQuestion, From: orchestrator, To: worker, Text: "Ready?", SentAt: minutes(0)})
+	message := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "Ready?", SentAt: minutes(0)})
+	question := send(t, store, ng.HubMessage{Kind: ng.MessageQuestion, From: orchestrator, To: worker, Text: "Ready?", SentAt: minutes(0)})
 	request := makeRequest(t, store, ng.HubRequest{Orchestrator: orchestrator, Worker: worker, Action: ng.RequestStop, MadeAt: minutes(0)})
 	tests := []struct {
 		name  string
 		write func() error
 	}{
 		{name: "Send", write: func() error {
-			_, err := store.Send(t.Context(), ng.HubMessage{Kind: ng.KindMessage, From: orchestrator, To: worker, Text: "Ready?"})
+			_, err := store.Send(t.Context(), ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "Ready?"})
 			return err
 		}},
 		{name: "MarkWoken", write: func() error { return store.MarkWoken(t.Context(), message, time.Time{}) }},
 		{name: "OpenMessages", write: func() error {
-			_, err := store.OpenMessages(t.Context(), worker, time.Time{})
+			_, _, err := store.OpenMessages(t.Context(), worker, time.Time{})
 			return err
 		}},
 		{name: "Ack", write: func() error { return store.Ack(t.Context(), message, worker, time.Time{}) }},
@@ -429,11 +429,11 @@ func TestStore_TextAnAgentGaveOverTheLimitIsRefused(t *testing.T) {
 		store func(text string) error
 	}{
 		{name: "a message's text", store: func(text string) error {
-			_, err := store.Send(t.Context(), ng.HubMessage{Kind: ng.KindMessage, From: orchestrator, To: worker, Text: text, SentAt: minutes(0)})
+			_, err := store.Send(t.Context(), ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: text, SentAt: minutes(0)})
 			return err
 		}},
 		{name: "a message's recipient", store: func(text string) error {
-			_, err := store.Send(t.Context(), ng.HubMessage{Kind: ng.KindMessage, From: orchestrator, To: text, SentAt: minutes(0)})
+			_, err := store.Send(t.Context(), ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: text, SentAt: minutes(0)})
 			return err
 		}},
 		{name: "a request's details", store: func(text string) error {
@@ -598,8 +598,8 @@ func answer(t *testing.T, store *Store, id int64, text string, at time.Time) {
 func TestAnswerQuestion_KeepsOneAnswerFromItsRecipientToItsAsker(t *testing.T) {
 	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
 	putAgents(t, store)
-	question := send(t, store, ng.HubMessage{Kind: ng.KindQuestion, From: worker, To: orchestrator, Text: "Which table?", SentAt: minutes(0)})
-	message := send(t, store, ng.HubMessage{Kind: ng.KindMessage, From: worker, To: orchestrator, Text: "Done.", SentAt: minutes(0)})
+	question := send(t, store, ng.HubMessage{Kind: ng.MessageQuestion, From: worker, To: orchestrator, Text: "Which table?", SentAt: minutes(0)})
+	message := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: worker, To: orchestrator, Text: "Done.", SentAt: minutes(0)})
 	reply := ng.HubMessage{From: orchestrator, To: worker, Text: "The messages table.", SentAt: minutes(1)}
 	tests := []struct {
 		name     string
@@ -628,8 +628,8 @@ func TestAnswerQuestion_KeepsOneAnswerFromItsRecipientToItsAsker(t *testing.T) {
 	if !errors.Is(again, ng.ErrNoOpenQuestion) {
 		t.Errorf("a second AnswerQuestion: %v, want %v", again, ng.ErrNoOpenQuestion)
 	}
-	want := ng.HubMessage{ID: id, Kind: ng.KindAnswer, Question: question, From: orchestrator, To: worker, Text: reply.Text, SentAt: minutes(1), ReadAt: minutes(2)}
-	if messages, err := store.OpenMessages(t.Context(), worker, minutes(2)); err != nil || !slices.Equal(messages, []ng.HubMessage{want}) {
+	want := ng.HubMessage{ID: id, Kind: ng.MessageAnswer, Question: question, From: orchestrator, To: worker, Text: reply.Text, SentAt: minutes(1), ReadAt: minutes(2)}
+	if messages, _, err := store.OpenMessages(t.Context(), worker, minutes(2)); err != nil || !slices.Equal(messages, []ng.HubMessage{want}) {
 		t.Errorf("the asker's OpenMessages = %+v, %v, want only %+v", messages, err, want)
 	}
 }
@@ -637,8 +637,8 @@ func TestAnswerQuestion_KeepsOneAnswerFromItsRecipientToItsAsker(t *testing.T) {
 func TestAck_ClosesOnlyAnOpenMessageToItsRecipient(t *testing.T) {
 	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
 	putAgents(t, store)
-	question := send(t, store, ng.HubMessage{Kind: ng.KindQuestion, From: orchestrator, To: worker, Text: "Ready?", SentAt: minutes(0)})
-	message := send(t, store, ng.HubMessage{Kind: ng.KindMessage, From: orchestrator, To: worker, Text: "Rebase.", SentAt: minutes(0)})
+	question := send(t, store, ng.HubMessage{Kind: ng.MessageQuestion, From: orchestrator, To: worker, Text: "Ready?", SentAt: minutes(0)})
+	message := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "Rebase.", SentAt: minutes(0)})
 	tests := []struct {
 		name      string
 		id        int64
@@ -667,7 +667,7 @@ func TestAck_ClosesOnlyAnOpenMessageToItsRecipient(t *testing.T) {
 
 func TestSend_RefusesAnAnswerOrAKindNgDoesNotKnow(t *testing.T) {
 	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
-	for _, kind := range []ng.HubMessageKind{ng.KindAnswer, "", "note"} {
+	for _, kind := range []ng.HubMessageKind{ng.MessageAnswer, "", "note"} {
 		t.Run(string(kind), func(t *testing.T) {
 			_, err := store.Send(t.Context(), ng.HubMessage{Kind: kind, From: orchestrator, To: worker, Text: "Ready?", SentAt: minutes(0)})
 
@@ -697,9 +697,32 @@ func TestOpen_UpgradesAStoreOfTheFirstVersionAndKeepsItsMessages(t *testing.T) {
 
 	store := open(t, path)
 
-	messages, err := store.OpenMessages(t.Context(), worker, minutes(2))
-	want := ng.HubMessage{ID: 1, Kind: ng.KindMessage, From: orchestrator, To: worker, Text: "Take the store slice.", SentAt: minutes(0), WokenAt: minutes(1), ReadAt: minutes(2)}
+	messages, _, err := store.OpenMessages(t.Context(), worker, minutes(2))
+	want := ng.HubMessage{ID: 1, Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "Take the store slice.", SentAt: minutes(0), WokenAt: minutes(1), ReadAt: minutes(2)}
 	if err != nil || !slices.Equal(messages, []ng.HubMessage{want}) {
 		t.Errorf("OpenMessages = %+v, %v, want [%+v]", messages, err, want)
+	}
+}
+
+func TestOpenMessages_LeavesWhatDoesNotFitUnreadAndSaysSo(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	whole := strings.Repeat("a", ng.MostInboxText)
+	first := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: whole, SentAt: minutes(0)})
+	waiting := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: sibling, To: worker, Text: "Rebased.", SentAt: minutes(0)})
+
+	kept, more, err := store.OpenMessages(t.Context(), worker, minutes(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Ack(t.Context(), first, worker, minutes(2)); err != nil {
+		t.Fatal(err)
+	}
+	next, _, err := store.OpenMessages(t.Context(), worker, minutes(3))
+
+	if len(kept) != 1 || kept[0].ID != first || !more {
+		t.Errorf("the first look kept %d messages, more %t; want only message %d, and more", len(kept), more, first)
+	}
+	if err != nil || len(next) != 1 || next[0].ID != waiting || !next[0].ReadAt.Equal(minutes(3)) {
+		t.Errorf("the next look = %+v, %v; want message %d first read at %s", next, err, waiting, minutes(3))
 	}
 }

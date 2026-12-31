@@ -19,16 +19,17 @@ type InboxInput struct {
 	At     time.Time
 }
 
-// InboxResult is the caller's open questions and messages, oldest first.
+// InboxResult is the oldest of the caller's open questions and messages that fit in one look, and whether more wait behind them.
 type InboxResult struct {
 	Messages []ng.HubMessage
+	More     bool
 }
 
-// Run lists the caller's open questions and messages, and records the first time each was read.
+// Run lists the oldest of the caller's open questions and messages, and records the first time each was read.
 func (i Inbox) Run(ctx context.Context, in InboxInput) (InboxResult, error) {
-	messages, err := i.Mailbox.OpenMessages(ctx, in.Caller.Target, in.At)
+	messages, more, err := i.Mailbox.OpenMessages(ctx, in.Caller.Target, in.At)
 	if err != nil {
 		return InboxResult{}, fmt.Errorf("read the inbox of %s: %w", in.Caller.Target, err)
 	}
-	return InboxResult{Messages: messages}, nil
+	return InboxResult{Messages: messages, More: more}, nil
 }

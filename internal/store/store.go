@@ -253,7 +253,7 @@ func (s *Store) WorkersOf(ctx context.Context, orchestrator string) ([]string, e
 // Send keeps a message or a question and returns its ID. Its kind, sender, recipient, text and time are read.
 // An answer is kept only by AnswerQuestion, which ties it to its question.
 func (s *Store) Send(ctx context.Context, message ng.HubMessage) (int64, error) {
-	if message.Kind != ng.KindMessage && message.Kind != ng.KindQuestion {
+	if message.Kind != ng.MessagePlain && message.Kind != ng.MessageQuestion {
 		return 0, fmt.Errorf("keep a message to %s: %w, not %q", message.To, errNotSent, message.Kind)
 	}
 	if err := checkMessage(message); err != nil {
@@ -305,29 +305,44 @@ RETURNING id`, answer.Text, millis(answer.SentAt), question, answer.From, answer
 	return id, nil
 }
 
-// OpenMessages returns the open questions and messages sent to recipient, oldest first, and records at as when each was first read.
-func (s *Store) OpenMessages(ctx context.Context, recipient string, at time.Time) ([]ng.HubMessage, error) {
+// OpenMessages returns the oldest open questions and messages sent to recipient that ng.FitInbox keeps, and whether more wait behind them.
+// It records at as when each it returns was first read.
+func (s *Store) OpenMessages(ctx context.Context, recipient string, at time.Time) ([]ng.HubMessage, bool, error) {
 	if err := checkTime(at); err != nil {
-		return nil, fmt.Errorf("read the messages to %s: %w", recipient, err)
+		return nil, false, fmt.Errorf("read the messages to %s: %w", recipient, err)
 	}
-	var messages []ng.HubMessage
+	var kept []ng.HubMessage
+	var more bool
 	err := sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE messages SET read_at = ?
-WHERE read_at IS NULL AND id IN (SELECT id FROM open_messages WHERE recipient = ?)`, millis(at), recipient)
-		if err != nil {
-			return fmt.Errorf("mark them read: %w", err)
-		}
 		rows, err := tx.QueryContext(ctx, `SELECT `+messageColumns+` FROM open_messages WHERE recipient = ? ORDER BY id`, recipient)
 		if err != nil {
 			return fmt.Errorf("list them: %w", err)
 		}
-		messages, err = scanMessages(rows)
-		return err
+		open, err := scanMessages(rows)
+		if err != nil {
+			return err
+		}
+		kept, more = ng.FitInbox(open)
+		if len(kept) == 0 {
+			return nil
+		}
+		// What FitInbox keeps is the oldest, so the last one's ID bounds them.
+		_, err = tx.ExecContext(ctx, `UPDATE messages SET read_at = ?
+WHERE read_at IS NULL AND id <= ? AND id IN (SELECT id FROM open_messages WHERE recipient = ?)`, millis(at), kept[len(kept)-1].ID, recipient)
+		if err != nil {
+			return fmt.Errorf("mark them read: %w", err)
+		}
+		for i := range kept {
+			if kept[i].ReadAt.IsZero() {
+				kept[i].ReadAt = moment(millis(at))
+			}
+		}
+		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("read the messages to %s: %w", recipient, err)
+		return nil, false, fmt.Errorf("read the messages to %s: %w", recipient, err)
 	}
-	return messages, nil
+	return kept, more, nil
 }
 
 // MarkWoken records when the message's recipient was woken for it. The first time is kept, and a message that is gone is left alone.
@@ -347,7 +362,7 @@ func (s *Store) Ack(ctx context.Context, id int64, recipient string, at time.Tim
 		return fmt.Errorf("acknowledge message %d: %w", id, err)
 	}
 	result, err := s.db.ExecContext(ctx, `UPDATE messages SET acked_at = ?
-WHERE id = ? AND recipient = ? AND kind != 'question' AND acked_at IS NULL`, millis(at), id, recipient)
+WHERE id IN (SELECT id FROM open_messages WHERE id = ? AND recipient = ? AND kind != 'question')`, millis(at), id, recipient)
 	if err != nil {
 		return fmt.Errorf("acknowledge message %d: %w", id, err)
 	}

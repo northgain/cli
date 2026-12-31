@@ -30,7 +30,7 @@ A worker is an agent that writes code for one ticket or one named task.
 
 You reach your workers through ng's hub tools. `ng_siblings` names them, and they are the only agents you can reach.
 
-- `ng_inbox` lists what your workers sent you that is still open. Check it when you are told you have messages, and before you tell the user where the work stands.
+- `ng_inbox` lists what your workers sent you that is still open. Check it often while workers run, and before you tell the user where the work stands.
 - `ng_answer` answers a worker's question. Answer what the work settles at once. Ask the user the rest, then answer with what they said.
 - `ng_ack` acknowledges a message or an answer once you have acted on it.
 - `ng_message` tells a worker something that needs no answer, such as a decision that changes its task. `ng_ask` asks it a question, whose answer comes to your `ng_inbox`.

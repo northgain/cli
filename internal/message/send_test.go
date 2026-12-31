@@ -1,97 +1,12 @@
 package message
 
 import (
-	"context"
 	"errors"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/northgain/cli/internal/ng"
 )
-
-// mailbox is a fake of the store's messages, keeping only what the use cases send and read.
-type mailbox struct {
-	messages []ng.HubMessage
-	err      error
-}
-
-func (f *mailbox) Send(_ context.Context, message ng.HubMessage) (int64, error) {
-	if f.err != nil {
-		return 0, f.err
-	}
-	message.ID = int64(len(f.messages) + 1)
-	f.messages = append(f.messages, message)
-	return message.ID, nil
-}
-
-func (f *mailbox) OpenQuestion(_ context.Context, id int64, recipient string) (ng.HubMessage, bool, error) {
-	for _, m := range f.messages {
-		if m.ID == id && m.To == recipient && m.Kind == ng.KindQuestion && !f.answered(id) {
-			return m, true, f.err
-		}
-	}
-	return ng.HubMessage{}, false, f.err
-}
-
-func (f *mailbox) AnswerQuestion(ctx context.Context, question int64, answer ng.HubMessage) (int64, error) {
-	asked, open, err := f.OpenQuestion(ctx, question, answer.From)
-	if err != nil {
-		return 0, err
-	}
-	if !open || asked.From != answer.To {
-		return 0, ng.ErrNoOpenQuestion
-	}
-	answer.Kind, answer.Question = ng.KindAnswer, question
-	return f.Send(ctx, answer)
-}
-
-func (f *mailbox) OpenMessages(_ context.Context, recipient string, at time.Time) ([]ng.HubMessage, error) {
-	if f.err != nil {
-		return nil, f.err
-	}
-	var open []ng.HubMessage
-	for i, m := range f.messages {
-		closed := m.Kind == ng.KindQuestion && f.answered(m.ID) || m.Kind != ng.KindQuestion && !m.AckedAt.IsZero()
-		if m.To != recipient || closed {
-			continue
-		}
-		if m.ReadAt.IsZero() {
-			f.messages[i].ReadAt = at
-		}
-		open = append(open, f.messages[i])
-	}
-	return open, nil
-}
-
-func (f *mailbox) Ack(_ context.Context, id int64, recipient string, at time.Time) error {
-	if f.err != nil {
-		return f.err
-	}
-	for i, m := range f.messages {
-		if m.ID == id && m.To == recipient && m.Kind != ng.KindQuestion && m.AckedAt.IsZero() {
-			f.messages[i].AckedAt = at
-			return nil
-		}
-	}
-	return ng.ErrNoOpenMessage
-}
-
-func (f *mailbox) answered(question int64) bool {
-	return slices.ContainsFunc(f.messages, func(m ng.HubMessage) bool { return m.Question == question })
-}
-
-func sentAt() time.Time {
-	return time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
-}
-
-func workerAgent(target string) ng.HubAgent {
-	return ng.HubAgent{Target: target, Role: ng.RoleWorker}
-}
-
-func orchestratorAgent(target string) ng.HubAgent {
-	return ng.HubAgent{Target: target, Role: ng.RoleOrchestrator}
-}
 
 func TestSend_ReachesOnlyTheCallersTeam(t *testing.T) {
 	tests := []struct {
@@ -122,31 +37,25 @@ func TestSend_ReachesOnlyTheCallersTeam(t *testing.T) {
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("Run error = %v, want %v", err, tt.want)
 			}
-			if tt.want != nil {
-				if len(box.messages) != 0 {
-					t.Errorf("a refused message was kept: %+v", box.messages)
-				}
-				return
+			var want []ng.HubMessage
+			if tt.want == nil {
+				want = []ng.HubMessage{{Kind: ng.MessagePlain, From: tt.caller.Target, To: tt.to, Text: "Is the schema settled?", SentAt: sentAt()}}
 			}
-			want := []ng.HubMessage{{ID: 1, Kind: ng.KindMessage, From: tt.caller.Target, To: tt.to, Text: "Is the schema settled?", SentAt: sentAt()}}
-			if !slices.Equal(box.messages, want) {
-				t.Errorf("kept %+v, want %+v", box.messages, want)
+			if !slices.Equal(box.sent, want) {
+				t.Errorf("sent %+v, want %+v", box.sent, want)
 			}
 		})
 	}
 }
 
-func TestSend_AQuestionIsKeptAsOne(t *testing.T) {
+func TestSend_SendsAQuestionAsOne(t *testing.T) {
 	box := &mailbox{}
 	s := Send{Teams: twoTeams(), Mailbox: box}
 
-	id, err := s.Run(t.Context(), SendInput{Caller: workerAgent("301"), To: "split-epic", Text: "Which table?", Question: true, At: sentAt()})
+	result, err := s.Run(t.Context(), SendInput{Caller: workerAgent("301"), To: "split-epic", Text: "Which table?", Question: true, At: sentAt()})
 
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(box.messages) != 1 || box.messages[0].Kind != ng.KindQuestion || id.ID != box.messages[0].ID {
-		t.Errorf("kept %+v with ID %d, want one question", box.messages, id.ID)
+	if err != nil || result.ID != 1 || len(box.sent) != 1 || box.sent[0].Kind != ng.MessageQuestion {
+		t.Errorf("Run = %+v, %v, sent %+v; want one question", result, err, box.sent)
 	}
 }
 

@@ -3,7 +3,6 @@ package hub
 import (
 	"context"
 	_ "embed"
-	"errors"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -16,20 +15,6 @@ import (
 //
 //go:embed notice.txt
 var notice string
-
-var errNoMessages = errors.New("the hub could not reach its messages")
-
-// refusal gives the caller a refusal as its one fixed sentence, dropping what wrapped it, so two causes of one refusal read alike.
-// Anything else is logged, and the caller is told only that the hub failed.
-func (h Hub) refusal(ctx context.Context, caller, tool string, err error) error {
-	for _, r := range []error{ng.ErrNoSuchAgent, ng.ErrNoOpenQuestion, ng.ErrNoOpenMessage, ng.ErrEmptyText, ng.ErrTextTooLong} {
-		if errors.Is(err, r) {
-			return r
-		}
-	}
-	h.log().ErrorContext(ctx, "answer "+tool, "caller", caller, "error", err)
-	return errNoMessages
-}
 
 type sendInput struct {
 	To   string `json:"to" jsonschema:"the agent to send it to, as ng_siblings names it"`
@@ -60,7 +45,8 @@ type entry struct {
 }
 
 type inbox struct {
-	Messages []entry `json:"messages" jsonschema:"what was sent to you and is still open, oldest first"`
+	Messages []entry `json:"messages" jsonschema:"the oldest of what was sent to you and is still open, as much as one look holds"`
+	More     bool    `json:"more,omitempty" jsonschema:"more wait behind these: close some, then call ng_inbox again"`
 }
 
 func (h Hub) addMessage(server *mcp.Server, caller ng.HubAgent) {
@@ -79,52 +65,55 @@ func (h Hub) addAsk(server *mcp.Server, caller ng.HubAgent) {
 
 func (h Hub) addSend(server *mcp.Server, caller ng.HubAgent, tool *mcp.Tool, question bool) {
 	mcp.AddTool(server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in sendInput) (*mcp.CallToolResult, kept, error) {
-		result, err := h.Send.Run(ctx, message.SendInput{Caller: caller, To: in.To, Text: in.Text, Question: question, At: h.clock()})
+		result, err := h.send.Run(ctx, message.SendInput{Caller: caller, To: in.To, Text: in.Text, Question: question, At: h.clock()})
 		if err != nil {
-			return nil, kept{}, h.refusal(ctx, caller.Target, tool.Name, err)
+			return nil, kept{}, h.refusal(ctx, caller, tool.Name, err)
 		}
 		return nil, kept{ID: result.ID}, nil
 	})
 }
 
 func (h Hub) addAnswer(server *mcp.Server, caller ng.HubAgent) {
-	mcp.AddTool(server, &mcp.Tool{
+	tool := &mcp.Tool{
 		Name:        "ng_answer",
 		Description: "Answer a question sent to you, once. The answer goes to the agent that asked.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in answerInput) (*mcp.CallToolResult, kept, error) {
-		result, err := h.Answer.Run(ctx, message.AnswerInput{Caller: caller, Question: in.Question, Text: in.Text, At: h.clock()})
+	}
+	mcp.AddTool(server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in answerInput) (*mcp.CallToolResult, kept, error) {
+		result, err := h.answer.Run(ctx, message.AnswerInput{Caller: caller, Question: in.Question, Text: in.Text, At: h.clock()})
 		if err != nil {
-			return nil, kept{}, h.refusal(ctx, caller.Target, "ng_answer", err)
+			return nil, kept{}, h.refusal(ctx, caller, tool.Name, err)
 		}
 		return nil, kept{ID: result.ID}, nil
 	})
 }
 
 func (h Hub) addInbox(server *mcp.Server, caller ng.HubAgent) {
-	mcp.AddTool(server, &mcp.Tool{
+	tool := &mcp.Tool{
 		Name:        "ng_inbox",
-		Description: "List the questions and messages sent to you that are still open. Each stays until you close it: a question with ng_answer, anything else with ng_ack.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, inbox, error) {
-		result, err := h.Inbox.Run(ctx, message.InboxInput{Caller: caller, At: h.clock()})
+		Description: "List the questions and messages sent to you that are still open, oldest first. Each stays until you close it: a question with ng_answer, anything else with ng_ack.",
+	}
+	mcp.AddTool(server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, inbox, error) {
+		result, err := h.inbox.Run(ctx, message.InboxInput{Caller: caller, At: h.clock()})
 		if err != nil {
-			return nil, inbox{}, h.refusal(ctx, caller.Target, "ng_inbox", err)
+			return nil, inbox{}, h.refusal(ctx, caller, tool.Name, err)
 		}
 		// The tool's schema says messages is a list, which JSON's null is not.
 		entries := []entry{}
 		for _, m := range result.Messages {
 			entries = append(entries, entry{ID: m.ID, Kind: string(m.Kind), Question: m.Question, From: m.From, Text: m.Text, SentAt: m.SentAt, Notice: notice})
 		}
-		return nil, inbox{Messages: entries}, nil
+		return nil, inbox{Messages: entries, More: result.More}, nil
 	})
 }
 
 func (h Hub) addAck(server *mcp.Server, caller ng.HubAgent) {
-	mcp.AddTool(server, &mcp.Tool{
+	tool := &mcp.Tool{
 		Name:        "ng_ack",
 		Description: "Acknowledge a message or an answer sent to you, which takes it out of your inbox.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ackInput) (*mcp.CallToolResult, struct{}, error) {
-		if err := h.Ack.Run(ctx, message.AckInput{Caller: caller, Message: in.Message, At: h.clock()}); err != nil {
-			return nil, struct{}{}, h.refusal(ctx, caller.Target, "ng_ack", err)
+	}
+	mcp.AddTool(server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in ackInput) (*mcp.CallToolResult, struct{}, error) {
+		if err := h.ack.Run(ctx, message.AckInput{Caller: caller, Message: in.Message, At: h.clock()}); err != nil {
+			return nil, struct{}{}, h.refusal(ctx, caller, tool.Name, err)
 		}
 		return nil, struct{}{}, nil
 	})
