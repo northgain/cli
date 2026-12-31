@@ -1,6 +1,6 @@
 module github.com/northgain/cli
 
-go 1.27.1 // go:v1.27.1
+go 1.27.5 // go:v1.27.5
 
 require (
 	charm.land/bubbletea/v2 v2.4.2
