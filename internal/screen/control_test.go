@@ -250,7 +250,7 @@ func controlled(t *testing.T, docker *agenttest.Docker, keychain agenttest.Keych
 			Settings: agenttest.AddedSettings(), Kinds: agenttest.Kinds{"worker": {Prompt: "Work.\n"}}, Keychain: keychain, Locks: &agenttest.Locks{},
 			Base: agenttest.Base(), Images: docker, Docker: docker, Containers: docker, Sandbox: docker, Status: docker,
 			Harnesses: harnesses, Poll: time.Millisecond,
-			Tickets: agent.Tickets{Mirrors: agent.Mirrors{Git: tracker, Locks: tracker, Dir: agenttest.MirrorsDir}, Files: tracker, Trackers: tracker, Tokens: &agenttest.Tokens{}},
+			Tickets: agent.Tickets{Mirrors: agent.Mirrors{Git: tracker, Locks: tracker, Dir: agenttest.MirrorsDir}, Files: tracker, Trackers: tracker, Seeds: tracker, Tokens: &agenttest.Tokens{}},
 		},
 		stop:   agent.Stop{Locks: &agenttest.Locks{}, Containers: docker},
 		remove: agent.Remove{Locks: &agenttest.Locks{}, Containers: docker},
@@ -768,6 +768,41 @@ func TestPress_KeysThatActOnTheSelectionActOnAnOrchestrator(t *testing.T) {
 
 			if got := text(m); tt.says != "" && !strings.Contains(got, tt.says) || tt.says == "" && act == nil {
 				t.Errorf("the key did nothing on the orchestrator, want %q or a command:\n%s", tt.says, got)
+			}
+		})
+	}
+}
+
+func TestUpdate_AStartThatWarnsSaysItStartedThenTheFirstWarning(t *testing.T) {
+	scratch := ng.Agent{Kind: "worker", Target: "scratch"}
+	outdated := ng.Diagnostic{Severity: ng.SeverityWarning, Summary: "the fake tracker on this Mac is outdated", Fix: "ng setup, then Install tracker"}
+	notTold := ng.Diagnostic{Severity: ng.SeverityWarning, Summary: "fake was not told", Detail: "rate limited", Fix: scratch.TellAgain()}
+	tests := []struct {
+		name     string
+		warnings []ng.Diagnostic
+		want     string
+	}{
+		{name: "no warning", want: "Started worker scratch."},
+		{
+			name:     "the first of several warnings, with its fix",
+			warnings: []ng.Diagnostic{outdated, notTold},
+			want:     "Started worker scratch. Run ng setup, then Install tracker in another terminal: the fake tracker on this Mac is outdated.",
+		},
+		{
+			name:     "a warning whose fix is that the next start does it, without it",
+			warnings: []ng.Diagnostic{notTold},
+			want:     "Started worker scratch. fake was not told: rate limited",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
+			m = m.withStart(start{agent: scratch})
+
+			m, _ = update(t, m, startedMsg{target: "scratch", result: agent.StartResult{Agent: scratch, Diagnostics: tt.warnings}})
+
+			if m.note.text != tt.want || m.starting("scratch") {
+				t.Errorf("note = %q, starting %t, want %q and the start ended", m.note.text, m.starting("scratch"), tt.want)
 			}
 		})
 	}

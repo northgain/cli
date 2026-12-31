@@ -21,22 +21,29 @@ type Trackers interface {
 	Start(ctx context.Context, file ng.TrackerFile, ticket ng.Ticket) error
 }
 
+// Shipped is the files of the trackers ng ships, and how each stands on this Mac.
+type Shipped interface {
+	Find(ctx context.Context) ([]ng.ShippedFile, error)
+}
+
 // Tokens is the user's git token for each host, as gh holds it.
 type Tokens interface {
 	Token(ctx context.Context, host string) (ng.Secret, error)
 }
 
-// Tickets is what a start of an agent that clones a repo works on: the repos' mirrors, the tracker files, the trackers' scripts, the token the agent fetches with,
-// and, through Git, the name and email of this Mac's global git config, which the agent commits with.
+// Tickets is what a start of an agent that clones a repo works on: the repos' mirrors, the tracker files, the trackers' scripts and how those ng ships stand,
+// the token the agent fetches with, and, through Git, the name and email of this Mac's global git config, which the agent commits with.
 type Tickets struct {
 	Mirrors
 	Files    TrackerFiles
 	Trackers Trackers
+	Seeds    Shipped
 	Tokens   Tokens
 }
 
 // find decides which file defines each prefix, and asks the tracker for target when it is a ticket and read wants its details,
 // so a ticket the tracker cannot give is refused before anything is built.
+// Running an outdated tracker's script warns even when it fails, since an outdated script may be why.
 func (t Tickets) find(ctx context.Context, target string, repos []ng.Repo, read ng.TicketRead) (ng.TicketLookup, []ng.Diagnostic, error) {
 	prefixes, problems, err := t.index(ctx, target, repos)
 	if err != nil || ng.Stopped(problems) {
@@ -44,10 +51,24 @@ func (t Tickets) find(ctx context.Context, target string, repos []ng.Repo, read 
 	}
 	// A prefix two files define is the plan's to refuse.
 	on, _ := prefixes.TicketOf(target)
-	if on == nil || read != ng.ReadTicketDetails {
+	if on == nil {
 		return ng.TicketLookup{Prefixes: prefixes}, problems, nil
 	}
+	seed, unchecked, err := t.seed(ctx, on.Tracker.Tracker)
+	if err != nil {
+		return ng.TicketLookup{}, problems, err
+	}
+	if unchecked != nil {
+		problems = append(problems, *unchecked)
+	}
+	lookup := ng.TicketLookup{Prefixes: prefixes, Seed: seed}
+	if read != ng.ReadTicketDetails {
+		return lookup, problems, nil
+	}
 	details, err := t.Trackers.Get(ctx, on.Tracker, on.Ticket)
+	if outdated := ng.TrackerOutdated(seed); outdated != nil {
+		problems = append(problems, *outdated)
+	}
 	failed := ng.Diagnostic{
 		Severity: ng.SeverityError,
 		Summary:  on.Tracker.Tracker + " could not get " + on.Ticket.String(),
@@ -60,7 +81,23 @@ func (t Tickets) find(ctx context.Context, target string, repos []ng.Repo, read 
 	if refused != nil {
 		problems = append(problems, *refused)
 	}
-	return ng.TicketLookup{Prefixes: prefixes, Ticket: &details}, problems, err
+	lookup.Ticket = &details
+	return lookup, problems, err
+}
+
+// seed is how the tracker named tracker, as ng ships it, stands on this Mac, and nil when ng ships no such tracker.
+// Not being able to look only warns: the script runs all the same.
+func (t Tickets) seed(ctx context.Context, tracker string) (*ng.TrackerSeed, *ng.Diagnostic, error) {
+	files, err := t.Seeds.Find(ctx)
+	unchecked, err := failedWith(ctx, err, ng.Diagnostic{Severity: ng.SeverityWarning, Summary: "ng could not check whether the " + tracker + " tracker on this Mac is outdated"})
+	if unchecked != nil || err != nil {
+		return nil, unchecked, err
+	}
+	seed, shipped := ng.FindSeed(ng.TrackerSeeds(files), tracker)
+	if !shipped {
+		return nil, nil, nil
+	}
+	return &seed, nil, nil
 }
 
 // token is the user's gh token for repo's host, which the agent fetches and pushes with.

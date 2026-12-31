@@ -185,9 +185,10 @@ type start struct {
 	problems []ng.Diagnostic
 }
 
-// here is a start's problem as the screen says it: a fix that only starts the agent again is what enter does, so it is not said as a command.
+// here is a start's problem as the screen says it: a fix that only starts the agent again, or that says the next start does it, is what enter does,
+// so it is not said as a command.
 func (s start) here(problem ng.Diagnostic) ng.Diagnostic {
-	if s.agent.SaysToStart(problem) {
+	if s.agent.SaysToStart(problem) || problem.Fix == s.agent.TellAgain() {
 		problem.Fix = ""
 	}
 	return problem
@@ -303,7 +304,12 @@ func (m model) started(msg startedMsg) model {
 		problems = append(problems, ng.Diagnostic{Severity: ng.SeverityError, Summary: "ng could not start " + s.agent.Named(), Detail: ng.Printable(msg.err.Error())})
 	}
 	if !ng.Stopped(problems) {
-		m.note = note{text: "Started " + s.agent.Named() + ".", stays: true}
+		said := "Started " + s.agent.Named() + "."
+		// The bottom bar is one line, so it has room for the first warning alone.
+		if len(problems) > 0 {
+			said += " " + withFix(s.here(problems[0]))
+		}
+		m.note = note{text: said, stays: true}
 		return m.withoutStart(msg.target)
 	}
 	if msg.result.Agent.Target != "" {

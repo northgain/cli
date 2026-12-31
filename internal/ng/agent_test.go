@@ -933,6 +933,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 		found.TicketStarted = true
 		return found
 	}
+	outdated := &TrackerSeed{Name: "github-projects", Dir: "/config/trackers/github-projects", Files: []ShippedFile{{State: ShippedOutdated}}}
 	tests := []struct {
 		name     string
 		target   string
@@ -1072,6 +1073,32 @@ func TestPlanStart_Ticket(t *testing.T) {
 			agent:  onTicket,
 			ticket: ticket,
 			want:   []StartAction{CheckLogin, StartTicket},
+		},
+		{
+			name:     "a ready agent whose tracker was never told warns its tracker on this Mac is outdated, since telling it runs the script",
+			target:   "api-42",
+			found:    StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, Existing: onTicket, Lookup: &TicketLookup{Prefixes: defined, Seed: outdated}},
+			agent:    onTicket,
+			ticket:   ticket,
+			want:     []StartAction{CheckLogin, StartTicket},
+			warnings: []Diagnostic{*TrackerOutdated(outdated)},
+		},
+		{
+			name:    "a new agent whose outdated tracker was read leaves the warning to the read, so it is given once",
+			target:  "api-42",
+			found:   StartSnapshot{BaseImage: true, Network: true, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got, Seed: outdated}},
+			agent:   titled,
+			ticket:  ticket,
+			details: &got,
+			dirs:    inRoot,
+			want:    []StartAction{CreateContainer, StartContainer, SetGitIdentity, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
+		},
+		{
+			name:   "a ready agent whose tracker was told runs no script, so no outdated tracker is warned of",
+			target: "api-42",
+			found:  told(StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, Existing: onTicket, Lookup: &TicketLookup{Prefixes: defined, Seed: outdated}}),
+			agent:  onTicket,
+			want:   []StartAction{CheckLogin},
 		},
 		{
 			name:   "a stopped agent on a ticket whose tracker was never told tells it once its login is checked",

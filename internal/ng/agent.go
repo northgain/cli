@@ -602,13 +602,16 @@ type StartSnapshot struct {
 	MirrorsRead bool
 }
 
-// TicketLookup is which file defines each prefix, and what the tracker said of the target when it is a ticket.
+// TicketLookup is which file defines each prefix, what the tracker said of the target when it is a ticket, and how the ticket's tracker stands on this Mac.
 type TicketLookup struct {
 	Prefixes TrackerIndex
-	// Ticket is nil when the target is not a ticket, and when only its tracker was looked for.
+	// Ticket is set exactly when the lookup ran the tracker's script to get the ticket, so a plan that runs the script again knows the lookup warned of it.
+	// It is nil when the target is not a ticket, and when only its tracker was looked for.
 	Ticket *TicketDetails
 	// Unread is why the tracker files could not all be read, by a start that only tells the tracker, which then tells none.
 	Unread []Diagnostic
+	// Seed is how the ticket's tracker, as ng ships it, stands on this Mac, and is nil when ng ships no such tracker or could not look.
+	Seed *TrackerSeed
 }
 
 // StartAction is one step of starting an agent.
@@ -749,7 +752,7 @@ type StartPlan struct {
 	Details *TicketDetails
 	// KindDirs is set for an agent with a main repo whose harness starts afresh.
 	KindDirs []KindDir
-	// Warnings is what the start will not do, and why, though it may do the rest.
+	// Warnings is what the start will not do, and why, though it may do the rest, and what it does that the user should know of.
 	Warnings []Diagnostic
 	Refused  *Diagnostic
 	// GitIdentity is what SetGitIdentity sets.
@@ -969,6 +972,12 @@ func tellTracker(plan StartPlan, found StartSnapshot) StartPlan {
 		plan.Ticket = on
 	}
 	plan.Actions = append(plan.Actions, StartTicket)
+	// A lookup that got the ticket ran the script already, and warned of an outdated one then.
+	if found.Lookup != nil && found.Lookup.Ticket == nil {
+		if outdated := TrackerOutdated(found.Lookup.Seed); outdated != nil {
+			plan.Warnings = append(plan.Warnings, *outdated)
+		}
+	}
 	return plan
 }
 
