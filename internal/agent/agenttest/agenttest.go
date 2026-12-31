@@ -52,8 +52,10 @@ type Docker struct {
 	RemoveOlderErr error
 	RemoveErr      error
 	// Shown is what the harness shows, and ScreenJoined whether the last read of it asked for wrapped lines joined.
-	Shown              string
-	ScreenJoined       bool
+	Shown        string
+	ScreenJoined bool
+	// ScreenErr fails a read of what the harness shows.
+	ScreenErr          error
 	AttachErr          error
 	QuitsWhileAttached bool
 	// Replies is what each provider, by its ID, answers about the agent's login. One not named accepts it.
@@ -336,10 +338,10 @@ func (d *Docker) ClearStatus(_ context.Context, container string) error {
 	return nil
 }
 
-// Screen returns Shown, and records whether it was asked for joined lines in ScreenJoined.
+// Screen returns Shown or ScreenErr, and records whether it was asked for joined lines in ScreenJoined.
 func (d *Docker) Screen(_ context.Context, _ string, _ int, joined bool) (string, error) {
 	d.ScreenJoined = joined
-	return d.Shown, nil
+	return d.Shown, d.ScreenErr
 }
 
 // CheckLogin returns LoginErr, or the provider's reply in Replies, and a login accepted when it has none.

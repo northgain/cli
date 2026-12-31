@@ -26,11 +26,15 @@ part() {
 }
 ref=$(git symbolic-ref -q refs/remotes/origin/HEAD)
 printf %s "${ref#refs/remotes/origin/}" >"$out/default"
-if [ -n "$ref" ]; then
-	part commits git log -p --no-color --no-ext-diff --no-textconv --branches --not "$ref"
-else
-	part commits git log -p --no-color --no-ext-diff --no-textconv --branches
+# HEAD as well as the branches, so commits on a detached HEAD, as in a rebase, are shown.
+set -- --branches
+if git rev-parse -q --verify HEAD >/dev/null; then
+	set -- HEAD "$@"
 fi
+if [ -n "$ref" ]; then
+	set -- "$@" --not "$ref"
+fi
+part commits git log -p --no-color --no-ext-diff --no-textconv "$@"
 if git rev-parse -q --verify HEAD >/dev/null; then
 	part uncommitted git diff-index -p --no-color --no-ext-diff --no-textconv HEAD
 else

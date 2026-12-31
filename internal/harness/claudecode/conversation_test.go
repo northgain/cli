@@ -66,6 +66,7 @@ func TestConversation_ReadPrintsTheNewestConversationOfItsFolder(t *testing.T) {
 		{name: "a file that is not a conversation", files: map[string]string{"new.jsonl": line, "notes.txt": "x\n"}, order: []string{"new.jsonl", "notes.txt"}, most: 100, want: "0\n" + line},
 		{name: "only the newest whole lines within the most", files: map[string]string{"a.jsonl": "first line\nsecond\nthird\n"}, order: []string{"a.jsonl"}, most: 10, want: "18\nthird\n"},
 		{name: "exactly the most", files: map[string]string{"a.jsonl": "12345\n"}, order: []string{"a.jsonl"}, most: 6, want: "0\n12345\n"},
+		{name: "one line longer than the most", files: map[string]string{"a.jsonl": "first\n0123456789abc"}, order: []string{"a.jsonl"}, most: 10, want: "19\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

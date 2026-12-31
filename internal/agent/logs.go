@@ -68,7 +68,16 @@ func (l Logs) Run(ctx context.Context, in LogsInput) (LogsResult, error) {
 		return result, nil
 	}
 	result.Screen, err = lastLines(ctx, l.Screens, screenRead{container: found.agent.Container(), most: screenLines, joined: true, secrets: found.secrets})
-	return result, redacted(err, found.secrets)
+	if err != nil {
+		// A running agent may have no harness on its screen yet, or none after a start that failed; its log is still read.
+		result.Diagnostics = append(result.Diagnostics, ng.Diagnostic{
+			Severity: ng.SeverityWarning,
+			Reason:   ng.ReasonCheckFailed,
+			Summary:  "ng could not read what the screen of " + found.agent.Named() + " shows",
+			Detail:   ng.Redact(err.Error(), found.secrets),
+		})
+	}
+	return result, nil
 }
 
 func unsupportedHarness(agent ng.Agent) ng.Diagnostic {

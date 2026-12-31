@@ -15,9 +15,12 @@ if [ "$size" -le "$most" ]; then
 	echo 0
 	exec /usr/bin/cat "$saved"
 fi
-/usr/bin/tail -c "$most" "$saved" | {
-	# The first line is cut short, so it is left out with the rest.
-	IFS= read -r cut
-	echo $((size - most + ${#cut} + 1))
-	exec /usr/bin/cat
+# Read from where size says, not from the end, so a line the harness adds meanwhile cannot shift the count.
+/usr/bin/tail -c "+$((size - most + 1))" "$saved" | /usr/bin/head -c "$most" | {
+	# The first line is cut short, so it is left out with the rest; with no line end, all of it is.
+	if IFS= read -r cut; then
+		echo $((size - most + ${#cut} + 1))
+		exec /usr/bin/cat
+	fi
+	echo "$size"
 }

@@ -88,7 +88,7 @@ func TestRun_Diff(t *testing.T) {
 			"commits":         "commit 1a2b3c\nAuthor: a <a@example.com>\n\n    fix the login with ghp_s3cret\n\ndiff --git a/auth.go b/auth.go\n+return nil\n",
 			"uncommitted":     "diff --git a/auth_test.go b/auth_test.go\n+func TestLogin",
 			"uncommitted.cut": "",
-			"untracked":       "notes.md\x00scratch/out.txt\x00",
+			"untracked":       "notes.md\x00scratch/out.txt\x00two\nlines.txt\x00",
 		}),
 		clones[1].Dir: agenttest.DiffArchive(map[string]string{"default": "main"}),
 	})

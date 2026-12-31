@@ -30,13 +30,21 @@ func ReadRouteOf(agent Agent, state ContainerState) (ReadRoute, *Diagnostic) {
 	case ContainerStopped:
 		return ReadInReader, nil
 	}
-	return 0, &Diagnostic{
+	refused := &Diagnostic{
 		Severity: SeverityError,
 		Reason:   ReasonUnusable,
 		Summary:  agent.Named() + " cannot be read while its container is " + string(state),
 		Detail:   "only a container that runs or is stopped can be read",
-		Fix:      "wait for Docker to finish with it, then run this again",
 	}
+	switch state {
+	case "paused":
+		refused.Fix = "docker container unpause " + agent.Container()
+	case ContainerRestarting:
+		refused.Fix = "wait for Docker to finish starting it, then run this again"
+	case ContainerDead:
+		refused.Fix = agent.RemoveCommand()
+	}
+	return 0, refused
 }
 
 // ReaderContainer names a reader of the agent. suffix tells apart readers made at once.

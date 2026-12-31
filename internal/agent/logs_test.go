@@ -176,3 +176,17 @@ func TestLogs_RefusesAReadThatDoesNotSayWhatItLeftOut(t *testing.T) {
 		t.Errorf("Run = %v, want a refusal that shows no token", err)
 	}
 }
+
+func TestLogs_AScreenItCannotReadIsAWarningAfterTheConversation(t *testing.T) {
+	w := readingWorld(ng.ContainerRunning, "0\nagent: done\n")
+	w.docker.ScreenErr = errors.New("can't find pane: harness, ghp_s3cret")
+
+	got, err := w.logs().Run(t.Context(), LogsInput{Target: "scratch"})
+
+	if err != nil || len(got.Entries) != 1 {
+		t.Fatalf("Run = %d entries, %v; want the conversation read and no error", len(got.Entries), err)
+	}
+	if len(got.Diagnostics) != 1 || got.Diagnostics[0].Severity != ng.SeverityWarning || strings.Contains(got.Diagnostics[0].Detail, "ghp_s3cret") {
+		t.Errorf("Diagnostics = %+v, want one warning, its token redacted", got.Diagnostics)
+	}
+}

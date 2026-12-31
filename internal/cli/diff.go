@@ -2,6 +2,7 @@ package cli
 
 import (
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -47,7 +48,7 @@ func diffText(result agent.DiffResult) string {
 		writePart(&text, "Commits not on "+branch, repo.Commits)
 		writePart(&text, "Not committed", repo.Uncommitted)
 		untracked := repo.Untracked
-		writePart(&text, "Not tracked", ng.DiffPart{Text: strings.Join(untracked.Names, "\n"), Cut: untracked.Cut, Failed: untracked.Failed})
+		writePart(&text, "Not tracked", ng.DiffPart{Text: strings.Join(oneLineNames(untracked.Names), "\n"), Cut: untracked.Cut, Failed: untracked.Failed})
 	}
 	if len(result.Diagnostics) > 0 && text.Len() > 0 {
 		text.WriteString("\n")
@@ -111,4 +112,16 @@ func writeDiffJSON(out io.Writer, result agent.DiffResult) error {
 		})
 	}
 	return writeJSON(out, diffJSON{agentJSON: newAgentJSON(result.Agent), Repos: repos, Diagnostics: orEmpty(result.Diagnostics)})
+}
+
+// oneLineNames quotes, as Go does, each name that holds a line end or a tab, so one name never reads as two.
+func oneLineNames(names []string) []string {
+	shown := make([]string, len(names))
+	for i, name := range names {
+		shown[i] = name
+		if strings.ContainsAny(name, "\n\t") {
+			shown[i] = strconv.Quote(name)
+		}
+	}
+	return shown
 }

@@ -12,11 +12,13 @@ func TestReadRouteOf_ReadsARunningAgentInItselfAndAStoppedOneInAReader(t *testin
 		state       ContainerState
 		want        ReadRoute
 		wantRefused bool
+		wantFix     string
 	}{
 		{name: "running", state: ContainerRunning, want: ReadInAgent},
 		{name: "stopped", state: ContainerStopped, want: ReadInReader},
-		{name: "paused", state: "paused", wantRefused: true},
-		{name: "restarting", state: "restarting", wantRefused: true},
+		{name: "paused", state: "paused", wantRefused: true, wantFix: "docker container unpause ng-api-42"},
+		{name: "restarting", state: ContainerRestarting, wantRefused: true, wantFix: "wait for Docker to finish starting it, then run this again"},
+		{name: "dead", state: ContainerDead, wantRefused: true, wantFix: "ng rm api-42"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -27,6 +29,9 @@ func TestReadRouteOf_ReadsARunningAgentInItselfAndAStoppedOneInAReader(t *testin
 			}
 			if refused == nil && got != tt.want {
 				t.Errorf("ReadRouteOf(%q) = %v, want %v", tt.state, got, tt.want)
+			}
+			if refused != nil && refused.Fix != tt.wantFix {
+				t.Errorf("fix = %q, want %q", refused.Fix, tt.wantFix)
 			}
 			if refused != nil && refused.Summary != "worker api-42 cannot be read while its container is "+string(tt.state) {
 				t.Errorf("refusal = %q", refused.Summary)

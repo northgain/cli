@@ -144,3 +144,17 @@ func TestDiffRead_SaysWhatGitSaidOfARepoItCannotRead(t *testing.T) {
 		t.Errorf("diff = %+v, want each part to say git failed", got)
 	}
 }
+
+func TestDiffRead_SaysCommitsOnADetachedHead(t *testing.T) {
+	clone := cloned(t)
+	gitIn(t, clone, "switch", "-q", "--detach")
+	writeFile(t, filepath.Join(clone, "b.txt"), "two\n")
+	gitIn(t, clone, "add", "b.txt")
+	gitIn(t, clone, "commit", "-q", "-m", "mid rebase")
+
+	got := runDiff(t, 1<<20, clone)
+
+	if !strings.Contains(got.Commits.Text, "mid rebase") {
+		t.Errorf("Commits = %q, want the commit on the detached HEAD", got.Commits.Text)
+	}
+}

@@ -22,7 +22,8 @@
       "untracked": {
         "names": [
           "notes.md",
-          "scratch/out.txt"
+          "scratch/out.txt",
+          "two\nlines.txt"
         ],
         "cut": false,
         "failed": ""
