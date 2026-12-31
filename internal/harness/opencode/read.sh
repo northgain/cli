@@ -9,4 +9,5 @@ if [ ! -e "$database" ]; then
 	echo 0
 	exit 0
 fi
-exec /usr/bin/sqlite3 -readonly -batch -list -cmd ".parameter set @most $most" "file:$database?mode=ro" "$query"
+# The query goes on standard input: sqlite3 reads an argument that starts with "-", as its comments do, as an option.
+printf '%s\n' "$query" | /usr/bin/sqlite3 -readonly -batch -list -cmd ".parameter set @most $most" "file:$database?mode=ro"
