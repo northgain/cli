@@ -75,6 +75,7 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 			ng.JSONFile(".config/opencode/opencode.json", config{Update: "disable", Model: input.Model}),
 			ng.ReadyFile(".config/opencode/plugins/ng-ready.js", ready),
 			{Path: ".config/opencode/AGENTS.md", Content: input.Prompt},
+			ng.ConversationMark(dataFolder),
 		},
 	}
 }
@@ -84,15 +85,20 @@ type config struct {
 	Model  string `json:"model,omitempty"`
 }
 
-// database is where OpenCode keeps its sessions under the home, with the files SQLite keeps beside it while it writes.
-const database = ".local/share/opencode/opencode.db"
+// dataFolder is where OpenCode keeps its data under the home, and database the file of its sessions there.
+// SQLite keeps database-wal and database-shm beside it while it writes.
+const (
+	dataFolder = ".local/share/opencode"
+	database   = "opencode.db"
+)
 
 // Conversation reads the newest top-level session in OpenCode's database, with sqlite3, read-only.
 // OpenCode runs only in the agent's folder, so the newest session is the folder's.
 func (Harness) Conversation(string) ng.Conversation {
 	return ng.Conversation{
-		Paths: []string{database, database + "-wal", database + "-shm"},
-		Read:  []string{"/bin/sh", "-c", readScript, "sh", readQuery},
-		Turns: turns,
+		Folder: dataFolder,
+		Keep:   []string{database},
+		Read:   []string{"/bin/sh", "-c", readScript, "sh", readQuery},
+		Turns:  turns,
 	}
 }

@@ -71,6 +71,7 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 			}),
 			ng.ReadyFile(".claude/settings.json", settings),
 			{Path: ".claude/CLAUDE.md", Content: input.Prompt},
+			ng.ConversationMark(projectFolder(input.Dir)),
 		},
 	}
 }
@@ -95,8 +96,8 @@ func projectFolder(dir string) string {
 func (Harness) Conversation(dir string) ng.Conversation {
 	folder := projectFolder(dir)
 	return ng.Conversation{
-		Paths: []string{folder},
-		Read:  []string{"/bin/sh", "-c", readScript, "sh", folder},
-		Turns: turns,
+		Folder: folder,
+		Read:   []string{"/bin/sh", "-c", readScript, "sh", folder},
+		Turns:  turns,
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/harness/harnesstest"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -43,13 +44,13 @@ func TestConversation_TurnsRefuseALineThatIsNotJSON(t *testing.T) {
 	}
 }
 
-func TestConversation_PathsAreTheDatabaseAndTheFilesSQLiteKeepsBesideIt(t *testing.T) {
-	got := Harness{}.Conversation("/home/agent/scratch").Paths
+func TestConversation_KeepsTheDatabaseAndTheFilesSQLiteKeepsBesideItInTheMarkedFolder(t *testing.T) {
+	got := Harness{}.Conversation("/home/agent/scratch")
 
-	want := []string{".local/share/opencode/opencode.db", ".local/share/opencode/opencode.db-wal", ".local/share/opencode/opencode.db-shm"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("Paths = %q, want %q", got, want)
+	if got.Folder != ".local/share/opencode" || !reflect.DeepEqual(got.Keep, []string{"opencode.db"}) {
+		t.Errorf("Folder = %q, Keep = %q, want .local/share/opencode and opencode.db", got.Folder, got.Keep)
 	}
+	harnesstest.File(t, Harness{}.Launch(ng.LaunchInput{Dir: "/home/agent/scratch"}), got.Folder+"/.ng")
 }
 
 func TestConversation_ReadWithNoDatabasePrintsThatItLeftNothingOut(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/harness/harnesstest"
 	"github.com/northgain/cli/internal/ng"
 )
 
@@ -71,7 +72,7 @@ func TestConversation_ReadPrintsTheNewestConversationOfItsFolder(t *testing.T) {
 			home := t.TempDir()
 			conversation := Harness{}.Conversation("/home/agent/scratch")
 			for i, name := range tt.order {
-				file := filepath.Join(home, conversation.Paths[0], name)
+				file := filepath.Join(home, conversation.Folder, name)
 				write(t, file, tt.files[name])
 				stamp := time.Unix(int64(1_700_000_000+60*i), 0)
 				if err := os.Chtimes(file, stamp, stamp); err != nil {
@@ -93,12 +94,15 @@ func TestConversation_ReadPrintsTheNewestConversationOfItsFolder(t *testing.T) {
 	}
 }
 
-func TestConversation_PathsAreTheFolderResumeLooksIn(t *testing.T) {
-	got := Harness{}.Conversation("/home/agent/scratch/github.com+a_b").Paths
+func TestConversation_FolderIsTheOneResumeLooksInAndTheLaunchMarks(t *testing.T) {
+	const dir = "/home/agent/scratch/github.com+a_b"
 
-	if want := []string{".claude/projects/-home-agent-scratch-github-com-a-b"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("Paths = %q, want %q", got, want)
+	got := Harness{}.Conversation(dir).Folder
+
+	if want := ".claude/projects/-home-agent-scratch-github-com-a-b"; got != want {
+		t.Errorf("Folder = %q, want %q", got, want)
 	}
+	harnesstest.File(t, Harness{}.Launch(ng.LaunchInput{Dir: dir}), got+"/.ng")
 }
 
 func shown(turns []ng.Turn) string {

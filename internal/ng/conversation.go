@@ -9,8 +9,10 @@ import (
 
 // Conversation is where a harness saves an agent's conversation, and how ng reads it without the harness.
 type Conversation struct {
-	// Paths are under AgentHome: what a container made only to read needs copied in. A path may be absent.
-	Paths []string
+	// Folder, under AgentHome, holds the conversation. The harness's launch writes ConversationMark in it, so it is there from the agent's start.
+	Folder string
+	// Keep names what a container made only to read needs copied in from Folder: entries whose path in it starts with one of them, or all when empty.
+	Keep []string
 	// Read runs as the agent, in its container or one made from its image, with the most bytes to print as one more argument.
 	// It prints how many bytes it left out on its first line, then the newest whole records that fit.
 	Read []string
@@ -121,4 +123,10 @@ func Redact(text string, secrets []Secret) string {
 		text = strings.ReplaceAll(text, value, redacted)
 	}
 	return text
+}
+
+// ConversationMark is the file a harness's launch writes in its conversation's folder.
+// Docker cannot copy a folder that is not there, so the mark keeps it there before the harness saves anything.
+func ConversationMark(folder string) AgentFile {
+	return AgentFile{Path: folder + "/.ng", Content: "ng reads the conversation saved in this folder.\n"}
 }

@@ -57,7 +57,7 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 
 // Conversation is saved in .fake/conversation, and read by fake-read: each line is "person: words", "agent: words" or "tool name: output".
 func (Harness) Conversation(string) ng.Conversation {
-	return ng.Conversation{Paths: []string{".fake/conversation"}, Read: []string{"fake-read"}, Turns: fakeTurns}
+	return ng.Conversation{Folder: ".fake", Keep: []string{"conversation"}, Read: []string{"fake-read"}, Turns: fakeTurns}
 }
 
 func fakeTurns(printed []byte) ([]ng.Turn, error) {
