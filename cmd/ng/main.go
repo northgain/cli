@@ -32,6 +32,7 @@ import (
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/release"
 	"github.com/northgain/cli/internal/screen"
+	"github.com/northgain/cli/internal/service"
 	"github.com/northgain/cli/internal/setup"
 	"github.com/northgain/cli/internal/store"
 	"github.com/northgain/cli/internal/tracker"
@@ -84,17 +85,24 @@ func main() {
 	agents := agent.List{Containers: engine}
 	stopAgent, removeAgent := agent.Stop{Locks: locks, Containers: engine}, agent.Remove{Locks: locks, Containers: engine}
 	start := newStart(engine, files, keys, startDirs{Config: configDir, Locks: locks, Mirrors: mirrorsDir}, hubs)
+	// A folder ng cannot name is looked in as ".".
+	workDir, err := os.Getwd()
+	if err != nil {
+		workDir = "."
+	}
+	services := newServices(engine, files, locks, workDir)
 	attach := func(terminal docker.Terminal) agent.Attach {
 		return agent.Attach{Kinds: files, Containers: engine, Status: engine, Terminal: terminal}
 	}
 	app := cli.App{
 		Stdout: os.Stdout, Stderr: os.Stderr, Version: running, Color: color, Terminal: terminal,
 		Setup: ready, Repos: setup.Repos{Config: files, Mirrors: mirrors}, Seeds: files.Trackers(), Brain: brainCommands, Start: start,
-		Attach: attach(docker.NewTerminal(runner, attachTo, cli.ShowsFullColor(os.Getenv("COLORTERM")))),
-		List:   agents,
-		Stop:   stopAgent,
-		Remove: removeAgent,
-		Update: setup.Update{Releases: releases, Binary: install.New(runner)},
+		Attach:   attach(docker.NewTerminal(runner, attachTo, cli.ShowsFullColor(os.Getenv("COLORTERM")))),
+		List:     agents,
+		Stop:     stopAgent,
+		Remove:   removeAgent,
+		Services: services,
+		Update:   setup.Update{Releases: releases, Binary: install.New(runner)},
 		Hub: cli.Hub{
 			Status: agent.HubStatus{Hub: hubs.Hub, Containers: engine},
 			Stop:   agent.HubStop{Hubs: hubs},
@@ -178,4 +186,15 @@ func version() string {
 		return "unknown"
 	}
 	return info.Main.Version
+}
+
+// newServices is the service commands, which look for services' folders in dir and below.
+func newServices(engine docker.CLI, files config.Files, locks lock.Dir, dir string) cli.ServiceCommands {
+	services := service.Services{Locks: locks, Docker: engine, Containers: engine, Inside: engine, Users: engine}
+	return cli.ServiceCommands{
+		Dir:     dir,
+		Start:   service.Start{Checkout: files, Services: services},
+		Stop:    service.Stop{Services: services},
+		Restart: service.Restart{Checkout: files, Services: services},
+	}
 }

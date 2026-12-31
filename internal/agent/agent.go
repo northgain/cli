@@ -16,13 +16,8 @@ func lockAgent(ctx context.Context, locks Locks, target string) (io.Closer, *ng.
 	case err != nil:
 		return nil, nil, fmt.Errorf("lock: %w", err)
 	case !taken:
-		return nil, &ng.Diagnostic{
-			Severity: ng.SeverityError,
-			Reason:   ng.ReasonAlreadyExists,
-			Summary:  "Another ng is already changing " + target,
-			Detail:   "ng changes one agent from one place at a time",
-			Fix:      "wait for it to finish, then run this again",
-		}, nil
+		held := ng.HeldElsewhere(target, "agent")
+		return nil, &held, nil
 	}
 	return release, nil, nil
 }

@@ -1,0 +1,19 @@
+{
+  "service": "postgres-18",
+  "container": "ng-service-postgres-18",
+  "found": true,
+  "actions": [
+    "stop-container"
+  ],
+  "users": [
+    {
+      "agent": "api-42",
+      "kind": "worker",
+      "harness": "fake",
+      "model": "small",
+      "ticket": "",
+      "container": "ng-api-42"
+    }
+  ],
+  "diagnostics": []
+}
