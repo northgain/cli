@@ -483,3 +483,18 @@ func TestMirror_HoldsEveryBranchAndFetchKeepsItInStep(t *testing.T) {
 		t.Errorf("is bare = %q, want true", bare)
 	}
 }
+
+func TestCheckoutOrigin_GitRefusingTheCheckoutIsAnError(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, ".git"), "gitdir: /elsewhere")
+	runner := &commandtest.Runner{Reply: commandtest.Always(
+		command.Result{Stderr: "fatal: detected dubious ownership in repository at '" + dir + "'\n"},
+		&command.ExitError{Name: "git", Code: 128},
+	)}
+
+	_, _, err := New(runner).CheckoutOrigin(t.Context(), dir)
+
+	if err == nil || !strings.Contains(err.Error(), "dubious ownership") {
+		t.Errorf("CheckoutOrigin error = %v, want git's complaint", err)
+	}
+}

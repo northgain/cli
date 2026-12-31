@@ -55,23 +55,31 @@ func (c CLI) runWithOptions(ctx context.Context, opts command.Options, args ...s
 // The address is empty when what is there is not the top of a clone with an origin.
 func (c CLI) Origin(ctx context.Context, dir string) (origin string, occupied bool, err error) {
 	// Only the top of a clone has its .git right here.
-	return c.origin(ctx, dir, []string{"--git-dir", "--is-bare-repository"}, ".git\nfalse")
+	return c.origin(ctx, dir, top{args: []string{"--git-dir", "--is-bare-repository"}, want: ".git\nfalse"})
 }
 
 // CheckoutOrigin is Origin for the top of a clone or of a worktree, whose .git is a file naming the clone's.
+// Its caller knows a checkout is there, so git refusing to read it, as it does one another user owns, is an error.
 func (c CLI) CheckoutOrigin(ctx context.Context, dir string) (origin string, occupied bool, err error) {
 	// Only the top of a work tree is in one with no prefix.
-	return c.origin(ctx, dir, []string{"--is-inside-work-tree", "--show-prefix"}, "true")
+	return c.origin(ctx, dir, top{args: []string{"--is-inside-work-tree", "--show-prefix"}, want: "true", mustRead: true})
 }
 
 // MirrorOrigin is Origin for a mirror, which is a bare repo with no checkout.
 func (c CLI) MirrorOrigin(ctx context.Context, dir string) (origin string, occupied bool, err error) {
 	// Only the top of a bare repo is its own git directory.
-	return c.origin(ctx, dir, []string{"--git-dir", "--is-bare-repository"}, ".\ntrue")
+	return c.origin(ctx, dir, top{args: []string{"--git-dir", "--is-bare-repository"}, want: ".\ntrue"})
 }
 
-// origin asks git rev-parse with args whether dir is the top it should be, which it is when git answers want, since inside another repo git answers for that repo.
-func (c CLI) origin(ctx context.Context, dir string, args []string, want string) (origin string, occupied bool, err error) {
+// top is how origin asks git rev-parse whether dir is the top it should be: with args, which git answers with want there,
+// since inside another repo git answers for that repo. With mustRead, git refusing to answer is an error, not "no clone".
+type top struct {
+	args     []string
+	want     string
+	mustRead bool
+}
+
+func (c CLI) origin(ctx context.Context, dir string, t top) (origin string, occupied bool, err error) {
 	entries, err := os.ReadDir(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -86,13 +94,15 @@ func (c CLI) origin(ctx context.Context, dir string, args []string, want string)
 	}
 
 	var exit *command.ExitError
-	result, err := c.run(ctx, append([]string{"-C", dir, "rev-parse"}, args...)...)
+	result, err := c.run(ctx, append([]string{"-C", dir, "rev-parse"}, t.args...)...)
 	switch {
+	case errors.As(err, &exit) && t.mustRead:
+		return "", true, fmt.Errorf("git rev-parse: %w", result.Explain(err))
 	case errors.As(err, &exit):
 		return "", true, nil
 	case err != nil:
 		return "", false, fmt.Errorf("git rev-parse: %w", err)
-	case strings.TrimSpace(result.Stdout) != want:
+	case strings.TrimSpace(result.Stdout) != t.want:
 		return "", true, nil
 	}
 

@@ -57,6 +57,10 @@ func (c Check) Run(ctx context.Context, in CheckInput) (CheckResult, error) {
 		}
 		found.Checkouts = append(found.Checkouts, c.checkout(ctx, in.Root, files))
 	}
+	// A git run the cancel cut short looks like a checkout git could not place.
+	if err := ctx.Err(); err != nil {
+		return CheckResult{}, fmt.Errorf("check the checkouts: %w", err)
+	}
 	return CheckResult{Checks: ng.CheckCheckouts(found)}, nil
 }
 
@@ -78,7 +82,7 @@ func (c Check) checkout(ctx context.Context, root string, files ng.RepoFiles) ng
 		return checked
 	}
 	// An origin that names no repo, such as a path on this Mac, leaves the checkout a repo of its own.
-	if repo, err := ng.ParseRepo(origin); err == nil {
+	if repo, err := ng.ParseRepo(ng.WithoutCredentials(origin)); err == nil {
 		checked.Origin = &repo
 	}
 	return checked

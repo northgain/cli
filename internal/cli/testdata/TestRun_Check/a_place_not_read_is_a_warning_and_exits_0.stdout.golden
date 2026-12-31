@@ -4,6 +4,6 @@
     ✗ outside every .ng   broken
 
 ng could not read a place outside every .ng, so it checked nothing there
-  the first is ./private: open /home/dev/src/private: permission denied
+  it is ./private: open /home/dev/src/private: permission denied
 
 All checks pass.

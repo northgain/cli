@@ -3,6 +3,7 @@ package checkout
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -65,7 +66,7 @@ func TestCheck_Run(t *testing.T) {
 				checkouttest.Checkout("repos/web", file(".ng/trackers/github-projects/web.toml", "web")),
 			),
 			trackers: checkouttest.Trackers{Problems: map[string]error{"repos/web": errors.New("repos/web/.ng/trackers/github-projects/web.toml: has no prefix")}},
-			want:     map[string]ng.CheckState{"/Services": ng.CheckOK, "Trackers/cli": ng.CheckOK, "Tracker files/repos/web": ng.CheckBroken},
+			want:     map[string]ng.CheckState{"/Services": ng.CheckOK, "Trackers/cli": ng.CheckOK, "Tracker files/repos/web/": ng.CheckBroken},
 		},
 	}
 	for _, tt := range tests {
@@ -140,7 +141,7 @@ func TestCheck_ACloneGitCannotPlaceIsAWarning(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := map[string]ng.CheckState{"/Services": ng.CheckOK, "Tracker files/cli": ng.CheckBroken, "Trackers/api": ng.CheckOK}
+	want := map[string]ng.CheckState{"/Services": ng.CheckOK, "Tracker files/cli/": ng.CheckBroken, "Trackers/api": ng.CheckOK}
 	if !reflect.DeepEqual(states(got.Checks), want) || len(ng.OpenChecks(got.Checks)) > 0 {
 		t.Errorf("Run() = %v, want %v with only a warning open", states(got.Checks), want)
 	}
@@ -157,4 +158,45 @@ func TestCheck_FailsWhenCancelled(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || len(git.Asked) > 0 {
 		t.Errorf("Run() = %v after asking git of %v, want %v before asking", err, git.Asked, context.Canceled)
 	}
+}
+
+func TestCheck_ACloneWithATokenInItsOriginIsOneWithItsRepo(t *testing.T) {
+	file := checkouttest.File
+	found := tree(
+		checkouttest.Checkout("cli", file(".ng/trackers/github-projects/api.toml", "api")),
+		checkouttest.Checkout("cli-2", file(".ng/trackers/github-projects/api.toml", "api")),
+	)
+	git := &checkouttest.Git{Origins: map[string]string{
+		"/home/dev/src/cli":   "https://github.com/northgain/cli",
+		"/home/dev/src/cli-2": "https://x-access-token:abc@github.com/northgain/cli",
+	}}
+
+	got, err := Check{Tree: found, Trackers: checkouttest.Trackers{}, Git: git}.Run(t.Context(), CheckInput{Root: "/home/dev/src"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if states(got.Checks)["Trackers/api"] != ng.CheckOK {
+		t.Errorf("Run() = %v, want api passing", states(got.Checks))
+	}
+}
+
+func TestCheck_FailsWhenCancelledWhileGitRuns(t *testing.T) {
+	found := tree(checkouttest.Checkout("cli", checkouttest.File(".ng/trackers/github-projects/api.toml", "api")))
+	ctx, cancel := context.WithCancel(t.Context())
+	git := &cancellingGit{cancel: cancel}
+
+	_, err := Check{Tree: found, Trackers: checkouttest.Trackers{}, Git: git}.Run(ctx, CheckInput{Root: "/home/dev/src"})
+
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("Run() = %v, want %v", err, context.Canceled)
+	}
+}
+
+// cancellingGit is git cut short by a cancel while it runs.
+type cancellingGit struct{ cancel context.CancelFunc }
+
+func (g *cancellingGit) CheckoutOrigin(context.Context, string) (string, bool, error) {
+	g.cancel()
+	return "", false, fmt.Errorf("git rev-parse: %w", context.Canceled)
 }

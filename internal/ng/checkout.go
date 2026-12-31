@@ -112,7 +112,7 @@ func checkUnread(unread []Unread) []Check {
 	var checks []Check
 	var elsewhere []Unread
 	for _, u := range unread {
-		if !InNg(u.Path) {
+		if !InNg(pathpkg.Join(u.Repo.Name, u.Path)) {
 			elsewhere = append(elsewhere, u)
 			continue
 		}
@@ -127,15 +127,15 @@ func checkUnread(unread []Unread) []Check {
 	if len(elsewhere) == 0 {
 		return checks
 	}
-	places := "a place"
+	places, which := "a place", "it is "
 	if len(elsewhere) > 1 {
-		places = strconv.Itoa(len(elsewhere)) + " places"
+		places, which = strconv.Itoa(len(elsewhere))+" places", "the first is "
 	}
 	return append(checks, Check{Name: outsideNg, Group: unreadGroup, State: CheckBroken, Diagnostic: Diagnostic{
 		Severity: SeverityWarning,
 		Reason:   ReasonCheckFailed,
 		Summary:  "ng could not read " + places + " " + outsideNg + ", so it checked nothing there",
-		Detail:   "the first is " + elsewhere[0].Where() + ": " + Printable(elsewhere[0].Why),
+		Detail:   which + elsewhere[0].Where() + ": " + Printable(elsewhere[0].Why),
 	}})
 }
 
@@ -169,7 +169,7 @@ func checkServiceCopies(found CheckoutSnapshot) []Check {
 func checkTrackerPrefixes(checkouts []CheckoutChecked) []Check {
 	var checks []Check
 	for _, c := range checkouts {
-		where := Printable(c.Repo.Name)
+		where := c.Repo.FileWhere("")
 		switch {
 		case c.TrackerProblem != "":
 			checks = append(checks, Check{Name: where, Group: trackerFilesGroup, State: CheckBroken, Diagnostic: Diagnostic{

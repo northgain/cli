@@ -271,9 +271,9 @@ func TestCheckCheckouts(t *testing.T) {
 		{
 			name:  "tracker files that cannot be read fail",
 			found: CheckoutSnapshot{Checkouts: []CheckoutChecked{{RepoFiles: checkout("repos/cli"), TrackerProblem: "repos/cli/.ng/trackers/github-projects/api.toml: has no prefix"}}},
-			want: []Check{servicesOK, {Name: "repos/cli", Group: "Tracker files", State: CheckBroken, Diagnostic: Diagnostic{
+			want: []Check{servicesOK, {Name: "repos/cli/", Group: "Tracker files", State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonUnusable,
-				Summary: "the tracker files in repos/cli cannot be read",
+				Summary: "the tracker files in repos/cli/ cannot be read",
 				Detail:  "repos/cli/.ng/trackers/github-projects/api.toml: has no prefix",
 			}}},
 		},
@@ -355,9 +355,9 @@ func TestCheckCheckouts_ACheckoutWhoseOriginGitCannotTellIsAWarning(t *testing.T
 
 	want := []Check{
 		{Name: "Services", State: CheckOK},
-		{Name: "cli", Group: "Tracker files", State: CheckBroken, Diagnostic: Diagnostic{
+		{Name: "cli/", Group: "Tracker files", State: CheckBroken, Diagnostic: Diagnostic{
 			Severity: SeverityWarning, Reason: ReasonCheckFailed,
-			Summary: "ng could not tell which repo cli was cloned from, so it counts it as a repo of its own",
+			Summary: "ng could not tell which repo cli/ was cloned from, so it counts it as a repo of its own",
 			Detail:  "git rev-parse: git not found",
 		}},
 		{Name: "api", Group: "Trackers", State: CheckOK},
@@ -407,5 +407,13 @@ func TestCheckCheckouts_PlacesNotReadOutsideEveryNgAreOneWarning(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got[2:], want) {
 		t.Errorf("CheckCheckouts() not-read lines =\n%#v\nwant\n%#v", got[2:], want)
+	}
+}
+
+func TestCheckCheckouts_APlaceNotReadInACheckoutInsideANgIsNamed(t *testing.T) {
+	got := CheckCheckouts(snapshot(CheckoutsFound{Unread: []Unread{{Repo: Repo{Name: ".ng/services/vendor"}, Path: "sub", Why: "permission denied"}}}))
+
+	if last := got[len(got)-1]; last.Name != ".ng/services/vendor/sub" {
+		t.Errorf("CheckCheckouts() last line = %+v, want it to name .ng/services/vendor/sub", last)
 	}
 }
