@@ -57,12 +57,94 @@ func TestNgFiles_ReadsEveryNgFileByItsCheckout(t *testing.T) {
 	if data := string(tree.Checkouts[0].Files[0].Data); data != "image = 'redis:8'" {
 		t.Errorf("NgFiles() read %q", data)
 	}
-	clones := map[string]bool{}
-	for _, c := range tree.Checkouts {
-		clones[c.Repo.Name] = c.Clone
+	top := realTempDir(t, root)
+	wantTops := map[string]string{".": "", "repos/cli": filepath.Join(top, "repos/cli"), "repos/web": filepath.Join(top, "repos/web")}
+	if got := tops(tree); !reflect.DeepEqual(got, wantTops) {
+		t.Errorf("NgFiles() tops = %v, want %v", got, wantTops)
 	}
-	if want := map[string]bool{".": false, "repos/cli": true, "repos/web": true}; !reflect.DeepEqual(clones, want) {
-		t.Errorf("NgFiles() clones = %v, want %v", clones, want)
+}
+
+func tops(tree ng.CheckoutsFound) map[string]string {
+	got := map[string]string{}
+	for _, c := range tree.Checkouts {
+		got[c.Repo.Name] = c.Top
+	}
+	return got
+}
+
+// realTempDir is dir with its links followed, since the Mac's temporary folder is reached through one.
+func realTempDir(t *testing.T, dir string) string {
+	t.Helper()
+	followed, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return followed
+}
+
+func TestNgFiles_AFolderInsideACloneIsOfThatClone(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, ".git/HEAD"), "ref: refs/heads/main")
+	write(t, filepath.Join(root, "apps/api/.ng/services/redis-8/service.toml"), "image = 'redis:8'")
+
+	tree, err := Files{}.NgFiles(t.Context(), filepath.Join(root, "apps"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := tops(tree), map[string]string{".": realTempDir(t, root)}; !reflect.DeepEqual(got, want) {
+		t.Errorf("NgFiles() tops = %v, want %v", got, want)
+	}
+}
+
+func TestNgFiles_ListsACheckoutWhoseOnlyNgPlaceCannotBeRead(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "cli/.git/HEAD"), "ref: refs/heads/main")
+	link(t, root, filepath.Join(root, "cli/.ng"))
+
+	tree, err := Files{}.NgFiles(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := tops(tree), map[string]string{"cli": filepath.Join(realTempDir(t, root), "cli")}; !reflect.DeepEqual(got, want) {
+		t.Errorf("NgFiles() tops = %v, want %v", got, want)
+	}
+}
+
+func TestCheckoutTop(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "cli/.git/HEAD"), "ref: refs/heads/main")
+	write(t, filepath.Join(root, "cli/apps/api/main.go"), "package main")
+	write(t, filepath.Join(root, "cli/tools/.git"), "gitdir: /elsewhere")
+	write(t, filepath.Join(root, "notes/todo.md"), "nothing")
+	if err := os.Mkdir(filepath.Join(root, "cli/empty"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link(t, filepath.Join(root, "cli/apps"), filepath.Join(root, "notes/apps"))
+	tests := []struct {
+		name string
+		dir  string
+		want string
+	}{
+		{name: "the top itself", dir: "cli", want: "cli"},
+		{name: "a folder below it", dir: "cli/apps/api", want: "cli"},
+		{name: "an empty folder below it", dir: "cli/empty", want: "cli"},
+		{name: "a worktree inside a clone", dir: "cli/tools", want: "cli/tools"},
+		{name: "a folder reached through a link", dir: "notes/apps/api", want: "cli"},
+		{name: "a folder in no clone", dir: "notes"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Files{}.CheckoutTop(t.Context(), filepath.Join(root, tt.dir))
+			want := ""
+			if tt.want != "" {
+				want = filepath.Join(realTempDir(t, root), tt.want)
+			}
+			if err != nil || got != want {
+				t.Errorf("CheckoutTop(%s) = %q, %v, want %q", tt.dir, got, err, want)
+			}
+		})
 	}
 }
 

@@ -49,7 +49,7 @@ func TestRun_Check(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			app := App{Stdout: &stdout, Stderr: &stderr, Checkouts: Checkouts{
-				Check: checkout.Check{Tree: tt.tree, Settings: checkouttest.Settings{}, Trackers: checkouttest.Trackers{}, Git: &checkouttest.Git{}}, Dir: "/home/dev/src", Problem: tt.problem,
+				Check: checkout.Check{Tree: tt.tree, Settings: checkouttest.Settings{}, Trackers: checkouttest.Trackers{}, Git: &checkouttest.Git{}}, Dir: checkouttest.Root, Problem: tt.problem,
 			}}
 
 			code := app.Run(t.Context(), tt.args)

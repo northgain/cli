@@ -3,6 +3,7 @@ package checkouttest
 
 import (
 	"context"
+	"path"
 	"strings"
 
 	"github.com/northgain/cli/internal/ng"
@@ -40,13 +41,16 @@ func (t Trackers) RepoTrackerFiles(repo ng.Repo, files []ng.RepoFile) ([]ng.Trac
 }
 
 // File is a file of a checkout, whose text is data.
-func File(path, data string) ng.RepoFile {
-	return ng.RepoFile{Path: path, Data: []byte(data)}
+func File(at, data string) ng.RepoFile {
+	return ng.RepoFile{Path: at, Data: []byte(data)}
 }
 
-// Checkout is the files of the clone in the folder named dir.
+// Root is the folder the tests run ng check in.
+const Root = "/home/dev/src"
+
+// Checkout is the files of the clone in the folder of Root named dir.
 func Checkout(dir string, files ...ng.RepoFile) ng.CheckoutFiles {
-	return ng.CheckoutFiles{RepoFiles: ng.RepoFiles{Repo: ng.Repo{Name: dir}, Files: files}, Clone: true}
+	return ng.CheckoutFiles{RepoFiles: ng.RepoFiles{Repo: ng.Repo{Name: dir}, Files: files}, Top: path.Join(Root, dir)}
 }
 
 // Git answers where each clone came from by Origins, keyed by the clone's folder, and with no origin for any other. Asked lists each folder asked about.

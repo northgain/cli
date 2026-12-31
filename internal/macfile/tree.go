@@ -25,12 +25,12 @@ const (
 // It follows no link below root, leaves out each folder ng.SkipsFolder names, and goes on past a place it cannot read, which it lists.
 func (f Files) NgFiles(ctx context.Context, root string) (ng.CheckoutsFound, error) {
 	// The folder ng runs in may be reached through a link, which the walk would not enter.
-	walked, err := filepath.EvalSymlinks(root)
+	walked, err := realPath(root)
 	if err != nil {
-		return ng.CheckoutsFound{}, fmt.Errorf("find %s: %w", root, err)
+		return ng.CheckoutsFound{}, err
 	}
 	// root is a checkout whether or not it holds .git; every other checkout holds one.
-	checkouts, rootIsClone := map[string]bool{".": true}, false
+	checkouts := map[string]bool{".": true}
 	files := map[string][]ng.RepoFile{}
 	var unread []ng.Unread
 	err = filepath.WalkDir(walked, func(at string, entry fs.DirEntry, err error) error {
@@ -57,7 +57,6 @@ func (f Files) NgFiles(ctx context.Context, root string) (ng.CheckoutsFound, err
 		case entry.IsDir():
 			if isCheckout(at) {
 				checkouts[rel] = true
-				rootIsClone = rootIsClone || rel == "."
 			}
 		case isLink && ng.InNg(rel):
 			unread = append(unread, notRead(rel, checkouts, notFollowed))
@@ -77,10 +76,51 @@ func (f Files) NgFiles(ctx context.Context, root string) (ng.CheckoutsFound, err
 		return ng.CheckoutsFound{}, fmt.Errorf("walk: %w", err)
 	}
 	found := ng.CheckoutsFound{Unread: unread}
+	for _, u := range unread {
+		if _, listed := files[u.Repo.Name]; !listed && u.InNg() {
+			files[u.Repo.Name] = nil
+		}
+	}
 	for _, dir := range slices.Sorted(maps.Keys(files)) {
-		found.Checkouts = append(found.Checkouts, ng.CheckoutFiles{RepoFiles: ng.RepoFiles{Repo: ng.Repo{Name: dir}, Files: files[dir]}, Clone: dir != "." || rootIsClone})
+		top := filepath.Join(walked, filepath.FromSlash(dir))
+		if dir == "." {
+			top = checkoutAbove(walked)
+		}
+		found.Checkouts = append(found.Checkouts, ng.CheckoutFiles{RepoFiles: ng.RepoFiles{Repo: ng.Repo{Name: dir}, Files: files[dir]}, Top: top})
 	}
 	return found, nil
+}
+
+// CheckoutTop is the top of the checkout dir is in: dir or the nearest folder above it that holds .git. It is empty when dir is in none.
+func (Files) CheckoutTop(_ context.Context, dir string) (string, error) {
+	followed, err := realPath(dir)
+	if err != nil {
+		return "", err
+	}
+	return checkoutAbove(followed), nil
+}
+
+// realPath is dir from the root of the disk, with every link in it followed, so the folders above it are the ones it is in.
+func realPath(dir string) (string, error) {
+	followed, err := filepath.EvalSymlinks(dir)
+	if err == nil {
+		followed, err = filepath.Abs(followed)
+	}
+	if err != nil {
+		return "", fmt.Errorf("find %s: %w", dir, err)
+	}
+	return followed, nil
+}
+
+func checkoutAbove(dir string) string {
+	for !isCheckout(dir) {
+		above := filepath.Dir(dir)
+		if above == dir {
+			return ""
+		}
+		dir = above
+	}
+	return dir
 }
 
 // isCheckout reports whether dir is the top of a checkout. A .git that cannot be looked at is taken as none.

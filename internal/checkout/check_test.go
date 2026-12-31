@@ -90,7 +90,7 @@ func TestCheck_Run(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := Check{Tree: tt.tree, Settings: tt.settings, Trackers: tt.trackers, Git: &checkouttest.Git{}}.Run(t.Context(), CheckInput{Root: "/home/dev/src"})
+			got, err := Check{Tree: tt.tree, Settings: tt.settings, Trackers: tt.trackers, Git: &checkouttest.Git{}}.Run(t.Context(), CheckInput{Root: checkouttest.Root})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -106,11 +106,11 @@ func TestCheck_SecondRunFindsTheSame(t *testing.T) {
 	found := tree(checkouttest.Checkout(".", checkouttest.File(apiRedis, "a"), checkouttest.File(webRedis, "b")))
 	check := Check{Tree: found, Settings: checkouttest.Settings{}, Trackers: checkouttest.Trackers{}, Git: &checkouttest.Git{}}
 
-	first, err := check.Run(t.Context(), CheckInput{Root: "/home/dev/src"})
+	first, err := check.Run(t.Context(), CheckInput{Root: checkouttest.Root})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := check.Run(t.Context(), CheckInput{Root: "/home/dev/src"})
+	second, err := check.Run(t.Context(), CheckInput{Root: checkouttest.Root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestCheck_FailsWhenTheTreeCannotBeRead(t *testing.T) {
 	walk := errors.New("lstat /home/dev/src: no such file or directory")
 	check := Check{Tree: &checkouttest.Tree{Err: walk}, Settings: checkouttest.Settings{}, Trackers: checkouttest.Trackers{}, Git: &checkouttest.Git{}}
 
-	if _, err := check.Run(t.Context(), CheckInput{Root: "/home/dev/src"}); !errors.Is(err, walk) {
+	if _, err := check.Run(t.Context(), CheckInput{Root: checkouttest.Root}); !errors.Is(err, walk) {
 		t.Errorf("Run() = %v, want %v", err, walk)
 	}
 }
@@ -137,16 +137,16 @@ func TestCheck_TwoClonesOfOneRepoDoNotClash(t *testing.T) {
 		checkouttest.Checkout("docs", file("README.md", "no tracker files")),
 	)
 	git := &checkouttest.Git{Origins: map[string]string{
-		"/home/dev/src/cli":   "git@github.com:northgain/cli.git",
-		"/home/dev/src/cli-2": "https://github.com/northgain/cli",
+		checkouttest.Root + "/cli":   "git@github.com:northgain/cli.git",
+		checkouttest.Root + "/cli-2": "https://github.com/northgain/cli",
 	}}
 
-	got, err := Check{Tree: found, Settings: checkouttest.Settings{}, Trackers: checkouttest.Trackers{}, Git: git}.Run(t.Context(), CheckInput{Root: "/home/dev/src"})
+	got, err := Check{Tree: found, Settings: checkouttest.Settings{}, Trackers: checkouttest.Trackers{}, Git: git}.Run(t.Context(), CheckInput{Root: checkouttest.Root})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if states(got.Checks)["Trackers/api"] != ng.CheckOK || !reflect.DeepEqual(git.Asked, []string{"/home/dev/src/cli", "/home/dev/src/cli-2"}) {
+	if states(got.Checks)["Trackers/api"] != ng.CheckOK || !reflect.DeepEqual(git.Asked, []string{checkouttest.Root + "/cli", checkouttest.Root + "/cli-2"}) {
 		t.Errorf("Run() = %v after asking git of %v, want api passing after asking of the two clones only", states(got.Checks), git.Asked)
 	}
 }
@@ -155,12 +155,12 @@ func TestCheck_ACloneGitCannotPlaceIsAWarning(t *testing.T) {
 	found := tree(checkouttest.Checkout("cli", checkouttest.File(".ng/trackers/github-projects/api.toml", "api")))
 	git := &checkouttest.Git{Err: errors.New(`git rev-parse: exec: "git": executable file not found in $PATH`)}
 
-	got, err := Check{Tree: found, Settings: checkouttest.Settings{}, Trackers: checkouttest.Trackers{}, Git: git}.Run(t.Context(), CheckInput{Root: "/home/dev/src"})
+	got, err := Check{Tree: found, Settings: checkouttest.Settings{}, Trackers: checkouttest.Trackers{}, Git: git}.Run(t.Context(), CheckInput{Root: checkouttest.Root})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want := map[string]ng.CheckState{"/Services": ng.CheckOK, "Tracker files/cli/": ng.CheckBroken, "Trackers/api": ng.CheckOK}
+	want := map[string]ng.CheckState{"/Services": ng.CheckOK, "Checkouts/cli/": ng.CheckBroken, "Trackers/api": ng.CheckOK}
 	if !reflect.DeepEqual(states(got.Checks), want) || len(ng.OpenChecks(got.Checks)) > 0 {
 		t.Errorf("Run() = %v, want %v with only a warning open", states(got.Checks), want)
 	}
@@ -172,7 +172,7 @@ func TestCheck_FailsWhenCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := Check{Tree: found, Settings: checkouttest.Settings{}, Trackers: checkouttest.Trackers{}, Git: git}.Run(ctx, CheckInput{Root: "/home/dev/src"})
+	_, err := Check{Tree: found, Settings: checkouttest.Settings{}, Trackers: checkouttest.Trackers{}, Git: git}.Run(ctx, CheckInput{Root: checkouttest.Root})
 
 	if !errors.Is(err, context.Canceled) || len(git.Asked) > 0 {
 		t.Errorf("Run() = %v after asking git of %v, want %v before asking", err, git.Asked, context.Canceled)
@@ -186,11 +186,11 @@ func TestCheck_ACloneWithATokenInItsOriginIsOneWithItsRepo(t *testing.T) {
 		checkouttest.Checkout("cli-2", file(".ng/trackers/github-projects/api.toml", "api")),
 	)
 	git := &checkouttest.Git{Origins: map[string]string{
-		"/home/dev/src/cli":   "https://github.com/northgain/cli",
-		"/home/dev/src/cli-2": "https://x-access-token:abc@github.com/northgain/cli",
+		checkouttest.Root + "/cli":   "https://github.com/northgain/cli",
+		checkouttest.Root + "/cli-2": "https://x-access-token:abc@github.com/northgain/cli",
 	}}
 
-	got, err := Check{Tree: found, Settings: checkouttest.Settings{}, Trackers: checkouttest.Trackers{}, Git: git}.Run(t.Context(), CheckInput{Root: "/home/dev/src"})
+	got, err := Check{Tree: found, Settings: checkouttest.Settings{}, Trackers: checkouttest.Trackers{}, Git: git}.Run(t.Context(), CheckInput{Root: checkouttest.Root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestCheck_FailsWhenCancelledWhileGitRuns(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	git := &cancellingGit{cancel: cancel}
 
-	_, err := Check{Tree: found, Settings: checkouttest.Settings{}, Trackers: checkouttest.Trackers{}, Git: git}.Run(ctx, CheckInput{Root: "/home/dev/src"})
+	_, err := Check{Tree: found, Settings: checkouttest.Settings{}, Trackers: checkouttest.Trackers{}, Git: git}.Run(ctx, CheckInput{Root: checkouttest.Root})
 
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Run() = %v, want %v", err, context.Canceled)
@@ -222,10 +222,10 @@ func (g *cancellingGit) CheckoutOrigin(context.Context, string) (string, bool, e
 
 func TestCheck_AFolderThatIsNoCloneIsNotAskedOf(t *testing.T) {
 	folder := checkouttest.Checkout(".", checkouttest.File("apps/api/.ng/trackers/github-projects/api.toml", "api"))
-	folder.Clone = false
+	folder.Top = ""
 	git := &checkouttest.Git{Err: errors.New("fatal: not a git repository")}
 
-	got, err := Check{Tree: tree(folder), Settings: checkouttest.Settings{}, Trackers: checkouttest.Trackers{}, Git: git}.Run(t.Context(), CheckInput{Root: "/home/dev/src"})
+	got, err := Check{Tree: tree(folder), Settings: checkouttest.Settings{}, Trackers: checkouttest.Trackers{}, Git: git}.Run(t.Context(), CheckInput{Root: checkouttest.Root})
 	if err != nil {
 		t.Fatal(err)
 	}

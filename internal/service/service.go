@@ -18,15 +18,26 @@ const (
 	defaultReadyLimit = 2 * time.Minute
 )
 
-// Checkout is how a service's copies are found on this Mac, the way ng check finds them: the .ng files below a folder, and a service.toml read strictly.
+// Checkout is how the repo of a folder on this Mac, and the copies of its services, are found, the way ng check finds them:
+// the .ng files below a folder, a service.toml read strictly, and where each checkout was cloned from.
 type Checkout struct {
 	Tree     Tree
 	Settings Settings
+	Git      Git
 }
 
-// Tree reads every file of every .ng below root, by the checkout it is in, and lists each place it could not read.
+// Tree is the folders on this Mac.
 type Tree interface {
+	// NgFiles reads every file of every .ng below root, by the checkout it is in, and lists each place it could not read.
 	NgFiles(ctx context.Context, root string) (ng.CheckoutsFound, error)
+	// CheckoutTop is the top of the checkout dir is in, and is empty when it is in none.
+	CheckoutTop(ctx context.Context, dir string) (string, error)
+}
+
+// Git reads where the checkout at dir was cloned from.
+type Git interface {
+	// CheckoutOrigin is empty when dir is not the top of a clone or a worktree with an origin.
+	CheckoutOrigin(ctx context.Context, dir string) (origin string, occupied bool, err error)
 }
 
 // Settings reads a service.toml strictly, refusing a service ng cannot use.
@@ -37,11 +48,13 @@ type Settings interface {
 // Locks holds one lock for each service.
 type Locks interface {
 	// TakeService reports false when another ng holds the service's lock and wait is false. Closing what it returns releases it.
-	TakeService(ctx context.Context, name string, wait bool) (release io.Closer, taken bool, err error)
+	TakeService(ctx context.Context, service ng.Service, wait bool) (release io.Closer, taken bool, err error)
 }
 
-// Docker is what a start asks of Docker itself.
+// Docker is what a run asks of Docker itself.
 type Docker interface {
+	// ServiceContainers lists the container of every repo's service named name, running or not.
+	ServiceContainers(ctx context.Context, name string) ([]ng.AgentContainer, error)
 	NetworkExists(ctx context.Context, name string) (bool, error)
 	CreateNetwork(ctx context.Context, name string) error
 	// ImageVolumes pulls image when it is not there, then says the paths it keeps its data in.
@@ -51,8 +64,8 @@ type Docker interface {
 
 // Containers is the services' containers.
 type Containers interface {
-	// FindService reports ng.ContainerMissing when the service has no container.
-	FindService(ctx context.Context, name string) (ng.ContainerState, map[string]string, error)
+	// FindService reports ng.ContainerMissing when no service has a container of the service's name. The labels say whose it is.
+	FindService(ctx context.Context, service ng.Service) (ng.ContainerState, map[string]string, error)
 	CreateServiceContainer(ctx context.Context, spec ng.ServiceSpec) error
 	StartContainer(ctx context.Context, container string) error
 	StopContainer(ctx context.Context, container string) error
@@ -69,7 +82,7 @@ type Inside interface {
 // Users is the agents that use a service.
 type Users interface {
 	// ServiceUsers lists the running containers labelled as using the service.
-	ServiceUsers(ctx context.Context, name string) ([]ng.AgentContainer, error)
+	ServiceUsers(ctx context.Context, service ng.Service) ([]ng.AgentContainer, error)
 }
 
 // Asker is the person at the terminal, who confirms a stop.
@@ -105,7 +118,7 @@ type Services struct {
 
 // Result is the service a run found, and what it did, filled in as far as the run got when it returns an error.
 type Result struct {
-	// Service is the one the run worked on: its name alone when it read no copy.
+	// Service is the one the run worked on: its name alone when no repo was found for it, and no image when it read no copy.
 	Service ng.Service
 	// From names the folder a start read it from.
 	From string
@@ -139,31 +152,26 @@ func (k runKind) starts() bool { return k != stopping }
 
 // run is what one of the three use cases asks.
 type run struct {
-	Kind     runKind
-	Dir      string
-	Name     string
+	Kind runKind
+	Dir  string
+	Name string
+	// Repo names the service's repo as the user did, and is empty for the repo Dir is in.
+	Repo     string
 	Yes      bool
 	Ask      Asker
 	Progress Progress
 }
 
-// run stops, starts or restarts the service. A start reads its copies and plans before anything changes,
-// so a restart that could not start the service never stops it. A stop reads no checkout, so Stop passes none.
-// A stop asks before it takes the lock, so a start never waits on a question no one answers.
-// A start waits for the lock, since it runs unattended; a stop or a restart refuses at once.
+// run stops, starts or restarts the service. A start plans before anything changes, so a restart that could not start the service never stops it.
+// A stop asks before it takes the lock, so a start, which runs unattended and so waits for the lock, never waits on a question no one answers.
 func (s Services) run(ctx context.Context, checkout Checkout, r run) (result Result, err error) {
 	result = Result{Service: ng.Service{Name: r.Name}}
 	if ng.CheckServiceName(r.Name) != nil {
 		return result, ng.NameError{What: "a service's name, such as postgres-18", Name: r.Name}
 	}
-	var picked ng.ServiceCopy
-	if r.Kind.starts() {
-		var refused *ng.Diagnostic
-		if picked, refused, err = checkout.pick(ctx, r.Dir, r.Name); err != nil || refused != nil {
-			result.Diagnostics = listed(refused)
-			return result, err
-		}
-		result.Service, result.From = picked.Service, picked.Where
+	script, picked, err := s.pick(ctx, checkout, r, &result)
+	if err != nil || !picked {
+		return result, err
 	}
 	if r.Kind.stops() {
 		confirmed, err := s.confirmStop(ctx, r, &result)
@@ -171,7 +179,7 @@ func (s Services) run(ctx context.Context, checkout Checkout, r run) (result Res
 			return result, err
 		}
 	}
-	release, taken, err := s.Locks.TakeService(ctx, r.Name, !r.Kind.stops())
+	release, taken, err := s.Locks.TakeService(ctx, result.Service, !r.Kind.stops())
 	switch {
 	case err != nil:
 		return result, fmt.Errorf("lock: %w", err)
@@ -181,15 +189,16 @@ func (s Services) run(ctx context.Context, checkout Checkout, r run) (result Res
 	}
 	defer unlock(release, &err)
 
-	found, err := s.find(ctx, r.Name, r.Kind.starts())
-	if err != nil {
+	found, refused, err := s.find(ctx, result.Service, r.Kind)
+	if err != nil || refused != nil {
+		result.Diagnostics = append(result.Diagnostics, listed(refused)...)
 		return result, err
 	}
 	result.Found = found.Container != ng.ContainerMissing
 	plan := ng.ServicePlan{Service: result.Service}
 	if r.Kind.stops() {
 		if plan.Actions = ng.PlanServiceStop(found); len(plan.Actions) > 0 && !r.Yes {
-			changed, err := s.usersChanged(ctx, r.Name, result.Users)
+			changed, err := s.usersChanged(ctx, result.Service, result.Users)
 			switch {
 			case err != nil:
 				return result, err
@@ -203,7 +212,7 @@ func (s Services) run(ctx context.Context, checkout Checkout, r run) (result Res
 		found = found.Restarted()
 	}
 	if r.Kind.starts() {
-		started, err := s.planStart(ctx, picked.Service, found)
+		started, err := s.planStart(ctx, result.Service, found)
 		if err != nil {
 			return result, err
 		}
@@ -217,33 +226,13 @@ func (s Services) run(ctx context.Context, checkout Checkout, r run) (result Res
 	if r.Progress != nil {
 		r.Progress.Planned(plan)
 	}
-	return result, s.apply(ctx, applying{plan: plan, script: picked.Script, progress: r.Progress}, &result)
+	return result, s.apply(ctx, applying{plan: plan, script: script, progress: r.Progress}, &result)
 }
 
 func unlock(release io.Closer, err *error) {
 	if closeErr := release.Close(); closeErr != nil {
 		*err = errors.Join(*err, fmt.Errorf("unlock: %w", closeErr))
 	}
-}
-
-// pick reads every copy of every service in dir and below, then picks the one copy of name they describe, or the refusal ng check fails it for.
-func (c Checkout) pick(ctx context.Context, dir, name string) (ng.ServiceCopy, *ng.Diagnostic, error) {
-	found, err := c.Tree.NgFiles(ctx, dir)
-	if err != nil {
-		return ng.ServiceCopy{}, nil, fmt.Errorf("read the services: %w", err)
-	}
-	var reads []ng.ServiceRead
-	for _, files := range found.Checkouts {
-		reads = append(reads, ng.ServiceReads(files.RepoFiles, c.Settings.Service)...)
-	}
-	picked, refused, ok := ng.PickServiceCopy(reads, found.Unread, name)
-	if !ok {
-		return ng.ServiceCopy{}, nil, ng.NameError{
-			What: "a service defined here", Name: name, Valid: ng.ServiceNames(reads), Looked: []string{dir},
-			Empty: "no .ng/services/<name>/ folder is here or below: run this in a checkout that defines one",
-		}
-	}
-	return picked, refused, nil
 }
 
 func listed(d *ng.Diagnostic) []ng.Diagnostic {
@@ -253,20 +242,27 @@ func listed(d *ng.Diagnostic) []ng.Diagnostic {
 	return []ng.Diagnostic{*d}
 }
 
-// find reads the network only for a start, which makes it when it is missing.
-func (s Services) find(ctx context.Context, name string, network bool) (ng.ServiceFound, error) {
+// find reads the network only for a start, which makes it when it is missing. A container of the service's name that is another service's
+// refuses a start, which needs the name, and is no container of this service to a stop.
+func (s Services) find(ctx context.Context, service ng.Service, kind runKind) (ng.ServiceFound, *ng.Diagnostic, error) {
 	var found ng.ServiceFound
 	var err error
-	found.Container, found.Labels, err = s.Containers.FindService(ctx, name)
+	found.Container, found.Labels, err = s.Containers.FindService(ctx, service)
 	if err != nil {
-		return ng.ServiceFound{}, fmt.Errorf("snapshot: %w", err)
+		return ng.ServiceFound{}, nil, fmt.Errorf("snapshot: %w", err)
 	}
-	if network {
+	if taken := service.NameTaken(found.Labels); taken != nil {
+		if kind.starts() {
+			return ng.ServiceFound{}, taken, nil
+		}
+		return ng.ServiceFound{Container: ng.ContainerMissing}, nil, nil
+	}
+	if kind.starts() {
 		if found.Network, err = s.Docker.NetworkExists(ctx, ng.AgentNetwork); err != nil {
-			return ng.ServiceFound{}, fmt.Errorf("snapshot: %w", err)
+			return ng.ServiceFound{}, nil, fmt.Errorf("snapshot: %w", err)
 		}
 	}
-	return found, nil
+	return found, nil, nil
 }
 
 // planStart reads the image first when the plan needs what it declares, then plans again.
@@ -286,14 +282,18 @@ func (s Services) planStart(ctx context.Context, service ng.Service, found ng.Se
 	return plan, nil
 }
 
-// confirmStop asks before a stop that running agents would feel, and reports false when the user declined.
+// confirmStop asks before a stop that running agents would feel, and reports false when the user declined, or when a restart finds the container is another service's.
 // It runs before the lock, so no other run waits on the answer; run checks the users again once it holds the lock.
 func (s Services) confirmStop(ctx context.Context, r run, result *Result) (bool, error) {
-	found, err := s.find(ctx, r.Name, false)
+	found, refused, err := s.find(ctx, result.Service, r.Kind)
+	if refused != nil {
+		result.Diagnostics = append(result.Diagnostics, *refused)
+		return false, nil
+	}
 	if err != nil || len(ng.PlanServiceStop(found)) == 0 {
 		return err == nil, err
 	}
-	if result.Users, err = s.users(ctx, r.Name); err != nil {
+	if result.Users, err = s.users(ctx, result.Service); err != nil {
 		return false, err
 	}
 	switch {
@@ -311,8 +311,8 @@ func (s Services) confirmStop(ctx context.Context, r run, result *Result) (bool,
 }
 
 // users is the running agents that use the service. A container whose labels are not an agent's is never named.
-func (s Services) users(ctx context.Context, name string) ([]ng.Agent, error) {
-	containers, err := s.Users.ServiceUsers(ctx, name)
+func (s Services) users(ctx context.Context, service ng.Service) ([]ng.Agent, error) {
+	containers, err := s.Users.ServiceUsers(ctx, service)
 	if err != nil {
 		return nil, fmt.Errorf("snapshot: %w", err)
 	}
@@ -326,8 +326,8 @@ func (s Services) users(ctx context.Context, name string) ([]ng.Agent, error) {
 }
 
 // usersChanged reports whether an agent uses the service now that was not among those the user was asked about.
-func (s Services) usersChanged(ctx context.Context, name string, asked []ng.Agent) (bool, error) {
-	users, err := s.users(ctx, name)
+func (s Services) usersChanged(ctx context.Context, service ng.Service, asked []ng.Agent) (bool, error) {
+	users, err := s.users(ctx, service)
 	if err != nil {
 		return false, err
 	}
@@ -421,7 +421,7 @@ func (s Services) waitForReady(ctx context.Context, service ng.Service) (*ng.Dia
 		}
 		state := ng.ContainerRunning
 		if err == nil {
-			state, _, err = s.Containers.FindService(waiting, service.Name)
+			state, _, err = s.Containers.FindService(waiting, service)
 		}
 		switch {
 		case waiting.Err() != nil && ctx.Err() == nil:

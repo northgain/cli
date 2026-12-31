@@ -130,17 +130,23 @@ func (c RepoChoice) pick(listed []Repo, from repoSource) ([]Repo, *Diagnostic) {
 	return slices.DeleteFunc(slices.Clone(listed), func(repo Repo) bool { _, is := FindRepo(meant, repo); return !is }), nil
 }
 
-// findNamed is the one of repos that name calls, or why it calls none or several, with the fix for where from says it was written.
-func findNamed(name string, repos []Repo, from repoSource) (Repo, *Diagnostic) {
+// calledBy is each of repos the user may mean by name: the one it names whole, or else every one it shortens.
+func calledBy(name string, repos []Repo) []Repo {
 	var found []Repo
 	for _, repo := range repos {
 		if strings.EqualFold(name, repo.Name) {
-			return repo, nil
+			return []Repo{repo}
 		}
 		if repo.shortened(name) {
 			found = append(found, repo)
 		}
 	}
+	return found
+}
+
+// findNamed is the one of repos that name calls, or why it calls none or several, with the fix for where from says it was written.
+func findNamed(name string, repos []Repo, from repoSource) (Repo, *Diagnostic) {
+	found := calledBy(name, repos)
 	if len(found) == 1 {
 		return found[0], nil
 	}
