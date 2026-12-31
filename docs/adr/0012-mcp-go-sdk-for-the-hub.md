@@ -62,7 +62,9 @@ Writing it from `net/http` is the hand-written server weighed below.
   Once the hub is back, the next call is answered.
 - A token revoked when its agent is removed is refused at the next request, since nothing outlives one.
 - Every tool handler sees the request's headers and its `auth.TokenInfo`, so `TokenInfo.UserID` names the agent and never holds its token, and the hub keeps both out of its audit and logs.
-- The middleware sends the caller the text of whatever error the hub's check returns, so the check returns `auth.ErrInvalidToken` itself, never wrapped and never another error.
+- The middleware sends the caller the text of whatever error the hub's check returns, so the check returns `auth.ErrInvalidToken` itself, never wrapped, for a token it refuses.
+  When the store cannot say whose a token is, it returns one fixed sentence, which the middleware answers with 500, and the hub logs the cause.
+  Changed 2026-12-31 (on #202): a 401 there would tell a harness its token is bad when it is not.
 - The SDK marks stateless mode as still being defined by the spec.
   The test of a client that carries on after a restart fails if an upgrade changes what ng relies on.
 - Building a server for each request costs a schema for each tool on each call.

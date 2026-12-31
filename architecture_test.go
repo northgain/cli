@@ -20,13 +20,15 @@ const module = "github.com/northgain/cli"
 type layer struct {
 	dir      string
 	internal []string
-	stdOnly  bool
-	pure     bool
-	test     bool
+	// testInternal is what the package's tests may import beside internal.
+	testInternal []string
+	stdOnly      bool
+	pure         bool
+	test         bool
 }
 
 func layers() []layer {
-	useCases := []string{"internal/agent", "internal/setup", "internal/epic", "internal/brain"}
+	useCases := []string{"internal/agent", "internal/setup", "internal/epic", "internal/brain", "internal/message"}
 	edge := append([]string{"internal/ng"}, useCases...)
 	adapter := []string{"internal/ng", "internal/command"}
 	harness := append([]string{"internal/harness/harnesstest"}, adapter...)
@@ -34,7 +36,8 @@ func layers() []layer {
 	return []layer{
 		{dir: "cmd/ng", internal: []string{"internal"}},
 		{dir: "internal/cli", internal: edge},
-		{dir: "internal/hub", internal: edge},
+		// The hub is tested over a real store.
+		{dir: "internal/hub", internal: edge, testInternal: []string{"internal/store"}},
 		{dir: "internal/runner", internal: edge},
 		{dir: "internal/screen", internal: append([]string{"internal/terminaltest"}, edge...)},
 		{dir: "internal/terminaltest", stdOnly: true, test: true},
@@ -44,6 +47,7 @@ func layers() []layer {
 		{dir: "internal/setup/setuptest", internal: []string{"internal/ng"}},
 		{dir: "internal/epic", internal: []string{"internal/ng"}},
 		{dir: "internal/brain", internal: []string{"internal/ng"}},
+		{dir: "internal/message", internal: []string{"internal/ng"}},
 		{dir: "internal/brainindex", internal: sqliteAdapter},
 		{dir: "internal/docker/image/activity", stdOnly: true},
 		{dir: "internal/docker", internal: adapter},
@@ -111,6 +115,8 @@ func TestCheck(t *testing.T) {
 		{name: "a package may import its own subpackage", file: "internal/store/a.go", src: `package store; import _ "github.com/northgain/cli/internal/store/migrate"`},
 		{name: "wiring may import an adapter", file: "cmd/ng/a.go", src: `package main; import _ "github.com/northgain/cli/internal/docker"`},
 		{name: "an edge may not import an adapter", file: "internal/cli/a.go", src: `package cli; import _ "github.com/northgain/cli/internal/docker"`, want: "internal/cli/a.go: internal/cli may not import internal/docker"},
+		{name: "the hub's tests may open its store", file: "internal/hub/a_test.go", src: `package hub; import _ "github.com/northgain/cli/internal/store"`},
+		{name: "the hub itself may not import its store", file: "internal/hub/a.go", src: `package hub; import _ "github.com/northgain/cli/internal/store"`, want: "internal/hub/a.go: internal/hub may not import internal/store"},
 		{name: "an edge may not import another edge", file: "internal/hub/a.go", src: `package hub; import _ "github.com/northgain/cli/internal/runner"`, want: "internal/hub/a.go: internal/hub may not import internal/runner"},
 		{name: "a use case may not import an adapter", file: "internal/agent/a.go", src: `package agent; import _ "github.com/northgain/cli/internal/docker"`, want: "internal/agent/a.go: internal/agent may not import internal/docker"},
 		{name: "a use case may not import another use case", file: "internal/epic/a.go", src: `package epic; import _ "github.com/northgain/cli/internal/agent"`, want: "internal/epic/a.go: internal/epic may not import internal/agent"},
@@ -211,7 +217,11 @@ func layerOf(dir string) (layer, bool) {
 
 func refuse(own layer, imported string) string {
 	if dir, ok := strings.CutPrefix(imported, module+"/"); ok {
-		if within(dir, own.dir) || slices.ContainsFunc(own.internal, func(allowed string) bool { return within(dir, allowed) }) {
+		allowed := own.internal
+		if own.test {
+			allowed = append(slices.Clone(allowed), own.testInternal...)
+		}
+		if within(dir, own.dir) || slices.ContainsFunc(allowed, func(a string) bool { return within(dir, a) }) {
 			return ""
 		}
 		return fmt.Sprintf("%s may not import %s", own.dir, dir)

@@ -202,6 +202,27 @@ func (s *Store) OrchestratorOf(ctx context.Context, worker string) (string, bool
 	return orchestrator, true, nil
 }
 
+// WorkersOf returns the orchestrator's workers, in order of their targets.
+func (s *Store) WorkersOf(ctx context.Context, orchestrator string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT worker FROM worker_orchestrator WHERE orchestrator = ? ORDER BY worker`, orchestrator)
+	if err != nil {
+		return nil, fmt.Errorf("list the workers of orchestrator %s: %w", orchestrator, err)
+	}
+	defer rows.Close() //nolint:errcheck // rows.Err below reports what went wrong while reading
+	var workers []string
+	for rows.Next() {
+		var worker string
+		if err := rows.Scan(&worker); err != nil {
+			return nil, fmt.Errorf("list the workers of orchestrator %s: %w", orchestrator, err)
+		}
+		workers = append(workers, worker)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list the workers of orchestrator %s: %w", orchestrator, err)
+	}
+	return workers, nil
+}
+
 // Send keeps a message and returns its ID. Only its sender, recipient, text and time are read.
 func (s *Store) Send(ctx context.Context, message ng.HubMessage) (int64, error) {
 	if err := checkTime(message.SentAt); err != nil {

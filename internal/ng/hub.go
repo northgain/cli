@@ -26,6 +26,14 @@ func (r HubRole) Known() bool {
 	return r == RoleWorker || r == RoleOrchestrator
 }
 
+// RoleOf is the role the hub gives an agent of a kind: an orchestrator's, or a worker's for every other kind.
+func RoleOf(kind string) HubRole {
+	if kind == string(RoleOrchestrator) {
+		return RoleOrchestrator
+	}
+	return RoleWorker
+}
+
 // HubAgent is an agent the hub knows, by its target. The hub knows who calls only from the agent's token.
 type HubAgent struct {
 	Target string

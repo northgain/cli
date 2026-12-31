@@ -131,6 +131,33 @@ func TestClearOrchestrator_LetsAnotherOrchestratorHaveTheWorker(t *testing.T) {
 	}
 }
 
+func TestWorkersOf_ListsOnlyTheOrchestratorsOwnWorkersInOrder(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	putAgents(t, store)
+	for _, w := range []string{sibling, worker} {
+		if err := store.SetOrchestrator(t.Context(), w, orchestrator); err != nil {
+			t.Fatalf("SetOrchestrator: %v", err)
+		}
+	}
+	tests := []struct {
+		name         string
+		orchestrator string
+		want         []string
+	}{
+		{name: "an orchestrator with workers", orchestrator: orchestrator, want: []string{worker, sibling}},
+		{name: "an orchestrator with none", orchestrator: other, want: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := store.WorkersOf(t.Context(), tt.orchestrator)
+
+			if err != nil || !slices.Equal(got, tt.want) {
+				t.Errorf("WorkersOf(%s) = %q, %v, want %q", tt.orchestrator, got, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestAgentByToken_FindsItsAgentAndTheFileHoldsNoToken(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hub.db")
 	store := open(t, path)

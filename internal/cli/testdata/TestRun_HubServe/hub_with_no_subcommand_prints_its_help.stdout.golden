@@ -1,0 +1,13 @@
+Run the hub agents reach one another through
+
+Usage:
+  ng hub [flags]
+  ng hub [command]
+
+Available Commands:
+  serve       Serve the hub's tools to agents over HTTP until stopped
+
+Flags:
+  -h, --help   help for hub
+
+Use "ng hub [command] --help" for more information about a command.
