@@ -114,7 +114,13 @@ func latestRelease() setup.CheckUpdate {
 	return setup.CheckUpdate{Releases: setuptest.Release(released, nil)}
 }
 
-func screenOn(term *terminaltest.Terminal, d *heldDocker) Screen {
+type screenDocker interface {
+	agent.Lister
+	agent.Watcher
+	agent.Screens
+}
+
+func screenOn(term *terminaltest.Terminal, d screenDocker) Screen {
 	layouts := &setuptest.Layouts{}
 	return Screen{
 		Watch: agent.Watch{List: agent.List{Containers: d}, Changes: d}, LastLines: agent.LastLines{Screens: d},
@@ -261,5 +267,39 @@ func TestSaveUnsaved_SaysWhenTheSaveFails(t *testing.T) {
 
 	if summary := summaryOf(left); summary != "Not saved: save the screen's sizes: permission denied" {
 		t.Errorf("the screen left %q, want why the sizes were not saved", summary)
+	}
+}
+
+func TestRun_DockerListingNoAgentsThenThemAgainKeepsTheRowTheUserHad(t *testing.T) {
+	d := &agenttest.ChangingDocker{Docker: agenttest.Docker{Listed: []ng.AgentContainer{
+		agenttest.ContainerOf("boss", ng.OrchestratorKind, ng.ContainerStopped),
+		agenttest.ContainerOf("griller", "other", ng.ContainerStopped),
+		agenttest.ContainerOf("standards", "other", ng.ContainerStopped),
+	}}}
+	all := d.Docker.Listed
+	terminal := terminaltest.Open(t, 140, 42)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() {
+		_, err := screenOn(terminal, d).Run(ctx)
+		ended <- err
+	}()
+	terminal.WaitUntil(t, "standards' row", ended, terminal.Shows("standards"))
+	terminal.Press(t, "2")
+	terminal.Press(t, "j")
+	terminal.WaitUntil(t, "standards selected", ended, terminal.Shows("standards is stopped."))
+	// Only the cells that differ are drawn again, so each wait looks only at what came after its change.
+	terminal.Forget()
+	d.Change("", 1, func(docker *agenttest.Docker) { docker.Listed = nil })
+	terminal.WaitUntil(t, "the list empty", ended, terminal.Shows("Other agents (0)"))
+	terminal.Forget()
+
+	d.Change("", 1, func(docker *agenttest.Docker) { docker.Listed = all })
+
+	terminal.WaitUntil(t, "standards selected again", ended, terminal.Shows("standards is stopped."))
+	cancel()
+	if err := <-ended; !errors.Is(err, context.Canceled) {
+		t.Errorf("Run() = %v, want context.Canceled", err)
 	}
 }

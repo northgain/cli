@@ -30,7 +30,9 @@ type startForm struct {
 	// unread is why the choices could not be read, and problem why the form cannot start the agent as it is filled.
 	unread, problem string
 	field           field
-	kind, harness   int
+	// kindAt is the kind the user left picked, and pick where the kind stands when the start picks it from a ticket's children.
+	kindAt, harness int
+	pick            kindPick
 	// ticked is whether each repo of choices is to be cloned, and repo the one the cursor is on.
 	ticked        []bool
 	repo          int
@@ -105,8 +107,13 @@ func (m model) formDialog(form startForm) dialog {
 	case form.choices == nil:
 		return dialog{title: "New agent", lines: append(lines, []span{t.second("  Reading the kinds, harnesses and repos…")}), cancel: closeForm}
 	}
+	lines = append(lines, row(kindField, "Kind", m.pickedAmong(form.choices.Kinds, form.shownKind(), form.field == kindField, "none")...))
+	if words, problem := form.kindWords(); problem {
+		lines = append(lines, t.problem(words)...)
+	} else if words != "" {
+		lines = append(lines, t.fieldRow("", false, false, t.faint(words)))
+	}
 	lines = append(lines,
-		row(kindField, "Kind", m.pickedAmong(form.choices.Kinds, form.kind, form.field == kindField, "none")...),
 		nil,
 		row(targetField, "Ticket", m.typedValue(form.target, form.field == targetField)...),
 		t.fieldRow("", false, false, t.faint("A ticket, such as ng-141, or a name of your own.")),
@@ -230,7 +237,7 @@ const (
 	moreAfter  = " …"
 )
 
-// pickedAmong keeps the picked choice in view when the choices do not fit the line.
+// pickedAmong marks the choice at picked, and keeps it in view when the choices do not fit the line. An at of -1 marks none.
 func (m model) pickedAmong(choices []string, at int, focused bool, none string) []span {
 	t := m.theme
 	if len(choices) == 0 {
@@ -318,12 +325,17 @@ func closeForm(m model) (model, tea.Cmd) {
 func moveField(by field) func(model) (model, tea.Cmd) {
 	return func(m model) (model, tea.Cmd) {
 		form := *m.form
+		leaving := form.field == targetField
 		form.field = (form.field + by) % fieldCount
 		if form.field == mainField && !form.offersMain() {
 			form.field = (form.field + by) % fieldCount
 		}
+		var read tea.Cmd
+		if leaving && form.choices != nil {
+			form, read = m.leftTarget(form)
+		}
 		m.form = &form
-		return m, nil
+		return m, read
 	}
 }
 
@@ -374,7 +386,12 @@ func pick(by int) func(model) (model, tea.Cmd) {
 		}
 		switch form.field {
 		case kindField:
-			turn(&form.kind, len(form.choices.Kinds))
+			// From no kind marked, the first press lands on the first kind, or going back on the last.
+			if form.kindAt = form.shownKind(); form.kindAt < 0 && by < 0 {
+				form.kindAt = 0
+			}
+			turn(&form.kindAt, len(form.choices.Kinds))
+			form.pick = kindPick{state: kindChosen}
 		case harnessField:
 			turn(&form.harness, len(form.choices.Harnesses))
 		case mainField:
@@ -421,8 +438,9 @@ func editField(m model, edit func(text string) string) (model, tea.Cmd) {
 
 func (f startForm) request() ng.StartRequest {
 	request := ng.StartRequest{Target: f.target, Model: f.model}
-	if len(f.choices.Kinds) > 0 {
-		request.Kind = f.choices.Kinds[f.kind]
+	// Left unnamed, the start picks a ticket's kind from its children as they are then, and an agent the ticket has keeps its own.
+	if len(f.choices.Kinds) > 0 && !f.picksKind() {
+		request.Kind = f.choices.Kinds[f.kindAt]
 	}
 	// The default is left unnamed, as ng start leaves it without --harness, so a stopped agent on another harness still starts.
 	if len(f.choices.Harnesses) > 0 && f.choices.Harnesses[f.harness] != f.choices.DefaultHarness {
@@ -484,7 +502,7 @@ func submit(m model) (model, tea.Cmd) {
 		form.problem = request.Target + " is already starting."
 	default:
 		m.form = nil
-		return m.startNow(request)
+		return m.startNow(request, form.rowKind())
 	}
 	m.form = &form
 	return m, nil

@@ -1,6 +1,6 @@
 #!/bin/bash
 # The github-projects tracker: tickets are GitHub issues on a GitHub Project, reached through gh alone.
-# ng runs it as `ng-tracker get <ticket>` or `ng-tracker start <ticket>`, with the settings file that
+# ng runs it as `ng-tracker get|start|children <ticket>`, with the settings file that
 # defined the ticket's prefix on standard input. The contract is in ng's ng-setup skill.
 #
 # The settings it reads, beside ng's prefix:
@@ -36,6 +36,7 @@ read_issue() {
 		-f query='query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     issue(number: $number) {
+      id
       title
       body
       url
@@ -43,7 +44,7 @@ read_issue() {
   }
 }' \
 		-f owner="${repo%%/*}" -f name="${repo#*/}" -F number="$number" \
-		--jq '.data.repository.issue | ({title, body} | tojson), .url'
+		--jq '.data.repository.issue | ({title, body} | tojson), .url, (.id // error("gh gave no id for the issue"))'
 }
 
 lower() {
@@ -92,14 +93,86 @@ start() {
 	gh project item-edit --id "$item_id" --project-id "$project_id" --field-id "$field_id" --single-select-option-id "$option_id" >/dev/null
 }
 
-if [[ $# -ne 2 || ($1 != get && $1 != start) ]]; then
-	fail "usage: ng-tracker get|start <ticket>"
+# Most of an issue's children and grandchildren come in one query, so a ticket whose children have none takes one call.
+# GitHub counts every node a query may return, so a child's blockers come 20 at a time: 100 x 100 x 20 stays under its limit.
+sub_issues_query='fragment item on Issue {
+  number
+  title
+  state
+  url
+  repository { nameWithOwner }
+  blockedBy(first: 20) { pageInfo { hasNextPage } nodes { number url repository { nameWithOwner } } }
+}
+query($id: ID!) {
+  node(id: $id) {
+    ... on Issue {
+      subIssues(first: 100) {
+        pageInfo { hasNextPage }
+        nodes {
+          ...item
+          subIssues(first: 100) {
+            pageInfo { hasNextPage }
+            nodes { ...item id subIssuesSummary { total } }
+          }
+        }
+      }
+    }
+  }
+}'
+
+# sub_issues prints a line of JSON for each child and grandchild of the issue whose node is $1 and whose reference is $2,
+# and "walk <node> <reference>" for each grandchild that has children of its own.
+# An issue in the tracker's repo is referred to by its ticket, and any other by its address. A page that does not hold them all fails, since half the children is a wrong answer.
+sub_issues() {
+	local filter
+	# gh's jq takes no arguments, so the values go into the filter, each checked first to hold no quote or backslash.
+	if [[ ! $1 =~ ^[A-Za-z0-9_=-]+$ || ! $2 =~ ^([a-z][a-z0-9]{0,20}-[1-9][0-9]{0,8}|https://[A-Za-z0-9./_-]+)$ ]]; then
+		fail "gh described an issue ng cannot refer to: $2"
+	fi
+	filter=$(printf '%s' '
+def ref: if (.repository.nameWithOwner | ascii_downcase) == "REPO" then "PREFIX-\(.number)" else .url end;
+def page($of; $most; $what): if .pageInfo.hasNextPage then error("\($of) has more than \($most) \($what)")
+  else .nodes[] | if . == null then error("\($of) has \($what) gh cannot see") else . end end;
+def child($parent): {ticket: ref, title, open: (.state == "OPEN"), parent: $parent, blockers: [ref as $me | .blockedBy | page($me; 20; "blockers") | ref]};
+.data.node.subIssues | page("PARENT"; 100; "children") | ref as $mine | (child("PARENT") | tojson),
+  (.subIssues | page($mine; 100; "children") | (child($mine) | tojson), (select(.subIssuesSummary.total > 0) | "walk \(.id) \(ref)"))' |
+		sed -e "s|REPO|$(lower "$repo")|" -e "s|PREFIX|$prefix|" -e "s|PARENT|$2|g")
+	gh api graphql -f query="$sub_issues_query" -f id="$1" --jq "$filter"
+}
+
+# children prints every ticket under the issue, at any depth, as one JSON object.
+children() {
+	local queue entries=() next=0 node ref replied line
+	queue=("$(printf '%s\n' "$issue" | sed -n 3p) $ticket")
+	while ((next < ${#queue[@]})); do
+		read -r node ref <<<"${queue[next]}"
+		next=$((next + 1))
+		replied=$(sub_issues "$node" "$ref")
+		while IFS= read -r line; do
+			case $line in
+			'{'*) entries+=("$line") ;;
+			"walk "*) queue+=("${line#walk }") ;;
+			esac
+		done <<<"$replied"
+	done
+	# The Mac's bash 3.2 takes an empty array for an unset one, which set -u refuses.
+	if ((${#entries[@]} == 0)); then
+		printf '{"children":[]}\n'
+		return
+	fi
+	local IFS=,
+	printf '{"children":[%s]}\n' "${entries[*]}"
+}
+
+if [[ $# -ne 2 || ($1 != get && $1 != start && $1 != children) ]]; then
+	fail "usage: ng-tracker get|start|children <ticket>"
 fi
 ticket=$2
-if [[ ! $ticket =~ ^[a-z][a-z0-9]{0,20}-([1-9][0-9]{0,8})$ ]]; then
+if [[ ! $ticket =~ ^([a-z][a-z0-9]{0,20})-([1-9][0-9]{0,8})$ ]]; then
 	fail "$ticket is not a ticket"
 fi
-number=${BASH_REMATCH[1]}
+prefix=${BASH_REMATCH[1]}
+number=${BASH_REMATCH[2]}
 
 settings=$(cat)
 owner=$(setting owner)

@@ -133,6 +133,7 @@ func main() {
 			Screenshot:  agent.Screenshot{Clipboard: pasteboard, Drops: engine, Now: time.Now},
 			Copy:        agent.Copy{Files: macfile.Files{}, Clipboard: pasteboard},
 			Choices:     agent.Choices{Settings: files, Kinds: files, Harnesses: harnesses()},
+			PickKind:    agent.PickKind{Settings: files, Tickets: start.Tickets},
 			Start:       start,
 			Stop:        stopAgent,
 			Remove:      removeAgent,
