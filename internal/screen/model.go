@@ -461,7 +461,10 @@ func (m model) refocus(p pane) model {
 	if _, found := m.current(); found {
 		m.lastSelected[m.focus] = m.selected
 	}
-	if focus, has := m.focused(); has && p != focus {
+	if focus, has := m.focused(); !has {
+		// A first pick came from no panel, so the key back from an empty one falls to the first with agents.
+		m.cameFrom = p
+	} else if p != focus {
 		m.cameFrom = focus
 	}
 	m.focus, m.clicked.open, m.chosen = p, false, true

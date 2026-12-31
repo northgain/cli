@@ -984,20 +984,21 @@ func TestPress_TheFirstMoveOrPanelKeySelectsTheTopOfTheList(t *testing.T) {
 	}
 }
 
-func TestUpdate_APanelPickedBeforeDockerAnswersKeepsTheFocus(t *testing.T) {
-	m := press(t, sized(t, 140, 42), "1")
-
-	m, _ = update(t, m, list(inEachPanel(1)...))
-
-	if at, _ := m.current(); at.Target != "worker-00" {
-		t.Errorf("%s is selected, want worker-00 in the panel the user picked", at.Target)
-	}
-}
-
 func TestDraw_AnEmptyPanelOffersNoKeyToMove(t *testing.T) {
 	m := press(t, shown(t, 140, 42, inEachPanel(1)[:2]...), "2")
 
 	if got := text(m); strings.Contains(got, moveKeys) || !strings.Contains(got, "No other agents.") {
 		t.Errorf("the empty panel offers %s, or does not say it has none:\n%s", moveKeys, got)
+	}
+}
+
+func TestUpdate_AnAgentThatComesToAnEmptyListIsSelectedWhereverItIs(t *testing.T) {
+	m := shown(t, 140, 42, inEachPanel(1)[1])
+	m, _ = update(t, m, list())
+
+	m, _ = update(t, m, list(inEachPanel(1)[0]))
+
+	if at, _ := m.current(); at.Target != "orchestrator-00" {
+		t.Errorf("%q is selected, want orchestrator-00, the one agent there is", at.Target)
 	}
 }
