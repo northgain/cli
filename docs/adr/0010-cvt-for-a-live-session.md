@@ -49,6 +49,7 @@ The times are at 120 frames a second, Bubble Tea's default being 60, with a scri
   It has no support for the protocols that tell the two apart. The screen sends Escape then Enter itself, which the spike used for a new line.
   A test in `internal/screen` asks cvt for both protocols and pins what it sends, so an upgrade that adds either fails the test.
   The workaround can go then, once the tmux in the container is also set to ask for them.
+  Amended 2026-12-31 (on #233): cvt 1.1.0 takes both protocols, and sends shift+enter as `\x1b[13;2u` or `\x1b[27;2;13~` to a program that asks. The container's tmux asks for neither, so it still gets a plain Enter and the workaround stays.
 - What cvt sends goes through a pipe with no buffer. The screen must always be reading it, or a write of the harness's output blocks at the first question the harness asks its terminal.
   What it reads waits in memory for the agent, so an agent that reads nothing holds up neither the emulator nor the screen.
   Past 16 MiB ng leaves the session.
@@ -60,6 +61,7 @@ The times are at 120 frames a second, Bubble Tea's default being 60, with a scri
   It keeps any number of marks on one character, so ng draws `?` for a character of more than 64 bytes.
   It keeps as text some control characters, and some that turn text around, which the user's terminal could obey, so ng draws none.
   cvt panics on a tab stop past the edge of a window made narrower, so ng turns a panic while it draws into the end of that session.
+  Amended 2026-12-31 (on #233): cvt 1.1.0 no longer panics there, and fixes the other panics fuzzing found. ng still turns a panic into the end of the session, since what an agent draws is not trusted, but no known input causes one, so no test does.
 - cvt ends a character with each write, so a mark at the start of the next one is lost.
   The screen holds the last character of a read back until more arrives, for at most 2 ms.
 - The harness's output arrives on one goroutine and is drawn on another, so the screen uses `cvt.SafeEmulator`, which locks.

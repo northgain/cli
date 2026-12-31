@@ -31,12 +31,10 @@ func TestLibraries_DrawASessionInsideABorder(t *testing.T) {
 	}
 }
 
-// TestLibraries_ShiftEnterReachesTheSessionAsEnter proves the screen must send its own bytes for shift+enter.
-func TestLibraries_ShiftEnterReachesTheSessionAsEnter(t *testing.T) {
-	const (
-		shiftEnter     = "\x1b[13;2u"
-		askForFullKeys = "\x1b[>1u\x1b[>4;2m"
-	)
+// TestLibraries_ShiftEnterReachesTheSessionAsEnterUnlessAsked proves the screen must send its own bytes for shift+enter
+// while the container's tmux asks for neither protocol that tells it from enter.
+func TestLibraries_ShiftEnterReachesTheSessionAsEnterUnlessAsked(t *testing.T) {
+	const shiftEnter = "\x1b[13;2u"
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
@@ -50,9 +48,29 @@ func TestLibraries_ShiftEnterReachesTheSessionAsEnter(t *testing.T) {
 		t.Fatalf("Bubble Tea read %+v, want shift+enter", last)
 	}
 
+	tests := []struct {
+		name string
+		asks string
+		want string
+	}{
+		{name: "asked for neither", want: "\r"},
+		{name: "asked for the kitty keyboard protocol", asks: "\x1b[>1u", want: shiftEnter},
+		{name: "asked for modifyOtherKeys", asks: "\x1b[>4;2m", want: "\x1b[27;2;13~"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := sentFor(ctx, t, tt.asks, tea.Key(key)); got != tt.want {
+				t.Errorf("the session was sent %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// sentFor is what the emulator sends for key once the program in it has written asks.
+func sentFor(ctx context.Context, t *testing.T, asks string, key tea.Key) string {
+	t.Helper()
 	session := cvt.NewSafeEmulator(6, 2)
-	// A terminal tells shift+enter from enter only for a program that asked it to, in either protocol.
-	if _, err := session.Write([]byte(askForFullKeys)); err != nil {
+	if _, err := session.Write([]byte(asks)); err != nil {
 		t.Fatal(err)
 	}
 	stop := context.AfterFunc(ctx, func() {
@@ -69,9 +87,7 @@ func TestLibraries_ShiftEnterReachesTheSessionAsEnter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(sent[:n]); got != "\r" {
-		t.Errorf("the session was sent %q, want %q", got, "\r")
-	}
+	return string(sent[:n])
 }
 
 type firstKey tea.Key
