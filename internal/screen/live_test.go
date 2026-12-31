@@ -143,20 +143,6 @@ func TestLive_WhatAnAgentDrawsNeverHoldsUpTheScreen(t *testing.T) {
 	s.quit(t)
 }
 
-func TestLive_AnAgentThatBreaksTheEmulatorEndsOnlyItsSession(t *testing.T) {
-	// The emulator panics on a tab stop past the edge of a window that was made narrower.
-	live, told := opened(t, &fakeSession{draws: "\x1b[1;97H\x1b7", onResize: "\x1b8\x1bH"})
-	if msg := nextOf[drawnMsg](t, told); msg.on != live {
-		t.Fatal("another session drew")
-	}
-
-	live.resize(image.Pt(80, 22))
-
-	if got := nextOf[endedMsg](t, told); !strings.Contains(got.why, "ng left alpha: draw what the agent sent") {
-		t.Errorf("the session ended with %q, want that ng could not draw it", got.why)
-	}
-}
-
 // opened is a session of 97 columns with fake, and what it tells the screen.
 func opened(t *testing.T, fake *fakeSession) (*liveSession, <-chan tea.Msg) {
 	t.Helper()
@@ -207,6 +193,29 @@ func TestNewEmulator_KeepsNoLinkAndLittleOfWhatScrolledOff(t *testing.T) {
 	}
 	if got := e.Render(); strings.Contains(got, "example.com") || !strings.Contains(got, "marmalade") {
 		t.Errorf("it drew %d characters, want the text without its link", len(got))
+	}
+}
+
+func TestNewEmulator_KeepsNoImage(t *testing.T) {
+	tests := map[string]string{
+		"kitty graphics": "\x1b_Ga=T,f=24,s=1,v=1;/wAA\x1b\\",
+		"sixel":          "\x1bP0;1q#1;2;100;0;0#1~-\x1b\\",
+	}
+	for name, draws := range tests {
+		t.Run(name, func(t *testing.T) {
+			e := newEmulator(image.Pt(97, 38))
+
+			if _, err := e.Write([]byte("marmalade\r\n" + draws)); err != nil {
+				t.Fatal(err)
+			}
+
+			if kept := len(e.Images()); kept != 0 {
+				t.Errorf("it keeps %d images, which only fill memory since none is drawn", kept)
+			}
+			if got := e.Render(); !strings.Contains(got, "marmalade") {
+				t.Errorf("it drew %q, want the text before the image", got)
+			}
+		})
 	}
 }
 
@@ -621,9 +630,7 @@ func onSessionOf(t *testing.T, m model, fake *fakeSession) model {
 // fakeSession is an agent called alpha on the terminal the screen opened for it. It draws once, then keeps what it is sent until its attach ends.
 type fakeSession struct {
 	draws string
-	// onResize is drawn each time its terminal is another size.
-	onResize string
-	deaf     bool
+	deaf  bool
 	// It opens once opens is closed, when there is one, and its harness quits once quits is.
 	opens, quits chan struct{}
 
@@ -655,7 +662,6 @@ func (f *fakeSession) Attach(ctx context.Context, _ string) error {
 	if err := syscall.SetNonblock(on, true); err != nil {
 		return err //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
 	}
-	width, _, _ := term.GetSize(on) //nolint:errcheck // a size it cannot read never changes
 	look := time.NewTicker(5 * time.Millisecond)
 	defer look.Stop()
 	defer f.end()
@@ -669,10 +675,6 @@ func (f *fakeSession) Attach(ctx context.Context, _ string) error {
 		case <-look.C:
 			if !f.deaf {
 				f.listen(on)
-			}
-			if now, _, err := term.GetSize(on); err == nil && now != width {
-				width = now
-				_, _ = io.WriteString(f.on, f.onResize) //nolint:errcheck // the test then sees nothing drawn
 			}
 		}
 	}

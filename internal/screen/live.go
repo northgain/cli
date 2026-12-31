@@ -176,6 +176,9 @@ func newEmulator(size image.Point) *cvt.SafeEmulator {
 	e.RegisterCsiHandler('X', repeatsTooMuch)
 	// A link would be written to the user's terminal as the agent sent it. The agent's tmux passes none on, so none is missed.
 	e.RegisterOscHandler(8, func([]byte) bool { return true })
+	// The screen draws no image, and the emulator would decode and keep hundreds of MB of them while it holds its lock.
+	e.RegisterApcHandler(func(data []byte) bool { return len(data) > 0 && data[0] == 'G' })
+	e.RegisterDcsHandler('q', handled)
 	// The wheel scrolls tmux's history, so what the emulator keeps of its own is never seen.
 	e.SetScrollbackSize(1)
 	return e
@@ -190,6 +193,10 @@ func whyEnded(result agent.AttachResult, err error) string {
 	}
 	return withFix(result.Diagnostics[0])
 }
+
+// handled keeps a sequence from the emulator whatever it holds.
+// It is generic for the same reason as repeatsTooMuch.
+func handled[P any](P, []byte) bool { return true }
 
 // repeatsTooMuch keeps a sequence from the emulator, which takes one it is told was handled as done.
 // It is generic because the type of params is in a module ng does not import.
@@ -264,7 +271,7 @@ func lastCharacter(output []byte) int {
 	return held
 }
 
-// draw turns a panic into an error, since an agent can draw what the emulator panics on, and ng must outlive that.
+// draw turns a panic into an error, since what an agent draws is not trusted, and ng must outlive what the emulator makes of it.
 func (s *liveSession) draw(output []byte) (err error) {
 	defer func() {
 		if broke := recover(); broke != nil {
