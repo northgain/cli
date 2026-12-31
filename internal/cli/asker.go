@@ -100,7 +100,7 @@ func (a *terminalAsker) confirm(ctx context.Context, question string) (bool, err
 func removeQuestion(question setup.RemoveQuestion) string {
 	text := "Remove " + removedName(question.HarnessID, question.Harness) + "?"
 	if len(question.Logins) > 0 {
-		text += " This logs out of " + inWords(question.Logins) + "."
+		text += " This logs out of " + ng.InWords(question.Logins) + "."
 	}
 	if question.Only {
 		text += " It is your only harness, so no agent can start until you add one."

@@ -23,7 +23,7 @@ func TestHubRole_Known(t *testing.T) {
 
 func TestHubAction_Known(t *testing.T) {
 	tests := []struct {
-		action HubAction
+		action RequestAction
 		want   bool
 	}{
 		{action: RequestStart, want: true},

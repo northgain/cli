@@ -45,6 +45,11 @@ type Image struct {
 
 // Tag names the image by a hash of its files and arguments, so the same build never runs twice and a changed byte builds a new one.
 func (i Image) Tag() string {
+	return i.Repository + ":" + i.Hash()
+}
+
+// Hash is a hash of the image's files and arguments, and not of its repository.
+func (i Image) Hash() string {
 	sum := sha256.New()
 	// Each length is written, so no two builds hash alike by moving a byte across a boundary.
 	for _, name := range slices.Sorted(maps.Keys(i.Files)) {
@@ -58,7 +63,7 @@ func (i Image) Tag() string {
 	for _, name := range slices.Sorted(maps.Keys(i.Args)) {
 		sum.Write(fmt.Appendf(nil, "arg%d:%s%d:%s", len(name), name, len(i.Args[name]), i.Args[name]))
 	}
-	return i.Repository + ":" + hex.EncodeToString(sum.Sum(nil))[:16]
+	return hex.EncodeToString(sum.Sum(nil))[:16]
 }
 
 // KindImage is kind's own image, built on base from files, the folder dockerfile was found in.

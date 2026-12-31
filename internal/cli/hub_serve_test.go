@@ -39,7 +39,7 @@ func TestRun_HubServe(t *testing.T) {
 				return nil
 			}
 			var stdout, stderr bytes.Buffer
-			app := App{Stdout: &stdout, Stderr: &stderr, ServeHub: serve}
+			app := App{Stdout: &stdout, Stderr: &stderr, Hub: Hub{Serve: serve}}
 
 			code := app.Run(t.Context(), tt.args)
 

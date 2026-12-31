@@ -1,4 +1,4 @@
-// Package lock keeps one lock file for each agent and one for each repo's mirror, which the operating system releases when ng ends, however it ends.
+// Package lock keeps one lock file for each agent, each repo's mirror and each hub, which the operating system releases when ng ends, however it ends.
 package lock
 
 import (
@@ -58,12 +58,33 @@ func (d Dir) TakeMirror(ctx context.Context, repo ng.Repo) (io.Closer, error) {
 	if !filepath.IsLocal(filepath.FromSlash(repo.Name)) {
 		return nil, fmt.Errorf("lock the mirror of %s: it cannot name a repo", repo.Name)
 	}
-	path := repo.Mirror(filepath.Join(d.path, "mirrors")) + ".lock"
+	release, err := d.wait(ctx, repo.Mirror(filepath.Join(d.path, "mirrors"))+".lock")
+	if err != nil {
+		return nil, fmt.Errorf("lock the mirror of %s: %w", repo.Name, err)
+	}
+	return release, nil
+}
+
+// TakeHub locks the hub whose container is named container, waiting until the process holding it lets go or ctx ends.
+// Closing what it returns releases the lock, as for Take.
+func (d Dir) TakeHub(ctx context.Context, container string) (io.Closer, error) {
+	if !filepath.IsLocal(container) || filepath.Base(container) != container {
+		return nil, fmt.Errorf("lock %s: it cannot name a hub", container)
+	}
+	release, err := d.wait(ctx, filepath.Join(d.path, "hubs", container+".lock"))
+	if err != nil {
+		return nil, fmt.Errorf("lock %s: %w", container, err)
+	}
+	return release, nil
+}
+
+// wait locks the file at path, trying again until the process holding it lets go or ctx ends.
+func (d Dir) wait(ctx context.Context, path string) (io.Closer, error) {
 	for {
 		release, taken, err := lock(ctx, path)
 		switch {
 		case err != nil:
-			return nil, fmt.Errorf("lock the mirror of %s: %w", repo.Name, err)
+			return nil, err
 		case taken:
 			return release, nil
 		}
@@ -72,7 +93,7 @@ func (d Dir) TakeMirror(ctx context.Context, repo ng.Repo) (io.Closer, error) {
 			pause = pauseBriefly
 		}
 		if err := pause(ctx); err != nil {
-			return nil, fmt.Errorf("lock the mirror of %s: %w", repo.Name, err)
+			return nil, err
 		}
 	}
 }

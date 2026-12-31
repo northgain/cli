@@ -28,6 +28,7 @@ type world struct {
 	locks    *agenttest.Locks
 	tracker  *agenttest.Tracker
 	tokens   *agenttest.Tokens
+	hubs     *agenttest.Hubs
 }
 
 func newWorld() *world {
@@ -39,6 +40,7 @@ func newWorld() *world {
 		locks:    &agenttest.Locks{},
 		tracker:  agenttest.TicketTracker(),
 		tokens:   &agenttest.Tokens{},
+		hubs:     agenttest.HubUp(agenttest.Hub()),
 	}
 }
 
@@ -72,6 +74,7 @@ func (w *world) start() Start {
 		Base: agenttest.Base(), Images: w.docker, Docker: w.docker, Containers: w.docker, Sandbox: w.docker, Status: w.docker,
 		Harnesses: []ng.Harness{ngtest.Harness{}},
 		Tickets:   Tickets{Mirrors: Mirrors{Git: w.tracker, Locks: w.tracker, Dir: mirrorsDir}, Files: w.tracker, Trackers: w.tracker, Seeds: w.tracker, Tokens: w.tokens},
+		Hubs:      Hubs{Hub: agenttest.Hub(), Locks: w.hubs, Images: w.hubs, Containers: w.hubs, Store: w.hubs},
 		Poll:      time.Millisecond,
 	}
 }

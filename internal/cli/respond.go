@@ -114,7 +114,10 @@ func tableLines(rows string) ([]string, error) {
 
 // writeDiagnostic shows a problem as its summary, then its detail and fix indented beneath it.
 func writeDiagnostic(text *strings.Builder, d ng.Diagnostic) {
-	text.WriteString(d.Summary + "\n  " + d.Detail + "\n")
+	text.WriteString(d.Summary + "\n")
+	if d.Detail != "" {
+		text.WriteString("  " + d.Detail + "\n")
+	}
 	if d.Fix != "" {
 		text.WriteString("  Fix: " + d.Fix + "\n")
 	}
@@ -160,12 +163,4 @@ func writeJSON(out io.Writer, view any) error {
 	encoder.SetIndent("", "  ")
 	encoder.SetEscapeHTML(false)
 	return encoder.Encode(view) //nolint:wrapcheck // the caller says what was being printed
-}
-
-// inWords joins items as a sentence does: "a", "a and b", "a, b and c".
-func inWords(items []string) string {
-	if len(items) < 2 {
-		return strings.Join(items, "")
-	}
-	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
 }

@@ -12,7 +12,9 @@ import (
 var (
 	agentName   = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
 	issueNumber = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
-	modelName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$`)
+	// buildHubName is what a build of ng names its own hub, by the hash of its image.
+	buildHubName = regexp.MustCompile(`^` + hubWord + `-[0-9a-f]{16}$`)
+	modelName    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$`)
 )
 
 const (
@@ -54,10 +56,10 @@ func IsAgentTarget(target string) bool {
 // reserved reports whether name would give an agent's container the name of one ng runs for itself.
 func reserved(name string) bool {
 	switch name {
-	case "base", "hub", "postgres", "proxy", "redis":
+	case "base", hubWord, "postgres", "proxy", "redis":
 		return true
 	}
-	return false
+	return buildHubName.MatchString(name)
 }
 
 // IsAgentKind reports whether kind has the shape of a kind, which names a folder of the user's config.
@@ -340,6 +342,10 @@ type AgentContainer struct {
 	ExitCode int
 	// Created is when Docker made the container, so an agent made again moves to the end of its kind.
 	Created time.Time
+	// Image is the image the container was made from, by the name it was given.
+	Image string
+	// Health is what the image's health check last said, which only the hub's has.
+	Health ContainerHealth
 }
 
 // AgentState is how an agent is doing, as the user is shown it: what its harness signals while it runs, else a ContainerState, or failed.
@@ -530,6 +536,8 @@ const (
 	ContainerRunning ContainerState = "running"
 	// ContainerStopped is a container that is there and does not run, whether it ever ran or not.
 	ContainerStopped ContainerState = "stopped"
+	// ContainerRestarting is a container Docker is starting again after it stopped, by its restart policy.
+	ContainerRestarting ContainerState = "restarting"
 )
 
 // HarnessState is how far the harness in an agent's container got, as the harness itself said.
@@ -591,6 +599,8 @@ type StartSnapshot struct {
 	KindImageBuilt bool
 	// Network means AgentNetwork is there.
 	Network bool
+	// HubDown means PlanHub has steps that bring this ng's hub up.
+	HubDown bool
 	// ServerArch is the architecture of Docker's server, as Docker names it.
 	ServerArch string
 	Container  ContainerState
@@ -624,9 +634,11 @@ type StartAction string
 
 // The steps a start can take, in the order it takes them.
 const (
-	BuildBaseImage  StartAction = "build-base-image"
-	BuildKindImage  StartAction = "build-kind-image"
-	CreateNetwork   StartAction = "create-network"
+	BuildBaseImage StartAction = "build-base-image"
+	BuildKindImage StartAction = "build-kind-image"
+	CreateNetwork  StartAction = "create-network"
+	// EnsureHub brings up this ng's hub on the agents' network, before an agent that will reach it.
+	EnsureHub       StartAction = "ensure-hub"
 	CreateContainer StartAction = "create-container"
 	StartContainer  StartAction = "start-container"
 	// SetGitIdentity sets the name and email the agent commits with in its global git config, on every start of an agent that clones a repo,
@@ -654,12 +666,13 @@ type StartStep struct {
 // StartSteps is a start's steps, in order.
 type StartSteps []StartStep
 
-// Steps is the plan's actions as the user is shown them. Creating the network is part of creating the container, so both are one step.
+// Steps is the plan's actions as the user is shown them. Creating the network is part of what needs it next, the hub or the container, so both are one step.
 func (p StartPlan) Steps() StartSteps {
 	var steps StartSteps
 	for i, action := range p.Actions {
-		if i > 0 && action == CreateContainer && p.Actions[i-1] == CreateNetwork {
+		if i > 0 && (action == CreateContainer || action == EnsureHub) && p.Actions[i-1] == CreateNetwork {
 			last := &steps[len(steps)-1]
+			last.Name = p.stepName(action)
 			last.Actions = append(last.Actions, action)
 			continue
 		}
@@ -692,6 +705,8 @@ func (p StartPlan) stepName(action StartAction) string {
 		return "Building the image of " + p.Agent.Kind
 	case CreateNetwork, CreateContainer:
 		return "Creating " + p.Agent.Container()
+	case EnsureHub:
+		return "Bringing up the hub"
 	case StartContainer:
 		return "Starting the sandbox"
 	case SetGitIdentity:
@@ -769,6 +784,34 @@ type StartPlan struct {
 // PlanStart compares what was asked for to what a start found.
 // A container's labels never change, so an agent keeps its harness and model, and a start that names others is refused.
 func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
+	plan := planStart(asked, settings, found)
+	if found.HubDown && plan.Refused == nil && !plan.Reads() {
+		plan.Actions = withHub(plan.Actions, found.Network)
+	}
+	return plan
+}
+
+// Reads reports whether the plan asks for something to be read, and is planned again once it is.
+func (p StartPlan) Reads() bool {
+	return p.ReadTicket != ReadNoTicket || p.ReadGitIdentity || len(p.ReadMirrors) > 0
+}
+
+// withHub puts EnsureHub into actions once the images are built and the network is there, making the network first when it is missing.
+func withHub(actions []StartAction, network bool) []StartAction {
+	at := 0
+	for i, action := range actions {
+		if action == BuildBaseImage || action == BuildKindImage || action == CreateNetwork {
+			at = i + 1
+		}
+	}
+	hub := []StartAction{EnsureHub}
+	if !network && !slices.Contains(actions, CreateNetwork) {
+		hub = []StartAction{CreateNetwork, EnsureHub}
+	}
+	return slices.Insert(slices.Clone(actions), at, hub...)
+}
+
+func planStart(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
 	if refused := asked.Check(); refused != nil {
 		return StartPlan{Refused: refused}
 	}

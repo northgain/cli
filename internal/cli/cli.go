@@ -47,8 +47,7 @@ type App struct {
 	List   agent.List
 	Stop   agent.Stop
 	Remove agent.Remove
-	// ServeHub serves the hub, over the store at the path it is given.
-	ServeHub ServeHub
+	Hub    Hub
 	// Live opens the live list of agents, and is nil when there is no terminal to draw it on.
 	// It returns what the starts, stops and removals it cancelled as it ended left undone.
 	Live func(ctx context.Context) ([]ng.Diagnostic, error)
@@ -79,7 +78,7 @@ func newRootCommand(a App) *cobra.Command {
 		now = time.Now
 	}
 	root := newGroupCommand("ng", "NorthGain's engineering CLI",
-		newAttachCommand(a.Attach, scr), newBrainCommand(a.Brain), newHarnessCommand(a.Setup.Machine, scr), newHubCommand(a.ServeHub), newSetupCommand(a.Setup, a.Repos, a.Seeds, scr),
+		newAttachCommand(a.Attach, scr), newBrainCommand(a.Brain), newHarnessCommand(a.Setup.Machine, scr), newHubCommand(a.Hub, scr), newSetupCommand(a.Setup, a.Repos, a.Seeds, scr),
 		newLsCommand(a.List), newRepoCommand(a.Repos), newRmCommand(a.Remove, scr), newStartCommand(a.Start, scr, now), newStopCommand(a.Stop), newUpdateCommand(a.Update, a.Version), newVersionCommand(a.Version))
 	root.Long = newBanner(a.Color) + "\n" + root.Short + "\n\nOn a terminal, ng with no command opens a live list of every agent."
 	if a.Live != nil {
@@ -238,5 +237,5 @@ func exclusiveFlags(cmd *cobra.Command, names ...string) error {
 	if len(given) < 2 {
 		return nil
 	}
-	return usageError{command: cmd.CommandPath(), err: errors.New(inWords(given) + " cannot be used together")}
+	return usageError{command: cmd.CommandPath(), err: errors.New(ng.InWords(given) + " cannot be used together")}
 }

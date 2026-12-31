@@ -1,0 +1,1 @@
+Stopped the hub ng-hub. Its store ng-hub-store is kept, and the next agent's start starts it again.

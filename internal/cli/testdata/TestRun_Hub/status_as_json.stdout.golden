@@ -1,0 +1,19 @@
+{
+  "container": "ng-hub",
+  "volume": "ng-hub-store",
+  "state": "answering",
+  "version": "v1.2.3",
+  "wanted": "v1.2.3",
+  "others": [
+    {
+      "container": "ng-hub-85caed177f70b473",
+      "state": "stopped",
+      "version": "(devel)",
+      "remove_commands": [
+        "docker container rm --force ng-hub-85caed177f70b473",
+        "docker volume rm ng-hub-store-85caed177f70b473",
+        "docker image rm ng-hub-build:85caed177f70b473"
+      ]
+    }
+  ]
+}

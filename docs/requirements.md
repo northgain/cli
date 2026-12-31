@@ -232,7 +232,7 @@ Every line is `v1` or `v2`.
     Only ng writes it, so a file ng cannot read is read as no sizes.
   - Chosen in the pull request for #225: the file is JSON, which the standard library reads and writes, and a press on a border that changes no size does what a click there did before, so #183's clicks stay.
     A save that fails says `Not saved:` and why, once; no later drag in that run saves, and quitting does not try again.
-  Not in #139: the Orchestrators panel, the hub's health and the cap, which need the hub, a pull request's state on a row, and the update notice.
+  Not in #139: the Orchestrators panel, the hub's health and the cap (the hub's health came with #203), which need the hub, a pull request's state on a row, and the update notice.
   - Decided 2026-12-30 (#147, reopened by Nick): an agent on a ticket shows its ticket's title, since a number alone says nothing once several agents run.
     A ticket has one title, used on the ticket, on the screen, and as its pull request's title, which adds only the type before it and the ticket after it.
     The session panel's header names the ticket and its title, selected and attached.
@@ -295,6 +295,12 @@ Every line is `v1` or `v2`.
   Decided by Nick 2026-12-31 (on #202): a call is audited before it runs, and a refused call too, such as a worker calling an orchestrator's tool.
   Decided by Nick 2026-12-31 (on #202): `ng hub serve` exits 0 when stopped on purpose, by Ctrl-C or a stop signal, so Docker and launchd never read a planned stop as a crash.
   Decided by Nick 2026-12-31 (on #202): when the store cannot say whose a token is, the hub answers 500, not 401, so a harness is never told its token is bad when it is not.
+  Decided by Nick 2026-12-31 (on #203): `ng start` makes sure the hub runs, and builds or remakes it when it must, before it starts any agent, as Docker Compose's `depends_on` does. There is no `ng hub start`.
+  Decided by Nick 2026-12-31 (on #203): every release of ng shares one hub, `ng-hub`, and its store, the volume `ng-hub-store`, which carries across an update. A build of ng that is no release, such as one built for QA, has a hub and store of its own, `ng-hub-<hash>` and `ng-hub-store-<hash>`, named by a hash of the source it is built from, so QA never touches the real hub. `ng hub stop` on such a build removes its hub, its store and its image.
+  Decided by Nick 2026-12-31 (on #203): ng never removes another build's hub. `ng hub status` lists each, with the commands that remove it, so a second QA build run side by side is never broken.
+  Chosen in the pull request for #203: an older release finds a newer release's hub and leaves it alone, saying to run `ng update`, since an older hub cannot open a store a newer one upgraded.
+  Decided by Nick 2026-12-31 (on #203): such a hub lights yellow on the screen, as another version does; `--json` tells it apart by its reason, `Outdated`.
+  Decided by Nick 2026-12-31 (on #203): the hub inside its container reports `(devel)` as its version for now. #204 stamps the version of the ng that made it into the hub image, before any agent reaches it.
 - v1. Messaging: `ng_siblings`, `ng_message`, `ng_ask`, `ng_answer`, `ng_inbox`, `ng_ack`. Workers reach their issue's siblings and their epic's orchestrator. The orchestrator reaches its epic's workers.
   Decided 2026-12-30 (on #190): an orchestrator's workers are those it started and those the user handed it, whatever they work on, in place of its epic's workers. A worker's siblings are the other workers of its orchestrator. A worker has at most one orchestrator, and only the user moves one that already runs.
   Decided 2026-12-30 (on #190): an orchestrator sees what a worker asks on its own screen, but only a person answers it there. ng never types an answer into a session.
@@ -337,6 +343,8 @@ Every line is `v1` or `v2`.
   Superseded 2026-12-30 (on #190), with the scheduler.
 - v1. Decided 2026-12-15: the Mac-side runner is the only writer of the Project's Status field. Worker started sets In Progress, pull request opened sets In Review, and the Project's built-in workflow sets Done on merge or close. Workers never touch the Project. `ng setup` finds the Project, stores its field ids in `config.toml`, and checks that `gh` has the `project` scope.
 - v1. `ng hub status`, `ng hub logs -f`, `ng hub stop`.
+  Decided by Nick 2026-12-31 (on #203): the screen's top bar lights the hub beside Docker, as the design shows: a green `●` when it runs, answers and is this ng's version, a yellow `○` when it is missing, stopped, starting, restarting or another version, a red `✗` when it runs and does not answer, and a grey `○` until Docker answers. Each has its own symbol, so it reads without telling colours apart.
+  Chosen in the pull request for #203: a hub in a state ng does not change, such as paused, is a red `✗`, since only the user can fix it.
 - v2. Stacked sub-issues that start from a blocker's green branch.
 - v2. Taking over a sub-issue assigned to someone else. One person for now.
 - v1. Decided 2026-12-15, promoted from v2: everything that changes the machine takes a snapshot, plans as a pure function, then applies, under a per-agent lock, with no rollback and a rerun that finishes the job. See `ARCHITECTURE.md`.

@@ -36,6 +36,8 @@ var errNotYet = errors.New("docker has not answered yet")
 type Watch struct {
 	List    List
 	Changes Watcher
+	// Hub is this ng's hub, which each update says how it stands from the same list.
+	Hub ng.Hub
 }
 
 // WatchInput is who is told of the agents. Show is called with each list, one at a time.
@@ -48,6 +50,8 @@ type WatchUpdate struct {
 	Agents []ng.ListedAgent
 	// Problem is nil unless the agents could not be listed. Agents is then as last listed when Docker still answers, and empty when it does not.
 	Problem *ng.Diagnostic
+	// Hub is how this ng's hub stands, and ng.HubUnknown while the agents cannot be listed.
+	Hub ng.HubState
 }
 
 // WatchResult is empty: all a watch finds is shown while it runs.
@@ -71,7 +75,7 @@ func (w Watch) Run(ctx context.Context, in WatchInput) (WatchResult, error) {
 			return WatchResult{}, fmt.Errorf("watch the agents: %w", ctx.Err())
 		case update := <-state.updates:
 			if update.Problem != nil && update.Problem.Reason == ng.ReasonListFailed {
-				update.Agents = state.last.Agents
+				update.Agents, update.Hub = state.last.Agents, state.last.Hub
 			}
 			state.last = update
 			state.follow(ctx)
@@ -126,9 +130,11 @@ func (w *watchState) found(read ng.ListedAgent) {
 func (w *watchState) list(ctx context.Context) error {
 	listing, cancel := context.WithTimeout(ctx, mostListing)
 	defer cancel()
-	agents, err := w.List.agents(listing)
-	update := WatchUpdate{Agents: agents}
-	if err != nil {
+	agents, containers, err := w.List.agents(listing)
+	update := WatchUpdate{Agents: agents, Hub: ng.HubUnknown}
+	if err == nil {
+		update.Hub = w.Hub.Report(w.Hub.Found(containers)).State
+	} else {
 		problem := w.problem(ctx, err)
 		update.Problem = &problem
 	}
@@ -136,12 +142,22 @@ func (w *watchState) list(ctx context.Context) error {
 	return err
 }
 
-// problem blames Docker only when Docker does not answer a simpler question either.
-func (w *watchState) problem(ctx context.Context, failure error) ng.Diagnostic {
+// prober asks Docker whether it answers.
+type prober interface {
+	Probe(ctx context.Context) (ng.Probe, error)
+}
+
+// probe gives Docker as long as a list may take, so a Docker that hangs reads as one that does not answer.
+func probe(ctx context.Context, docker prober) ng.Probe {
 	asking, cancel := context.WithTimeout(ctx, mostReading)
 	defer cancel()
-	found, err := w.Changes.Probe(asking)
-	found = ng.ProbeOf(found, err, mostReading)
+	found, err := docker.Probe(asking)
+	return ng.ProbeOf(found, err, mostReading)
+}
+
+// problem blames Docker only when Docker does not answer a simpler question either.
+func (w *watchState) problem(ctx context.Context, failure error) ng.Diagnostic {
+	found := probe(ctx, w.Changes)
 	problem := ng.CheckDocker(found).Diagnostic
 	if found.State == ng.ProbeWorking {
 		problem = ng.Diagnostic{Severity: ng.SeverityError, Reason: ng.ReasonListFailed, Summary: "ng could not list the agents", Detail: failure.Error()}
@@ -194,7 +210,7 @@ func (w *watchState) followOne(ctx context.Context, agent ng.ListedAgent) {
 }
 
 func (w *watchState) update() (update WatchUpdate, whole bool) {
-	update, whole = WatchUpdate{Problem: w.last.Problem}, true
+	update, whole = WatchUpdate{Problem: w.last.Problem, Hub: w.last.Hub}, true
 	for _, agent := range w.last.Agents {
 		if known := w.runningAgents[agent.Container()]; known != nil {
 			if known.doing == nil {

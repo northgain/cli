@@ -1,5 +1,4 @@
-// Package architecture holds the checks that span the repo: imports follow ARCHITECTURE.md, pinned versions agree, scripts/deploy releases only what it should, and the README installs what it releases.
-package architecture
+package source
 
 import (
 	"fmt"
@@ -16,6 +15,8 @@ import (
 )
 
 const module = "github.com/northgain/cli"
+
+const root = "."
 
 type layer struct {
 	dir      string
@@ -34,7 +35,9 @@ func layers() []layer {
 	harness := append([]string{"internal/harness/harnesstest"}, adapter...)
 	sqliteAdapter := append([]string{"internal/sqlitefile"}, adapter...)
 	return []layer{
-		{dir: "cmd/ng", internal: []string{"internal"}},
+		{dir: "cmd/ng", internal: []string{"internal", root}},
+		// ng's own source, which only the wiring hands to the hub's image. Its tests check the whole repo.
+		{dir: root, stdOnly: true, testInternal: adapter},
 		{dir: "internal/cli", internal: edge},
 		// The hub is tested over a real store.
 		{dir: "internal/hub", internal: edge, testInternal: []string{"internal/store"}},
@@ -138,6 +141,10 @@ func TestCheck(t *testing.T) {
 		{name: "the domain may not import the runner", file: "internal/ng/a.go", src: `package ng; import _ "github.com/northgain/cli/internal/command"`, want: "internal/ng/a.go: internal/ng may not import internal/command"},
 		{name: "a test file behind a build tag is checked", file: "internal/agent/a_test.go", src: "//go:build docker\n\npackage agent; import _ \"github.com/northgain/cli/internal/docker\"", want: "internal/agent/a_test.go: internal/agent may not import internal/docker"},
 		{name: "the program compiled in ng-base may not import ng", file: "internal/docker/image/activity/a.go", src: `package main; import _ "github.com/northgain/cli/internal/ng"`, want: "internal/docker/image/activity/a.go: internal/docker/image/activity may not import internal/ng"},
+		{name: "wiring may import ng's source", file: "cmd/ng/a.go", src: `package main; import _ "github.com/northgain/cli"`},
+		{name: "an adapter may not import ng's source", file: "internal/docker/a.go", src: `package docker; import _ "github.com/northgain/cli"`, want: "internal/docker/a.go: internal/docker may not import ."},
+		{name: "ng's source may not import a module", file: "a.go", src: `package source; import _ "example.com/lib"`, want: "a.go: . may not import the module example.com/lib"},
+		{name: "the repo's checks may import the runner", file: "a_test.go", src: `package source; import _ "github.com/northgain/cli/internal/command"`},
 		{name: "a package the stack does not name is refused", file: "internal/extra/a.go", src: `package extra`, want: "internal/extra/a.go: internal/extra is not a package ARCHITECTURE.md names"},
 	}
 	for _, tt := range tests {
@@ -168,7 +175,7 @@ func check(t *testing.T, tree fs.FS) []string {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(file, ".go") || path.Dir(file) == "." {
+		if !strings.HasSuffix(file, ".go") {
 			return nil
 		}
 		src, err := fs.ReadFile(tree, file)
@@ -216,7 +223,11 @@ func layerOf(dir string) (layer, bool) {
 }
 
 func refuse(own layer, imported string, testFile bool) string {
-	if dir, ok := strings.CutPrefix(imported, module+"/"); ok {
+	dir, ok := strings.CutPrefix(imported, module+"/")
+	if imported == module {
+		dir, ok = root, true
+	}
+	if ok {
 		allowed := own.internal
 		if testFile {
 			allowed = append(slices.Clone(allowed), own.testInternal...)
