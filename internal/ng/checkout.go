@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// MostNgFile is the largest file ng check reads from a .ng folder, in bytes. Every file ng reads there is settings or a short script.
+// MostNgFile is the largest file ng check and ng service read from a .ng folder, in bytes. Every file ng reads there is settings or a short script.
 const MostNgFile = 1 << 20
 
 // NgFolder is the folder that holds an app's or a repo's settings for ng.
@@ -24,7 +24,7 @@ const (
 	unreadGroup       = "Not read"
 )
 
-// SkipsFolder reports whether ng check leaves out a folder, by its path from where it runs, and all below it:
+// SkipsFolder reports whether ng check and ng service leave out a folder, by its path from where it runs, and all below it:
 // a hidden folder other than .ng, or one of a project's dependencies. It reads every folder inside a .ng.
 func SkipsFolder(folder string) bool {
 	if folder == "." || UnderNg(folder) {
@@ -214,7 +214,7 @@ func unreadIn(c serviceCopy, unread []Unread) []string {
 		isFolder = isFolder && folderInside == ServiceSettingsName
 		above := pathpkg.Base(u.Path) == NgFolder || u.Path == repoServicesDir || strings.HasSuffix(u.Path, "/"+repoServicesDir)
 		if inFolder && name == c.name || isFolder && folderName == c.name || above {
-			hiding = append(hiding, u.Where())
+			hiding = append(hiding, u.Where()+" ("+Printable(u.Why)+")")
 		}
 	}
 	return hiding

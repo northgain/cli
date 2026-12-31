@@ -4,10 +4,11 @@ package servicetest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
-	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/northgain/cli/internal/ng"
@@ -23,7 +24,8 @@ func Postgres() ng.ServiceCopy {
 	}
 }
 
-// Checkout is the folder ng runs in, holding Copies, each in the folder its Where names. It reads a copy's service.toml back as the copy's service.
+// Checkout is the folder ng runs in, holding Copies, each in the folder its Where names.
+// A copy's service.toml is written as its image and ports, and read back as the service its folder names, as checkouttest.Settings reads one.
 type Checkout struct {
 	Copies []ng.ServiceCopy
 	Err    error
@@ -34,7 +36,11 @@ func (c Checkout) NgFiles(context.Context, string) (ng.CheckoutsFound, error) {
 	var files []ng.RepoFile
 	for _, copied := range c.Copies {
 		folder := strings.TrimPrefix(copied.Where, "./")
-		files = append(files, ng.RepoFile{Path: folder + "/" + ng.ServiceSettingsName})
+		settings := []string{copied.Service.Image}
+		for _, port := range copied.Service.Ports {
+			settings = append(settings, strconv.Itoa(port))
+		}
+		files = append(files, ng.RepoFile{Path: folder + "/" + ng.ServiceSettingsName, Data: []byte(strings.Join(settings, " "))})
 		if copied.Script != nil {
 			files = append(files, ng.RepoFile{Path: folder + "/" + ng.ServiceScriptName, Data: copied.Script})
 		}
@@ -42,11 +48,19 @@ func (c Checkout) NgFiles(context.Context, string) (ng.CheckoutsFound, error) {
 	return ng.CheckoutsFound{Checkouts: []ng.CheckoutFiles{{RepoFiles: ng.RepoFiles{Repo: ng.Repo{Name: "."}, Files: files}}}}, c.Err
 }
 
-// Service is the service of the copy whose folder holds file.
-func (c Checkout) Service(_ ng.Repo, file ng.RepoFile) (ng.Service, error) {
-	folder := "./" + path.Dir(file.Path)
-	at := slices.IndexFunc(c.Copies, func(copied ng.ServiceCopy) bool { return copied.Where == folder })
-	return c.Copies[at].Service, nil
+// Service reads a service.toml NgFiles wrote.
+func (Checkout) Service(_ ng.Repo, file ng.RepoFile) (ng.Service, error) {
+	name, _ := ng.ServiceOf(file.Path) // ng hands it only a service.toml
+	settings := strings.Fields(string(file.Data))
+	service := ng.Service{Name: name, Image: settings[0]}
+	for _, port := range settings[1:] {
+		p, err := strconv.Atoi(port)
+		if err != nil {
+			return ng.Service{}, fmt.Errorf("port %q: %w", port, err)
+		}
+		service.Ports = append(service.Ports, p)
+	}
+	return service, nil
 }
 
 // Locks is the services' locks.

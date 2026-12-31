@@ -173,7 +173,7 @@ func TestCheckCheckouts_APlaceNotReadInACheckoutInsideANgIsNamed(t *testing.T) {
 func TestServiceFoldersIn(t *testing.T) {
 	toml := file("apps/api/.ng/services/redis-8/service.toml", "a")
 	script := file("apps/api/.ng/services/redis-8/ng-service", "s")
-	got := ServiceFoldersIn([]RepoFile{
+	got := serviceFoldersIn([]RepoFile{
 		file("apps/web/.ng/services/redis-8/service.toml", "a"),
 		script,
 		file("apps/api/.ng/services/redis-8/README.md", "mine"),
@@ -181,12 +181,12 @@ func TestServiceFoldersIn(t *testing.T) {
 		file("apps/odd/.ng/services/redis-8/ng-service", "no service.toml beside it"),
 	})
 
-	want := []ServiceFolder{
+	want := []serviceFolder{
 		{Path: "apps/api/.ng/services/redis-8", Name: "redis-8", Settings: toml, Script: &script},
 		{Path: "apps/web/.ng/services/redis-8", Name: "redis-8", Settings: file("apps/web/.ng/services/redis-8/service.toml", "a")},
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("ServiceFoldersIn() =\n%#v\nwant\n%#v", got, want)
+		t.Errorf("serviceFoldersIn() =\n%#v\nwant\n%#v", got, want)
 	}
 }
 
@@ -341,8 +341,8 @@ func TestPickServiceCopy(t *testing.T) {
 			wantRefusal: &Diagnostic{
 				Severity: SeverityError, Reason: ReasonUnusable,
 				Summary: "ng could not read every copy of redis-8",
-				Detail:  "it could not read ./b/.ng/services/redis-8/service.toml",
-				Fix:     "make it readable, or put the file in place of a link",
+				Detail:  "it could not read ./b/.ng/services/redis-8/service.toml (it is a link, which is not followed)",
+				Fix:     "make each place named readable, a plain file in place of any link, and no larger than ng reads",
 			},
 		},
 	}
@@ -419,8 +419,8 @@ func TestCheckCheckouts(t *testing.T) {
 				{Name: "redis-8", Group: "Services", State: CheckBroken, Diagnostic: Diagnostic{
 					Severity: SeverityError, Reason: ReasonUnusable,
 					Summary: "ng could not read every copy of redis-8",
-					Detail:  "it could not read ./b/.ng/services/redis-8/service.toml",
-					Fix:     "make it readable, or put the file in place of a link",
+					Detail:  "it could not read ./b/.ng/services/redis-8/service.toml (it is a link, which is not followed)",
+					Fix:     "make each place named readable, a plain file in place of any link, and no larger than ng reads",
 				}},
 				trackersOK,
 				{Name: "./b/.ng/services/redis-8/service.toml", Group: "Not read", State: CheckBroken, Diagnostic: Diagnostic{

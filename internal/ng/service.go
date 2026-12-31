@@ -205,8 +205,8 @@ func (m ServiceMappings) Env(service string, values ServiceValues) (ServiceEnv, 
 	return env, nil
 }
 
-// ServiceFolder is a service's folder in a checkout, as ng check finds it: its service.toml and, when it has one, its ng-service.
-type ServiceFolder struct {
+// serviceFolder is a service's folder in a checkout, as ng check finds it: its service.toml and, when it has one, its ng-service.
+type serviceFolder struct {
 	// Path is the folder's, from the checkout, such as apps/api/.ng/services/postgres-18.
 	Path     string
 	Name     string
@@ -214,20 +214,20 @@ type ServiceFolder struct {
 	Script   *RepoFile
 }
 
-// ServiceFoldersIn finds each folder among files that holds a service.toml, in the order of its path. A file of any other name is not part of a copy.
-func ServiceFoldersIn(files []RepoFile) []ServiceFolder {
-	byPath := map[string]*ServiceFolder{}
+// serviceFoldersIn finds each folder among files that holds a service.toml, in the order of its path. A file of any other name is not part of a copy.
+func serviceFoldersIn(files []RepoFile) []serviceFolder {
+	byPath := map[string]*serviceFolder{}
 	scripts := map[string]RepoFile{}
 	for _, file := range files {
 		folder, name, inside, ok := serviceFileOf(file.Path)
 		switch {
 		case ok && inside == ServiceSettingsName:
-			byPath[folder] = &ServiceFolder{Path: folder, Name: name, Settings: file}
+			byPath[folder] = &serviceFolder{Path: folder, Name: name, Settings: file}
 		case ok && inside == ServiceScriptName:
 			scripts[folder] = file
 		}
 	}
-	folders := make([]ServiceFolder, 0, len(byPath))
+	folders := make([]serviceFolder, 0, len(byPath))
 	for _, at := range slices.Sorted(maps.Keys(byPath)) {
 		folder := *byPath[at]
 		if script, ok := scripts[at]; ok {
@@ -253,7 +253,7 @@ type ServiceRead struct {
 // A copy with no ng-service, or one larger than MostServiceScript, cannot be used.
 func ServiceReads(files RepoFiles, settings func(Repo, RepoFile) (Service, error)) []ServiceRead {
 	var reads []ServiceRead
-	for _, folder := range ServiceFoldersIn(files.Files) {
+	for _, folder := range serviceFoldersIn(files.Files) {
 		where := files.Repo.FileWhere(folder.Path)
 		read := ServiceRead{Name: folder.Name, Copy: ServiceCopy{Where: where}}
 		service, err := settings(files.Repo, folder.Settings)
@@ -357,7 +357,7 @@ func (c serviceCopy) refusal(unread []Unread) *Diagnostic {
 			Reason:   ReasonUnusable,
 			Summary:  "ng could not read every copy of " + Printable(c.name),
 			Detail:   "it could not read " + InWords(hiding),
-			Fix:      "make it readable, or put the file in place of a link",
+			Fix:      "make each place named readable, a plain file in place of any link, and no larger than ng reads",
 		}
 	}
 	if len(c.alike) < 2 {
