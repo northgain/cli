@@ -46,13 +46,8 @@ func diffText(result agent.DiffResult) string {
 		text.WriteString(repo.Repo.Name + "\n")
 		writePart(&text, "Commits not on "+branch, repo.Commits)
 		writePart(&text, "Not committed", repo.Uncommitted)
-		names := repo.UntrackedNames()
 		untracked := repo.Untracked
-		untracked.Text = ""
-		for _, name := range names {
-			untracked.Text += name + "\n"
-		}
-		writePart(&text, "Not tracked", untracked)
+		writePart(&text, "Not tracked", ng.DiffPart{Text: strings.Join(untracked.Names, "\n"), Cut: untracked.Cut, Failed: untracked.Failed})
 	}
 	if len(result.Diagnostics) > 0 && text.Len() > 0 {
 		text.WriteString("\n")
@@ -112,7 +107,7 @@ func writeDiffJSON(out io.Writer, result agent.DiffResult) error {
 			Default:     repo.Default,
 			Commits:     diffPartJSON(repo.Commits),
 			Uncommitted: diffPartJSON(repo.Uncommitted),
-			Untracked:   untrackedJSON{Names: orEmpty(repo.UntrackedNames()), Cut: repo.Untracked.Cut, Failed: repo.Untracked.Failed},
+			Untracked:   untrackedJSON{Names: orEmpty(repo.Untracked.Names), Cut: repo.Untracked.Cut, Failed: repo.Untracked.Failed},
 		})
 	}
 	return writeJSON(out, diffJSON{agentJSON: newAgentJSON(result.Agent), Repos: repos, Diagnostics: orEmpty(result.Diagnostics)})

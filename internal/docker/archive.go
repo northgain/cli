@@ -40,17 +40,14 @@ func tarOf(entries []tarEntry) (string, error) {
 	return archive.String(), nil
 }
 
-// keepWithin passes on the archive docker copied of folder, a path under the home, as an archive to extract at the root,
-// with the folders above it first. It keeps only entries keep names, and stops before the first file past most bytes.
+// keepWithin passes on the archive docker copied of folder, a path under the home, as an archive to extract in the home,
+// with the folders above it first. It keeps only entries keep names, refuses a link that leaves the folder,
+// and stops before the first file past most bytes.
 func keepWithin(from io.Reader, to io.Writer, folder string, keep []string, most int64) (ng.Copied, error) {
 	in, out := tar.NewReader(from), tar.NewWriter(to)
-	above := path.Join(strings.TrimPrefix(ng.AgentHome, "/"), path.Dir(folder))
-	var parents []string
-	for name := path.Dir(folder); name != "."; name = path.Dir(name) {
-		parents = append(parents, name)
-	}
-	for _, parent := range slices.Backward(parents) {
-		header := owned(tar.TypeDir, path.Join(strings.TrimPrefix(ng.AgentHome, "/"), parent)+"/", 0o755)
+	above := path.Dir(folder)
+	for _, parent := range foldersDown(above, map[string]bool{}) {
+		header := owned(tar.TypeDir, parent+"/", 0o755)
 		if err := out.WriteHeader(header); err != nil {
 			return ng.Copied{}, fmt.Errorf("archive %s: %w", parent, err)
 		}
@@ -72,6 +69,8 @@ func keepWithin(from io.Reader, to io.Writer, folder string, keep []string, most
 			return ng.Copied{}, fmt.Errorf("docker's archive of %s holds %q", folder, header.Name)
 		case !kept(inFolder, keep) || !copiable(header.Typeflag):
 			continue
+		case header.Typeflag == tar.TypeSymlink && !linksWithin(inFolder, header.Linkname):
+			return ng.Copied{}, fmt.Errorf("docker's archive of %s holds a link %q that leaves it", folder, inFolder)
 		case header.Typeflag == tar.TypeReg && used+header.Size > most:
 			copied.CutAt = inFolder
 			return copied, closeArchive(out)
@@ -98,6 +97,15 @@ func entryIn(name, base string) (string, bool) {
 	}
 	inFolder, ok := strings.CutPrefix(clean, base+"/")
 	return inFolder, ok && inFolder != ".." && !strings.HasPrefix(inFolder, "../")
+}
+
+// linksWithin reports whether a link at inFolder points at a path inside the folder.
+func linksWithin(inFolder, target string) bool {
+	if path.IsAbs(target) {
+		return false
+	}
+	pointed := path.Join(path.Dir(inFolder), target)
+	return pointed != ".." && !strings.HasPrefix(pointed, "../")
 }
 
 // kept reports whether keep names the entry at inFolder: the folder itself, an entry a keep starts, or every entry when keep is empty.

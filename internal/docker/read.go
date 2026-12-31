@@ -23,6 +23,8 @@ const (
 	noNetwork = "none"
 	// notFoundStatus is how sh exits when it cannot find a program to run.
 	notFoundStatus = 127
+	// imageIDPrefix starts the ID of every image, which no option or name does.
+	imageIDPrefix = "sha256:"
 )
 
 // Read runs the read in the agent's container, which runs, and returns what it printed.
@@ -48,19 +50,18 @@ func readFailure(container string, result command.Result, err error) error {
 // CreateReader makes the reader, and leaves it created and not started, so files can be copied into it before it runs.
 // Its entrypoint is the read, not ng-boot, which needs capabilities a reader is never given.
 func (c CLI) CreateReader(ctx context.Context, spec ng.ReaderSpec) error {
-	image, err := c.imageOf(ctx, spec.Agent)
-	if err != nil {
-		return err
-	}
-	if len(spec.Read.Command) == 0 {
+	switch {
+	case !strings.HasPrefix(spec.Image, imageIDPrefix):
+		return fmt.Errorf("create %s: %q is not an image's ID", spec.Name, spec.Image)
+	case len(spec.Command) == 0:
 		return fmt.Errorf("create %s: it has no read to run", spec.Name)
 	}
 	args := slices.Concat(
 		sealedCreate(spec.Name, noNetwork, nil, readerMemory, readerPIDs),
-		[]string{"--user", ng.AgentUser, "--workdir", spec.Read.Dir},
+		[]string{"--user", ng.AgentUser, "--workdir", spec.Dir},
 		labelArgs(spec.Labels),
-		[]string{"--entrypoint", spec.Read.Command[0], image},
-		spec.Read.Command[1:],
+		[]string{"--entrypoint", spec.Command[0], spec.Image},
+		spec.Command[1:],
 	)
 	result, err := c.runner.Run(ctx, "docker", args...)
 	if err != nil {
@@ -69,14 +70,14 @@ func (c CLI) CreateReader(ctx context.Context, spec ng.ReaderSpec) error {
 	return nil
 }
 
-// imageOf is the ID of the image container was made from, which stays while the container does.
-func (c CLI) imageOf(ctx context.Context, container string) (string, error) {
+// ImageOf is the ID of the image container was made from, which stays while the container does.
+func (c CLI) ImageOf(ctx context.Context, container string) (string, error) {
 	result, err := c.runner.Run(ctx, "docker", "container", "inspect", "--format", "{{json .Image}}", container)
 	if err != nil {
 		return "", fmt.Errorf("find the image of %s: %w", container, result.Explain(err))
 	}
 	var image string
-	if err := json.Unmarshal([]byte(result.Stdout), &image); err != nil || !strings.HasPrefix(image, "sha256:") {
+	if err := json.Unmarshal([]byte(result.Stdout), &image); err != nil || !strings.HasPrefix(image, imageIDPrefix) {
 		return "", fmt.Errorf("find the image of %s: docker described it as %q", container, strings.TrimSpace(result.Stdout))
 	}
 	return image, nil
@@ -143,30 +144,33 @@ func (c CLI) CopyIn(ctx context.Context, spec ng.CopySpec) (ng.Copied, error) {
 	copying.Go(func() {
 		fromRun, fromErr = c.runner.RunWithOptions(ctx, command.Options{Stdout: intoFilter},
 			"docker", "container", "cp", "--archive", spec.From+":"+ng.AgentHome+"/"+inHome, "-")
-		intoFilter.CloseWithError(fromErr) // a nil error closes the pipe cleanly
+		intoFilter.CloseWithError(fromErr)
 	})
 	copying.Go(func() {
 		copied, filterErr = keepWithin(outOfFrom, intoTo, inHome, spec.Keep, spec.Most)
 		// The rest of what From writes is left unread, which ends its copy.
 		outOfFrom.CloseWithError(errCopyEnded)
-		intoTo.CloseWithError(filterErr) // a nil error closes the pipe cleanly
+		intoTo.CloseWithError(filterErr)
 		if filterErr != nil {
 			cancel()
 		}
 	})
 	copying.Go(func() {
 		toRun, toErr = c.runner.RunWithOptions(ctx, command.Options{Stdin: outOfFilter},
-			"docker", "container", "cp", "--archive", "-", spec.To+":/")
+			"docker", "container", "cp", "--archive", "-", spec.To+":"+ng.AgentHome)
 		outOfFilter.CloseWithError(errCopyEnded)
 	})
 	copying.Wait()
+	// Each side that fails ends the others, so a side is named only when it failed of its own.
 	switch {
-	case filterErr != nil:
+	case filterErr != nil && !errors.Is(filterErr, errCopyEnded):
 		return ng.Copied{}, fmt.Errorf("copy %s out of %s: %w", spec.Folder, spec.From, errors.Join(filterErr, fromRun.Explain(fromErr)))
-	case fromErr != nil && copied.CutAt == "":
-		return ng.Copied{}, fmt.Errorf("copy %s out of %s: %w", spec.Folder, spec.From, fromRun.Explain(fromErr))
 	case toErr != nil:
 		return ng.Copied{}, fmt.Errorf("copy %s into %s: %w", spec.Folder, spec.To, toRun.Explain(toErr))
+	case fromErr != nil && copied.CutAt == "":
+		return ng.Copied{}, fmt.Errorf("copy %s out of %s: %w", spec.Folder, spec.From, fromRun.Explain(fromErr))
+	case filterErr != nil:
+		return ng.Copied{}, fmt.Errorf("copy %s into %s: %w", spec.Folder, spec.To, filterErr)
 	}
 	return copied, nil
 }

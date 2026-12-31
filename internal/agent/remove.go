@@ -23,6 +23,13 @@ type RemoveQuestion struct {
 type Remove struct {
 	Locks      Locks
 	Containers Containers
+	Readers    LeftReaders
+}
+
+// LeftReaders finds and removes the readers of an agent an ng that ended while reading it left behind, each holding a copy of it.
+type LeftReaders interface {
+	Readers(ctx context.Context, labels map[string]string) ([]ng.Reader, error)
+	RemoveReader(ctx context.Context, name string) error
 }
 
 // RemoveInput is the agent to remove.
@@ -49,5 +56,25 @@ func (r Remove) Run(ctx context.Context, in RemoveInput) (EndResult, error) {
 			return yes, nil
 		}
 	}
-	return removal.run(ctx, r.Locks, r.Containers, in.Target)
+	result, err := removal.run(ctx, r.Locks, r.Containers, in.Target)
+	if err != nil || result.Declined || result.Failed() {
+		return result, err
+	}
+	// A reader goes with its agent, even one removed before, so nothing ng read of it stays behind.
+	result.Diagnostics = append(result.Diagnostics, r.removeReaders(ctx, result.Agent)...)
+	return result, nil
+}
+
+func (r Remove) removeReaders(ctx context.Context, agent ng.Agent) []ng.Diagnostic {
+	readers, err := r.Readers.Readers(ctx, agent.ReaderLabels())
+	if err != nil {
+		return []ng.Diagnostic{readersUnlisted(readTarget{agent: agent}, err)}
+	}
+	var diagnostics []ng.Diagnostic
+	for _, reader := range readers {
+		if err := r.Readers.RemoveReader(ctx, reader.Name); err != nil {
+			diagnostics = append(diagnostics, readerLeft(readTarget{agent: agent}, reader.Name, err))
+		}
+	}
+	return diagnostics
 }

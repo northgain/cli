@@ -21,18 +21,9 @@ func TestReader_ReadsTheChangesOfAStoppedAgentAndLeavesItStopped(t *testing.T) {
 		echo half > fix.txt && echo new > notes.md`
 	commandtest.Docker(t, asAgent(container, "sh", "-c", work)...)
 	commandtest.Docker(t, "stop", container)
-	clones := []ng.Clone{{Repo: ng.Repo{Name: "github.com/northgain/api"}, Dir: cloneDir}}
 	engine := New(command.Runner{})
-	reader := uniqueName(t)
-	t.Cleanup(func() { cleanup(t, "rm", "--force", reader) })
 
-	err := engine.CreateReader(t.Context(), ng.ReaderSpec{
-		Agent: container, Name: reader, Labels: map[string]string{"ng.test": "1"},
-		Read: ng.ReadSpec{Container: reader, Dir: cloneDir, Command: ng.DiffRead(clones, 64<<10)},
-	})
-	if err != nil {
-		t.Fatalf("CreateReader: %v", err)
-	}
+	reader := createdReader(t, engine, container, cloneDir, ng.DiffRead(cloneDir, 64<<10))
 	copied, err := engine.CopyIn(t.Context(), ng.CopySpec{From: container, To: reader, Folder: strings.TrimPrefix(cloneDir, ng.AgentHome+"/"), Most: 64 << 20})
 	if err != nil || copied.CutAt != "" {
 		t.Fatalf("CopyIn = %+v, %v; want all of the clone copied", copied, err)
@@ -41,14 +32,13 @@ func TestReader_ReadsTheChangesOfAStoppedAgentAndLeavesItStopped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunReader: %v", err)
 	}
-	diffs, err := ng.ParseDiffs(printed, clones)
+	diff, err := ng.ParseDiff(printed, ng.Clone{Repo: ng.Repo{Name: "github.com/northgain/api"}, Dir: cloneDir})
 
-	if err != nil || len(diffs) != 1 {
-		t.Fatalf("ParseDiffs = %+v, %v; want the one repo", diffs, err)
+	if err != nil {
+		t.Fatalf("ParseDiff: %v", err)
 	}
-	diff := diffs[0]
 	if !strings.Contains(diff.Commits.Text, "fix the login") || !strings.Contains(diff.Uncommitted.Text, "+half") ||
-		!slices.Equal(diff.UntrackedNames(), []string{"notes.md"}) || diff.Default != "main" {
+		!slices.Equal(diff.Untracked.Names, []string{"notes.md"}) || diff.Default != "main" {
 		t.Errorf("diff = %+v, want the commit on api-42, the uncommitted edit and notes.md, against main", diff)
 	}
 	if state := inspectState(t, container); state != "exited" {
@@ -66,17 +56,9 @@ func TestReader_HasNoNetworkAndNoCapabilities(t *testing.T) {
 	container := bootedContainer(t)
 	commandtest.Docker(t, "stop", container)
 	engine := New(command.Runner{})
-	reader := uniqueName(t)
-	t.Cleanup(func() { cleanup(t, "rm", "--force", reader) })
 	look := `cat /proc/self/status | grep CapEff; ls /sys/class/net`
 
-	err := engine.CreateReader(t.Context(), ng.ReaderSpec{
-		Agent: container, Name: reader, Labels: map[string]string{"ng.test": "1"},
-		Read: ng.ReadSpec{Container: reader, Dir: ng.AgentHome, Command: []string{"/bin/sh", "-c", look}},
-	})
-	if err != nil {
-		t.Fatalf("CreateReader: %v", err)
-	}
+	reader := createdReader(t, engine, container, ng.AgentHome, []string{"/bin/sh", "-c", look})
 	printed, err := engine.RunReader(t.Context(), reader)
 
 	if err != nil {
@@ -85,6 +67,22 @@ func TestReader_HasNoNetworkAndNoCapabilities(t *testing.T) {
 	if want := "CapEff:\t0000000000000000\nlo\n"; printed != want {
 		t.Errorf("the reader saw %q, want no capabilities and only the loopback interface", printed)
 	}
+}
+
+// createdReader is a reader of container, made from its image to run command from dir, and removed when the test ends.
+func createdReader(t *testing.T, engine CLI, container, dir string, command []string) string {
+	t.Helper()
+	image, err := engine.ImageOf(t.Context(), container)
+	if err != nil {
+		t.Fatalf("ImageOf: %v", err)
+	}
+	reader := uniqueName(t)
+	t.Cleanup(func() { cleanup(t, "rm", "--force", reader) })
+	spec := ng.ReaderSpec{Name: reader, Image: image, Labels: map[string]string{"ng.test": "1"}, Dir: dir, Command: command}
+	if err := engine.CreateReader(t.Context(), spec); err != nil {
+		t.Fatalf("CreateReader: %v", err)
+	}
+	return reader
 }
 
 func inspectState(t *testing.T, container string) string {

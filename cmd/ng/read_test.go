@@ -41,10 +41,8 @@ func TestLogsDiff_ReadAStoppedAgentOfEveryHarnessAndLeaveItStopped(t *testing.T)
 			}
 			files := config.New(filepath.Join(home, ".config", "ng"), ng.HarnessIDs(harnesses()))
 			var out bytes.Buffer
-			app := cli.App{Stdout: &out, Stderr: &out,
-				Logs: agent.Logs{Kinds: files, Containers: engine, Readers: engine, ReaderList: engine, Secrets: engine, Screens: engine, Harnesses: harnesses(), Now: readerClock},
-				Diff: agent.Diff{Kinds: files, Containers: engine, Readers: engine, ReaderList: engine, Secrets: engine, Harnesses: harnesses(), Now: readerClock},
-			}
+			reading := agent.Reading{Kinds: files, Containers: engine, Readers: engine, ReaderList: engine, Inspector: engine, Harnesses: harnesses(), Now: readerClock}
+			app := cli.App{Stdout: &out, Stderr: &out, Logs: agent.Logs{Reading: reading, Screens: engine}, Diff: agent.Diff{Reading: reading}}
 
 			logsCode := app.Run(t.Context(), []string{"logs", name, "--json"})
 			logs := out.String()

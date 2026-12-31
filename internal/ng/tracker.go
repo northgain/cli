@@ -250,11 +250,16 @@ const mostTitle = 100
 
 // safeTitle is a ticket's title as an agent keeps and the screen draws it: printable, on one line, and cut to mostTitle characters.
 func safeTitle(title string) string {
-	runes := []rune(strings.Join(strings.Fields(Printable(title)), " "))
-	if len(runes) <= mostTitle {
+	return cutLine(title, mostTitle)
+}
+
+// cutLine is text printable and on one line, its runs of spaces made one, and cut to most characters with an ellipsis.
+func cutLine(text string, most int) string {
+	runes := []rune(strings.Join(strings.Fields(Printable(text)), " "))
+	if len(runes) <= most {
 		return string(runes)
 	}
-	return strings.TrimRight(string(runes[:mostTitle-1]), " ") + "…"
+	return strings.TrimRight(string(runes[:most-1]), " ") + "…"
 }
 
 // TicketDetails is what a tracker's script says of a ticket.

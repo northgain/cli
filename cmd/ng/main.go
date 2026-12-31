@@ -83,10 +83,10 @@ func main() {
 	releases, running := release.New(), version()
 	hubs := agent.Hubs{Hub: ng.HubFor(running, docker.HubImage(source.Files())), Locks: locks, Images: engine, Containers: engine, Store: engine}
 	agents := agent.List{Containers: engine}
-	stopAgent, removeAgent := agent.Stop{Locks: locks, Containers: engine}, agent.Remove{Locks: locks, Containers: engine}
+	stopAgent, removeAgent := agent.Stop{Locks: locks, Containers: engine}, agent.Remove{Locks: locks, Containers: engine, Readers: engine}
 	start := newStart(engine, files, keys, startDirs{Config: configDir, Locks: locks, Mirrors: mirrorsDir}, hubs)
-	logs := agent.Logs{Kinds: files, Containers: engine, Readers: engine, ReaderList: engine, Secrets: engine, Screens: engine, Harnesses: harnesses(), Now: time.Now}
-	diff := agent.Diff{Kinds: files, Containers: engine, Readers: engine, ReaderList: engine, Secrets: engine, Harnesses: harnesses(), Now: time.Now}
+	reading := agent.Reading{Kinds: files, Containers: engine, Readers: engine, ReaderList: engine, Inspector: engine, Harnesses: harnesses(), Now: time.Now}
+	logs, diff := agent.Logs{Reading: reading, Screens: engine}, agent.Diff{Reading: reading}
 	// A folder ng cannot name is looked in as ".".
 	workDir, err := os.Getwd()
 	if err != nil {

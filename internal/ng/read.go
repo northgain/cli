@@ -89,13 +89,14 @@ type ReadSpec struct {
 	Command   []string
 }
 
-// ReaderSpec is a container made from an agent's image only to run one read, sealed from every network.
+// ReaderSpec is a container made from an agent's image only to run one read, as the agent from Dir, sealed from every network.
 type ReaderSpec struct {
-	// Agent is the container whose image the reader is made from.
-	Agent  string
-	Name   string
-	Labels map[string]string
-	Read   ReadSpec
+	Name string
+	// Image is the ID of the agent's image, which stays while its container does.
+	Image   string
+	Labels  map[string]string
+	Dir     string
+	Command []string
 }
 
 // CopySpec is a folder copied from one container into the same place in another, kept to what it says.

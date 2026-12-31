@@ -1,3 +1,7 @@
+// The diff read runs only in ng-base, on Linux, and names GNU programs by their full paths.
+
+//go:build linux
+
 package docker
 
 import (
@@ -43,23 +47,19 @@ func cloned(t *testing.T) string {
 	return clone
 }
 
-func runDiff(t *testing.T, most int, dirs ...string) []ng.RepoDiff {
+func runDiff(t *testing.T, most int, dir string) ng.RepoDiff {
 	t.Helper()
-	clones := make([]ng.Clone, 0, len(dirs))
-	for _, dir := range dirs {
-		clones = append(clones, ng.Clone{Repo: ng.Repo{Name: filepath.Base(dir)}, Dir: dir})
-	}
-	read := ng.DiffRead(clones, most)
+	read := ng.DiffRead(dir, most)
 	env := command.Options{Env: map[string]string{"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}}
 	printed, err := command.Runner{}.RunWithOptions(t.Context(), env, read[0], read[1:]...)
 	if err != nil {
 		t.Fatalf("the diff read failed: %v", printed.Explain(err))
 	}
-	diffs, err := ng.ParseDiffs(printed.Stdout, clones)
+	diff, err := ng.ParseDiff(printed.Stdout, ng.Clone{Repo: ng.Repo{Name: filepath.Base(dir)}, Dir: dir})
 	if err != nil {
-		t.Fatalf("ParseDiffs: %v", err)
+		t.Fatalf("ParseDiff: %v", err)
 	}
-	return diffs
+	return diff
 }
 
 func TestDiffRead_SaysCommitsNotOnTheDefaultBranchChangesNotCommittedAndUntrackedFiles(t *testing.T) {
@@ -74,7 +74,7 @@ func TestDiffRead_SaysCommitsNotOnTheDefaultBranchChangesNotCommittedAndUntracke
 	writeFile(t, filepath.Join(clone, "b.txt"), "changed\n")
 	writeFile(t, filepath.Join(clone, "new file.txt"), "new\n")
 
-	got := runDiff(t, 1<<20, clone)[0]
+	got := runDiff(t, 1<<20, clone)
 
 	if got.Default != "main" {
 		t.Errorf("Default = %q, want main", got.Default)
@@ -90,7 +90,7 @@ func TestDiffRead_SaysCommitsNotOnTheDefaultBranchChangesNotCommittedAndUntracke
 	if !strings.Contains(got.Uncommitted.Text, "+changed") {
 		t.Errorf("Uncommitted = %q, want the change to b.txt", got.Uncommitted.Text)
 	}
-	if names := got.UntrackedNames(); !reflect.DeepEqual(names, []string{"new file.txt"}) {
+	if names := got.Untracked.Names; !reflect.DeepEqual(names, []string{"new file.txt"}) {
 		t.Errorf("UntrackedNames = %q, want new file.txt", names)
 	}
 }
@@ -101,12 +101,12 @@ func TestDiffRead_CutsEachPartAtTheMostAndSaysSo(t *testing.T) {
 	writeFile(t, filepath.Join(clone, "first.txt"), "")
 	writeFile(t, filepath.Join(clone, "second.txt"), "")
 
-	got := runDiff(t, 12, clone)[0]
+	got := runDiff(t, 12, clone)
 
 	if !got.Uncommitted.Cut || len(got.Uncommitted.Text) != 12 || got.Uncommitted.Failed != "" {
 		t.Errorf("Uncommitted = %+v, want 12 bytes, cut, and no failure", got.Uncommitted)
 	}
-	if !got.Untracked.Cut || !reflect.DeepEqual(got.UntrackedNames(), []string{"first.txt"}) {
+	if !got.Untracked.Cut || !reflect.DeepEqual(got.Untracked.Names, []string{"first.txt"}) {
 		t.Errorf("Untracked = %+v, want first.txt alone and cut", got.Untracked)
 	}
 	if got.Commits.Cut || got.Commits.Text != "" {
@@ -139,15 +139,9 @@ func TestDiffRead_WritesNothingInTheRepo(t *testing.T) {
 }
 
 func TestDiffRead_SaysWhatGitSaidOfARepoItCannotRead(t *testing.T) {
-	clone := cloned(t)
-	notRepo := t.TempDir()
+	got := runDiff(t, 1<<20, t.TempDir())
 
-	got := runDiff(t, 1<<20, notRepo, clone)
-
-	if got[0].Commits.Failed == "" || got[0].Uncommitted.Failed == "" {
-		t.Errorf("first = %+v, want each part to say git failed", got[0])
-	}
-	if got[1].Default != "main" || got[1].Commits.Failed != "" {
-		t.Errorf("second = %+v, want it read", got[1])
+	if got.Commits.Failed == "" || got.Uncommitted.Failed == "" || got.Untracked.Failed == "" {
+		t.Errorf("diff = %+v, want each part to say git failed", got)
 	}
 }

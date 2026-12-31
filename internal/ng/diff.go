@@ -14,14 +14,10 @@ import (
 //go:embed diff.sh
 var diffScript string
 
-// DiffRead is the read that prints what each clone holds that its remote's default branch does not, as ParseDiffs reads it.
-// Each part of each clone is cut at most bytes.
-func DiffRead(clones []Clone, most int) []string {
-	read := []string{"/bin/sh", "-c", diffScript, "sh", strconv.Itoa(most)}
-	for _, clone := range clones {
-		read = append(read, clone.Dir)
-	}
-	return read
+// DiffRead is the read that prints what the clone in dir holds that its remote's default branch does not, as ParseDiff reads it.
+// Each part is cut at most bytes.
+func DiffRead(dir string, most int) []string {
+	return []string{"/bin/sh", "-c", diffScript, "sh", strconv.Itoa(most), dir}
 }
 
 // RepoDiff is what one clone holds that its remote's default branch does not.
@@ -31,8 +27,7 @@ type RepoDiff struct {
 	Default     string
 	Commits     DiffPart
 	Uncommitted DiffPart
-	// Untracked lists each file git does not track and does not ignore, each name ended by a NUL.
-	Untracked DiffPart
+	Untracked   Untracked
 }
 
 // DiffPart is what git printed of one part of a clone, as plain text.
@@ -44,49 +39,82 @@ type DiffPart struct {
 	Failed string
 }
 
-// UntrackedNames is each untracked file's path, leaving out the last when the list was cut inside it.
-func (d RepoDiff) UntrackedNames() []string {
-	if d.Untracked.Text == "" {
+// Untracked is each file git does not track and does not ignore.
+type Untracked struct {
+	Names []string
+	// Cut means the rest of the list was left out at the most bytes.
+	Cut    bool
+	Failed string
+}
+
+// ParseDiff reads what DiffRead printed for clone.
+func ParseDiff(printed string, clone Clone) (RepoDiff, error) {
+	files, err := archiveFiles(printed)
+	if err != nil {
+		return RepoDiff{}, fmt.Errorf("read the changes in %s: %w", clone.Repo.Name, err)
+	}
+	branch, found := files["default"]
+	if !found {
+		return RepoDiff{}, fmt.Errorf("read the changes in %s: the read printed no default branch", clone.Repo.Name)
+	}
+	part := func(name string) DiffPart {
+		_, cut := files[name+".cut"]
+		return DiffPart{Text: files[name], Cut: cut, Failed: strings.TrimSpace(files[name+".failed"])}
+	}
+	untracked := part("untracked")
+	return RepoDiff{
+		Repo:        clone.Repo,
+		Default:     branch,
+		Commits:     part("commits"),
+		Uncommitted: part("uncommitted"),
+		Untracked:   Untracked{Names: untrackedNames(untracked), Cut: untracked.Cut, Failed: untracked.Failed},
+	}, nil
+}
+
+// untrackedNames splits git's list, leaving out the last name when the list was cut inside it.
+func untrackedNames(listed DiffPart) []string {
+	if listed.Text == "" {
 		return nil
 	}
-	names := strings.Split(d.Untracked.Text, "\x00")
-	if d.Untracked.Cut || names[len(names)-1] == "" {
+	names := strings.Split(listed.Text, "\x00")
+	if listed.Cut || names[len(names)-1] == "" {
 		names = names[:len(names)-1]
 	}
 	return names
 }
 
-// ParseDiffs reads what DiffRead printed for clones, one RepoDiff each, in their order.
-func ParseDiffs(printed string, clones []Clone) ([]RepoDiff, error) {
-	files, err := archiveFiles(printed)
-	if err != nil {
-		return nil, fmt.Errorf("read the repos' changes: %w", err)
+// Redacted is the diff with each secret replaced, as Redact does, and with the start of one a cut left whole dropped too.
+func (d RepoDiff) Redacted(secrets []Secret) RepoDiff {
+	part := func(p DiffPart) DiffPart {
+		p.Text, p.Failed = Redact(p.Text, secrets), Redact(p.Failed, secrets)
+		if p.Cut {
+			p.Text = withoutSecretStart(p.Text, secrets)
+		}
+		return p
 	}
-	diffs := make([]RepoDiff, 0, len(clones))
-	for i, clone := range clones {
-		at := func(name string) (string, bool) {
-			content, found := files[strconv.Itoa(i)+"/"+name]
-			return content, found
-		}
-		part := func(name string) DiffPart {
-			text, _ := at(name)
-			_, cut := at(name + ".cut")
-			failed, _ := at(name + ".failed")
-			return DiffPart{Text: text, Cut: cut, Failed: strings.TrimSpace(failed)}
-		}
-		branch, found := at("default")
-		if !found {
-			return nil, fmt.Errorf("read the repos' changes: nothing was printed for %s", clone.Repo.Name)
-		}
-		diffs = append(diffs, RepoDiff{
-			Repo:        clone.Repo,
-			Default:     branch,
-			Commits:     part("commits"),
-			Uncommitted: part("uncommitted"),
-			Untracked:   part("untracked"),
-		})
+	d.Default = Redact(d.Default, secrets)
+	d.Commits, d.Uncommitted = part(d.Commits), part(d.Uncommitted)
+	names := make([]string, 0, len(d.Untracked.Names))
+	for _, name := range d.Untracked.Names {
+		names = append(names, Redact(name, secrets))
 	}
-	return diffs, nil
+	d.Untracked.Names, d.Untracked.Failed = names, Redact(d.Untracked.Failed, secrets)
+	return d
+}
+
+// withoutSecretStart drops the end of text when it is how a secret starts, as text cut short inside one ends.
+func withoutSecretStart(text string, secrets []Secret) string {
+	cut := 0
+	for _, secret := range secrets {
+		value := Printable(secret.Reveal())
+		for n := min(len(value)-1, len(text)); n > cut; n-- {
+			if strings.HasSuffix(text, value[:n]) {
+				cut = n
+				break
+			}
+		}
+	}
+	return text[:len(text)-cut]
 }
 
 // archiveFiles is the content of each file in the archive, by its clean path.

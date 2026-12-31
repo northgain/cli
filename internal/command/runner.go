@@ -60,6 +60,7 @@ type Options struct {
 	// Output is called with each line the process writes, while it runs, one line at a time.
 	Output func(Line)
 	// Input is written to the process's standard input, which is how a secret reaches it.
+	// It is the plain form of Stdin for text held whole, which most callers have, and the two are never set together.
 	Input string
 	// HoldInput keeps the process's standard input open and empty while it runs, for one that ends when its input does.
 	HoldInput bool

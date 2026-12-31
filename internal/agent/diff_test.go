@@ -1,24 +1,20 @@
 package agent
 
 import (
-	"archive/tar"
 	"context"
 	"errors"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/ng/ngtest"
 )
 
 func (w *world) diff() Diff {
-	return Diff{
-		Kinds: w.kinds, Containers: w.docker, Readers: w.docker, ReaderList: w.docker, Secrets: w.docker,
-		Harnesses: []ng.Harness{ngtest.Harness{HarnessID: "fake"}}, Now: readNow,
-	}
+	return Diff{Reading: w.reading()}
 }
 
 // twoRepos is the scratch agent cloning two repos.
@@ -28,40 +24,22 @@ func twoRepos() ng.Agent {
 	return agent
 }
 
-// diffArchive is what the diff read prints for one repo whose files are named as the read names them.
-func diffArchive(t *testing.T, files map[string]string) string {
-	t.Helper()
-	var archive strings.Builder
-	writer := tar.NewWriter(&archive)
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		if err := writer.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: "./0/" + name, Size: int64(len(files[name])), Mode: 0o600}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := writer.Write([]byte(files[name])); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return archive.String()
-}
-
-func diffWorld(t *testing.T, state ng.ContainerState) (*world, []ng.Clone) {
-	t.Helper()
+func diffWorld(state ng.ContainerState) (*world, []ng.Clone) {
 	agent := twoRepos()
 	w := readingWorld(state, "")
 	w.docker.Labels = agent.Labels()
 	clones := agent.Clones()
 	w.docker.Printed = map[string]string{
-		clones[0].Dir: diffArchive(t, map[string]string{"default": "main", "commits": "commit abc\n    push with ghp_s3cret\n", "uncommitted": "+changed\n", "untracked": "new.txt\x00notes/ghp_s3cret.md\x00"}),
-		clones[1].Dir: diffArchive(t, map[string]string{"default": "trunk"}),
+		clones[0].Dir: agenttest.DiffArchive(map[string]string{
+			"default": "main", "commits": "commit abc\n    push with ghp_s3cret\n", "uncommitted": "+changed\n", "untracked": "new.txt\x00notes/ghp_s3cret.md\x00",
+		}),
+		clones[1].Dir: agenttest.DiffArchive(map[string]string{"default": "trunk"}),
 	}
 	return w, clones
 }
 
 func TestDiff_ReadsEachRepoOfARunningAgentInItsOwnReadWithTokensRedacted(t *testing.T) {
-	w, clones := diffWorld(t, ng.ContainerRunning)
+	w, clones := diffWorld(ng.ContainerRunning)
 
 	got, err := w.diff().Run(t.Context(), DiffInput{Target: "scratch"})
 
@@ -72,7 +50,8 @@ func TestDiff_ReadsEachRepoOfARunningAgentInItsOwnReadWithTokensRedacted(t *test
 		t.Fatalf("Repos = %+v, want api on main then web on trunk", got.Repos)
 	}
 	api := got.Repos[0]
-	if api.Commits.Text != "commit abc\n    push with [redacted]\n" || api.Uncommitted.Text != "+changed\n" || !slices.Equal(api.UntrackedNames(), []string{"new.txt", "notes/[redacted].md"}) {
+	if api.Commits.Text != "commit abc\n    push with [redacted]\n" || api.Uncommitted.Text != "+changed\n" ||
+		!slices.Equal(api.Untracked.Names, []string{"new.txt", "notes/[redacted].md"}) {
 		t.Errorf("api = %+v, want its commit redacted, its change, and both untracked files with the token redacted", api)
 	}
 	want := []string{"read ng-scratch " + clones[0].Dir, "read ng-scratch " + clones[1].Dir}
@@ -81,18 +60,23 @@ func TestDiff_ReadsEachRepoOfARunningAgentInItsOwnReadWithTokensRedacted(t *test
 	}
 }
 
-func TestDiff_SplitsTheSizeLimitEvenlyAcrossReposAndParts(t *testing.T) {
-	clones := twoRepos().Clones()
+func TestDiff_GivesEachRepoAnEvenShareOfTheSizeLimit(t *testing.T) {
+	w, _ := diffWorld(ng.ContainerRunning)
 
-	got := ng.DiffRead(clones[:1], mostPrinted/len(clones)/diffParts)
+	if _, err := w.diff().Run(t.Context(), DiffInput{Target: "scratch"}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
 
-	if want := strconv.Itoa(mostPrinted / 6); got[4] != want {
-		t.Errorf("the read cuts each part at %s bytes, want %s", got[4], want)
+	share := strconv.Itoa(mostPrinted / 2 / diffParts)
+	for _, read := range w.docker.Reads {
+		if read.Command[4] != share {
+			t.Errorf("the read of %s cuts each part at %s bytes, want %s", read.Dir, read.Command[4], share)
+		}
 	}
 }
 
 func TestDiff_StillShowsTheOtherReposWhenOneCannotBeRead(t *testing.T) {
-	w, clones := diffWorld(t, ng.ContainerRunning)
+	w, clones := diffWorld(ng.ContainerRunning)
 	w.docker.Printed[clones[0].Dir] = "not an archive"
 
 	got, err := w.diff().Run(t.Context(), DiffInput{Target: "scratch"})
@@ -108,20 +92,28 @@ func TestDiff_StillShowsTheOtherReposWhenOneCannotBeRead(t *testing.T) {
 	}
 }
 
-func TestDiff_ReadsAStoppedAgentsReposInReadersItRemoves(t *testing.T) {
-	w, clones := diffWorld(t, ng.ContainerStopped)
+func TestDiff_ReadsAStoppedAgentsReposLookingUpItsImageAndOldReadersOnce(t *testing.T) {
+	w, clones := diffWorld(ng.ContainerStopped)
 
 	got, err := w.diff().Run(t.Context(), DiffInput{Target: "scratch"})
 
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if len(got.Repos) != 2 || len(w.docker.ReadersThere) != 0 || w.docker.Container != ng.ContainerStopped {
-		t.Errorf("Repos = %d, readers left = %+v, container %q, want both read, none left, and the agent stopped", len(got.Repos), w.docker.ReadersThere, w.docker.Container)
+	calls := withoutSuffix(w.docker.Calls)
+	count := func(call string) int {
+		return len(slices.DeleteFunc(slices.Clone(calls), func(c string) bool { return c != call }))
 	}
-	copied := strings.TrimPrefix(clones[0].Dir, ng.AgentHome+"/")
-	if !slices.Contains(w.docker.Calls, "copy-in "+copied+" ") {
-		t.Errorf("calls = %q, want the whole of %s copied in", w.docker.Calls, copied)
+	if count("image-of ng-scratch") != 1 || w.docker.ReaderLists != 1 {
+		t.Errorf("calls = %q, want the image and the old readers looked up once for both repos", calls)
+	}
+	for _, clone := range clones {
+		if copied := "copy-in " + strings.TrimPrefix(clone.Dir, ng.AgentHome+"/"); !slices.Contains(calls, copied) {
+			t.Errorf("calls = %q, want %q: the whole clone copied in", calls, copied)
+		}
+	}
+	if len(got.Repos) != 2 || len(w.docker.ReadersThere) != 0 {
+		t.Errorf("Repos = %d, readers left = %+v, want both read and none left", len(got.Repos), w.docker.ReadersThere)
 	}
 }
 
@@ -129,16 +121,29 @@ func TestDiff_SaysWhatACopyCutAtTheLimitLeftOut(t *testing.T) {
 	tests := []struct {
 		name        string
 		cutAt       string
+		gitFails    bool
 		wantRepos   int
 		wantSummary string
 	}{
-		{name: "files past the limit show only the commits", cutAt: "src/big.bin", wantRepos: 2, wantSummary: "are too large to read while worker scratch is stopped, so only its commits are shown"},
-		{name: "history past the limit shows nothing of the repo", cutAt: ".git/objects/pack/big.pack", wantRepos: 0, wantSummary: "is too large to read while it is stopped"},
+		{
+			name: "files past the limit show only the commits", cutAt: "src/big.bin", wantRepos: 2,
+			wantSummary: "are too large to read while worker scratch is stopped, so only its commits are shown",
+		},
+		{name: "history past the limit shows nothing of the repo", cutAt: ".git/objects/pack/big.pack", wantSummary: "is too large to read while it is stopped"},
+		{
+			name: "files past the limit before the history was copied show nothing of the repo", cutAt: ".cache/big.bin", gitFails: true,
+			wantSummary: "is too large to read while worker scratch is stopped",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			w, _ := diffWorld(t, ng.ContainerStopped)
+			w, clones := diffWorld(ng.ContainerStopped)
 			w.docker.CutAt = tt.cutAt
+			if tt.gitFails {
+				for _, clone := range clones {
+					w.docker.Printed[clone.Dir] = agenttest.DiffArchive(map[string]string{"default": "", "commits.failed": "fatal: not a git repository"})
+				}
+			}
 
 			got, err := w.diff().Run(t.Context(), DiffInput{Target: "scratch"})
 
@@ -149,7 +154,7 @@ func TestDiff_SaysWhatACopyCutAtTheLimitLeftOut(t *testing.T) {
 				t.Errorf("Repos = %d, want %d", len(got.Repos), tt.wantRepos)
 			}
 			for _, repo := range got.Repos {
-				if repo.Uncommitted.Text != "" || repo.Untracked.Text != "" {
+				if repo.Uncommitted.Text != "" || len(repo.Untracked.Names) != 0 {
 					t.Errorf("repo %s = %+v, want nothing uncommitted shown from a cut copy", repo.Repo.Name, repo)
 				}
 			}
@@ -188,13 +193,18 @@ func TestDiff_SaysWhatItCannotRead(t *testing.T) {
 	}
 }
 
-func TestDiff_ACancelledReadIsAnError(t *testing.T) {
-	w, _ := diffWorld(t, ng.ContainerRunning)
-	w.docker.ReadErr = errors.New("cancelled")
+func TestDiff_CancelledBetweenReposIsCancelledAndReadsNoMore(t *testing.T) {
+	w, _ := diffWorld(ng.ContainerRunning)
 	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
+	w.docker.OnCall = func(call string) {
+		if strings.HasPrefix(call, "read ") {
+			cancel()
+		}
+	}
 
-	if _, err := w.diff().Run(ctx, DiffInput{Target: "scratch"}); err == nil {
-		t.Error("Run of a cancelled read succeeded")
+	_, err := w.diff().Run(ctx, DiffInput{Target: "scratch"})
+
+	if !errors.Is(err, context.Canceled) || len(w.docker.Reads) != 1 {
+		t.Errorf("Run = %v after %d reads, want it cancelled after the first", err, len(w.docker.Reads))
 	}
 }

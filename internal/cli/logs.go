@@ -12,9 +12,6 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// errNotRead ends a read that was refused; the reason was already printed with its fix.
-var errNotRead = errors.New("the agent was not read")
-
 func newLogsCommand(logs agent.Logs) *cobra.Command {
 	var (
 		asJSON bool
@@ -28,8 +25,8 @@ func newLogsCommand(logs agent.Logs) *cobra.Command {
 			"A stopped agent is read from a copy, and is never started. The logins and tokens ng gave the agent are shown as [redacted].",
 		Args: exactArgs("an agent's name", 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if last < 0 {
-				return usageError{command: cmd.CommandPath(), err: errors.New("--last takes a number of entries, 0 or more")}
+			if cmd.Flags().Changed("last") && last < 1 {
+				return usageError{command: cmd.CommandPath(), err: errors.New("--last takes a number of entries, 1 or more")}
 			}
 			result, err := logs.Run(cmd.Context(), agent.LogsInput{Target: args[0], Last: last})
 			return respondDiagnosed(cmd, err, false, result.Diagnostics, errNotRead, func(out io.Writer) error {
@@ -40,7 +37,7 @@ func newLogsCommand(logs agent.Logs) *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().IntVarP(&last, "last", "n", 0, "Print only the last `N` entries of the conversation; 0 prints them all")
+	cmd.Flags().IntVarP(&last, "last", "n", 0, "Print only the last `N` entries of the conversation, which are all when it is not given")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the log as JSON")
 	return cmd
 }
@@ -64,7 +61,11 @@ func logsText(result agent.LogsResult) string {
 				text.WriteString("  │ " + line + "\n")
 			}
 			if entry.Tool.LinesLeft > 0 {
-				text.WriteString("  │ … " + strconv.Itoa(entry.Tool.LinesLeft) + " more " + plural(entry.Tool.LinesLeft, "line", "lines") + "\n")
+				more := " more lines\n"
+				if entry.Tool.LinesLeft == 1 {
+					more = " more line\n"
+				}
+				text.WriteString("  │ … " + strconv.Itoa(entry.Tool.LinesLeft) + more)
 			}
 		}
 	}
@@ -79,13 +80,6 @@ func logsText(result agent.LogsResult) string {
 	}
 	writeDiagnostics(&text, result.Diagnostics)
 	return text.String()
-}
-
-func plural(count int, one, many string) string {
-	if count == 1 {
-		return one
-	}
-	return many
 }
 
 type logsJSON struct {

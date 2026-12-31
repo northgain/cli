@@ -12,7 +12,7 @@ import (
 )
 
 func (w *world) remove() Remove {
-	return Remove{Locks: w.locks, Containers: w.docker}
+	return Remove{Locks: w.locks, Containers: w.docker, Readers: w.docker}
 }
 
 // asker gives the one answer yes to every question, and keeps each question.
@@ -94,5 +94,19 @@ func TestRemove_NoOneToAskAndNoYesRemovesNothing(t *testing.T) {
 
 	if !errors.Is(err, ng.ErrNoOneToAsk) || len(w.docker.Calls) != 0 {
 		t.Errorf("Run() = %v with calls %v, want ErrNoOneToAsk and nothing removed", err, w.docker.Calls)
+	}
+}
+
+func TestRemove_RemovesEveryReaderLeftOfTheAgentEvenOnceItIsGone(t *testing.T) {
+	for _, docker := range []*agenttest.Docker{ready(), {}} {
+		w := newWorld()
+		w.docker = docker
+		w.docker.ReadersThere = []ng.Reader{{Name: "ng-scratch_read-0a1b2c3d", Created: readNow()}}
+
+		got, err := w.remove().Run(t.Context(), RemoveInput{Target: "scratch", Yes: true})
+
+		if err != nil || len(got.Diagnostics) != 0 || len(w.docker.ReadersThere) != 0 {
+			t.Errorf("Run(found %t) = %+v, %v, readers left %+v, want every reader removed", got.Found, got, err, w.docker.ReadersThere)
+		}
 	}
 }

@@ -827,7 +827,7 @@ func (r starting) checkLogin(ctx context.Context, container string, result *Star
 
 // notReady shows the harness's screen, which says what it waits for: a question, a login, an error.
 func (r starting) notReady(ctx context.Context, container string) ng.Diagnostic {
-	lines, err := lastLines(ctx, r.Status, container, screenLines)
+	lines, err := lastLines(ctx, r.Status, screenRead{container: container, most: screenLines})
 	screen := strings.Join(lines, "\n")
 	if err != nil {
 		screen = ng.Printable("its screen could not be read: " + err.Error())

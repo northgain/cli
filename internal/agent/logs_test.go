@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"context"
 	"errors"
 	"reflect"
 	"slices"
@@ -17,11 +16,15 @@ import (
 // readNow is the time every read in these tests runs at.
 func readNow() time.Time { return time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC) }
 
-func (w *world) logs() Logs {
-	return Logs{
-		Kinds: w.kinds, Containers: w.docker, Readers: w.docker, ReaderList: w.docker, Secrets: w.docker, Screens: w.docker,
+func (w *world) reading() Reading {
+	return Reading{
+		Kinds: w.kinds, Containers: w.docker, Readers: w.docker, ReaderList: w.docker, Inspector: w.docker,
 		Harnesses: []ng.Harness{ngtest.Harness{HarnessID: "fake"}}, Now: readNow,
 	}
+}
+
+func (w *world) logs() Logs {
+	return Logs{Reading: w.reading(), Screens: w.docker}
 }
 
 // scratchDir is where the scratch agent's harness runs, and so where its reads run from.
@@ -53,8 +56,8 @@ func TestLogs_ReadsARunningAgentsConversationThenItsScreenWithEveryTokenRedacted
 	if !reflect.DeepEqual(got.Entries, want) {
 		t.Errorf("Entries = %+v, want %+v", got.Entries, want)
 	}
-	if !slices.Equal(got.Screen, []string{"ready, [redacted]"}) {
-		t.Errorf("Screen = %q, want the token redacted", got.Screen)
+	if !slices.Equal(got.Screen, []string{"ready, [redacted]"}) || !w.docker.ScreenJoined {
+		t.Errorf("Screen = %q, joined %t, want the token redacted from lines tmux joined", got.Screen, w.docker.ScreenJoined)
 	}
 	if len(got.Diagnostics) != 0 {
 		t.Errorf("Diagnostics = %+v, want none", got.Diagnostics)
@@ -80,7 +83,7 @@ func TestLogs_KeepsTheLastEntriesAndSaysWhatTheSizeLimitLeftOut(t *testing.T) {
 	}
 }
 
-func TestLogs_ReadsAStoppedAgentInAReaderItRemovesAndNeverStartsTheAgent(t *testing.T) {
+func TestLogs_ReadsAStoppedAgentFromWhatItSavedAndSaysItHasNoScreen(t *testing.T) {
 	w := readingWorld(ng.ContainerStopped, "0\nagent: saved\n")
 
 	got, err := w.logs().Run(t.Context(), LogsInput{Target: "scratch"})
@@ -94,97 +97,8 @@ func TestLogs_ReadsAStoppedAgentInAReaderItRemovesAndNeverStartsTheAgent(t *test
 	if len(got.Screen) != 0 || len(got.Diagnostics) != 1 || got.Diagnostics[0].Summary != "worker scratch is stopped, so its screen shows nothing" {
 		t.Errorf("Screen = %q, Diagnostics = %+v, want no screen and a warning that says why", got.Screen, got.Diagnostics)
 	}
-	calls := withoutSuffix(w.docker.Calls)
-	want := []string{"create-reader ng-scratch_read- of ng-scratch", "copy-in .fake conversation", "run-reader ng-scratch_read-", "remove-reader ng-scratch_read-"}
-	if !slices.Equal(calls, want) {
-		t.Errorf("calls = %q, want %q", calls, want)
-	}
-	if len(w.docker.ReadersThere) != 0 || w.docker.Container != ng.ContainerStopped {
-		t.Errorf("readers left = %+v, container %q, want none left and the agent still stopped", w.docker.ReadersThere, w.docker.Container)
-	}
-}
-
-func TestLogs_SecondRunOnAStoppedAgentLeavesNothingBehind(t *testing.T) {
-	w := readingWorld(ng.ContainerStopped, "0\nagent: saved\n")
-	logs := w.logs()
-
-	first, err := logs.Run(t.Context(), LogsInput{Target: "scratch"})
-	if err != nil {
-		t.Fatalf("first Run: %v", err)
-	}
-	second, err := logs.Run(t.Context(), LogsInput{Target: "scratch"})
-
-	if err != nil {
-		t.Fatalf("second Run: %v", err)
-	}
-	if !reflect.DeepEqual(first.Entries, second.Entries) || len(w.docker.ReadersThere) != 0 {
-		t.Errorf("second run read %+v and left %+v, want the same and no reader", second.Entries, w.docker.ReadersThere)
-	}
-}
-
-func TestLogs_RemovesTheReaderWhenTheCopyFails(t *testing.T) {
-	w := readingWorld(ng.ContainerStopped, "")
-	w.docker.CopyErr = errors.New("copy failed")
-
-	_, err := w.logs().Run(t.Context(), LogsInput{Target: "scratch"})
-
-	if err == nil {
-		t.Fatal("Run succeeded, want the copy's error")
-	}
-	if len(w.docker.ReadersThere) != 0 {
-		t.Errorf("readers left = %+v, want none", w.docker.ReadersThere)
-	}
-}
-
-func TestLogs_RemovesTheReaderOfACancelledRead(t *testing.T) {
-	w := readingWorld(ng.ContainerStopped, "0\n")
-	ctx, cancel := context.WithCancel(t.Context())
-	w.docker.OnCall = func(call string) {
-		if strings.HasPrefix(call, "copy-in") {
-			cancel()
-		}
-	}
-	w.docker.ReaderReadErr = context.Canceled
-
-	_, err := w.logs().Run(ctx, LogsInput{Target: "scratch"})
-
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("Run = %v, want it cancelled", err)
-	}
-	if len(w.docker.ReadersThere) != 0 {
-		t.Errorf("readers left = %+v, want none", w.docker.ReadersThere)
-	}
-}
-
-func TestLogs_SaysAReaderItCouldNotRemoveMayHoldACopy(t *testing.T) {
-	w := readingWorld(ng.ContainerStopped, "0\n")
-	w.docker.RemoveReaderErr = errors.New("docker is gone")
-
-	got, err := w.logs().Run(t.Context(), LogsInput{Target: "scratch"})
-
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if !slices.ContainsFunc(got.Diagnostics, func(d ng.Diagnostic) bool {
-		return strings.Contains(d.Summary, "may still be there, holding a copy of what ng read of worker scratch")
-	}) {
-		t.Errorf("Diagnostics = %+v, want one naming the reader left behind", got.Diagnostics)
-	}
-}
-
-func TestLogs_RemovesOnlyReadersAnEarlierNgLeftBehind(t *testing.T) {
-	w := readingWorld(ng.ContainerStopped, "0\n")
-	w.docker.ReadersThere = []ng.Reader{
-		{Name: "ng-scratch_read-old", Created: readNow().Add(-ng.MostReaderAge - time.Second)},
-		{Name: "ng-scratch_read-busy", Created: readNow().Add(-time.Second)},
-	}
-
-	if _, err := w.logs().Run(t.Context(), LogsInput{Target: "scratch"}); err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-
-	if len(w.docker.ReadersThere) != 1 || w.docker.ReadersThere[0].Name != "ng-scratch_read-busy" {
-		t.Errorf("readers left = %+v, want only the one another read may still use", w.docker.ReadersThere)
+	if !slices.Contains(w.docker.Calls, "copy-in .fake conversation") {
+		t.Errorf("calls = %q, want the harness's folder copied in, kept to what it names", w.docker.Calls)
 	}
 }
 
@@ -232,29 +146,33 @@ func TestLogs_RefusesWhatItCannotRead(t *testing.T) {
 			if !slices.ContainsFunc(got.Diagnostics, func(d ng.Diagnostic) bool { return d.Summary == tt.wantSummary }) {
 				t.Errorf("Diagnostics = %+v, want %q", got.Diagnostics, tt.wantSummary)
 			}
+			if len(got.Entries) != 0 || slices.ContainsFunc(w.docker.Calls, func(c string) bool { return strings.HasPrefix(c, "run-reader") }) {
+				t.Errorf("Entries = %+v, calls = %q, want nothing read", got.Entries, w.docker.Calls)
+			}
 		})
 	}
 }
 
-func TestLogs_RefusesAFirstLineThatIsNotACount(t *testing.T) {
-	w := readingWorld(ng.ContainerRunning, "agent: no count\n")
+func TestLogs_AFailedReadSaysWhyWithTheAgentsSecretsReplacedAndNoControlCharacters(t *testing.T) {
+	w := readingWorld(ng.ContainerRunning, "")
+	w.docker.ReadErr = errors.New("sqlite3: near \"ghp_s3cret\x1b]52;c;x\x07\": syntax error")
 
-	if _, err := w.logs().Run(t.Context(), LogsInput{Target: "scratch"}); err == nil {
-		t.Error("Run took a read that did not say what it left out")
+	_, err := w.logs().Run(t.Context(), LogsInput{Target: "scratch"})
+
+	if err == nil {
+		t.Fatal("Run succeeded, want the read's error")
+	}
+	if msg := err.Error(); strings.Contains(msg, "ghp_s3cret") || strings.ContainsAny(msg, "\x1b\x07") || !strings.Contains(msg, "[redacted]") {
+		t.Errorf("error = %q, want the token replaced and the control characters dropped", msg)
 	}
 }
 
-// withoutSuffix drops the random part of each reader's name in calls.
-func withoutSuffix(calls []string) []string {
-	cleaned := make([]string, 0, len(calls))
-	for _, call := range calls {
-		words := strings.Fields(call)
-		for i, word := range words {
-			if before, _, found := strings.Cut(word, "_read-"); found {
-				words[i] = before + "_read-"
-			}
-		}
-		cleaned = append(cleaned, strings.Join(words, " "))
+func TestLogs_RefusesAReadThatDoesNotSayWhatItLeftOut(t *testing.T) {
+	w := readingWorld(ng.ContainerRunning, "ghp_s3cret but no count\n")
+
+	_, err := w.logs().Run(t.Context(), LogsInput{Target: "scratch"})
+
+	if err == nil || strings.Contains(err.Error(), "ghp_s3cret") {
+		t.Errorf("Run = %v, want a refusal that shows no token", err)
 	}
-	return cleaned
 }

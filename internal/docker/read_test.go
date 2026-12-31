@@ -60,13 +60,10 @@ func TestRead_RefusesOutputThatFilledWhatNgKeeps(t *testing.T) {
 }
 
 func TestCreateReader_SealsItFromEveryNetworkAndRunsTheReadAsItsEntrypoint(t *testing.T) {
-	runner := &commandtest.Runner{Reply: commandtest.InOrder(
-		commandtest.Response{Result: command.Result{Stdout: `"sha256:abc"` + "\n"}},
-		commandtest.Response{},
-	)}
+	runner := &commandtest.Runner{}
 	spec := ng.ReaderSpec{
-		Agent: "ng-api", Name: "ng-api_read-0a1b2c3d", Labels: map[string]string{"ng.reader-of": "api"},
-		Read: ng.ReadSpec{Dir: "/home/agent/api", Command: []string{"/bin/sh", "-c", "x", "sh"}},
+		Name: "ng-api_read-0a1b2c3d", Image: "sha256:abc", Labels: map[string]string{"ng.reader-of": "api"},
+		Dir: "/home/agent/api", Command: []string{"/bin/sh", "-c", "x", "sh"},
 	}
 
 	if err := New(runner).CreateReader(t.Context(), spec); err != nil {
@@ -74,7 +71,6 @@ func TestCreateReader_SealsItFromEveryNetworkAndRunsTheReadAsItsEntrypoint(t *te
 	}
 
 	want := [][]string{
-		{"docker", "container", "inspect", "--format", "{{json .Image}}", "ng-api"},
 		{
 			"docker", "container", "create", "--name", "ng-api_read-0a1b2c3d", "--pull", "never", "--security-opt", "no-new-privileges", "--network", "none",
 			"--init", "--cap-drop", "ALL", "--memory", "1g", "--pids-limit", "256", "--user", "agent", "--workdir", "/home/agent/api",
@@ -87,11 +83,35 @@ func TestCreateReader_SealsItFromEveryNetworkAndRunsTheReadAsItsEntrypoint(t *te
 }
 
 func TestCreateReader_RefusesAnImageThatIsNotAnID(t *testing.T) {
-	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: `"--privileged"` + "\n"}, nil)}
-	spec := ng.ReaderSpec{Agent: "ng-api", Name: "r", Read: ng.ReadSpec{Dir: "/home/agent/api", Command: []string{"x"}}}
+	runner := &commandtest.Runner{}
+	spec := ng.ReaderSpec{Name: "r", Image: "--privileged", Dir: "/home/agent/api", Command: []string{"x"}}
 
-	if err := New(runner).CreateReader(t.Context(), spec); err == nil || len(runner.Calls) != 1 {
-		t.Errorf("CreateReader = %v after %d runs, want a refusal before it creates anything", err, len(runner.Calls))
+	if err := New(runner).CreateReader(t.Context(), spec); err == nil || len(runner.Calls) != 0 {
+		t.Errorf("CreateReader = %v after %d runs, want a refusal before it runs docker", err, len(runner.Calls))
+	}
+}
+
+func TestImageOf_RefusesWhatIsNotAnImagesID(t *testing.T) {
+	tests := []struct {
+		name    string
+		printed string
+		want    string
+		wantErr bool
+	}{
+		{name: "an ID", printed: `"sha256:abc"` + "\n", want: "sha256:abc"},
+		{name: "an option", printed: `"--privileged"` + "\n", wantErr: true},
+		{name: "not JSON", printed: "sha256:abc\n", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: tt.printed}, nil)}
+
+			got, err := New(runner).ImageOf(t.Context(), "ng-api")
+
+			if got != tt.want || (err != nil) != tt.wantErr {
+				t.Errorf("ImageOf = %q, %v, want %q and an error %t", got, err, tt.want, tt.wantErr)
+			}
+		})
 	}
 }
 
@@ -193,25 +213,45 @@ func TestCopyIn_CopiesWhatItKeepsUnderTheFoldersAboveItAndStopsAtTheMost(t *test
 			into = call
 		}
 	}
-	if want := []string{"docker", "container", "cp", "--archive", "-", "r:/"}; !slices.Equal(into.Command(), want) {
+	if want := []string{"docker", "container", "cp", "--archive", "-", "r:/home/agent"}; !slices.Equal(into.Command(), want) {
 		t.Errorf("copied in with %q, want %q", into.Command(), want)
 	}
 	names := archiveNames(t, into.Streamed)
-	want := []string{"home/agent/.local/", "home/agent/.local/share/", "home/agent/.local/share/harness/",
-		"home/agent/.local/share/harness/talk.db", "home/agent/.local/share/harness/talk.db-wal"}
+	want := []string{".local/", ".local/share/", ".local/share/harness/", ".local/share/harness/talk.db", ".local/share/harness/talk.db-wal"}
 	if !slices.Equal(names, want) {
 		t.Errorf("copied %q, want %q", names, want)
 	}
 }
 
-func TestKeepWithin_RefusesAnEntryOutsideTheFolder(t *testing.T) {
-	archive, err := tarOf([]tarEntry{{header: owned(tar.TypeReg, "harness/../../.bashrc", 0o644), content: "x"}})
-	if err != nil {
-		t.Fatal(err)
+func TestKeepWithin_RefusesWhatLeavesTheFolder(t *testing.T) {
+	link := func(target string) tarEntry {
+		header := owned(tar.TypeSymlink, "harness/notes", 0o777)
+		header.Linkname = target
+		return tarEntry{header: header}
 	}
+	tests := []struct {
+		name    string
+		entry   tarEntry
+		wantErr bool
+	}{
+		{name: "an entry outside it", entry: tarEntry{header: owned(tar.TypeReg, "harness/../../.bashrc", 0o644), content: "x"}, wantErr: true},
+		{name: "a link to a path outside it", entry: link("../../.ssh"), wantErr: true},
+		{name: "a link to a full path", entry: link("/etc/passwd"), wantErr: true},
+		{name: "a link to a file beside it", entry: link("talk.db")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			archive, err := tarOf([]tarEntry{tt.entry})
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	if _, err := keepWithin(strings.NewReader(archive), io.Discard, ".local/share/harness", nil, 1<<20); err == nil {
-		t.Error("keepWithin passed on an entry outside the folder")
+			_, err = keepWithin(strings.NewReader(archive), io.Discard, ".local/share/harness", nil, 1<<20)
+
+			if (err != nil) != tt.wantErr {
+				t.Errorf("keepWithin = %v, want an error %t", err, tt.wantErr)
+			}
+		})
 	}
 }
 

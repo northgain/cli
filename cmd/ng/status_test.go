@@ -152,7 +152,7 @@ func (a talkingAgent) waitFor(t *testing.T, want ng.Activity, keys ...string) {
 		case <-poll.C:
 		case <-late:
 			container := ng.Agent{Target: a.name}.Container()
-			shown, err := a.engine.Screen(t.Context(), container, 40)
+			shown, err := a.engine.Screen(t.Context(), container, 40, false)
 			t.Fatalf("ng ls says %+v, want %+v; the harness shows (%v):\n%s", last.Activity, want, err, shown)
 		}
 	}

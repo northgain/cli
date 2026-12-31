@@ -174,3 +174,6 @@ func writeIndented(text *strings.Builder, lines string) {
 		text.WriteString("\n")
 	}
 }
+
+// errNotRead ends ng logs or ng diff when the agent could not be read; the reason was already printed with its fix.
+var errNotRead = errors.New("the agent was not read")

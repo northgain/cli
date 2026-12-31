@@ -427,12 +427,7 @@ func homeArchive(dir string, files []ng.AgentFile) (string, error) {
 	var entries []tarEntry
 	written := map[string]bool{}
 	folder := func(name string) {
-		var parents []string
-		for ; name != "." && !written[name]; name = path.Dir(name) {
-			parents = append(parents, name)
-		}
-		for _, parent := range slices.Backward(parents) {
-			written[parent] = true
+		for _, parent := range foldersDown(name, written) {
 			entries = append(entries, tarEntry{header: owned(tar.TypeDir, parent+"/", 0o755)})
 		}
 	}
@@ -446,6 +441,19 @@ func homeArchive(dir string, files []ng.AgentFile) (string, error) {
 		entries = append(entries, tarEntry{header: owned(tar.TypeReg, name, 0o644), content: file.Content})
 	}
 	return tarOf(entries)
+}
+
+// foldersDown is each folder from the top of a path in the home down to name itself, leaving out and then marking those already written.
+func foldersDown(name string, written map[string]bool) []string {
+	var parents []string
+	for ; name != "." && !written[name]; name = path.Dir(name) {
+		parents = append(parents, name)
+	}
+	slices.Reverse(parents)
+	for _, parent := range parents {
+		written[parent] = true
+	}
+	return parents
 }
 
 // underHome refuses a path that would leave the home, which only a harness's own code can give.
@@ -608,8 +616,13 @@ func (c CLI) ClearStatus(ctx context.Context, container string) error {
 }
 
 // Screen is the last lines the harness shows, with the blank ones below them left out.
-func (c CLI) Screen(ctx context.Context, container string, lines int) (string, error) {
-	result, err := c.runner.Run(ctx, "docker", asAgent(container, tmuxPath, "capture-pane", "-p", "-t", harnessPane)...)
+// Joined, a line tmux wrapped at the window's edge is one line again, as the harness wrote it.
+func (c CLI) Screen(ctx context.Context, container string, lines int, joined bool) (string, error) {
+	capture := []string{tmuxPath, "capture-pane", "-p", "-t", harnessPane}
+	if joined {
+		capture = append(capture, "-J")
+	}
+	result, err := c.runner.Run(ctx, "docker", asAgent(container, capture...)...)
 	if err != nil {
 		return "", fmt.Errorf("read the screen of %s: %w", container, result.Explain(err))
 	}

@@ -2,8 +2,8 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"strings"
-	"time"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -14,14 +14,7 @@ const diffParts = 3
 // Diff reads, for each repo an agent clones, its commits not on the default branch and its changes not committed,
 // without starting or waking it.
 type Diff struct {
-	Kinds      Kinds
-	Containers Containers
-	Readers    Readers
-	ReaderList ReaderList
-	Secrets    Secrets
-	// Harnesses is every harness ng supports, each of whose logins is redacted.
-	Harnesses []ng.Harness
-	Now       func() time.Time
+	Reading Reading
 }
 
 // DiffInput is the agent to read.
@@ -39,23 +32,22 @@ type DiffResult struct {
 
 // Run reads each repo in turn, each within its own time and an even share of the size limit, so one repo never crowds out the rest.
 func (d Diff) Run(ctx context.Context, in DiffInput) (DiffResult, error) {
-	r := reading(d)
-	found, refused, err := r.find(ctx, in.Target)
-	if err != nil || refused != nil {
-		return DiffResult{Diagnostics: listed(refused)}, err
+	found, diagnostics, err := d.Reading.find(ctx, in.Target)
+	result := DiffResult{Agent: found.agent, Diagnostics: diagnostics}
+	if err != nil || ng.Stopped(diagnostics) {
+		return result, err
 	}
-	result := DiffResult{Agent: found.agent}
 	clones := found.agent.Clones()
 	if len(clones) == 0 {
 		result.Diagnostics = append(result.Diagnostics, noRepos(found.agent))
 		return result, nil
 	}
-	part := mostPrinted / len(clones) / diffParts
+	share := mostPrinted / len(clones) / diffParts
 	for _, clone := range clones {
-		repo, diagnostics, err := d.repo(ctx, r, found, clone, part)
+		repo, diagnostics := readRepo(ctx, d.Reading, found, clone, share)
 		result.Diagnostics = append(result.Diagnostics, diagnostics...)
-		if ctx.Err() != nil {
-			return result, err
+		if err := ctx.Err(); err != nil {
+			return result, fmt.Errorf("read the changes of %s: %w", found.agent.Named(), err)
 		}
 		if repo != nil {
 			result.Repos = append(result.Repos, *repo)
@@ -64,42 +56,36 @@ func (d Diff) Run(ctx context.Context, in DiffInput) (DiffResult, error) {
 	return result, nil
 }
 
-// repo reads one clone's changes, or says why they could not be read. Only a cancelled run is an error.
-func (d Diff) repo(ctx context.Context, r reading, found readable, clone ng.Clone, part int) (*ng.RepoDiff, []ng.Diagnostic, error) {
-	read := ng.ReadSpec{Container: found.agent.Container(), Dir: clone.Dir, Command: ng.DiffRead([]ng.Clone{clone}, part)}
-	folder := copied{folder: strings.TrimPrefix(clone.Dir, ng.AgentHome+"/")}
-	printed, left, diagnostics, err := r.run(ctx, found, read, folder)
+// readRepo reads one clone's changes, or says why they could not be read.
+func readRepo(ctx context.Context, r Reading, found readTarget, clone ng.Clone, share int) (*ng.RepoDiff, []ng.Diagnostic) {
+	read := ng.ReadSpec{Container: found.agent.Container(), Dir: clone.Dir, Command: ng.DiffRead(clone.Dir, share)}
+	history := "history of " + clone.Repo.Name
+	copying := toCopy{folder: strings.TrimPrefix(clone.Dir, ng.AgentHome+"/"), mayCut: true, tooLarge: history}
+	printed, cutAt, diagnostics, err := r.run(ctx, found, read, copying)
 	switch cannot := lacksProgram(found.agent, "repos", err); {
 	case cannot != nil:
-		return nil, append(diagnostics, *cannot), nil
+		return nil, append(diagnostics, *cannot)
 	case err != nil:
-		return nil, append(diagnostics, repoUnread(clone, err.Error())), err
-	case ng.InGit(left.CutAt):
-		return nil, append(diagnostics, tooLargeStopped(found.agent, "history of "+clone.Repo.Name)), nil
+		return nil, append(diagnostics, repoUnread(clone, err.Error()))
+	case ng.Stopped(diagnostics):
+		return nil, diagnostics
 	}
-	diffs, err := ng.ParseDiffs(printed, []ng.Clone{clone})
+	diff, err := ng.ParseDiff(printed, clone)
 	if err != nil {
-		return nil, append(diagnostics, repoUnread(clone, err.Error())), nil
+		return nil, append(diagnostics, repoUnread(clone, ng.Redact(err.Error(), found.secrets)))
 	}
-	diff := diffs[0]
-	if left.CutAt != "" {
+	if cutAt != "" {
+		// Docker may copy a folder past the limit before .git, which leaves git nothing to read.
+		if diff.Commits.Failed != "" {
+			return nil, append(diagnostics, tooLargeToCopy(found.agent, ng.SeverityError, "The "+history+" is too large to read while "+found.agent.Named()+" is stopped"))
+		}
 		// Files past the copy's limit are missing from the reader, so git would count them as deleted.
-		diff.Uncommitted, diff.Untracked = ng.DiffPart{}, ng.DiffPart{}
-		diagnostics = append(diagnostics, treeTooLarge(found.agent, clone))
+		diff.Uncommitted, diff.Untracked = ng.DiffPart{}, ng.Untracked{}
+		diagnostics = append(diagnostics, tooLargeToCopy(found.agent, ng.SeverityWarning,
+			"The files of "+clone.Repo.Name+" are too large to read while "+found.agent.Named()+" is stopped, so only its commits are shown"))
 	}
-	for _, part := range []*ng.DiffPart{&diff.Commits, &diff.Uncommitted, &diff.Untracked} {
-		part.Failed = ng.Redact(part.Failed, found.secrets)
-	}
-	diff.Commits.Text = ng.Redact(diff.Commits.Text, found.secrets)
-	diff.Uncommitted.Text = ng.Redact(diff.Uncommitted.Text, found.secrets)
-	// Each name is redacted on its own, because redacting drops the NUL that ends it.
-	names := strings.Split(diff.Untracked.Text, "\x00")
-	for i, name := range names {
-		names[i] = ng.Redact(name, found.secrets)
-	}
-	diff.Untracked.Text = strings.Join(names, "\x00")
-	diff.Default = ng.Redact(diff.Default, found.secrets)
-	return &diff, diagnostics, nil
+	shown := diff.Redacted(found.secrets)
+	return &shown, diagnostics
 }
 
 func noRepos(agent ng.Agent) ng.Diagnostic {
@@ -116,15 +102,5 @@ func repoUnread(clone ng.Clone, detail string) ng.Diagnostic {
 		Reason:   ng.ReasonCheckFailed,
 		Summary:  "ng could not read the changes in " + clone.Repo.Name,
 		Detail:   detail,
-	}
-}
-
-func treeTooLarge(agent ng.Agent, clone ng.Clone) ng.Diagnostic {
-	return ng.Diagnostic{
-		Severity: ng.SeverityWarning,
-		Reason:   ng.ReasonUnusable,
-		Summary:  "The files of " + clone.Repo.Name + " are too large to read while " + agent.Named() + " is stopped, so only its commits are shown",
-		Detail:   copyLimit(),
-		Fix:      agent.StartCommand() + ", then run this again",
 	}
 }
