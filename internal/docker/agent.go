@@ -268,21 +268,24 @@ func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 	})
 }
 
-// sealedCreate is the start of docker container create for a container of ng's on the agents' network: every capability dropped but capabilities,
-// no new privileges, and memory and processes bounded.
-func sealedCreate(name string, capabilities []string, memory string, pids int) []string {
-	args := []string{"container", "create", "--name", name, "--init", "--cap-drop", "ALL"}
-	for _, capability := range capabilities {
-		args = append(args, "--cap-add", capability)
-	}
-	return append(args,
+// ngCreate is the start of docker container create for every container of ng's, on the agents' network with no new privileges.
+func ngCreate(name string) []string {
+	return []string{
+		"container", "create", "--name", name,
 		// An image that is gone, such as a kind's older one another start removed, fails here and is never pulled from a registry.
 		"--pull", "never",
 		"--security-opt", "no-new-privileges",
-		"--memory", memory,
-		"--pids-limit", strconv.Itoa(pids),
 		"--network", ng.AgentNetwork,
-	)
+	}
+}
+
+// sealedCreate is ngCreate for a container whose image ng builds: every capability dropped but capabilities, and memory and processes bounded.
+func sealedCreate(name string, capabilities []string, memory string, pids int) []string {
+	args := append(ngCreate(name), "--init", "--cap-drop", "ALL")
+	for _, capability := range capabilities {
+		args = append(args, "--cap-add", capability)
+	}
+	return append(args, "--memory", memory, "--pids-limit", strconv.Itoa(pids))
 }
 
 // readOnlyMount is docker's --mount of the folder source on this Mac at target, read-only.

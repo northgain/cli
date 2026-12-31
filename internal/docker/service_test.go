@@ -28,8 +28,8 @@ func TestCreateServiceContainer_MakesItLabelledOnTheNetworkWithAVolumeAtEachPath
 	err := New(runner).CreateServiceContainer(t.Context(), ng.ServiceSpec{Service: service, Volumes: []string{"/var/lib/postgresql", "/data,x"}})
 
 	want := slices.Concat(
-		[]string{"docker", "container", "create", "--name", "ng-service-postgres-18", "--pull", "never", "--restart", "unless-stopped",
-			"--security-opt", "no-new-privileges", "--network", "ng"},
+		[]string{"docker", "container", "create", "--name", "ng-service-postgres-18", "--pull", "never", "--security-opt", "no-new-privileges",
+			"--network", "ng", "--restart", "unless-stopped"},
 		labelArgs(service.Labels()),
 		[]string{
 			"--mount", "type=volume,source=" + service.Volume("/var/lib/postgresql") + ",target=/var/lib/postgresql",

@@ -277,7 +277,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Find a file on this Mac without following a link, and read a plain one of at most a size, opening no link | `macfile.Files`: `Find`, `Read` | `internal/macfile` |
 | Read the picture on the Mac's clipboard, and put text on it | `clipboard.Mac`: `ReadPicture`, `SetText` | `internal/clipboard` |
 | Know Docker's server architecture, and find or make the agents' network | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork` | `internal/docker` |
-| Make, find and remove the hub's sealed container and its store's volume, and read its log | `docker.CLI`: `CreateHub`, `FindHub`, `VolumeExists`, `CreateVolume`, `RemoveVolume`, `HubLogs`, with `sealedCreate` shared with `CreateContainer` | `internal/docker` |
+| Make, find and remove the hub's sealed container and its store's volume, and read its log | `docker.CLI`: `CreateHub`, `FindHub`, `VolumeExists`, `CreateVolume`, `RemoveVolume`, `HubLogs`, with `sealedCreate` shared with `CreateContainer`, both built on `ngCreate`, which `CreateServiceContainer` builds on too | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
 | Pick a file of a kind, such as its prompt, for an agent: the kind's folders in its main repo, then the nearest of the app's, the root's, this Mac's and the one built into ng, and name it | `ng.Agent.KindDirs`, `ng.KindFilesFound.Nearest`, `ng.KindFile`, `ng.KindFile.Where`, `ng.KindLevel` | `internal/ng` |
 | Know whether an agent's kind exists, or refuse it naming every place ng looked | `ng.Agent.CheckKind` | `internal/ng` |

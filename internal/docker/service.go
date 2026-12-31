@@ -74,13 +74,8 @@ func (c CLI) FindService(ctx context.Context, name string) (ng.ContainerState, m
 func (c CLI) CreateServiceContainer(ctx context.Context, spec ng.ServiceSpec) error {
 	service := spec.Service
 	name := service.Container()
-	args := []string{
-		"container", "create", "--name", name,
-		"--pull", "never",
-		"--restart", "unless-stopped",
-		"--security-opt", "no-new-privileges",
-		"--network", ng.AgentNetwork,
-	}
+	// Docker's default capabilities are kept, since a stock image's entrypoint sets up its data folder as root, with chown and setuid.
+	args := append(ngCreate(name), "--restart", "unless-stopped")
 	args = append(args, labelArgs(service.Labels())...)
 	for _, path := range spec.Volumes {
 		mount, err := volumeMount(service.Volume(path), path)

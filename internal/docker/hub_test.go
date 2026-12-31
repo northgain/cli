@@ -23,8 +23,8 @@ func TestCreateHub_OpensNothingOfTheMacAndHoldsNoLogin(t *testing.T) {
 	}
 
 	want := []string{
-		"docker", "container", "create", "--name", "ng-hub", "--init", "--cap-drop", "ALL",
-		"--pull", "never", "--security-opt", "no-new-privileges", "--memory", ng.HubMemory, "--pids-limit", "256", "--network", "ng",
+		"docker", "container", "create", "--name", "ng-hub", "--pull", "never", "--security-opt", "no-new-privileges", "--network", "ng",
+		"--init", "--cap-drop", "ALL", "--memory", ng.HubMemory, "--pids-limit", "256",
 		"--read-only", "--tmpfs", "/tmp:size=64m", "--restart", "unless-stopped",
 		"--mount", "type=volume,source=ng-hub-store,target=/data",
 		"--label", "ng=1", "--label", "ng.hub=ng-hub", "--label", "ng.version=v1.2.3",
