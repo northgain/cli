@@ -1,4 +1,4 @@
-// Package lock keeps one lock file for each agent, each repo's mirror and each hub, which the operating system releases when ng ends, however it ends.
+// Package lock keeps one lock file for each agent, each service, each repo's mirror and each hub, which the operating system releases when ng ends, however it ends.
 package lock
 
 import (
@@ -78,8 +78,31 @@ func (d Dir) TakeHub(ctx context.Context, container string) (io.Closer, error) {
 	return release, nil
 }
 
-// wait locks the file at path, trying again until the process holding it lets go or ctx ends.
+// TakeService locks the service named name, waiting until the process holding it lets go or ctx ends when wait is set,
+// and otherwise reporting false at once when another process holds it. Closing what it returns releases the lock, as for Take.
+func (d Dir) TakeService(ctx context.Context, name string, wait bool) (release io.Closer, taken bool, err error) {
+	if err := ng.CheckServiceName(name); err != nil {
+		return nil, false, fmt.Errorf("lock %s: %w", name, err)
+	}
+	path := filepath.Join(d.path, "services", name+".lock")
+	if wait {
+		release, err = d.wait(ctx, path)
+		taken = err == nil
+	} else {
+		release, taken, err = lock(ctx, path)
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("lock %s: %w", name, err)
+	}
+	return release, taken, nil
+}
+
+// wait takes the lock at path, trying again after each pause until it is free or ctx ends.
 func (d Dir) wait(ctx context.Context, path string) (io.Closer, error) {
+	pause := d.pause
+	if pause == nil {
+		pause = pauseBriefly
+	}
 	for {
 		release, taken, err := lock(ctx, path)
 		switch {
@@ -87,10 +110,6 @@ func (d Dir) wait(ctx context.Context, path string) (io.Closer, error) {
 			return nil, err
 		case taken:
 			return release, nil
-		}
-		pause := d.pause
-		if pause == nil {
-			pause = pauseBriefly
 		}
 		if err := pause(ctx); err != nil {
 			return nil, err

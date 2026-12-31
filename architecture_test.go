@@ -29,7 +29,7 @@ type layer struct {
 }
 
 func layers() []layer {
-	useCases := []string{"internal/agent", "internal/setup", "internal/epic", "internal/brain", "internal/message"}
+	useCases := []string{"internal/agent", "internal/setup", "internal/service", "internal/epic", "internal/brain", "internal/message"}
 	edge := append([]string{"internal/ng"}, useCases...)
 	adapter := []string{"internal/ng", "internal/command"}
 	harness := append([]string{"internal/harness/harnesstest"}, adapter...)
@@ -48,6 +48,8 @@ func layers() []layer {
 		{dir: "internal/agent/agenttest", internal: []string{"internal/ng"}},
 		{dir: "internal/setup", internal: []string{"internal/ng"}},
 		{dir: "internal/setup/setuptest", internal: []string{"internal/ng"}},
+		{dir: "internal/service", internal: []string{"internal/ng"}},
+		{dir: "internal/service/servicetest", internal: []string{"internal/ng"}},
 		{dir: "internal/epic", internal: []string{"internal/ng"}},
 		{dir: "internal/brain", internal: []string{"internal/ng"}},
 		{dir: "internal/message", internal: []string{"internal/ng"}},

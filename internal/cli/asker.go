@@ -12,6 +12,7 @@ import (
 
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/service"
 	"github.com/northgain/cli/internal/setup"
 )
 
@@ -76,8 +77,15 @@ func (a *terminalAsker) ConfirmRemove(ctx context.Context, question setup.Remove
 }
 
 func (a *terminalAsker) ConfirmRemoveAgent(ctx context.Context, question agent.RemoveQuestion) (bool, error) {
-	warning := question.Agent.RemoveWarning(question.Running, "run "+question.Agent.StopCommand())
-	// Before the question, since the terminal is raw while it asks and would not start each line at the left.
+	return a.confirmWarning(ctx, question.Agent.RemoveWarning(question.Running, "run "+question.Agent.StopCommand()))
+}
+
+func (a *terminalAsker) ConfirmStopService(ctx context.Context, question service.StopQuestion) (bool, error) {
+	return a.confirmWarning(ctx, question.Service.StopWarning(question.Users))
+}
+
+// confirmWarning shows its lines before the question, since the terminal is raw while it asks and would not start each line at the left.
+func (a *terminalAsker) confirmWarning(ctx context.Context, warning ng.Warning) (bool, error) {
 	if err := a.paragraph(strings.Join(warning.Lines, "\n") + "\n"); err != nil {
 		return false, err
 	}
@@ -170,6 +178,7 @@ type asker interface {
 	setup.LogoutAsker
 	setup.RemoveAsker
 	agent.RemoveAsker
+	service.Asker
 }
 
 // orNone is a as a use case's asker, and a nil interface when a is nil, because a nil pointer in an interface is not nil.

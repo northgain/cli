@@ -36,8 +36,8 @@ var (
 		`(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[0-9a-f]{64})?$`)
 )
 
-// checkServiceName refuses a service's name, read from its folder, that cannot name its container and volume.
-func checkServiceName(name string) error {
+// CheckServiceName refuses a service's name that cannot name its container and volumes.
+func CheckServiceName(name string) error {
 	if len(name) > maxServiceName || !serviceName.MatchString(name) {
 		return fmt.Errorf("service %q must be lowercase words joined by dashes, ending in its version, such as postgres-18, and at most %d characters",
 			name, maxServiceName)
@@ -68,7 +68,7 @@ type Service struct {
 
 // Check refuses a service whose name, image or ports ng cannot use. Each error but a bad name's completes "the service".
 func (s Service) Check() error {
-	if err := checkServiceName(s.Name); err != nil {
+	if err := CheckServiceName(s.Name); err != nil {
 		return err
 	}
 	switch {
@@ -149,7 +149,7 @@ type ServiceMappings map[string]map[string]string
 func (m ServiceMappings) Check() error {
 	takenBy := map[string]string{}
 	for _, service := range slices.Sorted(maps.Keys(m)) {
-		if err := checkServiceName(service); err != nil {
+		if err := CheckServiceName(service); err != nil {
 			return fmt.Errorf("services.%s: %w", strconv.Quote(service), err)
 		}
 		for _, value := range slices.Sorted(maps.Keys(m[service])) {
