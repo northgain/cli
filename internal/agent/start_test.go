@@ -931,6 +931,23 @@ func TestStart_AReadyAgentWhoseOutdatedTrackerWasNeverToldWarnsOnceWithoutGettin
 	}
 }
 
+func TestStart_AReadyAgentWhoseLoginIsRefusedRunsNoScriptAndWarnsOfNoOutdatedTracker(t *testing.T) {
+	w := newWorld()
+	w.tracker.Seeds = agenttest.OutdatedSeed()
+	agent := ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", OnTicket: true}
+	w.docker.Container, w.docker.Labels, w.docker.Status, w.docker.Runs = ng.ContainerRunning, agent.Labels(), string(ng.HarnessReady), true
+	w.docker.Replies = map[string]ng.LoginReply{"acme": {Status: 401}}
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	if err != nil || !result.Failed() || slices.Contains(result.Diagnostics, outdatedFake()) {
+		t.Errorf("Run() = %+v, %v, want the login refused and no outdated tracker warned of", result.Diagnostics, err)
+	}
+	if slices.Contains(w.tracker.Calls, "start fake api-42") {
+		t.Errorf("tracker calls = %q, want no script run", w.tracker.Calls)
+	}
+}
+
 func TestStart_TrackerFilesNgShipsThatCannotBeCheckedOnlyWarn(t *testing.T) {
 	w := newWorld()
 	w.tracker.SeedsErr = errors.New("find the files ng ships in trackers: permission denied")
@@ -940,7 +957,7 @@ func TestStart_TrackerFilesNgShipsThatCannotBeCheckedOnlyWarn(t *testing.T) {
 	want := ng.Diagnostic{
 		Severity: ng.SeverityWarning,
 		Reason:   ng.ReasonCheckFailed,
-		Summary:  "ng could not check whether the fake tracker on this Mac is outdated",
+		Summary:  "ng could not check whether the trackers it ships are outdated on this Mac",
 		Detail:   "find the files ng ships in trackers: permission denied",
 	}
 	if err != nil || result.Failed() || !result.Running || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {

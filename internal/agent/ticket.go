@@ -89,7 +89,7 @@ func (t Tickets) find(ctx context.Context, target string, repos []ng.Repo, read 
 // Not being able to look only warns: the script runs all the same.
 func (t Tickets) seed(ctx context.Context, tracker string) (*ng.TrackerSeed, *ng.Diagnostic, error) {
 	files, err := t.Seeds.Find(ctx)
-	unchecked, err := failedWith(ctx, err, ng.Diagnostic{Severity: ng.SeverityWarning, Summary: "ng could not check whether the " + tracker + " tracker on this Mac is outdated"})
+	unchecked, err := failedWith(ctx, err, ng.Diagnostic{Severity: ng.SeverityWarning, Summary: "ng could not check whether the trackers it ships are outdated on this Mac"})
 	if unchecked != nil || err != nil {
 		return nil, unchecked, err
 	}

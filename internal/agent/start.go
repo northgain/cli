@@ -597,6 +597,9 @@ func (r starting) setGitIdentity(ctx context.Context, container string, result *
 // Once it is told, the agent's container records it, so no later start tells it again.
 func (r starting) startTicket(ctx context.Context, container string, result *StartResult) error {
 	on := r.plan.Ticket
+	if r.plan.Outdated != nil {
+		result.Diagnostics = append(result.Diagnostics, *r.plan.Outdated)
+	}
 	err := r.Tickets.Trackers.Start(ctx, on.Tracker, on.Ticket)
 	notTold := ng.Diagnostic{
 		Severity: ng.SeverityWarning,

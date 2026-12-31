@@ -757,9 +757,11 @@ type StartPlan struct {
 	Details *TicketDetails
 	// KindDirs is set for an agent with a main repo whose harness starts afresh.
 	KindDirs []KindDir
-	// Warnings is what the start will not do, and why, though it may do the rest, and what it does that the user should know of.
+	// Warnings is what the start will not do, and why, though it may do the rest.
 	Warnings []Diagnostic
 	Refused  *Diagnostic
+	// Outdated is the warning StartTicket gives as it runs the tracker's script, when the script is outdated and no get of the ticket ran it, and warned, first.
+	Outdated *Diagnostic
 	// GitIdentity is what SetGitIdentity sets.
 	GitIdentity GitIdentity
 }
@@ -979,9 +981,7 @@ func tellTracker(plan StartPlan, found StartSnapshot) StartPlan {
 	plan.Actions = append(plan.Actions, StartTicket)
 	// A lookup that got the ticket ran the script already, and warned of an outdated one then.
 	if found.Lookup != nil && found.Lookup.Ticket == nil {
-		if outdated := TrackerOutdated(found.Lookup.Seed); outdated != nil {
-			plan.Warnings = append(plan.Warnings, *outdated)
-		}
+		plan.Outdated = TrackerOutdated(found.Lookup.Seed)
 	}
 	return plan
 }

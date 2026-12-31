@@ -354,7 +354,7 @@ Its `start` makes no branch: it adds the issue to the Project and sets its Statu
 A copy an older ng installed still links a branch named for the ticket on GitHub until Install tracker, in `ng setup`, replaces it; the menu shows such a copy as outdated.
 Each `ng start` that runs the script of the ticket's tracker while it is outdated, to get the ticket or to tell the tracker work has begun, warns `the <tracker> tracker on this Mac is outdated`, with the tracker's folder and the fix `ng setup, then Install tracker`, and starts the agent all the same; `--json` gives the reason `Outdated`.
 A copy the setup menu shows as edited is the user's, and never warned of.
-When ng cannot look at the files of the trackers it ships, `ng start` warns that it could not check, with the reason `CheckFailed`, and starts the agent.
+When ng cannot look at the files of the trackers it ships, a start on a ticket warns `ng could not check whether the trackers it ships are outdated on this Mac`, with the reason `CheckFailed`, and starts the agent.
 `start` needs `gh` logged in with the `project` scope, which `gh auth refresh -s project` adds.
 
 ng never overwrites a `config.toml` that exists, and never rewrites it to make it read.
