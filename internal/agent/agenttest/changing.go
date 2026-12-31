@@ -131,21 +131,27 @@ func (d *ChangingDocker) Watched() []string {
 func (d *ChangingDocker) Change(what string, times int, edit func(*Docker)) {
 	d.mu.Lock()
 	edit(&d.Docker)
-	registered := d.registration(what)
 	d.mu.Unlock()
 	if times == 0 {
 		return
 	}
-	select {
-	case <-registered:
-	case <-time.After(mostWaited):
-		panic("no watch of " + what + " waited for a change")
-	}
-	d.mu.Lock()
-	changed := d.watching[what]
-	d.mu.Unlock()
-	for range times {
-		changed()
+	late := time.After(mostWaited)
+	for {
+		d.mu.Lock()
+		changed, registered := d.watching[what], d.registration(what)
+		d.mu.Unlock()
+		if changed != nil {
+			for range times {
+				changed()
+			}
+			return
+		}
+		// The watch ended between its registration and now, so the next one is waited for.
+		select {
+		case <-registered:
+		case <-late:
+			panic("no watch of " + what + " waited for a change")
+		}
 	}
 }
 

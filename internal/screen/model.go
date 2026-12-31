@@ -81,9 +81,9 @@ type model struct {
 	selected     string
 	index        int
 	lastSelected [panes]string
-	// awaited is the agent the user had selected when the list emptied. It takes the selection back once listed, while selected follows the row shown in its place.
-	// Only the user's own moves, refocus and attach, drop it.
-	awaited string
+	// awaited is the agent the user had selected when Docker listed none. It takes the selection back once listed, while selected follows the row shown in its place.
+	// Only a key or a click the list takes drops it, as the user then moved.
+	awaited awaiting
 	// focus is the panel with the keys. While it has no agents nothing is selected, and selected keeps the agent to go back to.
 	focus, cameFrom pane
 	// lastLines is empty unless it is of the selected agent as it is now.
@@ -351,6 +351,7 @@ func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "N":
 		return m.openForm()
 	}
+	m.awaited = awaiting{}
 	for p := range panes {
 		if key == p.key() {
 			return m.jump(p)
@@ -410,7 +411,6 @@ func (m model) leave() model {
 }
 
 func (m model) attach(to ng.Agent) model {
-	m.awaited = ""
 	if m.live != nil {
 		m = m.leave()
 	}
@@ -491,7 +491,7 @@ func (m model) refocus(p pane) model {
 	} else if p != focus {
 		m.cameFrom = focus
 	}
-	m.focus, m.clicked.open, m.chosen, m.awaited = p, false, true, ""
+	m.focus, m.clicked.open, m.chosen = p, false, true
 	return m.forgetSession()
 }
 
@@ -513,21 +513,25 @@ func (m model) reselect(was model) model {
 	if _, has := m.focused(); !has {
 		return m
 	}
-	if shown, found := was.current(); found && len(m.rows) == 0 && m.awaited == "" {
-		m.awaited = shown.Target
+	if len(m.listed) == 0 && m.awaited.target == "" {
+		m.awaited = was.shownSelection()
 	}
 	// While Docker lists nothing the selection waits for its agent to come back, even with the screen's own starts to show.
 	if len(m.rows) == 0 || m.problem != nil && len(m.listed) == 0 {
 		return m
 	}
-	keepFocus := was.emptyFocus() || len(was.rows) == 0
-	at := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return a.Target == m.awaited })
+	keepFocus := was.emptyFocus() || len(was.rows) == 0 || m.awaited.target != ""
+	at := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return a.Target == m.awaited.target })
 	if at >= 0 {
-		m.awaited = ""
+		m.awaited = awaiting{}
 	} else {
 		at = slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return a.Target == m.selected })
 	}
-	if at < 0 {
+	rows, from := m.inPane(m.focus)
+	switch {
+	case m.awaited.target != "" && len(rows) > 0 && (at < 0 || paneOf(m.rows[at]) != m.focus):
+		at = from + min(m.awaited.row, len(rows)-1)
+	case at < 0:
 		at = min(m.index, len(m.rows)-1)
 		if !keepFocus {
 			m.focus = paneOf(m.rows[at])
@@ -542,6 +546,22 @@ func (m model) reselect(was model) model {
 		return m.followSelection()
 	}
 	return m
+}
+
+// awaiting is an agent to select again once it is listed, and its row in its panel, for the nearest row while it is not.
+type awaiting struct {
+	target string
+	row    int
+}
+
+// shownSelection is the agent selected in the panel with the focus, if the list shows one. The index can be of an older list, so the target decides.
+func (m model) shownSelection() awaiting {
+	at := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return a.Target == m.selected })
+	if at < 0 || paneOf(m.rows[at]) != m.focus {
+		return awaiting{}
+	}
+	_, from := m.inPane(m.focus)
+	return awaiting{target: m.selected, row: at - from}
 }
 
 func (m model) current() (ng.ListedAgent, bool) {

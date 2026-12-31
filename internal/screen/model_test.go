@@ -1050,13 +1050,31 @@ func TestUpdate_TheListEmptyingAndComingBackKeepsTheRowOtherAgentsHeld(t *testin
 
 func TestUpdate_TheSelectedAgentNotComingBackLeavesItsPanelTheFocusOnItsNearestRow(t *testing.T) {
 	all := inEachPanel(3)
-	m := press(t, shown(t, 140, 42, all...), "1jj")
-	m, _ = update(t, m, list())
+	for _, tt := range []struct {
+		name, keys, gone string
+		back             []ng.ListedAgent
+		want             string
+	}{
+		{name: "the last of its panel", keys: "1jj", gone: "worker-02", want: "worker-01"},
+		{
+			name: "after a panel above shrinks", keys: "1", gone: "worker-00",
+			back: named(all, "orchestrator-00", "worker-01", "worker-02", "other-00", "other-01", "other-02"), want: "worker-01",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			back := tt.back
+			if back == nil {
+				back = slices.DeleteFunc(slices.Clone(all), func(a ng.ListedAgent) bool { return a.Target == tt.gone })
+			}
+			m := press(t, shown(t, 140, 42, all...), tt.keys)
+			m, _ = update(t, m, list())
 
-	m, _ = update(t, m, list(slices.DeleteFunc(slices.Clone(all), func(a ng.ListedAgent) bool { return a.Target == "worker-02" })...))
+			m, _ = update(t, m, list(back...))
 
-	if at, found := m.current(); !found || at.Target != "worker-01" {
-		t.Errorf("%q is selected, found: %t; want worker-01, the row beside worker-02", at.Target, found)
+			if at, found := m.current(); !found || at.Target != tt.want {
+				t.Errorf("%q is selected, found: %t; want %s, the row nearest %s in its panel", at.Target, found, tt.want, tt.gone)
+			}
+		})
 	}
 }
 
@@ -1069,6 +1087,7 @@ func TestUpdate_TheSelectedAgentComingBackAfterTheOthersIsSelectedAgain(t *testi
 		{name: "its neighbour first", before: [][]ng.ListedAgent{named(all, "orchestrator-00", "other-00")}},
 		{name: "only another panel's agent first", before: [][]ng.ListedAgent{named(all, "orchestrator-00")}},
 		{name: "its neighbour first, then the list empty again", before: [][]ng.ListedAgent{named(all, "orchestrator-00", "other-00"), nil}},
+		{name: "its neighbour first, then only another panel's agent", before: [][]ng.ListedAgent{named(all, "orchestrator-00", "other-00"), named(all, "orchestrator-00")}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m := press(t, shown(t, 140, 42, all...), "2j")
@@ -1090,17 +1109,23 @@ func TestUpdate_TheSelectedAgentComingBackAfterTheUserMovedLeavesTheSelectionWhe
 	all := inEachPanel(2)
 	for _, tt := range []struct {
 		name string
-		move tea.KeyPressMsg
+		move func(t *testing.T, m model) model
 		want string
 	}{
-		{name: "to another panel", move: key("1"), want: "worker-00"},
-		{name: "attaching to the row in its place", move: tea.KeyPressMsg{Code: tea.KeyEnter}, want: "other-00"},
+		{name: "to another panel", move: func(t *testing.T, m model) model { t.Helper(); return press(t, m, "1") }, want: "worker-00"},
+		{name: "with its own panel's key", move: func(t *testing.T, m model) model { t.Helper(); return press(t, m, "2") }, want: "other-00"},
+		{name: "with a click on the row in its place", move: func(t *testing.T, m model) model { t.Helper(); return click(t, m, rowOf(t, m, "other-00")) }, want: "other-00"},
+		{name: "attaching to the row in its place", move: func(t *testing.T, m model) model {
+			t.Helper()
+			m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+			return m
+		}, want: "other-00"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m := press(t, shown(t, 140, 42, all...), "2j")
 			m, _ = update(t, m, list())
 			m, _ = update(t, m, list(named(all, "orchestrator-00", "worker-00", "other-00")...))
-			m, _ = update(t, m, tt.move)
+			m = tt.move(t, m)
 
 			m, _ = update(t, m, list(all...))
 

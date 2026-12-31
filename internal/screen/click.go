@@ -127,7 +127,7 @@ func (m model) click(on spot) (tea.Model, tea.Cmd) {
 	if m.typing || on.in == nowhere {
 		return m, nil
 	}
-	m.note = note{}
+	m.note, m.awaited = note{}, awaiting{}
 	switch on.in {
 	case onRow:
 		m.browsing = m.live != nil
