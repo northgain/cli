@@ -107,8 +107,7 @@ func (m model) formDialog(form startForm) dialog {
 	case form.choices == nil:
 		return dialog{title: "New agent", lines: append(lines, []span{t.second("  Reading the kinds, harnesses and repos…")}), cancel: closeForm}
 	}
-	kindAt, marked := form.shownKind()
-	lines = append(lines, row(kindField, "Kind", m.pickedAmong(form.choices.Kinds, kindAt, marked, form.field == kindField, "none")...))
+	lines = append(lines, row(kindField, "Kind", m.pickedAmong(form.choices.Kinds, form.shownKind(), form.field == kindField, "none")...))
 	if words, problem := form.kindWords(); problem {
 		lines = append(lines, t.problem(words)...)
 	} else if words != "" {
@@ -238,14 +237,14 @@ const (
 	moreAfter  = " …"
 )
 
-// pickedAmong keeps the choice at in view when the choices do not fit the line, and marks it picked unless marked is false.
-func (m model) pickedAmong(choices []string, at int, marked, focused bool, none string) []span {
+// pickedAmong marks the choice at picked, and keeps it in view when the choices do not fit the line. An at of -1 marks none.
+func (m model) pickedAmong(choices []string, at int, focused bool, none string) []span {
 	t := m.theme
 	if len(choices) == 0 {
 		return []span{t.faint(none)}
 	}
 	label := func(i int) string {
-		if i == at && marked {
+		if i == at {
 			return "[" + choices[i] + "]"
 		}
 		return choices[i]
@@ -280,7 +279,7 @@ func (m model) pickedAmong(choices []string, at int, marked, focused bool, none 
 		if i > from {
 			shown = append(shown, t.plain(choiceGap))
 		}
-		if i == at && marked {
+		if i == at {
 			shown = append(shown, t.bold(label(i)))
 		} else {
 			shown = append(shown, other(label(i)))
@@ -387,7 +386,10 @@ func pick(by int) func(model) (model, tea.Cmd) {
 		}
 		switch form.field {
 		case kindField:
-			form.kindAt, _ = form.shownKind()
+			// From no kind marked, the first press lands on the first kind, or going back on the last.
+			if form.kindAt = form.shownKind(); form.kindAt < 0 && by < 0 {
+				form.kindAt = 0
+			}
 			turn(&form.kindAt, len(form.choices.Kinds))
 			form.pick = kindPick{state: kindChosen}
 		case harnessField:
@@ -500,7 +502,7 @@ func submit(m model) (model, tea.Cmd) {
 		form.problem = request.Target + " is already starting."
 	default:
 		m.form = nil
-		return m.startNow(request)
+		return m.startNow(request, form.rowKind())
 	}
 	m.form = &form
 	return m, nil

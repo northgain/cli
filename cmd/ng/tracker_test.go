@@ -218,13 +218,23 @@ func TestGithubProjects_ChildrenOfAChildlessIssueIsAnEmptyList(t *testing.T) {
 }
 
 // Reading half the children would pick a worker for a ticket whose open children were on the next page.
-func TestGithubProjects_ChildrenRefusesMoreThanOnePage(t *testing.T) {
-	scripts, gh := githubProjects(t)
-	gh.answer(t, "node-I_42.json", readData(t, "crowded.json"))
+func TestGithubProjects_ChildrenRefusesAPartOfTheTree(t *testing.T) {
+	tests := []struct {
+		name, reply, want string
+	}{
+		{"more than one page", "crowded.json", "api-42 has more than 100 children"},
+		{"a blocker gh cannot see", "hidden.json", "api-43 has blockers gh cannot see"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			scripts, gh := githubProjects(t)
+			gh.answer(t, "node-I_42.json", readData(t, tt.reply))
 
-	_, err := scripts.Children(t.Context(), settingsFile(githubProjectsSettings), ng.Ticket{Prefix: "api", Number: 42})
+			_, err := scripts.Children(t.Context(), settingsFile(githubProjectsSettings), ng.Ticket{Prefix: "api", Number: 42})
 
-	if err == nil || !strings.Contains(err.Error(), "api-42 has more than 100 children") {
-		t.Errorf("err = %v, want it refused for having more than a page", err)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("err = %v, want %q", err, tt.want)
+			}
+		})
 	}
 }

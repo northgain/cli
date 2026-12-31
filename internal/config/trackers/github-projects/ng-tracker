@@ -131,10 +131,11 @@ sub_issues() {
 	fi
 	filter=$(printf '%s' '
 def ref: if (.repository.nameWithOwner | ascii_downcase) == "REPO" then "PREFIX-\(.number)" else .url end;
-def page($of; $most; $what): if .pageInfo.hasNextPage then error("\($of) has more than \($most) \($what)") else .nodes end;
-def child($parent): {ticket: ref, title, open: (.state == "OPEN"), parent: $parent, blockers: [ref as $me | .blockedBy | page($me; 20; "blockers")[] | ref]};
-.data.node.subIssues | page("PARENT"; 100; "children")[] | ref as $mine | (child("PARENT") | tojson),
-  (.subIssues | page($mine; 100; "children")[] | (child($mine) | tojson), (select(.subIssuesSummary.total > 0) | "walk \(.id) \(ref)"))' |
+def page($of; $most; $what): if .pageInfo.hasNextPage then error("\($of) has more than \($most) \($what)")
+  else .nodes[] | if . == null then error("\($of) has \($what) gh cannot see") else . end end;
+def child($parent): {ticket: ref, title, open: (.state == "OPEN"), parent: $parent, blockers: [ref as $me | .blockedBy | page($me; 20; "blockers") | ref]};
+.data.node.subIssues | page("PARENT"; 100; "children") | ref as $mine | (child("PARENT") | tojson),
+  (.subIssues | page($mine; 100; "children") | (child($mine) | tojson), (select(.subIssuesSummary.total > 0) | "walk \(.id) \(ref)"))' |
 		sed -e "s|REPO|$(lower "$repo")|" -e "s|PREFIX|$prefix|" -e "s|PARENT|$2|g")
 	gh api graphql -f query="$sub_issues_query" -f id="$1" --jq "$filter"
 }

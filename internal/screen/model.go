@@ -387,7 +387,7 @@ func (m model) enter(at ng.ListedAgent) (tea.Model, tea.Cmd) {
 	}
 	enter := enterOn(at)
 	if enter.does == startIt {
-		return m.startNow(m.requestFor(at.Agent))
+		return m.startNow(m.requestFor(at.Agent), at.Kind)
 	}
 	if !enter.does.attaches() {
 		m.note = note{text: enter.refused}

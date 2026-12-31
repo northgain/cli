@@ -25,13 +25,13 @@ type PickKindResult struct {
 	Diagnostics []ng.Diagnostic
 }
 
-// Run looks the ticket's tracker up, then asks it for the ticket's children.
+// Run gets the ticket from its tracker, as a start does, then asks it for the ticket's children.
 func (p PickKind) Run(ctx context.Context, in PickKindInput) (PickKindResult, error) {
 	settings, err := p.Settings.Agents(ctx)
 	if err != nil {
 		return PickKindResult{}, fmt.Errorf("read config: %w", err)
 	}
-	lookup, problems, err := p.Tickets.find(ctx, in.Target, settings.File.Repos, ng.ReadTicketTracker)
+	lookup, problems, err := p.Tickets.find(ctx, in.Target, settings.File.Repos, ng.ReadTicketDetails)
 	if err != nil || ng.Stopped(problems) {
 		return PickKindResult{Diagnostics: problems}, err
 	}

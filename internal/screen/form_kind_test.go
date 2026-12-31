@@ -84,6 +84,7 @@ func TestPress_TheFormLeavesAKindTheUserPicked(t *testing.T) {
 					m, _ = update(t, m, tab())
 				}
 				m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyRight})
+				m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyRight})
 				m, _ = update(t, m, read())
 				return m
 			},
@@ -184,5 +185,51 @@ func TestUpdate_AStartsRowMovesToThePanelOfTheKindItPicked(t *testing.T) {
 
 	if s, _ := m.startOf("api-42"); s.agent.Kind != ng.OrchestratorKind || paneOf(ng.ListedAgent{Agent: s.agent}) != orchestratorsPane {
 		t.Errorf("the start's row is %+v in pane %v, want it among the orchestrators", s.agent, paneOf(ng.ListedAgent{Agent: s.agent}))
+	}
+}
+
+func TestPress_FromNoKindMarkedTheFirstPressLandsOnAnEnd(t *testing.T) {
+	tests := []struct {
+		name string
+		key  rune
+		want string
+	}{
+		{"right lands on the first kind", tea.KeyRight, "[worker]"},
+		{"left lands on the last kind", tea.KeyLeft, "[orchestrator]"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := press(t, openedForm(t, picking(t, &agenttest.Docker{})), "api-42")
+			m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyUp})
+
+			m, _ = update(t, m, tea.KeyPressMsg{Code: tt.key})
+
+			if got := text(m); !strings.Contains(got, tt.want) {
+				t.Errorf("the kind marked is not %s:\n%s", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestPress_TheFormDoesNotReadAgainForAPrefixNoTrackerDefines(t *testing.T) {
+	m := press(t, openedForm(t, picking(t, &agenttest.Docker{})), "web-1")
+	m, read := update(t, m, tab())
+	m, _ = update(t, m, read())
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+
+	_, read = update(t, m, tab())
+
+	if read != nil {
+		t.Error("leaving the ticket reads its children again, though no tracker file defines its prefix")
+	}
+}
+
+func TestPress_AStartWhoseKindIsNotPickedYetShowsAmongTheWorkers(t *testing.T) {
+	m := press(t, openedForm(t, picking(t, &agenttest.Docker{})), "api-42")
+
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	if s, _ := m.startOf("api-42"); s.agent.Kind != ng.WorkerKind {
+		t.Errorf("the start's row has the kind %q, want a worker's until the start picks", s.agent.Kind)
 	}
 }

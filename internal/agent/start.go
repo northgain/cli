@@ -257,7 +257,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	if progress == nil {
 		progress = silent{}
 	}
-	// The pick is told before anything that may refuse the start, so a refusal that names the kind is never the first word of it.
+	// The pick is told before the start changes anything; a plan refused after picking says only why it was refused.
 	if plan.Picked != nil {
 		progress.Picked(*plan.Picked)
 	}

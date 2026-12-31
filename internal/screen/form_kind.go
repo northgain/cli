@@ -33,6 +33,8 @@ type kindPick struct {
 	target string
 	pick   ng.KindPick
 	why    string
+	// final is a failure that reading again cannot mend, such as a prefix no tracker file defines.
+	final bool
 }
 
 // kindReadMsg is what reading a ticket's children for the form found.
@@ -69,15 +71,19 @@ func (f startForm) pickFor() kindPick {
 }
 
 // leftTarget reads the children of the ticket typed once the cursor leaves it, unless the user picked a kind, or they are read or being read.
-// A read that failed, as offline, is tried again.
+// A read that failed and may pass now, as once offline, is tried again.
 func (m model) leftTarget(form startForm) (startForm, tea.Cmd) {
 	if !form.picksKind() {
 		return form, nil
 	}
-	switch form.pickFor().state {
+	switch pick := form.pickFor(); pick.state {
 	case kindReading, kindPicked, kindRestarts, kindChosen:
 		return form, nil
-	case kindUnread, kindFailed:
+	case kindFailed:
+		if pick.final {
+			return form, nil
+		}
+	case kindUnread:
 	}
 	if m.listedAgent(form.target) {
 		form.pick = kindPick{state: kindRestarts, target: form.target}
@@ -97,11 +103,11 @@ func (m model) kindRead(msg kindReadMsg) model {
 	case msg.err != nil:
 		form.pick = kindPick{state: kindFailed, target: msg.target, why: oneLine(msg.err.Error())}
 	case msg.result.Pick == nil:
-		why := "ng cannot pick the kind"
+		pick := kindPick{state: kindFailed, target: msg.target, why: "ng cannot pick the kind"}
 		if stopped, failed := ng.StoppedBy(msg.result.Diagnostics); failed {
-			why = wording(stopped)
+			pick.why, pick.final = wording(stopped), stopped.Reason == ng.ReasonUnusable
 		}
-		form.pick = kindPick{state: kindFailed, target: msg.target, why: why}
+		form.pick = pick
 	default:
 		form.pick = kindPick{state: kindPicked, target: msg.target, pick: *msg.result.Pick}
 	}
@@ -131,17 +137,23 @@ func (f startForm) kindWords() (words string, problem bool) {
 	return "", false
 }
 
-// shownKind is the kind the form marks: the one picked from the ticket's children, none while the start is yet to pick it, or the one the user left.
-func (f startForm) shownKind() (at int, marked bool) {
+// shownKind is where the kind the form marks is among the kinds: the one picked from the ticket's children, -1 while the start is yet to pick it, or the one the user left.
+func (f startForm) shownKind() int {
 	if !f.picksKind() {
-		return f.kindAt, true
+		return f.kindAt
 	}
-	pick := f.pickFor()
-	if pick.state != kindPicked {
-		return f.kindAt, false
+	if pick := f.pickFor(); pick.state == kindPicked {
+		return slices.Index(f.choices.Kinds, pick.pick.Kind)
 	}
-	at = slices.Index(f.choices.Kinds, pick.pick.Kind)
-	return max(at, 0), at >= 0
+	return -1
+}
+
+// rowKind is the kind a start's row shows until the start says which it picked: the kind marked, or a worker's, which a ticket with no open children gets.
+func (f startForm) rowKind() string {
+	if at := f.shownKind(); at >= 0 {
+		return f.choices.Kinds[at]
+	}
+	return ng.WorkerKind
 }
 
 // moveToKind moves a start's row to the panel of the kind the start picked.

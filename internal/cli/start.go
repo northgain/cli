@@ -245,15 +245,15 @@ func kindAndTarget(cmd *cobra.Command, args []string) error {
 	if len(args) != 1 || args[0] == ng.WorkerKind || args[0] == ng.OrchestratorKind {
 		return exactArgs("a kind and a ticket or a name, or a ticket alone", 2)(cmd, args)
 	}
+	// A target that cannot be used is the start's to refuse, as it is with a kind before it.
+	if ng.CheckTarget(args[0]) != nil {
+		return nil
+	}
 	refused := (ng.StartRequest{Target: args[0]}).Check()
 	if refused == nil {
 		return nil
 	}
-	said := refused.Summary
-	if refused.Fix != "" {
-		said += ": " + refused.Fix
-	}
-	return usageError{command: cmd.CommandPath(), err: errors.New(said)}
+	return usageError{command: cmd.CommandPath(), err: errors.New(refused.Summary + ": " + refused.Fix)}
 }
 
 // repoChoice is the repos the flags pick, once at most one of them is given.

@@ -25,7 +25,7 @@ func TestPickKind_PicksFromTheTicketsChildrenAndStartsNothing(t *testing.T) {
 		t.Errorf("Run() = %+v, %v, want %+v", result, err, want)
 	}
 	mirror := monorepo().Mirror(mirrorsDir)
-	if want := []string{"fetch " + mirror, "read " + mirror, "children fake api-42"}; !slices.Equal(w.tracker.Calls, want) {
+	if want := []string{"fetch " + mirror, "read " + mirror, "get fake api-42", "children fake api-42"}; !slices.Equal(w.tracker.Calls, want) {
 		t.Errorf("tracker calls = %q, want %q", w.tracker.Calls, want)
 	}
 	if len(w.docker.Calls) != 0 {
@@ -49,6 +49,15 @@ func TestPickKind_SaysWhyItCannotPick(t *testing.T) {
 				d.Detail = "offline"
 				return d
 			}(),
+		},
+		{
+			name:   "a ticket the tracker cannot get",
+			target: "api-42",
+			setup:  func(w *world) { w.tracker.GetErr = errors.New("no such issue") },
+			want: ng.Diagnostic{
+				Severity: ng.SeverityError, Reason: ng.ReasonCheckFailed, Summary: "fake could not get api-42", Detail: "no such issue",
+				Fix: "check api-42 exists, and the settings in " + agenttest.APIFile().Where(),
+			},
 		},
 		{
 			name:   "a prefix no tracker file defines",
