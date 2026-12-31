@@ -125,7 +125,7 @@ func (a Agent) Ticket() (Ticket, bool) {
 	return ParseTicket(a.Target)
 }
 
-// AgentNetwork is the network ng's services run on, and agents made before each hub had a network of its own.
+// AgentNetwork is the network services run on today, and agents made before each hub had a network of its own.
 const AgentNetwork = "ng"
 
 // Container names the agent's container.
@@ -225,15 +225,15 @@ func (a Agent) Ended(ending EndAction, found bool, applied []EndAction) string {
 	case RemoveContainer:
 		words = endWords{verb: "remove", done: "removed", did: "Removed"}
 	}
-	if found && slices.Contains(applied, RevokeHubToken) {
-		return words.did + " " + a.Named() + " and revoked its token for the hub."
+	if slices.Contains(applied, RevokeHubToken) {
+		words.also = " and revoked its token for the hub"
 	}
 	return words.say(a.Named(), "agent", found, len(applied) > 0)
 }
 
-// endWords are how a stop or a removal is worded: what it does, what it leaves, and what it did.
+// endWords are how a stop or a removal is worded: what it does, what it leaves, and what it did, with also for what else it did.
 type endWords struct {
-	verb, done, did string
+	verb, done, did, also string
 }
 
 // stopWords word a stop, an agent's or a service's.
@@ -249,7 +249,7 @@ func (w endWords) say(named, what string, found, changed bool) string {
 	case !changed:
 		return named + " is already " + w.done + "."
 	}
-	return w.did + " " + named + "."
+	return w.did + " " + named + w.also + "."
 }
 
 // Warning is what the user is told before a change that may cost them something, then the question they answer.

@@ -313,6 +313,8 @@ Every line is `v1` or `v2`.
   Decided by Nick 2026-12-31 (on #204): every hub has an agents' network of its own, with the hub at a fixed address in it, so the firewall's rule set at boot still reaches a hub made again.
   A release's hub is on `ng-hub-network`, a build's on `ng-hub-network-<hash>`, and `ng hub stop` on a build removes its network once no agent is on it.
   Agents made before stay on the network `ng`, keep working without the hub, and `ng start` says each must be made again to join.
+  Decided by Nick 2026-12-31 (on #204): services stay on the network `ng` for now, which an agent on a hub's network cannot reach.
+  The slice that lets an agent reach its services decides how, such as joining each service to the hub's network.
   Decided by Nick 2026-12-31 (on #204): Docker picks a free subnet for a hub's network and ng keeps it: a network made for a moment says which is free, and the hub's is made on it with Docker's gateway first, the hub next, and agents only in the subnet's upper half, so no agent takes the hub's address while it is down.
   Decided by Nick 2026-12-31 (on #204): the hash of an agent's token is a label on its container, so ng makes the agent known to the hub later, once it is back.
   The token itself is only in the container's environment, passed by the variable's name, never as an argument.
