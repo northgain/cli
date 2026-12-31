@@ -59,3 +59,25 @@ func TestTrackerSeed_SettingsWhereNamesTheRepoFolderAndTheMacFolder(t *testing.T
 		t.Errorf("SettingsWhere = %q, %q", inRepo, onMac)
 	}
 }
+
+func TestFindSeed_FindsASeedByItsName(t *testing.T) {
+	seeds := []TrackerSeed{{Name: "alpha"}, {Name: "beta", Dir: "/c/trackers/beta"}}
+	tests := []struct {
+		name      string
+		find      string
+		want      TrackerSeed
+		wantFound bool
+	}{
+		{name: "a seed ng ships is found", find: "beta", want: seeds[1], wantFound: true},
+		{name: "a tracker ng does not ship is not", find: "gamma"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, found := FindSeed(seeds, tt.find)
+
+			if !reflect.DeepEqual(got, tt.want) || found != tt.wantFound {
+				t.Errorf("FindSeed(%q) = %+v, %t, want %+v, %t", tt.find, got, found, tt.want, tt.wantFound)
+			}
+		})
+	}
+}

@@ -73,7 +73,7 @@ func (w *world) start() Start {
 		Settings: w.settings, Kinds: w.kinds, Keychain: w.keychain, Locks: w.locks,
 		Base: agenttest.Base(), Images: w.docker, Docker: w.docker, Containers: w.docker, Sandbox: w.docker, Status: w.docker,
 		Harnesses: []ng.Harness{ngtest.Harness{}},
-		Tickets:   Tickets{Mirrors: Mirrors{Git: w.tracker, Locks: w.tracker, Dir: mirrorsDir}, Files: w.tracker, Trackers: w.tracker, Tokens: w.tokens},
+		Tickets:   Tickets{Mirrors: Mirrors{Git: w.tracker, Locks: w.tracker, Dir: mirrorsDir}, Files: w.tracker, Trackers: w.tracker, Seeds: w.tracker, Tokens: w.tokens},
 		Hubs:      Hubs{Hub: agenttest.Hub(), Locks: w.hubs, Images: w.hubs, Containers: w.hubs, Store: w.hubs},
 		Poll:      time.Millisecond,
 	}
@@ -868,6 +868,106 @@ func TestStart_ATrackerNotInstalledWhenToldWorkBeganWarnsToInstallIt(t *testing.
 	}
 	if err != nil || result.Failed() || !result.Running || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
 		t.Errorf("Run() = %+v, %v, want it running with %+v", result, err, want)
+	}
+}
+
+// outdatedFake is the warning that the fake tracker's script on this Mac is outdated, worded as internal/ng words it.
+func outdatedFake() ng.Diagnostic {
+	seed, _ := ng.FindSeed(ng.TrackerSeeds(agenttest.OutdatedSeed()), "fake")
+	return *ng.TrackerOutdated(&seed)
+}
+
+func TestStart_AnOutdatedTrackerWarnsOnceAndTheAgentStarts(t *testing.T) {
+	w := newWorld()
+	w.tracker.Seeds = agenttest.OutdatedSeed()
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	if err != nil || result.Failed() || !result.Running || !slices.Equal(result.Diagnostics, []ng.Diagnostic{outdatedFake()}) {
+		t.Errorf("Run() = %+v, %v, want it running with %+v", result, err, outdatedFake())
+	}
+	if !slices.Contains(w.tracker.Calls, "start fake api-42") {
+		t.Errorf("tracker calls = %q, want the tracker told work began", w.tracker.Calls)
+	}
+}
+
+func TestStart_SecondRunWithAnOutdatedTrackerRunsNoScriptAndWarnsOfNone(t *testing.T) {
+	w := newWorld()
+	w.tracker.Seeds = agenttest.OutdatedSeed()
+	if _, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()}); err != nil {
+		t.Fatalf("first Run: %v", err)
+	}
+	w.docker.Calls, w.tracker.Calls = nil, nil
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	if err != nil || result.Failed() || len(result.Diagnostics) != 0 || len(w.tracker.Calls) != 0 {
+		t.Errorf("second Run() = %+v, %v with tracker calls %q, want no script run and no warning", result, err, w.tracker.Calls)
+	}
+}
+
+func TestStart_AnOutdatedTrackerThatCannotGetTheTicketStillWarnsItIsOutdated(t *testing.T) {
+	w := newWorld()
+	w.tracker.Seeds = agenttest.OutdatedSeed()
+	w.tracker.GetErr = errors.New("fake get api-42: no such issue")
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	if err != nil || !result.Failed() || len(result.Diagnostics) != 2 || result.Diagnostics[0] != outdatedFake() {
+		t.Errorf("Run() = %+v, %v, want the outdated warning, then the refusal", result.Diagnostics, err)
+	}
+}
+
+func TestStart_AReadyAgentWhoseOutdatedTrackerWasNeverToldWarnsOnceWithoutGettingTheTicket(t *testing.T) {
+	w := newWorld()
+	w.tracker.Seeds = agenttest.OutdatedSeed()
+	agent := ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", OnTicket: true}
+	w.docker.Container, w.docker.Labels, w.docker.Status, w.docker.Runs = ng.ContainerRunning, agent.Labels(), string(ng.HarnessReady), true
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	if err != nil || result.Failed() || !slices.Equal(result.Diagnostics, []ng.Diagnostic{outdatedFake()}) {
+		t.Errorf("Run() = %+v, %v, want %+v once", result, err, outdatedFake())
+	}
+	if slices.Contains(w.tracker.Calls, "get fake api-42") || !slices.Contains(w.tracker.Calls, "start fake api-42") {
+		t.Errorf("tracker calls = %q, want the tracker told and the ticket not got", w.tracker.Calls)
+	}
+}
+
+func TestStart_AReadyAgentWhoseLoginIsRefusedRunsNoScriptAndWarnsOfNoOutdatedTracker(t *testing.T) {
+	w := newWorld()
+	w.tracker.Seeds = agenttest.OutdatedSeed()
+	agent := ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", OnTicket: true}
+	w.docker.Container, w.docker.Labels, w.docker.Status, w.docker.Runs = ng.ContainerRunning, agent.Labels(), string(ng.HarnessReady), true
+	w.docker.Replies = map[string]ng.LoginReply{"acme": {Status: 401}}
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	if err != nil || !result.Failed() || slices.Contains(result.Diagnostics, outdatedFake()) {
+		t.Errorf("Run() = %+v, %v, want the login refused and no outdated tracker warned of", result.Diagnostics, err)
+	}
+	if slices.Contains(w.tracker.Calls, "start fake api-42") {
+		t.Errorf("tracker calls = %q, want no script run", w.tracker.Calls)
+	}
+}
+
+func TestStart_TrackerFilesNgShipsThatCannotBeCheckedOnlyWarn(t *testing.T) {
+	w := newWorld()
+	w.tracker.SeedsErr = errors.New("find the files ng ships in trackers: permission denied")
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	want := ng.Diagnostic{
+		Severity: ng.SeverityWarning,
+		Reason:   ng.ReasonCheckFailed,
+		Summary:  "ng could not check whether the trackers it ships are outdated on this Mac",
+		Detail:   "find the files ng ships in trackers: permission denied",
+	}
+	if err != nil || result.Failed() || !result.Running || !slices.Equal(result.Diagnostics, []ng.Diagnostic{want}) {
+		t.Errorf("Run() = %+v, %v, want it running with %+v", result, err, want)
+	}
+	if !slices.Contains(w.tracker.Calls, "start fake api-42") {
+		t.Errorf("tracker calls = %q, want the tracker still told", w.tracker.Calls)
 	}
 }
 

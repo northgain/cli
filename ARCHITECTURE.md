@@ -15,7 +15,7 @@ Each layer may import the layers below it, never above.
 | 5 | `cmd/ng` | Wiring: build adapters, hand them to commands | Logic |
 | 4 | Commands | Flags, calling one use case, rendering text or `--json`, exit codes | Docker, GitHub, files, decisions |
 | 3 | Use cases | One verb each (`start`, `stop`, `setup`): the order of steps and when to stop | Printing, reading flags or env, naming Docker or GitHub |
-| 2 | Adapters | One outside thing each: Docker, tracker, harness, Keychain, config files, store, tmux | Importing each other, deciding anything |
+| 2 | Adapters | One outside thing each: Docker, tracker, harness, Keychain, config files, store | Importing each other, deciding anything |
 | 1 | Domain | Pure types and rules: agent names, desired and actual state, what differs | Any I/O, any import outside the standard library |
 | 0 | `command.Runner` | Starting processes | Everything else |
 
@@ -196,7 +196,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Know which border a cell is on, and resize the panels by dragging it, saving the sizes one save at a time | `model.borderAt`, `border`, `dragging`, `model.dropDrag` for a drag whose release never came, `model.drawSession` to draw a session cut to its panel while dragging, `layouts`, `model.saveLayout`, `border.heights` for which panel a border across resizes, `layouts.height` for its picked height, and `Screen.saveUnsaved` for sizes the screen ended before saving | `internal/screen` |
 | Keep the sizes of the screen's panels between runs, in a file only ng writes, reading one it cannot use as no sizes | `ng.ScreenLayout`, `config.State`: `ScreenLayout`, `SaveScreenLayout`, through `setup.ReadLayout` and `setup.SaveLayout` | `internal/ng`, `internal/config`, `internal/setup` |
 | Draw a line of the new-agent form, and its picked choice: alone, or among every choice that fits | `theme.fieldRow`, `model.picked`, `model.pickedAmong`, with `theme.unpicked` for the choices beside it | `internal/screen` |
-| Run a tracker's script, handing it its settings file, or say it is not installed on this Mac and name the setup menu's choice that installs it | `tracker.Scripts`: `Get`, `Start`, with `ng.ErrTrackerNotInstalled`, `ng.TrackerNotInstalled` and `ng.InstallTracker` | `internal/tracker`, `internal/ng` |
+| Run a tracker's script, handing it its settings file, or say it is not installed on this Mac, or outdated, and name the setup menu's choice that installs it | `tracker.Scripts`: `Get`, `Start`, with `ng.ErrTrackerNotInstalled`, `ng.TrackerNotInstalled`, `ng.TrackerOutdated` and `ng.InstallTracker` | `internal/tracker`, `internal/ng` |
 | Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |
 | Find a harness's provider, or list them | `ng.FindProvider`, `ng.ProviderIDs` | `internal/ng` |
 | Check a pasted token's shape | `ng.Provider.Check` | `internal/ng` |
@@ -204,7 +204,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Decide what setup does to a kind file, or to a repo's mirror | `ng.ShippedFile.Action`, `ng.RepoFound.Action` | `internal/ng` |
 | Say how a file ng ships for the user to edit, or shipped once and ships no more, stands on this Mac, a kind file or a tracker's, and what ng does to it | `ng.ShippedFile`, `ng.ShippedFile.Gone`, `ng.ShippedState`, `ng.ShippedAction` | `internal/ng` |
 | Read and write one folder of the files ng ships for the user to edit, keeping what the user edited and removing an unedited copy of one it ships no more | `config.Shipped`: `Find`, `Apply`, from `config.Files.Kinds` or `config.Files.Trackers` | `internal/config` |
-| Group the trackers ng ships, say how each stands on this Mac, and where its settings go | `ng.TrackerSeeds`, `ng.TrackerSeed.State`, `ng.SeedState.Installed`, `ng.TrackerSeed.SettingsWhere` | `internal/ng` |
+| Group the trackers ng ships, find one by its name, say how each stands on this Mac, and where its settings go | `ng.TrackerSeeds`, `ng.FindSeed`, `ng.TrackerSeed.State`, `ng.SeedState.Installed`, `ng.TrackerSeed.SettingsWhere` | `internal/ng` |
 | Say how a harness is installed and run in an agent: its commands, its files, and each login's variable | `ng.Harness.Install`, `ng.Harness.Launch`, `ng.Provider.Env` | `internal/ng` |
 | Hold what the settings file says of one harness, and run it once with its env | `ng.HarnessSettings`, `ng.HarnessRun` | `internal/ng` |
 | Know whether a name can name an environment variable, and whether text can be an argument or a variable's value | `ng.IsEnvName`, `ng.HasNUL` | `internal/ng` |
@@ -237,7 +237,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Show text from inside a container without its control characters | `ng.Printable` | `internal/ng` |
 | Keep a ticket's title on one line, without control characters, and cut to 100 characters, as an agent keeps and the screen draws it | `safeTitle`, held in `ng.Agent.TicketTitle` | `internal/ng` |
 | Name an agent to the user | `ng.Agent.Named` | `internal/ng` |
-| Say the command that starts, attaches to, stops or removes an agent, or that the next start tells its tracker | `ng.Agent.StartCommand`, `ng.Agent.SaysToStart` for a problem whose fix is that command, `ng.Agent.AttachCommand`, `ng.Agent.StopCommand`, `ng.Agent.RemoveCommand`, `ng.Agent.TellAgain` | `internal/ng` |
+| Say the command that starts, attaches to, stops or removes an agent, or that the next start tells its tracker | `ng.Agent.StartCommand`, `ng.Agent.SaysToStart` for a problem whose fix is that command, `ng.Agent.SaysToTellAgain` for one whose fix is that the next start tells the tracker, `ng.Agent.AttachCommand`, `ng.Agent.StopCommand`, `ng.Agent.RemoveCommand`, `ng.Agent.TellAgain` | `internal/ng` |
 | Say the command that logs in to a harness, or logs gh in to a host, and refuse a start gh has no token for | `ng.LoginCommand`, `ng.GhLoginCommand`, `ng.NoGitToken` | `internal/ng` |
 | Say to run ng setup when the settings file is missing | `ng.ConfigFile.Require` | `internal/ng` |
 | Treat a docker command that failed because another ng got there first as done | `settled` | `internal/docker` |
@@ -461,7 +461,6 @@ internal/lock/               2  one lock file per agent
 internal/config/             2  the files under ~/.config/ng, and ng's state file in ~/.local/state/ng
 internal/store/              2  what the hub knows: agents, their tokens' hashes, orchestrators, messages, requests and the audit
 internal/sqlitefile/         -  opens a SQLite file only ng writes, for internal/brainindex and internal/store
-internal/tmux/               2
 internal/git/                2
 internal/terminaltest/       -  a pseudo-terminal for the tests of whatever draws on one
 internal/command/            0  Runner

@@ -26,7 +26,7 @@ func TestRun_Setup(t *testing.T) {
 		name         string
 		args         []string
 		docker       setuptest.Prober
-		tmux         setuptest.Prober
+		github       setuptest.Prober
 		configExists bool
 		// unadded leaves the config file adding no harness.
 		unadded bool
@@ -36,19 +36,19 @@ func TestRun_Setup(t *testing.T) {
 		wantCode    int
 		wantWritten bool
 	}{
-		{name: "check on a ready Mac exits 0", args: []string{"setup", "--check"}, docker: working, tmux: working, configExists: true, wantCode: exitOK, wantWritten: true},
-		{name: "check with open items exits 2 and writes nothing", args: []string{"setup", "--check"}, docker: stopped, tmux: missing, wantCode: exitCheckFoundWork},
-		{name: "check as JSON carries the same facts", args: []string{"setup", "--check", "--json"}, docker: stopped, tmux: missing, unadded: true, wantCode: exitCheckFoundWork},
-		{name: "setup writes the config and is ready", args: []string{"setup"}, docker: working, tmux: working, wantCode: exitOK, wantWritten: true},
-		{name: "setup with no terminal and a program open writes the config and exits 2", args: []string{"setup"}, docker: stopped, tmux: missing, wantCode: exitCheckFoundWork, wantWritten: true},
-		{name: "setup with no harness warns and exits 0", args: []string{"setup"}, docker: working, tmux: working, configExists: true, unadded: true, wantCode: exitOK, wantWritten: true},
-		{name: "setup as JSON says what it applied", args: []string{"setup", "--json"}, docker: working, tmux: working, wantCode: exitOK, wantWritten: true},
-		{name: "an item ng could not check has no fix line", args: []string{"setup", "--check"}, docker: silent, tmux: working, configExists: true, wantCode: exitCheckFoundWork, wantWritten: true},
-		{name: "marks are green and red when color is on", args: []string{"setup", "--check"}, docker: stopped, tmux: working, configExists: true, color: true, wantCode: exitCheckFoundWork, wantWritten: true},
-		{name: "setup removes a copy of a kind file ng no longer ships", args: []string{"setup"}, docker: working, tmux: working, configExists: true, prompt: ng.ShippedOutdated, wantCode: exitOK, wantWritten: true},
-		{name: "setup as JSON says which kind file it removed", args: []string{"setup", "--json"}, docker: working, tmux: working, configExists: true, prompt: ng.ShippedOutdated, wantCode: exitOK, wantWritten: true},
-		{name: "check reports a copy of a kind file ng no longer ships and exits 2", args: []string{"setup", "--check"}, docker: working, tmux: working, configExists: true, prompt: ng.ShippedOutdated, wantCode: exitCheckFoundWork, wantWritten: true},
-		{name: "setup takes no argument", args: []string{"setup", "docker"}, docker: working, tmux: working, wantCode: exitError},
+		{name: "check on a ready Mac exits 0", args: []string{"setup", "--check"}, docker: working, github: working, configExists: true, wantCode: exitOK, wantWritten: true},
+		{name: "check with open items exits 2 and writes nothing", args: []string{"setup", "--check"}, docker: stopped, github: missing, wantCode: exitCheckFoundWork},
+		{name: "check as JSON carries the same facts", args: []string{"setup", "--check", "--json"}, docker: stopped, github: missing, unadded: true, wantCode: exitCheckFoundWork},
+		{name: "setup writes the config and is ready", args: []string{"setup"}, docker: working, github: working, wantCode: exitOK, wantWritten: true},
+		{name: "setup with no terminal and a program open writes the config and exits 2", args: []string{"setup"}, docker: stopped, github: missing, wantCode: exitCheckFoundWork, wantWritten: true},
+		{name: "setup with no harness warns and exits 0", args: []string{"setup"}, docker: working, github: working, configExists: true, unadded: true, wantCode: exitOK, wantWritten: true},
+		{name: "setup as JSON says what it applied", args: []string{"setup", "--json"}, docker: working, github: working, wantCode: exitOK, wantWritten: true},
+		{name: "an item ng could not check has no fix line", args: []string{"setup", "--check"}, docker: silent, github: working, configExists: true, wantCode: exitCheckFoundWork, wantWritten: true},
+		{name: "marks are green and red when color is on", args: []string{"setup", "--check"}, docker: stopped, github: working, configExists: true, color: true, wantCode: exitCheckFoundWork, wantWritten: true},
+		{name: "setup removes a copy of a kind file ng no longer ships", args: []string{"setup"}, docker: working, github: working, configExists: true, prompt: ng.ShippedOutdated, wantCode: exitOK, wantWritten: true},
+		{name: "setup as JSON says which kind file it removed", args: []string{"setup", "--json"}, docker: working, github: working, configExists: true, prompt: ng.ShippedOutdated, wantCode: exitOK, wantWritten: true},
+		{name: "check reports a copy of a kind file ng no longer ships and exits 2", args: []string{"setup", "--check"}, docker: working, github: working, configExists: true, prompt: ng.ShippedOutdated, wantCode: exitCheckFoundWork, wantWritten: true},
+		{name: "setup takes no argument", args: []string{"setup", "docker"}, docker: working, github: working, wantCode: exitError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -58,7 +58,7 @@ func TestRun_Setup(t *testing.T) {
 				config.Harnesses, config.DefaultHarness = nil, ""
 			}
 			app := App{Stdout: &stdout, Stderr: &stderr, Version: "1.2.3", Color: tt.color, Setup: setup.Setup{
-				Docker: tt.docker, Tmux: tt.tmux, GitHub: working, Kinds: workerFiles(ng.ShippedMissing, tt.prompt),
+				Docker: tt.docker, GitHub: tt.github, Kinds: workerFiles(ng.ShippedMissing, tt.prompt),
 				Machine: setup.Machine{Config: config, Keychain: loggedIn(), Harnesses: []ng.Harness{ngtest.Harness{}}},
 			}}
 
@@ -114,7 +114,7 @@ func startNgWith(t *testing.T, m setup.Machine, repos setup.Repos, seeds setup.S
 		Stdout: terminal, Stderr: terminal, Terminal: terminal,
 		Setup: setup.Setup{
 			Machine: m, Mirrors: repos.Mirrors, Kinds: workerFiles(ng.ShippedMissing, ng.ShippedMissing),
-			Docker: working, Tmux: working, GitHub: working,
+			Docker: working, GitHub: working,
 		},
 		Repos: repos,
 		Seeds: seeds,

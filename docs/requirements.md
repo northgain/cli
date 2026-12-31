@@ -325,6 +325,12 @@ Every line is `v1` or `v2`.
   Decided 2026-12-20 (on #112): each command of the script is an event ng tells the tracker about, and what the script does about it is its own business. `start` says work on the ticket has begun. ng adds a command only when it needs one. The `github-projects` seed's `start` links the branch and sets the Project's Status to `In Progress`, a name written in the script, because GitHub's built-in workflows do not move an issue there. Superseded 2026-12-30 (on #191): the seed's `start` no longer links or makes a branch, and only sets the Status.
   Decided 2026-12-28 (on #162): when the script is missing, `ng start` says the tracker is not installed on this Mac, with the fix `ng setup`, then Install tracker, and `--json` gives the reason `NotFound` in place of `CheckFailed`.
   Decided 2026-12-28 (on #162): a diagnostic that gains a reason of its own for a cause ng now tells apart is not a breaking change, so its commit is not marked as one.
+  Decided by Nick 2026-12-31 (on #216): `ng start` warns when the script of the ticket's tracker is one an older ng installed and the user never edited, the setup menu's outdated, with the fix `ng setup`, then Install tracker.
+  It only warns, and starts the agent all the same: the stray branch an outdated `github-projects` script links is clutter, not a broken start.
+  It warns only of the ticket's own tracker, never of every outdated tracker on this Mac, which `ng setup` already lists.
+  It warns on every start that runs that script, to get the ticket or to tell the tracker work has begun, once a start, and not on a start that runs no script.
+  The warning lives in `ng start`'s diagnostics, since `ng check` does not exist yet.
+  The screen says a start that succeeded with warnings started, then its first warning with its fix, on the bottom bar, which a key press clears as it clears "Started"; before this it dropped every warning of a start that did not fail.
 - v1. Epics are GitHub parent issues with sub-issues. Order comes from GitHub issue dependencies (blocked by). States come from open or closed with a reason, and the Project's Status field. Verified 2026-12-15 on the free org: the sub-issue and dependency endpoints, and the GraphQL `parent`, `subIssues`, `blockedBy`, `blocking` and `linkedBranches` fields, all work. No text parsing of "Blocked by #n".
 - ~~v1. `ng start <epic>` hands the epic to the hub, which starts each sub-issue once its blockers are closed or merged, within a global cap, fairly across epics, skipping anything not labeled `v1`.~~
   Superseded 2026-12-30 (on #190): no scheduler starts tickets. An orchestrator decides when each of its workers starts, stops, restarts and is removed.
@@ -435,7 +441,8 @@ So the first requirement is about how setup feels, not what it checks.
 - v1. Install is one command from the README that downloads the release, verifies the checksum, puts `ng` on the PATH, and prints the next command. The binary is codesigned and notarized so a browser download also runs.
   Decided 2026-12-28: signing and notarizing move to v2. v1 installs only from the terminal, with `ng update` and a `curl` line in the README, which macOS does not check.
   Decided 2026-12-29 (on #159): the README gives three lines chained with `&&`, so a wrong checksum installs nothing. They move `ng` into `~/.local/bin` and end with `ng version`, not the next command, and the README shows the line that puts `~/.local/bin` on the PATH, for the user to run.
-- v1. Prerequisite checks are complete and specific: Docker Desktop running with enough memory and disk, tmux version, `gh` installed and authenticated with the scopes ng needs, Xcode command line tools, PATH, shell completion. A failing check names what it looked for and the exact value it saw.
+- v1. Prerequisite checks are complete and specific: Docker Desktop running with enough memory and disk, `gh` installed and authenticated with the scopes ng needs, Xcode command line tools, PATH, shell completion. A failing check names what it looked for and the exact value it saw.
+  Decided 2026-12-22 (#139): ng runs no tmux on the Mac, so setup does not look for it; the tmux inside an agent's container stays.
 - v1. Decided 2026-12-15: ng never installs anything on the Mac. Setup only looks for each program and reports what it found. A fix is a command printed for the user to run, and no code path runs an installer.
 - v1. Fixes that need no secret and no install are done by ng itself: write config, write the default prompts and templates, create the mirror, pull images, start services.
 - v1. Decided 2026-12-16: ng never runs a harness, or any other program, to log in. Nothing has to be installed on the Mac for a login.
@@ -477,8 +484,9 @@ Prompts, the pull request template and title format, skills and rules hard-coded
 ng ships defaults but every one of them is a file the user owns.
 
 - v1. Everything configurable lives under `~/.config/ng/`. ng writes the defaults there as real files on first setup, so they are visible and editable from day one, and never overwrites a file the user changed.
-- v1. `config.toml` holds settings: ports, epic cap, default model, branch pattern, labels, tmux prefix, diff command. Strict keys, comments preserved, ng rewrites only the keys it owns.
+- v1. `config.toml` holds settings: ports, epic cap, default model, branch pattern, labels, diff command. Strict keys, comments preserved, ng rewrites only the keys it owns.
   Decided 2026-12-18: `config.toml` stays lean. A setting with a sensible default, such as a limit or a timeout, is not written into the file; ng uses its own default when the key is missing, and a value the user adds wins. `skills/ng-setup/SKILL.md` lists every such key with its default.
+  Decided 2026-12-22 (#139): ng runs no tmux on the Mac, so `config.toml` has no tmux prefix.
 - v1. `prompts/<kind>.md` is the system prompt appended for each agent kind: worker, named, orchestrator, review. Placeholders for issue, app and hub are documented at the top of each file.
   Decided 2026-12-21 (on #115): the placeholders are Go template syntax, such as `{{.Ticket.Title}}`, so a section only an agent on a ticket needs sits inside `{{if .Ticket}} ... {{end}}`. The ticket's text is data, never read as a placeholder.
 - v1. `prompts/first-<kind>.md` is the first message each kind gets.

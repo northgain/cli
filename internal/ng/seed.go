@@ -35,6 +35,15 @@ func TrackerSeeds(files []ShippedFile) []TrackerSeed {
 	return seeds
 }
 
+// FindSeed finds the seed of the tracker named name among seeds, and reports false when ng ships no such tracker.
+func FindSeed(seeds []TrackerSeed, name string) (TrackerSeed, bool) {
+	i := slices.IndexFunc(seeds, func(seed TrackerSeed) bool { return seed.Name == name })
+	if i < 0 {
+		return TrackerSeed{}, false
+	}
+	return seeds[i], true
+}
+
 // SettingsWhere says where a settings file for the tracker goes: in a repo, from its root, and on this Mac.
 func (s TrackerSeed) SettingsWhere() (inRepo, onMac string) {
 	file := "<name>" + trackerExt

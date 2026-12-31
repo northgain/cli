@@ -35,7 +35,6 @@ import (
 	"github.com/northgain/cli/internal/screen"
 	"github.com/northgain/cli/internal/setup"
 	"github.com/northgain/cli/internal/store"
-	"github.com/northgain/cli/internal/tmux"
 	"github.com/northgain/cli/internal/tracker"
 )
 
@@ -62,7 +61,6 @@ func main() {
 		Mirrors: mirrors,
 		Kinds:   files.Kinds(),
 		Docker:  engine,
-		Tmux:    tmux.New(runner),
 		GitHub:  gh.New(runner),
 	}
 	// Settings ng cannot read stop only the commands that need them, which report the problem.
@@ -160,7 +158,7 @@ func newStart(engine docker.CLI, files config.Files, keys agent.Keychain, dirs s
 		Base: docker.BaseImage(installs()), Images: engine, Docker: engine, Containers: engine, Sandbox: engine, Status: engine,
 		Harnesses: harnesses(),
 		Tickets: agent.Tickets{
-			Mirrors: agent.Mirrors{Git: git.New(runner), Locks: dirs.Locks, Dir: dirs.Mirrors}, Files: files, Trackers: tracker.New(runner, dirs.Config), Tokens: gh.New(runner),
+			Mirrors: agent.Mirrors{Git: git.New(runner), Locks: dirs.Locks, Dir: dirs.Mirrors}, Files: files, Trackers: tracker.New(runner, dirs.Config), Seeds: files.Trackers(), Tokens: gh.New(runner),
 		},
 		Hubs: hubs,
 	}

@@ -39,6 +39,14 @@ func TestRun_Start(t *testing.T) {
 			name: "a ticket whose tracker is not installed as json says to install it", args: []string{"start", "worker", "api-42", "--json"},
 			tracker: failingGet(fmt.Errorf("fake get api-42: %w: no script at /home/dev/.config/ng/trackers/fake/ng-tracker", ng.ErrTrackerNotInstalled)), wantCode: exitError,
 		},
+		{
+			name: "an outdated tracker on this Mac warns and starts the agent", args: []string{"start", "worker", "api-42"},
+			tracker: outdatedTracker(), wantCode: exitOK,
+		},
+		{
+			name: "an outdated tracker on this Mac as json carries the warning", args: []string{"start", "worker", "api-42", "--json"},
+			tracker: outdatedTracker(), wantCode: exitOK,
+		},
 		{name: "a new agent prints each step and its time", args: []string{"start", "worker", "scratch"}, wantCode: exitOK},
 		{name: "an orchestrator on a name starts on the prompt built into ng", args: []string{"start", "orchestrator", "checkout"}, wantCode: exitOK},
 		{name: "no repo clones nothing", args: []string{"start", "worker", "scratch", "--no-repo"}, wantCode: exitOK},
@@ -113,7 +121,7 @@ func TestRun_Start(t *testing.T) {
 				Keychain: keychain, Locks: &agenttest.Locks{},
 				Base: agenttest.Base(), Images: &docker, Docker: &docker, Containers: &docker, Sandbox: &docker, Status: &docker,
 				Harnesses: []ng.Harness{ngtest.Harness{}}, Poll: time.Millisecond,
-				Tickets: agent.Tickets{Mirrors: agent.Mirrors{Git: tracker, Locks: tracker, Dir: agenttest.MirrorsDir}, Files: tracker, Trackers: tracker, Tokens: &agenttest.Tokens{}},
+				Tickets: agent.Tickets{Mirrors: agent.Mirrors{Git: tracker, Locks: tracker, Dir: agenttest.MirrorsDir}, Files: tracker, Trackers: tracker, Seeds: tracker, Tokens: &agenttest.Tokens{}},
 				Hubs:    agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Images: hubs, Containers: hubs, Store: hubs},
 			}}
 
@@ -164,4 +172,11 @@ func TestElapsed(t *testing.T) {
 			}
 		})
 	}
+}
+
+// outdatedTracker is TicketTracker with its script on this Mac one an older ng installed.
+func outdatedTracker() *agenttest.Tracker {
+	tracker := agenttest.TicketTracker()
+	tracker.Seeds = agenttest.OutdatedSeed()
+	return tracker
 }
