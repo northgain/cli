@@ -1,6 +1,8 @@
 package ng
 
 import (
+	"encoding/binary"
+	"net/netip"
 	"slices"
 	"strings"
 )
@@ -15,12 +17,15 @@ const (
 	hubRepository      = "ng-hub"
 	hubBuildRepository = "ng-hub-build"
 	hubVolumeWord      = "store"
+	hubNetworkWord     = "network"
 	// HubMemory bounds the memory of the hub's container.
 	HubMemory = "512m"
 	// HubPIDs bounds the processes of the hub's container.
 	HubPIDs = 256
 	// HubStoreDir is where the hub's container mounts its volume.
 	HubStoreDir = "/data"
+	// HubStoreFile is the file of the hub's store in its container, which its image serves and ng changes there.
+	HubStoreFile = HubStoreDir + "/hub.db"
 )
 
 // HubLine says whose hub one is: the one every release of ng shares, or one build's own.
@@ -36,9 +41,11 @@ const (
 type Hub struct {
 	Container string
 	Volume    string
-	Image     Image
-	Version   string
-	Line      HubLine
+	// Network is the agents' network this hub is on: every agent made to reach it is on it too.
+	Network string
+	Image   Image
+	Version string
+	Line    HubLine
 }
 
 // HubFor is the hub of the ng whose version is running, run from image.
@@ -46,23 +53,40 @@ type Hub struct {
 func HubFor(running string, image Image) Hub {
 	if _, release := ParseVersion(running); release {
 		image.Repository = hubRepository
-		return Hub{Container: hubContainerName(hubWord), Volume: hubVolume(""), Image: image, Version: running, Line: ReleaseHub}
+		return Hub{Container: hubContainerName(hubWord), Volume: hubVolume(""), Network: hubNetwork(""), Image: image, Version: running, Line: ReleaseHub}
 	}
 	image.Repository = hubBuildRepository
 	hash := image.Hash()
-	return Hub{Container: hubContainerName(hubWord + "-" + hash), Volume: hubVolume(hash), Image: image, Version: running, Line: BuildHub}
+	return Hub{Container: hubContainerName(hubWord + "-" + hash), Volume: hubVolume(hash), Network: hubNetwork(hash), Image: image, Version: running, Line: BuildHub}
 }
 
 func hubContainerName(name string) string {
 	return Agent{Target: name}.Container()
 }
 
+// probeSuffix ends the name of the network made for a moment to find a free subnet for a hub's.
+const probeSuffix = "-probe"
+
+// ProbeNetwork is the network made for a moment to find a free subnet for the hub's.
+func (h Hub) ProbeNetwork() string {
+	return h.Network + probeSuffix
+}
+
 func hubVolume(hash string) string {
-	volume := hubContainerName(hubWord) + "-" + hubVolumeWord
+	return hubThing(hubVolumeWord, hash)
+}
+
+func hubNetwork(hash string) string {
+	return hubThing(hubNetworkWord, hash)
+}
+
+// hubThing names what a hub keeps beside its container: a release's alone, a build's after its hash.
+func hubThing(word, hash string) string {
+	name := hubContainerName(hubWord) + "-" + word
 	if hash != "" {
-		volume += "-" + hash
+		name += "-" + hash
 	}
-	return volume
+	return name
 }
 
 // Labels are what the hub's container and volume carry.
@@ -117,9 +141,12 @@ func labelledHub(c AgentContainer) bool {
 // HubSnapshot is what Docker holds of a hub.
 type HubSnapshot struct {
 	// Image means the image this hub runs is built.
-	Image     bool
-	Volume    bool
-	Container HubContainer
+	Image  bool
+	Volume bool
+	// Network means the hub's network is there, and NetworkInUse that a container other than the hub is on it.
+	Network      bool
+	NetworkInUse bool
+	Container    HubContainer
 }
 
 // HubAction is one step of bringing up or stopping a hub.
@@ -135,6 +162,7 @@ const (
 	CreateHubContainer HubAction = "create-hub-container"
 	StartHubContainer  HubAction = "start-hub-container"
 	RemoveHubVolume    HubAction = "remove-hub-volume"
+	RemoveHubNetwork   HubAction = "remove-hub-network"
 	RemoveHubImage     HubAction = "remove-hub-image"
 )
 
@@ -186,6 +214,10 @@ func PlanHubStop(hub Hub, found HubSnapshot) []HubAction {
 	}
 	if found.Volume {
 		actions = append(actions, RemoveHubVolume)
+	}
+	// Docker would remove the network under a stopped agent this build made, which could then never start again, so it waits until no agent is on it.
+	if found.Network && !found.NetworkInUse {
+		actions = append(actions, RemoveHubNetwork)
 	}
 	if found.Image {
 		actions = append(actions, RemoveHubImage)
@@ -317,9 +349,32 @@ type OtherHub struct {
 	RemoveCommands []string       `json:"remove_commands"`
 }
 
-// Others is every other build's hub among containers. The releases' hub is never one, as no command ng prints removes it.
-func (h Hub) Others(containers []AgentContainer) []OtherHub {
+// Others is every other build's hub among containers, and every build's network among networks whose hub is gone, a probe left by a make cut short too.
+// The releases' hub is never one, as no command ng prints removes it. A network is removed only once no agent was made to reach its hub,
+// as Docker removes it under a stopped agent, which could then never start again.
+func (h Hub) Others(containers []AgentContainer, networks []string) []OtherHub {
 	buildPrefix := hubContainerName(hubWord) + "-"
+	reached := map[string]bool{}
+	for _, c := range containers {
+		if agent, ok := AgentFromLabels(c.Labels); ok && agent.Hub != "" {
+			reached[agent.Hub] = true
+		}
+	}
+	// left is the networks each other build's hub may have its network removed, in the order Docker listed them.
+	left := map[string][]string{}
+	var gone []string
+	networkPrefix := hubNetwork("") + "-"
+	for _, network := range networks {
+		hash, build := strings.CutPrefix(strings.TrimSuffix(network, probeSuffix), networkPrefix)
+		container := hubContainerName(hubWord + "-" + hash)
+		if !build || container == h.Container || reached[container] {
+			continue
+		}
+		if _, seen := left[container]; !seen {
+			gone = append(gone, container)
+		}
+		left[container] = append(left[container], network)
+	}
 	var others []OtherHub
 	for _, c := range containers {
 		hash, build := strings.CutPrefix(c.Name, buildPrefix)
@@ -330,10 +385,23 @@ func (h Hub) Others(containers []AgentContainer) []OtherHub {
 			"docker container rm --force " + ShellWord(c.Name),
 			"docker volume rm " + ShellWord(hubVolume(hash)),
 		}
+		for _, network := range left[c.Name] {
+			commands = append(commands, "docker network rm "+ShellWord(network))
+		}
+		delete(left, c.Name)
 		if c.Image != "" {
 			commands = append(commands, "docker image rm "+ShellWord(c.Image))
 		}
 		others = append(others, OtherHub{Container: c.Name, State: c.State, Version: Printable(c.Labels[labelVersion]), RemoveCommands: commands})
+	}
+	for _, container := range gone {
+		if networks, still := left[container]; still {
+			other := OtherHub{Container: container, State: ContainerMissing}
+			for _, network := range networks {
+				other.RemoveCommands = append(other.RemoveCommands, "docker network rm "+ShellWord(network))
+			}
+			others = append(others, other)
+		}
 	}
 	return others
 }
@@ -347,6 +415,8 @@ func (h Hub) removed(actions []HubAction) string {
 			gone = append(gone, "its container "+h.Container)
 		case RemoveHubVolume:
 			gone = append(gone, "its store "+h.Volume)
+		case RemoveHubNetwork:
+			gone = append(gone, "its network "+h.Network)
 		case RemoveHubImage:
 			gone = append(gone, "its image "+h.Image.Tag())
 		}
@@ -365,4 +435,37 @@ func (h Hub) Stopped(actions []HubAction) string {
 		return "This build of ng has no hub."
 	}
 	return "The hub " + h.Container + " is not running."
+}
+
+// HubPort is the port the hub listens on, on its network.
+const HubPort = 7878
+
+// smallestHubNetwork is the most prefix bits a hub's network may have: its lower half holds the gateway and the hub, and its upper half eight agents.
+const smallestHubNetwork = 28
+
+// HubNetwork is how a hub's network lays out its subnet: Docker's gateway first, then the hub, and every agent in the upper half,
+// so no agent ever takes the hub's address, even while the hub is down.
+type HubNetwork struct {
+	Subnet  netip.Prefix
+	Gateway netip.Addr
+	Hub     netip.AddrPort
+	Agents  netip.Prefix
+}
+
+// LayOutHubNetwork lays out subnet, an IPv4 network of at least 16 addresses, named by its first address.
+func LayOutHubNetwork(subnet netip.Prefix) (HubNetwork, bool) {
+	if !subnet.Addr().Is4() || subnet.Bits() > smallestHubNetwork || subnet.Masked() != subnet {
+		return HubNetwork{}, false
+	}
+	gateway := subnet.Addr().Next()
+	half := subnet.Bits() + 1
+	first := subnet.Addr().As4()
+	var upper [4]byte
+	binary.BigEndian.PutUint32(upper[:], binary.BigEndian.Uint32(first[:])+1<<(32-half))
+	return HubNetwork{
+		Subnet:  subnet,
+		Gateway: gateway,
+		Hub:     netip.AddrPortFrom(gateway.Next(), HubPort),
+		Agents:  netip.PrefixFrom(netip.AddrFrom4(upper), half),
+	}, true
 }

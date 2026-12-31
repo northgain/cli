@@ -39,9 +39,12 @@ func RoleOf(kind string) HubRole {
 }
 
 // HubAgent is an agent the hub knows, by its target. The hub knows who calls only from the agent's token.
+// Its JSON is what the hidden ng hub agents prints for the ng on the Mac.
 type HubAgent struct {
-	Target string
-	Role   HubRole
+	Target string  `json:"agent"`
+	Role   HubRole `json:"role"`
+	// TokenHash is the hash of the token the agent calls with.
+	TokenHash TokenHash `json:"token_hash"`
 }
 
 // HubMessageKind says what a message asks of its recipient: an answer, for a question, or only that it is acknowledged.

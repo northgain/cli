@@ -2,6 +2,7 @@ package ng
 
 import (
 	"encoding/json"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strconv"
@@ -43,6 +44,9 @@ const (
 	labelRepo    = "ng.repo"
 	labelTitle   = "ng.title"
 	labelMain    = "ng.main"
+	// labelJoins names the hub an agent was made to reach, and labelHubTokenHash the hash of its token there.
+	labelJoins        = "ng.joins"
+	labelHubTokenHash = "ng.hub-token-hash"
 
 	owned    = "1"
 	onTicket = "1"
@@ -108,6 +112,9 @@ type Agent struct {
 	Repos []Repo `json:"-"`
 	// MainPicked means the user picked the first of Repos as the agent's main repo. A ticket's repo is its main repo whatever MainPicked says.
 	MainPicked bool `json:"-"`
+	// Hub is the container of the hub the agent was made to reach, and HubToken the hash of its token there. Both are empty for one made before ng had a hub.
+	Hub      string    `json:"-"`
+	HubToken TokenHash `json:"-"`
 }
 
 // Ticket is the ticket the agent was started on, and reports false for an agent started on a name.
@@ -117,6 +124,9 @@ func (a Agent) Ticket() (Ticket, bool) {
 	}
 	return ParseTicket(a.Target)
 }
+
+// AgentNetwork is the network services run on today, and agents made before each hub had a network of its own.
+const AgentNetwork = "ng"
 
 // Container names the agent's container.
 func (a Agent) Container() string {
@@ -218,12 +228,15 @@ func (a Agent) Ended(ending EndAction, found bool, applied []EndAction) string {
 	case RemoveContainer:
 		words = endWords{verb: "remove", done: "removed", did: "Removed"}
 	}
+	if slices.Contains(applied, RevokeHubToken) {
+		words.also = " and revoked its token for the hub"
+	}
 	return words.say(a.Named(), "agent", found, len(applied) > 0)
 }
 
-// endWords are how a stop or a removal is worded: what it does, what it leaves, and what it did.
+// endWords are how a stop or a removal is worded: what it does, what it leaves, and what it did, with also for what else it did.
 type endWords struct {
-	verb, done, did string
+	verb, done, did, also string
 }
 
 // stopWords word a stop, an agent's or a service's.
@@ -239,7 +252,7 @@ func (w endWords) say(named, what string, found, changed bool) string {
 	case !changed:
 		return named + " is already " + w.done + "."
 	}
-	return w.did + " " + named + "."
+	return w.did + " " + named + w.also + "."
 }
 
 // Warning is what the user is told before a change that may cost them something, then the question they answer.
@@ -290,6 +303,12 @@ func (a Agent) Labels() map[string]string {
 	labels[labelMain] = ""
 	if a.MainPicked && a.mainPickable() {
 		labels[labelMain] = a.Repos[0].URL
+	}
+	if a.Hub != "" {
+		labels[labelJoins] = a.Hub
+	}
+	if !a.HubToken.IsZero() {
+		labels[labelHubTokenHash] = a.HubToken.String()
 	}
 	return labels
 }
@@ -347,6 +366,15 @@ func AgentFromLabels(labels map[string]string) (Agent, bool) {
 		agent.MainPicked = true
 	default:
 		return Agent{}, false
+	}
+	// A container with no hub labels was made before ng had a hub.
+	agent.Hub = labels[labelJoins]
+	if text := labels[labelHubTokenHash]; text != "" {
+		hash, ok := ParseTokenHash(text)
+		if !ok {
+			return Agent{}, false
+		}
+		agent.HubToken = hash
 	}
 	return agent, true
 }
@@ -581,9 +609,6 @@ const (
 	HarnessWasReady HarnessState = "was-ready"
 )
 
-// AgentNetwork is the one Docker network every agent runs on.
-const AgentNetwork = "ng"
-
 // BaseImageArch is the only architecture of Docker server ng-base is built for.
 const BaseImageArch = "arm64"
 
@@ -596,6 +621,10 @@ type ContainerSpec struct {
 	PIDs   int
 	// Logins are the agent's credentials, each under the variable its provider's Env names.
 	Logins map[string]Secret
+	// Network is the hub's network the container is on, Hub where the hub listens on it, and HubToken the agent's own token there.
+	Network  string
+	Hub      netip.AddrPort
+	HubToken Secret
 	// MirrorsDir holds the mirror of each repo the agent clones, and GitToken is what it fetches and pushes them with.
 	// Both are empty for an agent that clones nothing.
 	MirrorsDir string
@@ -624,10 +653,16 @@ type StartSnapshot struct {
 	KindImage bool
 	// KindImageBuilt means the kind's own image, as its Dockerfile stands now, is there.
 	KindImageBuilt bool
-	// Network means AgentNetwork is there.
+	// Network means the hub's network is there.
 	Network bool
 	// HubDown means PlanHub has steps that bring this ng's hub up.
 	HubDown bool
+	// Hub is the container of this ng's hub, which a new agent is made to reach.
+	Hub string
+	// HubMembers is what the hub knows and the agents made to reach it, and is nil when the hub could not be read: down, or another ng's.
+	HubMembers *HubMembers
+	// HubRead means the start asked for HubMembers.
+	HubRead bool
 	// ServerArch is the architecture of Docker's server, as Docker names it.
 	ServerArch string
 	Container  ContainerState
@@ -670,7 +705,9 @@ const (
 	// EnsureHub brings up this ng's hub on the agents' network, before an agent that will reach it.
 	EnsureHub       StartAction = "ensure-hub"
 	CreateContainer StartAction = "create-container"
-	StartContainer  StartAction = "start-container"
+	// SyncHub makes the agent known to its hub, and has the hub forget any agent whose container is gone.
+	SyncHub        StartAction = "sync-hub"
+	StartContainer StartAction = "start-container"
 	// SetGitIdentity sets the name and email the agent commits with in its global git config, on every start of an agent that clones a repo,
 	// so an agent made before ng set them gets them too.
 	SetGitIdentity StartAction = "set-git-identity"
@@ -753,6 +790,8 @@ func (p StartPlan) stepName(action StartAction) string {
 		return "Creating " + p.Agent.Container()
 	case EnsureHub:
 		return "Bringing up the hub"
+	case SyncHub:
+		return "Making " + p.Agent.Container() + " known to the hub"
 	case StartContainer:
 		return "Starting the sandbox"
 	case SetGitIdentity:
@@ -816,6 +855,9 @@ type StartPlan struct {
 	ReadChildren *TicketOn
 	// Picked is the kind ng picked from the ticket's children, and why, and is nil when the kind was named or the agent exists.
 	Picked *KindPick
+	// ReadHubMembers is set when the plan stopped short to ask the hub which agents it knows, for an agent already made to reach it:
+	// the start asks inside the hub's container, then plans again.
+	ReadHubMembers bool
 	// Ticket is the ticket whose tracker is told work has begun once the agent's login is accepted, when no start told it before.
 	// It is nil for an agent started on a name.
 	Ticket *TicketOn
@@ -836,30 +878,38 @@ type StartPlan struct {
 // A container's labels never change, so an agent keeps its harness and model, and a start that names others is refused.
 func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
 	plan := planStart(asked, settings, found)
-	if found.HubDown && plan.Refused == nil && !plan.Reads() {
+	if plan.Refused != nil || plan.Reads() {
+		return plan
+	}
+	if found.HubDown {
 		plan.Actions = withHub(plan.Actions, found.Network)
 	}
-	return plan
+	return plan.joinHub(found)
 }
 
 // Reads reports whether the plan asks for something to be read, and is planned again once it is.
 func (p StartPlan) Reads() bool {
-	return p.ReadTicket != ReadNoTicket || p.ReadGitIdentity || len(p.ReadMirrors) > 0 || p.ReadChildren != nil
+	return p.ReadTicket != ReadNoTicket || p.ReadGitIdentity || len(p.ReadMirrors) > 0 || p.ReadChildren != nil || p.ReadHubMembers
 }
 
 // withHub puts EnsureHub into actions once the images are built and the network is there, making the network first when it is missing.
 func withHub(actions []StartAction, network bool) []StartAction {
-	at := 0
-	for i, action := range actions {
-		if action == BuildBaseImage || action == BuildKindImage || action == CreateNetwork {
-			at = i + 1
-		}
-	}
 	hub := []StartAction{EnsureHub}
 	if !network && !slices.Contains(actions, CreateNetwork) {
 		hub = []StartAction{CreateNetwork, EnsureHub}
 	}
-	return slices.Insert(slices.Clone(actions), at, hub...)
+	return insertAfterLast(actions, []StartAction{BuildBaseImage, BuildKindImage, CreateNetwork}, hub...)
+}
+
+// insertAfterLast puts inserted after the last of actions that is one of after, or first when none is.
+func insertAfterLast(actions, after []StartAction, inserted ...StartAction) []StartAction {
+	at := 0
+	for i, action := range actions {
+		if slices.Contains(after, action) {
+			at = i + 1
+		}
+	}
+	return slices.Insert(slices.Clone(actions), at, inserted...)
 }
 
 func planStart(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
@@ -957,7 +1007,7 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 	if refused != nil {
 		return StartPlan{Refused: refused}
 	}
-	plan := StartPlan{Agent: Agent{Target: asked.Target, Kind: asked.Kind, Harness: harness, Model: model}}
+	plan := StartPlan{Agent: Agent{Target: asked.Target, Kind: asked.Kind, Harness: harness, Model: model, Hub: found.Hub}}
 	if _, shaped := ParseTicket(asked.Target); shaped && found.Lookup == nil {
 		return StartPlan{Agent: plan.Agent, ReadTicket: ReadTicketDetails}
 	}
@@ -1362,6 +1412,8 @@ type EndAction string
 const (
 	StopContainer   EndAction = "stop-container"
 	RemoveContainer EndAction = "remove-container"
+	// RevokeHubToken has this ng's hub forget the removed agent's token.
+	RevokeHubToken EndAction = "revoke-hub-token"
 )
 
 // PlanStop stops a running container. A stopped or missing agent plans nothing, and a container in any other state is refused.
@@ -1381,10 +1433,14 @@ func PlanStop(found Agent, state ContainerState) ([]EndAction, *Diagnostic) {
 	}
 }
 
-// PlanRemove removes a container that is there, whatever its state. A missing agent plans nothing.
-func PlanRemove(_ Agent, state ContainerState) ([]EndAction, *Diagnostic) {
+// PlanRemove removes a container that is there, whatever its state, then revokes its token when it was made to reach hub, this ng's.
+// A missing agent plans nothing: the next start has the hub forget a token whose container is gone.
+func PlanRemove(found Agent, state ContainerState, hub string) ([]EndAction, *Diagnostic) {
 	if state == ContainerMissing {
 		return nil, nil
+	}
+	if found.Reaches(hub) {
+		return []EndAction{RemoveContainer, RevokeHubToken}, nil
 	}
 	return []EndAction{RemoveContainer}, nil
 }

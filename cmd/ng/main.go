@@ -4,6 +4,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -84,9 +85,12 @@ func main() {
 		terminal, attachTo = os.Stdin, command.Terminal{In: os.Stdin, Out: os.Stdout}
 	}
 	releases, running := release.New(), version()
-	hubs := agent.Hubs{Hub: ng.HubFor(running, docker.HubImage(source.Files())), Locks: locks, Images: engine, Containers: engine, Store: engine}
+	hubs := agent.Hubs{
+		Hub:   ng.HubFor(running, docker.HubImage(source.Files(), running)),
+		Locks: locks, Images: engine, Containers: engine, Store: engine, Networks: engine, Members: engine,
+	}
 	agents := agent.List{Containers: engine}
-	stopAgent, removeAgent := agent.Stop{Locks: locks, Containers: engine}, agent.Remove{Locks: locks, Containers: engine, Cleanup: engine}
+	stopAgent, removeAgent := agent.Stop{Locks: locks, Containers: engine}, agent.Remove{Locks: locks, Containers: engine, Cleanup: engine, Hubs: hubs}
 	start := newStart(engine, files, keys, startDirs{Config: configDir, Locks: locks, Mirrors: mirrorsDir}, hubs)
 	reading := agent.Reading{Kinds: files, Containers: engine, Readers: engine, Cleanup: engine, Inspector: engine, Harnesses: harnesses(), Now: time.Now}
 	logs, diff := agent.Logs{Reading: reading, Screens: engine}, agent.Diff{Reading: reading}
@@ -118,6 +122,7 @@ func main() {
 				return serveHub(ctx, in, running, serving)
 			},
 			Ping: hub.Ping,
+			Open: openHubStore,
 		},
 		Checkouts: cli.Checkouts{Check: checkout.Check{Tree: macfile.Files{}, Settings: files, Trackers: files, Git: gitCLI}, Dir: workDir, Problem: workDirErr},
 	}
@@ -147,14 +152,26 @@ func main() {
 	os.Exit(code)
 }
 
-func serveHub(ctx context.Context, in cli.HubServeInput, version string, serving func(string)) (err error) {
-	agents, err := store.Open(ctx, in.Store)
+// withStore opens the hub's store in the file at path while use runs, and closes it once use returns.
+func withStore(ctx context.Context, path string, use func(*store.Store) error) (err error) {
+	opened, err := store.Open(ctx, path)
 	if err != nil {
 		return err //nolint:wrapcheck // the store names its file and what went wrong
 	}
-	defer func() { err = errors.Join(err, agents.Close()) }()
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	return hub.New(agents, version, log).Serve(ctx, in.Listen, serving) //nolint:wrapcheck // the hub says what it was doing
+	defer func() { err = errors.Join(err, opened.Close()) }()
+	return use(opened)
+}
+
+// openHubStore opens the hub's store for the commands ng runs in the hub's container.
+func openHubStore(ctx context.Context, path string, use func(cli.HubAgents) error) error {
+	return withStore(ctx, path, func(agents *store.Store) error { return use(agents) })
+}
+
+func serveHub(ctx context.Context, in cli.HubServeInput, version string, serving func(string)) error {
+	return withStore(ctx, in.Store, func(agents *store.Store) error {
+		log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+		return hub.New(agents, version, log).Serve(ctx, in.Listen, serving)
+	})
 }
 
 func harnesses() []ng.Harness {
@@ -176,8 +193,15 @@ func newStart(engine docker.CLI, files config.Files, keys agent.Keychain, dirs s
 		Tickets: agent.Tickets{
 			Mirrors: agent.Mirrors{Git: git.New(runner), Locks: dirs.Locks, Dir: dirs.Mirrors}, Files: files, Trackers: tracker.New(runner, dirs.Config), Seeds: files.Trackers(), Tokens: gh.New(runner),
 		},
-		Hubs: hubs,
+		Hubs: hubs, HubTokens: hubTokens{},
 	}
+}
+
+// hubTokens makes each new agent's token for the hub: random, and long enough that its hash alone is safe to keep.
+type hubTokens struct{}
+
+func (hubTokens) NewHubToken() ng.Secret {
+	return ng.NewSecret(rand.Text())
 }
 
 // installs is each harness's Dockerfile lines, in order, for ng-base.
@@ -189,7 +213,13 @@ func installs() []string {
 	return lines
 }
 
+// stamped is the version of the ng that made the hub's image, which its build passes to the linker, as go build in a container knows none.
+var stamped string //nolint:gochecknoglobals // only the linker sets it, and -X needs a package variable
+
 func version() string {
+	if stamped != "" {
+		return stamped
+	}
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return "unknown"

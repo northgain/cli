@@ -17,11 +17,13 @@ func TestRun_Rm(t *testing.T) {
 		name      string
 		args      []string
 		docker    agenttest.Docker
+		down      bool
 		wantCode  int
 		wantCalls []string
 	}{
-		{name: "yes removes a running agent", args: []string{"rm", "scratch", "--yes"}, docker: running, wantCode: exitOK, wantCalls: []string{"remove ng-scratch"}},
-		{name: "yes as JSON lists what was done", args: []string{"rm", "scratch", "--yes", "--json"}, docker: running, wantCode: exitOK, wantCalls: []string{"remove ng-scratch"}},
+		{name: "yes removes a running agent", args: []string{"rm", "scratch", "--yes"}, docker: running, wantCode: exitOK, wantCalls: []string{"remove ng-scratch", "leave-hub scratch"}},
+		{name: "yes as JSON lists what was done", args: []string{"rm", "scratch", "--yes", "--json"}, docker: running, wantCode: exitOK, wantCalls: []string{"remove ng-scratch", "leave-hub scratch"}},
+		{name: "a hub that is down leaves the token to the next start, and warns", args: []string{"rm", "scratch", "--yes"}, docker: running, down: true, wantCode: exitOK, wantCalls: []string{"remove ng-scratch"}},
 		{name: "a missing agent has nothing to remove", args: []string{"rm", "scratch"}, wantCode: exitOK},
 		{name: "no terminal and no yes is refused with exit 2", args: []string{"rm", "scratch"}, docker: running, wantCode: exitCheckFoundWork},
 		{name: "json and no yes is refused with exit 2", args: []string{"rm", "scratch", "--json"}, docker: running, wantCode: exitCheckFoundWork},
@@ -30,7 +32,12 @@ func TestRun_Rm(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			docker := tt.docker
 			var stdout, stderr bytes.Buffer
-			app := App{Stdout: &stdout, Stderr: &stderr, Remove: agent.Remove{Locks: &agenttest.Locks{}, Containers: &docker, Cleanup: &docker}}
+			hubs := agenttest.HubUp(agenttest.Hub())
+			if tt.down {
+				hubs.Container = ng.HubContainer{}
+			}
+			remove := agent.Remove{Locks: &agenttest.Locks{}, Containers: &docker, Cleanup: &docker, Hubs: agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Containers: hubs, Members: &docker}}
+			app := App{Stdout: &stdout, Stderr: &stderr, Remove: remove}
 
 			code := app.Run(t.Context(), tt.args)
 

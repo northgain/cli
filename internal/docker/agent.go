@@ -239,12 +239,14 @@ func containerState(status string) ng.ContainerState {
 // Each login reaches Docker by its variable's name, so no value is ever an argument.
 func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 	name := spec.Agent.Container()
-	args := append(sealed{Name: name, Network: ng.AgentNetwork, Capabilities: containerCapabilities(), Memory: spec.Memory, PIDs: spec.PIDs}.create(),
+	args := append(sealed{Name: name, Network: spec.Network, Capabilities: containerCapabilities(), Memory: spec.Memory, PIDs: spec.PIDs}.create(),
 		// Boot checks the firewall blocks the Mac by this name, which not every Docker defines.
 		"--add-host", "host.docker.internal:host-gateway",
 	)
 	args = append(args, labelArgs(spec.Agent.Labels())...)
-	secrets := map[string]command.Secret{}
+	// The hub's address is no secret, and boot opens the firewall to it alone.
+	args = append(args, "--env", ng.HubEnv+"="+spec.Hub.String(), "--env", ng.HubTokenEnv)
+	secrets := map[string]command.Secret{ng.HubTokenEnv: spec.HubToken}
 	for _, variable := range slices.Sorted(maps.Keys(spec.Logins)) {
 		args = append(args, "--env", variable)
 		secrets[variable] = spec.Logins[variable]

@@ -24,6 +24,8 @@ const (
 	imageDir = "image"
 	// hubDockerfile sits outside imageDir, so a change to it builds no new ng-base.
 	hubDockerfile = "hubimage/" + ng.Dockerfile
+	// hubVersionArg passes the version of the ng that made the hub into its build, which stamps it into the hub's binary.
+	hubVersionArg = "NG_VERSION"
 	template      = ng.Dockerfile + ".tmpl"
 )
 
@@ -40,16 +42,16 @@ func BaseImage(installs []string) ng.Image {
 	return ng.Image{Repository: ng.BaseRepository, Files: files}
 }
 
-// HubImage is the hub's image, compiled from source, ng's own: it has no repository until ng.HubFor gives it one.
+// HubImage is the hub's image, compiled from source, ng's own, and stamped with version, the ng that made it: it has no repository until ng.HubFor gives it one.
 // It panics on files it cannot read, which only a broken build of ng can have.
-func HubImage(source fs.FS) ng.Image {
+func HubImage(source fs.FS, version string) ng.Image {
 	files := mustFilesOf(source)
 	dockerfile, err := imageFiles.ReadFile(hubDockerfile)
 	if err != nil {
 		panic(fmt.Sprintf("docker: read the hub's Dockerfile: %v", err))
 	}
 	files[ng.Dockerfile] = ng.ImageFile{Text: string(dockerfile)}
-	return ng.Image{Files: files}
+	return ng.Image{Files: files, Args: map[string]string{hubVersionArg: version}}
 }
 
 // Tests and their data are no part of an image, so a change to one builds no new image.

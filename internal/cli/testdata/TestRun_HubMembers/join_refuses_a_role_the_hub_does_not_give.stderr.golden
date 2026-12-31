@@ -1,0 +1,2 @@
+ng: "ng hub join" needs --role worker or --role orchestrator
+Run 'ng hub join --help' for usage.

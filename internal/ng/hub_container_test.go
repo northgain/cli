@@ -1,6 +1,8 @@
 package ng
 
 import (
+	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -17,21 +19,22 @@ func TestHubFor_AReleaseSharesOneHubAndABuildHasItsOwn(t *testing.T) {
 		running    string
 		container  string
 		volume     string
+		network    string
 		repository string
 		line       HubLine
 	}{
-		{name: "a release", running: "v1.2.3", container: "ng-hub", volume: "ng-hub-store", repository: "ng-hub", line: ReleaseHub},
-		{name: "go run", running: "(devel)", container: "ng-hub-" + hash, volume: "ng-hub-store-" + hash, repository: "ng-hub-build", line: BuildHub},
-		{name: "go build in a checkout", running: "v0.0.2-0.20261231120000-abcdef123456+dirty", container: "ng-hub-" + hash, volume: "ng-hub-store-" + hash, repository: "ng-hub-build", line: BuildHub},
-		{name: "a build with no version", running: "unknown", container: "ng-hub-" + hash, volume: "ng-hub-store-" + hash, repository: "ng-hub-build", line: BuildHub},
+		{name: "a release", running: "v1.2.3", container: "ng-hub", volume: "ng-hub-store", network: "ng-hub-network", repository: "ng-hub", line: ReleaseHub},
+		{name: "go run", running: "(devel)", container: "ng-hub-" + hash, volume: "ng-hub-store-" + hash, network: "ng-hub-network-" + hash, repository: "ng-hub-build", line: BuildHub},
+		{name: "go build in a checkout", running: "v0.0.2-0.20261231120000-abcdef123456+dirty", container: "ng-hub-" + hash, volume: "ng-hub-store-" + hash, network: "ng-hub-network-" + hash, repository: "ng-hub-build", line: BuildHub},
+		{name: "a build with no version", running: "unknown", container: "ng-hub-" + hash, volume: "ng-hub-store-" + hash, network: "ng-hub-network-" + hash, repository: "ng-hub-build", line: BuildHub},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			hub := HubFor(tt.running, hubImage())
 
-			if hub.Container != tt.container || hub.Volume != tt.volume || hub.Image.Repository != tt.repository || hub.Line != tt.line {
-				t.Errorf("HubFor(%q) = %s, %s, %s, %s; want %s, %s, %s, %s",
-					tt.running, hub.Container, hub.Volume, hub.Image.Repository, hub.Line, tt.container, tt.volume, tt.repository, tt.line)
+			if hub.Container != tt.container || hub.Volume != tt.volume || hub.Network != tt.network || hub.Image.Repository != tt.repository || hub.Line != tt.line {
+				t.Errorf("HubFor(%q) = %s, %s, %s, %s, %s; want %s, %s, %s, %s, %s",
+					tt.running, hub.Container, hub.Volume, hub.Network, hub.Image.Repository, hub.Line, tt.container, tt.volume, tt.network, tt.repository, tt.line)
 			}
 		})
 	}
@@ -158,7 +161,9 @@ func TestPlanHubStop(t *testing.T) {
 		{name: "a restarting release hub is stopped", hub: release, found: HubSnapshot{Image: true, Volume: true, Container: hubContainer(release, ContainerRestarting, HealthNone)}, want: []HubAction{StopHubContainer}},
 		{name: "a stopped release hub needs nothing", hub: release, found: HubSnapshot{Image: true, Volume: true, Container: hubContainer(release, ContainerStopped, HealthNone)}},
 		{name: "no release hub needs nothing", hub: release, found: HubSnapshot{Image: true, Volume: true}},
-		{name: "a build's hub is removed with its store and image", hub: build, found: HubSnapshot{Image: true, Volume: true, Container: hubContainer(build, ContainerRunning, HealthHealthy)}, want: []HubAction{RemoveHubContainer, RemoveHubVolume, RemoveHubImage}},
+		{name: "a build's hub is removed with its store, network and image", hub: build, found: HubSnapshot{Image: true, Volume: true, Network: true, Container: hubContainer(build, ContainerRunning, HealthHealthy)}, want: []HubAction{RemoveHubContainer, RemoveHubVolume, RemoveHubNetwork, RemoveHubImage}},
+		{name: "a build's network its agents still use is kept", hub: build, found: HubSnapshot{Image: true, Volume: true, Network: true, NetworkInUse: true, Container: hubContainer(build, ContainerRunning, HealthHealthy)}, want: []HubAction{RemoveHubContainer, RemoveHubVolume, RemoveHubImage}},
+		{name: "a release's network is kept", hub: release, found: HubSnapshot{Image: true, Volume: true, Network: true, Container: hubContainer(release, ContainerRunning, HealthHealthy)}, want: []HubAction{StopHubContainer}},
 		{name: "what is left of a build's hub is removed", hub: build, found: HubSnapshot{Volume: true}, want: []HubAction{RemoveHubVolume}},
 		{name: "a build with no hub needs nothing", hub: build},
 	}
@@ -255,7 +260,7 @@ func TestHub_OtherBuildHubs(t *testing.T) {
 		{Name: "ng-42", Labels: Agent{Target: "42", Kind: "worker", Harness: "some-harness", OnTicket: true}.Labels(), State: ContainerRunning},
 	}
 
-	got := hub.Others(containers)
+	got := hub.Others(containers, []string{"ng-hub-network", hub.Network, "ng-hub-network-0123456789abcdef"})
 
 	if len(got) != 1 || got[0].Container != other {
 		t.Fatalf("Others = %+v, want only %s: never this ng's hub, nor the releases' hub", got, other)
@@ -263,6 +268,7 @@ func TestHub_OtherBuildHubs(t *testing.T) {
 	want := []string{
 		"docker container rm --force " + other,
 		"docker volume rm ng-hub-store-0123456789abcdef",
+		"docker network rm ng-hub-network-0123456789abcdef",
 		"docker image rm ng-hub-build:0123456789abcdef",
 	}
 	if !slices.Equal(got[0].RemoveCommands, want) {
@@ -280,7 +286,7 @@ func TestHub_Stopped(t *testing.T) {
 	}{
 		{name: "a release's hub stopped", hub: release, actions: []HubAction{StopHubContainer}, want: "Stopped the hub ng-hub. Its store ng-hub-store is kept, and the next agent's start starts it again."},
 		{name: "a release's hub not running", hub: release, want: "The hub ng-hub is not running."},
-		{name: "a build's hub removed", hub: build, actions: []HubAction{RemoveHubContainer, RemoveHubVolume, RemoveHubImage}, want: "Removed this build's hub: its container " + build.Container + ", its store " + build.Volume + " and its image " + build.Image.Tag() + "."},
+		{name: "a build's hub removed", hub: build, actions: []HubAction{RemoveHubContainer, RemoveHubVolume, RemoveHubNetwork, RemoveHubImage}, want: "Removed this build's hub: its container " + build.Container + ", its store " + build.Volume + ", its network " + build.Network + " and its image " + build.Image.Tag() + "."},
 		{name: "a build's hub whose stop failed after its container", hub: build, actions: []HubAction{RemoveHubContainer}, want: "Removed this build's hub: its container " + build.Container + "."},
 		{name: "a build with no hub", hub: build, want: "This build of ng has no hub."},
 	}
@@ -288,6 +294,99 @@ func TestHub_Stopped(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := tt.hub.Stopped(tt.actions); got != tt.want {
 				t.Errorf("Stopped() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLayOutHubNetwork(t *testing.T) {
+	tests := []struct {
+		name        string
+		subnet      string
+		wantOK      bool
+		wantGateway string
+		wantHub     string
+		wantRange   string
+	}{
+		{name: "a /16", subnet: "172.18.0.0/16", wantOK: true, wantGateway: "172.18.0.1", wantHub: "172.18.0.2:7878", wantRange: "172.18.128.0/17"},
+		{name: "a /24", subnet: "192.168.65.0/24", wantOK: true, wantGateway: "192.168.65.1", wantHub: "192.168.65.2:7878", wantRange: "192.168.65.128/25"},
+		{name: "the smallest that fits", subnet: "10.9.8.0/28", wantOK: true, wantGateway: "10.9.8.1", wantHub: "10.9.8.2:7878", wantRange: "10.9.8.8/29"},
+		{name: "too small", subnet: "10.9.8.0/29"},
+		{name: "IPv6", subnet: "fd00::/64"},
+		{name: "not the network's own address", subnet: "172.18.0.5/16"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			laid, ok := LayOutHubNetwork(netip.MustParsePrefix(tt.subnet))
+
+			if ok != tt.wantOK {
+				t.Fatalf("LayOutHubNetwork(%s) ok = %t, want %t", tt.subnet, ok, tt.wantOK)
+			}
+			if ok && (laid.Gateway.String() != tt.wantGateway || laid.Hub.String() != tt.wantHub || laid.Agents.String() != tt.wantRange) {
+				t.Errorf("LayOutHubNetwork(%s) = %s, %s, %s; want %s, %s, %s", tt.subnet, laid.Gateway, laid.Hub, laid.Agents, tt.wantGateway, tt.wantHub, tt.wantRange)
+			}
+			if ok && laid.Agents.Contains(laid.Hub.Addr()) {
+				t.Errorf("LayOutHubNetwork(%s) gives agents the hub's address %s", tt.subnet, laid.Hub)
+			}
+		})
+	}
+}
+
+func TestHub_OtherBuildNetworksAreRemovedOnlyOnceNoAgentReachesTheirHub(t *testing.T) {
+	hub := HubFor("(devel)", hubImage())
+	other := "ng-hub-0123456789abcdef"
+	gone := "ng-hub-fedcba9876543210"
+	agentOf := func(target, reaches string) AgentContainer {
+		agent := Agent{Target: target, Kind: "worker", Harness: "some-harness", Hub: reaches, HubToken: HashToken(NewSecret("a token"))}
+		return AgentContainer{Name: agent.Container(), Labels: agent.Labels(), State: ContainerStopped}
+	}
+	hubOf := AgentContainer{Name: other, Labels: map[string]string{"ng": "1", "ng.hub": other}, State: ContainerRunning}
+	networks := []string{"ng-hub-network-0123456789abcdef", "ng-hub-network-fedcba9876543210"}
+	tests := []struct {
+		name       string
+		containers []AgentContainer
+		// networks are those Docker holds, both builds' when nil.
+		networks []string
+		want     map[string][]string
+	}{
+		{
+			name:       "a stopped agent keeps its hub's network, and a network whose hub and agents are gone is listed alone",
+			containers: []AgentContainer{hubOf, agentOf("api-1", other)},
+			want: map[string][]string{
+				other: {"docker container rm --force " + other, "docker volume rm ng-hub-store-0123456789abcdef"},
+				gone:  {"docker network rm ng-hub-network-fedcba9876543210"},
+			},
+		},
+		{
+			name:       "a network whose hub is gone is kept while an agent still reaches it",
+			containers: []AgentContainer{agentOf("api-2", gone)},
+			want:       map[string][]string{other: {"docker network rm ng-hub-network-0123456789abcdef"}},
+		},
+		{
+			name:       "a hub made before hubs had networks of their own is never offered one to remove",
+			containers: []AgentContainer{hubOf},
+			networks:   []string{},
+			want:       map[string][]string{other: {"docker container rm --force " + other, "docker volume rm ng-hub-store-0123456789abcdef"}},
+		},
+		{
+			name:     "a probe a make cut short left is offered with its hub's network",
+			networks: []string{"ng-hub-network-fedcba9876543210", "ng-hub-network-fedcba9876543210-probe", hub.ProbeNetwork()},
+			want:     map[string][]string{gone: {"docker network rm ng-hub-network-fedcba9876543210", "docker network rm ng-hub-network-fedcba9876543210-probe"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := map[string][]string{}
+			listed := networks
+			if tt.networks != nil {
+				listed = tt.networks
+			}
+			for _, o := range hub.Others(tt.containers, listed) {
+				got[o.Container] = o.RemoveCommands
+			}
+
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Others() = %q, want %q", got, tt.want)
 			}
 		})
 	}

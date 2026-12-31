@@ -112,7 +112,8 @@ func openStoreAt(t *testing.T, path string) *store.Store {
 		{Target: sibling, Role: ng.RoleWorker},
 		{Target: otherWorker, Role: ng.RoleWorker},
 	} {
-		if err := agents.PutAgent(t.Context(), a, ng.NewSecret(tokenOf(a.Target))); err != nil {
+		a.TokenHash = ng.HashToken(ng.NewSecret(tokenOf(a.Target)))
+		if err := agents.PutAgent(t.Context(), a); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -126,7 +127,7 @@ func openStoreAt(t *testing.T, path string) *store.Store {
 
 func TestHub_RefusesARequestWithoutAKnownToken(t *testing.T) {
 	hub := newTestHub(t, Hub.tools)
-	if err := hub.store.RemoveAgent(t.Context(), sibling); err != nil {
+	if err := hub.store.RemoveAgent(t.Context(), ng.HubAgent{Target: sibling, Role: ng.RoleWorker, TokenHash: ng.HashToken(ng.NewSecret(tokenOf(sibling)))}); err != nil {
 		t.Fatal(err)
 	}
 	tests := []struct {

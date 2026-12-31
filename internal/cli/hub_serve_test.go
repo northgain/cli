@@ -17,12 +17,12 @@ func TestRun_HubServe(t *testing.T) {
 		wantServe *HubServeInput
 	}{
 		{name: "it says where it listens, then that it stopped", args: []string{"hub", "serve", "--store", "/data/hub.db"},
-			wantCode: exitOK, wantServe: &HubServeInput{Listen: defaultHubAddress, Store: "/data/hub.db"}},
+			wantCode: exitOK, wantServe: &HubServeInput{Listen: defaultHubAddress(), Store: "/data/hub.db"}},
 		{name: "it listens where it is told", args: []string{"hub", "serve", "--store", "/data/hub.db", "--listen", "127.0.0.1:9000"},
 			wantCode: exitOK, wantServe: &HubServeInput{Listen: "127.0.0.1:9000", Store: "/data/hub.db"}},
 		{name: "a hub that cannot serve fails saying why", args: []string{"hub", "serve", "--store", "/data/hub.db"},
 			serveErr: errors.New("listen tcp 127.0.0.1:7878: bind: address already in use"), wantCode: exitError,
-			wantServe: &HubServeInput{Listen: defaultHubAddress, Store: "/data/hub.db"}},
+			wantServe: &HubServeInput{Listen: defaultHubAddress(), Store: "/data/hub.db"}},
 		{name: "it needs a store", args: []string{"hub", "serve"}, wantCode: exitError},
 		{name: "it takes no argument", args: []string{"hub", "serve", "now", "--store", "/data/hub.db"}, wantCode: exitError},
 		{name: "hub with no subcommand prints its help", args: []string{"hub"}, wantCode: exitOK},

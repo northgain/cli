@@ -18,6 +18,7 @@ import (
 	source "github.com/northgain/cli"
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/command/commandtest"
 	"github.com/northgain/cli/internal/docker"
 	"github.com/northgain/cli/internal/harness/claudecode"
 	"github.com/northgain/cli/internal/lock"
@@ -25,15 +26,19 @@ import (
 	"github.com/northgain/cli/internal/store"
 )
 
+// testHubVersion is the version the tests' hubs are made for, and stamped with.
+const testHubVersion = "v0.0.1"
+
 // testHub is a release's hub of the tests' own, named so it never meets the hub of any ng on this machine.
 // Its container and store are removed when the test ends; its image is kept, so each test does not build it again.
 func testHub(t *testing.T) ng.Hub {
 	t.Helper()
-	image := docker.HubImage(source.Files())
+	image := docker.HubImage(source.Files(), testHubVersion)
 	image.Repository = "ng-hub-test"
 	name := "ng-hub-test-" + strings.ToLower(rand.Text()[:8])
-	hub := ng.Hub{Container: name, Volume: name + "-store", Image: image, Version: "v0.0.1", Line: ng.ReleaseHub}
-	// Cleanups run last first, so the container goes before the store it uses.
+	hub := ng.Hub{Container: name, Volume: name + "-store", Network: name + "-network", Image: image, Version: testHubVersion, Line: ng.ReleaseHub}
+	// Cleanups run last first, so the container goes before the store it uses, and every agent on its network before that.
+	removeAtEnd(t, "network", "rm", "--force", hub.Network)
 	removeAtEnd(t, "volume", "rm", "--force", hub.Volume)
 	removeAtEnd(t, "container", "rm", "--force", hub.Container)
 	return hub
@@ -51,7 +56,7 @@ func removeAtEnd(t *testing.T, args ...string) {
 
 func testHubs(t *testing.T, engine docker.CLI, locks lock.Dir) agent.Hubs {
 	t.Helper()
-	return agent.Hubs{Hub: testHub(t), Locks: locks, Images: engine, Containers: engine, Store: engine}
+	return agent.Hubs{Hub: testHub(t), Locks: locks, Images: engine, Containers: engine, Store: engine, Networks: engine, Members: engine}
 }
 
 // startedHub starts a worker, which brings its hub up, and waits for the hub to answer.
@@ -90,8 +95,8 @@ func stopHub(t *testing.T, hubs agent.Hubs) {
 	}
 }
 
-func TestHub_AnswersAndKeepsItsStoreWhenItsContainerIsMadeAgain(t *testing.T) {
-	againImage := docker.HubImage(source.Files())
+func TestHub_AnswersKeepsItsStoreAndIsReachedWhenItsContainerIsMadeAgain(t *testing.T) {
+	againImage := docker.HubImage(source.Files(), testHubVersion)
 	againImage.Repository = "ng-hub-test-again"
 	t.Cleanup(func() {
 		if err := docker.New(command.Runner{}).RemoveImage(context.Background(), againImage); err != nil {
@@ -99,27 +104,34 @@ func TestHub_AnswersAndKeepsItsStoreWhenItsContainerIsMadeAgain(t *testing.T) {
 		}
 	})
 	engine, name, start := startedHub(t)
-	token := ng.NewSecret("kept-token-" + rand.Text())
+	container := ng.Agent{Target: name}.Container()
+	initialized(t, container)
+	// A call is what the store keeps that no start changes: a start has the hub forget any agent no container was made for.
+	kept := ng.HubCall{At: time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC), Caller: "kept", Tool: "ng_inbox", Input: rand.Text()}
 	stopHub(t, start.Hubs)
-	putAgent(t, start.Hubs.Hub, ng.HubAgent{Target: "kept", Role: ng.RoleWorker}, token)
+	putCall(t, start.Hubs.Hub, kept)
 	// The same files under another repository are another tag, so the next start makes the hub's container again as another ng would.
 	again := start
 	again.Hubs.Hub.Image = againImage
 
 	startOn(t, again, name, claudecode.Harness{}.ID())
 	waitUntilAnswering(t, engine, again.Hubs.Hub)
+	reached := initialized(t, container)
 	stopHub(t, again.Hubs)
 
-	kept, found, err := openCopy(t, again.Hubs.Hub).AgentByToken(t.Context(), token)
-	if err != nil || !found || kept.Target != "kept" {
-		t.Errorf("the store made again holds %+v, %t, %v; want the agent put in it before", kept, found, err)
+	calls, err := openCopy(t, again.Hubs.Hub).Calls(t.Context())
+	if err != nil || !slices.ContainsFunc(calls, func(c ng.AuditedCall) bool { return c.Caller == kept.Caller && c.Input == kept.Input }) {
+		t.Errorf("the store made again holds the calls %+v, %v; want the call put in it before", calls, err)
+	}
+	if reached.Name != "ng-hub" {
+		t.Errorf("the hub made again answered the agent as %+v, want ng-hub", reached)
 	}
 }
 
 func copyOut(t *testing.T, hub ng.Hub) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "hub.db")
-	if result, err := (command.Runner{}).Run(t.Context(), "docker", "container", "cp", hub.Container+":"+ng.HubStoreDir+"/hub.db", path); err != nil {
+	if result, err := (command.Runner{}).Run(t.Context(), "docker", "container", "cp", hub.Container+":"+ng.HubStoreFile, path); err != nil {
 		t.Fatalf("copy the store out: %v", result.Explain(err))
 	}
 	return path
@@ -139,15 +151,15 @@ func openCopy(t *testing.T, hub ng.Hub) *store.Store {
 	return opened
 }
 
-// putAgent puts an agent in the stopped hub's store, which the hub's own user still owns.
-func putAgent(t *testing.T, hub ng.Hub, agent ng.HubAgent, token ng.Secret) {
+// putCall audits a call in the stopped hub's store, which the hub's own user still owns.
+func putCall(t *testing.T, hub ng.Hub, call ng.HubCall) {
 	t.Helper()
 	path := copyOut(t, hub)
 	copied, err := store.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := copied.PutAgent(t.Context(), agent, token); err != nil {
+	if _, err := copied.Record(t.Context(), call); err != nil {
 		t.Fatal(err)
 	}
 	if err := copied.Close(); err != nil {
@@ -241,4 +253,40 @@ func TestHub_HoldsNothingOfTheMacNorAnyLogin(t *testing.T) {
 	if result, err := (command.Runner{}).Run(t.Context(), "docker", "container", "exec", hub.Container, "/ng", "hub", "ping"); err != nil {
 		t.Errorf("the hub's health check from inside its container: %v", result.Explain(err))
 	}
+}
+
+func TestHub_ReportsTheVersionInItsLabelToTheAgentsThatReachIt(t *testing.T) {
+	_, name, start := startedHub(t)
+
+	served := initialized(t, ng.Agent{Target: name}.Container())
+
+	label := strings.TrimSpace(commandtest.Docker(t, "container", "inspect", "--format", `{{index .Config.Labels "ng.version"}}`, start.Hubs.Hub.Container))
+	if served.Version != label || label != testHubVersion {
+		t.Errorf("the hub says it is version %q and its label %q, want both %q", served.Version, label, testHubVersion)
+	}
+}
+
+// served is what the hub said of itself to an agent.
+type served struct {
+	Name    string
+	Version string
+}
+
+// initialized opens an MCP session with the hub from inside the agent's container, as its harness does, with the agent's own token.
+// It fails the test when the firewall, the hub or the token keeps the agent out.
+func initialized(t *testing.T, container string) served {
+	t.Helper()
+	initialize := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"agent","version":"test"}}}`
+	script := `curl -sS --fail-with-body --max-time 10 -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream'` +
+		` -H "Authorization: Bearer $` + ng.HubTokenEnv + `" --data '` + initialize + `' "http://$` + ng.HubEnv + `/"`
+	output := asHarness(t, container, script)
+	var reply struct {
+		Result struct {
+			ServerInfo served
+		}
+	}
+	if err := json.Unmarshal([]byte(output), &reply); err != nil || reply.Result.ServerInfo.Name == "" {
+		t.Fatalf("the agent could not open a session with its hub: %q (%v)", output, err)
+	}
+	return reply.Result.ServerInfo
 }

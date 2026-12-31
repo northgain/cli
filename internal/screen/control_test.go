@@ -253,7 +253,7 @@ func controlled(t *testing.T, docker *agenttest.Docker, keychain agenttest.Keych
 			Base: agenttest.Base(), Images: docker, Docker: docker, Containers: docker, Sandbox: docker, Status: docker,
 			Harnesses: harnesses, Poll: time.Millisecond,
 			Tickets: tickets,
-			Hubs:    agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Images: hubs, Containers: hubs, Store: hubs},
+			Hubs:    agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Images: hubs, Containers: hubs, Store: hubs, Networks: docker, Members: docker}, HubTokens: agenttest.HubTokens{},
 		},
 		pickKind: agent.PickKind{Settings: agenttest.AddedSettings(), Tickets: tickets},
 		stop:     agent.Stop{Locks: &agenttest.Locks{}, Containers: docker},

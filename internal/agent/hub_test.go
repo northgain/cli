@@ -20,9 +20,10 @@ func TestStart_BringsUpAHubThatIsDownBeforeTheAgentAndASecondRunChangesNothing(t
 	if err != nil || result.Failed() {
 		t.Fatalf("Run() = %+v, %v, want it started", result, err)
 	}
-	wantHub := []string{"build ng-hub", "create-volume ng-hub-store", "create ng-hub", "start ng-hub", "remove-older ng-hub"}
-	if !slices.Equal(w.hubs.Calls, wantHub) || w.hubs.Released != 1 {
-		t.Errorf("hub calls = %q, released %d times; want %q under the lock", w.hubs.Calls, w.hubs.Released, wantHub)
+	wantHub := []string{"build ng-hub", "create-volume ng-hub-store", "create ng-hub at 172.18.0.2", "start ng-hub", "remove-older ng-hub"}
+	// Making the network, bringing the hub up, making the agent's container on the network and making the agent known each take the hub's lock.
+	if !slices.Equal(w.hubs.Calls, wantHub) || w.hubs.Released != 4 {
+		t.Errorf("hub calls = %q, released %d times; want %q under the lock, taken four times", w.hubs.Calls, w.hubs.Released, wantHub)
 	}
 	if !slices.Contains(progress.events, "  #1 building ng-hub") {
 		t.Errorf("progress = %q, want the hub's build passed on", progress.events)
@@ -95,7 +96,7 @@ func TestHubStop_SaysOnlyWhatItDidWhenAStepFails(t *testing.T) {
 }
 
 func hubsOn(hub ng.Hub, fake *agenttest.Hubs) Hubs {
-	return Hubs{Hub: hub, Locks: fake, Images: fake, Containers: fake, Store: fake}
+	return Hubs{Hub: hub, Locks: fake, Images: fake, Containers: fake, Store: fake, Networks: &agenttest.Docker{}, Members: &agenttest.Docker{}}
 }
 
 func TestHubStop(t *testing.T) {

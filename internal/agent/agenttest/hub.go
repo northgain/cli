@@ -3,6 +3,7 @@ package agenttest
 import (
 	"context"
 	"io"
+	"net/netip"
 
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/ng/ngtest"
@@ -68,9 +69,9 @@ func (h *Hubs) FindHub(context.Context, ng.Hub) (ng.HubContainer, error) {
 	return h.Container, h.FindErr
 }
 
-// CreateHub makes hub's container, stopped.
-func (h *Hubs) CreateHub(_ context.Context, hub ng.Hub) error {
-	h.Calls = append(h.Calls, "create "+hub.Container)
+// CreateHub makes hub's container at address, stopped.
+func (h *Hubs) CreateHub(_ context.Context, hub ng.Hub, address netip.Addr) error {
+	h.Calls = append(h.Calls, "create "+hub.Container+" at "+address.String())
 	h.Container = runningHub(hub)
 	h.Container.State, h.Container.Health = ng.ContainerStopped, ng.HealthNone
 	return nil
@@ -131,3 +132,12 @@ func (h *Hubs) HubLogs(_ context.Context, _ ng.Hub, _ bool, output func(string))
 	}
 	return nil
 }
+
+// HubToken is the token HubTokens gives every new agent.
+const HubToken = "hub-token-3f9a1c7e5b2d4086"
+
+// HubTokens gives every new agent HubToken.
+type HubTokens struct{}
+
+// NewHubToken is HubToken.
+func (HubTokens) NewHubToken() ng.Secret { return ng.NewSecret(HubToken) }

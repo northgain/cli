@@ -345,6 +345,22 @@ Every line is `v1` or `v2`.
   Chosen in the pull request for #203: an older release finds a newer release's hub and leaves it alone, saying to run `ng update`, since an older hub cannot open a store a newer one upgraded.
   Decided by Nick 2026-12-31 (on #203): such a hub lights yellow on the screen, as another version does; `--json` tells it apart by its reason, `Outdated`.
   Decided by Nick 2026-12-31 (on #203): the hub inside its container reports `(devel)` as its version for now. #204 stamps the version of the ng that made it into the hub image, before any agent reaches it.
+  Superseded by Nick 2026-12-31 (on #203, done in #204): the version of the ng that made the hub is passed into its image's build and stamped into its binary, so it is part of the image's hash, and the hub reports it, not `(devel)`, to every agent that reaches it.
+  Decided by Nick 2026-12-31 (on #204): every hub has an agents' network of its own, with the hub at a fixed address in it, so the firewall's rule set at boot still reaches a hub made again.
+  A release's hub is on `ng-hub-network`, a build's on `ng-hub-network-<hash>`, and `ng hub stop` on a build removes its network once no agent is on it.
+  Agents made before stay on the network `ng`, keep working without the hub, and `ng start` says each must be made again to join.
+  Decided by Nick 2026-12-31 (on #204): services stay on the network `ng` for now, which an agent on a hub's network cannot reach.
+  The slice that lets an agent reach its services decides how, such as joining each service to the hub's network.
+  Decided by Nick 2026-12-31 (on #204): Docker picks a free subnet for a hub's network and ng keeps it: a network made for a moment says which is free, and the hub's is made on it with Docker's gateway first, the hub next, and agents only in the subnet's upper half, so no agent takes the hub's address while it is down.
+  Decided by Nick 2026-12-31 (on #204): the hash of an agent's token is a label on its container, so ng makes the agent known to the hub later, once it is back.
+  The token itself is only in the container's environment, passed by the variable's name, never as an argument.
+  Chosen in the pull request for #204: the Mac changes which agents the hub knows by running hidden `ng hub agents`, `ng hub join` and `ng hub leave` in the hub's container, as ADR 0011 says.
+  Each start makes a new agent known, and has the hub forget any agent whose container is gone, under the hub's lock; `ng rm` revokes the token it names, so a token a start gave since is kept.
+  A start only changes which agents a hub knows when that hub runs this ng's image.
+  Decided 2026-12-30 (on #190, the acceptance of #204): the firewall lets the agent reach the hub's address and port, and nothing else on the agents' network.
+  Boot checks both, and refuses to start when the rest of the network is open.
+  Chosen in the pull request for #204: boot checks the rest of the network by trying the hub's other port, the gateway and the address beside the agent's own, where another agent would be, and the firewall refuses an `NG_HUB` that is not on the container's own network or is its gateway.
+  Chosen in the pull request for #204: every start of a new agent makes it known to the hub, or warns that it is not; `ng rm` plans `revoke-hub-token`, which has the hub forget the removed agent's token and only it, and a removal whose container was already gone leaves the token to the next start.
 - v1. Messaging: `ng_siblings`, `ng_message`, `ng_ask`, `ng_answer`, `ng_inbox`, `ng_ack`. Workers reach their issue's siblings and their epic's orchestrator. The orchestrator reaches its epic's workers.
   Decided 2026-12-30 (on #190): an orchestrator's workers are those it started and those the user handed it, whatever they work on, in place of its epic's workers. A worker's siblings are the other workers of its orchestrator. A worker has at most one orchestrator, and only the user moves one that already runs.
   Decided 2026-12-30 (on #190): an orchestrator sees what a worker asks on its own screen, but only a person answers it there. ng never types an answer into a session.
@@ -373,6 +389,7 @@ Every line is `v1` or `v2`.
   Decided 2026-12-20 (on #112): each command of the script is an event ng tells the tracker about, and what the script does about it is its own business. `start` says work on the ticket has begun. ng adds a command only when it needs one. The `github-projects` seed's `start` links the branch and sets the Project's Status to `In Progress`, a name written in the script, because GitHub's built-in workflows do not move an issue there. Superseded 2026-12-30 (on #191): the seed's `start` no longer links or makes a branch, and only sets the Status.
   Decided 2026-12-28 (on #162): when the script is missing, `ng start` says the tracker is not installed on this Mac, with the fix `ng setup`, then Install tracker, and `--json` gives the reason `NotFound` in place of `CheckFailed`.
   Decided 2026-12-28 (on #162): a diagnostic that gains a reason of its own for a cause ng now tells apart is not a breaking change, so its commit is not marked as one.
+  Decided by Nick 2026-12-31 (on #204): a step that a command's `--json` lists among its actions, newly added, is not a breaking change either, as `ensure-hub` was not for `ng start` and `revoke-hub-token` is not for `ng rm`; renaming or removing one is.
   Decided by Nick 2026-12-31 (on #216): `ng start` warns when the script of the ticket's tracker is one an older ng installed and the user never edited, the setup menu's outdated, with the fix `ng setup`, then Install tracker.
   It only warns, and starts the agent all the same: the stray branch an outdated `github-projects` script links is clutter, not a broken start.
   It warns only of the ticket's own tracker, never of every outdated tracker on this Mac, which `ng setup` already lists.

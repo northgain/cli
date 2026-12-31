@@ -30,6 +30,8 @@ type ending struct {
 	plan func(found ng.Agent, state ng.ContainerState) ([]ng.EndAction, *ng.Diagnostic)
 	// confirm reports false when the user declined. It is nil when nothing needs confirming.
 	confirm func(ctx context.Context, found ng.Agent, state ng.ContainerState) (bool, error)
+	// revoke has the hub forget the removed agent's token, or says why it could not. It is nil when no plan revokes one.
+	revoke func(ctx context.Context, found ng.Agent) (*ng.Diagnostic, error)
 }
 
 // run plans from what Docker holds, under the agent's lock, confirms, then applies the plan.
@@ -68,20 +70,31 @@ func (e ending) run(ctx context.Context, locks Locks, containers Containers, tar
 		}
 	}
 	for _, action := range actions {
-		if err := apply(ctx, containers, found.Container(), action); err != nil {
+		left, err := e.apply(ctx, containers, found, action)
+		if err != nil {
 			return result, fmt.Errorf("apply: %w", err)
+		}
+		if left != nil {
+			result.Diagnostics = append(result.Diagnostics, *left)
+			continue
 		}
 		result.Actions = append(result.Actions, action)
 	}
 	return result, nil
 }
 
-func apply(ctx context.Context, containers Containers, container string, action ng.EndAction) error {
+// apply takes one step, and gives back why one that only warns was left undone, as a revoke the hub could not be told of.
+func (e ending) apply(ctx context.Context, containers Containers, found ng.Agent, action ng.EndAction) (*ng.Diagnostic, error) {
 	switch action {
 	case ng.StopContainer:
-		return containers.StopContainer(ctx, container) //nolint:wrapcheck // the caller says it was applying
+		return nil, containers.StopContainer(ctx, found.Container()) //nolint:wrapcheck // the caller says it was applying
 	case ng.RemoveContainer:
-		return containers.RemoveContainer(ctx, container) //nolint:wrapcheck // the caller says it was applying
+		return nil, containers.RemoveContainer(ctx, found.Container()) //nolint:wrapcheck // the caller says it was applying
+	case ng.RevokeHubToken:
+		if e.revoke == nil {
+			return nil, fmt.Errorf("%s has no hub to revoke a token in", action)
+		}
+		return e.revoke(ctx, found)
 	}
-	return fmt.Errorf("unknown action %q", action)
+	return nil, fmt.Errorf("unknown action %q", action)
 }

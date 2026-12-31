@@ -39,6 +39,22 @@ func readingWorld(state ng.ContainerState, printed string) *world {
 	return w
 }
 
+func TestLogs_RedactsTheAgentsHubToken(t *testing.T) {
+	w := readingWorld(ng.ContainerRunning, "0\nagent: calling the hub with hub-s3cret\n")
+	w.docker.Env[ng.HubTokenEnv] = "hub-s3cret"
+	w.docker.Shown = "Bearer hub-s3cret\n"
+
+	got, err := w.logs().Run(t.Context(), LogsInput{Target: "scratch"})
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	want := []ng.LogEntry{{Words: &ng.Words{Speaker: ng.SpeakerAgent, Text: "calling the hub with [redacted]"}}}
+	if !reflect.DeepEqual(got.Entries, want) || !slices.Equal(got.Screen, []string{"Bearer [redacted]"}) {
+		t.Errorf("Entries = %+v, Screen = %q, want the hub token redacted from both", got.Entries, got.Screen)
+	}
+}
+
 func TestLogs_ReadsARunningAgentsConversationThenItsScreenWithEveryTokenRedacted(t *testing.T) {
 	w := readingWorld(ng.ContainerRunning, "0\nperson: push with ghp_s3cret\nagent: done\ntool Bash: used tok-s3cret\n")
 	w.docker.Shown = "ready, tok-s3cret\n"

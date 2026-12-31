@@ -103,6 +103,11 @@ func impure() []string {
 	return []string{"database/sql", "io/ioutil", "log", "net", "os", "plugin", "syscall"}
 }
 
+// pureValues are packages under an impure one that only hold values, such as an address, and do no I/O.
+func pureValues() []string {
+	return []string{"net/netip"}
+}
+
 func TestImportsFollowTheStack(t *testing.T) {
 	for _, violation := range check(t, os.DirFS(".")) {
 		t.Error(violation)
@@ -139,6 +144,7 @@ func TestCheck(t *testing.T) {
 		{name: "a test may import a module another package owns", file: "internal/cli/a_test.go", src: `package cli; import _ "modernc.org/sqlite"`},
 		{name: "the domain may not do I/O", file: "internal/ng/a.go", src: `package ng; import _ "os"`, want: "internal/ng/a.go: internal/ng does no I/O, so it may not import os"},
 		{name: "the domain may not do I/O through a subpackage", file: "internal/ng/a.go", src: `package ng; import _ "net/http/httputil"`, want: "internal/ng/a.go: internal/ng does no I/O, so it may not import net/http/httputil"},
+		{name: "the domain may hold an address", file: "internal/ng/a.go", src: `package ng; import _ "net/netip"`},
 		{name: "the domain may import pure standard packages", file: "internal/ng/a.go", src: `package ng; import _ "strings"`},
 		{name: "a domain test may read its golden files", file: "internal/ng/a_test.go", src: `package ng; import _ "os"`},
 		{name: "a domain test is still held to the stack", file: "internal/ng/a_test.go", src: `package ng; import _ "github.com/northgain/cli/internal/docker"`, want: "internal/ng/a_test.go: internal/ng may not import internal/docker"},
@@ -251,7 +257,7 @@ func refuse(own layer, imported string, testFile bool) string {
 	if own.stdOnly && strings.Contains(first, ".") && !testModule {
 		return fmt.Sprintf("%s may not import the module %s", own.dir, imported)
 	}
-	if own.pure && slices.ContainsFunc(impure(), func(io string) bool { return within(imported, io) }) {
+	if own.pure && !slices.Contains(pureValues(), imported) && slices.ContainsFunc(impure(), func(io string) bool { return within(imported, io) }) {
 		return fmt.Sprintf("%s does no I/O, so it may not import %s", own.dir, imported)
 	}
 	return ""

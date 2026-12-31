@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -68,8 +69,11 @@ type Images interface {
 // Docker is what a start asks of Docker itself.
 type Docker interface {
 	ServerArch(ctx context.Context) (string, error)
-	NetworkExists(ctx context.Context, name string) (bool, error)
-	CreateNetwork(ctx context.Context, name string) error
+}
+
+// HubTokens makes each new agent's own token for the hub.
+type HubTokens interface {
+	NewHubToken() ng.Secret
 }
 
 // Containers is the agents' containers.
@@ -131,7 +135,8 @@ type Start struct {
 	Harnesses  []ng.Harness
 	Tickets    Tickets
 	// Hubs is this ng's hub, which a start brings up before the agent that will reach it.
-	Hubs Hubs
+	Hubs      Hubs
+	HubTokens HubTokens
 	// Poll is how often the start looks for the harness's status while it waits. Zero means every quarter second.
 	Poll time.Duration
 	// BootLimit is how long the sandbox may take to be sealed. Zero means a minute.
@@ -193,21 +198,33 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		return StartResult{}, err
 	}
 	var problems []ng.Diagnostic
-	var hubLeft *ng.Diagnostic
-	if found.HubDown, hubLeft, err = s.Hubs.down(ctx); err != nil {
+	hub, down, hubLeft, err := s.Hubs.down(ctx)
+	found.HubDown, found.Network = down, hub.Network
+	if err != nil {
 		if ctx.Err() != nil {
 			return StartResult{}, fmt.Errorf("look at the hub: %w", ctx.Err())
 		}
 		problems = append(problems, hubFailed(err))
 	}
 	problems = append(problems, listed(hubLeft)...)
-	// A plan asks for what is costly or needed only by some agents, the ticket, the mirrors and this Mac's git identity, and is made again once it is read.
+	// A plan asks for what is costly or needed only by some agents, the ticket, the mirrors, this Mac's git identity and what the hub knows, and is made again once it is read.
 	// Each is asked for once, so the loop ends.
 	plan := ng.PlanStart(asked, wanted, found)
 	for plan.Reads() {
 		if (plan.ReadGitIdentity && found.GitIdentity != nil) || (plan.ReadTicket != ng.ReadNoTicket && found.Lookup != nil) ||
-			(len(plan.ReadMirrors) > 0 && found.MirrorsRead) || (plan.ReadChildren != nil && found.ChildrenRead) {
+			(len(plan.ReadMirrors) > 0 && found.MirrorsRead) || (plan.ReadChildren != nil && found.ChildrenRead) ||
+			(plan.ReadHubMembers && found.HubRead) {
 			return StartResult{Diagnostics: problems}, errors.New("plan: the start asked again for what it had read")
+		}
+		if plan.ReadHubMembers {
+			var unread *ng.Diagnostic
+			if found.HubMembers, unread, err = s.readMembers(ctx, hub.Container); err != nil {
+				return StartResult{Diagnostics: problems}, err
+			}
+			problems = append(problems, listed(unread)...)
+			found.HubRead = true
+			plan = ng.PlanStart(asked, wanted, found)
+			continue
 		}
 		if len(plan.ReadMirrors) > 0 {
 			more, err := s.Tickets.freshenAll(ctx, plan.ReadMirrors)
@@ -311,7 +328,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		if specErr != nil || ng.Stopped(problems) {
 			return result, specErr
 		}
-		run.spec = spec
+		run.spec, result.Agent = spec, spec.Agent
 	}
 	run.progress.Planned(plan)
 	cameUp, err := run.apply(ctx, &result)
@@ -402,9 +419,7 @@ func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSna
 			return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
 		}
 	}
-	if found.Network, err = s.Docker.NetworkExists(ctx, ng.AgentNetwork); err != nil {
-		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
-	}
+	found.Hub = s.Hubs.Hub.Container
 	existing, labelled, state, err := findAgent(ctx, s.Containers, target)
 	if err != nil {
 		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
@@ -483,7 +498,9 @@ func (s Start) containerSpec(ctx context.Context, harness ng.Harness, agent ng.A
 	if err != nil || ng.Stopped(problems) {
 		return ng.ContainerSpec{}, problems, err
 	}
-	spec := ng.ContainerSpec{Agent: agent, Image: image.Tag(), Memory: settings.Memory, PIDs: settings.PIDs, Logins: logins}
+	token := s.HubTokens.NewHubToken()
+	agent.HubToken = ng.HashToken(token)
+	spec := ng.ContainerSpec{Agent: agent, Image: image.Tag(), Memory: settings.Memory, PIDs: settings.PIDs, Logins: logins, HubToken: token}
 	if !agent.HasRepo() {
 		return spec, problems, nil
 	}
@@ -578,7 +595,7 @@ func (r starting) step(ctx context.Context, action ng.StartAction, container str
 	case ng.BuildKindImage:
 		return false, r.build(ctx, r.image, result)
 	case ng.CreateNetwork:
-		return false, r.Docker.CreateNetwork(ctx, ng.AgentNetwork) //nolint:wrapcheck // the adapter names the network
+		return false, r.Hubs.network(ctx)
 	case ng.EnsureHub:
 		problems, err := r.Hubs.ensure(ctx, r.progress.Output)
 		result.Diagnostics = append(result.Diagnostics, problems...)
@@ -598,10 +615,16 @@ func (r starting) step(ctx context.Context, action ng.StartAction, container str
 		if err != nil {
 			return false, fmt.Errorf("build %s: %w", r.image.Repository, err)
 		}
-		if err := r.Containers.CreateContainer(ctx, r.spec); err != nil {
-			return false, err //nolint:wrapcheck // the adapter names the container
+		err = r.Hubs.onNetwork(ctx, func(hub netip.AddrPort) error {
+			r.spec.Network, r.spec.Hub = r.Hubs.Hub.Network, hub
+			return r.Containers.CreateContainer(ctx, r.spec)
+		})
+		if err != nil {
+			return false, err
 		}
 		result.Created = true
+	case ng.SyncHub:
+		return false, r.syncHub(ctx, result)
 	case ng.StartContainer:
 		return r.boot(ctx, container, result)
 	case ng.SetGitIdentity:
@@ -893,4 +916,31 @@ func secretVariables(harnesses []ng.Harness) map[string][]string {
 		variables[harness.ID()] = ng.SecretEnv(harness)
 	}
 	return variables
+}
+
+// readMembers is what the hub knows and the agents made to reach it. One that cannot be read is a warning, and the start makes no agent known.
+func (s Start) readMembers(ctx context.Context, hub ng.HubContainer) (*ng.HubMembers, *ng.Diagnostic, error) {
+	members, err := s.Hubs.members(ctx, hub)
+	unread, err := failedWith(ctx, err, ng.Diagnostic{
+		Severity: ng.SeverityWarning,
+		Summary:  "ng could not read which agents the hub knows",
+		Fix:      "ng hub logs",
+	})
+	return members, unread, err
+}
+
+// syncHub only warns when the hub cannot be told: the agent works without it, and the next start makes it known.
+func (r starting) syncHub(ctx context.Context, result *StartResult) error {
+	synced, err := r.Hubs.sync(ctx)
+	failed, err := warnUnless(ctx, synced, err, ng.Diagnostic{
+		Severity: ng.SeverityWarning,
+		Reason:   ng.ReasonNotRunning,
+		Summary:  "ng could not make sure the hub knows " + r.plan.Agent.Named() + ", so it may not reach the hub yet",
+		Detail:   "The hub is not running as this ng's.",
+		Fix:      r.plan.Agent.StartCommand() + " once ng hub status says the hub answers",
+	})
+	if failed != nil {
+		result.Diagnostics = append(result.Diagnostics, *failed)
+	}
+	return err
 }
