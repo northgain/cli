@@ -123,7 +123,21 @@ func (p StartPlan) joinHub(found StartSnapshot) StartPlan {
 		}
 	}
 	p.Actions = insertAfterLast(p.Actions, []StartAction{BuildBaseImage, BuildKindImage, CreateNetwork, EnsureHub, CreateContainer}, SyncHub)
+	if p.leavesHarnessRunning() && (found.HubDown || !slices.Contains(found.HubMembers.Known, p.Agent.HubAgent())) {
+		p.Warnings = append(p.Warnings, Diagnostic{
+			Severity: SeverityWarning,
+			Reason:   ReasonOutdated,
+			Summary:  "The harness of " + p.Agent.Named() + " may have started without the hub's tools",
+			Detail:   "The hub was down or did not know the agent, and a harness may not try the hub again until it is started again.",
+			Fix:      p.Agent.StopCommand() + ", then " + p.Agent.StartCommand(),
+		})
+	}
 	return p
+}
+
+// leavesHarnessRunning reports whether the start neither starts nor resumes the harness, which then keeps the tools it came up with.
+func (p StartPlan) leavesHarnessRunning() bool {
+	return !slices.Contains(p.Actions, StartHarness) && !slices.Contains(p.Actions, ResumeHarness)
 }
 
 // HubAgent is what a hub knows of the agent: its target, the role its kind gives it, and its token's hash.
@@ -133,12 +147,17 @@ func (a Agent) HubAgent() HubAgent {
 
 // Reaches reports whether the agent was made to reach hub, with a token of its own.
 func (a Agent) Reaches(hub string) bool {
-	return a.Hub == hub && !a.HubToken.IsZero()
+	return a.Hub == hub && a.HasHubToken()
+}
+
+// HasHubToken reports whether the agent was made with a token for a hub, this ng's or another's.
+func (a Agent) HasHubToken() bool {
+	return !a.HubToken.IsZero()
 }
 
 func (a Agent) cannotJoin(hub string) *Diagnostic {
 	switch {
-	case a.HubToken.IsZero():
+	case !a.HasHubToken():
 		return &Diagnostic{
 			Severity: SeverityWarning,
 			Reason:   ReasonOutdated,

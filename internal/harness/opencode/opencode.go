@@ -72,7 +72,7 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 		Start:  append([]string{"opencode", "--standalone", "--auto"}, input.Args...),
 		Resume: append([]string{"opencode", "--standalone", "--auto", "--continue"}, input.Args...),
 		Files: []ng.AgentFile{
-			ng.JSONFile(".config/opencode/opencode.json", config{Update: "disable", Model: input.Model, MCP: servers(input.ReachesHub)}),
+			ng.JSONFile(".config/opencode/opencode.json", config{Update: "disable", Model: input.Model, MCP: servers(input.HasHubToken)}),
 			ng.ReadyFile(".config/opencode/plugins/ng-ready.js", ready),
 			{Path: ".config/opencode/AGENTS.md", Content: input.Prompt},
 			ng.ConversationMark(dataFolder),
@@ -102,13 +102,13 @@ type server struct {
 	Timeout  timeout `json:"timeout"`
 }
 
+// timeout is in milliseconds.
 type timeout struct {
-	// Execution is how many milliseconds a call may take.
 	Execution int64 `json:"execution"`
 }
 
-func servers(reachesHub bool) *mcp {
-	if !reachesHub {
+func servers(hasHubToken bool) *mcp {
+	if !hasHubToken {
 		return nil
 	}
 	return &mcp{Servers: map[string]server{ng.HubServer: {

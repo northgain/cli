@@ -63,14 +63,24 @@ func TestPlanStart_HubMembership(t *testing.T) {
 				BaseImage: true, Network: true, Hub: "ng-hub", Container: ContainerRunning, Harness: HarnessReady, Existing: joined,
 				HubRead: true, HubMembers: &HubMembers{Made: []HubAgent{known}},
 			},
-			want: []StartAction{SyncHub, CheckLogin},
+			want:        []StartAction{SyncHub, CheckLogin},
+			wantWarning: "The harness of worker scratch may have started without the hub's tools",
+			wantFix:     "ng stop scratch, then ng start worker scratch",
 		},
 		{
 			name: "a running agent the hub was down for is made known once it is brought up",
 			found: StartSnapshot{
 				BaseImage: true, Network: true, Hub: "ng-hub", HubDown: true, Container: ContainerRunning, Harness: HarnessReady, Existing: joined,
 			},
-			want: []StartAction{EnsureHub, SyncHub, CheckLogin},
+			want:        []StartAction{EnsureHub, SyncHub, CheckLogin},
+			wantWarning: "The harness of worker scratch may have started without the hub's tools",
+		},
+		{
+			name: "a stopped agent the hub was down for resumes its harness with the hub there",
+			found: StartSnapshot{
+				BaseImage: true, Network: true, Hub: "ng-hub", HubDown: true, Container: ContainerStopped, Harness: HarnessReady, Existing: joined,
+			},
+			want: []StartAction{EnsureHub, SyncHub, StartContainer, ResumeHarness, WaitForReady, CheckLogin},
 		},
 		{
 			name: "an agent whose container is gone is revoked by the next start",

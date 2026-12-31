@@ -22,7 +22,7 @@ func TestStart_AHubThatIsDownGivesAWarningAndARunningAgentThatJoinsOnceItIsBack(
 	}
 	if !slices.ContainsFunc(result.Diagnostics, func(d ng.Diagnostic) bool {
 		return d.Severity == ng.SeverityWarning && d.Summary == "ng could not make sure the hub knows worker scratch, so it may not reach the hub yet" &&
-			d.Fix == "ng stop scratch, then ng start worker scratch once ng hub status says the hub answers"
+			d.Fix == "ng stop scratch, then ng start worker scratch"
 	}) || len(w.docker.HubKnows) > 0 {
 		t.Errorf("diagnostics = %+v, hub knows %v; want a warning that the agent is not known yet", result.Diagnostics, w.docker.HubKnows)
 	}
@@ -33,6 +33,12 @@ func TestStart_AHubThatIsDownGivesAWarningAndARunningAgentThatJoinsOnceItIsBack(
 	want := []ng.HubAgent{{Target: "scratch", Role: ng.RoleWorker, TokenHash: ng.HashToken(ng.NewSecret(agenttest.HubToken))}}
 	if err != nil || again.Failed() || !slices.Equal(w.docker.HubKnows, want) {
 		t.Fatalf("second Run() = %+v, %v with the hub knowing %v; want it to know %v", again, err, w.docker.HubKnows, want)
+	}
+	if !slices.ContainsFunc(again.Diagnostics, func(d ng.Diagnostic) bool {
+		return d.Severity == ng.SeverityWarning && d.Summary == "The harness of worker scratch may have started without the hub's tools" &&
+			d.Fix == "ng stop scratch, then ng start worker scratch"
+	}) {
+		t.Errorf("second diagnostics = %+v, want a warning that the running harness may lack the tools", again.Diagnostics)
 	}
 	w.docker.Calls = nil
 	third, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
@@ -194,14 +200,13 @@ func (g *goneAfterSnapshot) HubNetworkExists(ctx context.Context, hub ng.Hub) (b
 	return g.Docker.HubNetworkExists(ctx, hub) //nolint:wrapcheck // it stands for the adapter, which says what it was doing
 }
 
-// hubHarness writes the file onHub for an agent that reaches its hub.
 type hubHarness struct{ ngtest.Harness }
 
 const onHub = ".fake/hub"
 
 func (h hubHarness) Launch(input ng.LaunchInput) ng.Launch {
 	launch := h.Harness.Launch(input)
-	if input.ReachesHub {
+	if input.HasHubToken {
 		launch.Files = append(launch.Files, ng.AgentFile{Path: onHub})
 	}
 	return launch

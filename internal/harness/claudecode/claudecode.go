@@ -68,7 +68,7 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 			ng.JSONFile(".claude.json", state{
 				HasCompletedOnboarding: true,
 				Projects:               map[string]project{input.Dir: {HasTrustDialogAccepted: true}},
-				MCPServers:             servers(input.ReachesHub),
+				MCPServers:             servers(input.HasHubToken),
 			}),
 			ng.ReadyFile(".claude/settings.json", settings),
 			{Path: ".claude/CLAUDE.md", Content: input.Prompt},
@@ -100,8 +100,8 @@ type server struct {
 	Timeout int64 `json:"timeout"`
 }
 
-func servers(reachesHub bool) map[string]server {
-	if !reachesHub {
+func servers(hasHubToken bool) map[string]server {
+	if !hasHubToken {
 		return nil
 	}
 	return map[string]server{ng.HubServer: {

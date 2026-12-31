@@ -933,6 +933,7 @@ func TestStart_AReadyAgentWhoseOutdatedTrackerWasNeverToldWarnsOnceWithoutGettin
 	w.tracker.Seeds = agenttest.OutdatedSeed()
 	agent := agenttest.Joined(ng.Agent{Target: "api-42", Kind: "worker", Harness: "fake", Model: "small", OnTicket: true})
 	w.docker.Container, w.docker.Labels, w.docker.Status, w.docker.Runs = ng.ContainerRunning, agent.Labels(), string(ng.HarnessReady), true
+	w.docker.HubKnows = agenttest.KnownTo(agent)
 
 	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
 

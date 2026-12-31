@@ -45,10 +45,8 @@ func TestLs_SaysWhatARealHarnessIsDoing(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.harness.ID(), func(t *testing.T) {
 			t.Parallel()
-			engine, _, name, start := newWorkerOn(t, tt.harness)
-			start.Harnesses = []ng.Harness{offlineHarness{onFakeModel{Harness: tt.harness, files: model[tt.harness.ID()]}}}
-			startOn(t, start, name, tt.harness.ID())
-			a := talkingAgent{engine: engine, name: name}
+			a, _, start := newWorkerOnFakeModel(t, tt.harness, model)
+			startOn(t, start, a.name, tt.harness.ID())
 
 			a.waitFor(t, ng.Activity{State: ng.AgentWaiting})
 			a.say(t, "hello")
@@ -109,6 +107,14 @@ func fakeModel(t *testing.T) map[string][]ng.AgentFile {
 		}
 	}
 	return files
+}
+
+// newWorkerOnFakeModel is a worker not yet started, as newWorkerOn makes it, whose harness is on the fake model, from what fakeModel returned.
+func newWorkerOnFakeModel(t *testing.T, harness ng.Harness, model map[string][]ng.AgentFile) (a talkingAgent, home string, start agent.Start) {
+	t.Helper()
+	engine, home, name, start := newWorkerOn(t, harness)
+	start.Harnesses = []ng.Harness{offlineHarness{onFakeModel{Harness: harness, files: model[harness.ID()]}}}
+	return talkingAgent{engine: engine, name: name}, home, start
 }
 
 type talkingAgent struct {

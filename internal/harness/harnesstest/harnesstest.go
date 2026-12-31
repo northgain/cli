@@ -59,15 +59,19 @@ func CheckArgs(t *testing.T, harness ng.Harness) {
 	}
 }
 
-// CheckHub fails the test unless the JSON file harness writes at path holds want at keys for an agent that reaches the hub, and nothing there for one that does not.
+// CheckHub fails the test unless the JSON file harness writes at path holds want at keys for an agent with a hub token, and nothing there for one without.
 func CheckHub(t *testing.T, harness ng.Harness, path, want string, keys ...string) {
 	t.Helper()
 	var wanted any
 	if err := json.Unmarshal([]byte(want), &wanted); err != nil {
 		t.Fatalf("want is not JSON: %v", err)
 	}
-	for reaches, wanted := range map[bool]any{true: wanted, false: nil} {
-		launch := harness.Launch(ng.LaunchInput{Dir: "/home/agent/scratch", ReachesHub: reaches})
+	cases := []struct {
+		hasToken bool
+		want     any
+	}{{true, wanted}, {false, nil}}
+	for _, tt := range cases {
+		launch := harness.Launch(ng.LaunchInput{Dir: "/home/agent/scratch", HasHubToken: tt.hasToken})
 		var got any
 		if err := json.Unmarshal([]byte(File(t, launch, path)), &got); err != nil {
 			t.Fatalf("%s is not JSON: %v", path, err)
@@ -80,8 +84,8 @@ func CheckHub(t *testing.T, harness ng.Harness, path, want string, keys ...strin
 			}
 			got = object[key]
 		}
-		if !reflect.DeepEqual(got, wanted) {
-			t.Errorf("with ReachesHub %t, %s holds %v at %s, want %v", reaches, path, got, strings.Join(keys, "."), wanted)
+		if !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("with HasHubToken %t, %s holds %v at %s, want %v", tt.hasToken, path, got, strings.Join(keys, "."), tt.want)
 		}
 	}
 }

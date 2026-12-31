@@ -97,7 +97,7 @@ var calls = []struct{ told, tool, input string }{
 
 const question = `{"questions":[{"question":"Tea or coffee?","header":"Drink","multiSelect":false,"options":[{"label":"Tea","description":"Hot"},{"label":"Coffee","description":"Hotter"}]}]}`
 
-// pick is the tool said tells the model to call, when the harness offers it, and is empty once the tool has answered.
+// pick calls nothing once the tool has answered, or when the harness does not offer it.
 func pick(asked request, said string) (tool, input string) {
 	if strings.Contains(said, "tool_result") {
 		return "", ""

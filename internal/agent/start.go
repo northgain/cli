@@ -336,11 +336,11 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		}
 		run.spec, result.Agent = spec, spec.Agent
 	}
-	// Only the container's spec gives a new agent its hub token, so its harness is launched from there.
+	// A new agent has its hub token only once its spec is made, so the harness is launched after it.
 	if run.harness != nil {
 		run.launch = run.harness.Launch(ng.LaunchInput{
 			Model: plan.Agent.Model, Prompt: prompt, Dir: plan.Agent.Dir(), Args: settings.Harness[run.harness.ID()].Args,
-			ReachesHub: !result.Agent.HubToken.IsZero(),
+			HasHubToken: result.Agent.HasHubToken(),
 		})
 	}
 	run.progress.Planned(plan)
@@ -951,7 +951,7 @@ func (r starting) syncHub(ctx context.Context, result *StartResult) error {
 		Reason:   ng.ReasonNotRunning,
 		Summary:  "ng could not make sure the hub knows " + r.plan.Agent.Named() + ", so it may not reach the hub yet",
 		Detail:   "The hub is not running as this ng's.",
-		Fix:      r.plan.Agent.StopCommand() + ", then " + r.plan.Agent.StartCommand() + " once ng hub status says the hub answers",
+		Fix:      r.plan.Agent.StopCommand() + ", then " + r.plan.Agent.StartCommand(),
 	})
 	if failed != nil {
 		result.Diagnostics = append(result.Diagnostics, *failed)

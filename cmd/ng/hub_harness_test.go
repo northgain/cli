@@ -20,10 +20,9 @@ func TestHarness_CallsTheHubFromItsFirstPrompt(t *testing.T) {
 	for _, harness := range harnesses() {
 		t.Run(harness.ID(), func(t *testing.T) {
 			t.Parallel()
-			engine, _, name, start := newWorkerOn(t, harness)
-			start.Harnesses = []ng.Harness{offlineHarness{onFakeModel{Harness: harness, files: model[harness.ID()]}}}
-			startOn(t, start, name, harness.ID())
-			a := talkingAgent{engine: engine, name: name}
+			a, _, start := newWorkerOnFakeModel(t, harness, model)
+			startOn(t, start, a.name, harness.ID())
+			waitUntilAnswering(t, a.engine, start.Hubs.Hub)
 			a.waitFor(t, ng.Activity{State: ng.AgentWaiting})
 
 			a.say(t, "please list your team")
@@ -32,16 +31,16 @@ func TestHarness_CallsTheHubFromItsFirstPrompt(t *testing.T) {
 			a.letAnswer(t)
 			a.waitFor(t, ng.Activity{State: ng.AgentDone})
 
-			container := ng.Agent{Target: name}.Container()
+			container := ng.Agent{Target: a.name}.Container()
 			if holding := asHarness(t, container, `grep -rlF "$`+ng.HubTokenEnv+`" "$HOME" || true`); strings.TrimSpace(holding) != "" {
 				t.Errorf("the hub token is in the files:\n%s", holding)
 			}
 			stopHub(t, start.Hubs)
 			calls, err := openCopy(t, start.Hubs.Hub).Calls(t.Context())
 			if err != nil || !slices.ContainsFunc(calls, func(c ng.AuditedCall) bool {
-				return c.Caller == name && c.Tool == "ng_siblings" && strings.Contains(c.Output, "workers")
+				return c.Caller == a.name && c.Tool == "ng_siblings" && strings.Contains(c.Output, "workers")
 			}) {
-				t.Errorf("the hub's calls are %+v, %v; want ng_siblings called by %s and answered", calls, err, name)
+				t.Errorf("the hub's calls are %+v, %v; want ng_siblings called by %s and answered", calls, err, a.name)
 			}
 		})
 	}
@@ -61,16 +60,14 @@ func TestHarness_ComesUpAndAnswersWhileTheHubIsDown(t *testing.T) {
 	for _, harness := range harnesses() {
 		t.Run(harness.ID(), func(t *testing.T) {
 			t.Parallel()
-			engine, _, name, start := newWorkerOn(t, harness)
-			start.Harnesses = []ng.Harness{offlineHarness{onFakeModel{Harness: harness, files: model[harness.ID()]}}}
-			start.Hubs.Images = noHubImage{engine}
+			a, _, start := newWorkerOnFakeModel(t, harness, model)
+			start.Hubs.Images = noHubImage{a.engine}
 
-			startOn(t, start, name, harness.ID())
+			startOn(t, start, a.name, harness.ID())
 
-			if hub, err := engine.FindHub(t.Context(), start.Hubs.Hub); err != nil || hub.State != ng.ContainerMissing {
+			if hub, err := a.engine.FindHub(t.Context(), start.Hubs.Hub); err != nil || hub.State != ng.ContainerMissing {
 				t.Fatalf("the hub is %+v, %v; want none, or this proves nothing", hub, err)
 			}
-			a := talkingAgent{engine: engine, name: name}
 			a.waitFor(t, ng.Activity{State: ng.AgentWaiting})
 			a.say(t, "hello")
 			a.waitFor(t, ng.Activity{State: ng.AgentWorking})
