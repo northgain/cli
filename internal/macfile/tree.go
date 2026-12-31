@@ -77,7 +77,7 @@ func (f Files) NgFiles(ctx context.Context, root string) (ng.CheckoutsFound, err
 	}
 	found := ng.CheckoutsFound{Unread: unread}
 	for _, u := range unread {
-		if _, listed := files[u.Repo.Name]; !listed && ng.InNg(path.Join(u.Repo.Name, u.Path)) {
+		if _, listed := files[u.Repo.Name]; !listed && u.InNg() {
 			files[u.Repo.Name] = nil
 		}
 	}

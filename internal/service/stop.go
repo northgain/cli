@@ -22,7 +22,8 @@ type StopInput struct {
 	Ask Asker
 }
 
-// Run stops a service that runs, asking first when running agents use it. A stopped or missing one is left as it is.
+// Run stops a service that runs, asking first when running agents use it. A stopped or missing one is left as it is,
+// and a Repo that has none is refused, listing the repos running it, since it may be mistyped.
 func (s Stop) Run(ctx context.Context, in StopInput) (Result, error) {
 	return s.Services.run(ctx, s.Checkout, run{Kind: stopping, Dir: in.Dir, Name: in.Name, Repo: in.Repo, Yes: in.Yes, Ask: in.Ask})
 }

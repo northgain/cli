@@ -23,8 +23,10 @@ const (
 	labelUses = "ng.uses."
 	used      = "1"
 
-	// nameHash is how many hex digits of a hash a container's or a volume's name ends in or holds: enough that two never share one.
+	// nameHash is how many hex digits of a hash tell a container's cut name from another's.
 	nameHash = 8
+	// volumeHash is more, since one image's author picks its paths and must not come to another service's volume by trying many.
+	volumeHash = 32
 	// maxHostname is the longest name agents can reach a container by.
 	maxHostname = 63
 	// settingsHash is how many hex digits of a service's image and ports its container's label keeps.
@@ -38,15 +40,14 @@ func (s Service) Container() string {
 	if name := servicePrefix + repo + "-" + s.Name; len(name) <= maxHostname {
 		return name
 	}
-	end := "-" + hashOf(nameHash, s.repoLabel()) + "-" + s.Name
+	end := "-" + hashOf(nameHash, s.repoKey()) + "-" + s.Name
 	return servicePrefix + strings.TrimRight(repo[:maxHostname-len(servicePrefix)-len(end)], "-._") + end
 }
 
-// Volume names the volume the service keeps the data of path in, one of the paths its image declares.
-// It is named by the path, not its place in the image's list, so a new image that adds a path moves no data.
+// Volume names the volume the service keeps the data of path in, by the path and not its place in the image's list, so a new image that adds one moves no data.
 // Its hash holds the whole repo too, since two services whose containers would share a name must never share data.
 func (s Service) Volume(path string) string {
-	return s.Container() + "-" + hashOf(nameHash, s.repoLabel(), s.Name, path)
+	return s.Container() + "-" + hashOf(volumeHash, s.repoKey(), s.Name, path)
 }
 
 // Named is how the service is named to the user where its repo may be in doubt.
@@ -54,12 +55,11 @@ func (s Service) Named() string {
 	return s.Name + " of " + s.Repo.Path()
 }
 
-// repoLabel is the service's repo, host included, the same however its address was written.
-func (s Service) repoLabel() string {
+// repoKey is the same however the repo's address was written, so one repo never has two containers of one service.
+func (s Service) repoKey() string {
 	return strings.ToLower(s.Repo.Name)
 }
 
-// hashOf is the first digits hex digits of the hash of parts, one to a line.
 func hashOf(digits int, parts ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))
 	return hex.EncodeToString(sum[:])[:digits]
@@ -81,7 +81,7 @@ func (s Service) VolumeLabels(path string) map[string]string {
 
 func (s Service) selector() map[string]string {
 	labels := ServiceSelector(s.Name)
-	labels[labelServiceRepo] = s.repoLabel()
+	labels[labelServiceRepo] = s.Repo.Name
 	return labels
 }
 
@@ -92,7 +92,7 @@ func ServiceSelector(name string) map[string]string {
 
 // UsersSelector finds the containers of agents that use the service.
 func (s Service) UsersSelector() map[string]string {
-	return map[string]string{labelOwned: owned, labelUses + s.repoLabel() + "/" + s.Name: used}
+	return map[string]string{labelOwned: owned, labelUses + s.repoKey() + "/" + s.Name: used}
 }
 
 // ServiceFromLabels is the repo and the name of the service a container's labels say it is. It reports false for a container that is no service's.
@@ -135,7 +135,6 @@ func (s Service) StopCommand() string {
 	return "ng service stop " + s.Name + s.repoArgs()
 }
 
-// restartCommand is the command that restarts the service, from the folder its last start ran in.
 func (s Service) restartCommand() string {
 	return "ng service restart " + s.Name + s.repoArgs()
 }

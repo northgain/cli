@@ -184,17 +184,6 @@ func TestImageVolumes_PullsOnlyAnImageDockerDoesNotHold(t *testing.T) {
 	}
 }
 
-func TestFindService_FindsOnlyTheServicesLabelledContainer(t *testing.T) {
-	runner := &commandtest.Runner{}
-
-	state, _, err := New(runner).FindService(t.Context(), postgres())
-
-	want := []string{"docker", "container", "ls", "--all", "--filter", "name=^ng-service-northgain-monorepo-postgres-18$", "--format", "{{json .}}"}
-	if err != nil || state != ng.ContainerMissing || !slices.Equal(runner.Calls[0].Command(), want) {
-		t.Errorf("FindService() = %q, %v, ran %q\nwant %q", state, err, runner.Calls[0].Command(), want)
-	}
-}
-
 func TestServiceUsers_ListsOnlyRunningContainersLabelledAsUsingIt(t *testing.T) {
 	runner := &commandtest.Runner{}
 
@@ -234,16 +223,15 @@ func TestFindService_TellsAnotherServicesContainerOfTheNameFromNone(t *testing.T
 	}
 }
 
-func TestFindService_ADotInTheReposNameMatchesOnlyADot(t *testing.T) {
+func TestFindService_LooksByTheContainersNameWhereADotMatchesOnlyADot(t *testing.T) {
 	runner := &commandtest.Runner{}
 	service := ng.Service{Repo: ngtest.Repo("https://github.com/northgain/site.js"), Name: "redis-8"}
 
-	if _, _, err := New(runner).FindService(t.Context(), service); err != nil {
-		t.Fatal(err)
-	}
+	state, _, err := New(runner).FindService(t.Context(), service)
 
-	if want := `name=^ng-service-northgain-site\.js-redis-8$`; !slices.Contains(runner.Calls[0].Command(), want) {
-		t.Errorf("ran %q, want it filtered by %s", runner.Calls[0].Command(), want)
+	want := []string{"docker", "container", "ls", "--all", "--filter", `name=^ng-service-northgain-site\.js-redis-8$`, "--format", "{{json .}}"}
+	if err != nil || state != ng.ContainerMissing || !slices.Equal(runner.Calls[0].Command(), want) {
+		t.Errorf("FindService() = %q, %v, ran %q\nwant %q", state, err, runner.Calls[0].Command(), want)
 	}
 }
 

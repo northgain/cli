@@ -34,7 +34,7 @@ func TestService_StartsAnswersReadyStopsAndKeepsItsVolume(t *testing.T) {
 	writeFile(t, filepath.Join(folder, ng.ServiceScriptName), redisScript, 0o755)
 	engine := docker.New(command.Runner{})
 	cloneOf(t, checkout, "https://github.com/ngtest/api")
-	app := cli.App{Services: newServices(engine, config.New(t.TempDir(), nil), lock.New(t.TempDir()), checkout, git.New(command.Runner{}))}
+	app := cli.App{Services: newServices(serviceParts{Engine: engine, Files: config.New(t.TempDir(), nil), Locks: lock.New(t.TempDir()), Git: git.New(command.Runner{}), Dir: checkout})}
 	created := ng.Service{Repo: ngtest.Repo("https://github.com/ngtest/api"), Name: name}
 	// Cleanups run last first, so the container goes before its volume.
 	removeAtEnd(t, "volume", "rm", "--force", created.Volume("/data"))
@@ -91,7 +91,7 @@ func TestService_TwoReposRunOneNameAndStoppingOneLeavesTheOther(t *testing.T) {
 		removeAtEnd(t, "container", "rm", "--force", service.Container())
 		made = append(made, service)
 	}
-	app := cli.App{Services: newServices(engine, config.New(t.TempDir(), nil), lock.New(t.TempDir()), src, git.New(command.Runner{}))}
+	app := cli.App{Services: newServices(serviceParts{Engine: engine, Files: config.New(t.TempDir(), nil), Locks: lock.New(t.TempDir()), Git: git.New(command.Runner{}), Dir: src})}
 	run := func(want int, args ...string) string {
 		t.Helper()
 		var out bytes.Buffer

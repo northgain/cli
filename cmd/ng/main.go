@@ -99,7 +99,7 @@ func main() {
 	if workDirErr != nil {
 		workDirErr = fmt.Errorf("find the folder ng runs in: %w", workDirErr)
 	}
-	services := newServices(engine, files, locks, cmp.Or(workDir, "."), gitCLI)
+	services := newServices(serviceParts{Engine: engine, Files: files, Locks: locks, Git: gitCLI, Dir: cmp.Or(workDir, ".")})
 	attach := func(terminal docker.Terminal) agent.Attach {
 		return agent.Attach{Kinds: files, Containers: engine, Status: engine, Terminal: terminal}
 	}
@@ -227,12 +227,21 @@ func version() string {
 	return info.Main.Version
 }
 
-// newServices is the service commands, which act on the repo dir is in, and look for services' folders in dir and below.
-func newServices(engine docker.CLI, files config.Files, locks lock.Dir, dir string, repos git.CLI) cli.ServiceCommands {
-	services := service.Services{Locks: locks, Docker: engine, Containers: engine, Inside: engine, Users: engine}
-	checkout := service.Checkout{Tree: macfile.Files{}, Settings: files, Git: repos}
+// serviceParts is what the service commands are built from.
+type serviceParts struct {
+	Engine docker.CLI
+	Files  config.Files
+	Locks  lock.Dir
+	Git    git.CLI
+	// Dir is the folder whose repo the commands act on, and look for services' folders in and below.
+	Dir string
+}
+
+func newServices(p serviceParts) cli.ServiceCommands {
+	services := service.Services{Locks: p.Locks, Docker: p.Engine, Containers: p.Engine, Inside: p.Engine, Users: p.Engine}
+	checkout := service.Checkout{Tree: macfile.Files{}, Settings: p.Files, Git: p.Git}
 	return cli.ServiceCommands{
-		Dir:     dir,
+		Dir:     p.Dir,
 		Start:   service.Start{Checkout: checkout, Services: services},
 		Stop:    service.Stop{Checkout: checkout, Services: services},
 		Restart: service.Restart{Checkout: checkout, Services: services},

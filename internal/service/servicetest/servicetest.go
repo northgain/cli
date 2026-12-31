@@ -130,7 +130,7 @@ type Docker struct {
 	States []ng.ContainerState
 	Asks   int
 	Users  []ng.AgentContainer
-	// Others are other services' containers.
+	// Others are other services' containers, as Held makes one.
 	Others []ng.AgentContainer
 	Script []byte
 	Calls  []string
@@ -190,8 +190,20 @@ func (d *Docker) ServiceContainers(_ context.Context, name string) ([]ng.AgentCo
 	}), nil
 }
 
-// FindService reports State and Labels.
-func (d *Docker) FindService(context.Context, ng.Service) (ng.ContainerState, map[string]string, error) {
+// other is the one of Others named container, or nil.
+func (d *Docker) other(container string) *ng.AgentContainer {
+	at := slices.IndexFunc(d.Others, func(c ng.AgentContainer) bool { return c.Name == container })
+	if at < 0 {
+		return nil
+	}
+	return &d.Others[at]
+}
+
+// FindService reports the one of Others with the service's container name, or else State and Labels.
+func (d *Docker) FindService(_ context.Context, service ng.Service) (ng.ContainerState, map[string]string, error) {
+	if other := d.other(service.Container()); other != nil {
+		return other.State, maps.Clone(other.Labels), nil
+	}
 	return d.State, maps.Clone(d.Labels), nil
 }
 
@@ -207,8 +219,12 @@ func (d *Docker) StartContainer(context.Context, string) error {
 	return d.call("start-container")
 }
 
-// StopContainer stops the container.
-func (d *Docker) StopContainer(context.Context, string) error {
+// StopContainer stops the container, or the one of Others with the name.
+func (d *Docker) StopContainer(_ context.Context, container string) error {
+	if other := d.other(container); other != nil {
+		other.State = ng.ContainerStopped
+		return d.call("stop-container")
+	}
 	d.State = ng.ContainerStopped
 	return d.call("stop-container")
 }
@@ -234,15 +250,32 @@ func (d *Docker) ServiceReady(context.Context, string) (bool, error) {
 	return d.State == ng.ContainerRunning && d.Asks > d.NotReady, nil
 }
 
-// ServiceUsers is Users.
-func (d *Docker) ServiceUsers(context.Context, ng.Service) ([]ng.AgentContainer, error) {
-	return d.Users, nil
+// ServiceUsers is each of Users labelled as using the service.
+func (d *Docker) ServiceUsers(_ context.Context, service ng.Service) ([]ng.AgentContainer, error) {
+	return slices.DeleteFunc(slices.Clone(d.Users), func(c ng.AgentContainer) bool {
+		for label, value := range service.UsersSelector() {
+			if c.Labels[label] != value {
+				return true
+			}
+		}
+		return false
+	}), nil
+}
+
+// Held is a service's container, running.
+func Held(service ng.Service) ng.AgentContainer {
+	return ng.AgentContainer{Name: service.Container(), Labels: service.Labels(), State: ng.ContainerRunning}
 }
 
 // User is the running container of a worker on target that uses the service Postgres describes.
 func User(target string) ng.AgentContainer {
+	return UserOf(Postgres().Service, target)
+}
+
+// UserOf is the running container of a worker on target that uses service.
+func UserOf(service ng.Service, target string) ng.AgentContainer {
 	agent := ng.Agent{Target: target, Kind: ng.WorkerKind, Harness: "fake", Model: "small"}
 	labels := agent.Labels()
-	maps.Copy(labels, Postgres().Service.UsersSelector())
+	maps.Copy(labels, service.UsersSelector())
 	return ng.AgentContainer{Name: agent.Container(), Labels: labels, State: ng.ContainerRunning}
 }

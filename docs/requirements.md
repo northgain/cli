@@ -111,8 +111,8 @@ Every line is `v1` or `v2`.
   Decided by Nick 2026-12-31 (on #246): `ng service stop` with a `--repo` that has no container of the service refuses, and lists the repos running it, so a mistyped repo never looks like a stop.
   Decided by Nick 2026-12-31 (on #246): a container's name of more than 63 characters, the most a container can be reached by, has its repo cut and 8 hex digits of a hash of the whole repo put after it. Only a name that long changes, and the service's own name is kept whole.
   Decided by Nick 2026-12-31 (on #246): nothing is done about containers and volumes made under the names before this, since no one had started a service.
-  Decided 2026-12-31 (on #246), approved by Nick with the plan: `ng check` compares the copies of each repo apart, as a start does, and names the repo only when two define a service of one name. A checkout with no origin that names a repo is a repo of its own.
-  Decided 2026-12-31 (on #246), approved by Nick with the plan: the question `ng service stop` and `ng service restart` ask names the repo, as in "Stop postgres-18 of northgain/monorepo?".
+  Chosen in the pull request for #246: `ng check` compares the copies of each repo apart, as a start does, and names the repo only when two define a service of one name. A checkout with no origin that names a repo is a repo of its own.
+  Chosen in the pull request for #246: the question `ng service stop` and `ng service restart` ask names the repo, as in "Stop postgres-18 of northgain/monorepo?".
   Chosen in the pull request for #246: the label `ng.service-repo` holds the repo's host, owner and name, and the label on an agent that uses a service is `ng.uses.<host>/<owner>/<name>/<service>`, which supersedes `ng.uses.<name>`.
   Chosen in the pull request for #246: two services can come to one container name, as `api-postgres-18` of `a/b` and `postgres-18` of `a/b-api` do. The second is refused, naming the first, and their volumes never share a name.
   Decided by Nick 2026-12-31 (on #104): an agent gets every service that any app of its repo names in `app.toml`, whatever its ticket is about.

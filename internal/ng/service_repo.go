@@ -23,16 +23,17 @@ func OutsideServiceRepo(service, top string, containers []AgentContainer) Diagno
 
 // PickRunningRepo is the repo asked names among those containers, which are every service's of the name, are of, or why it names none or several.
 func PickRunningRepo(asked, service string, containers []AgentContainer) (Repo, *Diagnostic) {
-	repo, refused := findNamed(asked, serviceRepos(containers), repoFlag)
-	if refused != nil && refused.Reason == ReasonNotFound {
-		refused = &Diagnostic{
+	repos := serviceRepos(containers)
+	if len(calledBy(asked, repos)) == 0 {
+		return Repo{}, &Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonNotFound,
 			Summary:  strconv.Quote(asked) + " has no " + service,
 			Detail:   runningFor(containers),
+			Fix:      "pass " + string(repoFlag) + " with the repo whose " + service + " you mean",
 		}
 	}
-	return repo, refused
+	return findNamed(asked, repos, repoFlag)
 }
 
 // PickCheckoutRepo is the repo asked names among those whose checkouts were read, or why it names none or several.
@@ -43,9 +44,8 @@ func PickCheckoutRepo(asked, service string, repos []RepoServices) (Repo, *Diagn
 			origins = append(origins, *r.Origin)
 		}
 	}
-	repo, refused := findNamed(asked, origins, repoFlag)
-	if refused != nil && refused.Reason == ReasonNotFound {
-		refused = &Diagnostic{
+	if len(calledBy(asked, origins)) == 0 {
+		return Repo{}, &Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonNotFound,
 			Summary:  "no checkout of " + strconv.Quote(asked) + " here or below defines " + service,
@@ -53,16 +53,14 @@ func PickCheckoutRepo(asked, service string, repos []RepoServices) (Repo, *Diagn
 			Fix:      "run this in a checkout of that repo",
 		}
 	}
-	return repo, refused
+	return findNamed(asked, origins, repoFlag)
 }
 
-// runningFor lists the repos whose service runs, among containers.
 func runningFor(containers []AgentContainer) string {
 	running := serviceRepos(slices.DeleteFunc(slices.Clone(containers), func(c AgentContainer) bool { return !c.State.Up() }))
 	return "it is running for: " + repoNames(running)
 }
 
-// serviceRepos is the repo of each service's container among containers, by name.
 func serviceRepos(containers []AgentContainer) []Repo {
 	var repos []Repo
 	for _, container := range containers {

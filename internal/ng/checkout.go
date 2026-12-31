@@ -84,6 +84,11 @@ type Unread struct {
 	Why  string
 }
 
+// InNg reports whether the place is a .ng folder or inside one, the checkout's own folder included.
+func (u Unread) InNg() bool {
+	return InNg(pathpkg.Join(u.Repo.Name, u.Path))
+}
+
 // Where names the place to the user.
 func (u Unread) Where() string {
 	return u.Repo.FileWhere(u.Path)
@@ -109,11 +114,37 @@ type CheckoutChecked struct {
 	OriginProblem string
 }
 
-// MayHoldServices reports whether the checkout holds a copy of a service, or one of unread is a place in a .ng of it, which may hide one.
-func (c CheckoutChecked) MayHoldServices(unread []Unread) bool {
-	return len(c.Services) > 0 || slices.ContainsFunc(unread, func(u Unread) bool {
-		return u.Repo.Name == c.Repo.Name && InNg(pathpkg.Join(u.Repo.Name, u.Path))
-	})
+// mayHoldServices reports whether the checkout holds a copy of a service, or one of unread is a place in a .ng of it, which may hide one.
+func (c CheckoutChecked) mayHoldServices(unread []Unread) bool {
+	return len(c.Services) > 0 || slices.ContainsFunc(unread, func(u Unread) bool { return u.Repo.Name == c.Repo.Name && u.InNg() })
+}
+
+// NeedsOrigin reports whether what the checkout holds depends on its repo. A folder in no clone is nothing git can place.
+func (c CheckoutChecked) NeedsOrigin(unread []Unread) bool {
+	return c.Top != "" && (len(c.Trackers) > 0 || c.mayHoldServices(unread))
+}
+
+// Placed is the checkout with what git said of its origin, or why git could not tell.
+func (c CheckoutChecked) Placed(origin string, err error) CheckoutChecked {
+	if err != nil {
+		c.OriginProblem = err.Error()
+		return c
+	}
+	c.Origin = OriginRepo(origin)
+	return c
+}
+
+// Unplaced warns that git could not tell the checkout's repo, and is nil when it could or was not asked.
+func (c CheckoutChecked) Unplaced() *Diagnostic {
+	if c.OriginProblem == "" {
+		return nil
+	}
+	return &Diagnostic{
+		Severity: SeverityWarning,
+		Reason:   ReasonCheckFailed,
+		Summary:  "ng could not tell which repo " + c.Repo.FileWhere("") + " was cloned from, so it counts it as a repo of its own",
+		Detail:   Printable(c.OriginProblem),
+	}
 }
 
 // RepoServices is what the checkouts of one repo hold of its services, the copies a start compares: each repo has services of its own.
@@ -122,20 +153,19 @@ type RepoServices struct {
 	Origin *Repo
 	Reads  []ServiceRead
 	Unread []Unread
-	// named is how the repo is named to the user.
-	named string
+	named  string
 }
 
 // ServicesByRepo groups what checkouts hold of services, and the places of them not read, by repo, in the order the checkouts are in.
 func ServicesByRepo(checkouts []CheckoutChecked, unread []Unread) []RepoServices {
 	var repos []RepoServices
 	for _, c := range checkouts {
-		if !c.MayHoldServices(unread) {
+		if !c.mayHoldServices(unread) {
 			continue
 		}
 		at := -1
 		if c.Origin != nil {
-			at = slices.IndexFunc(repos, func(r RepoServices) bool { return r.Origin != nil && r.Origin.Is(*c.Origin) })
+			at = servicesOf(repos, *c.Origin)
 		}
 		if at < 0 {
 			at = len(repos)
@@ -155,6 +185,18 @@ func ServicesByRepo(checkouts []CheckoutChecked, unread []Unread) []RepoServices
 	return repos
 }
 
+func servicesOf(repos []RepoServices, repo Repo) int {
+	return slices.IndexFunc(repos, func(r RepoServices) bool { return r.Origin != nil && r.Origin.Is(repo) })
+}
+
+// ServicesOf is what repos hold of repo's services, and nothing when no checkout is of it.
+func ServicesOf(repos []RepoServices, repo Repo) RepoServices {
+	if at := servicesOf(repos, repo); at >= 0 {
+		return repos[at]
+	}
+	return RepoServices{}
+}
+
 // CheckCheckouts is ng check's checklist: a line for each service and each prefix, and a warning for each place it could not read.
 func CheckCheckouts(found CheckoutSnapshot) []Check {
 	checks := checkServiceCopies(found)
@@ -170,7 +212,7 @@ func checkUnread(unread []Unread) []Check {
 	var checks []Check
 	var elsewhere []Unread
 	for _, u := range unread {
-		if !InNg(pathpkg.Join(u.Repo.Name, u.Path)) {
+		if !u.InNg() {
 			elsewhere = append(elsewhere, u)
 			continue
 		}
@@ -241,13 +283,8 @@ func checkTrackerPrefixes(checkouts []CheckoutChecked) []Check {
 				Detail:   Printable(c.TrackerProblem),
 			}})
 		}
-		if c.OriginProblem != "" {
-			checks = append(checks, Check{Name: where, Group: checkoutsGroup, State: CheckBroken, Diagnostic: Diagnostic{
-				Severity: SeverityWarning,
-				Reason:   ReasonCheckFailed,
-				Summary:  "ng could not tell which repo " + where + " was cloned from, so it counts it as a repo of its own",
-				Detail:   Printable(c.OriginProblem),
-			}})
+		if unplaced := c.Unplaced(); unplaced != nil {
+			checks = append(checks, Check{Name: where, Group: checkoutsGroup, State: CheckBroken, Diagnostic: *unplaced})
 		}
 	}
 	index := IndexTrackers(oneCheckoutEach(checkouts))

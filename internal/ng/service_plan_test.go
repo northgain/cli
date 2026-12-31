@@ -112,8 +112,8 @@ func TestServiceFound_RestartedIsStoppedOnlyWhenTheStopActedOnIt(t *testing.T) {
 func TestService_VolumeIsNamedByItsPathNotItsPlace(t *testing.T) {
 	s := postgres()
 	a, b := s.Volume("/var/lib/postgresql"), s.Volume("/data")
-	if a == b || !strings.HasPrefix(a, s.Container()+"-") || len(a) != len(s.Container()+"-")+8 {
-		t.Errorf("volumes %q and %q, want two names of the container, a dash and 8 hex digits", a, b)
+	if a == b || !strings.HasPrefix(a, s.Container()+"-") || len(a) != len(s.Container()+"-")+32 {
+		t.Errorf("volumes %q and %q, want two names of the container, a dash and 32 hex digits", a, b)
 	}
 	if a != s.Volume("/var/lib/postgresql") {
 		t.Error("one path named two volumes")

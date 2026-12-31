@@ -31,7 +31,6 @@ func newServiceCommand(services ServiceCommands, s screen, now func() time.Time)
 		newServiceRestartCommand(services, s, now), newServiceStartCommand(services, s, now), newServiceStopCommand(services, s))
 }
 
-// addRepoFlag adds the flag that names another repo than the folder's.
 func addRepoFlag(cmd *cobra.Command, repo *string) {
 	cmd.Flags().StringVar(repo, "repo", "", "The service's `owner/name` repo, in place of the one this folder is in")
 }
@@ -71,6 +70,7 @@ func respondService(cmd *cobra.Command, r serviceResponse) error {
 		}
 		writeDiagnostics(&text, r.result.Diagnostics)
 		switch {
+		case r.err != nil:
 		case r.result.Declined:
 			text.WriteString(nothingStopped)
 		case r.result.Failed():

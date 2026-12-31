@@ -77,16 +77,9 @@ func (c Check) checkout(ctx context.Context, files ng.CheckoutFiles, unread []ng
 		checked.TrackerProblem = err.Error()
 	}
 	checked.Trackers = trackers
-	// A folder in no clone, such as a folder of repos ng check runs in, is nothing git can place.
-	if files.Top == "" || len(trackers) == 0 && !checked.MayHoldServices(unread) {
+	if !checked.NeedsOrigin(unread) {
 		return checked
 	}
 	origin, _, err := c.Git.CheckoutOrigin(ctx, files.Top)
-	if err != nil {
-		checked.OriginProblem = err.Error()
-		return checked
-	}
-	// An origin that names no repo leaves the checkout a repo of its own.
-	checked.Origin = ng.OriginRepo(origin)
-	return checked
+	return checked.Placed(origin, err)
 }

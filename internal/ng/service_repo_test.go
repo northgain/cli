@@ -113,6 +113,17 @@ func TestServiceFromLabels(t *testing.T) {
 	}
 }
 
+func TestServiceFromLabels_KeepsTheRepoAsItsOriginWritesIt(t *testing.T) {
+	written := serviceOf(t, "https://github.com/NorthGain/Monorepo", "postgres-18")
+
+	if got, _ := ServiceFromLabels(written.Labels()); got.Repo.Name != "github.com/NorthGain/Monorepo" {
+		t.Errorf("repo = %q, want it as the origin writes it", got.Repo.Name)
+	}
+	if taken := postgres().NameTaken(written.Labels()); taken != nil {
+		t.Errorf("NameTaken() = %+v, want one repo however it is written", taken)
+	}
+}
+
 func TestService_NameTaken(t *testing.T) {
 	mine := serviceOf(t, "https://github.com/northgain/monorepo", "api-postgres-18")
 	other := serviceOf(t, "https://github.com/northgain/monorepo-api", "postgres-18")
@@ -129,7 +140,6 @@ func TestService_NameTaken(t *testing.T) {
 	}
 }
 
-// held is the container of a service in a state.
 func held(s Service, state ContainerState) AgentContainer {
 	return AgentContainer{Name: s.Container(), Labels: s.Labels(), State: state}
 }

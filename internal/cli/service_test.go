@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -11,10 +12,9 @@ import (
 	"github.com/northgain/cli/internal/service/servicetest"
 )
 
-func serviceApp(docker *servicetest.Docker, copies []ng.ServiceCopy) ServiceCommands {
+func serviceApp(docker *servicetest.Docker, fake servicetest.Checkout) ServiceCommands {
 	locks := &servicetest.Locks{}
 	services := service.Services{Locks: locks, Docker: docker, Containers: docker, Inside: docker, Users: docker, Poll: time.Millisecond}
-	fake := servicetest.Checkout{Copies: copies}
 	checkout := service.Checkout{Tree: fake, Settings: fake, Git: fake}
 	return ServiceCommands{
 		Dir:     servicetest.Dir,
@@ -34,26 +34,34 @@ func TestRun_Service(t *testing.T) {
 	}
 	differing := servicetest.Postgres()
 	differing.Where, differing.Script = "./apps/web/.ng/services/postgres-18", []byte("#!/bin/sh\nexit 1\n")
+	below := servicetest.Postgres()
+	below.Where = "mono/.ng/services/postgres-18"
+	outside := servicetest.Checkout{Outside: true, Copies: []ng.ServiceCopy{below}, Origins: map[string]string{servicetest.Dir + "/mono": servicetest.Monorepo().URL}}
+	unplaced := outside
+	unplaced.GitErr = map[string]error{servicetest.Dir + "/mono": errors.New("detected dubious ownership")}
 	tests := []struct {
-		name     string
-		args     []string
-		docker   *servicetest.Docker
-		copies   []ng.ServiceCopy
+		name   string
+		args   []string
+		docker *servicetest.Docker
+		// checkout is monorepo's clone holding Postgres when it holds no copy.
+		checkout servicetest.Checkout
 		wantCode int
 	}{
 		{name: "start makes a missing service and waits for it", args: []string{"service", "start", "postgres-18"}, docker: missing(), wantCode: exitOK},
 		{name: "start as JSON prints the steps to stderr", args: []string{"service", "start", "postgres-18", "--json"}, docker: missing(), wantCode: exitOK},
 		{name: "start on a running service only asks whether it is ready", args: []string{"service", "start", "postgres-18"}, docker: running(), wantCode: exitOK},
 		{name: "start refuses copies that differ", args: []string{"service", "start", "postgres-18"}, docker: missing(),
-			copies: []ng.ServiceCopy{servicetest.Postgres(), differing}, wantCode: exitError},
+			checkout: servicetest.Checkout{Copies: []ng.ServiceCopy{servicetest.Postgres(), differing}}, wantCode: exitError},
 		{name: "start of a service no folder defines is misuse", args: []string{"service", "start", "redis-8"}, docker: missing(), wantCode: exitError},
 		{name: "start of a service that never gets ready", args: []string{"service", "start", "postgres-18"},
 			docker: &servicetest.Docker{Network: true, NotReady: 1 << 30, States: []ng.ContainerState{ng.ContainerStopped}}, wantCode: exitError},
 		{name: "start in a repo other than the one named refuses", args: []string{"service", "start", "postgres-18", "--repo", "northgain/cli"}, docker: missing(), wantCode: exitError},
 		{name: "start as JSON refused with no repo found", args: []string{"service", "start", "postgres-18", "--repo", "northgain/cli", "--json"}, docker: missing(), wantCode: exitError},
-		{name: "stop with the repo named", args: []string{"service", "stop", "postgres-18", "--repo", "northgain/monorepo"}, docker: running(), wantCode: exitOK},
+		{name: "stop with the repo named", args: []string{"service", "stop", "postgres-18", "--repo", "northgain/monorepo"}, docker: running(), checkout: outside, wantCode: exitOK},
+		{name: "stop outside a repo lists the repos running it", args: []string{"service", "stop", "postgres-18"}, docker: running(), checkout: outside, wantCode: exitError},
+		{name: "start warns of a clone git cannot place", args: []string{"service", "start", "postgres-18", "--repo", "northgain/monorepo"}, docker: missing(), checkout: unplaced, wantCode: exitError},
 		{name: "stop of a repo that has none lists the repos that do", args: []string{"service", "stop", "postgres-18", "--repo", "northgain/monorep"}, docker: running(), wantCode: exitError},
-		{name: "restart with the repo named", args: []string{"service", "restart", "postgres-18", "--repo", "northgain/monorepo"}, docker: running(), wantCode: exitOK},
+		{name: "restart with the repo named", args: []string{"service", "restart", "postgres-18", "--repo", "northgain/monorepo"}, docker: running(), checkout: outside, wantCode: exitOK},
 		{name: "stop of a service no agent uses", args: []string{"service", "stop", "postgres-18"}, docker: running(), wantCode: exitOK},
 		{name: "stop as JSON", args: []string{"service", "stop", "postgres-18", "--json"}, docker: running(), wantCode: exitOK},
 		{name: "stop of a missing service", args: []string{"service", "stop", "postgres-18"}, docker: &servicetest.Docker{}, wantCode: exitOK},
@@ -66,12 +74,11 @@ func TestRun_Service(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			copies := tt.copies
-			if copies == nil {
-				copies = []ng.ServiceCopy{servicetest.Postgres()}
+			if tt.checkout.Copies == nil {
+				tt.checkout.Copies = []ng.ServiceCopy{servicetest.Postgres()}
 			}
 			var stdout, stderr bytes.Buffer
-			app := App{Stdout: &stdout, Stderr: &stderr, Services: serviceApp(tt.docker, copies), Now: func() time.Time { return time.Time{} }}
+			app := App{Stdout: &stdout, Stderr: &stderr, Services: serviceApp(tt.docker, tt.checkout), Now: func() time.Time { return time.Time{} }}
 
 			code := app.Run(t.Context(), tt.args)
 
@@ -98,7 +105,7 @@ func TestRun_ServiceStopOnATerminalNamesTheAgentsThenStopsOnlyOnYes(t *testing.T
 			docker := servicetest.Running(servicetest.Postgres().Service)
 			docker.Users = []ng.AgentContainer{servicetest.User("api-42")}
 			keyboard, terminal := openTerminal(t)
-			app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Services: serviceApp(docker, nil)}
+			app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Services: serviceApp(docker, servicetest.Checkout{})}
 			code := make(chan int, 1)
 			go func() { code <- app.Run(t.Context(), []string{"service", "stop", "postgres-18"}) }()
 			p := prompt{keyboard: keyboard, terminal: terminal}

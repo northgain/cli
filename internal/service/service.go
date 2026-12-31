@@ -162,21 +162,15 @@ type run struct {
 	Progress Progress
 }
 
-// run stops, starts or restarts the service. A start reads its copies and plans before anything changes,
-// so a restart that could not start the service never stops it.
-// A stop reads none, so it works from any folder once its repo is named. It asks before it takes the lock, so a start never waits on a question no one answers.
-// A start waits for the lock, since it runs unattended; a stop or a restart refuses at once.
+// run stops, starts or restarts the service. A start plans before anything changes, so a restart that could not start the service never stops it.
+// A stop asks before it takes the lock, so a start, which runs unattended and so waits for the lock, never waits on a question no one answers.
 func (s Services) run(ctx context.Context, checkout Checkout, r run) (result Result, err error) {
 	result = Result{Service: ng.Service{Name: r.Name}}
 	if ng.CheckServiceName(r.Name) != nil {
 		return result, ng.NameError{What: "a service's name, such as postgres-18", Name: r.Name}
 	}
-	picked, refused, err := s.pick(ctx, checkout, r)
-	if picked.Service.Name != "" {
-		result.Service, result.From = picked.Service, picked.Where
-	}
-	if err != nil || refused != nil {
-		result.Diagnostics = listed(refused)
+	script, picked, err := s.pick(ctx, checkout, r, &result)
+	if err != nil || !picked {
 		return result, err
 	}
 	if r.Kind.stops() {
@@ -232,127 +226,13 @@ func (s Services) run(ctx context.Context, checkout Checkout, r run) (result Res
 	if r.Progress != nil {
 		r.Progress.Planned(plan)
 	}
-	return result, s.apply(ctx, applying{plan: plan, script: picked.Script, progress: r.Progress}, &result)
+	return result, s.apply(ctx, applying{plan: plan, script: script, progress: r.Progress}, &result)
 }
 
 func unlock(release io.Closer, err *error) {
 	if closeErr := release.Close(); closeErr != nil {
 		*err = errors.Join(*err, fmt.Errorf("unlock: %w", closeErr))
 	}
-}
-
-// pick finds the service's repo, then for a start its one copy in the checkouts of that repo.
-// What a stop or a refused start picks is the service's repo and name alone, and nothing when no repo was found.
-func (s Services) pick(ctx context.Context, checkout Checkout, r run) (ng.ServiceCopy, *ng.Diagnostic, error) {
-	var repo ng.Repo
-	var refused *ng.Diagnostic
-	var err error
-	if r.Repo == "" {
-		if repo, refused, err = s.repoOf(ctx, checkout, r); err != nil || refused != nil {
-			return ng.ServiceCopy{}, refused, err
-		}
-	}
-	if r.Kind.starts() {
-		return checkout.pick(ctx, r, repo)
-	}
-	if r.Repo != "" {
-		containers, err := s.containers(ctx, r.Name)
-		if err != nil {
-			return ng.ServiceCopy{}, nil, err
-		}
-		if repo, refused = ng.PickRunningRepo(r.Repo, r.Name, containers); refused != nil {
-			return ng.ServiceCopy{}, refused, nil
-		}
-	}
-	return ng.ServiceCopy{Service: ng.Service{Repo: repo, Name: r.Name}}, nil, nil
-}
-
-// repoOf is the repo of the checkout the run's folder is in, or the refusal of a run outside one, which lists the repos running the service.
-func (s Services) repoOf(ctx context.Context, checkout Checkout, r run) (ng.Repo, *ng.Diagnostic, error) {
-	top, err := checkout.Tree.CheckoutTop(ctx, r.Dir)
-	if err != nil {
-		return ng.Repo{}, nil, fmt.Errorf("find the repo of this folder: %w", err)
-	}
-	if top != "" {
-		origin, _, err := checkout.Git.CheckoutOrigin(ctx, top)
-		if err != nil {
-			return ng.Repo{}, nil, fmt.Errorf("find the repo of %s: %w", top, printable(ctx, err))
-		}
-		if repo := ng.OriginRepo(origin); repo != nil {
-			return *repo, nil, nil
-		}
-	}
-	containers, err := s.containers(ctx, r.Name)
-	if err != nil {
-		return ng.Repo{}, nil, err
-	}
-	refused := ng.OutsideServiceRepo(r.Name, top, containers)
-	return ng.Repo{}, &refused, nil
-}
-
-func (s Services) containers(ctx context.Context, name string) ([]ng.AgentContainer, error) {
-	containers, err := s.Docker.ServiceContainers(ctx, name)
-	if err != nil {
-		return nil, fmt.Errorf("snapshot: %w", err)
-	}
-	return containers, nil
-}
-
-// pick reads every copy of every service in the run's folder and below, then picks the one copy of its service that those of repo describe,
-// or the refusal ng check fails it for. A run that names its repo finds it among those the checkouts are of, and repo is then not read.
-func (c Checkout) pick(ctx context.Context, r run, repo ng.Repo) (ng.ServiceCopy, *ng.Diagnostic, error) {
-	repos, unplaced, err := c.services(ctx, r.Dir)
-	if err != nil {
-		return ng.ServiceCopy{}, nil, err
-	}
-	if r.Repo != "" {
-		var refused *ng.Diagnostic
-		if repo, refused = ng.PickCheckoutRepo(r.Repo, r.Name, repos); refused != nil {
-			// A checkout git could not place may be the one meant.
-			return ng.ServiceCopy{}, refused, unplaced
-		}
-	}
-	var of ng.RepoServices
-	if at := slices.IndexFunc(repos, func(s ng.RepoServices) bool { return s.Origin != nil && s.Origin.Is(repo) }); at >= 0 {
-		of = repos[at]
-	}
-	picked, refused, ok := ng.PickServiceCopy(of.Reads, of.Unread, r.Name)
-	if !ok {
-		return ng.ServiceCopy{}, nil, ng.NameError{
-			What: "a service " + repo.Path() + " defines here", Name: r.Name, Valid: ng.ServiceNames(of.Reads), Looked: []string{r.Dir},
-			Empty: "no .ng/services/<name>/ folder of it is here or below: run this in a checkout that defines one",
-		}
-	}
-	if refused != nil {
-		return ng.ServiceCopy{Service: ng.Service{Repo: repo, Name: r.Name}}, refused, nil
-	}
-	picked.Service.Repo = repo
-	return picked, nil, nil
-}
-
-// services reads what the checkouts in dir and below hold of services, by repo. unplaced is why git could not say where one was cloned from.
-func (c Checkout) services(ctx context.Context, dir string) (repos []ng.RepoServices, unplaced, err error) {
-	found, err := c.Tree.NgFiles(ctx, dir)
-	if err != nil {
-		return nil, nil, fmt.Errorf("read the services: %w", err)
-	}
-	checkouts := make([]ng.CheckoutChecked, 0, len(found.Checkouts))
-	for _, files := range found.Checkouts {
-		read := ng.CheckoutChecked{CheckoutFiles: files, Services: ng.ServiceReads(files.RepoFiles, c.Settings.Service)}
-		if files.Top != "" && read.MayHoldServices(found.Unread) {
-			origin, _, err := c.Git.CheckoutOrigin(ctx, files.Top)
-			if err != nil {
-				unplaced = errors.Join(unplaced, fmt.Errorf("find the repo of %s: %w", files.Top, printable(ctx, err)))
-			}
-			read.Origin = ng.OriginRepo(origin)
-		}
-		checkouts = append(checkouts, read)
-	}
-	// A git run a cancel cut short looks like a checkout git could not place.
-	if err := ctx.Err(); err != nil {
-		return nil, nil, fmt.Errorf("read the services: %w", err)
-	}
-	return ng.ServicesByRepo(checkouts, found.Unread), unplaced, nil
 }
 
 func listed(d *ng.Diagnostic) []ng.Diagnostic {

@@ -219,7 +219,6 @@ func snapshot(found CheckoutsFound) CheckoutSnapshot {
 	return s
 }
 
-// clones is each of repos as a checkout.
 func clones(repos ...RepoFiles) []CheckoutFiles {
 	var all []CheckoutFiles
 	for _, r := range repos {

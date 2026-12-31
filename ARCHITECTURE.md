@@ -197,9 +197,9 @@ A new block that more than one caller will use is added to this table in the sam
 | Check the checkouts below a folder: a line for each service of each repo and each tracker prefix, and a warning for each place not read | `ng.CheckCheckouts`, with `ng.CheckoutSnapshot`, `ng.CheckoutChecked` and `ng.CheckoutFiles` | `internal/ng` |
 | Pick the one copy of a service its copies describe, for a start, or refuse them in the words ng check fails it with, and list the names copies define | `ng.ServiceCopy`, `ng.PickServiceCopy`, `ng.ServiceNames`, `service.Checkout.pick`, with `ng.CheckServiceName` for a name alone | `internal/ng`, `internal/service` |
 | Name and label the container and volumes of one repo's service, read the service back from its container's labels, refuse a container name another service has, find the agents that use it, and plan its start and stop | `ng.Service.Container`, `ng.Service.Volume`, `ng.Service.Labels`, `ng.Service.VolumeLabels`, `ng.ServiceFromLabels`, `ng.Service.NameTaken`, `ng.ServiceSelector` for every repo's service of a name, `ng.Service.UsersSelector`, `ng.PlanServiceStart`, `ng.PlanServiceStop`, `ng.ServiceSpec` | `internal/ng` |
-| Know which repo a service command means: the folder's, or the one `--repo` names among those with a checkout here or those with a container of the service, or refuse, listing the repos running it | `Services.pick` with `Services.repoOf`, over `ng.PickCheckoutRepo`, `ng.PickRunningRepo` and `ng.OutsideServiceRepo` | `internal/service`, `internal/ng` |
-| Group the copies of services, and the places not read that may hide one, by the repo their checkouts were cloned from, for a start and a check | `ng.ServicesByRepo`, `ng.RepoServices`, `ng.CheckoutChecked.MayHoldServices` | `internal/ng` |
-| Read the repo a checkout's origin names, without its credentials | `ng.OriginRepo` | `internal/ng` |
+| Know which repo a service command means: the folder's, or the one `--repo` names among those with a checkout here or those with a container of the service, or refuse, listing the repos running it | `Services.pick` with `Services.folderRepo` and `Services.namedRepo`, over `ng.PickCheckoutRepo`, `ng.PickRunningRepo` and `ng.OutsideServiceRepo` | `internal/service`, `internal/ng` |
+| Group the copies of services, and the places not read that may hide one, by the repo their checkouts were cloned from, for a start and a check | `ng.ServicesByRepo`, `ng.RepoServices`, `ng.ServicesOf` | `internal/ng` |
+| Read the repo a checkout's origin names, without its credentials, know whether a checkout needs it, and warn when git could not tell | `ng.OriginRepo`, `ng.CheckoutChecked`: `NeedsOrigin`, `Placed`, `Unplaced` | `internal/ng` |
 | Find the top of the checkout a folder is in | `macfile.Files.CheckoutTop`, or `ng.CheckoutFiles.Top` for one `NgFiles` read | `internal/macfile`, `internal/ng` |
 | Hash parts of a name or a label to a number of hex digits | `hashOf` | `internal/ng` |
 | Start, stop and restart a service: ask, lock, find, plan, apply, and wait for it to say ready | `service.Services`, with `Services.run`, `confirmStop`, `planStart`, `apply` and `waitForReady` | `internal/service` |
@@ -480,7 +480,7 @@ internal/agent/              3  start.go, choices.go, pick_kind.go, stop.go, rem
 internal/setup/              3  setup, doctor, harness login, repos, installing a tracker, updating ng, and the screen's panel sizes
 internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/agent/agenttest/    -  fakes for tests of the agent use cases and their commands
-internal/service/            3  start.go, stop.go, restart.go: the shared services agents use
+internal/service/            3  start.go, stop.go, restart.go, pick.go for whose service a run means and its copy: the shared services agents use
 internal/service/servicetest/ -  fakes for tests of the service use cases and their commands
 internal/epic/               3  scheduling
 internal/brain/              3  sync.go
