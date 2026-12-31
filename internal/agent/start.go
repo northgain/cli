@@ -191,6 +191,9 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	var problems []ng.Diagnostic
 	var hubLeft *ng.Diagnostic
 	if found.HubDown, hubLeft, err = s.Hubs.down(ctx); err != nil {
+		if ctx.Err() != nil {
+			return StartResult{}, fmt.Errorf("look at the hub: %w", ctx.Err())
+		}
 		problems = append(problems, hubFailed(err))
 	}
 	problems = append(problems, listed(hubLeft)...)

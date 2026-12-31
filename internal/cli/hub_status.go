@@ -60,7 +60,11 @@ func writeHubStatus(out io.Writer, report ng.HubReport, color bool) error {
 	if len(report.Others) > 0 {
 		text.WriteString("\nOther builds' hubs, which ng never removes:\n")
 		for _, other := range report.Others {
-			text.WriteString("  " + other.Container + " (" + string(other.State) + ", ng " + other.Version + ")\n")
+			made := ""
+			if other.Version != "" {
+				made = ", ng " + other.Version
+			}
+			text.WriteString("  " + other.Container + " (" + string(other.State) + made + ")\n")
 			for _, command := range other.RemoveCommands {
 				text.WriteString("    " + command + "\n")
 			}

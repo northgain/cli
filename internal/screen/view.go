@@ -332,7 +332,7 @@ func (m model) topBar() string {
 }
 
 // hubLight is green when the hub answers as this ng's, red when it does not answer and ng will not fix it, yellow while the next start or Docker brings it up,
-// and grey until Docker says. Each has its own symbol, so it reads without telling colours apart.
+// and grey until Docker says. Green, red and yellow each have their own symbol, so a problem reads without telling colours apart.
 func (m model) hubLight() span {
 	t := m.theme
 	if !m.seen || (m.problem != nil && m.problem.Reason != ng.ReasonListFailed) {

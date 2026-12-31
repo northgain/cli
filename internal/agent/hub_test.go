@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -65,6 +66,45 @@ func TestStart_LeavesANewerReleasesHubWithAWarning(t *testing.T) {
 	}
 	if !slices.ContainsFunc(result.Diagnostics, func(d ng.Diagnostic) bool { return d.Reason == ng.ReasonOutdated && d.Fix == "ng update" }) {
 		t.Errorf("diagnostics = %+v, want one that says to update ng", result.Diagnostics)
+	}
+}
+
+func TestStart_WarnsOfAHubThatRunsAndDoesNotAnswer(t *testing.T) {
+	w := newWorld()
+	w.hubs.Container.Health = ng.HealthUnhealthy
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || result.Failed() || len(w.hubs.Calls) > 0 {
+		t.Fatalf("Run() = %+v, %v with hub calls %q; want the agent started and the hub left", result, err, w.hubs.Calls)
+	}
+	if !slices.ContainsFunc(result.Diagnostics, func(d ng.Diagnostic) bool { return d.Severity == ng.SeverityWarning && d.Fix == "ng hub logs" }) {
+		t.Errorf("diagnostics = %+v, want a warning that says to read the hub's log", result.Diagnostics)
+	}
+}
+
+func TestStart_CancelledWhileLookingAtTheHubStops(t *testing.T) {
+	w := newWorld()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	w.hubs.FindErr = ctx.Err()
+
+	result, err := w.start().Run(ctx, StartInput{Request: scratchRequest()})
+
+	if !errors.Is(err, context.Canceled) || len(result.Diagnostics) > 0 {
+		t.Errorf("Run() = %+v, %v; want it cancelled, blaming nothing on the hub", result.Diagnostics, err)
+	}
+}
+
+func TestHubStop_SaysOnlyWhatItDidWhenAStepFails(t *testing.T) {
+	build := ng.HubFor("(devel)", agenttest.Hub().Image)
+	fake := agenttest.HubUp(build)
+	fake.RemoveVolumeErr = errors.New("volume is in use")
+
+	result, err := HubStop{Hubs: hubsOn(build, fake)}.Run(t.Context(), HubStopInput{})
+
+	if err == nil || !slices.Equal(result.Actions, []ng.HubAction{ng.RemoveHubContainer}) {
+		t.Errorf("Run() = %v, %v; want the error, and only the container's removal done", result.Actions, err)
 	}
 }
 

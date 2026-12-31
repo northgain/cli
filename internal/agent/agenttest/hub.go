@@ -23,8 +23,10 @@ type Hubs struct {
 	Logged   []string
 	BuildErr error
 	FindErr  error
-	Released int
-	Calls    []string
+	// RemoveVolumeErr is why the volume cannot be removed, as when a container still uses it.
+	RemoveVolumeErr error
+	Released        int
+	Calls           []string
 }
 
 // HubUp is hub built, with its store, running and answering.
@@ -105,9 +107,12 @@ func (h *Hubs) CreateVolume(_ context.Context, hub ng.Hub) error {
 	return nil
 }
 
-// RemoveVolume makes the hub's volume gone.
+// RemoveVolume makes the hub's volume gone, unless RemoveVolumeErr says it cannot.
 func (h *Hubs) RemoveVolume(_ context.Context, hub ng.Hub) error {
 	h.Calls = append(h.Calls, "remove-volume "+hub.Volume)
+	if h.RemoveVolumeErr != nil {
+		return h.RemoveVolumeErr
+	}
 	h.VolumeThere = false
 	return nil
 }

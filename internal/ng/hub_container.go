@@ -65,7 +65,7 @@ func hubVolume(hash string) string {
 	return volume
 }
 
-// Labels are what the hub's container, volume and image carry.
+// Labels are what the hub's container and volume carry.
 func (h Hub) Labels() map[string]string {
 	return map[string]string{labelOwned: owned, labelHub: h.Container, labelVersion: h.Version}
 }

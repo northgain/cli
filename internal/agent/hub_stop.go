@@ -33,7 +33,6 @@ func (s HubStop) Run(ctx context.Context, _ HubStopInput) (result HubStopResult,
 	if err != nil {
 		return result, err
 	}
-	result.Actions = ng.PlanHubStop(h.Hub, found)
-	_, err = h.apply(ctx, result.Actions, nil)
+	result.Actions, _, err = h.apply(ctx, ng.PlanHubStop(h.Hub, found), nil)
 	return result, err
 }
