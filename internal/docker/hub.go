@@ -59,25 +59,15 @@ func (c CLI) CreateHub(ctx context.Context, hub ng.Hub) error {
 	})
 }
 
-// RemoveImage removes image, and is done when it is already gone.
-func (c CLI) RemoveImage(ctx context.Context, image ng.Image) error {
-	tag := image.Tag()
-	result, err := c.runner.Run(ctx, "docker", "image", "rm", tag)
-	return settled(ctx, result, err, "remove "+tag, func() (bool, error) {
-		there, err := exists(ctx, c.runner, tag)
-		return !there, err
-	})
-}
-
 // HubLogs passes each line the hub's container has logged to output, then each new one until ctx ends when follow is set.
-func (c CLI) HubLogs(ctx context.Context, container string, follow bool, output func(string)) error {
+func (c CLI) HubLogs(ctx context.Context, hub ng.Hub, follow bool, output func(string)) error {
 	args := []string{"container", "logs"}
 	if follow {
 		args = append(args, "--follow")
 	}
 	opts := command.Options{Output: func(line command.Line) { output(line.Text) }}
-	if result, err := c.runner.RunWithOptions(ctx, opts, "docker", append(args, container)...); err != nil {
-		return fmt.Errorf("read the log of %s: %w", container, result.Explain(err))
+	if result, err := c.runner.RunWithOptions(ctx, opts, "docker", append(args, hub.Container)...); err != nil {
+		return fmt.Errorf("read the log of %s: %w", hub.Container, result.Explain(err))
 	}
 	return nil
 }

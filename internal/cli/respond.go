@@ -114,7 +114,10 @@ func tableLines(rows string) ([]string, error) {
 
 // writeDiagnostic shows a problem as its summary, then its detail and fix indented beneath it.
 func writeDiagnostic(text *strings.Builder, d ng.Diagnostic) {
-	text.WriteString(d.Summary + "\n  " + d.Detail + "\n")
+	text.WriteString(d.Summary + "\n")
+	if d.Detail != "" {
+		text.WriteString("  " + d.Detail + "\n")
+	}
 	if d.Fix != "" {
 		text.WriteString("  Fix: " + d.Fix + "\n")
 	}

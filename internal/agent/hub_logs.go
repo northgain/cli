@@ -10,7 +10,7 @@ import (
 // HubLogReader finds the hub's container, and reads what it logged.
 type HubLogReader interface {
 	FindHub(ctx context.Context, hub ng.Hub) (ng.HubContainer, error)
-	HubLogs(ctx context.Context, container string, follow bool, output func(string)) error
+	HubLogs(ctx context.Context, hub ng.Hub, follow bool, output func(string)) error
 }
 
 // HubLogs passes on what this ng's hub logged.
@@ -40,5 +40,5 @@ func (l HubLogs) Run(ctx context.Context, in HubLogsInput) (HubLogsResult, error
 		return HubLogsResult{Diagnostics: listed(l.Hub.Report(found).Problem)}, nil
 	}
 	output := func(line string) { in.Output(ng.Printable(line)) }
-	return HubLogsResult{}, l.Logs.HubLogs(ctx, l.Hub.Container, in.Follow, output) //nolint:wrapcheck // the adapter names the hub
+	return HubLogsResult{}, l.Logs.HubLogs(ctx, l.Hub, in.Follow, output) //nolint:wrapcheck // the adapter names the hub
 }

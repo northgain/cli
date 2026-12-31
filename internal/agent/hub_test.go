@@ -19,7 +19,7 @@ func TestStart_BringsUpAHubThatIsDownBeforeTheAgentAndASecondRunChangesNothing(t
 	if err != nil || result.Failed() {
 		t.Fatalf("Run() = %+v, %v, want it started", result, err)
 	}
-	wantHub := []string{"build ng-hub", "remove-older ng-hub", "create-volume ng-hub-store", "create ng-hub", "start ng-hub"}
+	wantHub := []string{"build ng-hub", "create-volume ng-hub-store", "create ng-hub", "start ng-hub", "remove-older ng-hub"}
 	if !slices.Equal(w.hubs.Calls, wantHub) || w.hubs.Released != 1 {
 		t.Errorf("hub calls = %q, released %d times; want %q under the lock", w.hubs.Calls, w.hubs.Released, wantHub)
 	}
@@ -115,7 +115,7 @@ func TestHubStatus(t *testing.T) {
 		problem ng.Reason
 		others  int
 	}{
-		{name: "Docker is not running", docker: agenttest.Docker{ListErr: errors.New("connection refused")}, problem: ng.ReasonNotRunning},
+		{name: "Docker is not running", docker: agenttest.Docker{ListErr: errors.New("connection refused")}, state: ng.HubUnknown, problem: ng.ReasonNotRunning},
 		{name: "no hub", state: ng.HubMissing, problem: ng.ReasonNotRunning},
 		{name: "a hub that answers, beside a build's", docker: agenttest.Docker{Listed: []ng.AgentContainer{answering, {Name: other.Container, Labels: other.Labels(), State: ng.ContainerStopped}}}, state: ng.HubAnswering, others: 1},
 	}
@@ -126,11 +126,8 @@ func TestHubStatus(t *testing.T) {
 			if err != nil || result.Report.State != tt.state || len(result.Report.Others) != tt.others {
 				t.Fatalf("Run() = %+v, %v; want state %q and %d other hubs", result, err, tt.state, tt.others)
 			}
-			switch {
-			case tt.problem == "" && len(result.Diagnostics) > 0:
-				t.Errorf("diagnostics = %+v, want none", result.Diagnostics)
-			case tt.problem != "" && (len(result.Diagnostics) != 1 || result.Diagnostics[0].Reason != tt.problem):
-				t.Errorf("diagnostics = %+v, want one %s", result.Diagnostics, tt.problem)
+			if problem := result.Report.Problem; (problem == nil) != (tt.problem == "") || (problem != nil && problem.Reason != tt.problem) {
+				t.Errorf("problem = %+v, want %q", problem, tt.problem)
 			}
 		})
 	}
@@ -156,16 +153,17 @@ func TestHubLogs_SaysThereIsNoHub(t *testing.T) {
 	}
 }
 
-func TestList_SaysHowTheHubStandsFromTheSameList(t *testing.T) {
+func TestWatch_SaysHowTheHubStandsFromTheSameList(t *testing.T) {
 	hub := agenttest.Hub()
 	docker := &agenttest.Docker{Listed: []ng.AgentContainer{
 		agenttest.Container("scratch", ng.ContainerStopped),
 		{Name: hub.Container, Labels: hub.Labels(), State: ng.ContainerRunning, Image: hub.Image.Tag(), Health: ng.HealthUnhealthy},
 	}}
+	w := watchState{Watch: Watch{List: List{Containers: docker}, Hub: hub}, updates: make(chan WatchUpdate, 1)}
 
-	agents, state, err := List{Containers: docker, Hub: hub}.agents(t.Context())
+	err := w.list(t.Context())
 
-	if err != nil || len(agents) != 1 || state != ng.HubNotAnswering {
-		t.Errorf("agents() = %d agents, %q, %v; want the one agent and the hub not answering", len(agents), state, err)
+	if update := <-w.updates; err != nil || len(update.Agents) != 1 || update.Hub != ng.HubNotAnswering {
+		t.Errorf("list() = %v, showing %+v; want the one agent and the hub not answering", err, update)
 	}
 }

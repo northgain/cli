@@ -36,6 +36,8 @@ var errNotYet = errors.New("docker has not answered yet")
 type Watch struct {
 	List    List
 	Changes Watcher
+	// Hub is this ng's hub, which each update says how it stands from the same list.
+	Hub ng.Hub
 }
 
 // WatchInput is who is told of the agents. Show is called with each list, one at a time.
@@ -128,9 +130,11 @@ func (w *watchState) found(read ng.ListedAgent) {
 func (w *watchState) list(ctx context.Context) error {
 	listing, cancel := context.WithTimeout(ctx, mostListing)
 	defer cancel()
-	agents, hub, err := w.List.agents(listing)
-	update := WatchUpdate{Agents: agents, Hub: hub}
-	if err != nil {
+	agents, containers, err := w.List.agents(listing)
+	update := WatchUpdate{Agents: agents, Hub: ng.HubUnknown}
+	if err == nil {
+		update.Hub = w.Hub.Report(w.Hub.Found(containers)).State
+	} else {
 		problem := w.problem(ctx, err)
 		update.Problem = &problem
 	}
@@ -138,12 +142,22 @@ func (w *watchState) list(ctx context.Context) error {
 	return err
 }
 
-// problem blames Docker only when Docker does not answer a simpler question either.
-func (w *watchState) problem(ctx context.Context, failure error) ng.Diagnostic {
+// prober asks Docker whether it answers.
+type prober interface {
+	Probe(ctx context.Context) (ng.Probe, error)
+}
+
+// probe gives Docker as long as a list may take, so a Docker that hangs reads as one that does not answer.
+func probe(ctx context.Context, docker prober) ng.Probe {
 	asking, cancel := context.WithTimeout(ctx, mostReading)
 	defer cancel()
-	found, err := w.Changes.Probe(asking)
-	found = ng.ProbeOf(found, err, mostReading)
+	found, err := docker.Probe(asking)
+	return ng.ProbeOf(found, err, mostReading)
+}
+
+// problem blames Docker only when Docker does not answer a simpler question either.
+func (w *watchState) problem(ctx context.Context, failure error) ng.Diagnostic {
+	found := probe(ctx, w.Changes)
 	problem := ng.CheckDocker(found).Diagnostic
 	if found.State == ng.ProbeWorking {
 		problem = ng.Diagnostic{Severity: ng.SeverityError, Reason: ng.ReasonListFailed, Summary: "ng could not list the agents", Detail: failure.Error()}

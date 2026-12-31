@@ -84,7 +84,7 @@ func main() {
 	}
 	releases, running := release.New(), version()
 	hubs := agent.Hubs{Hub: ng.HubFor(running, docker.HubImage(source.Files())), Locks: locks, Images: engine, Containers: engine, Store: engine}
-	agents := agent.List{Containers: engine, Hub: hubs.Hub}
+	agents := agent.List{Containers: engine}
 	stopAgent, removeAgent := agent.Stop{Locks: locks, Containers: engine}, agent.Remove{Locks: locks, Containers: engine}
 	start := newStart(engine, files, keys, startDirs{Config: configDir, Locks: locks, Mirrors: mirrorsDir}, hubs)
 	attach := func(terminal docker.Terminal) agent.Attach {
@@ -112,7 +112,7 @@ func main() {
 		pasteboard := clipboard.New(runner)
 		state := config.NewState(stateDir)
 		app.Live = screen.Screen{
-			Watch: agent.Watch{List: agents, Changes: engine}, LastLines: agent.LastLines{Screens: engine},
+			Watch: agent.Watch{List: agents, Changes: engine, Hub: hubs.Hub}, LastLines: agent.LastLines{Screens: engine},
 			Attach: func(terminal *os.File) agent.Attach {
 				return attach(docker.NewScreenTerminal(runner, terminal))
 			},

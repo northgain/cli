@@ -32,18 +32,13 @@ const (
 	BuildHub   HubLine = "build"
 )
 
-// StopRemoves reports whether stopping the hub also removes it, its store and its image.
-// A build's hub is a QA build's alone, and the next build makes another.
-func (l HubLine) StopRemoves() bool {
-	return l == BuildHub
-}
-
 // Hub is the hub an ng wants: its container, its store's volume, the image it runs, and the version of that ng.
 type Hub struct {
 	Container string
 	Volume    string
 	Image     Image
 	Version   string
+	Line      HubLine
 }
 
 // HubFor is the hub of the ng whose version is running, run from image.
@@ -51,11 +46,11 @@ type Hub struct {
 func HubFor(running string, image Image) Hub {
 	if _, release := ParseVersion(running); release {
 		image.Repository = hubRepository
-		return Hub{Container: hubContainerName(hubWord), Volume: hubVolume(""), Image: image, Version: running}
+		return Hub{Container: hubContainerName(hubWord), Volume: hubVolume(""), Image: image, Version: running, Line: ReleaseHub}
 	}
 	image.Repository = hubBuildRepository
 	hash := image.Hash()
-	return Hub{Container: hubContainerName(hubWord + "-" + hash), Volume: hubVolume(hash), Image: image, Version: running}
+	return Hub{Container: hubContainerName(hubWord + "-" + hash), Volume: hubVolume(hash), Image: image, Version: running, Line: BuildHub}
 }
 
 func hubContainerName(name string) string {
@@ -68,14 +63,6 @@ func hubVolume(hash string) string {
 		volume += "-" + hash
 	}
 	return volume
-}
-
-// Line says whose hub this is, from the version of the ng that wants it.
-func (h Hub) Line() HubLine {
-	if _, release := ParseVersion(h.Version); release {
-		return ReleaseHub
-	}
-	return BuildHub
 }
 
 // Labels are what the hub's container, volume and image carry.
@@ -119,7 +106,12 @@ func (h Hub) Found(containers []AgentContainer) HubContainer {
 }
 
 func (h Hub) isHub(c AgentContainer) bool {
-	return c.Name == h.Container && c.Labels[labelOwned] == owned && c.Labels[labelHub] == h.Container
+	return c.Name == h.Container && labelledHub(c)
+}
+
+// labelledHub is a container ng made as the hub its name says, so a container only named as one is not it.
+func labelledHub(c AgentContainer) bool {
+	return c.Labels[labelOwned] == owned && c.Labels[labelHub] == c.Name
 }
 
 // HubSnapshot is what Docker holds of a hub.
@@ -149,28 +141,20 @@ const (
 // PlanHub is what brings this hub up from what Docker holds, and why it is left as it is when it is.
 // A hub another ng made is made again, keeping its store, unless a newer release made it: an older hub refuses a store a newer one upgraded.
 func PlanHub(hub Hub, found HubSnapshot) ([]HubAction, *Diagnostic) {
-	c := found.Container
-	switch c.State {
-	case ContainerMissing, ContainerStopped, ContainerRunning, ContainerRestarting:
-	default:
-		return nil, hub.unusable(c.State)
-	}
-	if c.State != ContainerMissing && c.Image != hub.Image.Tag() {
-		if hub.newerThanThis(c) {
-			return nil, hub.newer(c)
-		}
-		return append(hub.made(found), RemoveHubContainer, CreateHubContainer, StartHubContainer), nil
-	}
-	switch c.State {
-	case ContainerMissing:
+	state, problem := hub.stateOf(found.Container)
+	switch {
+	case problem != nil && (problem.Reason == ReasonUnusable || problem.Reason == ReasonOutdated):
+		return nil, problem
+	case state == HubMissing:
 		return append(hub.made(found), CreateHubContainer, StartHubContainer), nil
-	case ContainerStopped:
+	case state == HubOtherVersion:
+		return append(hub.made(found), RemoveHubContainer, CreateHubContainer, StartHubContainer), nil
+	case state == HubStopped:
 		return []HubAction{StartHubContainer}, nil
 	}
 	return nil, nil
 }
 
-// made is what must be there before the hub's container is made.
 func (h Hub) made(found HubSnapshot) []HubAction {
 	var actions []HubAction
 	if !found.Image {
@@ -190,7 +174,7 @@ func (h Hub) newerThanThis(c HubContainer) bool {
 
 // PlanHubStop is what stops this hub. A release's hub keeps its container and store; a build's is removed, with its store and image.
 func PlanHubStop(hub Hub, found HubSnapshot) []HubAction {
-	if !hub.Line().StopRemoves() {
+	if hub.Line == ReleaseHub {
 		if found.Container.State == ContainerMissing || found.Container.State == ContainerStopped {
 			return nil
 		}
@@ -209,12 +193,12 @@ func PlanHubStop(hub Hub, found HubSnapshot) []HubAction {
 	return actions
 }
 
-// HubState is how a hub stands, as the user is told it. The zero value is a hub ng has not looked at yet.
+// HubState is how a hub stands, as the user is told it.
 type HubState string
 
 // The states a hub can be in.
 const (
-	HubUnknown    HubState = ""
+	HubUnknown    HubState = "unknown"
 	HubMissing    HubState = "missing"
 	HubStopped    HubState = "stopped"
 	HubStarting   HubState = "starting"
@@ -223,6 +207,8 @@ const (
 	HubOtherVersion HubState = "other-version"
 	HubAnswering    HubState = "answering"
 	HubNotAnswering HubState = "not-answering"
+	// HubUnusable is a hub in a state ng does not change, such as paused, which the user removes.
+	HubUnusable HubState = "unusable"
 )
 
 // HubReport is how this ng's hub stands, and the other builds' hubs Docker holds.
@@ -246,14 +232,15 @@ func (h Hub) Report(c HubContainer) HubReport {
 }
 
 func (h Hub) stateOf(c HubContainer) (HubState, *Diagnostic) {
+	other := c.Image != h.Image.Tag()
 	switch {
 	case c.State == ContainerMissing:
 		return HubMissing, h.notUp("There is no hub "+h.Container, "makes it")
 	case c.State != ContainerRunning && c.State != ContainerStopped && c.State != ContainerRestarting:
-		return HubNotAnswering, h.unusable(c.State)
-	case c.Image != h.Image.Tag() && h.newerThanThis(c):
+		return HubUnusable, h.unusable(c.State)
+	case other && h.newerThanThis(c):
 		return HubOtherVersion, h.newer(c)
-	case c.Image != h.Image.Tag():
+	case other:
 		return HubOtherVersion, h.notUp("The hub "+h.Container+" is "+madeBy(c.Version)+", not this ng's "+h.Version, "makes it again as this ng's, keeping its store")
 	case c.State == ContainerStopped:
 		return HubStopped, h.notUp("The hub "+h.Container+" is stopped", "starts it")
@@ -283,7 +270,6 @@ func (h Hub) notUp(summary, does string) *Diagnostic {
 	}
 }
 
-// settling is a hub Docker is bringing up by itself, whose log says how it goes.
 func (h Hub) settling(summary, detail string) *Diagnostic {
 	return &Diagnostic{Severity: SeverityWarning, Reason: ReasonNotRunning, Summary: summary, Detail: detail, Fix: "ng hub logs"}
 }
@@ -337,7 +323,7 @@ func (h Hub) Others(containers []AgentContainer) []OtherHub {
 	var others []OtherHub
 	for _, c := range containers {
 		hash, build := strings.CutPrefix(c.Name, buildPrefix)
-		if !build || c.Name == h.Container || c.Labels[labelOwned] != owned || c.Labels[labelHub] != c.Name {
+		if !build || c.Name == h.Container || !labelledHub(c) {
 			continue
 		}
 		commands := []string{
@@ -359,7 +345,7 @@ func (h Hub) Stopped(actions []HubAction) string {
 		return "Stopped the hub " + h.Container + ". Its store " + h.Volume + " is kept, and the next agent's start starts it again."
 	case len(actions) > 0:
 		return "Removed the hub " + h.Container + " of this build of ng, with its store and image."
-	case h.Line().StopRemoves():
+	case h.Line == BuildHub:
 		return "This build of ng has no hub."
 	}
 	return "The hub " + h.Container + " is not running."

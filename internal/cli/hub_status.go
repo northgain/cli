@@ -22,11 +22,11 @@ func newHubStatusCommand(status agent.HubStatus, scr screen) *cobra.Command {
 			"Every release of ng shares one hub, ng-hub, whose store outlives an update.\n" +
 			"A build of ng that is no release has a hub and store of its own, named by its hash.\n" +
 			"Other builds' hubs are listed with the commands that remove them, as ng never removes them itself.\n" +
-			"It exits 1 when Docker or the hub does not answer.",
+			"It exits 1 when Docker does not answer, or when the hub runs and does not answer, or is in a state ng does not change. A hub the next agent's start brings up exits 0.",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			result, err := status.Run(cmd.Context(), agent.HubStatusInput{})
-			return respondDiagnosed(cmd, err, false, result.Diagnostics, errHubDown, func(out io.Writer) error {
+			return respondDiagnosed(cmd, err, false, problems(result.Report), errHubDown, func(out io.Writer) error {
 				if asJSON {
 					report := result.Report
 					report.Others = orEmpty(report.Others)
@@ -40,16 +40,21 @@ func newHubStatusCommand(status agent.HubStatus, scr screen) *cobra.Command {
 	return cmd
 }
 
+// problems is the report's problem as a run's diagnostics, which fail the command only when it is an error.
+func problems(report ng.HubReport) []ng.Diagnostic {
+	if report.Problem == nil {
+		return nil
+	}
+	return []ng.Diagnostic{*report.Problem}
+}
+
 func writeHubStatus(out io.Writer, report ng.HubReport, color bool) error {
 	var text strings.Builder
-	text.WriteString(checkMark(report.Problem == nil, color) + " " + report.Words() + "\n")
+	text.WriteString(checkMark(report.Problem == nil, color) + " ")
 	if report.Problem != nil {
-		if report.Problem.Detail != "" {
-			text.WriteString("  " + report.Problem.Detail + "\n")
-		}
-		if report.Problem.Fix != "" {
-			text.WriteString("  Fix: " + report.Problem.Fix + "\n")
-		}
+		writeDiagnostic(&text, *report.Problem)
+	} else {
+		text.WriteString(report.Words() + "\n")
 	}
 	text.WriteString("  Store: the volume " + report.Volume + "\n")
 	if len(report.Others) > 0 {

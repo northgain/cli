@@ -52,7 +52,6 @@ func HubImage(source fs.FS) ng.Image {
 	return ng.Image{Files: files}
 }
 
-// mustFilesOf is every file in fsys an image is built from, by its path with slashes.
 // Tests and their data are no part of an image, so a change to one builds no new image.
 func mustFilesOf(fsys fs.FS) map[string]ng.ImageFile {
 	files := map[string]ng.ImageFile{}
@@ -198,6 +197,15 @@ func (c CLI) removeUnused(ctx context.Context, reference string) error {
 	if len(users) > 0 {
 		return nil
 	}
+	return c.removeImage(ctx, reference)
+}
+
+// RemoveImage removes image, and is done when it is already gone.
+func (c CLI) RemoveImage(ctx context.Context, image ng.Image) error {
+	return c.removeImage(ctx, image.Tag())
+}
+
+func (c CLI) removeImage(ctx context.Context, reference string) error {
 	result, err := c.runner.Run(ctx, "docker", "image", "rm", reference)
 	// Another ng may have removed it first.
 	return settled(ctx, result, err, "remove "+reference, func() (bool, error) {

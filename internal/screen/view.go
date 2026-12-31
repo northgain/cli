@@ -331,7 +331,7 @@ func (m model) topBar() string {
 	return t.line(m.width, t.bar, []span{t.plain(" "), t.chip("ng", t.orange), name}, right)
 }
 
-// hubLight is green when the hub answers as this ng's, red when it runs and does not answer, yellow while the next start or Docker brings it up,
+// hubLight is green when the hub answers as this ng's, red when it does not answer and ng will not fix it, yellow while the next start or Docker brings it up,
 // and grey until Docker says. Each has its own symbol, so it reads without telling colours apart.
 func (m model) hubLight() span {
 	t := m.theme
@@ -341,7 +341,7 @@ func (m model) hubLight() span {
 	switch m.hub {
 	case ng.HubAnswering:
 		return span{text: "●", color: t.green}
-	case ng.HubNotAnswering:
+	case ng.HubNotAnswering, ng.HubUnusable:
 		return span{text: "✗", color: t.rose}
 	case ng.HubMissing, ng.HubStopped, ng.HubStarting, ng.HubRestarting, ng.HubOtherVersion:
 		return span{text: "○", color: t.yellow}

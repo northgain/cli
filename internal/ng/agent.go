@@ -12,7 +12,9 @@ import (
 var (
 	agentName   = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
 	issueNumber = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
-	modelName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$`)
+	// buildHubName is what a build of ng names its own hub, by the hash of its image.
+	buildHubName = regexp.MustCompile(`^` + hubWord + `-[0-9a-f]{16}$`)
+	modelName    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$`)
 )
 
 const (
@@ -57,8 +59,7 @@ func reserved(name string) bool {
 	case "base", hubWord, "postgres", "proxy", "redis":
 		return true
 	}
-	// A build of ng names its own hub so.
-	return strings.HasPrefix(name, hubWord+"-")
+	return buildHubName.MatchString(name)
 }
 
 // IsAgentKind reports whether kind has the shape of a kind, which names a folder of the user's config.
@@ -774,14 +775,14 @@ type StartPlan struct {
 // A container's labels never change, so an agent keeps its harness and model, and a start that names others is refused.
 func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
 	plan := planStart(asked, settings, found)
-	if found.HubDown && plan.Refused == nil && !plan.reads() {
+	if found.HubDown && plan.Refused == nil && !plan.Reads() {
 		plan.Actions = withHub(plan.Actions, found.Network)
 	}
 	return plan
 }
 
-// reads reports whether the plan asks for something to be read, and is planned again once it is.
-func (p StartPlan) reads() bool {
+// Reads reports whether the plan asks for something to be read, and is planned again once it is.
+func (p StartPlan) Reads() bool {
 	return p.ReadTicket != ReadNoTicket || p.ReadGitIdentity || len(p.ReadMirrors) > 0
 }
 

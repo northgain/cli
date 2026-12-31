@@ -107,7 +107,7 @@ func TestHubLogs_FollowsOnlyWhenAsked(t *testing.T) {
 		runner := &commandtest.Runner{Lines: []string{"Serving the hub on [::]:7878. Stop it with Ctrl-C."}}
 		var lines []string
 
-		err := New(runner).HubLogs(t.Context(), "ng-hub", follow, func(line string) { lines = append(lines, line) })
+		err := New(runner).HubLogs(t.Context(), ng.HubFor("v1.2.3", ng.Image{}), follow, func(line string) { lines = append(lines, line) })
 
 		want := []string{"docker", "container", "logs", "ng-hub"}
 		if follow {

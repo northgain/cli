@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 
@@ -43,13 +44,14 @@ type Hubs struct {
 func (h Hubs) snapshot(ctx context.Context) (ng.HubSnapshot, error) {
 	var found ng.HubSnapshot
 	var err error
-	if found.Image, err = h.Images.ImageExists(ctx, h.Hub.Image); err != nil {
-		return ng.HubSnapshot{}, fmt.Errorf("look at the hub: %w", err)
+	found.Image, err = h.Images.ImageExists(ctx, h.Hub.Image)
+	if err == nil {
+		found.Volume, err = h.Store.VolumeExists(ctx, h.Hub)
 	}
-	if found.Volume, err = h.Store.VolumeExists(ctx, h.Hub); err != nil {
-		return ng.HubSnapshot{}, fmt.Errorf("look at the hub: %w", err)
+	if err == nil {
+		found.Container, err = h.Containers.FindHub(ctx, h.Hub)
 	}
-	if found.Container, err = h.Containers.FindHub(ctx, h.Hub); err != nil {
+	if err != nil {
 		return ng.HubSnapshot{}, fmt.Errorf("look at the hub: %w", err)
 	}
 	return found, nil
@@ -90,9 +92,7 @@ func (h Hubs) apply(ctx context.Context, actions []ng.HubAction, output func(str
 		var err error
 		switch action {
 		case ng.BuildHubImage:
-			if err = h.Images.BuildImage(ctx, h.Hub.Image, output); err == nil && h.Hub.Line() == ng.ReleaseHub {
-				problems = append(problems, h.removeOlder(ctx)...)
-			}
+			err = h.Images.BuildImage(ctx, h.Hub.Image, output)
 		case ng.CreateHubVolume:
 			err = h.Store.CreateVolume(ctx, h.Hub)
 		case ng.StopHubContainer:
@@ -103,10 +103,16 @@ func (h Hubs) apply(ctx context.Context, actions []ng.HubAction, output func(str
 			err = h.Containers.CreateHub(ctx, h.Hub)
 		case ng.StartHubContainer:
 			err = h.Containers.StartContainer(ctx, h.Hub.Container)
+			// Only now is the older image no container's, so it can go.
+			if err == nil && h.Hub.Line == ng.ReleaseHub {
+				problems = append(problems, h.removeOlder(ctx)...)
+			}
 		case ng.RemoveHubVolume:
 			err = h.Store.RemoveVolume(ctx, h.Hub)
 		case ng.RemoveHubImage:
 			err = h.Store.RemoveImage(ctx, h.Hub.Image)
+		default:
+			err = errors.New("ng does not know this step")
 		}
 		if err != nil {
 			return problems, fmt.Errorf("%s: %w", action, err)

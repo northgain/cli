@@ -197,7 +197,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	// A plan asks for what is costly or needed only by some agents, the ticket, the mirrors and this Mac's git identity, and is made again once it is read.
 	// Each is asked for once, so the loop ends.
 	plan := ng.PlanStart(asked, wanted, found)
-	for plan.ReadTicket != ng.ReadNoTicket || plan.ReadGitIdentity || len(plan.ReadMirrors) > 0 {
+	for plan.Reads() {
 		if (plan.ReadGitIdentity && found.GitIdentity != nil) || (plan.ReadTicket != ng.ReadNoTicket && found.Lookup != nil) ||
 			(len(plan.ReadMirrors) > 0 && found.MirrorsRead) {
 			return StartResult{Diagnostics: problems}, errors.New("plan: the start asked again for what it had read")

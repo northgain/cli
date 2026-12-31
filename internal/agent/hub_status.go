@@ -22,21 +22,16 @@ type HubStatus struct {
 // HubStatusInput asks for the hub.
 type HubStatusInput struct{}
 
-// HubStatusResult is how the hub stands. Its state is ng.HubUnknown when Docker did not answer.
+// HubStatusResult is how the hub stands. Its state is ng.HubUnknown, and its problem Docker's, when Docker did not answer.
 type HubStatusResult struct {
 	Report ng.HubReport
-	// Diagnostics is what is wrong, with its fix: Docker, or the hub.
-	Diagnostics []ng.Diagnostic
 }
 
 // Run asks Docker first, so a Docker that is not running is said in the words setup uses.
 func (s HubStatus) Run(ctx context.Context, _ HubStatusInput) (HubStatusResult, error) {
-	asking, cancel := context.WithTimeout(ctx, mostReading)
-	found, err := s.Containers.Probe(asking)
-	cancel()
-	if check := ng.CheckDocker(ng.ProbeOf(found, err, mostReading)); check.State != ng.CheckOK {
-		report := ng.HubReport{Container: s.Hub.Container, Volume: s.Hub.Volume, Wanted: s.Hub.Version, Problem: &check.Diagnostic}
-		return HubStatusResult{Report: report, Diagnostics: listed(report.Problem)}, nil
+	if check := ng.CheckDocker(probe(ctx, s.Containers)); check.State != ng.CheckOK {
+		report := ng.HubReport{Container: s.Hub.Container, Volume: s.Hub.Volume, State: ng.HubUnknown, Wanted: s.Hub.Version, Problem: &check.Diagnostic}
+		return HubStatusResult{Report: report}, nil
 	}
 	containers, err := s.Containers.ListAgents(ctx)
 	if err != nil {
@@ -44,5 +39,5 @@ func (s HubStatus) Run(ctx context.Context, _ HubStatusInput) (HubStatusResult, 
 	}
 	report := s.Hub.Report(s.Hub.Found(containers))
 	report.Others = s.Hub.Others(containers)
-	return HubStatusResult{Report: report, Diagnostics: listed(report.Problem)}, nil
+	return HubStatusResult{Report: report}, nil
 }

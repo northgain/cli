@@ -29,28 +29,24 @@ func TestHubFor_AReleaseSharesOneHubAndABuildHasItsOwn(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			hub := HubFor(tt.running, hubImage())
 
-			if hub.Container != tt.container || hub.Volume != tt.volume || hub.Image.Repository != tt.repository || hub.Line() != tt.line {
+			if hub.Container != tt.container || hub.Volume != tt.volume || hub.Image.Repository != tt.repository || hub.Line != tt.line {
 				t.Errorf("HubFor(%q) = %s, %s, %s, %s; want %s, %s, %s, %s",
-					tt.running, hub.Container, hub.Volume, hub.Image.Repository, hub.Line(), tt.container, tt.volume, tt.repository, tt.line)
+					tt.running, hub.Container, hub.Volume, hub.Image.Repository, hub.Line, tt.container, tt.volume, tt.repository, tt.line)
 			}
 		})
 	}
 }
 
 func TestIsAgentTarget_RefusesTheNamesOfHubs(t *testing.T) {
-	for _, target := range []string{"hub", "hub-0123456789abcdef", "hub-test"} {
+	for _, target := range []string{"hub", "hub-0123456789abcdef"} {
 		if IsAgentTarget(target) {
 			t.Errorf("IsAgentTarget(%q) = true, want false: its container would be named as a hub's", target)
 		}
 	}
-	if !IsAgentTarget("hubble") {
-		t.Error(`IsAgentTarget("hubble") = false, want true`)
-	}
-}
-
-func TestHubLine_StopRemovesOnlyABuildsHub(t *testing.T) {
-	if ReleaseHub.StopRemoves() || !BuildHub.StopRemoves() {
-		t.Errorf("StopRemoves = %t for a release, %t for a build; want false, true", ReleaseHub.StopRemoves(), BuildHub.StopRemoves())
+	for _, target := range []string{"hubble", "hub-notes", "hub-0123456789abcde"} {
+		if !IsAgentTarget(target) {
+			t.Errorf("IsAgentTarget(%q) = false, want true: no hub is named so", target)
+		}
 	}
 }
 
@@ -221,7 +217,7 @@ func TestHub_Report(t *testing.T) {
 		{name: "another ng's version", found: HubContainer{State: ContainerRunning, Image: "ng-hub:0000000000000000", Health: HealthHealthy, Version: "v1.2.2"}, state: HubOtherVersion, problem: SeverityWarning},
 		{name: "answers", found: hubContainer(hub, ContainerRunning, HealthHealthy), state: HubAnswering},
 		{name: "does not answer", found: hubContainer(hub, ContainerRunning, HealthUnhealthy), state: HubNotAnswering, problem: SeverityError},
-		{name: "a state ng does not change", found: hubContainer(hub, "paused", HealthNone), state: HubNotAnswering, problem: SeverityError},
+		{name: "a state ng does not change", found: hubContainer(hub, "paused", HealthNone), state: HubUnusable, problem: SeverityError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

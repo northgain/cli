@@ -206,6 +206,8 @@ func TestHubLight_IsGreenRedYellowOrGreyEachWithItsOwnSymbol(t *testing.T) {
 		{name: "answering", seen: true, hub: ng.HubAnswering, want: span{text: "●", color: theme.green}},
 		{name: "answering while a list failed", seen: true, problem: &ng.Diagnostic{Reason: ng.ReasonListFailed}, hub: ng.HubAnswering, want: span{text: "●", color: theme.green}},
 		{name: "not answering", seen: true, hub: ng.HubNotAnswering, want: span{text: "✗", color: theme.rose}},
+		{name: "in a state ng does not change", seen: true, hub: ng.HubUnusable, want: span{text: "✗", color: theme.rose}},
+		{name: "not looked at", seen: true, hub: ng.HubUnknown, want: theme.second("○")},
 		{name: "missing", seen: true, hub: ng.HubMissing, want: span{text: "○", color: theme.yellow}},
 		{name: "stopped", seen: true, hub: ng.HubStopped, want: span{text: "○", color: theme.yellow}},
 		{name: "starting", seen: true, hub: ng.HubStarting, want: span{text: "○", color: theme.yellow}},

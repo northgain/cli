@@ -1,7 +1,7 @@
 {
   "container": "ng-hub",
   "volume": "ng-hub-store",
-  "state": "",
+  "state": "unknown",
   "wanted": "v1.2.3",
   "diagnostic": {
     "severity": "error",

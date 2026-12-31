@@ -16,7 +16,6 @@ import (
 
 const module = "github.com/northgain/cli"
 
-// root is the module's own folder, as a layer names it.
 const root = "."
 
 type layer struct {

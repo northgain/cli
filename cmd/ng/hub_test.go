@@ -19,63 +19,49 @@ import (
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/docker"
+	"github.com/northgain/cli/internal/harness/claudecode"
 	"github.com/northgain/cli/internal/lock"
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/store"
 )
 
-// testHub is a hub of the tests' own, named so it never meets the hub of any ng on this machine.
+// testHub is a release's hub of the tests' own, named so it never meets the hub of any ng on this machine.
 // Its container and store are removed when the test ends; its image is kept, so each test does not build it again.
 func testHub(t *testing.T) ng.Hub {
 	t.Helper()
 	image := docker.HubImage(source.Files())
 	image.Repository = "ng-hub-test"
 	name := "ng-hub-test-" + strings.ToLower(rand.Text()[:8])
-	hub := ng.Hub{Container: name, Volume: name + "-store", Image: image, Version: "(devel)"}
-	runner := command.Runner{}
-	t.Cleanup(func() {
-		if result, err := runner.Run(context.Background(), "docker", "container", "rm", "--force", hub.Container); err != nil {
-			t.Errorf("remove %s: %v", hub.Container, result.Explain(err))
-		}
-		if result, err := runner.Run(context.Background(), "docker", "volume", "rm", "--force", hub.Volume); err != nil {
-			t.Errorf("remove %s: %v", hub.Volume, result.Explain(err))
-		}
-	})
+	hub := ng.Hub{Container: name, Volume: name + "-store", Image: image, Version: "v0.0.1", Line: ng.ReleaseHub}
+	removeAtEnd(t, "container", "rm", "--force", hub.Container)
+	removeAtEnd(t, "volume", "rm", "--force", hub.Volume)
 	return hub
 }
 
-// testHubs is the tests' own hub, as a start brings it up.
+// removeAtEnd runs docker with args once the test ends, when its own context is already cancelled.
+func removeAtEnd(t *testing.T, args ...string) {
+	t.Helper()
+	t.Cleanup(func() {
+		if result, err := (command.Runner{}).Run(context.Background(), "docker", args...); err != nil {
+			t.Errorf("docker %s: %v", strings.Join(args, " "), result.Explain(err))
+		}
+	})
+}
+
 func testHubs(t *testing.T, engine docker.CLI, locks lock.Dir) agent.Hubs {
 	t.Helper()
 	return agent.Hubs{Hub: testHub(t), Locks: locks, Images: engine, Containers: engine, Store: engine}
 }
 
-// bringUp builds the hub's image when it is missing, and makes and starts its container on the agents' network.
-func bringUp(t *testing.T, engine docker.CLI, hub ng.Hub) {
+// startedHub starts a worker, which brings its hub up, and waits for the hub to answer.
+func startedHub(t *testing.T) (docker.CLI, string, agent.Start) {
 	t.Helper()
-	ctx := t.Context()
-	built, err := engine.ImageExists(ctx, hub.Image)
-	if err == nil && !built {
-		err = engine.BuildImage(ctx, hub.Image, func(string) {})
-	}
-	if err == nil {
-		err = engine.CreateNetwork(ctx, ng.AgentNetwork)
-	}
-	if err == nil {
-		err = engine.CreateVolume(ctx, hub)
-	}
-	if err == nil {
-		err = engine.CreateHub(ctx, hub)
-	}
-	if err == nil {
-		err = engine.StartContainer(ctx, hub.Container)
-	}
-	if err != nil {
-		t.Fatalf("bring up %s: %v", hub.Container, err)
-	}
+	engine, _, name, start := newWorker(t, madeUpLogin)
+	startOn(t, start, name, claudecode.Harness{}.ID())
+	waitUntilAnswering(t, engine, start.Hubs.Hub)
+	return engine, name, start
 }
 
-// waitUntilAnswering waits for the hub's own health check to say it answers.
 func waitUntilAnswering(t *testing.T, engine docker.CLI, hub ng.Hub) {
 	t.Helper()
 	poll := time.NewTicker(250 * time.Millisecond)
@@ -90,44 +76,39 @@ func waitUntilAnswering(t *testing.T, engine docker.CLI, hub ng.Hub) {
 		case <-poll.C:
 		case <-late:
 			var logs []string
-			_ = engine.HubLogs(t.Context(), hub.Container, false, func(line string) { logs = append(logs, line) }) //nolint:errcheck // the log only explains the failure
+			_ = engine.HubLogs(t.Context(), hub, false, func(line string) { logs = append(logs, line) }) //nolint:errcheck // the log only explains the failure
 			t.Fatalf("the hub is %+v (%v), want it answering; it logged:\n%s", found, err, strings.Join(logs, "\n"))
 		}
 	}
 }
 
+func stopHub(t *testing.T, hubs agent.Hubs) {
+	t.Helper()
+	if _, err := (agent.HubStop{Hubs: hubs}).Run(t.Context(), agent.HubStopInput{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestHub_AnswersAndKeepsItsStoreWhenItsContainerIsMadeAgain(t *testing.T) {
-	engine := docker.New(command.Runner{})
-	hub := testHub(t)
-	bringUp(t, engine, hub)
-	waitUntilAnswering(t, engine, hub)
+	engine, name, start := startedHub(t)
 	token := ng.NewSecret("kept-token-" + rand.Text())
-	if err := engine.StopContainer(t.Context(), hub.Container); err != nil {
-		t.Fatal(err)
-	}
-	putAgent(t, hub, ng.HubAgent{Target: "kept", Role: ng.RoleWorker}, token)
+	stopHub(t, start.Hubs)
+	putAgent(t, start.Hubs.Hub, ng.HubAgent{Target: "kept", Role: ng.RoleWorker}, token)
+	// The same files under another repository are another tag, so the next start makes the hub's container again as another ng would.
+	again := start
+	again.Hubs.Hub.Image.Repository = "ng-hub-test-again"
+	removeAtEnd(t, "image", "rm", "--force", again.Hubs.Hub.Image.Tag())
 
-	if err := engine.RemoveContainer(t.Context(), hub.Container); err != nil {
-		t.Fatal(err)
-	}
-	if err := engine.CreateHub(t.Context(), hub); err != nil {
-		t.Fatal(err)
-	}
-	if err := engine.StartContainer(t.Context(), hub.Container); err != nil {
-		t.Fatal(err)
-	}
-	waitUntilAnswering(t, engine, hub)
-	if err := engine.StopContainer(t.Context(), hub.Container); err != nil {
-		t.Fatal(err)
-	}
+	startOn(t, again, name, claudecode.Harness{}.ID())
+	waitUntilAnswering(t, engine, again.Hubs.Hub)
+	stopHub(t, again.Hubs)
 
-	kept, found, err := openCopy(t, hub).AgentByToken(t.Context(), token)
+	kept, found, err := openCopy(t, again.Hubs.Hub).AgentByToken(t.Context(), token)
 	if err != nil || !found || kept.Target != "kept" {
 		t.Errorf("the store made again holds %+v, %t, %v; want the agent put in it before", kept, found, err)
 	}
 }
 
-// copyOut copies the hub's store out of its stopped container, and says where to.
 func copyOut(t *testing.T, hub ng.Hub) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "hub.db")
@@ -137,7 +118,6 @@ func copyOut(t *testing.T, hub ng.Hub) string {
 	return path
 }
 
-// openCopy opens a copy of the hub's store, taken out of its stopped container.
 func openCopy(t *testing.T, hub ng.Hub) *store.Store {
 	t.Helper()
 	opened, err := store.Open(t.Context(), copyOut(t, hub))
@@ -189,10 +169,8 @@ func putAgent(t *testing.T, hub ng.Hub, agent ng.HubAgent, token ng.Secret) {
 }
 
 func TestHub_HoldsNothingOfTheMacNorAnyLogin(t *testing.T) {
-	engine := docker.New(command.Runner{})
-	hub := testHub(t)
-	bringUp(t, engine, hub)
-	waitUntilAnswering(t, engine, hub)
+	_, _, start := startedHub(t)
+	hub := start.Hubs.Hub
 
 	result, err := (command.Runner{}).Run(t.Context(), "docker", "container", "inspect", hub.Container)
 	if err != nil {

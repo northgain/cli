@@ -120,7 +120,7 @@ func (h *Hubs) RemoveImage(_ context.Context, image ng.Image) error {
 }
 
 // HubLogs passes on Logged.
-func (h *Hubs) HubLogs(_ context.Context, _ string, _ bool, output func(string)) error {
+func (h *Hubs) HubLogs(_ context.Context, _ ng.Hub, _ bool, output func(string)) error {
 	for _, line := range h.Logged {
 		output(line)
 	}

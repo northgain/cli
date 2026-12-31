@@ -56,7 +56,6 @@ func containerCapabilities() []string {
 	return []string{"NET_ADMIN", "SETUID", "SETGID", "SETPCAP", "KILL"}
 }
 
-// namedEntry is a network or a volume, as docker lists it.
 type namedEntry struct {
 	Name string
 }
@@ -107,7 +106,6 @@ func (c CLI) CreateNetwork(ctx context.Context, name string) error {
 	return c.create(ctx, "network", name, ng.ImageLabels())
 }
 
-// holds reports whether Docker holds an object of kind, network or volume, named name and carrying every label in labels.
 func (c CLI) holds(ctx context.Context, kind, name string, labels map[string]string) (bool, error) {
 	args := slices.Concat([]string{kind, "ls", "--filter", "name=" + name}, labelFilters(labels))
 	found, err := list[namedEntry](ctx, c.runner, args...)
@@ -118,7 +116,7 @@ func (c CLI) holds(ctx context.Context, kind, name string, labels map[string]str
 	return slices.ContainsFunc(found, func(n namedEntry) bool { return n.Name == name }), nil
 }
 
-// create makes an object of kind named name, carrying labels, and is done when another ng made it first.
+// create is done when another ng made the object first.
 func (c CLI) create(ctx context.Context, kind, name string, labels map[string]string) error {
 	args := slices.Concat([]string{kind, "create"}, labelArgs(labels), []string{name})
 	result, err := c.runner.Run(ctx, "docker", args...)

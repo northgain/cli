@@ -156,7 +156,7 @@ A new block that more than one caller will use is added to this table in the sam
 | List what Docker holds, parsed from `--format '{{json .}}'` | `list` | `internal/docker` |
 | Say what ng-base is built from | `docker.BaseImage` | `internal/docker` |
 | Say what the hub's image is built from: ng's own source, compiled in a build stage | `docker.HubImage`, with `source.Files` | `internal/docker`, root package |
-| Name this ng's hub: a release's shared one or a build's own, its store, image and labels | `ng.HubFor`, `ng.Hub`, `ng.Hub.Line`, `ng.HubLine.StopRemoves` | `internal/ng` |
+| Name this ng's hub: a release's shared one or a build's own, its store, image and labels | `ng.HubFor`, `ng.Hub`, with `ng.HubLine` | `internal/ng` |
 | Read the hub from what Docker lists, plan its bring-up and stop, say how it stands with the fix, and list the hubs other builds left | `ng.Hub.Found`, `ng.PlanHub`, `ng.PlanHubStop`, `ng.Hub.Report`, `ng.HubReport`, `ng.Hub.Others`, `ng.Hub.Stopped` | `internal/ng` |
 | Bring the hub up under its lock, or stop it, for a start and `ng hub stop` | `agent.Hubs`: `down`, `ensure`, `apply` | `internal/agent` |
 | Ask the hub whether it and its store answer, for its health check | `hub.Ping` | `internal/hub` |
