@@ -196,6 +196,29 @@ func TestNewEmulator_KeepsNoLinkAndLittleOfWhatScrolledOff(t *testing.T) {
 	}
 }
 
+func TestNewEmulator_KeepsNoImage(t *testing.T) {
+	tests := map[string]string{
+		"kitty graphics": "\x1b_Ga=T,f=24,s=1,v=1;/wAA\x1b\\",
+		"sixel":          "\x1bP0;1q#1;2;100;0;0#1~-\x1b\\",
+	}
+	for name, draws := range tests {
+		t.Run(name, func(t *testing.T) {
+			e := newEmulator(image.Pt(97, 38))
+
+			if _, err := e.Write([]byte("marmalade\r\n" + draws)); err != nil {
+				t.Fatal(err)
+			}
+
+			if kept := len(e.Images()); kept != 0 {
+				t.Errorf("it keeps %d images, which only fill memory since none is drawn", kept)
+			}
+			if got := e.Render(); !strings.Contains(got, "marmalade") {
+				t.Errorf("it drew %q, want the text before the image", got)
+			}
+		})
+	}
+}
+
 func TestShow_ACharacterSplitOverTwoReadsIsDrawnWhole(t *testing.T) {
 	const accent = "e\u0301"
 	// The first read is full, and ends between the letter and its mark.

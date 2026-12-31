@@ -55,6 +55,7 @@ The times are at 120 frames a second, Bubble Tea's default being 60, with a scri
   Past 16 MiB ng leaves the session.
 - What an agent draws is not trusted.
   cvt repeats a character or erases as often as it is told while it holds its lock, so ng drops such a sequence past 1000.
+  Amended 2026-12-31 (on #233): cvt 1.1.0 decodes and keeps kitty and sixel images, up to hundreds of MB, while it holds its lock. The screen draws none, so ng drops both before cvt sees them.
   It writes a link's address to the user's terminal as it is, for every cell the link is on, so ng drops every link.
   None is lost by that: the tmux in the container passes links only to a terminal it knows takes them, and `xterm-256color` is not one.
   cvt keeps 10,000 lines that scrolled off, so ng keeps one.

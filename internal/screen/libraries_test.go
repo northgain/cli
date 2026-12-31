@@ -31,9 +31,9 @@ func TestLibraries_DrawASessionInsideABorder(t *testing.T) {
 	}
 }
 
-// TestLibraries_ShiftEnterReachesTheSessionAsEnterUnlessAsked proves the screen must send its own bytes for shift+enter
+// TestLibraries_ShiftEnterIsToldFromEnterOnlyWhenAsked proves the screen must send its own bytes for shift+enter
 // while the container's tmux asks for neither protocol that tells it from enter.
-func TestLibraries_ShiftEnterReachesTheSessionAsEnterUnlessAsked(t *testing.T) {
+func TestLibraries_ShiftEnterIsToldFromEnterOnlyWhenAsked(t *testing.T) {
 	const shiftEnter = "\x1b[13;2u"
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
