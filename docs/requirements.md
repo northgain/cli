@@ -244,7 +244,10 @@ Every line is `v1` or `v2`.
   - Until the user picks, no panel shows the focus, the session panel says `Select an agent and it shows here.`, and the bottom bar `↑↓/jk select`.
     A panel's key or a click on a panel is a pick, as a row is.
   - Decided 2026-12-31 by Nick in QA of #199: when every agent leaves the list and comes back, the panel and row the user was on are selected again.
-    Not built yet: #224.
+    Decided 2026-12-31 by Nick (on #224): when the selected agent does not come back, its panel keeps the focus on its nearest row; when the panel has no agents left, it keeps the focus with nothing selected, as a panel with no agents does.
+    Decided 2026-12-31 by Nick (on #224): agents that come back over several lists still give the selection back to the agent selected before, once it comes, unless the user moved meanwhile.
+    Decided 2026-12-31 by Nick (on #224): the agent the user selected stays the one to go back to, however often the list empties, until the user moves; a row the screen put in its place never takes over. The user moves by acting on the list: selecting another row or panel, clicking a row, enter, a stop or a removal. A key that does nothing does not count.
+    Decided 2026-12-31 by Nick (on #224): a panel picked with its key before Docker first answers keeps the focus once agents come.
   - Decided 2026-12-30 by Nick: a click on `[3] Session` while not attached does what enter does: attach, answer, or start a stopped agent.
   - Decided 2026-12-30 by Nick at QA, replacing the choice that a click on a row while attached leaves the session: a click anywhere in the lists while attached gives the list the keys, as ctrl-] does, and the session stays attached and showing in its panel.
     `?`, `N`, `j`, `k` and the other keys are then the list's.

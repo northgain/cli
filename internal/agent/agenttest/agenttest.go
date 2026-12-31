@@ -80,7 +80,12 @@ func Scratch() ng.Agent {
 
 // Container is a worker's container as Docker lists it.
 func Container(target string, state ng.ContainerState) ng.AgentContainer {
-	agent := ng.Agent{Target: target, Kind: "worker", Harness: "fake"}
+	return ContainerOf(target, "worker", state)
+}
+
+// ContainerOf is an agent's container of a kind as Docker lists it.
+func ContainerOf(target, kind string, state ng.ContainerState) ng.AgentContainer {
+	agent := ng.Agent{Target: target, Kind: kind, Harness: "fake"}
 	return ng.AgentContainer{Name: agent.Container(), Labels: agent.Labels(), State: state}
 }
 

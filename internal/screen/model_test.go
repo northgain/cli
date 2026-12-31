@@ -1025,13 +1025,154 @@ func TestDraw_AnEmptyPanelOffersNoKeyToMove(t *testing.T) {
 	}
 }
 
-func TestUpdate_AnAgentThatComesToAnEmptyListIsSelectedWhereverItIs(t *testing.T) {
+func TestUpdate_APanelWhoseAgentsDoNotComeBackToAnEmptiedListKeepsTheFocus(t *testing.T) {
 	m := shown(t, 140, 42, inEachPanel(1)[1])
 	m, _ = update(t, m, list())
 
 	m, _ = update(t, m, list(inEachPanel(1)[0]))
 
-	if at, _ := m.current(); at.Target != "orchestrator-00" {
-		t.Errorf("%q is selected, want orchestrator-00, the one agent there is", at.Target)
+	if at, found := m.current(); found || m.focus != workersPane {
+		t.Errorf("%q is selected, found: %t, and %d has the focus; want nothing, and Workers", at.Target, found, m.focus)
+	}
+}
+
+func TestUpdate_TheListEmptyingAndComingBackKeepsTheRowOtherAgentsHeld(t *testing.T) {
+	all := inEachPanel(2)
+	m := press(t, shown(t, 140, 42, all...), "2j")
+	m, _ = update(t, m, list())
+
+	m, _ = update(t, m, list(all...))
+
+	if at, found := m.current(); !found || at.Target != "other-01" || m.focus != othersPane {
+		t.Errorf("%q is selected, found: %t, and %d has the focus; want other-01, in Other agents", at.Target, found, m.focus)
+	}
+}
+
+func TestUpdate_TheSelectedAgentNotComingBackLeavesItsPanelTheFocusOnItsNearestRow(t *testing.T) {
+	all := inEachPanel(3)
+	for _, tt := range []struct {
+		name, keys, gone string
+		back             []ng.ListedAgent
+		want             string
+	}{
+		{name: "the last of its panel", keys: "1jj", gone: "worker-02", want: "worker-01"},
+		{
+			name: "after a panel above shrinks", keys: "1", gone: "worker-00",
+			back: named(all, "orchestrator-00", "worker-01", "worker-02", "other-00", "other-01", "other-02"), want: "worker-01",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			back := tt.back
+			if back == nil {
+				back = slices.DeleteFunc(slices.Clone(all), func(a ng.ListedAgent) bool { return a.Target == tt.gone })
+			}
+			m := press(t, shown(t, 140, 42, all...), tt.keys)
+			m, _ = update(t, m, list())
+
+			m, _ = update(t, m, list(back...))
+
+			if at, found := m.current(); !found || at.Target != tt.want {
+				t.Errorf("%q is selected, found: %t; want %s, the row nearest %s in its panel", at.Target, found, tt.want, tt.gone)
+			}
+		})
+	}
+}
+
+func TestUpdate_TheSelectedAgentComingBackAfterTheOthersIsSelectedAgain(t *testing.T) {
+	all := inEachPanel(2)
+	for _, tt := range []struct {
+		name   string
+		before [][]ng.ListedAgent
+	}{
+		{name: "its neighbour first", before: [][]ng.ListedAgent{named(all, "orchestrator-00", "other-00")}},
+		{name: "only another panel's agent first", before: [][]ng.ListedAgent{named(all, "orchestrator-00")}},
+		{name: "its neighbour first, then the list empty again", before: [][]ng.ListedAgent{named(all, "orchestrator-00", "other-00"), nil}},
+		{name: "its neighbour first, then only another panel's agent", before: [][]ng.ListedAgent{named(all, "orchestrator-00", "other-00"), named(all, "orchestrator-00")}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := press(t, shown(t, 140, 42, all...), "2j")
+			m, _ = update(t, m, list())
+			for _, agents := range tt.before {
+				m, _ = update(t, m, list(agents...))
+			}
+
+			m, _ = update(t, m, list(all...))
+
+			if at, found := m.current(); !found || at.Target != "other-01" {
+				t.Errorf("%q is selected, found: %t; want other-01 back", at.Target, found)
+			}
+		})
+	}
+}
+
+func TestUpdate_TheSelectedAgentComingBackAfterTheUserActedLeavesTheSelectionWhereTheUserPutIt(t *testing.T) {
+	all := inEachPanel(2)
+	for _, tt := range []struct {
+		name string
+		move func(t *testing.T, m model) model
+		want string
+	}{
+		{name: "to another panel", move: func(t *testing.T, m model) model { t.Helper(); return press(t, m, "1") }, want: "worker-00"},
+		{name: "not with its own panel's key, which does nothing", move: func(t *testing.T, m model) model { t.Helper(); return press(t, m, "2") }, want: "other-01"},
+		{name: "with a click on the row in its place", move: func(t *testing.T, m model) model { t.Helper(); return click(t, m, rowOf(t, m, "other-00")) }, want: "other-00"},
+		{name: "attaching to the row in its place", move: func(t *testing.T, m model) model {
+			t.Helper()
+			m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+			return m
+		}, want: "other-00"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := press(t, shown(t, 140, 42, all...), "2j")
+			m, _ = update(t, m, list())
+			m, _ = update(t, m, list(named(all, "orchestrator-00", "worker-00", "other-00")...))
+			m = tt.move(t, m)
+
+			m, _ = update(t, m, list(all...))
+
+			if at, found := m.current(); !found || at.Target != tt.want {
+				t.Errorf("%q is selected, found: %t; want %s", at.Target, found, tt.want)
+			}
+		})
+	}
+}
+
+// named is the agents of all with these targets.
+func named(all []ng.ListedAgent, targets ...string) []ng.ListedAgent {
+	return slices.DeleteFunc(slices.Clone(all), func(a ng.ListedAgent) bool { return !slices.Contains(targets, a.Target) })
+}
+
+func TestUpdate_NothingSelectedBeforeTheListEmptiesIsNothingSelectedAfter(t *testing.T) {
+	m, _ := update(t, sized(t, 140, 42), list(inEachPanel(1)...))
+	m, _ = update(t, m, list())
+
+	m, _ = update(t, m, list(inEachPanel(1)...))
+
+	if at, found := m.current(); found || !m.unpicked() {
+		t.Errorf("%q is selected, found: %t; want nothing until the user picks a row", at.Target, found)
+	}
+}
+
+func TestUpdate_APanelPickedBeforeTheFirstListKeepsTheFocus(t *testing.T) {
+	m := press(t, sized(t, 140, 42), "2")
+
+	m, _ = update(t, m, list(inEachPanel(1)...))
+
+	if at, found := m.current(); !found || at.Target != "other-00" || m.focus != othersPane {
+		t.Errorf("%q is selected, found: %t, and %d has the focus; want other-00, in Other agents", at.Target, found, m.focus)
+	}
+}
+
+func TestUpdate_AStartShownWhileDockerListsNothingIsNeverTheSelectedAgent(t *testing.T) {
+	all := inEachPanel(1)
+	m := shown(t, 140, 42, all...)
+	m = m.withStart(start{agent: ng.Agent{Target: "boss", Kind: ng.OrchestratorKind, Harness: "fake"}})
+
+	m, _ = update(t, m, agentsMsg{WatchUpdate: agent.WatchUpdate{Problem: &ng.Diagnostic{Summary: "Docker is not running"}}})
+
+	if at, found := m.current(); found {
+		t.Errorf("%q is selected, want nothing while orchestrator-00 is not listed", at.Target)
+	}
+	if m, _ = update(t, m, list(all...)); m.selected != "orchestrator-00" {
+		t.Errorf("%q is selected once Docker lists again, want orchestrator-00", m.selected)
 	}
 }

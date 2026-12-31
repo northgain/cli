@@ -280,13 +280,9 @@ func (m model) arrange() model {
 		}
 		rows = append(rows, ng.ListedAgent{Agent: s.agent, Activity: ng.Activity{State: state}})
 	}
-	onEmpty := m.emptyFocus()
+	was := m
 	m.rows = arrange(rows)
-	// While Docker lists nothing the selection waits for its agent to come back, even with the screen's own starts to show.
-	if m.problem == nil || len(m.listed) > 0 {
-		m = m.reselect(onEmpty)
-	}
-	return m
+	return m.reselect(was)
 }
 
 func (m model) listedAgent(target string) bool {
@@ -362,6 +358,7 @@ func (m model) stopSelected() (model, tea.Cmd) {
 	if !found {
 		return m, nil
 	}
+	m.awaited = awaiting{}
 	return m.stopping(at.Agent)
 }
 
@@ -370,6 +367,7 @@ func (m model) removeSelected() (model, tea.Cmd) {
 	if !found {
 		return m, nil
 	}
+	m.awaited = awaiting{}
 	if m.clearable(at.Target) {
 		return m.withoutStart(at.Target), nil
 	}
