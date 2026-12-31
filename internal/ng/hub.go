@@ -52,19 +52,19 @@ type HubMessage struct {
 	AckedAt time.Time
 }
 
-// HubAction is what an orchestrator asks ng to do to one of its workers.
-type HubAction string
+// RequestAction is what an orchestrator asks ng to do to one of its workers.
+type RequestAction string
 
 // The actions an orchestrator may request.
 const (
-	RequestStart   HubAction = "start"
-	RequestStop    HubAction = "stop"
-	RequestRestart HubAction = "restart"
-	RequestRemove  HubAction = "remove"
+	RequestStart   RequestAction = "start"
+	RequestStop    RequestAction = "stop"
+	RequestRestart RequestAction = "restart"
+	RequestRemove  RequestAction = "remove"
 )
 
 // Known reports whether the action is one an orchestrator may request.
-func (a HubAction) Known() bool {
+func (a RequestAction) Known() bool {
 	switch a {
 	case RequestStart, RequestStop, RequestRestart, RequestRemove:
 		return true
@@ -77,7 +77,7 @@ type HubRequest struct {
 	ID           int64
 	Orchestrator string
 	Worker       string
-	Action       HubAction
+	Action       RequestAction
 	// Details holds the choices the action takes, such as a start's, as the hub received them.
 	Details    string
 	MadeAt     time.Time

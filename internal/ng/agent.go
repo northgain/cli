@@ -54,10 +54,11 @@ func IsAgentTarget(target string) bool {
 // reserved reports whether name would give an agent's container the name of one ng runs for itself.
 func reserved(name string) bool {
 	switch name {
-	case "base", "hub", "postgres", "proxy", "redis":
+	case "base", hubWord, "postgres", "proxy", "redis":
 		return true
 	}
-	return false
+	// A build of ng names its own hub so.
+	return strings.HasPrefix(name, hubWord+"-")
 }
 
 // IsAgentKind reports whether kind has the shape of a kind, which names a folder of the user's config.
@@ -335,6 +336,10 @@ type AgentContainer struct {
 	ExitCode int
 	// Created is when Docker made the container, so an agent made again moves to the end of its kind.
 	Created time.Time
+	// Image is the image the container was made from, by the name it was given.
+	Image string
+	// Health is what the image's health check last said, which only the hub's has.
+	Health ContainerHealth
 }
 
 // AgentState is how an agent is doing, as the user is shown it: what its harness signals while it runs, else a ContainerState, or failed.
@@ -525,6 +530,8 @@ const (
 	ContainerRunning ContainerState = "running"
 	// ContainerStopped is a container that is there and does not run, whether it ever ran or not.
 	ContainerStopped ContainerState = "stopped"
+	// ContainerRestarting is a container Docker is starting again after it stopped, by its restart policy.
+	ContainerRestarting ContainerState = "restarting"
 )
 
 // HarnessState is how far the harness in an agent's container got, as the harness itself said.

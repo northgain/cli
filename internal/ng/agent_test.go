@@ -30,7 +30,7 @@ func TestIsAgentTarget(t *testing.T) {
 		{name: "the database's name", target: "postgres"},
 		{name: "the proxy's name", target: "proxy"},
 		{name: "the cache's name", target: "redis"},
-		{name: "a name that only starts like a reserved one", target: "hub-notes", want: true},
+		{name: "a name that only starts like a reserved one", target: "hubs", want: true},
 		{name: "a name that starts with a digit", target: "4scratch"},
 		{name: "a name that starts with a dash", target: "-scratch"},
 		{name: "an upper case letter", target: "Scratch"},
