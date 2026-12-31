@@ -69,7 +69,7 @@ func TestCheck_Run(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := Check{Tree: tt.tree, Trackers: tt.trackers}.Run(t.Context(), CheckInput{Root: "/home/dev/src"})
+			got, err := Check{Tree: tt.tree, Trackers: tt.trackers, Git: &checkouttest.Git{}}.Run(t.Context(), CheckInput{Root: "/home/dev/src"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -83,7 +83,7 @@ func TestCheck_Run(t *testing.T) {
 
 func TestCheck_SecondRunFindsTheSame(t *testing.T) {
 	found := tree(checkouttest.Checkout(".", checkouttest.File(apiRedis, "a"), checkouttest.File(webRedis, "b")))
-	check := Check{Tree: found, Trackers: checkouttest.Trackers{}}
+	check := Check{Tree: found, Trackers: checkouttest.Trackers{}, Git: &checkouttest.Git{}}
 
 	first, err := check.Run(t.Context(), CheckInput{Root: "/home/dev/src"})
 	if err != nil {
@@ -101,9 +101,43 @@ func TestCheck_SecondRunFindsTheSame(t *testing.T) {
 
 func TestCheck_FailsWhenTheTreeCannotBeRead(t *testing.T) {
 	walk := errors.New("lstat /home/dev/src: no such file or directory")
-	check := Check{Tree: &checkouttest.Tree{Err: walk}, Trackers: checkouttest.Trackers{}}
+	check := Check{Tree: &checkouttest.Tree{Err: walk}, Trackers: checkouttest.Trackers{}, Git: &checkouttest.Git{}}
 
 	if _, err := check.Run(t.Context(), CheckInput{Root: "/home/dev/src"}); !errors.Is(err, walk) {
 		t.Errorf("Run() = %v, want %v", err, walk)
+	}
+}
+
+func TestCheck_TwoClonesOfOneRepoDoNotClash(t *testing.T) {
+	file := checkouttest.File
+	found := tree(
+		checkouttest.Checkout("cli", file(".ng/trackers/github-projects/api.toml", "api")),
+		checkouttest.Checkout("cli-2", file(".ng/trackers/github-projects/api.toml", "api")),
+		checkouttest.Checkout("docs", file("README.md", "no tracker files")),
+	)
+	git := &checkouttest.Git{Origins: map[string]string{
+		"/home/dev/src/cli":   "git@github.com:northgain/cli.git",
+		"/home/dev/src/cli-2": "https://github.com/northgain/cli",
+	}}
+
+	got, err := Check{Tree: found, Trackers: checkouttest.Trackers{}, Git: git}.Run(t.Context(), CheckInput{Root: "/home/dev/src"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]ng.CheckState{"/Services": ng.CheckOK, "Trackers/api": ng.CheckOK}
+	if !reflect.DeepEqual(states(got.Checks), want) || !reflect.DeepEqual(git.Asked, []string{"/home/dev/src/cli", "/home/dev/src/cli-2"}) {
+		t.Errorf("Run() = %v after asking git of %v, want %v after asking of the two clones only", states(got.Checks), git.Asked, want)
+	}
+}
+
+func TestCheck_FailsWhenGitCannotSayWhereACloneCameFrom(t *testing.T) {
+	found := tree(checkouttest.Checkout("cli", checkouttest.File(".ng/trackers/github-projects/api.toml", "api")))
+	broken := errors.New("git rev-parse: exec: \"git\": executable file not found in $PATH")
+
+	_, err := Check{Tree: found, Trackers: checkouttest.Trackers{}, Git: &checkouttest.Git{Err: broken}}.Run(t.Context(), CheckInput{Root: "/home/dev/src"})
+
+	if !errors.Is(err, broken) {
+		t.Errorf("Run() = %v, want %v", err, broken)
 	}
 }

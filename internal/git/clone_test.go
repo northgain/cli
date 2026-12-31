@@ -139,6 +139,8 @@ func TestOrigin(t *testing.T) {
 	writeFile(t, filepath.Join(inside, "card.md"), "a card")
 	local := t.TempDir()
 	run(t, local, "init", "--quiet")
+	worktree := filepath.Join(t.TempDir(), "worktree")
+	run(t, clone, "worktree", "add", "--quiet", "--detach", worktree)
 	tests := []struct {
 		name         string
 		dir          string
@@ -148,6 +150,7 @@ func TestOrigin(t *testing.T) {
 		{name: "a missing directory holds nothing", dir: filepath.Join(empty, "gone")},
 		{name: "an empty directory holds nothing", dir: empty},
 		{name: "a clone has the address it was cloned from", dir: clone, wantOrigin: r.address, wantOccupied: true},
+		{name: "a worktree of a clone has the address the clone came from", dir: worktree, wantOrigin: r.address, wantOccupied: true},
 		{name: "a directory of other files is no clone", dir: files, wantOccupied: true},
 		{name: "a file is no clone", dir: filepath.Join(files, "notes.txt"), wantOccupied: true},
 		{name: "a folder inside a clone is not itself a clone", dir: inside, wantOccupied: true},
@@ -355,7 +358,7 @@ func TestOrigin_ReturnsAFailureItCannotExplain(t *testing.T) {
 	}{
 		{name: "git is not installed", runner: &commandtest.Runner{Reply: commandtest.Always(command.Result{}, command.ErrNotFound)}},
 		{name: "git cannot read the clone's config", runner: &commandtest.Runner{Reply: commandtest.InOrder(
-			commandtest.Response{Result: command.Result{Stdout: ".git\nfalse\n"}},
+			commandtest.Response{Result: command.Result{Stdout: "true\n\n"}},
 			commandtest.Response{Result: command.Result{Stderr: "fatal: bad config line 3\n"}, Err: &command.ExitError{Name: "git", Code: 128}},
 		)}},
 	}

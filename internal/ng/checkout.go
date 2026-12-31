@@ -4,6 +4,7 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -73,27 +74,52 @@ func (u Unread) Where() string {
 	return u.Repo.FileWhere(u.Path)
 }
 
-// CheckoutSnapshot is what ng check found: the files, the tracker files among them with their prefixes, and why a checkout's tracker files could not be read, by its folder.
+// CheckoutSnapshot is what ng check found: the files, the tracker files among them with their prefixes, why a checkout's tracker files could not be read,
+// and the repo each checkout was cloned from, both by its folder. A checkout with no origin ng can read is a repo of its own.
 type CheckoutSnapshot struct {
 	Files           CheckoutsFound
 	Trackers        []TrackerFile
 	TrackerProblems map[string]string
+	Origins         map[string]Repo
 }
 
 // CheckCheckouts is ng check's checklist: a line for each service and each prefix, and a warning for each place it could not read.
 func CheckCheckouts(found CheckoutSnapshot) []Check {
 	checks := checkServiceCopies(found.Files)
 	checks = append(checks, checkTrackerPrefixes(found)...)
-	for _, unread := range found.Files.Unread {
-		where := unread.Where()
+	return append(checks, checkUnread(found.Files.Unread)...)
+}
+
+// checkUnread warns of each place ng check could not read in or as a .ng, and of the rest in one line, since a broad folder such as ~ holds many it may not read.
+func checkUnread(unread []Unread) []Check {
+	var checks []Check
+	var elsewhere []Unread
+	for _, u := range unread {
+		if !UnderNg(u.Path) && path.Base(u.Path) != NgFolder {
+			elsewhere = append(elsewhere, u)
+			continue
+		}
+		where := u.Where()
 		checks = append(checks, Check{Name: where, Group: unreadGroup, State: CheckBroken, Diagnostic: Diagnostic{
 			Severity: SeverityWarning,
 			Reason:   ReasonCheckFailed,
 			Summary:  "ng could not read " + where + ", so it checked nothing in it",
-			Detail:   Printable(unread.Why),
+			Detail:   Printable(u.Why),
 		}})
 	}
-	return checks
+	if len(elsewhere) == 0 {
+		return checks
+	}
+	places, them := "a place", "it"
+	if len(elsewhere) > 1 {
+		places, them = strconv.Itoa(len(elsewhere))+" places", "them"
+	}
+	return append(checks, Check{Name: "outside every .ng", Group: unreadGroup, State: CheckBroken, Diagnostic: Diagnostic{
+		Severity: SeverityWarning,
+		Reason:   ReasonCheckFailed,
+		Summary:  "ng could not read " + places + " outside every .ng, so it checked nothing in " + them,
+		Detail:   "the first is " + elsewhere[0].Where() + ": " + Printable(elsewhere[0].Why),
+	}})
 }
 
 func checkServiceCopies(found CheckoutsFound) []Check {
@@ -130,7 +156,7 @@ func checkTrackerPrefixes(found CheckoutSnapshot) []Check {
 			Detail:   Printable(found.TrackerProblems[dir]),
 		}})
 	}
-	index := IndexTrackers(found.Trackers)
+	index := IndexTrackers(oneCheckoutEach(found))
 	prefixes := slices.AppendSeq(slices.Collect(maps.Keys(index.Winners)), maps.Keys(index.Clashes))
 	slices.Sort(prefixes)
 	for _, prefix := range prefixes {
@@ -158,4 +184,28 @@ func unreadIn(c serviceCopy, unread []Unread) []string {
 		}
 	}
 	return hiding
+}
+
+// oneCheckoutEach keeps the tracker files of one checkout of each repo, the first by folder, since ng start reads one copy of a repo.
+// So a second clone or a worktree never clashes with the first.
+func oneCheckoutEach(found CheckoutSnapshot) []TrackerFile {
+	type first struct {
+		origin Repo
+		dir    string
+	}
+	var firsts []first
+	for _, dir := range slices.Sorted(maps.Keys(found.Origins)) {
+		origin := found.Origins[dir]
+		if !slices.ContainsFunc(firsts, func(f first) bool { return f.origin.Is(origin) }) {
+			firsts = append(firsts, first{origin, dir})
+		}
+	}
+	var kept []TrackerFile
+	for _, file := range found.Trackers {
+		origin, cloned := found.Origins[file.Repo.Name]
+		if !cloned || slices.Contains(firsts, first{origin, file.Repo.Name}) {
+			kept = append(kept, file)
+		}
+	}
+	return kept
 }

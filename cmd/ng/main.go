@@ -112,7 +112,7 @@ func main() {
 			},
 			Ping: hub.Ping,
 		},
-		Checkouts: cli.Checkouts{Check: checkout.Check{Tree: macfile.Files{}, Trackers: files}, Dir: workDir, Problem: workDirErr},
+		Checkouts: cli.Checkouts{Check: checkout.Check{Tree: macfile.Files{}, Trackers: files, Git: gitCLI}, Dir: workDir, Problem: workDirErr},
 	}
 	if terminal != nil && !cli.IsDumbTerminal(term) {
 		pasteboard := clipboard.New(runner)

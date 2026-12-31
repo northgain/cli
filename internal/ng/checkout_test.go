@@ -295,3 +295,55 @@ func TestCheckCheckouts_AFolderNotReadThatMayHoldACopyIsAWarning(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckCheckouts_TwoCheckoutsOfOneRepoAreOne(t *testing.T) {
+	cli, web := Repo{Name: "github.com/northgain/cli"}, Repo{Name: "github.com/northgain/web"}
+	trackers := []TrackerFile{
+		{Tracker: "github-projects", Repo: Repo{Name: "cli"}, Path: ".ng/trackers/github-projects/api.toml", Level: TrackerInRoot, Prefix: "api"},
+		{Tracker: "github-projects", Repo: Repo{Name: "cli-2"}, Path: ".ng/trackers/github-projects/api.toml", Level: TrackerInRoot, Prefix: "api"},
+	}
+	tests := []struct {
+		name    string
+		origins map[string]Repo
+		want    CheckState
+	}{
+		{name: "two clones of one repo pass", origins: map[string]Repo{"cli": cli, "cli-2": cli}, want: CheckOK},
+		{name: "one repo's address written another way is still one repo", origins: map[string]Repo{"cli": cli, "cli-2": {Name: "github.com/Northgain/CLI"}}, want: CheckOK},
+		{name: "two repos fail", origins: map[string]Repo{"cli": cli, "cli-2": web}, want: CheckBroken},
+		{name: "two folders with no origin are two repos", want: CheckBroken},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := CheckCheckouts(CheckoutSnapshot{Trackers: trackers, Origins: tt.origins})
+
+			if got[1].Name != "api" || got[1].State != tt.want {
+				t.Errorf("CheckCheckouts() prefix line = %+v, want api %s", got[1], tt.want)
+			}
+		})
+	}
+}
+
+func TestCheckCheckouts_PlacesNotReadOutsideEveryNgAreOneWarning(t *testing.T) {
+	here := Repo{Name: "."}
+	got := CheckCheckouts(CheckoutSnapshot{Files: CheckoutsFound{Unread: []Unread{
+		{Repo: here, Path: "Library/Mail", Why: "permission denied"},
+		{Repo: here, Path: "apps/api/.ng/services/redis-8/ng-service", Why: "it is a link, which is not followed"},
+		{Repo: here, Path: "Library/Safari", Why: "permission denied"},
+	}}})
+
+	want := []Check{
+		{Name: "./apps/api/.ng/services/redis-8/ng-service", Group: "Not read", State: CheckBroken, Diagnostic: Diagnostic{
+			Severity: SeverityWarning, Reason: ReasonCheckFailed,
+			Summary: "ng could not read ./apps/api/.ng/services/redis-8/ng-service, so it checked nothing in it",
+			Detail:  "it is a link, which is not followed",
+		}},
+		{Name: "outside every .ng", Group: "Not read", State: CheckBroken, Diagnostic: Diagnostic{
+			Severity: SeverityWarning, Reason: ReasonCheckFailed,
+			Summary: "ng could not read 2 places outside every .ng, so it checked nothing in them",
+			Detail:  "the first is ./Library/Mail: permission denied",
+		}},
+	}
+	if !reflect.DeepEqual(got[2:], want) {
+		t.Errorf("CheckCheckouts() not-read lines =\n%#v\nwant\n%#v", got[2:], want)
+	}
+}

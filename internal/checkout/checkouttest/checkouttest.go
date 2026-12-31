@@ -47,3 +47,16 @@ func File(path, data string) ng.RepoFile {
 func Checkout(dir string, files ...ng.RepoFile) ng.RepoFiles {
 	return ng.RepoFiles{Repo: ng.Repo{Name: dir}, Files: files}
 }
+
+// Git answers where each clone came from by Origins, keyed by the clone's folder, and with no origin for any other. Asked lists each folder asked about.
+type Git struct {
+	Origins map[string]string
+	Err     error
+	Asked   []string
+}
+
+// Origin hands back the folder's origin, or Err.
+func (g *Git) Origin(_ context.Context, dir string) (string, bool, error) {
+	g.Asked = append(g.Asked, dir)
+	return g.Origins[dir], true, g.Err
+}

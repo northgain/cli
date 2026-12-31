@@ -76,14 +76,14 @@ func (c CLI) origin(ctx context.Context, dir string, bare bool) (origin string, 
 		return "", false, nil
 	}
 
-	// Inside another repo git answers for that repo; only the top of a clone has its .git right here,
+	// Inside another repo git answers for that repo: only the top of a clone or a worktree is in a work tree with no prefix,
 	// and only the top of a bare repo is its own git directory.
-	want := ".git\nfalse"
+	args, want := []string{"--is-inside-work-tree", "--show-prefix"}, "true"
 	if bare {
-		want = ".\ntrue"
+		args, want = []string{"--git-dir", "--is-bare-repository"}, ".\ntrue"
 	}
 	var exit *command.ExitError
-	result, err := c.run(ctx, "-C", dir, "rev-parse", "--git-dir", "--is-bare-repository")
+	result, err := c.run(ctx, append([]string{"-C", dir, "rev-parse"}, args...)...)
 	switch {
 	case errors.As(err, &exit):
 		return "", true, nil

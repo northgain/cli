@@ -1,9 +1,9 @@
   ✓ Services
   ✓ Trackers
   Not read
-    ✗ ./private   broken
+    ✗ outside every .ng   broken
 
-ng could not read ./private, so it checked nothing in it
-  open /home/dev/src/private: permission denied
+ng could not read a place outside every .ng, so it checked nothing in it
+  the first is ./private: open /home/dev/src/private: permission denied
 
 All checks pass.
