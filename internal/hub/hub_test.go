@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -524,4 +525,37 @@ func (b bearer) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, fmt.Errorf("send with a bearer token: %w", err)
 	}
 	return resp, nil
+}
+
+func TestVerify_LogsAStoreFailureButNotACallerThatHungUp(t *testing.T) {
+	tests := []struct {
+		name    string
+		hungUp  bool
+		wantLog bool
+	}{
+		{name: "a store failure", wantLog: true},
+		{name: "a caller that hung up", hungUp: true, wantLog: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			agents := openStore(t)
+			if err := agents.Close(); err != nil {
+				t.Fatal(err)
+			}
+			var logged strings.Builder
+			h := newHub(agents)
+			h.Log = slog.New(slog.NewTextHandler(&logged, nil))
+			ctx, cancel := context.WithCancel(t.Context())
+			if tt.hungUp {
+				cancel()
+			}
+			defer cancel()
+
+			_, err := h.verify(ctx, tokenOf(worker), nil)
+
+			if !errors.Is(err, errNoAnswer) || (logged.Len() > 0) != tt.wantLog {
+				t.Errorf("verify error = %v, logged %q; want %v, logged: %t", err, logged.String(), errNoAnswer, tt.wantLog)
+			}
+		})
+	}
 }

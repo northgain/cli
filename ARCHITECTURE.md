@@ -107,6 +107,7 @@ func newVersionCommand(version string) *cobra.Command {
 - Every command sets `Args`, using `noArgs` when it takes none, so a wrong argument is reported as misuse.
 - A command that only holds other commands is built with `newGroupCommand`, so a mistyped subcommand fails and does not print help and succeed.
 - `RunE` reads flags, builds the use case's input, calls one `Run` with `cmd.Context()` as its first argument, and renders the result to `cmd.OutOrStdout()`.
+  A command that runs a long-running edge, such as `ng hub serve`, calls the function `cmd/ng` hands it in `App` in place of `Run`, as `ng` with no command calls `Live`; that function opens the adapters the edge needs and closes them once it returns.
 - A command an agent may call has a `--json` flag, and renders the same result as JSON.
 - `RunE` returns an error. It never prints one and never exits.
 - A use case's error becomes what `RunE` returns through `commandError` in `respond.go`: a bad name is misuse, and no one to ask exits 2, saying to pass `--yes` when the command has it, or that `--json` asks nothing.

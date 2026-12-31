@@ -22,6 +22,7 @@ var (
 	errUnknownAction = errors.New("no such action")
 	errUnknownRole   = errors.New("no such role")
 	errNoTime        = errors.New("no time was given")
+	errAnswerTooSoon = errors.New("a call's answer is recorded by RecordAnswer, once it has one")
 )
 
 // schema is the store's tables. Its application id is "nghb" in ASCII.
@@ -348,11 +349,14 @@ SELECT orchestrator, worker, action, details, made_at, answer, answered_at FROM 
 }
 
 // Record adds a call to the audit, each text cut to what the store keeps, deletes calls older than the audit keeps, and returns its ID.
-// It keeps no output: RecordAnswer adds that once the call is answered.
+// It refuses an output, which RecordAnswer adds once the call is answered.
 // The call's time is the hub's clock, so it says which calls are old.
 func (s *Store) Record(ctx context.Context, call ng.HubCall) (int64, error) {
 	if err := checkTime(call.At); err != nil {
 		return 0, fmt.Errorf("audit a call to %s: %w", cut(call.Tool), err)
+	}
+	if call.Output != "" {
+		return 0, fmt.Errorf("audit a call to %s: %w", cut(call.Tool), errAnswerTooSoon)
 	}
 	var id int64
 	err := sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {

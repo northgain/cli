@@ -66,27 +66,30 @@ func (h Hub) Serve(ctx context.Context, address string, serving func(address str
 	return h.serve(ctx, listener, h.tools())
 }
 
-// serve returns only once every request has returned, even one cut off after mostStopping, so the store outlives them all.
+// serve returns only once every connection has ended, even one cut off after mostStopping, so the store outlives every call.
+// It counts connections, not requests: net/http reports a new one before Serve can return, so none is counted while serve waits.
 func (h Hub) serve(ctx context.Context, listener net.Listener, tools []tool) error {
-	var requests sync.WaitGroup
-	handler := http.MaxBytesHandler(h.handler(tools), mostRequestBytes)
+	var connections sync.WaitGroup
 	server := &http.Server{
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			requests.Add(1)
-			defer requests.Done()
-			handler.ServeHTTP(w, r)
-		}),
+		Handler:      http.MaxBytesHandler(h.handler(tools), mostRequestBytes),
 		ReadTimeout:  mostReading,
 		WriteTimeout: mostWriting,
 		ErrorLog:     slog.NewLogLogger(h.log().Handler(), slog.LevelError),
+		ConnState: func(_ net.Conn, state http.ConnState) {
+			switch state {
+			case http.StateNew:
+				connections.Add(1)
+			case http.StateClosed, http.StateHijacked:
+				connections.Done()
+			}
+		},
 	}
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
 	select {
 	case err := <-served:
-		// Closing ends the connections still open, so none starts a request while the hub waits.
 		err = errors.Join(err, server.Close())
-		requests.Wait()
+		connections.Wait()
 		return fmt.Errorf("serve the hub: %w", err)
 	case <-ctx.Done():
 	}
@@ -99,7 +102,7 @@ func (h Hub) serve(ctx context.Context, listener net.Listener, tools []tool) err
 	if err := <-served; !errors.Is(err, http.ErrServerClosed) {
 		stopped = errors.Join(stopped, err)
 	}
-	requests.Wait()
+	connections.Wait()
 	if stopped != nil {
 		return fmt.Errorf("stop the hub: %w", stopped)
 	}
@@ -124,7 +127,10 @@ func (h Hub) handler(tools []tool) http.Handler {
 func (h Hub) verify(ctx context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
 	caller, found, err := h.Store.AgentByToken(ctx, ng.NewSecret(token))
 	if err != nil {
-		h.log().ErrorContext(ctx, "check a token", "error", err)
+		// A caller that hung up mid-check is no fault of the store's.
+		if ctx.Err() == nil {
+			h.log().ErrorContext(ctx, "check a token", "error", err)
+		}
 		return nil, errNoAnswer
 	}
 	if !found {

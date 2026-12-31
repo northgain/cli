@@ -361,27 +361,30 @@ func TestStore_RefusesAZeroTime(t *testing.T) {
 	answer(t, store, request, "stopped", minutes(1))
 }
 
-func TestRecordAnswer_IsTheOnlyWayACallsOutputIsWritten(t *testing.T) {
+func TestRecord_RefusesAnAnswerSoOnlyRecordAnswerWritesOne(t *testing.T) {
 	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
-	id, err := store.Record(t.Context(), ng.HubCall{At: minutes(0), Caller: worker, Tool: "ng_siblings", Output: "written early"})
+
+	_, err := store.Record(t.Context(), ng.HubCall{At: minutes(0), Caller: worker, Tool: "ng_siblings", Output: "written early"})
+
+	if !errors.Is(err, errAnswerTooSoon) {
+		t.Errorf("Record error = %v, want %v", err, errAnswerTooSoon)
+	}
+}
+
+func TestRecordAnswer_FillsInTheCallsOutput(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	id, err := store.Record(t.Context(), ng.HubCall{At: minutes(0), Caller: worker, Tool: "ng_siblings"})
 	if err != nil {
 		t.Fatalf("Record: %v", err)
-	}
-	before, err := store.Calls(t.Context())
-	if err != nil {
-		t.Fatalf("Calls: %v", err)
 	}
 
 	if err := store.RecordAnswer(t.Context(), id, `{"workers":["202"]}`); err != nil {
 		t.Fatalf("RecordAnswer: %v", err)
 	}
 
-	after, err := store.Calls(t.Context())
-	if err != nil {
-		t.Fatalf("Calls: %v", err)
-	}
-	if before[0].Output != "" || after[0].Output != `{"workers":["202"]}` {
-		t.Errorf("output before the answer %q, after %q; want none, then the answer", before[0].Output, after[0].Output)
+	calls, err := store.Calls(t.Context())
+	if err != nil || len(calls) != 1 || calls[0].Output != `{"workers":["202"]}` {
+		t.Errorf("Calls = %+v, %v, want one call with its answer", calls, err)
 	}
 }
 
