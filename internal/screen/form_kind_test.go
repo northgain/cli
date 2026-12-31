@@ -146,3 +146,43 @@ func TestDraw_TheFormSaysWhyItCannotPickAKindAndFitsTheSmallestScreen(t *testing
 		}
 	}
 }
+
+func TestDraw_TheFormMarksNoKindForATicketWhoseChildrenAreNotReadYet(t *testing.T) {
+	m := press(t, openedForm(t, picking(t, &agenttest.Docker{})), "api-42")
+
+	got := text(m)
+
+	if strings.Contains(got, "[worker]") || !strings.Contains(got, "Picked from api-42's child tickets as it starts.") {
+		t.Errorf("the form marks a kind it will not send:\n%s", got)
+	}
+}
+
+func TestPress_TheFormReadsChildrenAgainAfterAFailedRead(t *testing.T) {
+	m := picking(t, &agenttest.Docker{})
+	trackerOf(t, m).ChildrenErr = errors.New("offline")
+	m = press(t, openedForm(t, m), "api-42")
+	m, read := update(t, m, tab())
+	m, _ = update(t, m, read())
+	trackerOf(t, m).ChildrenErr = nil
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+
+	m, read = update(t, m, tab())
+
+	if read == nil {
+		t.Fatal("leaving the ticket again does not read its children again")
+	}
+	if m, _ = update(t, m, read()); !strings.Contains(text(m), "[orchestrator]") {
+		t.Errorf("the form does not pick once the children can be read:\n%s", text(m))
+	}
+}
+
+func TestUpdate_AStartsRowMovesToThePanelOfTheKindItPicked(t *testing.T) {
+	m := picking(t, &agenttest.Docker{})
+	m = m.withStart(start{agent: ng.Agent{Target: "api-42"}, request: ng.StartRequest{Target: "api-42"}, step: "Starting…"})
+
+	m, _ = update(t, m, startKindMsg{target: "api-42", kind: ng.OrchestratorKind})
+
+	if s, _ := m.startOf("api-42"); s.agent.Kind != ng.OrchestratorKind || paneOf(ng.ListedAgent{Agent: s.agent}) != orchestratorsPane {
+		t.Errorf("the start's row is %+v in pane %v, want it among the orchestrators", s.agent, paneOf(ng.ListedAgent{Agent: s.agent}))
+	}
+}

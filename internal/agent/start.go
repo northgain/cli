@@ -206,7 +206,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	plan := ng.PlanStart(asked, wanted, found)
 	for plan.Reads() {
 		if (plan.ReadGitIdentity && found.GitIdentity != nil) || (plan.ReadTicket != ng.ReadNoTicket && found.Lookup != nil) ||
-			(len(plan.ReadMirrors) > 0 && found.MirrorsRead) || (plan.ReadChildren && found.ChildrenRead) {
+			(len(plan.ReadMirrors) > 0 && found.MirrorsRead) || (plan.ReadChildren != nil && found.ChildrenRead) {
 			return StartResult{Diagnostics: problems}, errors.New("plan: the start asked again for what it had read")
 		}
 		if len(plan.ReadMirrors) > 0 {
@@ -227,11 +227,12 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 			plan = ng.PlanStart(asked, wanted, found)
 			continue
 		}
-		if plan.ReadChildren {
-			if found.Lookup == nil {
-				return StartResult{Diagnostics: problems}, errors.New("plan: the start asked for the ticket's children before the ticket")
+		if plan.ReadChildren != nil {
+			var seed *ng.TrackerSeed
+			if found.Lookup != nil {
+				seed = found.Lookup.Seed
 			}
-			children, refused, err := s.Tickets.children(ctx, *found.Lookup, asked.Target)
+			children, refused, err := s.Tickets.children(ctx, *plan.ReadChildren, seed)
 			if problems = append(problems, listed(refused)...); err != nil || refused != nil {
 				return StartResult{Diagnostics: problems}, err
 			}

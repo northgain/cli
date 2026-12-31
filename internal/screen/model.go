@@ -247,10 +247,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case choicesMsg:
 		return m.choicesRead(msg), nil
-	case kindPickedMsg:
+	case kindReadMsg:
 		return m.kindRead(msg), nil
-	case kindMsg:
-		return m.kindPicked(msg), nil
+	case startKindMsg:
+		return m.moveToKind(msg), nil
 	case stepMsg:
 		return m.stepped(msg), nil
 	case startedMsg:

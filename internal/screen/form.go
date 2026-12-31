@@ -30,9 +30,9 @@ type startForm struct {
 	// unread is why the choices could not be read, and problem why the form cannot start the agent as it is filled.
 	unread, problem string
 	field           field
-	// kindAt is the kind the user left picked, and kind whether the start picks one from the ticket's children instead.
+	// kindAt is the kind the user left picked, and pick where the kind stands when the start picks it from a ticket's children.
 	kindAt, harness int
-	kind            formKind
+	pick            kindPick
 	// ticked is whether each repo of choices is to be cloned, and repo the one the cursor is on.
 	ticked        []bool
 	repo          int
@@ -107,9 +107,8 @@ func (m model) formDialog(form startForm) dialog {
 	case form.choices == nil:
 		return dialog{title: "New agent", lines: append(lines, []span{t.second("  Reading the kinds, harnesses and repos…")}), cancel: closeForm}
 	}
-	lines = append(lines,
-		row(kindField, "Kind", m.pickedAmong(form.choices.Kinds, form.shownKind(), form.field == kindField, "none")...),
-	)
+	kindAt, marked := form.shownKind()
+	lines = append(lines, row(kindField, "Kind", m.pickedAmong(form.choices.Kinds, kindAt, marked, form.field == kindField, "none")...))
 	if words, problem := form.kindWords(); problem {
 		lines = append(lines, t.problem(words)...)
 	} else if words != "" {
@@ -239,14 +238,14 @@ const (
 	moreAfter  = " …"
 )
 
-// pickedAmong keeps the picked choice in view when the choices do not fit the line.
-func (m model) pickedAmong(choices []string, at int, focused bool, none string) []span {
+// pickedAmong keeps the choice at in view when the choices do not fit the line, and marks it picked unless marked is false.
+func (m model) pickedAmong(choices []string, at int, marked, focused bool, none string) []span {
 	t := m.theme
 	if len(choices) == 0 {
 		return []span{t.faint(none)}
 	}
 	label := func(i int) string {
-		if i == at {
+		if i == at && marked {
 			return "[" + choices[i] + "]"
 		}
 		return choices[i]
@@ -281,7 +280,7 @@ func (m model) pickedAmong(choices []string, at int, focused bool, none string) 
 		if i > from {
 			shown = append(shown, t.plain(choiceGap))
 		}
-		if i == at {
+		if i == at && marked {
 			shown = append(shown, t.bold(label(i)))
 		} else {
 			shown = append(shown, other(label(i)))
@@ -388,9 +387,9 @@ func pick(by int) func(model) (model, tea.Cmd) {
 		}
 		switch form.field {
 		case kindField:
-			form.kindAt = form.shownKind()
+			form.kindAt, _ = form.shownKind()
 			turn(&form.kindAt, len(form.choices.Kinds))
-			form.kind = formKind{state: kindChosen}
+			form.pick = kindPick{state: kindChosen}
 		case harnessField:
 			turn(&form.harness, len(form.choices.Harnesses))
 		case mainField:
@@ -437,7 +436,7 @@ func editField(m model, edit func(text string) string) (model, tea.Cmd) {
 
 func (f startForm) request() ng.StartRequest {
 	request := ng.StartRequest{Target: f.target, Model: f.model}
-	// A ticket's kind is left unnamed, as ng start leaves it, so the start picks it from the children as they are then, and an agent the ticket has keeps its own.
+	// Left unnamed, the start picks a ticket's kind from its children as they are then, and an agent the ticket has keeps its own.
 	if len(f.choices.Kinds) > 0 && !f.picksKind() {
 		request.Kind = f.choices.Kinds[f.kindAt]
 	}

@@ -31,7 +31,7 @@ func githubProjects(t *testing.T) (tracker.Scripts, fakeGH) {
 		t.Fatal(err)
 	}
 	gh := fakeGH(t.TempDir())
-	gh.answer(t, "issue", readData(t, "issue"))
+	gh.answer(t, "issue.json", readData(t, "issue.json"))
 	gh.answer(t, "options", readData(t, "options"))
 	fakes, err := filepath.Abs(filepath.Join("testdata", "fakegh"))
 	if err != nil {
@@ -168,7 +168,7 @@ func TestGithubProjects_FailureOfGhIsShownAsGhSaysIt(t *testing.T) {
 func TestGithubProjects_AMovedIssueIsRefused(t *testing.T) {
 	for _, start := range []bool{false, true} {
 		scripts, gh := githubProjects(t)
-		gh.answer(t, "issue", readData(t, "moved"))
+		gh.answer(t, "issue.json", readData(t, "moved.json"))
 
 		var err error
 		if start {

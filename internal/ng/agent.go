@@ -809,9 +809,9 @@ type StartPlan struct {
 	// ReadMirrors is set when the plan stopped short to have the mirrors of these repos looked at and fetched, for an agent on a name:
 	// looking up a ticket already does it for every listed repo.
 	ReadMirrors []Repo
-	// ReadChildren is set when the plan stopped short to have the children of a new agent's ticket read, since no kind was named:
-	// the start reads them, then plans again.
-	ReadChildren bool
+	// ReadChildren is the ticket whose children the start reads when the plan stopped short to pick a new agent's kind, since none was named,
+	// then plans again. It is nil when no children are read.
+	ReadChildren *TicketOn
 	// Picked is the kind ng picked from the ticket's children, and why, and is nil when the kind was named or the agent exists.
 	Picked *KindPick
 	// Ticket is the ticket whose tracker is told work has begun once the agent's login is accepted, when no start told it before.
@@ -842,7 +842,7 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 
 // Reads reports whether the plan asks for something to be read, and is planned again once it is.
 func (p StartPlan) Reads() bool {
-	return p.ReadTicket != ReadNoTicket || p.ReadGitIdentity || len(p.ReadMirrors) > 0 || p.ReadChildren
+	return p.ReadTicket != ReadNoTicket || p.ReadGitIdentity || len(p.ReadMirrors) > 0 || p.ReadChildren != nil
 }
 
 // withHub puts EnsureHub into actions once the images are built and the network is there, making the network first when it is missing.
@@ -964,12 +964,11 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		lookup = *found.Lookup
 	}
 	ticket, refused := lookup.Prefixes.TicketOf(asked.Target)
+	if asked.Kind == "" {
+		ticket, refused = lookup.Prefixes.TicketToPick(asked.Target)
+	}
 	if refused != nil {
 		return StartPlan{Refused: refused}
-	}
-	if ticket == nil && asked.Kind == "" {
-		refused := NeedsKind(asked.Target)
-		return StartPlan{Refused: &refused}
 	}
 	plan.Agent.OnTicket = ticket != nil
 	var main *Repo
@@ -999,7 +998,7 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 	// The kind is picked before the ticket is handed over, since the kind's folders are named by it.
 	if ticket != nil && asked.Kind == "" {
 		if !found.ChildrenRead {
-			return StartPlan{Agent: plan.Agent, ReadChildren: true}
+			return StartPlan{Agent: plan.Agent, ReadChildren: ticket}
 		}
 		pick := PickKind(ticket.Ticket, found.Children)
 		plan.Agent.Kind, plan.Picked = pick.Kind, &pick

@@ -250,7 +250,7 @@ A kind found nowhere stops the start before anything is made, naming every folde
 It says which it picked and why before it starts, such as `ng-190 has 17 open child tickets, so this starts an orchestrator. To start a worker instead: ng start worker ng-190`, and `--json` gives the kind and `"picked": {"open_children": 17}`.
 A ticket that already has an agent starts that agent again, whatever its kind, and nothing is asked.
 Children that cannot be read start nothing, and ng says to name the kind; for a script ng shipped that is outdated, to update it with `ng setup`, then Install tracker, and for one the user edited or ng does not ship, to add `children` to it.
-A name with no kind, such as `ng start notes`, is misuse, and so is a ticket's shape whose prefix no tracker file defines.
+A name with no kind, such as `ng start notes`, is misuse, saying a name needs its kind; a ticket's shape whose prefix no tracker file defines is refused with the same words.
 The screen's `N` form picks the kind the same way once a ticket is typed and the cursor leaves it, says why under the Kind line, and never changes a kind the user picked.
 
 An older ng wrote `agents/worker/agent.toml` and `agents/worker/prompt.md`. ng holds the hash of every text it ever wrote for each, so it knows a copy the user never edited.

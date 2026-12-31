@@ -35,15 +35,11 @@ func (p PickKind) Run(ctx context.Context, in PickKindInput) (PickKindResult, er
 	if err != nil || ng.Stopped(problems) {
 		return PickKindResult{Diagnostics: problems}, err
 	}
-	on, refused := lookup.Prefixes.TicketOf(in.Target)
-	if on == nil && refused == nil {
-		name := ng.NeedsKind(in.Target)
-		refused = &name
-	}
+	on, refused := lookup.Prefixes.TicketToPick(in.Target)
 	if refused != nil {
 		return PickKindResult{Diagnostics: append(problems, *refused)}, nil
 	}
-	children, refused, err := p.Tickets.children(ctx, lookup, in.Target)
+	children, refused, err := p.Tickets.children(ctx, *on, lookup.Seed)
 	if problems = append(problems, listed(refused)...); err != nil || refused != nil {
 		return PickKindResult{Diagnostics: problems}, err
 	}

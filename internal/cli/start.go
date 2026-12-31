@@ -241,15 +241,19 @@ func elapsed(d time.Duration) string {
 
 // kindAndTarget takes a kind and a ticket or a name, or a ticket alone, whose kind ng picks. A name alone is misuse, since only a ticket has children to pick from.
 func kindAndTarget(cmd *cobra.Command, args []string) error {
-	// A kind built into ng alone is a start whose ticket or name is missing.
+	// "ng start worker" lacks its target, and is not a start on a name.
 	if len(args) != 1 || args[0] == ng.WorkerKind || args[0] == ng.OrchestratorKind {
 		return exactArgs("a kind and a ticket or a name, or a ticket alone", 2)(cmd, args)
 	}
-	if _, ok := ng.ParseTicket(args[0]); ok {
+	refused := (ng.StartRequest{Target: args[0]}).Check()
+	if refused == nil {
 		return nil
 	}
-	needs := ng.NeedsKind(args[0])
-	return usageError{command: cmd.CommandPath(), err: errors.New(needs.Summary + ": " + needs.Fix)}
+	said := refused.Summary
+	if refused.Fix != "" {
+		said += ": " + refused.Fix
+	}
+	return usageError{command: cmd.CommandPath(), err: errors.New(said)}
 }
 
 // repoChoice is the repos the flags pick, once at most one of them is given.

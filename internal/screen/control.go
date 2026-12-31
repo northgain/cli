@@ -144,7 +144,9 @@ type stepSender struct {
 	step   int
 }
 
-func (s *stepSender) Picked(pick ng.KindPick) { s.send(kindMsg{target: s.target, kind: pick.Kind}) }
+func (s *stepSender) Picked(pick ng.KindPick) {
+	s.send(startKindMsg{target: s.target, kind: pick.Kind})
+}
 
 func (s *stepSender) Planned(plan ng.StartPlan) { s.steps = plan.Steps() }
 

@@ -40,7 +40,7 @@ func ParseChildrenReply(root Ticket, reply []byte) ([]TicketChild, error) {
 		return nil, errors.New("has no children")
 	}
 	children := make([]TicketChild, 0, len(*got.Children))
-	listed := map[string]bool{}
+	parentOf := map[string]string{}
 	for _, entry := range *got.Children {
 		child, err := entry.child(root)
 		if err != nil {
@@ -49,18 +49,34 @@ func ParseChildrenReply(root Ticket, reply []byte) ([]TicketChild, error) {
 		switch {
 		case child.Ticket == root.String():
 			return nil, fmt.Errorf("lists %s as its own child", root)
-		case listed[child.Ticket]:
+		case parentOf[child.Ticket] != "":
 			return nil, fmt.Errorf("lists %s twice", child.Ticket)
 		}
-		listed[child.Ticket] = true
+		parentOf[child.Ticket] = child.Parent
 		children = append(children, child)
 	}
 	for _, child := range children {
-		if child.Parent != root.String() && !listed[child.Parent] {
-			return nil, fmt.Errorf("says %s has the parent %s, which it does not list", child.Ticket, child.Parent)
+		if err := underRoot(root, child.Ticket, parentOf); err != nil {
+			return nil, err
 		}
 	}
 	return children, nil
+}
+
+// underRoot follows ticket's parents up to root, refusing a parent the reply does not list and a loop, which no tree holds.
+func underRoot(root Ticket, ticket string, parentOf map[string]string) error {
+	at := ticket
+	for range len(parentOf) {
+		parent := parentOf[at]
+		if parent == root.String() {
+			return nil
+		}
+		if parentOf[parent] == "" {
+			return fmt.Errorf("says %s has the parent %s, which it does not list", at, parent)
+		}
+		at = parent
+	}
+	return fmt.Errorf("says %s is under itself", ticket)
 }
 
 func (r childReply) child(root Ticket) (TicketChild, error) {
@@ -102,7 +118,7 @@ func checkChildRef(root Ticket, ref string) error {
 	rest, https := strings.CutPrefix(ref, "https://")
 	host, _, _ := strings.Cut(rest, "/")
 	if !https || host == "" || CheckAddress(ref) != nil ||
-		strings.ContainsFunc(ref, func(r rune) bool { return r <= ' ' || r == 0x7f }) {
+		strings.ContainsFunc(ref, func(r rune) bool { return r == ' ' || actsOnTerminal(r) }) {
 		return refused
 	}
 	return nil
@@ -140,13 +156,17 @@ func (p KindPick) OpenChildren() string {
 	return strconv.Itoa(p.Open) + " open child tickets"
 }
 
+// WithArticle names the kind picked as a sentence does, as "an orchestrator".
+func (p KindPick) WithArticle() string {
+	if p.Kind == OrchestratorKind {
+		return "an " + p.Kind
+	}
+	return "a " + p.Kind
+}
+
 // Words says which kind was picked and why, and for an orchestrator how to start a worker instead.
 func (p KindPick) Words() string {
-	article := "a"
-	if p.Kind == OrchestratorKind {
-		article = "an"
-	}
-	words := p.Ticket.String() + " has " + p.OpenChildren() + ", so this starts " + article + " " + p.Kind + "."
+	words := p.Ticket.String() + " has " + p.OpenChildren() + ", so this starts " + p.WithArticle() + "."
 	if p.Kind == OrchestratorKind {
 		words += " To start a worker instead: " + Agent{Target: p.Ticket.String(), Kind: WorkerKind}.StartCommand()
 	}
@@ -176,7 +196,7 @@ func ChildrenUnread(on TicketOn, seed *TrackerSeed) Diagnostic {
 	fix := "name the kind: " + Agent{Target: target, Kind: WorkerKind}.StartCommand() + " or " + Agent{Target: target, Kind: OrchestratorKind}.StartCommand()
 	switch {
 	case seed == nil:
-		fix += ", or add the children command to the " + on.Tracker.Tracker + " tracker's script"
+		fix += ", or give the " + on.Tracker.Tracker + " tracker a script that has the children command"
 	case seed.State() == SeedOutdated:
 		fix += ", or update the tracker: " + installTrackerFix
 	case seed.State() == SeedEdited:
@@ -188,4 +208,14 @@ func ChildrenUnread(on TicketOn, seed *TrackerSeed) Diagnostic {
 		Summary:  on.Tracker.Tracker + " could not give the children of " + target + ", so ng cannot pick the agent's kind",
 		Fix:      fix,
 	}
+}
+
+// TicketToPick reads target as a ticket whose kind ng picks from its children, refusing a prefix two files define, and a name, which needs its kind.
+func (i TrackerIndex) TicketToPick(target string) (*TicketOn, *Diagnostic) {
+	on, refused := i.TicketOf(target)
+	if on == nil && refused == nil {
+		name := NeedsKind(target)
+		refused = &name
+	}
+	return on, refused
 }

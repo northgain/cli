@@ -197,21 +197,14 @@ func (t Tickets) readKindFolder(ctx context.Context, dockerfile ng.KindFile) (ma
 	return t.Git.ReadFolder(ctx, dockerfile.Repo.Mirror(t.Dir), path.Dir(dockerfile.Path)+"/") //nolint:wrapcheck // kindImage says what was being read
 }
 
-// children asks the tracker of the ticket target names, as lookup found it, for every ticket under it, so the start can pick the agent's kind.
+// children asks the tracker of on for every ticket under it, so the kind can be picked. seed is how that tracker, as ng ships it, stands on this Mac.
 // Children that cannot be read stop the start, since a wrong kind would set a worker on a whole feature.
-func (t Tickets) children(ctx context.Context, lookup ng.TicketLookup, target string) ([]ng.TicketChild, *ng.Diagnostic, error) {
-	on, refused := lookup.Prefixes.TicketOf(target)
-	if refused != nil {
-		return nil, refused, nil
-	}
-	if on == nil {
-		return nil, nil, fmt.Errorf("read the children of %s: no tracker file defines its prefix", target)
-	}
+func (t Tickets) children(ctx context.Context, on ng.TicketOn, seed *ng.TrackerSeed) ([]ng.TicketChild, *ng.Diagnostic, error) {
 	children, err := t.Trackers.Children(ctx, on.Tracker, on.Ticket)
-	failed := ng.ChildrenUnread(*on, lookup.Seed)
+	failed := ng.ChildrenUnread(on, seed)
 	if errors.Is(err, ng.ErrTrackerNotInstalled) {
 		failed = ng.TrackerNotInstalled(on.Tracker.Tracker)
 	}
-	refused, err = failedWith(ctx, err, failed)
+	refused, err := failedWith(ctx, err, failed)
 	return children, refused, err
 }

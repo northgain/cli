@@ -159,6 +159,13 @@ func TestParseChildrenReply_RefusesWhatItCannotUse(t *testing.T) {
 			{"ticket": "ng-1", "title": "x", "open": true, "parent": "ng-190", "blockers": []}`),
 			"lists ng-1 twice",
 		},
+		{
+			"two children under each other and not the ticket",
+			child(`{"ticket": "ng-1", "title": "x", "open": true, "parent": "ng-2", "blockers": []},
+			{"ticket": "ng-2", "title": "x", "open": true, "parent": "ng-1", "blockers": []}`),
+			"ng-1 is under itself",
+		},
+		{"an address with a bidi override", child(`{"ticket": "https://example.com/\u202e", "title": "x", "open": true, "parent": "ng-190", "blockers": []}`), "is neither"},
 		{"a parent outside the tree", child(`{"ticket": "ng-1", "title": "x", "open": true, "parent": "ng-2", "blockers": []}`), "ng-1 has the parent ng-2, which it does not list"},
 	}
 	for _, tt := range tests {
@@ -189,7 +196,7 @@ func TestChildrenUnread(t *testing.T) {
 			seed: seed(ShippedEdited),
 			fix:  nameIt + ", or add the children command to the script you edited in /config/trackers/github-projects",
 		},
-		{name: "a script ng does not ship says to add the command", fix: nameIt + ", or add the children command to the github-projects tracker's script"},
+		{name: "a script ng does not ship says to add the command", fix: nameIt + ", or give the github-projects tracker a script that has the children command"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

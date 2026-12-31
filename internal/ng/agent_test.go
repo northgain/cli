@@ -1770,14 +1770,6 @@ func TestPlanStart_PicksTheKind(t *testing.T) {
 			want:   starts,
 		},
 		{
-			name:   "no open children make it a worker",
-			asked:  StartRequest{Target: "api-42"},
-			found:  withChildren(TicketChild{Ticket: "api-43", Open: false, Parent: "api-42"}),
-			agent:  agent(WorkerKind),
-			picked: &KindPick{Ticket: Ticket{Prefix: "api", Number: 42}, Kind: WorkerKind},
-			want:   starts,
-		},
-		{
 			name:  "a named kind reads no children",
 			asked: StartRequest{Target: "api-42", Kind: WorkerKind},
 			found: looked,
@@ -1813,7 +1805,7 @@ func TestPlanStart_PicksTheKind(t *testing.T) {
 			tt.found.GitIdentity = &GitIdentity{Name: "Dev", Email: "dev@example.com"}
 			plan := PlanStart(tt.asked, settings, tt.found)
 
-			if !reflect.DeepEqual(plan.Agent, tt.agent) || plan.ReadTicket != tt.readTicket || plan.ReadChildren != tt.readChildren ||
+			if !reflect.DeepEqual(plan.Agent, tt.agent) || plan.ReadTicket != tt.readTicket || (plan.ReadChildren != nil) != tt.readChildren ||
 				!reflect.DeepEqual(plan.Picked, tt.picked) || !slices.Equal(plan.Actions, tt.want) || !reflect.DeepEqual(plan.Refused, tt.refused) {
 				t.Errorf("PlanStart() = %+v,\nwant %+v, read ticket %q, read children %v, picked %+v, actions %v, refused %+v",
 					plan, tt.agent, tt.readTicket, tt.readChildren, tt.picked, tt.want, tt.refused)

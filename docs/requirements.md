@@ -359,7 +359,7 @@ Every line is `v1` or `v2`.
   Decided 2026-12-30 (on #190), built 2026-12-31 (on #218): `ng start <ticket>` with no kind starts an orchestrator when one of the ticket's direct children is open, and a worker when none is, and says which it picked and why before it starts. `--json` gives the kind, and `picked` with `open_children`.
   A named kind decides it, and no children are read. A ticket that already has an agent starts that agent again, whatever its kind, and nothing is read.
   Children that cannot be read, as offline or from a script older than `children`, start nothing: ng says how to name the kind, and how to update a script ng shipped or add the command to one the user edited.
-  Chosen in the pull request for #218: one argument not in a ticket's shape is misuse, saying a name needs its kind. One in a ticket's shape whose prefix no tracker file defines is a name too, and is refused the same way.
+  Chosen in the pull request for #218: one argument not in a ticket's shape is misuse, saying a name needs its kind. One in a ticket's shape whose prefix no tracker file defines is a name too, and the start is refused with the same words.
 - v1. The hub watches pull requests: wakes a worker on CI failure and on review comments including Nick's own, removes workers on merge, removes the orchestrator when the epic is done.
   Superseded in part 2026-12-30 (on #190): ng removes no worker on merge and no orchestrator when its work is done. The orchestrator removes its workers, and the user removes the orchestrator.
 - ~~v1. Re-running `ng start <epic>` is always safe and only starts what is missing.~~

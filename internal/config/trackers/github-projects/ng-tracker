@@ -36,6 +36,7 @@ read_issue() {
 		-f query='query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     issue(number: $number) {
+      id
       title
       body
       url
@@ -43,7 +44,7 @@ read_issue() {
   }
 }' \
 		-f owner="${repo%%/*}" -f name="${repo#*/}" -F number="$number" \
-		--jq '.data.repository.issue | ({title, body} | tojson), .url, .id'
+		--jq '.data.repository.issue | ({title, body} | tojson), .url, (.id // error("gh gave no id for the issue"))'
 }
 
 lower() {
@@ -140,11 +141,11 @@ def child($parent): {ticket: ref, title, open: (.state == "OPEN"), parent: $pare
 
 # children prints every ticket under the issue, at any depth, as one JSON object.
 children() {
-	local queue entries=() node ref replied line
+	local queue entries=() next=0 node ref replied line
 	queue=("$(printf '%s\n' "$issue" | sed -n 3p) $ticket")
-	while ((${#queue[@]} > 0)); do
-		read -r node ref <<<"${queue[0]}"
-		queue=("${queue[@]:1}")
+	while ((next < ${#queue[@]})); do
+		read -r node ref <<<"${queue[next]}"
+		next=$((next + 1))
 		replied=$(sub_issues "$node" "$ref")
 		while IFS= read -r line; do
 			case $line in
@@ -153,6 +154,11 @@ children() {
 			esac
 		done <<<"$replied"
 	done
+	# The Mac's bash 3.2 takes an empty array for an unset one, which set -u refuses.
+	if ((${#entries[@]} == 0)); then
+		printf '{"children":[]}\n'
+		return
+	fi
 	local IFS=,
 	printf '{"children":[%s]}\n' "${entries[*]}"
 }
