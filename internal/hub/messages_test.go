@@ -216,7 +216,7 @@ func TestHub_AnInboxEntryIsNoLargerThanItsMessageSaysItIs(t *testing.T) {
 	m := ng.HubMessage{ID: 1<<63 - 1, Kind: ng.MessageQuestion, Question: 1<<63 - 1, From: "301", Text: "Which \"table\"?\n\x01",
 		SentAt: time.Date(2026, 12, 31, 23, 59, 59, 999999999, time.FixedZone("", -12*3600))}
 
-	encoded, err := json.Marshal(entry{ID: m.ID, Kind: string(m.Kind), Question: m.Question, From: m.From, Text: m.Text, SentAt: m.SentAt, Notice: notice})
+	encoded, err := json.Marshal(entryOf(m))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -49,6 +49,11 @@ type inbox struct {
 	More     bool    `json:"more,omitempty" jsonschema:"more wait behind these: close some, then call ng_inbox again"`
 }
 
+// entryOf is how a message reaches an agent: with the notice that its words are another agent's.
+func entryOf(m ng.HubMessage) entry {
+	return entry{ID: m.ID, Kind: string(m.Kind), Question: m.Question, From: m.From, Text: m.Text, SentAt: m.SentAt, Notice: notice}
+}
+
 func (h Hub) addMessage(server *mcp.Server, caller ng.HubAgent) {
 	h.addSend(server, caller, &mcp.Tool{
 		Name:        "ng_message",
@@ -100,7 +105,7 @@ func (h Hub) addInbox(server *mcp.Server, caller ng.HubAgent) {
 		// The tool's schema says messages is a list, which JSON's null is not.
 		entries := []entry{}
 		for _, m := range result.Messages {
-			entries = append(entries, entry{ID: m.ID, Kind: string(m.Kind), Question: m.Question, From: m.From, Text: m.Text, SentAt: m.SentAt, Notice: notice})
+			entries = append(entries, entryOf(m))
 		}
 		return nil, inbox{Messages: entries, More: result.More}, nil
 	})
