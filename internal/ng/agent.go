@@ -553,6 +553,8 @@ const (
 	ContainerStopped ContainerState = "stopped"
 	// ContainerRestarting is a container Docker is starting again after it stopped, by its restart policy.
 	ContainerRestarting ContainerState = "restarting"
+	// ContainerPaused is a container Docker froze when told to; it stays so until told to go on.
+	ContainerPaused ContainerState = "paused"
 	// ContainerDead is a container Docker could not remove or stop cleanly; it never runs again.
 	ContainerDead ContainerState = "dead"
 )

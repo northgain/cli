@@ -37,12 +37,14 @@ func ReadRouteOf(agent Agent, state ContainerState) (ReadRoute, *Diagnostic) {
 		Detail:   "only a container that runs or is stopped can be read",
 	}
 	switch state {
-	case "paused":
+	case ContainerPaused:
 		refused.Fix = "docker container unpause " + agent.Container()
 	case ContainerRestarting:
 		refused.Fix = "wait for Docker to finish starting it, then run this again"
 	case ContainerDead:
 		refused.Fix = agent.RemoveCommand()
+	default:
+		refused.Fix = "wait for Docker to finish with it, then run this again"
 	}
 	return 0, refused
 }

@@ -16,9 +16,10 @@ func TestReadRouteOf_ReadsARunningAgentInItselfAndAStoppedOneInAReader(t *testin
 	}{
 		{name: "running", state: ContainerRunning, want: ReadInAgent},
 		{name: "stopped", state: ContainerStopped, want: ReadInReader},
-		{name: "paused", state: "paused", wantRefused: true, wantFix: "docker container unpause ng-api-42"},
+		{name: "paused", state: ContainerPaused, wantRefused: true, wantFix: "docker container unpause ng-api-42"},
 		{name: "restarting", state: ContainerRestarting, wantRefused: true, wantFix: "wait for Docker to finish starting it, then run this again"},
 		{name: "dead", state: ContainerDead, wantRefused: true, wantFix: "ng rm api-42"},
+		{name: "a state Docker is moving through", state: "removing", wantRefused: true, wantFix: "wait for Docker to finish with it, then run this again"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
