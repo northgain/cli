@@ -184,6 +184,11 @@ func (a Agent) SaysToStart(problem Diagnostic) bool {
 	return problem.Reason == ReasonNotRunning && problem.Fix == a.StartCommand()
 }
 
+// SaysToTellAgain is whether problem's fix is that the next start of this agent tells its tracker, as TellAgain words it.
+func (a Agent) SaysToTellAgain(problem Diagnostic) bool {
+	return problem.Fix == a.TellAgain()
+}
+
 // EndCancelled says a stop or a removal was cancelled before it ended, so the agent may stand as it was, with the command that finishes it.
 func (a Agent) EndCancelled(ending EndAction) Diagnostic {
 	cancelled := Diagnostic{Severity: SeverityError, Reason: ReasonCheckFailed, Detail: "ng ended before it did"}

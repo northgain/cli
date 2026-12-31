@@ -868,15 +868,10 @@ func TestStart_ATrackerNotInstalledWhenToldWorkBeganWarnsToInstallIt(t *testing.
 	}
 }
 
-// outdatedFake is the warning that the fake tracker's script on this Mac is one an older ng installed.
+// outdatedFake is the warning that the fake tracker's script on this Mac is outdated, worded as internal/ng words it.
 func outdatedFake() ng.Diagnostic {
-	return ng.Diagnostic{
-		Severity: ng.SeverityWarning,
-		Reason:   ng.ReasonOutdated,
-		Summary:  "the fake tracker on this Mac is outdated",
-		Detail:   "/home/dev/.config/ng/trackers/fake",
-		Fix:      "ng setup, then Install tracker",
-	}
+	seed, _ := ng.FindSeed(ng.TrackerSeeds(agenttest.OutdatedSeed()), "fake")
+	return *ng.TrackerOutdated(&seed)
 }
 
 func TestStart_AnOutdatedTrackerWarnsOnceAndTheAgentStarts(t *testing.T) {

@@ -1583,6 +1583,26 @@ func TestAgentSaysToStart_OnlyANotRunningProblemFixedByStartingThisAgent(t *test
 	}
 }
 
+func TestAgentSaysToTellAgain_OnlyAProblemTheNextStartOfThisAgentFixes(t *testing.T) {
+	scratch := Agent{Target: "scratch", Kind: "worker"}
+	tests := []struct {
+		name    string
+		problem Diagnostic
+		want    bool
+	}{
+		{name: "the next start tells its tracker", problem: Diagnostic{Reason: ReasonCheckFailed, Fix: scratch.TellAgain()}, want: true},
+		{name: "another agent's next start", problem: Diagnostic{Fix: Agent{Target: "other", Kind: "worker"}.TellAgain()}},
+		{name: "a fix that only starts it", problem: Diagnostic{Fix: scratch.StartCommand()}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := scratch.SaysToTellAgain(tt.problem); got != tt.want {
+				t.Errorf("SaysToTellAgain(%+v) = %t, want %t", tt.problem, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestAgentEndCancelled_SaysTheAgentMayStandAsItWasWithTheCommandThatFinishes(t *testing.T) {
 	scratch := Agent{Target: "scratch", Kind: "worker"}
 	tests := []struct {
