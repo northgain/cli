@@ -4,7 +4,9 @@ package commandtest
 import (
 	"context"
 	"fmt"
+	"io"
 	"strings"
+	"sync"
 
 	"github.com/northgain/cli/internal/command"
 )
@@ -14,6 +16,8 @@ type Call struct {
 	Name    string
 	Args    []string
 	Options command.Options
+	// Streamed is what the run read from its Stdin.
+	Streamed string
 }
 
 // Command is the program and its arguments, as one list.
@@ -28,7 +32,9 @@ type Response struct {
 }
 
 // Runner answers each run with Reply, or with an empty success when Reply is nil, and keeps every call in Calls.
+// A run handed a Stdout gets its reply's stdout there; one handed a Stdin reads it whole into Call.Streamed. Runs may be at once.
 type Runner struct {
+	mu    sync.Mutex
 	Reply func(Call) (command.Result, error)
 	// Lines is what a run streams to its Output, as stderr, before it ends.
 	Lines []string
@@ -60,16 +66,37 @@ func (r *Runner) Run(ctx context.Context, name string, args ...string) (command.
 // RunWithOptions keeps the call, streams Lines, then answers it.
 func (r *Runner) RunWithOptions(_ context.Context, opts command.Options, name string, args ...string) (command.Result, error) {
 	call := Call{Name: name, Args: args, Options: opts}
+	r.mu.Lock()
+	at := len(r.Calls)
 	r.Calls = append(r.Calls, call)
+	var result command.Result
+	var err error
+	if r.Reply != nil {
+		result, err = r.Reply(call)
+	}
+	r.mu.Unlock()
 	if opts.Output != nil {
 		for _, line := range r.Lines {
 			opts.Output(command.Line{Stream: command.Stderr, Text: line})
 		}
 	}
-	if r.Reply == nil {
-		return command.Result{}, nil
+	// The streams are read and written with no lock held, so the two ends of a pipe can run at once.
+	if opts.Stdin != nil {
+		streamed, readErr := io.ReadAll(opts.Stdin)
+		r.mu.Lock()
+		r.Calls[at].Streamed = string(streamed)
+		r.mu.Unlock()
+		if readErr != nil && err == nil {
+			err = fmt.Errorf("commandtest: read stdin: %w", readErr)
+		}
 	}
-	return r.Reply(call)
+	if opts.Stdout != nil {
+		if _, writeErr := io.WriteString(opts.Stdout, result.Stdout); writeErr != nil && err == nil {
+			err = fmt.Errorf("commandtest: write stdout: %w", writeErr)
+		}
+		result.Stdout = ""
+	}
+	return result, err
 }
 
 // Commands is every call's program and arguments, in order.

@@ -41,6 +41,8 @@ func (c CLI) Read(ctx context.Context, spec ReadSpec) (string, error) {
 func readFailure(container string, result command.Result, err error) error {
 	var exit *command.ExitError
 	switch {
+	case err == nil && len(result.Stdout) >= command.MaxCapture:
+		return fmt.Errorf("read %s: it printed more than ng keeps of a process's output", container)
 	case err == nil:
 		return nil
 	case errors.As(err, &exit) && exit.Code == notFoundStatus:
@@ -178,13 +180,13 @@ func (c CLI) CopyIn(ctx context.Context, spec CopySpec) (ng.Copied, error) {
 	copying.Go(func() {
 		fromRun, fromErr = c.runner.RunWithOptions(ctx, command.Options{Stdout: intoFilter},
 			"docker", "container", "cp", "--archive", spec.From+":"+ng.AgentHome+"/"+inHome, "-")
-		intoFilter.CloseWithError(errors.Join(fromErr, io.EOF)) //nolint:errcheck // a pipe's close never fails
+		intoFilter.CloseWithError(fromErr) //nolint:errcheck // a pipe's close never fails, and a nil error closes it cleanly
 	})
 	copying.Go(func() {
 		copied, filterErr = keepWithin(outOfFrom, intoTo, inHome, spec.Keep, spec.Most)
 		// The rest of what From writes is left unread, which ends its copy.
-		outOfFrom.CloseWithError(errCopyEnded)                //nolint:errcheck // a pipe's close never fails
-		intoTo.CloseWithError(errors.Join(filterErr, io.EOF)) //nolint:errcheck // a pipe's close never fails
+		outOfFrom.CloseWithError(errCopyEnded) //nolint:errcheck // a pipe's close never fails
+		intoTo.CloseWithError(filterErr)       //nolint:errcheck // a pipe's close never fails, and a nil error closes it cleanly
 		if filterErr != nil {
 			cancel()
 		}

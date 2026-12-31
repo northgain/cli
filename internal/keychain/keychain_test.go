@@ -175,23 +175,23 @@ func TestSet_FailureNeverHoldsTheSecret(t *testing.T) {
 func TestHas(t *testing.T) {
 	tests := []struct {
 		name      string
-		runner    commandtest.Runner
+		runner    *commandtest.Runner
 		wantFound bool
 		wantErr   bool
 	}{
-		{name: "a stored secret is found", runner: commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: "keychain: \"login.keychain-db\"\n"}, nil)}, wantFound: true},
-		{name: "no entry is not found and not an error", runner: commandtest.Runner{Reply: commandtest.Always(command.Result{}, noEntry())}},
-		{name: "any other failure is an error", runner: commandtest.Runner{Reply: commandtest.Always(command.Result{}, &command.ExitError{Name: "/usr/bin/security", Code: 1})}, wantErr: true},
+		{name: "a stored secret is found", runner: &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: "keychain: \"login.keychain-db\"\n"}, nil)}, wantFound: true},
+		{name: "no entry is not found and not an error", runner: &commandtest.Runner{Reply: commandtest.Always(command.Result{}, noEntry())}},
+		{name: "any other failure is an error", runner: &commandtest.Runner{Reply: commandtest.Always(command.Result{}, &command.ExitError{Name: "/usr/bin/security", Code: 1})}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			found, err := New(&tt.runner).Has(t.Context(), "some-harness.acme")
+			found, err := New(tt.runner).Has(t.Context(), "some-harness.acme")
 
 			if found != tt.wantFound || (err != nil) != tt.wantErr {
 				t.Errorf("Has = %t, %v, want %t and an error %t", found, err, tt.wantFound, tt.wantErr)
 			}
 			// Without -w, security prints the entry's attributes and never the secret.
-			if call := onlyCall(t, &tt.runner); call.Options.Input != "find-generic-password -s ng -a some-harness.acme\n" {
+			if call := onlyCall(t, tt.runner); call.Options.Input != "find-generic-password -s ng -a some-harness.acme\n" {
 				t.Errorf("input = %q", call.Options.Input)
 			}
 		})
@@ -201,22 +201,22 @@ func TestHas(t *testing.T) {
 func TestDelete(t *testing.T) {
 	tests := []struct {
 		name        string
-		runner      commandtest.Runner
+		runner      *commandtest.Runner
 		wantRemoved bool
 		wantErr     bool
 	}{
-		{name: "a stored secret is removed", runner: commandtest.Runner{}, wantRemoved: true},
-		{name: "no entry is already gone, not an error", runner: commandtest.Runner{Reply: commandtest.Always(command.Result{}, noEntry())}},
-		{name: "any other failure is an error", runner: commandtest.Runner{Reply: commandtest.Always(command.Result{}, &command.ExitError{Name: "/usr/bin/security", Code: 1})}, wantErr: true},
+		{name: "a stored secret is removed", runner: &commandtest.Runner{}, wantRemoved: true},
+		{name: "no entry is already gone, not an error", runner: &commandtest.Runner{Reply: commandtest.Always(command.Result{}, noEntry())}},
+		{name: "any other failure is an error", runner: &commandtest.Runner{Reply: commandtest.Always(command.Result{}, &command.ExitError{Name: "/usr/bin/security", Code: 1})}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			removed, err := New(&tt.runner).Delete(t.Context(), "some-harness.acme")
+			removed, err := New(tt.runner).Delete(t.Context(), "some-harness.acme")
 
 			if removed != tt.wantRemoved || (err != nil) != tt.wantErr {
 				t.Errorf("Delete = %t, %v, want %t and an error %t", removed, err, tt.wantRemoved, tt.wantErr)
 			}
-			if call := onlyCall(t, &tt.runner); call.Options.Input != "delete-generic-password -s ng -a some-harness.acme\n" {
+			if call := onlyCall(t, tt.runner); call.Options.Input != "delete-generic-password -s ng -a some-harness.acme\n" {
 				t.Errorf("input = %q", call.Options.Input)
 			}
 		})
