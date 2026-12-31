@@ -39,6 +39,8 @@ func TestRun_Service(t *testing.T) {
 	outside := servicetest.Checkout{Outside: true, Copies: []ng.ServiceCopy{below}, Origins: map[string]string{servicetest.Dir + "/mono": servicetest.Monorepo().URL}}
 	unplaced := outside
 	unplaced.GitErr = map[string]error{servicetest.Dir + "/mono": errors.New("detected dubious ownership")}
+	besideUnplaced := unplaced
+	besideUnplaced.Outside = false
 	tests := []struct {
 		name   string
 		args   []string
@@ -60,6 +62,7 @@ func TestRun_Service(t *testing.T) {
 		{name: "stop with the repo named", args: []string{"service", "stop", "postgres-18", "--repo", "northgain/monorepo"}, docker: running(), checkout: outside, wantCode: exitOK},
 		{name: "stop outside a repo lists the repos running it", args: []string{"service", "stop", "postgres-18"}, docker: running(), checkout: outside, wantCode: exitError},
 		{name: "start warns of a clone git cannot place", args: []string{"service", "start", "postgres-18", "--repo", "northgain/monorepo"}, docker: missing(), checkout: unplaced, wantCode: exitError},
+		{name: "start of an unknown service warns of a clone git cannot place", args: []string{"service", "start", "redis-8"}, docker: missing(), checkout: besideUnplaced, wantCode: exitError},
 		{name: "stop of a repo that has none lists the repos that do", args: []string{"service", "stop", "postgres-18", "--repo", "northgain/monorep"}, docker: running(), wantCode: exitError},
 		{name: "restart with the repo named", args: []string{"service", "restart", "postgres-18", "--repo", "northgain/monorepo"}, docker: running(), checkout: outside, wantCode: exitOK},
 		{name: "stop of a service no agent uses", args: []string{"service", "stop", "postgres-18"}, docker: running(), wantCode: exitOK},
