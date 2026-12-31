@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +19,8 @@ const (
 	// readerMemory and readerPIDs bound a reader, which runs only sqlite3 or git once.
 	readerMemory = "1g"
 	readerPIDs   = 256
+	// noNetwork is Docker's network of a container that reaches nothing, not even another container.
+	noNetwork = "none"
 	// notFoundStatus is how sh exits when it cannot find a program to run.
 	notFoundStatus = 127
 )
@@ -55,8 +56,8 @@ func (c CLI) CreateReader(ctx context.Context, spec ng.ReaderSpec) error {
 		return fmt.Errorf("create %s: it has no read to run", spec.Name)
 	}
 	args := slices.Concat(
-		[]string{"container", "create", "--name", spec.Name, "--init", "--network", "none", "--user", ng.AgentUser, "--workdir", spec.Read.Dir},
-		hardening(readerMemory, readerPIDs),
+		sealedCreate(spec.Name, noNetwork, nil, readerMemory, readerPIDs),
+		[]string{"--user", ng.AgentUser, "--workdir", spec.Read.Dir},
 		labelArgs(spec.Labels),
 		[]string{"--entrypoint", spec.Read.Command[0], image},
 		spec.Read.Command[1:],
@@ -79,18 +80,6 @@ func (c CLI) imageOf(ctx context.Context, container string) (string, error) {
 		return "", fmt.Errorf("find the image of %s: docker described it as %q", container, strings.TrimSpace(result.Stdout))
 	}
 	return image, nil
-}
-
-// hardening is the flags every container ng makes carries, whatever it runs.
-func hardening(memory string, pids int) []string {
-	return []string{
-		"--cap-drop", "ALL",
-		// An image that is gone, such as a kind's older one another start removed, fails here and is never pulled from a registry.
-		"--pull", "never",
-		"--security-opt", "no-new-privileges",
-		"--memory", memory,
-		"--pids-limit", strconv.Itoa(pids),
-	}
 }
 
 // RunReader starts the reader, waits for its read to end, and returns what it printed.

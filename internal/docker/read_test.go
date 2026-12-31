@@ -76,8 +76,8 @@ func TestCreateReader_SealsItFromEveryNetworkAndRunsTheReadAsItsEntrypoint(t *te
 	want := [][]string{
 		{"docker", "container", "inspect", "--format", "{{json .Image}}", "ng-api"},
 		{
-			"docker", "container", "create", "--name", "ng-api_read-0a1b2c3d", "--init", "--network", "none", "--user", "agent", "--workdir", "/home/agent/api",
-			"--cap-drop", "ALL", "--pull", "never", "--security-opt", "no-new-privileges", "--memory", "1g", "--pids-limit", "256",
+			"docker", "container", "create", "--name", "ng-api_read-0a1b2c3d", "--pull", "never", "--security-opt", "no-new-privileges", "--network", "none",
+			"--init", "--cap-drop", "ALL", "--memory", "1g", "--pids-limit", "256", "--user", "agent", "--workdir", "/home/agent/api",
 			"--label", "ng.reader-of=api", "--entrypoint", "/bin/sh", "sha256:abc", "-c", "x", "sh",
 		},
 	}

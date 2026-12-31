@@ -1,7 +1,11 @@
 -- The newest conversation OpenCode saved, one JSON object a line, after a line holding how many bytes it leaves out.
 -- An assistant's message keeps its content in session_part, or in its own content list, as OpenCode's search index reads it.
+-- A /btw side thread is a session of its own, marked in its metadata, and never the conversation.
 WITH newest AS (
-	SELECT id FROM session_v2 WHERE parent_id IS NULL ORDER BY time_updated DESC LIMIT 1
+	SELECT id FROM session_v2
+	WHERE parent_id IS NULL
+		AND CASE WHEN json_valid(metadata) THEN json_type(metadata, '$."$opencode_experimental_side"') END IS NOT 'true'
+	ORDER BY time_updated DESC LIMIT 1
 ),
 items AS (
 	SELECT m.seq AS seq, -1 AS k, 'user' AS kind, m.data AS data
