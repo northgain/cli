@@ -1,0 +1,6 @@
+{"data":{"node":{"subIssues":{"pageInfo":{"hasNextPage":false},"nodes":[
+  {"number":45,"title":"Deep","state":"OPEN","url":"https://github.com/northgain/monorepo/issues/45",
+   "repository":{"nameWithOwner":"northgain/monorepo"},
+   "blockedBy":{"pageInfo":{"hasNextPage":false},"nodes":[]},
+   "subIssues":{"pageInfo":{"hasNextPage":false},"nodes":[]}}
+]}}}}

@@ -185,7 +185,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Know a tracker's folder or settings file by its name and place, and name the file to the user | `ng.IsTrackerName`, `ng.TrackerOf`, `ng.TrackerFile.Where` | `internal/ng` |
 | Read the tracker files, from a repo's files or on this Mac, each with its prefix | `config.Files`: `RepoTrackerFiles`, `TrackerFiles`, with `ng.TrackerFilesIn` and `ng.CheckPrefix` | `internal/config`, `internal/ng` |
 | Decide which file defines each prefix, and which prefixes two files define | `ng.IndexTrackers`, `ng.TrackerIndex` | `internal/ng` |
-| Read a ticket, decide whether a target is a ticket and on which tracker, and check what a tracker's script says of it | `ng.ParseTicket`, `ng.TrackerIndex.TicketOf`, `ng.ParseTicketReply` | `internal/ng` |
+| Read a ticket, decide whether a target is a ticket and on which tracker, and check what a tracker's script says of it | `ng.ParseTicket`, `ng.TrackerIndex.TicketOf`, `ng.ParseTicketReply`, and `ng.ParseChildrenReply` for what `children` says is under a ticket | `internal/ng` |
 | Read what a script printed as one JSON object, refusing a key ng does not know | `decodeReply` | `internal/ng` |
 | Read a service's name from where its `service.toml` sits, or split the path of any file in its folder, refuse a name, image or ports ng cannot use, and read the file strictly | `ng.ServiceOf`, `serviceFileOf`, `ng.Service.Check`, `config.Files.Service` | `internal/ng`, `internal/config` |
 | Find each service's folder among the .ng files `macfile.Files.NgFiles` read, read each copy for a start or a check, refusing one with no ng-service or one over `ng.MostServiceScript`, group the copies a start runs as one, and say why a start refuses them | `serviceFoldersIn`, `ng.ServiceReads`, `ng.ServiceRead`, `serviceCopies` with `ng.ServiceCopy.Same`, `serviceCopy.refusal` | `internal/ng` |
@@ -209,7 +209,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Know which border a cell is on, and resize the panels by dragging it, saving the sizes one save at a time | `model.borderAt`, `border`, `dragging`, `model.dropDrag` for a drag whose release never came, `model.drawSession` to draw a session cut to its panel while dragging, `layouts`, `model.saveLayout`, `border.heights` for which panel a border across resizes, `layouts.height` for its picked height, and `Screen.saveUnsaved` for sizes the screen ended before saving | `internal/screen` |
 | Keep the sizes of the screen's panels between runs, in a file only ng writes, reading one it cannot use as no sizes | `ng.ScreenLayout`, `config.State`: `ScreenLayout`, `SaveScreenLayout`, through `setup.ReadLayout` and `setup.SaveLayout` | `internal/ng`, `internal/config`, `internal/setup` |
 | Draw a line of the new-agent form, and its picked choice: alone, or among every choice that fits | `theme.fieldRow`, `model.picked`, `model.pickedAmong`, with `theme.unpicked` for the choices beside it | `internal/screen` |
-| Run a tracker's script, handing it its settings file, or say it is not installed on this Mac, or outdated, and name the setup menu's choice that installs it | `tracker.Scripts`: `Get`, `Start`, with `ng.ErrTrackerNotInstalled`, `ng.TrackerNotInstalled`, `ng.TrackerOutdated` and `ng.InstallTracker` | `internal/tracker`, `internal/ng` |
+| Run a tracker's script, handing it its settings file, or say it is not installed on this Mac, or outdated, and name the setup menu's choice that installs it | `tracker.Scripts`: `Get`, `Start`, `Children`, with `ng.ErrTrackerNotInstalled`, `ng.TrackerNotInstalled`, `ng.TrackerOutdated` and `ng.InstallTracker` | `internal/tracker`, `internal/ng` |
 | Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |
 | Find a harness's provider, or list them | `ng.FindProvider`, `ng.ProviderIDs` | `internal/ng` |
 | Check a pasted token's shape | `ng.Provider.Check` | `internal/ng` |
@@ -227,6 +227,7 @@ A new block that more than one caller will use is added to this table in the sam
 | List the IDs of harnesses | `ng.HarnessIDs` | `internal/ng` |
 | Say whether a harness is logged in, or why ng could not tell | `ng.LoggedIn`, `ng.Unchecked` | `internal/ng` |
 | Say whether a stored login is missing, stored or malformed, and what an agent made now could not use of a harness's logins | `ng.JudgeLogin`, `ng.Agent.LoginProblems` | `internal/ng` |
+| Pick a new agent's kind from its ticket's direct children, and say why; refuse a name with no kind; say why the children could not be read, with how to name the kind or mend the script | `ng.PickKind`, `ng.KindPick` with `ng.KindPick.WithArticle`, `ng.TrackerIndex.TicketToPick`, `ng.NeedsKind`, `ng.ChildrenUnread`, read in a start with `ng.StartPlan.ReadChildren`, and for the screen's form with `agent.PickKind` | `internal/ng`, `internal/agent` |
 | Know a worker or an orchestrator from an agent of any other kind, and list the kinds a new agent may be, the worker first | `ng.WorkerKind`, `ng.OrchestratorKind`, `ng.KindChoices` | `internal/ng` |
 | Check an agent's target or kind before it becomes a name or a path | `ng.IsAgentTarget`, `ng.IsAgentKind`, and `ng.CheckTarget` for the diagnostic | `internal/ng` |
 | Name an agent's container, or label it | `ng.Agent.Container`, `ng.Agent.Labels` | `internal/ng` |
@@ -410,6 +411,7 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
   It reads the name and email of this Mac's global git config only for an agent that clones a repo, and only when the `[git]` table of `config.toml` leaves out a name or an email, with `ng.StartPlan.ReadGitIdentity`, and refuses a plan that asks again for what it has read.
   It reads a new agent's kind files, and looks for its kind's image, only once a plan says which repo the agent clones, then plans again.
   It looks at and fetches the mirrors of a new agent on a name only once the plan has refused nothing else, with `ng.StartPlan.ReadMirrors`; looking a ticket up already does it for every listed repo.
+  It reads the children of a new agent's ticket only when no kind was named, once the ticket is read and the plan has refused nothing else, with `ng.StartPlan.ReadChildren`, and picks the kind before the kind's files are read.
 
 ## Errors
 
@@ -455,7 +457,7 @@ internal/cli/                4  commands
 internal/screen/             4  the full-screen list of agents, and their live sessions
 internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
-internal/agent/              3  start.go, choices.go, stop.go, remove.go, list.go, mirrors.go, watch.go, last_lines.go, paste.go, screenshot.go, copy.go, hub.go, hub_status.go, hub_stop.go, hub_logs.go
+internal/agent/              3  start.go, choices.go, pick_kind.go, stop.go, remove.go, list.go, mirrors.go, watch.go, last_lines.go, paste.go, screenshot.go, copy.go, hub.go, hub_status.go, hub_stop.go, hub_logs.go
 internal/setup/              3  setup, doctor, harness login, repos, installing a tracker, updating ng, and the screen's panel sizes
 internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/agent/agenttest/    -  fakes for tests of the agent use cases and their commands

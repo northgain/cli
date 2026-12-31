@@ -250,6 +250,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case choicesMsg:
 		return m.choicesRead(msg), nil
+	case kindReadMsg:
+		return m.kindRead(msg), nil
+	case startKindMsg:
+		return m.moveToKind(msg), nil
 	case stepMsg:
 		return m.stepped(msg), nil
 	case startedMsg:
@@ -386,7 +390,7 @@ func (m model) enter(at ng.ListedAgent) (tea.Model, tea.Cmd) {
 	}
 	enter := enterOn(at)
 	if enter.does == startIt {
-		return m.startNow(m.requestFor(at.Agent))
+		return m.startNow(m.requestFor(at.Agent), at.Kind)
 	}
 	if !enter.does.attaches() {
 		m.note = note{text: enter.refused}

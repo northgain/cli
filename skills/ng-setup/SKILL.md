@@ -246,6 +246,13 @@ The built-in `orchestrator` prompt asks it to split a piece of work among worker
 
 A kind found nowhere stops the start before anything is made, naming every folder ng looked in and the kinds on this Mac and built into ng.
 
+`ng start <ticket>`, with no kind, asks the ticket's tracker for its children with `children`, and starts an `orchestrator` when one of its direct children is open and a `worker` when none is.
+It says which it picked and why before it starts, such as `ng-190 has 17 open child tickets, so this starts an orchestrator. To start a worker instead: ng start worker ng-190`, and `--json` gives the kind and `"picked": {"open_children": 17}`.
+A ticket that already has an agent starts that agent again, whatever its kind, and nothing is asked.
+Children that cannot be read start nothing, and ng says to name the kind; for a script ng shipped that is outdated, to update it with `ng setup`, then Install tracker, and for one the user edited or ng does not ship, to add `children` to it.
+A name with no kind, such as `ng start notes`, is misuse, saying a name needs its kind; a ticket's shape whose prefix no tracker file defines is refused with the same words.
+The screen's `N` form picks the kind the same way once a ticket is typed and the cursor leaves it, says why under the Kind line, and never changes a kind the user picked.
+
 An older ng wrote `agents/worker/agent.toml` and `agents/worker/prompt.md`. ng holds the hash of every text it ever wrote for each, so it knows a copy the user never edited.
 `ng setup` removes such a copy, says `removed` and the path on its check, and `ng setup --check` reports it as `outdated` with the fix `ng setup`, and changes nothing.
 A copy the user edited is theirs: `ng setup` keeps it, and `ng start` uses it. A link is the user's too, and is kept. A link to nothing, or a directory in the file's place, makes its check `broken`. `ng setup` checks no other kind file.
@@ -329,7 +336,7 @@ A prefix that two repos define, or two files at the level that wins, such as two
 
 A tracker's script is any program, and ng holds it to this contract:
 
-- ng runs `ng-tracker get <ticket>` or `ng-tracker start <ticket>`, where `<ticket>` is the prefix, a dash and the ticket's number, such as `api-42`.
+- ng runs `ng-tracker get <ticket>`, `ng-tracker start <ticket>` or `ng-tracker children <ticket>`, where `<ticket>` is the prefix, a dash and the ticket's number, such as `api-42`.
 - Its standard input is the settings file that defined the prefix, exactly as written.
 - It exits 0 when it did the work. Otherwise the first line it wrote to standard error is what the user sees.
 - Each command is an event ng tells the tracker about, and what the script does about it is its own business.
@@ -341,6 +348,13 @@ A tracker's script is any program, and ng holds it to this contract:
   `closing`, the text that closes the ticket when a merged pull request's body holds it, empty for a tracker that needs none.
   A `branch` key, which an older script prints, is ignored, whatever it holds.
   Any other key, or a reply that breaks these rules, is an error naming the script and the ticket.
+- `children` prints one JSON object and nothing else, holding `children`, a list of every ticket under the ticket, at any depth, and `[]` when it has none. Each is an object holding these keys, all required:
+  `ticket`, a ticket of the same prefix, or the https address of an item the tracker keeps elsewhere, such as an issue in another repo;
+  `title`, a string that is not blank;
+  `open`, `true` or `false`;
+  `parent`, the ticket or address of the one it is directly under, which is the ticket itself or another in the list;
+  `blockers`, a list of the tickets or addresses that block it, which may be outside the ticket.
+  An address holds no credentials, space or control character. A ticket listed twice, the ticket itself, a parent not in the list, any other key, or a reply that breaks these rules, is an error naming the script and the ticket.
 
 The `github-projects` tracker that ng ships treats a ticket's number as a GitHub issue's number, and reaches GitHub only through the user's `gh`.
 Its settings, beside `prefix`, are top-level keys written on one line each:
@@ -351,6 +365,7 @@ A missing or malformed key is an error naming it.
 Its `get` prints the issue's title and body, the issue's repo as an https address, and `Closes <owner>/<repo>#<number>` as the closing text.
 An issue moved to another repo is refused by both commands, because GitHub gives it a new number there.
 Its `start` makes no branch: it adds the issue to the Project and sets its Status to `In Progress`, a name written in the script.
+Its `children` lists the issue's sub-issues at any depth, each issue's dependencies as its blockers, an issue of `repo` as a ticket of the prefix and any other by its address, and fails when an issue has more than 100 sub-issues or one has more than 20 blockers, or when gh cannot see one of them, rather than list them in part.
 A copy an older ng installed still links a branch named for the ticket on GitHub until Install tracker, in `ng setup`, replaces it; the menu shows such a copy as outdated.
 Each `ng start` that runs the script of the ticket's tracker while it is outdated, to get the ticket or to tell the tracker work has begun, warns `the <tracker> tracker on this Mac is outdated`, with the tracker's folder and the fix `ng setup, then Install tracker`, and starts the agent all the same; `--json` gives the reason `Outdated`.
 A copy the setup menu shows as edited is the user's, and never warned of.

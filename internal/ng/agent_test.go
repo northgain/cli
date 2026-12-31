@@ -1700,3 +1700,116 @@ func TestKindChoices(t *testing.T) {
 		})
 	}
 }
+
+func TestAgent_StartCommand(t *testing.T) {
+	tests := []struct {
+		name  string
+		agent Agent
+		want  string
+	}{
+		{name: "the kind, then the target", agent: Agent{Target: "api-42", Kind: "worker"}, want: "ng start worker api-42"},
+		{name: "the target alone when no kind is named", agent: Agent{Target: "api-42"}, want: "ng start api-42"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.agent.StartCommand(); got != tt.want {
+				t.Errorf("StartCommand() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPlanStart_PicksTheKind(t *testing.T) {
+	listed := Repo{URL: "git@github.com:northgain/api.git", Name: "github.com/northgain/api", Site: "https://github.com"}
+	settings := StartSettings{Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"}, Repos: []Repo{listed}}
+	api := TrackerFile{Tracker: "github-projects", Path: "/config/trackers/github-projects/api.toml", Level: TrackerOnMac, Prefix: "api"}
+	defined := TrackerIndex{Winners: map[string]TrackerFile{"api": api}}
+	got := TicketDetails{Title: "Fix it", Repo: listed}
+	looked := StartSnapshot{BaseImage: true, Network: true, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got}}
+	withChildren := func(children ...TicketChild) StartSnapshot {
+		found := looked
+		found.Children, found.ChildrenRead = children, true
+		return found
+	}
+	agent := func(kind string) Agent {
+		return Agent{Target: "api-42", Kind: kind, Harness: "alpha", OnTicket: true, Repos: []Repo{listed}, TicketTitle: "Fix it"}
+	}
+	orchestrator := Agent{Target: "api-42", Kind: OrchestratorKind, Harness: "alpha", OnTicket: true, Repos: []Repo{listed}}
+	starts := []StartAction{CreateContainer, StartContainer, SetGitIdentity, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket}
+	tests := []struct {
+		name         string
+		asked        StartRequest
+		found        StartSnapshot
+		agent        Agent
+		readTicket   TicketRead
+		readChildren bool
+		picked       *KindPick
+		want         []StartAction
+		refused      *Diagnostic
+	}{
+		{
+			name:       "a new agent on a ticket's shape with no kind asks for its ticket first",
+			asked:      StartRequest{Target: "api-42"},
+			found:      StartSnapshot{BaseImage: true, Network: true},
+			agent:      Agent{Target: "api-42", Harness: "alpha"},
+			readTicket: ReadTicketDetails,
+		},
+		{
+			name:         "then asks for its children",
+			asked:        StartRequest{Target: "api-42"},
+			found:        looked,
+			agent:        agent(""),
+			readChildren: true,
+		},
+		{
+			name:   "open children make it an orchestrator",
+			asked:  StartRequest{Target: "api-42"},
+			found:  withChildren(TicketChild{Ticket: "api-43", Open: true, Parent: "api-42"}),
+			agent:  agent(OrchestratorKind),
+			picked: &KindPick{Ticket: Ticket{Prefix: "api", Number: 42}, Kind: OrchestratorKind, Open: 1},
+			want:   starts,
+		},
+		{
+			name:  "a named kind reads no children",
+			asked: StartRequest{Target: "api-42", Kind: WorkerKind},
+			found: looked,
+			agent: agent(WorkerKind),
+			want:  starts,
+		},
+		{
+			name:  "an agent the ticket already has starts again whatever its kind, and reads nothing",
+			asked: StartRequest{Target: "api-42"},
+			found: StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: orchestrator, TicketStarted: true},
+			agent: orchestrator,
+			want:  []StartAction{StartContainer, SetGitIdentity, ResumeHarness, WaitForReady, CheckLogin},
+		},
+		{
+			name:  "a name with no kind is refused",
+			asked: StartRequest{Target: "notes"},
+			refused: &Diagnostic{
+				Severity: SeverityError, Reason: ReasonUnusable, Summary: "notes is a name, and a name needs its kind", Fix: "ng start <kind> notes",
+			},
+		},
+		{
+			name:  "a ticket's shape whose prefix no tracker file defines is a name, so it is refused with no kind",
+			asked: StartRequest{Target: "web-1"},
+			found: StartSnapshot{BaseImage: true, Network: true, Lookup: &TicketLookup{Prefixes: defined}},
+			refused: &Diagnostic{
+				Severity: SeverityError, Reason: ReasonUnusable, Summary: "web-1 is a name, and a name needs its kind",
+				Detail: "no tracker file defines the prefix web", Fix: "ng start <kind> web-1",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.found.GitIdentity = &GitIdentity{Name: "Dev", Email: "dev@example.com"}
+			plan := PlanStart(tt.asked, settings, tt.found)
+
+			if !reflect.DeepEqual(plan.Agent, tt.agent) || plan.ReadTicket != tt.readTicket || (plan.ReadChildren != nil) != tt.readChildren ||
+				!reflect.DeepEqual(plan.Picked, tt.picked) || !slices.Equal(plan.Actions, tt.want) || !reflect.DeepEqual(plan.Refused, tt.refused) {
+				t.Errorf("PlanStart() = %+v,\nwant %+v, read ticket %q, read children %v, picked %+v, actions %v, refused %+v",
+					plan, tt.agent, tt.readTicket, tt.readChildren, tt.picked, tt.want, tt.refused)
+			}
+		})
+	}
+}

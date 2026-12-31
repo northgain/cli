@@ -1,0 +1,2 @@
+ng: scratch is a name, and a name needs its kind: ng start <kind> scratch
+Run 'ng start --help' for usage.

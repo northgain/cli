@@ -19,6 +19,7 @@ type TrackerFiles interface {
 type Trackers interface {
 	Get(ctx context.Context, file ng.TrackerFile, ticket ng.Ticket) (ng.TicketDetails, error)
 	Start(ctx context.Context, file ng.TrackerFile, ticket ng.Ticket) error
+	Children(ctx context.Context, file ng.TrackerFile, ticket ng.Ticket) ([]ng.TicketChild, error)
 }
 
 // Shipped is the files of the trackers ng ships, and how each stands on this Mac.
@@ -194,4 +195,16 @@ func (t Tickets) readKindFiles(ctx context.Context, plan ng.StartPlan, names []s
 // readKindFolder reads the folder dockerfile was found in, from the mirror of its repo.
 func (t Tickets) readKindFolder(ctx context.Context, dockerfile ng.KindFile) (map[string]ng.ImageFile, error) {
 	return t.Git.ReadFolder(ctx, dockerfile.Repo.Mirror(t.Dir), path.Dir(dockerfile.Path)+"/") //nolint:wrapcheck // kindImage says what was being read
+}
+
+// children asks the tracker of on for every ticket under it, so the kind can be picked. seed is how that tracker, as ng ships it, stands on this Mac.
+// Children that cannot be read stop the start, since a wrong kind would set a worker on a whole feature.
+func (t Tickets) children(ctx context.Context, on ng.TicketOn, seed *ng.TrackerSeed) ([]ng.TicketChild, *ng.Diagnostic, error) {
+	children, err := t.Trackers.Children(ctx, on.Tracker, on.Ticket)
+	failed := ng.ChildrenUnread(on, seed)
+	if errors.Is(err, ng.ErrTrackerNotInstalled) {
+		failed = ng.TrackerNotInstalled(on.Tracker.Tracker)
+	}
+	refused, err := failedWith(ctx, err, failed)
+	return children, refused, err
 }

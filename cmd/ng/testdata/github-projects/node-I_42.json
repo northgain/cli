@@ -1,0 +1,15 @@
+{"data":{"node":{"subIssues":{"pageInfo":{"hasNextPage":false},"nodes":[
+  {"number":43,"title":"Read the children","state":"OPEN","url":"https://github.com/northgain/monorepo/issues/43",
+   "repository":{"nameWithOwner":"northgain/monorepo"},
+   "blockedBy":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":7,"url":"https://github.com/northgain/monorepo/issues/7","repository":{"nameWithOwner":"northgain/monorepo"}}]},
+   "subIssues":{"pageInfo":{"hasNextPage":false},"nodes":[
+     {"id":"I_44","number":44,"title":"Parse them","state":"CLOSED","url":"https://github.com/northgain/monorepo/issues/44",
+      "repository":{"nameWithOwner":"Northgain/Monorepo"},
+      "blockedBy":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":43,"url":"https://github.com/northgain/monorepo/issues/43","repository":{"nameWithOwner":"northgain/monorepo"}}]},
+      "subIssuesSummary":{"total":1}}
+   ]}},
+  {"number":4,"title":"Elsewhere","state":"OPEN","url":"https://github.com/northgain/cli/issues/4",
+   "repository":{"nameWithOwner":"northgain/cli"},
+   "blockedBy":{"pageInfo":{"hasNextPage":false},"nodes":[]},
+   "subIssues":{"pageInfo":{"hasNextPage":false},"nodes":[]}}
+]}}}}

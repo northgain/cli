@@ -464,6 +464,9 @@ type Tracker struct {
 	FolderErr    error
 	GetErr       error
 	StartErr     error
+	// Tree is what children says is under every ticket, and ChildrenErr what it fails with.
+	Tree        []ng.TicketChild
+	ChildrenErr error
 	// Seeds is the files of the trackers ng ships, as found on this Mac, and SeedsErr what finding them fails with.
 	Seeds    []ng.ShippedFile
 	SeedsErr error
@@ -615,6 +618,12 @@ func (t *Tokens) Token(_ context.Context, host string) (ng.Secret, error) {
 		return ng.Secret{}, t.Err
 	}
 	return ng.NewSecret("gho_fake"), nil
+}
+
+// Children returns Tree, or ChildrenErr.
+func (t *Tracker) Children(_ context.Context, file ng.TrackerFile, ticket ng.Ticket) ([]ng.TicketChild, error) {
+	t.record("children " + file.Tracker + " " + ticket.String())
+	return slices.Clone(t.Tree), t.ChildrenErr
 }
 
 // Start returns StartErr.

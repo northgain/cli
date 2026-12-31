@@ -15,9 +15,11 @@ import (
 // controls start, stop and remove agents, each through the use case its command runs.
 type controls struct {
 	choices agent.Choices
-	start   agent.Start
-	stop    agent.Stop
-	remove  agent.Remove
+	// pickKind picks the kind of a new agent on a ticket from its children, for the form to show before the start picks it again.
+	pickKind agent.PickKind
+	start    agent.Start
+	stop     agent.Stop
+	remove   agent.Remove
 	// inBackground runs a use case where the screen does not wait for it.
 	inBackground func(func(context.Context) tea.Msg) tea.Cmd
 	// send hands the screen what a use case says while it runs: a start's steps, and the question before a removal.
@@ -142,6 +144,10 @@ type stepSender struct {
 	step   int
 }
 
+func (s *stepSender) Picked(pick ng.KindPick) {
+	s.send(startKindMsg{target: s.target, kind: pick.Kind})
+}
+
 func (s *stepSender) Planned(plan ng.StartPlan) { s.steps = plan.Steps() }
 
 func (s *stepSender) Began(action ng.StartAction) {
@@ -202,13 +208,13 @@ func (s start) startedWith(warning ng.Diagnostic) ng.Diagnostic {
 	return warning
 }
 
-// startNow starts the agent request asks for, unless the screen is starting it already.
-func (m model) startNow(request ng.StartRequest) (model, tea.Cmd) {
+// startNow starts the agent request asks for, unless the screen is starting it already. Its row shows kind until the start says which it picked.
+func (m model) startNow(request ng.StartRequest, kind string) (model, tea.Cmd) {
 	if m.starting(request.Target) {
 		m.note = note{text: request.Target + " is already starting."}
 		return m, nil
 	}
-	m = m.withStart(start{agent: ng.Agent{Kind: request.Kind, Target: request.Target}, request: request, step: "Starting…"})
+	m = m.withStart(start{agent: ng.Agent{Kind: kind, Target: request.Target}, request: request, step: "Starting…"})
 	return m, m.controls.startAgent(request)
 }
 

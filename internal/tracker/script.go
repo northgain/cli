@@ -42,6 +42,19 @@ func (s Scripts) Get(ctx context.Context, file ng.TrackerFile, ticket ng.Ticket)
 	return details, nil
 }
 
+// Children asks the tracker whose settings file is file for every ticket under ticket, at any depth.
+func (s Scripts) Children(ctx context.Context, file ng.TrackerFile, ticket ng.Ticket) ([]ng.TicketChild, error) {
+	result, err := s.run(ctx, file, "children", ticket)
+	if err != nil {
+		return nil, err
+	}
+	children, err := ng.ParseChildrenReply(ticket, []byte(result.Stdout))
+	if err != nil {
+		return nil, fmt.Errorf("%s children %s: the reply %w", file.Tracker, ticket, err)
+	}
+	return children, nil
+}
+
 // Start tells the tracker whose settings file is file that work on ticket has started.
 func (s Scripts) Start(ctx context.Context, file ng.TrackerFile, ticket ng.Ticket) error {
 	_, err := s.run(ctx, file, "start", ticket)
