@@ -16,7 +16,7 @@ const (
 	webRedis = "apps/web/.ng/services/redis-8/service.toml"
 )
 
-func tree(checkouts ...ng.RepoFiles) *checkouttest.Tree {
+func tree(checkouts ...ng.CheckoutFiles) *checkouttest.Tree {
 	return &checkouttest.Tree{Found: ng.CheckoutsFound{Checkouts: checkouts}}
 }
 
@@ -199,4 +199,20 @@ type cancellingGit struct{ cancel context.CancelFunc }
 func (g *cancellingGit) CheckoutOrigin(context.Context, string) (string, bool, error) {
 	g.cancel()
 	return "", false, fmt.Errorf("git rev-parse: %w", context.Canceled)
+}
+
+func TestCheck_AFolderThatIsNoCloneIsNotAskedOf(t *testing.T) {
+	folder := checkouttest.Checkout(".", checkouttest.File("apps/api/.ng/trackers/github-projects/api.toml", "api"))
+	folder.Clone = false
+	git := &checkouttest.Git{Err: errors.New("fatal: not a git repository")}
+
+	got, err := Check{Tree: tree(folder), Trackers: checkouttest.Trackers{}, Git: git}.Run(t.Context(), CheckInput{Root: "/home/dev/src"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]ng.CheckState{"/Services": ng.CheckOK, "Trackers/api": ng.CheckOK}
+	if !reflect.DeepEqual(states(got.Checks), want) || len(git.Asked) > 0 {
+		t.Errorf("Run() = %v after asking git of %v, want %v without asking", states(got.Checks), git.Asked, want)
+	}
 }

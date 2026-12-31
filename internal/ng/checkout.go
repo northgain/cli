@@ -62,8 +62,14 @@ type RepoFiles struct {
 // CheckoutsFound is what ng check read below the folder it runs in: every file of every .ng, by the checkout it is in, and each place it could not read.
 type CheckoutsFound struct {
 	// Checkouts are each the nearest folder holding .git, or the folder ng check runs in, which holds every file in no checkout below it.
-	Checkouts []RepoFiles
+	Checkouts []CheckoutFiles
 	Unread    []Unread
+}
+
+// CheckoutFiles is the files of one checkout, and whether it holds .git, which the folder ng check runs in may not.
+type CheckoutFiles struct {
+	RepoFiles
+	Clone bool
 }
 
 // Unread is a place in a checkout that ng check could not read, and why.
@@ -87,11 +93,11 @@ type CheckoutSnapshot struct {
 
 // CheckoutChecked is one checkout as ng check read it.
 type CheckoutChecked struct {
-	RepoFiles
+	CheckoutFiles
 	// Trackers are its tracker files with their prefixes. TrackerProblem says why they could not be read, and is empty when they could.
 	Trackers       []TrackerFile
 	TrackerProblem string
-	// Origin is the repo it was cloned from, read only for a checkout that holds tracker files.
+	// Origin is the repo it was cloned from, read only for a clone that holds tracker files.
 	// It is nil when there is none ng can read, which leaves the checkout a repo of its own, and OriginProblem says why when git could not tell.
 	Origin        *Repo
 	OriginProblem string

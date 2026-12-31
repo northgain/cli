@@ -202,13 +202,13 @@ func TestCheckCheckouts(t *testing.T) {
 		{name: "nothing found passes both checks", want: []Check{servicesOK, trackersOK}},
 		{
 			name:  "differing copies fail",
-			found: snapshot(CheckoutsFound{Checkouts: differing}),
+			found: snapshot(CheckoutsFound{Checkouts: clones(differing...)}),
 			want:  []Check{{Name: "redis-8", Group: "Services", State: CheckBroken, Diagnostic: serviceCopies(differing)[0].diagnostic()}, trackersOK},
 		},
 		{
 			name: "copies alike with a file not read are a warning",
 			found: snapshot(CheckoutsFound{
-				Checkouts: []RepoFiles{checkout(".", file("a/.ng/services/redis-8/service.toml", "1"), file("b/.ng/services/redis-8/service.toml", "1"))},
+				Checkouts: clones(checkout(".", file("a/.ng/services/redis-8/service.toml", "1"), file("b/.ng/services/redis-8/service.toml", "1"))),
 				Unread:    []Unread{{Repo: Repo{Name: "."}, Path: "b/.ng/services/redis-8/ng-service", Why: "it is a link, which is not followed"}},
 			}),
 			want: []Check{
@@ -228,7 +228,7 @@ func TestCheckCheckouts(t *testing.T) {
 		{
 			name: "a copy whose service.toml was not read is a warning",
 			found: snapshot(CheckoutsFound{
-				Checkouts: []RepoFiles{checkout("repos/cli", file(".ng/services/redis-8/service.toml", "1"))},
+				Checkouts: clones(checkout("repos/cli", file(".ng/services/redis-8/service.toml", "1"))),
 				Unread:    []Unread{{Repo: Repo{Name: "repos/web"}, Path: ".ng/services/redis-8/service.toml", Why: "permission denied"}},
 			}),
 			want: []Check{
@@ -247,8 +247,8 @@ func TestCheckCheckouts(t *testing.T) {
 		},
 		{
 			name: "a service's name is shown without the characters that drive a terminal",
-			found: snapshot(CheckoutsFound{Checkouts: []RepoFiles{checkout(".",
-				file(".ng/services/x\x1b[2J-1/service.toml", "1"))}}),
+			found: snapshot(CheckoutsFound{Checkouts: clones(checkout(".",
+				file(".ng/services/x\x1b[2J-1/service.toml", "1")))}),
 			want: []Check{{Name: "x[2J-1", Group: "Services", State: CheckOK}, trackersOK},
 		},
 		{
@@ -270,7 +270,7 @@ func TestCheckCheckouts(t *testing.T) {
 		},
 		{
 			name:  "tracker files that cannot be read fail",
-			found: CheckoutSnapshot{Checkouts: []CheckoutChecked{{RepoFiles: checkout("repos/cli"), TrackerProblem: "repos/cli/.ng/trackers/github-projects/api.toml: has no prefix"}}},
+			found: CheckoutSnapshot{Checkouts: []CheckoutChecked{{CheckoutFiles: CheckoutFiles{RepoFiles: checkout("repos/cli")}, TrackerProblem: "repos/cli/.ng/trackers/github-projects/api.toml: has no prefix"}}},
 			want: []Check{servicesOK, {Name: "repos/cli/", Group: "Tracker files", State: CheckBroken, Diagnostic: Diagnostic{
 				Severity: SeverityError, Reason: ReasonUnusable,
 				Summary: "the tracker files in repos/cli/ cannot be read",
@@ -305,7 +305,7 @@ func TestCheckCheckouts_AFolderNotReadThatMayHoldACopyIsAWarning(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := CheckCheckouts(snapshot(CheckoutsFound{
-				Checkouts: []RepoFiles{checkout(".", file("a/.ng/services/redis-8/service.toml", "1"))},
+				Checkouts: clones(checkout(".", file("a/.ng/services/redis-8/service.toml", "1"))),
 				Unread:    []Unread{{Repo: Repo{Name: "."}, Path: tt.unread, Why: "permission denied"}},
 			}))
 
@@ -320,9 +320,9 @@ func TestCheckCheckouts_TwoCheckoutsOfOneRepoAreOne(t *testing.T) {
 	cli, web := Repo{Name: "github.com/northgain/cli"}, Repo{Name: "github.com/northgain/web"}
 	clone := func(dir string, origin *Repo) CheckoutChecked {
 		return CheckoutChecked{
-			RepoFiles: checkout(dir),
-			Trackers:  []TrackerFile{{Tracker: "github-projects", Repo: Repo{Name: dir}, Path: ".ng/trackers/github-projects/api.toml", Level: TrackerInRoot, Prefix: "api"}},
-			Origin:    origin,
+			CheckoutFiles: CheckoutFiles{RepoFiles: checkout(dir)},
+			Trackers:      []TrackerFile{{Tracker: "github-projects", Repo: Repo{Name: dir}, Path: ".ng/trackers/github-projects/api.toml", Level: TrackerInRoot, Prefix: "api"}},
+			Origin:        origin,
 		}
 	}
 	tests := []struct {
@@ -371,7 +371,7 @@ func TestCheckCheckouts_ACheckoutWhoseOriginGitCannotTellIsAWarning(t *testing.T
 func snapshot(found CheckoutsFound) CheckoutSnapshot {
 	s := CheckoutSnapshot{Unread: found.Unread}
 	for _, files := range found.Checkouts {
-		s.Checkouts = append(s.Checkouts, CheckoutChecked{RepoFiles: files})
+		s.Checkouts = append(s.Checkouts, CheckoutChecked{CheckoutFiles: files})
 	}
 	return s
 }
@@ -380,7 +380,7 @@ func snapshot(found CheckoutsFound) CheckoutSnapshot {
 func tracked(files ...TrackerFile) CheckoutSnapshot {
 	var s CheckoutSnapshot
 	for _, file := range files {
-		s.Checkouts = append(s.Checkouts, CheckoutChecked{RepoFiles: checkout(file.Repo.Name), Trackers: []TrackerFile{file}})
+		s.Checkouts = append(s.Checkouts, CheckoutChecked{CheckoutFiles: CheckoutFiles{RepoFiles: checkout(file.Repo.Name)}, Trackers: []TrackerFile{file}})
 	}
 	return s
 }
@@ -416,4 +416,13 @@ func TestCheckCheckouts_APlaceNotReadInACheckoutInsideANgIsNamed(t *testing.T) {
 	if last := got[len(got)-1]; last.Name != ".ng/services/vendor/sub" {
 		t.Errorf("CheckCheckouts() last line = %+v, want it to name .ng/services/vendor/sub", last)
 	}
+}
+
+// clones is each of repos as a clone.
+func clones(repos ...RepoFiles) []CheckoutFiles {
+	var all []CheckoutFiles
+	for _, r := range repos {
+		all = append(all, CheckoutFiles{RepoFiles: r, Clone: true})
+	}
+	return all
 }

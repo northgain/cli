@@ -43,9 +43,9 @@ func File(path, data string) ng.RepoFile {
 	return ng.RepoFile{Path: path, Data: []byte(data)}
 }
 
-// Checkout is the files of the checkout in the folder named dir.
-func Checkout(dir string, files ...ng.RepoFile) ng.RepoFiles {
-	return ng.RepoFiles{Repo: ng.Repo{Name: dir}, Files: files}
+// Checkout is the files of the clone in the folder named dir.
+func Checkout(dir string, files ...ng.RepoFile) ng.CheckoutFiles {
+	return ng.CheckoutFiles{RepoFiles: ng.RepoFiles{Repo: ng.Repo{Name: dir}, Files: files}, Clone: true}
 }
 
 // Git answers where each clone came from by Origins, keyed by the clone's folder, and with no origin for any other. Asked lists each folder asked about.

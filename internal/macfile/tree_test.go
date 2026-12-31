@@ -57,6 +57,13 @@ func TestNgFiles_ReadsEveryNgFileByItsCheckout(t *testing.T) {
 	if data := string(tree.Checkouts[0].Files[0].Data); data != "image = 'redis:8'" {
 		t.Errorf("NgFiles() read %q", data)
 	}
+	clones := map[string]bool{}
+	for _, c := range tree.Checkouts {
+		clones[c.Repo.Name] = c.Clone
+	}
+	if want := map[string]bool{".": false, "repos/cli": true, "repos/web": true}; !reflect.DeepEqual(clones, want) {
+		t.Errorf("NgFiles() clones = %v, want %v", clones, want)
+	}
 }
 
 func TestNgFiles_SkipsHiddenAndDependencyFolders(t *testing.T) {

@@ -64,18 +64,19 @@ func (c Check) Run(ctx context.Context, in CheckInput) (CheckResult, error) {
 	return CheckResult{Checks: ng.CheckCheckouts(found)}, nil
 }
 
-// checkout reads a checkout's tracker files, and for one that holds any, the repo it was cloned from, so two clones of one repo count as one.
-func (c Check) checkout(ctx context.Context, root string, files ng.RepoFiles) ng.CheckoutChecked {
-	checked := ng.CheckoutChecked{RepoFiles: files}
+// checkout reads a checkout's tracker files, and for a clone that holds any, the repo it was cloned from, so two clones of one repo count as one.
+func (c Check) checkout(ctx context.Context, root string, files ng.CheckoutFiles) ng.CheckoutChecked {
+	checked := ng.CheckoutChecked{CheckoutFiles: files}
 	trackers, err := c.Trackers.RepoTrackerFiles(files.Repo, files.Files)
 	if err != nil {
 		checked.TrackerProblem = err.Error()
 		return checked
 	}
-	if len(trackers) == 0 {
+	checked.Trackers = trackers
+	// A folder that holds no .git, such as a folder of repos ng check runs in, is no clone, so git has nothing to say of it.
+	if len(trackers) == 0 || !files.Clone {
 		return checked
 	}
-	checked.Trackers = trackers
 	origin, _, err := c.Git.CheckoutOrigin(ctx, filepath.Join(root, files.Repo.Name))
 	if err != nil {
 		checked.OriginProblem = err.Error()

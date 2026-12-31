@@ -12,11 +12,11 @@ import (
 
 func TestRun_Check(t *testing.T) {
 	file, at := checkouttest.File, checkouttest.Checkout
-	alike := ng.CheckoutsFound{Checkouts: []ng.RepoFiles{
+	alike := ng.CheckoutsFound{Checkouts: []ng.CheckoutFiles{
 		at(".", file("apps/api/.ng/services/redis-8/service.toml", "image = 'redis:8'"), file("apps/web/.ng/services/redis-8/service.toml", "image = 'redis:8'")),
 		at("repos/cli", file(".ng/trackers/github-projects/cli.toml", "cli")),
 	}}
-	differ := ng.CheckoutsFound{Checkouts: []ng.RepoFiles{
+	differ := ng.CheckoutsFound{Checkouts: []ng.CheckoutFiles{
 		at(".", file("apps/api/.ng/services/redis-8/service.toml", "image = 'redis:8'"), file("apps/web/.ng/services/redis-8/service.toml", "image = 'redis:8.2'")),
 	}}
 	unread := ng.CheckoutsFound{Unread: []ng.Unread{{Repo: ng.Repo{Name: "."}, Path: "private", Why: "open /home/dev/src/private: permission denied"}}}
