@@ -1,0 +1,242 @@
+package ng
+
+import (
+	"maps"
+	pathpkg "path"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// MostNgFile is the largest file ng check and ng service read from a .ng folder, in bytes. Every file ng reads there is settings or a short script.
+const MostNgFile = 1 << 20
+
+// NgFolder is the folder that holds an app's or a repo's settings for ng.
+const NgFolder = ".ng"
+
+// FinderFile is the file Finder leaves in a folder it opened, never one of the user's.
+const FinderFile = ".DS_Store"
+
+const (
+	servicesGroup     = "Services"
+	trackersGroup     = "Trackers"
+	trackerFilesGroup = "Tracker files"
+	unreadGroup       = "Not read"
+)
+
+// SkipsFolder reports whether ng check and ng service leave out a folder, by its path from where it runs, and all below it:
+// a hidden folder other than .ng, or one of a project's dependencies. It reads every folder inside a .ng, whose folders may be named anything ng reads, such as the tracker vendor.
+func SkipsFolder(folder string) bool {
+	if folder == "." || UnderNg(folder) {
+		return false
+	}
+	name := pathpkg.Base(folder)
+	switch name {
+	case NgFolder:
+		return false
+	// These hold the code a project downloads, never an app of its own.
+	case "node_modules", "vendor", "bower_components", "__pycache__":
+		return true
+	}
+	return strings.HasPrefix(name, ".")
+}
+
+// UnderNg reports whether a path, with slashes, is inside a .ng folder.
+func UnderNg(path string) bool {
+	folders := strings.Split(path, "/")
+	return slices.Contains(folders[:len(folders)-1], NgFolder)
+}
+
+// InNg reports whether a path, with slashes, is a .ng folder or inside one.
+func InNg(path string) bool {
+	return UnderNg(path) || pathpkg.Base(path) == NgFolder
+}
+
+// RepoFiles is files read from one repo: its mirror, or a checkout of it on this Mac.
+// For a checkout, Repo.Name is the checkout's folder from where ng check runs, "." for that folder itself.
+type RepoFiles struct {
+	Repo  Repo
+	Files []RepoFile
+}
+
+// CheckoutsFound is what ng check read below the folder it runs in: every file of every .ng, by the checkout it is in, and each place it could not read.
+type CheckoutsFound struct {
+	// Checkouts are each the nearest folder holding .git, or the folder ng check runs in, which holds every file in no checkout below it.
+	Checkouts []CheckoutFiles
+	Unread    []Unread
+}
+
+// CheckoutFiles is the files of one checkout, and whether it holds .git, which the folder ng check runs in may not.
+type CheckoutFiles struct {
+	RepoFiles
+	Clone bool
+}
+
+// Unread is a place in a checkout that ng check could not read, and why.
+type Unread struct {
+	Repo Repo
+	// Path is from the checkout's folder.
+	Path string
+	Why  string
+}
+
+// Where names the place to the user.
+func (u Unread) Where() string {
+	return u.Repo.FileWhere(u.Path)
+}
+
+// CheckoutSnapshot is what ng check found: each checkout, and each place it could not read.
+type CheckoutSnapshot struct {
+	Checkouts []CheckoutChecked
+	Unread    []Unread
+}
+
+// CheckoutChecked is one checkout as ng check read it.
+type CheckoutChecked struct {
+	CheckoutFiles
+	// Services are the copies of services it holds, each read as ng service start reads it.
+	Services []ServiceRead
+	// Trackers are its tracker files with their prefixes. TrackerProblem says why they could not be read, and is empty when they could.
+	Trackers       []TrackerFile
+	TrackerProblem string
+	// Origin is the repo it was cloned from, read only for a clone that holds tracker files.
+	// It is nil when there is none ng can read, which leaves the checkout a repo of its own, and OriginProblem says why when git could not tell.
+	Origin        *Repo
+	OriginProblem string
+}
+
+// CheckCheckouts is ng check's checklist: a line for each service and each prefix, and a warning for each place it could not read.
+func CheckCheckouts(found CheckoutSnapshot) []Check {
+	checks := checkServiceCopies(found)
+	checks = append(checks, checkTrackerPrefixes(found.Checkouts)...)
+	return append(checks, checkUnread(found.Unread)...)
+}
+
+// outsideNg names, as one line, the places ng check could not read that are no .ng and in none.
+const outsideNg = "outside every " + NgFolder
+
+// checkUnread warns of each place ng check could not read in or as a .ng, and of the rest in one line, since a broad folder such as ~ holds many it may not read.
+func checkUnread(unread []Unread) []Check {
+	var checks []Check
+	var elsewhere []Unread
+	for _, u := range unread {
+		if !InNg(pathpkg.Join(u.Repo.Name, u.Path)) {
+			elsewhere = append(elsewhere, u)
+			continue
+		}
+		where := u.Where()
+		checks = append(checks, Check{Name: where, Group: unreadGroup, State: CheckBroken, Diagnostic: Diagnostic{
+			Severity: SeverityWarning,
+			Reason:   ReasonCheckFailed,
+			Summary:  "ng could not read " + where + ", so it checked nothing in it",
+			Detail:   Printable(u.Why),
+		}})
+	}
+	if len(elsewhere) == 0 {
+		return checks
+	}
+	places, which := "a place", "it is "
+	if len(elsewhere) > 1 {
+		places, which = strconv.Itoa(len(elsewhere))+" places", "the first is "
+	}
+	return append(checks, Check{Name: outsideNg, Group: unreadGroup, State: CheckBroken, Diagnostic: Diagnostic{
+		Severity: SeverityWarning,
+		Reason:   ReasonCheckFailed,
+		Summary:  "ng could not read " + places + " " + outsideNg + ", so it checked nothing there",
+		Detail:   which + elsewhere[0].Where() + ": " + Printable(elsewhere[0].Why),
+	}})
+}
+
+func checkServiceCopies(found CheckoutSnapshot) []Check {
+	var reads []ServiceRead
+	for _, c := range found.Checkouts {
+		reads = append(reads, c.Services...)
+	}
+	copies := serviceCopies(reads)
+	if len(copies) == 0 {
+		return []Check{{Name: servicesGroup, State: CheckOK}}
+	}
+	var checks []Check
+	for _, c := range copies {
+		check := Check{Name: Printable(c.name), Group: servicesGroup, State: CheckOK}
+		if refused := c.refusal(found.Unread); refused != nil {
+			check.State, check.Diagnostic = CheckBroken, *refused
+		}
+		checks = append(checks, check)
+	}
+	return checks
+}
+
+func checkTrackerPrefixes(checkouts []CheckoutChecked) []Check {
+	var checks []Check
+	for _, c := range checkouts {
+		where := c.Repo.FileWhere("")
+		switch {
+		case c.TrackerProblem != "":
+			checks = append(checks, Check{Name: where, Group: trackerFilesGroup, State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityError,
+				Reason:   ReasonUnusable,
+				Summary:  "the tracker files in " + where + " cannot be read",
+				Detail:   Printable(c.TrackerProblem),
+			}})
+		case c.OriginProblem != "":
+			checks = append(checks, Check{Name: where, Group: trackerFilesGroup, State: CheckBroken, Diagnostic: Diagnostic{
+				Severity: SeverityWarning,
+				Reason:   ReasonCheckFailed,
+				Summary:  "ng could not tell which repo " + where + " was cloned from, so it counts it as a repo of its own",
+				Detail:   Printable(c.OriginProblem),
+			}})
+		}
+	}
+	index := IndexTrackers(oneCheckoutEach(checkouts))
+	prefixes := slices.AppendSeq(slices.Collect(maps.Keys(index.Winners)), maps.Keys(index.Clashes))
+	slices.Sort(prefixes)
+	for _, prefix := range prefixes {
+		check := Check{Name: prefix, Group: trackersGroup, State: CheckOK}
+		if clash, ok := index.Clashes[prefix]; ok {
+			check.State, check.Diagnostic = CheckBroken, clash
+		}
+		checks = append(checks, check)
+	}
+	if len(checks) == 0 {
+		checks = append(checks, Check{Name: trackersGroup, State: CheckOK})
+	}
+	return checks
+}
+
+// unreadIn names each place not read that may hide a copy of c's service or a file it compares: its service.toml or ng-service, the folder itself,
+// or a .ng or its services folder, which may hide a copy of any service, so it counts only once c has a copy.
+func unreadIn(c serviceCopy, unread []Unread) []string {
+	var hiding []string
+	hasCopy := len(c.alike)+len(c.unusable) > 0
+	for _, u := range unread {
+		_, name, inside, inFolder := serviceFileOf(u.Path)
+		inFolder = inFolder && (inside == ServiceSettingsName || inside == ServiceScriptName)
+		_, folderName, folderInside, isFolder := serviceFileOf(u.Path + "/" + ServiceSettingsName)
+		isFolder = isFolder && folderInside == ServiceSettingsName
+		above := hasCopy && (pathpkg.Base(u.Path) == NgFolder || u.Path == repoServicesDir || strings.HasSuffix(u.Path, "/"+repoServicesDir))
+		if inFolder && name == c.name || isFolder && folderName == c.name || above {
+			hiding = append(hiding, u.Where()+" ("+Printable(u.Why)+")")
+		}
+	}
+	return hiding
+}
+
+// oneCheckoutEach keeps the tracker files of the first checkout of each repo by folder, among those that hold any, since ng start reads one copy of a repo.
+// So a second clone or a worktree never clashes with the first.
+func oneCheckoutEach(checkouts []CheckoutChecked) []TrackerFile {
+	checkouts = slices.Clone(checkouts)
+	slices.SortFunc(checkouts, func(a, b CheckoutChecked) int { return strings.Compare(a.Repo.Name, b.Repo.Name) })
+	var seen []Repo
+	var kept []TrackerFile
+	for _, c := range checkouts {
+		if c.Origin != nil {
+			if _, again := FindRepo(seen, *c.Origin); again {
+				continue
+			}
+			seen = append(seen, *c.Origin)
+		}
+		kept = append(kept, c.Trackers...)
+	}
+	return kept
+}

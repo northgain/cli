@@ -7,6 +7,8 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/ng/ngtest"
@@ -15,29 +17,39 @@ import (
 // Postgres is the copy of a service the tests start, as a checkout defines it.
 func Postgres() ng.ServiceCopy {
 	return ng.ServiceCopy{
-		Where:   "apps/api/.ng/services/postgres-18",
+		Where:   "./apps/api/.ng/services/postgres-18",
 		Service: ng.Service{Name: "postgres-18", Image: "postgres:18-alpine", Ports: []int{5432}},
 		Script:  []byte("#!/bin/sh\n"),
 	}
 }
 
-// Checkout is the service folders of a checkout.
+// Checkout is the folder ng runs in, holding Copies, each in the folder its Where names.
+// A copy's service.toml is written as its image and ports, as ngtest.ServiceSettings reads one, and read back as the service its folder names.
 type Checkout struct {
 	Copies []ng.ServiceCopy
 	Err    error
 }
 
-// ServiceCopies is every copy of the service named name, wherever dir is, and the names of every copy.
-func (c Checkout) ServiceCopies(_ context.Context, _, name string) (copies []ng.ServiceCopy, names []string, err error) {
-	for _, c := range c.Copies {
-		if c.Service.Name == name {
-			copies = append(copies, c)
+// NgFiles is the files of every copy, a service.toml and its ng-service when it has a script, or Err.
+func (c Checkout) NgFiles(context.Context, string) (ng.CheckoutsFound, error) {
+	var files []ng.RepoFile
+	for _, copied := range c.Copies {
+		folder := strings.TrimPrefix(copied.Where, "./")
+		settings := []string{copied.Service.Image}
+		for _, port := range copied.Service.Ports {
+			settings = append(settings, strconv.Itoa(port))
 		}
-		if !slices.Contains(names, c.Service.Name) {
-			names = append(names, c.Service.Name)
+		files = append(files, ng.RepoFile{Path: folder + "/" + ng.ServiceSettingsName, Data: []byte(strings.Join(settings, " "))})
+		if copied.Script != nil {
+			files = append(files, ng.RepoFile{Path: folder + "/" + ng.ServiceScriptName, Data: copied.Script})
 		}
 	}
-	return copies, names, c.Err
+	return ng.CheckoutsFound{Checkouts: []ng.CheckoutFiles{{RepoFiles: ng.RepoFiles{Repo: ng.Repo{Name: "."}, Files: files}}}}, c.Err
+}
+
+// Service reads a service.toml NgFiles wrote.
+func (Checkout) Service(repo ng.Repo, file ng.RepoFile) (ng.Service, error) {
+	return ngtest.ServiceSettings(repo, file) //nolint:wrapcheck // a fake stands in for the reader, whose errors name the file
 }
 
 // Locks is the services' locks.

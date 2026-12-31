@@ -18,7 +18,7 @@ const (
 	// TrackerPathspec matches every tracker settings file in a repo, in its root .ng and in each app's.
 	TrackerPathspec = ":(glob)**/" + repoTrackersDir + "/*/*" + trackerExt
 
-	repoTrackersDir = ".ng/" + TrackersDir
+	repoTrackersDir = NgFolder + "/" + TrackersDir
 	trackerExt      = ".toml"
 )
 

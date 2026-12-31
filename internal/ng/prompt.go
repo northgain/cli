@@ -25,7 +25,7 @@ func KindFileNames() []string {
 }
 
 // repoKindsDir holds one folder for each kind in a repo's .ng, in its root and in each app's.
-const repoKindsDir = ".ng/agents"
+const repoKindsDir = NgFolder + "/agents"
 
 // KindLevel is where a file of a kind was found. For one file, the nearest level wins.
 type KindLevel string

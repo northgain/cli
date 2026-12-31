@@ -1,0 +1,21 @@
+{
+  "pass": false,
+  "checks": [
+    {
+      "name": "redis-8",
+      "group": "Services",
+      "state": "broken",
+      "diagnostic": {
+        "severity": "error",
+        "reason": "AlreadyExists",
+        "summary": "the copies of redis-8 differ",
+        "detail": "one copy is in ./apps/api/.ng/services/redis-8, another in ./apps/web/.ng/services/redis-8",
+        "fix": "make every copy the same, or give the one that changed a new version"
+      }
+    },
+    {
+      "name": "Trackers",
+      "state": "ok"
+    }
+  ]
+}

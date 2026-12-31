@@ -21,7 +21,7 @@ func starter(docker *servicetest.Docker, locks *servicetest.Locks, copies ...ng.
 	if copies == nil {
 		copies = []ng.ServiceCopy{servicetest.Postgres()}
 	}
-	return service.Start{Checkout: servicetest.Checkout{Copies: copies}, Services: services(docker, locks)}
+	return service.Start{Checkout: checkout(servicetest.Checkout{Copies: copies}), Services: services(docker, locks)}
 }
 
 func startInput() service.StartInput {
@@ -118,7 +118,7 @@ func TestStart_AChangedImageLeavesARunningServiceAndWarns(t *testing.T) {
 
 func TestStart_RefusesCopiesThatDifferBeforeAnythingChanges(t *testing.T) {
 	other := servicetest.Postgres()
-	other.Where, other.Script = "apps/web/.ng/services/postgres-18", []byte("#!/bin/sh\nexit 1\n")
+	other.Where, other.Script = "./apps/web/.ng/services/postgres-18", []byte("#!/bin/sh\nexit 1\n")
 	docker := &servicetest.Docker{}
 	locks := &servicetest.Locks{}
 
@@ -339,7 +339,7 @@ func TestRestart_StopsThenStartsUnderOneLock(t *testing.T) {
 
 func TestRestart_NeverStopsAServiceItCannotStart(t *testing.T) {
 	other := servicetest.Postgres()
-	other.Where, other.Script = "apps/web/.ng/services/postgres-18", []byte("#!/bin/sh\nexit 1\n")
+	other.Where, other.Script = "./apps/web/.ng/services/postgres-18", []byte("#!/bin/sh\nexit 1\n")
 	docker := servicetest.Running(servicetest.Postgres().Service)
 
 	result, err := restarter(docker, &servicetest.Locks{}, servicetest.Postgres(), other).Run(t.Context(), service.RestartInput{Dir: "/code", Name: "postgres-18", Yes: true})
@@ -501,4 +501,9 @@ func TestRestart_MakesADeadServiceAgain(t *testing.T) {
 	if err != nil || result.Failed() || !slices.Equal(docker.Calls, want) {
 		t.Errorf("Run() = %+v, %v, calls %q; want %q", result, err, docker.Calls, want)
 	}
+}
+
+// checkout finds copies through fake, as ng finds them through the .ng files and their service.toml.
+func checkout(fake servicetest.Checkout) service.Checkout {
+	return service.Checkout{Tree: fake, Settings: fake}
 }
