@@ -111,6 +111,43 @@ type RepoFile struct {
 	Data []byte
 }
 
+// MostRepoFile is the largest file ng reads where it looks for one by its name or a pattern, in bytes, so a repo cannot make it hold a large one.
+const MostRepoFile = 64 << 10
+
+// MostRepoTOML is the largest settings file of a repo ng decodes, in bytes. The decoder's memory grows with the square of a key's dotted parts, so 64 KiB could take gigabytes.
+const MostRepoTOML = 4 << 10
+
+// FilesRead is what pathspecs matched in a repo: the files read, and the path of each match that was not, for the caller to refuse or pass over.
+type FilesRead struct {
+	Files []RepoFile
+	// NotFiles are links and submodules, and TooLarge the files larger than MostRepoFile.
+	NotFiles []string
+	TooLarge []string
+}
+
+// UnreadFile is a file pathspecs matched that was not read, and why.
+type UnreadFile struct {
+	Path string
+	Why  error
+}
+
+// Unread is every match that was not read. most is the most bytes the caller takes, which a file too large is told.
+func (r FilesRead) Unread(most int) []UnreadFile {
+	unread := make([]UnreadFile, 0, len(r.NotFiles)+len(r.TooLarge))
+	for _, path := range r.NotFiles {
+		unread = append(unread, UnreadFile{Path: path, Why: NotAFile(path)})
+	}
+	for _, path := range r.TooLarge {
+		unread = append(unread, UnreadFile{Path: path, Why: FileTooLarge(path, most)})
+	}
+	return unread
+}
+
+// FileTooLarge refuses a file of a repo larger than most bytes.
+func FileTooLarge(path string, most int) error {
+	return fmt.Errorf("%s: larger than %d bytes", path, most)
+}
+
 // LiteralPathspec is a pathspec git matches against path alone, so a character in it that git reads as a wildcard matches only itself.
 func LiteralPathspec(path string) string {
 	return ":(literal)" + path
@@ -120,6 +157,17 @@ func LiteralPathspec(path string) string {
 // A repo's folders can hold any character, and one that drives the terminal must not reach it.
 func (r Repo) FileWhere(path string) string {
 	return Printable(r.Name + "/" + path)
+}
+
+// unusableFile refuses the file of the repo at path, which only its default branch can mend.
+func (r Repo) unusableFile(path string, why error) Diagnostic {
+	return Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonUnusable,
+		Summary:  "ng cannot use " + r.FileWhere(path),
+		Detail:   Printable(why.Error()),
+		Fix:      "correct it on the default branch of " + Printable(r.Name),
+	}
 }
 
 // Host is the host the repo is on, such as github.com.

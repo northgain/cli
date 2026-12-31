@@ -29,7 +29,7 @@ type ImageFile struct {
 	Executable bool
 }
 
-// NotAFile refuses a link, or anything else that is not a file, where ng reads a kind's files.
+// NotAFile refuses a link, or anything else that is not a file, where ng reads a kind's files or an app.toml.
 func NotAFile(path string) error {
 	return fmt.Errorf("%s is a link or another thing that is not a file, which ng does not follow: put a copy of the file there", path)
 }

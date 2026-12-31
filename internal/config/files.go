@@ -221,13 +221,10 @@ func knownAs(key toml.Key) string {
 	return key.String()
 }
 
-// maxSmallTOML bounds a settings file a repo may ship. The decoder's memory grows with the square of a key's dotted parts, so 64 KiB could take gigabytes.
-const maxSmallTOML = 4 << 10
-
 // decodeSmall decodes a settings file a repo may ship, wherever this one is from, and names source in its error.
 func decodeSmall(source string, data []byte, typed any) (toml.MetaData, error) {
-	if len(data) > maxSmallTOML {
-		return toml.MetaData{}, fmt.Errorf("%s: larger than %d bytes", source, maxSmallTOML)
+	if len(data) > ng.MostRepoTOML {
+		return toml.MetaData{}, fmt.Errorf("%s: larger than %d bytes", source, ng.MostRepoTOML)
 	}
 	meta, err := toml.Decode(string(data), typed)
 	if err != nil {
@@ -245,7 +242,48 @@ func decodeStrict[T any](source string, data []byte) (T, error) {
 	}
 	known := map[string]reflect.Kind{}
 	addKeys(known, "", reflect.TypeFor[T]())
-	return typed, checkKeys(source, meta.Keys(), known, toml.Key.String)
+	if err := checkKeys(source, meta.Keys(), known, toml.Key.String); err != nil {
+		return typed, err
+	}
+	return typed, checkTables(source, meta, reflect.TypeFor[T]())
+}
+
+// checkTables refuses a key that holds something other than a table where typed has a map, which the module decodes to an empty map without a word.
+func checkTables(source string, meta toml.MetaData, typed reflect.Type) error {
+	for _, key := range meta.Keys() {
+		if at := typeAt(typed, key); at != nil && at.Kind() == reflect.Map && meta.Type(key...) != "Hash" {
+			return fmt.Errorf("%s: %s must be a table", source, key)
+		}
+	}
+	return nil
+}
+
+// typeAt is the type key decodes into, from the struct or map at, and nil when key goes deeper than at does.
+func typeAt(at reflect.Type, key toml.Key) reflect.Type {
+	for _, part := range key {
+		switch at.Kind() {
+		case reflect.Map:
+			at = at.Elem()
+		case reflect.Struct:
+			field, found := fieldOf(at, part)
+			if !found {
+				return nil
+			}
+			at = field.Type
+		default:
+			return nil
+		}
+	}
+	return at
+}
+
+func fieldOf(fields reflect.Type, name string) (reflect.StructField, bool) {
+	for field := range fields.Fields() {
+		if field.IsExported() && field.Tag.Get("toml") == name {
+			return field, true
+		}
+	}
+	return reflect.StructField{}, false
 }
 
 // checkKeys is an error naming each of keys that known does not hold under the name as gives it.

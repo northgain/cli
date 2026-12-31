@@ -134,6 +134,8 @@ type Start struct {
 	Status     Status
 	Harnesses  []ng.Harness
 	Tickets    Tickets
+	// Apps reads the app.toml of each app in the repos a new agent clones.
+	Apps AppFiles
 	// Hubs is this ng's hub, which a start brings up before the agent that will reach it.
 	Hubs      Hubs
 	HubTokens HubTokens
@@ -281,6 +283,12 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	result = StartResult{Agent: plan.Agent, Actions: plan.Actions, Picked: plan.Picked, Diagnostics: append(problems, plan.Warnings...)}
 	if len(plan.Actions) == 0 {
 		return result, nil
+	}
+	// An agent keeps the services it was made with, so only a new one reads what its repos' apps use.
+	if slices.Contains(plan.Actions, ng.CreateContainer) {
+		if refused, err := s.checkApps(ctx, plan.Agent.Repos); err != nil || len(refused) > 0 {
+			return StartResult{Diagnostics: append(problems, refused...)}, err
+		}
 	}
 	// A harness started afresh is handed its kind's prompt; one resumed already has it, so its kind may be gone.
 	var prompt string

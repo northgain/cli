@@ -26,7 +26,7 @@ const (
 	unreadGroup       = "Not read"
 )
 
-// SkipsFolder reports whether ng check and ng service leave out a folder, by its path from where it runs, and all below it:
+// SkipsFolder reports whether ng check and ng service leave out a folder, by its path from where it runs, and all below it, as ng start does for app.toml files:
 // a hidden folder other than .ng, or one of a project's dependencies. It reads every folder inside a .ng, whose folders may be named anything ng reads, such as the tracker vendor.
 func SkipsFolder(folder string) bool {
 	if folder == "." || UnderNg(folder) {
@@ -41,6 +41,16 @@ func SkipsFolder(folder string) bool {
 		return true
 	}
 	return strings.HasPrefix(name, ".")
+}
+
+// inSkippedFolder reports whether SkipsFolder leaves out a folder the file at path is in, by its path from the repo's root.
+func inSkippedFolder(path string) bool {
+	for folder := pathpkg.Dir(path); folder != "."; folder = pathpkg.Dir(folder) {
+		if SkipsFolder(folder) {
+			return true
+		}
+	}
+	return false
 }
 
 // UnderNg reports whether a path, with slashes, is inside a .ng folder.

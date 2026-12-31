@@ -137,7 +137,7 @@ func TestRun_Start(t *testing.T) {
 				Base: agenttest.Base(), Images: &docker, Docker: &docker, Containers: &docker, Sandbox: &docker, Status: &docker,
 				Harnesses: []ng.Harness{ngtest.Harness{}}, Poll: time.Millisecond,
 				Tickets: agent.Tickets{Mirrors: agent.Mirrors{Git: tracker, Locks: tracker, Dir: agenttest.MirrorsDir}, Files: tracker, Trackers: tracker, Seeds: tracker, Tokens: &agenttest.Tokens{}},
-				Hubs:    agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Images: hubs, Containers: hubs, Store: hubs, Networks: &docker, Members: &docker}, HubTokens: agenttest.HubTokens{},
+				Hubs:    agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Images: hubs, Containers: hubs, Store: hubs, Networks: &docker, Members: &docker}, HubTokens: agenttest.HubTokens{}, Apps: agenttest.Apps{},
 			}}
 
 			code := app.Run(t.Context(), tt.args)

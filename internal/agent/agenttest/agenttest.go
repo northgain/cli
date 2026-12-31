@@ -564,6 +564,10 @@ type Tracker struct {
 	OnMac   []ng.TrackerFile
 	// RepoFiles is the files of each mirror, by its directory, that a read of anything but its tracker files finds.
 	RepoFiles map[string][]ng.RepoFile
+	// Unread is the links and the files too large in each mirror, by its directory, which a read that matches one names.
+	Unread map[string]ng.FilesRead
+	// AppsErr is what reading a mirror's app.toml files fails with.
+	AppsErr error
 	// FetchErr, FilesErr, RepoFilesErr, FolderErr, GetErr and StartErr are what fetching a mirror, reading the tracker files on this Mac,
 	// reading RepoFiles by name or by folder, get and start fail with.
 	FetchErr     error
@@ -656,23 +660,54 @@ func (t *Tracker) Fetch(_ context.Context, dir string) error {
 }
 
 // ReadFiles reads the tracker files as one file, which names the mirror, so RepoTrackerFiles can tell it was read.
-// Any other pathspecs read the files of RepoFiles they name.
-func (t *Tracker) ReadFiles(_ context.Context, dir string, pathspecs ...string) ([]ng.RepoFile, error) {
+// Any other pathspecs read the files of RepoFiles they match.
+func (t *Tracker) ReadFiles(_ context.Context, dir string, pathspecs ...string) (ng.FilesRead, error) {
+	missed := func(path string) bool {
+		return !slices.ContainsFunc(pathspecs, func(spec string) bool { return matches(spec, path) })
+	}
+	read := ng.FilesRead{
+		Files:    slices.DeleteFunc(slices.Clone(t.RepoFiles[dir]), func(file ng.RepoFile) bool { return missed(file.Path) }),
+		NotFiles: slices.DeleteFunc(slices.Clone(t.Unread[dir].NotFiles), missed),
+		TooLarge: slices.DeleteFunc(slices.Clone(t.Unread[dir].TooLarge), missed),
+	}
 	if slices.Equal(pathspecs, []string{ng.TrackerPathspec}) {
 		t.record("read " + dir)
-		return []ng.RepoFile{{Path: dir}}, nil
+		read.Files = []ng.RepoFile{{Path: dir}}
+		return read, nil
 	}
 	t.record("read " + dir + " " + strings.Join(pathspecs, " "))
-	if t.RepoFilesErr != nil {
-		return nil, t.RepoFilesErr
+	failed := t.RepoFilesErr
+	if slices.Equal(pathspecs, []string{ng.AppPathspec}) {
+		failed = t.AppsErr
 	}
-	var read []ng.RepoFile
-	for _, file := range t.RepoFiles[dir] {
-		if slices.Contains(pathspecs, ng.LiteralPathspec(file.Path)) {
-			read = append(read, file)
-		}
+	if failed != nil {
+		return ng.FilesRead{}, failed
 	}
 	return read, nil
+}
+
+// matches reports whether git would match path with pathspec, one of those a start reads with.
+func matches(pathspec, path string) bool {
+	switch pathspec {
+	case ng.TrackerPathspec:
+		_, inTrackers, ok := strings.Cut("/"+path, "/"+ng.NgFolder+"/"+ng.TrackersDir+"/")
+		return ok && strings.Count(inTrackers, "/") == 1 && strings.HasSuffix(inTrackers, ".toml")
+	case ng.AppPathspec:
+		return strings.HasSuffix("/"+path, "/"+ng.NgFolder+"/"+ng.AppSettingsName)
+	}
+	return pathspec == ng.LiteralPathspec(path) || strings.HasPrefix(ng.LiteralPathspec(path), pathspec+"/")
+}
+
+// Apps is the services each app.toml maps, by the file as ng names it to the user. Any other app.toml is one ng cannot use.
+type Apps map[string]ng.ServiceMappings
+
+// AppServices is what the app.toml maps, or an error when Apps does not hold it.
+func (a Apps) AppServices(repo ng.Repo, file ng.RepoFile) (ng.ServiceMappings, error) {
+	services, ok := a[repo.FileWhere(file.Path)]
+	if !ok {
+		return nil, errors.New("not an app.toml ng can use")
+	}
+	return services, nil
 }
 
 // ReadFolder reads the files of RepoFiles under folder, or returns FolderErr.

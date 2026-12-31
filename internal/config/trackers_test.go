@@ -130,7 +130,7 @@ func TestTrackerFiles_StopsAtAFileWithNoUsablePrefix(t *testing.T) {
 
 func TestRepoTrackerFiles_ALargeFileIsRefusedBeforeItIsDecoded(t *testing.T) {
 	repo := ngtest.Repo("git@github.com:northgain/monorepo.git")
-	large := ng.RepoFile{Path: ".ng/trackers/fake/api.toml", Data: []byte("prefix = \"api\"\n#" + strings.Repeat("a", maxSmallTOML))}
+	large := ng.RepoFile{Path: ".ng/trackers/fake/api.toml", Data: []byte("prefix = \"api\"\n#" + strings.Repeat("a", ng.MostRepoTOML))}
 
 	_, err := New(t.TempDir(), nil).RepoTrackerFiles(repo, []ng.RepoFile{large})
 

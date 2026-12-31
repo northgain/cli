@@ -11,9 +11,6 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// maxRepoFile keeps a repo from making ng hold a large file where ng looks for one by its name or a pattern.
-const maxRepoFile = 64 << 10
-
 // The modes git gives what a tree holds that is a file, and not a link or a submodule.
 const (
 	plainFile      = "100644"
@@ -30,27 +27,39 @@ func (f treeFile) isFile() bool {
 	return f.mode == plainFile || f.mode == executableFile
 }
 
-// ReadFiles reads each file the pathspecs match on the default branch of the mirror at dir.
-// A link or a submodule is refused where a pathspec names it alone, since the caller would take it for missing, and passed over where a pattern matches it. Every file is read from the one commit, so a fetch while it reads changes nothing.
-func (c CLI) ReadFiles(ctx context.Context, dir string, pathspecs ...string) ([]ng.RepoFile, error) {
+// ReadFiles reads each file the pathspecs match on the default branch of the mirror at dir, and names each match it did not read:
+// a link or a submodule, or a file larger than ng.MostRepoFile. Every file is read from the one commit, so a fetch while it reads changes nothing.
+func (c CLI) ReadFiles(ctx context.Context, dir string, pathspecs ...string) (ng.FilesRead, error) {
 	// An empty list would make git list every file.
 	if len(pathspecs) == 0 {
-		return nil, nil
+		return ng.FilesRead{}, nil
 	}
 	listed, err := c.listFiles(ctx, dir, false, pathspecs...)
 	if err != nil {
-		return nil, err
+		return ng.FilesRead{}, err
 	}
+	var (
+		read  ng.FilesRead
+		files []treeFile
+	)
 	for _, file := range listed {
-		if !file.isFile() && slices.Contains(pathspecs, ng.LiteralPathspec(file.path)) {
-			return nil, ng.NotAFile(file.path) //nolint:wrapcheck // it names the file
+		if file.isFile() {
+			files = append(files, file)
+		} else {
+			read.NotFiles = append(read.NotFiles, file.path)
 		}
 	}
-	listed = slices.DeleteFunc(listed, func(file treeFile) bool { return !file.isFile() })
-	if len(listed) == 0 {
-		return nil, nil
+	small, tooLarge, err := c.splitBySize(ctx, dir, files)
+	if err != nil {
+		return ng.FilesRead{}, err
 	}
-	return c.readSmall(ctx, dir, listed)
+	read.TooLarge = tooLarge
+	if len(small) > 0 {
+		if read.Files, err = c.readObjects(ctx, dir, small); err != nil {
+			return ng.FilesRead{}, err
+		}
+	}
+	return read, nil
 }
 
 // ReadFolder reads every file under folder, a path from the repo's root, on the default branch of the mirror at dir, each by its path in folder.
@@ -120,27 +129,31 @@ func (c CLI) listFiles(ctx context.Context, dir string, whole bool, pathspecs ..
 	return files, nil
 }
 
-// readSmall is readObjects refusing a file too large before any is read.
-func (c CLI) readSmall(ctx context.Context, dir string, listed []treeFile) ([]ng.RepoFile, error) {
+func (c CLI) splitBySize(ctx context.Context, dir string, listed []treeFile) (small []treeFile, tooLarge []string, err error) {
+	if len(listed) == 0 {
+		return nil, nil, nil
+	}
 	sizes, err := c.runWithOptions(ctx, command.Options{Input: objectLines(listed)}, "-C", dir, "cat-file", "--batch-check=%(objectsize)")
 	if err != nil {
-		return nil, failure("cat-file --batch-check", sizes, err)
+		return nil, nil, failure("cat-file --batch-check", sizes, err)
 	}
 	lines := strings.Split(strings.TrimSuffix(sizes.Stdout, "\n"), "\n")
 	if len(lines) != len(listed) {
-		return nil, fmt.Errorf("git cat-file --batch-check: %d lines for %d files", len(lines), len(listed))
+		return nil, nil, fmt.Errorf("git cat-file --batch-check: %d lines for %d files", len(lines), len(listed))
 	}
 	for i, line := range lines {
 		size, err := strconv.Atoi(line)
 		switch {
 		case err != nil:
 			// git prints the object and "missing" for one the mirror does not hold.
-			return nil, fmt.Errorf("read %s: git cat-file says %q", listed[i].path, line)
-		case size > maxRepoFile:
-			return nil, fmt.Errorf("read %s: larger than %d bytes", listed[i].path, maxRepoFile)
+			return nil, nil, fmt.Errorf("read %s: git cat-file says %q", listed[i].path, line)
+		case size > ng.MostRepoFile:
+			tooLarge = append(tooLarge, listed[i].path)
+		default:
+			small = append(small, listed[i])
 		}
 	}
-	return c.readObjects(ctx, dir, listed)
+	return small, tooLarge, nil
 }
 
 // readObjects reads every file in one run of git.

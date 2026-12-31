@@ -39,6 +39,27 @@ func TestSkipsFolder(t *testing.T) {
 	}
 }
 
+func TestInSkippedFolder(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{name: "the root's .ng", path: ".ng/app.toml"},
+		{name: "an app's .ng", path: "apps/api/.ng/app.toml"},
+		{name: "an app below a dependency folder", path: "vendor/x/.ng/app.toml", want: true},
+		{name: "a dependency folder below an app", path: "apps/web/node_modules/x/.ng/app.toml", want: true},
+		{name: "a file named like a skipped folder", path: "apps/web/vendor"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := inSkippedFolder(tt.path); got != tt.want {
+				t.Errorf("inSkippedFolder(%q) = %t, want %t", tt.path, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestUnderNg(t *testing.T) {
 	tests := []struct {
 		name string
