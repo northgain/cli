@@ -182,17 +182,19 @@ A new block that more than one caller will use is added to this table in the sam
 | Know whether two addresses are one repo, order repos by name, or find one in a list | `ng.SameRepo`, `ng.Repo.Is`, `ng.Repo.Compare`, `ng.FindRepo` | `internal/ng` |
 | Say where a repo's mirror stands, in ng's words, refuse one that cannot be read from, and plan a repo's add | `ng.FoundMirror`, `ng.RepoFound.State`, `ng.MirrorState.Words`, `ng.RepoFound.Unready`, `ng.PlanRepoAdd` | `internal/ng` |
 | Say a directory holds something other than the clone or mirror wanted | `ng.NotACopy`, `ng.Copy` | `internal/ng` |
-| Clone a repo, or mirror it, and say where a clone or a mirror came from | `git.CLI`: `Clone`, `Mirror`, `Origin`, `MirrorOrigin` | `internal/git` |
+| Clone a repo, or mirror it, and say where a clone, a worktree or a mirror came from | `git.CLI`: `Clone`, `Mirror`, `Origin`, `CheckoutOrigin` for a worktree too, `MirrorOrigin` | `internal/git` |
 | Read the name and email of this Mac's global git config, put the `[git]` table of `config.toml` before it, refuse a value that is not one line of text, name their keys, and show them as git does | `git.CLI.Identity`, `ng.GitIdentity`, merged in `ng.PlanStart`, `ng.IsGitIdentityText`, `ng.GitNameKey`, `ng.GitEmailKey` | `internal/git`, `internal/ng` |
 | Read the files pathspecs match on a mirror's default branch, in a fixed number of git runs, and match a path alone | `git.CLI.ReadFiles`, `ng.RepoFile`, `ng.LiteralPathspec` | `internal/git`, `internal/ng` |
 | Read every file of a kind's folder, of any size, for its image to be built from, refusing a link | `git.CLI.ReadFolder` on a mirror, `config.Files.KindFolder` on this Mac, with `ng.NotAFile` | `internal/git`, `internal/config`, `internal/ng` |
 | Know a tracker's folder or settings file by its name and place, and name the file to the user | `ng.IsTrackerName`, `ng.TrackerOf`, `ng.TrackerFile.Where` | `internal/ng` |
 | Read the tracker files, from a repo's files or on this Mac, each with its prefix | `config.Files`: `RepoTrackerFiles`, `TrackerFiles`, with `ng.TrackerFilesIn` and `ng.CheckPrefix` | `internal/config`, `internal/ng` |
 | Decide which file defines each prefix, and which prefixes two files define | `ng.IndexTrackers`, `ng.TrackerIndex` | `internal/ng` |
-| Read a ticket, decide whether a target is a ticket and on which tracker, and check what a tracker's script says of it | `ng.ParseTicket`, `ng.TrackerIndex.TicketOf`, `ng.ParseTicketReply` | `internal/ng` |
+| Read a ticket, decide whether a target is a ticket and on which tracker, and check what a tracker's script says of it | `ng.ParseTicket`, `ng.TrackerIndex.TicketOf`, `ng.ParseTicketReply`, and `ng.ParseChildrenReply` for what `children` says is under a ticket | `internal/ng` |
 | Read what a script printed as one JSON object, refusing a key ng does not know | `decodeReply` | `internal/ng` |
-| Read a service's name from where its `service.toml` sits, refuse a name, image or ports ng cannot use, and read the file strictly | `ng.ServiceOf`, `ng.Service.Check`, `config.Files.Service` | `internal/ng`, `internal/config` |
-| Find every copy of every service in a folder of this Mac and below, and pick the one its copies describe, refusing copies that differ | `config.Files.ServiceCopies`, `ng.ServiceCopy`, `ng.PickServiceCopy`, with `ng.CheckServiceName` for a name alone | `internal/config`, `internal/ng` |
+| Read a service's name from where its `service.toml` sits, or split the path of any file in its folder, refuse a name, image or ports ng cannot use, and read the file strictly | `ng.ServiceOf`, `serviceFileOf`, `ng.Service.Check`, `config.Files.Service` | `internal/ng`, `internal/config` |
+| Find each service's folder among the .ng files `macfile.Files.NgFiles` read, read each copy for a start or a check, refusing one with no ng-service or one over `ng.MostServiceScript`, group the copies a start runs as one, and say why a start refuses them | `serviceFoldersIn`, `ng.ServiceReads`, `ng.ServiceRead`, `serviceCopies` with `ng.ServiceCopy.Same`, `serviceCopy.refusal` | `internal/ng` |
+| Check the checkouts below a folder: a line for each service and each tracker prefix, and a warning for each place not read | `ng.CheckCheckouts`, with `ng.CheckoutSnapshot`, `ng.CheckoutChecked` and `ng.CheckoutFiles` | `internal/ng` |
+| Pick the one copy of a service its copies describe, for a start, or refuse them in the words ng check fails it with, and list the names copies define | `ng.ServiceCopy`, `ng.PickServiceCopy`, `ng.ServiceNames`, `service.Checkout.pick`, with `ng.CheckServiceName` for a name alone | `internal/ng`, `internal/service` |
 | Name and label a service's container and volumes, find the agents that use it, and plan its start and stop | `ng.Service.Container`, `ng.Service.Volume`, `ng.Service.Labels`, `ng.Service.VolumeLabels`, `ng.ServiceSelector`, `ng.ServiceUsersSelector`, `ng.PlanServiceStart`, `ng.PlanServiceStop`, `ng.ServiceSpec` | `internal/ng` |
 | Start, stop and restart a service: ask, lock, find, plan, apply, and wait for it to say ready | `service.Services`, with `Services.run`, `confirmStop`, `planStart`, `apply` and `waitForReady` | `internal/service` |
 | Say another ng holds the lock of an agent or a service | `ng.HeldElsewhere` | `internal/ng` |
@@ -211,7 +213,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Know which border a cell is on, and resize the panels by dragging it, saving the sizes one save at a time | `model.borderAt`, `border`, `dragging`, `model.dropDrag` for a drag whose release never came, `model.drawSession` to draw a session cut to its panel while dragging, `layouts`, `model.saveLayout`, `border.heights` for which panel a border across resizes, `layouts.height` for its picked height, and `Screen.saveUnsaved` for sizes the screen ended before saving | `internal/screen` |
 | Keep the sizes of the screen's panels between runs, in a file only ng writes, reading one it cannot use as no sizes | `ng.ScreenLayout`, `config.State`: `ScreenLayout`, `SaveScreenLayout`, through `setup.ReadLayout` and `setup.SaveLayout` | `internal/ng`, `internal/config`, `internal/setup` |
 | Draw a line of the new-agent form, and its picked choice: alone, or among every choice that fits | `theme.fieldRow`, `model.picked`, `model.pickedAmong`, with `theme.unpicked` for the choices beside it | `internal/screen` |
-| Run a tracker's script, handing it its settings file, or say it is not installed on this Mac, or outdated, and name the setup menu's choice that installs it | `tracker.Scripts`: `Get`, `Start`, with `ng.ErrTrackerNotInstalled`, `ng.TrackerNotInstalled`, `ng.TrackerOutdated` and `ng.InstallTracker` | `internal/tracker`, `internal/ng` |
+| Run a tracker's script, handing it its settings file, or say it is not installed on this Mac, or outdated, and name the setup menu's choice that installs it | `tracker.Scripts`: `Get`, `Start`, `Children`, with `ng.ErrTrackerNotInstalled`, `ng.TrackerNotInstalled`, `ng.TrackerOutdated` and `ng.InstallTracker` | `internal/tracker`, `internal/ng` |
 | Name a login's Keychain account | `ng.LoginAccount` | `internal/ng` |
 | Find a harness's provider, or list them | `ng.FindProvider`, `ng.ProviderIDs` | `internal/ng` |
 | Check a pasted token's shape | `ng.Provider.Check` | `internal/ng` |
@@ -229,6 +231,7 @@ A new block that more than one caller will use is added to this table in the sam
 | List the IDs of harnesses | `ng.HarnessIDs` | `internal/ng` |
 | Say whether a harness is logged in, or why ng could not tell | `ng.LoggedIn`, `ng.Unchecked` | `internal/ng` |
 | Say whether a stored login is missing, stored or malformed, and what an agent made now could not use of a harness's logins | `ng.JudgeLogin`, `ng.Agent.LoginProblems` | `internal/ng` |
+| Pick a new agent's kind from its ticket's direct children, and say why; refuse a name with no kind; say why the children could not be read, with how to name the kind or mend the script | `ng.PickKind`, `ng.KindPick` with `ng.KindPick.WithArticle`, `ng.TrackerIndex.TicketToPick`, `ng.NeedsKind`, `ng.ChildrenUnread`, read in a start with `ng.StartPlan.ReadChildren`, and for the screen's form with `agent.PickKind` | `internal/ng`, `internal/agent` |
 | Know a worker or an orchestrator from an agent of any other kind, and list the kinds a new agent may be, the worker first | `ng.WorkerKind`, `ng.OrchestratorKind`, `ng.KindChoices` | `internal/ng` |
 | Check an agent's target or kind before it becomes a name or a path | `ng.IsAgentTarget`, `ng.IsAgentKind`, and `ng.CheckTarget` for the diagnostic | `internal/ng` |
 | Name an agent's container, or label it | `ng.Agent.Container`, `ng.Agent.Labels` | `internal/ng` |
@@ -284,6 +287,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Copy what a paste names, or the clipboard's picture, into an agent | `agent.Paste`, `agent.Screenshot`, with `findOnMac` and `dropIn` | `internal/agent` |
 | Put a session's text on the clipboard unless it names files on this Mac | `agent.Copy` | `internal/agent` |
 | Find a file on this Mac without following a link, and read a plain one of at most a size, opening no link | `macfile.Files`: `Find`, `Read` | `internal/macfile` |
+| Read every file of every `.ng` below a folder, by the checkout it is in, following no link, leaving out the folders ng check and ng service skip, and listing each place it could not read | `macfile.Files.NgFiles`, with `ng.SkipsFolder`, `ng.UnderNg`, `ng.InNg`, `ng.CheckoutsFound` and `ng.MostNgFile` | `internal/macfile`, `internal/ng` |
 | Read the picture on the Mac's clipboard, and put text on it | `clipboard.Mac`: `ReadPicture`, `SetText` | `internal/clipboard` |
 | Know Docker's server architecture, find or make a network by name, which services do today with `ng`, find, make on a subnet Docker picks, read and remove a hub's network, and name every network ng made | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork`, `HubNetworkExists`, `CreateHubNetwork`, `HubNetwork`, `NetworkInUse`, `RemoveHubNetwork`, `Networks` | `internal/docker` |
 | Run an `ng hub` command in the hub's container, on its store: list the agents it knows, make one known, or revoke one token | `inHub`, `docker.CLI`: `HubAgents`, `JoinHub`, `LeaveHub`, through the hidden `ng hub agents`, `join` and `leave` and `cli.OpenHubStore` | `internal/docker`, `internal/cli` |
@@ -326,6 +330,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Turn a use case's error into a command's error and exit code | `commandError` | `internal/cli` |
 | End a command: print what the run did, then return its error | `respond`, and `respondDiagnosed` for a run whose problems are diagnostics | `internal/cli` |
 | Mark a row ok or not | `checkMark` | `internal/cli` |
+| Print a checklist: its lines under their headings, then each fix, or as JSON | `checklistText`, `writeChecklist`, `newCheckJSON`, `newChecksJSON` | `internal/cli` |
 | List rows under a menu's heading, each a mark, a name and how it stands | `stateRows`, `stateRow` | `internal/cli` |
 | Print text | `writeText` | `internal/cli` |
 | Print a diagnostic as text | `writeDiagnostic`, or `writeDiagnostics` for a run's list | `internal/cli` |
@@ -358,13 +363,14 @@ A new block that more than one caller will use is added to this table in the sam
 | Check a harness's install lines, check it passes the args the settings file adds, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.CheckArgs`, `harnesstest.File` | `internal/harness/harnesstest` |
 | Fake a harness in a test | `ngtest.Harness` | `internal/ng/ngtest` |
 | Fake starting a process in an adapter's test, answering every run alike or each in turn, or run the real docker in a test | `commandtest.Runner`, `commandtest.Always`, `commandtest.InOrder`, `commandtest.Docker` | `internal/command/commandtest` |
+| Fake the folders below where ng check runs, reading their services and tracker files, and where each clone came from, in a test | `checkouttest.Tree`, `checkouttest.Settings`, `checkouttest.Trackers`, `checkouttest.Git`, `checkouttest.File`, `checkouttest.Checkout` | `internal/checkout/checkouttest` |
 | Fake the settings file, the files ng ships, the Keychain, a prober, git's mirrors, with their locks, or ng's releases and installed program, or the state file the screen's sizes are kept in, in a test | `setuptest.Config`, `setuptest.Shipped`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git`, `setuptest.Releases` and `setuptest.Release`, `setuptest.Binary`, `setuptest.Layouts` | `internal/setup/setuptest` |
-| Fake Docker, the settings, the kinds, the Keychain, the locks, or the mirrors with their locks, tracker files, trackers' scripts, gh tokens and the Mac's git name and email in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Tracker`, `agenttest.TicketTracker`, `agenttest.Monorepo`, `agenttest.Tokens`, `agenttest.Identity`, `agenttest.APIFile`, `agenttest.Scratch` and `agenttest.Joined` for an agent made to reach `agenttest.Hub`, `agenttest.KnownTo` for what that hub knows of it, `agenttest.HubTokens`, `agenttest.Container`, `agenttest.Ready`, and `agenttest.Clipboard` and `agenttest.Mac` for the Mac's clipboard and files | `internal/agent/agenttest` |
+| Fake Docker, the settings, the kinds, the Keychain, the locks, or the mirrors with their locks, tracker files, trackers' scripts, gh tokens and the Mac's git name and email in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Tracker`, `agenttest.TicketTracker`, `agenttest.Monorepo`, `agenttest.Tokens`, `agenttest.Identity`, `agenttest.APIFile`, `agenttest.Scratch` and `agenttest.Joined` for an agent made to reach `agenttest.Hub`, `agenttest.KnownTo` for what that hub knows of it, `agenttest.HubTokens`, `agenttest.Container` or `agenttest.ContainerOf` for another kind, `agenttest.Ready`, `agenttest.ChangingDocker` for a Docker the test changes while it is watched, and `agenttest.Clipboard` and `agenttest.Mac` for the Mac's clipboard and files | `internal/agent/agenttest` |
 | Fake the service folders of a checkout, the services' locks, and Docker as the service use cases see it, with a service's copy and its users | `servicetest.Checkout`, `servicetest.Locks`, `servicetest.Docker`, `servicetest.Running`, `servicetest.Postgres`, `servicetest.User` | `internal/service/servicetest` |
 | Run a real harness on a fake model in a test, type to it, and wait for what `ng ls` says of it | `fakeModel`, `onFakeModel`, `talkingAgent`, `listedAgent` | `cmd/ng` tests |
 | Make a worker in a test on any harness ng ships, with a made-up login its provider takes, or put a quiet shell in its harness's place | `newWorkerOn`, `quietShell` | `cmd/ng` tests |
 | Run a full-screen program on a terminal in a test, type to it, resize it, and wait for what it draws | `terminaltest.Terminal`, `onATerminal` for ng itself, and `sessionOn` for the live session on its screen | `internal/terminaltest`, `cmd/ng` tests |
-| Name a repo in a test, or fake what a lock hands back to release | `ngtest.Repo`, `ngtest.Closer` | `internal/ng/ngtest` |
+| Name a repo in a test, fake what a lock hands back to release, or read a service.toml written as its image and ports | `ngtest.Repo`, `ngtest.Closer`, `ngtest.ServiceSettings` | `internal/ng/ngtest` |
 
 ## Interfaces
 
@@ -410,6 +416,7 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
   It reads the name and email of this Mac's global git config only for an agent that clones a repo, and only when the `[git]` table of `config.toml` leaves out a name or an email, with `ng.StartPlan.ReadGitIdentity`, and refuses a plan that asks again for what it has read.
   It reads a new agent's kind files, and looks for its kind's image, only once a plan says which repo the agent clones, then plans again.
   It looks at and fetches the mirrors of a new agent on a name only once the plan has refused nothing else, with `ng.StartPlan.ReadMirrors`; looking a ticket up already does it for every listed repo.
+  It reads the children of a new agent's ticket only when no kind was named, once the ticket is read and the plan has refused nothing else, with `ng.StartPlan.ReadChildren`, and picks the kind before the kind's files are read.
   It asks the hub which agents it knows, in its container, only for an agent already made to reach it while the hub is up, with `ng.StartPlan.ReadHubMembers`; a new agent is made known whatever the hub knows.
 
 ## Errors
@@ -456,7 +463,7 @@ internal/cli/                4  commands
 internal/screen/             4  the full-screen list of agents, and their live sessions
 internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
-internal/agent/              3  start.go, choices.go, stop.go, remove.go, list.go, mirrors.go, watch.go, last_lines.go, paste.go, screenshot.go, copy.go, hub.go, hub_status.go, hub_stop.go, hub_logs.go
+internal/agent/              3  start.go, choices.go, pick_kind.go, stop.go, remove.go, list.go, mirrors.go, watch.go, last_lines.go, paste.go, screenshot.go, copy.go, hub.go, hub_status.go, hub_stop.go, hub_logs.go
 internal/setup/              3  setup, doctor, harness login, repos, installing a tracker, updating ng, and the screen's panel sizes
 internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/agent/agenttest/    -  fakes for tests of the agent use cases and their commands
@@ -464,6 +471,8 @@ internal/service/            3  start.go, stop.go, restart.go: the shared servic
 internal/service/servicetest/ -  fakes for tests of the service use cases and their commands
 internal/epic/               3  scheduling
 internal/brain/              3  sync.go
+internal/checkout/           3  check.go: what ng check finds across the checkouts below a folder
+internal/checkout/checkouttest/ -  fakes for tests of the checkout use cases and their commands
 internal/message/            3  siblings.go, send.go, answer.go, inbox.go, ack.go, mailbox.go: what agents do through the hub to reach one another
 internal/ng/                 1  Agent, Diagnostic, plans, Harness, tracker files and tickets
 internal/ng/ngtest/          -  fakes of the interfaces internal/ng declares
@@ -477,7 +486,7 @@ internal/harness/claudecode/ 2
 internal/harness/opencode/   2
 internal/keychain/           2
 internal/clipboard/          2  the Mac's clipboard
-internal/macfile/            2  the files on this Mac a user hands an agent
+internal/macfile/            2  the files on this Mac a user hands an agent or points ng at
 internal/release/            2  ng's releases on GitHub, over HTTPS with no token
 internal/install/            2  the ng program installed on this Mac, which ng update replaces
 internal/lock/               2  one lock file per agent

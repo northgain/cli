@@ -1,0 +1,3 @@
+gh api graphql -f query=<query> -f owner=northgain -f name=monorepo -F number=42 --jq <jq>
+gh api graphql -f query=<query> -f id=I_42 --jq <jq>
+gh api graphql -f query=<query> -f id=I_44 --jq <jq>

@@ -18,6 +18,8 @@ func TestRun_Start(t *testing.T) {
 	running.ImageThere, running.NetworkThere = true, true
 	stopped := running
 	stopped.Container, stopped.Runs = ng.ContainerStopped, false
+	orchestrating := agenttest.Ready(agenttest.Joined(ng.Agent{Target: "api-42", Kind: ng.OrchestratorKind, Harness: "fake", Model: "small", OnTicket: true}))
+	orchestrating.ImageThere, orchestrating.NetworkThere, orchestrating.TicketStarted = true, true, true
 	tests := []struct {
 		name     string
 		args     []string
@@ -47,6 +49,19 @@ func TestRun_Start(t *testing.T) {
 			name: "an outdated tracker on this Mac as json carries the warning", args: []string{"start", "worker", "api-42", "--json"},
 			tracker: outdatedTracker(), wantCode: exitOK,
 		},
+		{name: "a ticket with open children and no kind starts an orchestrator", args: []string{"start", "api-42"}, tracker: withChildren(true), wantCode: exitOK},
+		{name: "a ticket with no open children and no kind starts a worker", args: []string{"start", "api-42"}, tracker: withChildren(false), wantCode: exitOK},
+		{name: "no kind as json gives the kind picked and why", args: []string{"start", "api-42", "--json"}, tracker: withChildren(true), wantCode: exitOK},
+		{
+			name: "a ticket that has an agent starts it again with no kind and looks nothing up", args: []string{"start", "api-42"},
+			docker: orchestrating, tracker: withChildren(false), wantCode: exitOK,
+		},
+		{
+			name: "children that cannot be read start nothing and say how to name the kind", args: []string{"start", "api-42"},
+			tracker: unreadChildren(), wantCode: exitError,
+		},
+		{name: "a name with no kind is misuse showing the command with one", args: []string{"start", "scratch"}, wantCode: exitError},
+		{name: "nothing to start is misuse", args: []string{"start"}, wantCode: exitError},
 		{name: "a new agent prints each step and its time", args: []string{"start", "worker", "scratch"}, wantCode: exitOK},
 		{name: "an orchestrator on a name starts on the prompt built into ng", args: []string{"start", "orchestrator", "checkout"}, wantCode: exitOK},
 		{name: "no repo clones nothing", args: []string{"start", "worker", "scratch", "--no-repo"}, wantCode: exitOK},
@@ -137,6 +152,23 @@ func TestRun_Start(t *testing.T) {
 			golden(t, "stderr", stderr.Bytes())
 		})
 	}
+}
+
+// withChildren is a tracker whose ticket api-42 has one child, open or closed, under which a grandchild is open.
+func withChildren(open bool) *agenttest.Tracker {
+	tracker := agenttest.TicketTracker()
+	tracker.Tree = []ng.TicketChild{
+		{Ticket: "api-43", Title: "A part", Open: open, Parent: "api-42", Blockers: []string{}},
+		{Ticket: "api-44", Title: "A part of it", Open: true, Parent: "api-43", Blockers: []string{}},
+	}
+	return tracker
+}
+
+// unreadChildren is an outdated tracker whose script has no children command.
+func unreadChildren() *agenttest.Tracker {
+	tracker := outdatedTracker()
+	tracker.ChildrenErr = errors.New("fake children api-42: usage: ng-tracker get|start <ticket>")
+	return tracker
 }
 
 // failingGet is a tracker whose get fails with err.

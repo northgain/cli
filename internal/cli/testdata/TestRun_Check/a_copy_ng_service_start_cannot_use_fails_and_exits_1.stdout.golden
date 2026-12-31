@@ -1,0 +1,7 @@
+  Services
+    ✗ redis-8   broken
+  ✓ Trackers
+
+ng cannot use every copy of redis-8
+  ./apps/web/.ng/services/redis-8: holds no ng-service
+  Fix: fix the file named, or add the ng-service a copy lacks

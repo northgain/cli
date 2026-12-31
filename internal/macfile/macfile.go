@@ -1,4 +1,4 @@
-// Package macfile reads the files on this Mac that the user hands an agent.
+// Package macfile reads the files on this Mac that the user hands an agent or points ng at.
 package macfile
 
 import (

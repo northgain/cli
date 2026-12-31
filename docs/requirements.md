@@ -60,6 +60,28 @@ Every line is `v1` or `v2`.
   Decided 2026-12-19: the service interface starts with three commands: `ready` says it can take work, `add-agent <name>` gives an agent its own space and prints how to connect, and `remove-agent <name>` deletes that space. Postgres, Redis, Elasticsearch and a mail catcher all fit them; Redis and Elasticsearch also print a key or index prefix.
   Decided 2026-12-19: a service is a folder, `.ng/services/<name>/`, holding `service.toml`, which names a stock image such as `postgres:18-alpine`, and `ng-service`, a plain `sh` script that answers the interface. ng copies the script into the stock container when it starts it, so no image is built for ng.
   Decided 2026-12-19: two apps may define the same service. When the copies are identical ng runs one; when they differ ng refuses to start and names both files. `ng check` runs from any folder, finds every `.ng/` in it and below it, and reports services whose copies differ. It is the place for other repo checks later.
+  Superseded 2026-12-31 on Nick's call (on #107): two copies of a service are identical when their folders hold the same files, byte for byte, so `ng-service` counts as much as `service.toml`.
+  A file's mode, such as its execute bit, is not compared.
+  Decided by Nick 2026-12-31 (on #107): `ng check` compares copies as `ng service start` does: the image and ports `service.toml` names, in order, however the file is laid out, and the bytes of `ng-service`.
+  No other file of a copy is compared, so a check says exactly what a start refuses.
+  A copy `ng service start` cannot read, a `service.toml` it refuses or a missing `ng-service`, fails its service.
+  Decided by Nick 2026-12-31 (on #107): `ng check` reports one failure for each service whose copies differ.
+  It groups the copies that are alike and names every folder of every group, so three copies are never reported pair by pair.
+  Decided by Nick 2026-12-31 (on #107): `ng check` follows no link, and leaves out every hidden folder but `.ng` and every dependency folder: `node_modules`, `vendor`, `bower_components` and `__pycache__`, the last three named by the worker and approved with the plan.
+  Superseded 2026-12-31 on Nick's call (on #107), since comparing settings means reading them as a start does: `ng check` compares copies only, and does not check what a `service.toml` says.
+  Checking each service's settings is a check of its own, later.
+  Decided 2026-12-31 (on #107), approved by Nick with the plan: `ng check` also reports a tracker prefix two files define, by the rule `ng start` refuses it with.
+  A checkout is the nearest folder at or below where `ng check` runs that holds `.git`, or that folder itself, and every place is named from there.
+  Decided 2026-12-31 (on #107), approved by Nick with the plan: a folder `ng check` cannot read, or a file over 1 MiB in a `.ng`, is a warning that names it.
+  The check goes on, and exits 0 when nothing else fails.
+  Decided 2026-12-31 (on #107), approved by Nick with the plan: a folder holds a service only when it holds a `service.toml`, as #105 defined, so a folder without one is not compared.
+  Decided by Nick 2026-12-31 (on #107): two checkouts of one repo, such as a second clone or a worktree, are one repo for the prefix check.
+  `ng check` reads each checkout's origin, and keeps the tracker files of the first checkout of each repo by folder, among those that hold any, as `ng start` reads one copy of a repo.
+  A checkout with no origin ng can read is a repo of its own, and when git could not tell, `ng check` warns of it and exits 0.
+  Decided by Nick 2026-12-31 (on #107): `ng check` and `ng service` read every folder inside a `.ng`, hidden and dependency folders included, since a tracker's folder may have any name a tracker can have, such as `vendor`.
+  Superseded 2026-12-31 on Nick's call (on #107), since only `service.toml` and `ng-service` are compared: Finder's `.DS_Store` is left out of a copy, as it is left out of a kind's image.
+  Every other file is compared.
+  Decided by Nick 2026-12-31 (on #107): `ng check` warns of each place it could not read in or as a `.ng`, and of every other place in one line that counts them and names the first, so a run from `~` stays readable.
   Decided 2026-12-19: `ng start` starts each service the agent's apps use when it is not running, waits for `ready`, and uses one that already runs. It is a step of the start's plan.
   Decided 2026-12-19: a service never stops by itself; it runs until the user stops it, so the next agent starts fast. `ng service start`, `ng service stop` and `ng service restart` take a service's name.
   Decided 2026-12-19: `ng service stop` on a service running agents use asks first and names them, like `ng rm` on a running agent. `--yes` skips the question, and with no terminal and no `--yes` it exits 2.
@@ -73,13 +95,21 @@ Every line is `v1` or `v2`.
   Decided 2026-12-30 (on #105): `service.toml` holds `image` and `ports`, read strictly. `ports` is required: at least one whole number from 1 to 65535, with no repeats.
   Decided 2026-12-30 (on #105): each variable an app maps a value to is a variable's name, `[A-Za-z_][A-Za-z0-9_]*`, and two values never share one. A clash with a variable ng sets itself, such as `GH_TOKEN`, is checked once services reach agents.
   Decided by Nick 2026-12-31 (on #106): `ng service start` and `ng service restart` look for `.ng/services/<name>/` in the folder they run in and every folder below it. A monorepo can define each service once, in its root's `.ng/services/`, and each app names those it uses in `app.toml`.
-  Decided 2026-12-31 (on #106): that search never looks in Git's folder or in `node_modules`, which hold no app's `.ng` and can be large.
+  Superseded 2026-12-31 on Nick's call (on #107), since `ng service` now finds copies as `ng check` does: that search never looks in Git's folder or in `node_modules`, which hold no app's `.ng` and can be large.
+  Decided by Nick 2026-12-31 (on #107): `ng service start`, `ng service restart` and `ng check` find and read a service's copies with one reader, so a check says exactly what a start refuses.
+  They leave out the folders `ng check` leaves out, follow no link, and refuse an `ng-service` larger than 64 KiB.
+  A start refuses copies when one cannot be used, when a place it could not read may hide one, or when they differ, in the words `ng check` fails the service with.
   Decided by Nick 2026-12-31 (on #106): which agents use a service is a label on each agent's container, `ng.uses.<name>`, which `ng service stop` reads. The slice that starts services for agents sets it.
   Decided by Nick 2026-12-31 (on #106): a service has one labelled volume for each folder its stock image declares for its data, and none when it declares none. This refines the 2026-12-19 line: volumes, not one volume. A volume for a folder a newer image no longer declares is kept.
   Decided by Nick 2026-12-31 (on #106): a stopped service whose image or ports changed in `service.toml` is made again by its next start or restart, and keeps its data in its volumes. A running one is left as it is, with a warning that a restart applies the change.
   Decided by Nick 2026-12-31 (on #106): ng does not reserve agent names. An agent named `service-<name>` has the container a service of that name would have, and whichever comes second fails with Docker's own error.
   Decided by Nick 2026-12-31 (on #106): a service's container keeps Docker's default capabilities and has no memory or process limit in v1. Dropping `NET_RAW`, or all but what stock entrypoints need, and bounding it are #237, `v2`.
   Decided by Nick 2026-12-31 (on #106): settings a stock image needs to start, such as Postgres's password, are #238, `v1`, a slice of their own; #106's `docker` test uses Redis until then.
+  Decided by Nick 2026-12-31 (on #104): each repo has its own services. ng names a service's container and volumes for the repo's owner and name as well as the service, such as `ng-service-northgain-monorepo-postgres-18`, so two repos may each define `postgres-18` and run two. The folder and `app.toml` keep the short name. This supersedes one container per service on the Mac; two apps of one repo still share one, and their copies must still be identical.
+  Decided by Nick 2026-12-31 (on #104): `ng service start`, `stop` and `restart` act on the repo of the folder they run in, and `--repo <owner>/<name>` names another. Outside a repo and without `--repo`, they refuse and list the repos running that service.
+  Decided by Nick 2026-12-31 (on #104): an agent gets every service that any app of its repo names in `app.toml`, whatever its ticket is about.
+  Decided by Nick 2026-12-31 (on #104): when two apps put different values in one variable, `ng start` refuses and names both `app.toml` files. Two apps that map the same value of the same service to one variable share it.
+  Decided by Nick 2026-12-31 (on #104): `service.toml` has an `[env]` table of the variables the service's container starts with. Its values are plain text in the repo, an admin password included, because services are for local development: ng neither generates nor stores one. So agents are kept out of each other's data by accident, not against one that uses the admin password; a service's script may refuse admin logins over the network.
 - v1. `ng-proxy` on 127.0.0.1 with `http://<app>.<id>.ng.localhost:<port>`, two-port trust model, same URL works inside the container.
 - v1. Mirror clone with `--reference --dissociate`, idempotent boot script, `--continue` on restart, supervised dev server with backoff, seed once.
   Decided 2026-12-19: ng mounts the repo's mirror into the agent read-only. Boot clones from it, then fetches the newest commits from the remote with the user's `gh` token, so a clone takes seconds and the agent cannot write to the mirror.
@@ -192,6 +222,9 @@ Every line is `v1` or `v2`.
     Decided by Nick 2026-12-30 (on #198): the Kind line lists every kind that fits, as the design shows, the picked one in brackets, such as `[worker]  orchestrator`, and `…` where kinds are out of view.
     `worker` comes first, then the others in alphabetical order, so the form opens on `worker`.
     Decided 2026-12-31 by Nick in QA of #199: `N` opens on `worker` from every panel, Orchestrators included.
+    Decided 2026-12-31 (on #218): once a ticket is typed and the cursor leaves it, the form reads the ticket's children in the background, picks the kind as `ng start <ticket>` does, and says why under the Kind line.
+    The pick is only shown: the form names no kind, so the start picks again from the children as they are then.
+    A kind the user moved is never changed for them, a result for a ticket since changed is dropped, and a ticket that has an agent reads nothing and says that agent starts again.
   - A start gets a row at once, which shows each step as it runs, and the rest of the screen stays usable. A start that fails keeps its row, marked `✗` with the problem and its fix, until `X` clears it. One that made a container is an agent Docker lists, and `X` removes it.
   - `X` asks what `ng rm` asks, in one wording for both: what removing loses, that it cannot be undone, and, for a running agent, to stop it instead. On the screen `S` answers it by stopping the agent.
   - `q` asks first while a start runs, since quitting cancels it as Ctrl-C does `ng start`.
@@ -214,7 +247,10 @@ Every line is `v1` or `v2`.
   - Until the user picks, no panel shows the focus, the session panel says `Select an agent and it shows here.`, and the bottom bar `↑↓/jk select`.
     A panel's key or a click on a panel is a pick, as a row is.
   - Decided 2026-12-31 by Nick in QA of #199: when every agent leaves the list and comes back, the panel and row the user was on are selected again.
-    Not built yet: #224.
+    Decided 2026-12-31 by Nick (on #224): when the selected agent does not come back, its panel keeps the focus on its nearest row; when the panel has no agents left, it keeps the focus with nothing selected, as a panel with no agents does.
+    Decided 2026-12-31 by Nick (on #224): agents that come back over several lists still give the selection back to the agent selected before, once it comes, unless the user moved meanwhile.
+    Decided 2026-12-31 by Nick (on #224): the agent the user selected stays the one to go back to, however often the list empties, until the user moves; a row the screen put in its place never takes over. The user moves by acting on the list: selecting another row or panel, clicking a row, enter, a stop or a removal. A key that does nothing does not count.
+    Decided 2026-12-31 by Nick (on #224): a panel picked with its key before Docker first answers keeps the focus once agents come.
   - Decided 2026-12-30 by Nick: a click on `[3] Session` while not attached does what enter does: attach, answer, or start a stopped agent.
   - Decided 2026-12-30 by Nick at QA, replacing the choice that a click on a row while attached leaves the session: a click anywhere in the lists while attached gives the list the keys, as ctrl-] does, and the session stays attached and showing in its panel.
     `?`, `N`, `j`, `k` and the other keys are then the list's.
@@ -348,6 +384,7 @@ Every line is `v1` or `v2`.
   Decided 2026-12-20 (on #111): ng hands `ng-tracker` the chosen settings file's text on standard input, exactly as written. ng reads nothing in it but `prefix`; the script reads the rest.
   Decided 2026-12-20 (on #111): an app is any folder below a repo's root with its own `.ng/`. Two apps in one repo that define the same prefix are refused, naming both files, as two repos are, and `ng check` reports it.
   Decided 2026-12-19: the script starts with two commands. `get <ticket>` prints the ticket's title, body, repo and branch name. `start <ticket>` links the branch to the ticket and marks it in progress. The epic commands, such as children, blockers and comment, come with the hub. Superseded 2026-12-30 (on #191): `get` prints no branch name, and `start` links no branch.
+  Superseded in part 2026-12-31 (on #218): the script gains a third command, `children <ticket>`, which `ng start` reads to pick a ticket's kind, and which #213 uses too.
   Decided 2026-12-20 (on #112): the script names the branch, in one function that `get` calls. The `github-projects` seed names it after the ticket as typed, `<prefix>-<number>` such as `api-42`, unless a branch is already linked to the ticket, which it names instead. A Linear tracker whose prefix is Linear's own, such as `eng`, gets `eng-1234`, which Linear links by its ID. This supersedes the `<number>-<slug>` branches above. Superseded 2026-12-30 (on #191): `get` need not print a branch, ng ignores one it prints, and the `github-projects` seed prints none.
   Decided 2026-12-20 (on #112): each command of the script is an event ng tells the tracker about, and what the script does about it is its own business. `start` says work on the ticket has begun. ng adds a command only when it needs one. The `github-projects` seed's `start` links the branch and sets the Project's Status to `In Progress`, a name written in the script, because GitHub's built-in workflows do not move an issue there. Superseded 2026-12-30 (on #191): the seed's `start` no longer links or makes a branch, and only sets the Status.
   Decided 2026-12-28 (on #162): when the script is missing, `ng start` says the tracker is not installed on this Mac, with the fix `ng setup`, then Install tracker, and `--json` gives the reason `NotFound` in place of `CheckFailed`.
@@ -359,12 +396,20 @@ Every line is `v1` or `v2`.
   It warns on every start that runs that script, to get the ticket or to tell the tracker work has begun, once a start, and not on a start that runs no script.
   The warning lives in `ng start`'s diagnostics, since `ng check` does not exist yet.
   The screen says a start that succeeded with warnings started, then its first warning with its fix, on the bottom bar, which a key press clears as it clears "Started"; before this it dropped every warning of a start that did not fail.
+  Decided 2026-12-31 (on #218): `children <ticket>` prints one JSON object whose `children` lists every ticket under the ticket, at any depth, each with its `ticket`, `title`, `open`, its `parent`, and the `blockers` that block it, which may be outside the ticket.
+  A ticket with no children prints an empty list, never an error. ng refuses a reply that is not one tree under the ticket, as it refuses a `get` it cannot use.
+  Decided by Nick 2026-12-31 (on #218): a child in another repo than the tracker's has no ticket of the tracker's prefix, so it is listed by its https address in place of one, and still counts toward the kind.
+  Chosen in the pull request for #218: the `github-projects` seed reads children and grandchildren in one query, 100 to a list and 20 blockers to a child, and fails rather than read a list in part, or one holding an issue gh cannot see, since half the children could pick the wrong kind.
 - v1. Epics are GitHub parent issues with sub-issues. Order comes from GitHub issue dependencies (blocked by). States come from open or closed with a reason, and the Project's Status field. Verified 2026-12-15 on the free org: the sub-issue and dependency endpoints, and the GraphQL `parent`, `subIssues`, `blockedBy`, `blocking` and `linkedBranches` fields, all work. No text parsing of "Blocked by #n".
 - ~~v1. `ng start <epic>` hands the epic to the hub, which starts each sub-issue once its blockers are closed or merged, within a global cap, fairly across epics, skipping anything not labeled `v1`.~~
   Superseded 2026-12-30 (on #190): no scheduler starts tickets. An orchestrator decides when each of its workers starts, stops, restarts and is removed.
 - v1. Each epic gets an orchestrator agent that plans first, adds dependencies with a comment saying why, answers workers from what the epic settles, asks Nick the rest, and records decisions on the epic issue.
   Superseded in part 2026-12-30 (on #190): an orchestrator is a kind of agent, built into ng as `worker` is, and the user starts it with `ng start orchestrator <ticket-or-name>`, on a ticket at any level or on a name. It gets its clones and the gh token by the same rules as any agent; the risk that text it reads steers it on GitHub is accepted, as it is for a worker.
   Decided 2026-12-30 (on #190): stopping or removing an orchestrator leaves its workers as they are. Once it is removed they are the user's.
+  Decided 2026-12-30 (on #190), built 2026-12-31 (on #218): `ng start <ticket>` with no kind starts an orchestrator when one of the ticket's direct children is open, and a worker when none is, and says which it picked and why before it starts. `--json` gives the kind, and `picked` with `open_children`.
+  A named kind decides it, and no children are read. A ticket that already has an agent starts that agent again, whatever its kind, and nothing is read.
+  Children that cannot be read, as offline or from a script older than `children`, start nothing: ng says how to name the kind, and how to update a script ng shipped or add the command to one the user edited.
+  Chosen in the pull request for #218: one argument not in a ticket's shape is misuse, saying a name needs its kind. One in a ticket's shape whose prefix no tracker file defines is a name too, and the start is refused with the same words.
 - v1. The hub watches pull requests: wakes a worker on CI failure and on review comments including Nick's own, removes workers on merge, removes the orchestrator when the epic is done.
   Superseded in part 2026-12-30 (on #190): ng removes no worker on merge and no orchestrator when its work is done. The orchestrator removes its workers, and the user removes the orchestrator.
 - ~~v1. Re-running `ng start <epic>` is always safe and only starts what is missing.~~

@@ -1,0 +1,7 @@
+  Services
+    ✗ redis-8   broken
+  ✓ Trackers
+
+the copies of redis-8 differ
+  one copy is in ./apps/api/.ng/services/redis-8, another in ./apps/web/.ng/services/redis-8
+  Fix: make every copy the same, or give the one that changed a new version

@@ -161,6 +161,7 @@ type doubleClickOverMsg struct{ number int }
 const doubleClick = 500 * time.Millisecond
 
 func (m model) clickRow(row int) (tea.Model, tea.Cmd) {
+	m.awaited = awaiting{}
 	at := m.rows[row]
 	double := m.clicked.open && m.clicked.target == at.Target && row == m.index
 	m, read := m.choose(row)

@@ -2,9 +2,11 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -16,6 +18,7 @@ import (
 	source "github.com/northgain/cli"
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/brain"
+	"github.com/northgain/cli/internal/checkout"
 	"github.com/northgain/cli/internal/cli"
 	"github.com/northgain/cli/internal/clipboard"
 	"github.com/northgain/cli/internal/command"
@@ -89,12 +92,12 @@ func main() {
 	agents := agent.List{Containers: engine}
 	stopAgent, removeAgent := agent.Stop{Locks: locks, Containers: engine}, agent.Remove{Locks: locks, Containers: engine, Hubs: hubs}
 	start := newStart(engine, files, keys, startDirs{Config: configDir, Locks: locks, Mirrors: mirrorsDir}, hubs)
-	// A folder ng cannot name is looked in as ".".
-	workDir, err := os.Getwd()
-	if err != nil {
-		workDir = "."
+	// A folder that is gone stops only ng check; ng service looks in "." in its place.
+	workDir, workDirErr := os.Getwd()
+	if workDirErr != nil {
+		workDirErr = fmt.Errorf("find the folder ng runs in: %w", workDirErr)
 	}
-	services := newServices(engine, files, locks, workDir)
+	services := newServices(engine, files, locks, cmp.Or(workDir, "."))
 	attach := func(terminal docker.Terminal) agent.Attach {
 		return agent.Attach{Kinds: files, Containers: engine, Status: engine, Terminal: terminal}
 	}
@@ -117,6 +120,7 @@ func main() {
 			Ping: hub.Ping,
 			Open: openHubStore,
 		},
+		Checkouts: cli.Checkouts{Check: checkout.Check{Tree: macfile.Files{}, Settings: files, Trackers: files, Git: gitCLI}, Dir: workDir, Problem: workDirErr},
 	}
 	if terminal != nil && !cli.IsDumbTerminal(term) {
 		pasteboard := clipboard.New(runner)
@@ -130,6 +134,7 @@ func main() {
 			Screenshot:  agent.Screenshot{Clipboard: pasteboard, Drops: engine, Now: time.Now},
 			Copy:        agent.Copy{Files: macfile.Files{}, Clipboard: pasteboard},
 			Choices:     agent.Choices{Settings: files, Kinds: files, Harnesses: harnesses()},
+			PickKind:    agent.PickKind{Settings: files, Tickets: start.Tickets},
 			Start:       start,
 			Stop:        stopAgent,
 			Remove:      removeAgent,
@@ -221,10 +226,11 @@ func version() string {
 // newServices is the service commands, which look for services' folders in dir and below.
 func newServices(engine docker.CLI, files config.Files, locks lock.Dir, dir string) cli.ServiceCommands {
 	services := service.Services{Locks: locks, Docker: engine, Containers: engine, Inside: engine, Users: engine}
+	checkout := service.Checkout{Tree: macfile.Files{}, Settings: files}
 	return cli.ServiceCommands{
 		Dir:     dir,
-		Start:   service.Start{Checkout: files, Services: services},
+		Start:   service.Start{Checkout: checkout, Services: services},
 		Stop:    service.Stop{Services: services},
-		Restart: service.Restart{Checkout: files, Services: services},
+		Restart: service.Restart{Checkout: checkout, Services: services},
 	}
 }

@@ -109,6 +109,8 @@ type Status interface {
 
 // Progress is told each step of a start as it runs.
 type Progress interface {
+	// Picked is told the kind picked from the ticket's children, and why, before the start plans its steps.
+	Picked(pick ng.KindPick)
 	// Planned is told the plan before its first step.
 	Planned(plan ng.StartPlan)
 	Began(action ng.StartAction)
@@ -159,6 +161,8 @@ type StartResult struct {
 	Actions []ng.StartAction
 	// Created means this run made the agent's container.
 	Created bool
+	// Picked is the kind picked from the ticket's children, and why, and is nil when the kind was named or the agent exists.
+	Picked *ng.KindPick
 	// Prompt is the prompt for a harness started afresh, and is the zero KindFile when the start reached none.
 	Prompt ng.KindFile
 	// Running means the harness came up and is kept, even when a diagnostic after it failed the start.
@@ -208,7 +212,8 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	plan := ng.PlanStart(asked, wanted, found)
 	for plan.Reads() {
 		if (plan.ReadGitIdentity && found.GitIdentity != nil) || (plan.ReadTicket != ng.ReadNoTicket && found.Lookup != nil) ||
-			(len(plan.ReadMirrors) > 0 && found.MirrorsRead) || (plan.ReadHubMembers && found.HubRead) {
+			(len(plan.ReadMirrors) > 0 && found.MirrorsRead) || (plan.ReadChildren != nil && found.ChildrenRead) ||
+			(plan.ReadHubMembers && found.HubRead) {
 			return StartResult{Diagnostics: problems}, errors.New("plan: the start asked again for what it had read")
 		}
 		if plan.ReadHubMembers {
@@ -239,6 +244,19 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 			plan = ng.PlanStart(asked, wanted, found)
 			continue
 		}
+		if plan.ReadChildren != nil {
+			var seed *ng.TrackerSeed
+			if found.Lookup != nil {
+				seed = found.Lookup.Seed
+			}
+			children, refused, err := s.Tickets.children(ctx, *plan.ReadChildren, seed)
+			if problems = append(problems, listed(refused)...); err != nil || refused != nil {
+				return StartResult{Diagnostics: problems}, err
+			}
+			found.Children, found.ChildrenRead = children, true
+			plan = ng.PlanStart(asked, wanted, found)
+			continue
+		}
 		lookup, more, err := s.Tickets.find(ctx, asked.Target, settings.File.Repos, plan.ReadTicket)
 		if plan.ReadTicket == ng.ReadTicketTracker {
 			lookup, more, err = unread(ctx, lookup, more, err)
@@ -252,7 +270,15 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	if plan.Refused != nil {
 		return StartResult{Diagnostics: append(problems, *plan.Refused)}, nil
 	}
-	result = StartResult{Agent: plan.Agent, Actions: plan.Actions, Diagnostics: append(problems, plan.Warnings...)}
+	progress := in.Progress
+	if progress == nil {
+		progress = silent{}
+	}
+	// The pick is told before the start changes anything; a plan refused after picking says only why it was refused.
+	if plan.Picked != nil {
+		progress.Picked(*plan.Picked)
+	}
+	result = StartResult{Agent: plan.Agent, Actions: plan.Actions, Picked: plan.Picked, Diagnostics: append(problems, plan.Warnings...)}
 	if len(plan.Actions) == 0 {
 		return result, nil
 	}
@@ -288,10 +314,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		plan:     plan,
 		image:    image,
 		ready:    settings.Ready,
-		progress: in.Progress,
-	}
-	if run.progress == nil {
-		run.progress = silent{}
+		progress: progress,
 	}
 	// A ready agent on a harness ng no longer has is only given its git identity, so it has no harness to launch.
 	if harness, has := ng.FindHarness(s.Harnesses, plan.Agent.Harness); has {
@@ -880,6 +903,7 @@ func orNothing(text, nothing string) string {
 
 type silent struct{}
 
+func (silent) Picked(ng.KindPick)   {}
 func (silent) Planned(ng.StartPlan) {}
 func (silent) Began(ng.StartAction) {}
 func (silent) Output(string)        {}

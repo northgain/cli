@@ -143,6 +143,9 @@ func (a Agent) Named() string {
 
 // StartCommand starts the agent, or starts it again on the conversation it had.
 func (a Agent) StartCommand() string {
+	if a.Kind == "" {
+		return "ng start " + a.Target
+	}
 	return "ng start " + a.Kind + " " + a.Target
 }
 
@@ -672,6 +675,9 @@ type StartSnapshot struct {
 	GitIdentity *GitIdentity
 	// MirrorsRead means the mirrors a plan asked for with ReadMirrors are there and were fetched.
 	MirrorsRead bool
+	// Children is every ticket under the target, once ChildrenRead says a plan asked for them with ReadChildren.
+	Children     []TicketChild
+	ChildrenRead bool
 }
 
 // TicketLookup is which file defines each prefix, what the tracker said of the target when it is a ticket, and how the ticket's tracker stands on this Mac.
@@ -842,6 +848,11 @@ type StartPlan struct {
 	// ReadMirrors is set when the plan stopped short to have the mirrors of these repos looked at and fetched, for an agent on a name:
 	// looking up a ticket already does it for every listed repo.
 	ReadMirrors []Repo
+	// ReadChildren is the ticket whose children the start reads when the plan stopped short to pick a new agent's kind, since none was named,
+	// then plans again. It is nil when no children are read.
+	ReadChildren *TicketOn
+	// Picked is the kind ng picked from the ticket's children, and why, and is nil when the kind was named or the agent exists.
+	Picked *KindPick
 	// ReadHubMembers is set when the plan stopped short to ask the hub which agents it knows, for an agent already made to reach it:
 	// the start asks inside the hub's container, then plans again.
 	ReadHubMembers bool
@@ -876,7 +887,7 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 
 // Reads reports whether the plan asks for something to be read, and is planned again once it is.
 func (p StartPlan) Reads() bool {
-	return p.ReadTicket != ReadNoTicket || p.ReadGitIdentity || len(p.ReadMirrors) > 0 || p.ReadHubMembers
+	return p.ReadTicket != ReadNoTicket || p.ReadGitIdentity || len(p.ReadMirrors) > 0 || p.ReadChildren != nil || p.ReadHubMembers
 }
 
 // withHub puts EnsureHub into actions once the images are built and the network is there, making the network first when it is missing.
@@ -1003,6 +1014,9 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		lookup = *found.Lookup
 	}
 	ticket, refused := lookup.Prefixes.TicketOf(asked.Target)
+	if asked.Kind == "" {
+		ticket, refused = lookup.Prefixes.TicketToPick(asked.Target)
+	}
 	if refused != nil {
 		return StartPlan{Refused: refused}
 	}
@@ -1031,6 +1045,14 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		return StartPlan{Refused: refused}
 	}
 	plan.Agent.MainPicked = asked.Main != "" && plan.Agent.mainPickable()
+	// The kind is picked before the ticket is handed over, since the kind's folders are named by it.
+	if ticket != nil && asked.Kind == "" {
+		if !found.ChildrenRead {
+			return StartPlan{Agent: plan.Agent, ReadChildren: ticket}
+		}
+		pick := PickKind(ticket.Ticket, found.Children)
+		plan.Agent.Kind, plan.Picked = pick.Kind, &pick
+	}
 	if ticket != nil {
 		plan.handTicket(ticket, lookup.Ticket)
 	} else {
@@ -1302,6 +1324,13 @@ func (asked StartRequest) Check() *Diagnostic {
 	if refused := CheckTarget(asked.Target); refused != nil {
 		return refused
 	}
+	if asked.Kind == "" {
+		if _, shaped := ParseTicket(asked.Target); !shaped {
+			refused := NeedsKind(asked.Target)
+			return &refused
+		}
+		return nil
+	}
 	if IsAgentKind(asked.Kind) {
 		return nil
 	}
@@ -1348,7 +1377,7 @@ func differs(asked StartRequest, existing Agent, settings StartSettings) *Diagno
 	switch {
 	case unusable != nil && !slices.Contains(settings.Supported, asked.Harness):
 		return unusable
-	case existing.Kind != asked.Kind:
+	case asked.Kind != "" && existing.Kind != asked.Kind:
 		refused.Summary = named + " already exists"
 		refused.Detail = "one agent per issue or name, whatever its kind"
 	case asked.Harness != "" && asked.Harness != existing.Harness, asked.Model != "" && asked.Model != existing.Model:

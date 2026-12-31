@@ -96,7 +96,12 @@ func Joined(agent ng.Agent) ng.Agent {
 
 // Container is a worker's container as Docker lists it.
 func Container(target string, state ng.ContainerState) ng.AgentContainer {
-	agent := ng.Agent{Target: target, Kind: "worker", Harness: "fake"}
+	return ContainerOf(target, "worker", state)
+}
+
+// ContainerOf is an agent's container of a kind as Docker lists it.
+func ContainerOf(target, kind string, state ng.ContainerState) ng.AgentContainer {
+	agent := ng.Agent{Target: target, Kind: kind, Harness: "fake"}
 	return ng.AgentContainer{Name: agent.Container(), Labels: agent.Labels(), State: state}
 }
 
@@ -539,6 +544,9 @@ type Tracker struct {
 	FolderErr    error
 	GetErr       error
 	StartErr     error
+	// Tree is what children says is under every ticket, and ChildrenErr what it fails with.
+	Tree        []ng.TicketChild
+	ChildrenErr error
 	// Seeds is the files of the trackers ng ships, as found on this Mac, and SeedsErr what finding them fails with.
 	Seeds    []ng.ShippedFile
 	SeedsErr error
@@ -690,6 +698,12 @@ func (t *Tokens) Token(_ context.Context, host string) (ng.Secret, error) {
 		return ng.Secret{}, t.Err
 	}
 	return ng.NewSecret("gho_fake"), nil
+}
+
+// Children returns Tree, or ChildrenErr.
+func (t *Tracker) Children(_ context.Context, file ng.TrackerFile, ticket ng.Ticket) ([]ng.TicketChild, error) {
+	t.record("children " + file.Tracker + " " + ticket.String())
+	return slices.Clone(t.Tree), t.ChildrenErr
 }
 
 // Start returns StartErr.

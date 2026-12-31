@@ -106,7 +106,7 @@ func (f Files) KindFolder(ctx context.Context, kind string) (map[string]ng.Image
 		case entry.Name() == ".git":
 			return nil
 		// Finder writes one into any folder it shows, which would build the image again.
-		case entry.IsDir(), entry.Name() == ".DS_Store":
+		case entry.IsDir(), entry.Name() == ng.FinderFile:
 			return nil
 		}
 		linked := entry.Type() == fs.ModeSymlink && slices.Contains(ng.KindFileNames(), name)

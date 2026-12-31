@@ -139,6 +139,8 @@ func TestOrigin(t *testing.T) {
 	writeFile(t, filepath.Join(inside, "card.md"), "a card")
 	local := t.TempDir()
 	run(t, local, "init", "--quiet")
+	worktree := filepath.Join(t.TempDir(), "worktree")
+	run(t, clone, "worktree", "add", "--quiet", "--detach", worktree)
 	tests := []struct {
 		name         string
 		dir          string
@@ -148,6 +150,7 @@ func TestOrigin(t *testing.T) {
 		{name: "a missing directory holds nothing", dir: filepath.Join(empty, "gone")},
 		{name: "an empty directory holds nothing", dir: empty},
 		{name: "a clone has the address it was cloned from", dir: clone, wantOrigin: r.address, wantOccupied: true},
+		{name: "a worktree is not itself a clone", dir: worktree, wantOccupied: true},
 		{name: "a directory of other files is no clone", dir: files, wantOccupied: true},
 		{name: "a file is no clone", dir: filepath.Join(files, "notes.txt"), wantOccupied: true},
 		{name: "a folder inside a clone is not itself a clone", dir: inside, wantOccupied: true},
@@ -346,6 +349,40 @@ func (dyingRunner) RunWithOptions(_ context.Context, _ command.Options, _ string
 	return command.Result{}, context.Canceled
 }
 
+func TestCheckoutOrigin(t *testing.T) {
+	r := newRemote(t)
+	git, clone := cloned(t, r)
+	worktree := filepath.Join(t.TempDir(), "worktree")
+	run(t, clone, "worktree", "add", "--quiet", "--detach", worktree)
+	inside := filepath.Join(clone, "cards")
+	if err := os.Mkdir(inside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(inside, "card.md"), "a card")
+	tests := []struct {
+		name       string
+		dir        string
+		wantOrigin string
+	}{
+		{name: "a clone has the address it was cloned from", dir: clone, wantOrigin: r.address},
+		{name: "a worktree has the address its clone came from", dir: worktree, wantOrigin: r.address},
+		{name: "a folder inside a clone has none", dir: inside},
+		{name: "a mirror has none", dir: mirrored(t, r)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			origin, occupied, err := git.CheckoutOrigin(t.Context(), tt.dir)
+
+			if err != nil {
+				t.Fatalf("CheckoutOrigin: %v", err)
+			}
+			if origin != tt.wantOrigin || !occupied {
+				t.Errorf("origin = %q, occupied = %t, want %q and true", origin, occupied, tt.wantOrigin)
+			}
+		})
+	}
+}
+
 func TestOrigin_ReturnsAFailureItCannotExplain(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "notes.txt"), "mine")
@@ -444,5 +481,20 @@ func TestMirror_HoldsEveryBranchAndFetchKeepsItInStep(t *testing.T) {
 	}
 	if bare := strings.TrimSpace(run(t, mirror, "rev-parse", "--is-bare-repository")); bare != "true" {
 		t.Errorf("is bare = %q, want true", bare)
+	}
+}
+
+func TestCheckoutOrigin_GitRefusingTheCheckoutIsAnError(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, ".git"), "gitdir: /elsewhere")
+	runner := &commandtest.Runner{Reply: commandtest.Always(
+		command.Result{Stderr: "fatal: detected dubious ownership in repository at '" + dir + "'\n"},
+		&command.ExitError{Name: "git", Code: 128},
+	)}
+
+	_, _, err := New(runner).CheckoutOrigin(t.Context(), dir)
+
+	if err == nil || !strings.Contains(err.Error(), "dubious ownership") {
+		t.Errorf("CheckoutOrigin error = %v, want git's complaint", err)
 	}
 }
