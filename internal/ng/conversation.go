@@ -135,34 +135,6 @@ func toolShown(call ToolCall) *ToolShown {
 	return shown
 }
 
-// withoutPieces replaces each run of text made of secretPiece characters in a row of one of values, and as much after it as goes on so.
-func withoutPieces(text string, values []string) string {
-	pieces := map[string]bool{}
-	for _, value := range values {
-		for i := 0; i+secretPiece <= len(value); i++ {
-			pieces[value[i:i+secretPiece]] = true
-		}
-	}
-	if len(pieces) == 0 {
-		return text
-	}
-	var shown strings.Builder
-	for i := 0; i < len(text); {
-		if i+secretPiece > len(text) || !pieces[text[i:i+secretPiece]] {
-			shown.WriteByte(text[i])
-			i++
-			continue
-		}
-		end := i + secretPiece
-		for end < len(text) && pieces[text[end+1-secretPiece:end+1]] {
-			end++
-		}
-		shown.WriteString(redacted)
-		i = end
-	}
-	return shown.String()
-}
-
 // ConversationMark is the file a harness's launch writes in its conversation's folder.
 // Docker cannot copy a folder that is not there, so the mark keeps it there before the harness saves anything.
 func ConversationMark(folder string) AgentFile {
