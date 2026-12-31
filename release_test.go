@@ -1,4 +1,4 @@
-package architecture
+package source
 
 import (
 	"crypto/sha256"

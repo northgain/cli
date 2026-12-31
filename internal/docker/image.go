@@ -17,36 +17,65 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-//go:embed image
+//go:embed image hubimage
 var imageFiles embed.FS
 
 const (
 	imageDir = "image"
-	template = ng.Dockerfile + ".tmpl"
+	// hubDockerfile sits outside imageDir, so a change to it builds no new ng-base.
+	hubDockerfile = "hubimage/" + ng.Dockerfile
+	template      = ng.Dockerfile + ".tmpl"
 )
 
 // BaseImage is ng-base, the image every agent runs on: ng's sandbox and boot, and installs, each harness's Dockerfile lines, in order.
 // It panics on embedded files it cannot read, which only a broken build of ng can have.
 func BaseImage(installs []string) ng.Image {
-	files := map[string]ng.ImageFile{}
-	err := fs.WalkDir(imageFiles, imageDir, func(name string, entry fs.DirEntry, err error) error {
-		// A test is no part of the image, so a change to one builds no new image.
-		if err != nil || entry.IsDir() || strings.HasSuffix(name, "_test.go") {
-			return err
-		}
-		content, err := imageFiles.ReadFile(name)
-		if err != nil {
-			return err //nolint:wrapcheck // it names the file, and the panic below says what was being read
-		}
-		files[strings.TrimPrefix(name, imageDir+"/")] = ng.ImageFile{Text: string(content)}
-		return nil
-	})
+	sub, err := fs.Sub(imageFiles, imageDir)
 	if err != nil {
 		panic(fmt.Sprintf("docker: read the embedded image files: %v", err))
 	}
+	files := mustFilesOf(sub)
 	files[ng.Dockerfile] = ng.ImageFile{Text: withInstalls(files[template].Text, installs)}
 	delete(files, template)
 	return ng.Image{Repository: ng.BaseRepository, Files: files}
+}
+
+// HubImage is the hub's image, compiled from source, ng's own: it has no repository until ng.HubFor gives it one.
+// It panics on files it cannot read, which only a broken build of ng can have.
+func HubImage(source fs.FS) ng.Image {
+	files := mustFilesOf(source)
+	dockerfile, err := imageFiles.ReadFile(hubDockerfile)
+	if err != nil {
+		panic(fmt.Sprintf("docker: read the hub's Dockerfile: %v", err))
+	}
+	files[ng.Dockerfile] = ng.ImageFile{Text: string(dockerfile)}
+	return ng.Image{Files: files}
+}
+
+// mustFilesOf is every file in fsys an image is built from, by its path with slashes.
+// Tests and their data are no part of an image, so a change to one builds no new image.
+func mustFilesOf(fsys fs.FS) map[string]ng.ImageFile {
+	files := map[string]ng.ImageFile{}
+	err := fs.WalkDir(fsys, ".", func(name string, entry fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case entry.IsDir() && entry.Name() == "testdata":
+			return fs.SkipDir
+		case entry.IsDir() || strings.HasSuffix(name, "_test.go"):
+			return nil
+		}
+		content, err := fs.ReadFile(fsys, name)
+		if err != nil {
+			return err //nolint:wrapcheck // it names the file, and the panic below says what was being read
+		}
+		files[name] = ng.ImageFile{Text: string(content)}
+		return nil
+	})
+	if err != nil {
+		panic(fmt.Sprintf("docker: read an image's files: %v", err))
+	}
+	return files
 }
 
 func withInstalls(text string, installs []string) string {
