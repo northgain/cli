@@ -58,16 +58,16 @@ func TestService_StartsAnswersReadyStopsAndKeepsItsVolume(t *testing.T) {
 	restarted := run("service", "start", name)
 	kept := commandtest.Docker(t, "container", "exec", created.Container(), "redis-cli", "get", "kept")
 
-	if !strings.HasSuffix(started, "Started "+name+".\n") {
-		t.Errorf("ng service start printed:\n%s\nwant it to end Started %s.", started, name)
+	if !strings.HasSuffix(started, "Started "+created.Named()+".\n") {
+		t.Errorf("ng service start printed:\n%s\nwant it to end Started %s.", started, created.Named())
 	}
-	if want := name + " is already running.\n"; !strings.HasSuffix(startedAgain, want) || strings.Contains(startedAgain, "Creating") {
+	if want := created.Named() + " is already running.\n"; !strings.HasSuffix(startedAgain, want) || strings.Contains(startedAgain, "Creating") {
 		t.Errorf("a second start printed %q, want it only asked whether it is ready, then %q", startedAgain, want)
 	}
-	if want := "Stopped " + name + ".\n"; stopped != want || err != nil || state != ng.ContainerStopped {
+	if want := "Stopped " + created.Named() + ".\n"; stopped != want || err != nil || state != ng.ContainerStopped {
 		t.Errorf("ng service stop printed %q and left the container %q, %v; want %q and the container kept", stopped, state, err, want)
 	}
-	if !strings.HasSuffix(restarted, "Started "+name+".\n") || strings.TrimSpace(kept) != "yes" {
+	if !strings.HasSuffix(restarted, "Started "+created.Named()+".\n") || strings.TrimSpace(kept) != "yes" {
 		t.Errorf("after a stop and a start, Redis held %q, and start printed:\n%s\nwant the data kept in its volume", kept, restarted)
 	}
 	labels := commandtest.Docker(t, "volume", "ls", "--filter", "label=ng=1", "--filter", "label=ng.service="+name, "--filter", "label=ng.volume-path=/data", "--quiet")

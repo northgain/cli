@@ -189,7 +189,7 @@ func (s Services) run(ctx context.Context, checkout Checkout, r run) (result Res
 	}
 	defer unlock(release, &err)
 
-	found, refused, err := s.find(ctx, result.Service, r.Kind.starts())
+	found, refused, err := s.find(ctx, result.Service, r.Kind)
 	if err != nil || refused != nil {
 		result.Diagnostics = append(result.Diagnostics, listed(refused)...)
 		return result, err
@@ -242,8 +242,9 @@ func listed(d *ng.Diagnostic) []ng.Diagnostic {
 	return []ng.Diagnostic{*d}
 }
 
-// find reads the network only for a start, which makes it when it is missing. It refuses a container of the service's name that is another service's.
-func (s Services) find(ctx context.Context, service ng.Service, network bool) (ng.ServiceFound, *ng.Diagnostic, error) {
+// find reads the network only for a start, which makes it when it is missing. A container of the service's name that is another service's
+// refuses a start, which needs the name, and is no container of this service to a stop.
+func (s Services) find(ctx context.Context, service ng.Service, kind runKind) (ng.ServiceFound, *ng.Diagnostic, error) {
 	var found ng.ServiceFound
 	var err error
 	found.Container, found.Labels, err = s.Containers.FindService(ctx, service)
@@ -251,9 +252,12 @@ func (s Services) find(ctx context.Context, service ng.Service, network bool) (n
 		return ng.ServiceFound{}, nil, fmt.Errorf("snapshot: %w", err)
 	}
 	if taken := service.NameTaken(found.Labels); taken != nil {
-		return ng.ServiceFound{}, taken, nil
+		if kind.starts() {
+			return ng.ServiceFound{}, taken, nil
+		}
+		return ng.ServiceFound{Container: ng.ContainerMissing}, nil, nil
 	}
-	if network {
+	if kind.starts() {
 		if found.Network, err = s.Docker.NetworkExists(ctx, ng.AgentNetwork); err != nil {
 			return ng.ServiceFound{}, nil, fmt.Errorf("snapshot: %w", err)
 		}
@@ -278,10 +282,10 @@ func (s Services) planStart(ctx context.Context, service ng.Service, found ng.Se
 	return plan, nil
 }
 
-// confirmStop asks before a stop that running agents would feel, and reports false when the user declined, or when the container is another service's.
+// confirmStop asks before a stop that running agents would feel, and reports false when the user declined, or when a restart finds the container is another service's.
 // It runs before the lock, so no other run waits on the answer; run checks the users again once it holds the lock.
 func (s Services) confirmStop(ctx context.Context, r run, result *Result) (bool, error) {
-	found, refused, err := s.find(ctx, result.Service, false)
+	found, refused, err := s.find(ctx, result.Service, r.Kind)
 	if refused != nil {
 		result.Diagnostics = append(result.Diagnostics, *refused)
 		return false, nil

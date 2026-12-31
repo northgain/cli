@@ -4,4 +4,4 @@ They lose their connection to it until it starts again. Their data is kept.
 
 Stop postgres-18 of northgain/monorepo? [y/N] y
 
-Stopped postgres-18.
+Stopped postgres-18 of northgain/monorepo.

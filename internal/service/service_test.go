@@ -650,16 +650,38 @@ func TestStop_ActsOnTheRepoNamedFromAnyFolder(t *testing.T) {
 	}
 }
 
-func TestEachRun_RefusesAContainerOfTheNameThatIsAnotherServices(t *testing.T) {
+func TestStop_AContainerOfTheNameThatIsAnotherServicesIsNoneOfThisOne(t *testing.T) {
 	holder := ng.Service{Repo: ngtest.Repo("https://gitlab.com/northgain/monorepo"), Name: "postgres-18"}
 	docker := servicetest.Running(holder)
 	docker.Users = []ng.AgentContainer{servicetest.User("api-42")}
 	ask := &asker{answer: true}
 
-	started, startErr := starter(docker, &servicetest.Locks{}).Run(t.Context(), startInput())
-	stopped, stopErr := service.Stop{Checkout: checkout(servicetest.Checkout{}), Services: services(docker, &servicetest.Locks{})}.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18", Ask: ask})
+	result, err := service.Stop{Checkout: checkout(servicetest.Checkout{}), Services: services(docker, &servicetest.Locks{})}.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18", Ask: ask})
 
-	if startErr != nil || stopErr != nil || !started.Failed() || !stopped.Failed() || len(docker.Calls) != 0 || len(ask.asked) != 0 {
-		t.Errorf("start %+v, %v, stop %+v, %v, calls %q, asked %d; want both refused before anything is asked or done", started, startErr, stopped, stopErr, docker.Calls, len(ask.asked))
+	if err != nil || result.Failed() || result.Found || len(docker.Calls) != 0 || len(ask.asked) != 0 {
+		t.Errorf("Run() = %+v, %v, calls %q, asked %d; want nothing found, asked or done", result, err, docker.Calls, len(ask.asked))
+	}
+}
+
+func TestStartAndRestart_RefuseAContainerOfTheNameThatIsAnotherServices(t *testing.T) {
+	docker := servicetest.Running(ng.Service{Repo: ngtest.Repo("https://gitlab.com/northgain/monorepo"), Name: "postgres-18"})
+	ask := &asker{answer: true}
+
+	started, startErr := starter(docker, &servicetest.Locks{}).Run(t.Context(), startInput())
+	restarted, restartErr := service.Restart{Checkout: checkout(servicetest.Checkout{Copies: []ng.ServiceCopy{servicetest.Postgres()}}), Services: services(docker, &servicetest.Locks{})}.Run(t.Context(), service.RestartInput{Dir: servicetest.Dir, Name: "postgres-18", Ask: ask})
+
+	if startErr != nil || restartErr != nil || !started.Failed() || !restarted.Failed() || len(docker.Calls) != 0 || len(ask.asked) != 0 {
+		t.Errorf("start %+v, %v, restart %+v, %v, calls %q, asked %d; want both refused before anything is asked or done", started, startErr, restarted, restartErr, docker.Calls, len(ask.asked))
+	}
+}
+
+func TestStop_AFolderGitCannotReadSaysToNameTheRepo(t *testing.T) {
+	docker := servicetest.Running(servicetest.Postgres().Service)
+	fake := servicetest.Checkout{GitErr: map[string]error{servicetest.Dir: errors.New("detected dubious ownership")}}
+
+	result, err := service.Stop{Checkout: checkout(fake), Services: services(docker, &servicetest.Locks{})}.Run(t.Context(), service.StopInput{Dir: servicetest.Dir, Name: "postgres-18"})
+
+	if err != nil || !result.Failed() || !strings.Contains(result.Diagnostics[0].Detail, "dubious ownership") || !strings.Contains(result.Diagnostics[0].Fix, "--repo") {
+		t.Errorf("Run() = %+v, %v; want it refused with git's words, saying to pass --repo", result, err)
 	}
 }

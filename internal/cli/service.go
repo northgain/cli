@@ -32,7 +32,14 @@ func newServiceCommand(services ServiceCommands, s screen, now func() time.Time)
 }
 
 func addRepoFlag(cmd *cobra.Command, repo *string) {
-	cmd.Flags().StringVar(repo, "repo", "", "The service's `owner/name` repo, in place of the one this folder is in")
+	cmd.Flags().Func("repo", "The service's `owner/name` repo, in place of the one this folder is in", func(given string) error {
+		// A script's unset variable must not act on this folder's repo.
+		if given == "" {
+			return errors.New("it names no repo")
+		}
+		*repo = given
+		return nil
+	})
 }
 
 // serviceSteps prints the steps of a service's start or restart.

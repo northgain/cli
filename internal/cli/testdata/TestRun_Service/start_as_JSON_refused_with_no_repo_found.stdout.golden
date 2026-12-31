@@ -11,7 +11,7 @@
       "reason": "NotFound",
       "summary": "no checkout of \"northgain/cli\" here or below defines postgres-18",
       "detail": "a service is started from its folder in a checkout",
-      "fix": "run this in a checkout of that repo"
+      "fix": "run this in a checkout of that repo, in the folder that holds .ng/services/postgres-18/ or one above it"
     }
   ]
 }

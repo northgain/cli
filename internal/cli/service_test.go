@@ -60,6 +60,7 @@ func TestRun_Service(t *testing.T) {
 		{name: "start in a repo other than the one named refuses", args: []string{"service", "start", "postgres-18", "--repo", "northgain/cli"}, docker: missing(), wantCode: exitError},
 		{name: "start as JSON refused with no repo found", args: []string{"service", "start", "postgres-18", "--repo", "northgain/cli", "--json"}, docker: missing(), wantCode: exitError},
 		{name: "stop with the repo named", args: []string{"service", "stop", "postgres-18", "--repo", "northgain/monorepo"}, docker: running(), checkout: outside, wantCode: exitOK},
+		{name: "stop with an empty repo is misuse", args: []string{"service", "stop", "postgres-18", "--repo", ""}, docker: running(), wantCode: exitError},
 		{name: "stop outside a repo lists the repos running it", args: []string{"service", "stop", "postgres-18"}, docker: running(), checkout: outside, wantCode: exitError},
 		{name: "start warns of a clone git cannot place", args: []string{"service", "start", "postgres-18", "--repo", "northgain/monorepo"}, docker: missing(), checkout: unplaced, wantCode: exitError},
 		{name: "start of an unknown service warns of a clone git cannot place", args: []string{"service", "start", "redis-8"}, docker: missing(), checkout: besideUnplaced, wantCode: exitError},
@@ -100,7 +101,7 @@ func TestRun_ServiceStopOnATerminalNamesTheAgentsThenStopsOnlyOnYes(t *testing.T
 		wantEnd     string
 		wantStopped bool
 	}{
-		{answer: "y", wantEnd: "Stopped postgres-18.\r\n", wantStopped: true},
+		{answer: "y", wantEnd: "Stopped postgres-18 of northgain/monorepo.\r\n", wantStopped: true},
 		{answer: "", wantEnd: "Nothing stopped.\r\n"},
 	}
 	for _, tt := range tests {

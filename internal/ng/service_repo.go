@@ -6,17 +6,20 @@ import (
 )
 
 // OutsideServiceRepo is why a run that names no repo cannot tell whose service it is asked for: it runs in no checkout,
-// or in the one at top, whose origin names no repo. containers are those of every service of the name.
-func OutsideServiceRepo(service, top string, containers []AgentContainer) Diagnostic {
-	summary := "ng cannot tell which repo's " + service + " you mean, since this folder is in no repo"
-	if top != "" {
-		summary = "ng cannot tell which repo's " + service + " you mean, since " + Printable(top) + " has no origin that names one"
+// or in the one at top, whose origin names no repo or, for problem, could not be read. containers are those of every service of the name.
+func OutsideServiceRepo(service, top, problem string, containers []AgentContainer) Diagnostic {
+	why, detail := "this folder is in no repo", runningFor(containers)
+	switch {
+	case problem != "":
+		why, detail = "git could not read the origin of "+Printable(top), Printable(problem)+"; "+detail
+	case top != "":
+		why = Printable(top) + " has no origin that names one"
 	}
 	return Diagnostic{
 		Severity: SeverityError,
 		Reason:   ReasonNotFound,
-		Summary:  summary,
-		Detail:   runningFor(containers),
+		Summary:  "ng cannot tell which repo's " + service + " you mean, since " + why,
+		Detail:   detail,
 		Fix:      "run this in the repo's folder, or pass " + string(repoFlag) + " <owner>/<name>",
 	}
 }
@@ -50,7 +53,7 @@ func PickCheckoutRepo(asked, service string, repos []RepoServices) (Repo, *Diagn
 			Reason:   ReasonNotFound,
 			Summary:  "no checkout of " + strconv.Quote(asked) + " here or below defines " + service,
 			Detail:   "a service is started from its folder in a checkout",
-			Fix:      "run this in a checkout of that repo",
+			Fix:      "run this in a checkout of that repo, in the folder that holds .ng/services/" + service + "/ or one above it",
 		}
 	}
 	return findNamed(asked, origins, repoFlag)

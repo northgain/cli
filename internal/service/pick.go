@@ -57,20 +57,25 @@ func (s Services) folderRepo(ctx context.Context, checkout Checkout, r run) (ng.
 	if err != nil {
 		return ng.Repo{}, nil, fmt.Errorf("find the repo of this folder: %w", err)
 	}
+	var problem string
 	if top != "" {
 		origin, _, err := checkout.Git.CheckoutOrigin(ctx, top)
-		if err != nil {
-			return ng.Repo{}, nil, fmt.Errorf("find the repo of %s: %w", ng.Printable(top), printable(ctx, err))
-		}
-		if repo := ng.OriginRepo(origin); repo != nil {
-			return *repo, nil, nil
+		switch {
+		case ctx.Err() != nil:
+			return ng.Repo{}, nil, fmt.Errorf("find the repo of this folder: %w", ctx.Err())
+		case err != nil:
+			problem = err.Error()
+		default:
+			if repo := ng.OriginRepo(origin); repo != nil {
+				return *repo, nil, nil
+			}
 		}
 	}
 	containers, err := s.containers(ctx, r.Name)
 	if err != nil {
 		return ng.Repo{}, nil, err
 	}
-	refused := ng.OutsideServiceRepo(r.Name, top, containers)
+	refused := ng.OutsideServiceRepo(r.Name, top, problem, containers)
 	return ng.Repo{}, &refused, nil
 }
 

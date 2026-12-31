@@ -150,12 +150,12 @@ func TestService_StoppedAndStarted(t *testing.T) {
 		got  string
 		want string
 	}{
-		{name: "stopped", got: postgres().Stopped(true, []ServiceAction{ServiceStopContainer}), want: "Stopped postgres-18."},
-		{name: "already stopped", got: postgres().Stopped(true, nil), want: "postgres-18 is already stopped."},
+		{name: "stopped", got: postgres().Stopped(true, []ServiceAction{ServiceStopContainer}), want: "Stopped postgres-18 of northgain/monorepo."},
+		{name: "already stopped", got: postgres().Stopped(true, nil), want: "postgres-18 of northgain/monorepo is already stopped."},
 		{name: "missing", got: postgres().Stopped(false, nil), want: "No service is named postgres-18 of northgain/monorepo, so there is nothing to stop."},
-		{name: "started", got: postgres().Started([]ServiceAction{ServiceStartContainer, ServiceWaitForReady}), want: "Started postgres-18."},
-		{name: "already running, only asked", got: postgres().Started([]ServiceAction{ServiceWaitForReady}), want: "postgres-18 is already running."},
-		{name: "restarted", got: postgres().Started([]ServiceAction{ServiceStopContainer, ServiceStartContainer, ServiceWaitForReady}), want: "Restarted postgres-18."},
+		{name: "started", got: postgres().Started([]ServiceAction{ServiceStartContainer, ServiceWaitForReady}), want: "Started postgres-18 of northgain/monorepo."},
+		{name: "already running, only asked", got: postgres().Started([]ServiceAction{ServiceWaitForReady}), want: "postgres-18 of northgain/monorepo is already running."},
+		{name: "restarted", got: postgres().Started([]ServiceAction{ServiceStopContainer, ServiceStartContainer, ServiceWaitForReady}), want: "Restarted postgres-18 of northgain/monorepo."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

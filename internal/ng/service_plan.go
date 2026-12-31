@@ -112,11 +112,15 @@ func (s Service) NameTaken(labels map[string]string) *Diagnostic {
 	if !ok || holder.Name == s.Name && holder.Repo.Is(s.Repo) {
 		return nil
 	}
+	detail := "only one of them can have a container at a time"
+	if holder.Name == s.Name && strings.EqualFold(holder.Repo.Path(), s.Repo.Path()) {
+		detail += "; if they are one repo, its checkouts' origins name two hosts, and ng counts each host apart"
+	}
 	return &Diagnostic{
 		Severity: SeverityError,
 		Reason:   ReasonAlreadyExists,
 		Summary:  s.Name + " of " + s.Repo.Name + " needs the container name " + s.Container() + ", which " + holder.Name + " of " + holder.Repo.Name + " has",
-		Detail:   "only one of them can have a container at a time",
+		Detail:   detail,
 		Fix:      holder.StopCommand() + " && docker container rm " + s.Container(),
 	}
 }
@@ -290,23 +294,18 @@ func (s Service) StopWarning(users []Agent) Warning {
 
 // Stopped says what a service's stop that was neither refused nor declined did. found means the service had a container.
 func (s Service) Stopped(found bool, applied []ServiceAction) string {
-	named := s.Name
-	if !found {
-		// Another repo may have a service of the name.
-		named = s.Named()
-	}
-	return stopWords().say(named, "service", found, slices.Contains(applied, ServiceStopContainer))
+	return stopWords().say(s.Named(), "service", found, slices.Contains(applied, ServiceStopContainer))
 }
 
 // Started says what a service's start or restart that got it ready did.
 func (s Service) Started(applied []ServiceAction) string {
 	switch {
 	case slices.Contains(applied, ServiceStopContainer):
-		return "Restarted " + s.Name + "."
+		return "Restarted " + s.Named() + "."
 	case slices.Contains(applied, ServiceStartContainer):
-		return "Started " + s.Name + "."
+		return "Started " + s.Named() + "."
 	}
-	return s.Name + " is already running."
+	return s.Named() + " is already running."
 }
 
 // Steps is the plan's actions as the user is shown them. Making the volumes and the container is one step,

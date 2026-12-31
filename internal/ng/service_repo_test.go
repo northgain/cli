@@ -140,6 +140,16 @@ func TestService_NameTaken(t *testing.T) {
 	}
 }
 
+func TestService_NameTaken_SaysOneRepoMayBeCountedByTwoHosts(t *testing.T) {
+	alias := serviceOf(t, "git@github-work:northgain/monorepo.git", "postgres-18")
+
+	taken := alias.NameTaken(postgres().Labels())
+
+	if taken == nil || !strings.Contains(taken.Detail, "origins name two hosts") {
+		t.Errorf("NameTaken() = %+v, want it to say the origins name two hosts", taken)
+	}
+}
+
 func held(s Service, state ContainerState) AgentContainer {
 	return AgentContainer{Name: s.Container(), Labels: s.Labels(), State: state}
 }
@@ -180,13 +190,17 @@ func TestPickRunningRepo(t *testing.T) {
 func TestOutsideServiceRepo_SaysWhyAndListsTheReposRunningIt(t *testing.T) {
 	containers := []AgentContainer{held(postgres(), ContainerRunning)}
 
-	outside, noOrigin := OutsideServiceRepo("postgres-18", "", containers), OutsideServiceRepo("postgres-18", "/code/x", containers)
+	outside, noOrigin := OutsideServiceRepo("postgres-18", "", "", containers), OutsideServiceRepo("postgres-18", "/code/x", "", containers)
+	unread := OutsideServiceRepo("postgres-18", "/code/x", "dubious ownership", containers)
 
 	if !strings.Contains(outside.Summary, "in no repo") || !strings.Contains(noOrigin.Summary, "/code/x has no origin") {
 		t.Errorf("summaries %q and %q", outside.Summary, noOrigin.Summary)
 	}
 	if want := "it is running for: github.com/northgain/monorepo"; outside.Detail != want || noOrigin.Detail != want {
 		t.Errorf("details %q and %q, want %q", outside.Detail, noOrigin.Detail, want)
+	}
+	if want := "dubious ownership; it is running for: github.com/northgain/monorepo"; unread.Detail != want || !strings.Contains(unread.Summary, "could not read the origin of /code/x") {
+		t.Errorf("git failed: %+v, want the detail %q", unread, want)
 	}
 }
 
