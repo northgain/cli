@@ -1063,16 +1063,19 @@ func TestUpdate_TheSelectedAgentNotComingBackLeavesItsPanelTheFocusOnItsNearestR
 func TestUpdate_TheSelectedAgentComingBackAfterTheOthersIsSelectedAgain(t *testing.T) {
 	all := inEachPanel(2)
 	for _, tt := range []struct {
-		name  string
-		first []ng.ListedAgent
+		name   string
+		before [][]ng.ListedAgent
 	}{
-		{name: "its neighbour first", first: []ng.ListedAgent{all[0], all[4]}},
-		{name: "only another panel's agent first", first: []ng.ListedAgent{all[0]}},
+		{name: "its neighbour first", before: [][]ng.ListedAgent{named(all, "orchestrator-00", "other-00")}},
+		{name: "only another panel's agent first", before: [][]ng.ListedAgent{named(all, "orchestrator-00")}},
+		{name: "its neighbour first, then the list empty again", before: [][]ng.ListedAgent{named(all, "orchestrator-00", "other-00"), nil}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m := press(t, shown(t, 140, 42, all...), "2j")
 			m, _ = update(t, m, list())
-			m, _ = update(t, m, list(tt.first...))
+			for _, agents := range tt.before {
+				m, _ = update(t, m, list(agents...))
+			}
 
 			m, _ = update(t, m, list(all...))
 
@@ -1085,16 +1088,32 @@ func TestUpdate_TheSelectedAgentComingBackAfterTheOthersIsSelectedAgain(t *testi
 
 func TestUpdate_TheSelectedAgentComingBackAfterTheUserMovedLeavesTheSelectionWhereTheUserPutIt(t *testing.T) {
 	all := inEachPanel(2)
-	m := press(t, shown(t, 140, 42, all...), "2j")
-	m, _ = update(t, m, list())
-	m, _ = update(t, m, list(all[0], all[2], all[4]))
-	m = press(t, m, "1")
+	for _, tt := range []struct {
+		name string
+		move tea.KeyPressMsg
+		want string
+	}{
+		{name: "to another panel", move: key("1"), want: "worker-00"},
+		{name: "attaching to the row in its place", move: tea.KeyPressMsg{Code: tea.KeyEnter}, want: "other-00"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := press(t, shown(t, 140, 42, all...), "2j")
+			m, _ = update(t, m, list())
+			m, _ = update(t, m, list(named(all, "orchestrator-00", "worker-00", "other-00")...))
+			m, _ = update(t, m, tt.move)
 
-	m, _ = update(t, m, list(all...))
+			m, _ = update(t, m, list(all...))
 
-	if at, found := m.current(); !found || at.Target != "worker-00" {
-		t.Errorf("%q is selected, found: %t; want worker-00, where the user moved", at.Target, found)
+			if at, found := m.current(); !found || at.Target != tt.want {
+				t.Errorf("%q is selected, found: %t; want %s, where the user moved", at.Target, found, tt.want)
+			}
+		})
 	}
+}
+
+// named is the agents of all with these targets.
+func named(all []ng.ListedAgent, targets ...string) []ng.ListedAgent {
+	return slices.DeleteFunc(slices.Clone(all), func(a ng.ListedAgent) bool { return !slices.Contains(targets, a.Target) })
 }
 
 func TestUpdate_NothingSelectedBeforeTheListEmptiesIsNothingSelectedAfter(t *testing.T) {

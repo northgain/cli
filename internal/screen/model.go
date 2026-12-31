@@ -81,7 +81,8 @@ type model struct {
 	selected     string
 	index        int
 	lastSelected [panes]string
-	// awaited is the agent selected when the list emptied, which gets the selection back when it is listed again, unless the user moved.
+	// awaited is the agent the user had selected when the list emptied. It takes the selection back once listed, while selected follows the row shown in its place.
+	// Only the user's own moves, refocus and attach, drop it.
 	awaited string
 	// focus is the panel with the keys. While it has no agents nothing is selected, and selected keeps the agent to go back to.
 	focus, cameFrom pane
@@ -409,6 +410,7 @@ func (m model) leave() model {
 }
 
 func (m model) attach(to ng.Agent) model {
+	m.awaited = ""
 	if m.live != nil {
 		m = m.leave()
 	}
@@ -506,11 +508,19 @@ func (m model) followSelection() model {
 	return m
 }
 
-// reselect finds the selection again in a new list. keepFocus means the focus was on a panel with no agents, or the list was empty, and the panel keeps it.
-func (m model) reselect(keepFocus bool) model {
-	if _, has := m.focused(); !has || len(m.rows) == 0 {
+// reselect finds the selection again in a new list, where was is the model before it.
+func (m model) reselect(was model) model {
+	if _, has := m.focused(); !has {
 		return m
 	}
+	if shown, found := was.current(); found && len(m.rows) == 0 && m.awaited == "" {
+		m.awaited = shown.Target
+	}
+	// While Docker lists nothing the selection waits for its agent to come back, even with the screen's own starts to show.
+	if len(m.rows) == 0 || m.problem != nil && len(m.listed) == 0 {
+		return m
+	}
+	keepFocus := was.emptyFocus() || len(was.rows) == 0
 	at := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return a.Target == m.awaited })
 	if at >= 0 {
 		m.awaited = ""
