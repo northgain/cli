@@ -459,6 +459,9 @@ type Tracker struct {
 	FolderErr    error
 	GetErr       error
 	StartErr     error
+	// Seeds is the files of the trackers ng ships, as found on this Mac, and SeedsErr what finding them fails with.
+	Seeds    []ng.ShippedFile
+	SeedsErr error
 	// Details is what get says of every ticket.
 	Details ng.TicketDetails
 	// GitIdentity is the name and email of this Mac's global git config.
@@ -613,6 +616,16 @@ func (t *Tokens) Token(_ context.Context, host string) (ng.Secret, error) {
 func (t *Tracker) Start(_ context.Context, file ng.TrackerFile, ticket ng.Ticket) error {
 	t.record("start " + file.Tracker + " " + ticket.String())
 	return t.StartErr
+}
+
+// Find is the files of the trackers ng ships, as Seeds holds them, unless SeedsErr says they cannot be read.
+func (t *Tracker) Find(context.Context) ([]ng.ShippedFile, error) {
+	return t.Seeds, t.SeedsErr
+}
+
+// OutdatedSeed is the fake tracker's script as ng ships it, one an older ng installed on this Mac and the user never edited.
+func OutdatedSeed() []ng.ShippedFile {
+	return []ng.ShippedFile{{Name: "fake/ng-tracker", Path: "/home/dev/.config/ng/trackers/fake/ng-tracker", State: ng.ShippedOutdated}}
 }
 
 // Clipboard is the Mac's clipboard, holding Picture, a PNG, when it is not empty.

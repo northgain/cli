@@ -184,6 +184,11 @@ func (a Agent) SaysToStart(problem Diagnostic) bool {
 	return problem.Reason == ReasonNotRunning && problem.Fix == a.StartCommand()
 }
 
+// SaysToTellAgain is whether problem's fix is that the next start of this agent tells its tracker, as TellAgain words it.
+func (a Agent) SaysToTellAgain(problem Diagnostic) bool {
+	return problem.Fix == a.TellAgain()
+}
+
 // EndCancelled says a stop or a removal was cancelled before it ended, so the agent may stand as it was, with the command that finishes it.
 func (a Agent) EndCancelled(ending EndAction) Diagnostic {
 	cancelled := Diagnostic{Severity: SeverityError, Reason: ReasonCheckFailed, Detail: "ng ended before it did"}
@@ -602,13 +607,16 @@ type StartSnapshot struct {
 	MirrorsRead bool
 }
 
-// TicketLookup is which file defines each prefix, and what the tracker said of the target when it is a ticket.
+// TicketLookup is which file defines each prefix, what the tracker said of the target when it is a ticket, and how the ticket's tracker stands on this Mac.
 type TicketLookup struct {
 	Prefixes TrackerIndex
-	// Ticket is nil when the target is not a ticket, and when only its tracker was looked for.
+	// Ticket is set exactly when the lookup ran the tracker's script to get the ticket, so a plan that runs the script again knows the lookup warned of it.
+	// It is nil when the target is not a ticket, and when only its tracker was looked for.
 	Ticket *TicketDetails
 	// Unread is why the tracker files could not all be read, by a start that only tells the tracker, which then tells none.
 	Unread []Diagnostic
+	// Seed is how the ticket's tracker, as ng ships it, stands on this Mac, and is nil when ng ships no such tracker or could not look.
+	Seed *TrackerSeed
 }
 
 // StartAction is one step of starting an agent.
@@ -752,6 +760,8 @@ type StartPlan struct {
 	// Warnings is what the start will not do, and why, though it may do the rest.
 	Warnings []Diagnostic
 	Refused  *Diagnostic
+	// Outdated is the warning StartTicket gives as it runs the tracker's script, when the script is outdated and no get of the ticket ran it, and warned, first.
+	Outdated *Diagnostic
 	// GitIdentity is what SetGitIdentity sets.
 	GitIdentity GitIdentity
 }
@@ -969,6 +979,10 @@ func tellTracker(plan StartPlan, found StartSnapshot) StartPlan {
 		plan.Ticket = on
 	}
 	plan.Actions = append(plan.Actions, StartTicket)
+	// A lookup that got the ticket ran the script already, and warned of an outdated one then.
+	if found.Lookup != nil && found.Lookup.Ticket == nil {
+		plan.Outdated = TrackerOutdated(found.Lookup.Seed)
+	}
 	return plan
 }
 

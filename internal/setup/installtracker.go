@@ -58,11 +58,11 @@ func (i InstallTracker) Run(ctx context.Context, in InstallTrackerInput) (Instal
 }
 
 func findSeed(seeds []ng.TrackerSeed, name string) (ng.TrackerSeed, error) {
+	if seed, found := ng.FindSeed(seeds, name); found {
+		return seed, nil
+	}
 	names := make([]string, 0, len(seeds))
 	for _, seed := range seeds {
-		if seed.Name == name {
-			return seed, nil
-		}
 		names = append(names, seed.Name)
 	}
 	return ng.TrackerSeed{}, ng.NameError{What: "a tracker ng ships", Name: name, Valid: names}

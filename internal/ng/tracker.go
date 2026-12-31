@@ -33,13 +33,30 @@ var ErrTrackerNotInstalled = errors.New("the tracker is not installed")
 // InstallTracker is the choice of ng setup's menu that installs a tracker.
 const InstallTracker = "Install tracker"
 
+const installTrackerFix = "ng setup, then " + InstallTracker
+
 // TrackerNotInstalled says the tracker's script is not on this Mac, and how to install it.
 func TrackerNotInstalled(tracker string) Diagnostic {
 	return Diagnostic{
 		Severity: SeverityError,
 		Reason:   ReasonNotFound,
 		Summary:  "the " + tracker + " tracker is not installed on this Mac",
-		Fix:      "ng setup, then " + InstallTracker,
+		Fix:      installTrackerFix,
+	}
+}
+
+// TrackerOutdated warns that installing the tracker would update its files on this Mac, as the setup menu says of it, and is nil when it would not
+// or ng ships no such tracker. Only a warning: the script still runs, and ng never replaces it without being asked.
+func TrackerOutdated(seed *TrackerSeed) *Diagnostic {
+	if seed == nil || seed.State() != SeedOutdated {
+		return nil
+	}
+	return &Diagnostic{
+		Severity: SeverityWarning,
+		Reason:   ReasonOutdated,
+		Summary:  "the " + seed.Name + " tracker on this Mac is outdated",
+		Detail:   seed.Dir,
+		Fix:      installTrackerFix,
 	}
 }
 

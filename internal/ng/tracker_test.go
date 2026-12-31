@@ -299,3 +299,38 @@ func TestSafeTitle_DropsControlsAndLimitsLength(t *testing.T) {
 		})
 	}
 }
+
+func TestTrackerOutdated_WarnsOnlyOfASeedInstallingWouldUpdate(t *testing.T) {
+	seed := func(state ShippedState) *TrackerSeed {
+		return &TrackerSeed{Name: "github-projects", Dir: "/c/trackers/github-projects", Files: []ShippedFile{{State: state}}}
+	}
+	tests := []struct {
+		name string
+		seed *TrackerSeed
+		want *Diagnostic
+	}{
+		{name: "a tracker ng does not ship"},
+		{name: "a seed as ng ships it", seed: seed(ShippedCurrent)},
+		{name: "a seed the user edited", seed: seed(ShippedEdited)},
+		{
+			name: "a seed an older ng installed",
+			seed: seed(ShippedOutdated),
+			want: &Diagnostic{
+				Severity: SeverityWarning,
+				Reason:   ReasonOutdated,
+				Summary:  "the github-projects tracker on this Mac is outdated",
+				Detail:   "/c/trackers/github-projects",
+				Fix:      "ng setup, then Install tracker",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := TrackerOutdated(tt.seed)
+
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("TrackerOutdated() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}

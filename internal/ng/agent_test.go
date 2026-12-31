@@ -933,6 +933,7 @@ func TestPlanStart_Ticket(t *testing.T) {
 		found.TicketStarted = true
 		return found
 	}
+	outdated := &TrackerSeed{Name: "github-projects", Dir: "/config/trackers/github-projects", Files: []ShippedFile{{State: ShippedOutdated}}}
 	tests := []struct {
 		name     string
 		target   string
@@ -944,6 +945,8 @@ func TestPlanStart_Ticket(t *testing.T) {
 		want     []StartAction
 		read     TicketRead
 		warnings []Diagnostic
+		// outdated is the warning StartTicket gives as it runs the script.
+		outdated *Diagnostic
 		refused  *Diagnostic
 	}{
 		{
@@ -1074,6 +1077,32 @@ func TestPlanStart_Ticket(t *testing.T) {
 			want:   []StartAction{CheckLogin, StartTicket},
 		},
 		{
+			name:     "a ready agent whose tracker was never told warns its tracker on this Mac is outdated as it tells it, since that runs the script",
+			target:   "api-42",
+			found:    StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, Existing: onTicket, Lookup: &TicketLookup{Prefixes: defined, Seed: outdated}},
+			agent:    onTicket,
+			ticket:   ticket,
+			want:     []StartAction{CheckLogin, StartTicket},
+			outdated: TrackerOutdated(outdated),
+		},
+		{
+			name:    "a new agent whose outdated tracker was read leaves the warning to the read, so it is given once",
+			target:  "api-42",
+			found:   StartSnapshot{BaseImage: true, Network: true, Lookup: &TicketLookup{Prefixes: defined, Ticket: &got, Seed: outdated}},
+			agent:   titled,
+			ticket:  ticket,
+			details: &got,
+			dirs:    inRoot,
+			want:    []StartAction{CreateContainer, StartContainer, SetGitIdentity, CloneRepo, StartHarness, WaitForReady, CheckLogin, StartTicket},
+		},
+		{
+			name:   "a ready agent whose tracker was told runs no script, so no outdated tracker is warned of",
+			target: "api-42",
+			found:  told(StartSnapshot{BaseImage: true, Network: true, Container: ContainerRunning, Harness: HarnessReady, Existing: onTicket, Lookup: &TicketLookup{Prefixes: defined, Seed: outdated}}),
+			agent:  onTicket,
+			want:   []StartAction{CheckLogin},
+		},
+		{
 			name:   "a stopped agent on a ticket whose tracker was never told tells it once its login is checked",
 			target: "api-42",
 			found:  StartSnapshot{BaseImage: true, Network: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: cloning, Lookup: &TicketLookup{Prefixes: defined}},
@@ -1174,9 +1203,10 @@ func TestPlanStart_Ticket(t *testing.T) {
 			plan := PlanStart(StartRequest{Target: tt.target, Kind: "worker"}, settings, tt.found)
 
 			if !reflect.DeepEqual(plan.Agent, tt.agent) || !slices.Equal(plan.Actions, tt.want) || !reflect.DeepEqual(plan.Ticket, tt.ticket) || plan.ReadTicket != tt.read ||
-				plan.Details != tt.details || !slices.Equal(plan.KindDirs, tt.dirs) || !slices.Equal(plan.Warnings, tt.warnings) || !reflect.DeepEqual(plan.Refused, tt.refused) {
-				t.Errorf("PlanStart() = %+v,\nwant %+v on %+v with details %+v, kind folders %+v, actions %v, read %q, warnings %+v, refused %+v",
-					plan, tt.agent, tt.ticket, tt.details, tt.dirs, tt.want, tt.read, tt.warnings, tt.refused)
+				plan.Details != tt.details || !slices.Equal(plan.KindDirs, tt.dirs) || !slices.Equal(plan.Warnings, tt.warnings) || !reflect.DeepEqual(plan.Refused, tt.refused) ||
+				!reflect.DeepEqual(plan.Outdated, tt.outdated) {
+				t.Errorf("PlanStart() = %+v,\nwant %+v on %+v with details %+v, kind folders %+v, actions %v, read %q, warnings %+v, refused %+v, outdated %+v",
+					plan, tt.agent, tt.ticket, tt.details, tt.dirs, tt.want, tt.read, tt.warnings, tt.refused, tt.outdated)
 			}
 		})
 	}
@@ -1551,6 +1581,26 @@ func TestAgentSaysToStart_OnlyANotRunningProblemFixedByStartingThisAgent(t *test
 		t.Run(tt.name, func(t *testing.T) {
 			if got := scratch.SaysToStart(tt.problem); got != tt.want {
 				t.Errorf("SaysToStart(%+v) = %t, want %t", tt.problem, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAgentSaysToTellAgain_OnlyAProblemTheNextStartOfThisAgentFixes(t *testing.T) {
+	scratch := Agent{Target: "scratch", Kind: "worker"}
+	tests := []struct {
+		name    string
+		problem Diagnostic
+		want    bool
+	}{
+		{name: "the next start tells its tracker", problem: Diagnostic{Reason: ReasonCheckFailed, Fix: scratch.TellAgain()}, want: true},
+		{name: "another agent's next start", problem: Diagnostic{Fix: Agent{Target: "other", Kind: "worker"}.TellAgain()}},
+		{name: "a fix that only starts it", problem: Diagnostic{Fix: scratch.StartCommand()}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := scratch.SaysToTellAgain(tt.problem); got != tt.want {
+				t.Errorf("SaysToTellAgain(%+v) = %t, want %t", tt.problem, got, tt.want)
 			}
 		})
 	}

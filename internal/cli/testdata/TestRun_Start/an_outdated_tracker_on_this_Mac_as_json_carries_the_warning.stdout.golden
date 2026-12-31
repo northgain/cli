@@ -1,0 +1,23 @@
+{
+  "agent": "api-42",
+  "kind": "worker",
+  "harness": "fake",
+  "model": "small",
+  "ticket": "api-42",
+  "container": "ng-api-42",
+  "created": true,
+  "running": true,
+  "prompt": {
+    "from": "mac",
+    "path": "/home/dev/.config/ng/agents/worker/prompt.md"
+  },
+  "diagnostics": [
+    {
+      "severity": "warning",
+      "reason": "Outdated",
+      "summary": "the fake tracker on this Mac is outdated",
+      "detail": "/home/dev/.config/ng/trackers/fake",
+      "fix": "ng setup, then Install tracker"
+    }
+  ]
+}
