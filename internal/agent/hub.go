@@ -237,37 +237,42 @@ func (h Hubs) members(ctx context.Context, found ng.HubContainer) (*ng.HubMember
 	if err != nil {
 		return nil, err //nolint:wrapcheck // the adapter says what it was listing
 	}
-	return &ng.HubMembers{Known: known, Made: h.Hub.MadeFor(containers)}, nil
+	members := h.Hub.HubMembersOf(known, containers)
+	return &members, nil
 }
 
 // sync has the hub know every agent made to reach it, and forget every other, under the hub's lock.
+// It warns of each running agent it makes known, even when a later one fails, since no later start would.
 // It reports false when the hub does not run as this ng's, so a later start does it.
-func (h Hubs) sync(ctx context.Context) (synced bool, err error) {
+func (h Hubs) sync(ctx context.Context) (synced bool, late []ng.Diagnostic, err error) {
 	release, err := h.Locks.TakeHub(ctx, h.Hub.Container)
 	if err != nil {
-		return false, fmt.Errorf("lock the hub: %w", err)
+		return false, nil, fmt.Errorf("lock the hub: %w", err)
 	}
 	defer unlock(release, &err)
 	found, err := h.Containers.FindHub(ctx, h.Hub)
 	if err != nil {
-		return false, err //nolint:wrapcheck // the adapter names the hub
+		return false, nil, err //nolint:wrapcheck // the adapter names the hub
 	}
 	members, err := h.members(ctx, found)
 	if err != nil || members == nil {
-		return false, err
+		return false, nil, err
 	}
 	join, leave := members.Plan()
 	for _, agent := range leave {
 		if err := h.Members.LeaveHub(ctx, h.Hub, agent); err != nil {
-			return false, err //nolint:wrapcheck // the adapter names the agent
+			return false, late, err //nolint:wrapcheck // the adapter names the agent
 		}
 	}
 	for _, agent := range join {
 		if err := h.Members.JoinHub(ctx, h.Hub, agent); err != nil {
-			return false, err //nolint:wrapcheck // the adapter names the agent
+			return false, late, err //nolint:wrapcheck // the adapter names the agent
+		}
+		if warning := members.JoinedLate(agent); warning != nil {
+			late = append(late, *warning)
 		}
 	}
-	return true, nil
+	return true, late, nil
 }
 
 // revoke has the hub forget agent's token, and only it, under the hub's lock, so a token another start gave since is kept.

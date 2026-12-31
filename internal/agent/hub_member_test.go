@@ -22,7 +22,7 @@ func TestStart_AHubThatIsDownGivesAWarningAndARunningAgentThatJoinsOnceItIsBack(
 	}
 	if !slices.ContainsFunc(result.Diagnostics, func(d ng.Diagnostic) bool {
 		return d.Severity == ng.SeverityWarning && d.Summary == "ng could not make sure the hub knows worker scratch, so it may not reach the hub yet" &&
-			d.Fix == "ng stop scratch, then ng start worker scratch"
+			d.Fix == "ng hub status to see why, then ng stop scratch, then ng start worker scratch"
 	}) || len(w.docker.HubKnows) > 0 {
 		t.Errorf("diagnostics = %+v, hub knows %v; want a warning that the agent is not known yet", result.Diagnostics, w.docker.HubKnows)
 	}
@@ -45,6 +45,18 @@ func TestStart_AHubThatIsDownGivesAWarningAndARunningAgentThatJoinsOnceItIsBack(
 
 	if err != nil || slices.Contains(third.Actions, ng.SyncHub) || len(w.docker.Calls) > 1 {
 		t.Errorf("third Run() = %+v, %v with calls %q; want only the login checked", third, err, w.docker.Calls)
+	}
+}
+
+func TestStart_WarnsOfAnotherRunningAgentItMakesKnownToTheHub(t *testing.T) {
+	w := newWorld()
+	other := agenttest.Joined(ng.Agent{Target: "other", Kind: "worker", Harness: "fake", Model: "small"})
+	w.docker.Listed = []ng.AgentContainer{{Name: other.Container(), Labels: other.Labels(), State: ng.ContainerRunning}}
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Fix != "ng stop other, then ng start worker other" {
+		t.Errorf("Run() = %+v, %v, want only a warning that other may lack the hub's tools", result.Diagnostics, err)
 	}
 }
 

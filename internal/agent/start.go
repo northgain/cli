@@ -945,13 +945,14 @@ func (s Start) readMembers(ctx context.Context, hub ng.HubContainer) (*ng.HubMem
 // syncHub only warns when the hub cannot be told: the agent works without it, and the next start makes it known.
 // A harness the hub was missing for, or refused, may not try it again until it is started again.
 func (r starting) syncHub(ctx context.Context, result *StartResult) error {
-	synced, err := r.Hubs.sync(ctx)
+	synced, late, err := r.Hubs.sync(ctx)
+	result.Diagnostics = append(result.Diagnostics, late...)
 	failed, err := warnUnless(ctx, synced, err, ng.Diagnostic{
 		Severity: ng.SeverityWarning,
 		Reason:   ng.ReasonNotRunning,
 		Summary:  "ng could not make sure the hub knows " + r.plan.Agent.Named() + ", so it may not reach the hub yet",
 		Detail:   "The hub is not running as this ng's.",
-		Fix:      r.plan.Agent.StopCommand() + ", then " + r.plan.Agent.StartCommand(),
+		Fix:      "ng hub status to see why, then " + r.plan.Agent.StopCommand() + ", then " + r.plan.Agent.StartCommand(),
 	})
 	if failed != nil {
 		result.Diagnostics = append(result.Diagnostics, *failed)

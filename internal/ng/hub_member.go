@@ -69,6 +69,8 @@ func (h *TokenHash) UnmarshalText(text []byte) error {
 type HubMembers struct {
 	Known []HubAgent
 	Made  []HubAgent
+	// Running is every agent of Made whose container runs.
+	Running []Agent
 }
 
 // Plan is which agents the hub is to know, and which it is to forget: one whose container is gone, or one made again with another token or role.
@@ -92,17 +94,37 @@ func (m HubMembers) differ() bool {
 	return len(join) > 0 || len(leave) > 0
 }
 
-// MadeFor is every agent among containers made to reach this hub, each in the role its kind gives it.
-func (h Hub) MadeFor(containers []AgentContainer) []HubAgent {
-	var made []HubAgent
+// HubMembersOf is what this hub knows, beside every agent among containers made to reach it, each in the role its kind gives it.
+func (h Hub) HubMembersOf(known []HubAgent, containers []AgentContainer) HubMembers {
+	members := HubMembers{Known: known}
 	for _, c := range containers {
 		agent, ok := AgentFromLabels(c.Labels)
 		if !ok || agent.Container() != c.Name || !agent.Reaches(h.Container) {
 			continue
 		}
-		made = append(made, agent.HubAgent())
+		members.Made = append(members.Made, agent.HubAgent())
+		if c.State == ContainerRunning {
+			members.Running = append(members.Running, agent)
+		}
 	}
-	return made
+	return members
+}
+
+// JoinedLate warns of an agent the hub is told of while its container already runs, and is nil for any other.
+// Its harness may have been refused by the hub, or found none, and may not try again until it is started again.
+func (m HubMembers) JoinedLate(joined HubAgent) *Diagnostic {
+	i := slices.IndexFunc(m.Running, func(a Agent) bool { return a.HubAgent() == joined })
+	if i < 0 {
+		return nil
+	}
+	agent := m.Running[i]
+	return &Diagnostic{
+		Severity: SeverityWarning,
+		Reason:   ReasonOutdated,
+		Summary:  "The harness of " + agent.Named() + " may have started without the hub's tools",
+		Detail:   "The hub did not know the agent until now, and a harness may not try the hub again until it is started again.",
+		Fix:      agent.StopCommand() + ", then " + agent.StartCommand(),
+	}
 }
 
 // joinHub makes the agent known to this ng's hub when the hub was down or does not know it, and has the hub forget any agent whose container is gone.
@@ -123,21 +145,7 @@ func (p StartPlan) joinHub(found StartSnapshot) StartPlan {
 		}
 	}
 	p.Actions = insertAfterLast(p.Actions, []StartAction{BuildBaseImage, BuildKindImage, CreateNetwork, EnsureHub, CreateContainer}, SyncHub)
-	if p.leavesHarnessRunning() && (found.HubDown || !slices.Contains(found.HubMembers.Known, p.Agent.HubAgent())) {
-		p.Warnings = append(p.Warnings, Diagnostic{
-			Severity: SeverityWarning,
-			Reason:   ReasonOutdated,
-			Summary:  "The harness of " + p.Agent.Named() + " may have started without the hub's tools",
-			Detail:   "The hub was down or did not know the agent, and a harness may not try the hub again until it is started again.",
-			Fix:      p.Agent.StopCommand() + ", then " + p.Agent.StartCommand(),
-		})
-	}
 	return p
-}
-
-// leavesHarnessRunning reports whether the start neither starts nor resumes the harness, which then keeps the tools it came up with.
-func (p StartPlan) leavesHarnessRunning() bool {
-	return !slices.Contains(p.Actions, StartHarness) && !slices.Contains(p.Actions, ResumeHarness)
 }
 
 // HubAgent is what a hub knows of the agent: its target, the role its kind gives it, and its token's hash.
