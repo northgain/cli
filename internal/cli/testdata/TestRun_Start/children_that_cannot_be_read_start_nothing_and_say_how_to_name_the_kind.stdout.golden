@@ -1,0 +1,6 @@
+the fake tracker on this Mac is outdated
+  /home/dev/.config/ng/trackers/fake
+  Fix: ng setup, then Install tracker
+fake could not give the children of api-42, so ng cannot pick the agent's kind
+  fake children api-42: usage: ng-tracker get|start <ticket>
+  Fix: name the kind: ng start worker api-42 or ng start orchestrator api-42, or update the tracker: ng setup, then Install tracker

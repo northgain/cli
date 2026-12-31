@@ -86,6 +86,7 @@ type recorder struct {
 func (r *recorder) Planned(plan ng.StartPlan) {
 	r.events = append(r.events, "planned "+plan.Agent.Target)
 }
+func (r *recorder) Picked(pick ng.KindPick)     { r.events = append(r.events, "picked "+pick.Kind) }
 func (r *recorder) Began(action ng.StartAction) { r.events = append(r.events, "began "+string(action)) }
 func (r *recorder) Output(line string)          { r.events = append(r.events, "  "+line) }
 func (r *recorder) Ended(action ng.StartAction) { r.events = append(r.events, "ended "+string(action)) }
@@ -1832,5 +1833,74 @@ func TestStart_OnANameClonesOnlyTheRepoDefaultReposNamesAndStartsInIt(t *testing
 	}
 	if !slices.Contains(w.docker.Calls, "start-harness ng-scratch /home/agent/scratch fake --model small") {
 		t.Errorf("calls = %q, want the harness started in web's clone", w.docker.Calls)
+	}
+}
+
+// pickingRequest asks for an agent on api-42 with no kind, so the start picks one from the ticket's children.
+func pickingRequest() ng.StartRequest {
+	return ng.StartRequest{Target: "api-42"}
+}
+
+func TestStart_ATicketWithOpenChildrenAndNoKindStartsAnOrchestratorAndSaysWhyFirst(t *testing.T) {
+	w := newWorld()
+	w.kinds[ng.OrchestratorKind] = agenttest.Kind{Prompt: "You run workers.\n"}
+	w.tracker.Tree = []ng.TicketChild{{Ticket: "api-43", Title: "Part", Open: true, Parent: "api-42", Blockers: []string{}}}
+	progress := &recorder{}
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: pickingRequest(), Progress: progress})
+
+	if err != nil || result.Failed() || result.Agent.Kind != ng.OrchestratorKind {
+		t.Fatalf("Run() = %+v, %v, want an orchestrator started", result, err)
+	}
+	want := &ng.KindPick{Ticket: ng.Ticket{Prefix: "api", Number: 42}, Kind: ng.OrchestratorKind, Open: 1}
+	if !reflect.DeepEqual(result.Picked, want) {
+		t.Errorf("picked %+v, want %+v", result.Picked, want)
+	}
+	if len(progress.events) < 2 || progress.events[0] != "picked orchestrator" || progress.events[1] != "planned api-42" {
+		t.Errorf("progress = %q, want the pick told before the plan", progress.events)
+	}
+	if i := slices.Index(w.tracker.Calls, "children fake api-42"); i < 0 || i < slices.Index(w.tracker.Calls, "get fake api-42") {
+		t.Errorf("tracker calls = %q, want the children read once the ticket was got", w.tracker.Calls)
+	}
+	if w.docker.Labels["ng.kind"] != ng.OrchestratorKind {
+		t.Errorf("labels = %v, want the orchestrator kind", w.docker.Labels)
+	}
+}
+
+func TestStart_SecondRunWithNoKindStartsTheAgentTheTicketHasAndReadsNothing(t *testing.T) {
+	w := newWorld()
+	w.kinds[ng.OrchestratorKind] = agenttest.Kind{Prompt: "You run workers.\n"}
+	w.tracker.Tree = []ng.TicketChild{{Ticket: "api-43", Title: "Part", Open: true, Parent: "api-42", Blockers: []string{}}}
+	if _, err := w.start().Run(t.Context(), StartInput{Request: pickingRequest()}); err != nil {
+		t.Fatalf("first Run: %v", err)
+	}
+	w.docker.Calls, w.tracker.Calls = nil, nil
+	w.tracker.Tree = nil
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: pickingRequest()})
+
+	if err != nil || result.Failed() || result.Agent.Kind != ng.OrchestratorKind || result.Picked != nil {
+		t.Errorf("second Run() = %+v, %v, want the orchestrator kept with nothing picked", result, err)
+	}
+	if len(w.tracker.Calls) != 0 || !slices.Equal(w.docker.Calls, []string{setIdentity, "check-login ng-api-42 acme"}) {
+		t.Errorf("second run called %q and %q, want nothing looked up", w.tracker.Calls, w.docker.Calls)
+	}
+}
+
+func TestStart_ChildrenThatCannotBeReadStartNothing(t *testing.T) {
+	w := newWorld()
+	w.tracker.Seeds = agenttest.OutdatedSeed()
+	w.tracker.ChildrenErr = errors.New("fake children api-42: usage: ng-tracker get|start <ticket>")
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: pickingRequest()})
+
+	outdated := *ng.TrackerOutdated(&ng.TrackerSeed{Name: "fake", Dir: "/home/dev/.config/ng/trackers/fake", Files: agenttest.OutdatedSeed()})
+	unread := ng.ChildrenUnread(ng.TicketOn{Ticket: ng.Ticket{Prefix: "api", Number: 42}, Tracker: agenttest.APIFile()}, &ng.TrackerSeed{Files: agenttest.OutdatedSeed()})
+	unread.Detail = "fake children api-42: usage: ng-tracker get|start <ticket>"
+	if err != nil || result.Created || !slices.Equal(result.Diagnostics, []ng.Diagnostic{outdated, unread}) {
+		t.Errorf("Run() = %+v, %v, want %+v and nothing created", result, err, []ng.Diagnostic{outdated, unread})
+	}
+	if len(w.docker.Calls) != 0 {
+		t.Errorf("calls = %q, want none", w.docker.Calls)
 	}
 }

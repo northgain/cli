@@ -1,14 +1,17 @@
 #!/bin/bash
 # A fake gh for the tests of the github-projects tracker.
 # It logs each call on one line, with the GraphQL query and each jq filter shortened, and answers from the files in $FAKE_GH.
+# A query about a node answers from node-<id>.json, a raw GraphQL reply, through the call's own jq filter, so the filter is tested too.
 set -eu
 line=gh
+filter='' id=''
 for arg in "$@"; do
 	case ${previous:-} in
-	--jq) arg='<jq>' ;;
+	--jq) filter=$arg arg='<jq>' ;;
 	esac
 	case $arg in
 	query=*) arg='query=<query>' ;;
+	id=*) id=${arg#id=} ;;
 	esac
 	line="$line $arg"
 	previous=$arg
@@ -21,7 +24,11 @@ case "$1 $2" in
 		cat "$FAKE_GH/refuse" >&2
 		exit 1
 	fi
-	cat "$FAKE_GH/issue"
+	if [[ -n $id ]]; then
+		jq -r "$filter" "$FAKE_GH/node-$id.json"
+	else
+		cat "$FAKE_GH/issue"
+	fi
 	;;
 "project view") echo PVT_1 ;;
 "project item-add") echo PVTI_7 ;;

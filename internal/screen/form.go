@@ -30,7 +30,9 @@ type startForm struct {
 	// unread is why the choices could not be read, and problem why the form cannot start the agent as it is filled.
 	unread, problem string
 	field           field
-	kind, harness   int
+	// kindAt is the kind the user left picked, and kind whether the start picks one from the ticket's children instead.
+	kindAt, harness int
+	kind            formKind
 	// ticked is whether each repo of choices is to be cloned, and repo the one the cursor is on.
 	ticked        []bool
 	repo          int
@@ -106,7 +108,14 @@ func (m model) formDialog(form startForm) dialog {
 		return dialog{title: "New agent", lines: append(lines, []span{t.second("  Reading the kinds, harnesses and repos…")}), cancel: closeForm}
 	}
 	lines = append(lines,
-		row(kindField, "Kind", m.pickedAmong(form.choices.Kinds, form.kind, form.field == kindField, "none")...),
+		row(kindField, "Kind", m.pickedAmong(form.choices.Kinds, form.shownKind(), form.field == kindField, "none")...),
+	)
+	if words, problem := form.kindWords(); problem {
+		lines = append(lines, t.problem(words)...)
+	} else if words != "" {
+		lines = append(lines, t.fieldRow("", false, false, t.faint(words)))
+	}
+	lines = append(lines,
 		nil,
 		row(targetField, "Ticket", m.typedValue(form.target, form.field == targetField)...),
 		t.fieldRow("", false, false, t.faint("A ticket, such as ng-141, or a name of your own.")),
@@ -318,12 +327,17 @@ func closeForm(m model) (model, tea.Cmd) {
 func moveField(by field) func(model) (model, tea.Cmd) {
 	return func(m model) (model, tea.Cmd) {
 		form := *m.form
+		leaving := form.field == targetField
 		form.field = (form.field + by) % fieldCount
 		if form.field == mainField && !form.offersMain() {
 			form.field = (form.field + by) % fieldCount
 		}
+		var read tea.Cmd
+		if leaving && form.choices != nil {
+			form, read = m.leftTarget(form)
+		}
 		m.form = &form
-		return m, nil
+		return m, read
 	}
 }
 
@@ -374,7 +388,9 @@ func pick(by int) func(model) (model, tea.Cmd) {
 		}
 		switch form.field {
 		case kindField:
-			turn(&form.kind, len(form.choices.Kinds))
+			form.kindAt = form.shownKind()
+			turn(&form.kindAt, len(form.choices.Kinds))
+			form.kind = formKind{state: kindChosen}
 		case harnessField:
 			turn(&form.harness, len(form.choices.Harnesses))
 		case mainField:
@@ -421,8 +437,9 @@ func editField(m model, edit func(text string) string) (model, tea.Cmd) {
 
 func (f startForm) request() ng.StartRequest {
 	request := ng.StartRequest{Target: f.target, Model: f.model}
-	if len(f.choices.Kinds) > 0 {
-		request.Kind = f.choices.Kinds[f.kind]
+	// A ticket's kind is left unnamed, as ng start leaves it, so the start picks it from the children as they are then, and an agent the ticket has keeps its own.
+	if len(f.choices.Kinds) > 0 && !f.picksKind() {
+		request.Kind = f.choices.Kinds[f.kindAt]
 	}
 	// The default is left unnamed, as ng start leaves it without --harness, so a stopped agent on another harness still starts.
 	if len(f.choices.Harnesses) > 0 && f.choices.Harnesses[f.harness] != f.choices.DefaultHarness {

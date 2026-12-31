@@ -1,0 +1,18 @@
+{
+  "agent": "api-42",
+  "kind": "orchestrator",
+  "harness": "fake",
+  "model": "small",
+  "ticket": "api-42",
+  "container": "ng-api-42",
+  "picked": {
+    "open_children": 1
+  },
+  "created": true,
+  "running": true,
+  "prompt": {
+    "from": "built-in",
+    "path": "orchestrator/prompt.md"
+  },
+  "diagnostics": []
+}

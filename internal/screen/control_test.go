@@ -254,6 +254,10 @@ func controlled(t *testing.T, docker *agenttest.Docker, keychain agenttest.Keych
 			Tickets: agent.Tickets{Mirrors: agent.Mirrors{Git: tracker, Locks: tracker, Dir: agenttest.MirrorsDir}, Files: tracker, Trackers: tracker, Seeds: tracker, Tokens: &agenttest.Tokens{}},
 			Hubs:    agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Images: hubs, Containers: hubs, Store: hubs},
 		},
+		pickKind: agent.PickKind{
+			Settings: agenttest.AddedSettings(),
+			Tickets:  agent.Tickets{Mirrors: agent.Mirrors{Git: tracker, Locks: tracker, Dir: agenttest.MirrorsDir}, Files: tracker, Trackers: tracker, Seeds: tracker, Tokens: &agenttest.Tokens{}},
+		},
 		stop:   agent.Stop{Locks: &agenttest.Locks{}, Containers: docker},
 		remove: agent.Remove{Locks: &agenttest.Locks{}, Containers: docker},
 		inBackground: func(do func(context.Context) tea.Msg) tea.Cmd {

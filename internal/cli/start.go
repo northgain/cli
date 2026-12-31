@@ -33,7 +33,7 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 		noRepo, allRepos bool
 	)
 	cmd := &cobra.Command{
-		Use:   "start <kind> <ticket-or-name>",
+		Use:   "start [<kind>] <ticket-or-name>",
 		Short: "Start an agent in its own sandbox",
 		Long: "Start an agent of a kind in its own sandboxed container, running a harness in tmux.\n\n" +
 			"The kind is a folder under ~/.config/ng/agents/, one built into ng, such as worker, or\n" +
@@ -42,6 +42,8 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 			"A new agent runs on --harness, or on default_harness in config.toml, with --model or the harness's default_model.\n" +
 			"An agent keeps its harness and model. A stopped agent is started again on the conversation it had.\n\n" +
 			"A target written <prefix>-<number>, such as api-42, whose prefix a tracker file defines, is a ticket.\n" +
+			"With no kind, a new agent on a ticket is an orchestrator when the ticket has open child tickets, and a worker when it has none;\n" +
+			"ng asks the tracker and says which it picked before it starts. An agent the ticket already has starts again, whatever its kind.\n" +
 			"A new agent on a ticket asks its tracker for it before anything is built, clones its repos from their mirrors,\n" +
 			"and tells the tracker once the agent is ready.\n" +
 			"Anything else is a name. An agent keeps what it was started on.\n\n" +
@@ -51,9 +53,13 @@ func newStartCommand(start agent.Start, s screen, now func() time.Time) *cobra.C
 			"The harness starts in the ticket's repo, the --main one, or the only one.\n" +
 			"With several, no ticket and no --main it starts in the folder that holds them.\n" +
 			"An agent keeps the repos and the main repo it started with.",
-		Args: exactArgs("a kind and a ticket or a name", 2),
+		Args: kindAndTarget,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			request.Kind, request.Target = args[0], args[1]
+			if len(args) == 1 {
+				request.Target = args[0]
+			} else {
+				request.Kind, request.Target = args[0], args[1]
+			}
 			if err := exclusiveFlags(cmd, "repo", "no-repo", "all-repos"); err != nil {
 				return err
 			}
@@ -112,10 +118,17 @@ func writeStartText(out io.Writer, result agent.StartResult, afterSteps bool) er
 
 type startJSON struct {
 	agentJSON
+	// Picked is why the kind was picked, and is left out when the kind was named or the agent existed.
+	Picked      *pickedJSON     `json:"picked,omitempty"`
 	Created     bool            `json:"created"`
 	Running     bool            `json:"running"`
 	Prompt      *promptJSON     `json:"prompt,omitempty"`
 	Diagnostics []ng.Diagnostic `json:"diagnostics"`
+}
+
+// pickedJSON is why ng picked the agent's kind: how many direct children of its ticket are open.
+type pickedJSON struct {
+	OpenChildren int `json:"open_children"`
 }
 
 // promptJSON says where a prompt came from: its level, and its path from the root of repo, on this Mac, or among the files built into ng.
@@ -127,6 +140,9 @@ type promptJSON struct {
 
 func writeStartJSON(out io.Writer, result agent.StartResult) error {
 	view := startJSON{agentJSON: newAgentJSON(result.Agent), Created: result.Created, Running: result.Running, Diagnostics: orEmpty(result.Diagnostics)}
+	if result.Picked != nil {
+		view.Picked = &pickedJSON{OpenChildren: result.Picked.Open}
+	}
 	if prompt := result.Prompt; prompt.Level != "" {
 		view.Prompt = &promptJSON{From: prompt.Level, Repo: prompt.Repo.Name, Path: prompt.Path}
 	}
@@ -166,6 +182,10 @@ func (p *stepPrinter[A]) failure(cmd *cobra.Command, runErr error) error {
 
 // startSteps prints the steps of an agent's start.
 type startSteps struct{ *stepPrinter[ng.StartAction] }
+
+func (p startSteps) Picked(pick ng.KindPick) {
+	p.write(pick.Words() + "\n")
+}
 
 func (p startSteps) Planned(plan ng.StartPlan) {
 	p.steps = plan.Steps()
@@ -217,6 +237,19 @@ func elapsed(d time.Duration) string {
 		return strconv.FormatFloat(d.Seconds(), 'f', 1, 64) + " s"
 	}
 	return strconv.Itoa(int(d.Round(time.Second).Seconds())) + " s"
+}
+
+// kindAndTarget takes a kind and a ticket or a name, or a ticket alone, whose kind ng picks. A name alone is misuse, since only a ticket has children to pick from.
+func kindAndTarget(cmd *cobra.Command, args []string) error {
+	// A kind built into ng alone is a start whose ticket or name is missing.
+	if len(args) != 1 || args[0] == ng.WorkerKind || args[0] == ng.OrchestratorKind {
+		return exactArgs("a kind and a ticket or a name, or a ticket alone", 2)(cmd, args)
+	}
+	if _, ok := ng.ParseTicket(args[0]); ok {
+		return nil
+	}
+	needs := ng.NeedsKind(args[0])
+	return usageError{command: cmd.CommandPath(), err: errors.New(needs.Summary + ": " + needs.Fix)}
 }
 
 // repoChoice is the repos the flags pick, once at most one of them is given.

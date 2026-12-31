@@ -15,9 +15,11 @@ import (
 // controls start, stop and remove agents, each through the use case its command runs.
 type controls struct {
 	choices agent.Choices
-	start   agent.Start
-	stop    agent.Stop
-	remove  agent.Remove
+	// pickKind picks the kind of a new agent on a ticket from its children, for the form to show before the start picks it again.
+	pickKind agent.PickKind
+	start    agent.Start
+	stop     agent.Stop
+	remove   agent.Remove
 	// inBackground runs a use case where the screen does not wait for it.
 	inBackground func(func(context.Context) tea.Msg) tea.Cmd
 	// send hands the screen what a use case says while it runs: a start's steps, and the question before a removal.
@@ -141,6 +143,8 @@ type stepSender struct {
 	steps  ng.StartSteps
 	step   int
 }
+
+func (s *stepSender) Picked(pick ng.KindPick) { s.send(kindMsg{target: s.target, kind: pick.Kind}) }
 
 func (s *stepSender) Planned(plan ng.StartPlan) { s.steps = plan.Steps() }
 

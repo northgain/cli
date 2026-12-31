@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -179,5 +180,51 @@ func TestGithubProjects_AMovedIssueIsRefused(t *testing.T) {
 		if err == nil || !strings.HasSuffix(err.Error(), "so api-42 no longer names it") {
 			t.Errorf("start %t: err = %v, want it refused as moved", start, err)
 		}
+	}
+}
+
+func TestGithubProjects_ChildrenListsTheTreeUnderTheIssue(t *testing.T) {
+	scripts, gh := githubProjects(t)
+	gh.answer(t, "node-I_42.json", readData(t, "node-I_42.json"))
+	gh.answer(t, "node-I_44.json", readData(t, "node-I_44.json"))
+
+	got, err := scripts.Children(t.Context(), settingsFile(githubProjectsSettings), ng.Ticket{Prefix: "api", Number: 42})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := strings.TrimSpace(readData(t, "elsewhere"))
+	want := []ng.TicketChild{
+		{Ticket: "api-43", Title: "Read the children", Open: true, Parent: "api-42", Blockers: []string{"api-7"}},
+		{Ticket: "api-44", Title: "Parse them", Open: false, Parent: "api-43", Blockers: []string{"api-43"}},
+		{Ticket: elsewhere, Title: "Elsewhere", Open: true, Parent: "api-42", Blockers: []string{}},
+		{Ticket: "api-45", Title: "Deep", Open: true, Parent: "api-44", Blockers: []string{}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Children =\n%+v, want\n%+v", got, want)
+	}
+	gh.assertCalls(t, "children.calls")
+}
+
+func TestGithubProjects_ChildrenOfAChildlessIssueIsAnEmptyList(t *testing.T) {
+	scripts, gh := githubProjects(t)
+	gh.answer(t, "node-I_42.json", readData(t, "childless.json"))
+
+	got, err := scripts.Children(t.Context(), settingsFile(githubProjectsSettings), ng.Ticket{Prefix: "api", Number: 42})
+
+	if err != nil || got == nil || len(got) != 0 {
+		t.Errorf("Children = %#v, %v, want an empty list", got, err)
+	}
+}
+
+// Reading half the children would pick a worker for a ticket whose open children were on the next page.
+func TestGithubProjects_ChildrenRefusesMoreThanOnePage(t *testing.T) {
+	scripts, gh := githubProjects(t)
+	gh.answer(t, "node-I_42.json", readData(t, "crowded.json"))
+
+	_, err := scripts.Children(t.Context(), settingsFile(githubProjectsSettings), ng.Ticket{Prefix: "api", Number: 42})
+
+	if err == nil || !strings.Contains(err.Error(), "api-42 has more than 100 children") {
+		t.Errorf("err = %v, want it refused for having more than a page", err)
 	}
 }
