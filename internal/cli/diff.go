@@ -16,7 +16,7 @@ func newDiffCommand(diff agent.Diff) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "diff <name>",
 		Short: "Print what an agent changed in each repo",
-		Long: "Print, for each repo an agent clones, its commits on a branch and not on the remote's default branch, as git log -p prints them,\n" +
+		Long: "Print, for each repo an agent clones, its commits on a branch or a detached HEAD and not on the remote's default branch, as git log -p prints them,\n" +
 			"then the changes it has not committed, then the files git does not track.\n\n" +
 			"A stopped agent is read from a copy, and is never started. The logins and tokens ng gave the agent are shown as [redacted].",
 		Args: exactArgs("an agent's name", 1),
