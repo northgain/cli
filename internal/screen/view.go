@@ -345,6 +345,8 @@ func (m model) hubLight() span {
 		return span{text: "✗", color: t.rose}
 	case ng.HubMissing, ng.HubStopped, ng.HubStarting, ng.HubRestarting, ng.HubOtherVersion:
 		return span{text: "○", color: t.yellow}
+	case ng.HubUnknown:
+		return t.second("○")
 	}
 	return t.second("○")
 }

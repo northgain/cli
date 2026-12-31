@@ -174,7 +174,7 @@ func (h Hub) newerThanThis(c HubContainer) bool {
 
 // PlanHubStop is what stops this hub. A release's hub keeps its container and store; a build's is removed, with its store and image.
 func PlanHubStop(hub Hub, found HubSnapshot) []HubAction {
-	if hub.Line == ReleaseHub {
+	if hub.Line != BuildHub {
 		if found.Container.State == ContainerMissing || found.Container.State == ContainerStopped {
 			return nil
 		}

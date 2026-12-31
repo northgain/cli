@@ -336,6 +336,7 @@ Every line is `v1` or `v2`.
 - v1. Decided 2026-12-15: the Mac-side runner is the only writer of the Project's Status field. Worker started sets In Progress, pull request opened sets In Review, and the Project's built-in workflow sets Done on merge or close. Workers never touch the Project. `ng setup` finds the Project, stores its field ids in `config.toml`, and checks that `gh` has the `project` scope.
 - v1. `ng hub status`, `ng hub logs -f`, `ng hub stop`.
   Decided by Nick 2026-12-31 (on #203): the screen's top bar lights the hub beside Docker, as the design shows: a green `●` when it runs, answers and is this ng's version, a yellow `○` when it is missing, stopped, starting, restarting or another version, a red `✗` when it runs and does not answer, and a grey `○` until Docker answers. Each has its own symbol, so it reads without telling colours apart.
+  Chosen in the pull request for #203: a hub in a state ng does not change, such as paused, is a red `✗`, since only the user can fix it.
 - v2. Stacked sub-issues that start from a blocker's green branch.
 - v2. Taking over a sub-issue assigned to someone else. One person for now.
 - v1. Decided 2026-12-15, promoted from v2: everything that changes the machine takes a snapshot, plans as a pure function, then applies, under a per-agent lock, with no rollback and a rerun that finishes the job. See `ARCHITECTURE.md`.

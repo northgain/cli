@@ -26,7 +26,7 @@ func newHubStatusCommand(status agent.HubStatus, scr screen) *cobra.Command {
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			result, err := status.Run(cmd.Context(), agent.HubStatusInput{})
-			return respondDiagnosed(cmd, err, false, problems(result.Report), errHubDown, func(out io.Writer) error {
+			return respondDiagnosed(cmd, err, false, hubProblems(result.Report), errHubDown, func(out io.Writer) error {
 				if asJSON {
 					report := result.Report
 					report.Others = orEmpty(report.Others)
@@ -40,8 +40,8 @@ func newHubStatusCommand(status agent.HubStatus, scr screen) *cobra.Command {
 	return cmd
 }
 
-// problems is the report's problem as a run's diagnostics, which fail the command only when it is an error.
-func problems(report ng.HubReport) []ng.Diagnostic {
+// hubProblems is the report's problem as a run's diagnostics, which fail the command only when it is an error.
+func hubProblems(report ng.HubReport) []ng.Diagnostic {
 	if report.Problem == nil {
 		return nil
 	}
