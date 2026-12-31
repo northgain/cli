@@ -75,7 +75,7 @@ func TestReadApps(t *testing.T) {
 			wantServices: []string{"postgres-18"},
 			want: []Diagnostic{
 				link("link/.ng/app.toml"),
-				bad("large/.ng/app.toml", "large/.ng/app.toml: larger than 65536 bytes"),
+				bad("large/.ng/app.toml", "large/.ng/app.toml: larger than 4096 bytes"),
 				bad("bad/.ng/app.toml", "not TOML"),
 				bad("worse/.ng/app.toml", "not TOML"),
 			},

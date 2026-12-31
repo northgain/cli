@@ -167,8 +167,6 @@ type StartResult struct {
 	Picked *ng.KindPick
 	// Prompt is the prompt for a harness started afresh, and is the zero KindFile when the start reached none.
 	Prompt ng.KindFile
-	// Apps is the apps of each repo a new agent clones, with the services each uses, and is empty for an agent that was there.
-	Apps []ng.RepoApps
 	// Running means the harness came up and is kept, even when a diagnostic after it failed the start.
 	Running bool
 	// Diagnostics is why the start stopped, and any warning on the way. The start failed when one is an error.
@@ -288,8 +286,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	}
 	// An agent keeps the services it was made with, so only a new one reads what its repos' apps use.
 	if slices.Contains(plan.Actions, ng.CreateContainer) {
-		var refused []ng.Diagnostic
-		if result.Apps, refused, err = s.readApps(ctx, plan.Agent.Repos); err != nil || len(refused) > 0 {
+		if refused, err := s.checkApps(ctx, plan.Agent.Repos); err != nil || len(refused) > 0 {
 			return StartResult{Diagnostics: append(problems, refused...)}, err
 		}
 	}

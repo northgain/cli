@@ -53,7 +53,6 @@ const rootKind = ":(literal).ng/agents/worker/agent.toml :(literal).ng/agents/wo
 
 const rootDockerfile = " :(literal).ng/agents/worker/Dockerfile"
 
-// readApps is what a start calls to read the app.toml files of the mirror at a directory.
 func readApps(mirror string) string {
 	return "read " + mirror + " " + ng.AppPathspec
 }
@@ -1437,6 +1436,49 @@ func TestStart_AKindsFilesTheMirrorCannotGiveIsRefusedBeforeAnythingIsMade(t *te
 	}
 	if len(w.docker.Calls) != 0 || slices.Contains(w.tracker.Calls, "start fake api-42") {
 		t.Errorf("calls = %q and %q, want nothing made and no tracker told", w.docker.Calls, w.tracker.Calls)
+	}
+}
+
+func TestStart_ARepoFileOfAKindNgCannotReadIsRefusedByName(t *testing.T) {
+	const prompt = ".ng/agents/worker/prompt.md"
+	tests := []struct {
+		name   string
+		unread ng.FilesRead
+		want   string
+	}{
+		{name: "a link", unread: ng.FilesRead{NotFiles: []string{prompt}}, want: ng.NotAFile(prompt).Error()},
+		{name: "a file too large", unread: ng.FilesRead{TooLarge: []string{prompt}}, want: ng.FileTooLarge(prompt, ng.MostRepoFile).Error()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld()
+			w.tracker.Unread = map[string]ng.FilesRead{monorepo().Mirror(mirrorsDir): tt.unread}
+
+			result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+			if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Detail != tt.want || len(w.docker.Calls) != 0 {
+				t.Errorf("Run() = %+v, %v with calls %q, want %q and nothing made", result.Diagnostics, err, w.docker.Calls, tt.want)
+			}
+		})
+	}
+}
+
+func TestStart_ATrackerFileTooLargeRefusesTheTicketAndALinkedOneIsPassedOver(t *testing.T) {
+	const file = ".ng/trackers/fake/api.toml"
+	mirror := monorepo().Mirror(mirrorsDir)
+	w := newWorld()
+	w.tracker.Unread = map[string]ng.FilesRead{mirror: {TooLarge: []string{file}}}
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: ticketRequest()})
+
+	want := ng.FileTooLarge(file, ng.MostRepoTOML).Error()
+	if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Detail != want || len(w.docker.Calls) != 0 {
+		t.Errorf("Run() = %+v, %v with calls %q, want %q and nothing made", result.Diagnostics, err, w.docker.Calls, want)
+	}
+
+	w.tracker.Unread = map[string]ng.FilesRead{mirror: {NotFiles: []string{file}}}
+	if result, err = w.start().Run(t.Context(), StartInput{Request: ticketRequest()}); err != nil || result.Failed() {
+		t.Errorf("Run() with a link = %+v, %v, want it started", result, err)
 	}
 }
 

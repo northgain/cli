@@ -34,7 +34,6 @@ func readService(source, file string, data []byte) (ng.Service, error) {
 	return service, nil
 }
 
-// appSettings is an app.toml: the services an app uses, and the variable each value it needs goes in.
 type appSettings struct {
 	Services ng.ServiceMappings `toml:"services"`
 }

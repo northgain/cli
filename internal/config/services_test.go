@@ -87,7 +87,12 @@ func TestAppServices_ReadsAppTOMLStrictly(t *testing.T) {
 		},
 		{name: "an empty file names no service"},
 		{name: "a key ng does not know", text: "name = \"api\"\n", wantErr: source + ": ng does not know the key name"},
-		{name: "the services table in another letter case", text: "[Services.redis-8]\n", wantErr: source + ": ng does not know the key Services"},
+		{name: "a number in place of the services table", text: "services = 5\n", wantErr: source + ": services must be a table"},
+		{name: "a list of services", text: "services = [\"redis-8\"]\n", wantErr: source + ": services must be a table"},
+		{name: "a list of tables", text: "[[services]]\n", wantErr: source + ": services must be a table"},
+		{name: "a variable in place of a service's table", text: "[services]\nredis-8 = \"REDIS_URL\"\n", wantErr: source + ": services.redis-8 must be a table"},
+		{name: "a table written on one line", text: "services = { redis-8 = { url = \"REDIS_URL\" } }\n", want: ng.ServiceMappings{"redis-8": {"url": "REDIS_URL"}}},
+		{name: "a table written as dotted keys", text: "services.redis-8.url = \"REDIS_URL\"\n", want: ng.ServiceMappings{"redis-8": {"url": "REDIS_URL"}}},
 		{name: "a mapping ng cannot use", text: "[services.redis-8]\nurl = \"REDIS-URL\"\n", wantErr: source + ": services.redis-8.url names \"REDIS-URL\""},
 		{name: "a number where a variable's name goes", text: "[services.redis-8]\nurl = 5\n", wantErr: source + ": toml: "},
 	}

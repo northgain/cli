@@ -105,6 +105,9 @@ type RepoFile struct {
 // MostRepoFile is the largest file ng reads where it looks for one by its name or a pattern, in bytes, so a repo cannot make it hold a large one.
 const MostRepoFile = 64 << 10
 
+// MostRepoTOML is the largest settings file of a repo ng decodes, in bytes. The decoder's memory grows with the square of a key's dotted parts, so 64 KiB could take gigabytes.
+const MostRepoTOML = 4 << 10
+
 // FilesRead is what pathspecs matched in a repo: the files read, and the path of each match that was not, for the caller to refuse or pass over.
 type FilesRead struct {
 	Files []RepoFile
@@ -113,9 +116,27 @@ type FilesRead struct {
 	TooLarge []string
 }
 
-// FileTooLarge refuses a file of a repo larger than MostRepoFile.
-func FileTooLarge(path string) error {
-	return fmt.Errorf("%s: larger than %d bytes", path, MostRepoFile)
+// UnreadFile is a file pathspecs matched that was not read, and why.
+type UnreadFile struct {
+	Path string
+	Why  error
+}
+
+// Unread is every match that was not read. most is the most bytes the caller takes, which a file too large is told.
+func (r FilesRead) Unread(most int) []UnreadFile {
+	unread := make([]UnreadFile, 0, len(r.NotFiles)+len(r.TooLarge))
+	for _, path := range r.NotFiles {
+		unread = append(unread, UnreadFile{Path: path, Why: NotAFile(path)})
+	}
+	for _, path := range r.TooLarge {
+		unread = append(unread, UnreadFile{Path: path, Why: FileTooLarge(path, most)})
+	}
+	return unread
+}
+
+// FileTooLarge refuses a file of a repo larger than most bytes.
+func FileTooLarge(path string, most int) error {
+	return fmt.Errorf("%s: larger than %d bytes", path, most)
 }
 
 // LiteralPathspec is a pathspec git matches against path alone, so a character in it that git reads as a wildcard matches only itself.

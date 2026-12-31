@@ -180,7 +180,6 @@ func (m ServiceMappings) Check() error {
 	return nil
 }
 
-// mappingKey names the key of an app.toml that maps value of service.
 func mappingKey(service, value string) string {
 	return "services." + service + "." + value
 }

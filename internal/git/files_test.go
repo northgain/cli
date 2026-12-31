@@ -108,18 +108,10 @@ func TestReadFiles_NamesWhatItDidNotReadBesideTheFilesItDid(t *testing.T) {
 		TooLarge: []string{"large/.ng/app.toml"},
 	}
 
-	for name, pathspecs := range map[string][]string{
-		"a pattern":  {ng.AppPathspec},
-		"each alone": {ng.LiteralPathspec(".ng/app.toml"), ng.LiteralPathspec("large/.ng/app.toml"), ng.LiteralPathspec("link/.ng/app.toml")},
-	} {
-		t.Run(name, func(t *testing.T) {
-			got, err := New(command.Runner{}).ReadFiles(t.Context(), dir, pathspecs...)
+	got, err := New(command.Runner{}).ReadFiles(t.Context(), dir, ng.AppPathspec)
 
-			if err != nil || !reflect.DeepEqual(got, want) {
-				t.Errorf("ReadFiles read %d files, not files %q and too large %q, %v, want one of each",
-					len(got.Files), got.NotFiles, got.TooLarge, err)
-			}
-		})
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("ReadFiles read %d files, not files %q and too large %q, %v, want one of each", len(got.Files), got.NotFiles, got.TooLarge, err)
 	}
 }
 

@@ -33,11 +33,10 @@ func ReadApps(repo Repo, read FilesRead, mappings func(Repo, RepoFile) (ServiceM
 	refuse := func(path string, why error) {
 		problems = append(problems, repo.unusableFile(path, why))
 	}
-	for _, path := range slices.DeleteFunc(slices.Clone(read.NotFiles), InSkippedFolder) {
-		refuse(path, NotAFile(path))
-	}
-	for _, path := range slices.DeleteFunc(slices.Clone(read.TooLarge), InSkippedFolder) {
-		refuse(path, FileTooLarge(path))
+	for _, file := range read.Unread(MostRepoTOML) {
+		if !InSkippedFolder(file.Path) {
+			refuse(file.Path, file.Why)
+		}
 	}
 	for _, file := range read.Files {
 		if InSkippedFolder(file.Path) {
@@ -64,7 +63,6 @@ func (r RepoApps) Services() []string {
 	return slices.Sorted(maps.Keys(names))
 }
 
-// clashes refuses each variable that apps put different values in, naming every app that sets it.
 func (r RepoApps) clashes() []Diagnostic {
 	type source struct {
 		key, where string

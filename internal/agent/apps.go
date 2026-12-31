@@ -11,23 +11,25 @@ type AppFiles interface {
 	AppServices(repo ng.Repo, file ng.RepoFile) (ng.ServiceMappings, error)
 }
 
-// readApps reads every app.toml of each of repos from its mirror, which the start has already fetched, reporting every one ng cannot use.
-func (s Start) readApps(ctx context.Context, repos []ng.Repo) ([]ng.RepoApps, []ng.Diagnostic, error) {
-	var (
-		found    []ng.RepoApps
-		problems []ng.Diagnostic
-	)
+// checkApps relies on the start having fetched each repo's mirror.
+func (s Start) checkApps(ctx context.Context, repos []ng.Repo) ([]ng.Diagnostic, error) {
+	var problems []ng.Diagnostic
 	for _, repo := range repos {
 		read, err := s.Tickets.Git.ReadFiles(ctx, repo.Mirror(s.Tickets.Dir), ng.AppPathspec)
-		refused, err := failedWith(ctx, err, ng.Diagnostic{
+		unread, err := failedWith(ctx, err, ng.Diagnostic{
 			Severity: ng.SeverityError,
 			Summary:  "ng could not read the " + ng.AppSettingsName + " files of " + ng.Printable(repo.Name),
+			Fix:      "ng setup",
 		})
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		apps, unusable := ng.ReadApps(repo, read, s.Apps.AppServices)
-		found, problems = append(found, apps), append(append(problems, listed(refused)...), unusable...)
+		if unread != nil {
+			problems = append(problems, *unread)
+			continue
+		}
+		_, refused := ng.ReadApps(repo, read, s.Apps.AppServices)
+		problems = append(problems, refused...)
 	}
-	return found, problems, nil
+	return problems, nil
 }

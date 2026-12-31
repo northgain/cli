@@ -38,14 +38,18 @@ func (c CLI) ReadFiles(ctx context.Context, dir string, pathspecs ...string) (ng
 	if err != nil {
 		return ng.FilesRead{}, err
 	}
-	var read ng.FilesRead
-	listed = slices.DeleteFunc(listed, func(file treeFile) bool {
-		if !file.isFile() {
+	var (
+		read  ng.FilesRead
+		files []treeFile
+	)
+	for _, file := range listed {
+		if file.isFile() {
+			files = append(files, file)
+		} else {
 			read.NotFiles = append(read.NotFiles, file.path)
 		}
-		return !file.isFile()
-	})
-	small, tooLarge, err := c.splitBySize(ctx, dir, listed)
+	}
+	small, tooLarge, err := c.splitBySize(ctx, dir, files)
 	if err != nil {
 		return ng.FilesRead{}, err
 	}
@@ -125,7 +129,6 @@ func (c CLI) listFiles(ctx context.Context, dir string, whole bool, pathspecs ..
 	return files, nil
 }
 
-// splitBySize is the files ng may read, and the paths of those too large, before any is read.
 func (c CLI) splitBySize(ctx context.Context, dir string, listed []treeFile) (small []treeFile, tooLarge []string, err error) {
 	if len(listed) == 0 {
 		return nil, nil, nil

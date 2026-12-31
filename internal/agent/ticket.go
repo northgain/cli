@@ -164,7 +164,7 @@ func (t Tickets) repoFiles(ctx context.Context, target string, repo ng.Repo) ([]
 		return nil, append(problems, ng.UnknownTarget(target, repo, err.Error(), "ng setup")), nil
 	case len(read.TooLarge) > 0:
 		// Only the repo can mend a file it holds.
-		return nil, append(problems, ng.UnknownTarget(target, repo, ng.FileTooLarge(read.TooLarge[0]).Error(), "")), nil
+		return nil, append(problems, ng.UnknownTarget(target, repo, ng.FileTooLarge(read.TooLarge[0], ng.MostRepoTOML).Error(), "")), nil
 	}
 	found, err := t.Files.RepoTrackerFiles(repo, read.Files)
 	if err != nil {
@@ -188,25 +188,15 @@ func (t Tickets) readKindFiles(ctx context.Context, plan ng.StartPlan, names []s
 	}
 	repo, _ := plan.Agent.MainRepo()
 	read, err := t.Git.ReadFiles(ctx, repo.Mirror(t.Dir), pathspecs...)
-	if err == nil {
-		err = refuseUnread(read)
+	// One matched and not read would be taken for missing.
+	if unread := read.Unread(ng.MostRepoFile); err == nil && len(unread) > 0 {
+		err = unread[0].Why
 	}
 	refused, err := failedWith(ctx, err, ng.Diagnostic{
 		Severity: ng.SeverityError,
 		Summary:  "ng could not read the files of the kind " + plan.Agent.Kind + " from " + ng.Printable(repo.Name),
 	})
 	return read.Files, refused, err
-}
-
-// refuseUnread refuses a kind's file that was matched and not read, since the start would take it for missing.
-func refuseUnread(read ng.FilesRead) error {
-	switch {
-	case len(read.NotFiles) > 0:
-		return ng.NotAFile(read.NotFiles[0]) //nolint:wrapcheck // it names the file
-	case len(read.TooLarge) > 0:
-		return ng.FileTooLarge(read.TooLarge[0]) //nolint:wrapcheck // it names the file
-	}
-	return nil
 }
 
 // readKindFolder reads the folder dockerfile was found in, from the mirror of its repo.
