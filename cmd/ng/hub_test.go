@@ -151,15 +151,24 @@ func openCopy(t *testing.T, hub ng.Hub) *store.Store {
 	return opened
 }
 
-// putCall audits a call in the stopped hub's store, which the hub's own user still owns.
+// putCall audits a call in the stopped hub's store.
 func putCall(t *testing.T, hub ng.Hub, call ng.HubCall) {
+	t.Helper()
+	changeStore(t, hub, func(copied *store.Store) error {
+		_, err := copied.Record(t.Context(), call)
+		return err //nolint:wrapcheck // the test only fails with it
+	})
+}
+
+// changeStore makes change to the stopped hub's store, which the hub's own user still owns.
+func changeStore(t *testing.T, hub ng.Hub, change func(*store.Store) error) {
 	t.Helper()
 	path := copyOut(t, hub)
 	copied, err := store.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := copied.Record(t.Context(), call); err != nil {
+	if err := change(copied); err != nil {
 		t.Fatal(err)
 	}
 	if err := copied.Close(); err != nil {

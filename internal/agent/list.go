@@ -23,20 +23,23 @@ const mostReading = 5 * time.Second
 // List lists every agent and how it is doing.
 type List struct {
 	Containers Lister
+	// Waking is how a message reaches the agents, which the list says beside them.
+	Waking Waking
 }
 
 // ListInput asks for every agent.
 type ListInput struct{}
 
-// ListResult is every agent, by kind, then oldest first.
+// ListResult is every agent, by kind, then oldest first, and whether a message wakes them.
 type ListResult struct {
 	Agents []ng.ListedAgent
+	Waking ng.WakingReport
 }
 
 // Run lists the agents. A container ng labelled that is not an agent's is left out.
 // An agent whose status cannot be read, or not in time, is listed as running, with why, so it never hides the others.
 func (l List) Run(ctx context.Context, _ ListInput) (ListResult, error) {
-	agents, _, err := l.agents(ctx)
+	agents, containers, err := l.agents(ctx)
 	if err != nil {
 		return ListResult{}, err
 	}
@@ -49,6 +52,8 @@ func (l List) Run(ctx context.Context, _ ListInput) (ListResult, error) {
 	}
 	reads.Wait()
 	result := ListResult{Agents: l.lookAgain(ctx, agents)}
+	hub := l.Waking.Hub
+	result.Waking = ng.ReportWaking(hub.Report(hub.Found(containers)), l.Waking.runner(ctx), result.Agents)
 	if err := ctx.Err(); err != nil {
 		return ListResult{}, fmt.Errorf("read what the agents are doing: %w", err)
 	}

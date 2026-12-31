@@ -1,0 +1,254 @@
+package runner
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"slices"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/northgain/cli/internal/agent"
+	"github.com/northgain/cli/internal/agent/agenttest"
+	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
+)
+
+// hub is a hub whose messages a test changes, with the runner's lock and holds.
+type hub struct {
+	mu sync.Mutex
+	*agenttest.Terminal
+	pending []ng.PendingMessages
+	// changed is closed and made again at each change of pending, and stopped ends the watch open now.
+	changed chan struct{}
+	stopped chan struct{}
+	opened  int
+	runs    bool
+	holds   []ng.WakeHold
+}
+
+func (h *hub) WatchMessages(ctx context.Context, _ ng.Hub, pending func([]ng.PendingMessages)) error {
+	h.mu.Lock()
+	h.opened++
+	stopped := h.stopped
+	h.mu.Unlock()
+	for {
+		h.mu.Lock()
+		now, changed := slices.Clone(h.pending), h.changed
+		h.mu.Unlock()
+		pending(now)
+		select {
+		case <-ctx.Done():
+			return ctx.Err() //nolint:wrapcheck // only its end matters
+		case <-stopped:
+			return errors.New("the hub stopped")
+		case <-changed:
+		}
+	}
+}
+
+func (h *hub) set(pending ...ng.PendingMessages) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.pending = pending
+	close(h.changed)
+	h.changed = make(chan struct{})
+}
+
+// MarkWoken takes the agent's messages off those pending, as the store does.
+func (h *hub) MarkWoken(ctx context.Context, of ng.Hub, target string, newest int64) error {
+	if err := h.Terminal.MarkWoken(ctx, of, target, newest); err != nil {
+		return err //nolint:wrapcheck // a fake passes on what the other fake says
+	}
+	h.mu.Lock()
+	left := slices.DeleteFunc(slices.Clone(h.pending), func(p ng.PendingMessages) bool { return p.Target == target && p.Newest <= newest })
+	h.mu.Unlock()
+	h.set(left...)
+	return nil
+}
+
+func (h *hub) TakeRunner(context.Context, string) (io.Closer, bool, error) {
+	return ngtest.Closer(func() {}), !h.runs, nil
+}
+
+func (h *hub) SaveWakeHolds(_ context.Context, _ string, holds []ng.WakeHold) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.holds = holds
+	return nil
+}
+
+func (h *hub) held() []ng.HoldReason {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var reasons []ng.HoldReason
+	for _, hold := range h.holds {
+		reasons = append(reasons, hold.Reason)
+	}
+	return reasons
+}
+
+// running starts a runner in the test's bubble, over scratch in state and a hub that answers.
+func running(t *testing.T, state ng.AgentState) (*hub, *agenttest.ChangingDocker) {
+	t.Helper()
+	h := &hub{Terminal: &agenttest.Terminal{State: state}, changed: make(chan struct{}), stopped: make(chan struct{})}
+	docker := &agenttest.ChangingDocker{}
+	show(docker, state, ng.HealthHealthy)
+	ended := make(chan error)
+	go func() { ended <- runnerOf(h, docker).Run(t.Context(), func() {}) }()
+	// The test's context ends before its cleanup runs.
+	t.Cleanup(func() {
+		if err := <-ended; err != nil {
+			t.Errorf("Run() = %v, want no error once it is stopped", err)
+		}
+	})
+	wait(t, time.Second)
+	return h, docker
+}
+
+func runnerOf(h *hub, docker *agenttest.ChangingDocker) Runner {
+	watch := agent.Watch{List: agent.List{Containers: docker, Waking: agent.Waking{Hub: agenttest.Hub()}}, Changes: docker}
+	wake := agent.Wake{Terminals: h, Harnesses: []ng.Harness{ngtest.Harness{}}, Messages: h, Hub: agenttest.Hub()}
+	return Runner{Hub: agenttest.Hub(), Watch: watch, Wake: wake, Messages: h, Locks: h, Holds: h, Log: slog.New(slog.DiscardHandler), Now: time.Now} //nolint:forbidigo // synctest gives it a clock of its own
+}
+
+// show has Docker list the hub as healthy as given, and scratch in state.
+func show(docker *agenttest.ChangingDocker, state ng.AgentState, health ng.ContainerHealth) {
+	of, scratch := agenttest.Hub(), agenttest.Scratch()
+	container := ng.ContainerRunning
+	if state == ng.AgentStopped {
+		container = ng.ContainerStopped
+	}
+	docker.Change("", 0, func(d *agenttest.Docker) {
+		d.Listed = []ng.AgentContainer{
+			{Name: of.Container, Labels: of.Labels(), State: ng.ContainerRunning, Image: of.Image.Tag(), Health: health},
+			{Name: scratch.Container(), Labels: scratch.Labels(), State: container},
+		}
+		d.Activities = map[string]ng.Activity{scratch.Container(): {State: state}}
+	})
+}
+
+func changed(docker *agenttest.ChangingDocker, what string) {
+	docker.Change(what, 1, func(*agenttest.Docker) {})
+}
+
+func wait(t *testing.T, d time.Duration) {
+	t.Helper()
+	select {
+	case <-t.Context().Done():
+	case <-time.After(d):
+	}
+	synctest.Wait()
+}
+
+func toScratch(newest int64) ng.PendingMessages {
+	return ng.PendingMessages{Target: "scratch", Newest: newest}
+}
+
+func TestRunner_ABurstOfMessagesWakesAnAgentOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, _ := running(t, ng.AgentDone)
+
+		for id := range int64(5) {
+			h.set(toScratch(id + 1))
+			wait(t, 50*time.Millisecond)
+		}
+		wait(t, time.Minute)
+
+		if !slices.Equal(h.Sent, []string{ng.WakeLine()}) || !slices.Equal(h.Told, []ng.PendingMessages{toScratch(5)}) {
+			t.Errorf("sent %q and told the hub %+v, want one wake for message 5", h.Sent, h.Told)
+		}
+	})
+}
+
+func TestRunner_AStoppedAgentIsWokenWhenItNextRuns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, docker := running(t, ng.AgentStopped)
+		h.set(toScratch(1))
+		wait(t, time.Minute)
+		before := len(h.Sent)
+
+		show(docker, ng.AgentWaiting, ng.HealthHealthy)
+		h.Change(func(terminal *agenttest.Terminal) { terminal.State = ng.AgentWaiting })
+		changed(docker, "")
+		wait(t, 5*time.Second)
+
+		if before != 0 || len(h.Sent) != 1 {
+			t.Errorf("sent %d while it was stopped and %d in all, want none and one", before, len(h.Sent))
+		}
+	})
+}
+
+func TestRunner_ADraftIsHeldAndTheAgentWokenOnceItIsSent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, _ := running(t, ng.AgentDone)
+		h.Change(func(terminal *agenttest.Terminal) { terminal.Typed = "half a thought" })
+		h.set(toScratch(1))
+		wait(t, time.Minute)
+		held, typed := h.held(), h.Typed
+
+		h.Change(func(terminal *agenttest.Terminal) { terminal.Typed = "" })
+		wait(t, 2*lookAgain)
+
+		if !slices.Equal(held, []ng.HoldReason{ng.HeldByDraft}) || typed != "half a thought" {
+			t.Errorf("held %v with %q in the prompt, want the draft held and kept", held, typed)
+		}
+		if after := h.held(); len(after) != 0 || len(h.Sent) != 1 {
+			t.Errorf("then held %v and sent %d, want none held and one sent", after, len(h.Sent))
+		}
+	})
+}
+
+func TestRunner_AHubThatCouldNotBeToldIsToldAgainWithNothingTyped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, _ := running(t, ng.AgentDone)
+		h.Change(func(terminal *agenttest.Terminal) { terminal.MarkErr = errors.New("the hub is busy") })
+		h.set(toScratch(1))
+		wait(t, time.Minute)
+
+		h.Change(func(terminal *agenttest.Terminal) { terminal.MarkErr = nil })
+		wait(t, 2*lookAgain)
+
+		if len(h.Sent) != 1 || len(h.Told) != 1 {
+			t.Errorf("sent %d and told the hub %d times, want once each", len(h.Sent), len(h.Told))
+		}
+	})
+}
+
+func TestRunner_WatchesTheHubThroughOneRunAndOpensItAgainWhenTheHubIsBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, docker := running(t, ng.AgentDone)
+		wait(t, time.Hour)
+		quiet := h.opened
+
+		show(docker, ng.AgentDone, ng.HealthUnhealthy)
+		changed(docker, "")
+		close(h.stopped)
+		wait(t, time.Minute)
+		down := h.opened
+		h.mu.Lock()
+		h.stopped = make(chan struct{})
+		h.mu.Unlock()
+		show(docker, ng.AgentDone, ng.HealthHealthy)
+		changed(docker, "")
+		h.set(toScratch(1))
+		wait(t, time.Minute)
+
+		if quiet != 1 || down-quiet > 1 || len(h.Sent) != 1 {
+			t.Errorf("opened %d in a quiet hour, %d more while the hub was down, and sent %d; want 1, at most 1, and one sent after", quiet, down-quiet, len(h.Sent))
+		}
+	})
+}
+
+func TestRunner_OnlyOneRunsAtATime(t *testing.T) {
+	h := &hub{Terminal: &agenttest.Terminal{}, runs: true}
+
+	err := runnerOf(h, &agenttest.ChangingDocker{}).Run(t.Context(), func() { t.Error("it said it runs") })
+
+	if !errors.Is(err, ErrRuns) {
+		t.Errorf("Run() = %v, want %v", err, ErrRuns)
+	}
+}

@@ -23,7 +23,7 @@ func newHubLeaveCommand(open OpenHubStore) *cobra.Command {
 		if err := requireStore(cmd, *store); err != nil {
 			return err
 		}
-		return open(cmd.Context(), *store, func(members HubAgents) error {
+		return open(cmd.Context(), *store, func(members HubStore) error {
 			return members.RemoveAgent(cmd.Context(), agent)
 		})
 	}

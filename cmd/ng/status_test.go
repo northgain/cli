@@ -159,7 +159,7 @@ func (a talkingAgent) waitFor(t *testing.T, want ng.Activity, keys ...string) {
 		case <-poll.C:
 		case <-late:
 			container := ng.Agent{Target: a.name}.Container()
-			shown, err := a.engine.Screen(t.Context(), container, 40, false)
+			shown, err := a.engine.Screen(t.Context(), container, ng.ScreenLook{Lines: 40})
 			t.Fatalf("ng ls says %+v, want %+v; the harness shows (%v):\n%s", last.Activity, want, err, shown)
 		}
 	}
@@ -173,11 +173,11 @@ func listedAgent(t *testing.T, engine docker.CLI, name string) ng.ListedAgent {
 	if code := app.Run(t.Context(), []string{"ls", "--json"}); code != 0 {
 		t.Fatalf("ng ls --json exited %d:\n%s", code, out.String())
 	}
-	var rows []ng.ListedAgent
-	if err := json.Unmarshal(out.Bytes(), &rows); err != nil {
+	var list struct{ Agents []ng.ListedAgent }
+	if err := json.Unmarshal(out.Bytes(), &list); err != nil {
 		t.Fatalf("ng ls --json: %v", err)
 	}
-	for _, row := range rows {
+	for _, row := range list.Agents {
 		if row.Target == name {
 			return row
 		}

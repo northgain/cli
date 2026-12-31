@@ -1,0 +1,8 @@
+NAME     KIND    HARNESS  MODEL  TICKET  STATE
+scratch  worker  fake     small  -       running
+There is no hub ng-hub
+  The next agent's start makes it.
+  Fix: ng start <kind> <ticket-or-name>
+ng run is not running, so a message wakes no agent
+  Agents work on, and messages wait in the hub.
+  Fix: ng run

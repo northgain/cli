@@ -186,11 +186,11 @@ func TestWatch_SaysHowTheHubStandsFromTheSameList(t *testing.T) {
 		agenttest.Container("scratch", ng.ContainerStopped),
 		{Name: hub.Container, Labels: hub.Labels(), State: ng.ContainerRunning, Image: hub.Image.Tag(), Health: ng.HealthUnhealthy},
 	}}
-	w := watchState{Watch: Watch{List: List{Containers: docker}, Hub: hub}, updates: make(chan WatchUpdate, 1)}
+	w := watchState{Watch: Watch{List: List{Containers: docker, Waking: Waking{Hub: hub}}}, updates: make(chan watchedList, 1)}
 
 	err := w.list(t.Context())
 
-	if update := <-w.updates; err != nil || len(update.Agents) != 1 || update.Hub != ng.HubNotAnswering {
+	if update := <-w.updates; err != nil || len(update.agents) != 1 || update.hub.State != ng.HubNotAnswering {
 		t.Errorf("list() = %v, showing %+v; want the one agent and the hub not answering", err, update)
 	}
 }

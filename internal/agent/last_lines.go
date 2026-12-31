@@ -7,9 +7,9 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// Screens reads what the harness in a container shows, at most its last lines, each line tmux wrapped joined again when asked.
+// Screens reads what the harness in a container shows, as look asks.
 type Screens interface {
-	Screen(ctx context.Context, container string, lines int, joined bool) (string, error)
+	Screen(ctx context.Context, container string, look ng.ScreenLook) (string, error)
 }
 
 // wholeScreen is more lines than a harness's screen has, so its blank ones can be left out before the last are taken.
@@ -48,7 +48,7 @@ type screenRead struct {
 func lastLines(ctx context.Context, from Screens, read screenRead) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, mostReading)
 	defer cancel()
-	shown, err := from.Screen(ctx, read.container, wholeScreen, read.joined)
+	shown, err := from.Screen(ctx, read.container, ng.ScreenLook{Lines: wholeScreen, Joined: read.joined})
 	if err != nil {
 		return nil, err //nolint:wrapcheck // the adapter names the container
 	}

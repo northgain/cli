@@ -1,1 +1,6 @@
-[]
+{
+  "agents": [],
+  "hub": "missing",
+  "run": "running",
+  "diagnostics": []
+}

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -295,4 +296,65 @@ func TestTakeService_OneReposServiceNeverHoldsBackAnothers(t *testing.T) {
 
 func monorepoService(name string) ng.Service {
 	return ng.Service{Repo: ngtest.Repo("https://github.com/northgain/monorepo"), Name: name}
+}
+
+func TestTakeRunner_OneRunsAtATimeAndALookSaysWhetherOneDoes(t *testing.T) {
+	locks := New(filepath.Join(t.TempDir(), "locks"))
+	locks.pause = func(context.Context) error { return nil }
+	runs := func() bool {
+		t.Helper()
+		found, err := locks.RunnerRuns(t.Context(), "ng-hub")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	before := runs()
+	first, taken, err := locks.TakeRunner(t.Context(), "ng-hub")
+	if err != nil || !taken {
+		t.Fatalf("TakeRunner() = %t, %v, want it taken", taken, err)
+	}
+
+	_, again, againErr := locks.TakeRunner(t.Context(), "ng-hub")
+	during := runs()
+	other, otherTaken, otherErr := locks.TakeRunner(t.Context(), "ng-hub-0123456789abcdef")
+	if err := errors.Join(first.Close(), other.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	if again || againErr != nil || !otherTaken || otherErr != nil {
+		t.Errorf("a second runner took the lock %t (%v), and another hub's %t (%v); want only another hub's", again, againErr, otherTaken, otherErr)
+	}
+	if after := runs(); before || !during || after {
+		t.Errorf("RunnerRuns() = %t before, %t during and %t after, want only during", before, during, after)
+	}
+}
+
+func TestTakeRunner_ALookDoesNotKeepARunnerFromStarting(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "locks")
+	locks := New(dir)
+	first, _, err := locks.TakeRunner(t.Context(), "ng-hub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	look, err := os.Open(filepath.Join(dir, "runners", "ng-hub.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(look.Fd()), syscall.LOCK_SH); err != nil {
+		t.Fatal(err)
+	}
+	locks.pause = func(context.Context) error { return look.Close() }
+
+	release, taken, err := locks.TakeRunner(t.Context(), "ng-hub")
+
+	if err != nil || !taken {
+		t.Fatalf("TakeRunner() = %t, %v, want it taken once the look ended", taken, err)
+	}
+	if err := release.Close(); err != nil {
+		t.Error(err)
+	}
 }

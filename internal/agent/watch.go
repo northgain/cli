@@ -24,6 +24,8 @@ const (
 	tryAgain = time.Second
 	// mostListing is how long Docker may take to list the containers before it counts as not answering.
 	mostListing = 10 * time.Second
+	// lookAtRunner is how often the runner is looked at.
+	lookAtRunner = 2 * time.Second
 )
 
 // errReadAgain asks for another read of an agent. What was wrong is in the agent itself.
@@ -36,8 +38,6 @@ var errNotYet = errors.New("docker has not answered yet")
 type Watch struct {
 	List    List
 	Changes Watcher
-	// Hub is this ng's hub, which each update says how it stands from the same list.
-	Hub ng.Hub
 }
 
 // WatchInput is who is told of the agents. Show is called with each list, one at a time.
@@ -50,8 +50,8 @@ type WatchUpdate struct {
 	Agents []ng.ListedAgent
 	// Problem is nil unless the agents could not be listed. Agents is then as last listed when Docker still answers, and empty when it does not.
 	Problem *ng.Diagnostic
-	// Hub is how this ng's hub stands, and ng.HubUnknown while the agents cannot be listed.
-	Hub ng.HubState
+	// Waking is whether a message wakes them, and its hub is ng.HubUnknown while the agents cannot be listed.
+	Waking ng.WakingReport
 }
 
 // WatchResult is empty: all a watch finds is shown while it runs.
@@ -60,12 +60,14 @@ type WatchResult struct{}
 // Run watches until ctx ends, and outlives Docker stopping and coming back.
 // Each agent is read by itself, so one that Docker hangs on holds up no other.
 func (w Watch) Run(ctx context.Context, in WatchInput) (WatchResult, error) {
-	state := watchState{Watch: w, updates: make(chan WatchUpdate), read: make(chan ng.ListedAgent), runningAgents: map[string]*watchedAgent{}}
+	state := watchState{Watch: w, updates: make(chan watchedList), read: make(chan ng.ListedAgent), runner: make(chan ng.RunnerFound), runningAgents: map[string]*watchedAgent{}}
 	// Cancelled first, so nothing it waits for goes on.
 	defer state.running.Wait()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	state.foundRunner = w.List.Waking.runner(ctx)
 	state.running.Go(func() { onEachChange(ctx, w.Changes.WatchAgents, state.list) })
+	state.running.Go(func() { state.followRunner(ctx, state.foundRunner) })
 
 	var deadline <-chan time.Time
 	late := false
@@ -74,13 +76,14 @@ func (w Watch) Run(ctx context.Context, in WatchInput) (WatchResult, error) {
 		case <-ctx.Done():
 			return WatchResult{}, fmt.Errorf("watch the agents: %w", ctx.Err())
 		case update := <-state.updates:
-			if update.Problem != nil && update.Problem.Reason == ng.ReasonListFailed {
-				update.Agents, update.Hub = state.last.Agents, state.last.Hub
+			if update.problem != nil && update.problem.Reason == ng.ReasonListFailed {
+				update.agents, update.hub = state.last.agents, state.last.hub
 			}
 			state.last = update
 			state.follow(ctx)
 		case agent := <-state.read:
 			state.found(agent)
+		case state.foundRunner = <-state.runner:
 		case <-deadline:
 			late = true
 		}
@@ -97,14 +100,23 @@ func (w Watch) Run(ctx context.Context, in WatchInput) (WatchResult, error) {
 	}
 }
 
-// watchState is what a Watch found. Only Run's own goroutine touches last and runningAgents.
+// watchState is what a Watch found. Only Run's own goroutine touches last, foundRunner and runningAgents.
 type watchState struct {
 	Watch
 	running       sync.WaitGroup
-	updates       chan WatchUpdate
+	updates       chan watchedList
 	read          chan ng.ListedAgent
-	last          WatchUpdate
+	runner        chan ng.RunnerFound
+	last          watchedList
+	foundRunner   ng.RunnerFound
 	runningAgents map[string]*watchedAgent
+}
+
+// watchedList is the agents as Docker listed them, or why it could not, and the hub from the same list.
+type watchedList struct {
+	agents  []ng.ListedAgent
+	problem *ng.Diagnostic
+	hub     ng.HubReport
 }
 
 type watchedAgent struct {
@@ -131,12 +143,13 @@ func (w *watchState) list(ctx context.Context) error {
 	listing, cancel := context.WithTimeout(ctx, mostListing)
 	defer cancel()
 	agents, containers, err := w.List.agents(listing)
-	update := WatchUpdate{Agents: agents, Hub: ng.HubUnknown}
+	hub := w.List.Waking.Hub
+	update := watchedList{agents: agents, hub: ng.HubReport{Container: hub.Container, State: ng.HubUnknown}}
 	if err == nil {
-		update.Hub = w.Hub.Report(w.Hub.Found(containers)).State
+		update.hub = hub.Report(hub.Found(containers))
 	} else {
 		problem := w.problem(ctx, err)
-		update.Problem = &problem
+		update.problem = &problem
 	}
 	send(ctx, w.updates, update)
 	return err
@@ -168,7 +181,7 @@ func (w *watchState) problem(ctx context.Context, failure error) ng.Diagnostic {
 
 func (w *watchState) follow(ctx context.Context) {
 	runs := map[string]bool{}
-	for _, agent := range w.last.Agents {
+	for _, agent := range w.last.agents {
 		container := agent.Container()
 		if agent.State != ng.AgentRunning {
 			continue
@@ -210,8 +223,8 @@ func (w *watchState) followOne(ctx context.Context, agent ng.ListedAgent) {
 }
 
 func (w *watchState) update() (update WatchUpdate, whole bool) {
-	update, whole = WatchUpdate{Problem: w.last.Problem, Hub: w.last.Hub}, true
-	for _, agent := range w.last.Agents {
+	update, whole = WatchUpdate{Problem: w.last.problem}, true
+	for _, agent := range w.last.agents {
 		if known := w.runningAgents[agent.Container()]; known != nil {
 			if known.doing == nil {
 				whole = false
@@ -222,7 +235,21 @@ func (w *watchState) update() (update WatchUpdate, whole bool) {
 		}
 		update.Agents = append(update.Agents, agent)
 	}
+	update.Waking = ng.ReportWaking(w.last.hub, w.foundRunner, update.Agents)
 	return update, whole
+}
+
+// followRunner looks at the runner again and again, since nothing tells of it starting or ending, and tells of each change.
+func (w *watchState) followRunner(ctx context.Context, last ng.RunnerFound) {
+	if w.List.Waking.Locks == nil {
+		return
+	}
+	for pause(ctx, lookAtRunner); ctx.Err() == nil; pause(ctx, lookAtRunner) {
+		if found := w.List.Waking.runner(ctx); !found.Same(last) {
+			last = found
+			send(ctx, w.runner, found)
+		}
+	}
 }
 
 // onEachChange calls read now, again after each burst of changes watch tells of, and again soon after a read that failed, until ctx ends.

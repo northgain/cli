@@ -509,7 +509,7 @@ func TestDraw_ALiveSessionIsBesideTheListOrBetweenTheBars(t *testing.T) {
 		want          []string
 	}{
 		{name: "beside the list", width: 140, height: 42, want: []string{"╮╭ [3] ng-125 · attached ─", "│ None yet. Press N to start one.     ││ 日本 marmalade ", " ATTACHED   ctrl-] back to the list  Keys go to ng-125."}},
-		{name: "between the bars", width: 80, height: 24, want: []string{"?  1 blocked   docker ●  hub ○\n日本 marmalade\n", " ATTACHED   ctrl-] back to the list  Keys go to ng-125."}},
+		{name: "between the bars", width: 80, height: 24, want: []string{"?  1 blocked   docker ●  hub ○  run ○\n日本 marmalade\n", " ATTACHED   ctrl-] back to the list  Keys go to ng-125."}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m := onSession(t, shown(t, tt.width, tt.height, someAgents(t)...), "日本 marmalade")
@@ -812,7 +812,7 @@ func TestDraw_ATitleTooLongForTheSessionPanelIsCutAndTheTicketAndAttachedShow(t 
 func TestDraw_InANarrowWindowTheTopBarNamesTheAttachedTicketAndAsMuchOfItsTitleAsFits(t *testing.T) {
 	m := onSession(t, shown(t, 80, 24, withTitles(t)...), "marmalade")
 
-	if got, want := strings.Split(text(m), "\n")[0], "  ng  ng-125 · one fetch at a time for each re…  ?  1 blocked   docker ●  hub ○"; got != want {
+	if got, want := strings.Split(text(m), "\n")[0], "  ng  ng-125 · one fetch at a time for…   ?  1 blocked   docker ●  hub ○  run ○"; got != want {
 		t.Errorf("the top bar is\n%q\nwant\n%q", got, want)
 	}
 }

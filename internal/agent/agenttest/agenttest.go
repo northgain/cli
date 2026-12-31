@@ -424,8 +424,8 @@ func (d *Docker) ClearStatus(_ context.Context, container string) error {
 }
 
 // Screen returns Shown or ScreenErr, and records whether it was asked for joined lines in ScreenJoined.
-func (d *Docker) Screen(_ context.Context, _ string, _ int, joined bool) (string, error) {
-	d.ScreenJoined = joined
+func (d *Docker) Screen(_ context.Context, _ string, look ng.ScreenLook) (string, error) {
+	d.ScreenJoined = look.Joined
 	return d.Shown, d.ScreenErr
 }
 

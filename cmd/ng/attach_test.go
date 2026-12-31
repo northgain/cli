@@ -36,7 +36,7 @@ func TestAttach_CtrlCReachesTheHarnessAndDetachingLeavesTheAgentRunning(t *testi
 	s.waitFor(t, "the harness's screen", s.Shows("~/"+name))
 	s.Press(t, "\x03")
 	s.waitFor(t, "the harness to see Ctrl-C", func() bool {
-		shown, err := engine.Screen(t.Context(), container, 40, false)
+		shown, err := engine.Screen(t.Context(), container, ng.ScreenLook{Lines: 40})
 		return err == nil && strings.Contains(shown, "again to exit")
 	})
 	s.Press(t, "\x02d")

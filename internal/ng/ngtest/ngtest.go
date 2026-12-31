@@ -114,3 +114,16 @@ func ServiceSettings(_ ng.Repo, file ng.RepoFile) (ng.Service, error) {
 	}
 	return service, nil
 }
+
+// PromptEdge starts the fake harness's prompt, which is the rest of its last line that starts with it.
+const PromptEdge = "> "
+
+// Prompt reads what follows PromptEdge, and finds no prompt without it.
+func (Harness) Prompt(screen string) ng.Prompt {
+	at := strings.LastIndex(screen, PromptEdge)
+	if at < 0 {
+		return ng.Prompt{}
+	}
+	typed, _, _ := strings.Cut(screen[at+len(PromptEdge):], "\n")
+	return ng.PromptOf(typed)
+}

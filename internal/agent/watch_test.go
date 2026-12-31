@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -234,7 +235,7 @@ func TestWatch_AnAgentMadeAgainEndsTheOldWatchAndDropsItsLateRead(t *testing.T) 
 	old, stop := context.WithCancel(t.Context())
 	defer stop()
 	state := watchState{
-		last:          WatchUpdate{Agents: []ng.ListedAgent{made}},
+		last:          watchedList{agents: []ng.ListedAgent{made}},
 		runningAgents: map[string]*watchedAgent{made.Container(): {stop: stop, created: first}},
 	}
 	// Ended, so the new watch asks Docker nothing.
@@ -328,3 +329,42 @@ func TestLastLines_AreTheLastThatAreNotBlank(t *testing.T) {
 		t.Errorf("Run() = %q, %v, want %q", got.Lines, err, want)
 	}
 }
+
+func TestWatch_ShowsTheRunnerStartingAndEnding(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var runs atomic.Bool
+		var last atomic.Pointer[WatchUpdate]
+		docker := &agenttest.ChangingDocker{}
+		watch := Watch{List: List{Containers: docker, Waking: Waking{Hub: agenttest.Hub(), Locks: runnerRuns{&runs}, Holds: noHolds{}}}, Changes: docker}
+		ctx, stop := context.WithCancel(t.Context())
+		ended := make(chan error)
+		go func() {
+			_, err := watch.Run(ctx, WatchInput{Show: func(update WatchUpdate) { last.Store(&update) }})
+			ended <- err
+		}()
+		defer func() {
+			stop()
+			if err := <-ended; !errors.Is(err, context.Canceled) {
+				t.Errorf("Run() = %v, want context.Canceled", err)
+			}
+		}()
+
+		for _, want := range []ng.RunnerState{ng.RunnerMissing, ng.RunnerRunning, ng.RunnerMissing} {
+			runs.Store(want == ng.RunnerRunning)
+			pause(t.Context(), 2*lookAtRunner)
+			synctest.Wait()
+
+			if got := last.Load().Waking.Runner; got != want {
+				t.Errorf("the runner is shown %q, want %q", got, want)
+			}
+		}
+	})
+}
+
+type runnerRuns struct{ now *atomic.Bool }
+
+func (r runnerRuns) RunnerRuns(context.Context, string) (bool, error) { return r.now.Load(), nil }
+
+type noHolds struct{}
+
+func (noHolds) WakeHolds(context.Context, string) ([]ng.WakeHold, error) { return nil, nil }

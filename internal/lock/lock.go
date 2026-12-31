@@ -1,4 +1,4 @@
-// Package lock keeps one lock file for each agent, each service, each repo's mirror and each hub, which the operating system releases when ng ends, however it ends.
+// Package lock keeps one lock file for each agent, each service, each repo's mirror, each hub and each hub's runner, which the operating system releases when ng ends, however it ends.
 package lock
 
 import (
@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -143,4 +144,68 @@ func lock(ctx context.Context, path string) (release io.Closer, taken bool, err 
 		return nil, false, nil
 	}
 	return nil, false, fmt.Errorf("lock the file: %w", err)
+}
+
+// probed is how many times TakeRunner tries, since a look by RunnerRuns holds the lock for a moment.
+const probed = 5
+
+// TakeRunner locks the runner of the hub whose container is named hub, and reports false when another process holds it.
+// Closing what it returns releases the lock, as for Take.
+func (d Dir) TakeRunner(ctx context.Context, hub string) (release io.Closer, taken bool, err error) {
+	path, err := d.runner(hub)
+	if err != nil {
+		return nil, false, err
+	}
+	pause := d.pause
+	if pause == nil {
+		pause = pauseBriefly
+	}
+	for range probed {
+		release, taken, err = lock(ctx, path)
+		if err != nil {
+			return nil, false, fmt.Errorf("lock the runner of %s: %w", hub, err)
+		}
+		if taken {
+			return release, true, nil
+		}
+		if err := pause(ctx); err != nil {
+			return nil, false, fmt.Errorf("lock the runner of %s: %w", hub, err)
+		}
+	}
+	return nil, false, nil
+}
+
+// RunnerRuns reports whether a process holds the runner of the hub whose container is named hub. It makes no file.
+func (d Dir) RunnerRuns(ctx context.Context, hub string) (runs bool, err error) {
+	path, err := d.runner(hub)
+	if err != nil {
+		return false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return false, fmt.Errorf("look for the runner of %s: %w", hub, err)
+	}
+	file, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("look for the runner of %s: %w", hub, err)
+	}
+	// Closing the file lets the lock go. A shared one lets two looks at once both see that no runner runs.
+	defer func() { err = errors.Join(err, file.Close()) }()
+	err = syscall.Flock(int(file.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+	switch {
+	case err == nil:
+		return false, nil
+	case errors.Is(err, syscall.EWOULDBLOCK):
+		return true, nil
+	}
+	return false, fmt.Errorf("look for the runner of %s: %w", hub, err)
+}
+
+func (d Dir) runner(hub string) (string, error) {
+	if !filepath.IsLocal(hub) || filepath.Base(hub) != hub {
+		return "", fmt.Errorf("lock the runner of %s: it cannot name a hub", hub)
+	}
+	return filepath.Join(d.path, "runners", hub+".lock"), nil
 }

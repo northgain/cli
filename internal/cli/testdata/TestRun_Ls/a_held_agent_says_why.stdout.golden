@@ -1,0 +1,5 @@
+NAME     KIND    HARNESS  MODEL  TICKET  STATE
+scratch  worker  fake     small  -       done
+worker scratch has a message it was not woken for
+  Its prompt holds text that was not sent. ng wakes it once that text is sent or cleared.
+  Fix: ng attach scratch

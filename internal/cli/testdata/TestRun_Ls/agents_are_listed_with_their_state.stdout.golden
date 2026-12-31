@@ -3,3 +3,6 @@ NAME     KIND    HARNESS  MODEL  TICKET  STATE
 api-42   worker  fake     small  api-42  running
 notes    worker  other    -      -       stopped
 scratch  worker  fake     small  -       running
+There is no hub ng-hub
+  The next agent's start makes it.
+  Fix: ng start <kind> <ticket-or-name>

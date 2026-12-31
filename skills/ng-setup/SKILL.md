@@ -229,7 +229,8 @@ It holds these files.
 | `trackers/<tracker>/ng-tracker` | Optional. A tracker's script: the program that talks to the tracker, by the contract below. `ng start` runs it on a ticket, and when it is missing says the tracker is not installed on this Mac, with the fix `ng setup`, then Install tracker. | The menu's Install tracker, with mode 0700, for a tracker ng ships, by the rule below. Otherwise the user. |
 | `trackers/<tracker>/<name>.toml` | Optional. Default settings for the tracker in that folder, used when no repo defines the same prefix. `ng start` reads only its prefix, and hands the file to the script unread. | The user. |
 
-Outside `~/.config/ng/`, ng keeps the sizes the user dragged the screen's panels to in `~/.local/state/ng/state.json`, and nothing else.
+Outside `~/.config/ng/`, ng keeps its state in `~/.local/state/ng/`, which only ng writes: the sizes the user dragged the screen's panels to in `state.json`, lock files in `locks/`, and in `runners/<hub>.json` which agents `ng run` has not woken for their message yet and why.
+`ng run` has no setting. The user starts it in a terminal, and `ng setup` neither starts nor checks it.
 It is not a setting: only ng writes it, with mode 0600 in a 0700 directory, and `ng setup` never reads or writes it.
 It holds them as `screen.lists_width`, `screen.orchestrators_height` and `screen.others_height`; 0 or a missing key means ng's own size.
 A file ng cannot read as JSON is read as no sizes, and the next drag writes it whole.

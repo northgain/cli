@@ -44,6 +44,8 @@ type Harness interface {
 	Launch(input LaunchInput) Launch
 	// Conversation is where the harness saves the conversation of an agent that runs in dir, and how ng reads it.
 	Conversation(dir string) Conversation
+	// Prompt is what the harness's prompt holds and was not sent, read from its screen as captured with its styles.
+	Prompt(screen string) Prompt
 }
 
 // AgentHome is the home of the user every agent runs as, in its container.

@@ -1,46 +1,59 @@
-[
-  {
-    "agent": "42",
-    "kind": "worker",
-    "harness": "fake",
-    "model": "large",
-    "ticket": "",
-    "container": "ng-42",
-    "state": "failed",
-    "blocked_on": "",
-    "message": ""
-  },
-  {
-    "agent": "api-42",
-    "kind": "worker",
-    "harness": "fake",
-    "model": "small",
-    "ticket": "api-42",
-    "container": "ng-api-42",
-    "state": "running",
-    "blocked_on": "",
-    "message": ""
-  },
-  {
-    "agent": "notes",
-    "kind": "worker",
-    "harness": "other",
-    "model": "",
-    "ticket": "",
-    "container": "ng-notes",
-    "state": "stopped",
-    "blocked_on": "",
-    "message": ""
-  },
-  {
-    "agent": "scratch",
-    "kind": "worker",
-    "harness": "fake",
-    "model": "small",
-    "ticket": "",
-    "container": "ng-scratch",
-    "state": "running",
-    "blocked_on": "",
-    "message": ""
-  }
-]
+{
+  "agents": [
+    {
+      "agent": "42",
+      "kind": "worker",
+      "harness": "fake",
+      "model": "large",
+      "ticket": "",
+      "container": "ng-42",
+      "state": "failed",
+      "blocked_on": "",
+      "message": ""
+    },
+    {
+      "agent": "api-42",
+      "kind": "worker",
+      "harness": "fake",
+      "model": "small",
+      "ticket": "api-42",
+      "container": "ng-api-42",
+      "state": "running",
+      "blocked_on": "",
+      "message": ""
+    },
+    {
+      "agent": "notes",
+      "kind": "worker",
+      "harness": "other",
+      "model": "",
+      "ticket": "",
+      "container": "ng-notes",
+      "state": "stopped",
+      "blocked_on": "",
+      "message": ""
+    },
+    {
+      "agent": "scratch",
+      "kind": "worker",
+      "harness": "fake",
+      "model": "small",
+      "ticket": "",
+      "container": "ng-scratch",
+      "state": "running",
+      "blocked_on": "",
+      "message": ""
+    }
+  ],
+  "hub": "missing",
+  "run": "running",
+  "diagnostics": [
+    {
+      "severity": "warning",
+      "reason": "NotRunning",
+      "summary": "There is no hub ng-hub",
+      "detail": "The next agent's start makes it.",
+      "fix": "ng start <kind> <ticket-or-name>"
+    }
+  ]
+}

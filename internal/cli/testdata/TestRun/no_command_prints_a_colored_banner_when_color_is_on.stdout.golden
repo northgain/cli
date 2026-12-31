@@ -23,6 +23,7 @@ Available Commands:
   ls          List every agent and what it is doing
   repo        Manage the repos agents work on
   rm          Remove an agent and its container
+  run         Wake agents that have a message, until stopped
   service     Start and stop the shared services agents use
   setup       Ready this Mac for ng
   start       Start an agent in its own sandbox

@@ -55,7 +55,7 @@ func TestStore_WhatIsWrittenIsReadBackAfterReopening(t *testing.T) {
 	message := ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "Take the store slice.", SentAt: minutes(0)}
 	message.ID = send(t, first, message)
 	message.WokenAt, message.ReadAt = minutes(1), minutes(2)
-	if err := first.MarkWoken(t.Context(), message.ID, message.WokenAt); err != nil {
+	if err := first.MarkWoken(t.Context(), worker, message.ID, message.WokenAt); err != nil {
 		t.Fatalf("MarkWoken: %v", err)
 	}
 	if _, _, err := first.OpenMessages(t.Context(), worker, message.ReadAt); err != nil {
@@ -352,7 +352,7 @@ func TestStore_RefusesAZeroTime(t *testing.T) {
 			_, err := store.Send(t.Context(), ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "Ready?"})
 			return err
 		}},
-		{name: "MarkWoken", write: func() error { return store.MarkWoken(t.Context(), message, time.Time{}) }},
+		{name: "MarkWoken", write: func() error { return store.MarkWoken(t.Context(), worker, message, time.Time{}) }},
 		{name: "OpenMessages", write: func() error {
 			_, _, err := store.OpenMessages(t.Context(), worker, time.Time{})
 			return err
@@ -758,5 +758,55 @@ func TestAgents_ListsEveryAgentByTarget(t *testing.T) {
 	slices.SortFunc(want, func(a, b ng.HubAgent) int { return strings.Compare(a.Target, b.Target) })
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("Agents() = %+v, %v, want %+v", got, err, want)
+	}
+}
+
+func TestWatchPending_ShowsWhoHasMessagesToBeWokenForOnEachChange(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	store, other := open(t, path), open(t, path)
+	send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "One.", SentAt: minutes(0)})
+	newest := send(t, store, ng.HubMessage{Kind: ng.MessageQuestion, From: orchestrator, To: worker, Text: "Two?", SentAt: minutes(0)})
+	toSibling := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: sibling, Text: "Three.", SentAt: minutes(0)})
+	// Each step changes the store from another connection, as the hub does, once the step before was shown.
+	steps := []struct {
+		change func() error
+		want   []ng.PendingMessages
+	}{
+		{want: []ng.PendingMessages{{Target: worker, Newest: newest}, {Target: sibling, Newest: toSibling}}},
+		{change: func() error { return other.MarkWoken(t.Context(), worker, newest, minutes(1)) }, want: []ng.PendingMessages{{Target: sibling, Newest: toSibling}}},
+		{change: func() error { _, _, err := other.OpenMessages(t.Context(), sibling, minutes(1)); return err }},
+	}
+	errDone := errors.New("shown it all")
+	at := 0
+
+	err := store.WatchPending(t.Context(), time.Millisecond, func(got []ng.PendingMessages) error {
+		want := slices.Clone(steps[at].want)
+		slices.SortFunc(want, func(a, b ng.PendingMessages) int { return strings.Compare(a.Target, b.Target) })
+		if !slices.Equal(got, want) {
+			t.Errorf("step %d showed %+v, want %+v", at, got, want)
+		}
+		if at++; at == len(steps) {
+			return errDone
+		}
+		return steps[at].change()
+	})
+
+	if !errors.Is(err, errDone) {
+		t.Errorf("WatchPending() = %v, want what show returned", err)
+	}
+}
+
+func TestMarkWoken_LeavesLaterMessagesAndOtherAgentsPending(t *testing.T) {
+	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	first := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "One.", SentAt: minutes(0)})
+	later := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "Two.", SentAt: minutes(0)})
+
+	if err := store.MarkWoken(t.Context(), worker, first, minutes(1)); err != nil {
+		t.Fatal(err)
+	}
+
+	messages, _, err := store.OpenMessages(t.Context(), worker, minutes(2))
+	if err != nil || len(messages) != 2 || !messages[0].WokenAt.Equal(minutes(1)) || messages[1].ID != later || !messages[1].WokenAt.IsZero() {
+		t.Errorf("OpenMessages() = %+v, %v; want only message %d woken", messages, err, first)
 	}
 }
