@@ -81,6 +81,8 @@ type model struct {
 	selected     string
 	index        int
 	lastSelected [panes]string
+	// awaited is the agent selected when the list emptied, which gets the selection back when it is listed again, unless the user moved.
+	awaited string
 	// focus is the panel with the keys. While it has no agents nothing is selected, and selected keeps the agent to go back to.
 	focus, cameFrom pane
 	// lastLines is empty unless it is of the selected agent as it is now.
@@ -487,7 +489,7 @@ func (m model) refocus(p pane) model {
 	} else if p != focus {
 		m.cameFrom = focus
 	}
-	m.focus, m.clicked.open, m.chosen = p, false, true
+	m.focus, m.clicked.open, m.chosen, m.awaited = p, false, true, ""
 	return m.forgetSession()
 }
 
@@ -504,24 +506,25 @@ func (m model) followSelection() model {
 	return m
 }
 
-// reselect finds the selection again in a new list. onEmpty means the focus was on a panel with no agents, which keeps it.
-func (m model) reselect(onEmpty bool) model {
-	if _, has := m.focused(); !has {
+// reselect finds the selection again in a new list. keepFocus means the focus was on a panel with no agents, or the list was empty, and the panel keeps it.
+func (m model) reselect(keepFocus bool) model {
+	if _, has := m.focused(); !has || len(m.rows) == 0 {
 		return m
 	}
-	if len(m.rows) == 0 {
-		m.selected, m.index = "", 0
-		return m
+	at := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return a.Target == m.awaited })
+	if at >= 0 {
+		m.awaited = ""
+	} else {
+		at = slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return a.Target == m.selected })
 	}
-	at := slices.IndexFunc(m.rows, func(a ng.ListedAgent) bool { return a.Target == m.selected })
 	if at < 0 {
 		at = min(m.index, len(m.rows)-1)
-		if !onEmpty {
+		if !keepFocus {
 			m.focus = paneOf(m.rows[at])
 		}
 	}
 	if rows, from := m.inPane(m.focus); len(rows) > 0 && paneOf(m.rows[at]) != m.focus {
-		at = from
+		at = min(max(at, from), from+len(rows)-1)
 	}
 	moved := m.rows[at].Target != m.selected
 	m.index, m.selected = at, m.rows[at].Target

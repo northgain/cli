@@ -114,7 +114,14 @@ func latestRelease() setup.CheckUpdate {
 	return setup.CheckUpdate{Releases: setuptest.Release(released, nil)}
 }
 
-func screenOn(term *terminaltest.Terminal, d *heldDocker) Screen {
+// screenDocker is what the screen reads of Docker in these tests.
+type screenDocker interface {
+	agent.Lister
+	agent.Watcher
+	agent.Screens
+}
+
+func screenOn(term *terminaltest.Terminal, d screenDocker) Screen {
 	layouts := &setuptest.Layouts{}
 	return Screen{
 		Watch: agent.Watch{List: agent.List{Containers: d}, Changes: d}, LastLines: agent.LastLines{Screens: d},
@@ -261,5 +268,80 @@ func TestSaveUnsaved_SaysWhenTheSaveFails(t *testing.T) {
 
 	if summary := summaryOf(left); summary != "Not saved: save the screen's sizes: permission denied" {
 		t.Errorf("the screen left %q, want why the sizes were not saved", summary)
+	}
+}
+
+func TestRun_DockerListingNoAgentsThenThemAgainKeepsTheRowTheUserHad(t *testing.T) {
+	all := []ng.AgentContainer{agentOf("boss", ng.OrchestratorKind), agentOf("griller", "other"), agentOf("standards", "other")}
+	d := &changingDocker{changes: make(chan struct{})}
+	d.Listed = all
+	terminal := terminaltest.Open(t, 140, 42)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() {
+		_, err := screenOn(terminal, d).Run(ctx)
+		ended <- err
+	}()
+	terminal.WaitUntil(t, "standards' row", ended, terminal.Shows("standards"))
+	terminal.Press(t, "2")
+	terminal.Press(t, "j")
+	terminal.WaitUntil(t, "standards selected", ended, terminal.Shows("standards is stopped."))
+
+	// Only the cells that differ are drawn again, so each wait looks only at what came after its change.
+	terminal.Forget()
+	d.set(t)
+	terminal.WaitUntil(t, "the list empty", ended, terminal.Shows("Other agents (0)"))
+	terminal.Forget()
+	d.set(t, all[0], all[1])
+	terminal.WaitUntil(t, "griller back alone, and selected", ended, terminal.Shows("griller is stopped."))
+	terminal.Forget()
+	d.set(t, all...)
+
+	terminal.WaitUntil(t, "standards selected again", ended, terminal.Shows("standards is stopped."))
+	cancel()
+	if err := <-ended; !errors.Is(err, context.Canceled) {
+		t.Errorf("Run() = %v, want context.Canceled", err)
+	}
+}
+
+func agentOf(target, kind string) ng.AgentContainer {
+	a := ng.Agent{Target: target, Kind: kind, Harness: "fake"}
+	return ng.AgentContainer{Name: a.Container(), Labels: a.Labels(), State: ng.ContainerStopped}
+}
+
+// changingDocker lists what the test last set, and tells the screen each time the test sets it.
+type changingDocker struct {
+	agenttest.Docker
+	mu      sync.Mutex
+	changes chan struct{}
+}
+
+func (d *changingDocker) set(t *testing.T, listed ...ng.AgentContainer) {
+	t.Helper()
+	d.mu.Lock()
+	d.Listed = listed
+	d.mu.Unlock()
+	select {
+	case d.changes <- struct{}{}:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the screen stopped watching Docker")
+	}
+}
+
+func (d *changingDocker) ListAgents(ctx context.Context) ([]ng.AgentContainer, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.Docker.ListAgents(ctx) //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
+}
+
+func (d *changingDocker) WatchAgents(ctx context.Context, changed func()) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err() //nolint:wrapcheck // only its end matters
+		case <-d.changes:
+			changed()
+		}
 	}
 }

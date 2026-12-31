@@ -280,11 +280,14 @@ func (m model) arrange() model {
 		}
 		rows = append(rows, ng.ListedAgent{Agent: s.agent, Activity: ng.Activity{State: state}})
 	}
-	onEmpty := m.emptyFocus()
+	keepFocus := m.emptyFocus() || len(m.rows) == 0
+	if at, found := m.current(); found && len(rows) == 0 {
+		m.awaited = at.Target
+	}
 	m.rows = arrange(rows)
 	// While Docker lists nothing the selection waits for its agent to come back, even with the screen's own starts to show.
 	if m.problem == nil || len(m.listed) > 0 {
-		m = m.reselect(onEmpty)
+		m = m.reselect(keepFocus)
 	}
 	return m
 }

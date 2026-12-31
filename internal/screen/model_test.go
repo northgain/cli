@@ -1025,13 +1025,95 @@ func TestDraw_AnEmptyPanelOffersNoKeyToMove(t *testing.T) {
 	}
 }
 
-func TestUpdate_AnAgentThatComesToAnEmptyListIsSelectedWhereverItIs(t *testing.T) {
+func TestUpdate_APanelWhoseAgentsDoNotComeBackToAnEmptiedListKeepsTheFocus(t *testing.T) {
 	m := shown(t, 140, 42, inEachPanel(1)[1])
 	m, _ = update(t, m, list())
 
 	m, _ = update(t, m, list(inEachPanel(1)[0]))
 
-	if at, _ := m.current(); at.Target != "orchestrator-00" {
-		t.Errorf("%q is selected, want orchestrator-00, the one agent there is", at.Target)
+	if at, found := m.current(); found || m.focus != workersPane {
+		t.Errorf("%q is selected, found: %t, and %d has the focus; want nothing, and Workers", at.Target, found, m.focus)
+	}
+}
+
+func TestUpdate_TheListEmptyingAndComingBackKeepsTheRowOtherAgentsHeld(t *testing.T) {
+	all := inEachPanel(2)
+	m := press(t, shown(t, 140, 42, all...), "2j")
+	m, _ = update(t, m, list())
+
+	m, _ = update(t, m, list(all...))
+
+	if at, found := m.current(); !found || at.Target != "other-01" || m.focus != othersPane {
+		t.Errorf("%q is selected, found: %t, and %d has the focus; want other-01, in Other agents", at.Target, found, m.focus)
+	}
+}
+
+func TestUpdate_TheSelectedAgentNotComingBackLeavesItsPanelTheFocusOnItsNearestRow(t *testing.T) {
+	all := inEachPanel(3)
+	m := press(t, shown(t, 140, 42, all...), "1jj")
+	m, _ = update(t, m, list())
+
+	m, _ = update(t, m, list(slices.DeleteFunc(slices.Clone(all), func(a ng.ListedAgent) bool { return a.Target == "worker-02" })...))
+
+	if at, found := m.current(); !found || at.Target != "worker-01" {
+		t.Errorf("%q is selected, found: %t; want worker-01, the row beside worker-02", at.Target, found)
+	}
+}
+
+func TestUpdate_TheSelectedAgentComingBackAfterTheOthersIsSelectedAgain(t *testing.T) {
+	all := inEachPanel(2)
+	for _, tt := range []struct {
+		name  string
+		first []ng.ListedAgent
+	}{
+		{name: "its neighbour first", first: []ng.ListedAgent{all[0], all[4]}},
+		{name: "only another panel's agent first", first: []ng.ListedAgent{all[0]}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := press(t, shown(t, 140, 42, all...), "2j")
+			m, _ = update(t, m, list())
+			m, _ = update(t, m, list(tt.first...))
+
+			m, _ = update(t, m, list(all...))
+
+			if at, found := m.current(); !found || at.Target != "other-01" {
+				t.Errorf("%q is selected, found: %t; want other-01 back", at.Target, found)
+			}
+		})
+	}
+}
+
+func TestUpdate_TheSelectedAgentComingBackAfterTheUserMovedLeavesTheSelectionWhereTheUserPutIt(t *testing.T) {
+	all := inEachPanel(2)
+	m := press(t, shown(t, 140, 42, all...), "2j")
+	m, _ = update(t, m, list())
+	m, _ = update(t, m, list(all[0], all[2], all[4]))
+	m = press(t, m, "1")
+
+	m, _ = update(t, m, list(all...))
+
+	if at, found := m.current(); !found || at.Target != "worker-00" {
+		t.Errorf("%q is selected, found: %t; want worker-00, where the user moved", at.Target, found)
+	}
+}
+
+func TestUpdate_NothingSelectedBeforeTheListEmptiesIsNothingSelectedAfter(t *testing.T) {
+	m, _ := update(t, sized(t, 140, 42), list(inEachPanel(1)...))
+	m, _ = update(t, m, list())
+
+	m, _ = update(t, m, list(inEachPanel(1)...))
+
+	if at, found := m.current(); found || !m.unpicked() {
+		t.Errorf("%q is selected, found: %t; want nothing until the user picks a row", at.Target, found)
+	}
+}
+
+func TestUpdate_APanelPickedBeforeTheFirstListKeepsTheFocus(t *testing.T) {
+	m := press(t, sized(t, 140, 42), "2")
+
+	m, _ = update(t, m, list(inEachPanel(1)...))
+
+	if at, found := m.current(); !found || at.Target != "other-00" || m.focus != othersPane {
+		t.Errorf("%q is selected, found: %t, and %d has the focus; want other-00, in Other agents", at.Target, found, m.focus)
 	}
 }
