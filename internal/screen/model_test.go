@@ -1105,7 +1105,7 @@ func TestUpdate_TheSelectedAgentComingBackAfterTheOthersIsSelectedAgain(t *testi
 	}
 }
 
-func TestUpdate_TheSelectedAgentComingBackAfterTheUserMovedLeavesTheSelectionWhereTheUserPutIt(t *testing.T) {
+func TestUpdate_TheSelectedAgentComingBackAfterTheUserActedLeavesTheSelectionWhereTheUserPutIt(t *testing.T) {
 	all := inEachPanel(2)
 	for _, tt := range []struct {
 		name string
@@ -1113,7 +1113,7 @@ func TestUpdate_TheSelectedAgentComingBackAfterTheUserMovedLeavesTheSelectionWhe
 		want string
 	}{
 		{name: "to another panel", move: func(t *testing.T, m model) model { t.Helper(); return press(t, m, "1") }, want: "worker-00"},
-		{name: "with its own panel's key", move: func(t *testing.T, m model) model { t.Helper(); return press(t, m, "2") }, want: "other-00"},
+		{name: "not with its own panel's key, which does nothing", move: func(t *testing.T, m model) model { t.Helper(); return press(t, m, "2") }, want: "other-01"},
 		{name: "with a click on the row in its place", move: func(t *testing.T, m model) model { t.Helper(); return click(t, m, rowOf(t, m, "other-00")) }, want: "other-00"},
 		{name: "attaching to the row in its place", move: func(t *testing.T, m model) model {
 			t.Helper()
@@ -1130,7 +1130,7 @@ func TestUpdate_TheSelectedAgentComingBackAfterTheUserMovedLeavesTheSelectionWhe
 			m, _ = update(t, m, list(all...))
 
 			if at, found := m.current(); !found || at.Target != tt.want {
-				t.Errorf("%q is selected, found: %t; want %s, where the user moved", at.Target, found, tt.want)
+				t.Errorf("%q is selected, found: %t; want %s", at.Target, found, tt.want)
 			}
 		})
 	}
@@ -1159,5 +1159,20 @@ func TestUpdate_APanelPickedBeforeTheFirstListKeepsTheFocus(t *testing.T) {
 
 	if at, found := m.current(); !found || at.Target != "other-00" || m.focus != othersPane {
 		t.Errorf("%q is selected, found: %t, and %d has the focus; want other-00, in Other agents", at.Target, found, m.focus)
+	}
+}
+
+func TestUpdate_AStartShownWhileDockerListsNothingIsNeverTheSelectedAgent(t *testing.T) {
+	all := inEachPanel(1)
+	m := shown(t, 140, 42, all...)
+	m = m.withStart(start{agent: ng.Agent{Target: "boss", Kind: ng.OrchestratorKind, Harness: "fake"}})
+
+	m, _ = update(t, m, agentsMsg{WatchUpdate: agent.WatchUpdate{Problem: &ng.Diagnostic{Summary: "Docker is not running"}}})
+
+	if at, found := m.current(); found {
+		t.Errorf("%q is selected, want nothing while orchestrator-00 is not listed", at.Target)
+	}
+	if m, _ = update(t, m, list(all...)); m.selected != "orchestrator-00" {
+		t.Errorf("%q is selected once Docker lists again, want orchestrator-00", m.selected)
 	}
 }

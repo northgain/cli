@@ -354,6 +354,7 @@ func (m model) stopping(a ng.Agent) (model, tea.Cmd) {
 }
 
 func (m model) stopSelected() (model, tea.Cmd) {
+	m.awaited = awaiting{}
 	at, found := m.current()
 	if !found {
 		return m, nil
@@ -362,6 +363,7 @@ func (m model) stopSelected() (model, tea.Cmd) {
 }
 
 func (m model) removeSelected() (model, tea.Cmd) {
+	m.awaited = awaiting{}
 	at, found := m.current()
 	if !found {
 		return m, nil

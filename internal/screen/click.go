@@ -127,7 +127,7 @@ func (m model) click(on spot) (tea.Model, tea.Cmd) {
 	if m.typing || on.in == nowhere {
 		return m, nil
 	}
-	m.note, m.awaited = note{}, awaiting{}
+	m.note = note{}
 	switch on.in {
 	case onRow:
 		m.browsing = m.live != nil
@@ -161,6 +161,7 @@ type doubleClickOverMsg struct{ number int }
 const doubleClick = 500 * time.Millisecond
 
 func (m model) clickRow(row int) (tea.Model, tea.Cmd) {
+	m.awaited = awaiting{}
 	at := m.rows[row]
 	double := m.clicked.open && m.clicked.target == at.Target && row == m.index
 	m, read := m.choose(row)
