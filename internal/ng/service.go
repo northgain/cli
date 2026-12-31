@@ -163,7 +163,7 @@ func (m ServiceMappings) Check() error {
 			return fmt.Errorf("services.%s: %w", strconv.Quote(service), err)
 		}
 		for _, value := range slices.Sorted(maps.Keys(m[service])) {
-			key := "services." + service + "." + value
+			key := mappingKey(service, value)
 			if !valueName.MatchString(value) {
 				return fmt.Errorf("services.%s names a value %q, which %s", service, value, valueNameRule)
 			}
@@ -178,6 +178,11 @@ func (m ServiceMappings) Check() error {
 		}
 	}
 	return nil
+}
+
+// mappingKey names the key of an app.toml that maps value of service.
+func mappingKey(service, value string) string {
+	return "services." + service + "." + value
 }
 
 // ServiceEnv is what an agent is handed from its services, each value by the variable its app maps it to.
@@ -198,7 +203,7 @@ func (m ServiceMappings) Env(service string, values ServiceValues) (ServiceEnv, 
 		} else {
 			printed := slices.Concat(slices.Collect(maps.Keys(values.Plain)), slices.Collect(maps.Keys(values.Secret)))
 			slices.Sort(printed)
-			return ServiceEnv{}, fmt.Errorf("services.%s.%s: %w", service, name,
+			return ServiceEnv{}, fmt.Errorf("%s: %w", mappingKey(service, name),
 				NameError{What: "a value " + service + " printed", Name: name, Valid: printed, Empty: "it printed none"})
 		}
 	}

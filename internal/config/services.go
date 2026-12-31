@@ -33,3 +33,21 @@ func readService(source, file string, data []byte) (ng.Service, error) {
 	}
 	return service, nil
 }
+
+// appSettings is an app.toml: the services an app uses, and the variable each value it needs goes in.
+type appSettings struct {
+	Services ng.ServiceMappings `toml:"services"`
+}
+
+// AppServices reads the services an app uses from its app.toml in repo strictly, and refuses a mapping ng cannot use.
+func (Files) AppServices(repo ng.Repo, file ng.RepoFile) (ng.ServiceMappings, error) {
+	source := repo.FileWhere(file.Path)
+	typed, err := decodeStrict[appSettings](source, file.Data)
+	if err != nil {
+		return nil, err
+	}
+	if err := typed.Services.Check(); err != nil {
+		return nil, fmt.Errorf("%s: %w", source, err)
+	}
+	return typed.Services, nil
+}

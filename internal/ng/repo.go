@@ -102,6 +102,22 @@ type RepoFile struct {
 	Data []byte
 }
 
+// MostRepoFile is the largest file ng reads where it looks for one by its name or a pattern, in bytes, so a repo cannot make it hold a large one.
+const MostRepoFile = 64 << 10
+
+// FilesRead is what pathspecs matched in a repo: the files read, and the path of each match that was not, for the caller to refuse or pass over.
+type FilesRead struct {
+	Files []RepoFile
+	// NotFiles are links and submodules, and TooLarge the files larger than MostRepoFile.
+	NotFiles []string
+	TooLarge []string
+}
+
+// FileTooLarge refuses a file of a repo larger than MostRepoFile.
+func FileTooLarge(path string) error {
+	return fmt.Errorf("%s: larger than %d bytes", path, MostRepoFile)
+}
+
 // LiteralPathspec is a pathspec git matches against path alone, so a character in it that git reads as a wildcard matches only itself.
 func LiteralPathspec(path string) string {
 	return ":(literal)" + path
@@ -111,6 +127,17 @@ func LiteralPathspec(path string) string {
 // A repo's folders can hold any character, and one that drives the terminal must not reach it.
 func (r Repo) FileWhere(path string) string {
 	return Printable(r.Name + "/" + path)
+}
+
+// unusableFile refuses the file of the repo at path, which only its default branch can mend.
+func (r Repo) unusableFile(path string, why error) Diagnostic {
+	return Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonUnusable,
+		Summary:  "ng cannot use " + r.FileWhere(path),
+		Detail:   Printable(why.Error()),
+		Fix:      "correct it on the default branch of " + Printable(r.Name),
+	}
 }
 
 // Host is the host the repo is on, such as github.com.

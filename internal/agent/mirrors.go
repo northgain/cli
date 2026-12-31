@@ -13,7 +13,7 @@ type Git interface {
 	// MirrorOrigin reports whether anything is at dir, and the address the mirror there came from, empty when it is no mirror.
 	MirrorOrigin(ctx context.Context, dir string) (origin string, occupied bool, err error)
 	Fetch(ctx context.Context, dir string) error
-	ReadFiles(ctx context.Context, dir string, pathspecs ...string) ([]ng.RepoFile, error)
+	ReadFiles(ctx context.Context, dir string, pathspecs ...string) (ng.FilesRead, error)
 	// ReadFolder reads every file under folder, each by its path there.
 	ReadFolder(ctx context.Context, dir, folder string) (map[string]ng.ImageFile, error)
 	// Identity is the name and email of the global config, either empty when it sets none.

@@ -193,7 +193,7 @@ func newStart(engine docker.CLI, files config.Files, keys agent.Keychain, dirs s
 		Tickets: agent.Tickets{
 			Mirrors: agent.Mirrors{Git: git.New(runner), Locks: dirs.Locks, Dir: dirs.Mirrors}, Files: files, Trackers: tracker.New(runner, dirs.Config), Seeds: files.Trackers(), Tokens: gh.New(runner),
 		},
-		Hubs: hubs, HubTokens: hubTokens{},
+		Apps: files, Hubs: hubs, HubTokens: hubTokens{},
 	}
 }
 

@@ -57,8 +57,8 @@ func TestReadFiles_ReadsTheTrackerFilesOnTheDefaultBranch(t *testing.T) {
 		{Path: ".ng/trackers/github-projects/api.toml", Data: []byte("prefix = \"api\"\n")},
 		{Path: "apps/web/.ng/trackers/github-projects/web.toml", Data: []byte("prefix = \"web\"\n")},
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("ReadFiles = %q, want %q", got, want)
+	if !reflect.DeepEqual(got.Files, want) {
+		t.Errorf("ReadFiles = %q, want %q", got.Files, want)
 	}
 }
 
@@ -84,20 +84,42 @@ func TestReadFiles_ReadsEachLiteralPathThatIsThere(t *testing.T) {
 		{Path: ".ng/agents/worker/prompt.md", Data: []byte("root\n")},
 		{Path: "apps/a*/.ng/agents/worker/prompt.md", Data: []byte("star\n")},
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("ReadFiles = %q, want %q", got, want)
+	if !reflect.DeepEqual(got.Files, want) {
+		t.Errorf("ReadFiles = %q, want %q", got.Files, want)
 	}
 }
 
-func TestReadFiles_RefusesAFileTooLargeToBeSettings(t *testing.T) {
+func TestReadFiles_NamesWhatItDidNotReadBesideTheFilesItDid(t *testing.T) {
 	r := newRemote(t)
-	commitFiles(t, r, map[string]string{".ng/trackers/github-projects/api.toml": strings.Repeat("#", maxRepoFile+1)})
+	most := strings.Repeat("#", ng.MostRepoFile)
+	commitFiles(t, r, map[string]string{
+		".ng/app.toml":       most,
+		"large/.ng/app.toml": most + "#",
+		"link/.ng/notes.md":  "notes\n",
+	})
+	if err := os.Symlink("../../.ng/app.toml", filepath.Join(r.work, "link/.ng/app.toml")); err != nil {
+		t.Fatal(err)
+	}
+	commitFiles(t, r, nil)
 	dir := mirrored(t, r)
+	want := ng.FilesRead{
+		Files:    []ng.RepoFile{{Path: ".ng/app.toml", Data: []byte(most)}},
+		NotFiles: []string{"link/.ng/app.toml"},
+		TooLarge: []string{"large/.ng/app.toml"},
+	}
 
-	_, err := New(command.Runner{}).ReadFiles(t.Context(), dir, ng.TrackerPathspec)
+	for name, pathspecs := range map[string][]string{
+		"a pattern":  {ng.AppPathspec},
+		"each alone": {ng.LiteralPathspec(".ng/app.toml"), ng.LiteralPathspec("large/.ng/app.toml"), ng.LiteralPathspec("link/.ng/app.toml")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := New(command.Runner{}).ReadFiles(t.Context(), dir, pathspecs...)
 
-	if err == nil || !strings.Contains(err.Error(), "api.toml: larger than") {
-		t.Errorf("ReadFiles = %v, want an error saying api.toml is too large", err)
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("ReadFiles read %d files, not files %q and too large %q, %v, want one of each",
+					len(got.Files), got.NotFiles, got.TooLarge, err)
+			}
+		})
 	}
 }
 
@@ -105,7 +127,7 @@ func TestReadFiles_ReadsMoreThanARunKeepsByDefault(t *testing.T) {
 	r := newRemote(t)
 	files := map[string]string{}
 	for i := range 20 {
-		files[fmt.Sprintf(".ng/trackers/linear/t%02d.toml", i)] = strings.Repeat(fmt.Sprintf("%02d", i), maxRepoFile/2)
+		files[fmt.Sprintf(".ng/trackers/linear/t%02d.toml", i)] = strings.Repeat(fmt.Sprintf("%02d", i), ng.MostRepoFile/2)
 	}
 	commitFiles(t, r, files)
 	dir := mirrored(t, r)
@@ -115,10 +137,10 @@ func TestReadFiles_ReadsMoreThanARunKeepsByDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(got) != len(files) {
-		t.Fatalf("ReadFiles read %d files, want %d", len(got), len(files))
+	if len(got.Files) != len(files) {
+		t.Fatalf("ReadFiles read %d files, want %d", len(got.Files), len(files))
 	}
-	for _, file := range got {
+	for _, file := range got.Files {
 		if want := files[file.Path]; string(file.Data) != want {
 			t.Errorf("%s holds %d bytes, want the %d committed", file.Path, len(file.Data), len(want))
 		}
@@ -130,10 +152,10 @@ func TestReadFiles_OfAMirrorWithNoCommitsReadsNone(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "empty.git")
 	run(t, t.TempDir(), "init", "--quiet", "--bare", dir)
 
-	files, err := New(command.Runner{}).ReadFiles(t.Context(), dir, ng.TrackerPathspec)
+	read, err := New(command.Runner{}).ReadFiles(t.Context(), dir, ng.TrackerPathspec)
 
-	if err != nil || len(files) != 0 {
-		t.Errorf("ReadFiles = %v, %v, want no files and no error", files, err)
+	if err != nil || len(read.Files) != 0 {
+		t.Errorf("ReadFiles = %v, %v, want no files and no error", read, err)
 	}
 }
 
@@ -147,22 +169,6 @@ func TestReadFiles_OfAMirrorWhoseDefaultBranchIsMissingFails(t *testing.T) {
 
 	if err == nil {
 		t.Error("ReadFiles returned no error")
-	}
-}
-
-func TestReadFiles_RefusesALinkNamedAloneRatherThanTakeItForMissing(t *testing.T) {
-	r := newRemote(t)
-	commitFiles(t, r, map[string]string{".ng/agents/worker/prompt.md": "Work.\n"})
-	if err := os.Symlink("prompt.md", filepath.Join(r.work, ".ng/agents/worker/Dockerfile")); err != nil {
-		t.Fatal(err)
-	}
-	commitFiles(t, r, nil)
-	dir := mirrored(t, r)
-
-	_, err := New(command.Runner{}).ReadFiles(t.Context(), dir, ng.LiteralPathspec(".ng/agents/worker/Dockerfile"), ng.LiteralPathspec(".ng/agents/worker/prompt.md"))
-
-	if err == nil || !strings.Contains(err.Error(), ".ng/agents/worker/Dockerfile is a link") {
-		t.Errorf("ReadFiles = %v, want the link refused by name", err)
 	}
 }
 

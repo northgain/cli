@@ -134,6 +134,8 @@ type Start struct {
 	Status     Status
 	Harnesses  []ng.Harness
 	Tickets    Tickets
+	// Apps reads the app.toml of each app in the repos a new agent clones.
+	Apps AppFiles
 	// Hubs is this ng's hub, which a start brings up before the agent that will reach it.
 	Hubs      Hubs
 	HubTokens HubTokens
@@ -165,6 +167,8 @@ type StartResult struct {
 	Picked *ng.KindPick
 	// Prompt is the prompt for a harness started afresh, and is the zero KindFile when the start reached none.
 	Prompt ng.KindFile
+	// Apps is the apps of each repo a new agent clones, with the services each uses, and is empty for an agent that was there.
+	Apps []ng.RepoApps
 	// Running means the harness came up and is kept, even when a diagnostic after it failed the start.
 	Running bool
 	// Diagnostics is why the start stopped, and any warning on the way. The start failed when one is an error.
@@ -281,6 +285,13 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	result = StartResult{Agent: plan.Agent, Actions: plan.Actions, Picked: plan.Picked, Diagnostics: append(problems, plan.Warnings...)}
 	if len(plan.Actions) == 0 {
 		return result, nil
+	}
+	// An agent keeps the services it was made with, so only a new one reads what its repos' apps use.
+	if slices.Contains(plan.Actions, ng.CreateContainer) {
+		var refused []ng.Diagnostic
+		if result.Apps, refused, err = s.readApps(ctx, plan.Agent.Repos); err != nil || len(refused) > 0 {
+			return StartResult{Diagnostics: append(problems, refused...)}, err
+		}
 	}
 	// A harness started afresh is handed its kind's prompt; one resumed already has it, so its kind may be gone.
 	var prompt string

@@ -28,6 +28,7 @@ type world struct {
 	locks    *agenttest.Locks
 	tracker  *agenttest.Tracker
 	tokens   *agenttest.Tokens
+	apps     agenttest.Apps
 	hubs     *agenttest.Hubs
 }
 
@@ -40,6 +41,7 @@ func newWorld() *world {
 		locks:    &agenttest.Locks{},
 		tracker:  agenttest.TicketTracker(),
 		tokens:   &agenttest.Tokens{},
+		apps:     agenttest.Apps{},
 		hubs:     agenttest.HubUp(agenttest.Hub()),
 	}
 }
@@ -50,6 +52,11 @@ const mirrorsDir = agenttest.MirrorsDir
 const rootKind = ":(literal).ng/agents/worker/agent.toml :(literal).ng/agents/worker/prompt.md"
 
 const rootDockerfile = " :(literal).ng/agents/worker/Dockerfile"
+
+// readApps is what a start calls to read the app.toml files of the mirror at a directory.
+func readApps(mirror string) string {
+	return "read " + mirror + " " + ng.AppPathspec
+}
 
 // setIdentity is the call that gives the agent on api-42 the name and email agenttest.Identity says this Mac's git has.
 const setIdentity = "set-git-identity ng-api-42 Dev <dev@example.com>"
@@ -74,6 +81,7 @@ func (w *world) start() Start {
 		Base: agenttest.Base(), Images: w.docker, Docker: w.docker, Containers: w.docker, Sandbox: w.docker, Status: w.docker,
 		Harnesses: []ng.Harness{ngtest.Harness{}},
 		Tickets:   Tickets{Mirrors: Mirrors{Git: w.tracker, Locks: w.tracker, Dir: mirrorsDir}, Files: w.tracker, Trackers: w.tracker, Seeds: w.tracker, Tokens: w.tokens},
+		Apps:      w.apps,
 		Hubs:      Hubs{Hub: agenttest.Hub(), Locks: w.hubs, Images: w.hubs, Containers: w.hubs, Store: w.hubs, Networks: w.docker, Members: w.docker},
 		HubTokens: agenttest.HubTokens{},
 		Poll:      time.Millisecond,
@@ -731,7 +739,7 @@ func TestStart_OnATicketGetsItBeforeAnythingAndTellsTheTrackerOnceReady(t *testi
 		t.Errorf("agent = %+v labelled %v, want it on its ticket", result.Agent, w.docker.Labels)
 	}
 	mirror := monorepo().Mirror(mirrorsDir)
-	if want := []string{"fetch " + mirror, "read " + mirror, "get fake api-42", "read " + mirror + " " + rootKind + rootDockerfile, "start fake api-42"}; !slices.Equal(w.tracker.Calls, want) {
+	if want := []string{"fetch " + mirror, "read " + mirror, "get fake api-42", readApps(mirror), "read " + mirror + " " + rootKind + rootDockerfile, "start fake api-42"}; !slices.Equal(w.tracker.Calls, want) {
 		t.Errorf("tracker calls = %q, want %q", w.tracker.Calls, want)
 	}
 	if events := progress.events; events[len(events)-1] != "ended start-ticket" || !slices.Contains(events, "ended check-login") {
@@ -769,7 +777,7 @@ func TestStart_ATicketsPrefixInARepoIsReadAfterItsMirrorIsFetched(t *testing.T) 
 		t.Fatalf("Run() = %+v, %v, want it started", result, err)
 	}
 	mirror := repo.Mirror(mirrorsDir)
-	want := []string{"fetch " + mirror, "read " + mirror, "get fake api-42", "read " + mirror + " " + rootKind + rootDockerfile, "start fake api-42"}
+	want := []string{"fetch " + mirror, "read " + mirror, "get fake api-42", readApps(mirror), "read " + mirror + " " + rootKind + rootDockerfile, "start fake api-42"}
 	if !slices.Equal(w.tracker.Calls, want) {
 		t.Errorf("tracker calls = %q, want %q", w.tracker.Calls, want)
 	}
@@ -1576,7 +1584,8 @@ func TestStart_OnANameClonesEveryRepoFromItsFetchedMirrorAndASecondRunChangesNot
 	if !slices.Equal(w.docker.Calls, wantCalls) {
 		t.Errorf("calls = %q,\nwant %q", w.docker.Calls, wantCalls)
 	}
-	if want := []string{"fetch " + monorepo().Mirror(mirrorsDir), "fetch " + webRepo().Mirror(mirrorsDir)}; !slices.Equal(w.tracker.Calls, want) {
+	mono, web := monorepo().Mirror(mirrorsDir), webRepo().Mirror(mirrorsDir)
+	if want := []string{"fetch " + mono, "fetch " + web, readApps(mono), readApps(web)}; !slices.Equal(w.tracker.Calls, want) {
 		t.Errorf("git calls = %q, want %q", w.tracker.Calls, want)
 	}
 	if !slices.Equal(w.tokens.Calls, []string{"token github.com"}) || w.docker.Spec.GitToken.Reveal() != "gho_fake" {

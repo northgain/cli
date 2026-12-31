@@ -133,17 +133,17 @@ func (a Agent) CheckKind(known []string, found KindFilesFound) error {
 // Unusable refuses a kind's file for what err says is wrong with it.
 // A repo's copy is read from its mirror, so an edit counts only once it is on the default branch.
 func (f KindFile) Unusable(err error) *Diagnostic {
-	refused := Diagnostic{
+	if f.InRepo() {
+		refused := f.Repo.unusableFile(f.Path, err)
+		return &refused
+	}
+	return &Diagnostic{
 		Severity: SeverityError,
 		Reason:   ReasonUnusable,
 		Summary:  "ng cannot use " + f.Where(),
 		Detail:   Printable(err.Error()),
 		Fix:      "edit " + f.Where(),
 	}
-	if f.InRepo() {
-		refused.Fix = "correct it on the default branch of " + Printable(f.Repo.Name)
-	}
-	return &refused
 }
 
 // promptData is what a kind's prompt may name, in Go's template syntax, such as {{.Ticket.Title}}.

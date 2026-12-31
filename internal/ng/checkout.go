@@ -41,6 +41,16 @@ func SkipsFolder(folder string) bool {
 	return strings.HasPrefix(name, ".")
 }
 
+// InSkippedFolder reports whether SkipsFolder leaves out a folder the file at path is in, by its path from the repo's root.
+func InSkippedFolder(path string) bool {
+	for folder := pathpkg.Dir(path); folder != "."; folder = pathpkg.Dir(folder) {
+		if SkipsFolder(folder) {
+			return true
+		}
+	}
+	return false
+}
+
 // UnderNg reports whether a path, with slashes, is inside a .ng folder.
 func UnderNg(path string) bool {
 	folders := strings.Split(path, "/")
