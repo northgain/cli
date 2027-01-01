@@ -158,7 +158,7 @@ func (a LaunchAgent) check(found LaunchAgentFound) Check {
 	case !found.State.Loaded:
 		return open(CheckBroken, ReasonNotRunning, "launchd has not loaded the LaunchAgent that keeps ng run going", a.File, "ng setup")
 	case !found.Runs:
-		return open(CheckBroken, ReasonNotRunning, "ng run is not running", "launchd starts it again within a minute, unless it was stopped on purpose: "+a.Log+" says why it ended", "ng setup")
+		return open(CheckBroken, ReasonNotRunning, "ng run is not running", "launchd starts it again within a minute, unless it was stopped on purpose: when it failed, "+a.Log+" says why", "ng setup")
 	}
 	return Check{Name: runCheck, State: CheckOK, Wrote: wrote}
 }
@@ -184,7 +184,7 @@ type OtherLaunchAgent struct {
 func (p LaunchAgentPlace) Others(own LaunchAgent, installed []InstalledLaunchAgent) []OtherLaunchAgent {
 	var others []OtherLaunchAgent
 	for _, found := range installed {
-		if found.Label == own.Label || found.Label == launchAgentLabel && found.Program != own.Program {
+		if found.Label == own.Label || found.Label == launchAgentLabel && (own.Program == "" || found.Program != own.Program) {
 			continue
 		}
 		other := OtherLaunchAgent{Label: found.Label, Program: Printable(found.Program), Loaded: found.Loaded}

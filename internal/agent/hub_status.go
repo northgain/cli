@@ -37,6 +37,9 @@ func (s HubStatus) Run(ctx context.Context, _ HubStatusInput) (HubStatusResult, 
 		return HubStatusResult{}, err
 	}
 	installed, err := s.LaunchAgents.Launchd.Installed(ctx)
+	if ctx.Err() != nil {
+		return HubStatusResult{}, fmt.Errorf("list the LaunchAgents: %w", ctx.Err())
+	}
 	if err != nil {
 		report.LaunchAgentsProblem = &ng.Diagnostic{Severity: ng.SeverityWarning, Reason: ng.ReasonCheckFailed, Summary: "ng could not list the LaunchAgents other builds left", Detail: ng.Printable(err.Error())}
 	}

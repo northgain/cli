@@ -143,6 +143,18 @@ func TestHubStop(t *testing.T) {
 	}
 }
 
+func TestHubStatus_CancelledWhileItListsLaunchAgentsIsCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	launchAgents := launchAgentsOn(&ngtest.Launchd{FindErr: context.Canceled})
+
+	_, err := HubStatus{Hub: agenttest.Hub(), Containers: &agenttest.Docker{}, LaunchAgents: launchAgents}.Run(ctx, HubStatusInput{})
+
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("Run() = %v, want it cancelled", err)
+	}
+}
+
 func TestHubStatus(t *testing.T) {
 	hub := agenttest.Hub()
 	other := ng.HubFor("(devel)", ng.Image{Files: map[string]ng.ImageFile{ng.Dockerfile: {Text: "FROM other\n"}}})

@@ -258,7 +258,7 @@ A build of ng that is no release has a LaunchAgent of its own, `com.northgain.ng
 `ng hub stop` on that build removes it, with its log.
 `ng hub status` lists those other builds left, each with the program it runs and the commands that remove it. ng never removes another build's.
 A build made over an installed release, in the same place, is run by the release's LaunchAgent, so `ng hub status` on that build lists `com.northgain.ng` too.
-Remove a build's LaunchAgent before its folder goes, above all in a shared folder such as `/tmp`: macOS would run whatever is put at that path next.
+Run `ng hub stop` on a build before its folder goes, above all in a shared folder such as `/tmp`, which macOS can also clear at a restart. The LaunchAgent would outlive the build, and run whatever another user of the Mac puts at that path next. Once the build is gone, `ng hub status` of any other ng prints the commands that remove it.
 
 `orchestrator` and `worker` are the kinds built into ng, and the only ones ng ships.
 `ng setup` writes no kind file.

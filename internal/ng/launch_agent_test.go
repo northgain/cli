@@ -48,6 +48,9 @@ func TestLaunchAgentPlace_Others(t *testing.T) {
 	if got := agents.Others(over, listed[:1]); len(got) != 1 || got[0].Label != release.Label {
 		t.Errorf("a build made over the release lists %+v, want the release's LaunchAgent, which now runs it", got)
 	}
+	if got := agents.Others(agents.For(BuildHub, ""), []InstalledLaunchAgent{{Label: release.Label}}); len(got) != 0 {
+		t.Errorf("a build that cannot find its own program lists %+v, want nothing of the release's", got)
+	}
 	remove := "rm -f " + build.File + " " + build.Log
 	if got := fromRelease[0].RemoveCommands; !slices.Equal(got, []string{remove}) {
 		t.Errorf("one that is not loaded is removed with %q, want only %q", got, remove)
