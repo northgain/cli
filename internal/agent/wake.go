@@ -142,6 +142,8 @@ func (w Wake) wake(ctx context.Context, agent ng.Agent) (result WakeResult, err 
 			return WakeResult{Held: ng.HeldByDraft}, nil
 		default:
 			if typed, err = w.press(ctx, container, look.pane, ng.Keys{Text: line}); err != nil {
+				// It may have been typed all the same.
+				typed = true
 				return WakeResult{}, err
 			}
 			if typed {
@@ -226,10 +228,11 @@ func (w Wake) press(ctx context.Context, container string, seen ng.Pane, keys ng
 
 // redacted is err without the secrets of agent, which can make its own tmux answer with one.
 func (w Wake) redacted(ctx context.Context, agent ng.Agent, err error) error {
-	if err == nil || ctx.Err() != nil {
-		return err
+	if err == nil {
+		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, mostReading)
+	// A wake that was ended says why too.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mostReading)
 	defer cancel()
 	secrets, secretsErr := w.Secrets.GivenSecrets(ctx, agent.Container(), ng.SecretEnv(w.Harnesses...))
 	if secretsErr != nil {

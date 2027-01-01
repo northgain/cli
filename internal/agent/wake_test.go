@@ -155,3 +155,33 @@ func TestWake_OneCancelledBeforeEnterTakesItsLineBack(t *testing.T) {
 		}
 	})
 }
+
+// leaking fails enter with text of the agent's own, once the wake was ended.
+type leaking struct {
+	*agenttest.Terminal
+	end context.CancelFunc
+}
+
+func (l leaking) Press(ctx context.Context, container string, seen ng.Pane, keys ng.Keys) (bool, error) {
+	if keys.Key != ng.KeyEnter {
+		return l.Terminal.Press(ctx, container, seen, keys) //nolint:wrapcheck // the fake passes on what the other says
+	}
+	l.end()
+	return false, errors.New("unknown command: " + l.Secret)
+}
+
+func TestWake_OneEndedAsEnterFailsStillSaysNoSecret(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, end := context.WithCancel(t.Context())
+		defer end()
+		terminal := &agenttest.Terminal{State: ng.AgentDone, Secret: "a-made-up-secret-token"}
+		wake := wakeOf(terminal)
+		wake.Terminals = leaking{terminal, end}
+
+		_, err := wake.Run(ctx, scratchWake())
+
+		if err == nil || strings.Contains(err.Error(), terminal.Secret) {
+			t.Errorf("Run() = %v, want why it failed without the secret", err)
+		}
+	})
+}
