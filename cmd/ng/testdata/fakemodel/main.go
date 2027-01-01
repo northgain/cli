@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -67,13 +68,15 @@ func answer(w http.ResponseWriter, r *http.Request, failed *atomic.Bool) {
 		}
 	}
 	tool, input := pick(asked, said)
+	// A harness can take two answers of one ID for one answer, so each turn of a conversation has its own.
+	turn := strconv.Itoa(len(asked.Messages))
 	w.Header().Set("Content-Type", "text/event-stream")
-	send(w, "message_start", `"message":{"id":"m","type":"message","role":"assistant","model":"fake","content":[],"stop_reason":null,"usage":{"input_tokens":1,"output_tokens":1}}`)
+	send(w, "message_start", `"message":{"id":"msg_`+turn+`","type":"message","role":"assistant","model":"fake","content":[],"stop_reason":null,"usage":{"input_tokens":1,"output_tokens":1}}`)
 	stop := "end_turn"
 	if tool != "" {
 		stop = "tool_use"
 		partial, _ := json.Marshal(input)
-		send(w, "content_block_start", `"index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"`+tool+`","input":{}}`)
+		send(w, "content_block_start", `"index":0,"content_block":{"type":"tool_use","id":"toolu_`+turn+`","name":"`+tool+`","input":{}}`)
 		send(w, "content_block_delta", `"index":0,"delta":{"type":"input_json_delta","partial_json":`+string(partial)+`}`)
 	} else {
 		send(w, "content_block_start", `"index":0,"content_block":{"type":"text","text":""}`)
