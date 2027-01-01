@@ -65,7 +65,7 @@ type containerDetail struct {
 	Created time.Time
 	State   struct {
 		Status    string
-		StartedAt string
+		StartedAt time.Time
 		ExitCode  int
 		// Health is nil for a container whose image has no health check.
 		Health *struct {
@@ -189,6 +189,7 @@ func (c CLI) containers(ctx context.Context, filterArgs []string) ([]ng.AgentCon
 			State:    containerState(detail.State.Status),
 			ExitCode: detail.State.ExitCode,
 			Created:  detail.Created,
+			Started:  detail.State.StartedAt,
 			Image:    detail.Config.Image,
 			Health:   detail.health(),
 		})
@@ -361,7 +362,7 @@ func (c CLI) Boot(ctx context.Context, container string, output func(string)) (s
 			stop()
 		}
 	}}
-	result, err := c.runner.RunWithOptions(following, opts, "docker", "container", "logs", "--follow", "--since", detail.State.StartedAt, container)
+	result, err := c.runner.RunWithOptions(following, opts, "docker", "container", "logs", "--follow", "--since", detail.State.StartedAt.Format(time.RFC3339Nano), container)
 	switch {
 	case sealed:
 		return true, last, nil

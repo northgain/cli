@@ -38,7 +38,7 @@ exec /usr/bin/tmux send-keys -t "$pane" "$@"`
 var leaveHistory = []string{"copy-mode", "-q", "-t", harnessPane} //nolint:gochecknoglobals // never changed
 
 // paneMark is what markScript makes. The agent can write its file and replace its tmux session, so nothing else is taken for one.
-var paneMark = regexp.MustCompile(`^[0-9]+,[0-9]+ ([01]) [0-9]+ (none|[0-9]+ [0-9]+)$`)
+var paneMark = regexp.MustCompile(`^[0-9]+,[0-9]+ ([0-9]+) [0-9]+ (none|[0-9]+ [0-9]+)$`)
 
 func inPane(container, script string, args ...string) []string {
 	return append(asAgent(container, shPath, "-c", script, "sh", ng.ActivityFile, harnessPane, strconv.Itoa(mostActivity)), args...)
@@ -61,7 +61,7 @@ func (c CLI) Pane(ctx context.Context, container string) (ng.Pane, error) {
 	if clientsErr != nil || idleErr != nil {
 		return ng.Pane{}, errors.New(unknown)
 	}
-	return ng.Pane{Mark: lines[0], Scrolled: read[1] == "1", Attached: clients > 0, Idle: time.Duration(idle) * time.Second}, nil
+	return ng.Pane{Mark: lines[0], Scrolled: read[1] != "0", Attached: clients > 0, Idle: time.Duration(idle) * time.Second}, nil
 }
 
 // Press types keys to the harness in container, and reports false, having typed nothing, when the terminal changed since seen was read.
@@ -85,7 +85,7 @@ func (c CLI) LeaveHistory(ctx context.Context, container string) error {
 	return nil
 }
 
-// WatchMessages calls pending with every agent that has messages it was not woken for, at once and on each change, through one process in hub's container.
+// WatchMessages calls pending with every agent that has messages it has not read, at once and on each change, through one process in hub's container.
 // It goes on until ctx ends or the hub stops, and always returns why it ended.
 func (c CLI) WatchMessages(ctx context.Context, hub ng.Hub, pending func([]ng.PendingMessages)) error {
 	ctx, stop := context.WithCancelCause(ctx)

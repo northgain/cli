@@ -44,6 +44,9 @@ func TestPlanWakes(t *testing.T) {
 	elsewhere.Hub = "ng-hub-other"
 	unread.State = AgentDone
 	pending := []PendingMessages{{Target: "api-42", Newest: 7}}
+	wokenFor := []PendingMessages{{Target: "api-42", Newest: 7, WokenAt: now.Add(-time.Minute)}}
+	restarted := agent(AgentDone)
+	restarted.Started = now.Add(-time.Second)
 	tests := []struct {
 		name    string
 		agents  []ListedAgent
@@ -69,6 +72,12 @@ func TestPlanWakes(t *testing.T) {
 		{
 			name: "one it still has not read then wakes it", agents: []ListedAgent{agent(AgentWorking)}, pending: pending,
 			woken: Woken{Created: made, At: now.Add(-afterWake)}, want: []Wake{{Agent: agent(AgentWorking), Newest: 7}},
+		},
+		{name: "an agent woken for its newest message is left to read it", agents: []ListedAgent{agent(AgentDone)}, pending: wokenFor},
+		{name: "one started again before it read the message is woken again", agents: []ListedAgent{restarted}, pending: wokenFor, want: []Wake{{Agent: restarted, Newest: 7}}},
+		{
+			name: "one started again before the hub was told is woken again", agents: []ListedAgent{restarted}, pending: pending,
+			woken: Woken{Created: made, Untold: 7, At: now.Add(-time.Minute)}, want: []Wake{{Agent: restarted, Newest: 7}},
 		},
 		{
 			name: "an agent made again was never woken", agents: []ListedAgent{agent(AgentWaiting)}, pending: pending,

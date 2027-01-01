@@ -25,12 +25,14 @@ func (s AgentState) Wakeable() bool {
 	return false
 }
 
-// PendingMessages is an agent with open messages that it has neither read nor been woken for.
+// PendingMessages is an agent with open messages that it has not read.
 // Its JSON is what the hidden ng hub watch prints for the ng on the Mac.
 type PendingMessages struct {
 	Target string `json:"agent"`
 	// Newest is the ID of the newest of them, so waking for it covers them all.
 	Newest int64 `json:"newest"`
+	// WokenAt is when it was last woken for that one, and zero when it never was.
+	WokenAt time.Time `json:"woken_at,omitzero"`
 }
 
 // Woken is the last wake of an agent, and when it was.
@@ -62,7 +64,8 @@ type WakeSnapshot struct {
 	Now   time.Time
 }
 
-// PlanWakes is which agents of the hub whose container is hub are to be woken now. An agent that does not run is left until it does.
+// PlanWakes is which agents of the hub whose container is hub are to be woken now. An agent that does not run is left until it does,
+// and one that was started again since a wake, before it read its messages, lost that wake and gets another.
 func PlanWakes(hub string, found WakeSnapshot) []Wake {
 	var wakes []Wake
 	for _, pending := range found.Pending {
@@ -72,8 +75,9 @@ func PlanWakes(hub string, found WakeSnapshot) []Wake {
 		}
 		agent := found.Agents[at]
 		last, woken := found.Woken[agent.Target]
-		woken = woken && last.Created.Equal(agent.Created)
+		woken = woken && last.Created.Equal(agent.Created) && !agent.Started.After(last.At)
 		switch {
+		case !pending.WokenAt.IsZero() && !agent.Started.After(pending.WokenAt):
 		case woken && last.Untold >= pending.Newest:
 			wakes = append(wakes, Wake{Agent: agent, Newest: pending.Newest, Sent: true})
 		case woken && found.Now.Sub(last.At) < afterWake:

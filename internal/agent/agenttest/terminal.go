@@ -30,6 +30,8 @@ type Terminal struct {
 	BeforeEnter func(*Terminal)
 	// Draws is how many looks a harness takes to show what was typed.
 	Draws int
+	// EnterErr is what pressing enter fails with once it was pressed, as a Docker that answers too late does.
+	EnterErr error
 	// PaneErr is what every look fails with, and MarkErr what telling the hub does.
 	PaneErr, MarkErr error
 	// Sent is each prompt sent, Presses how often ng typed something that reached the terminal, and Told each wake the hub was told of.
@@ -94,6 +96,7 @@ func (t *Terminal) Press(_ context.Context, _ string, seen ng.Pane, keys ng.Keys
 	switch keys.Key {
 	case ng.KeyEnter:
 		t.Sent, t.Typed = append(t.Sent, t.Typed+t.Undrawn), ""
+		return t.EnterErr == nil, t.EnterErr
 	case ng.KeyBackspace:
 		t.Typed = t.Typed[:max(0, len(t.Typed)-keys.Times)]
 	default:

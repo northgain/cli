@@ -388,6 +388,8 @@ type AgentContainer struct {
 	ExitCode int
 	// Created is when Docker made the container, so an agent made again moves to the end of its kind.
 	Created time.Time
+	// Started is when its last run began, and zero for one that never ran.
+	Started time.Time
 	// Image is the image the container was made from, by the name it was given.
 	Image string
 	// Health is what the image's health check last said, which only the hub's has.
@@ -477,6 +479,8 @@ type ListedAgent struct {
 	Unread *Diagnostic `json:"diagnostic,omitempty"`
 	// Created orders the list and is not shown.
 	Created time.Time `json:"-"`
+	// Started is when its last run began: what ng typed before that is gone.
+	Started time.Time `json:"-"`
 }
 
 // Listed reads the agent back from its container. It finds none in a container whose labels are not an agent's,
@@ -490,7 +494,7 @@ func (c AgentContainer) Listed() (ListedAgent, bool) {
 	if c.State == ContainerStopped && c.ExitCode != 0 {
 		state = AgentFailed
 	}
-	return ListedAgent{Agent: agent, Activity: Activity{State: state}, Created: c.Created}, true
+	return ListedAgent{Agent: agent, Activity: Activity{State: state}, Created: c.Created, Started: c.Started}, true
 }
 
 // Doing is a running agent once what it signalled was read. A harness that signalled nothing leaves it running, never a guess.

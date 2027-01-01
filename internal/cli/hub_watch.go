@@ -15,11 +15,11 @@ import (
 // lookAtMessages is how often the hub's store is looked at, which costs one read of a counter while nothing changes.
 const lookAtMessages = 250 * time.Millisecond
 
-// newHubWatchCommand prints the agents to wake, one line of JSON at once and on each change, for the ng run on the Mac that runs it in the hub's container.
+// newHubWatchCommand prints the agents with unread messages, one line of JSON at once and on each change, for the ng run on the Mac that runs it in the hub's container.
 func newHubWatchCommand(open OpenHubStore) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:    "watch",
-		Short:  "Print the agents that have messages they were not woken for, as JSON, until the input ends",
+		Short:  "Print the agents that have messages they have not read, as JSON, until the input ends",
 		Args:   noArgs,
 		Hidden: true,
 	}
@@ -31,7 +31,7 @@ func newHubWatchCommand(open OpenHubStore) *cobra.Command {
 		ctx, stop := context.WithCancel(cmd.Context())
 		defer stop()
 		// Docker leaves a command running in the container when its client dies, and only ends its input.
-		// Nothing waits for this read: it can end only with the input, and the process ends once the watch does.
+		// This read can end only with the input, and the process ends once the watch does, so nothing waits for it.
 		go func() {
 			_, _ = io.Copy(io.Discard, cmd.InOrStdin()) //nolint:errcheck // a failed read is an end of the input too
 			stop()

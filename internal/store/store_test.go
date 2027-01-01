@@ -761,7 +761,7 @@ func TestAgents_ListsEveryAgentByTarget(t *testing.T) {
 	}
 }
 
-func TestWatchPending_ShowsWhoHasMessagesToBeWokenForOnEachChange(t *testing.T) {
+func TestWatchPending_ShowsWhoHasUnreadMessagesOnEachChange(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hub.db")
 	store, other := open(t, path), open(t, path)
 	send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "One.", SentAt: minutes(0)})
@@ -773,8 +773,8 @@ func TestWatchPending_ShowsWhoHasMessagesToBeWokenForOnEachChange(t *testing.T) 
 		want   []ng.PendingMessages
 	}{
 		{want: []ng.PendingMessages{{Target: worker, Newest: newest}, {Target: sibling, Newest: toSibling}}},
-		{change: func() error { return other.MarkWoken(t.Context(), worker, newest, minutes(1)) }, want: []ng.PendingMessages{{Target: sibling, Newest: toSibling}}},
-		{change: func() error { _, _, err := other.OpenMessages(t.Context(), sibling, minutes(1)); return err }},
+		{change: func() error { return other.MarkWoken(t.Context(), worker, newest, minutes(1)) }, want: []ng.PendingMessages{{Target: worker, Newest: newest, WokenAt: minutes(1)}, {Target: sibling, Newest: toSibling}}},
+		{change: func() error { _, _, err := other.OpenMessages(t.Context(), sibling, minutes(1)); return err }, want: []ng.PendingMessages{{Target: worker, Newest: newest, WokenAt: minutes(1)}}},
 	}
 	errDone := errors.New("shown it all")
 	at := 0
@@ -796,8 +796,12 @@ func TestWatchPending_ShowsWhoHasMessagesToBeWokenForOnEachChange(t *testing.T) 
 	}
 }
 
-func TestMarkWoken_LeavesLaterMessagesPending(t *testing.T) {
+func TestMarkWoken_MarksOnlyUnreadMessagesUpToTheOneItIsFor(t *testing.T) {
 	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	read := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "Zero.", SentAt: minutes(0)})
+	if _, _, err := store.OpenMessages(t.Context(), worker, minutes(0)); err != nil {
+		t.Fatal(err)
+	}
 	first := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "One.", SentAt: minutes(0)})
 	later := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "Two.", SentAt: minutes(0)})
 
@@ -806,7 +810,7 @@ func TestMarkWoken_LeavesLaterMessagesPending(t *testing.T) {
 	}
 
 	messages, _, err := store.OpenMessages(t.Context(), worker, minutes(2))
-	if err != nil || len(messages) != 2 || !messages[0].WokenAt.Equal(minutes(1)) || messages[1].ID != later || !messages[1].WokenAt.IsZero() {
+	if err != nil || len(messages) != 3 || messages[0].ID != read || !messages[0].WokenAt.IsZero() || !messages[1].WokenAt.Equal(minutes(1)) || messages[2].ID != later || !messages[2].WokenAt.IsZero() {
 		t.Errorf("OpenMessages() = %+v, %v; want only message %d woken", messages, err, first)
 	}
 }

@@ -128,3 +128,30 @@ func TestWake_AFailureNeverSaysTheAgentsSecrets(t *testing.T) {
 		t.Errorf("Run() = %v, want why it failed without the secret", err)
 	}
 }
+
+func TestWake_AnEnterDockerAnsweredTooLateCountsAsSent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		terminal := &agenttest.Terminal{State: ng.AgentDone, EnterErr: context.DeadlineExceeded}
+
+		result, err := wakeOf(terminal).Run(t.Context(), scratchWake())
+
+		if err != nil || !result.Sent || len(terminal.Sent) != 1 || len(terminal.Told) != 1 {
+			t.Errorf("Run() = %+v, %v with %q sent and %d told, want it sent and told once", result, err, terminal.Sent, len(terminal.Told))
+		}
+	})
+}
+
+func TestWake_OneCancelledBeforeEnterTakesItsLineBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		terminal := &agenttest.Terminal{State: ng.AgentDone, Draws: 2}
+		// Cancelled after the line was typed and before the harness has drawn it.
+		ctx, cancel := context.WithTimeout(t.Context(), 2*lookAfter+lookAfter/2)
+		defer cancel()
+
+		result, err := wakeOf(terminal).Run(ctx, scratchWake())
+
+		if err == nil || result.Sent || terminal.Presses != 2 || terminal.Typed != "" || len(terminal.Sent) != 0 {
+			t.Errorf("Run() = %+v, %v with %q typed and %q sent, want the line taken back", result, err, terminal.Typed, terminal.Sent)
+		}
+	})
+}

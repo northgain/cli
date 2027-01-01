@@ -294,3 +294,19 @@ func TestRunner_EndsOnceANewerNgMadeTheHubAgain(t *testing.T) {
 		}
 	})
 }
+
+func TestRunner_AnAgentThatReadItsMessagesMeanwhileIsNotWoken(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, _ := running(t, ng.AgentDone)
+		h.Change(func(terminal *agenttest.Terminal) { terminal.Keying = 10 })
+		h.set(toScratch(1))
+		wait(t, 5*time.Second)
+
+		h.set()
+		wait(t, time.Minute)
+
+		if len(h.Sent) != 0 || h.Presses != 0 || len(h.held()) != 0 {
+			t.Errorf("sent %q after %d presses, holding %v; want nothing typed or held", h.Sent, h.Presses, h.held())
+		}
+	})
+}

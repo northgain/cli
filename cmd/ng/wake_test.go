@@ -75,8 +75,8 @@ func TestRun_AnIdleAgentReadsAMessageOnceItsDraftIsCleared(t *testing.T) {
 			stopHub(t, start.Hubs)
 
 			messages, _, err := openCopy(t, hub).OpenMessages(t.Context(), name, sent.Add(time.Hour))
-			if err != nil || len(messages) != 1 || messages[0].WokenAt.IsZero() || !messages[0].ReadAt.Before(sent.Add(time.Hour)) {
-				t.Errorf("the hub holds %+v, %v; want the message woken for, and read by the agent", messages, err)
+			if err != nil || len(messages) != 1 || !messages[0].ReadAt.Before(sent.Add(time.Hour)) {
+				t.Errorf("the hub holds %+v, %v; want the message read by the agent", messages, err)
 			}
 		})
 	}

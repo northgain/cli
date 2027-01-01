@@ -372,18 +372,19 @@ WHERE read_at IS NULL AND id <= ? AND id IN (SELECT id FROM open_messages WHERE 
 	return kept, more, nil
 }
 
-// MarkWoken records that recipient was woken at for its open messages up to the one of ID through, and keeps the first time of each.
+// MarkWoken records that recipient was woken at for its open messages up to the one of ID through, that it has not read.
 func (s *Store) MarkWoken(ctx context.Context, recipient string, through int64, at time.Time) error {
 	if err := checkTime(at); err != nil {
 		return fmt.Errorf("mark %s woken: %w", recipient, err)
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE messages SET woken_at = ? WHERE recipient = ? AND id <= ? AND woken_at IS NULL`, millis(at), recipient, through); err != nil {
+	if _, err := s.db.ExecContext(ctx, `UPDATE messages SET woken_at = ?
+WHERE id <= ? AND id IN (SELECT id FROM open_messages WHERE recipient = ? AND read_at IS NULL)`, millis(at), through, recipient); err != nil {
 		return fmt.Errorf("mark %s woken: %w", recipient, err)
 	}
 	return nil
 }
 
-// WatchPending calls show with every agent that has open messages it has neither read nor been woken for, at once and each time that changes,
+// WatchPending calls show with every agent that has open messages it has not read, at once and each time that changes,
 // looking for a change every so often. It ends with ctx, or with show failing, and returns why.
 func (s *Store) WatchPending(ctx context.Context, every time.Duration, show func([]ng.PendingMessages) error) error {
 	if err := s.watchPending(ctx, every, show); err != nil {
@@ -430,7 +431,8 @@ func (s *Store) watchPending(ctx context.Context, every time.Duration, show func
 }
 
 func pendingMessages(ctx context.Context, conn *sql.Conn) ([]ng.PendingMessages, error) {
-	rows, err := conn.QueryContext(ctx, `SELECT recipient, max(id) FROM open_messages WHERE read_at IS NULL AND woken_at IS NULL GROUP BY recipient ORDER BY recipient`)
+	// SQLite takes the other columns from the row that has the max.
+	rows, err := conn.QueryContext(ctx, `SELECT recipient, max(id), woken_at FROM open_messages WHERE read_at IS NULL GROUP BY recipient ORDER BY recipient`)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // WatchPending says what it was doing
 	}
@@ -438,9 +440,11 @@ func pendingMessages(ctx context.Context, conn *sql.Conn) ([]ng.PendingMessages,
 	var pending []ng.PendingMessages
 	for rows.Next() {
 		var one ng.PendingMessages
-		if err := rows.Scan(&one.Target, &one.Newest); err != nil {
+		var woken sql.NullInt64
+		if err := rows.Scan(&one.Target, &one.Newest, &woken); err != nil {
 			return nil, err //nolint:wrapcheck // WatchPending says what it was doing
 		}
+		one.WokenAt = momentIf(woken)
 		pending = append(pending, one)
 	}
 	return pending, rows.Err() //nolint:wrapcheck // WatchPending says what it was doing

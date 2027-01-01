@@ -230,10 +230,10 @@ It holds these files.
 | `trackers/<tracker>/<name>.toml` | Optional. Default settings for the tracker in that folder, used when no repo defines the same prefix. `ng start` reads only its prefix, and hands the file to the script unread. | The user. |
 
 Outside `~/.config/ng/`, ng keeps its state in `~/.local/state/ng/`, which only ng writes: the sizes the user dragged the screen's panels to in `state.json`, lock files in `locks/`, and in `runners/<hub>.json` which agents `ng run` has not woken for their message yet and why.
+None of them is a setting: each is mode 0600 in a 0700 directory, and `ng setup` never reads or writes them, except the lock of a repo's mirror while it makes or fetches it.
+`state.json` holds the sizes as `screen.lists_width`, `screen.orchestrators_height` and `screen.others_height`; 0 or a missing key means ng's own size.
+A `state.json` ng cannot read as JSON is read as no sizes, and the next drag writes it whole.
 `ng run` has no setting. The user starts it in a terminal, and `ng setup` neither starts nor checks it.
-It is not a setting: only ng writes it, with mode 0600 in a 0700 directory, and `ng setup` never reads or writes it.
-It holds them as `screen.lists_width`, `screen.orchestrators_height` and `screen.others_height`; 0 or a missing key means ng's own size.
-A file ng cannot read as JSON is read as no sizes, and the next drag writes it whole.
 
 `orchestrator` and `worker` are the kinds built into ng, and the only ones ng ships.
 `ng setup` writes no kind file.

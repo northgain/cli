@@ -21,6 +21,7 @@ func TestPane_ReadsWhereTheTerminalStands(t *testing.T) {
 	}{
 		{name: "no one attached", printed: "2,6 0 1798761410 4038471504 75\n0\n7\n", want: ng.Pane{Mark: "2,6 0 1798761410 4038471504 75", Idle: 7 * time.Second}},
 		{name: "someone attached and scrolled back", printed: "2,6 1 1798761410 4038471504 75\n2\n0\n", want: ng.Pane{Mark: "2,6 1 1798761410 4038471504 75", Scrolled: true, Attached: true}},
+		{name: "a menu of tmux's over the history", printed: "2,6 2 1798761410 none\n0\n9\n", want: ng.Pane{Mark: "2,6 2 1798761410 none", Scrolled: true, Idle: 9 * time.Second}},
 		{name: "a harness that never signalled", printed: "2,6 0 1798761410 none\n1\n0\n", want: ng.Pane{Mark: "2,6 0 1798761410 none", Attached: true}},
 		{name: "an answer only the agent could give", printed: "2,6 0 1798761410 $(id)\n0\n0\n", wantErr: true},
 		{name: "nothing", wantErr: true},

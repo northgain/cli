@@ -90,7 +90,7 @@ type wakeLook struct {
 	prompt ng.Prompt
 }
 
-func (w Wake) wake(ctx context.Context, agent ng.Agent) (WakeResult, error) {
+func (w Wake) wake(ctx context.Context, agent ng.Agent) (result WakeResult, err error) {
 	harness, known := ng.FindHarness(w.Harnesses, agent.Harness)
 	if !known {
 		return WakeResult{}, fmt.Errorf("wake %s: ng does not know its harness", agent.Target)
@@ -100,6 +100,11 @@ func (w Wake) wake(ctx context.Context, agent ng.Agent) (WakeResult, error) {
 	container, line := agent.Container(), ng.WakeLine()
 	var drawing <-chan time.Time
 	typed, late := false, false
+	defer func() {
+		if typed && ctx.Err() != nil && !result.Sent {
+			w.takeBack(ctx, container, harness)
+		}
+	}()
 	for {
 		look, err := w.look(ctx, container, harness)
 		if err != nil {
@@ -115,7 +120,6 @@ func (w Wake) wake(ctx context.Context, agent ng.Agent) (WakeResult, error) {
 			if err := w.Terminals.LeaveHistory(ctx, container); err != nil {
 				return WakeResult{}, err //nolint:wrapcheck // the adapter names the container
 			}
-			continue
 		case !look.state.Wakeable():
 			// Where a question hides the line, no key would reach it. It stays, and the next wake finds it and sends it.
 			if !look.prompt.Holds(line) {
@@ -126,7 +130,7 @@ func (w Wake) wake(ctx context.Context, agent ng.Agent) (WakeResult, error) {
 				return WakeResult{}, err
 			}
 		case look.prompt.Holds(line):
-			sent, err := w.press(ctx, container, look.pane, ng.Keys{Key: ng.KeyEnter, Times: 1})
+			sent, err := w.enter(ctx, container, harness, look.pane)
 			if err != nil || sent {
 				return WakeResult{Sent: sent}, err
 			}
@@ -184,6 +188,30 @@ func (w Wake) look(ctx context.Context, container string, harness ng.Harness) (w
 		return wakeLook{}, err //nolint:wrapcheck // the adapter names the container
 	}
 	return wakeLook{pane: pane, state: activity.State, prompt: harness.Prompt(screen)}, nil
+}
+
+// enter sends the line, and goes on to its end once begun, even when the wake is cancelled, so ng always knows whether it was sent.
+func (w Wake) enter(ctx context.Context, container string, harness ng.Harness, seen ng.Pane) (bool, error) {
+	ctx = context.WithoutCancel(ctx)
+	sent, err := w.press(ctx, container, seen, ng.Keys{Key: ng.KeyEnter, Times: 1})
+	if err == nil {
+		return sent, nil
+	}
+	// A Docker that answered too late may still have pressed it, which an empty prompt shows.
+	if look, lookErr := w.look(ctx, container, harness); lookErr == nil && look.prompt.Empty() {
+		return true, nil
+	}
+	return false, err
+}
+
+// takeBack clears the line of a wake that ended before it was sent. One it cannot clear stays, and the next wake sends it.
+func (w Wake) takeBack(ctx context.Context, container string, harness ng.Harness) {
+	ctx = context.WithoutCancel(ctx)
+	look, err := w.look(ctx, container, harness)
+	if err != nil || !look.prompt.Holds(ng.WakeLine()) {
+		return
+	}
+	_, _ = w.press(ctx, container, look.pane, ng.Keys{Key: ng.KeyBackspace, Times: len(ng.WakeLine())}) //nolint:errcheck // the wake already says why it ended
 }
 
 // press reports false, having typed nothing, while someone presses keys or when the terminal changed since seen was read.
