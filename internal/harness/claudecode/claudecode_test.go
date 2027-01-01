@@ -86,6 +86,10 @@ func TestLaunch_PassesTheArgsTheSettingsAddAfterItsOwnFlags(t *testing.T) {
 	harnesstest.CheckArgs(t, Harness{})
 }
 
+func TestLaunch_SendsTheOpeningOnlyAsItStarts(t *testing.T) {
+	harnesstest.CheckOpening(t, Harness{})
+}
+
 func TestLaunch_ResumeContinuesOnlyASavedConversationOfItsFolder(t *testing.T) {
 	tests := []struct {
 		name string

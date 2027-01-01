@@ -98,39 +98,6 @@ func CheckHubText(text string) error {
 	return nil
 }
 
-// RequestAction is what an orchestrator asks ng to do to one of its workers.
-type RequestAction string
-
-// The actions an orchestrator may request.
-const (
-	RequestStart   RequestAction = "start"
-	RequestStop    RequestAction = "stop"
-	RequestRestart RequestAction = "restart"
-	RequestRemove  RequestAction = "remove"
-)
-
-// Known reports whether the action is one an orchestrator may request.
-func (a RequestAction) Known() bool {
-	switch a {
-	case RequestStart, RequestStop, RequestRestart, RequestRemove:
-		return true
-	}
-	return false
-}
-
-// HubRequest is what an orchestrator asked ng to do, and ng's answer. A zero AnsweredAt is a request not yet answered.
-type HubRequest struct {
-	ID           int64
-	Orchestrator string
-	Worker       string
-	Action       RequestAction
-	// Details holds the choices the action takes, such as a start's, as the hub received them.
-	Details    string
-	MadeAt     time.Time
-	Answer     string
-	AnsweredAt time.Time
-}
-
 // HubCall is one call to a tool of the hub: who asked what, and when.
 type HubCall struct {
 	At     time.Time
@@ -156,6 +123,12 @@ var (
 	ErrNoSuchAgent = errors.New("there is no agent of that name that you may reach")
 	// ErrNoOpenQuestion is returned for answering anything but an open question sent to the caller, in one wording whatever the cause.
 	ErrNoOpenQuestion = errors.New("you have no open question of that ID; a message is closed with ng_ack")
+	// ErrTooManyRequests refuses a request from an orchestrator that has MostOpenRequests waiting.
+	ErrTooManyRequests = errors.New("you have too many requests ng has not answered yet; wait for one of them")
+	// ErrStillAsked ends a caller's wait for a request that is still open. Asking the same again joins it.
+	ErrStillAsked = errors.New("ng has not answered yet, and your request stands: make the same call again to go on waiting for it")
+	// ErrRequestGone is returned for a request whose store was made again while it waited.
+	ErrRequestGone = errors.New("the hub lost your request: ng_siblings says which workers you have now")
 	// ErrNoOpenMessage is returned for acknowledging anything but an open message sent to the caller, in one wording whatever the cause.
 	ErrNoOpenMessage = errors.New("you have no open message of that ID; a question is closed with ng_answer")
 )

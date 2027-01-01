@@ -28,6 +28,8 @@ func (r EndResult) Failed() bool {
 // ending is how a stop and a removal differ: how each plans, and who confirms a plan before it is applied.
 type ending struct {
 	plan func(found ng.Agent, state ng.ContainerState) ([]ng.EndAction, *ng.Diagnostic)
+	// begin records that the orchestrator's request the run is for is being carried out, and plans it. It is nil for a run of the user's.
+	begin func(ctx context.Context, found ng.Agent, container ng.AgentContainer) ([]ng.EndAction, *ng.Diagnostic, error)
 	// confirm reports false when the user declined. It is nil when nothing needs confirming.
 	confirm func(ctx context.Context, found ng.Agent, state ng.ContainerState) (bool, error)
 	// revoke has the hub forget the removed agent's token, or says why it could not. It is nil when no plan revokes one.
@@ -46,12 +48,18 @@ func (e ending) run(ctx context.Context, locks Locks, containers Containers, tar
 	}
 	defer unlock(release, &err)
 
-	found, _, state, err := findAgent(ctx, containers, target)
+	found, _, container, err := findAgent(ctx, containers, target)
 	if err != nil {
 		return EndResult{}, fmt.Errorf("snapshot: %w", err)
 	}
+	state := container.State
 	result = EndResult{Agent: found, Found: state != ng.ContainerMissing}
-	actions, refused := e.plan(found, state)
+	var actions []ng.EndAction
+	if e.begin == nil {
+		actions, refused = e.plan(found, state)
+	} else if actions, refused, err = e.begin(ctx, found, container); err != nil {
+		return result, err
+	}
 	switch {
 	case refused != nil:
 		result.Diagnostics = listed(refused)

@@ -136,21 +136,21 @@ func settled(ctx context.Context, result command.Result, err error, doing string
 	return fmt.Errorf("%s: %w", doing, result.Explain(err))
 }
 
-// FindAgent finds the container of the agent named target by its labels and its name, and reports its state and every label it has.
+// FindAgent finds the container of the agent named target by its labels and its name.
 // The state is ng.ContainerMissing when there is none.
 // Every later command reaches the container by its name, so a labelled container under another name is not the agent's.
-func (c CLI) FindAgent(ctx context.Context, target string) (ng.ContainerState, map[string]string, error) {
+func (c CLI) FindAgent(ctx context.Context, target string) (ng.AgentContainer, error) {
 	filters := slices.Concat([]string{"--filter", "name=^" + ng.Agent{Target: target}.Container() + "$"}, labelFilters(ng.AgentSelector(target)))
 	found, err := c.containers(ctx, filters)
 	switch {
 	case err != nil:
-		return "", nil, fmt.Errorf("find agent %s: %w", target, err)
+		return ng.AgentContainer{}, fmt.Errorf("find agent %s: %w", target, err)
 	case len(found) == 0:
-		return ng.ContainerMissing, nil, nil
+		return ng.AgentContainer{State: ng.ContainerMissing}, nil
 	case len(found) > 1:
-		return "", nil, fmt.Errorf("find agent %s: %d containers are labelled as it", target, len(found))
+		return ng.AgentContainer{}, fmt.Errorf("find agent %s: %d containers are labelled as it", target, len(found))
 	}
-	return found[0].State, found[0].Labels, nil
+	return found[0], nil
 }
 
 // ListAgents describes every container labelled as ng's, every hub's too, in one list and one inspect.
@@ -266,8 +266,8 @@ func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 	args = append(args, spec.Image)
 	result, err := c.runner.RunWithOptions(ctx, command.Options{Secrets: secrets}, "docker", args...)
 	return settled(ctx, result, err, "create "+name, func() (bool, error) {
-		state, _, err := c.FindAgent(ctx, spec.Agent.Target)
-		return state != ng.ContainerMissing, err
+		container, err := c.FindAgent(ctx, spec.Agent.Target)
+		return container.State != ng.ContainerMissing, err
 	})
 }
 

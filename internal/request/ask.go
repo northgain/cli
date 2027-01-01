@@ -1,0 +1,137 @@
+// Package request holds what an orchestrator does through the hub to have the Mac act on its workers.
+package request
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/northgain/cli/internal/ng"
+)
+
+const (
+	// lookEvery is how often the store is looked at for an answer.
+	lookEvery = 250 * time.Millisecond
+	// mostAsking ends a call a little before the harness would give up on it, so it ends with words.
+	mostAsking = ng.MostHubCall - time.Minute
+)
+
+// Workers knows an orchestrator's workers.
+type Workers interface {
+	WorkersOf(ctx context.Context, orchestrator string) ([]string, error)
+}
+
+// Requests keeps each request until ng run answers it.
+type Requests interface {
+	// AddRequest returns the request as kept, or an identical one of the same orchestrator that is still open.
+	AddRequest(ctx context.Context, request ng.HubRequest) (ng.HubRequest, error)
+	Request(ctx context.Context, key string) (ng.HubRequest, bool, error)
+	// WithdrawRequest reports false for a request an ng run took.
+	WithdrawRequest(ctx context.Context, key string) (bool, error)
+}
+
+// Ask asks ng run on the Mac to start, stop or restart a worker, and waits for its answer.
+type Ask struct {
+	Workers  Workers
+	Requests Requests
+	Now      func() time.Time
+}
+
+// AskInput names the caller, as the hub knows it from its token, and what it asks for.
+type AskInput struct {
+	Caller ng.HubAgent
+	Worker string
+	Action ng.RequestAction
+	// Details is a start's choices.
+	Details ng.StartDetails
+	// Stopping is closed once the hub is told to stop, which ends the wait and not the request.
+	Stopping <-chan struct{}
+}
+
+// Run refuses what ng cannot use, keeps the request and waits for its answer. A request no ng run takes in ng.UntakenFor is withdrawn, so it is not carried out long after.
+func (a Ask) Run(ctx context.Context, in AskInput) (ng.RequestAnswer, error) {
+	refused, err := a.refused(ctx, in)
+	if err != nil {
+		return ng.RequestAnswer{}, err
+	}
+	if refused != nil {
+		return ng.RequestAnswer{Problems: []ng.Diagnostic{*refused}}, nil
+	}
+	request := ng.HubRequest{
+		Key: newKey(), Orchestrator: in.Caller.Target, OrchestratorToken: in.Caller.TokenHash, Worker: in.Worker, Action: in.Action, MadeAt: a.Now(),
+	}
+	if in.Action == ng.RequestStart {
+		request.Details = in.Details.Encode()
+	}
+	kept, err := a.Requests.AddRequest(ctx, request)
+	if err != nil {
+		return ng.RequestAnswer{}, fmt.Errorf("keep the request: %w", err)
+	}
+	return a.wait(ctx, kept, in.Stopping)
+}
+
+// refused checks the worker of a stop or a restart here too, so a request that cannot be carried out never waits for ng run.
+func (a Ask) refused(ctx context.Context, in AskInput) (*ng.Diagnostic, error) {
+	if refused := in.Details.Check(in.Worker); refused != nil {
+		return refused, nil
+	}
+	if in.Action == ng.RequestStart {
+		return nil, nil
+	}
+	workers, err := a.Workers.WorkersOf(ctx, in.Caller.Target)
+	if err != nil {
+		return nil, fmt.Errorf("list the workers of %s: %w", in.Caller.Target, err)
+	}
+	if !slices.Contains(workers, in.Worker) {
+		return ng.NotYourWorker(in.Worker), nil
+	}
+	return nil, nil
+}
+
+func (a Ask) wait(ctx context.Context, request ng.HubRequest, stopping <-chan struct{}) (ng.RequestAnswer, error) {
+	look := time.NewTicker(lookEvery)
+	defer look.Stop()
+	for since := a.Now(); ; {
+		found, there, err := a.Requests.Request(ctx, request.Key)
+		switch {
+		case err != nil:
+			return ng.RequestAnswer{}, fmt.Errorf("look for the answer: %w", err)
+		case !there:
+			return ng.RequestAnswer{}, ng.ErrRequestGone
+		case found.State == ng.RequestAnswered:
+			answer, err := ng.ParseRequestAnswer(found.Answer)
+			if err != nil {
+				return ng.RequestAnswer{}, fmt.Errorf("read the answer: %w", err)
+			}
+			return answer, nil
+		case found.State == ng.RequestWithdrawn:
+			return ng.RequestAnswer{Problems: []ng.Diagnostic{ng.Untaken()}}, nil
+		case found.State == ng.RequestWaiting && a.Now().Sub(found.MadeAt) >= ng.UntakenFor:
+			// The next look says whether it was withdrawn, or taken just before.
+			if _, err := a.Requests.WithdrawRequest(ctx, request.Key); err != nil {
+				return ng.RequestAnswer{}, fmt.Errorf("withdraw the request: %w", err)
+			}
+			continue
+		case a.Now().Sub(since) >= mostAsking:
+			return ng.RequestAnswer{}, ng.ErrStillAsked
+		}
+		select {
+		case <-ctx.Done():
+			return ng.RequestAnswer{}, fmt.Errorf("wait for the answer: %w", ctx.Err())
+		case <-stopping:
+			return ng.RequestAnswer{}, ng.ErrStillAsked
+		case <-look.C:
+		}
+	}
+}
+
+// newKey is random, so no agent can guess the key of another's request.
+func newKey() string {
+	key := make([]byte, 16)
+	// It never fails: it ends the program when the system has no randomness.
+	_, _ = rand.Read(key)
+	return hex.EncodeToString(key)
+}

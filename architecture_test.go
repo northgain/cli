@@ -29,7 +29,7 @@ type layer struct {
 }
 
 func layers() []layer {
-	useCases := []string{"internal/agent", "internal/setup", "internal/service", "internal/epic", "internal/brain", "internal/message", "internal/checkout"}
+	useCases := []string{"internal/agent", "internal/setup", "internal/service", "internal/epic", "internal/brain", "internal/message", "internal/request", "internal/checkout"}
 	edge := append([]string{"internal/ng"}, useCases...)
 	adapter := []string{"internal/ng", "internal/command"}
 	harness := append([]string{"internal/harness/harnesstest"}, adapter...)
@@ -56,6 +56,7 @@ func layers() []layer {
 		{dir: "internal/checkout", internal: []string{"internal/ng"}},
 		{dir: "internal/checkout/checkouttest", internal: []string{"internal/ng"}},
 		{dir: "internal/message", internal: []string{"internal/ng"}},
+		{dir: "internal/request", internal: []string{"internal/ng"}},
 		{dir: "internal/brainindex", internal: sqliteAdapter},
 		{dir: "internal/docker/image/activity", stdOnly: true},
 		{dir: "internal/docker", internal: adapter},

@@ -51,6 +51,8 @@ type HubRoster interface {
 	HubAgents(ctx context.Context, hub ng.Hub) ([]ng.HubAgent, error)
 	JoinHub(ctx context.Context, hub ng.Hub, agent ng.HubAgent) error
 	LeaveHub(ctx context.Context, hub ng.Hub, agent ng.HubAgent) error
+	// LinkWorker makes the worker a request made known to the hub, by its token's hash, as the worker of the orchestrator that asked. It reports false when the hub refuses.
+	LinkWorker(ctx context.Context, hub ng.Hub, request string, token ng.TokenHash) (bool, error)
 	ListAgents(ctx context.Context) ([]ng.AgentContainer, error)
 }
 
@@ -294,6 +296,19 @@ func (h Hubs) sync(ctx context.Context) (synced bool, late []ng.Diagnostic, err 
 		}
 	}
 	return true, late, nil
+}
+
+// link gives the worker that request made to the orchestrator that asked, under the hub's lock. Its error is ErrHubUnreached when the hub could not be asked.
+func (h Hubs) link(ctx context.Context, request string, worker ng.Agent) (linked bool, err error) {
+	release, err := h.Locks.TakeHub(ctx, h.Hub.Container)
+	if err != nil {
+		return false, fmt.Errorf("lock the hub: %w", err)
+	}
+	defer unlock(release, &err)
+	if linked, err = h.Members.LinkWorker(ctx, h.Hub, request, worker.HubToken); err != nil {
+		return false, fmt.Errorf("%w: %w", ErrHubUnreached, err)
+	}
+	return linked, nil
 }
 
 // revoke has the hub forget agent's token, and only it, under the hub's lock, so a token another start gave since is kept.

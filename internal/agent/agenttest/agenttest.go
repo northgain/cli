@@ -38,6 +38,15 @@ type Docker struct {
 	Arch      string
 	Container ng.ContainerState
 	Labels    map[string]string
+	// Started is when Container last started. Each boot moves it on.
+	Started time.Time
+	// Standing is what the hub says of every request, but for when its worker last ran, which the first begin of each key sets.
+	Standing ng.RequestStanding
+	// BeginErr and LinkErr are what beginning a request and linking its worker fail with, and LinkRefused means the hub refuses the link.
+	BeginErr    error
+	LinkErr     error
+	LinkRefused bool
+	begun       map[string]time.Time
 	// Status is what the harness wrote, and Runs whether it runs now.
 	Status  string
 	Runs    bool
@@ -261,9 +270,48 @@ func (d *Docker) LeaveHub(_ context.Context, _ ng.Hub, agent ng.HubAgent) error 
 	return nil
 }
 
-// FindAgent reports Container and Labels.
-func (d *Docker) FindAgent(context.Context, string) (ng.ContainerState, map[string]string, error) {
-	return d.Container, maps.Clone(d.Labels), nil
+// BeginRequest says Standing, with when the worker had last started as key was first begun, unless BeginErr says it cannot.
+func (d *Docker) BeginRequest(_ context.Context, _ ng.Hub, key string, lastRun time.Time) (ng.RequestStanding, error) {
+	d.record("begin-request")
+	if d.BeginErr != nil {
+		return ng.RequestStanding{}, d.BeginErr
+	}
+	if d.begun == nil {
+		d.begun = map[string]time.Time{}
+	}
+	if _, begun := d.begun[key]; !begun {
+		d.begun[key] = lastRun
+	}
+	standing := d.Standing
+	standing.LastRun = d.begun[key]
+	return standing, nil
+}
+
+// LinkWorker makes Lead the worker's orchestrator, unless LinkErr or LinkRefused says it cannot.
+func (d *Docker) LinkWorker(_ context.Context, _ ng.Hub, _ string, token ng.TokenHash) (bool, error) {
+	d.record("link-worker")
+	if d.LinkErr != nil || d.LinkRefused {
+		return false, d.LinkErr
+	}
+	d.Standing.Owner, d.Standing.WorkerToken = Lead, token
+	return true, nil
+}
+
+// Lead is the orchestrator that makes the requests of the tests.
+const Lead = "lead"
+
+// Asked is Lead's request to do action to scratch, a start with an instruction.
+func Asked(action ng.RequestAction) ng.HubRequest {
+	request := ng.HubRequest{Key: "0123456789abcdef0123456789abcdef", Orchestrator: Lead, OrchestratorToken: ng.HashToken(ng.NewSecret("lead-token")), Worker: "scratch", Action: action, State: ng.RequestTaken}
+	if action == ng.RequestStart {
+		request.Details = ng.StartDetails{Repos: &[]string{}, Instruction: "Fix the build."}.Encode()
+	}
+	return request
+}
+
+// FindAgent reports Container, Labels and Started.
+func (d *Docker) FindAgent(context.Context, string) (ng.AgentContainer, error) {
+	return ng.AgentContainer{State: d.Container, Labels: maps.Clone(d.Labels), Started: d.Started}, nil
 }
 
 // ListAgents reports Listed, with the agent's own container when it is there and not listed already, or ListErr.
@@ -299,7 +347,7 @@ func (d *Docker) Probe(context.Context) (ng.Probe, error) {
 // CreateContainer makes a stopped container labelled as the spec's agent, and keeps the spec.
 func (d *Docker) CreateContainer(_ context.Context, spec ng.ContainerSpec) error {
 	d.record("create " + spec.Agent.Container())
-	d.Spec, d.Container, d.Labels = spec, ng.ContainerStopped, spec.Agent.Labels()
+	d.Spec, d.Container, d.Labels, d.Started = spec, ng.ContainerStopped, spec.Agent.Labels(), time.Time{}
 	return nil
 }
 
@@ -317,7 +365,7 @@ func (d *Docker) Boot(ctx context.Context, container string, output func(string)
 		return false, d.BootFails, nil
 	}
 	output("ng-boot: the sandbox is sealed")
-	d.Container = ng.ContainerRunning
+	d.Container, d.Started = ng.ContainerRunning, d.Started.Add(time.Minute)
 	return true, "ng-boot: the sandbox is sealed", nil
 }
 
@@ -387,8 +435,8 @@ func (d *Docker) StartHarness(_ context.Context, container string, run ng.Harnes
 func (d *Docker) HarnessRuns(context.Context, string) (bool, error) { return d.Runs, d.RunsErr }
 
 // AgentStatus reports Status and TicketStarted.
-func (d *Docker) AgentStatus(context.Context, string) (ng.AgentStatus, error) {
-	return ng.AgentStatus{Harness: d.Status, TicketStarted: d.TicketStarted}, nil
+func (d *Docker) AgentStatus(ctx context.Context, _ string) (ng.AgentStatus, error) {
+	return ng.AgentStatus{Harness: d.Status, TicketStarted: d.TicketStarted}, ctx.Err() //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
 }
 
 // Activity reports the container's Activities, or its ActivityErrs, or hangs.
@@ -933,4 +981,13 @@ func DiffArchive(files map[string]string) string {
 		panic(fmt.Sprintf("agenttest: archive: %v", err))
 	}
 	return archive.String()
+}
+
+// LeadsWorker is a Docker holding scratch, running and ready, as Lead's worker on agenttest.Hub, which knows both.
+func LeadsWorker() *Docker {
+	worker := Joined(Scratch())
+	docker := Ready(worker)
+	docker.HubKnows = KnownTo(worker)
+	docker.Standing = ng.RequestStanding{Stands: true, Owner: Lead, WorkerToken: worker.HubToken}
+	return &docker
 }

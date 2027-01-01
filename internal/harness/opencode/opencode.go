@@ -66,10 +66,14 @@ func (Harness) Install() string { return install }
 // Launch runs OpenCode approving every permission: the agent's container is the only confinement.
 // OpenCode takes its model from its config, and continuing with no session starts a new one.
 func (Harness) Launch(input ng.LaunchInput) ng.Launch {
+	start := []string{"opencode", "--standalone", "--auto"}
+	if input.Opening != "" {
+		start = append(start, "--prompt", input.Opening)
+	}
 	// Standalone keeps the server in this process, which is the one that holds the providers' keys.
 	return ng.Launch{
 		Dir:    input.Dir,
-		Start:  append([]string{"opencode", "--standalone", "--auto"}, input.Args...),
+		Start:  append(start, input.Args...),
 		Resume: append([]string{"opencode", "--standalone", "--auto", "--continue"}, input.Args...),
 		Files: []ng.AgentFile{
 			ng.JSONFile(".config/opencode/opencode.json", config{Update: "disable", Model: input.Model, MCP: servers(input.HasHubToken)}),

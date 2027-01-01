@@ -1,0 +1,331 @@
+package ng
+
+import (
+	"bytes"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	// MostOpenRequests is how many requests of one orchestrator may wait for an answer at once.
+	MostOpenRequests = 32
+	// MostInstruction is how many bytes a first instruction may take. A request keeps it as JSON, where escaping can make it six times as long.
+	MostInstruction = 8 << 10
+	// MostRequestRepos is how many repos a request may name.
+	MostRequestRepos = 50
+	// mostRepoName is how many bytes the name of a repo in a request may take.
+	mostRepoName = 200
+	// UntakenFor is how long a request waits for an ng run to take it before the hub withdraws it.
+	UntakenFor = 90 * time.Second
+)
+
+// RequestAction is what an orchestrator asks ng to do to one of its workers.
+type RequestAction string
+
+// The actions an orchestrator can request.
+const (
+	RequestStart   RequestAction = "start"
+	RequestStop    RequestAction = "stop"
+	RequestRestart RequestAction = "restart"
+	RequestRemove  RequestAction = "remove"
+)
+
+// Known reports whether the action is one an orchestrator may request.
+func (a RequestAction) Known() bool {
+	switch a {
+	case RequestStart, RequestStop, RequestRestart, RequestRemove:
+		return true
+	}
+	return false
+}
+
+// RequestState is how far a request got.
+type RequestState string
+
+// The states of a request. Only a waiting one is withdrawn, and only a taken one is carried out and answered.
+const (
+	RequestWaiting   RequestState = "waiting"
+	RequestTaken     RequestState = "taken"
+	RequestAnswered  RequestState = "answered"
+	RequestWithdrawn RequestState = "withdrawn"
+)
+
+// HubRequest is what an orchestrator asked ng to do, and ng's answer.
+// Its JSON is what the hidden ng hub take prints for the ng on the Mac.
+type HubRequest struct {
+	// Key names the request for good. It is random, and labels the worker the request makes.
+	Key          string `json:"key"`
+	Orchestrator string `json:"orchestrator"`
+	// OrchestratorToken is the hash of the token it was asked with, so an orchestrator made again under the same name does not inherit it.
+	OrchestratorToken TokenHash     `json:"orchestrator_token"`
+	Worker            string        `json:"worker"`
+	Action            RequestAction `json:"action"`
+	// Details is a start's StartDetails as JSON, and empty for any other action.
+	Details string       `json:"details,omitempty"`
+	MadeAt  time.Time    `json:"made_at"`
+	State   RequestState `json:"state"`
+	// Answer is a RequestAnswer as JSON, and AnsweredAt is when it came.
+	Answer     string    `json:"answer,omitempty"`
+	AnsweredAt time.Time `json:"answered_at,omitzero"`
+}
+
+// HubWork is what waits in the hub for an ng run: the agents with messages they have not read, and the key of each request it has not answered, oldest first.
+// Its JSON is what the hidden ng hub watch prints for the ng on the Mac.
+type HubWork struct {
+	Pending  []PendingMessages `json:"pending"`
+	Requests []string          `json:"requests"`
+}
+
+var requestKeyPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// IsRequestKey reports whether key has the shape of a request's key, which becomes an argument and a label.
+func IsRequestKey(key string) bool {
+	return requestKeyPattern.MatchString(key)
+}
+
+// Check refuses a request whose parts ng cannot use, since what comes out of the hub's container is checked again on the Mac.
+func (r HubRequest) Check() error {
+	switch {
+	case !IsRequestKey(r.Key):
+		return errors.New("the request has no key ng can use")
+	case !IsAgentTarget(r.Orchestrator) || !IsAgentTarget(r.Worker):
+		return errors.New("the request names an agent ng cannot use")
+	case !r.Action.Known():
+		return errors.New("the request asks for an action ng does not know")
+	}
+	return nil
+}
+
+// StartDetails is what a start request may choose, as the screen's new-agent form does, and the worker's first instruction.
+type StartDetails struct {
+	Harness string `json:"harness,omitempty"`
+	Model   string `json:"model,omitempty"`
+	// Repos is nil to leave them to default_repos, and empty for none. AllRepos means every listed repo, and then Repos is nil.
+	Repos       *[]string `json:"repos,omitempty"`
+	AllRepos    bool      `json:"all_repos,omitempty"`
+	Main        string    `json:"main,omitempty"`
+	Instruction string    `json:"instruction,omitempty"`
+}
+
+// Check refuses a worker's name or a choice that ng cannot use, as if a stranger typed it.
+func (d StartDetails) Check(worker string) *Diagnostic {
+	if refused := (StartRequest{Target: worker, Kind: WorkerKind, Model: d.Model}).Check(); refused != nil {
+		return refused
+	}
+	var repos []string
+	if d.Repos != nil {
+		repos = *d.Repos
+	}
+	refused := Diagnostic{Severity: SeverityError, Reason: ReasonUnusable}
+	switch {
+	case d.Harness != "" && !IsHarnessID(d.Harness):
+		refused.Summary = "The harness's name cannot be used"
+	case d.AllRepos && d.Repos != nil:
+		refused.Summary = "A request names repos or asks for all of them, not both"
+	case len(repos) > MostRequestRepos:
+		refused.Summary = "A request names at most " + strconv.Itoa(MostRequestRepos) + " repos"
+	case slices.ContainsFunc(append(slices.Clone(repos), d.Main), unusableRepoName):
+		refused.Summary, refused.Detail = "A repo's name cannot be used", "a repo is named as in northgain/cli"
+	case len(d.Instruction) > MostInstruction:
+		refused.Summary = "The first instruction is too long"
+		refused.Detail = "it takes at most " + strconv.Itoa(MostInstruction) + " bytes"
+		refused.Fix = "put the detail in the ticket, or send it with ng_message once the worker runs"
+	case HasNUL(d.Instruction):
+		refused.Summary = "The first instruction holds a character ng cannot pass on"
+	default:
+		return nil
+	}
+	return &refused
+}
+
+func unusableRepoName(name string) bool {
+	return len(name) > mostRepoName || strings.HasPrefix(name, "-") || strings.ContainsFunc(name, actsOnTerminal)
+}
+
+// Encode is the details as a request keeps them.
+func (d StartDetails) Encode() string {
+	return encoded(d)
+}
+
+// StartRequest is the start the request asks for, always of a worker, or why ng cannot use its choices. A restart has none.
+func (r HubRequest) StartRequest() (StartRequest, *Diagnostic) {
+	var details StartDetails
+	if r.Action == RequestStart {
+		if err := decodeReply([]byte(r.Details), &details); err != nil {
+			return StartRequest{}, &Diagnostic{Severity: SeverityError, Reason: ReasonUnusable, Summary: "ng cannot read the request's choices"}
+		}
+	}
+	if refused := details.Check(r.Worker); refused != nil {
+		return StartRequest{}, refused
+	}
+	asked := StartRequest{
+		Target: r.Worker, Kind: WorkerKind, Harness: details.Harness, Model: details.Model, Main: details.Main, For: &r, Instruction: details.Instruction,
+	}
+	switch {
+	case details.AllRepos:
+		asked.Repos.Pick = ReposAll
+	case details.Repos == nil:
+	case len(*details.Repos) == 0:
+		asked.Repos.Pick = ReposNone
+	default:
+		asked.Repos = RepoChoice{Pick: ReposNamed, Names: *details.Repos}
+	}
+	return asked, nil
+}
+
+// RequestStanding is what the hub says of a request just before it is carried out, and of when it was first begun.
+// Its JSON is what the hidden ng hub begin prints for the ng on the Mac.
+type RequestStanding struct {
+	// LastRun is when the worker's container had last started as the request was first begun, and zero when it never had or there was none.
+	LastRun time.Time `json:"last_run,omitzero"`
+	// Stands means the orchestrator that asked is still known, by the token it asked with.
+	Stands bool `json:"stands"`
+	// Owner is the worker's orchestrator, and WorkerToken the hash of the worker's own token, as the hub knows them.
+	Owner       string    `json:"owner,omitempty"`
+	WorkerToken TokenHash `json:"worker_token"`
+	// Expired means no one waits for the request any more, and it was never begun.
+	Expired bool `json:"expired,omitempty"`
+}
+
+// Refused says why request may not be carried out on the worker found, and is nil when it may.
+func (s RequestStanding) Refused(request HubRequest, found Agent, exists bool) *Diagnostic {
+	refused := Diagnostic{Severity: SeverityError, Reason: ReasonNotFound}
+	switch {
+	case !s.Stands:
+		refused.Summary = "The orchestrator " + request.Orchestrator + " that asked is gone"
+	case s.Expired:
+		refused.Reason = ReasonUnusable
+		refused.Summary = "The request waited too long, so ng did nothing"
+		refused.Fix = "ask again"
+	case !exists && request.Action == RequestStart, exists && s.owns(request, found):
+		return nil
+	case request.Action == RequestStart:
+		refused.Reason = ReasonAlreadyExists
+		refused.Summary = "An agent named " + request.Worker + " exists, and it is not your worker"
+		refused.Fix = "pick another name, or ask the user"
+	default:
+		return NotYourWorker(request.Worker)
+	}
+	return &refused
+}
+
+// NotYourWorker refuses a stop or a restart of an agent that is not the caller's worker, in the same words whether there is one or not.
+func NotYourWorker(name string) *Diagnostic {
+	return &Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonNotFound,
+		Summary:  "You have no worker named " + name,
+		Fix:      "ng_siblings lists your workers",
+	}
+}
+
+// Untaken is why nothing was done for a request that no ng run took.
+func Untaken() Diagnostic {
+	return Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonNotRunning,
+		Summary:  "No ng run took the request in " + strconv.Itoa(int(UntakenFor.Seconds())) + " seconds, so nothing was done",
+		Detail:   "ng run is the part of ng on the user's Mac that carries requests out.",
+		Fix:      "ask the user to run ng setup, which keeps ng run going, then ask again",
+	}
+}
+
+// RequestFailed is all the orchestrator is told of a failure whose cause is on the user's Mac, which an agent is not shown.
+func RequestFailed(request HubRequest) Diagnostic {
+	return Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonNotRunning,
+		Summary:  "ng could not " + string(request.Action) + " " + request.Worker + ", for a reason on the user's Mac",
+		Fix:      "ask again, and if it fails again tell the user that the log of ng run says why",
+	}
+}
+
+// owns compares tokens, so an agent the user made again under the name of a worker is not taken for it.
+func (s RequestStanding) owns(request HubRequest, found Agent) bool {
+	// The worker this very request made is its orchestrator's before the hub is told so.
+	if found.Request == request.Key && s.Owner == "" {
+		return true
+	}
+	return s.Owner == request.Orchestrator && found.HasHubToken() && found.HubToken == s.WorkerToken
+}
+
+// RanSince reports whether the worker's container started after the request was first begun, for this request or for someone else, given when it last started.
+func (s RequestStanding) RanSince(lastRun time.Time) bool {
+	return !s.LastRun.Equal(lastRun)
+}
+
+// RequestAnswer is what ng tells the orchestrator that asked.
+type RequestAnswer struct {
+	// Said is what happened, in a sentence, and is empty when Problems say why nothing did.
+	Said     string       `json:"said,omitempty"`
+	Problems []Diagnostic `json:"problems,omitempty"`
+}
+
+// Each part of an answer is cut to so many characters, far more than ng's own words take.
+const (
+	mostAnswerLine     = 300
+	mostAnswerDetail   = 4000
+	mostAnswerProblems = 10
+)
+
+// Encode is the answer as JSON that the hub keeps whole: each part is cut, and the last problems are left out until the rest fits.
+func (a RequestAnswer) Encode() string {
+	bounded := RequestAnswer{Said: CutLine(a.Said, mostAnswerLine)}
+	for _, problem := range a.Problems[:min(len(a.Problems), mostAnswerProblems)] {
+		problem.Summary, problem.Fix = CutLine(problem.Summary, mostAnswerLine), CutLine(problem.Fix, mostAnswerLine)
+		problem.Detail = Printable(problem.Detail)
+		if runes := []rune(problem.Detail); len(runes) > mostAnswerDetail {
+			problem.Detail = string(runes[:mostAnswerDetail-1]) + "…"
+		}
+		bounded.Problems = append(bounded.Problems, problem)
+	}
+	text := encoded(bounded)
+	for len(text) > MostHubText && len(bounded.Problems) > 0 {
+		bounded.Problems = bounded.Problems[:len(bounded.Problems)-1]
+		text = encoded(bounded)
+	}
+	return text
+}
+
+// ParseRequestAnswer reads what Encode writes.
+func ParseRequestAnswer(text string) (RequestAnswer, error) {
+	var answer RequestAnswer
+	if err := decodeReply([]byte(text), &answer); err != nil {
+		return RequestAnswer{}, fmt.Errorf("the answer %w", err)
+	}
+	return answer, nil
+}
+
+// encoded is value, which holds only text, numbers and lists of them, as JSON on one line.
+func encoded(value any) string {
+	var text bytes.Buffer
+	encoder := json.NewEncoder(&text)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value); err != nil {
+		panic(fmt.Sprintf("ng: encode %T: %v", value, err))
+	}
+	return strings.TrimSpace(text.String())
+}
+
+//go:embed opening.txt
+var opening string
+
+// Opening is the first message a requested worker's harness is started with, since no one types to it: one fixed line, never the instruction's text.
+func Opening() string {
+	return strings.TrimSpace(opening)
+}
+
+//go:embed instruction.md
+var instructionHeading string
+
+// WithInstruction is a filled prompt with its orchestrator's first instruction after it, as it was given.
+func WithInstruction(prompt, instruction string) string {
+	return strings.TrimRight(prompt, "\n") + instructionHeading + instruction + "\n"
+}

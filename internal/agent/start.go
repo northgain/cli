@@ -78,8 +78,8 @@ type HubTokens interface {
 
 // Containers is the agents' containers.
 type Containers interface {
-	// FindAgent reports ng.ContainerMissing when the agent has no container.
-	FindAgent(ctx context.Context, target string) (ng.ContainerState, map[string]string, error)
+	// FindAgent's container is ng.ContainerMissing when the agent has none.
+	FindAgent(ctx context.Context, target string) (ng.AgentContainer, error)
 	CreateContainer(ctx context.Context, spec ng.ContainerSpec) error
 	// Boot reports false, with boot's last line, when the container stopped before the sandbox was sealed.
 	Boot(ctx context.Context, container string, output func(string)) (sealed bool, last string, err error)
@@ -139,6 +139,10 @@ type Start struct {
 	// Hubs is this ng's hub, which a start brings up before the agent that will reach it.
 	Hubs      Hubs
 	HubTokens HubTokens
+	// Requests is asked only for an orchestrator's request.
+	Requests Requests
+	// Secrets are what ng gave the agent, taken out of what a start that failed shows of it.
+	Secrets GivenSecrets
 	// Poll is how often the start looks for the harness's status while it waits. Zero means every quarter second.
 	Poll time.Duration
 	// BootLimit is how long the sandbox may take to be sealed. Zero means a minute.
@@ -198,6 +202,11 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	found, err := s.snapshot(ctx, asked)
 	if err != nil {
 		return StartResult{}, err
+	}
+	if asked.For != nil {
+		if found.Standing, err = begin(ctx, s.Requests, s.Hubs.Hub, *asked.For, found.LastRun); err != nil {
+			return StartResult{}, err
+		}
 	}
 	var problems []ng.Diagnostic
 	hub, down, hubLeft, err := s.Hubs.down(ctx)
@@ -304,6 +313,9 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		if prompt, refused = plan.Agent.Prompt(result.Prompt, plan.Details); refused != nil {
 			return StartResult{Diagnostics: append(problems, *refused)}, nil
 		}
+		if asked.Instruction != "" {
+			prompt = ng.WithInstruction(prompt, asked.Instruction)
+		}
 		// Only the plan says which repo may hold the kind's Dockerfile, so its image is looked for now, then the start is planned again.
 		if dockerfile, has := files.Nearest(ng.Dockerfile); has {
 			if image, refused, err = s.kindImage(ctx, plan.Agent, dockerfile); err != nil || refused != nil {
@@ -323,6 +335,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		image:    image,
 		ready:    settings.Ready,
 		progress: progress,
+		request:  asked.For,
 	}
 	// A ready agent on a harness ng no longer has is only given its git identity, so it has no harness to launch.
 	if harness, has := ng.FindHarness(s.Harnesses, plan.Agent.Harness); has {
@@ -338,10 +351,15 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	}
 	// A new agent has its hub token only once its spec is made, so the harness is launched after it.
 	if run.harness != nil {
-		run.launch = run.harness.Launch(ng.LaunchInput{
+		launch := ng.LaunchInput{
 			Model: plan.Agent.Model, Prompt: prompt, Dir: plan.Agent.Dir(), Args: settings.Harness[run.harness.ID()].Args,
 			HasHubToken: result.Agent.HasHubToken(),
-		})
+		}
+		// No one types to a worker an orchestrator asked for, so it is told to begin.
+		if asked.For != nil {
+			launch.Opening = ng.Opening()
+		}
+		run.launch = run.harness.Launch(launch)
 	}
 	run.progress.Planned(plan)
 	cameUp, err := run.apply(ctx, &result)
@@ -355,7 +373,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		err = fmt.Errorf("apply: %w", ctx.Err())
 	}
 	if slices.Contains(plan.Actions, ng.CreateContainer) {
-		s.removeCancelled(ctx, plan.Agent, &result)
+		s.removeMade(ctx, plan.Agent, "The cancelled start's container may still be there, holding a login", &result)
 	}
 	return result, err
 }
@@ -433,11 +451,12 @@ func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSna
 		}
 	}
 	found.Hub = s.Hubs.Hub.Container
-	existing, labelled, state, err := findAgent(ctx, s.Containers, target)
+	existing, labelled, held, err := findAgent(ctx, s.Containers, target)
 	if err != nil {
 		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
 	}
-	found.Container = state
+	state := held.State
+	found.Container, found.LastRun = state, held.Started
 	if state == ng.ContainerMissing {
 		return found, nil
 	}
@@ -544,21 +563,21 @@ func (s Start) logins(ctx context.Context, harness ng.Harness, agent ng.Agent) (
 	return logins, agent.LoginProblems(found), nil
 }
 
-// removeCancelled removes the container of a cancelled start that planned to create it, whether or not it got that far.
+// removeMade removes the container of a start that planned to create it and will not go on, whether or not it got that far.
 // It looks for it by the agent's labels, so a container of the same name that ng did not make is left alone.
-// One it cannot remove still holds a login, so the user is told.
-func (s Start) removeCancelled(ctx context.Context, agent ng.Agent, result *StartResult) {
+// One it cannot remove still holds a login, so the user is told in the words of left.
+func (s Start) removeMade(ctx context.Context, agent ng.Agent, left string, result *StartResult) {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
-	state, _, err := s.Containers.FindAgent(cleanup, agent.Target)
-	if err == nil && state != ng.ContainerMissing {
+	container, err := s.Containers.FindAgent(cleanup, agent.Target)
+	if err == nil && container.State != ng.ContainerMissing {
 		err = s.Containers.RemoveContainer(cleanup, agent.Container())
 	}
 	if err != nil {
 		result.Diagnostics = append(result.Diagnostics, ng.Diagnostic{
 			Severity: ng.SeverityError,
 			Reason:   ng.ReasonCheckFailed,
-			Summary:  "The cancelled start's container may still be there, holding a login",
+			Summary:  left,
 			Detail:   err.Error(),
 			Fix:      agent.RemoveCommand(),
 		})
@@ -577,6 +596,8 @@ type starting struct {
 	spec     ng.ContainerSpec
 	ready    time.Duration
 	progress Progress
+	// request is the orchestrator's the start is for, and is nil for a start of the user's.
+	request *ng.HubRequest
 }
 
 // apply reports cameUp once the harness was ready, so a step after it that fails or is cancelled keeps the agent.
@@ -603,6 +624,8 @@ func (r starting) apply(ctx context.Context, result *StartResult) (cameUp bool, 
 // step runs one action, and reports true when a diagnostic it added ends the start.
 func (r starting) step(ctx context.Context, action ng.StartAction, container string, result *StartResult) (stopped bool, err error) {
 	switch action {
+	case ng.StopFirst:
+		return false, r.Containers.StopContainer(ctx, container) //nolint:wrapcheck // the adapter names the container
 	case ng.BuildBaseImage:
 		return false, r.build(ctx, r.Base, result)
 	case ng.BuildKindImage:
@@ -638,6 +661,8 @@ func (r starting) step(ctx context.Context, action ng.StartAction, container str
 		result.Created = true
 	case ng.SyncHub:
 		return false, r.syncHub(ctx, result)
+	case ng.LinkWorker:
+		return r.linkWorker(ctx, result)
 	case ng.StartContainer:
 		return r.boot(ctx, container, result)
 	case ng.SetGitIdentity:
@@ -750,14 +775,14 @@ func (r starting) boot(ctx context.Context, container string, result *StartResul
 	case sealed:
 		return false, nil
 	case gaveUp(ctx, booting):
-		result.Diagnostics = append(result.Diagnostics, r.notRunning(
+		result.Diagnostics = append(result.Diagnostics, r.notRunning(ctx,
 			"The sandbox of "+r.plan.Agent.Named()+" was not sealed after "+seconds(limit),
 			orNothing(ng.Printable(last), "boot wrote nothing")))
 		return true, nil
 	case err != nil:
 		return false, err //nolint:wrapcheck // the adapter names the container
 	}
-	result.Diagnostics = append(result.Diagnostics, r.notRunning(
+	result.Diagnostics = append(result.Diagnostics, r.notRunning(ctx,
 		"The sandbox of "+r.plan.Agent.Named()+" stopped before it was sealed",
 		orNothing(ng.Printable(last), "boot wrote nothing")))
 	return true, nil
@@ -789,7 +814,7 @@ func (r starting) cloneOne(ctx context.Context, container string, clone ng.Clone
 	if len(r.plan.Agent.Repos) > 1 {
 		summary = clone.Repo.Name + " could not be cloned for " + r.plan.Agent.Named()
 	}
-	result.Diagnostics = append(result.Diagnostics, r.notRunning(summary, ng.Printable(err.Error())))
+	result.Diagnostics = append(result.Diagnostics, r.notRunning(ctx, summary, ng.Printable(err.Error())))
 	return true, nil
 }
 
@@ -851,7 +876,7 @@ func (r starting) waitForReady(ctx context.Context, container string, result *St
 		case err != nil:
 			return false, err //nolint:wrapcheck // the adapter names the container
 		case !runs:
-			result.Diagnostics = append(result.Diagnostics, r.notRunning(
+			result.Diagnostics = append(result.Diagnostics, r.notRunning(ctx,
 				r.plan.Agent.Harness+" quit before it was ready",
 				"its tmux session ended, so "+container+" stopped"))
 			return true, nil
@@ -890,13 +915,18 @@ func (r starting) notReady(ctx context.Context, container string) ng.Diagnostic 
 	if err != nil {
 		screen = ng.Printable("its screen could not be read: " + err.Error())
 	}
-	return r.notRunning(r.plan.Agent.Harness+" was not ready after "+seconds(r.ready), orNothing(screen, "its screen is empty"))
+	return r.notRunning(ctx, r.plan.Agent.Harness+" was not ready after "+seconds(r.ready), orNothing(screen, "its screen is empty"))
 }
 
 // notRunning is a start that stopped short of a ready harness. A container this run made is removed to try again;
 // one that was there before holds a conversation, so it is started again instead.
-func (r starting) notRunning(summary, detail string) ng.Diagnostic {
-	stopped := r.plan.Agent.NotRunning(summary, detail)
+// detail comes from inside the container, and an orchestrator may read it, so the agent's secrets are taken out.
+func (r starting) notRunning(ctx context.Context, summary, detail string) ng.Diagnostic {
+	secrets, err := r.Secrets.GivenSecrets(ctx, r.plan.Agent.Container(), ng.SecretEnv(r.Harnesses...))
+	if err != nil {
+		detail = "what it showed is left out, since ng could not read the secrets to take out of it: " + ng.Printable(err.Error())
+	}
+	stopped := r.plan.Agent.NotRunning(summary, ng.Redact(detail, secrets))
 	if slices.Contains(r.plan.Actions, ng.CreateContainer) {
 		stopped.Fix = r.plan.Agent.RemoveCommand()
 	}
@@ -958,4 +988,22 @@ func (r starting) syncHub(ctx context.Context, result *StartResult) error {
 		result.Diagnostics = append(result.Diagnostics, *failed)
 	}
 	return err
+}
+
+// linkWorker gives the worker to the orchestrator that asked, before it can run. One the hub refuses it is no one's, so what this start made of it is removed.
+func (r starting) linkWorker(ctx context.Context, result *StartResult) (stopped bool, err error) {
+	linked, err := r.Hubs.link(ctx, r.request.Key, result.Agent)
+	if err != nil || linked {
+		return false, err
+	}
+	result.Diagnostics = append(result.Diagnostics, ng.Diagnostic{
+		Severity: ng.SeverityError,
+		Reason:   ng.ReasonNotFound,
+		Summary:  r.plan.Agent.Named() + " could not be given to " + r.request.Orchestrator + ", so ng did not start it",
+		Detail:   "The orchestrator is gone, or the worker has another one.",
+	})
+	if slices.Contains(r.plan.Actions, ng.StartHarness) {
+		r.removeMade(ctx, r.plan.Agent, "The container of "+r.plan.Agent.Named()+" may still be there, holding a login", result)
+	}
+	return true, nil
 }

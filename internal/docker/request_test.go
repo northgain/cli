@@ -1,0 +1,111 @@
+package docker
+
+import (
+	"errors"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/northgain/cli/internal/command"
+	"github.com/northgain/cli/internal/command/commandtest"
+	"github.com/northgain/cli/internal/ng"
+)
+
+const requestKey = "0123456789abcdef0123456789abcdef"
+
+func inHubRequest(flags []string, args ...string) []string {
+	return slices.Concat([]string{"docker", "container", "exec"}, flags, []string{"ng-hub", "/ng", "hub", "request"}, args, []string{"--store", "/data/hub.db"})
+}
+
+func TestTakeRequest_ReadsARequestAndRefusesOneNgCannotUse(t *testing.T) {
+	hash := ng.HashToken(ng.NewSecret("a token"))
+	request := func(key, worker string) string {
+		return `{"key":"` + key + `","orchestrator":"lead","orchestrator_token":"` + hash.String() + `","worker":"` + worker + `","action":"start","details":"{}","made_at":"2027-01-01T09:00:00Z","state":"taken"}`
+	}
+	tests := []struct {
+		name    string
+		printed string
+		wantErr bool
+	}{
+		{name: "a request", printed: request(requestKey, "scratch")},
+		{name: "another request", printed: request("f"+requestKey[1:], "scratch"), wantErr: true},
+		{name: "a worker no agent may be named", printed: request(requestKey, "../x"), wantErr: true},
+		{name: "not JSON", printed: "hello", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: tt.printed}, nil)}
+
+			got, err := New(runner).TakeRequest(t.Context(), testHub(), requestKey)
+
+			if (err != nil) != tt.wantErr || !tt.wantErr && (got.Worker != "scratch" || got.OrchestratorToken != hash) {
+				t.Errorf("TakeRequest() = %+v, %v, want an error: %t", got, err, tt.wantErr)
+			}
+			if want := inHubRequest(nil, "take", requestKey); !slices.Equal(runner.Last().Command(), want) {
+				t.Errorf("ran %q, want %q", runner.Last().Command(), want)
+			}
+		})
+	}
+}
+
+func TestBeginRequest_GivesWhenTheWorkerLastRan(t *testing.T) {
+	ran := time.Date(2027, 1, 1, 9, 0, 0, 123456789, time.UTC)
+	for name, tt := range map[string]struct {
+		lastRun time.Time
+		want    []string
+	}{
+		"a worker that ran":       {ran, inHubRequest(nil, "begin", requestKey, "--last-run", "2027-01-01T09:00:00.123456789Z")},
+		"a worker that never ran": {time.Time{}, inHubRequest(nil, "begin", requestKey)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: `{"last_run":"2027-01-01T09:00:00.123456789Z","stands":true,"owner":"lead","worker_token":"` + ng.TokenHash{}.String() + `"}`}, nil)}
+
+			got, err := New(runner).BeginRequest(t.Context(), testHub(), requestKey, tt.lastRun)
+
+			if want := (ng.RequestStanding{LastRun: ran, Stands: true, Owner: "lead"}); err != nil || got != want {
+				t.Errorf("BeginRequest() = %+v, %v, want %+v", got, err, want)
+			}
+			if !slices.Equal(runner.Last().Command(), tt.want) {
+				t.Errorf("ran %q, want %q", runner.Last().Command(), tt.want)
+			}
+		})
+	}
+}
+
+func TestLinkWorker_TellsARefusalFromAHubThatDidNotAnswer(t *testing.T) {
+	hash := ng.HashToken(ng.NewSecret("a token"))
+	down := errors.New("the hub is down")
+	for name, tt := range map[string]struct {
+		printed string
+		err     error
+		want    bool
+	}{
+		"linked":    {printed: `{"linked":true}`, want: true},
+		"refused":   {printed: `{"linked":false}`},
+		"no answer": {err: down},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: tt.printed}, tt.err)}
+
+			got, err := New(runner).LinkWorker(t.Context(), testHub(), requestKey, hash)
+
+			if got != tt.want || !errors.Is(err, tt.err) {
+				t.Errorf("LinkWorker() = %t, %v, want %t, %v", got, err, tt.want, tt.err)
+			}
+			if want := inHubRequest(nil, "link", requestKey, "--token-hash", hash.String()); !slices.Equal(runner.Last().Command(), want) {
+				t.Errorf("ran %q, want %q", runner.Last().Command(), want)
+			}
+		})
+	}
+}
+
+func TestAnswerRequest_GivesTheAnswerOnTheInputAlone(t *testing.T) {
+	runner := &commandtest.Runner{}
+
+	err := New(runner).AnswerRequest(t.Context(), testHub(), requestKey, ng.RequestAnswer{Said: "Started scratch."})
+
+	call := runner.Last()
+	if want := inHubRequest([]string{"--interactive"}, "answer", requestKey); err != nil || !slices.Equal(call.Command(), want) || call.Options.Input != `{"said":"Started scratch."}` {
+		t.Errorf("AnswerRequest() = %v running %q with %q, want %q with the answer on its input", err, call.Command(), call.Options.Input, want)
+	}
+}

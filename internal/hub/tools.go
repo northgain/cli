@@ -19,6 +19,7 @@ type tool struct {
 
 func (h Hub) tools() []tool {
 	everyone := []ng.HubRole{ng.RoleWorker, ng.RoleOrchestrator}
+	orchestrators := []ng.HubRole{ng.RoleOrchestrator}
 	return []tool{
 		{roles: everyone, add: h.addSiblings},
 		{roles: everyone, add: h.addMessage},
@@ -26,13 +27,16 @@ func (h Hub) tools() []tool {
 		{roles: everyone, add: h.addAnswer},
 		{roles: everyone, add: h.addInbox},
 		{roles: everyone, add: h.addAck},
+		{roles: orchestrators, add: h.addRequestStart},
+		{roles: orchestrators, add: h.addRequestStop},
+		{roles: orchestrators, add: h.addRequestRestart},
 	}
 }
 
 // refusal gives a tool's caller a refusal as its one fixed sentence, dropping what wrapped it, so two causes of one refusal read alike.
 // Anything else is logged, and the caller is told only that the hub failed.
 func (h Hub) refusal(ctx context.Context, caller ng.HubAgent, tool string, err error) error {
-	for _, r := range []error{ng.ErrNoSuchAgent, ng.ErrNoOpenQuestion, ng.ErrNoOpenMessage, ng.ErrEmptyText, ng.ErrTextTooLong} {
+	for _, r := range []error{ng.ErrNoSuchAgent, ng.ErrNoOpenQuestion, ng.ErrNoOpenMessage, ng.ErrEmptyText, ng.ErrTextTooLong, ng.ErrTooManyRequests, ng.ErrStillAsked, ng.ErrRequestGone} {
 		if errors.Is(err, r) {
 			return r
 		}

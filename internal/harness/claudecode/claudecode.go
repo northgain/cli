@@ -59,10 +59,15 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 	if input.Model != "" {
 		flags = append(flags, "--model", input.Model)
 	}
+	// The opening goes before the user's args, one of which could take it for its own value.
+	start := append([]string{"claude"}, flags...)
+	if input.Opening != "" {
+		start = append(start, input.Opening)
+	}
 	flags = append(flags, input.Args...)
 	return ng.Launch{
 		Dir:    input.Dir,
-		Start:  append([]string{"claude"}, flags...),
+		Start:  append(start, input.Args...),
 		Resume: append([]string{"sh", "-c", resume, "sh", projectFolder(input.Dir)}, flags...),
 		Files: []ng.AgentFile{
 			ng.JSONFile(".claude.json", state{

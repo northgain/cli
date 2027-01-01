@@ -47,6 +47,8 @@ const (
 	// labelJoins names the hub an agent was made to reach, and labelHubTokenHash the hash of its token there.
 	labelJoins        = "ng.joins"
 	labelHubTokenHash = "ng.hub-token-hash"
+	// labelRequest is the key of the request that made an agent, so one carried out again knows its own worker.
+	labelRequest = "ng.request"
 
 	owned    = "1"
 	onTicket = "1"
@@ -115,6 +117,8 @@ type Agent struct {
 	// Hub is the container of the hub the agent was made to reach, and HubToken the hash of its token there. Both are empty for one made before ng had a hub.
 	Hub      string    `json:"-"`
 	HubToken TokenHash `json:"-"`
+	// Request is the key of the orchestrator's request that made the agent, and is empty for one the user made.
+	Request string `json:"-"`
 }
 
 // Ticket is the ticket the agent was started on, and reports false for an agent started on a name.
@@ -234,6 +238,17 @@ func (a Agent) Ended(ending EndAction, found bool, applied []EndAction) string {
 	return words.say(a.Named(), "agent", found, len(applied) > 0)
 }
 
+// Started says what a start or a restart that did not fail did to the agent, given what it applied.
+func (a Agent) Started(applied []StartAction) string {
+	switch {
+	case slices.Contains(applied, StopFirst):
+		return "Restarted " + a.Named() + "."
+	case slices.Contains(applied, WaitForReady):
+		return "Started " + a.Named() + "."
+	}
+	return a.Named() + " is already running."
+}
+
 // endWords are how a stop or a removal is worded: what it does, what it leaves, and what it did, with also for what else it did.
 type endWords struct {
 	verb, done, did, also string
@@ -310,6 +325,9 @@ func (a Agent) Labels() map[string]string {
 	if !a.HubToken.IsZero() {
 		labels[labelHubTokenHash] = a.HubToken.String()
 	}
+	if a.Request != "" {
+		labels[labelRequest] = a.Request
+	}
 	return labels
 }
 
@@ -375,6 +393,9 @@ func AgentFromLabels(labels map[string]string) (Agent, bool) {
 			return Agent{}, false
 		}
 		agent.HubToken = hash
+	}
+	if agent.Request = labels[labelRequest]; agent.Request != "" && !IsRequestKey(agent.Request) {
+		return Agent{}, false
 	}
 	return agent, true
 }
@@ -517,7 +538,7 @@ func (l ListedAgent) NotRead(err error) ListedAgent {
 	return l
 }
 
-// StartRequest is what the user asked a start for.
+// StartRequest is what a start was asked for, by the user or by an orchestrator's request.
 type StartRequest struct {
 	Target string
 	Kind   string
@@ -527,6 +548,10 @@ type StartRequest struct {
 	Repos   RepoChoice
 	// Main is what the user calls the repo an agent on a name starts in, and is empty when they named none.
 	Main string
+	// For is the orchestrator's request to start or restart its worker, and is nil for a start of the user's.
+	For *HubRequest
+	// Instruction is what the orchestrator first tells a worker to do.
+	Instruction string
 }
 
 // AgentSettings is what the settings file says about every agent.
@@ -671,6 +696,10 @@ type StartSnapshot struct {
 	ServerArch string
 	Container  ContainerState
 	Harness    HarnessState
+	// LastRun is when the container last started, and is zero for one that never did.
+	LastRun time.Time
+	// Standing is how the request the start is for stands, and is nil for a start of the user's.
+	Standing *RequestStanding
 	// TicketStarted means an earlier start told the tracker work on the agent's ticket has begun.
 	TicketStarted bool
 	// Existing is the agent the container's labels record, and is empty when they record none.
@@ -703,6 +732,8 @@ type StartAction string
 
 // The steps a start can take, in the order it takes them.
 const (
+	// StopFirst stops a running container, for a restart.
+	StopFirst      StartAction = "stop-first"
 	BuildBaseImage StartAction = "build-base-image"
 	BuildKindImage StartAction = "build-kind-image"
 	CreateNetwork  StartAction = "create-network"
@@ -710,7 +741,9 @@ const (
 	EnsureHub       StartAction = "ensure-hub"
 	CreateContainer StartAction = "create-container"
 	// SyncHub makes the agent known to its hub, and has the hub forget any agent whose container is gone.
-	SyncHub        StartAction = "sync-hub"
+	SyncHub StartAction = "sync-hub"
+	// LinkWorker makes the agent known to its hub as the worker of the orchestrator that asked for it, before it can run.
+	LinkWorker     StartAction = "link-worker"
 	StartContainer StartAction = "start-container"
 	// SetGitIdentity sets the name and email the agent commits with in its global git config, on every start of an agent that clones a repo,
 	// so an agent made before ng set them gets them too.
@@ -786,6 +819,8 @@ func (s Step[A]) Ends(action A) bool {
 func (p StartPlan) stepName(action StartAction) string {
 	harness := p.Agent.Harness
 	switch action {
+	case StopFirst:
+		return "Stopping " + p.Agent.Container()
 	case BuildBaseImage:
 		return "Building ng-base"
 	case BuildKindImage:
@@ -796,6 +831,8 @@ func (p StartPlan) stepName(action StartAction) string {
 		return "Bringing up the hub"
 	case SyncHub:
 		return "Making " + p.Agent.Container() + " known to the hub"
+	case LinkWorker:
+		return "Giving " + p.Agent.Container() + " to its orchestrator"
 	case StartContainer:
 		return "Starting the sandbox"
 	case SetGitIdentity:
@@ -880,7 +917,19 @@ type StartPlan struct {
 
 // PlanStart compares what was asked for to what a start found.
 // A container's labels never change, so an agent keeps its harness and model, and a start that names others is refused.
+// A start for an orchestrator's request is held to that orchestrator's own worker, and never brings up the hub.
 func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
+	if asked.For != nil {
+		return planRequested(asked, settings, found)
+	}
+	plan := planWithHub(asked, settings, found)
+	if slices.Contains(plan.Actions, StartHarness) && plan.Agent.Request != "" && found.Container != ContainerMissing {
+		plan.Warnings = append(plan.Warnings, noInstruction(plan.Agent))
+	}
+	return plan
+}
+
+func planWithHub(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
 	plan := planStart(asked, settings, found)
 	if plan.Refused != nil || plan.Reads() {
 		return plan
@@ -889,6 +938,79 @@ func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 		plan.Actions = withHub(plan.Actions, found.Network)
 	}
 	return plan.joinHub(found)
+}
+
+// planRequested plans an orchestrator's start or restart of its own worker.
+// One carried out again after ng run ended part way finishes what is left: what the container did since it was first begun says what was done.
+func planRequested(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
+	exists := found.Container != ContainerMissing
+	if refused := found.Standing.Refused(*asked.For, found.Existing, exists); refused != nil {
+		return StartPlan{Refused: refused}
+	}
+	ranSince := exists && found.Standing.RanSince(found.LastRun)
+	if ranSince && found.Container == ContainerStopped && found.Harness == HarnessWasReady {
+		// Starting it again would undo what whoever stopped it meant.
+		return StartPlan{Refused: changedSince(found.Existing, "ran, and was stopped since you asked, so ng left it stopped")}
+	}
+	stopsFirst := asked.For.Action == RequestRestart && found.Container == ContainerRunning && !ranSince
+	if stopsFirst {
+		found.Container = ContainerStopped
+		if found.Harness == HarnessReady {
+			found.Harness = HarnessWasReady
+		}
+	}
+	// Only a start of the user's brings up the hub.
+	found.HubDown = false
+	plan := planWithHub(asked, settings, found)
+	if plan.Refused != nil || plan.Reads() {
+		return plan
+	}
+	if refused := asked.refuseInstruction(plan, ranSince); refused != nil {
+		return StartPlan{Refused: refused}
+	}
+	if slices.Contains(plan.Actions, StartHarness) && exists && asked.Instruction == "" && plan.Agent.Request != asked.For.Key {
+		plan.Warnings = append(plan.Warnings, noInstruction(plan.Agent))
+	}
+	if found.Standing.Owner != asked.For.Orchestrator {
+		plan.Actions = insertAfterLast(plan.Actions, []StartAction{BuildBaseImage, BuildKindImage, CreateNetwork, CreateContainer, SyncHub}, LinkWorker)
+	}
+	if stopsFirst {
+		plan.Actions = slices.Insert(plan.Actions, 0, StopFirst)
+	}
+	return plan
+}
+
+// refuseInstruction refuses a worker on a name that would start with nothing to do, and an instruction for a worker that already has its prompt.
+func (asked StartRequest) refuseInstruction(plan StartPlan, ranSince bool) *Diagnostic {
+	afresh := slices.Contains(plan.Actions, StartHarness)
+	switch {
+	case afresh && !plan.Agent.OnTicket && strings.TrimSpace(asked.Instruction) == "":
+		return &Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonUnusable,
+			Summary:  plan.Agent.Named() + " would have nothing to do, since it is on a name and not on a ticket",
+			Fix:      "call ng_request_start with its first instruction",
+		}
+	case !afresh && asked.Instruction != "" && !ranSince && plan.Agent.Request != asked.For.Key:
+		return &Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonAlreadyExists,
+			Summary:  plan.Agent.Named() + " already has its first instruction",
+			Fix:      "start it with none, and tell it the rest with ng_message",
+		}
+	}
+	return nil
+}
+
+// noInstruction warns of a worker started afresh without what its orchestrator may have told it, which only the request held.
+func noInstruction(agent Agent) Diagnostic {
+	return Diagnostic{
+		Severity: SeverityWarning,
+		Reason:   ReasonNotFound,
+		Summary:  agent.Named() + " starts without any first instruction its orchestrator gave it",
+		Detail:   "An orchestrator asked for it, and its harness never came up.",
+		Fix:      "tell it what to do",
+	}
 }
 
 // Reads reports whether the plan asks for something to be read, and is planned again once it is.
@@ -1012,6 +1134,9 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 		return StartPlan{Refused: refused}
 	}
 	plan := StartPlan{Agent: Agent{Target: asked.Target, Kind: asked.Kind, Harness: harness, Model: model, Hub: found.Hub}}
+	if asked.For != nil {
+		plan.Agent.Request = asked.For.Key
+	}
 	if _, shaped := ParseTicket(asked.Target); shaped && found.Lookup == nil {
 		return StartPlan{Agent: plan.Agent, ReadTicket: ReadTicketDetails}
 	}
@@ -1435,6 +1560,22 @@ func PlanStop(found Agent, state ContainerState) ([]EndAction, *Diagnostic) {
 		Detail:   "its container is " + string(state),
 		Fix:      found.RemoveCommand(),
 	}
+}
+
+// PlanRequestedStop is PlanStop for an orchestrator's request: only of its own worker, and never of one started again since the request was first begun.
+func PlanRequestedStop(request HubRequest, standing RequestStanding, found Agent, state ContainerState, lastRun time.Time) ([]EndAction, *Diagnostic) {
+	if refused := standing.Refused(request, found, state != ContainerMissing); refused != nil {
+		return nil, refused
+	}
+	if state == ContainerRunning && standing.RanSince(lastRun) {
+		return nil, changedSince(found, "was started again since you asked, so ng left it running")
+	}
+	return PlanStop(found, state)
+}
+
+// changedSince is the answer to a request carried out again, on a worker someone has changed in between.
+func changedSince(worker Agent, how string) *Diagnostic {
+	return &Diagnostic{Severity: SeverityError, Reason: ReasonUnusable, Summary: worker.Named() + " " + how, Fix: "ask again if that is not what you want"}
 }
 
 // PlanRemove removes a container that is there, whatever its state, then revokes its token when it was made to reach hub, this ng's.

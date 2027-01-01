@@ -68,8 +68,8 @@ func TestLogsDiff_ReadAStoppedAgentOfEveryHarnessAndLeaveItStopped(t *testing.T)
 			if want := "worker " + name + " clones no repo, so it has no changes to show"; diffCode != 0 || !strings.Contains(diff, want) {
 				t.Errorf("ng diff exited %d and printed:\n%s\nwant %q", diffCode, diff, want)
 			}
-			if state, _, err := engine.FindAgent(t.Context(), name); err != nil || state != ng.ContainerStopped {
-				t.Errorf("after the reads the container is %q, %v; want it still stopped", state, err)
+			if found, err := engine.FindAgent(t.Context(), name); err != nil || found.State != ng.ContainerStopped {
+				t.Errorf("after the reads the container is %q, %v; want it still stopped", found.State, err)
 			}
 			if left := commandtest.Docker(t, "container", "ls", "--all", "--quiet", "--filter", "label=ng.reader-of="+name); left != "" {
 				t.Errorf("readers left behind: %q", left)

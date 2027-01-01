@@ -75,8 +75,8 @@ func (a Attach) stillRuns(ctx context.Context, found ng.Agent) (bool, error) {
 	if err == nil {
 		return runs, nil
 	}
-	state, _, findErr := a.Containers.FindAgent(ctx, found.Target)
-	if findErr == nil && state != ng.ContainerRunning {
+	container, findErr := a.Containers.FindAgent(ctx, found.Target)
+	if findErr == nil && container.State != ng.ContainerRunning {
 		return false, nil
 	}
 	return false, err //nolint:wrapcheck // the adapter names the container

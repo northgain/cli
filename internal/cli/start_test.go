@@ -134,7 +134,7 @@ func TestRun_Start(t *testing.T) {
 				Settings: agenttest.AddedSettings(),
 				Kinds:    agenttest.Kinds{"worker": {Prompt: "Work.\n", Dockerfile: tt.dockerfile}, "griller": {Prompt: "Grill.\n"}, "orchestrator": {BuiltInPrompt: "Orchestrate.\n"}},
 				Keychain: keychain, Locks: &agenttest.Locks{},
-				Base: agenttest.Base(), Images: &docker, Docker: &docker, Containers: &docker, Sandbox: &docker, Status: &docker,
+				Base: agenttest.Base(), Images: &docker, Docker: &docker, Containers: &docker, Sandbox: &docker, Status: &docker, Secrets: &docker,
 				Harnesses: []ng.Harness{ngtest.Harness{}}, Poll: time.Millisecond,
 				Tickets: agent.Tickets{Mirrors: agent.Mirrors{Git: tracker, Locks: tracker, Dir: agenttest.MirrorsDir}, Files: tracker, Trackers: tracker, Seeds: tracker, Tokens: &agenttest.Tokens{}},
 				Hubs:    agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Images: hubs, Containers: hubs, Store: hubs, Networks: &docker, Members: &docker}, HubTokens: agenttest.HubTokens{}, Apps: agenttest.Apps{},

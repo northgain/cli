@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -14,6 +16,9 @@ import (
 
 // letGo is the file whose making lets the model answer, and which the answer removes.
 const letGo = "/tmp/answer"
+
+// firstTask is the instruction an orchestrator on the fake model gives its worker.
+const firstTask = "please list your team"
 
 type request struct {
 	Tools    []struct{ Name string }
@@ -42,6 +47,10 @@ func answer(w http.ResponseWriter, r *http.Request, failed *atomic.Bool) {
 		return
 	}
 	said := sinceAnswer(asked.Messages)
+	// An opening sends the model to the instruction its system prompt holds.
+	if strings.Contains(said, "Begin the task your instructions give you") && strings.Contains(string(body), firstTask) {
+		said = firstTask
+	}
 	// A request with no tools is the harness's own, such as for a title.
 	if len(asked.Tools) > 0 {
 		fails := strings.Contains(string(body), "please fail")
@@ -92,16 +101,27 @@ func sinceAnswer(messages []message) string {
 var calls = []struct{ told, tool, input string }{
 	{"please ask", "AskUserQuestion", question},
 	{"please ask", "question", question},
-	{"please list your team", "ng_siblings", "{}"},
+	{firstTask, "ng_siblings", "{}"},
 	{"Read it with ng_inbox", "ng_inbox", "{}"},
 }
 
 const question = `{"questions":[{"question":"Tea or coffee?","header":"Drink","multiSelect":false,"options":[{"label":"Tea","description":"Hot"},{"label":"Coffee","description":"Hotter"}]}]}`
 
+// requests matches the prompt that has the model start or stop a worker.
+var requests = regexp.MustCompile(`please (start|stop) ([a-z0-9-]+)( on ([a-z-]+))?`)
+
 // pick calls nothing once the tool has answered, or when the harness does not offer it.
 func pick(asked request, said string) (tool, input string) {
 	if strings.Contains(said, "tool_result") {
 		return "", ""
+	}
+	calls := calls
+	if found := requests.FindStringSubmatch(said); found != nil {
+		input := `{"worker":"` + found[2] + `"}`
+		if found[1] == "start" {
+			input = `{"worker":"` + found[2] + `","harness":"` + found[4] + `","repos":[],"instruction":"` + firstTask + `"}`
+		}
+		calls = append(slices.Clone(calls), struct{ told, tool, input string }{found[0], "ng_request_" + found[1], input})
 	}
 	for _, call := range calls {
 		for _, offered := range asked.Tools {

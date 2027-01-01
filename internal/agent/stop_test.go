@@ -10,7 +10,7 @@ import (
 )
 
 func (w *world) stop() Stop {
-	return Stop{Locks: w.locks, Containers: w.docker}
+	return Stop{Locks: w.locks, Containers: w.docker, Requests: w.docker, Hub: agenttest.Hub()}
 }
 
 func TestStop_StopsARunningAgentAndASecondRunPlansNothing(t *testing.T) {

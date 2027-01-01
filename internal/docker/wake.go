@@ -85,41 +85,46 @@ func (c CLI) LeaveHistory(ctx context.Context, container string) error {
 	return nil
 }
 
-// WatchMessages calls pending with every agent that has messages it has not read, at once and on each change, through one process in hub's container.
+// WatchWork calls show with every agent that has messages it has not read and every open request, at once and on each change, through one process in hub's container.
 // It goes on until ctx ends or the hub stops, and always returns why it ended.
-func (c CLI) WatchMessages(ctx context.Context, hub ng.Hub, pending func([]ng.PendingMessages)) error {
+func (c CLI) WatchWork(ctx context.Context, hub ng.Hub, show func(ng.HubWork)) error {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	opts := command.Options{HoldInput: true, Output: func(line command.Line) {
 		if line.Stream != command.Stdout {
 			return
 		}
-		found, err := parsePending(line.Text)
+		work, err := parseWork(line.Text)
 		if err != nil {
 			stop(err)
 			return
 		}
-		pending(found)
+		show(work)
 	}}
 	args := inHubWith([]string{"--interactive"}, hub, "watch")
 	err := c.watch(ctx, opts, args)
 	if cause := context.Cause(ctx); cause != nil {
 		err = cause
 	}
-	return fmt.Errorf("watch the messages of %s: %w", hub.Container, err)
+	return fmt.Errorf("watch the messages and requests of %s: %w", hub.Container, err)
 }
 
-func parsePending(line string) ([]ng.PendingMessages, error) {
-	var found []ng.PendingMessages
-	if err := json.Unmarshal([]byte(line), &found); err != nil {
-		return nil, fmt.Errorf("read what it printed: %w", err)
+func parseWork(line string) (ng.HubWork, error) {
+	var work ng.HubWork
+	if err := json.Unmarshal([]byte(line), &work); err != nil {
+		return ng.HubWork{}, fmt.Errorf("read what it printed: %w", err)
 	}
-	for _, one := range found {
+	for _, one := range work.Pending {
 		if !ng.IsAgentTarget(one.Target) || one.Newest <= 0 {
-			return nil, errors.New("it named an agent or a message ng cannot read")
+			return ng.HubWork{}, errors.New("it named an agent or a message ng cannot read")
 		}
 	}
-	return found, nil
+	for _, key := range work.Requests {
+		if !ng.IsRequestKey(key) {
+			return ng.HubWork{}, errors.New("it named a request ng cannot read")
+		}
+	}
+	return work, nil
 }
 
 // MarkWoken has hub's store know that the agent named target was woken for its messages up to the one of ID newest.

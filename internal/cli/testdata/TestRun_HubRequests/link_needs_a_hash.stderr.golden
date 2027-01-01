@@ -1,0 +1,2 @@
+ng: "ng hub request link" needs --token-hash, 64 lowercase hex digits
+Run 'ng hub request link --help' for usage.

@@ -40,16 +40,16 @@ func listed(d *ng.Diagnostic) []ng.Diagnostic {
 
 // findAgent finds the agent named target by its container. When the container's labels are not an agent's,
 // labelled is false and the agent is its target alone.
-func findAgent(ctx context.Context, containers Containers, target string) (found ng.Agent, labelled bool, state ng.ContainerState, err error) {
-	state, labels, err := containers.FindAgent(ctx, target)
+func findAgent(ctx context.Context, containers Containers, target string) (found ng.Agent, labelled bool, container ng.AgentContainer, err error) {
+	container, err = containers.FindAgent(ctx, target)
 	if err != nil {
-		return ng.Agent{}, false, ng.ContainerMissing, err //nolint:wrapcheck // the adapter names the agent
+		return ng.Agent{}, false, ng.AgentContainer{}, err //nolint:wrapcheck // the adapter names the agent
 	}
-	found, labelled = ng.AgentFromLabels(labels)
+	found, labelled = ng.AgentFromLabels(container.Labels)
 	if !labelled {
 		found = ng.Agent{Target: target}
 	}
-	return found, labelled, state, nil
+	return found, labelled, container, nil
 }
 
 // findLabelled is the agent named target, as its container's labels say, and the container's state,
@@ -58,7 +58,8 @@ func findLabelled(ctx context.Context, kinds Kinds, containers Containers, targe
 	if refused := ng.CheckTarget(target); refused != nil {
 		return ng.Agent{}, ng.ContainerMissing, refused, nil
 	}
-	found, labelled, state, err := findAgent(ctx, containers, target)
+	found, labelled, container, err := findAgent(ctx, containers, target)
+	state := container.State
 	switch {
 	case err != nil:
 		return ng.Agent{}, ng.ContainerMissing, nil, err

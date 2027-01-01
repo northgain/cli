@@ -237,7 +237,7 @@ A `state.json` ng cannot read as JSON is read as no sizes, and the next drag wri
 
 ## ng run and its LaunchAgent
 
-`ng run` wakes each agent that another agent sent a message. It has no setting.
+`ng run` wakes each agent that another agent sent a message, and starts, stops and restarts workers as their orchestrators ask. It has no setting.
 `ng setup` installs a LaunchAgent, a file macOS's launchd reads, which starts `ng run` at login and again when it dies.
 It is the one thing `ng setup` installs, and installing it needs no password.
 

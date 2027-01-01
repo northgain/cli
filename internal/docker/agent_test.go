@@ -93,10 +93,10 @@ func TestFindAgent(t *testing.T) {
 				return command.Result{Stdout: tt.listed}, nil
 			}}
 
-			state, labels, err := New(runner).FindAgent(t.Context(), "scratch")
+			got, err := New(runner).FindAgent(t.Context(), "scratch")
 
-			if (err != nil) != tt.wantErr || state != tt.want {
-				t.Fatalf("FindAgent() = %q, %v, want %q and error %t", state, err, tt.want, tt.wantErr)
+			if (err != nil) != tt.wantErr || got.State != tt.want {
+				t.Fatalf("FindAgent() = %q, %v, want %q and error %t", got.State, err, tt.want, tt.wantErr)
 			}
 			want := []string{
 				"docker", "container", "ls", "--all", "--filter", "name=^ng-scratch$",
@@ -105,8 +105,8 @@ func TestFindAgent(t *testing.T) {
 			if !slices.Equal(runner.Calls[0].Command(), want) {
 				t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
 			}
-			if !tt.wantErr && tt.inspected != "" && labels["ng.kind"] != "worker" {
-				t.Errorf("labels = %v, want the container's own", labels)
+			if !tt.wantErr && tt.inspected != "" && got.Labels["ng.kind"] != "worker" {
+				t.Errorf("labels = %v, want the container's own", got.Labels)
 			}
 		})
 	}

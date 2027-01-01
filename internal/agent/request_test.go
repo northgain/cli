@@ -1,0 +1,215 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/northgain/cli/internal/agent/agenttest"
+	"github.com/northgain/cli/internal/ng"
+)
+
+// carryOut starts or restarts scratch for lead's request, as an ng run does.
+func carryOut(t *testing.T, w *world, action ng.RequestAction) (StartResult, error) {
+	t.Helper()
+	asked, refused := agenttest.Asked(action).StartRequest()
+	if refused != nil {
+		t.Fatalf("StartRequest() refused it: %+v", refused)
+	}
+	return w.start().Run(t.Context(), StartInput{Request: asked})
+}
+
+// requestWorld is a world whose hub knows lead, and no worker of its.
+func requestWorld() *world {
+	w := newWorld()
+	w.docker.Standing = ng.RequestStanding{Stands: true}
+	return w
+}
+
+// workerWorld holds scratch, running, ready and lead's.
+func workerWorld() *world {
+	w := requestWorld()
+	w.docker = agenttest.LeadsWorker()
+	return w
+}
+
+func changes(calls []string) []string {
+	return slices.DeleteFunc(slices.Clone(calls), func(call string) bool { return call == "begin-request" || strings.HasPrefix(call, "check-login") })
+}
+
+func TestStart_ForARequestIsItsOrchestratorsBeforeItRunsAndBeginsItsInstruction(t *testing.T) {
+	w := requestWorld()
+
+	result, err := carryOut(t, w, ng.RequestStart)
+
+	if err != nil || result.Failed() || !result.Running {
+		t.Fatalf("Run() = %+v, %v, want the worker running", result, err)
+	}
+	link, boot := slices.Index(w.docker.Calls, "link-worker"), slices.Index(w.docker.Calls, "boot ng-scratch")
+	if link < 0 || link > boot {
+		t.Errorf("the calls were %q, want the worker linked before it boots", w.docker.Calls)
+	}
+	if !slices.ContainsFunc(w.docker.Files, func(f ng.AgentFile) bool { return strings.Contains(f.Content, "Fix the build.") }) {
+		t.Errorf("the worker's files are %+v, want its instruction in its prompt", w.docker.Files)
+	}
+	if !slices.ContainsFunc(w.docker.Calls, func(call string) bool { return strings.Contains(call, ng.Opening()) }) {
+		t.Errorf("the calls were %q, want the harness started with the opening", w.docker.Calls)
+	}
+}
+
+func TestStart_TheSameRequestTwiceMakesOneWorker(t *testing.T) {
+	w := requestWorld()
+	if _, err := carryOut(t, w, ng.RequestStart); err != nil {
+		t.Fatal(err)
+	}
+	w.docker.Calls = nil
+
+	again, err := carryOut(t, w, ng.RequestStart)
+
+	if err != nil || again.Failed() || again.Created || len(changes(w.docker.Calls)) != 0 {
+		t.Errorf("the second run = %+v, %v, calling %q; want it to change nothing", again, err, w.docker.Calls)
+	}
+}
+
+func TestStart_ForARequestIsLinkedWhenAnotherStartMadeItKnownFirst(t *testing.T) {
+	w := requestWorld()
+	w.docker.OnCall = func(call string) {
+		if call == "create ng-scratch" {
+			w.docker.HubKnows = append(w.docker.HubKnows, w.docker.Spec.Agent.HubAgent())
+		}
+	}
+
+	result, err := carryOut(t, w, ng.RequestStart)
+
+	if err != nil || result.Failed() || w.docker.Standing.Owner != agenttest.Lead {
+		t.Errorf("Run() = %+v, %v with the worker owned by %q; want it lead's", result, err, w.docker.Standing.Owner)
+	}
+}
+
+func TestStart_AHubThatDropsBeforeTheLinkIsFinishedOnceItIsBack(t *testing.T) {
+	w := requestWorld()
+	w.docker.LinkErr = errors.New("no such container: ng-hub")
+
+	_, err := carryOut(t, w, ng.RequestStart)
+	stood, calls := w.docker.Container, w.docker.Calls
+	w.docker.LinkErr, w.docker.Calls = nil, nil
+	result, againErr := carryOut(t, w, ng.RequestStart)
+
+	if !errors.Is(err, ErrHubUnreached) || stood != ng.ContainerStopped || slices.Contains(calls, "boot ng-scratch") {
+		t.Errorf("the first run ended with %v, its container %q, after %q; want it kept and never run", err, stood, calls)
+	}
+	if againErr != nil || !result.Running || result.Created || slices.Contains(w.docker.Calls, "create ng-scratch") {
+		t.Errorf("the second = %+v, %v after %q; want the same worker finished", result, againErr, w.docker.Calls)
+	}
+}
+
+func TestStart_AWorkerTheHubWillNotGiveIsRemovedAndNeverRuns(t *testing.T) {
+	w := requestWorld()
+	w.docker.LinkRefused = true
+
+	result, err := carryOut(t, w, ng.RequestStart)
+
+	if err != nil || !result.Failed() || w.docker.Container != ng.ContainerMissing || slices.Contains(w.docker.Calls, "boot ng-scratch") {
+		t.Errorf("Run() = %+v, %v, leaving %q after %q; want it failed and removed unbooted", result, err, w.docker.Container, w.docker.Calls)
+	}
+}
+
+func TestStart_ForARequestChangesNothingWhileTheHubDoesNotAnswer(t *testing.T) {
+	w := requestWorld()
+	w.docker.BeginErr = errors.New("no such container: ng-hub")
+
+	_, err := carryOut(t, w, ng.RequestStart)
+
+	if !errors.Is(err, ErrHubUnreached) || len(changes(w.docker.Calls)) != 0 {
+		t.Errorf("Run() = %v after %q, want %v and nothing changed", err, w.docker.Calls, ErrHubUnreached)
+	}
+}
+
+func TestStart_RestartStopsTheWorkerThenResumesItOnce(t *testing.T) {
+	w := workerWorld()
+
+	result, err := carryOut(t, w, ng.RequestRestart)
+	first := changes(w.docker.Calls)
+	w.docker.Calls = nil
+	again, againErr := carryOut(t, w, ng.RequestRestart)
+
+	if err != nil || result.Failed() || !result.Running || first[0] != "stop ng-scratch" || !slices.Contains(first, "boot ng-scratch") {
+		t.Errorf("Run() = %+v, %v after %q; want it stopped, then running", result, err, first)
+	}
+	if againErr != nil || again.Failed() || len(changes(w.docker.Calls)) != 0 {
+		t.Errorf("the same request again = %+v, %v after %q; want nothing changed", again, againErr, w.docker.Calls)
+	}
+}
+
+func TestStart_CancelledForARequestLeavesItToBeDoneAgain(t *testing.T) {
+	w := requestWorld()
+	ctx, cancel := context.WithCancel(t.Context())
+	w.docker.OnCall = func(call string) {
+		if call == "boot ng-scratch" {
+			cancel()
+		}
+	}
+	asked, _ := agenttest.Asked(ng.RequestStart).StartRequest()
+	_, err := w.start().Run(ctx, StartInput{Request: asked})
+	w.docker.OnCall = nil
+
+	result, againErr := carryOut(t, w, ng.RequestStart)
+
+	if !errors.Is(err, context.Canceled) || againErr != nil || !result.Running {
+		t.Errorf("cancelled with %v, then %+v, %v; want the worker running after all", err, result, againErr)
+	}
+}
+
+func TestStart_ThatFailsShowsNoSecretOfTheAgents(t *testing.T) {
+	w := newWorld()
+	w.docker.Env = map[string]string{ng.GitTokenEnv: "gho_s3cretTokenOfTheUser"}
+	w.docker.BootFails = "ng-boot: cannot reach https://x:gho_s3cretTokenOfTheUser@github.com"
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	detail := result.Diagnostics[len(result.Diagnostics)-1].Detail
+	if err != nil || strings.Contains(detail, "s3cret") || !strings.Contains(detail, "[redacted]") {
+		t.Errorf("Run() = %q, %v, want the token taken out", detail, err)
+	}
+}
+
+func TestStop_ForARequestStopsOnlyTheRunItWasAskedAbout(t *testing.T) {
+	w := workerWorld()
+	request := agenttest.Asked(ng.RequestStop)
+	stop := func() EndResult {
+		t.Helper()
+		result, err := w.stop().Run(t.Context(), StopInput{Target: "scratch", For: &request})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+
+	first := stop()
+	stopped := w.docker.Container
+	if _, err := w.start().Run(t.Context(), StartInput{Request: scratchRequest()}); err != nil {
+		t.Fatal(err)
+	}
+	again := stop()
+
+	if first.Failed() || len(first.Actions) != 1 || stopped != ng.ContainerStopped {
+		t.Errorf("the first stop = %+v leaving it %q, want it stopped", first, stopped)
+	}
+	if !again.Failed() || len(again.Actions) != 0 || w.docker.Container != ng.ContainerRunning {
+		t.Errorf("the same request after the user started it = %+v leaving it %q, want it left running, and said so", again, w.docker.Container)
+	}
+}
+
+func TestStop_ForARequestRefusesAWorkerThatIsNotItsOwn(t *testing.T) {
+	w := workerWorld()
+	w.docker.Standing.Owner = "other"
+	request := agenttest.Asked(ng.RequestStop)
+
+	result, err := w.stop().Run(t.Context(), StopInput{Target: "scratch", For: &request})
+
+	if err != nil || !result.Failed() || w.docker.Container != ng.ContainerRunning {
+		t.Errorf("Run() = %+v, %v leaving it %q, want it refused and running", result, err, w.docker.Container)
+	}
+}

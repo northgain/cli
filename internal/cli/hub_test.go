@@ -96,6 +96,7 @@ func TestRun_Hub(t *testing.T) {
 
 // hubStore is a hub's store, which the hidden commands ng runs in the hub's container change.
 type hubStore struct {
+	request ng.HubRequest
 	path    string
 	agents  []ng.HubAgent
 	pending []ng.PendingMessages
@@ -118,6 +119,31 @@ func (s *hubStore) RemoveAgent(_ context.Context, agent ng.HubAgent) error {
 	return nil
 }
 
+func (s *hubStore) TakeRequest(_ context.Context, key string, at time.Time) (ng.HubRequest, bool, error) {
+	if at.IsZero() {
+		return ng.HubRequest{}, false, errors.New("no time was given")
+	}
+	return s.request, key == s.request.Key, nil
+}
+
+// BeginRequest says when the worker last ran back, with how the request of the tests stands.
+func (s *hubStore) BeginRequest(_ context.Context, key string, lastRun, _ time.Time) (ng.RequestStanding, bool, error) {
+	return ng.RequestStanding{LastRun: lastRun, Stands: true}, key == s.request.Key, nil
+}
+
+// LinkWorker refuses every worker but the request's, as a store whose request is gone does.
+func (s *hubStore) LinkWorker(_ context.Context, key string, token ng.TokenHash) (bool, error) {
+	return key == s.request.Key && !token.IsZero(), nil
+}
+
+func (s *hubStore) AnswerRequest(_ context.Context, key, answer string, _ time.Time) (bool, error) {
+	if key != s.request.Key {
+		return false, nil
+	}
+	s.request.Answer = answer
+	return true, nil
+}
+
 func (s *hubStore) MarkWoken(_ context.Context, recipient string, through int64, at time.Time) error {
 	if at.IsZero() {
 		return errors.New("no time was given")
@@ -126,9 +152,13 @@ func (s *hubStore) MarkWoken(_ context.Context, recipient string, through int64,
 	return nil
 }
 
-// WatchPending shows what is pending, then nothing more until ctx ends.
-func (s *hubStore) WatchPending(ctx context.Context, _ time.Duration, show func([]ng.PendingMessages) error) error {
-	if err := show(s.pending); err != nil {
+// WatchWork shows what is pending and the open request, then nothing more until ctx ends.
+func (s *hubStore) WatchWork(ctx context.Context, _ time.Duration, show func(ng.HubWork) error) error {
+	work := ng.HubWork{Pending: s.pending}
+	if s.request.Key != "" {
+		work.Requests = []string{s.request.Key}
+	}
+	if err := show(work); err != nil {
 		return err
 	}
 	<-ctx.Done()
@@ -182,11 +212,12 @@ func TestRun_HubMessages(t *testing.T) {
 		name     string
 		args     []string
 		pending  []ng.PendingMessages
+		request  ng.HubRequest
 		want     []ng.PendingMessages
 		wantCode int
 	}{
-		{name: "watch prints who waits on one line, and ends with its input", args: []string{"hub", "watch", "--store", "/data/hub.db"}, pending: []ng.PendingMessages{waiting}, want: []ng.PendingMessages{waiting}, wantCode: exitOK},
-		{name: "watch of no message prints an empty list", args: []string{"hub", "watch", "--store", "/data/hub.db"}, wantCode: exitOK},
+		{name: "watch prints who waits and each open request on one line, and ends with its input", args: []string{"hub", "watch", "--store", "/data/hub.db"}, request: agenttest.Asked(ng.RequestStop), pending: []ng.PendingMessages{waiting}, want: []ng.PendingMessages{waiting}, wantCode: exitOK},
+		{name: "watch of nothing prints empty lists", args: []string{"hub", "watch", "--store", "/data/hub.db"}, wantCode: exitOK},
 		{name: "watch needs the store", args: []string{"hub", "watch"}, wantCode: exitError},
 		{name: "woken records it", args: []string{"hub", "woken", "api-42", "--through", "7", "--store", "/data/hub.db"}, pending: []ng.PendingMessages{waiting}, wantCode: exitOK},
 		{name: "woken needs a message", args: []string{"hub", "woken", "api-42", "--store", "/data/hub.db"}, pending: []ng.PendingMessages{waiting}, want: []ng.PendingMessages{waiting}, wantCode: exitError},
@@ -194,7 +225,7 @@ func TestRun_HubMessages(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			store := &hubStore{pending: tt.pending}
+			store := &hubStore{pending: tt.pending, request: tt.request}
 			var stdout, stderr bytes.Buffer
 			app := hubApp(&stdout, &stderr, &agenttest.Docker{}, &agenttest.Hubs{}, agenttest.Hub(), ngtest.KeptGoing())
 			app.Hub.Open = store.open

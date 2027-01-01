@@ -76,7 +76,7 @@ func newTestHubOn(t *testing.T, agents *store.Store, tools func(Hub) []tool) tes
 	}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	served := make(chan error, 1)
-	go func() { served <- h.serve(ctx, listener, tools(h)) }()
+	go func() { served <- h.serve(ctx, listener, tools) }()
 	stop := sync.OnceValue(func() error {
 		cancel()
 		return <-served
@@ -160,7 +160,7 @@ func TestHub_GivesAWorkerNoOrchestratorTool(t *testing.T) {
 		want   []string
 	}{
 		{name: "a worker", caller: worker, want: messaging()},
-		{name: "an orchestrator", caller: splitEpic, want: append(messaging(), "orchestrators_only")},
+		{name: "an orchestrator", caller: splitEpic, want: slices.Concat(messaging()[:5], requesting(), messaging()[5:], []string{"orchestrators_only"})},
 	}
 	for _, protocol := range protocols() {
 		for _, tt := range callers {
@@ -553,6 +553,10 @@ func TestVerify_LogsAStoreFailureButNotACallerThatHungUp(t *testing.T) {
 			}
 		})
 	}
+}
+
+func requesting() []string {
+	return []string{"ng_request_restart", "ng_request_start", "ng_request_stop"}
 }
 
 func messaging() []string {

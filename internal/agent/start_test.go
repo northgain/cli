@@ -77,7 +77,7 @@ func ready() *agenttest.Docker {
 func (w *world) start() Start {
 	return Start{
 		Settings: w.settings, Kinds: w.kinds, Keychain: w.keychain, Locks: w.locks,
-		Base: agenttest.Base(), Images: w.docker, Docker: w.docker, Containers: w.docker, Sandbox: w.docker, Status: w.docker,
+		Base: agenttest.Base(), Images: w.docker, Docker: w.docker, Containers: w.docker, Sandbox: w.docker, Status: w.docker, Requests: w.docker, Secrets: w.docker,
 		Harnesses: []ng.Harness{ngtest.Harness{}},
 		Tickets:   Tickets{Mirrors: Mirrors{Git: w.tracker, Locks: w.tracker, Dir: mirrorsDir}, Files: w.tracker, Trackers: w.tracker, Seeds: w.tracker, Tokens: w.tokens},
 		Apps:      w.apps,
