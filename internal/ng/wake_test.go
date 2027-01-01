@@ -3,6 +3,7 @@ package ng
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -148,5 +149,52 @@ func TestReportWaking(t *testing.T) {
 				t.Errorf("held = %t, want %t", held, tt.wantHeld)
 			}
 		})
+	}
+}
+
+func TestAgent_CanSetAsideOnlyWhereTheDraftComesBackAndNoQuestionTakesTheLine(t *testing.T) {
+	draft := PromptOf("half a thought")
+	stashing := Agent{StashKey: KeyStash}
+	tests := []struct {
+		name   string
+		agent  Agent
+		state  AgentState
+		prompt Prompt
+		want   bool
+	}{
+		{name: "done", agent: stashing, state: AgentDone, prompt: draft.WithStashFree(), want: true},
+		{name: "waiting", agent: stashing, state: AgentWaiting, prompt: draft.WithStashFree(), want: true},
+		{name: "nothing typed", agent: stashing, state: AgentDone, prompt: PromptOf("").WithStashFree(), want: true},
+		{name: "working, which may ask a question", agent: stashing, state: AgentWorking, prompt: draft.WithStashFree()},
+		{name: "blocked", agent: stashing, state: AgentBlocked, prompt: draft.WithStashFree()},
+		{name: "made before ng bound a key", state: AgentDone, prompt: draft.WithStashFree()},
+		{name: "a stash that is taken or cannot be seen", agent: stashing, state: AgentDone, prompt: draft},
+		{name: "no prompt", agent: stashing, state: AgentDone, prompt: Prompt{}.WithStashFree()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.agent.CanSetAside(tt.state, tt.prompt); got != tt.want {
+				t.Errorf("CanSetAside() = %t, want %t", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestReportWaking_SaysADraftWaitsForTheTurnToEndOnlyWhereNgSetsItAside(t *testing.T) {
+	hub := HubReport{Container: "ng-hub", State: HubAnswering}
+	agent := ListedAgent{Agent: Agent{Target: "api-42", Kind: WorkerKind, Hub: hub.Container, HubToken: HashToken(NewSecret("a token"))}}
+	held := func(key Key, state AgentState) string {
+		agent.StashKey, agent.State = key, state
+		found := RunnerFound{State: RunnerRunning, Holds: []WakeHold{{Target: "api-42", Reason: HeldByDraft}}}
+		return ReportWaking(hub, found, []ListedAgent{agent}).Held["api-42"].Detail
+	}
+
+	if got := held(KeyStash, AgentWorking); !strings.Contains(got, "turn ends") {
+		t.Errorf("a working agent's hold says %q, want that its turn's end helps", got)
+	}
+	for name, got := range map[string]string{"one that is done": held(KeyStash, AgentDone), "one with no stash": held("", AgentWorking)} {
+		if strings.Contains(got, "turn ends") {
+			t.Errorf("%s: the hold says %q, want nothing of its turn", name, got)
+		}
 	}
 }

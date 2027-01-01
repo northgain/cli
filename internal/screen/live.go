@@ -315,7 +315,7 @@ func (s *liveSession) paste(text string) {
 	s.backToLive()
 	// Always marked as one, since tmux knows the marks and hands them on only to a harness that asked for them.
 	// Docker would take two ctrl-] as its keys to detach. With nothing in their place, what is around them could join into the end mark.
-	s.shown.SendText("\x1b[200~" + strings.ReplaceAll(text, ng.LeaveKeySent, " ") + "\x1b[201~")
+	s.shown.SendText(ng.AsPaste(strings.ReplaceAll(text, ng.LeaveKeySent, " ")))
 }
 
 func (s *liveSession) wheel(turn tea.MouseWheelMsg) {

@@ -17,6 +17,8 @@ type Terminal struct {
 	// State is what the harness signals, and Typed what its prompt holds.
 	State ng.AgentState
 	Typed string
+	// Stashed is the one draft the harness's stash holds. Its key swaps it with nothing typed, or overwrites it, and sending a prompt brings it back.
+	Stashed string
 	// Hidden means something else takes the prompt's place on the screen.
 	Hidden bool
 	// Scrolled means the terminal shows its history, and Attached that someone is attached.
@@ -24,6 +26,8 @@ type Terminal struct {
 	// Undrawn is what the user typed that the harness, being busy, does not show yet. Keying is how many looks find someone pressing keys, after which it is shown.
 	Undrawn string
 	Keying  int
+	// Frozen means the harness draws nothing more, so Undrawn stays unseen.
+	Frozen bool
 	// Secret is a secret ng gave the agent.
 	Secret string
 	// BeforeEnter runs once, with the terminal as it is after ng's last look and before its enter, as a user or the harness gets in between.
@@ -52,7 +56,9 @@ func (t *Terminal) Pane(context.Context, string) (ng.Pane, error) {
 		t.Keying--
 		return ng.Pane{Mark: t.mark(), Attached: true}, t.PaneErr
 	}
-	t.Typed, t.Undrawn = t.Typed+t.Undrawn, ""
+	if !t.Frozen {
+		t.Typed, t.Undrawn = t.Typed+t.Undrawn, ""
+	}
 	return ng.Pane{Mark: t.mark(), Scrolled: t.Scrolled, Attached: t.Attached, Idle: time.Hour}, t.PaneErr
 }
 
@@ -74,14 +80,17 @@ func (t *Terminal) Screen(context.Context, string, ng.ScreenLook) (string, error
 		t.undrawn--
 		return ngtest.PromptEdge, nil
 	}
+	if t.Stashed != "" {
+		return ngtest.PromptEdge + t.Typed + "\n" + ngtest.Stashed, nil
+	}
 	return ngtest.PromptEdge + t.Typed, nil
 }
 
 // Press types keys, unless the terminal is not as seen says.
-func (t *Terminal) Press(_ context.Context, _ string, seen ng.Pane, keys ng.Keys) (bool, error) {
+func (t *Terminal) Press(_ context.Context, _ string, seen ng.Pane, keys ...ng.Keys) (bool, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if keys.Key == ng.KeyEnter && t.BeforeEnter != nil {
+	if keys[len(keys)-1].Key == ng.KeyEnter && t.BeforeEnter != nil {
 		between := t.BeforeEnter
 		t.BeforeEnter = nil
 		between(t)
@@ -93,17 +102,33 @@ func (t *Terminal) Press(_ context.Context, _ string, seen ng.Pane, keys ng.Keys
 		return false, nil
 	}
 	t.Presses++
+	for _, key := range keys {
+		if err := t.press(key); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func (t *Terminal) press(keys ng.Keys) error {
 	switch keys.Key {
 	case ng.KeyEnter:
-		t.Sent, t.Typed = append(t.Sent, t.Typed+t.Undrawn), ""
-		return t.EnterErr == nil, t.EnterErr
+		t.Sent, t.Typed = append(t.Sent, t.Typed+t.Undrawn), t.Stashed
+		t.Stashed, t.Undrawn = "", ""
+		return t.EnterErr
+	case ng.KeyStash:
+		if typed := t.Typed + t.Undrawn; typed != "" {
+			t.Stashed, t.Typed, t.Undrawn = typed, "", ""
+		} else {
+			t.Typed, t.Stashed = t.Stashed, ""
+		}
 	case ng.KeyBackspace:
 		t.Typed = t.Typed[:max(0, len(t.Typed)-keys.Times)]
 	default:
 		t.Typed += strings.ReplaceAll(keys.Text, "\n", " ")
 		t.undrawn = t.Draws
 	}
-	return true, nil
+	return nil
 }
 
 // LeaveHistory shows the prompt again.

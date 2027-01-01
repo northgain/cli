@@ -618,6 +618,7 @@ func (s Start) containerSpec(ctx context.Context, harness ng.Harness, agent ng.A
 	}
 	token := s.HubTokens.NewHubToken()
 	agent.HubToken = ng.HashToken(token)
+	agent.StashKey = harness.StashKey()
 	spec := ng.ContainerSpec{Agent: agent, Image: image.Tag(), Memory: settings.Memory, PIDs: settings.PIDs, Logins: logins, HubToken: token}
 	if !agent.HasRepo() {
 		return spec, problems, nil

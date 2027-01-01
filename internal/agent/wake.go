@@ -15,7 +15,7 @@ type WakeTerminals interface {
 	Pane(ctx context.Context, container string) (ng.Pane, error)
 	Activity(ctx context.Context, container string) (ng.Activity, error)
 	Screen(ctx context.Context, container string, look ng.ScreenLook) (string, error)
-	Press(ctx context.Context, container string, seen ng.Pane, keys ng.Keys) (bool, error)
+	Press(ctx context.Context, container string, seen ng.Pane, keys ...ng.Keys) (bool, error)
 	LeaveHistory(ctx context.Context, container string) error
 }
 
@@ -42,7 +42,7 @@ const (
 	lookStill = time.Second
 )
 
-// Wake types ng's one fixed line to an agent that has a message, and sends it. It never sends or changes what the user typed.
+// Wake types ng's one fixed line to an agent that has a message, and sends it. It never sends what the user typed, and sets it aside only where the harness brings it back.
 type Wake struct {
 	Terminals WakeTerminals
 	Harnesses []ng.Harness
@@ -138,6 +138,13 @@ func (w Wake) wake(ctx context.Context, agent ng.Agent) (result WakeResult, err 
 			// The harness may not have drawn the line yet.
 		case !look.prompt.Found():
 			return WakeResult{Held: ng.HeldByUnknown}, nil
+		case agent.CanSetAside(look.state, look.prompt):
+			// Cut off midway, ng could not know whether the line was sent, and nothing on the screen would tell.
+			sent, err := w.press(context.WithoutCancel(ctx), container, look.pane,
+				ng.Keys{Key: agent.StashKey, Times: 1}, ng.Keys{Text: line}, ng.Keys{Key: ng.KeyEnter, Times: 1})
+			if err != nil || sent {
+				return WakeResult{Sent: sent}, err
+			}
 		case !look.prompt.Empty():
 			return WakeResult{Held: ng.HeldByDraft}, nil
 		default:
@@ -217,13 +224,13 @@ func (w Wake) takeBack(ctx context.Context, container string, harness ng.Harness
 }
 
 // press reports false, having typed nothing, while someone presses keys or when the terminal changed since seen was read.
-func (w Wake) press(ctx context.Context, container string, seen ng.Pane, keys ng.Keys) (bool, error) {
+func (w Wake) press(ctx context.Context, container string, seen ng.Pane, keys ...ng.Keys) (bool, error) {
 	if seen.Idle < stillFor {
 		return false, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, mostReading)
 	defer cancel()
-	return w.Terminals.Press(ctx, container, seen, keys) //nolint:wrapcheck // the adapter names the container
+	return w.Terminals.Press(ctx, container, seen, keys...) //nolint:wrapcheck // the adapter names the container
 }
 
 // redacted is err without the secrets of agent, which can make its own tmux answer with one.

@@ -120,6 +120,7 @@ func TestStart_FreshStartRunsThePlanInOrder(t *testing.T) {
 		t.Errorf("calls = %q,\nwant %q", w.docker.Calls, wantCalls)
 	}
 	wantAgent := agenttest.Scratch()
+	wantAgent.StashKey = ng.KeyStash
 	if !reflect.DeepEqual(result.Agent, wantAgent) || !result.Created {
 		t.Errorf("result = %+v, want %+v created", result, wantAgent)
 	}

@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"unicode/utf8"
+
+	"github.com/northgain/cli/internal/ng"
 )
 
 var errMultiLine = errors.New("the paste held more than one line")
@@ -20,8 +22,6 @@ const (
 	keyCtrlD        = 0x04
 	keyCtrlH        = 0x08
 	keyDelete       = 0x7f
-	pasteStart      = "\x1b[200~"
-	pasteEnd        = "\x1b[201~"
 )
 
 // readSecret reads one line from the terminal in without showing it.
@@ -111,16 +111,16 @@ func (l *lineReader) feed(data []byte) (bool, error) {
 	l.pending = append(l.pending, data...)
 	for len(l.pending) > 0 {
 		if l.pasting {
-			end := bytes.Index(l.pending, []byte(pasteEnd))
+			end := bytes.Index(l.pending, []byte(ng.PasteEnd))
 			if end < 0 {
 				// The end marker may be split across two reads, so its first bytes wait for the rest.
-				keep := min(len(l.pending), len(pasteEnd)-1)
+				keep := min(len(l.pending), len(ng.PasteEnd)-1)
 				l.pasted = append(l.pasted, l.pending[:len(l.pending)-keep]...)
 				l.pending = l.pending[len(l.pending)-keep:]
 				return false, nil
 			}
 			l.pasted = append(l.pasted, l.pending[:end]...)
-			l.pending = l.pending[end+len(pasteEnd):]
+			l.pending = l.pending[end+len(ng.PasteEnd):]
 			l.pasting = false
 			if done, err := l.endPaste(); done || err != nil {
 				return done, err
@@ -132,7 +132,7 @@ func (l *lineReader) feed(data []byte) (bool, error) {
 			if !complete {
 				return false, nil
 			}
-			l.pasting = bytes.HasPrefix(l.pending, []byte(pasteStart))
+			l.pasting = bytes.HasPrefix(l.pending, []byte(ng.PasteStart))
 			l.pending = l.pending[n:]
 			continue
 		}

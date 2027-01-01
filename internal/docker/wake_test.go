@@ -43,25 +43,35 @@ func TestPane_ReadsWhereTheTerminalStands(t *testing.T) {
 func TestPress_TypesOnlyWhatItIsGivenAndSaysWhenTheTerminalChanged(t *testing.T) {
 	tests := []struct {
 		name     string
-		keys     ng.Keys
+		keys     []ng.Keys
 		printed  string
 		wantKeys []string
 		want     bool
 	}{
-		{name: "text is never read as keys or options", keys: ng.Keys{Text: "-Enter"}, wantKeys: []string{"-l", "--", "-Enter"}, want: true},
-		{name: "a key pressed some times", keys: ng.Keys{Key: ng.KeyBackspace, Times: 78}, wantKeys: []string{"-N", "78", "BSpace"}, want: true},
-		{name: "the terminal changed", keys: ng.Keys{Key: ng.KeyEnter, Times: 1}, printed: "changed\n", wantKeys: []string{"-N", "1", "Enter"}},
+		{name: "text is never read as keys or options", keys: []ng.Keys{{Text: "-Enter;"}}, wantKeys: []string{"send-keys", "-t", harnessPane, "-l", "--", "\x1b[200~-Enter;\x1b[201~"}, want: true},
+		{name: "a key pressed some times", keys: []ng.Keys{{Key: ng.KeyBackspace, Times: 78}}, wantKeys: []string{"send-keys", "-t", harnessPane, "-N", "78", "BSpace"}, want: true},
+		{
+			name: "several keys are one command of tmux's",
+			keys: []ng.Keys{{Key: ng.KeyStash, Times: 1}, {Text: "hi"}, {Key: ng.KeyEnter, Times: 1}},
+			wantKeys: []string{
+				"send-keys", "-t", harnessPane, "-N", "1", "C-]", ";",
+				"send-keys", "-t", harnessPane, "-l", "--", "\x1b[200~hi\x1b[201~", ";",
+				"send-keys", "-t", harnessPane, "-N", "1", "Enter",
+			},
+			want: true,
+		},
+		{name: "the terminal changed", keys: []ng.Keys{{Key: ng.KeyEnter, Times: 1}}, printed: "changed\n", wantKeys: []string{"send-keys", "-t", harnessPane, "-N", "1", "Enter"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: tt.printed}, nil)}
 
-			got, err := New(runner).Press(t.Context(), "ng-api-42", ng.Pane{Mark: "2,6 0 none"}, tt.keys)
+			got, err := New(runner).Press(t.Context(), "ng-api-42", ng.Pane{Mark: "2,6 0 none"}, tt.keys...)
 
 			if err != nil || got != tt.want {
 				t.Errorf("Press() = %t, %v, want %t", got, err, tt.want)
 			}
-			if args := runner.Last().Args; !slices.Equal(args[len(args)-4:], append([]string{"2,6 0 none"}, tt.wantKeys...)) {
+			if args := runner.Last().Args; !slices.Equal(args[len(args)-len(tt.wantKeys)-1:], append([]string{"2,6 0 none"}, tt.wantKeys...)) {
 				t.Errorf("ran %q, want it to end with the mark and %q", args, tt.wantKeys)
 			}
 		})

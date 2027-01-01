@@ -20,12 +20,12 @@ import (
 	"github.com/northgain/cli/internal/store"
 )
 
-// TestRun_AnIdleAgentReadsAMessageOnceItsDraftIsCleared runs ng run over each pinned harness, whose prompt ng reads from its screen,
-// so an upgrade that draws its prompt another way fails here.
-func TestRun_AnIdleAgentReadsAMessageOnceItsDraftIsCleared(t *testing.T) {
+// TestRun_AnIdleAgentReadsAMessageAndItsDraftIsNeverSent runs ng run over each pinned harness, whose prompt and stash ng reads from its screen,
+// so an upgrade that draws them or sets a draft aside another way fails here. A harness with no stash ng uses is woken once its draft is cleared.
+func TestRun_AnIdleAgentReadsAMessageAndItsDraftIsNeverSent(t *testing.T) {
 	model := fakeModel(t)
 	sent := time.Now() //nolint:forbidigo // the hub stamps its reads by a clock the test cannot set
-	const draft = "half a thought"
+	const draft, pasted = "half a thought", "\x1b[200~ of two\nlines\x1b[201~"
 	for _, harness := range harnesses() {
 		t.Run(harness.ID(), func(t *testing.T) {
 			t.Parallel()
@@ -34,7 +34,8 @@ func TestRun_AnIdleAgentReadsAMessageOnceItsDraftIsCleared(t *testing.T) {
 			startOn(t, start, name, harness.ID())
 			hub := start.Hubs.Hub
 			a.waitFor(t, ng.Activity{State: ng.AgentWaiting})
-			a.press(t, "-l", draft)
+			a.press(t, "-l", draft+pasted)
+			hasStash := harness.StashKey() != ""
 			stopHub(t, start.Hubs)
 			changeStore(t, hub, func(s *store.Store) error {
 				_, err := s.Send(t.Context(), ng.HubMessage{Kind: ng.MessagePlain, From: "sender", To: name, Text: "Rebase on main.", SentAt: sent})
@@ -46,16 +47,24 @@ func TestRun_AnIdleAgentReadsAMessageOnceItsDraftIsCleared(t *testing.T) {
 			state := config.NewState(home)
 			stop := runningNG(t, engine, home, start)
 
-			waitForHold(t, state, hub, ng.HeldByDraft)
-			shown, err := engine.Screen(t.Context(), ng.Agent{Target: name}.Container(), ng.ScreenLook{Lines: 40})
-			if err != nil || !strings.Contains(shown, draft) || strings.Contains(shown, ng.WakeLine()) {
-				t.Errorf("the harness shows (%v), want the draft as it was:\n%s", err, shown)
+			if !hasStash {
+				waitForHold(t, state, hub, ng.HeldByDraft)
+				shown, err := engine.Screen(t.Context(), ng.Agent{Target: name}.Container(), ng.ScreenLook{Lines: 40})
+				if err != nil || !strings.Contains(shown, draft) || strings.Contains(shown, ng.WakeLine()) {
+					t.Errorf("the harness shows (%v), want the draft as it was:\n%s", err, shown)
+				}
+				a.press(t, "-N", "40", "BSpace")
 			}
-			a.press(t, "-N", "30", "BSpace")
 			a.waitFor(t, ng.Activity{State: ng.AgentWorking})
 			a.letAnswer(t)
 			a.letAnswer(t)
 			a.waitFor(t, ng.Activity{State: ng.AgentDone})
+			if hasStash {
+				shown, err := engine.Screen(t.Context(), ng.Agent{Target: name}.Container(), ng.ScreenLook{Lines: 40, Styled: true})
+				if err != nil || harness.Prompt(shown) != ng.PromptOf(draft+" of two lines").WithStashFree() {
+					t.Errorf("the harness shows (%v), want the draft back in its prompt and the stash empty:\n%s", err, shown)
+				}
+			}
 			stop()
 			stopHub(t, start.Hubs)
 

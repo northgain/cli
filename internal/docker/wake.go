@@ -30,7 +30,7 @@ echo $(($(/usr/bin/date +%s) - ${at##* }))`
 	// pressScript compares and sends in the one exec, so only the moment between the two is left for a key of the user's.
 	pressScript = markScript + `if [ "$mark" != "$4" ]; then echo ` + paneChanged + `; exit 0; fi
 shift 4
-exec /usr/bin/tmux send-keys -t "$pane" "$@"`
+exec /usr/bin/tmux "$@"`
 	paneChanged = "changed"
 )
 
@@ -64,13 +64,22 @@ func (c CLI) Pane(ctx context.Context, container string) (ng.Pane, error) {
 	return ng.Pane{Mark: lines[0], Scrolled: read[1] != "0", Attached: clients > 0, Idle: time.Duration(idle) * time.Second}, nil
 }
 
-// Press types keys to the harness in container, and reports false, having typed nothing, when the terminal changed since seen was read.
-func (c CLI) Press(ctx context.Context, container string, seen ng.Pane, keys ng.Keys) (bool, error) {
-	send := []string{"-l", "--", keys.Text}
-	if keys.Text == "" {
-		send = []string{"-N", strconv.Itoa(keys.Times), string(keys.Key)}
+// Press types keys to the harness in container in order, and reports false, having typed nothing, when the terminal changed since seen was read.
+// tmux takes them all as one command, so a key of the user's lands before all of them or after. Text is sent as a paste, so an editor's own keys never take it for commands.
+func (c CLI) Press(ctx context.Context, container string, seen ng.Pane, keys ...ng.Keys) (bool, error) {
+	args := []string{seen.Mark}
+	for i, k := range keys {
+		if i > 0 {
+			args = append(args, ";")
+		}
+		args = append(args, "send-keys", "-t", harnessPane)
+		if k.Text == "" {
+			args = append(args, "-N", strconv.Itoa(k.Times), string(k.Key))
+			continue
+		}
+		args = append(args, "-l", "--", ng.AsPaste(k.Text))
 	}
-	result, err := c.runner.Run(ctx, "docker", inPane(container, pressScript, append([]string{seen.Mark}, send...)...)...)
+	result, err := c.runner.Run(ctx, "docker", inPane(container, pressScript, args...)...)
 	if err != nil {
 		return false, fmt.Errorf("type to %s: %w", container, result.Explain(err))
 	}

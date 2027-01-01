@@ -47,6 +47,7 @@ const (
 	// labelJoins names the hub an agent was made to reach, and labelHubTokenHash the hash of its token there.
 	labelJoins        = "ng.joins"
 	labelHubTokenHash = "ng.hub-token-hash"
+	labelStashKey     = "ng.stash-key"
 	// labelRequest is the key of the request that made an agent, so one carried out again knows its own worker.
 	labelRequest = "ng.request"
 
@@ -117,6 +118,8 @@ type Agent struct {
 	// Hub is the container of the hub the agent was made to reach, and HubToken the hash of its token there. Both are empty for one made before ng had a hub.
 	Hub      string    `json:"-"`
 	HubToken TokenHash `json:"-"`
+	// StashKey is the key ng bound to the harness's stash when the agent was made. It is empty for a harness with no safe stash, and for an agent made before ng bound one.
+	StashKey Key `json:"-"`
 	// Request is the key of the orchestrator's request that made the agent, and is empty for one the user made.
 	Request string `json:"-"`
 }
@@ -334,6 +337,9 @@ func (a Agent) Labels() map[string]string {
 	if !a.HubToken.IsZero() {
 		labels[labelHubTokenHash] = a.HubToken.String()
 	}
+	if a.StashKey != "" {
+		labels[labelStashKey] = string(a.StashKey)
+	}
 	if a.Request != "" {
 		labels[labelRequest] = a.Request
 	}
@@ -402,6 +408,10 @@ func AgentFromLabels(labels map[string]string) (Agent, bool) {
 			return Agent{}, false
 		}
 		agent.HubToken = hash
+	}
+	// Any other key is one this ng did not bind, so the agent is held and never typed a wrong key.
+	if Key(labels[labelStashKey]) == KeyStash {
+		agent.StashKey = KeyStash
 	}
 	if agent.Request = labels[labelRequest]; agent.Request != "" && !IsRequestKey(agent.Request) {
 		return Agent{}, false

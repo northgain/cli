@@ -15,6 +15,8 @@ var (
 	install string
 	//go:embed settings.json
 	settings string
+	//go:embed keybindings.json
+	keybindings string
 	//go:embed resume.sh
 	resume string
 	//go:embed read.sh
@@ -77,6 +79,7 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 			}),
 			ng.ReadyFile(".claude/settings.json", settings),
 			{Path: ".claude/CLAUDE.md", Content: input.Prompt},
+			{Path: ".claude/keybindings.json", Content: keybindings},
 			ng.ConversationMark(projectFolder(input.Dir)),
 		},
 	}

@@ -166,6 +166,15 @@ func freeName(name string, taken map[string]bool) string {
 	return free
 }
 
+// PasteStart and PasteEnd are what a terminal sends around a paste to a program that asked for it.
+const (
+	PasteStart = "\x1b[200~"
+	PasteEnd   = "\x1b[201~"
+)
+
+// AsPaste is text as a terminal sends a paste, so a program takes none of it for a key or a command.
+func AsPaste(text string) string { return PasteStart + text + PasteEnd }
+
 // PastedPaths is paths as a terminal writes dropped files, so a harness reads them as DroppedPaths does.
 func PastedPaths(paths []string) string {
 	escaped := make([]string, len(paths))

@@ -25,6 +25,14 @@ func (s AgentState) Wakeable() bool {
 	return false
 }
 
+// atRest reports whether no question can appear that would take ng's enter as its answer.
+func (s AgentState) atRest() bool { return s == AgentWaiting || s == AgentDone }
+
+// CanSetAside reports whether what prompt holds can be set aside while the agent, in state, is woken. A working agent's cannot, since its question could take the line.
+func (a Agent) CanSetAside(state AgentState, prompt Prompt) bool {
+	return a.StashKey != "" && state.atRest() && prompt.StashFree()
+}
+
 // PendingMessages is an agent with open messages that it has not read.
 // Its JSON is what the hidden ng hub watch prints for the ng on the Mac.
 type PendingMessages struct {
@@ -113,6 +121,8 @@ type Key string
 const (
 	KeyEnter     Key = "Enter"
 	KeyBackspace Key = "BSpace"
+	// KeyStash is ng's own key for a harness's stash, the one key the screen never passes on: LeaveKey.
+	KeyStash Key = "C-]"
 )
 
 // HoldReason is why ng does not wake an agent that could be woken.
@@ -141,12 +151,15 @@ type WakeHold struct {
 
 // diagnostic says why agent is not woken, and what lets it be.
 // log is where an ng run that launchd keeps going prints, and is empty when that is not known.
-func (h WakeHold) diagnostic(agent Agent, log string) Diagnostic {
+func (h WakeHold) diagnostic(agent ListedAgent, log string) Diagnostic {
 	held := Diagnostic{Severity: SeverityWarning, Reason: ReasonWakeFailed, Summary: agent.Named() + " has a message it was not woken for", Fix: agent.AttachCommand()}
 	switch h.Reason {
 	case HeldByDraft:
 		held.Reason = ReasonUnsentText
 		held.Detail = "Its prompt holds text that was not sent. ng wakes it once that text is sent or cleared."
+		if agent.StashKey != "" && !agent.State.atRest() {
+			held.Detail = "Its prompt holds text that was not sent. ng sets most text aside once the agent's turn ends, and wakes it then, or once the text is sent or cleared."
+		}
 	case HeldByReading:
 		held.Reason = ReasonScrolledBack
 		held.Detail = "Someone attached to it scrolled back. ng wakes it once they are back at the end."
@@ -226,7 +239,7 @@ func heldAmong(agents []ListedAgent, hub string, found RunnerFound) map[string]D
 	for _, hold := range found.Holds {
 		for _, agent := range agents {
 			if agent.Target == hold.Target && agent.Created.Equal(hold.Created) && agent.Reaches(hub) && agent.State.Wakeable() {
-				held[agent.Target] = hold.diagnostic(agent.Agent, found.Log)
+				held[agent.Target] = hold.diagnostic(agent, found.Log)
 			}
 		}
 	}

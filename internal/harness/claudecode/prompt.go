@@ -12,6 +12,10 @@ const (
 	// pointer starts the prompt, and shellPointer takes its place while what is typed is a shell command.
 	pointer      = '❯'
 	shellPointer = '!'
+	commandStart = "/"
+	// mode starts the last line while nothing else takes its place, and stashed ends it while the stash holds a draft.
+	mode    = "⏵⏵"
+	stashed = "draftstashed"
 )
 
 // Prompt reads the prompt between the last two rules drawn across the screen. A question or a menu takes the prompt's place, and is not one.
@@ -35,9 +39,32 @@ func (Harness) Prompt(screen string) ng.Prompt {
 		return ng.PromptOf(string(shellPointer) + textOf(typed))
 	case pointer:
 		typed[0] = typed[0][1:]
-		return ng.PromptOf(textOf(typed))
+		text := textOf(typed)
+		prompt := ng.PromptOf(text)
+		// A command that was set aside does not come back by itself.
+		if stashFree(lines[below+1:]) && !strings.HasPrefix(text, commandStart) {
+			return prompt.WithStashFree()
+		}
+		return prompt
 	}
 	return ng.Prompt{}
+}
+
+// StashKey moves the draft to Claude Code's one stash, which it brings back once the next prompt is sent. keybindings.json binds it,
+// after ctrl-x too, since a chord the user began would otherwise swallow it.
+func (Harness) StashKey() ng.Key { return ng.KeyStash }
+
+// stashFree reads the lines under the prompt. Help and menus take their place and hide whether a draft is stashed.
+func stashFree(below [][]ng.StyledChar) bool {
+	var text strings.Builder
+	for _, line := range below {
+		for _, c := range line {
+			if c.Char != ' ' {
+				text.WriteRune(c.Char)
+			}
+		}
+	}
+	return strings.Contains(text.String(), mode) && !strings.Contains(text.String(), stashed)
 }
 
 func lastRule(lines [][]ng.StyledChar) int {
