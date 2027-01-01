@@ -831,3 +831,17 @@ func TestUpdate_AStartThatWarnsSaysItStartedThenTheFirstWarning(t *testing.T) {
 		})
 	}
 }
+
+func TestPress_SSaysWhenTheStopWasNotRecorded(t *testing.T) {
+	docker := agenttest.Ready(agenttest.Scratch())
+	m, _ := controlled(t, &docker, agenttest.Keychain{})
+	m.controls.stop.UserStops = &agenttest.UserStops{WriteErr: errors.New("the disk is full")}
+	m, _ = chooseFirst(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
+
+	m, stop := update(t, m, key("S"))
+	m, _ = update(t, m, stop())
+
+	if got := text(m); !strings.Contains(got, "Stopped worker scratch.") || !strings.Contains(got, "could not record") || docker.Container != ng.ContainerStopped {
+		t.Errorf("want the agent stopped (%q) and the warning shown:\n%s", docker.Container, got)
+	}
+}

@@ -35,7 +35,7 @@ func (s Stop) Run(ctx context.Context, in StopInput) (EndResult, error) {
 			actions, refused := ng.PlanUserStop(found, container.State, before)
 			return actions, refused, nil
 		}
-		standing, err := begin(ctx, s.Requests, s.Hub, *in.For, container.Started)
+		standing, err := begin(ctx, s.Requests, s.Hub, *in.For, container)
 		if err != nil {
 			return nil, nil, err
 		}

@@ -9,13 +9,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/northgain/cli/internal/ng"
 )
+
+const lockSuffix = ".lock"
 
 // Dir is the directory the lock files are kept in.
 type Dir struct {
@@ -47,7 +48,7 @@ func (d Dir) Take(ctx context.Context, target string) (release io.Closer, taken 
 	if !ng.IsAgentTarget(target) {
 		return nil, false, fmt.Errorf("lock %s: it cannot name an agent", target)
 	}
-	release, taken, err = lock(ctx, filepath.Join(d.path, target+".lock"))
+	release, taken, err = lock(ctx, filepath.Join(d.path, target+lockSuffix))
 	if err != nil {
 		return nil, false, fmt.Errorf("lock %s: %w", target, err)
 	}
@@ -61,7 +62,7 @@ func (d Dir) TakeMirror(ctx context.Context, repo ng.Repo) (io.Closer, error) {
 	if !filepath.IsLocal(filepath.FromSlash(repo.Name)) {
 		return nil, fmt.Errorf("lock the mirror of %s: it cannot name a repo", repo.Name)
 	}
-	release, err := d.wait(ctx, repo.Mirror(filepath.Join(d.path, "mirrors"))+".lock")
+	release, err := d.wait(ctx, repo.Mirror(filepath.Join(d.path, "mirrors"))+lockSuffix)
 	if err != nil {
 		return nil, fmt.Errorf("lock the mirror of %s: %w", repo.Name, err)
 	}
@@ -74,7 +75,7 @@ func (d Dir) TakeHub(ctx context.Context, container string) (io.Closer, error) {
 	if !ng.IsFileName(container) {
 		return nil, fmt.Errorf("lock %s: it cannot name a hub", container)
 	}
-	release, err := d.wait(ctx, filepath.Join(d.path, "hubs", container+".lock"))
+	release, err := d.wait(ctx, filepath.Join(d.path, "hubs", container+lockSuffix))
 	if err != nil {
 		return nil, fmt.Errorf("lock %s: %w", container, err)
 	}
@@ -87,7 +88,7 @@ func (d Dir) TakeLaunchAgent(ctx context.Context, label string) (io.Closer, erro
 	if !ng.IsLaunchAgentLabel(label) {
 		return nil, fmt.Errorf("lock %s: it cannot name a LaunchAgent", label)
 	}
-	release, err := d.wait(ctx, filepath.Join(d.path, "launch-agents", label+".lock"))
+	release, err := d.wait(ctx, filepath.Join(d.path, "launch-agents", label+lockSuffix))
 	if err != nil {
 		return nil, fmt.Errorf("lock %s: %w", label, err)
 	}
@@ -101,7 +102,7 @@ func (d Dir) TakeService(ctx context.Context, service ng.Service, wait bool) (re
 	if !ng.IsFileName(container) {
 		return nil, false, fmt.Errorf("lock %s: it cannot name a service's container", container)
 	}
-	path := filepath.Join(d.path, "services", container+".lock")
+	path := filepath.Join(d.path, "services", container+lockSuffix)
 	if wait {
 		release, err = d.wait(ctx, path)
 		taken = err == nil
@@ -214,12 +215,11 @@ func (d Dir) runner(hub string) (string, error) {
 	if !ng.IsFileName(hub) {
 		return "", fmt.Errorf("lock the runner of %s: it cannot name a hub", hub)
 	}
-	return filepath.Join(d.path, "runners", hub+".lock"), nil
+	return filepath.Join(d.path, "runners", hub+lockSuffix), nil
 }
 
-// ReserveWorker holds the start of the worker target for an orchestrator, and hands count every other one so held.
-// Both happen under one lock for the whole Mac, waiting for any other ng that counts, so two starts at once never both miss the other.
-// Closing what it returns ends the start, as for Take. Nothing is held when count fails.
+// ReserveWorker holds the start of the worker target for an orchestrator until what it returns is closed, and hands count every worker whose start is held.
+// Both happen under one lock for the whole Mac, so two starts at once never both miss the other. Nothing is held when count fails.
 func (d Dir) ReserveWorker(ctx context.Context, target string, count func(starting []string) error) (reserved io.Closer, err error) {
 	if !ng.IsAgentTarget(target) {
 		return nil, fmt.Errorf("reserve a worker's start: %s cannot name an agent", target)
@@ -229,11 +229,18 @@ func (d Dir) ReserveWorker(ctx context.Context, target string, count func(starti
 	if err != nil {
 		return nil, fmt.Errorf("reserve the start of %s: %w", target, err)
 	}
-	defer func() { err = errors.Join(err, counting.Close()) }()
+	defer func() {
+		if closeErr := counting.Close(); closeErr != nil {
+			err = errors.Join(err, closeErr)
+			if reserved != nil {
+				err = errors.Join(err, reserved.Close())
+			}
+		}
+	}()
 	starts := filepath.Join(d.path, "worker-starts")
 	starting, err := heldIn(starts)
 	if err == nil {
-		err = count(slices.DeleteFunc(starting, func(other string) bool { return other == target }))
+		err = count(starting)
 	}
 	if err == nil {
 		reserved, err = d.wait(ctx, filepath.Join(starts, target+lockSuffix))
@@ -244,9 +251,6 @@ func (d Dir) ReserveWorker(ctx context.Context, target string, count func(starti
 	return reserved, nil
 }
 
-const lockSuffix = ".lock"
-
-// heldIn is the name of every lock in dir that a process holds.
 func heldIn(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

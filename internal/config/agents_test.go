@@ -102,7 +102,7 @@ func TestAgents_NoFileIsReportedAsNotThere(t *testing.T) {
 
 func TestAgents_RefusesALimitNgCannotUse(t *testing.T) {
 	tests := []struct{ name, line, want string }{
-		{name: "a wait shorter than a second", line: "ready_seconds = 0", want: "[agents] ready_seconds must be 1 or more, not 0"},
+		{name: "a wait shorter than a second", line: "ready_seconds = 0", want: "line 2 (last key \"agents.ready_seconds\"): it must be a whole number, 1 or more, not 0"},
 		{name: "no workers", line: "max_workers = 0", want: "line 2 (last key \"agents.max_workers\"): it must be a whole number, 1 or more, not 0"},
 		{name: "fewer than no workers", line: "max_workers = -1", want: "1 or more, not -1"},
 		{name: "a word", line: "max_workers = \"many\"", want: "line 2 (last key \"agents.max_workers\"): it must be a whole number, 1 or more, not many"},

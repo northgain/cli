@@ -23,7 +23,7 @@ func TestRun_HubRequests(t *testing.T) {
 		{name: "take prints the request", args: []string{"take", request.Key}, wantCode: exitOK},
 		{name: "take of one that is not open fails", args: []string{"take", other}, wantCode: exitError},
 		{name: "take refuses what is no key", args: []string{"take", "--", "--store"}, wantCode: exitError},
-		{name: "begin prints how it stands", args: []string{"begin", request.Key, "--last-run", "2027-01-01T09:00:00.000000001Z"}, wantCode: exitOK},
+		{name: "begin prints how it stands", args: []string{"begin", request.Key, "--last-run", "2027-01-01T09:00:00.000000001Z", "--running"}, wantCode: exitOK},
 		{name: "begin of one that is not open fails", args: []string{"begin", other}, wantCode: exitError},
 		{name: "begin refuses what is no time", args: []string{"begin", request.Key, "--last-run", "yesterday"}, wantCode: exitError},
 		{name: "link says the worker is linked", args: []string{"link", request.Key, "--token-hash", hash}, wantCode: exitOK},

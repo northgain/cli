@@ -35,11 +35,3 @@ func recordUserStop(ctx context.Context, stops UserStops, found ng.Agent) (*ng.D
 		Fix:      found.StopCommand(),
 	})
 }
-
-// forgetUserStop only warns when it cannot, since what is left holds back no one but an orchestrator.
-func forgetUserStop(ctx context.Context, stops UserStops, found ng.Agent) (*ng.Diagnostic, error) {
-	return failedWith(ctx, stops.ForgetUserStop(ctx, found.Target), ng.Diagnostic{
-		Severity: ng.SeverityWarning,
-		Summary:  "ng could not forget that the user once stopped " + found.Named() + ", so an orchestrator it belongs to may not start it",
-	})
-}

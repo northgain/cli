@@ -301,7 +301,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Know whether a name stays in the folder it is put in, before it becomes a file's name | `ng.IsFileName` | `internal/ng` |
 | Start a watch again each time it ends, and be told why it ended | `agent.KeepWatching` | `internal/agent` |
 | Let one `ng run` run for each hub, and know whether one does | `lock.Dir`: `TakeRunner`, `RunnerRuns` | `internal/lock` |
-| Keep orchestrators' starts to the limit on workers that run at once: hold each start, count the others held and the workers that run under one short lock for the whole Mac, and refuse one too many | `lock.Dir.ReserveWorker`, through `agent.Reservations`, with `ng.OtherWorkers` and `ng.StartSettings.MaxWorkers` | `internal/lock`, `internal/agent`, `internal/ng` |
+| Keep orchestrators' starts to the limit on workers that run at once: hold each start, count the others held and the workers that run under one short lock for the whole Mac, and refuse one too many | `lock.Dir.ReserveWorker`, through `agent.Reservations`, with `ng.CountWorkers` and `ng.StartSettings.MaxWorkers` | `internal/lock`, `internal/agent`, `internal/ng` |
 | Record on this Mac that the user stopped a worker, so its orchestrator may not start it until they agree, and forget it with a start that is accepted or a removal | `ng.UserStop`, `config.State`: `UserStop`, `SaveUserStop`, `ForgetUserStop`, through `agent.UserStops` | `internal/ng`, `internal/config`, `internal/agent` |
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
 | Find an agent by its container, and know whether its labels are an agent's | `findAgent` | `internal/agent` |
@@ -449,8 +449,8 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
   A run that asks, and shares a lock with one that waits for it, asks before it takes the lock and reads again under it, refusing when what it asked about changed: `ng service stop` asks which agents a stop cuts off, so `ng service start`, which waits, never waits on a question.
 - Every action tolerates "already exists" and "already gone".
 - There is no rollback. An interrupted run leaves things partly done, and the next run plans and finishes what is left.
-  There are three exceptions. Ctrl-C during `ng start` removes the container when the plan held `create-container` and the harness was not yet ready, so a cancelled start never leaves a login in a container no one asked for. Once the harness is ready the agent is the user's, and Ctrl-C keeps it. A cancelled restart keeps its container, and with it the conversation.
-  The other two remove only a container an orchestrator's request made whose harness never came up: one the hub will not give to that orchestrator, and one a request left half made when its orchestrator is gone.
+  There are four exceptions. Ctrl-C during `ng start` removes the container when the plan held `create-container` and the harness was not yet ready, so a cancelled start never leaves a login in a container no one asked for. Once the harness is ready the agent is the user's, and Ctrl-C keeps it. A cancelled restart keeps its container, and with it the conversation.
+  The other three remove only a container an orchestrator's request made whose harness never came up: one the hub will not give to that orchestrator, one a request left half made when its orchestrator is gone, and one left half made that no longer fits `max_workers`.
 - A wake takes no per-agent lock, since a start can hold one for minutes and a wake changes nothing a start plans from. In its place each key is typed by one exec that first checks that the terminal stands as ng last saw it.
   ng types only once no one pressed a key for 5 seconds, since a busy harness shows a key late, and tmux's own time of the last key is part of that check.
   Two gaps are left in which ng could send a key of the user's: the moment inside that exec, and a harness that freezes for over 5 seconds just after it drew ng's line, while the user types and then pauses.
@@ -460,7 +460,7 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
   Only a fetch or a make holds it, never a read of the mirror.
 - `--check`, and the "why" in `ng ls`, are the plan, printed.
 - An orchestrator's request runs the same use cases, with two steps more, both in the hub's store.
-  Under the worker's lock, before the plan, ng records that the request is begun and when the worker last started, and reads whether it may be carried out.
+  Under the worker's lock, before the plan, ng records that the request is begun, when the worker last started and whether it runs, and reads whether it may be carried out.
   A new worker is given to its orchestrator once its container is made and before it runs, so an agent that runs is never no one's by mistake.
   A run that died is planned again from those: a worker that started since is not started or stopped again, and only an answer the hub kept closes the request.
   Such a start also holds a place among the workers that run until it ends, when Docker lists the worker if it runs, so two starts at once never pass `max_workers` together.
@@ -516,7 +516,7 @@ internal/cli/                4  commands
 internal/screen/             4  the full-screen list of agents, and their live sessions
 internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
-internal/agent/              3  start.go, choices.go, pick_kind.go, stop.go, remove.go, request.go, list.go, mirrors.go, apps.go, watch.go, last_lines.go, wake.go, waking.go, read.go, logs.go, diff.go, paste.go, screenshot.go, copy.go, hub.go, hub_status.go, hub_stop.go, hub_logs.go
+internal/agent/              3  start.go, choices.go, pick_kind.go, stop.go, user_stop.go, remove.go, request.go, list.go, mirrors.go, apps.go, watch.go, last_lines.go, wake.go, waking.go, read.go, logs.go, diff.go, paste.go, screenshot.go, copy.go, hub.go, hub_status.go, hub_stop.go, hub_logs.go
 internal/setup/              3  setup, doctor, harness login, repos, installing a tracker, updating ng, and the screen's panel sizes
 internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/agent/agenttest/    -  fakes for tests of the agent use cases and their commands

@@ -104,7 +104,7 @@ func onWorkers(r Runner, workers *agenttest.Docker) Runner {
 	r.Start = agent.Start{
 		Settings: agenttest.AddedSettings(), Kinds: agenttest.Kinds{"worker": {Prompt: "You are a worker.\n"}}, Keychain: agenttest.Keychain{"fake.acme": "tok-s3cret"}, Locks: locks,
 		Base: agenttest.Base(), Images: workers, Docker: workers, Containers: workers, Sandbox: workers, Status: workers, Requests: workers, Secrets: workers,
-		Reservations: locks, Workers: workers, UserStops: stops,
+		Reservations: locks, UserStops: stops,
 		Harnesses: []ng.Harness{ngtest.Harness{}},
 		Tickets:   agent.Tickets{Mirrors: agent.Mirrors{Git: tracker, Locks: tracker, Dir: agenttest.MirrorsDir}, Files: tracker, Trackers: tracker, Seeds: tracker, Tokens: &agenttest.Tokens{}},
 		Apps:      agenttest.Apps{},

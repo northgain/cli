@@ -2,7 +2,6 @@ package ng
 
 import (
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -17,6 +16,10 @@ func TestPlanStart_ForARequestKeepsToTheLimitAndTheUsersStop(t *testing.T) {
 	}
 	stopped := running
 	stopped.Container, stopped.Harness = ContainerStopped, HarnessWasReady
+	cutShort, ranAgain, wasRunning := stopped, stopped, standing
+	wasRunning.WasRunning = true
+	cutShort.Standing = &wasRunning
+	ranAgain.Harness, ranAgain.LastRun = HarnessResuming, ranAt(5)
 	others := []string{"a", "b", "c"}
 	tests := []struct {
 		name   string
@@ -25,6 +28,8 @@ func TestPlanStart_ForARequestKeepsToTheLimitAndTheUsersStop(t *testing.T) {
 		others int
 		stop   *UserStop
 		agreed bool
+		// exited means the worker ended after ng looked at it and before it counted.
+		exited bool
 		// refused is why, and empty for a start that is planned, whose first action is then first.
 		refused Reason
 		first   StartAction
@@ -34,11 +39,12 @@ func TestPlanStart_ForARequestKeepsToTheLimitAndTheUsersStop(t *testing.T) {
 		{name: "a stopped worker at the limit", action: RequestStart, found: stopped, others: 2, refused: ReasonLimitReached},
 		{name: "a stopped worker under the limit", action: RequestStart, found: stopped, others: 1, first: StartContainer},
 		{name: "a restart of a running worker adds none, however many the user started", action: RequestRestart, found: running, others: 3, first: StopFirst},
-		{name: "a restart of a stopped worker at the limit", action: RequestRestart, found: stopped, others: 2, refused: ReasonLimitReached},
+		{name: "a restart of a worker that ended just before the count", action: RequestRestart, found: running, others: 2, exited: true, refused: ReasonLimitReached},
+		{name: "a restart cut off between its stop and its start", action: RequestRestart, found: cutShort, others: 3, first: StartContainer},
 		{name: "a worker the user stopped", action: RequestStart, found: stopped, stop: &UserStop{Token: own.HubToken}, refused: ReasonStoppedByUser},
-		{name: "a restart of a worker the user stopped", action: RequestRestart, found: stopped, stop: &UserStop{Token: own.HubToken}, refused: ReasonStoppedByUser},
 		{name: "a restart of a worker the user is stopping", action: RequestRestart, found: running, stop: &UserStop{Token: own.HubToken}, refused: ReasonStoppedByUser},
 		{name: "a worker the user stopped, once they agreed", action: RequestStart, found: stopped, stop: &UserStop{Token: own.HubToken}, agreed: true, first: ForgetStop},
+		{name: "a worker they stopped again after it ran for their agreement", action: RequestStart, found: ranAgain, stop: &UserStop{Token: own.HubToken}, agreed: true, refused: ReasonStoppedByUser},
 		{name: "the user agreeing does not lift the limit", action: RequestStart, found: stopped, others: 2, stop: &UserStop{Token: own.HubToken}, agreed: true, refused: ReasonLimitReached},
 		{name: "one ng cannot tell the user stopped", action: RequestStart, found: stopped, stop: &UserStop{Unread: true}, refused: ReasonCheckFailed},
 		{name: "one made again since the user stopped it", action: RequestStart, found: stopped, stop: &UserStop{Token: tokenOf("before")}, first: ForgetStop},
@@ -52,7 +58,7 @@ func TestPlanStart_ForARequestKeepsToTheLimitAndTheUsersStop(t *testing.T) {
 				asked.Instruction = "Fix the build."
 			}
 			found := tt.found
-			found.OtherWorkers, found.UserStop = others[:tt.others], tt.stop
+			found.Workers, found.UserStop = RunningWorkers{Others: others[:tt.others], Itself: found.Container.Up() && !tt.exited}, tt.stop
 
 			plan := PlanStart(asked, settings, found)
 
@@ -74,7 +80,7 @@ func TestPlanStart_TheUsersOwnStartPassesTheLimitAndForgetsTheirStop(t *testing.
 	settings := StartSettings{Supported: []string{"alpha"}, Added: []string{"alpha"}, MaxWorkers: 1}
 	found := StartSnapshot{
 		BaseImage: true, Container: ContainerStopped, Harness: HarnessWasReady, Existing: own, Hub: "ng-hub", HubRead: true,
-		OtherWorkers: []string{"a", "b"}, UserStop: &UserStop{Token: own.HubToken},
+		Workers: RunningWorkers{Others: []string{"a", "b"}}, UserStop: &UserStop{Token: own.HubToken},
 	}
 
 	plan := PlanStart(StartRequest{Target: "scratch", Kind: WorkerKind}, settings, found)
@@ -84,7 +90,7 @@ func TestPlanStart_TheUsersOwnStartPassesTheLimitAndForgetsTheirStop(t *testing.
 	}
 }
 
-func TestOtherWorkers_CountsEachOtherWorkerThatRunsOrIsBeingStartedOnce(t *testing.T) {
+func TestCountWorkers_CountsEachWorkerThatRunsOrIsBeingStartedOnce(t *testing.T) {
 	container := func(target, kind string, state ContainerState) AgentContainer {
 		made := Agent{Target: target, Kind: kind, Harness: "alpha"}
 		return AgentContainer{Name: made.Container(), Labels: made.Labels(), State: state}
@@ -98,46 +104,10 @@ func TestOtherWorkers_CountsEachOtherWorkerThatRunsOrIsBeingStartedOnce(t *testi
 		container("scratch", WorkerKind, ContainerRunning),
 	}
 
-	got := OtherWorkers("scratch", containers, []string{"scratch", "runs", "starts"})
+	got := CountWorkers("scratch", containers, []string{"scratch", "runs", "starts"})
 
-	if want := []string{"coming-back", "runs", "starts"}; !slices.Equal(got, want) {
-		t.Errorf("OtherWorkers() = %v, want %v", got, want)
-	}
-}
-
-func TestPlanUserStop_RecordsTheStopOfAWorkerAnOrchestratorCouldStart(t *testing.T) {
-	own, _ := ownWorker()
-	lead, old := own, own
-	lead.Kind, old.Hub, old.HubToken = OrchestratorKind, "", TokenHash{}
-	tests := []struct {
-		name   string
-		found  Agent
-		state  ContainerState
-		before *UserStop
-		want   []EndAction
-	}{
-		{name: "a running worker, before it is stopped", found: own, state: ContainerRunning, want: []EndAction{RecordUserStop, StopContainer}},
-		{name: "a worker its orchestrator stopped", found: own, state: ContainerStopped, want: []EndAction{RecordUserStop}},
-		{name: "a worker the user stopped before", found: own, state: ContainerStopped, before: &UserStop{Token: own.HubToken}},
-		{name: "a record of a worker of that name before it", found: own, state: ContainerStopped, before: &UserStop{Token: tokenOf("before")}, want: []EndAction{RecordUserStop}},
-		{name: "a record ng cannot read", found: own, state: ContainerStopped, before: &UserStop{Unread: true}, want: []EndAction{RecordUserStop}},
-		{name: "an orchestrator", found: lead, state: ContainerRunning, want: []EndAction{StopContainer}},
-		{name: "a worker made before ng had a hub", found: old, state: ContainerRunning, want: []EndAction{StopContainer}},
-		{name: "no agent", found: Agent{Target: "scratch"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got, refused := PlanUserStop(tt.found, tt.state, tt.before); refused != nil || !slices.Equal(got, tt.want) {
-				t.Errorf("PlanUserStop() = %v, refused %+v; want %v", got, refused, tt.want)
-			}
-		})
-	}
-}
-
-func TestEnded_RecordingTheUsersStopAloneStopsNothing(t *testing.T) {
-	own, _ := ownWorker()
-	if got := own.Ended(StopContainer, true, []EndAction{RecordUserStop}); !strings.Contains(got, "already stopped") {
-		t.Errorf("Ended() = %q, want it already stopped", got)
+	if want := []string{"coming-back", "runs", "starts"}; !slices.Equal(got.Others, want) || !got.Itself {
+		t.Errorf("CountWorkers() = %+v, want others %v and itself", got, want)
 	}
 }
 
@@ -146,7 +116,7 @@ func TestPlanStart_AWorkerLeftHalfMadeThatNoLongerFitsTheLimitIsRemoved(t *testi
 	settings := StartSettings{Supported: []string{"alpha"}, Added: []string{"alpha"}, MaxWorkers: 1}
 	found := StartSnapshot{
 		BaseImage: true, Container: ContainerStopped, Existing: withRequest(own, testRequest), Hub: "ng-hub", HubRead: true,
-		Standing: &RequestStanding{Stands: true}, OtherWorkers: []string{"a"},
+		Standing: &RequestStanding{Stands: true}, Workers: RunningWorkers{Others: []string{"a"}},
 	}
 
 	plan := PlanStart(StartRequest{Target: "scratch", Kind: WorkerKind, For: asks(RequestStart), Instruction: "Fix the build."}, settings, found)

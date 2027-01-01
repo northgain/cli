@@ -173,11 +173,11 @@ func TestBeginRequest_KeepsWhenTheWorkerRanTheFirstTimeAlone(t *testing.T) {
 	}
 	request := takenRequest(t, store, asked(1, ng.RequestRestart, ""))
 	ran := minutes(0).Add(123456789 * time.Nanosecond)
-	want := ng.RequestStanding{LastRun: ran, Stands: true, Owner: orchestrator, WorkerToken: agent(worker).TokenHash}
+	want := ng.RequestStanding{LastRun: ran, WasRunning: true, Stands: true, Owner: orchestrator, WorkerToken: agent(worker).TokenHash}
 
-	first, found, err := store.BeginRequest(t.Context(), request.Key, ran, minutes(1))
+	first, found, err := store.BeginRequest(t.Context(), request.Key, ng.WorkerRun{Started: ran, Running: true}, minutes(1))
 	// Long after it was begun, it is still finished.
-	again, foundAgain, againErr := store.BeginRequest(t.Context(), request.Key, minutes(9), minutes(0).Add(2*ng.MostHubCall))
+	again, foundAgain, againErr := store.BeginRequest(t.Context(), request.Key, ng.WorkerRun{Started: minutes(9)}, minutes(0).Add(2*ng.MostHubCall))
 
 	if err != nil || !found || first != want {
 		t.Errorf("BeginRequest = %+v, %t, %v, want %+v", first, found, err, want)
@@ -213,7 +213,7 @@ func TestBeginRequest_SaysHowItStandsNow(t *testing.T) {
 				}
 			}
 
-			got, found, err := store.BeginRequest(t.Context(), request.Key, time.Time{}, tt.at)
+			got, found, err := store.BeginRequest(t.Context(), request.Key, ng.WorkerRun{}, tt.at)
 
 			if err != nil || !found || got != tt.want {
 				t.Errorf("BeginRequest = %+v, %t, %v, want %+v", got, found, err, tt.want)

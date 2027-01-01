@@ -2,7 +2,6 @@ package config
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,7 +11,6 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// userStop is what the file of an agent the user stopped holds.
 type userStop struct {
 	Token ng.TokenHash `json:"token"`
 }
@@ -28,26 +26,20 @@ func userStopName(target string) (string, error) {
 // UserStop is the record that the user stopped target, and nil when there is none.
 // Unlike the other state files, one ng cannot read is an error, so a worker the user stopped is never taken for one they did not.
 func (s State) UserStop(ctx context.Context, target string) (*ng.UserStop, error) {
-	var saved userStop
 	name, err := userStopName(target)
+	var saved userStop
+	var found bool
 	if err == nil {
-		err = checkUsable(ctx, s.dir)
+		saved, found, err = readStrict[userStop](ctx, s, name)
 	}
-	var data []byte
-	if err == nil {
-		data, err = os.ReadFile(filepath.Join(s.dir, name))
-	}
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err == nil {
-		err = json.Unmarshal(data, &saved)
-	}
-	if err == nil && saved.Token.IsZero() {
+	if err == nil && found && saved.Token.IsZero() {
 		err = errors.New("its file names no agent")
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read whether the user stopped %s: %w", target, err)
+	}
+	if !found {
+		return nil, nil
 	}
 	return &ng.UserStop{Token: saved.Token}, nil
 }

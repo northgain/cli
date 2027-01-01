@@ -42,13 +42,13 @@ type Docker struct {
 	Started time.Time
 	// CameUp means a start resumed the harness before.
 	CameUp bool
-	// Standing is what the hub says of every request, but for when its worker last ran, which the first begin of each key sets.
+	// Standing is what the hub says of every request, but for how it found its worker, which the first begin of each key sets.
 	Standing ng.RequestStanding
 	// BeginErr and LinkErr are what beginning a request and linking its worker fail with, and LinkRefused means the hub refuses the link.
 	BeginErr    error
 	LinkErr     error
 	LinkRefused bool
-	begun       map[string]time.Time
+	begun       map[string]ng.WorkerRun
 	// Status is what the harness wrote, and Runs whether it runs now.
 	Status  string
 	Runs    bool
@@ -276,20 +276,20 @@ func (d *Docker) LeaveHub(_ context.Context, _ ng.Hub, agent ng.HubAgent) error 
 	return nil
 }
 
-// BeginRequest says Standing, with when the worker had last started as key was first begun, unless BeginErr says it cannot.
-func (d *Docker) BeginRequest(_ context.Context, _ ng.Hub, key string, lastRun time.Time) (ng.RequestStanding, error) {
+// BeginRequest says Standing, with how key found the worker as it was first begun, unless BeginErr says it cannot.
+func (d *Docker) BeginRequest(_ context.Context, _ ng.Hub, key string, run ng.WorkerRun) (ng.RequestStanding, error) {
 	d.record("begin-request")
 	if d.BeginErr != nil {
 		return ng.RequestStanding{}, d.BeginErr
 	}
 	if d.begun == nil {
-		d.begun = map[string]time.Time{}
+		d.begun = map[string]ng.WorkerRun{}
 	}
 	if _, begun := d.begun[key]; !begun {
-		d.begun[key] = lastRun
+		d.begun[key] = run
 	}
 	standing := d.Standing
-	standing.LastRun = d.begun[key]
+	standing.LastRun, standing.WasRunning = d.begun[key].Started, d.begun[key].Running
 	return standing, nil
 }
 
@@ -596,6 +596,8 @@ type Locks struct {
 	Released int
 	// Starting is the workers whose starts another ng holds.
 	Starting []string
+	// Reserved is the workers whose starts are held now.
+	Reserved []string
 }
 
 // Take takes the lock unless it is Held.
@@ -607,11 +609,14 @@ func (l *Locks) Take(_ context.Context, target string) (io.Closer, bool, error) 
 }
 
 // ReserveWorker hands count Starting.
-func (l *Locks) ReserveWorker(_ context.Context, _ string, count func([]string) error) (io.Closer, error) {
+func (l *Locks) ReserveWorker(_ context.Context, target string, count func([]string) error) (io.Closer, error) {
 	if err := count(l.Starting); err != nil {
 		return nil, err
 	}
-	return ngtest.Closer(func() {}), nil
+	l.Reserved = append(l.Reserved, target)
+	return ngtest.Closer(func() {
+		l.Reserved = slices.DeleteFunc(l.Reserved, func(held string) bool { return held == target })
+	}), nil
 }
 
 // UserStops is the record of which agents the user stopped, by name.

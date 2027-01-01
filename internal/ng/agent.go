@@ -718,8 +718,8 @@ type StartSnapshot struct {
 	LastRun time.Time
 	// Standing is how the request the start is for stands, and is nil for a start of the user's.
 	Standing *RequestStanding
-	// OtherWorkers is every other worker that runs or is being started, and is read only for an orchestrator's request.
-	OtherWorkers []string
+	// Workers is counted only for an orchestrator's request.
+	Workers RunningWorkers
 	// UserStop is the record that the user stopped the agent of this name, and is nil when there is none.
 	UserStop *UserStop
 	// TicketStarted means an earlier start told the tracker work on the agent's ticket has begun.
@@ -981,10 +981,10 @@ func planRequested(asked StartRequest, settings StartSettings, found StartSnapsh
 		// Starting it again would undo what whoever stopped it meant.
 		return StartPlan{Refused: changedSince(found.Existing, "ran, and was stopped since you asked, so ng left it stopped")}
 	}
-	if refused := asked.refuseUserStopped(found); refused != nil {
+	if refused := asked.refuseUserStopped(found, ranSince); refused != nil {
 		return StartPlan{Refused: refused}
 	}
-	if refused := refuseOverLimit(settings, found); refused != nil {
+	if refused := asked.refuseOverLimit(settings, found); refused != nil {
 		return StartPlan{Agent: found.Existing, Refused: refused, Abandoned: exists && asked.For.leftUnrun(found.Existing, found.LastRun)}
 	}
 	stopsFirst := asked.For.Action == RequestRestart && found.Container == ContainerRunning && !ranSince

@@ -61,13 +61,8 @@ type Locks interface {
 
 // Reservations holds each start of a worker for an orchestrator, across every ng on this Mac.
 type Reservations interface {
-	// ReserveWorker hands count every other worker whose start is so held, while no other ng counts. Closing what it returns ends the start.
+	// ReserveWorker hands count every worker whose start is so held, while no other ng counts. Closing what it returns ends the start.
 	ReserveWorker(ctx context.Context, target string, count func(starting []string) error) (io.Closer, error)
-}
-
-// Workers lists the agents there are, for the workers that run to be counted.
-type Workers interface {
-	ListAgents(ctx context.Context) ([]ng.AgentContainer, error)
 }
 
 // Images is the images agents run on: ng-base, and each kind's own built on it.
@@ -153,9 +148,8 @@ type Start struct {
 	HubTokens HubTokens
 	// Requests is asked only for an orchestrator's request.
 	Requests Requests
-	// Reservations and Workers keep orchestrators' starts to the limit on workers that run at once.
+	// Reservations keep orchestrators' starts to the limit on workers that run at once.
 	Reservations Reservations
-	Workers      Workers
 	UserStops    UserStops
 	// Secrets are what ng gave the agent, taken out of what a start that failed shows of it.
 	Secrets GivenSecrets
@@ -225,11 +219,11 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		return StartResult{}, err
 	}
 	if asked.For != nil {
-		if found.Standing, err = begin(ctx, s.Requests, s.Hubs.Hub, *asked.For, found.LastRun); err != nil {
+		if found.Standing, err = begin(ctx, s.Requests, s.Hubs.Hub, *asked.For, ng.AgentContainer{State: found.Container, Started: found.LastRun}); err != nil {
 			return StartResult{}, err
 		}
 		var reserved io.Closer
-		if reserved, err = s.reserve(ctx, asked.Target, &found); err != nil {
+		if reserved, found.Workers, err = s.reserve(ctx, asked.Target); err != nil {
 			return StartResult{}, err
 		}
 		defer unlock(reserved, &err)
@@ -500,16 +494,16 @@ func (s Start) withoutSecrets(ctx context.Context, target string, problems []ng.
 }
 
 // reserve counts the other workers that run or are being started, and holds this start among them until it ends, when Docker lists the worker if it runs.
-func (s Start) reserve(ctx context.Context, target string, found *ng.StartSnapshot) (io.Closer, error) {
-	reserved, err := s.Reservations.ReserveWorker(ctx, target, func(starting []string) error {
-		containers, err := s.Workers.ListAgents(ctx)
-		found.OtherWorkers = ng.OtherWorkers(target, containers, starting)
+func (s Start) reserve(ctx context.Context, target string) (reserved io.Closer, counted ng.RunningWorkers, err error) {
+	reserved, err = s.Reservations.ReserveWorker(ctx, target, func(starting []string) error {
+		containers, err := s.Hubs.Members.ListAgents(ctx)
+		counted = ng.CountWorkers(target, containers, starting)
 		return err //nolint:wrapcheck // the adapter says what it was doing
 	})
 	if err != nil {
-		return nil, fmt.Errorf("count the workers that run: %w", err)
+		return nil, ng.RunningWorkers{}, fmt.Errorf("count the workers that run: %w", err)
 	}
-	return reserved, nil
+	return reserved, counted, nil
 }
 
 func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSnapshot, error) {
@@ -704,7 +698,15 @@ func (r starting) apply(ctx context.Context, result *StartResult) (cameUp bool, 
 func (r starting) step(ctx context.Context, action ng.StartAction, container string, result *StartResult) (stopped bool, err error) {
 	switch action {
 	case ng.ForgetStop:
-		left, err := forgetUserStop(ctx, r.UserStops, r.plan.Agent)
+		left, err := failedWith(ctx, r.UserStops.ForgetUserStop(ctx, r.plan.Agent.Target), ng.Diagnostic{
+			Severity: ng.SeverityWarning,
+			Summary:  "ng could not forget that the user once stopped " + r.plan.Agent.Named() + ", so an orchestrator it belongs to may not start it",
+			Fix:      r.plan.Agent.StartCommand(),
+		})
+		if left != nil && r.request != nil {
+			// It names a folder on the user's Mac, which an agent is not shown.
+			left.Detail = ""
+		}
 		result.Diagnostics = append(result.Diagnostics, listed(left)...)
 		return false, err
 	case ng.StopFirst:

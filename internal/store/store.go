@@ -120,6 +120,7 @@ CREATE INDEX requests_by_state ON requests (state);
 `,
 			`
 ALTER TABLE requests ADD COLUMN user_agreed INTEGER NOT NULL DEFAULT 0 CHECK (user_agreed IN (0, 1));
+ALTER TABLE requests ADD COLUMN was_running INTEGER NOT NULL DEFAULT 0 CHECK (was_running IN (0, 1));
 `},
 	}
 }

@@ -197,7 +197,7 @@ func TestPlanStart_SaysAWorkerStartedMeanwhileMayLackTheInstruction(t *testing.T
 	own, standing := ownWorker()
 	found := StartSnapshot{
 		BaseImage: true, Hub: "ng-hub", HubRead: true, HubMembers: &HubMembers{}, Standing: &standing,
-		Container: ContainerRunning, Harness: HarnessReady, Existing: withRequest(own, testRequest), LastRun: ranAt(5),
+		Container: ContainerRunning, Harness: HarnessReady, Existing: withRequest(own, testRequest), LastRun: ranAt(5), Workers: RunningWorkers{Itself: true},
 	}
 
 	plan := PlanStart(StartRequest{Target: "scratch", Kind: WorkerKind, For: asks(RequestStart), Instruction: "Fix it."}, StartSettings{Supported: []string{"alpha"}}, found)

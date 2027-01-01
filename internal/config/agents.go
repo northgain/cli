@@ -45,35 +45,30 @@ const defaultReadySeconds = 120
 // defaultMaxWorkers is how many workers may run at once before an orchestrator's start is refused, when the settings file does not say.
 const defaultMaxWorkers = 6
 
-// workerLimit is read with UnmarshalTOML, so a value ng cannot use is refused with its line.
-type workerLimit int
+// positive is a whole number, 1 or more. Its UnmarshalTOML has the module refuse any other with its line.
+type positive int
 
-// UnmarshalTOML takes a whole number, 1 or more.
-func (w *workerLimit) UnmarshalTOML(value any) error {
-	most, whole := value.(int64)
-	if !whole || most < 1 {
+// UnmarshalTOML refuses a value ng cannot use.
+func (p *positive) UnmarshalTOML(value any) error {
+	number, whole := value.(int64)
+	if !whole || number < 1 {
 		return fmt.Errorf("it must be a whole number, 1 or more, not %v", value)
 	}
-	*w = workerLimit(most)
+	*p = positive(number)
 	return nil
 }
 
 // agentSettings holds the limits of every agent's container, how long a start waits for its harness, and how many workers may run at once for an orchestrator to start one more.
 type agentSettings struct {
-	Memory       string      `toml:"memory"`
-	PIDs         int         `toml:"pids"`
-	ReadySeconds int         `toml:"ready_seconds"`
-	MaxWorkers   workerLimit `toml:"max_workers"`
+	Memory       string   `toml:"memory"`
+	PIDs         positive `toml:"pids"`
+	ReadySeconds positive `toml:"ready_seconds"`
+	MaxWorkers   positive `toml:"max_workers"`
 }
 
 func (a agentSettings) check() error {
-	switch {
-	case !memory.MatchString(a.Memory):
+	if !memory.MatchString(a.Memory) {
 		return fmt.Errorf("memory must be a whole number followed by m or g, such as 4g, not %q", a.Memory)
-	case a.PIDs < 1:
-		return fmt.Errorf("pids must be 1 or more, not %d", a.PIDs)
-	case a.ReadySeconds < 1:
-		return fmt.Errorf("ready_seconds must be 1 or more, not %d", a.ReadySeconds)
 	}
 	return nil
 }
@@ -96,7 +91,7 @@ func (f Files) Agents(ctx context.Context) (ng.AgentSettings, error) {
 		File:       file,
 		Harness:    harnesses,
 		Memory:     typed.Agents.Memory,
-		PIDs:       typed.Agents.PIDs,
+		PIDs:       int(typed.Agents.PIDs),
 		Ready:      time.Duration(typed.Agents.ReadySeconds) * time.Second,
 		MaxWorkers: int(typed.Agents.MaxWorkers),
 		Git:        typed.Git.identity(),

@@ -31,8 +31,7 @@ type ending struct {
 	// confirm reports false when the user declined. It is nil when nothing needs confirming.
 	confirm func(ctx context.Context, found ng.Agent, state ng.ContainerState) (bool, error)
 	// revoke has the hub forget the removed agent's token, or says why it could not. It is nil when no plan revokes one.
-	revoke func(ctx context.Context, found ng.Agent) (*ng.Diagnostic, error)
-	// userStops is where a plan records or forgets a stop of the user's.
+	revoke    func(ctx context.Context, found ng.Agent) (*ng.Diagnostic, error)
 	userStops UserStops
 }
 
@@ -104,7 +103,11 @@ func (e ending) apply(ctx context.Context, containers Containers, found ng.Agent
 	case ng.RecordUserStop:
 		return recordUserStop(ctx, e.userStops, found)
 	case ng.ForgetUserStop:
-		return forgetUserStop(ctx, e.userStops, found)
+		// A record left behind names the hub token of the agent that is gone, so it holds back no other.
+		return failedWith(ctx, e.userStops.ForgetUserStop(ctx, found.Target), ng.Diagnostic{
+			Severity: ng.SeverityWarning,
+			Summary:  "ng left behind its record that you stopped " + found.Named() + ", which changes nothing",
+		})
 	}
 	return nil, fmt.Errorf("unknown action %q", action)
 }

@@ -184,11 +184,19 @@ func (r HubRequest) StartRequest() (StartRequest, *Diagnostic) {
 	return asked, nil
 }
 
+// WorkerRun is how a request finds its worker as it is begun: when its container last started, zero for one that never did, and whether it runs.
+type WorkerRun struct {
+	Started time.Time
+	Running bool
+}
+
 // RequestStanding is what the hub says of a request just before it is carried out, and of when it was first begun.
 // Its JSON is what the hidden ng hub request begin prints for the ng on the Mac.
 type RequestStanding struct {
 	// LastRun is when the worker's container had last started as the request was first begun, and zero when it never had or there was none.
 	LastRun time.Time `json:"last_run,omitzero"`
+	// WasRunning means the worker ran as the request was first begun.
+	WasRunning bool `json:"was_running,omitempty"`
 	// Stands means the orchestrator that asked is still known, by the token it asked with.
 	Stands bool `json:"stands"`
 	// Owner is the worker's orchestrator, and WorkerToken the hash of the worker's own token, as the hub knows them.

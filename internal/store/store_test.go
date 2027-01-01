@@ -340,7 +340,7 @@ func TestStore_RefusesAZeroTime(t *testing.T) {
 			return err
 		}},
 		{name: "BeginRequest", write: func() error {
-			_, _, err := store.BeginRequest(t.Context(), request, minutes(0), time.Time{})
+			_, _, err := store.BeginRequest(t.Context(), request, ng.WorkerRun{Started: minutes(0)}, time.Time{})
 			return err
 		}},
 		{name: "AnswerRequest", write: func() error {
