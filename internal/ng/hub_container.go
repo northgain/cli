@@ -262,6 +262,8 @@ type HubReport struct {
 	Others  []OtherHub  `json:"others"`
 	// LaunchAgents is the other builds' LaunchAgents on this Mac, each named by its program's place and not by its hub.
 	LaunchAgents []OtherLaunchAgent `json:"launch_agents"`
+	// LaunchAgentsProblem is why ng could not list them, and is nil when it could.
+	LaunchAgentsProblem *Diagnostic `json:"launch_agents_diagnostic,omitempty"`
 }
 
 // Report is how this hub stands, from its container.
@@ -439,6 +441,8 @@ func (h Hub) Stopped(actions []HubAction) string {
 	switch {
 	case slices.Contains(actions, StopHubContainer):
 		return "Stopped the hub " + h.Container + ". Its store " + h.Volume + " is kept, and the next agent's start starts it again."
+	case slices.Equal(actions, []HubAction{RemoveLaunchAgent}):
+		return "Removed the LaunchAgent that kept this build's ng run going. It has no hub."
 	case len(actions) > 0:
 		return "Removed this build's hub: " + h.removed(actions) + "."
 	case h.Line == BuildHub:

@@ -137,8 +137,6 @@ type SetupSnapshot struct {
 	// LaunchAgent is the one this ng wants, and LaunchAgentFound what this Mac holds of it.
 	LaunchAgent      LaunchAgent
 	LaunchAgentFound LaunchAgentFound
-	// WroteLaunchAgent means this run installed it.
-	WroteLaunchAgent bool
 }
 
 // CheckState is where one item of a checklist stands.
@@ -193,7 +191,7 @@ const (
 	MakeMirror SetupAction = "make-mirror"
 	// InstallLaunchAgent writes the LaunchAgent that keeps ng run going and has launchd load it, in place of one that differs.
 	InstallLaunchAgent SetupAction = "install-launch-agent"
-	// StartLaunchAgent has launchd start an ng run that ended as planned, which it does not start again by itself.
+	// StartLaunchAgent has launchd start an ng run that ended, which it does not do by itself after a planned stop.
 	StartLaunchAgent SetupAction = "start-launch-agent"
 )
 
@@ -218,7 +216,7 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 			repair:        GhLoginCommand("github.com"),
 		}),
 		checkConfig(found.Config, found.WroteConfig),
-		found.LaunchAgent.check(found.LaunchAgentFound, found.WroteLaunchAgent),
+		found.LaunchAgent.check(found.LaunchAgentFound),
 	}}
 	plan.Checks = append(plan.Checks, checkKindFiles(found)...)
 	plan.Checks = append(plan.Checks, checkHarnesses(found)...)

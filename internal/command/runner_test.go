@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -327,5 +329,33 @@ func TestRunWithOptions_StreamsInputAndOutputWithoutKeepingThem(t *testing.T) {
 	}
 	if out.String() != "streamed\n" || got.Stdout != "" {
 		t.Errorf("streamed %q and kept %q, want %q streamed and nothing kept", out.String(), got.Stdout, "streamed\n")
+	}
+}
+
+func TestFind(t *testing.T) {
+	given, onPath := t.TempDir(), t.TempDir()
+	for file, mode := range map[string]os.FileMode{
+		filepath.Join(given, "both"): 0o700, filepath.Join(onPath, "both"): 0o700, filepath.Join(onPath, "one"): 0o700, filepath.Join(given, "one"): 0o600,
+	} {
+		if err := os.WriteFile(file, nil, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", onPath)
+	tests := []struct {
+		name, program, want string
+	}{
+		{name: "the folders given come before PATH", program: "both", want: filepath.Join(given, "both")},
+		{name: "a file that cannot run is passed over", program: "one", want: filepath.Join(onPath, "one")},
+		{name: "nowhere", program: "none"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Find(tt.program, given)
+
+			if got != tt.want || errors.Is(err, ErrNotFound) != (tt.want == "") {
+				t.Errorf("Find() = %q, %v, want %q", got, err, tt.want)
+			}
+		})
 	}
 }

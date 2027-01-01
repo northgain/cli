@@ -48,6 +48,13 @@ func hubProblems(report ng.HubReport) []ng.Diagnostic {
 	return []ng.Diagnostic{*report.Problem}
 }
 
+func writeRemovable(text *strings.Builder, name, state string, commands []string) {
+	text.WriteString("  " + name + " (" + state + ")\n")
+	for _, command := range commands {
+		text.WriteString("    " + command + "\n")
+	}
+}
+
 func writeHubStatus(out io.Writer, report ng.HubReport, color bool) error {
 	var text strings.Builder
 	text.WriteString(checkMark(report.Problem == nil, color) + " ")
@@ -67,10 +74,7 @@ func writeHubStatus(out io.Writer, report ng.HubReport, color bool) error {
 			if other.Version != "" {
 				state += ", ng " + other.Version
 			}
-			text.WriteString("  " + other.Container + " (" + state + ")\n")
-			for _, command := range other.RemoveCommands {
-				text.WriteString("    " + command + "\n")
-			}
+			writeRemovable(&text, other.Container, state, other.RemoveCommands)
 		}
 	}
 	if len(report.LaunchAgents) > 0 {
@@ -83,11 +87,12 @@ func writeHubStatus(out io.Writer, report ng.HubReport, color bool) error {
 			if other.Program != "" {
 				state += ", runs " + other.Program
 			}
-			text.WriteString("  " + other.Label + " (" + state + ")\n")
-			for _, command := range other.RemoveCommands {
-				text.WriteString("    " + command + "\n")
-			}
+			writeRemovable(&text, other.Label, state, other.RemoveCommands)
 		}
+	}
+	if report.LaunchAgentsProblem != nil {
+		text.WriteString("\n")
+		writeDiagnostic(&text, *report.LaunchAgentsProblem)
 	}
 	return writeText(out, text.String())
 }

@@ -30,7 +30,7 @@ func TestPlanSetup(t *testing.T) {
 		GitHub:      working,
 		Config:      ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"},
 		Offered:     []string{"fake", "other"},
-		LaunchAgent: LaunchAgent{Program: "/usr/local/bin/ng"}, LaunchAgentFound: LaunchAgentFound{File: LaunchAgentCurrent, Loaded: true, Runs: true},
+		LaunchAgent: LaunchAgent{Program: "/usr/local/bin/ng"}, LaunchAgentFound: LaunchAgentFound{State: LaunchAgentState{File: LaunchAgentCurrent, Loaded: true}, Runs: true},
 		KindFiles: []ShippedFile{
 			{Name: "worker/agent.toml", Path: "/home/dev/.config/ng/agents/worker/agent.toml", Retired: true},
 			{Name: "worker/prompt.md", Path: "/home/dev/.config/ng/agents/worker/prompt.md", Retired: true, State: ShippedEdited},

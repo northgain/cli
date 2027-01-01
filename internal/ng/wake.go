@@ -156,7 +156,7 @@ func (h WakeHold) diagnostic(agent Agent, log string) Diagnostic {
 	case HeldByFailure:
 		held.Detail = "ng run could not wake it, and tries again. What ng run prints says why"
 		if log != "" {
-			held.Detail += ", which launchd keeps in " + log
+			held.Detail += ": look in its terminal, or in " + log + " when launchd started it"
 		}
 		held.Detail += "."
 	}

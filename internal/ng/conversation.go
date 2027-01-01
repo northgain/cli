@@ -124,7 +124,7 @@ func (t Turn) Redacted(secrets []Secret) Turn {
 }
 
 func toolShown(call ToolCall) *ToolShown {
-	shown := &ToolShown{Name: call.Name, Input: cutLine(call.Input, mostToolInput)}
+	shown := &ToolShown{Name: call.Name, Input: CutLine(call.Input, mostToolInput)}
 	output := strings.TrimRight(call.Output, "\n")
 	if output == "" {
 		return shown

@@ -140,10 +140,12 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 		result.Applied = append(result.Applied, ng.MakeMirror)
 	}
 	if action, needed := found.LaunchAgent.Action(found.LaunchAgentFound); needed {
-		if err := s.KeepRunning.apply(ctx, action); err != nil {
+		did, err := s.KeepRunning.apply(ctx, action)
+		if err != nil {
 			done.launchAgentProblem = ng.Printable(err.Error())
-		} else {
-			done.launchAgent = action
+		}
+		if did {
+			done.wroteLaunchAgent = action == ng.InstallLaunchAgent
 			result.Applied = append(result.Applied, action)
 		}
 	}
@@ -167,10 +169,9 @@ type applied struct {
 	kindFiles    map[string]ng.ShippedAction
 	kindProblems map[string]string
 	// mirrored and mirrorProblems are keyed by the repo's name.
-	mirrored       map[string]bool
-	mirrorProblems map[string]string
-	// launchAgent is empty when the LaunchAgent was left as it was.
-	launchAgent        ng.SetupAction
+	mirrored           map[string]bool
+	mirrorProblems     map[string]string
+	wroteLaunchAgent   bool
 	launchAgentProblem string
 }
 
@@ -180,8 +181,7 @@ func (a applied) mark(found *ng.SetupSnapshot) {
 		found.Config.Problem = a.configProblem
 	}
 	found.WroteConfig = a.wroteConfig
-	found.WroteLaunchAgent = a.launchAgent == ng.InstallLaunchAgent
-	found.LaunchAgentFound.Failed = a.launchAgentProblem
+	found.LaunchAgentFound.Wrote, found.LaunchAgentFound.Failed = a.wroteLaunchAgent, a.launchAgentProblem
 	for i, file := range found.KindFiles {
 		if problem := a.kindProblems[file.Name]; problem != "" {
 			found.KindFiles[i].Problem = problem

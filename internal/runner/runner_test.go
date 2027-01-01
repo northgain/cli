@@ -111,14 +111,15 @@ func running(t *testing.T, state ng.AgentState) (*hub, *agenttest.ChangingDocker
 	return h, docker
 }
 
-// program is an ng run's own, which another replaces once after has passed since from.
 type program struct {
-	from  time.Time
+	from time.Time
+	// after is how long past from another replaces it, and is 0 when none does.
 	after time.Duration
+	err   error
 }
 
 func (p program) Replaced(context.Context) (bool, error) {
-	return p.after > 0 && time.Since(p.from) > p.after, nil
+	return p.after > 0 && time.Since(p.from) > p.after, p.err
 }
 
 func runnerOf(h *hub, docker *agenttest.ChangingDocker) Runner {
@@ -334,6 +335,24 @@ func TestRunner_EndsWithAnErrorOnceItsProgramWasReplacedSoLaunchdStartsTheNewOne
 
 		if ran := time.Since(started); !errors.Is(err, ErrReplaced) || ran < time.Hour || ran > time.Hour+2*lookAgain {
 			t.Errorf("Run() = %v after %s, want %v soon after an hour", err, ran, ErrReplaced)
+		}
+	})
+}
+
+func TestRunner_AProgramItCannotLookAtIsSaidOnceAndCutShort(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &hub{Terminal: &agenttest.Terminal{State: ng.AgentDone}, changed: make(chan struct{}), stopped: make(chan struct{})}
+		docker := &agenttest.ChangingDocker{}
+		show(docker, ng.AgentDone, ng.HealthHealthy)
+		unsure := runnerOf(h, docker)
+		unsure.Program = program{err: errors.New("permission denied" + strings.Repeat("!", 10*mostSaid))}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+		defer cancel()
+
+		err := unsure.Run(ctx, func() {})
+
+		if said := strings.Count(h.log.String(), "permission denied"); err != nil || said != 1 || h.log.Len() > 3*mostSaid {
+			t.Errorf("Run() = %v, saying so %d times in an hour in %d characters, want it once and short", err, said, h.log.Len())
 		}
 	})
 }

@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -12,7 +13,6 @@ import (
 	"github.com/northgain/cli/internal/setup/setuptest"
 )
 
-// macWith is a ready Mac but for its LaunchAgents.
 func macWith(launchd *ngtest.Launchd) Setup {
 	setup := readyMac(&setuptest.Config{Exists: true, Harnesses: []string{"one"}, DefaultHarness: "one"})
 	setup.KeepRunning.Launchd, setup.KeepRunning.Locks = launchd, launchd
@@ -77,17 +77,18 @@ func TestSetup_ALaunchAgentThatCannotBeKeptGoingSaysWhyAndNotToRunSetupAgain(t *
 		name    string
 		launchd *ngtest.Launchd
 		want    string
+		applied []ng.SetupAction
 	}{
 		{name: "launchd refuses it", launchd: &ngtest.Launchd{Fails: errors.New("launchctl bootstrap: Bootstrap failed: 125")}, want: "Bootstrap failed: 125"},
-		{name: "its ng run ends at once", launchd: &ngtest.Launchd{Ends: true}, want: "/home/dev/.local/state/ng/logs/com.northgain.ng.log"},
+		{name: "its ng run ends at once", launchd: &ngtest.Launchd{Ends: true}, want: "/home/dev/.local/state/ng/logs/com.northgain.ng.log", applied: []ng.SetupAction{ng.InstallLaunchAgent}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				result, err := macWith(tt.launchd).Run(t.Context(), Input{})
 
-				if err != nil || len(result.Applied) != 0 {
-					t.Fatalf("Run() applied %v, %v, want nothing claimed", result.Applied, err)
+				if err != nil || !slices.Equal(result.Applied, tt.applied) || (runCheck(t, result).Wrote != "") != (tt.applied != nil) {
+					t.Fatalf("Run() applied %v, %v with the check %+v, want %v", result.Applied, err, runCheck(t, result), tt.applied)
 				}
 				if found := open(t, result, "ng run broken")[0].Diagnostic; !strings.Contains(found.Detail, tt.want) || found.Fix != "" {
 					t.Errorf("diagnostic = %+v, want it to say %q with no fix", found, tt.want)
@@ -98,14 +99,26 @@ func TestSetup_ALaunchAgentThatCannotBeKeptGoingSaysWhyAndNotToRunSetupAgain(t *
 }
 
 func TestSetup_ALaunchdThatCannotBeAskedIsAFailedCheck(t *testing.T) {
-	launchd := &ngtest.Launchd{FindErr: errors.New("permission denied")}
-
-	result, err := macWith(launchd).Run(t.Context(), Input{})
-
-	if err != nil || len(launchd.Calls) != 0 {
-		t.Errorf("Run() = %v, asking launchd for %q, want nothing changed", err, launchd.Calls)
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "an error is said as it is", err: errors.New("permission denied"), want: "permission denied"},
+		{name: "no answer in time is said so", err: context.DeadlineExceeded, want: "launchd gave no answer after 10s"},
 	}
-	if found := open(t, result, "ng run broken")[0].Diagnostic; found.Reason != ng.ReasonCheckFailed {
-		t.Errorf("diagnostic = %+v, want %s", found, ng.ReasonCheckFailed)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			launchd := &ngtest.Launchd{FindErr: tt.err}
+
+			result, err := macWith(launchd).Run(t.Context(), Input{})
+
+			if err != nil || len(launchd.Calls) != 0 {
+				t.Errorf("Run() = %v, asking launchd for %q, want nothing changed", err, launchd.Calls)
+			}
+			if found := open(t, result, "ng run broken")[0].Diagnostic; found.Reason != ng.ReasonCheckFailed || found.Detail != tt.want {
+				t.Errorf("diagnostic = %+v, want %s: %s", found, ng.ReasonCheckFailed, tt.want)
+			}
+		})
 	}
 }

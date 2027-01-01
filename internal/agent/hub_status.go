@@ -30,26 +30,33 @@ type HubStatusResult struct {
 }
 
 // Run asks Docker before it lists anything of Docker's, so a Docker that is not running is said in the words setup uses.
-// The LaunchAgents are listed whether or not Docker answers.
+// The LaunchAgents are listed whether or not Docker answers, and a folder of them that ng cannot read hides nothing of the hub.
 func (s HubStatus) Run(ctx context.Context, _ HubStatusInput) (HubStatusResult, error) {
+	report, err := s.report(ctx)
+	if err != nil {
+		return HubStatusResult{}, err
+	}
 	installed, err := s.LaunchAgents.Launchd.Installed(ctx)
 	if err != nil {
-		return HubStatusResult{}, err //nolint:wrapcheck // the adapter says what it looked for
+		report.LaunchAgentsProblem = &ng.Diagnostic{Severity: ng.SeverityWarning, Reason: ng.ReasonCheckFailed, Summary: "ng could not list the LaunchAgents other builds left", Detail: ng.Printable(err.Error())}
 	}
-	launchAgents := s.LaunchAgents.Where.Others(s.LaunchAgents.Own, installed)
+	report.LaunchAgents = s.LaunchAgents.Place.Others(s.LaunchAgents.Own, installed)
+	return HubStatusResult{Report: report}, nil
+}
+
+func (s HubStatus) report(ctx context.Context) (ng.HubReport, error) {
 	if check := ng.CheckDocker(probe(ctx, s.Containers)); check.State != ng.CheckOK {
-		report := ng.HubReport{Container: s.Hub.Container, Volume: s.Hub.Volume, State: ng.HubUnknown, Wanted: s.Hub.Version, Problem: &check.Diagnostic, LaunchAgents: launchAgents}
-		return HubStatusResult{Report: report}, nil
+		return ng.HubReport{Container: s.Hub.Container, Volume: s.Hub.Volume, State: ng.HubUnknown, Wanted: s.Hub.Version, Problem: &check.Diagnostic}, nil
 	}
 	containers, err := s.Containers.ListAgents(ctx)
 	if err != nil {
-		return HubStatusResult{}, fmt.Errorf("look at the hub: %w", err)
+		return ng.HubReport{}, fmt.Errorf("look at the hub: %w", err)
 	}
 	networks, err := s.Containers.Networks(ctx)
 	if err != nil {
-		return HubStatusResult{}, fmt.Errorf("look at the hub: %w", err)
+		return ng.HubReport{}, fmt.Errorf("look at the hub: %w", err)
 	}
 	report := s.Hub.Report(s.Hub.Found(containers))
-	report.Others, report.LaunchAgents = s.Hub.Others(containers, networks), launchAgents
-	return HubStatusResult{Report: report}, nil
+	report.Others = s.Hub.Others(containers, networks)
+	return report, nil
 }

@@ -6,10 +6,15 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
+// LaunchAgentPlace is where a Mac whose user is dev keeps LaunchAgents.
+func LaunchAgentPlace() ng.LaunchAgentPlace {
+	return ng.LaunchAgentPlace{Dir: "/home/dev/Library/LaunchAgents", Logs: "/home/dev/.local/state/ng/logs", UID: 501}
+}
+
 // Launchd is this Mac's LaunchAgents, and the lock of the ng run that one of them keeps going.
 type Launchd struct {
 	Found ng.LaunchAgentFound
-	// Others is the other builds' LaunchAgents on this Mac.
+	// Others is the LaunchAgents on this Mac beside this ng's.
 	Others []ng.InstalledLaunchAgent
 	// Fails is why launchd does nothing it is asked to, and Ends means each ng run it starts ends at once.
 	Fails error
@@ -21,12 +26,12 @@ type Launchd struct {
 
 // KeptGoing is a Mac whose launchd keeps ng run going.
 func KeptGoing() *Launchd {
-	return &Launchd{Found: ng.LaunchAgentFound{File: ng.LaunchAgentCurrent, Loaded: true, Runs: true}}
+	return &Launchd{Found: ng.LaunchAgentFound{State: ng.LaunchAgentState{File: ng.LaunchAgentCurrent, Loaded: true}, Runs: true}}
 }
 
-// Find reports Found without whether ng run runs, as launchd's adapter does.
-func (l *Launchd) Find(context.Context, ng.LaunchAgent) (ng.LaunchAgentFound, error) {
-	return ng.LaunchAgentFound{File: l.Found.File, Loaded: l.Found.Loaded}, l.FindErr
+// Find reports how the agent stands.
+func (l *Launchd) Find(context.Context, ng.LaunchAgent) (ng.LaunchAgentState, error) {
+	return l.Found.State, l.FindErr
 }
 
 // RunnerRuns reports whether ng run runs.
@@ -38,7 +43,7 @@ func (l *Launchd) Install(_ context.Context, agent ng.LaunchAgent) error {
 	if l.Fails != nil {
 		return l.Fails
 	}
-	l.Found = ng.LaunchAgentFound{File: ng.LaunchAgentCurrent, Loaded: true, Runs: !l.Ends}
+	l.Found = ng.LaunchAgentFound{State: ng.LaunchAgentState{File: ng.LaunchAgentCurrent, Loaded: true}, Runs: !l.Ends}
 	return nil
 }
 

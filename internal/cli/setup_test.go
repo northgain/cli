@@ -86,7 +86,6 @@ func TestRun_Setup(t *testing.T) {
 	}
 }
 
-// keepRunning is what keeps the ng run of a release going, on a Mac whose LaunchAgents are launchd's.
 func keepRunning(launchd *ngtest.Launchd) setup.KeepRunning {
 	return setup.KeepRunning{LaunchAgent: setuptest.LaunchAgent(), Hub: "ng-hub", Launchd: launchd, Locks: launchd}
 }

@@ -61,13 +61,14 @@ func (f *fakeLaunchd) reply(call commandtest.Call) (command.Result, error) {
 func newMac(t *testing.T) (CLI, *fakeLaunchd, ng.LaunchAgent) {
 	t.Helper()
 	home := t.TempDir()
-	where := ng.LaunchAgents{Dir: filepath.Join(home, "Library", "LaunchAgents"), Logs: filepath.Join(home, "logs"), UID: 501}
-	agent := where.For(ng.BuildHub, "/tmp/R&D builds/ng", "/opt/homebrew/bin:/usr/bin")
+	where := ng.LaunchAgentPlace{Dir: filepath.Join(home, "Library", "LaunchAgents"), Logs: filepath.Join(home, "logs"), UID: 501}
+	agent := where.For(ng.BuildHub, "/tmp/R&D builds/ng")
+	agent.SearchPath = "/opt/homebrew/bin:/usr/bin"
 	fake := &fakeLaunchd{loaded: map[string]bool{}, file: agent.File}
 	return New(&commandtest.Runner{Reply: fake.reply}, where), fake, agent
 }
 
-func find(t *testing.T, launchd CLI, agent ng.LaunchAgent) ng.LaunchAgentFound {
+func find(t *testing.T, launchd CLI, agent ng.LaunchAgent) ng.LaunchAgentState {
 	t.Helper()
 	found, err := launchd.Find(t.Context(), agent)
 	if err != nil {
@@ -85,7 +86,7 @@ func TestInstall_WritesAFileAndLoadsIt(t *testing.T) {
 	if err != nil || before.There() {
 		t.Fatalf("Install() = %v on a Mac that held %+v", err, before)
 	}
-	if got := find(t, launchd, agent); got != (ng.LaunchAgentFound{File: ng.LaunchAgentCurrent, Loaded: true}) {
+	if got := find(t, launchd, agent); got != (ng.LaunchAgentState{File: ng.LaunchAgentCurrent, Loaded: true}) {
 		t.Errorf("found %+v after, want the file current and loaded", got)
 	}
 	if want := []string{"bootstrap with a file"}; !slices.Equal(fake.did, want) {
@@ -194,16 +195,30 @@ func TestRemove_TakesAwayAllThereIsAndASecondChangesNothing(t *testing.T) {
 
 func TestStart_StartsItInPlaceOfOneThatRuns(t *testing.T) {
 	runner := &commandtest.Runner{}
-	where := ng.LaunchAgents{Dir: "/a", Logs: "/b", UID: 501}
+	where := ng.LaunchAgentPlace{Dir: "/a", Logs: "/b", UID: 501}
 
-	err := New(runner, where).Start(t.Context(), where.For(ng.ReleaseHub, "/ng", ""))
+	err := New(runner, where).Start(t.Context(), where.For(ng.ReleaseHub, "/ng"))
 
 	if want := []string{"launchctl", "kickstart", "-k", "gui/501/com.northgain.ng"}; err != nil || !slices.Equal(runner.Last().Command(), want) {
 		t.Errorf("Start() = %v after %q, want %q", err, runner.Last().Command(), want)
 	}
 }
 
-func TestInstalled_IsEachBuildsWithItsProgram(t *testing.T) {
+func TestSearchPath_IsTheInstalledFiles(t *testing.T) {
+	launchd, _, agent := newMac(t)
+	if got := launchd.SearchPath(agent); len(got) != 0 {
+		t.Errorf("SearchPath() = %q with no file, want none", got)
+	}
+	if err := launchd.Install(t.Context(), agent); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := launchd.SearchPath(agent); !slices.Equal(got, []string{"/opt/homebrew/bin", "/usr/bin"}) {
+		t.Errorf("SearchPath() = %q, want the file's two folders", got)
+	}
+}
+
+func TestInstalled_IsEachNgsWithItsProgram(t *testing.T) {
 	launchd, fake, agent := newMac(t)
 	none, err := launchd.Installed(t.Context())
 	if err != nil || len(none) != 0 {
@@ -212,8 +227,8 @@ func TestInstalled_IsEachBuildsWithItsProgram(t *testing.T) {
 	if err := launchd.Install(t.Context(), agent); err != nil {
 		t.Fatal(err)
 	}
-	unread := launchd.where.For(ng.BuildHub, "/tmp/other/ng", "")
-	for _, file := range []string{unread.File, launchd.where.For(ng.ReleaseHub, "", "").File, filepath.Join(launchd.where.Dir, "com.example.plist")} {
+	unread := launchd.where.For(ng.ReleaseHub, "/tmp/other/ng")
+	for _, file := range []string{unread.File, filepath.Join(launchd.where.Dir, "com.northgain.ng.notahash.plist"), filepath.Join(launchd.where.Dir, "com.example.plist")} {
 		if err := os.WriteFile(file, []byte("not a plist"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -230,9 +245,9 @@ func TestInstalled_IsEachBuildsWithItsProgram(t *testing.T) {
 }
 
 func TestFind_WithNoHomeDirectoryIsAnError(t *testing.T) {
-	where := ng.LaunchAgents{Dir: "Library/LaunchAgents", Logs: "logs"}
+	where := ng.LaunchAgentPlace{Dir: "Library/LaunchAgents", Logs: "logs"}
 
-	_, err := New(&commandtest.Runner{}, where).Find(t.Context(), where.For(ng.ReleaseHub, "/ng", ""))
+	_, err := New(&commandtest.Runner{}, where).Find(t.Context(), where.For(ng.ReleaseHub, "/ng"))
 
 	if err == nil {
 		t.Error("Find() found a LaunchAgent in the folder ng runs in")

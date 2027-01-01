@@ -6,17 +6,17 @@ import (
 	"testing"
 )
 
-func testLaunchAgents() LaunchAgents {
-	return LaunchAgents{Dir: "/Users/dev/Library/LaunchAgents", Logs: "/Users/dev/.local/state/ng/logs", UID: 501}
+func testLaunchAgents() LaunchAgentPlace {
+	return LaunchAgentPlace{Dir: "/Users/dev/Library/LaunchAgents", Logs: "/Users/dev/.local/state/ng/logs", UID: 501}
 }
 
-func TestLaunchAgents_For(t *testing.T) {
+func TestLaunchAgentPlace_For(t *testing.T) {
 	agents := testLaunchAgents()
-	release := agents.For(ReleaseHub, "/Users/dev/.local/bin/ng", "")
-	moved := agents.For(ReleaseHub, "/opt/ng", "")
-	build := agents.For(BuildHub, "/tmp/ng-254/ng", "")
-	rebuilt := agents.For(BuildHub, "/tmp/ng-254/ng", "")
-	other := agents.For(BuildHub, "/tmp/ng-255/ng", "")
+	release := agents.For(ReleaseHub, "/Users/dev/.local/bin/ng")
+	moved := agents.For(ReleaseHub, "/opt/ng")
+	build := agents.For(BuildHub, "/tmp/ng-254/ng")
+	rebuilt := agents.For(BuildHub, "/tmp/ng-254/ng")
+	other := agents.For(BuildHub, "/tmp/ng-255/ng")
 
 	if release.Label != "com.northgain.ng" || moved.Label != release.Label {
 		t.Errorf("releases are %q and %q, want both com.northgain.ng", release.Label, moved.Label)
@@ -29,21 +29,24 @@ func TestLaunchAgents_For(t *testing.T) {
 	}
 }
 
-func TestLaunchAgents_Others(t *testing.T) {
+func TestLaunchAgentPlace_Others(t *testing.T) {
 	agents := testLaunchAgents()
-	build, other := agents.For(BuildHub, "/tmp/ng-254/ng", ""), agents.For(BuildHub, "/tmp/my builds/ng", "")
-	release := agents.For(ReleaseHub, "/Users/dev/.local/bin/ng", "")
+	build, other := agents.For(BuildHub, "/tmp/ng-254/ng"), agents.For(BuildHub, "/tmp/my builds/ng")
+	release := agents.For(ReleaseHub, "/Users/dev/.local/bin/ng")
 	listed := []InstalledLaunchAgent{
 		{Label: release.Label, Program: release.Program, Loaded: true},
 		{Label: build.Label, Program: build.Program},
 		{Label: other.Label, Program: other.Program, Loaded: true},
-		{Label: release.Label + ".notahash"},
 	}
+	over := agents.For(BuildHub, release.Program)
 
 	fromRelease, fromBuild := agents.Others(release, listed), agents.Others(build, listed)
 
 	if len(fromRelease) != 2 || len(fromBuild) != 1 || fromBuild[0].Label != other.Label {
 		t.Fatalf("a release lists %+v and a build %+v, want both builds' and the other build's", fromRelease, fromBuild)
+	}
+	if got := agents.Others(over, listed[:1]); len(got) != 1 || got[0].Label != release.Label {
+		t.Errorf("a build made over the release lists %+v, want the release's LaunchAgent, which now runs it", got)
 	}
 	remove := "rm -f " + build.File + " " + build.Log
 	if got := fromRelease[0].RemoveCommands; !slices.Equal(got, []string{remove}) {
@@ -72,7 +75,7 @@ func TestLaunchAgentSearchPath(t *testing.T) {
 }
 
 func TestPlanSetup_LaunchAgent(t *testing.T) {
-	agent := testLaunchAgents().For(ReleaseHub, "/Users/dev/.local/bin/ng", "")
+	agent := testLaunchAgents().For(ReleaseHub, "/Users/dev/.local/bin/ng")
 	tests := []struct {
 		name    string
 		program string
@@ -82,13 +85,12 @@ func TestPlanSetup_LaunchAgent(t *testing.T) {
 		fix     string
 		action  SetupAction
 	}{
-		{name: "one that keeps ng run going", found: LaunchAgentFound{File: LaunchAgentCurrent, Loaded: true, Runs: true}, state: CheckOK},
+		{name: "one that keeps ng run going", found: LaunchAgentFound{State: LaunchAgentState{File: LaunchAgentCurrent, Loaded: true}, Runs: true}, state: CheckOK},
 		{name: "none", found: LaunchAgentFound{}, state: CheckMissing, reason: ReasonNotFound, fix: "ng setup", action: InstallLaunchAgent},
-		{name: "none, beside an ng run the user started", found: LaunchAgentFound{Runs: true}, state: CheckMissing, reason: ReasonNotFound, fix: "ng setup", action: InstallLaunchAgent},
-		{name: "loaded with its file gone", found: LaunchAgentFound{Loaded: true, Runs: true}, state: CheckMissing, reason: ReasonNotFound, fix: "ng setup", action: InstallLaunchAgent},
-		{name: "another ng's file", found: LaunchAgentFound{File: LaunchAgentOutdated, Loaded: true, Runs: true}, state: CheckOutdated, reason: ReasonOutdated, fix: "ng setup", action: InstallLaunchAgent},
-		{name: "a file launchd has not loaded", found: LaunchAgentFound{File: LaunchAgentCurrent, Runs: true}, state: CheckBroken, reason: ReasonNotRunning, fix: "ng setup", action: InstallLaunchAgent},
-		{name: "one whose ng run ended", found: LaunchAgentFound{File: LaunchAgentCurrent, Loaded: true}, state: CheckBroken, reason: ReasonNotRunning, fix: "ng setup", action: StartLaunchAgent},
+		{name: "loaded with its file gone", found: LaunchAgentFound{State: LaunchAgentState{Loaded: true}, Runs: true}, state: CheckMissing, reason: ReasonNotFound, fix: "ng setup", action: InstallLaunchAgent},
+		{name: "another ng's file", found: LaunchAgentFound{State: LaunchAgentState{File: LaunchAgentOutdated, Loaded: true}, Runs: true}, state: CheckOutdated, reason: ReasonOutdated, fix: "ng setup", action: InstallLaunchAgent},
+		{name: "a file launchd has not loaded", found: LaunchAgentFound{State: LaunchAgentState{File: LaunchAgentCurrent}, Runs: true}, state: CheckBroken, reason: ReasonNotRunning, fix: "ng setup", action: InstallLaunchAgent},
+		{name: "one whose ng run ended", found: LaunchAgentFound{State: LaunchAgentState{File: LaunchAgentCurrent, Loaded: true}}, state: CheckBroken, reason: ReasonNotRunning, fix: "ng setup", action: StartLaunchAgent},
 		{name: "one ng could not look at is left alone", found: LaunchAgentFound{Problem: "launchctl: not found"}, state: CheckBroken, reason: ReasonCheckFailed},
 		{name: "one that could not be installed does not say to run setup again", found: LaunchAgentFound{Failed: "Bootstrap failed"}, state: CheckBroken, reason: ReasonNotRunning},
 		{name: "go run from a temporary folder", program: "/private/var/folders/x/T/go-build12/b001/exe/ng", state: CheckBroken, reason: ReasonUnusable, fix: "go build -o <path> ./cmd/ng && <path> setup"},

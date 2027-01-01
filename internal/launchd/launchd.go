@@ -24,6 +24,8 @@ const (
 	suffix    = ".plist"
 	// An ng run that is told to stop ends what it started first, and launchd kills it after 20 seconds.
 	mostUnloading = 30 * time.Second
+	// mostAnswering limits one launchctl, since ng hub stop holds the hub while it waits for one.
+	mostAnswering = 30 * time.Second
 	betweenLooks  = 200 * time.Millisecond
 	// launchd reads a LaunchAgent only from a file that no one else may write.
 	fileMode = 0o644
@@ -39,27 +41,27 @@ type runner interface {
 // CLI is the user's LaunchAgents, reached through their files and the launchctl program.
 type CLI struct {
 	runner runner
-	where  ng.LaunchAgents
+	where  ng.LaunchAgentPlace
 }
 
 // New is the LaunchAgents kept at where, which launchctl, started through r, loads.
-func New(r runner, where ng.LaunchAgents) CLI {
+func New(r runner, where ng.LaunchAgentPlace) CLI {
 	return CLI{runner: r, where: where}
 }
 
-// Find reports how the agent's file stands, and whether launchd has the agent. It leaves the rest of what is found to its caller.
-func (c CLI) Find(ctx context.Context, agent ng.LaunchAgent) (ng.LaunchAgentFound, error) {
+// Find reports how the agent's file stands, and whether launchd has the agent.
+func (c CLI) Find(ctx context.Context, agent ng.LaunchAgent) (ng.LaunchAgentState, error) {
 	wanted, err := render(agent)
 	if err != nil {
-		return ng.LaunchAgentFound{}, err
+		return ng.LaunchAgentState{}, err
 	}
-	found := ng.LaunchAgentFound{File: ng.LaunchAgentCurrent}
+	found := ng.LaunchAgentState{File: ng.LaunchAgentCurrent}
 	content, err := os.ReadFile(agent.File)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		found.File = ng.LaunchAgentMissing
 	case err != nil:
-		return ng.LaunchAgentFound{}, fmt.Errorf("read the LaunchAgent: %w", err)
+		return ng.LaunchAgentState{}, fmt.Errorf("read the LaunchAgent: %w", err)
 	case !bytes.Equal(content, wanted):
 		found.File = ng.LaunchAgentOutdated
 	}
@@ -83,12 +85,36 @@ func (c CLI) Install(ctx context.Context, agent ng.LaunchAgent) error {
 	if err := write(agent.File, content); err != nil {
 		return err
 	}
-	return c.do(ctx, agent.Label, true, "bootstrap", c.where.Domain(), agent.File)
+	return c.load(ctx, agent)
+}
+
+// load asks launchd what it has once a load was refused, since another ng may have got there first.
+func (c CLI) load(ctx context.Context, agent ng.LaunchAgent) error {
+	result, refused := c.launchctl(ctx, "bootstrap", c.where.Domain(), agent.File)
+	if refused == nil {
+		return nil
+	}
+	if loaded, err := c.loaded(ctx, agent.Label); err != nil || loaded {
+		return err
+	}
+	return fmt.Errorf("launchctl bootstrap: %w", result.Explain(refused))
+}
+
+// launchctl runs one launchctl for at most mostAnswering.
+func (c CLI) launchctl(ctx context.Context, args ...string) (command.Result, error) {
+	limited, cancel := context.WithTimeout(ctx, mostAnswering)
+	defer cancel()
+	return c.runner.Run(limited, launchctl, args...) //nolint:wrapcheck // the caller says what it asked for
+}
+
+// SearchPath is the PATH that the agent's installed file gives ng run, as folders, and empty when there is no file ng can read.
+func (c CLI) SearchPath(agent ng.LaunchAgent) []string {
+	return filepath.SplitList(read(agent.File).SearchPath)
 }
 
 // Start has launchd start the agent's ng run now, in place of one that runs.
 func (c CLI) Start(ctx context.Context, agent ng.LaunchAgent) error {
-	result, err := c.runner.Run(ctx, launchctl, "kickstart", "-k", c.where.Target(agent.Label))
+	result, err := c.launchctl(ctx, "kickstart", "-k", c.where.Target(agent.Label))
 	if err != nil {
 		return fmt.Errorf("launchctl kickstart: %w", result.Explain(err))
 	}
@@ -108,7 +134,7 @@ func (c CLI) Remove(ctx context.Context, agent ng.LaunchAgent) error {
 	return nil
 }
 
-// Installed is every build's LaunchAgent this Mac has a file of.
+// Installed is every ng's LaunchAgent this Mac has a file of.
 func (c CLI) Installed(ctx context.Context) ([]ng.InstalledLaunchAgent, error) {
 	entries, err := os.ReadDir(c.where.Dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -120,21 +146,21 @@ func (c CLI) Installed(ctx context.Context) ([]ng.InstalledLaunchAgent, error) {
 	var installed []ng.InstalledLaunchAgent
 	for _, entry := range entries {
 		label, isAgent := strings.CutSuffix(entry.Name(), suffix)
-		if !isAgent || !ng.IsBuildLabel(label) {
+		if !isAgent || !ng.IsLaunchAgentLabel(label) {
 			continue
 		}
 		loaded, err := c.loaded(ctx, label)
 		if err != nil {
 			return nil, err
 		}
-		installed = append(installed, ng.InstalledLaunchAgent{Label: label, Program: programIn(filepath.Join(c.where.Dir, entry.Name())), Loaded: loaded})
+		installed = append(installed, ng.InstalledLaunchAgent{Label: label, Program: read(filepath.Join(c.where.Dir, entry.Name())).Program, Loaded: loaded})
 	}
 	return installed, nil
 }
 
 // loaded reads only how launchctl print exits, since what it prints is made for people and changes between releases of macOS.
 func (c CLI) loaded(ctx context.Context, label string) (bool, error) {
-	result, err := c.runner.Run(ctx, launchctl, "print", c.where.Target(label))
+	result, err := c.launchctl(ctx, "print", c.where.Target(label))
 	var exit *command.ExitError
 	switch {
 	case err == nil:
@@ -147,37 +173,26 @@ func (c CLI) loaded(ctx context.Context, label string) (bool, error) {
 }
 
 // unload has launchd stop the agent named label, and waits until it has, since launchctl returns before that.
+// A bootout that failed is waited for too, as launchctl also fails one that another ng's is still doing.
 func (c CLI) unload(ctx context.Context, label string) error {
 	loaded, err := c.loaded(ctx, label)
 	if err != nil || !loaded {
 		return err
 	}
-	return c.do(ctx, label, false, "bootout", c.where.Target(label))
-}
-
-// do runs launchctl, and is done once the agent named label is loaded or not as wanted, since another ng may have got there first.
-// Only an unload is waited for: one that launchctl refused is over at once.
-func (c CLI) do(ctx context.Context, label string, wanted bool, args ...string) error {
-	result, failed := c.runner.Run(ctx, launchctl, args...)
+	result, failed := c.launchctl(ctx, "bootout", c.where.Target(label))
 	limit := time.After(mostUnloading)
 	for {
-		loaded, err := c.loaded(ctx, label)
-		switch {
-		case err != nil:
+		if loaded, err := c.loaded(ctx, label); err != nil || !loaded {
 			return err
-		case loaded == wanted:
-			return nil
-		case wanted && failed != nil:
-			return fmt.Errorf("launchctl %s: %w", args[0], result.Explain(failed))
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("launchctl %s: %w", args[0], ctx.Err())
+			return fmt.Errorf("launchctl bootout: %w", ctx.Err())
 		case <-limit:
 			if failed != nil {
-				return fmt.Errorf("launchctl %s: %w", args[0], result.Explain(failed))
+				return fmt.Errorf("launchctl bootout: %w", result.Explain(failed))
 			}
-			return fmt.Errorf("launchctl %s: launchd had not done it after %s", args[0], mostUnloading)
+			return fmt.Errorf("launchctl bootout: launchd had not done it after %s", mostUnloading)
 		case <-time.After(betweenLooks):
 		}
 	}
@@ -204,19 +219,20 @@ func escaped(text string) (string, error) {
 	return out.String(), err
 }
 
-// programIn is the program a LaunchAgent's file runs, and empty for a file ng cannot read as one.
-func programIn(file string) string {
+// read is the program and the PATH that a LaunchAgent's file holds, each empty when ng cannot read it there.
+func read(file string) ng.LaunchAgent {
 	content, err := os.ReadFile(file)
 	if err != nil {
-		return ""
+		return ng.LaunchAgent{}
 	}
-	var agent struct {
-		Arguments []string `xml:"dict>array>string"`
+	var held struct {
+		Arguments   []string `xml:"dict>array>string"`
+		Environment []string `xml:"dict>dict>string"`
 	}
-	if err := xml.Unmarshal(content, &agent); err != nil || len(agent.Arguments) == 0 {
-		return ""
+	if err := xml.Unmarshal(content, &held); err != nil || len(held.Arguments) == 0 || len(held.Environment) == 0 {
+		return ng.LaunchAgent{}
 	}
-	return agent.Arguments[0]
+	return ng.LaunchAgent{Program: held.Arguments[0], SearchPath: held.Environment[0]}
 }
 
 // makeLog makes the log before launchd does, which would let every user read it.

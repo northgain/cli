@@ -194,7 +194,7 @@ It asks nothing, with or without a terminal. With no `config.toml` it exits 1 an
 }
 ```
 
-- `applied` is a list of what this run changed, in order. `write-default-config` means it wrote `config.toml`. `remove-kind-file` means it removed a kind file an older ng wrote, once for each file. `make-mirror` means it made the mirror of a listed repo, once for each repo. `install-launch-agent` means it installed the LaunchAgent, and `start-launch-agent` that it started an `ng run` that was stopped. What the menu changes is not in `applied`.
+- `applied` is a list of what this run changed, in order. `write-default-config` means it wrote `config.toml`. `remove-kind-file` means it removed a kind file an older ng wrote, once for each file. `make-mirror` means it made the mirror of a listed repo, once for each repo. `install-launch-agent` means it installed the LaunchAgent, even when its `ng run` then did not run and the check is `broken`, and `start-launch-agent` that it started an `ng run` that was stopped. What the menu changes is not in `applied`.
 - `state` is `ok`, `missing`, `broken` or `outdated`. Only a kind file and `ng run` can be `outdated`. A kind file is when an older ng wrote it and the user never edited it, and a run of `ng setup` removes it. `ng run` is when its LaunchAgent's file is not as this ng writes it, and a run of `ng setup` writes it again.
 - `wrote` is on the `Config` check, a repo's check and the `ng run` check, only in the run that wrote the file or made the mirror, and holds its path. `removed` is on a kind file's check, only in the run that removed it, and holds its path.
 - Each of the `worker` kind's files an older ng wrote, `worker/agent.toml` and `worker/prompt.md`, is one check, named for the file, with `"group": "Agents"`, only while this Mac holds a copy, and in the run that removed it. When ng cannot look for the kind files there is instead one check named `Agents` with no group.
@@ -230,8 +230,8 @@ It holds these files.
 | `trackers/<tracker>/ng-tracker` | Optional. A tracker's script: the program that talks to the tracker, by the contract below. `ng start` runs it on a ticket, and when it is missing says the tracker is not installed on this Mac, with the fix `ng setup`, then Install tracker. | The menu's Install tracker, with mode 0700, for a tracker ng ships, by the rule below. Otherwise the user. |
 | `trackers/<tracker>/<name>.toml` | Optional. Default settings for the tracker in that folder, used when no repo defines the same prefix. `ng start` reads only its prefix, and hands the file to the script unread. | The user. |
 
-Outside `~/.config/ng/`, ng keeps its state in `~/.local/state/ng/`, which only ng writes: the sizes the user dragged the screen's panels to in `state.json`, lock files in `locks/`, and in `runners/<hub>.json` which agents `ng run` has not woken for their message yet and why.
-None of them is a setting: each is mode 0600 in a 0700 directory, and `ng setup` never reads or writes them, except the lock of a repo's mirror while it makes or fetches it.
+Outside `~/.config/ng/`, ng keeps its state in `~/.local/state/ng/`, which only ng writes: the sizes the user dragged the screen's panels to in `state.json`, lock files in `locks/`, in `runners/<hub>.json` which agents `ng run` has not woken for their message yet and why, and in `logs/<label>.log` what the LaunchAgent's `ng run` prints.
+None of them is a setting: each is mode 0600 in a 0700 directory, and `ng setup` never reads or writes them, except that it takes the lock of a repo's mirror while it makes or fetches it, looks at the lock that says whether `ng run` runs, and makes the log.
 `state.json` holds the sizes as `screen.lists_width`, `screen.orchestrators_height` and `screen.others_height`; 0 or a missing key means ng's own size.
 A `state.json` ng cannot read as JSON is read as no sizes, and the next drag writes it whole.
 
@@ -247,7 +247,7 @@ It is the one thing `ng setup` installs, and installing it needs no password.
 - Once `ng update`, or any other new ng, replaces that program, `ng run` ends within seconds and launchd starts the new one.
 - launchd starts `ng run` at most once a minute, so one that dies again within a minute of its start is back a minute after that start.
 - An `ng run` stopped on purpose, which exits 0, stays stopped until the next login. The `ng run` check is then `broken`, and `ng setup` starts it again.
-- It has its own PATH: `/opt/homebrew/bin`, `/usr/local/bin`, `~/.docker/bin` and macOS's own folders, with the folder `docker` was found in first when it is none of these. It gets no other variable of the user's terminal, so it uses the Docker that `docker context use` picked, not one named by `DOCKER_HOST`.
+- It has its own PATH: `/opt/homebrew/bin`, `/usr/local/bin`, `~/.docker/bin` and macOS's own folders, with the folder `docker` was found in first when it is none of these. That folder stays as it is while `docker` is still in it, whatever the PATH of the terminal `ng setup` runs in. It gets no other variable of the user's terminal, so it uses the Docker that `docker context use` picked, not one named by `DOCKER_HOST`.
 - An `ng run` the user starts in a terminal counts as running, and the LaunchAgent's own takes over within a minute of it ending.
 
 The `ng run` check is `missing` with no file, `outdated` when the file is not as this ng writes it, and `broken` when launchd has not loaded it or `ng run` does not run, each with the fix `ng setup`.
@@ -257,6 +257,8 @@ It is also `broken` for an ng started with `go run`, whose program Go does not k
 A build of ng that is no release has a LaunchAgent of its own, `com.northgain.ng.<hash>`, named by a hash of its program's path, so a build made again in the same place keeps it.
 `ng hub stop` on that build removes it, with its log.
 `ng hub status` lists those other builds left, each with the program it runs and the commands that remove it. ng never removes another build's.
+A build made over an installed release, in the same place, is run by the release's LaunchAgent, so `ng hub status` on that build lists `com.northgain.ng` too.
+Remove a build's LaunchAgent before its folder goes, above all in a shared folder such as `/tmp`: macOS would run whatever is put at that path next.
 
 `orchestrator` and `worker` are the kinds built into ng, and the only ones ng ships.
 `ng setup` writes no kind file.

@@ -17,8 +17,7 @@ const (
 
 // Launchd is the LaunchAgent that keeps ng run going, as macOS holds it.
 type Launchd interface {
-	// Find says nothing of whether ng run runs, which RunnerLocks knows.
-	Find(ctx context.Context, agent ng.LaunchAgent) (ng.LaunchAgentFound, error)
+	Find(ctx context.Context, agent ng.LaunchAgent) (ng.LaunchAgentState, error)
 	// Install writes the agent and has launchd load it, in place of one that is loaded, which starts its ng run.
 	Install(ctx context.Context, agent ng.LaunchAgent) error
 	Start(ctx context.Context, agent ng.LaunchAgent) error
@@ -41,7 +40,9 @@ type KeepRunning struct {
 func (k KeepRunning) find(ctx context.Context) (ng.LaunchAgentFound, error) {
 	limited, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	found, err := k.Launchd.Find(limited, k.LaunchAgent)
+	var found ng.LaunchAgentFound
+	state, err := k.Launchd.Find(limited, k.LaunchAgent)
+	found.State = state
 	if err == nil {
 		found.Runs, err = k.Locks.RunnerRuns(limited, k.Hub)
 	}
@@ -56,15 +57,19 @@ func (k KeepRunning) find(ctx context.Context) (ng.LaunchAgentFound, error) {
 	return found, nil
 }
 
-// apply does what the LaunchAgent's Action says, and is done once ng run runs.
-func (k KeepRunning) apply(ctx context.Context, action ng.SetupAction) error {
+// apply does what the LaunchAgent's Action says, and is done once ng run runs. It reports whether launchd did it, which it may have when ng run then does not run.
+func (k KeepRunning) apply(ctx context.Context, action ng.SetupAction) (done bool, err error) {
 	do := k.Launchd.Install
 	if action == ng.StartLaunchAgent {
 		do = k.Launchd.Start
 	}
 	if err := do(ctx, k.LaunchAgent); err != nil {
-		return err
+		return false, err
 	}
+	return true, k.waitUntilRunning(ctx)
+}
+
+func (k KeepRunning) waitUntilRunning(ctx context.Context) error {
 	limit := time.After(mostStarting)
 	for {
 		runs, err := k.Locks.RunnerRuns(ctx, k.Hub)

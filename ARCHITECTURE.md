@@ -23,7 +23,7 @@ Corrected 2026-12-15: the domain sits below the adapters, because an adapter ret
 The exact imports each package may make:
 
 - `internal/ng` imports only the standard library.
-  `internal/ng/ngtest`, which holds fakes of the interfaces `internal/ng` declares for the tests of every layer, imports only `internal/ng` and the standard library.
+  `internal/ng/ngtest`, which holds fakes of the interfaces `internal/ng` declares, and of those several use-case packages declare alike, for the tests of every layer, imports only `internal/ng` and the standard library.
 - `internal/command` imports only the standard library.
   `internal/command/commandtest`, the fake `command.Runner` every adapter's tests use, imports only `internal/command` and the standard library.
 - An adapter imports `internal/ng` and `internal/command`, never another adapter.
@@ -271,12 +271,12 @@ A new block that more than one caller will use is added to this table in the sam
 | Find the newest release of ng and download its files, over HTTPS with no token | `release.GitHub`: `Latest`, `Download` | `internal/release` |
 | Find the file of the ng that runs, stage a program beside it, run its `version`, and move it over in one step | `install.Binary`: `Path`, `Stage`, `Version`, `Replace`, `Discard` | `internal/install` |
 | Know whether the program of an ng that goes on running was replaced | `install.Binary.Running`, then `install.Running.Replaced`, which `ng run` ends on | `internal/install` |
-| Find a program on PATH without starting it | `command.Find` | `internal/command` |
-| Name this ng's LaunchAgent, its file and its log: the releases' shared one or a build's own, by its program's path; say what setup does to it from what is found, and list the other builds' with the commands that remove them | `ng.LaunchAgents`: `For`, `Others`, `Target`, with `ng.LaunchAgent`, `ng.LaunchAgentFound`, `ng.LaunchAgentSearchPath` | `internal/ng` |
-| Look at a LaunchAgent, install, start or remove it, and list every build's | `launchd.CLI`: `Find`, `Install`, `Start`, `Remove`, `Installed` | `internal/launchd` |
+| Find a program in the folders given or on PATH, without starting it | `command.Find` | `internal/command` |
+| Name this ng's LaunchAgent, its file and its log: the releases' shared one or a build's own, by its program's path; say what setup does to it from what is found, and list the other builds' with the commands that remove them | `ng.LaunchAgentPlace`: `For`, `Others`, `Target`, with `ng.LaunchAgent`, `ng.LaunchAgentState`, `ng.LaunchAgentFound`, `ng.LaunchAgentSearchPath` | `internal/ng` |
+| Look at a LaunchAgent and at the PATH its file holds, install, start or remove it, and list every ng's | `launchd.CLI`: `Find`, `SearchPath`, `Install`, `Start`, `Remove`, `Installed` | `internal/launchd` |
 | Have launchd keep a hub's `ng run` going, and wait until it runs | `setup.KeepRunning` | `internal/setup` |
 | Show text from inside a container without its control characters | `ng.Printable` | `internal/ng` |
-| Keep text on one line, without control characters, and cut to a number of characters: a ticket's title, as an agent keeps and the screen draws it, and a tool's input in a log | `cutLine`, and `safeTitle` on it, held in `ng.Agent.TicketTitle` | `internal/ng` |
+| Keep text on one line, without control characters, and cut to a number of characters: a ticket's title, as an agent keeps and the screen draws it, a tool's input in a log, and a failure `ng run` logs | `ng.CutLine`, and `safeTitle` on it, held in `ng.Agent.TicketTitle` | `internal/ng` |
 | Name an agent to the user | `ng.Agent.Named` | `internal/ng` |
 | Say the command that starts, attaches to, stops or removes an agent, or that the next start tells its tracker | `ng.Agent.StartCommand`, `ng.Agent.SaysToStart` for a problem whose fix is that command, `ng.Agent.SaysToTellAgain` for one whose fix is that the next start tells the tracker, `ng.Agent.AttachCommand`, `ng.Agent.StopCommand`, `ng.Agent.RemoveCommand`, `ng.Agent.TellAgain` | `internal/ng` |
 | Say the command that logs in to a harness, or logs gh in to a host, and refuse a start gh has no token for | `ng.LoginCommand`, `ng.GhLoginCommand`, `ng.NoGitToken` | `internal/ng` |
@@ -401,7 +401,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Run a real harness on a fake model in a test, type to it, and wait for what `ng ls` says of it | `fakeModel`, `newWorkerOnFakeModel`, `onFakeModel`, `talkingAgent`, `listedAgent` | `cmd/ng` tests |
 | Make a worker in a test on any harness ng ships, with a made-up login its provider takes, or put a quiet shell in its harness's place | `newWorkerOn`, `quietShell` | `cmd/ng` tests |
 | Run a full-screen program on a terminal in a test, type to it, resize it, and wait for what it draws | `terminaltest.Terminal`, `onATerminal` for ng itself, and `sessionOn` for the live session on its screen | `internal/terminaltest`, `cmd/ng` tests |
-| Fake this Mac's LaunchAgents and the `ng run` one keeps going, in a test | `ngtest.Launchd`, `ngtest.KeptGoing`, with `setuptest.LaunchAgent` for a release's | `internal/ng/ngtest`, `internal/setup/setuptest` |
+| Fake this Mac's LaunchAgents and the `ng run` one keeps going, in a test | `ngtest.Launchd`, `ngtest.KeptGoing`, with `ngtest.LaunchAgentPlace` for where, and `setuptest.LaunchAgent` for a release's | `internal/ng/ngtest`, `internal/setup/setuptest` |
 | Name a repo in a test, fake what a lock hands back to release, or read a service.toml written as its image and ports | `ngtest.Repo`, `ngtest.Closer`, `ngtest.ServiceSettings` | `internal/ng/ngtest` |
 
 ## Interfaces

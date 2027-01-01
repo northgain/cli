@@ -290,6 +290,7 @@ func TestHub_Stopped(t *testing.T) {
 		{name: "a release's hub stopped", hub: release, actions: []HubAction{StopHubContainer}, want: "Stopped the hub ng-hub. Its store ng-hub-store is kept, and the next agent's start starts it again."},
 		{name: "a release's hub not running", hub: release, want: "The hub ng-hub is not running."},
 		{name: "a build's hub removed", hub: build, actions: []HubAction{RemoveHubContainer, RemoveHubVolume, RemoveHubNetwork, RemoveHubImage}, want: "Removed this build's hub: its container " + build.Container + ", its store " + build.Volume + ", its network " + build.Network + " and its image " + build.Image.Tag() + "."},
+		{name: "a build's LaunchAgent with no hub", hub: build, actions: []HubAction{RemoveLaunchAgent}, want: "Removed the LaunchAgent that kept this build's ng run going. It has no hub."},
 		{name: "a build's hub whose stop failed after its container", hub: build, actions: []HubAction{RemoveHubContainer}, want: "Removed this build's hub: its container " + build.Container + "."},
 		{name: "a build with no hub", hub: build, want: "This build of ng has no hub."},
 	}

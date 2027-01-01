@@ -68,16 +68,16 @@ type Hubs struct {
 
 // Launchd is the LaunchAgents of every ng on this Mac.
 type Launchd interface {
-	Find(ctx context.Context, agent ng.LaunchAgent) (ng.LaunchAgentFound, error)
+	Find(ctx context.Context, agent ng.LaunchAgent) (ng.LaunchAgentState, error)
 	// Remove leaves nothing of agent, and is done when there is nothing.
 	Remove(ctx context.Context, agent ng.LaunchAgent) error
-	// Installed is every build's LaunchAgent.
+	// Installed is every ng's LaunchAgent.
 	Installed(ctx context.Context) ([]ng.InstalledLaunchAgent, error)
 }
 
 // LaunchAgents is this ng's LaunchAgent among those of every ng on this Mac.
 type LaunchAgents struct {
-	Where   ng.LaunchAgents
+	Place   ng.LaunchAgentPlace
 	Own     ng.LaunchAgent
 	Launchd Launchd
 }

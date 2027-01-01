@@ -203,15 +203,18 @@ const (
 	ofProgram = "/program"
 )
 
+// mostSaid is how many characters of a failure are logged. launchd keeps the log for good, and an agent can choose the words of its own failures.
+const mostSaid = 500
+
 // failed logs a failure of what once, until it changes or what works again. A nil err is what working.
 func (l *loop) failed(what, says string, err error, with ...any) {
 	if err == nil {
 		delete(l.failures, what)
 		return
 	}
-	if l.failures[what] != err.Error() {
-		l.failures[what] = err.Error()
-		l.Log.Warn(says, append(with, "error", err)...)
+	if said := ng.CutLine(err.Error(), mostSaid); l.failures[what] != said {
+		l.failures[what] = said
+		l.Log.Warn(says, append(with, "error", said)...)
 	}
 }
 

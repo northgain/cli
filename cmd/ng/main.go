@@ -88,8 +88,15 @@ func main() {
 	}
 	releases, running, binary := release.New(), version(), install.New(processes)
 	thisHub := ng.HubFor(running, docker.HubImage(source.Files(), running))
-	launchAgents := newLaunchAgents(ctx, binary, thisHub.Line, home, stateDir)
-	ready.KeepRunning = setup.KeepRunning{LaunchAgent: launchAgents.Own, Hub: thisHub.Container, Launchd: launchd.New(processes, launchAgents.Where), Locks: locks}
+	place := ng.LaunchAgentPlace{Dir: filepath.Join(home, "Library", "LaunchAgents"), Logs: filepath.Join(stateDir, "logs"), UID: os.Getuid()}
+	launchdCLI := launchd.New(processes, place)
+	program, err := binary.Path(ctx)
+	if err != nil {
+		// Setup reports a LaunchAgent with no program.
+		program = ""
+	}
+	launchAgents := agent.LaunchAgents{Place: place, Own: withSearchPath(place.For(thisHub.Line, program), launchdCLI, home), Launchd: launchdCLI}
+	ready.KeepRunning = setup.KeepRunning{LaunchAgent: launchAgents.Own, Hub: thisHub.Container, Launchd: launchdCLI, Locks: locks}
 	hubs := agent.Hubs{
 		Hub:   thisHub,
 		Locks: locks, Images: engine, Containers: engine, Store: engine, Networks: engine, Members: engine, LaunchAgents: launchAgents,
@@ -169,19 +176,15 @@ func main() {
 	os.Exit(code)
 }
 
-// newLaunchAgents is the LaunchAgent that keeps the ng run of this ng going, among those of this Mac.
-// A program that cannot be found leaves it with none, which setup reports.
-func newLaunchAgents(ctx context.Context, binary install.Binary, line ng.HubLine, home, stateDir string) agent.LaunchAgents {
-	program, err := binary.Path(ctx)
-	if err != nil {
-		program = ""
-	}
-	engine, err := command.Find("docker")
+// withSearchPath is the LaunchAgent own, whose ng run finds the docker that the installed one finds, or else this terminal's.
+// A terminal whose PATH lacks docker, or has another first, so never changes one that works.
+func withSearchPath(own ng.LaunchAgent, installed launchd.CLI, home string) ng.LaunchAgent {
+	engine, err := command.Find("docker", installed.SearchPath(own)...)
 	if err != nil {
 		engine = ""
 	}
-	where := ng.LaunchAgents{Dir: filepath.Join(home, "Library", "LaunchAgents"), Logs: filepath.Join(stateDir, "logs"), UID: os.Getuid()}
-	return agent.LaunchAgents{Where: where, Own: where.For(line, program, ng.LaunchAgentSearchPath(home, engine)), Launchd: launchd.New(command.Runner{}, where)}
+	own.SearchPath = ng.LaunchAgentSearchPath(home, engine)
+	return own
 }
 
 // withStore opens the hub's store in the file at path while use runs, and closes it once use returns.
