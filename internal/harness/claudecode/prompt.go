@@ -13,8 +13,8 @@ const (
 	pointer      = '❯'
 	shellPointer = '!'
 	commandStart = "/"
-	// mode starts the last line while nothing else takes its place, and stashed ends it while the stash holds a draft.
-	mode    = "⏵⏵"
+	// modes start the last line, one for each way of working, while nothing else takes its place. stashed ends it while the stash holds a draft.
+	modes   = "⏵⏸"
 	stashed = "draftstashed"
 )
 
@@ -64,7 +64,7 @@ func stashFree(below [][]ng.StyledChar) bool {
 			}
 		}
 	}
-	return strings.Contains(text.String(), mode) && !strings.Contains(text.String(), stashed)
+	return strings.ContainsAny(text.String(), modes) && !strings.Contains(text.String(), stashed)
 }
 
 func lastRule(lines [][]ng.StyledChar) int {

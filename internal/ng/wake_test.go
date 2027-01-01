@@ -182,21 +182,15 @@ func TestAgent_CanSetAsideOnlyWhereTheDraftComesBackAndNoQuestionTakesTheLine(t 
 	}
 }
 
-func TestReportWaking_SaysADraftWaitsForTheTurnToEndOnlyWhereNgSetsItAside(t *testing.T) {
-	hub := HubReport{Container: "ng-hub", State: HubAnswering}
-	agent := ListedAgent{Agent: Agent{Target: "api-42", Kind: WorkerKind, Hub: hub.Container, HubToken: HashToken(NewSecret("a token"))}}
-	held := func(key Key, state AgentState) string {
-		agent.StashKey, agent.State = key, state
+func TestReportWaking_SaysADraftMayBeSetAsideOnlyWhereNgCan(t *testing.T) {
+	held := func(key Key) string {
+		agent := Agent{Target: "api-42", Kind: WorkerKind, Hub: "ng-hub", HubToken: HashToken(NewSecret("a token")), StashKey: key}
 		found := RunnerFound{State: RunnerRunning, Holds: []WakeHold{{Target: "api-42", Reason: HeldByDraft}}}
-		return ReportWaking(hub, found, []ListedAgent{agent}).Held["api-42"].Detail
+		listed := []ListedAgent{{Agent: agent, Activity: Activity{State: AgentDone}}}
+		return ReportWaking(HubReport{Container: "ng-hub", State: HubAnswering}, found, listed).Held["api-42"].Detail
 	}
 
-	if got := held(KeyStash, AgentWorking); !strings.Contains(got, "turn ends") {
-		t.Errorf("a working agent's hold says %q, want that its turn's end helps", got)
-	}
-	for name, got := range map[string]string{"one that is done": held(KeyStash, AgentDone), "one with no stash": held("", AgentWorking)} {
-		if strings.Contains(got, "turn ends") {
-			t.Errorf("%s: the hold says %q, want nothing of its turn", name, got)
-		}
+	if with, without := held(KeyStash), held(""); !strings.Contains(with, "set most text aside") || strings.Contains(without, "aside") || without == "" {
+		t.Errorf("held with a stash says %q and without %q, want only the first to say ng can set text aside", with, without)
 	}
 }

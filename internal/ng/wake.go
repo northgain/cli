@@ -154,16 +154,14 @@ type WakeHold struct {
 
 // diagnostic says why agent is not woken, and what lets it be.
 // log is where an ng run that launchd keeps going prints, and is empty when that is not known.
-func (h WakeHold) diagnostic(agent ListedAgent, log string) Diagnostic {
+func (h WakeHold) diagnostic(agent Agent, log string) Diagnostic {
 	held := Diagnostic{Severity: SeverityWarning, Reason: ReasonWakeFailed, Summary: agent.Named() + " has a message it was not woken for", Fix: agent.AttachCommand()}
 	switch h.Reason {
 	case HeldByDraft:
 		held.Reason = ReasonUnsentText
-		held.Detail = "Its prompt holds text that was not sent. "
-		if agent.StashKey != "" && !agent.State.atRest() {
-			held.Detail += "ng sets most text aside once the agent's turn ends, and wakes it then, or once the text is sent or cleared."
-		} else {
-			held.Detail += "ng wakes it once that text is sent or cleared."
+		held.Detail = "Its prompt holds text that was not sent. ng wakes it once that text is sent or cleared."
+		if agent.StashKey != "" {
+			held.Detail += " It may do so sooner: it can set most text aside once the agent's turn is over and no one is typing."
 		}
 	case HeldByReading:
 		held.Reason = ReasonScrolledBack
@@ -244,7 +242,7 @@ func heldAmong(agents []ListedAgent, hub string, found RunnerFound) map[string]D
 	for _, hold := range found.Holds {
 		for _, agent := range agents {
 			if agent.Target == hold.Target && agent.Created.Equal(hold.Created) && agent.Reaches(hub) && agent.State.Wakeable() {
-				held[agent.Target] = hold.diagnostic(agent, found.Log)
+				held[agent.Target] = hold.diagnostic(agent.Agent, found.Log)
 			}
 		}
 	}
