@@ -25,10 +25,10 @@ func TestRun_AnIdleAgentReadsAMessageOnceItsDraftIsCleared(t *testing.T) {
 	for _, harness := range harnesses() {
 		t.Run(harness.ID(), func(t *testing.T) {
 			t.Parallel()
-			engine, home, name, start := newWorkerOn(t, harness)
-			start.Harnesses = []ng.Harness{offlineHarness{onFakeModel{Harness: harness, files: model[harness.ID()]}}}
+			a, home, start := newWorkerOnFakeModel(t, harness, model)
+			engine, name := a.engine, a.name
 			startOn(t, start, name, harness.ID())
-			hub, a := start.Hubs.Hub, talkingAgent{engine: engine, name: name}
+			hub := start.Hubs.Hub
 			a.waitFor(t, ng.Activity{State: ng.AgentWaiting})
 			a.press(t, "-l", draft)
 			stopHub(t, start.Hubs)
@@ -68,8 +68,7 @@ func TestRun_AnIdleAgentReadsAMessageOnceItsDraftIsCleared(t *testing.T) {
 			a.press(t, "-N", "30", "BSpace")
 			a.waitFor(t, ng.Activity{State: ng.AgentWorking})
 			a.letAnswer(t)
-			// The model takes the file as it answers, and is let go again for its turn after the tool's.
-			asHarness(t, ng.Agent{Target: name}.Container(), "while [ -e /tmp/answer ]; do sleep 0.05; done; touch /tmp/answer")
+			a.letAnswer(t)
 			a.waitFor(t, ng.Activity{State: ng.AgentDone})
 			stop()
 			stopHub(t, start.Hubs)
