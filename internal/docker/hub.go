@@ -193,12 +193,8 @@ func (c CLI) removeNetwork(ctx context.Context, name string, labels map[string]s
 
 // HubAgents is every agent hub's store knows, read inside its container.
 func (c CLI) HubAgents(ctx context.Context, hub ng.Hub) ([]ng.HubAgent, error) {
-	result, err := c.runner.Run(ctx, "docker", inHub(hub, "agents")...)
-	if err != nil {
-		return nil, fmt.Errorf("list the agents %s knows: %w", hub.Container, result.Explain(err))
-	}
 	agents := []ng.HubAgent{}
-	if err := json.Unmarshal([]byte(result.Stdout), &agents); err != nil {
+	if err := c.askHub(ctx, hub, command.Options{}, &agents, "agents"); err != nil {
 		return nil, fmt.Errorf("list the agents %s knows: %w", hub.Container, err)
 	}
 	for _, agent := range agents {
@@ -211,28 +207,41 @@ func (c CLI) HubAgents(ctx context.Context, hub ng.Hub) ([]ng.HubAgent, error) {
 
 // JoinHub makes agent known to hub's store, by the hash of its token.
 func (c CLI) JoinHub(ctx context.Context, hub ng.Hub, agent ng.HubAgent) error {
-	args := inHub(hub, "join", agent.Target, "--role", string(agent.Role), "--token-hash", agent.TokenHash.String())
-	if result, err := c.runner.Run(ctx, "docker", args...); err != nil {
-		return fmt.Errorf("make %s known to %s: %w", agent.Target, hub.Container, result.Explain(err))
+	err := c.askHub(ctx, hub, command.Options{}, nil, "join", agent.Target, "--role", string(agent.Role), "--token-hash", agent.TokenHash.String())
+	if err != nil {
+		return fmt.Errorf("make %s known to %s: %w", agent.Target, hub.Container, err)
 	}
 	return nil
 }
 
 // LeaveHub revokes agent's token in hub's store, and only that token.
 func (c CLI) LeaveHub(ctx context.Context, hub ng.Hub, agent ng.HubAgent) error {
-	args := inHub(hub, "leave", agent.Target, "--token-hash", agent.TokenHash.String())
-	if result, err := c.runner.Run(ctx, "docker", args...); err != nil {
-		return fmt.Errorf("revoke the token of %s in %s: %w", agent.Target, hub.Container, result.Explain(err))
+	if err := c.askHub(ctx, hub, command.Options{}, nil, "leave", agent.Target, "--token-hash", agent.TokenHash.String()); err != nil {
+		return fmt.Errorf("revoke the token of %s in %s: %w", agent.Target, hub.Container, err)
 	}
 	return nil
 }
 
-// inHub is the arguments of docker that run an ng hub command in hub's container, as its own user, on its store.
-func inHub(hub ng.Hub, command ...string) []string {
-	return inHubWith(nil, hub, command...)
+// askHub runs an ng hub command in hub's container, and reads the JSON it prints into into, unless that is nil.
+func (c CLI) askHub(ctx context.Context, hub ng.Hub, opts command.Options, into any, args ...string) error {
+	var flags []string
+	if opts.Input != "" {
+		flags = []string{"--interactive"}
+	}
+	result, err := c.runner.RunWithOptions(ctx, opts, "docker", inHub(flags, hub, args...)...)
+	if err != nil {
+		return result.Explain(err) //nolint:wrapcheck // each caller says what it was doing
+	}
+	if into == nil {
+		return nil
+	}
+	if err := json.Unmarshal([]byte(result.Stdout), into); err != nil {
+		return fmt.Errorf("read what it printed: %w", err)
+	}
+	return nil
 }
 
-// inHubWith is inHub with flags for docker container exec.
-func inHubWith(flags []string, hub ng.Hub, command ...string) []string {
+// inHub is the arguments of docker that run an ng hub command in hub's container, as its own user, on its store, with flags for docker container exec.
+func inHub(flags []string, hub ng.Hub, command ...string) []string {
 	return slices.Concat([]string{"container", "exec"}, flags, []string{hub.Container, "/ng", "hub"}, command, []string{"--store", ng.HubStoreFile})
 }

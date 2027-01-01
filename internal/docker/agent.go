@@ -522,7 +522,7 @@ func (c CLI) HarnessRuns(ctx context.Context, container string) (bool, error) {
 	return false, fmt.Errorf("look for the harness in %s: %w", container, result.Explain(err))
 }
 
-// AgentStatus is what the harness last wrote to ng.StatusFile, and whether ng.TicketStartedFile is there, read in one copy of their folder.
+// AgentStatus is what the harness last wrote to ng.StatusFile, and whether ng.CameUpFile and ng.TicketStartedFile are there, read in one copy of their folder.
 // It reads a container that does not run too.
 func (c CLI) AgentStatus(ctx context.Context, container string) (ng.AgentStatus, error) {
 	result, err := c.runner.Run(ctx, "docker", "container", "cp", container+":"+statusFolder, "-")
@@ -543,6 +543,8 @@ func (c CLI) AgentStatus(ctx context.Context, container string) (ng.AgentStatus,
 			continue
 		case header.Name == inFolder(ng.TicketStartedFile):
 			status.TicketStarted = true
+		case header.Name == inFolder(ng.CameUpFile):
+			status.CameUp = true
 		case header.Name == inFolder(ng.StatusFile):
 			written, err := io.ReadAll(io.LimitReader(archive, mostStatus))
 			if err != nil {
@@ -619,7 +621,13 @@ func (c CLI) SetGitIdentity(ctx context.Context, container string, identity ng.G
 }
 
 // ClearStatus removes ng.StatusFile, which outlives a stop, so only what the harness writes next counts.
-func (c CLI) ClearStatus(ctx context.Context, container string) error {
+// For a harness that cameUp it makes ng.CameUpFile first, so that is never forgotten.
+func (c CLI) ClearStatus(ctx context.Context, container string, cameUp bool) error {
+	if cameUp {
+		if result, err := c.runner.Run(ctx, "docker", asAgent(container, touchPath, ng.CameUpFile)...); err != nil {
+			return fmt.Errorf("record that the harness of %s came up before: %w", container, result.Explain(err))
+		}
+	}
 	result, err := c.runner.Run(ctx, "docker", asAgent(container, rmPath, "-f", ng.StatusFile)...)
 	if err != nil {
 		return fmt.Errorf("clear the status of %s: %w", container, result.Explain(err))

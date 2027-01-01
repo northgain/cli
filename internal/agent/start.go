@@ -95,7 +95,8 @@ type Sandbox interface {
 	CloneRepo(ctx context.Context, container string, clone ng.Clone, output func(string)) error
 	WriteHome(ctx context.Context, container, dir string, files []ng.AgentFile) error
 	StartHarness(ctx context.Context, container string, run ng.HarnessRun) error
-	ClearStatus(ctx context.Context, container string) error
+	// ClearStatus forgets that the harness is ready, and records that it came up before when cameUp.
+	ClearStatus(ctx context.Context, container string, cameUp bool) error
 	MarkTicketStarted(ctx context.Context, container string) error
 }
 
@@ -200,6 +201,11 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	defer unlock(release, &err)
 
 	found, err := s.snapshot(ctx, asked)
+	defer func() {
+		if err != nil && (found.Container != ng.ContainerMissing || result.Created) {
+			err = s.withoutSecrets(ctx, asked.Target, err)
+		}
+	}()
 	if err != nil {
 		return StartResult{}, err
 	}
@@ -335,7 +341,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		image:    image,
 		ready:    settings.Ready,
 		progress: progress,
-		request:  asked.For,
+		request:  asked.For, instructed: asked.Instruction != "",
 	}
 	// A ready agent on a harness ng no longer has is only given its git identity, so it has no harness to launch.
 	if harness, has := ng.FindHarness(s.Harnesses, plan.Agent.Harness); has {
@@ -438,6 +444,21 @@ func (s Start) findKindFiles(ctx context.Context, plan ng.StartPlan) (ng.KindFil
 	return found, nil, nil
 }
 
+// withoutSecrets is err without the secrets of the agent, which can make a program in its container answer with one.
+// What they are is unknown once the container is gone, so then only why ng was ended is said.
+func (s Start) withoutSecrets(ctx context.Context, target string, err error) error {
+	reading, cancel := context.WithTimeout(context.WithoutCancel(ctx), mostReading)
+	defer cancel()
+	secrets, secretsErr := s.Secrets.GivenSecrets(reading, ng.Agent{Target: target}.Container(), ng.SecretEnv(s.Harnesses...))
+	switch {
+	case secretsErr == nil:
+		return redacted(err, secrets)
+	case ctx.Err() != nil:
+		return redactedError{err: err, text: "apply: " + ctx.Err().Error()}
+	}
+	return redactedError{err: err, text: "start " + target + ": it failed, and ng could not read its secrets to leave them out of why: " + ng.Printable(secretsErr.Error())}
+}
+
 func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSnapshot, error) {
 	var found ng.StartSnapshot
 	var err error
@@ -467,16 +488,16 @@ func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSna
 	container := ng.Agent{Target: target}.Container()
 	status, err := s.Status.AgentStatus(ctx, container)
 	if err != nil {
-		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
+		return found, fmt.Errorf("snapshot: %w", err)
 	}
 	found.TicketStarted = status.TicketStarted
 	runs := false
 	if state == ng.ContainerRunning {
 		if runs, err = s.Status.HarnessRuns(ctx, container); err != nil {
-			return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
+			return found, fmt.Errorf("snapshot: %w", err)
 		}
 	}
-	found.Harness = ng.HarnessStateOf(status.Harness, runs)
+	found.Harness = ng.HarnessStateOf(status, runs)
 	return found, nil
 }
 
@@ -563,8 +584,7 @@ func (s Start) logins(ctx context.Context, harness ng.Harness, agent ng.Agent) (
 	return logins, agent.LoginProblems(found), nil
 }
 
-// removeMade removes the container of a start that planned to create it and will not go on, whether or not it got that far.
-// It looks for it by the agent's labels, so a container of the same name that ng did not make is left alone.
+// removeMade removes the container of a start that will not go on, if it got as far as making one, and never one that lacks the agent's labels.
 // One it cannot remove still holds a login, so the user is told in the words of left.
 func (s Start) removeMade(ctx context.Context, agent ng.Agent, left string, result *StartResult) {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
@@ -598,6 +618,8 @@ type starting struct {
 	progress Progress
 	// request is the orchestrator's the start is for, and is nil for a start of the user's.
 	request *ng.HubRequest
+	// instructed means the prompt holds the request's first instruction.
+	instructed bool
 }
 
 // apply reports cameUp once the harness was ready, so a step after it that fails or is cancelled keeps the agent.
@@ -670,9 +692,9 @@ func (r starting) step(ctx context.Context, action ng.StartAction, container str
 	case ng.CloneRepo:
 		return r.clone(ctx, container, result)
 	case ng.StartHarness:
-		return false, r.startHarness(ctx, container, r.launch.Start, true)
+		return false, r.startHarness(ctx, container, r.launch.Start, true, result)
 	case ng.ResumeHarness:
-		return false, r.startHarness(ctx, container, r.launch.Resume, false)
+		return false, r.startHarness(ctx, container, r.launch.Resume, false, result)
 	case ng.WaitForReady:
 		return r.waitForReady(ctx, container, result)
 	case ng.CheckLogin:
@@ -834,8 +856,11 @@ func gaveUp(ctx, limited context.Context) bool {
 
 // startHarness leaves a harness that already runs alone, as one still coming up does.
 // A harness started afresh gets its files first, so a start that stopped before writing them is finished by the next.
-func (r starting) startHarness(ctx context.Context, container string, command []string, afresh bool) error {
+func (r starting) startHarness(ctx context.Context, container string, command []string, afresh bool, result *StartResult) error {
 	runs, err := r.Status.HarnessRuns(ctx, container)
+	if runs && afresh && r.instructed {
+		result.Diagnostics = append(result.Diagnostics, ng.MayLackInstruction(r.plan.Agent))
+	}
 	if err != nil || runs {
 		return err //nolint:wrapcheck // the adapter names the container
 	}
@@ -844,7 +869,7 @@ func (r starting) startHarness(ctx context.Context, container string, command []
 			return err //nolint:wrapcheck // the adapter names the container
 		}
 	}
-	if err := r.Sandbox.ClearStatus(ctx, container); err != nil {
+	if err := r.Sandbox.ClearStatus(ctx, container, !afresh); err != nil {
 		return err //nolint:wrapcheck // the adapter names the container
 	}
 	return r.Sandbox.StartHarness(ctx, container, ng.HarnessRun{Dir: r.launch.Dir, Command: command, Env: r.env}) //nolint:wrapcheck // the adapter names the container
@@ -918,8 +943,7 @@ func (r starting) notReady(ctx context.Context, container string) ng.Diagnostic 
 	return r.notRunning(ctx, r.plan.Agent.Harness+" was not ready after "+seconds(r.ready), orNothing(screen, "its screen is empty"))
 }
 
-// notRunning is a start that stopped short of a ready harness. A container this run made is removed to try again;
-// one that was there before holds a conversation, so it is started again instead.
+// notRunning is a start that stopped short of a ready harness. Its fix removes a container this run made, and starts again one that holds a conversation.
 // detail comes from inside the container, and an orchestrator may read it, so the agent's secrets are taken out.
 func (r starting) notRunning(ctx context.Context, summary, detail string) ng.Diagnostic {
 	secrets, err := r.Secrets.GivenSecrets(ctx, r.plan.Agent.Container(), ng.SecretEnv(r.Harnesses...))

@@ -263,7 +263,9 @@ Run `ng hub stop` on a build before its folder goes, above all in a shared folde
 `orchestrator` and `worker` are the kinds built into ng, and the only ones ng ships.
 `ng setup` writes no kind file.
 The built-in `worker` prompt asks it to write code for one ticket or one named task.
-The built-in `orchestrator` prompt asks it to split a piece of work among workers and write no code itself; ng gives it no way yet to start or reach a worker.
+The built-in `orchestrator` prompt asks it to split a piece of work among workers and write no code itself.
+Through the hub an orchestrator starts, stops and restarts its own workers, and they reach one another.
+`ng run` on this Mac carries out what it asks, so none of that works while `ng run` is down.
 `ng start <kind> <target>` takes a kind that is one of these, whose name is up to 31 lowercase letters, digits and dashes starting with a letter:
 
 - `orchestrator` or `worker`, built into ng;

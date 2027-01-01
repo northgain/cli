@@ -35,6 +35,8 @@ type hub struct {
 	answers  []ng.RequestAnswer
 	// down has every command on a request fail.
 	down bool
+	// takes is what the next takes of a request fail with, one each.
+	takes []error
 }
 
 func (h *hub) WatchWork(ctx context.Context, _ ng.Hub, show func(ng.HubWork)) error {

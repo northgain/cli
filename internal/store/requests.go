@@ -11,10 +11,8 @@ import (
 	"github.com/northgain/cli/internal/sqlitefile"
 )
 
-var errNoKey = errors.New("a request's key is 32 lowercase hex digits")
-
-// AddRequest keeps what an orchestrator asked, waiting, and returns it as kept. An identical one of its own that is not yet answered is returned in its place,
-// so a call made again after its connection dropped asks for nothing twice. One that waited ng.UntakenFor is withdrawn first. It deletes closed requests older than the audit keeps calls.
+// AddRequest keeps what an orchestrator asked, waiting, and returns it as kept, or the request before it when the call is that one made again, as joinRequest says.
+// One that waited ng.UntakenFor is withdrawn first. It deletes closed requests older than the audit keeps calls.
 func (s *Store) AddRequest(ctx context.Context, request ng.HubRequest) (ng.HubRequest, error) {
 	if err := checkRequest(request); err != nil {
 		return ng.HubRequest{}, fmt.Errorf("keep a request from %s: %w", request.Orchestrator, err)
@@ -28,10 +26,9 @@ func (s *Store) AddRequest(ctx context.Context, request ng.HubRequest) (ng.HubRe
 		if err := withdrawUntaken(ctx, tx, request.MadeAt); err != nil {
 			return err
 		}
-		var found bool
-		kept, found, err = scanRequest(tx.QueryRowContext(ctx, `SELECT `+requestColumns+` FROM open_requests
-WHERE orchestrator_token = ? AND worker = ? AND action = ? AND details = ?`, request.OrchestratorToken[:], request.Worker, string(request.Action), request.Details))
-		if err != nil || found {
+		var joined bool
+		kept, joined, err = joinRequest(ctx, tx, request)
+		if err != nil || joined {
 			return err
 		}
 		var open int
@@ -53,13 +50,21 @@ RETURNING `+requestColumns,
 	return kept, nil
 }
 
+// joinRequest finds the last request of the same orchestrator for the same worker, when it asked for the same and is open, or has an answer no call heard.
+// So a call made again after its connection dropped asks for nothing twice, and one after another request in between is carried out anew. Joined, a request is as if made now.
+func joinRequest(ctx context.Context, tx *sql.Tx, request ng.HubRequest) (ng.HubRequest, bool, error) {
+	return scanRequest(tx.QueryRowContext(ctx, `
+UPDATE requests SET made_at = ? WHERE id = (SELECT max(id) FROM requests WHERE orchestrator_token = ? AND worker = ? AND state != 'withdrawn')
+	AND action = ? AND details = ? AND (answered_at IS NULL OR NOT heard AND answered_at >= ?)
+RETURNING `+requestColumns,
+		millis(request.MadeAt), request.OrchestratorToken[:], request.Worker, string(request.Action), request.Details, millis(request.MadeAt.Add(-ng.AnswerKeptFor))))
+}
+
 func checkRequest(request ng.HubRequest) error {
-	switch {
-	case !request.Action.Known():
-		return fmt.Errorf("%w %q", errUnknownAction, request.Action)
-	case !ng.IsRequestKey(request.Key):
-		return errNoKey
-	case request.OrchestratorToken.IsZero():
+	if err := request.Check(); err != nil {
+		return err //nolint:wrapcheck // the caller says what it was doing
+	}
+	if request.OrchestratorToken.IsZero() {
 		return errNoToken
 	}
 	if err := checkText(request.Orchestrator, request.Worker, request.Details); err != nil {
@@ -137,7 +142,7 @@ func (s *Store) BeginRequest(ctx context.Context, key string, lastRun, at time.T
 
 func beginRequest(ctx context.Context, tx *sql.Tx, key string, lastRun, at time.Time) (ng.RequestStanding, bool, error) {
 	_, err := tx.ExecContext(ctx, `UPDATE requests SET begun_at = ?, last_run = ? WHERE key = ? AND state = 'taken' AND begun_at IS NULL AND made_at >= ?`,
-		millis(at), runText(lastRun), key, millis(at.Add(-ng.MostHubCall)))
+		millis(at), ng.EncodeRun(lastRun), key, millis(at.Add(-ng.MostHubCall)))
 	if err != nil {
 		return ng.RequestStanding{}, false, fmt.Errorf("mark it begun: %w", err)
 	}
@@ -158,20 +163,10 @@ FROM requests AS r WHERE r.key = ? AND r.state = 'taken'`, string(ng.RoleOrchest
 		return ng.RequestStanding{}, false, fmt.Errorf("read how it stands: %w", err)
 	}
 	copy(standing.WorkerToken[:], token)
-	if ran != "" {
-		if standing.LastRun, err = time.Parse(time.RFC3339Nano, ran); err != nil {
-			return ng.RequestStanding{}, false, fmt.Errorf("read when its worker ran: %w", err)
-		}
+	if standing.LastRun, err = ng.ParseRun(ran); err != nil {
+		return ng.RequestStanding{}, false, fmt.Errorf("read when its worker ran: %w", err)
 	}
 	return standing, true, nil
-}
-
-// runText keeps when a container started to the nanosecond, as Docker gives it, since it is compared and not only shown.
-func runText(lastRun time.Time) string {
-	if lastRun.IsZero() {
-		return ""
-	}
-	return lastRun.UTC().Format(time.RFC3339Nano)
 }
 
 // LinkWorker records worker as the one a taken request made, with the orchestrator that asked, in one transaction, so neither is ever there alone.
@@ -218,6 +213,14 @@ func (s *Store) AnswerRequest(ctx context.Context, key, answer string, at time.T
 	return kept, nil
 }
 
+// HearAnswer records that a call got the answer to a request, so AddRequest joins no later one to it.
+func (s *Store) HearAnswer(ctx context.Context, key string) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE requests SET heard = 1 WHERE key = ? AND state = 'answered'`, key); err != nil {
+		return fmt.Errorf("record that an answer was heard: %w", err)
+	}
+	return nil
+}
+
 func (s *Store) changesOne(ctx context.Context, statement string, args ...any) (bool, error) {
 	result, err := s.db.ExecContext(ctx, statement, args...)
 	if err != nil {
@@ -227,14 +230,13 @@ func (s *Store) changesOne(ctx context.Context, statement string, args ...any) (
 	return changed == 1, err //nolint:wrapcheck // each caller says what it was doing
 }
 
-const requestColumns = `key, orchestrator, orchestrator_token, worker, action, details, made_at, state, answer, answered_at`
+const requestColumns = `key, orchestrator, orchestrator_token, worker, action, details, made_at, state, answer`
 
 func scanRequest(row *sql.Row) (ng.HubRequest, bool, error) {
 	var request ng.HubRequest
 	var token []byte
 	var made int64
-	var answered sql.NullInt64
-	err := row.Scan(&request.Key, &request.Orchestrator, &token, &request.Worker, &request.Action, &request.Details, &made, &request.State, &request.Answer, &answered)
+	err := row.Scan(&request.Key, &request.Orchestrator, &token, &request.Worker, &request.Action, &request.Details, &made, &request.State, &request.Answer)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ng.HubRequest{}, false, nil
 	}
@@ -242,7 +244,7 @@ func scanRequest(row *sql.Row) (ng.HubRequest, bool, error) {
 		return ng.HubRequest{}, false, fmt.Errorf("read a request: %w", err)
 	}
 	copy(request.OrchestratorToken[:], token)
-	request.MadeAt, request.AnsweredAt = moment(made), momentIf(answered)
+	request.MadeAt = moment(made)
 	return request, true, nil
 }
 

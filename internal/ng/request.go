@@ -16,14 +16,16 @@ import (
 const (
 	// MostOpenRequests is how many requests of one orchestrator may wait for an answer at once.
 	MostOpenRequests = 32
-	// MostInstruction is how many bytes a first instruction may take. A request keeps it as JSON, where escaping can make it six times as long.
-	MostInstruction = 8 << 10
-	// MostRequestRepos is how many repos a request may name.
-	MostRequestRepos = 50
+	// mostInstruction is how many bytes a first instruction may take. A request keeps it as JSON, where escaping can make it six times as long.
+	mostInstruction = 8 << 10
+	// mostRequestRepos is how many repos a request may name.
+	mostRequestRepos = 50
 	// mostRepoName is how many bytes the name of a repo in a request may take.
 	mostRepoName = 200
 	// UntakenFor is how long a request waits for an ng run to take it before the hub withdraws it.
 	UntakenFor = 90 * time.Second
+	// AnswerKeptFor is how long an answer that no call heard is given to the same call made again.
+	AnswerKeptFor = 2 * time.Minute
 )
 
 // RequestAction is what an orchestrator asks ng to do to one of its workers.
@@ -58,7 +60,7 @@ const (
 )
 
 // HubRequest is what an orchestrator asked ng to do, and ng's answer.
-// Its JSON is what the hidden ng hub take prints for the ng on the Mac.
+// Its JSON is what the hidden ng hub request take prints for the ng on the Mac.
 type HubRequest struct {
 	// Key names the request for good. It is random, and labels the worker the request makes.
 	Key          string `json:"key"`
@@ -68,12 +70,12 @@ type HubRequest struct {
 	Worker            string        `json:"worker"`
 	Action            RequestAction `json:"action"`
 	// Details is a start's StartDetails as JSON, and empty for any other action.
-	Details string       `json:"details,omitempty"`
-	MadeAt  time.Time    `json:"made_at"`
-	State   RequestState `json:"state"`
-	// Answer is a RequestAnswer as JSON, and AnsweredAt is when it came.
-	Answer     string    `json:"answer,omitempty"`
-	AnsweredAt time.Time `json:"answered_at,omitzero"`
+	Details string `json:"details,omitempty"`
+	// MadeAt is when it was last asked for, since the same call made again joins it.
+	MadeAt time.Time    `json:"made_at"`
+	State  RequestState `json:"state"`
+	// Answer is a RequestAnswer as JSON.
+	Answer string `json:"answer,omitempty"`
 }
 
 // HubWork is what waits in the hub for an ng run: the agents with messages they have not read, and the key of each request it has not answered, oldest first.
@@ -129,13 +131,13 @@ func (d StartDetails) Check(worker string) *Diagnostic {
 		refused.Summary = "The harness's name cannot be used"
 	case d.AllRepos && d.Repos != nil:
 		refused.Summary = "A request names repos or asks for all of them, not both"
-	case len(repos) > MostRequestRepos:
-		refused.Summary = "A request names at most " + strconv.Itoa(MostRequestRepos) + " repos"
+	case len(repos) > mostRequestRepos:
+		refused.Summary = "A request names at most " + strconv.Itoa(mostRequestRepos) + " repos"
 	case slices.ContainsFunc(append(slices.Clone(repos), d.Main), unusableRepoName):
 		refused.Summary, refused.Detail = "A repo's name cannot be used", "a repo is named as in northgain/cli"
-	case len(d.Instruction) > MostInstruction:
+	case len(d.Instruction) > mostInstruction:
 		refused.Summary = "The first instruction is too long"
-		refused.Detail = "it takes at most " + strconv.Itoa(MostInstruction) + " bytes"
+		refused.Detail = "it takes at most " + strconv.Itoa(mostInstruction) + " bytes"
 		refused.Fix = "put the detail in the ticket, or send it with ng_message once the worker runs"
 	case HasNUL(d.Instruction):
 		refused.Summary = "The first instruction holds a character ng cannot pass on"
@@ -181,7 +183,7 @@ func (r HubRequest) StartRequest() (StartRequest, *Diagnostic) {
 }
 
 // RequestStanding is what the hub says of a request just before it is carried out, and of when it was first begun.
-// Its JSON is what the hidden ng hub begin prints for the ng on the Mac.
+// Its JSON is what the hidden ng hub request begin prints for the ng on the Mac.
 type RequestStanding struct {
 	// LastRun is when the worker's container had last started as the request was first begun, and zero when it never had or there was none.
 	LastRun time.Time `json:"last_run,omitzero"`
@@ -190,7 +192,7 @@ type RequestStanding struct {
 	// Owner is the worker's orchestrator, and WorkerToken the hash of the worker's own token, as the hub knows them.
 	Owner       string    `json:"owner,omitempty"`
 	WorkerToken TokenHash `json:"worker_token"`
-	// Expired means no one waits for the request any more, and it was never begun.
+	// Expired means it was last asked for longer ago than a harness waits, and it was never begun.
 	Expired bool `json:"expired,omitempty"`
 }
 
@@ -249,16 +251,42 @@ func RequestFailed(request HubRequest) Diagnostic {
 
 // owns compares tokens, so an agent the user made again under the name of a worker is not taken for it.
 func (s RequestStanding) owns(request HubRequest, found Agent) bool {
-	// The worker this very request made is its orchestrator's before the hub is told so.
-	if found.Request == request.Key && s.Owner == "" {
+	// The worker this very request made is its orchestrator's before the hub is told so, whatever the hub remembers of one removed before it.
+	if found.Request == request.Key && (s.Owner == "" || s.Owner == request.Orchestrator) {
 		return true
 	}
-	return s.Owner == request.Orchestrator && found.HasHubToken() && found.HubToken == s.WorkerToken
+	return s.links(request, found)
 }
 
-// RanSince reports whether the worker's container started after the request was first begun, for this request or for someone else, given when it last started.
-func (s RequestStanding) RanSince(lastRun time.Time) bool {
+// links reports whether the hub knows this very container as the worker of who asked. A new one's token is never the one the hub knows.
+func (s RequestStanding) links(request HubRequest, worker Agent) bool {
+	return s.Owner == request.Orchestrator && worker.HasHubToken() && worker.HubToken == s.WorkerToken
+}
+
+// ranSince reports whether the worker's container started after the request was first begun, for this request or for someone else, given when it last started.
+func (s RequestStanding) ranSince(lastRun time.Time) bool {
 	return !s.LastRun.Equal(lastRun)
+}
+
+// LinkAnswer is the JSON that the hidden ng hub request link prints. A hub that refuses the link is an answer, not a failure.
+type LinkAnswer struct {
+	Linked bool `json:"linked"`
+}
+
+// EncodeRun is when a container last started as text that keeps every digit Docker gave, since it is compared. One that never did is empty.
+func EncodeRun(lastRun time.Time) string {
+	if lastRun.IsZero() {
+		return ""
+	}
+	return lastRun.UTC().Format(time.RFC3339Nano)
+}
+
+// ParseRun reads what EncodeRun writes.
+func ParseRun(text string) (time.Time, error) {
+	if text == "" {
+		return time.Time{}, nil
+	}
+	return time.Parse(time.RFC3339Nano, text) //nolint:wrapcheck // each caller says whose it was reading
 }
 
 // RequestAnswer is what ng tells the orchestrator that asked.
@@ -280,10 +308,7 @@ func (a RequestAnswer) Encode() string {
 	bounded := RequestAnswer{Said: CutLine(a.Said, mostAnswerLine)}
 	for _, problem := range a.Problems[:min(len(a.Problems), mostAnswerProblems)] {
 		problem.Summary, problem.Fix = CutLine(problem.Summary, mostAnswerLine), CutLine(problem.Fix, mostAnswerLine)
-		problem.Detail = Printable(problem.Detail)
-		if runes := []rune(problem.Detail); len(runes) > mostAnswerDetail {
-			problem.Detail = string(runes[:mostAnswerDetail-1]) + "…"
-		}
+		problem.Detail = cutTo(Printable(problem.Detail), mostAnswerDetail)
 		bounded.Problems = append(bounded.Problems, problem)
 	}
 	text := encoded(bounded)

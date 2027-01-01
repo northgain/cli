@@ -101,8 +101,8 @@ type loop struct {
 	tryAfter map[string]time.Time
 	holds    map[string]ng.WakeHold
 	saved    []ng.WakeHold
-	// requests is the key of each open request, oldest first, and jobs how far this runner got with each.
-	requests []string
+	// openKeys is the key of each open request, oldest first, and jobs how far this runner got with each.
+	openKeys []string
 	jobs     map[string]*job
 	// closeHub ends the watch of the hub, and is nil while the hub does not answer.
 	closeHub context.CancelFunc

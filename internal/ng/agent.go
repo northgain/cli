@@ -240,13 +240,18 @@ func (a Agent) Ended(ending EndAction, found bool, applied []EndAction) string {
 
 // Started says what a start or a restart that did not fail did to the agent, given what it applied.
 func (a Agent) Started(applied []StartAction) string {
+	return startWords(a.Named(), slices.Contains(applied, StopFirst), slices.Contains(applied, WaitForReady))
+}
+
+// startWords words a start or a restart of an agent or a service that did not fail.
+func startWords(named string, restarted, started bool) string {
 	switch {
-	case slices.Contains(applied, StopFirst):
-		return "Restarted " + a.Named() + "."
-	case slices.Contains(applied, WaitForReady):
-		return "Started " + a.Named() + "."
+	case restarted:
+		return "Restarted " + named + "."
+	case started:
+		return "Started " + named + "."
 	}
-	return a.Named() + " is already running."
+	return named + " is already running."
 }
 
 // endWords are how a stop or a removal is worded: what it does, what it leaves, and what it did, with also for what else it did.
@@ -636,6 +641,8 @@ const (
 	HarnessReady HarnessState = "ready"
 	// HarnessWasReady is a harness that came up once and does not run now.
 	HarnessWasReady HarnessState = "was-ready"
+	// HarnessResuming is a harness that came up before, and has not since a start last resumed it, whether or not it runs.
+	HarnessResuming HarnessState = "resuming"
 )
 
 // BaseImageArch is the only architecture of Docker server ng-base is built for.
@@ -663,15 +670,18 @@ type ContainerSpec struct {
 // GitTokenEnv is the variable that holds the user's gh token in an agent that clones a repo.
 const GitTokenEnv = "GH_TOKEN"
 
-// HarnessStateOf is how far a harness got, from the status it wrote and whether it runs now.
-func HarnessStateOf(status string, runs bool) HarnessState {
+// HarnessStateOf is how far a harness got, from its container's status and whether it runs now.
+func HarnessStateOf(status AgentStatus, runs bool) HarnessState {
+	ready := status.Harness == string(HarnessReady)
 	switch {
-	case status != string(HarnessReady):
-		return HarnessNeverReady
-	case runs:
+	case ready && runs:
 		return HarnessReady
+	case ready:
+		return HarnessWasReady
+	case status.CameUp:
+		return HarnessResuming
 	}
-	return HarnessWasReady
+	return HarnessNeverReady
 }
 
 // StartSnapshot is what a start found in Docker, and in the kind's folder.
@@ -915,18 +925,14 @@ type StartPlan struct {
 	GitIdentity GitIdentity
 }
 
-// PlanStart compares what was asked for to what a start found.
-// A container's labels never change, so an agent keeps its harness and model, and a start that names others is refused.
+// PlanStart compares what was asked for to what a start found. An agent keeps its harness and model, as its container's labels hold them, so a start that names others is refused.
 // A start for an orchestrator's request is held to that orchestrator's own worker, and never brings up the hub.
 func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
 	if asked.For != nil {
 		return planRequested(asked, settings, found)
 	}
 	plan := planWithHub(asked, settings, found)
-	if slices.Contains(plan.Actions, StartHarness) && plan.Agent.Request != "" && found.Container != ContainerMissing {
-		plan.Warnings = append(plan.Warnings, noInstruction(plan.Agent))
-	}
-	return plan
+	return plan.warnNoInstruction(asked, found.Container != ContainerMissing)
 }
 
 func planWithHub(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
@@ -947,7 +953,7 @@ func planRequested(asked StartRequest, settings StartSettings, found StartSnapsh
 	if refused := found.Standing.Refused(*asked.For, found.Existing, exists); refused != nil {
 		return StartPlan{Refused: refused}
 	}
-	ranSince := exists && found.Standing.RanSince(found.LastRun)
+	ranSince := exists && found.Standing.ranSince(found.LastRun)
 	if ranSince && found.Container == ContainerStopped && found.Harness == HarnessWasReady {
 		// Starting it again would undo what whoever stopped it meant.
 		return StartPlan{Refused: changedSince(found.Existing, "ran, and was stopped since you asked, so ng left it stopped")}
@@ -968,10 +974,12 @@ func planRequested(asked StartRequest, settings StartSettings, found StartSnapsh
 	if refused := asked.refuseInstruction(plan, ranSince); refused != nil {
 		return StartPlan{Refused: refused}
 	}
-	if slices.Contains(plan.Actions, StartHarness) && exists && asked.Instruction == "" && plan.Agent.Request != asked.For.Key {
-		plan.Warnings = append(plan.Warnings, noInstruction(plan.Agent))
+	plan = plan.warnNoInstruction(asked, exists)
+	if ranSince && asked.Instruction != "" && !slices.Contains(plan.Actions, StartHarness) {
+		// The user may have started it meanwhile, which hands it no instruction.
+		plan.Warnings = append(plan.Warnings, MayLackInstruction(plan.Agent))
 	}
-	if found.Standing.Owner != asked.For.Orchestrator {
+	if !found.Standing.links(*asked.For, plan.Agent) {
 		plan.Actions = insertAfterLast(plan.Actions, []StartAction{BuildBaseImage, BuildKindImage, CreateNetwork, CreateContainer, SyncHub}, LinkWorker)
 	}
 	if stopsFirst {
@@ -1002,14 +1010,30 @@ func (asked StartRequest) refuseInstruction(plan StartPlan, ranSince bool) *Diag
 	return nil
 }
 
-// noInstruction warns of a worker started afresh without what its orchestrator may have told it, which only the request held.
-func noInstruction(agent Agent) Diagnostic {
+// warnNoInstruction warns of a requested worker started afresh by a start that does not hold what its orchestrator told it, which only the request did.
+func (p StartPlan) warnNoInstruction(asked StartRequest, exists bool) StartPlan {
+	its := asked.For != nil && asked.For.Key == p.Agent.Request
+	if !exists || !slices.Contains(p.Actions, StartHarness) || p.Agent.Request == "" || its || asked.Instruction != "" {
+		return p
+	}
+	p.Warnings = append(p.Warnings, Diagnostic{
+		Severity: SeverityWarning,
+		Reason:   ReasonNotFound,
+		Summary:  p.Agent.Named() + " starts without any first instruction its orchestrator gave it",
+		Detail:   "An orchestrator asked for it, and its harness never came up.",
+		Fix:      "tell it what to do",
+	})
+	return p
+}
+
+// MayLackInstruction warns the orchestrator of a worker whose harness was already started, by this request or by someone who did not have its instruction.
+func MayLackInstruction(worker Agent) Diagnostic {
 	return Diagnostic{
 		Severity: SeverityWarning,
 		Reason:   ReasonNotFound,
-		Summary:  agent.Named() + " starts without any first instruction its orchestrator gave it",
-		Detail:   "An orchestrator asked for it, and its harness never came up.",
-		Fix:      "tell it what to do",
+		Summary:  worker.Named() + " may not have your first instruction",
+		Detail:   "Its harness was started before ng could hand it over.",
+		Fix:      "ask it with ng_ask what it is working on, and send the instruction with ng_message if it is not yours",
 	}
 }
 
@@ -1567,7 +1591,7 @@ func PlanRequestedStop(request HubRequest, standing RequestStanding, found Agent
 	if refused := standing.Refused(request, found, state != ContainerMissing); refused != nil {
 		return nil, refused
 	}
-	if state == ContainerRunning && standing.RanSince(lastRun) {
+	if state == ContainerRunning && standing.ranSince(lastRun) {
 		return nil, changedSince(found, "was started again since you asked, so ng left it running")
 	}
 	return PlanStop(found, state)

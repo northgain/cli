@@ -299,13 +299,7 @@ func (s Service) Stopped(found bool, applied []ServiceAction) string {
 
 // Started says what a service's start or restart that got it ready did.
 func (s Service) Started(applied []ServiceAction) string {
-	switch {
-	case slices.Contains(applied, ServiceStopContainer):
-		return "Restarted " + s.Named() + "."
-	case slices.Contains(applied, ServiceStartContainer):
-		return "Started " + s.Named() + "."
-	}
-	return s.Named() + " is already running."
+	return startWords(s.Named(), slices.Contains(applied, ServiceStopContainer), slices.Contains(applied, ServiceStartContainer))
 }
 
 // Steps is the plan's actions as the user is shown them. Making the volumes and the container is one step,

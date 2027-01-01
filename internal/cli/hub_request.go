@@ -28,7 +28,7 @@ func newHubRequestCommand(open OpenHubStore, now func() time.Time) *cobra.Comman
 }
 
 // requestStep is a command named name that does run to the request whose key it is given, in the hub's store.
-func requestStep(open OpenHubStore, name, short string, run func(cmd *cobra.Command, requests HubStore, key string) error) *cobra.Command {
+func requestStep(open OpenHubStore, name, short string, run func(cmd *cobra.Command, requests HubRequests, key string) error) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:    name + " <key>",
 		Short:  short,

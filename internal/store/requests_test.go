@@ -39,20 +39,27 @@ func storeWithAgents(t *testing.T) *Store {
 }
 
 func TestAddRequest_JoinsOnlyAnIdenticalOneOfTheSameOrchestratorThatIsOpen(t *testing.T) {
-	first := asked(1, ng.RequestStart, `{"model":"opus"}`)
+	first, stop := asked(1, ng.RequestStart, `{"model":"opus"}`), asked(3, ng.RequestStop, "")
 	change := func(edit func(*ng.HubRequest)) ng.HubRequest {
 		again := asked(2, ng.RequestStart, `{"model":"opus"}`)
 		edit(&again)
 		return again
 	}
 	tests := []struct {
-		name   string
-		closed bool
-		again  ng.HubRequest
-		joins  bool
+		name string
+		// answered and heard are how far the first one got, and between is a request made after it.
+		answered, heard bool
+		between         *ng.HubRequest
+		again           ng.HubRequest
+		joins           bool
 	}{
 		{name: "the same again", again: change(func(*ng.HubRequest) {}), joins: true},
-		{name: "the same after the first was answered", closed: true, again: change(func(*ng.HubRequest) {})},
+		{name: "the same once the answer was heard", answered: true, heard: true, again: change(func(*ng.HubRequest) {})},
+		{name: "the same while no call heard the answer", joins: true, answered: true,
+			again: change(func(r *ng.HubRequest) { r.MadeAt = minutes(1).Add(ng.AnswerKeptFor) })},
+		{name: "the same long after an answer no call heard", answered: true,
+			again: change(func(r *ng.HubRequest) { r.MadeAt = minutes(1).Add(ng.AnswerKeptFor + time.Millisecond) })},
+		{name: "the same after another request for the worker", again: change(func(*ng.HubRequest) {}), between: &stop},
 		{name: "another action", again: change(func(r *ng.HubRequest) { r.Action = ng.RequestStop })},
 		{name: "other choices", again: change(func(r *ng.HubRequest) { r.Details = "{}" })},
 		{name: "another worker", again: change(func(r *ng.HubRequest) { r.Worker = sibling })},
@@ -62,8 +69,16 @@ func TestAddRequest_JoinsOnlyAnIdenticalOneOfTheSameOrchestratorThatIsOpen(t *te
 		t.Run(tt.name, func(t *testing.T) {
 			store := storeWithAgents(t)
 			takenRequest(t, store, first)
-			if tt.closed {
+			if tt.answered {
 				answer(t, store, first.Key, "started", minutes(1))
+			}
+			if tt.heard {
+				if err := store.HearAnswer(t.Context(), first.Key); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.between != nil {
+				takenRequest(t, store, *tt.between)
 			}
 
 			kept, err := store.AddRequest(t.Context(), tt.again)
@@ -101,13 +116,12 @@ func TestAddRequest_RefusesWhatNgCannotCarryOut(t *testing.T) {
 		request ng.HubRequest
 		want    error
 	}{
-		"an action ng does not know": {asked(1, "rebuild", ""), errUnknownAction},
-		"a key that is an option":    {badKey, errNoKey},
-		"no token":                   {noToken, errNoToken},
+		"a key that is an option": {badKey, nil},
+		"no token":                {noToken, errNoToken},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := store.AddRequest(t.Context(), tt.request); !errors.Is(err, tt.want) {
-				t.Errorf("AddRequest: %v, want %v", err, tt.want)
+			if _, err := store.AddRequest(t.Context(), tt.request); err == nil || tt.want != nil && !errors.Is(err, tt.want) {
+				t.Errorf("AddRequest: %v, want it refused, with %v", err, tt.want)
 			}
 		})
 	}
@@ -279,6 +293,20 @@ func TestTakeRequest_WithdrawsOneNoRunTookInTimeThoughNoOneWaitsForIt(t *testing
 
 	if late || errors.Join(lateErr, err) != nil || after.State != ng.RequestWithdrawn {
 		t.Errorf("TakeRequest = %t, %v leaving it %s, want it withdrawn", late, errors.Join(lateErr, err), after.State)
+	}
+}
+
+func TestAddRequest_JoinedCountsAsMadeNow(t *testing.T) {
+	store := storeWithAgents(t)
+	first, again := asked(1, ng.RequestStart, "{}"), asked(2, ng.RequestStart, "{}")
+	again.MadeAt = first.MadeAt.Add(ng.UntakenFor)
+	_, err := store.AddRequest(t.Context(), first)
+	_, againErr := store.AddRequest(t.Context(), again)
+
+	_, taken, takeErr := store.TakeRequest(t.Context(), first.Key, again.MadeAt.Add(ng.UntakenFor))
+
+	if errors.Join(err, againErr, takeErr) != nil || !taken {
+		t.Errorf("TakeRequest = %t, %v, want it taken while the second call waits", taken, errors.Join(err, againErr, takeErr))
 	}
 }
 

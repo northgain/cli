@@ -28,9 +28,22 @@ func (h *hub) openKeys() []string {
 	return keys
 }
 
-func (h *hub) TakeRequest(_ context.Context, _ ng.Hub, key string) (ng.HubRequest, error) {
+// errHangs has a take wait until it is given up.
+var errHangs = errors.New("docker hangs")
+
+func (h *hub) TakeRequest(ctx context.Context, _ ng.Hub, key string) (ng.HubRequest, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if len(h.takes) > 0 {
+		failure := h.takes[0]
+		h.takes = h.takes[1:]
+		if errors.Is(failure, errHangs) {
+			h.mu.Unlock()
+			<-ctx.Done()
+			h.mu.Lock()
+		}
+		return ng.HubRequest{}, failure
+	}
 	at := slices.IndexFunc(h.requests, func(r ng.HubRequest) bool { return r.Key == key && r.State != ng.RequestAnswered })
 	if at < 0 || h.down {
 		return ng.HubRequest{}, errHubDown
@@ -222,6 +235,36 @@ func TestRunner_AHubThatDropsBeforeTheWorkerIsLinkedHasItsStartFinishedLater(t *
 
 		if got := h.said(); !failed || !slices.Equal(got, []string{"Started worker scratch."}) || times(workers.Calls, "create ng-scratch") != 1 {
 			t.Errorf("answered %q after %q, want one worker made and started", got, workers.Calls)
+		}
+	})
+}
+
+func TestRunner_ARequestTheHubDidNotGiveYetIsNotOvertaken(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, workers := newHub(), noWorkers()
+		h.takes = []error{errHubDown}
+		carrying(t, h, workers)
+
+		h.ask(ng.RequestStart, ng.RequestStop)
+		wait(t, 20*time.Second)
+
+		if got, want := h.said(), []string{"Started worker scratch.", "Stopped worker scratch."}; !slices.Equal(got, want) {
+			t.Errorf("answered %q, want %q", got, want)
+		}
+	})
+}
+
+func TestRunner_ACommandOfTheHubThatHangsIsGivenUpAndTriedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, workers := newHub(), noWorkers()
+		h.takes = []error{errHangs}
+		carrying(t, h, workers)
+
+		h.ask(ng.RequestStart)
+		wait(t, mostTelling+20*time.Second)
+
+		if got, want := h.said(), []string{"Started worker scratch."}; !slices.Equal(got, want) {
+			t.Errorf("answered %q, want %q", got, want)
 		}
 	})
 }

@@ -42,7 +42,7 @@ func TestRun_AnOrchestratorStartsAWorkerThatRunsItsFirstInstructionAndStopsIt(t 
 			lead.say(t, "please start "+worker.name+" on "+harness.ID())
 			lead.waitFor(t, ng.Activity{State: ng.AgentWorking})
 			lead.letAnswer(t)
-			waitUntilWorking(t, worker)
+			worker.waitWithin(t, 90*time.Second, ng.Activity{State: ng.AgentWorking})
 			worker.letAnswer(t)
 			worker.letAnswer(t)
 			worker.waitFor(t, ng.Activity{State: ng.AgentDone})
@@ -75,20 +75,5 @@ func TestRun_AnOrchestratorStartsAWorkerThatRunsItsFirstInstructionAndStopsIt(t 
 				}
 			}
 		})
-	}
-}
-
-// waitUntilWorking waits longer than waitFor for an agent whose container is still being made.
-func waitUntilWorking(t *testing.T, a talkingAgent) {
-	t.Helper()
-	poll := time.NewTicker(250 * time.Millisecond)
-	defer poll.Stop()
-	late := time.After(90 * time.Second)
-	for listedAgent(t, a.engine, a.name).State != ng.AgentWorking {
-		select {
-		case <-poll.C:
-		case <-late:
-			t.Fatalf("ng ls says %+v of %s, want it working on its first instruction", listedAgent(t, a.engine, a.name), a.name)
-		}
 	}
 }

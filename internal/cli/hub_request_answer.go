@@ -12,7 +12,7 @@ import (
 
 // newHubRequestAnswerCommand keeps the answer to a request, read from its input. One already answered keeps the answer it has, so it can be run again.
 func newHubRequestAnswerCommand(open OpenHubStore, now func() time.Time) *cobra.Command {
-	return requestStep(open, "answer", "Answer a request with what the input holds", func(cmd *cobra.Command, requests HubStore, key string) error {
+	return requestStep(open, "answer", "Answer a request with what the input holds", func(cmd *cobra.Command, requests HubRequests, key string) error {
 		answer, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), ng.MostHubText+1))
 		if err != nil {
 			return fmt.Errorf("read the answer: %w", err)

@@ -16,13 +16,12 @@ import (
 )
 
 var (
-	errNotStore      = errors.New("the file is not the hub's store; move it aside and ng makes a new store")
-	errNewerStore    = errors.New("the hub's store was written by a newer ng; upgrade ng")
-	errNoToken       = errors.New("an agent's token is empty")
-	errUnknownAction = errors.New("no such action")
-	errUnknownRole   = errors.New("no such role")
-	errNoTime        = errors.New("no time was given")
-	errNotSent       = errors.New("an agent sends only a message or a question")
+	errNotStore    = errors.New("the file is not the hub's store; move it aside and ng makes a new store")
+	errNewerStore  = errors.New("the hub's store was written by a newer ng; upgrade ng")
+	errNoToken     = errors.New("an agent's token is empty")
+	errUnknownRole = errors.New("no such role")
+	errNoTime      = errors.New("no time was given")
+	errNotSent     = errors.New("an agent sends only a message or a question")
 )
 
 // schema is the store's tables. Its application id is "nghb" in ASCII.
@@ -113,6 +112,7 @@ CREATE TABLE requests (
 	last_run TEXT NOT NULL DEFAULT '',
 	answer TEXT NOT NULL DEFAULT '',
 	answered_at INTEGER,
+	heard INTEGER NOT NULL DEFAULT 0 CHECK (heard IN (0, 1)),
 	CHECK ((state = 'answered') = (answered_at IS NOT NULL))
 ) STRICT;
 CREATE VIEW open_requests AS SELECT * FROM requests WHERE state IN ('waiting', 'taken');
@@ -491,16 +491,12 @@ func (s *Store) Ack(ctx context.Context, id int64, recipient string, at time.Tim
 	if err := checkTime(at); err != nil {
 		return fmt.Errorf("acknowledge message %d: %w", id, err)
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE messages SET acked_at = ?
+	acked, err := s.changesOne(ctx, `UPDATE messages SET acked_at = ?
 WHERE id IN (SELECT id FROM open_messages WHERE id = ? AND recipient = ? AND kind != 'question')`, millis(at), id, recipient)
 	if err != nil {
 		return fmt.Errorf("acknowledge message %d: %w", id, err)
 	}
-	changed, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("acknowledge message %d: %w", id, err)
-	}
-	if changed == 0 {
+	if !acked {
 		return fmt.Errorf("acknowledge message %d: %w", id, ng.ErrNoOpenMessage)
 	}
 	return nil

@@ -15,6 +15,7 @@ type book struct {
 	workers []string
 	request ng.HubRequest
 	added   int
+	heard   bool
 	// run is what an ng run has done to the request once it is so old, and is nil when none runs.
 	run func(age time.Duration, request *ng.HubRequest)
 }
@@ -43,6 +44,11 @@ func (b *book) WithdrawRequest(context.Context, string) (bool, error) {
 	return true, nil
 }
 
+func (b *book) HearAnswer(context.Context, string) error {
+	b.heard = true
+	return nil
+}
+
 func lead() ng.HubAgent {
 	return ng.HubAgent{Target: "lead", Role: ng.RoleOrchestrator, TokenHash: ng.HashToken(ng.NewSecret("lead-token"))}
 }
@@ -51,8 +57,8 @@ func lead() ng.HubAgent {
 func asking(t *testing.T, b *book, in AskInput) (ng.RequestAnswer, time.Duration, error) {
 	t.Helper()
 	in.Caller = lead()
-	from := time.Now()                                                              //nolint:forbidigo // synctest gives it a clock of its own
-	answer, err := Ask{Workers: b, Requests: b, Now: time.Now}.Run(t.Context(), in) //nolint:forbidigo // synctest gives it a clock of its own
+	from := time.Now()                                                                                   //nolint:forbidigo // synctest gives it a clock of its own
+	answer, err := Ask{Workers: b, Requests: b, Waiting: &Waiting{}, Now: time.Now}.Run(t.Context(), in) //nolint:forbidigo // synctest gives it a clock of its own
 	return answer, time.Since(from), err
 }
 
@@ -69,8 +75,8 @@ func TestAsk_WaitsForTheAnswerHoweverLongTheWorkTakes(t *testing.T) {
 
 		answer, took, err := asking(t, b, AskInput{Worker: "scratch", Action: ng.RequestStart, Details: ng.StartDetails{Instruction: "Fix it."}})
 
-		if err != nil || answer.Said != "Started worker scratch." || took < 51*time.Minute {
-			t.Errorf("Run() = %+v, %v after %s, want the answer once it came", answer, err, took)
+		if err != nil || answer.Said != "Started worker scratch." || took < 51*time.Minute || !b.heard {
+			t.Errorf("Run() = %+v, %v after %s, heard %t, want the answer once it came, and recorded as heard", answer, err, took, b.heard)
 		}
 		if got := b.request; got.Orchestrator != "lead" || got.OrchestratorToken != lead().TokenHash || !ng.IsRequestKey(got.Key) || got.Details != `{"instruction":"Fix it."}` {
 			t.Errorf("it kept %+v, want who asked, a key and the choices", got)
@@ -106,6 +112,27 @@ func TestAsk_EndsItsWaitAndNotTheRequest(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestAsk_LimitsHowManyCallsOfOneOrchestratorWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := &book{run: func(_ time.Duration, r *ng.HubRequest) { r.State = ng.RequestTaken }}
+		ask := Ask{Workers: b, Requests: b, Waiting: &Waiting{}, Now: time.Now} //nolint:forbidigo // synctest gives it a clock of its own
+		in := AskInput{Caller: lead(), Worker: "scratch", Action: ng.RequestStart}
+		for range ng.MostOpenRequests {
+			if !ask.Waiting.add(in.Caller.Target) {
+				t.Fatal("a call within the limit was refused")
+			}
+		}
+
+		_, err := ask.Run(t.Context(), in)
+		ask.Waiting.done(in.Caller.Target)
+		_, after := ask.Run(t.Context(), in)
+
+		if !errors.Is(err, ng.ErrTooManyWaiting) || !errors.Is(after, ng.ErrStillAsked) {
+			t.Errorf("Run() = %v, and %v once another ended; want only the first refused", err, after)
+		}
+	})
 }
 
 func TestAsk_RefusesBeforeItAsks(t *testing.T) {

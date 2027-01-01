@@ -143,6 +143,49 @@ func TestStart_RestartStopsTheWorkerThenResumesItOnce(t *testing.T) {
 	}
 }
 
+func TestStart_ARestartCutOffWhileTheHarnessResumesKeepsTheConversation(t *testing.T) {
+	for name, after := range map[string]ng.ContainerState{"the worker still up": ng.ContainerRunning, "the worker down with Docker": ng.ContainerStopped} {
+		t.Run(name, func(t *testing.T) {
+			w := workerWorld()
+			w.docker.Harness = agenttest.HangsUnready
+			if result, err := carryOut(t, w, ng.RequestRestart); err != nil || !result.Failed() {
+				t.Fatalf("Run() = %+v, %v, want a harness that is not ready in time", result, err)
+			}
+			w.docker.Harness, w.docker.Container, w.docker.Runs = agenttest.BecomesReady, after, false
+			w.docker.Calls = nil
+
+			result, err := carryOut(t, w, ng.RequestRestart)
+
+			if err != nil || result.Failed() || !slices.Contains(result.Actions, ng.ResumeHarness) || slices.Contains(result.Actions, ng.StartHarness) {
+				t.Errorf("Run() = %+v, %v after %q, want the conversation resumed", result, err, w.docker.Calls)
+			}
+		})
+	}
+}
+
+func TestStart_AnotherInstructionForAHarnessAlreadyComingUpIsSaidToBeLost(t *testing.T) {
+	w := workerWorld()
+	w.docker.Status, w.docker.Harness = "", agenttest.HangsUnready
+
+	result, err := carryOut(t, w, ng.RequestStart)
+
+	if err != nil || !slices.ContainsFunc(result.Diagnostics, func(d ng.Diagnostic) bool { return d.Summary == ng.MayLackInstruction(result.Agent).Summary }) {
+		t.Errorf("Run() = %+v, %v, want a warning that the instruction may not have reached it", result, err)
+	}
+}
+
+func TestStart_AnErrorShowsNoSecretAWorkerMadeItHold(t *testing.T) {
+	w := workerWorld()
+	w.docker.Env = map[string]string{ng.GitTokenEnv: "gho_s3cretTokenOfTheUser"}
+	w.docker.RunsErr = errors.New("tmux: cannot use /tmp/gho_s3cretTokenOfTheUser")
+
+	_, err := carryOut(t, w, ng.RequestStart)
+
+	if !errors.Is(err, w.docker.RunsErr) || strings.Contains(err.Error(), "s3cret") {
+		t.Errorf("Run() = %v, want the token taken out", err)
+	}
+}
+
 func TestStart_CancelledForARequestLeavesItToBeDoneAgain(t *testing.T) {
 	w := requestWorld()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -159,6 +202,9 @@ func TestStart_CancelledForARequestLeavesItToBeDoneAgain(t *testing.T) {
 
 	if !errors.Is(err, context.Canceled) || againErr != nil || !result.Running {
 		t.Errorf("cancelled with %v, then %+v, %v; want the worker running after all", err, result, againErr)
+	}
+	if w.docker.Standing.Owner != agenttest.Lead {
+		t.Errorf("the worker made again is %q's, want it %s's", w.docker.Standing.Owner, agenttest.Lead)
 	}
 }
 
@@ -199,17 +245,5 @@ func TestStop_ForARequestStopsOnlyTheRunItWasAskedAbout(t *testing.T) {
 	}
 	if !again.Failed() || len(again.Actions) != 0 || w.docker.Container != ng.ContainerRunning {
 		t.Errorf("the same request after the user started it = %+v leaving it %q, want it left running, and said so", again, w.docker.Container)
-	}
-}
-
-func TestStop_ForARequestRefusesAWorkerThatIsNotItsOwn(t *testing.T) {
-	w := workerWorld()
-	w.docker.Standing.Owner = "other"
-	request := agenttest.Asked(ng.RequestStop)
-
-	result, err := w.stop().Run(t.Context(), StopInput{Target: "scratch", For: &request})
-
-	if err != nil || !result.Failed() || w.docker.Container != ng.ContainerRunning {
-		t.Errorf("Run() = %+v, %v leaving it %q, want it refused and running", result, err, w.docker.Container)
 	}
 }

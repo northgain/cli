@@ -40,6 +40,8 @@ type Docker struct {
 	Labels    map[string]string
 	// Started is when Container last started. Each boot moves it on.
 	Started time.Time
+	// CameUp means a start resumed the harness before.
+	CameUp bool
 	// Standing is what the hub says of every request, but for when its worker last ran, which the first begin of each key sets.
 	Standing ng.RequestStanding
 	// BeginErr and LinkErr are what beginning a request and linking its worker fail with, and LinkRefused means the hub refuses the link.
@@ -260,6 +262,10 @@ func (d *Docker) JoinHub(_ context.Context, _ ng.Hub, agent ng.HubAgent) error {
 		return d.HubErr
 	}
 	d.HubKnows = append(d.HubKnows, agent)
+	// As in the store, a new token is a new agent, which has no orchestrator.
+	if agent.TokenHash != d.Standing.WorkerToken {
+		d.Standing.Owner, d.Standing.WorkerToken = "", agent.TokenHash
+	}
 	return nil
 }
 
@@ -382,7 +388,7 @@ func (d *Docker) RemoveContainer(_ context.Context, container string) error {
 	if d.RemoveErr != nil {
 		return d.RemoveErr
 	}
-	d.Container, d.Labels, d.Status, d.Runs, d.TicketStarted = ng.ContainerMissing, nil, "", false, false
+	d.Container, d.Labels, d.Status, d.CameUp, d.Runs, d.TicketStarted = ng.ContainerMissing, nil, "", false, false, false
 	return nil
 }
 
@@ -436,7 +442,7 @@ func (d *Docker) HarnessRuns(context.Context, string) (bool, error) { return d.R
 
 // AgentStatus reports Status and TicketStarted.
 func (d *Docker) AgentStatus(ctx context.Context, _ string) (ng.AgentStatus, error) {
-	return ng.AgentStatus{Harness: d.Status, TicketStarted: d.TicketStarted}, ctx.Err() //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
+	return ng.AgentStatus{Harness: d.Status, CameUp: d.CameUp, TicketStarted: d.TicketStarted}, ctx.Err() //nolint:wrapcheck // a fake stands for the adapter, which says what it was doing
 }
 
 // Activity reports the container's Activities, or its ActivityErrs, or hangs.
@@ -464,10 +470,10 @@ func (d *Docker) MarkTicketStarted(ctx context.Context, container string) error 
 	return nil
 }
 
-// ClearStatus empties Status.
-func (d *Docker) ClearStatus(_ context.Context, container string) error {
+// ClearStatus empties Status, and sets CameUp for a harness that came up before.
+func (d *Docker) ClearStatus(_ context.Context, container string, cameUp bool) error {
 	d.record("clear-status " + container)
-	d.Status = ""
+	d.Status, d.CameUp = "", d.CameUp || cameUp
 	return nil
 }
 

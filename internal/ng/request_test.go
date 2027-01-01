@@ -42,6 +42,7 @@ func TestRequestStanding_RefusesAWorkerThatIsNotTheOrchestrators(t *testing.T) {
 		{name: "one the user made again since under the same name", found: own, change: func(s *RequestStanding) { s.WorkerToken = tokenOf("before") }},
 		{name: "one made before ng had a hub", found: Agent{Target: "scratch", Kind: WorkerKind}, change: func(s *RequestStanding) { s.WorkerToken = TokenHash{} }},
 		{name: "one this request made and the hub was not told of", found: withRequest(own, testRequest), change: func(s *RequestStanding) { s.Owner = "" }, start: true, other: true},
+		{name: "one this request made under the name of one it had before", found: withRequest(own, testRequest), change: func(s *RequestStanding) { s.WorkerToken = tokenOf("before") }, start: true, other: true},
 		{name: "one another request made", found: withRequest(own, strings.Repeat("f", 32)), change: func(s *RequestStanding) { s.Owner = "" }},
 		{name: "its own, asked for by an orchestrator removed or made again since", found: own, change: func(s *RequestStanding) { s.Stands = false }},
 		{name: "its own, asked for too long ago", found: own, change: func(s *RequestStanding) { s.Expired = true }},
@@ -95,6 +96,11 @@ func TestPlanStart_ForARequest(t *testing.T) {
 			want: []StartAction{CreateContainer, SyncHub, LinkWorker, StartContainer, StartHarness, WaitForReady, CheckLogin},
 		},
 		{
+			name: "a new worker under the name of one it had is made its own again", action: RequestStart, instruction: "Fix the build.",
+			found: change(fresh, func(s *StartSnapshot) { s.Standing = &standing }),
+			want:  []StartAction{CreateContainer, SyncHub, LinkWorker, StartContainer, StartHarness, WaitForReady, CheckLogin},
+		},
+		{
 			name: "a hub that is down is never brought up", action: RequestStart, instruction: "Fix the build.",
 			found: change(fresh, func(s *StartSnapshot) { s.HubDown = true }),
 			want:  []StartAction{CreateContainer, SyncHub, LinkWorker, StartContainer, StartHarness, WaitForReady, CheckLogin},
@@ -136,6 +142,18 @@ func TestPlanStart_ForARequest(t *testing.T) {
 			want:  []StartAction{CheckLogin},
 		},
 		{
+			name: "a restart cut off while the harness resumed is finished", action: RequestRestart,
+			found: change(existing, func(s *StartSnapshot) { s.Harness, s.LastRun = HarnessResuming, ranAt(5) }),
+			want:  []StartAction{ResumeHarness, WaitForReady, CheckLogin},
+		},
+		{
+			name: "a restart whose worker went down while the harness resumed is finished", action: RequestRestart,
+			found: change(existing, func(s *StartSnapshot) {
+				s.Container, s.Harness, s.LastRun = ContainerStopped, HarnessResuming, ranAt(5)
+			}),
+			want: []StartAction{StartContainer, ResumeHarness, WaitForReady, CheckLogin},
+		},
+		{
 			name: "a restart of another's worker stops nothing", action: RequestRestart,
 			found: change(existing, func(s *StartSnapshot) {
 				s.Standing = &RequestStanding{LastRun: ranAt(0), Stands: true, Owner: "other", WorkerToken: own.HubToken}
@@ -173,6 +191,42 @@ func TestPlanStart_WarnsTheUserWhoFinishesARequestedWorkerThatItHasNoInstruction
 	}
 }
 
+func TestPlanStart_SaysAWorkerStartedMeanwhileMayLackTheInstruction(t *testing.T) {
+	own, standing := ownWorker()
+	found := StartSnapshot{
+		BaseImage: true, Hub: "ng-hub", HubRead: true, HubMembers: &HubMembers{}, Standing: &standing,
+		Container: ContainerRunning, Harness: HarnessReady, Existing: withRequest(own, testRequest), LastRun: ranAt(5),
+	}
+
+	plan := PlanStart(StartRequest{Target: "scratch", Kind: WorkerKind, For: asks(RequestStart), Instruction: "Fix it."}, StartSettings{Supported: []string{"alpha"}}, found)
+
+	if plan.Refused != nil || len(plan.Warnings) != 1 || plan.Warnings[0].Summary != MayLackInstruction(own).Summary {
+		t.Errorf("PlanStart() warns %+v, refused %+v; want one warning of the instruction", plan.Warnings, plan.Refused)
+	}
+}
+
+func TestHarnessStateOf(t *testing.T) {
+	tests := []struct {
+		name   string
+		status AgentStatus
+		runs   bool
+		want   HarnessState
+	}{
+		{name: "nothing said", runs: true, want: HarnessNeverReady},
+		{name: "ready and running", status: AgentStatus{Harness: "ready", CameUp: true}, runs: true, want: HarnessReady},
+		{name: "ready and ended", status: AgentStatus{Harness: "ready"}, want: HarnessWasReady},
+		{name: "coming up again", status: AgentStatus{CameUp: true}, runs: true, want: HarnessResuming},
+		{name: "ended while coming up again", status: AgentStatus{CameUp: true}, want: HarnessResuming},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := HarnessStateOf(tt.status, tt.runs); got != tt.want {
+				t.Errorf("HarnessStateOf() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestPlanRequestedStop_StopsOnlyTheRunItWasAskedAbout(t *testing.T) {
 	own, standing := ownWorker()
 	tests := []struct {
@@ -201,19 +255,9 @@ func TestPlanRequestedStop_StopsOnlyTheRunItWasAskedAbout(t *testing.T) {
 	}
 }
 
-func TestRequestStanding_KnowsAWorkerStartedSinceTheRequestWasBegun(t *testing.T) {
-	_, standing := ownWorker()
-	if standing.RanSince(ranAt(0)) {
-		t.Error("a worker not started since counts as started, so it would never be stopped")
-	}
-	if !standing.RanSince(ranAt(5)) {
-		t.Error("a worker started again since counts as not, so it would be stopped twice")
-	}
-}
-
 func TestStartDetails_AreCheckedAsAStrangers(t *testing.T) {
-	good := StartDetails{Harness: "claude-code", Model: "opus", Repos: &[]string{"northgain/cli"}, Main: "northgain/cli", Instruction: "Fix it."}
-	many := make([]string, MostRequestRepos+1)
+	good := StartDetails{Harness: "alpha", Model: "opus", Repos: &[]string{"northgain/cli"}, Main: "northgain/cli", Instruction: "Fix it."}
+	many := make([]string, mostRequestRepos+1)
 	tests := []struct {
 		name   string
 		worker string
@@ -222,8 +266,8 @@ func TestStartDetails_AreCheckedAsAStrangers(t *testing.T) {
 	}{
 		{name: "what the form takes", ok: true},
 		{name: "nothing but a name", edit: func(d *StartDetails) { *d = StartDetails{} }, ok: true},
-		{name: "the longest instruction", edit: func(d *StartDetails) { d.Instruction = strings.Repeat("a", MostInstruction) }, ok: true},
-		{name: "a longer instruction", edit: func(d *StartDetails) { d.Instruction = strings.Repeat("a", MostInstruction+1) }},
+		{name: "the longest instruction", edit: func(d *StartDetails) { d.Instruction = strings.Repeat("a", mostInstruction) }, ok: true},
+		{name: "a longer instruction", edit: func(d *StartDetails) { d.Instruction = strings.Repeat("a", mostInstruction+1) }},
 		{name: "an instruction with a NUL", edit: func(d *StartDetails) { d.Instruction = "a\x00b" }},
 		{name: "a name that is an option", worker: "--rm"},
 		{name: "a name that is a path", worker: "../x"},

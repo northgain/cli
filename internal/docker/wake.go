@@ -101,7 +101,7 @@ func (c CLI) WatchWork(ctx context.Context, hub ng.Hub, show func(ng.HubWork)) e
 		}
 		show(work)
 	}}
-	args := inHubWith([]string{"--interactive"}, hub, "watch")
+	args := inHub([]string{"--interactive"}, hub, "watch")
 	err := c.watch(ctx, opts, args)
 	if cause := context.Cause(ctx); cause != nil {
 		err = cause
@@ -129,9 +129,8 @@ func parseWork(line string) (ng.HubWork, error) {
 
 // MarkWoken has hub's store know that the agent named target was woken for its messages up to the one of ID newest.
 func (c CLI) MarkWoken(ctx context.Context, hub ng.Hub, target string, newest int64) error {
-	args := inHub(hub, "woken", target, "--through", strconv.FormatInt(newest, 10))
-	if result, err := c.runner.Run(ctx, "docker", args...); err != nil {
-		return fmt.Errorf("tell %s that %s was woken: %w", hub.Container, target, result.Explain(err))
+	if err := c.askHub(ctx, hub, command.Options{}, nil, "woken", target, "--through", strconv.FormatInt(newest, 10)); err != nil {
+		return fmt.Errorf("tell %s that %s was woken: %w", hub.Container, target, err)
 	}
 	return nil
 }

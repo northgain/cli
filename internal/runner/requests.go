@@ -31,7 +31,7 @@ type job struct {
 
 // listedRequests hears which requests are open, and forgets every other that nothing is being done for.
 func (l *loop) listedRequests(ctx context.Context, keys []string) {
-	l.requests = keys
+	l.openKeys = keys
 	for key := range l.jobs {
 		l.forget(key)
 	}
@@ -39,11 +39,14 @@ func (l *loop) listedRequests(ctx context.Context, keys []string) {
 }
 
 func (l *loop) forget(key string) {
-	if !l.jobs[key].busy && !slices.Contains(l.requests, key) {
+	if !l.jobs[key].busy && !slices.Contains(l.openKeys, key) {
 		delete(l.jobs, key)
 		delete(l.failures, ofRequest+key)
 	}
 }
+
+// mostTelling is how long one read or write of the hub's store may take, since Docker can hang.
+const mostTelling = 30 * time.Second
 
 // ofRequest and a request's key name its failures, which no agent's name can be.
 const ofRequest = "/request/"
@@ -53,20 +56,19 @@ func (l *loop) carryOut(ctx context.Context) {
 	if l.closeHub == nil {
 		return
 	}
-	now, taking, workers := l.Now(), false, map[string]bool{}
-	for _, key := range l.requests {
+	now, workers := l.Now(), map[string]bool{}
+	for _, key := range l.openKeys {
 		j := l.jobs[key]
 		if j == nil {
 			j = &job{}
 			l.jobs[key] = j
 		}
 		if j.request == nil {
-			// One that cannot be taken waits without holding back those after it.
-			if !taking && !now.Before(j.tryAfter) {
-				taking = true
+			// Until it is taken no one knows whose worker it is for, so those after it wait.
+			if !j.busy && !now.Before(j.tryAfter) {
 				l.take(ctx, key, j)
 			}
-			continue
+			return
 		}
 		if j.answered || workers[j.request.Worker] {
 			continue
@@ -79,10 +81,9 @@ func (l *loop) carryOut(ctx context.Context) {
 }
 
 func (l *loop) take(ctx context.Context, key string, j *job) {
-	if j.busy {
-		return
-	}
 	l.step(ctx, key, j, func() (func(), error) {
+		ctx, cancel := context.WithTimeout(ctx, mostTelling)
+		defer cancel()
 		request, err := l.Requests.TakeRequest(ctx, l.Hub, key)
 		return func() { j.request = &request }, err //nolint:wrapcheck // the adapter says what it was doing
 	})
@@ -93,6 +94,8 @@ func (l *loop) advance(ctx context.Context, key string, j *job) {
 	request, answer := *j.request, j.answer
 	if answer != nil {
 		l.step(ctx, key, j, func() (func(), error) {
+			ctx, cancel := context.WithTimeout(ctx, mostTelling)
+			defer cancel()
 			err := l.Requests.AnswerRequest(ctx, l.Hub, key, *answer)
 			return func() { j.answered = true }, err //nolint:wrapcheck // the adapter says what it was doing
 		})

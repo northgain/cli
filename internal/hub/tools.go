@@ -36,12 +36,15 @@ func (h Hub) tools() []tool {
 // refusal gives a tool's caller a refusal as its one fixed sentence, dropping what wrapped it, so two causes of one refusal read alike.
 // Anything else is logged, and the caller is told only that the hub failed.
 func (h Hub) refusal(ctx context.Context, caller ng.HubAgent, tool string, err error) error {
-	for _, r := range []error{ng.ErrNoSuchAgent, ng.ErrNoOpenQuestion, ng.ErrNoOpenMessage, ng.ErrEmptyText, ng.ErrTextTooLong, ng.ErrTooManyRequests, ng.ErrStillAsked, ng.ErrRequestGone} {
+	for _, r := range []error{ng.ErrNoSuchAgent, ng.ErrNoOpenQuestion, ng.ErrNoOpenMessage, ng.ErrEmptyText, ng.ErrTextTooLong, ng.ErrTooManyRequests, ng.ErrTooManyWaiting, ng.ErrStillAsked, ng.ErrRequestGone} {
 		if errors.Is(err, r) {
 			return r
 		}
 	}
-	h.log().ErrorContext(ctx, "answer "+tool, "caller", caller.Target, "error", err)
+	// A caller that hung up is no fault of the hub's.
+	if ctx.Err() == nil {
+		h.log().ErrorContext(ctx, "answer "+tool, "caller", caller.Target, "error", err)
+	}
 	return errFailed
 }
 

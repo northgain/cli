@@ -125,6 +125,8 @@ var (
 	ErrNoOpenQuestion = errors.New("you have no open question of that ID; a message is closed with ng_ack")
 	// ErrTooManyRequests refuses a request from an orchestrator that has MostOpenRequests waiting.
 	ErrTooManyRequests = errors.New("you have too many requests ng has not answered yet; wait for one of them")
+	// ErrTooManyWaiting refuses a call while MostOpenRequests of its orchestrator's calls wait for an answer.
+	ErrTooManyWaiting = errors.New("too many of your calls wait for ng already; wait for one of them")
 	// ErrStillAsked ends a caller's wait for a request that is still open. Asking the same again joins it.
 	ErrStillAsked = errors.New("ng has not answered yet, and your request stands: make the same call again to go on waiting for it")
 	// ErrRequestGone is returned for a request whose store was made again while it waited.

@@ -823,7 +823,7 @@ func TestUpdate_AStartThatWarnsSaysItStartedThenTheFirstWarning(t *testing.T) {
 			m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
 			m = m.withStart(start{agent: scratch})
 
-			m, _ = update(t, m, startedMsg{target: "scratch", result: agent.StartResult{Agent: scratch, Diagnostics: tt.warnings}})
+			m, _ = update(t, m, startedMsg{target: "scratch", result: agent.StartResult{Agent: scratch, Actions: []ng.StartAction{ng.WaitForReady}, Diagnostics: tt.warnings}})
 
 			if m.note.text != tt.want || m.starting("scratch") {
 				t.Errorf("note = %q, starting %t, want %q and the start ended", m.note.text, m.starting("scratch"), tt.want)

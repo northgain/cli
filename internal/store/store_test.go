@@ -62,8 +62,8 @@ func TestStore_WhatIsWrittenIsReadBackAfterReopening(t *testing.T) {
 		t.Fatalf("OpenMessages: %v", err)
 	}
 	request := takenRequest(t, first, asked(1, ng.RequestStart, `{"model":"opus"}`))
-	request.State, request.Answer, request.AnsweredAt = ng.RequestAnswered, "started", minutes(1)
-	answer(t, first, request.Key, request.Answer, request.AnsweredAt)
+	request.State, request.Answer = ng.RequestAnswered, "started"
+	answer(t, first, request.Key, request.Answer, minutes(1))
 	call := ng.HubCall{At: minutes(0), Caller: orchestrator, Tool: "ng_message", Input: `{"to":"201"}`}
 	callID, err := first.Record(t.Context(), call)
 	if err != nil {

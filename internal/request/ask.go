@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/northgain/cli/internal/ng"
@@ -26,17 +27,47 @@ type Workers interface {
 
 // Requests keeps each request until ng run answers it.
 type Requests interface {
-	// AddRequest returns the request as kept, or an identical one of the same orchestrator that is still open.
+	// AddRequest returns the request as kept, or the one before it for the same worker when that is identical, and open or with an answer no call heard.
 	AddRequest(ctx context.Context, request ng.HubRequest) (ng.HubRequest, error)
 	Request(ctx context.Context, key string) (ng.HubRequest, bool, error)
 	// WithdrawRequest reports false for a request an ng run took.
 	WithdrawRequest(ctx context.Context, key string) (bool, error)
+	// HearAnswer records that a call got the answer, so a later one asks anew.
+	HearAnswer(ctx context.Context, key string) error
+}
+
+// Waiting counts the calls that wait for an answer, by who made them. Its zero value is ready to use.
+type Waiting struct {
+	mu    sync.Mutex
+	calls map[string]int
+}
+
+func (w *Waiting) add(caller string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.calls[caller] >= ng.MostOpenRequests {
+		return false
+	}
+	if w.calls == nil {
+		w.calls = map[string]int{}
+	}
+	w.calls[caller]++
+	return true
+}
+
+func (w *Waiting) done(caller string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.calls[caller]--; w.calls[caller] == 0 {
+		delete(w.calls, caller)
+	}
 }
 
 // Ask asks ng run on the Mac to start, stop or restart a worker, and waits for its answer.
 type Ask struct {
 	Workers  Workers
 	Requests Requests
+	Waiting  *Waiting
 	Now      func() time.Time
 }
 
@@ -66,6 +97,11 @@ func (a Ask) Run(ctx context.Context, in AskInput) (ng.RequestAnswer, error) {
 	if in.Action == ng.RequestStart {
 		request.Details = in.Details.Encode()
 	}
+	// Identical calls share one request, so the limit on requests does not hold them back.
+	if !a.Waiting.add(in.Caller.Target) {
+		return ng.RequestAnswer{}, ng.ErrTooManyWaiting
+	}
+	defer a.Waiting.done(in.Caller.Target)
 	kept, err := a.Requests.AddRequest(ctx, request)
 	if err != nil {
 		return ng.RequestAnswer{}, fmt.Errorf("keep the request: %w", err)
@@ -105,6 +141,9 @@ func (a Ask) wait(ctx context.Context, request ng.HubRequest, stopping <-chan st
 			answer, err := ng.ParseRequestAnswer(found.Answer)
 			if err != nil {
 				return ng.RequestAnswer{}, fmt.Errorf("read the answer: %w", err)
+			}
+			if err := a.Requests.HearAnswer(ctx, request.Key); err != nil {
+				return ng.RequestAnswer{}, fmt.Errorf("record that the answer was heard: %w", err)
 			}
 			return answer, nil
 		case found.State == ng.RequestWithdrawn:

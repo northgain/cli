@@ -154,13 +154,14 @@ func TestHub_RefusesARequestWithoutAKnownToken(t *testing.T) {
 
 func TestHub_GivesAWorkerNoOrchestratorTool(t *testing.T) {
 	hub := newTestHub(t, func(h Hub) []tool { return append(h.tools(), orchestratorsOnly(nil)) })
+	all := slices.Sorted(slices.Values(slices.Concat(messaging(), requesting(), []string{"orchestrators_only"})))
 	callers := []struct {
 		name   string
 		caller string
 		want   []string
 	}{
 		{name: "a worker", caller: worker, want: messaging()},
-		{name: "an orchestrator", caller: splitEpic, want: slices.Concat(messaging()[:5], requesting(), messaging()[5:], []string{"orchestrators_only"})},
+		{name: "an orchestrator", caller: splitEpic, want: all},
 	}
 	for _, protocol := range protocols() {
 		for _, tt := range callers {
