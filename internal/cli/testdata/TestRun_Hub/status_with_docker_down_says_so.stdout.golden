@@ -10,5 +10,6 @@
     "detail": "docker version: Cannot connect to the Docker daemon",
     "fix": "open -a Docker"
   },
-  "others": []
+  "others": [],
+  "launch_agents": []
 }

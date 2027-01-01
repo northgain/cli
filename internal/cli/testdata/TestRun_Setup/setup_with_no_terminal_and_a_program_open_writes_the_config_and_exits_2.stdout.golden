@@ -1,6 +1,7 @@
   ✗ Docker   broken
   ✗ GitHub   missing
   ✓ Config   wrote /home/dev/.config/ng/config.toml
+  ✓ ng run
   Harnesses
     ✓ Harness fake   logged in to acme
     ✓ Default        fake

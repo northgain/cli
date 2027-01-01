@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -179,6 +180,20 @@ type ExitError struct {
 
 func (e *ExitError) Error() string {
 	return fmt.Sprintf("%s exited with status %d", e.Name, e.Code)
+}
+
+// Find is the program name in the first of folders that holds it, or else the one that running name starts, by PATH. The error is ErrNotFound when there is none.
+func Find(name string, folders ...string) (string, error) {
+	for _, folder := range folders {
+		if path, err := exec.LookPath(filepath.Join(folder, name)); err == nil && filepath.IsAbs(path) {
+			return path, nil
+		}
+	}
+	path, err := exec.LookPath(name)
+	if err != nil {
+		return "", fmt.Errorf("find %s: %w", name, ErrNotFound)
+	}
+	return path, nil
 }
 
 // Runner starts processes that die with ctx.

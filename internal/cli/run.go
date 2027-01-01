@@ -17,7 +17,8 @@ func newRunCommand(run RunRunner) *cobra.Command {
 		Short: "Wake agents that have a message, until stopped",
 		Long: "Wake each agent that another agent sent a message through the hub, by typing one fixed line into its session. Only one ng run runs at a time.\n\n" +
 			"An agent is woken while it is working, waiting or done, never while it is blocked, and a stopped one once it runs again.\n" +
-			"An agent whose prompt holds text you have not sent is not woken until you send or clear it, and ng ls says so.",
+			"An agent whose prompt holds text you have not sent is not woken until you send or clear it, and ng ls says so.\n\n" +
+			"ng setup installs a LaunchAgent that keeps ng run going, so you need not run it yourself.",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			out := cmd.OutOrStdout()

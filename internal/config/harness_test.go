@@ -71,7 +71,7 @@ func TestAddHarness_ChangesOnlyTheHarnessesLine(t *testing.T) {
 	}
 }
 
-func TestAddHarness_KeepsTheModeAndLeavesNoTemporaryFile(t *testing.T) {
+func TestAddHarness_KeepsTheMode(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 	writeFile(t, path, "")
@@ -84,9 +84,6 @@ func TestAddHarness_KeepsTheModeAndLeavesNoTemporaryFile(t *testing.T) {
 	}
 
 	assertMode(t, path, 0o640)
-	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
-		t.Errorf("the directory holds %d entries (%v), want only config.toml", len(entries), err)
-	}
 }
 
 func TestAddHarness_ChangesTheFileALinkPointsTo(t *testing.T) {

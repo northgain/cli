@@ -1,4 +1,4 @@
-// Package lock keeps one lock file for each agent, each service, each repo's mirror, each hub and each hub's runner, which the operating system releases when ng ends, however it ends.
+// Package lock keeps one lock file for each agent, each service, each repo's mirror, each hub, each hub's runner and each LaunchAgent, which the operating system releases when ng ends, however it ends.
 package lock
 
 import (
@@ -75,6 +75,19 @@ func (d Dir) TakeHub(ctx context.Context, container string) (io.Closer, error) {
 	release, err := d.wait(ctx, filepath.Join(d.path, "hubs", container+".lock"))
 	if err != nil {
 		return nil, fmt.Errorf("lock %s: %w", container, err)
+	}
+	return release, nil
+}
+
+// TakeLaunchAgent locks the LaunchAgent named label, waiting until the process holding it lets go or ctx ends.
+// Closing what it returns releases the lock, as for Take.
+func (d Dir) TakeLaunchAgent(ctx context.Context, label string) (io.Closer, error) {
+	if !ng.IsLaunchAgentLabel(label) {
+		return nil, fmt.Errorf("lock %s: it cannot name a LaunchAgent", label)
+	}
+	release, err := d.wait(ctx, filepath.Join(d.path, "launch-agents", label+".lock"))
+	if err != nil {
+		return nil, fmt.Errorf("lock %s: %w", label, err)
 	}
 	return release, nil
 }

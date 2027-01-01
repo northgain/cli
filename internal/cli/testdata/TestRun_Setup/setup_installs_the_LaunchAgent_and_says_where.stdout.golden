@@ -1,0 +1,9 @@
+  ✓ Docker
+  ✓ GitHub
+  ✓ Config
+  ✓ ng run   wrote /home/dev/Library/LaunchAgents/com.northgain.ng.plist
+  Harnesses
+    ✓ Harness fake   logged in to acme
+    ✓ Default        fake
+
+Ready.

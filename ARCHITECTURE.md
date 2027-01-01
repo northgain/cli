@@ -23,13 +23,14 @@ Corrected 2026-12-15: the domain sits below the adapters, because an adapter ret
 The exact imports each package may make:
 
 - `internal/ng` imports only the standard library.
-  `internal/ng/ngtest`, which holds fakes of the interfaces `internal/ng` declares for the tests of every layer, imports only `internal/ng` and the standard library.
+  `internal/ng/ngtest`, which holds fakes of the interfaces `internal/ng` declares, and of those several use-case packages declare alike, for the tests of every layer, imports only `internal/ng` and the standard library.
 - `internal/command` imports only the standard library.
   `internal/command/commandtest`, the fake `command.Runner` every adapter's tests use, imports only `internal/command` and the standard library.
 - An adapter imports `internal/ng` and `internal/command`, never another adapter.
   `internal/docker/image/activity` is not part of the `ng` binary: it is a program of its own, compiled inside `ng-base`, so it imports only the standard library and starts the harness itself.
   `internal/config` alone imports `github.com/BurntSushi/toml`, which reads the settings file; `docs/adr/0005-burntsushi-toml-for-settings.md` says why.
   `internal/brainindex` and `internal/store` also import `internal/sqlitefile`, which opens a SQLite file only ng writes and imports only the standard library and `modernc.org/sqlite`.
+  `internal/config`, `internal/install` and `internal/launchd` also import `internal/atomicfile`, which writes a file whole and imports only the standard library.
   `internal/sqlitefile` alone imports `modernc.org/sqlite`, which is the engine behind the brain's index and the hub's store; `docs/adr/0006-modernc-sqlite-for-the-brain-index.md` says why.
   The tests of a harness alone import `internal/harness/harnesstest`, which holds what every harness's tests share.
 - A use-case package imports `internal/ng`, never an adapter and never another use-case package. It reaches both through the interfaces it declares.
@@ -270,8 +271,13 @@ A new block that more than one caller will use is added to this table in the sam
 | Know whether a release newer than the ng that runs is out, for `ng update` and the screen | `setup.CheckUpdate` | `internal/setup` |
 | Find the newest release of ng and download its files, over HTTPS with no token | `release.GitHub`: `Latest`, `Download` | `internal/release` |
 | Find the file of the ng that runs, stage a program beside it, run its `version`, and move it over in one step | `install.Binary`: `Path`, `Stage`, `Version`, `Replace`, `Discard` | `internal/install` |
+| Know whether the program of an ng that goes on running was replaced | `install.Binary.Running`, then `install.Running.Replaced`, which `ng run` ends on | `internal/install` |
+| Find a program in the folders given or on PATH, without starting it | `command.Find` | `internal/command` |
+| Name this ng's LaunchAgent, its file and its log: the releases' shared one or a build's own, by its program's path; say what setup does to it from what is found, and list the other builds' with the commands that remove them | `ng.LaunchAgentPlace`: `For`, `Others`, `Target`, with `ng.LaunchAgent`, `ng.LaunchAgentState`, `ng.LaunchAgentFound`, `ng.LaunchAgentSearchPath` | `internal/ng` |
+| Look at a LaunchAgent and at the PATH its file holds, install, start or remove it, and list every ng's | `launchd.CLI`: `Find`, `SearchPath`, `Install`, `Start`, `Remove`, `Installed` | `internal/launchd` |
+| Have launchd keep a hub's `ng run` going, and wait until it runs | `setup.KeepRunning` | `internal/setup` |
 | Show text from inside a container without its control characters | `ng.Printable` | `internal/ng` |
-| Keep text on one line, without control characters, and cut to a number of characters: a ticket's title, as an agent keeps and the screen draws it, and a tool's input in a log | `cutLine`, and `safeTitle` on it, held in `ng.Agent.TicketTitle` | `internal/ng` |
+| Keep text on one line, without control characters, and cut to a number of characters: a ticket's title, as an agent keeps and the screen draws it, a tool's input in a log, and a failure `ng run` logs | `ng.CutLine`, and `safeTitle` on it, held in `ng.Agent.TicketTitle` | `internal/ng` |
 | Name an agent to the user | `ng.Agent.Named` | `internal/ng` |
 | Say the command that starts, attaches to, stops or removes an agent, or that the next start tells its tracker | `ng.Agent.StartCommand`, `ng.Agent.SaysToStart` for a problem whose fix is that command, `ng.Agent.SaysToTellAgain` for one whose fix is that the next start tells the tracker, `ng.Agent.AttachCommand`, `ng.Agent.StopCommand`, `ng.Agent.RemoveCommand`, `ng.Agent.TellAgain` | `internal/ng` |
 | Say the command that logs in to a harness, or logs gh in to a host, and refuse a start gh has no token for | `ng.LoginCommand`, `ng.GhLoginCommand`, `ng.NoGitToken` | `internal/ng` |
@@ -284,6 +290,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Take one agent's lock, without waiting | `lock.Dir.Take` | `internal/lock` |
 | Take the lock of one repo's service, by its container's name, waiting for it or not | `lock.Dir.TakeService`, which shares `Dir.wait` with `TakeMirror` | `internal/lock` |
 | Hold one repo's mirror while fetching or making it, waiting for any other ng that holds it | `lock.Dir.TakeMirror`, taken by `Mirrors.fetch` in both packages and by setup's `Mirrors.mirror`, each through its package's `MirrorLocks` | `internal/lock`, `internal/agent`, `internal/setup` |
+| Hold a LaunchAgent while installing, starting or removing it, waiting for any other ng that holds it | `lock.Dir.TakeLaunchAgent`, through `setup.KeepRunningLocks` and `agent.HubLocks` | `internal/lock`, `internal/setup`, `internal/agent` |
 | Hold the hub while bringing it up or stopping it, waiting for any other ng that holds it | `lock.Dir.TakeHub`, through `agent.HubLocks` | `internal/lock`, `internal/agent` |
 | Know whether a name stays in the folder it is put in, before it becomes a file's name | `ng.IsFileName` | `internal/ng` |
 | Start a watch again each time it ends, and be told why it ended | `agent.KeepWatching` | `internal/agent` |
@@ -345,7 +352,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Ask for a token and store it | `login` | `internal/setup` |
 | Look up which logins are stored | `loginLookup` | `internal/setup` |
 | Change top-level lines of the user's config, or add a table at its end, in one write | `editLines` | `internal/config` |
-| Write a file under `~/.config/ng`, or ng's state file, safely | `writeNew` for one that must not be there, with its mode, `replaceFile` through any link, `writeOver` in place of anything there, `writeTemporary` | `internal/config` |
+| Write a file whole, so an ng that ends part way never leaves half of one, or stage it beside its place for the caller to move there | `atomicfile.Write`, `atomicfile.Stage` | `internal/atomicfile` |
+| Write a file under `~/.config/ng` that must not be there, with its mode, or replace one through any link | `writeNew`, `replaceFile` | `internal/config` |
 | Know whether the files under `~/.config/ng`, or ng's state file, can be read or written now | `checkUsable` | `internal/config` |
 | Refuse a kind's file ng cannot use, wherever it was found | `ng.KindFile.Unusable` | `internal/ng` |
 | Decode a TOML file a repo may ship, refusing one too large to decode safely | `decodeSmall`, with `ng.MostRepoTOML` | `internal/config` |
@@ -396,6 +404,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Run a real harness on a fake model in a test, type to it, and wait for what `ng ls` says of it | `fakeModel`, `newWorkerOnFakeModel`, `onFakeModel`, `talkingAgent`, `listedAgent` | `cmd/ng` tests |
 | Make a worker in a test on any harness ng ships, with a made-up login its provider takes, or put a quiet shell in its harness's place | `newWorkerOn`, `quietShell` | `cmd/ng` tests |
 | Run a full-screen program on a terminal in a test, type to it, resize it, and wait for what it draws | `terminaltest.Terminal`, `onATerminal` for ng itself, and `sessionOn` for the live session on its screen | `internal/terminaltest`, `cmd/ng` tests |
+| Fake this Mac's LaunchAgents and the `ng run` one keeps going, in a test | `ngtest.Launchd`, `ngtest.KeptGoing`, with `ngtest.LaunchAgentPlace` for where, and `setuptest.LaunchAgent` for a release's | `internal/ng/ngtest`, `internal/setup/setuptest` |
 | Name a repo in a test, fake what a lock hands back to release, or read a service.toml written as its image and ports | `ngtest.Repo`, `ngtest.Closer`, `ngtest.ServiceSettings` | `internal/ng/ngtest` |
 
 ## Interfaces
@@ -519,10 +528,12 @@ internal/clipboard/          2  the Mac's clipboard
 internal/macfile/            2  the files on this Mac a user hands an agent or points ng at
 internal/release/            2  ng's releases on GitHub, over HTTPS with no token
 internal/install/            2  the ng program installed on this Mac, which ng update replaces
+internal/launchd/            2  the LaunchAgents that have macOS keep ng run going
 internal/lock/               2  one lock file per agent
 internal/config/             2  the files under ~/.config/ng, and ng's state file in ~/.local/state/ng
 internal/store/              2  what the hub knows: agents, their tokens' hashes, orchestrators, messages, requests and the audit
 internal/sqlitefile/         -  opens a SQLite file only ng writes, for internal/brainindex and internal/store
+internal/atomicfile/         -  writes a file whole, for internal/config, internal/install and internal/launchd
 internal/git/                2
 internal/terminaltest/       -  a pseudo-terminal for the tests of whatever draws on one
 internal/command/            0  Runner

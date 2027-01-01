@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/northgain/cli/internal/agent"
+	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/config"
+	"github.com/northgain/cli/internal/install"
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/runner"
 	"github.com/northgain/cli/internal/store"
@@ -41,6 +43,10 @@ func TestRun_AnIdleAgentReadsAMessageOnceItsDraftIsCleared(t *testing.T) {
 			waitUntilAnswering(t, engine, hub)
 			state := config.NewState(home)
 			ctx, stop := context.WithCancel(t.Context())
+			program, err := install.New(command.Runner{}).Running(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
 			ended := make(chan error, 1)
 			running := make(chan struct{})
 			go func() {
@@ -48,7 +54,7 @@ func TestRun_AnIdleAgentReadsAMessageOnceItsDraftIsCleared(t *testing.T) {
 					Hub:   hub,
 					Watch: agent.Watch{List: agent.List{Containers: engine, Waking: agent.Waking{Hub: hub}}, Changes: engine},
 					Wake:  agent.Wake{Terminals: engine, Harnesses: harnesses(), Messages: engine, Secrets: engine, Hub: hub}, Messages: engine,
-					Locks: testDirs(home).Locks, Holds: state, Log: slog.New(slog.NewTextHandler(t.Output(), nil)),
+					Locks: testDirs(home).Locks, Holds: state, Program: program, Log: slog.New(slog.NewTextHandler(t.Output(), nil)),
 					Now: time.Now, //nolint:forbidigo // it waits on real agents
 				}.Run(ctx, func() { close(running) })
 			}()

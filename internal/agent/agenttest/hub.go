@@ -27,7 +27,9 @@ type Hubs struct {
 	// RemoveVolumeErr is why the volume cannot be removed, as when a container still uses it.
 	RemoveVolumeErr error
 	Released        int
-	Calls           []string
+	// ReleasedLaunchAgent is how often the LaunchAgent's lock was taken and released.
+	ReleasedLaunchAgent int
+	Calls               []string
 }
 
 // HubUp is hub built, with its store, running and answering.
@@ -37,6 +39,11 @@ func HubUp(hub ng.Hub) *Hubs {
 
 func runningHub(hub ng.Hub) ng.HubContainer {
 	return ng.HubContainer{State: ng.ContainerRunning, Image: hub.Image.Tag(), Health: ng.HealthHealthy, Version: hub.Version}
+}
+
+// TakeLaunchAgent takes a LaunchAgent's lock.
+func (h *Hubs) TakeLaunchAgent(context.Context, string) (io.Closer, error) {
+	return ngtest.Closer(func() { h.ReleasedLaunchAgent++ }), nil
 }
 
 // TakeHub takes the hub's lock.

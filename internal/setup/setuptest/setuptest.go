@@ -335,7 +335,7 @@ func ReadOnly() error {
 
 // stagedBeside is where Stage puts a program beside path, named as install.Binary names it.
 func stagedBeside(path string) string {
-	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".update-1")
+	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".1")
 }
 
 // Binary is ng installed at BinaryPath as Installed. A staged program says Says for ng version, unless RunErr says it does not run.
@@ -409,6 +409,11 @@ func (b *Binary) Discard(_ context.Context, staged string) error {
 	}
 	delete(b.Staged, staged)
 	return nil
+}
+
+// LaunchAgent is the one the release of ng at /usr/local/bin/ng wants.
+func LaunchAgent() ng.LaunchAgent {
+	return ngtest.LaunchAgentPlace().For(ng.ReleaseHub, BinaryPath)
 }
 
 // Layouts is the state file the screen's sizes are saved in, holding Saved.

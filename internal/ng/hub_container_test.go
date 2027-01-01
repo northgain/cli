@@ -165,6 +165,9 @@ func TestPlanHubStop(t *testing.T) {
 		{name: "a build's network its agents still use is kept", hub: build, found: HubSnapshot{Image: true, Volume: true, Network: true, NetworkInUse: true, Container: hubContainer(build, ContainerRunning, HealthHealthy)}, want: []HubAction{RemoveHubContainer, RemoveHubVolume, RemoveHubImage}},
 		{name: "a release's network is kept", hub: release, found: HubSnapshot{Image: true, Volume: true, Network: true, Container: hubContainer(release, ContainerRunning, HealthHealthy)}, want: []HubAction{StopHubContainer}},
 		{name: "what is left of a build's hub is removed", hub: build, found: HubSnapshot{Volume: true}, want: []HubAction{RemoveHubVolume}},
+		{name: "a build's LaunchAgent goes first, so its ng run does not outlive its hub", hub: build, found: HubSnapshot{LaunchAgent: true, Container: hubContainer(build, ContainerRunning, HealthHealthy)}, want: []HubAction{RemoveLaunchAgent, RemoveHubContainer}},
+		{name: "a build's LaunchAgent with no hub is removed", hub: build, found: HubSnapshot{LaunchAgent: true}, want: []HubAction{RemoveLaunchAgent}},
+		{name: "a release's LaunchAgent is kept", hub: release, found: HubSnapshot{LaunchAgent: true}},
 		{name: "a build with no hub needs nothing", hub: build},
 	}
 	for _, tt := range tests {
@@ -287,6 +290,7 @@ func TestHub_Stopped(t *testing.T) {
 		{name: "a release's hub stopped", hub: release, actions: []HubAction{StopHubContainer}, want: "Stopped the hub ng-hub. Its store ng-hub-store is kept, and the next agent's start starts it again."},
 		{name: "a release's hub not running", hub: release, want: "The hub ng-hub is not running."},
 		{name: "a build's hub removed", hub: build, actions: []HubAction{RemoveHubContainer, RemoveHubVolume, RemoveHubNetwork, RemoveHubImage}, want: "Removed this build's hub: its container " + build.Container + ", its store " + build.Volume + ", its network " + build.Network + " and its image " + build.Image.Tag() + "."},
+		{name: "a build's LaunchAgent with no hub", hub: build, actions: []HubAction{RemoveLaunchAgent}, want: "Removed the LaunchAgent that kept this build's ng run going. It has no hub."},
 		{name: "a build's hub whose stop failed after its container", hub: build, actions: []HubAction{RemoveHubContainer}, want: "Removed this build's hub: its container " + build.Container + "."},
 		{name: "a build with no hub", hub: build, want: "This build of ng has no hub."},
 	}

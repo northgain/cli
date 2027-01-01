@@ -111,10 +111,21 @@ func running(t *testing.T, state ng.AgentState) (*hub, *agenttest.ChangingDocker
 	return h, docker
 }
 
+type program struct {
+	from time.Time
+	// after is how long past from another replaces it, and is 0 when none does.
+	after time.Duration
+	err   error
+}
+
+func (p program) Replaced(context.Context) (bool, error) {
+	return p.after > 0 && time.Since(p.from) > p.after, p.err
+}
+
 func runnerOf(h *hub, docker *agenttest.ChangingDocker) Runner {
 	watch := agent.Watch{List: agent.List{Containers: docker, Waking: agent.Waking{Hub: agenttest.Hub()}}, Changes: docker}
 	wake := agent.Wake{Terminals: h, Harnesses: []ng.Harness{ngtest.Harness{}}, Messages: h, Secrets: h, Hub: agenttest.Hub()}
-	return Runner{Hub: agenttest.Hub(), Watch: watch, Wake: wake, Messages: h, Locks: h, Holds: h, Log: slog.New(slog.NewTextHandler(&h.log, nil)), Now: time.Now} //nolint:forbidigo // synctest gives it a clock of its own
+	return Runner{Hub: agenttest.Hub(), Watch: watch, Wake: wake, Messages: h, Locks: h, Holds: h, Program: program{}, Log: slog.New(slog.NewTextHandler(&h.log, nil)), Now: time.Now} //nolint:forbidigo // synctest gives it a clock of its own
 }
 
 // show has Docker list the hub as healthy as given, and scratch in state.
@@ -307,6 +318,55 @@ func TestRunner_AnAgentThatReadItsMessagesMeanwhileIsNotWoken(t *testing.T) {
 
 		if len(h.Sent) != 0 || h.Presses != 0 || len(h.held()) != 0 {
 			t.Errorf("sent %q after %d presses, holding %v; want nothing typed or held", h.Sent, h.Presses, h.held())
+		}
+	})
+}
+
+func TestRunner_EndsWithAnErrorOnceItsProgramWasReplacedSoLaunchdStartsTheNewOne(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &hub{Terminal: &agenttest.Terminal{State: ng.AgentDone}, changed: make(chan struct{}), stopped: make(chan struct{})}
+		docker := &agenttest.ChangingDocker{}
+		show(docker, ng.AgentDone, ng.HealthHealthy)
+		started := time.Now() //nolint:forbidigo // synctest gives it a clock of its own
+		old := runnerOf(h, docker)
+		old.Program = program{from: started, after: time.Hour}
+
+		err := old.Run(t.Context(), func() {})
+
+		if ran := time.Since(started); !errors.Is(err, ErrReplaced) || ran < time.Hour || ran > time.Hour+2*lookAgain {
+			t.Errorf("Run() = %v after %s, want %v soon after an hour", err, ran, ErrReplaced)
+		}
+	})
+}
+
+func TestRunner_AProgramItCannotLookAtIsSaidOnceAndCutShort(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &hub{Terminal: &agenttest.Terminal{State: ng.AgentDone}, changed: make(chan struct{}), stopped: make(chan struct{})}
+		docker := &agenttest.ChangingDocker{}
+		show(docker, ng.AgentDone, ng.HealthHealthy)
+		unsure := runnerOf(h, docker)
+		unsure.Program = program{err: errors.New("permission denied" + strings.Repeat("!", 10*mostSaid))}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+		defer cancel()
+
+		err := unsure.Run(ctx, func() {})
+
+		if said := strings.Count(h.log.String(), "permission denied"); err != nil || said != 1 || h.log.Len() > 3*mostSaid {
+			t.Errorf("Run() = %v, saying so %d times in an hour in %d characters, want it once and short", err, said, h.log.Len())
+		}
+	})
+}
+
+func TestRunner_ADockerItCannotReachIsSaidOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, docker := running(t, ng.AgentDone)
+		docker.Change("", 0, func(d *agenttest.Docker) { d.ListErr = errors.New("docker: not found on PATH") })
+		changed(docker, "")
+
+		wait(t, time.Hour)
+
+		if said := strings.Count(h.log.String(), "not found on PATH"); said != 1 {
+			t.Errorf("it said %d times in an hour that Docker is not found, want once:\n%s", said, h.log.String())
 		}
 	})
 }

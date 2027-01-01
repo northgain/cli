@@ -1,0 +1,39 @@
+{
+  "ready": true,
+  "applied": [
+    "install-launch-agent"
+  ],
+  "checks": [
+    {
+      "name": "Docker",
+      "state": "ok"
+    },
+    {
+      "name": "GitHub",
+      "state": "ok"
+    },
+    {
+      "name": "Config",
+      "state": "ok"
+    },
+    {
+      "name": "ng run",
+      "state": "ok",
+      "wrote": "/home/dev/Library/LaunchAgents/com.northgain.ng.plist"
+    },
+    {
+      "name": "Harness fake",
+      "group": "Harnesses",
+      "state": "ok",
+      "logged_in": [
+        "acme"
+      ]
+    },
+    {
+      "name": "Default",
+      "group": "Harnesses",
+      "state": "ok",
+      "default": "fake"
+    }
+  ]
+}

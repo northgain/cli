@@ -1,0 +1,9 @@
+✓ The hub ng-hub runs, answers, and is this ng's
+  Store: the volume ng-hub-store
+
+Other builds' LaunchAgents, which ng never removes:
+  com.northgain.ng.60622fa620374363 (loaded, runs /tmp/ng-2/ng)
+    launchctl bootout gui/501/com.northgain.ng.60622fa620374363
+    rm -f /home/dev/Library/LaunchAgents/com.northgain.ng.60622fa620374363.plist /home/dev/.local/state/ng/logs/com.northgain.ng.60622fa620374363.log
+  com.northgain.ng.1c7b995eed04e693 (not loaded)
+    rm -f /home/dev/Library/LaunchAgents/com.northgain.ng.1c7b995eed04e693.plist /home/dev/.local/state/ng/logs/com.northgain.ng.1c7b995eed04e693.log

@@ -21,7 +21,7 @@ func newHubStatusCommand(status agent.HubStatus, scr screen) *cobra.Command {
 		Long: "Say whether this ng's hub runs, answers, and is the version this ng wants, with the fix when it is not.\n\n" +
 			"Every release of ng shares one hub, ng-hub, whose store outlives an update.\n" +
 			"A build of ng that is no release has a hub and store of its own, named by its hash.\n" +
-			"Other builds' hubs are listed with the commands that remove them, as ng never removes them itself.\n" +
+			"Other builds' hubs, and the LaunchAgents that keep their ng run going, are listed with the commands that remove them, as ng never removes them itself.\n" +
 			"It exits 1 when Docker does not answer, or when the hub runs and does not answer, or is in a state ng does not change. A hub the next agent's start brings up exits 0.",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -29,7 +29,7 @@ func newHubStatusCommand(status agent.HubStatus, scr screen) *cobra.Command {
 			return respondDiagnosed(cmd, err, false, hubProblems(result.Report), errHubDown, func(out io.Writer) error {
 				if asJSON {
 					report := result.Report
-					report.Others = orEmpty(report.Others)
+					report.Others, report.LaunchAgents = orEmpty(report.Others), orEmpty(report.LaunchAgents)
 					return writeJSON(out, report)
 				}
 				return writeHubStatus(out, result.Report, scr.color)
@@ -46,6 +46,13 @@ func hubProblems(report ng.HubReport) []ng.Diagnostic {
 		return nil
 	}
 	return []ng.Diagnostic{*report.Problem}
+}
+
+func writeRemovable(text *strings.Builder, name, state string, commands []string) {
+	text.WriteString("  " + name + " (" + state + ")\n")
+	for _, command := range commands {
+		text.WriteString("    " + command + "\n")
+	}
 }
 
 func writeHubStatus(out io.Writer, report ng.HubReport, color bool) error {
@@ -67,11 +74,25 @@ func writeHubStatus(out io.Writer, report ng.HubReport, color bool) error {
 			if other.Version != "" {
 				state += ", ng " + other.Version
 			}
-			text.WriteString("  " + other.Container + " (" + state + ")\n")
-			for _, command := range other.RemoveCommands {
-				text.WriteString("    " + command + "\n")
-			}
+			writeRemovable(&text, other.Container, state, other.RemoveCommands)
 		}
+	}
+	if len(report.LaunchAgents) > 0 {
+		text.WriteString("\nOther builds' LaunchAgents, which ng never removes:\n")
+		for _, other := range report.LaunchAgents {
+			state := "not loaded"
+			if other.Loaded {
+				state = "loaded"
+			}
+			if other.Program != "" {
+				state += ", runs " + other.Program
+			}
+			writeRemovable(&text, other.Label, state, other.RemoveCommands)
+		}
+	}
+	if report.LaunchAgentsProblem != nil {
+		text.WriteString("\n")
+		writeDiagnostic(&text, *report.LaunchAgentsProblem)
 	}
 	return writeText(out, text.String())
 }

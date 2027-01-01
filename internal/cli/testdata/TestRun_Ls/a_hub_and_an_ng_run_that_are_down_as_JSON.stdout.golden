@@ -27,7 +27,7 @@
       "reason": "NotRunning",
       "summary": "ng run is not running, so a message wakes no agent",
       "detail": "Agents work on, and messages wait in the hub.",
-      "fix": "ng run"
+      "fix": "ng setup"
     }
   ]
 }

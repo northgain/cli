@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/northgain/cli/internal/atomicfile"
 	"github.com/northgain/cli/internal/ng"
 )
 
@@ -198,7 +199,6 @@ func withComment(line, replaced string) string {
 }
 
 // replaceFile replaces the file path leads to, through any link, and keeps its mode, so a link the user made stays a link.
-// It writes through a temporary file, so an interrupted write never leaves half a file.
 func replaceFile(path string, data []byte) error {
 	target, err := filepath.EvalSymlinks(path)
 	if err != nil {
@@ -208,43 +208,5 @@ func replaceFile(path string, data []byte) error {
 	if err != nil {
 		return err //nolint:wrapcheck // the caller says what was being written
 	}
-	return writeOver(target, data, info.Mode().Perm())
-}
-
-// writeOver puts a file with data and mode at path, in place of anything there, through a temporary file so an interrupted write never leaves half a file.
-func writeOver(path string, data []byte, mode os.FileMode) error {
-	temporary, err := writeTemporary(path, data, mode)
-	if err != nil {
-		return err
-	}
-	if err := os.Rename(temporary, path); err != nil {
-		_ = os.Remove(temporary) //nolint:errcheck // the rename's own failure is the one worth reporting
-		return err               //nolint:wrapcheck // the caller says what was being written
-	}
-	return nil
-}
-
-// writeTemporary writes data to a new file beside path and returns its name, so the caller can move it into place whole.
-// It leaves nothing behind when it fails.
-func writeTemporary(path string, data []byte, mode os.FileMode) (name string, err error) {
-	temporary, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
-	if err != nil {
-		return "", err //nolint:wrapcheck // the caller says what was being written
-	}
-	defer func() {
-		if err != nil {
-			_ = temporary.Close()           //nolint:errcheck // the first failure is the one worth reporting
-			_ = os.Remove(temporary.Name()) //nolint:errcheck // the first failure is the one worth reporting
-		}
-	}()
-	if _, err := temporary.Write(data); err != nil {
-		return "", err //nolint:wrapcheck // the caller says what was being written
-	}
-	if err := temporary.Chmod(mode); err != nil {
-		return "", err //nolint:wrapcheck // the caller says what was being written
-	}
-	if err := temporary.Close(); err != nil {
-		return "", err //nolint:wrapcheck // the caller says what was being written
-	}
-	return temporary.Name(), nil
+	return atomicfile.Write(target, data, info.Mode().Perm()) //nolint:wrapcheck // the caller says what was being written
 }

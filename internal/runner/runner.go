@@ -26,7 +26,10 @@ const (
 var ErrRuns = errors.New("ng run is already running, and only one runs at a time")
 
 // ErrOutdated is returned once a newer ng made the hub again, which this one cannot serve.
-var ErrOutdated = errors.New("the hub is a newer ng's than this ng run: update ng if it is older, and start ng run again")
+var ErrOutdated = errors.New("the hub is a newer ng's than this ng run: update ng if it is older, then run ng setup")
+
+// ErrReplaced is returned once another program is where this ng run's was, so that launchd, which starts an ng run that fails again, starts the new one.
+var ErrReplaced = errors.New("another ng was installed in place of this ng run's: launchd starts it, or start ng run again")
 
 // Messages tells of every agent with messages it was not woken for, at once and on each change, until ctx ends or the hub stops.
 type Messages interface {
@@ -43,6 +46,12 @@ type Holds interface {
 	SaveWakeHolds(ctx context.Context, hub string, holds []ng.WakeHold) error
 }
 
+// Program is the file this ng run was started from.
+type Program interface {
+	// Replaced reports whether another program is there now.
+	Replaced(ctx context.Context) (bool, error)
+}
+
 // Runner wakes the agents of one hub.
 type Runner struct {
 	Hub      ng.Hub
@@ -51,11 +60,12 @@ type Runner struct {
 	Messages Messages
 	Locks    Locks
 	Holds    Holds
+	Program  Program
 	Log      *slog.Logger
 	Now      func() time.Time
 }
 
-// Run wakes agents until ctx ends, and outlives the hub and Docker stopping and coming back. It ends by itself only once the hub is a newer ng's. It calls running once it is the one runner.
+// Run wakes agents until ctx ends, and outlives the hub and Docker stopping and coming back. It ends by itself only once the hub is a newer ng's or its own program was replaced. It calls running once it is the one runner.
 func (r Runner) Run(ctx context.Context, running func()) (err error) {
 	lock, taken, err := r.Locks.TakeRunner(ctx, r.Hub.Container)
 	switch {
@@ -117,6 +127,11 @@ func (l *loop) run(ctx context.Context) error {
 				due = time.After(settle)
 			}
 		case <-again.C:
+			replaced, err := l.Program.Replaced(ctx)
+			if replaced {
+				return ErrReplaced
+			}
+			l.failed(ofProgram, "ng run cannot tell whether its program was replaced; trying again", err)
 			l.wake(ctx)
 		case <-due:
 			due = nil
@@ -135,6 +150,11 @@ func (l *loop) tell(ctx context.Context, event func()) {
 
 func (l *loop) listed(ctx context.Context, update agent.WatchUpdate) {
 	l.agents = update.Agents
+	var unlisted error
+	if update.Problem != nil {
+		unlisted = errors.New(update.Problem.Summary + ": " + update.Problem.Detail)
+	}
+	l.failed(ofDocker, "no agent can be woken while Docker does not list them; trying again", unlisted)
 	l.outdated = slices.ContainsFunc(update.Waking.Problems, func(d ng.Diagnostic) bool { return d.Reason == ng.ReasonOutdated })
 	switch answering := update.Waking.Hub == ng.HubAnswering; {
 	case answering && l.closeHub == nil:
@@ -177,9 +197,14 @@ func (l *loop) endNeedless() {
 
 // The failures that are not an agent's, which no agent can be named.
 const (
-	ofHub   = "/hub"
-	ofHolds = "/holds"
+	ofHub     = "/hub"
+	ofHolds   = "/holds"
+	ofDocker  = "/docker"
+	ofProgram = "/program"
 )
+
+// mostSaid is how many characters of a failure are logged. launchd keeps the log for good, and an agent can choose the words of its own failures.
+const mostSaid = 500
 
 // failed logs a failure of what once, until it changes or what works again. A nil err is what working.
 func (l *loop) failed(what, says string, err error, with ...any) {
@@ -187,9 +212,9 @@ func (l *loop) failed(what, says string, err error, with ...any) {
 		delete(l.failures, what)
 		return
 	}
-	if l.failures[what] != err.Error() {
-		l.failures[what] = err.Error()
-		l.Log.Warn(says, append(with, "error", err)...)
+	if said := ng.CutLine(err.Error(), mostSaid); l.failures[what] != said {
+		l.failures[what] = said
+		l.Log.Warn(says, append(with, "error", said)...)
 	}
 }
 

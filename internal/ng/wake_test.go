@@ -122,9 +122,9 @@ func TestReportWaking(t *testing.T) {
 		wantHeld   bool
 	}{
 		{name: "both up", hub: up, found: RunnerFound{State: RunnerRunning}, agent: agent, wantRunner: RunnerRunning},
-		{name: "ng run down", hub: up, found: RunnerFound{State: RunnerMissing}, agent: agent, wantRunner: RunnerMissing, wantFixes: []string{"ng run"}},
+		{name: "ng run down", hub: up, found: RunnerFound{State: RunnerMissing}, agent: agent, wantRunner: RunnerMissing, wantFixes: []string{"ng setup"}},
 		{name: "the hub down", hub: down, found: RunnerFound{State: RunnerRunning}, agent: agent, wantRunner: RunnerRunning, wantFixes: []string{"ng start <kind> <ticket-or-name>"}},
-		{name: "both down", hub: down, found: RunnerFound{State: RunnerMissing}, agent: agent, wantRunner: RunnerMissing, wantFixes: []string{"ng start <kind> <ticket-or-name>", "ng run"}},
+		{name: "both down", hub: down, found: RunnerFound{State: RunnerMissing}, agent: agent, wantRunner: RunnerMissing, wantFixes: []string{"ng start <kind> <ticket-or-name>", "ng setup"}},
 		{name: "both down with no agent that reaches the hub", hub: down, found: RunnerFound{State: RunnerMissing}, agent: older, wantRunner: RunnerMissing},
 		{name: "ng cannot tell", hub: up, found: RunnerFound{State: RunnerUnknown, Err: errors.New("permission denied")}, agent: agent, wantRunner: RunnerUnknown, wantFixes: []string{""}},
 		{name: "an agent is held", hub: up, found: RunnerFound{State: RunnerRunning, Holds: []WakeHold{draft}}, agent: agent, wantRunner: RunnerRunning, wantHeld: true},

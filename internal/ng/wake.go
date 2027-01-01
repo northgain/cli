@@ -140,7 +140,8 @@ type WakeHold struct {
 }
 
 // diagnostic says why agent is not woken, and what lets it be.
-func (h WakeHold) diagnostic(agent Agent) Diagnostic {
+// log is where an ng run that launchd keeps going prints, and is empty when that is not known.
+func (h WakeHold) diagnostic(agent Agent, log string) Diagnostic {
 	held := Diagnostic{Severity: SeverityWarning, Reason: ReasonWakeFailed, Summary: agent.Named() + " has a message it was not woken for", Fix: agent.AttachCommand()}
 	switch h.Reason {
 	case HeldByDraft:
@@ -153,7 +154,11 @@ func (h WakeHold) diagnostic(agent Agent) Diagnostic {
 		held.Reason = ReasonPromptNotFound
 		held.Detail = "ng cannot find its prompt on its screen, as when a menu is open. ng wakes it once the prompt shows."
 	case HeldByFailure:
-		held.Detail = "ng run could not wake it, and tries again. What ng run prints says why."
+		held.Detail = "ng run could not wake it, and tries again. What ng run prints says why"
+		if log != "" {
+			held.Detail += ": look in its terminal, or in " + log + " when launchd started it"
+		}
+		held.Detail += "."
 	}
 	return held
 }
@@ -172,6 +177,8 @@ const (
 type RunnerFound struct {
 	State RunnerState
 	Holds []WakeHold
+	// Log is where an ng run that launchd keeps going prints.
+	Log string
 	// Err is why ng could not tell whether one runs, or what one that runs holds.
 	Err error
 }
@@ -188,7 +195,7 @@ type WakingReport struct {
 
 // ReportWaking is how waking stands for the agents of this hub, from its report and what was found of its runner.
 func ReportWaking(hub HubReport, found RunnerFound, agents []ListedAgent) WakingReport {
-	report := WakingReport{Hub: hub.State, Runner: found.State, Held: heldAmong(agents, hub.Container, found.Holds)}
+	report := WakingReport{Hub: hub.State, Runner: found.State, Held: heldAmong(agents, hub.Container, found)}
 	if !slices.ContainsFunc(agents, func(a ListedAgent) bool { return a.Reaches(hub.Container) }) {
 		return report
 	}
@@ -201,7 +208,7 @@ func ReportWaking(hub HubReport, found RunnerFound, agents []ListedAgent) Waking
 			Severity: SeverityWarning, Reason: ReasonNotRunning,
 			Summary: "ng run is not running, so a message wakes no agent",
 			Detail:  "Agents work on, and messages wait in the hub.",
-			Fix:     "ng run",
+			Fix:     "ng setup",
 		})
 	case found.Err != nil:
 		summary := "ng could not tell whether ng run is running"
@@ -214,12 +221,12 @@ func ReportWaking(hub HubReport, found RunnerFound, agents []ListedAgent) Waking
 }
 
 // heldAmong leaves out a hold of an agent that is gone, was made again, or can no longer be woken, since the runner may not have seen that yet.
-func heldAmong(agents []ListedAgent, hub string, holds []WakeHold) map[string]Diagnostic {
+func heldAmong(agents []ListedAgent, hub string, found RunnerFound) map[string]Diagnostic {
 	held := map[string]Diagnostic{}
-	for _, hold := range holds {
+	for _, hold := range found.Holds {
 		for _, agent := range agents {
 			if agent.Target == hold.Target && agent.Created.Equal(hold.Created) && agent.Reaches(hub) && agent.State.Wakeable() {
-				held[agent.Target] = hold.diagnostic(agent.Agent)
+				held[agent.Target] = hold.diagnostic(agent.Agent, found.Log)
 			}
 		}
 	}

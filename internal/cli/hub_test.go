@@ -11,12 +11,15 @@ import (
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 )
 
-func hubApp(stdout, stderr *bytes.Buffer, docker *agenttest.Docker, hubs *agenttest.Hubs, hub ng.Hub) App {
+func hubApp(stdout, stderr *bytes.Buffer, docker *agenttest.Docker, hubs *agenttest.Hubs, hub ng.Hub, launchd *ngtest.Launchd) App {
+	place := ngtest.LaunchAgentPlace()
+	launchAgents := agent.LaunchAgents{Place: place, Own: place.For(hub.Line, "/tmp/ng-1/ng"), Launchd: launchd}
 	return App{Stdout: stdout, Stderr: stderr, Hub: Hub{
-		Status: agent.HubStatus{Hub: hub, Containers: docker},
-		Stop:   agent.HubStop{Hubs: agent.Hubs{Hub: hub, Locks: hubs, Images: hubs, Containers: hubs, Store: hubs, Networks: docker, Members: docker}},
+		Status: agent.HubStatus{Hub: hub, Containers: docker, LaunchAgents: launchAgents},
+		Stop:   agent.HubStop{Hubs: agent.Hubs{Hub: hub, Locks: hubs, Images: hubs, Containers: hubs, Store: hubs, Networks: docker, Members: docker, LaunchAgents: launchAgents}},
 		Logs:   agent.HubLogs{Hub: hub, Logs: hubs},
 		Ping: func(_ context.Context, address string) error {
 			if address != defaultHubAddress() {
@@ -33,17 +36,26 @@ func TestRun_Hub(t *testing.T) {
 	other := ng.HubFor("(devel)", ng.Image{Files: map[string]ng.ImageFile{ng.Dockerfile: {Text: "FROM other\n"}}})
 	answering := ng.AgentContainer{Name: release.Container, Labels: release.Labels(), State: ng.ContainerRunning, Image: release.Image.Tag(), Health: ng.HealthHealthy}
 	otherHub := ng.AgentContainer{Name: other.Container, Labels: other.Labels(), State: ng.ContainerStopped, Image: other.Image.Tag()}
+	place := ngtest.LaunchAgentPlace()
+	others := &ngtest.Launchd{Others: []ng.InstalledLaunchAgent{
+		{Label: place.For(ng.BuildHub, "/tmp/ng-2/ng").Label, Program: "/tmp/ng-2/ng", Loaded: true},
+		{Label: place.For(ng.BuildHub, "/tmp/ng-3/ng").Label},
+	}}
 	tests := []struct {
-		name     string
-		args     []string
-		hub      ng.Hub
-		docker   agenttest.Docker
-		hubs     *agenttest.Hubs
+		name   string
+		args   []string
+		hub    ng.Hub
+		docker agenttest.Docker
+		hubs   *agenttest.Hubs
+		// launchd keeps the hub's ng run going when it is nil.
+		launchd  *ngtest.Launchd
 		wantCode int
 	}{
 		{name: "status of a hub that answers", args: []string{"hub", "status"}, docker: agenttest.Docker{Listed: []ng.AgentContainer{answering}}, wantCode: exitOK},
 		{name: "status lists the hubs of other builds", args: []string{"hub", "status"}, docker: agenttest.Docker{Listed: []ng.AgentContainer{answering, otherHub}, OtherNetworks: []string{"ng-hub-network-85caed177f70b473", "ng-hub-network-0123456789abcdef"}}, wantCode: exitOK},
-		{name: "status as json", args: []string{"hub", "status", "--json"}, docker: agenttest.Docker{Listed: []ng.AgentContainer{answering, otherHub}, OtherNetworks: []string{"ng-hub-network-85caed177f70b473"}}, wantCode: exitOK},
+		{name: "status lists the LaunchAgents of other builds", args: []string{"hub", "status"}, docker: agenttest.Docker{Listed: []ng.AgentContainer{answering}}, launchd: others, wantCode: exitOK},
+		{name: "status with LaunchAgents it cannot list warns", args: []string{"hub", "status"}, docker: agenttest.Docker{Listed: []ng.AgentContainer{answering}}, launchd: &ngtest.Launchd{FindErr: errors.New("look for LaunchAgents: permission denied")}, wantCode: exitOK},
+		{name: "status as json", args: []string{"hub", "status", "--json"}, docker: agenttest.Docker{Listed: []ng.AgentContainer{answering, otherHub}, OtherNetworks: []string{"ng-hub-network-85caed177f70b473"}}, launchd: others, wantCode: exitOK},
 		{name: "status of no hub says what brings it up", args: []string{"hub", "status"}, wantCode: exitOK},
 		{name: "status of a hub that does not answer fails", args: []string{"hub", "status"}, docker: agenttest.Docker{Listed: []ng.AgentContainer{{Name: release.Container, Labels: release.Labels(), State: ng.ContainerRunning, Image: release.Image.Tag(), Health: ng.HealthUnhealthy}}}, wantCode: exitError},
 		{name: "status with docker down says so", args: []string{"hub", "status", "--json"}, docker: agenttest.Docker{ListErr: errors.New("Cannot connect to the Docker daemon")}, wantCode: exitError},
@@ -65,9 +77,13 @@ func TestRun_Hub(t *testing.T) {
 			if hubs == nil {
 				hubs = &agenttest.Hubs{}
 			}
+			launchd := tt.launchd
+			if launchd == nil {
+				launchd = ngtest.KeptGoing()
+			}
 			var stdout, stderr bytes.Buffer
 
-			code := hubApp(&stdout, &stderr, &tt.docker, hubs, hub).Run(t.Context(), tt.args)
+			code := hubApp(&stdout, &stderr, &tt.docker, hubs, hub, launchd).Run(t.Context(), tt.args)
 
 			if code != tt.wantCode {
 				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
@@ -143,7 +159,7 @@ func TestRun_HubMembers(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			store := &hubStore{agents: tt.known}
 			var stdout, stderr bytes.Buffer
-			app := hubApp(&stdout, &stderr, &agenttest.Docker{}, &agenttest.Hubs{}, agenttest.Hub())
+			app := hubApp(&stdout, &stderr, &agenttest.Docker{}, &agenttest.Hubs{}, agenttest.Hub(), ngtest.KeptGoing())
 			app.Hub.Open = store.open
 
 			code := app.Run(t.Context(), tt.args)
@@ -180,7 +196,7 @@ func TestRun_HubMessages(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			store := &hubStore{pending: tt.pending}
 			var stdout, stderr bytes.Buffer
-			app := hubApp(&stdout, &stderr, &agenttest.Docker{}, &agenttest.Hubs{}, agenttest.Hub())
+			app := hubApp(&stdout, &stderr, &agenttest.Docker{}, &agenttest.Hubs{}, agenttest.Hub(), ngtest.KeptGoing())
 			app.Hub.Open = store.open
 
 			code := app.Run(t.Context(), tt.args)
