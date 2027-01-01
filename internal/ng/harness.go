@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"text/template"
+	"time"
 )
 
 var (
@@ -81,6 +82,8 @@ const ActivityFile = "/var/lib/ng-activity/activity"
 type AgentStatus struct {
 	// Harness is what the harness last wrote to StatusFile, and is empty when it wrote nothing.
 	Harness string
+	// SaidAt is when it wrote that, and zero when it wrote nothing.
+	SaidAt time.Time
 	// CameUp means CameUpFile is there.
 	CameUp bool
 	// TicketStarted means TicketStartedFile is there.

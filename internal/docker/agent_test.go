@@ -585,8 +585,8 @@ func TestAgentStatus(t *testing.T) {
 			_ = writer.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: "ng/came-up", Mode: 0o644}) //nolint:errcheck // as above
 		}
 		if status != nil {
-			_ = writer.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: "ng/status", Mode: 0o644, Size: int64(len(*status))}) //nolint:errcheck // as above
-			_, _ = writer.Write([]byte(*status))                                                                                  //nolint:errcheck // as above
+			_ = writer.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: "ng/status", Mode: 0o644, Size: int64(len(*status)), ModTime: time.Unix(60, 0)}) //nolint:errcheck // as above
+			_, _ = writer.Write([]byte(*status))                                                                                                             //nolint:errcheck // as above
 		}
 		_ = writer.Close() //nolint:errcheck // as above
 		return archive.String()
@@ -597,10 +597,10 @@ func TestAgentStatus(t *testing.T) {
 		folder string
 		want   ng.AgentStatus
 	}{
-		{name: "the status the harness wrote", folder: folder(&ready, false, false), want: ng.AgentStatus{Harness: "ready"}},
+		{name: "the status the harness wrote", folder: folder(&ready, false, false), want: ng.AgentStatus{Harness: "ready", SaidAt: time.Unix(60, 0)}},
 		{name: "no status file is no status", folder: folder(nil, false, false)},
-		{name: "a status the agent filled is read only in part", folder: folder(&long, false, false), want: ng.AgentStatus{Harness: strings.Repeat("x", 64)}},
-		{name: "a started ticket is read beside the status", folder: folder(&ready, true, false), want: ng.AgentStatus{Harness: "ready", TicketStarted: true}},
+		{name: "a status the agent filled is read only in part", folder: folder(&long, false, false), want: ng.AgentStatus{Harness: strings.Repeat("x", 64), SaidAt: time.Unix(60, 0)}},
+		{name: "a started ticket is read beside the status", folder: folder(&ready, true, false), want: ng.AgentStatus{Harness: "ready", SaidAt: time.Unix(60, 0), TicketStarted: true}},
 		{name: "a started ticket is read with no status", folder: folder(nil, true, false), want: ng.AgentStatus{TicketStarted: true}},
 		{name: "a harness that came up before is read with no status", folder: folder(nil, false, true), want: ng.AgentStatus{CameUp: true}},
 	}

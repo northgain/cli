@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/ng"
@@ -105,6 +106,21 @@ func TestStart_AHubThatDropsBeforeTheLinkIsFinishedOnceItIsBack(t *testing.T) {
 	}
 }
 
+func TestStart_AHalfMadeWorkerWhoseOrchestratorIsGoneIsRemoved(t *testing.T) {
+	w := requestWorld()
+	w.docker.LinkErr = errors.New("no such container: ng-hub")
+	if _, err := carryOut(t, w, ng.RequestStart); !errors.Is(err, ErrHubUnreached) {
+		t.Fatalf("Run() = %v, want the hub not reached", err)
+	}
+	w.docker.LinkErr, w.docker.Standing = nil, ng.RequestStanding{}
+
+	result, err := carryOut(t, w, ng.RequestStart)
+
+	if err != nil || !result.Failed() || w.docker.Container != ng.ContainerMissing {
+		t.Errorf("Run() = %+v, %v leaving it %q, want it refused and removed", result, err, w.docker.Container)
+	}
+}
+
 func TestStart_AWorkerTheHubWillNotGiveIsRemovedAndNeverRuns(t *testing.T) {
 	w := requestWorld()
 	w.docker.LinkRefused = true
@@ -113,6 +129,9 @@ func TestStart_AWorkerTheHubWillNotGiveIsRemovedAndNeverRuns(t *testing.T) {
 
 	if err != nil || !result.Failed() || w.docker.Container != ng.ContainerMissing || slices.Contains(w.docker.Calls, "boot ng-scratch") {
 		t.Errorf("Run() = %+v, %v, leaving %q after %q; want it failed and removed unbooted", result, err, w.docker.Container, w.docker.Calls)
+	}
+	if why := result.Diagnostics[0]; !strings.Contains(why.Summary, "has another one") || why.Detail != "" {
+		t.Errorf("it says %+v, want why in the summary, since a detail is left out once the container is gone", why)
 	}
 }
 
@@ -147,7 +166,7 @@ func TestStart_ARestartCutOffWhileTheHarnessResumesKeepsTheConversation(t *testi
 	for name, after := range map[string]ng.ContainerState{"the worker still up": ng.ContainerRunning, "the worker down with Docker": ng.ContainerStopped} {
 		t.Run(name, func(t *testing.T) {
 			w := workerWorld()
-			w.docker.Harness = agenttest.HangsUnready
+			w.docker.Harness, w.settings.Held.Ready = agenttest.HangsUnready, 20*time.Millisecond
 			if result, err := carryOut(t, w, ng.RequestRestart); err != nil || !result.Failed() {
 				t.Fatalf("Run() = %+v, %v, want a harness that is not ready in time", result, err)
 			}
@@ -166,6 +185,7 @@ func TestStart_ARestartCutOffWhileTheHarnessResumesKeepsTheConversation(t *testi
 func TestStart_AnotherInstructionForAHarnessAlreadyComingUpIsSaidToBeLost(t *testing.T) {
 	w := workerWorld()
 	w.docker.Status, w.docker.Harness = "", agenttest.HangsUnready
+	w.settings.Held.Ready = 20 * time.Millisecond
 
 	result, err := carryOut(t, w, ng.RequestStart)
 

@@ -16,6 +16,8 @@ type book struct {
 	request ng.HubRequest
 	added   int
 	heard   bool
+	// starting is the worker a start is open for.
+	starting string
 	// run is what an ng run has done to the request once it is so old, and is nil when none runs.
 	run func(age time.Duration, request *ng.HubRequest)
 }
@@ -36,6 +38,10 @@ func (b *book) Request(_ context.Context, key string) (ng.HubRequest, bool, erro
 		b.run(time.Since(b.request.MadeAt), &b.request)
 	}
 	return b.request, key == b.request.Key, nil
+}
+
+func (b *book) Starting(_ context.Context, _ ng.TokenHash, worker string) (bool, error) {
+	return worker == b.starting, nil
 }
 
 func (b *book) WithdrawRequest(context.Context, string) (bool, error) {
@@ -114,6 +120,20 @@ func TestAsk_EndsItsWaitAndNotTheRequest(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestAsk_AStopWaitsItsTurnAfterAStartThatIsNotDone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := &book{starting: "scratch", run: func(_ time.Duration, r *ng.HubRequest) {
+			r.State, r.Answer = ng.RequestAnswered, ng.RequestAnswer{Said: "Stopped worker scratch."}.Encode()
+		}}
+
+		answer, _, err := asking(t, b, AskInput{Worker: "scratch", Action: ng.RequestStop})
+
+		if err != nil || answer.Said != "Stopped worker scratch." {
+			t.Errorf("Run() = %+v, %v, want it asked for and answered", answer, err)
+		}
+	})
 }
 
 func TestAsk_SaysThatAnAnswerFromBeforeTheCallMayBeOld(t *testing.T) {

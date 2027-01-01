@@ -550,7 +550,7 @@ func (c CLI) AgentStatus(ctx context.Context, container string) (ng.AgentStatus,
 			if err != nil {
 				return ng.AgentStatus{}, fmt.Errorf("read the status of %s: %w", container, err)
 			}
-			status.Harness = strings.TrimSpace(string(written))
+			status.Harness, status.SaidAt = strings.TrimSpace(string(written)), header.ModTime
 		}
 	}
 }

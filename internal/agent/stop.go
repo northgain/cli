@@ -33,7 +33,7 @@ func (s Stop) Run(ctx context.Context, in StopInput) (EndResult, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		actions, refused := ng.PlanRequestedStop(*in.For, *standing, found, container.State, container.Started)
+		actions, refused := ng.PlanRequestedStop(*in.For, *standing, found, container)
 		return actions, refused, nil
 	}}
 	return stopping.run(ctx, s.Locks, s.Containers, in.Target)

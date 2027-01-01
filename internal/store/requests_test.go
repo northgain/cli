@@ -296,6 +296,27 @@ func TestTakeRequest_WithdrawsOneNoRunTookInTimeThoughNoOneWaitsForIt(t *testing
 	}
 }
 
+func TestStarting_IsOnlyForAnOpenStartOfTheSameOrchestrator(t *testing.T) {
+	store := storeWithAgents(t)
+	request := takenRequest(t, store, asked(1, ng.RequestStart, "{}"))
+	starting := func(orchestrator ng.TokenHash, worker string) bool {
+		t.Helper()
+		found, err := store.Starting(t.Context(), orchestrator, worker)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+
+	open, others, another := starting(request.OrchestratorToken, worker), starting(agent(other).TokenHash, worker), starting(request.OrchestratorToken, sibling)
+	answer(t, store, request.Key, "started", minutes(1))
+	answered := starting(request.OrchestratorToken, worker)
+
+	if !open || others || another || answered {
+		t.Errorf("Starting = %t, for another orchestrator %t, another worker %t, once answered %t; want only the first", open, others, another, answered)
+	}
+}
+
 func TestAddRequest_JoinedCountsAsMadeNow(t *testing.T) {
 	store := storeWithAgents(t)
 	first, again := asked(1, ng.RequestStart, "{}"), asked(2, ng.RequestStart, "{}")

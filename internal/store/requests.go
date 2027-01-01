@@ -82,6 +82,17 @@ func (s *Store) Request(ctx context.Context, key string) (ng.HubRequest, bool, e
 	return request, found, nil
 }
 
+// Starting reports whether the orchestrator of that token has an open request to start worker.
+func (s *Store) Starting(ctx context.Context, orchestrator ng.TokenHash, worker string) (bool, error) {
+	var starting bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM open_requests WHERE orchestrator_token = ? AND worker = ? AND action = ?)`,
+		orchestrator[:], worker, string(ng.RequestStart)).Scan(&starting)
+	if err != nil {
+		return false, fmt.Errorf("look for a start of %s: %w", worker, err)
+	}
+	return starting, nil
+}
+
 // TakeRequest marks a waiting request taken, so it is never withdrawn, and returns it, one taken before too.
 // It finds none that is closed or unknown, or that waited ng.UntakenFor, which it withdraws, since whoever asked may have hung up.
 func (s *Store) TakeRequest(ctx context.Context, key string, at time.Time) (ng.HubRequest, bool, error) {
@@ -129,8 +140,12 @@ func (s *Store) BeginRequest(ctx context.Context, key string, lastRun, at time.T
 	err := checkTime(at)
 	if err == nil {
 		err = sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {
-			var err error
-			standing, found, err = beginRequest(ctx, tx, key, lastRun, at)
+			_, err := tx.ExecContext(ctx, `UPDATE requests SET begun_at = ?, last_run = ? WHERE key = ? AND state = 'taken' AND begun_at IS NULL AND made_at >= ?`,
+				millis(at), ng.EncodeRun(lastRun), key, millis(at.Add(-ng.MostHubCall)))
+			if err != nil {
+				return fmt.Errorf("mark it begun: %w", err)
+			}
+			standing, found, err = standingOf(ctx, tx, key)
 			return err
 		})
 	}
@@ -140,16 +155,11 @@ func (s *Store) BeginRequest(ctx context.Context, key string, lastRun, at time.T
 	return standing, found, nil
 }
 
-func beginRequest(ctx context.Context, tx *sql.Tx, key string, lastRun, at time.Time) (ng.RequestStanding, bool, error) {
-	_, err := tx.ExecContext(ctx, `UPDATE requests SET begun_at = ?, last_run = ? WHERE key = ? AND state = 'taken' AND begun_at IS NULL AND made_at >= ?`,
-		millis(at), ng.EncodeRun(lastRun), key, millis(at.Add(-ng.MostHubCall)))
-	if err != nil {
-		return ng.RequestStanding{}, false, fmt.Errorf("mark it begun: %w", err)
-	}
+func standingOf(ctx context.Context, tx *sql.Tx, key string) (ng.RequestStanding, bool, error) {
 	var standing ng.RequestStanding
 	var ran string
 	var token []byte
-	err = tx.QueryRowContext(ctx, `
+	err := tx.QueryRowContext(ctx, `
 SELECT r.last_run, r.begun_at IS NULL,
 	EXISTS (SELECT 1 FROM agents AS a WHERE a.target = r.orchestrator AND a.token_hash = r.orchestrator_token AND a.role = ?),
 	coalesce((SELECT o.orchestrator FROM worker_orchestrator AS o WHERE o.worker = r.worker), ''),

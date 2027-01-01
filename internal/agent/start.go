@@ -285,7 +285,11 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		plan = ng.PlanStart(asked, wanted, found)
 	}
 	if plan.Refused != nil {
-		return StartResult{Diagnostics: append(problems, *plan.Refused)}, nil
+		result = StartResult{Diagnostics: append(problems, *plan.Refused)}
+		if plan.Abandoned {
+			s.removeMade(ctx, plan.Agent, "The container of "+plan.Agent.Named()+" may still be there, holding a login", &result)
+		}
+		return result, nil
 	}
 	progress := in.Progress
 	if progress == nil {
@@ -513,7 +517,7 @@ func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSna
 			return found, fmt.Errorf("snapshot: %w", err)
 		}
 	}
-	found.Harness = ng.HarnessStateOf(status, runs)
+	found.Harness = ng.HarnessStateOf(status, runs, found.LastRun)
 	return found, nil
 }
 
@@ -708,9 +712,9 @@ func (r starting) step(ctx context.Context, action ng.StartAction, container str
 	case ng.CloneRepo:
 		return r.clone(ctx, container, result)
 	case ng.StartHarness:
-		return false, r.startHarness(ctx, container, r.launch.Start, true, result)
+		return false, r.startHarness(ctx, container, true, result)
 	case ng.ResumeHarness:
-		return false, r.startHarness(ctx, container, r.launch.Resume, false, result)
+		return false, r.startHarness(ctx, container, false, result)
 	case ng.WaitForReady:
 		return r.waitForReady(ctx, container, result)
 	case ng.CheckLogin:
@@ -870,7 +874,7 @@ func gaveUp(ctx, limited context.Context) bool {
 
 // startHarness leaves a harness that already runs alone, as one still coming up does.
 // A harness started afresh gets its files first, so a start that stopped before writing them is finished by the next.
-func (r starting) startHarness(ctx context.Context, container string, command []string, afresh bool, result *StartResult) error {
+func (r starting) startHarness(ctx context.Context, container string, afresh bool, result *StartResult) error {
 	runs, err := r.Status.HarnessRuns(ctx, container)
 	if runs && afresh && r.instructed {
 		result.Diagnostics = append(result.Diagnostics, ng.MayLackInstruction(r.plan.Agent))
@@ -878,7 +882,9 @@ func (r starting) startHarness(ctx context.Context, container string, command []
 	if err != nil || runs {
 		return err //nolint:wrapcheck // the adapter names the container
 	}
+	command := r.launch.Resume
 	if afresh {
+		command = r.launch.Start
 		if err := r.Sandbox.WriteHome(ctx, container, r.launch.Dir, r.launch.Files); err != nil {
 			return err //nolint:wrapcheck // the adapter names the container
 		}
@@ -1031,8 +1037,7 @@ func (r starting) linkWorker(ctx context.Context, result *StartResult) (stopped 
 	result.Diagnostics = append(result.Diagnostics, ng.Diagnostic{
 		Severity: ng.SeverityError,
 		Reason:   ng.ReasonNotFound,
-		Summary:  r.plan.Agent.Named() + " could not be given to " + r.request.Orchestrator + ", so ng did not start it",
-		Detail:   "The orchestrator is gone, or the worker has another one.",
+		Summary:  r.plan.Agent.Named() + " could not be given to " + r.request.Orchestrator + ", so ng did not start it: the orchestrator is gone, or the worker has another one",
 	})
 	if slices.Contains(r.plan.Actions, ng.StartHarness) {
 		r.removeMade(ctx, r.plan.Agent, "The container of "+r.plan.Agent.Named()+" may still be there, holding a login", result)

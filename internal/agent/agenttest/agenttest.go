@@ -959,8 +959,11 @@ func (d *Docker) ImageOf(_ context.Context, container string) (string, error) {
 	return FakeImage, nil
 }
 
-// GivenSecrets is the value in Env of each of names.
-func (d *Docker) GivenSecrets(_ context.Context, _ string, names []string) ([]ng.Secret, error) {
+// GivenSecrets is the value in Env of each of names, which no one can read once the container is gone.
+func (d *Docker) GivenSecrets(_ context.Context, container string, names []string) ([]ng.Secret, error) {
+	if d.Container == ng.ContainerMissing {
+		return nil, fmt.Errorf("no such container: %s", container)
+	}
 	var secrets []ng.Secret
 	for _, name := range names {
 		if value, found := d.Env[name]; found {

@@ -217,12 +217,14 @@ func TestHarnessStateOf(t *testing.T) {
 		{name: "nothing said", runs: true, want: HarnessNeverReady},
 		{name: "ready and running", status: AgentStatus{Harness: "ready", CameUp: true}, runs: true, want: HarnessReady},
 		{name: "ready and ended", status: AgentStatus{Harness: "ready"}, want: HarnessWasReady},
+		{name: "ready in its last run and ended", status: AgentStatus{Harness: "ready", SaidAt: ranAt(5)}, want: HarnessWasReady},
+		{name: "ready only in a run before its last", status: AgentStatus{Harness: "ready", SaidAt: ranAt(4)}, want: HarnessResuming},
 		{name: "coming up again", status: AgentStatus{CameUp: true}, runs: true, want: HarnessResuming},
 		{name: "ended while coming up again", status: AgentStatus{CameUp: true}, want: HarnessResuming},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := HarnessStateOf(tt.status, tt.runs); got != tt.want {
+			if got := HarnessStateOf(tt.status, tt.runs, ranAt(5).Add(time.Millisecond)); got != tt.want {
 				t.Errorf("HarnessStateOf() = %q, want %q", got, tt.want)
 			}
 		})
@@ -248,7 +250,7 @@ func TestPlanRequestedStop_StopsOnlyTheRunItWasAskedAbout(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			standing.Owner = tt.owner
 
-			actions, refused := PlanRequestedStop(*asks(RequestStop), standing, own, tt.state, tt.lastRun)
+			actions, refused := PlanRequestedStop(*asks(RequestStop), standing, own, AgentContainer{State: tt.state, Started: tt.lastRun})
 
 			if !slices.Equal(actions, tt.want) || (refused == nil) != (tt.refused == "") || refused != nil && refused.Reason != tt.refused {
 				t.Errorf("PlanRequestedStop() = %v, %+v, want %v refused with %q", actions, refused, tt.want, tt.refused)
@@ -346,6 +348,16 @@ func TestRequestAnswer_IsWholeJSONTheHubKeepsHoweverLongItsProblemsAre(t *testin
 	read, err := ParseRequestAnswer(text)
 	if err != nil || len(text) > MostHubText || read.Said != "no" || len(read.Problems) == 0 {
 		t.Errorf("Encode() is %d bytes with %d problems, %v; want whole JSON of at most %d with a problem", len(text), len(read.Problems), err, MostHubText)
+	}
+}
+
+func TestRequestAnswer_NeverLeavesOutTheErrorThatFailedIt(t *testing.T) {
+	answer := RequestAnswer{Problems: append(slices.Repeat([]Diagnostic{{Severity: SeverityWarning, Summary: "a mirror could not be fetched"}}, 40), Diagnostic{Severity: SeverityError, Summary: "why it failed"})}
+
+	read, err := ParseRequestAnswer(answer.Encode())
+
+	if err != nil || !Stopped(read.Problems) {
+		t.Errorf("Encode() keeps %+v, %v, want the error among them", read.Problems, err)
 	}
 }
 

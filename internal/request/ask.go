@@ -30,6 +30,8 @@ type Requests interface {
 	// AddRequest returns the request as kept, or the one before it for the same worker when that is identical, and open or with an answer no call heard.
 	AddRequest(ctx context.Context, request ng.HubRequest) (ng.HubRequest, error)
 	Request(ctx context.Context, key string) (ng.HubRequest, bool, error)
+	// Starting reports whether the orchestrator of that token has an open request to start worker.
+	Starting(ctx context.Context, orchestrator ng.TokenHash, worker string) (bool, error)
 	// WithdrawRequest reports false for a request an ng run took.
 	WithdrawRequest(ctx context.Context, key string) (bool, error)
 	// HearAnswer records that a call got the answer, so a later one asks anew.
@@ -114,6 +116,7 @@ func (a Ask) Run(ctx context.Context, in AskInput) (ng.RequestAnswer, error) {
 }
 
 // refused checks the worker of a stop or a restart here too, so a request that cannot be carried out never waits for ng run.
+// A worker still being started is not its orchestrator's yet, so a request for it waits its turn after the start.
 func (a Ask) refused(ctx context.Context, in AskInput) (*ng.Diagnostic, error) {
 	if refused := in.Details.Check(in.Worker); refused != nil {
 		return refused, nil
@@ -125,10 +128,14 @@ func (a Ask) refused(ctx context.Context, in AskInput) (*ng.Diagnostic, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list the workers of %s: %w", in.Caller.Target, err)
 	}
-	if !slices.Contains(workers, in.Worker) {
-		return ng.NotYourWorker(in.Worker), nil
+	if slices.Contains(workers, in.Worker) {
+		return nil, nil
 	}
-	return nil, nil
+	starting, err := a.Requests.Starting(ctx, in.Caller.TokenHash, in.Worker)
+	if err != nil || starting {
+		return nil, err //nolint:wrapcheck // the store says what it was doing
+	}
+	return ng.NotYourWorker(in.Worker), nil
 }
 
 func (a Ask) wait(ctx context.Context, request ng.HubRequest, stopping <-chan struct{}) (ng.RequestAnswer, error) {

@@ -670,12 +670,16 @@ type ContainerSpec struct {
 // GitTokenEnv is the variable that holds the user's gh token in an agent that clones a repo.
 const GitTokenEnv = "GH_TOKEN"
 
-// HarnessStateOf is how far a harness got, from its container's status and whether it runs now.
-func HarnessStateOf(status AgentStatus, runs bool) HarnessState {
+// HarnessStateOf is how far a harness got, from its container's status, whether it runs now and when its container last started.
+// Docker gives a file's time in whole seconds.
+func HarnessStateOf(status AgentStatus, runs bool, lastRun time.Time) HarnessState {
 	ready := status.Harness == string(HarnessReady)
 	switch {
 	case ready && runs:
 		return HarnessReady
+	case ready && !status.SaidAt.IsZero() && status.SaidAt.Before(lastRun.Truncate(time.Second)):
+		// It was ready in a run before the last, which ended before it was ready again.
+		return HarnessResuming
 	case ready:
 		return HarnessWasReady
 	case status.CameUp:
@@ -891,6 +895,8 @@ const (
 type StartPlan struct {
 	Agent   Agent
 	Actions []StartAction
+	// Abandoned is set beside Refused for a container the refused request had made, which never ran and is removed.
+	Abandoned bool
 	// ReadTicket is set when the plan stopped short, once it refused nothing else: the start looks the target's ticket up, then plans again.
 	// A new agent whose target has a ticket's shape asks, and so does an agent on a ticket whose harness never came up or whose tracker was never told,
 	// since an agent keeps what it was started on.
@@ -951,7 +957,7 @@ func planWithHub(asked StartRequest, settings StartSettings, found StartSnapshot
 func planRequested(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
 	exists := found.Container != ContainerMissing
 	if refused := found.Standing.Refused(*asked.For, found.Existing, exists); refused != nil {
-		return StartPlan{Refused: refused}
+		return StartPlan{Agent: found.Existing, Refused: refused, Abandoned: exists && found.Standing.abandoned(*asked.For, found.Existing, found.LastRun)}
 	}
 	ranSince := exists && found.Standing.ranSince(found.LastRun)
 	if ranSince && found.Container == ContainerStopped && found.Harness == HarnessWasReady {
@@ -1587,14 +1593,14 @@ func PlanStop(found Agent, state ContainerState) ([]EndAction, *Diagnostic) {
 }
 
 // PlanRequestedStop is PlanStop for an orchestrator's request: only of its own worker, and never of one started again since the request was first begun.
-func PlanRequestedStop(request HubRequest, standing RequestStanding, found Agent, state ContainerState, lastRun time.Time) ([]EndAction, *Diagnostic) {
-	if refused := standing.Refused(request, found, state != ContainerMissing); refused != nil {
+func PlanRequestedStop(request HubRequest, standing RequestStanding, found Agent, container AgentContainer) ([]EndAction, *Diagnostic) {
+	if refused := standing.Refused(request, found, container.State != ContainerMissing); refused != nil {
 		return nil, refused
 	}
-	if state == ContainerRunning && standing.ranSince(lastRun) {
+	if container.State == ContainerRunning && standing.ranSince(container.Started) {
 		return nil, changedSince(found, "was started again since you asked, so ng left it running")
 	}
-	return PlanStop(found, state)
+	return PlanStop(found, container.State)
 }
 
 // changedSince is the answer to a request carried out again, on a worker someone has changed in between.
