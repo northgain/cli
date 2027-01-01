@@ -31,7 +31,14 @@ Never say the work is code complete, ready, or done before step 4.
    Where a finding seems wrong, talk it through with the agent and give it the reasons; a decision it accepts stands, one it does not is fixed.
 3. Run `/code-review medium`.
    Fix what it finds.
-4. Tell Nick the work is ready for QA, and give the QA steps: the exact commands to run, in order, and what he should see after each.
+4. Tell Nick the work is ready for QA.
+   First list what CI and your own runs already prove, then what only Nick's machine can prove.
+   Give steps only for the second list, and say what each could catch that CI cannot.
+   If that list is empty, say "no QA needed" and ask Nick to approve on CI.
+   Put the clone, the sha check and the build in one block that pastes whole, and the cleanup in another.
+   These two are not QA steps.
+   Aim for 1 to 3 real checks.
+   Give the exact commands to run, in order, and what Nick should see after each.
    Say what the reviews found and what was fixed, and name anything left open.
    Each step is laid out the same way, so a command pastes cleanly:
    - The first line is "Step N, <one short sentence>." ending in a hard line break (`\`).
@@ -40,16 +47,16 @@ Never say the work is code complete, ready, or done before step 4.
    - A command longer than 100 characters goes in a fenced code block, split with `\`, and every continuation line is indented two spaces.
    - The last line is "Expectations: <one short sentence or the exact output>", quoting what Docker or ng really prints, never a paraphrase.
    - A blank line separates steps.
-   - The last step cleans up, as "Cleaning up after QA" below says.
+   - The cleanup block comes last, as "Cleaning up after QA" below says.
 5. Wait.
-   Nick runs QA himself and approves.
+   Nick runs QA himself and approves, or approves on CI when no QA is needed.
    Then mark the pull request ready for review.
 
 ## Cleaning up after QA
 
 Decided by Nick 2027-01-01, on #254.
 QA leaves nothing behind, on Nick's Mac or in an agent's container.
-The last QA step always removes everything the QA made, in this order, then shows that nothing is left:
+The cleanup block always removes everything the QA made, in this order, then shows that nothing is left:
 
 1. Every agent the QA made, with `ng rm`, and every service whose container and volumes were not there before the QA, with both.
    A service that was there is never removed, since a test build shares it, and its data, with the installed ng.
@@ -60,7 +67,7 @@ The last QA step always removes everything the QA made, in this order, then show
 4. The files the QA left under `~/.local/state/ng`, by exact name: the hub and LaunchAgent ones hold the build's ids, and a lock holds the name of an agent or service the QA made.
 5. The clone in `/tmp/ng-<ticket>`, with the binary built in it, and any other file, binary or folder the QA made.
 
-- The step removes only what that QA made, by its exact name.
+- The block removes only what that QA made, by its exact name.
   It never touches the installed ng's hub `ng-hub`, its store, an agent the QA did not start, or a container that is not ng's.
 - QA that stops early, on a failure or a change of plan, is cleaned up the same way before the next build is tested.
 - An agent removes its own test binaries, folders and processes too, before it says QA is done.
@@ -68,7 +75,7 @@ The last QA step always removes everything the QA made, in this order, then show
 ## Pushing
 
 - Code is pushed, and its pull request opened as a draft, only once `review-staff` has approved the code it holds.
-- A pull request is marked ready for review only once Nick has run QA and said he approves.
+- A pull request is marked ready for review only once Nick has run QA, or none was needed, and said he approves.
 - Committing locally is fine.
 - An approval covers the change he tested. Anything changed after it needs QA and approval again.
 - A change that touches only documents is pushed after each change, with no QA.
