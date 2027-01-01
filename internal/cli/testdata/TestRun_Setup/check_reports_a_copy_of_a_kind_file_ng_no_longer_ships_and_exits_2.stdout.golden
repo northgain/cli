@@ -1,6 +1,7 @@
   ✓ Docker
   ✓ GitHub
   ✓ Config
+  ✓ ng run
   Agents
     ✗ worker/prompt.md   outdated
   Harnesses

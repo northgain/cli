@@ -8,6 +8,7 @@ import (
 
 	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 )
 
 func TestStart_BringsUpAHubThatIsDownBeforeTheAgentAndASecondRunChangesNothing(t *testing.T) {
@@ -90,13 +91,19 @@ func TestHubStop_SaysOnlyWhatItDidWhenAStepFails(t *testing.T) {
 
 	result, err := HubStop{Hubs: hubsOn(build, fake)}.Run(t.Context(), HubStopInput{})
 
-	if err == nil || !slices.Equal(result.Actions, []ng.HubAction{ng.RemoveHubContainer}) {
-		t.Errorf("Run() = %v, %v; want the error, and only the container's removal done", result.Actions, err)
+	if err == nil || !slices.Equal(result.Actions, []ng.HubAction{ng.RemoveLaunchAgent, ng.RemoveHubContainer}) {
+		t.Errorf("Run() = %v, %v; want the error, and only the LaunchAgent's and the container's removals done", result.Actions, err)
 	}
 }
 
 func hubsOn(hub ng.Hub, fake *agenttest.Hubs) Hubs {
-	return Hubs{Hub: hub, Locks: fake, Images: fake, Containers: fake, Store: fake, Networks: &agenttest.Docker{}, Members: &agenttest.Docker{}}
+	return Hubs{Hub: hub, Locks: fake, Images: fake, Containers: fake, Store: fake, Networks: &agenttest.Docker{}, Members: &agenttest.Docker{}, LaunchAgents: launchAgentsOn(ngtest.KeptGoing())}
+}
+
+// launchAgentsOn is those launchd holds, for the ng of a build at /tmp/ng-1/ng.
+func launchAgentsOn(launchd *ngtest.Launchd) LaunchAgents {
+	where := ng.LaunchAgents{Dir: "/home/dev/Library/LaunchAgents", Logs: "/home/dev/logs", UID: 501}
+	return LaunchAgents{Where: where, Own: where.For(ng.BuildHub, "/tmp/ng-1/ng", ""), Launchd: launchd}
 }
 
 func TestHubStop(t *testing.T) {
@@ -106,19 +113,25 @@ func TestHubStop(t *testing.T) {
 		name string
 		hub  ng.Hub
 		want []string
+		kept bool
 	}{
-		{name: "a release's hub is stopped and kept", hub: release, want: []string{"stop ng-hub"}},
-		{name: "a build's hub is removed with its store and image", hub: build, want: []string{"remove " + build.Container, "remove-volume " + build.Volume, "remove-image " + build.Image.Tag()}},
+		{name: "a release's hub and LaunchAgent are kept, and the hub stopped", hub: release, want: []string{"stop ng-hub"}, kept: true},
+		{name: "a build's hub is removed with its store, image and LaunchAgent", hub: build, want: []string{"remove " + build.Container, "remove-volume " + build.Volume, "remove-image " + build.Image.Tag()}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fake := agenttest.HubUp(tt.hub)
-			stop := HubStop{Hubs: hubsOn(tt.hub, fake)}
+			hubs, launchd := hubsOn(tt.hub, fake), ngtest.KeptGoing()
+			hubs.LaunchAgents = launchAgentsOn(launchd)
+			stop := HubStop{Hubs: hubs}
 
 			_, err := stop.Run(t.Context(), HubStopInput{})
 
 			if err != nil || !slices.Equal(fake.Calls, tt.want) || fake.Released != 1 {
 				t.Fatalf("Run() = %v with calls %q, released %d times; want %q under the lock", err, fake.Calls, fake.Released, tt.want)
+			}
+			if launchd.Found.There() != tt.kept {
+				t.Errorf("the LaunchAgent is there: %t, want %t", launchd.Found.There(), tt.kept)
 			}
 
 			fake.Calls = nil
@@ -141,20 +154,28 @@ func TestHubStatus(t *testing.T) {
 		state   ng.HubState
 		problem ng.Reason
 		others  int
+		// left is how many other builds' LaunchAgents are listed.
+		left int
 	}{
-		{name: "Docker is not running", docker: agenttest.Docker{ListErr: errors.New("connection refused")}, state: ng.HubUnknown, problem: ng.ReasonNotRunning},
-		{name: "no hub", state: ng.HubMissing, problem: ng.ReasonNotRunning},
-		{name: "a hub that answers, beside a build's", docker: agenttest.Docker{Listed: []ng.AgentContainer{answering, {Name: other.Container, Labels: other.Labels(), State: ng.ContainerStopped}}}, state: ng.HubAnswering, others: 1},
+		{name: "Docker is not running", docker: agenttest.Docker{ListErr: errors.New("connection refused")}, state: ng.HubUnknown, problem: ng.ReasonNotRunning, left: 1},
+		{name: "no hub", state: ng.HubMissing, problem: ng.ReasonNotRunning, left: 1},
+		{name: "a hub that answers, beside a build's", docker: agenttest.Docker{Listed: []ng.AgentContainer{answering, {Name: other.Container, Labels: other.Labels(), State: ng.ContainerStopped}}}, state: ng.HubAnswering, others: 1, left: 1},
 	}
+	launchAgents := launchAgentsOn(&ngtest.Launchd{})
+	other1 := launchAgents.Where.For(ng.BuildHub, "/tmp/ng-2/ng", "")
+	launchAgents.Launchd = &ngtest.Launchd{Others: []ng.InstalledLaunchAgent{{Label: launchAgents.Own.Label}, {Label: other1.Label}}}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := HubStatus{Hub: hub, Containers: &tt.docker}.Run(t.Context(), HubStatusInput{})
+			result, err := HubStatus{Hub: hub, Containers: &tt.docker, LaunchAgents: launchAgents}.Run(t.Context(), HubStatusInput{})
 
 			if err != nil || result.Report.State != tt.state || len(result.Report.Others) != tt.others {
 				t.Fatalf("Run() = %+v, %v; want state %q and %d other hubs", result, err, tt.state, tt.others)
 			}
 			if problem := result.Report.Problem; (problem == nil) != (tt.problem == "") || (problem != nil && problem.Reason != tt.problem) {
 				t.Errorf("problem = %+v, want %q", problem, tt.problem)
+			}
+			if len(result.Report.LaunchAgents) != tt.left {
+				t.Errorf("LaunchAgents = %+v, want only the other build's", result.Report.LaunchAgents)
 			}
 		})
 	}

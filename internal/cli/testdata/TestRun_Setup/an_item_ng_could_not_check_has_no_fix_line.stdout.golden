@@ -1,6 +1,7 @@
   ✗ Docker   broken
   ✓ GitHub
   ✓ Config
+  ✓ ng run
   Harnesses
     ✓ Harness fake   logged in to acme
     ✓ Default        fake

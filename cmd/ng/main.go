@@ -31,6 +31,7 @@ import (
 	"github.com/northgain/cli/internal/hub"
 	"github.com/northgain/cli/internal/install"
 	"github.com/northgain/cli/internal/keychain"
+	"github.com/northgain/cli/internal/launchd"
 	"github.com/northgain/cli/internal/lock"
 	"github.com/northgain/cli/internal/macfile"
 	"github.com/northgain/cli/internal/ng"
@@ -85,13 +86,16 @@ func main() {
 	if cli.IsTerminal(os.Stdin) && cli.IsTerminal(os.Stdout) {
 		terminal, attachTo = os.Stdin, command.Terminal{In: os.Stdin, Out: os.Stdout}
 	}
-	releases, running := release.New(), version()
+	releases, running, binary := release.New(), version(), install.New(processes)
+	thisHub := ng.HubFor(running, docker.HubImage(source.Files(), running))
+	launchAgents := newLaunchAgents(ctx, binary, thisHub.Line, home, stateDir)
+	ready.KeepRunning = setup.KeepRunning{LaunchAgent: launchAgents.Own, Hub: thisHub.Container, Launchd: launchd.New(processes, launchAgents.Where), Locks: locks}
 	hubs := agent.Hubs{
-		Hub:   ng.HubFor(running, docker.HubImage(source.Files(), running)),
-		Locks: locks, Images: engine, Containers: engine, Store: engine, Networks: engine, Members: engine,
+		Hub:   thisHub,
+		Locks: locks, Images: engine, Containers: engine, Store: engine, Networks: engine, Members: engine, LaunchAgents: launchAgents,
 	}
 	state := config.NewState(stateDir)
-	agents := agent.List{Containers: engine, Waking: agent.Waking{Hub: hubs.Hub, Locks: locks, Holds: state}}
+	agents := agent.List{Containers: engine, Waking: agent.Waking{Hub: hubs.Hub, Locks: locks, Holds: state, Log: launchAgents.Own.Log}}
 	stopAgent, removeAgent := agent.Stop{Locks: locks, Containers: engine}, agent.Remove{Locks: locks, Containers: engine, Cleanup: engine, Hubs: hubs}
 	start := newStart(engine, files, keys, startDirs{Config: configDir, Locks: locks, Mirrors: mirrorsDir}, hubs)
 	reading := agent.Reading{Kinds: files, Containers: engine, Readers: engine, Cleanup: engine, Inspector: engine, Harnesses: harnesses(), Now: time.Now}
@@ -115,9 +119,9 @@ func main() {
 		Stop:     stopAgent,
 		Remove:   removeAgent,
 		Services: services,
-		Update:   setup.Update{Releases: releases, Binary: install.New(processes)},
+		Update:   setup.Update{Releases: releases, Binary: binary},
 		Hub: cli.Hub{
-			Status: agent.HubStatus{Hub: hubs.Hub, Containers: engine},
+			Status: agent.HubStatus{Hub: hubs.Hub, Containers: engine, LaunchAgents: launchAgents},
 			Stop:   agent.HubStop{Hubs: hubs},
 			Logs:   agent.HubLogs{Hub: hubs.Hub, Logs: engine},
 			Serve: func(ctx context.Context, in cli.HubServeInput, serving func(string)) error {
@@ -126,12 +130,18 @@ func main() {
 			Ping: hub.Ping,
 			Open: openHubStore,
 		},
-		Runner: runner.Runner{
-			Hub:   hubs.Hub,
-			Watch: agent.Watch{List: agent.List{Containers: engine, Waking: agent.Waking{Hub: hubs.Hub}}, Changes: engine},
-			Wake:  agent.Wake{Terminals: engine, Harnesses: harnesses(), Messages: engine, Secrets: engine, Hub: hubs.Hub}, Messages: engine,
-			Locks: locks, Holds: state, Log: slog.New(slog.NewTextHandler(os.Stderr, nil)), Now: time.Now,
-		}.Run,
+		Runner: func(ctx context.Context, says func()) error {
+			program, err := binary.Running(ctx)
+			if err != nil {
+				return err //nolint:wrapcheck // the adapter says what it looked at
+			}
+			return runner.Runner{
+				Hub:   hubs.Hub,
+				Watch: agent.Watch{List: agent.List{Containers: engine, Waking: agent.Waking{Hub: hubs.Hub}}, Changes: engine},
+				Wake:  agent.Wake{Terminals: engine, Harnesses: harnesses(), Messages: engine, Secrets: engine, Hub: hubs.Hub}, Messages: engine,
+				Locks: locks, Holds: state, Program: program, Log: slog.New(slog.NewTextHandler(os.Stderr, nil)), Now: time.Now,
+			}.Run(ctx, says)
+		},
 		Checkouts: cli.Checkouts{Check: checkout.Check{Tree: macfile.Files{}, Settings: files, Trackers: files, Git: gitCLI}, Dir: workDir, Problem: workDirErr},
 	}
 	if terminal != nil && !cli.IsDumbTerminal(term) {
@@ -157,6 +167,21 @@ func main() {
 	code := app.Run(ctx, os.Args[1:])
 	stop()
 	os.Exit(code)
+}
+
+// newLaunchAgents is the LaunchAgent that keeps the ng run of this ng going, among those of this Mac.
+// A program that cannot be found leaves it with none, which setup reports.
+func newLaunchAgents(ctx context.Context, binary install.Binary, line ng.HubLine, home, stateDir string) agent.LaunchAgents {
+	program, err := binary.Path(ctx)
+	if err != nil {
+		program = ""
+	}
+	engine, err := command.Find("docker")
+	if err != nil {
+		engine = ""
+	}
+	where := ng.LaunchAgents{Dir: filepath.Join(home, "Library", "LaunchAgents"), Logs: filepath.Join(stateDir, "logs"), UID: os.Getuid()}
+	return agent.LaunchAgents{Where: where, Own: where.For(line, program, ng.LaunchAgentSearchPath(home, engine)), Launchd: launchd.New(command.Runner{}, where)}
 }
 
 // withStore opens the hub's store in the file at path while use runs, and closes it once use returns.

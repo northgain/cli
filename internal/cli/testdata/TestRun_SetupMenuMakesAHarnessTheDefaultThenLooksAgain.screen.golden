@@ -1,6 +1,7 @@
   ✓ Docker
   ✓ GitHub
   ✓ Config
+  ✓ ng run
   Harnesses
     ✓ Harness fake    logged in to acme
     ✗ Harness other   missing
@@ -62,6 +63,7 @@ What next?
   ✓ Docker
   ✓ GitHub
   ✓ Config
+  ✓ ng run
   Harnesses
     ✓ Harness fake    logged in to acme
     ✗ Harness other   missing

@@ -11,12 +11,23 @@ import (
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 )
 
 func hubApp(stdout, stderr *bytes.Buffer, docker *agenttest.Docker, hubs *agenttest.Hubs, hub ng.Hub) App {
+	where := ng.LaunchAgents{Dir: "/home/dev/Library/LaunchAgents", Logs: "/home/dev/.local/state/ng/logs", UID: 501}
+	launchd := ngtest.KeptGoing()
+	launchAgents := agent.LaunchAgents{Where: where, Own: where.For(hub.Line, "/tmp/ng-1/ng", ""), Launchd: launchd}
+	// Another build's hub is there just when its LaunchAgents are.
+	if len(docker.OtherNetworks) > 0 {
+		launchd.Others = []ng.InstalledLaunchAgent{
+			{Label: where.For(ng.BuildHub, "/tmp/ng-2/ng", "").Label, Program: "/tmp/ng-2/ng", Loaded: true},
+			{Label: where.For(ng.BuildHub, "/tmp/ng-3/ng", "").Label},
+		}
+	}
 	return App{Stdout: stdout, Stderr: stderr, Hub: Hub{
-		Status: agent.HubStatus{Hub: hub, Containers: docker},
-		Stop:   agent.HubStop{Hubs: agent.Hubs{Hub: hub, Locks: hubs, Images: hubs, Containers: hubs, Store: hubs, Networks: docker, Members: docker}},
+		Status: agent.HubStatus{Hub: hub, Containers: docker, LaunchAgents: launchAgents},
+		Stop:   agent.HubStop{Hubs: agent.Hubs{Hub: hub, Locks: hubs, Images: hubs, Containers: hubs, Store: hubs, Networks: docker, Members: docker, LaunchAgents: launchAgents}},
 		Logs:   agent.HubLogs{Hub: hub, Logs: hubs},
 		Ping: func(_ context.Context, address string) error {
 			if address != defaultHubAddress() {

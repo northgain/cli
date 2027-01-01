@@ -1,6 +1,7 @@
   ✗ Docker      broken
   ✗ GitHub      missing
   ✗ Config      missing
+  ✓ ng run
   ✗ Harnesses   missing
 
 Docker is not running

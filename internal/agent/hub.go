@@ -62,6 +62,24 @@ type Hubs struct {
 	Store      HubStore
 	Networks   HubNetworks
 	Members    HubRoster
+	// LaunchAgents is what keeps the hub's ng run going, which only HubStop looks at, on a build.
+	LaunchAgents LaunchAgents
+}
+
+// Launchd is the LaunchAgents of every ng on this Mac.
+type Launchd interface {
+	Find(ctx context.Context, agent ng.LaunchAgent) (ng.LaunchAgentFound, error)
+	// Remove leaves nothing of agent, and is done when there is nothing.
+	Remove(ctx context.Context, agent ng.LaunchAgent) error
+	// Installed is every build's LaunchAgent.
+	Installed(ctx context.Context) ([]ng.InstalledLaunchAgent, error)
+}
+
+// LaunchAgents is this ng's LaunchAgent among those of every ng on this Mac.
+type LaunchAgents struct {
+	Where   ng.LaunchAgents
+	Own     ng.LaunchAgent
+	Launchd Launchd
 }
 
 func (h Hubs) snapshot(ctx context.Context) (ng.HubSnapshot, error) {
@@ -142,6 +160,8 @@ func (h Hubs) apply(ctx context.Context, actions []ng.HubAction, output func(str
 			err = h.Networks.RemoveHubNetwork(ctx, h.Hub)
 		case ng.RemoveHubImage:
 			err = h.Store.RemoveImage(ctx, h.Hub.Image)
+		case ng.RemoveLaunchAgent:
+			err = h.LaunchAgents.Launchd.Remove(ctx, h.LaunchAgents.Own)
 		default:
 			err = errors.New("ng does not know this step")
 		}

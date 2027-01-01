@@ -63,6 +63,7 @@ func layers() []layer {
 		{dir: "internal/macfile", internal: adapter},
 		{dir: "internal/release", internal: adapter},
 		{dir: "internal/install", internal: adapter},
+		{dir: "internal/launchd", internal: adapter},
 		{dir: "internal/gh", internal: adapter},
 		{dir: "internal/harness/harnesstest", internal: []string{"internal/ng"}},
 		{dir: "internal/harness/claudecode", internal: harness},

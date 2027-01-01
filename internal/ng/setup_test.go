@@ -26,10 +26,11 @@ func TestCredentialState_Words(t *testing.T) {
 func TestPlanSetup(t *testing.T) {
 	working := Probe{State: ProbeWorking, Saw: "1.2.3"}
 	ready := SetupSnapshot{
-		Docker:  working,
-		GitHub:  working,
-		Config:  ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"},
-		Offered: []string{"fake", "other"},
+		Docker:      working,
+		GitHub:      working,
+		Config:      ConfigFile{Path: "/home/dev/.config/ng/config.toml", Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake"},
+		Offered:     []string{"fake", "other"},
+		LaunchAgent: LaunchAgent{Program: "/usr/local/bin/ng"}, LaunchAgentFound: LaunchAgentFound{File: LaunchAgentCurrent, Loaded: true, Runs: true},
 		KindFiles: []ShippedFile{
 			{Name: "worker/agent.toml", Path: "/home/dev/.config/ng/agents/worker/agent.toml", Retired: true},
 			{Name: "worker/prompt.md", Path: "/home/dev/.config/ng/agents/worker/prompt.md", Retired: true, State: ShippedEdited},
@@ -347,7 +348,7 @@ func TestPlanSetup_ListsEveryCheckInOrder(t *testing.T) {
 	for _, check := range plan.Checks {
 		names = append(names, check.Name)
 	}
-	if want := []string{"Docker", "GitHub", "Config", "Harnesses"}; !slices.Equal(names, want) {
+	if want := []string{"Docker", "GitHub", "Config", "ng run", "Harnesses"}; !slices.Equal(names, want) {
 		t.Errorf("checks = %v, want %v", names, want)
 	}
 }
@@ -363,7 +364,7 @@ func TestPlanSetup_ListsEachAddedHarnessUnderOneGroupWithItsLogins(t *testing.T)
 		},
 	}
 
-	checks := PlanSetup(found).Checks[3:]
+	checks := PlanSetup(found).Checks[4:]
 
 	want := []Check{
 		{Name: "One", Group: "Harnesses", State: CheckOK, LoggedIn: []string{"acme"}},
@@ -392,7 +393,7 @@ func TestPlanSetup_KindFileRemovedInThisRunIsOkAndSaysWhere(t *testing.T) {
 
 	plan := PlanSetup(found)
 
-	if got, want := plan.Checks[3], (Check{Name: "worker/prompt.md", Group: "Agents", State: CheckOK, Removed: "/agents/worker/prompt.md"}); !reflect.DeepEqual(got, want) {
+	if got, want := plan.Checks[4], (Check{Name: "worker/prompt.md", Group: "Agents", State: CheckOK, Removed: "/agents/worker/prompt.md"}); !reflect.DeepEqual(got, want) {
 		t.Errorf("kind file check = %+v, want %+v", got, want)
 	}
 	if !slices.Equal(plan.Actions, []SetupAction{WriteDefaultConfig}) {

@@ -1,6 +1,7 @@
   [31m✗[0m Docker   broken
   [32m✓[0m GitHub
   [32m✓[0m Config
+  [32m✓[0m ng run
   Harnesses
     [32m✓[0m Harness fake   logged in to acme
     [32m✓[0m Default        fake

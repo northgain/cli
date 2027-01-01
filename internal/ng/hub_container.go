@@ -147,6 +147,8 @@ type HubSnapshot struct {
 	Network      bool
 	NetworkInUse bool
 	Container    HubContainer
+	// LaunchAgent means this Mac holds the LaunchAgent that keeps the hub's ng run going. Only a build's stop asks.
+	LaunchAgent bool
 }
 
 // HubAction is one step of bringing up or stopping a hub.
@@ -164,6 +166,7 @@ const (
 	RemoveHubVolume    HubAction = "remove-hub-volume"
 	RemoveHubNetwork   HubAction = "remove-hub-network"
 	RemoveHubImage     HubAction = "remove-hub-image"
+	RemoveLaunchAgent  HubAction = "remove-launch-agent"
 )
 
 // PlanHub is what brings this hub up from what Docker holds, and why it is left as it is when it is: refused, or running and failing, which no start mends.
@@ -200,7 +203,7 @@ func (h Hub) newerThanThis(c HubContainer) bool {
 	return release && madeByRelease && made.Compare(running) > 0
 }
 
-// PlanHubStop is what stops this hub. A release's hub keeps its container and store; a build's is removed, with its store and image.
+// PlanHubStop is what stops this hub. A release's hub keeps its container and store; a build's is removed, with its store, its image and its LaunchAgent.
 func PlanHubStop(hub Hub, found HubSnapshot) []HubAction {
 	if hub.Line != BuildHub {
 		if found.Container.State == ContainerMissing || found.Container.State == ContainerStopped {
@@ -209,6 +212,9 @@ func PlanHubStop(hub Hub, found HubSnapshot) []HubAction {
 		return []HubAction{StopHubContainer}
 	}
 	var actions []HubAction
+	if found.LaunchAgent {
+		actions = append(actions, RemoveLaunchAgent)
+	}
 	if found.Container.State != ContainerMissing {
 		actions = append(actions, RemoveHubContainer)
 	}
@@ -254,6 +260,8 @@ type HubReport struct {
 	// Problem says what is wrong and its fix, and is nil when the hub answers as this ng's.
 	Problem *Diagnostic `json:"diagnostic,omitempty"`
 	Others  []OtherHub  `json:"others"`
+	// LaunchAgents is the other builds' LaunchAgents on this Mac, each named by its program's place and not by its hub.
+	LaunchAgents []OtherLaunchAgent `json:"launch_agents"`
 }
 
 // Report is how this hub stands, from its container.
@@ -419,6 +427,8 @@ func (h Hub) removed(actions []HubAction) string {
 			gone = append(gone, "its network "+h.Network)
 		case RemoveHubImage:
 			gone = append(gone, "its image "+h.Image.Tag())
+		case RemoveLaunchAgent:
+			gone = append(gone, "the LaunchAgent that kept its ng run going")
 		}
 	}
 	return InWords(gone)

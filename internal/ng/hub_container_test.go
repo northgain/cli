@@ -165,6 +165,9 @@ func TestPlanHubStop(t *testing.T) {
 		{name: "a build's network its agents still use is kept", hub: build, found: HubSnapshot{Image: true, Volume: true, Network: true, NetworkInUse: true, Container: hubContainer(build, ContainerRunning, HealthHealthy)}, want: []HubAction{RemoveHubContainer, RemoveHubVolume, RemoveHubImage}},
 		{name: "a release's network is kept", hub: release, found: HubSnapshot{Image: true, Volume: true, Network: true, Container: hubContainer(release, ContainerRunning, HealthHealthy)}, want: []HubAction{StopHubContainer}},
 		{name: "what is left of a build's hub is removed", hub: build, found: HubSnapshot{Volume: true}, want: []HubAction{RemoveHubVolume}},
+		{name: "a build's LaunchAgent goes first, so its ng run does not outlive its hub", hub: build, found: HubSnapshot{LaunchAgent: true, Container: hubContainer(build, ContainerRunning, HealthHealthy)}, want: []HubAction{RemoveLaunchAgent, RemoveHubContainer}},
+		{name: "a build's LaunchAgent with no hub is removed", hub: build, found: HubSnapshot{LaunchAgent: true}, want: []HubAction{RemoveLaunchAgent}},
+		{name: "a release's LaunchAgent is kept", hub: release, found: HubSnapshot{LaunchAgent: true}},
 		{name: "a build with no hub needs nothing", hub: build},
 	}
 	for _, tt := range tests {

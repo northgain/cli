@@ -181,6 +181,15 @@ func (e *ExitError) Error() string {
 	return fmt.Sprintf("%s exited with status %d", e.Name, e.Code)
 }
 
+// Find is the file that running name starts, by PATH. The error is ErrNotFound when there is none.
+func Find(name string) (string, error) {
+	path, err := exec.LookPath(name)
+	if err != nil {
+		return "", fmt.Errorf("find %s: %w", name, ErrNotFound)
+	}
+	return path, nil
+}
+
 // Runner starts processes that die with ctx.
 type Runner struct{}
 

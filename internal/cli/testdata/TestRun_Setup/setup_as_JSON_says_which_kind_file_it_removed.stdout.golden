@@ -17,6 +17,10 @@
       "state": "ok"
     },
     {
+      "name": "ng run",
+      "state": "ok"
+    },
+    {
       "name": "worker/prompt.md",
       "group": "Agents",
       "state": "ok",

@@ -14,10 +14,11 @@ type HubLister interface {
 	Probe(ctx context.Context) (ng.Probe, error)
 }
 
-// HubStatus says how this ng's hub stands, and which other builds' hubs Docker holds.
+// HubStatus says how this ng's hub stands, which other builds' hubs Docker holds, and which other builds' LaunchAgents this Mac does.
 type HubStatus struct {
-	Hub        ng.Hub
-	Containers HubLister
+	Hub          ng.Hub
+	Containers   HubLister
+	LaunchAgents LaunchAgents
 }
 
 // HubStatusInput asks for the hub.
@@ -28,10 +29,16 @@ type HubStatusResult struct {
 	Report ng.HubReport
 }
 
-// Run asks Docker first, so a Docker that is not running is said in the words setup uses.
+// Run asks Docker before it lists anything of Docker's, so a Docker that is not running is said in the words setup uses.
+// The LaunchAgents are listed whether or not Docker answers.
 func (s HubStatus) Run(ctx context.Context, _ HubStatusInput) (HubStatusResult, error) {
+	installed, err := s.LaunchAgents.Launchd.Installed(ctx)
+	if err != nil {
+		return HubStatusResult{}, err //nolint:wrapcheck // the adapter says what it looked for
+	}
+	launchAgents := s.LaunchAgents.Where.Others(s.LaunchAgents.Own, installed)
 	if check := ng.CheckDocker(probe(ctx, s.Containers)); check.State != ng.CheckOK {
-		report := ng.HubReport{Container: s.Hub.Container, Volume: s.Hub.Volume, State: ng.HubUnknown, Wanted: s.Hub.Version, Problem: &check.Diagnostic}
+		report := ng.HubReport{Container: s.Hub.Container, Volume: s.Hub.Volume, State: ng.HubUnknown, Wanted: s.Hub.Version, Problem: &check.Diagnostic, LaunchAgents: launchAgents}
 		return HubStatusResult{Report: report}, nil
 	}
 	containers, err := s.Containers.ListAgents(ctx)
@@ -43,6 +50,6 @@ func (s HubStatus) Run(ctx context.Context, _ HubStatusInput) (HubStatusResult, 
 		return HubStatusResult{}, fmt.Errorf("look at the hub: %w", err)
 	}
 	report := s.Hub.Report(s.Hub.Found(containers))
-	report.Others = s.Hub.Others(containers, networks)
+	report.Others, report.LaunchAgents = s.Hub.Others(containers, networks), launchAgents
 	return HubStatusResult{Report: report}, nil
 }

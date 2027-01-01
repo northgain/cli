@@ -411,6 +411,12 @@ func (b *Binary) Discard(_ context.Context, staged string) error {
 	return nil
 }
 
+// LaunchAgent is the one the release of ng at /usr/local/bin/ng wants.
+func LaunchAgent() ng.LaunchAgent {
+	where := ng.LaunchAgents{Dir: "/home/dev/Library/LaunchAgents", Logs: "/home/dev/.local/state/ng/logs", UID: 501}
+	return where.For(ng.ReleaseHub, BinaryPath, "/usr/bin")
+}
+
 // Layouts is the state file the screen's sizes are saved in, holding Saved.
 type Layouts struct {
 	Saved ng.ScreenLayout

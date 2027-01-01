@@ -36,6 +36,10 @@
       }
     },
     {
+      "name": "ng run",
+      "state": "ok"
+    },
+    {
       "name": "Harnesses",
       "state": "missing",
       "diagnostic": {

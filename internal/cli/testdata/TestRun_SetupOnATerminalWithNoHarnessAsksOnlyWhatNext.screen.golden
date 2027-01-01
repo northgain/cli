@@ -1,6 +1,7 @@
   ✓ Docker
   ✓ GitHub
   ✓ Config
+  ✓ ng run
   ✗ Harnesses   missing
 
 no harness is added, so no agent can start yet

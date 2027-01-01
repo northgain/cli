@@ -1,0 +1,11 @@
+  ✓ Docker
+  ✓ GitHub
+  ✓ Config
+  ✗ ng run   missing
+  Harnesses
+    ✓ Harness fake   logged in to acme
+    ✓ Default        fake
+
+nothing keeps ng run going
+  /home/dev/Library/LaunchAgents/com.northgain.ng.plist: not found
+  Fix: ng setup

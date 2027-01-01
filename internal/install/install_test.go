@@ -152,3 +152,52 @@ func TestDiscard_RemovesTheStagedProgramAndToleratesOneAlreadyGone(t *testing.T)
 		t.Errorf("folder holds %q, want only ng", got)
 	}
 }
+
+func TestReplaced(t *testing.T) {
+	tests := []struct {
+		name   string
+		change func(t *testing.T, path string)
+		want   bool
+	}{
+		{name: "left alone", change: func(*testing.T, string) {}},
+		{name: "another program moved over it", change: func(t *testing.T, path string) {
+			t.Helper()
+			binary := New(&commandtest.Runner{})
+			staged, err := binary.Stage(t.Context(), path, []byte("new"))
+			if err == nil {
+				err = binary.Replace(t.Context(), staged, path)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}, want: true},
+		{name: "written over in place", change: func(t *testing.T, path string) {
+			t.Helper()
+			if err := os.WriteFile(path, []byte("longer"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, want: true},
+		{name: "gone, with none to start in its place", change: func(t *testing.T, path string) {
+			t.Helper()
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := installed(t)
+			running, err := runningAt(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tt.change(t, path)
+
+			got, err := running.Replaced(t.Context())
+
+			if err != nil || got != tt.want {
+				t.Errorf("Replaced() = %t, %v, want %t", got, err, tt.want)
+			}
+		})
+	}
+}

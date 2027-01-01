@@ -134,6 +134,11 @@ type SetupSnapshot struct {
 	KindsProblem string
 	// Repos holds one entry for each repo the config file lists.
 	Repos []RepoFound
+	// LaunchAgent is the one this ng wants, and LaunchAgentFound what this Mac holds of it.
+	LaunchAgent      LaunchAgent
+	LaunchAgentFound LaunchAgentFound
+	// WroteLaunchAgent means this run installed it.
+	WroteLaunchAgent bool
 }
 
 // CheckState is where one item of a checklist stands.
@@ -144,7 +149,7 @@ const (
 	CheckOK      CheckState = "ok"
 	CheckMissing CheckState = "missing"
 	CheckBroken  CheckState = "broken"
-	// CheckOutdated means an older ng wrote the thing, and setup removes it.
+	// CheckOutdated means another ng wrote the thing, and setup removes it or writes its own.
 	CheckOutdated CheckState = "outdated"
 )
 
@@ -186,6 +191,10 @@ const (
 	RemoveKindFile SetupAction = "remove-kind-file"
 	// MakeMirror makes the mirror of a listed repo that has none.
 	MakeMirror SetupAction = "make-mirror"
+	// InstallLaunchAgent writes the LaunchAgent that keeps ng run going and has launchd load it, in place of one that differs.
+	InstallLaunchAgent SetupAction = "install-launch-agent"
+	// StartLaunchAgent has launchd start an ng run that ended as planned, which it does not start again by itself.
+	StartLaunchAgent SetupAction = "start-launch-agent"
 )
 
 // SetupPlan is the checklist, and what setup can do about it by itself.
@@ -209,6 +218,7 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 			repair:        GhLoginCommand("github.com"),
 		}),
 		checkConfig(found.Config, found.WroteConfig),
+		found.LaunchAgent.check(found.LaunchAgentFound, found.WroteLaunchAgent),
 	}}
 	plan.Checks = append(plan.Checks, checkKindFiles(found)...)
 	plan.Checks = append(plan.Checks, checkHarnesses(found)...)
@@ -225,6 +235,9 @@ func PlanSetup(found SetupSnapshot) SetupPlan {
 		if action, needed := repo.Action(); needed {
 			plan.Actions = append(plan.Actions, action)
 		}
+	}
+	if action, needed := found.LaunchAgent.Action(found.LaunchAgentFound); needed {
+		plan.Actions = append(plan.Actions, action)
 	}
 	return plan
 }

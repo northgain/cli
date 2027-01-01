@@ -22,6 +22,8 @@ type Waking struct {
 	// Locks is nil for a caller that does not ask about the runner, as the runner itself.
 	Locks RunnerLocks
 	Holds WakeHolds
+	// Log is where an ng run that launchd keeps going prints.
+	Log string
 }
 
 func (w Waking) runner(ctx context.Context) ng.RunnerFound {
@@ -36,5 +38,5 @@ func (w Waking) runner(ctx context.Context) ng.RunnerFound {
 		return ng.RunnerFound{State: ng.RunnerMissing}
 	}
 	holds, err := w.Holds.WakeHolds(ctx, w.Hub.Container)
-	return ng.RunnerFound{State: ng.RunnerRunning, Holds: holds, Err: err}
+	return ng.RunnerFound{State: ng.RunnerRunning, Holds: holds, Log: w.Log, Err: err}
 }

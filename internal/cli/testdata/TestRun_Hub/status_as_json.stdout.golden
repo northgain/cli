@@ -16,5 +16,24 @@
         "docker image rm ng-hub-build:85caed177f70b473"
       ]
     }
+  ],
+  "launch_agents": [
+    {
+      "label": "com.northgain.ng.60622fa620374363",
+      "program": "/tmp/ng-2/ng",
+      "loaded": true,
+      "remove_commands": [
+        "launchctl bootout gui/501/com.northgain.ng.60622fa620374363",
+        "rm -f /home/dev/Library/LaunchAgents/com.northgain.ng.60622fa620374363.plist /home/dev/.local/state/ng/logs/com.northgain.ng.60622fa620374363.log"
+      ]
+    },
+    {
+      "label": "com.northgain.ng.1c7b995eed04e693",
+      "program": "",
+      "loaded": false,
+      "remove_commands": [
+        "rm -f /home/dev/Library/LaunchAgents/com.northgain.ng.1c7b995eed04e693.plist /home/dev/.local/state/ng/logs/com.northgain.ng.1c7b995eed04e693.log"
+      ]
+    }
   ]
 }

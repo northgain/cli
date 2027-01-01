@@ -24,8 +24,8 @@ The rest is kept true by a rule: a change to ng's setup or config updates this f
 | --- | --- | --- |
 | `ng setup --check` | Prints the checklist. | No |
 | `ng setup --check --json` | The same facts as JSON. Use this one. | No |
-| `ng setup` | Writes the default `config.toml` when there is none, removes each kind file an older ng wrote and the user never edited, and makes the mirror of each listed repo that has none. Then it prints the checklist, where a check says `wrote` or `removed` and the path. It never adds a harness or logs in by itself. On a terminal it then offers the "What next?" menu described below. | `config.toml`, unedited kind files an older ng wrote under `agents/`, the mirrors of listed repos, and the directories above them when they are missing; through the menu, `harnesses` and `default_harness` in `config.toml`, the harnesses' Keychain entries, `[[repos]]` tables, the repos' mirrors and the files of a tracker ng ships under `trackers/` |
-| `ng setup --json` | The same, but it never asks anything, and `applied` lists what it changed. | Only `config.toml`, the kind files an older ng wrote and the mirrors of listed repos, as above |
+| `ng setup` | Writes the default `config.toml` when there is none, removes each kind file an older ng wrote and the user never edited, makes the mirror of each listed repo that has none, and installs the LaunchAgent that keeps `ng run` going. Then it prints the checklist, where a check says `wrote` or `removed` and the path. It never adds a harness or logs in by itself. On a terminal it then offers the "What next?" menu described below. | `config.toml`, unedited kind files an older ng wrote under `agents/`, the mirrors of listed repos, the LaunchAgent's file in `~/Library/LaunchAgents/` and its log, and the directories above them when they are missing; through the menu, `harnesses` and `default_harness` in `config.toml`, the harnesses' Keychain entries, `[[repos]]` tables, the repos' mirrors and the files of a tracker ng ships under `trackers/` |
+| `ng setup --json` | The same, but it never asks anything, and `applied` lists what it changed. | Only `config.toml`, the kind files an older ng wrote, the mirrors of listed repos and the LaunchAgent, as above |
 | `ng harness add <harness>` | Adds a harness ng supports to `harnesses` in `config.toml`, and makes it the default harness when there is none. On a terminal it then offers a login to one of its providers, which can be skipped. | `config.toml`'s `harnesses` and `default_harness` lines, and the login's Keychain entry when the user logs in |
 | `ng harness add <harness> --json` | Only adds, never asks, and prints the result as JSON. Use this one. | `config.toml`'s `harnesses` and `default_harness` lines |
 | `ng harness default <harness>` | Makes an added harness the default harness. | `config.toml`'s `default_harness` line |
@@ -51,6 +51,7 @@ The fix for such a name is `ng harness rm <name>`, given only when the name is l
 Each repo `config.toml` lists is one check in the `Repos` group, named for the repo, such as `github.com/northgain/cli`. Repos are not optional once listed, so these checks are errors.
 A repo's check is `ok` when its mirror is there, and says `wrote` and the mirror's path when this run made it. With `--check`, it is `missing` when nothing is where its mirror goes, with the fix `ng setup`. When git could not make the mirror, it is `missing` with git's reason, "ng could not mirror" the repo, and no fix, and the rest of setup still runs. It is `broken` when something other than a mirror of the repo is there, which has no fix: ng never removes it, and the user moves it away. It is also `broken`, with no fix, when git could not look at the mirror.
 With no repo listed there is no `Repos` check.
+The `ng run` check says whether macOS keeps `ng run` going, as "ng run and its LaunchAgent" below says. It is an error, with the fix `ng setup`.
 A Claude can add a harness with `ng harness add <harness> --json`, but cannot log in for the user. To log in, tell the user to run `ng setup` in their own terminal and pick Harnesses, or to run `ng harness login <harness>`.
 
 A login goes like this, from the menu or from `ng harness login` or `ng harness add`:
@@ -193,9 +194,9 @@ It asks nothing, with or without a terminal. With no `config.toml` it exits 1 an
 }
 ```
 
-- `applied` is a list of what this run changed, in order. `write-default-config` means it wrote `config.toml`. `remove-kind-file` means it removed a kind file an older ng wrote, once for each file. `make-mirror` means it made the mirror of a listed repo, once for each repo. What the menu changes is not in `applied`.
-- `state` is `ok`, `missing`, `broken` or `outdated`. Only a kind file is `outdated`: an older ng wrote it, the user never edited it, and a run of `ng setup` removes it.
-- `wrote` is on the `Config` check and a repo's check, only in the run that wrote the file or made the mirror, and holds its path. `removed` is on a kind file's check, only in the run that removed it, and holds its path.
+- `applied` is a list of what this run changed, in order. `write-default-config` means it wrote `config.toml`. `remove-kind-file` means it removed a kind file an older ng wrote, once for each file. `make-mirror` means it made the mirror of a listed repo, once for each repo. `install-launch-agent` means it installed the LaunchAgent, and `start-launch-agent` that it started an `ng run` that was stopped. What the menu changes is not in `applied`.
+- `state` is `ok`, `missing`, `broken` or `outdated`. Only a kind file and `ng run` can be `outdated`. A kind file is when an older ng wrote it and the user never edited it, and a run of `ng setup` removes it. `ng run` is when its LaunchAgent's file is not as this ng writes it, and a run of `ng setup` writes it again.
+- `wrote` is on the `Config` check, a repo's check and the `ng run` check, only in the run that wrote the file or made the mirror, and holds its path. `removed` is on a kind file's check, only in the run that removed it, and holds its path.
 - Each of the `worker` kind's files an older ng wrote, `worker/agent.toml` and `worker/prompt.md`, is one check, named for the file, with `"group": "Agents"`, only while this Mac holds a copy, and in the run that removed it. When ng cannot look for the kind files there is instead one check named `Agents` with no group.
 - `default` is on the `Default` check when it is `ok`, and holds the ID of the default harness.
 - `diagnostic` is present only when the state is not `ok`.
@@ -233,7 +234,29 @@ Outside `~/.config/ng/`, ng keeps its state in `~/.local/state/ng/`, which only 
 None of them is a setting: each is mode 0600 in a 0700 directory, and `ng setup` never reads or writes them, except the lock of a repo's mirror while it makes or fetches it.
 `state.json` holds the sizes as `screen.lists_width`, `screen.orchestrators_height` and `screen.others_height`; 0 or a missing key means ng's own size.
 A `state.json` ng cannot read as JSON is read as no sizes, and the next drag writes it whole.
-`ng run` has no setting. The user starts it in a terminal, and `ng setup` neither starts nor checks it.
+
+## ng run and its LaunchAgent
+
+`ng run` wakes each agent that another agent sent a message. It has no setting.
+`ng setup` installs a LaunchAgent, a file macOS's launchd reads, which starts `ng run` at login and again when it dies.
+It is the one thing `ng setup` installs, and installing it needs no password.
+
+- Its file is `~/Library/LaunchAgents/com.northgain.ng.plist`. ng writes it whole: an edit makes the check `outdated`, and the next `ng setup` writes it again. macOS may show a notice that a background item was added.
+- What its `ng run` prints is kept in `~/.local/state/ng/logs/com.northgain.ng.log`, mode 0600.
+- It runs the ng that `ng setup` was run with, from that ng's path. Move ng, and run `ng setup` again from its new place.
+- Once `ng update`, or any other new ng, replaces that program, `ng run` ends within seconds and launchd starts the new one.
+- launchd starts `ng run` at most once a minute, so one that dies again within a minute of its start is back a minute after that start.
+- An `ng run` stopped on purpose, which exits 0, stays stopped until the next login. The `ng run` check is then `broken`, and `ng setup` starts it again.
+- It has its own PATH: `/opt/homebrew/bin`, `/usr/local/bin`, `~/.docker/bin` and macOS's own folders, with the folder `docker` was found in first when it is none of these. It gets no other variable of the user's terminal, so it uses the Docker that `docker context use` picked, not one named by `DOCKER_HOST`.
+- An `ng run` the user starts in a terminal counts as running, and the LaunchAgent's own takes over within a minute of it ending.
+
+The `ng run` check is `missing` with no file, `outdated` when the file is not as this ng writes it, and `broken` when launchd has not loaded it or `ng run` does not run, each with the fix `ng setup`.
+It is `broken` with no fix when this run of `ng setup` could not install or start it, and its detail says why: launchctl's own words, or the log to read. When macOS refuses it, have the user look in System Settings, under Login Items, for an item that is turned off, and run `ng setup` in a terminal on the Mac's own desktop, not over SSH.
+It is also `broken` for an ng started with `go run`, whose program Go does not keep. Its fix builds ng to a path of the user's choice and runs `setup` from there.
+
+A build of ng that is no release has a LaunchAgent of its own, `com.northgain.ng.<hash>`, named by a hash of its program's path, so a build made again in the same place keeps it.
+`ng hub stop` on that build removes it, with its log.
+`ng hub status` lists those other builds left, each with the program it runs and the commands that remove it. ng never removes another build's.
 
 `orchestrator` and `worker` are the kinds built into ng, and the only ones ng ships.
 `ng setup` writes no kind file.

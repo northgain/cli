@@ -66,6 +66,8 @@ type Setup struct {
 	Kinds  Shipped
 	Docker Prober
 	GitHub Prober
+	// KeepRunning is what keeps ng run going.
+	KeepRunning KeepRunning
 }
 
 // Input is how one run of setup was asked for.
@@ -83,7 +85,7 @@ type Result struct {
 	Config ng.ConfigFile
 }
 
-// Run writes a missing config file, removes the kind files an older ng wrote and makes each missing mirror unless in.Check is set, and only reports the rest,
+// Run writes a missing config file, removes the kind files an older ng wrote, makes each missing mirror and has launchd keep ng run going unless in.Check is set, and only reports the rest,
 // harnesses included, since they are optional.
 // A failure it can describe becomes a check, so one run reports everything; the error is for a run that was cancelled.
 func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
@@ -137,6 +139,14 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 		done.mirrored[repo.Repo.Name] = true
 		result.Applied = append(result.Applied, ng.MakeMirror)
 	}
+	if action, needed := found.LaunchAgent.Action(found.LaunchAgentFound); needed {
+		if err := s.KeepRunning.apply(ctx, action); err != nil {
+			done.launchAgentProblem = ng.Printable(err.Error())
+		} else {
+			done.launchAgent = action
+			result.Applied = append(result.Applied, action)
+		}
+	}
 	if ctx.Err() != nil {
 		return Result{}, fmt.Errorf("apply: %w", ctx.Err())
 	}
@@ -159,6 +169,9 @@ type applied struct {
 	// mirrored and mirrorProblems are keyed by the repo's name.
 	mirrored       map[string]bool
 	mirrorProblems map[string]string
+	// launchAgent is empty when the LaunchAgent was left as it was.
+	launchAgent        ng.SetupAction
+	launchAgentProblem string
 }
 
 // mark writes what the run did, and could not do, into the second look, so each check says it.
@@ -167,6 +180,8 @@ func (a applied) mark(found *ng.SetupSnapshot) {
 		found.Config.Problem = a.configProblem
 	}
 	found.WroteConfig = a.wroteConfig
+	found.WroteLaunchAgent = a.launchAgent == ng.InstallLaunchAgent
+	found.LaunchAgentFound.Failed = a.launchAgentProblem
 	for i, file := range found.KindFiles {
 		if problem := a.kindProblems[file.Name]; problem != "" {
 			found.KindFiles[i].Problem = problem
@@ -197,7 +212,7 @@ func (s Setup) snapshot(ctx context.Context) (ng.SetupSnapshot, error) {
 	return found, nil
 }
 
-// lookAgain reads the config file, the harnesses it adds, the mirrors of the repos it lists and the kind files into found,
+// lookAgain reads the config file, the harnesses it adds, the mirrors of the repos it lists, the kind files and the LaunchAgent into found,
 // the part of the snapshot setup changes.
 func (s Setup) lookAgain(ctx context.Context, found *ng.SetupSnapshot) error {
 	var err error
@@ -208,6 +223,10 @@ func (s Setup) lookAgain(ctx context.Context, found *ng.SetupSnapshot) error {
 		return err
 	}
 	if found.Repos, err = s.Mirrors.findRepos(ctx, found.Config); err != nil {
+		return err
+	}
+	found.LaunchAgent = s.KeepRunning.LaunchAgent
+	if found.LaunchAgentFound, err = s.KeepRunning.find(ctx); err != nil {
 		return err
 	}
 	found.KindFiles, err = s.Kinds.Find(ctx)

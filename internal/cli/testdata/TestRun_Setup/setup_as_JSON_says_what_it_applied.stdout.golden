@@ -18,6 +18,10 @@
       "wrote": "/home/dev/.config/ng/config.toml"
     },
     {
+      "name": "ng run",
+      "state": "ok"
+    },
+    {
       "name": "Harness fake",
       "group": "Harnesses",
       "state": "ok",

@@ -1178,7 +1178,7 @@ func TestUpdate_AStartShownWhileDockerListsNothingIsNeverTheSelectedAgent(t *tes
 }
 
 func TestDraw_TheTopBarSaysWhatKeepsAgentsFromBeingWokenWithItsFixFirst(t *testing.T) {
-	missing := ng.Diagnostic{Summary: "ng run is not running, so a message wakes no agent", Fix: "ng run"}
+	missing := ng.Diagnostic{Summary: "ng run is not running, so a message wakes no agent", Fix: "ng setup"}
 	held := map[string]ng.Diagnostic{"ng-125": {Detail: "Its prompt holds text that was not sent."}}
 	tests := []struct {
 		name   string
@@ -1187,8 +1187,8 @@ func TestDraw_TheTopBarSaysWhatKeepsAgentsFromBeingWokenWithItsFixFirst(t *testi
 		want   string
 	}{
 		{name: "nothing is wrong", waking: ng.WakingReport{Runner: ng.RunnerRunning}, width: 160, want: `Workers +\?  1 blocked .* run ●`},
-		{name: "ng run is down", waking: ng.WakingReport{Runner: ng.RunnerMissing, Problems: []ng.Diagnostic{missing}}, width: 160, want: `Workers   Run ng run: ng run is not running, so a message wakes no agent .* run ○`},
-		{name: "in a narrow window the fix is left", waking: ng.WakingReport{Runner: ng.RunnerMissing, Problems: []ng.Diagnostic{missing}}, width: 80, want: `Workers   Run ng run: .*…`},
+		{name: "ng run is down", waking: ng.WakingReport{Runner: ng.RunnerMissing, Problems: []ng.Diagnostic{missing}}, width: 160, want: `Workers   Run ng setup: ng run is not running, so a message wakes no agent .* run ○`},
+		{name: "in a narrow window the fix is left", waking: ng.WakingReport{Runner: ng.RunnerMissing, Problems: []ng.Diagnostic{missing}}, width: 80, want: `Workers   Run ng setup: .*…`},
 		{name: "the selected agent is held", waking: ng.WakingReport{Runner: ng.RunnerRunning, Held: held}, width: 160, want: `Workers   Its prompt holds text that was not sent\.`},
 	}
 	for _, tt := range tests {

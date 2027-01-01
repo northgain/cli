@@ -23,8 +23,10 @@ func TestRun_Setup(t *testing.T) {
 	stopped := setuptest.Prober{Found: ng.Probe{State: ng.ProbeBroken, Saw: "Cannot connect to the Docker daemon"}}
 	silent := setuptest.Prober{Found: ng.Probe{State: ng.ProbeFailed, Saw: "no answer after 10s"}}
 	tests := []struct {
-		name         string
-		args         []string
+		name string
+		args []string
+		// launchd keeps ng run going when it is nil.
+		launchd      *ngtest.Launchd
 		docker       setuptest.Prober
 		github       setuptest.Prober
 		configExists bool
@@ -48,6 +50,9 @@ func TestRun_Setup(t *testing.T) {
 		{name: "setup removes a copy of a kind file ng no longer ships", args: []string{"setup"}, docker: working, github: working, configExists: true, prompt: ng.ShippedOutdated, wantCode: exitOK, wantWritten: true},
 		{name: "setup as JSON says which kind file it removed", args: []string{"setup", "--json"}, docker: working, github: working, configExists: true, prompt: ng.ShippedOutdated, wantCode: exitOK, wantWritten: true},
 		{name: "check reports a copy of a kind file ng no longer ships and exits 2", args: []string{"setup", "--check"}, docker: working, github: working, configExists: true, prompt: ng.ShippedOutdated, wantCode: exitCheckFoundWork, wantWritten: true},
+		{name: "setup installs the LaunchAgent and says where", args: []string{"setup"}, launchd: &ngtest.Launchd{}, docker: working, github: working, configExists: true, wantCode: exitOK, wantWritten: true},
+		{name: "setup as JSON says it installed the LaunchAgent", args: []string{"setup", "--json"}, launchd: &ngtest.Launchd{}, docker: working, github: working, configExists: true, wantCode: exitOK, wantWritten: true},
+		{name: "check with no LaunchAgent exits 2", args: []string{"setup", "--check"}, launchd: &ngtest.Launchd{}, docker: working, github: working, configExists: true, wantCode: exitCheckFoundWork, wantWritten: true},
 		{name: "setup takes no argument", args: []string{"setup", "docker"}, docker: working, github: working, wantCode: exitError},
 	}
 	for _, tt := range tests {
@@ -57,8 +62,13 @@ func TestRun_Setup(t *testing.T) {
 			if tt.unadded {
 				config.Harnesses, config.DefaultHarness = nil, ""
 			}
+			launchd := tt.launchd
+			if launchd == nil {
+				launchd = ngtest.KeptGoing()
+			}
 			app := App{Stdout: &stdout, Stderr: &stderr, Version: "1.2.3", Color: tt.color, Setup: setup.Setup{
-				Docker: tt.docker, GitHub: tt.github, Kinds: workerFiles(ng.ShippedMissing, tt.prompt),
+				KeepRunning: keepRunning(launchd),
+				Docker:      tt.docker, GitHub: tt.github, Kinds: workerFiles(ng.ShippedMissing, tt.prompt),
 				Machine: setup.Machine{Config: config, Keychain: loggedIn(), Harnesses: []ng.Harness{ngtest.Harness{}}},
 			}}
 
@@ -74,6 +84,11 @@ func TestRun_Setup(t *testing.T) {
 			golden(t, "stderr", stderr.Bytes())
 		})
 	}
+}
+
+// keepRunning is what keeps the ng run of a release going, on a Mac whose LaunchAgents are launchd's.
+func keepRunning(launchd *ngtest.Launchd) setup.KeepRunning {
+	return setup.KeepRunning{LaunchAgent: setuptest.LaunchAgent(), Hub: "ng-hub", Launchd: launchd, Locks: launchd}
 }
 
 // workerFiles is the worker's two kind files an older ng wrote, each in the state given.
@@ -114,7 +129,7 @@ func startNgWith(t *testing.T, m setup.Machine, repos setup.Repos, seeds setup.S
 		Stdout: terminal, Stderr: terminal, Terminal: terminal,
 		Setup: setup.Setup{
 			Machine: m, Mirrors: repos.Mirrors, Kinds: workerFiles(ng.ShippedMissing, ng.ShippedMissing),
-			Docker: working, GitHub: working,
+			Docker: working, GitHub: working, KeepRunning: keepRunning(ngtest.KeptGoing()),
 		},
 		Repos: repos,
 		Seeds: seeds,
