@@ -1003,8 +1003,8 @@ func (asked StartRequest) refuseInstruction(plan StartPlan, ranSince bool) *Diag
 		return &Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonAlreadyExists,
-			Summary:  plan.Agent.Named() + " already has its first instruction",
-			Fix:      "start it with none, and tell it the rest with ng_message",
+			Summary:  plan.Agent.Named() + " was started before, so it takes no first instruction",
+			Fix:      "start it with none, and send it the whole instruction with ng_message",
 		}
 	}
 	return nil

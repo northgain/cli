@@ -43,6 +43,8 @@ func TestRequestStanding_RefusesAWorkerThatIsNotTheOrchestrators(t *testing.T) {
 		{name: "one made before ng had a hub", found: Agent{Target: "scratch", Kind: WorkerKind}, change: func(s *RequestStanding) { s.WorkerToken = TokenHash{} }},
 		{name: "one this request made and the hub was not told of", found: withRequest(own, testRequest), change: func(s *RequestStanding) { s.Owner = "" }, start: true, other: true},
 		{name: "one this request made under the name of one it had before", found: withRequest(own, testRequest), change: func(s *RequestStanding) { s.WorkerToken = tokenOf("before") }, start: true, other: true},
+		{name: "one this request made under the name of another's", found: withRequest(own, testRequest), change: func(s *RequestStanding) { s.Owner, s.WorkerToken = "other", tokenOf("before") }, start: true, other: true},
+		{name: "one this request made that has another orchestrator since", found: withRequest(own, testRequest), change: func(s *RequestStanding) { s.Owner = "other" }},
 		{name: "one another request made", found: withRequest(own, strings.Repeat("f", 32)), change: func(s *RequestStanding) { s.Owner = "" }},
 		{name: "its own, asked for by an orchestrator removed or made again since", found: own, change: func(s *RequestStanding) { s.Stands = false }},
 		{name: "its own, asked for too long ago", found: own, change: func(s *RequestStanding) { s.Expired = true }},
@@ -289,6 +291,30 @@ func TestStartDetails_AreCheckedAsAStrangers(t *testing.T) {
 
 			if refused := details.Check(worker); (refused == nil) != tt.ok {
 				t.Errorf("Check() = %+v, want it taken: %t", refused, tt.ok)
+			}
+		})
+	}
+}
+
+func TestHubRequest_CheckRefusesWhatNgCannotUse(t *testing.T) {
+	tests := []struct {
+		name string
+		edit func(*HubRequest)
+		ok   bool
+	}{
+		{name: "a stop", edit: func(*HubRequest) {}, ok: true},
+		{name: "a key that is an option", edit: func(r *HubRequest) { r.Key = "--rm" }},
+		{name: "a worker no agent is named", edit: func(r *HubRequest) { r.Worker = "--rm" }},
+		{name: "an orchestrator no agent is named", edit: func(r *HubRequest) { r.Orchestrator = "" }},
+		{name: "an action ng does not know", edit: func(r *HubRequest) { r.Action = "rebuild" }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			request := *asks(RequestStop)
+			tt.edit(&request)
+
+			if err := request.Check(); (err == nil) != tt.ok {
+				t.Errorf("Check() = %v, want it accepted: %t", err, tt.ok)
 			}
 		})
 	}

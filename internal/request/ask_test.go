@@ -25,8 +25,10 @@ func (b *book) WorkersOf(context.Context, string) ([]string, error) { return b.w
 func (b *book) AddRequest(_ context.Context, request ng.HubRequest) (ng.HubRequest, error) {
 	b.added++
 	request.State = ng.RequestWaiting
-	b.request = request
-	return request, nil
+	if b.request.Key == "" {
+		b.request = request
+	}
+	return b.request, nil
 }
 
 func (b *book) Request(_ context.Context, key string) (ng.HubRequest, bool, error) {
@@ -112,6 +114,18 @@ func TestAsk_EndsItsWaitAndNotTheRequest(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestAsk_SaysThatAnAnswerFromBeforeTheCallMayBeOld(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := &book{request: ng.HubRequest{Key: newKey(), State: ng.RequestAnswered, Answer: ng.RequestAnswer{Said: "Started worker scratch."}.Encode()}}
+
+		answer, _, err := asking(t, b, AskInput{Worker: "scratch", Action: ng.RequestStart})
+
+		if err != nil || answer.Said != "Started worker scratch." || len(answer.Problems) != 1 || ng.Stopped(answer.Problems) {
+			t.Errorf("Run() = %+v, %v, want the answer with one warning", answer, err)
+		}
+	})
 }
 
 func TestAsk_LimitsHowManyCallsOfOneOrchestratorWait(t *testing.T) {

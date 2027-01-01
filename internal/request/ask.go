@@ -106,7 +106,11 @@ func (a Ask) Run(ctx context.Context, in AskInput) (ng.RequestAnswer, error) {
 	if err != nil {
 		return ng.RequestAnswer{}, fmt.Errorf("keep the request: %w", err)
 	}
-	return a.wait(ctx, kept, in.Stopping)
+	answer, err := a.wait(ctx, kept, in.Stopping)
+	if err == nil && kept.State == ng.RequestAnswered {
+		answer.Problems = append(answer.Problems, ng.AnsweredBefore(in.Worker))
+	}
+	return answer, err
 }
 
 // refused checks the worker of a stop or a restart here too, so a request that cannot be carried out never waits for ng run.

@@ -174,6 +174,18 @@ func TestStart_AnotherInstructionForAHarnessAlreadyComingUpIsSaidToBeLost(t *tes
 	}
 }
 
+func TestStart_AWarningShowsNoSecretAWorkerMadeItHold(t *testing.T) {
+	w := workerWorld()
+	w.docker.Env = map[string]string{ng.GitTokenEnv: "gho_s3cretTokenOfTheUser"}
+	w.docker.LoginErr = errors.New("warning: trace2: could not open '/nope/gho_s3cretTokenOfTheUser'")
+
+	result, err := carryOut(t, w, ng.RequestRestart)
+
+	if err != nil || len(result.Diagnostics) == 0 || !strings.Contains(result.Diagnostics[0].Detail, "[redacted]") || strings.Contains(result.Diagnostics[0].Detail, "s3cret") {
+		t.Errorf("Run() = %+v, %v, want a problem with the token taken out", result.Diagnostics, err)
+	}
+}
+
 func TestStart_AnErrorShowsNoSecretAWorkerMadeItHold(t *testing.T) {
 	w := workerWorld()
 	w.docker.Env = map[string]string{ng.GitTokenEnv: "gho_s3cretTokenOfTheUser"}

@@ -202,8 +202,8 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 
 	found, err := s.snapshot(ctx, asked)
 	defer func() {
-		if err != nil && (found.Container != ng.ContainerMissing || result.Created) {
-			err = s.withoutSecrets(ctx, asked.Target, err)
+		if found.Container != ng.ContainerMissing || result.Created {
+			err = s.withoutSecrets(ctx, asked.Target, result.Diagnostics, err)
 		}
 	}()
 	if err != nil {
@@ -444,19 +444,35 @@ func (s Start) findKindFiles(ctx context.Context, plan ng.StartPlan) (ng.KindFil
 	return found, nil, nil
 }
 
-// withoutSecrets is err without the secrets of the agent, which can make a program in its container answer with one.
-// What they are is unknown once the container is gone, so then only why ng was ended is said.
-func (s Start) withoutSecrets(ctx context.Context, target string, err error) error {
+// withoutSecrets takes the secrets of the agent, which can make a program in its container answer with one, out of err and every detail of problems.
+// What they are is unknown once the container is gone, so then what was said is left out whole.
+func (s Start) withoutSecrets(ctx context.Context, target string, problems []ng.Diagnostic, err error) error {
+	if err == nil && !slices.ContainsFunc(problems, func(d ng.Diagnostic) bool { return d.Detail != "" }) {
+		return nil
+	}
 	reading, cancel := context.WithTimeout(context.WithoutCancel(ctx), mostReading)
 	defer cancel()
 	secrets, secretsErr := s.Secrets.GivenSecrets(reading, ng.Agent{Target: target}.Container(), ng.SecretEnv(s.Harnesses...))
+	unknown := ""
+	if secretsErr != nil {
+		unknown = "what was said is left out, since ng could not read the agent's secrets to take out of it: " + ng.Printable(secretsErr.Error())
+	}
+	for i, problem := range problems {
+		switch {
+		case problem.Detail == "":
+		case unknown != "":
+			problems[i].Detail = unknown
+		default:
+			problems[i].Detail = ng.Redact(problem.Detail, secrets)
+		}
+	}
 	switch {
-	case secretsErr == nil:
+	case err == nil || unknown == "":
 		return redacted(err, secrets)
 	case ctx.Err() != nil:
 		return redactedError{err: err, text: "apply: " + ctx.Err().Error()}
 	}
-	return redactedError{err: err, text: "start " + target + ": it failed, and ng could not read its secrets to leave them out of why: " + ng.Printable(secretsErr.Error())}
+	return redactedError{err: err, text: "start " + target + ": " + unknown}
 }
 
 func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSnapshot, error) {
@@ -797,15 +813,13 @@ func (r starting) boot(ctx context.Context, container string, result *StartResul
 	case sealed:
 		return false, nil
 	case gaveUp(ctx, booting):
-		result.Diagnostics = append(result.Diagnostics, r.notRunning(ctx,
-			"The sandbox of "+r.plan.Agent.Named()+" was not sealed after "+seconds(limit),
+		result.Diagnostics = append(result.Diagnostics, r.notRunning("The sandbox of "+r.plan.Agent.Named()+" was not sealed after "+seconds(limit),
 			orNothing(ng.Printable(last), "boot wrote nothing")))
 		return true, nil
 	case err != nil:
 		return false, err //nolint:wrapcheck // the adapter names the container
 	}
-	result.Diagnostics = append(result.Diagnostics, r.notRunning(ctx,
-		"The sandbox of "+r.plan.Agent.Named()+" stopped before it was sealed",
+	result.Diagnostics = append(result.Diagnostics, r.notRunning("The sandbox of "+r.plan.Agent.Named()+" stopped before it was sealed",
 		orNothing(ng.Printable(last), "boot wrote nothing")))
 	return true, nil
 }
@@ -836,7 +850,7 @@ func (r starting) cloneOne(ctx context.Context, container string, clone ng.Clone
 	if len(r.plan.Agent.Repos) > 1 {
 		summary = clone.Repo.Name + " could not be cloned for " + r.plan.Agent.Named()
 	}
-	result.Diagnostics = append(result.Diagnostics, r.notRunning(ctx, summary, ng.Printable(err.Error())))
+	result.Diagnostics = append(result.Diagnostics, r.notRunning(summary, ng.Printable(err.Error())))
 	return true, nil
 }
 
@@ -901,8 +915,7 @@ func (r starting) waitForReady(ctx context.Context, container string, result *St
 		case err != nil:
 			return false, err //nolint:wrapcheck // the adapter names the container
 		case !runs:
-			result.Diagnostics = append(result.Diagnostics, r.notRunning(ctx,
-				r.plan.Agent.Harness+" quit before it was ready",
+			result.Diagnostics = append(result.Diagnostics, r.notRunning(r.plan.Agent.Harness+" quit before it was ready",
 				"its tmux session ended, so "+container+" stopped"))
 			return true, nil
 		}
@@ -940,17 +953,12 @@ func (r starting) notReady(ctx context.Context, container string) ng.Diagnostic 
 	if err != nil {
 		screen = ng.Printable("its screen could not be read: " + err.Error())
 	}
-	return r.notRunning(ctx, r.plan.Agent.Harness+" was not ready after "+seconds(r.ready), orNothing(screen, "its screen is empty"))
+	return r.notRunning(r.plan.Agent.Harness+" was not ready after "+seconds(r.ready), orNothing(screen, "its screen is empty"))
 }
 
 // notRunning is a start that stopped short of a ready harness. Its fix removes a container this run made, and starts again one that holds a conversation.
-// detail comes from inside the container, and an orchestrator may read it, so the agent's secrets are taken out.
-func (r starting) notRunning(ctx context.Context, summary, detail string) ng.Diagnostic {
-	secrets, err := r.Secrets.GivenSecrets(ctx, r.plan.Agent.Container(), ng.SecretEnv(r.Harnesses...))
-	if err != nil {
-		detail = "what it showed is left out, since ng could not read the secrets to take out of it: " + ng.Printable(err.Error())
-	}
-	stopped := r.plan.Agent.NotRunning(summary, ng.Redact(detail, secrets))
+func (r starting) notRunning(summary, detail string) ng.Diagnostic {
+	stopped := r.plan.Agent.NotRunning(summary, detail)
 	if slices.Contains(r.plan.Actions, ng.CreateContainer) {
 		stopped.Fix = r.plan.Agent.RemoveCommand()
 	}

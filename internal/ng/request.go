@@ -239,6 +239,16 @@ func Untaken() Diagnostic {
 	}
 }
 
+// AnsweredBefore warns of an answer that came before the call that now gets it, since the worker can have changed in between.
+func AnsweredBefore(worker string) Diagnostic {
+	return Diagnostic{
+		Severity: SeverityWarning,
+		Reason:   ReasonAlreadyExists,
+		Summary:  "This answers the same call you made a moment ago, which ended before the answer came, and " + worker + " may have changed since",
+		Fix:      "make the call again if it is not as you want it",
+	}
+}
+
 // RequestFailed is all the orchestrator is told of a failure whose cause is on the user's Mac, which an agent is not shown.
 func RequestFailed(request HubRequest) Diagnostic {
 	return Diagnostic{
@@ -252,7 +262,7 @@ func RequestFailed(request HubRequest) Diagnostic {
 // owns compares tokens, so an agent the user made again under the name of a worker is not taken for it.
 func (s RequestStanding) owns(request HubRequest, found Agent) bool {
 	// The worker this very request made is its orchestrator's before the hub is told so, whatever the hub remembers of one removed before it.
-	if found.Request == request.Key && (s.Owner == "" || s.Owner == request.Orchestrator) {
+	if found.Request == request.Key && (s.Owner == "" || s.WorkerToken != found.HubToken) {
 		return true
 	}
 	return s.links(request, found)
