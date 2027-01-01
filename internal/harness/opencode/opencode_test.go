@@ -120,6 +120,11 @@ func TestLaunch_ConfigNamesTheModelOnlyWhenThereIsOne(t *testing.T) {
 	}
 }
 
+func TestLaunch_NamesTheHubsVariablesAndListsItsToolsOutsideCodeMode(t *testing.T) {
+	want := `{"type": "remote", "url": "http://{env:NG_HUB}", "headers": {"Authorization": "Bearer {env:NG_HUB_TOKEN}"}, "oauth": false, "codemode": false, "timeout": {"execution": 3600000}}`
+	harnesstest.CheckHub(t, Harness{}, ".config/opencode/opencode.json", want, "mcp", "servers", "ng-hub")
+}
+
 func TestLaunch_FilesCarryThePromptAndThePluginThatWritesReady(t *testing.T) {
 	launch := Harness{}.Launch(ng.LaunchInput{Prompt: "You are a worker.\n"})
 

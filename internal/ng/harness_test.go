@@ -1,6 +1,7 @@
 package ng
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strings"
@@ -91,39 +92,42 @@ func TestIsEnvName(t *testing.T) {
 	}
 }
 
-func TestHarnessSettings_LoginInEnv(t *testing.T) {
+func TestHarnessSettings_RefusedEnv(t *testing.T) {
 	secrets := SecretEnv(loginHarness{"acme", "beta"})
 	tests := []struct {
 		name string
 		env  map[string]string
 		// want is the variable the refusal names, and empty when there is none.
 		want string
+		// holds and detail are what the refusal says of it, a login's when empty.
+		holds, detail string
 	}{
 		{name: "no env", want: ""},
 		{name: "variables no login travels in", env: map[string]string{"SOME_VAR": "on", "acme_token": "x"}},
 		{name: "a provider's variable", env: map[string]string{"SOME_VAR": "on", "BETA_TOKEN": "x"}, want: "BETA_TOKEN"},
 		{name: "the git token's variable", env: map[string]string{GitTokenEnv: "x"}, want: GitTokenEnv},
+		{name: "the hub's address", env: map[string]string{HubEnv: "elsewhere:80"}, want: HubEnv, holds: "which says where the hub is", detail: "the harness would send its hub token there"},
 		{name: "two, of which the first by name is named", env: map[string]string{"BETA_TOKEN": "x", "ACME_TOKEN": "x"}, want: "ACME_TOKEN"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := HarnessSettings{Env: tt.env}.loginInEnv("kit", secrets)
+			got := HarnessSettings{Env: tt.env}.refusedEnv("kit", secrets)
 
 			switch {
 			case tt.want == "" && got != nil:
-				t.Errorf("loginInEnv() = %+v, want none", got)
+				t.Errorf("refusedEnv() = %+v, want none", got)
 			case tt.want != "" && got == nil:
-				t.Errorf("loginInEnv() = nil, want a refusal naming %s", tt.want)
+				t.Errorf("refusedEnv() = nil, want a refusal naming %s", tt.want)
 			case tt.want != "":
 				want := Diagnostic{
 					Severity: SeverityError,
 					Reason:   ReasonUnusable,
-					Summary:  "The env of kit sets " + tt.want + ", which a login travels in",
-					Detail:   "a login reaches an agent only from the Keychain, so env holds no secret",
+					Summary:  "The env of kit sets " + tt.want + ", " + cmp.Or(tt.holds, "which a login travels in"),
+					Detail:   cmp.Or(tt.detail, "a login reaches an agent only from the Keychain, so env holds no secret"),
 					Fix:      "remove harness.kit.env." + tt.want + " from config.toml",
 				}
 				if *got != want {
-					t.Errorf("loginInEnv() = %+v, want %+v", *got, want)
+					t.Errorf("refusedEnv() = %+v, want %+v", *got, want)
 				}
 			}
 		})

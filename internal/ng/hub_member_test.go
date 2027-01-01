@@ -157,27 +157,30 @@ func TestHubMembers_Plan(t *testing.T) {
 	}
 }
 
-func TestHub_MadeFor(t *testing.T) {
+func TestHub_HubMembersOf(t *testing.T) {
 	hub := HubFor("v1.2.3", Image{})
 	token := HashToken(NewSecret("a token"))
 	containers := []AgentContainer{
-		{Name: "ng-api-1", Labels: Agent{Target: "api-1", Kind: "worker", Harness: "alpha", Hub: hub.Container, HubToken: token}.Labels()},
+		{Name: "ng-api-1", Labels: Agent{Target: "api-1", Kind: "worker", Harness: "alpha", Hub: hub.Container, HubToken: token}.Labels(), State: ContainerRunning},
 		{Name: "ng-lead", Labels: Agent{Target: "lead", Kind: OrchestratorKind, Harness: "alpha", Hub: hub.Container, HubToken: token}.Labels()},
 		{Name: "ng-review", Labels: Agent{Target: "review", Kind: "review", Harness: "alpha", Hub: hub.Container, HubToken: token}.Labels()},
-		{Name: "ng-old", Labels: Agent{Target: "old", Kind: "worker", Harness: "alpha"}.Labels()},
+		{Name: "ng-old", Labels: Agent{Target: "old", Kind: "worker", Harness: "alpha"}.Labels(), State: ContainerRunning},
 		{Name: "ng-qa", Labels: Agent{Target: "qa", Kind: "worker", Harness: "alpha", Hub: "ng-hub-0123456789abcdef", HubToken: token}.Labels()},
 		{Name: hub.Container, Labels: hub.Labels()},
 	}
 
-	made := hub.MadeFor(containers)
+	members := hub.HubMembersOf(nil, containers)
 
 	want := []HubAgent{
 		{Target: "api-1", Role: RoleWorker, TokenHash: token},
 		{Target: "lead", Role: RoleOrchestrator, TokenHash: token},
 		{Target: "review", Role: RoleWorker, TokenHash: token},
 	}
-	if !reflect.DeepEqual(made, want) {
-		t.Errorf("MadeFor() = %v, want %v", made, want)
+	if !reflect.DeepEqual(members.Made, want) {
+		t.Errorf("HubMembersOf() made = %v, want %v", members.Made, want)
+	}
+	if len(members.Running) != 1 || members.JoinedLate(want[0]) == nil || members.JoinedLate(want[1]) != nil {
+		t.Errorf("HubMembersOf() running = %v, want only api-1, warned of when it joins late", members.Running)
 	}
 }
 

@@ -89,6 +89,9 @@ type LaunchInput struct {
 	Dir string
 	// Args follow every flag ng passes the harness, when it starts and when it resumes.
 	Args []string
+	// HasHubToken means the container holds its hub's address in HubEnv and its own token in HubTokenEnv, so the harness connects to the hub.
+	// A harness's config names both variables, so the token is in no file.
+	HasHubToken bool
 }
 
 // Launch is how a harness runs in an agent's container.
@@ -278,18 +281,25 @@ type HarnessSettings struct {
 	Env map[string]string
 }
 
-// loginInEnv refuses an env that sets a variable a secret travels in, one of secrets, naming the first by name.
-// Set in the harness's process, it would replace the Keychain's login there while ng's login check still tested the container's.
-func (s HarnessSettings) loginInEnv(id string, secrets []string) *Diagnostic {
+// refusedEnv refuses an env that sets a variable a secret travels in, one of secrets, or HubEnv, naming the first by name.
+// A login's variable set in the harness's process would replace the Keychain's login there while ng's login check still tested the container's.
+func (s HarnessSettings) refusedEnv(id string, secrets []string) *Diagnostic {
 	for _, name := range slices.Sorted(maps.Keys(s.Env)) {
-		if slices.Contains(secrets, name) {
-			return &Diagnostic{
-				Severity: SeverityError,
-				Reason:   ReasonUnusable,
-				Summary:  "The env of " + id + " sets " + name + ", which a login travels in",
-				Detail:   "a login reaches an agent only from the Keychain, so env holds no secret",
-				Fix:      "remove harness." + id + ".env." + name + " from config.toml",
-			}
+		var holds, why string
+		switch {
+		case name == HubEnv:
+			holds, why = "which says where the hub is", "the harness would send its hub token there"
+		case slices.Contains(secrets, name):
+			holds, why = "which a login travels in", "a login reaches an agent only from the Keychain, so env holds no secret"
+		default:
+			continue
+		}
+		return &Diagnostic{
+			Severity: SeverityError,
+			Reason:   ReasonUnusable,
+			Summary:  "The env of " + id + " sets " + name + ", " + holds,
+			Detail:   why,
+			Fix:      "remove harness." + id + ".env." + name + " from config.toml",
 		}
 	}
 	return nil

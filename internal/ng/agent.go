@@ -557,9 +557,9 @@ type StartSettings struct {
 	Git GitIdentity
 }
 
-// loginInEnv refuses the env of the harness an agent runs on when it sets a variable a login travels in.
-func (s StartSettings) loginInEnv(harness string) *Diagnostic {
-	return s.Harness[harness].loginInEnv(harness, s.Secrets[harness])
+// refusedEnv refuses the env of the harness an agent runs on when it sets a variable a login travels in, or the hub's address.
+func (s StartSettings) refusedEnv(harness string) *Diagnostic {
+	return s.Harness[harness].refusedEnv(harness, s.Secrets[harness])
 }
 
 // HarnessChoices is each harness a new agent may run on, the default first, then the others as added.
@@ -951,7 +951,7 @@ func planStart(asked StartRequest, settings StartSettings, found StartSnapshot) 
 		}
 		return StartPlan{Refused: refused}
 	}
-	if refused := settings.loginInEnv(found.Existing.Harness); refused != nil {
+	if refused := settings.refusedEnv(found.Existing.Harness); refused != nil {
 		return StartPlan{Refused: refused}
 	}
 	if stopped := plan.commitAs(settings.Git, found.GitIdentity); stopped != nil {
@@ -1000,7 +1000,7 @@ func planNewAgent(asked StartRequest, settings StartSettings, found StartSnapsho
 			return StartPlan{Refused: badModel(harness)}
 		}
 	}
-	if refused := settings.loginInEnv(harness); refused != nil {
+	if refused := settings.refusedEnv(harness); refused != nil {
 		return StartPlan{Refused: refused}
 	}
 	picked, refused := settings.pickRepos(asked.Repos)

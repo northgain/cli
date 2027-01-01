@@ -72,7 +72,7 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 		Start:  append([]string{"opencode", "--standalone", "--auto"}, input.Args...),
 		Resume: append([]string{"opencode", "--standalone", "--auto", "--continue"}, input.Args...),
 		Files: []ng.AgentFile{
-			ng.JSONFile(".config/opencode/opencode.json", config{Update: "disable", Model: input.Model}),
+			ng.JSONFile(".config/opencode/opencode.json", config{Update: "disable", Model: input.Model, MCP: servers(input.HasHubToken)}),
 			ng.ReadyFile(".config/opencode/plugins/ng-ready.js", ready),
 			{Path: ".config/opencode/AGENTS.md", Content: input.Prompt},
 			ng.ConversationMark(dataFolder),
@@ -83,6 +83,40 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 type config struct {
 	Update string `json:"update"`
 	Model  string `json:"model,omitempty"`
+	MCP    *mcp   `json:"mcp,omitempty"`
+}
+
+type mcp struct {
+	Servers map[string]server `json:"servers"`
+}
+
+// server is an MCP server. OpenCode fills {env:NAME} in its config from its environment as it reads it.
+type server struct {
+	Type    string            `json:"type"`
+	URL     string            `json:"url"`
+	Headers map[string]string `json:"headers"`
+	// OAuth is false, as the hub takes only the token and has no login.
+	OAuth bool `json:"oauth"`
+	// CodeMode is false, or the model reaches the tools only from code it writes, and is not offered them.
+	CodeMode bool    `json:"codemode"`
+	Timeout  timeout `json:"timeout"`
+}
+
+// timeout is in milliseconds.
+type timeout struct {
+	Execution int64 `json:"execution"`
+}
+
+func servers(hasHubToken bool) *mcp {
+	if !hasHubToken {
+		return nil
+	}
+	return &mcp{Servers: map[string]server{ng.HubServer: {
+		Type:    "remote",
+		URL:     "http://{env:" + ng.HubEnv + "}",
+		Headers: map[string]string{"Authorization": "Bearer {env:" + ng.HubTokenEnv + "}"},
+		Timeout: timeout{Execution: ng.MostHubCall.Milliseconds()},
+	}}}
 }
 
 // dataFolder is where OpenCode keeps its data under the home, and database the file of its sessions there.

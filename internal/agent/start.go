@@ -326,9 +326,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	}
 	// A ready agent on a harness ng no longer has is only given its git identity, so it has no harness to launch.
 	if harness, has := ng.FindHarness(s.Harnesses, plan.Agent.Harness); has {
-		harnessSettings := settings.Harness[harness.ID()]
-		run.harness, run.env = harness, harnessSettings.Env
-		run.launch = harness.Launch(ng.LaunchInput{Model: plan.Agent.Model, Prompt: prompt, Dir: plan.Agent.Dir(), Args: harnessSettings.Args})
+		run.harness, run.env = harness, settings.Harness[harness.ID()].Env
 	}
 	if slices.Contains(plan.Actions, ng.CreateContainer) {
 		spec, problems, specErr := s.containerSpec(ctx, run.harness, plan.Agent, image, settings)
@@ -337,6 +335,13 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 			return result, specErr
 		}
 		run.spec, result.Agent = spec, spec.Agent
+	}
+	// A new agent has its hub token only once its spec is made, so the harness is launched after it.
+	if run.harness != nil {
+		run.launch = run.harness.Launch(ng.LaunchInput{
+			Model: plan.Agent.Model, Prompt: prompt, Dir: plan.Agent.Dir(), Args: settings.Harness[run.harness.ID()].Args,
+			HasHubToken: result.Agent.HasHubToken(),
+		})
 	}
 	run.progress.Planned(plan)
 	cameUp, err := run.apply(ctx, &result)
@@ -938,14 +943,16 @@ func (s Start) readMembers(ctx context.Context, hub ng.HubContainer) (*ng.HubMem
 }
 
 // syncHub only warns when the hub cannot be told: the agent works without it, and the next start makes it known.
+// A harness the hub was missing for, or refused, may not try it again until it is started again.
 func (r starting) syncHub(ctx context.Context, result *StartResult) error {
-	synced, err := r.Hubs.sync(ctx)
+	synced, late, err := r.Hubs.sync(ctx)
+	result.Diagnostics = append(result.Diagnostics, late...)
 	failed, err := warnUnless(ctx, synced, err, ng.Diagnostic{
 		Severity: ng.SeverityWarning,
 		Reason:   ng.ReasonNotRunning,
 		Summary:  "ng could not make sure the hub knows " + r.plan.Agent.Named() + ", so it may not reach the hub yet",
 		Detail:   "The hub is not running as this ng's.",
-		Fix:      r.plan.Agent.StartCommand() + " once ng hub status says the hub answers",
+		Fix:      "ng hub status to see why, then " + r.plan.Agent.StopCommand() + ", then " + r.plan.Agent.StartCommand(),
 	})
 	if failed != nil {
 		result.Diagnostics = append(result.Diagnostics, *failed)

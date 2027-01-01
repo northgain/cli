@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"slices"
+	"time"
 )
 
 // HubTokenEnv is the variable that holds an agent's own token for the hub, which the hub knows it by.
@@ -12,6 +13,12 @@ const HubTokenEnv = "NG_HUB_TOKEN"
 
 // HubEnv is the variable that holds the address and port of the agent's hub, which its firewall lets it reach.
 const HubEnv = "NG_HUB"
+
+// HubServer is what each harness calls the hub among its MCP servers, unlike any name a repo's own config is likely to give one.
+const HubServer = "ng-hub"
+
+// MostHubCall is how long a harness waits for one hub tool. A tool may start an agent, whose images may have to be built first.
+const MostHubCall = time.Hour
 
 // TokenHash is all ng keeps of an agent's hub token outside its container. A token is long and random, so one fast hash keeps it from being read back.
 type TokenHash [sha256.Size]byte
@@ -62,6 +69,8 @@ func (h *TokenHash) UnmarshalText(text []byte) error {
 type HubMembers struct {
 	Known []HubAgent
 	Made  []HubAgent
+	// Running is every agent of Made whose container runs.
+	Running []Agent
 }
 
 // Plan is which agents the hub is to know, and which it is to forget: one whose container is gone, or one made again with another token or role.
@@ -85,17 +94,37 @@ func (m HubMembers) differ() bool {
 	return len(join) > 0 || len(leave) > 0
 }
 
-// MadeFor is every agent among containers made to reach this hub, each in the role its kind gives it.
-func (h Hub) MadeFor(containers []AgentContainer) []HubAgent {
-	var made []HubAgent
+// HubMembersOf is what this hub knows, beside every agent among containers made to reach it, each in the role its kind gives it.
+func (h Hub) HubMembersOf(known []HubAgent, containers []AgentContainer) HubMembers {
+	members := HubMembers{Known: known}
 	for _, c := range containers {
 		agent, ok := AgentFromLabels(c.Labels)
 		if !ok || agent.Container() != c.Name || !agent.Reaches(h.Container) {
 			continue
 		}
-		made = append(made, agent.HubAgent())
+		members.Made = append(members.Made, agent.HubAgent())
+		if c.State == ContainerRunning {
+			members.Running = append(members.Running, agent)
+		}
 	}
-	return made
+	return members
+}
+
+// JoinedLate warns of an agent the hub is told of while its container already runs, and is nil for any other.
+// Its harness may have been refused by the hub, or found none, and may not try again until it is started again.
+func (m HubMembers) JoinedLate(joined HubAgent) *Diagnostic {
+	i := slices.IndexFunc(m.Running, func(a Agent) bool { return a.HubAgent() == joined })
+	if i < 0 {
+		return nil
+	}
+	agent := m.Running[i]
+	return &Diagnostic{
+		Severity: SeverityWarning,
+		Reason:   ReasonOutdated,
+		Summary:  "The harness of " + agent.Named() + " may have started without the hub's tools",
+		Detail:   "The hub did not know the agent until now, and a harness may not try the hub again until it is started again.",
+		Fix:      agent.StopCommand() + ", then " + agent.StartCommand(),
+	}
 }
 
 // joinHub makes the agent known to this ng's hub when the hub was down or does not know it, and has the hub forget any agent whose container is gone.
@@ -126,12 +155,17 @@ func (a Agent) HubAgent() HubAgent {
 
 // Reaches reports whether the agent was made to reach hub, with a token of its own.
 func (a Agent) Reaches(hub string) bool {
-	return a.Hub == hub && !a.HubToken.IsZero()
+	return a.Hub == hub && a.HasHubToken()
+}
+
+// HasHubToken reports whether the agent was made with a token for a hub, this ng's or another's.
+func (a Agent) HasHubToken() bool {
+	return !a.HubToken.IsZero()
 }
 
 func (a Agent) cannotJoin(hub string) *Diagnostic {
 	switch {
-	case a.HubToken.IsZero():
+	case !a.HasHubToken():
 		return &Diagnostic{
 			Severity: SeverityWarning,
 			Reason:   ReasonOutdated,

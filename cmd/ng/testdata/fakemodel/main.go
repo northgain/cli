@@ -17,7 +17,12 @@ const letGo = "/tmp/answer"
 
 type request struct {
 	Tools    []struct{ Name string }
-	Messages []struct{ Content json.RawMessage }
+	Messages []message
+}
+
+type message struct {
+	Role    string
+	Content json.RawMessage
 }
 
 func main() {
@@ -36,7 +41,7 @@ func answer(w http.ResponseWriter, r *http.Request, failed *atomic.Bool) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	last := string(asked.Messages[len(asked.Messages)-1].Content)
+	said := sinceAnswer(asked.Messages)
 	// A request with no tools is the harness's own, such as for a title.
 	if len(asked.Tools) > 0 {
 		fails := strings.Contains(string(body), "please fail")
@@ -52,20 +57,15 @@ func answer(w http.ResponseWriter, r *http.Request, failed *atomic.Bool) {
 			return
 		}
 	}
-	tool := ""
-	for _, offered := range asked.Tools {
-		if offered.Name == "AskUserQuestion" || offered.Name == "question" {
-			tool = offered.Name
-		}
-	}
+	tool, input := pick(asked, said)
 	w.Header().Set("Content-Type", "text/event-stream")
 	send(w, "message_start", `"message":{"id":"m","type":"message","role":"assistant","model":"fake","content":[],"stop_reason":null,"usage":{"input_tokens":1,"output_tokens":1}}`)
 	stop := "end_turn"
-	if tool != "" && strings.Contains(last, "please ask") && !strings.Contains(last, "tool_result") {
+	if tool != "" {
 		stop = "tool_use"
-		question, _ := json.Marshal(`{"questions":[{"question":"Tea or coffee?","header":"Drink","multiSelect":false,"options":[{"label":"Tea","description":"Hot"},{"label":"Coffee","description":"Hotter"}]}]}`)
+		partial, _ := json.Marshal(input)
 		send(w, "content_block_start", `"index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"`+tool+`","input":{}}`)
-		send(w, "content_block_delta", `"index":0,"delta":{"type":"input_json_delta","partial_json":`+string(question)+`}`)
+		send(w, "content_block_delta", `"index":0,"delta":{"type":"input_json_delta","partial_json":`+string(partial)+`}`)
 	} else {
 		send(w, "content_block_start", `"index":0,"content_block":{"type":"text","text":""}`)
 		send(w, "content_block_delta", `"index":0,"delta":{"type":"text_delta","text":"All finished."}`)
@@ -73,6 +73,43 @@ func answer(w http.ResponseWriter, r *http.Request, failed *atomic.Bool) {
 	send(w, "content_block_stop", `"index":0`)
 	send(w, "message_delta", `"delta":{"stop_reason":"`+stop+`"},"usage":{"output_tokens":1}`)
 	send(w, "message_stop", "")
+}
+
+// sinceAnswer is all the harness sent after the model last answered. It may split one prompt into several messages.
+func sinceAnswer(messages []message) string {
+	var sent strings.Builder
+	for _, m := range messages {
+		if m.Role == "assistant" {
+			sent.Reset()
+			continue
+		}
+		sent.Write(m.Content)
+	}
+	return sent.String()
+}
+
+// calls are the tools the model calls when it is told to, each by the end of its name, since a harness may put its server's name first.
+var calls = []struct{ told, tool, input string }{
+	{"please ask", "AskUserQuestion", question},
+	{"please ask", "question", question},
+	{"please list your team", "ng_siblings", "{}"},
+}
+
+const question = `{"questions":[{"question":"Tea or coffee?","header":"Drink","multiSelect":false,"options":[{"label":"Tea","description":"Hot"},{"label":"Coffee","description":"Hotter"}]}]}`
+
+// pick calls nothing once the tool has answered, or when the harness does not offer it.
+func pick(asked request, said string) (tool, input string) {
+	if strings.Contains(said, "tool_result") {
+		return "", ""
+	}
+	for _, call := range calls {
+		for _, offered := range asked.Tools {
+			if strings.Contains(said, call.told) && strings.HasSuffix(offered.Name, call.tool) {
+				return offered.Name, call.input
+			}
+		}
+	}
+	return "", ""
 }
 
 func send(w io.Writer, event, fields string) {

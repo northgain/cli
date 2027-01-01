@@ -27,10 +27,9 @@ func TestLogsDiff_ReadAStoppedAgentOfEveryHarnessAndLeaveItStopped(t *testing.T)
 	for _, harness := range []ng.Harness{claudecode.Harness{}, opencode.Harness{}} {
 		t.Run(harness.ID(), func(t *testing.T) {
 			t.Parallel()
-			engine, home, name, start := newWorkerOn(t, harness)
-			start.Harnesses = []ng.Harness{offlineHarness{onFakeModel{Harness: harness, files: model[harness.ID()]}}}
+			a, home, start := newWorkerOnFakeModel(t, harness, model)
+			engine, name := a.engine, a.name
 			startOn(t, start, name, harness.ID())
-			a := talkingAgent{engine: engine, name: name}
 			a.waitFor(t, ng.Activity{State: ng.AgentWaiting})
 			a.say(t, "hello")
 			a.waitFor(t, ng.Activity{State: ng.AgentWorking})
