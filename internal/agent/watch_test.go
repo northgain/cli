@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -234,7 +235,7 @@ func TestWatch_AnAgentMadeAgainEndsTheOldWatchAndDropsItsLateRead(t *testing.T) 
 	old, stop := context.WithCancel(t.Context())
 	defer stop()
 	state := watchState{
-		last:          WatchUpdate{Agents: []ng.ListedAgent{made}},
+		last:          watchedList{agents: []ng.ListedAgent{made}},
 		runningAgents: map[string]*watchedAgent{made.Container(): {stop: stop, created: first}},
 	}
 	// Ended, so the new watch asks Docker nothing.
@@ -304,16 +305,21 @@ type probed struct {
 
 func (p probed) Probe(context.Context) (ng.Probe, error) { return p.probe, p.err }
 
-func TestWatch_AWatchThatEndsIsStartedAgain(t *testing.T) {
+func TestKeepWatching_StartsAWatchAgainASecondAfterItEnds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 3500*time.Millisecond)
 		defer cancel()
-		starts, changes := 0, 0
+		stopped := errors.New("the container stopped")
+		starts, ends := 0, 0
 
-		keepWatching(ctx, func(context.Context, func()) error { starts++; return errors.New("the container stopped") }, func() { changes++ })
+		KeepWatching(ctx, func(context.Context) error { starts++; return stopped }, func(err error) {
+			if errors.Is(err, stopped) {
+				ends++
+			}
+		})
 
-		if starts != 4 || changes != starts {
-			t.Errorf("started %d times and told of %d changes in 3.5 seconds, want 4 of each", starts, changes)
+		if starts != 4 || ends != starts {
+			t.Errorf("started %d times and told why %d ended in 3.5 seconds, want 4 of each", starts, ends)
 		}
 	})
 }
@@ -327,4 +333,70 @@ func TestLastLines_AreTheLastThatAreNotBlank(t *testing.T) {
 	if want := []string{"  two [31mred", "three", "four"}; err != nil || !slices.Equal(got.Lines, want) {
 		t.Errorf("Run() = %q, %v, want %q", got.Lines, err, want)
 	}
+}
+
+func TestWatch_ShowsNothingOfTheRunnerBeforeTheFirstList(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var runs atomic.Bool
+		var shown atomic.Int32
+		docker := neverLists{&agenttest.ChangingDocker{}}
+		watch := Watch{List: List{Containers: docker, Waking: Waking{Hub: agenttest.Hub(), Locks: runnerRuns{&runs}, Holds: noHolds{}}}, Changes: docker}
+		ctx, stop := context.WithTimeout(t.Context(), 3*lookAtRunner)
+		defer stop()
+		runs.Store(true)
+		time.AfterFunc(lookAtRunner/2, func() { runs.Store(false) })
+
+		_, err := watch.Run(ctx, WatchInput{Show: func(WatchUpdate) { shown.Add(1) }})
+
+		if !errors.Is(err, context.DeadlineExceeded) || shown.Load() != 0 {
+			t.Errorf("Run() = %v after showing %d lists, want none before Docker answers", err, shown.Load())
+		}
+	})
+}
+
+func TestWatch_ShowsTheRunnerStartingAndEnding(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var runs atomic.Bool
+		var last atomic.Pointer[WatchUpdate]
+		docker := &agenttest.ChangingDocker{}
+		watch := Watch{List: List{Containers: docker, Waking: Waking{Hub: agenttest.Hub(), Locks: runnerRuns{&runs}, Holds: noHolds{}}}, Changes: docker}
+		ctx, stop := context.WithCancel(t.Context())
+		ended := make(chan error)
+		go func() {
+			_, err := watch.Run(ctx, WatchInput{Show: func(update WatchUpdate) { last.Store(&update) }})
+			ended <- err
+		}()
+		defer func() {
+			stop()
+			if err := <-ended; !errors.Is(err, context.Canceled) {
+				t.Errorf("Run() = %v, want context.Canceled", err)
+			}
+		}()
+
+		for _, want := range []ng.RunnerState{ng.RunnerMissing, ng.RunnerRunning, ng.RunnerMissing} {
+			runs.Store(want == ng.RunnerRunning)
+			pause(t.Context(), 2*lookAtRunner)
+			synctest.Wait()
+
+			if got := last.Load().Waking.Runner; got != want {
+				t.Errorf("the runner is shown %q, want %q", got, want)
+			}
+		}
+	})
+}
+
+type runnerRuns struct{ now *atomic.Bool }
+
+func (r runnerRuns) RunnerRuns(context.Context, string) (bool, error) { return r.now.Load(), nil }
+
+type noHolds struct{}
+
+func (noHolds) WakeHolds(context.Context, string) ([]ng.WakeHold, error) { return nil, nil }
+
+// neverLists is a Docker that takes longer to list the agents than anyone waits.
+type neverLists struct{ *agenttest.ChangingDocker }
+
+func (neverLists) ListAgents(ctx context.Context) ([]ng.AgentContainer, error) {
+	<-ctx.Done()
+	return nil, ctx.Err() //nolint:wrapcheck // only its end matters
 }

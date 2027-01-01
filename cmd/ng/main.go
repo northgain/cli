@@ -35,6 +35,7 @@ import (
 	"github.com/northgain/cli/internal/macfile"
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/release"
+	"github.com/northgain/cli/internal/runner"
 	"github.com/northgain/cli/internal/screen"
 	"github.com/northgain/cli/internal/service"
 	"github.com/northgain/cli/internal/setup"
@@ -53,11 +54,11 @@ func main() {
 		home, configDir, stateDir = found, filepath.Join(found, ".config", "ng"), filepath.Join(found, ".local", "state", "ng")
 		locksDir, mirrorsDir = filepath.Join(stateDir, "locks"), filepath.Join(found, ".cache", "ng", "repos")
 	}
-	runner := command.Runner{}
+	processes := command.Runner{}
 	files := config.New(configDir, ng.HarnessIDs(harnesses()))
-	keys := keychain.New(runner)
-	engine := docker.New(runner)
-	gitCLI := git.New(runner)
+	keys := keychain.New(processes)
+	engine := docker.New(processes)
+	gitCLI := git.New(processes)
 	locks := lock.New(locksDir)
 	mirrors := setup.Mirrors{Git: gitCLI, Locks: locks, Dir: mirrorsDir}
 	ready := setup.Setup{
@@ -65,7 +66,7 @@ func main() {
 		Mirrors: mirrors,
 		Kinds:   files.Kinds(),
 		Docker:  engine,
-		GitHub:  gh.New(runner),
+		GitHub:  gh.New(processes),
 	}
 	// Settings ng cannot read stop only the commands that need them, which report the problem.
 	brainSettings, brainSettingsErr := files.Brain(ctx, home)
@@ -89,7 +90,8 @@ func main() {
 		Hub:   ng.HubFor(running, docker.HubImage(source.Files(), running)),
 		Locks: locks, Images: engine, Containers: engine, Store: engine, Networks: engine, Members: engine,
 	}
-	agents := agent.List{Containers: engine}
+	state := config.NewState(stateDir)
+	agents := agent.List{Containers: engine, Waking: agent.Waking{Hub: hubs.Hub, Locks: locks, Holds: state}}
 	stopAgent, removeAgent := agent.Stop{Locks: locks, Containers: engine}, agent.Remove{Locks: locks, Containers: engine, Cleanup: engine, Hubs: hubs}
 	start := newStart(engine, files, keys, startDirs{Config: configDir, Locks: locks, Mirrors: mirrorsDir}, hubs)
 	reading := agent.Reading{Kinds: files, Containers: engine, Readers: engine, Cleanup: engine, Inspector: engine, Harnesses: harnesses(), Now: time.Now}
@@ -106,14 +108,14 @@ func main() {
 	app := cli.App{
 		Stdout: os.Stdout, Stderr: os.Stderr, Version: running, Color: color, Terminal: terminal,
 		Setup: ready, Repos: setup.Repos{Config: files, Mirrors: mirrors}, Seeds: files.Trackers(), Brain: brainCommands, Start: start,
-		Attach:   attach(docker.NewTerminal(runner, attachTo, cli.ShowsFullColor(os.Getenv("COLORTERM")))),
+		Attach:   attach(docker.NewTerminal(processes, attachTo, cli.ShowsFullColor(os.Getenv("COLORTERM")))),
 		Logs:     logs,
 		Diff:     diff,
 		List:     agents,
 		Stop:     stopAgent,
 		Remove:   removeAgent,
 		Services: services,
-		Update:   setup.Update{Releases: releases, Binary: install.New(runner)},
+		Update:   setup.Update{Releases: releases, Binary: install.New(processes)},
 		Hub: cli.Hub{
 			Status: agent.HubStatus{Hub: hubs.Hub, Containers: engine},
 			Stop:   agent.HubStop{Hubs: hubs},
@@ -124,15 +126,20 @@ func main() {
 			Ping: hub.Ping,
 			Open: openHubStore,
 		},
+		Runner: runner.Runner{
+			Hub:   hubs.Hub,
+			Watch: agent.Watch{List: agent.List{Containers: engine, Waking: agent.Waking{Hub: hubs.Hub}}, Changes: engine},
+			Wake:  agent.Wake{Terminals: engine, Harnesses: harnesses(), Messages: engine, Secrets: engine, Hub: hubs.Hub}, Messages: engine,
+			Locks: locks, Holds: state, Log: slog.New(slog.NewTextHandler(os.Stderr, nil)), Now: time.Now,
+		}.Run,
 		Checkouts: cli.Checkouts{Check: checkout.Check{Tree: macfile.Files{}, Settings: files, Trackers: files, Git: gitCLI}, Dir: workDir, Problem: workDirErr},
 	}
 	if terminal != nil && !cli.IsDumbTerminal(term) {
-		pasteboard := clipboard.New(runner)
-		state := config.NewState(stateDir)
+		pasteboard := clipboard.New(processes)
 		app.Live = screen.Screen{
-			Watch: agent.Watch{List: agents, Changes: engine, Hub: hubs.Hub}, LastLines: agent.LastLines{Screens: engine},
+			Watch: agent.Watch{List: agents, Changes: engine}, LastLines: agent.LastLines{Screens: engine},
 			Attach: func(terminal *os.File) agent.Attach {
-				return attach(docker.NewScreenTerminal(runner, terminal))
+				return attach(docker.NewScreenTerminal(processes, terminal))
 			},
 			Paste:       agent.Paste{Files: macfile.Files{}, Drops: engine, Now: time.Now},
 			Screenshot:  agent.Screenshot{Clipboard: pasteboard, Drops: engine, Now: time.Now},
@@ -163,7 +170,7 @@ func withStore(ctx context.Context, path string, use func(*store.Store) error) (
 }
 
 // openHubStore opens the hub's store for the commands ng runs in the hub's container.
-func openHubStore(ctx context.Context, path string, use func(cli.HubAgents) error) error {
+func openHubStore(ctx context.Context, path string, use func(cli.HubStore) error) error {
 	return withStore(ctx, path, func(agents *store.Store) error { return use(agents) })
 }
 

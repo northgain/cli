@@ -1,0 +1,232 @@
+package ng
+
+import (
+	_ "embed"
+	"slices"
+	"strings"
+	"time"
+)
+
+//go:embed wake.txt
+var wakeLine string
+
+// WakeLine is all ng ever types to wake an agent: one fixed line, never the message's text.
+func WakeLine() string {
+	return strings.TrimSpace(wakeLine)
+}
+
+// Wakeable reports whether an agent in this state may be typed to: a blocked one would take enter as its answer,
+// and one whose harness has not said what it is doing may be blocked.
+func (s AgentState) Wakeable() bool {
+	switch s {
+	case AgentWorking, AgentWaiting, AgentDone:
+		return true
+	}
+	return false
+}
+
+// PendingMessages is an agent with open messages that it has not read.
+// Its JSON is what the hidden ng hub watch prints for the ng on the Mac.
+type PendingMessages struct {
+	Target string `json:"agent"`
+	// Newest is the ID of the newest of them, so waking for it covers them all.
+	Newest int64 `json:"newest"`
+	// WokenAt is when it was last woken for that one, and zero when it never was.
+	WokenAt time.Time `json:"woken_at,omitzero"`
+}
+
+// Woken is the last wake of an agent, and when it was.
+type Woken struct {
+	// Created is when the agent's container was made, since an agent made again under the same name was never woken.
+	Created time.Time
+	// Untold is the newest message it was for while the hub was not told of the wake, and 0 once it was.
+	Untold int64
+	At     time.Time
+}
+
+// afterWake is how long an agent just woken is given to read its inbox, which holds any message sent since.
+const afterWake = 10 * time.Second
+
+// Wake is an agent to wake, and the newest message it is for.
+type Wake struct {
+	Agent  ListedAgent
+	Newest int64
+	// Sent means the agent was woken for it already, and only the hub was not told.
+	Sent bool
+}
+
+// WakeSnapshot is what a runner knows when it decides which agents to wake.
+type WakeSnapshot struct {
+	Agents  []ListedAgent
+	Pending []PendingMessages
+	// Woken is the last wake of each agent, by its target.
+	Woken map[string]Woken
+	Now   time.Time
+}
+
+// PlanWakes is which agents of the hub whose container is hub are to be woken now. An agent that does not run is left until it does,
+// and one that was started again since a wake, before it read its messages, lost that wake and gets another.
+func PlanWakes(hub string, found WakeSnapshot) []Wake {
+	var wakes []Wake
+	for _, pending := range found.Pending {
+		at := slices.IndexFunc(found.Agents, func(a ListedAgent) bool { return a.Target == pending.Target && a.Reaches(hub) })
+		if at < 0 {
+			continue
+		}
+		agent := found.Agents[at]
+		last, woken := found.Woken[agent.Target]
+		woken = woken && last.Created.Equal(agent.Created) && !agent.Started.After(last.At)
+		switch {
+		case !pending.WokenAt.IsZero() && !agent.Started.After(pending.WokenAt):
+		case woken && last.Untold >= pending.Newest:
+			wakes = append(wakes, Wake{Agent: agent, Newest: pending.Newest, Sent: true})
+		case woken && found.Now.Sub(last.At) < afterWake:
+		case agent.Unread == nil && agent.State.Wakeable():
+			wakes = append(wakes, Wake{Agent: agent, Newest: pending.Newest})
+		}
+	}
+	return wakes
+}
+
+// Pane is where an agent's terminal stands. Mark changes with what is typed to the agent and with what its harness signals,
+// so a key can be sent only while nothing changed since ng looked.
+type Pane struct {
+	Mark string
+	// Scrolled means the terminal shows its history, where keys do not reach the harness, and Attached that someone is attached to it.
+	Scrolled bool
+	Attached bool
+	// Idle is how long ago someone last pressed a key in it. A harness that is busy shows a key only later.
+	Idle time.Duration
+}
+
+// Keys is what ng types into an agent's terminal: text as it is, or a key pressed some times.
+type Keys struct {
+	Text  string
+	Key   Key
+	Times int
+}
+
+// Key is a key of a keyboard, by tmux's name for it.
+type Key string
+
+// The keys ng presses.
+const (
+	KeyEnter     Key = "Enter"
+	KeyBackspace Key = "BSpace"
+)
+
+// HoldReason is why ng does not wake an agent that could be woken.
+type HoldReason string
+
+// The reasons an agent's wake is held.
+const (
+	// HeldByDraft is text in the prompt that was not sent, which a wake would send.
+	HeldByDraft HoldReason = "draft"
+	// HeldByUnknown is a prompt ng cannot find on the agent's screen.
+	HeldByUnknown HoldReason = "unknown-prompt"
+	// HeldByReading is someone attached who scrolled back.
+	HeldByReading HoldReason = "reading-back"
+	// HeldByFailure is a wake that failed, which the runner's own output says more of.
+	HeldByFailure HoldReason = "failed"
+)
+
+// WakeHold is an agent with a message that ng does not wake yet, and why.
+// Its JSON is what the runner leaves for ng ls and the screen. It never holds what is in the prompt.
+type WakeHold struct {
+	Target  string     `json:"agent"`
+	Created time.Time  `json:"created"`
+	Reason  HoldReason `json:"reason"`
+	Since   time.Time  `json:"since"`
+}
+
+// diagnostic says why agent is not woken, and what lets it be.
+func (h WakeHold) diagnostic(agent Agent) Diagnostic {
+	held := Diagnostic{Severity: SeverityWarning, Reason: ReasonWakeFailed, Summary: agent.Named() + " has a message it was not woken for", Fix: agent.AttachCommand()}
+	switch h.Reason {
+	case HeldByDraft:
+		held.Reason = ReasonUnsentText
+		held.Detail = "Its prompt holds text that was not sent. ng wakes it once that text is sent or cleared."
+	case HeldByReading:
+		held.Reason = ReasonScrolledBack
+		held.Detail = "Someone attached to it scrolled back. ng wakes it once they are back at the end."
+	case HeldByUnknown:
+		held.Reason = ReasonPromptNotFound
+		held.Detail = "ng cannot find its prompt on its screen, as when a menu is open. ng wakes it once the prompt shows."
+	case HeldByFailure:
+		held.Detail = "ng run could not wake it, and tries again. What ng run prints says why."
+	}
+	return held
+}
+
+// RunnerState is whether ng run runs for this ng's hub.
+type RunnerState string
+
+// The states ng run can be in.
+const (
+	RunnerUnknown RunnerState = "unknown"
+	RunnerRunning RunnerState = "running"
+	RunnerMissing RunnerState = "not-running"
+)
+
+// RunnerFound is what this Mac holds of a hub's runner: whether one runs, and the holds of one that does.
+type RunnerFound struct {
+	State RunnerState
+	Holds []WakeHold
+	// Err is why ng could not tell whether one runs, or what one that runs holds.
+	Err error
+}
+
+// WakingReport is whether a message wakes an agent: how the hub and its runner stand, and which agents are held.
+type WakingReport struct {
+	Hub    HubState
+	Runner RunnerState
+	// Problems are what keeps agents from being woken, each with its fix, and are empty while no agent was made to reach the hub.
+	Problems []Diagnostic
+	// Held is each agent held, by its target.
+	Held map[string]Diagnostic
+}
+
+// ReportWaking is how waking stands for the agents of this hub, from its report and what was found of its runner.
+func ReportWaking(hub HubReport, found RunnerFound, agents []ListedAgent) WakingReport {
+	report := WakingReport{Hub: hub.State, Runner: found.State, Held: heldAmong(agents, hub.Container, found.Holds)}
+	if !slices.ContainsFunc(agents, func(a ListedAgent) bool { return a.Reaches(hub.Container) }) {
+		return report
+	}
+	if hub.Problem != nil {
+		report.Problems = append(report.Problems, *hub.Problem)
+	}
+	switch {
+	case found.State == RunnerMissing:
+		report.Problems = append(report.Problems, Diagnostic{
+			Severity: SeverityWarning, Reason: ReasonNotRunning,
+			Summary: "ng run is not running, so a message wakes no agent",
+			Detail:  "Agents work on, and messages wait in the hub.",
+			Fix:     "ng run",
+		})
+	case found.Err != nil:
+		summary := "ng could not tell whether ng run is running"
+		if found.State == RunnerRunning {
+			summary = "ng could not tell which agents ng run has not woken yet"
+		}
+		report.Problems = append(report.Problems, Diagnostic{Severity: SeverityWarning, Reason: ReasonCheckFailed, Summary: summary, Detail: found.Err.Error()})
+	}
+	return report
+}
+
+// heldAmong leaves out a hold of an agent that is gone, was made again, or can no longer be woken, since the runner may not have seen that yet.
+func heldAmong(agents []ListedAgent, hub string, holds []WakeHold) map[string]Diagnostic {
+	held := map[string]Diagnostic{}
+	for _, hold := range holds {
+		for _, agent := range agents {
+			if agent.Target == hold.Target && agent.Created.Equal(hold.Created) && agent.Reaches(hub) && agent.State.Wakeable() {
+				held[agent.Target] = hold.diagnostic(agent.Agent)
+			}
+		}
+	}
+	return held
+}
+
+// Same reports whether f says the same of the runner as other.
+func (f RunnerFound) Same(other RunnerFound) bool {
+	return f.State == other.State && slices.Equal(f.Holds, other.Holds) && (f.Err == nil) == (other.Err == nil)
+}

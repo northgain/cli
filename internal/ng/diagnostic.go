@@ -29,6 +29,11 @@ const (
 	ReasonCheckFailed Reason = "CheckFailed"
 	// ReasonListFailed means Docker answers, and still could not list the agents.
 	ReasonListFailed Reason = "ListFailed"
+	// The reasons an agent is not woken for a message it has.
+	ReasonUnsentText     Reason = "UnsentText"
+	ReasonPromptNotFound Reason = "PromptNotFound"
+	ReasonScrolledBack   Reason = "ScrolledBack"
+	ReasonWakeFailed     Reason = "WakeFailed"
 )
 
 // Diagnostic is one problem as the user sees it: what is wrong, what was seen, and the command that fixes it.

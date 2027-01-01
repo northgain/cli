@@ -229,5 +229,10 @@ func (c CLI) LeaveHub(ctx context.Context, hub ng.Hub, agent ng.HubAgent) error 
 
 // inHub is the arguments of docker that run an ng hub command in hub's container, as its own user, on its store.
 func inHub(hub ng.Hub, command ...string) []string {
-	return slices.Concat([]string{"container", "exec", hub.Container, "/ng", "hub"}, command, []string{"--store", ng.HubStoreFile})
+	return inHubWith(nil, hub, command...)
+}
+
+// inHubWith is inHub with flags for docker container exec.
+func inHubWith(flags []string, hub ng.Hub, command ...string) []string {
+	return slices.Concat([]string{"container", "exec"}, flags, []string{hub.Container, "/ng", "hub"}, command, []string{"--store", ng.HubStoreFile})
 }

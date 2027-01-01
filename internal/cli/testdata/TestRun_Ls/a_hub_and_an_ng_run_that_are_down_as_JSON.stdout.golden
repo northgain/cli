@@ -1,0 +1,33 @@
+{
+  "agents": [
+    {
+      "agent": "scratch",
+      "kind": "worker",
+      "harness": "fake",
+      "model": "small",
+      "ticket": "",
+      "container": "ng-scratch",
+      "state": "running",
+      "blocked_on": "",
+      "message": ""
+    }
+  ],
+  "hub": "missing",
+  "run": "not-running",
+  "diagnostics": [
+    {
+      "severity": "warning",
+      "reason": "NotRunning",
+      "summary": "There is no hub ng-hub",
+      "detail": "The next agent's start makes it.",
+      "fix": "ng start <kind> <ticket-or-name>"
+    },
+    {
+      "severity": "warning",
+      "reason": "NotRunning",
+      "summary": "ng run is not running, so a message wakes no agent",
+      "detail": "Agents work on, and messages wait in the hub.",
+      "fix": "ng run"
+    }
+  ]
+}

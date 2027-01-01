@@ -22,7 +22,7 @@ func TestDraw_SmallestWindowHoldsEveryListWithTheQuestionUnderItsRow(t *testing.
 	m := shown(t, 80, 24, someAgents(t)...)
 
 	want := strings.TrimPrefix(`
-  ng  Workers                                    ?  1 blocked   docker ●  hub ○
+  ng  Workers                             ?  1 blocked   docker ●  hub ○  run ○
 ╭ [0] Orchestrators (0) ───────────────────────────────────────────────────────╮
 │ None yet. Press N to start one.                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
@@ -180,7 +180,7 @@ func TestDraw_TheHelpIsCentredOverTheScreen(t *testing.T) {
 	lines := strings.Split(text(m), "\n")
 
 	want := map[int]string{
-		0:  "  ng ╭ Help ──────────────────────────────────────────────────────────────╮ub ○",
+		0:  "  ng ╭ Help ──────────────────────────────────────────────────────────────╮un ○",
 		1:  "╭ [0]│  ↑ ↓ / j k   Move the selection                                    │────╮",
 		15: "│    │  ●  working   It is at work                                        │    │",
 		23: " ↑↓/j╰────────────────────────────────────────────────────────────────────╯",
@@ -216,7 +216,7 @@ func TestHubLight_IsGreenRedYellowOrGreyEachWithItsOwnSymbol(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := model{theme: theme, seen: tt.seen, problem: tt.problem, hub: tt.hub}
+			m := model{theme: theme, seen: tt.seen, problem: tt.problem, waking: ng.WakingReport{Hub: tt.hub}}
 
 			if got := m.hubLight(); got != tt.want {
 				t.Errorf("hubLight() = %+v, want %+v", got, tt.want)
@@ -1174,5 +1174,33 @@ func TestUpdate_AStartShownWhileDockerListsNothingIsNeverTheSelectedAgent(t *tes
 	}
 	if m, _ = update(t, m, list(all...)); m.selected != "orchestrator-00" {
 		t.Errorf("%q is selected once Docker lists again, want orchestrator-00", m.selected)
+	}
+}
+
+func TestDraw_TheTopBarSaysWhatKeepsAgentsFromBeingWokenWithItsFixFirst(t *testing.T) {
+	missing := ng.Diagnostic{Summary: "ng run is not running, so a message wakes no agent", Fix: "ng run"}
+	held := map[string]ng.Diagnostic{"ng-125": {Detail: "Its prompt holds text that was not sent."}}
+	tests := []struct {
+		name   string
+		waking ng.WakingReport
+		width  int
+		want   string
+	}{
+		{name: "nothing is wrong", waking: ng.WakingReport{Runner: ng.RunnerRunning}, width: 160, want: `Workers +\?  1 blocked .* run ●`},
+		{name: "ng run is down", waking: ng.WakingReport{Runner: ng.RunnerMissing, Problems: []ng.Diagnostic{missing}}, width: 160, want: `Workers   Run ng run: ng run is not running, so a message wakes no agent .* run ○`},
+		{name: "in a narrow window the fix is left", waking: ng.WakingReport{Runner: ng.RunnerMissing, Problems: []ng.Diagnostic{missing}}, width: 80, want: `Workers   Run ng run: .*…`},
+		{name: "the selected agent is held", waking: ng.WakingReport{Runner: ng.RunnerRunning, Held: held}, width: 160, want: `Workers   Its prompt holds text that was not sent\.`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, _ := update(t, sized(t, tt.width, 30), agentsMsg{WatchUpdate: agent.WatchUpdate{Agents: someAgents(t), Waking: tt.waking}})
+			m = press(t, m, "j")
+
+			bar, _, _ := strings.Cut(text(m), "\n")
+
+			if !regexp.MustCompile(tt.want).MatchString(bar) {
+				t.Errorf("the top bar is %q, want it to match %q", bar, tt.want)
+			}
+		})
 	}
 }

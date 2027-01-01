@@ -1,4 +1,4 @@
-// Package lock keeps one lock file for each agent, each service, each repo's mirror and each hub, which the operating system releases when ng ends, however it ends.
+// Package lock keeps one lock file for each agent, each service, each repo's mirror, each hub and each hub's runner, which the operating system releases when ng ends, however it ends.
 package lock
 
 import (
@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -68,7 +69,7 @@ func (d Dir) TakeMirror(ctx context.Context, repo ng.Repo) (io.Closer, error) {
 // TakeHub locks the hub whose container is named container, waiting until the process holding it lets go or ctx ends.
 // Closing what it returns releases the lock, as for Take.
 func (d Dir) TakeHub(ctx context.Context, container string) (io.Closer, error) {
-	if !isFileName(container) {
+	if !ng.IsFileName(container) {
 		return nil, fmt.Errorf("lock %s: it cannot name a hub", container)
 	}
 	release, err := d.wait(ctx, filepath.Join(d.path, "hubs", container+".lock"))
@@ -82,7 +83,7 @@ func (d Dir) TakeHub(ctx context.Context, container string) (io.Closer, error) {
 // and otherwise reporting false at once when another process holds it. Closing what it returns releases the lock, as for Take.
 func (d Dir) TakeService(ctx context.Context, service ng.Service, wait bool) (release io.Closer, taken bool, err error) {
 	container := service.Container()
-	if !isFileName(container) {
+	if !ng.IsFileName(container) {
 		return nil, false, fmt.Errorf("lock %s: it cannot name a service's container", container)
 	}
 	path := filepath.Join(d.path, "services", container+".lock")
@@ -98,27 +99,25 @@ func (d Dir) TakeService(ctx context.Context, service ng.Service, wait bool) (re
 	return release, taken, nil
 }
 
-// isFileName reports whether name stays in the folder it is put in.
-func isFileName(name string) bool {
-	return filepath.IsLocal(name) && filepath.Base(name) == name
-}
-
 // wait takes the lock at path, trying again after each pause until it is free or ctx ends.
 func (d Dir) wait(ctx context.Context, path string) (io.Closer, error) {
+	release, _, err := d.try(ctx, path, 0)
+	return release, err
+}
+
+// try is wait that gives up after so many tries, and reports false then. It never gives up when most is 0.
+func (d Dir) try(ctx context.Context, path string, most int) (release io.Closer, taken bool, err error) {
 	pause := d.pause
 	if pause == nil {
 		pause = pauseBriefly
 	}
-	for {
+	for tries := 1; ; tries++ {
 		release, taken, err := lock(ctx, path)
-		switch {
-		case err != nil:
-			return nil, err
-		case taken:
-			return release, nil
+		if err != nil || taken || tries == most {
+			return release, taken, err
 		}
 		if err := pause(ctx); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 }
@@ -143,4 +142,56 @@ func lock(ctx context.Context, path string) (release io.Closer, taken bool, err 
 		return nil, false, nil
 	}
 	return nil, false, fmt.Errorf("lock the file: %w", err)
+}
+
+// probed is how many times TakeRunner tries, since a look by RunnerRuns holds the lock for a moment.
+const probed = 5
+
+// TakeRunner locks the runner of the hub whose container is named hub, and reports false when another process holds it.
+// Closing what it returns releases the lock, as for Take.
+func (d Dir) TakeRunner(ctx context.Context, hub string) (release io.Closer, taken bool, err error) {
+	path, err := d.runner(hub)
+	if err != nil {
+		return nil, false, err
+	}
+	release, taken, err = d.try(ctx, path, probed)
+	if err != nil {
+		return nil, false, fmt.Errorf("lock the runner of %s: %w", hub, err)
+	}
+	return release, taken, nil
+}
+
+// RunnerRuns reports whether a process holds the runner of the hub whose container is named hub. It makes no file.
+func (d Dir) RunnerRuns(ctx context.Context, hub string) (runs bool, err error) {
+	path, err := d.runner(hub)
+	if err != nil {
+		return false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return false, fmt.Errorf("look for the runner of %s: %w", hub, err)
+	}
+	file, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("look for the runner of %s: %w", hub, err)
+	}
+	// Closing the file lets the lock go. A shared one lets two looks at once both see that no runner runs.
+	defer func() { err = errors.Join(err, file.Close()) }()
+	err = syscall.Flock(int(file.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+	switch {
+	case err == nil:
+		return false, nil
+	case errors.Is(err, syscall.EWOULDBLOCK):
+		return true, nil
+	}
+	return false, fmt.Errorf("look for the runner of %s: %w", hub, err)
+}
+
+func (d Dir) runner(hub string) (string, error) {
+	if !ng.IsFileName(hub) {
+		return "", fmt.Errorf("lock the runner of %s: it cannot name a hub", hub)
+	}
+	return filepath.Join(d.path, "runners", hub+".lock"), nil
 }

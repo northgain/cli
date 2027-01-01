@@ -1,8 +1,10 @@
-// Package harnesstest holds what the tests of every harness share: the rule its install lines follow, and a look into its launch.
+// Package harnesstest holds what the tests of every harness share: the rule its install lines follow, a look into its launch, and how its prompt reads.
 package harnesstest
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
@@ -87,5 +89,32 @@ func CheckHub(t *testing.T, harness ng.Harness, path, want string, keys ...strin
 		if !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("with HasHubToken %t, %s holds %v at %s, want %v", tt.hasToken, path, got, strings.Join(keys, "."), tt.want)
 		}
+	}
+}
+
+// CheckPrompts reads each screen captured from the real harness, by its file in testdata/prompt, and checks how its prompt stands:
+// empty, draft, line for ng's own line and nothing else, or not found.
+func CheckPrompts(t *testing.T, harness ng.Harness, want map[string]string) {
+	t.Helper()
+	for file, stands := range want {
+		t.Run(file, func(t *testing.T) {
+			screen, err := os.ReadFile(filepath.Join("testdata", "prompt", file+".txt"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			prompt := harness.Prompt(string(screen))
+			got := "draft"
+			switch {
+			case !prompt.Found():
+				got = "not found"
+			case prompt.Empty():
+				got = "empty"
+			case prompt.Holds(ng.WakeLine()):
+				got = "line"
+			}
+			if got != stands {
+				t.Errorf("the prompt reads as %s, want %s", got, stands)
+			}
+		})
 	}
 }

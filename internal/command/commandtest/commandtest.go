@@ -36,9 +36,10 @@ type Response struct {
 type Runner struct {
 	mu    sync.Mutex
 	Reply func(Call) (command.Result, error)
-	// Lines is what a run streams to its Output, as stderr, before it ends.
-	Lines []string
-	Calls []Call
+	// Lines is what a run streams to its Output, as stderr, before it ends, and Printed the same as stdout.
+	Lines   []string
+	Printed []string
+	Calls   []Call
 }
 
 // Always answers every run with result and err.
@@ -63,7 +64,7 @@ func (r *Runner) Run(ctx context.Context, name string, args ...string) (command.
 	return r.RunWithOptions(ctx, command.Options{}, name, args...)
 }
 
-// RunWithOptions keeps the call, streams Lines, then answers it.
+// RunWithOptions keeps the call, streams Lines and Printed, then answers it.
 func (r *Runner) RunWithOptions(_ context.Context, opts command.Options, name string, args ...string) (command.Result, error) {
 	call := Call{Name: name, Args: args, Options: opts}
 	r.mu.Lock()
@@ -78,6 +79,9 @@ func (r *Runner) RunWithOptions(_ context.Context, opts command.Options, name st
 	if opts.Output != nil {
 		for _, line := range r.Lines {
 			opts.Output(command.Line{Stream: command.Stderr, Text: line})
+		}
+		for _, line := range r.Printed {
+			opts.Output(command.Line{Stream: command.Stdout, Text: line})
 		}
 	}
 	// The streams are read and written with no lock held, so the two ends of a pipe can run at once.

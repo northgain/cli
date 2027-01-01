@@ -52,6 +52,8 @@ type App struct {
 	Remove    agent.Remove
 	Services  ServiceCommands
 	Hub       Hub
+	// Runner is the ng run loop.
+	Runner RunRunner
 	// Live opens the live list of agents, and is nil when there is no terminal to draw it on.
 	// It returns what the starts, stops and removals it cancelled as it ended left undone.
 	Live func(ctx context.Context) ([]ng.Diagnostic, error)
@@ -82,8 +84,8 @@ func newRootCommand(a App) *cobra.Command {
 		now = time.Now
 	}
 	root := newGroupCommand("ng", "NorthGain's engineering CLI",
-		newAttachCommand(a.Attach, scr), newBrainCommand(a.Brain), newCheckCommand(a.Checkouts, scr), newDiffCommand(a.Diff), newHarnessCommand(a.Setup.Machine, scr), newHubCommand(a.Hub, scr), newSetupCommand(a.Setup, a.Repos, a.Seeds, scr),
-		newLogsCommand(a.Logs), newLsCommand(a.List), newRepoCommand(a.Repos), newRmCommand(a.Remove, scr), newServiceCommand(a.Services, scr, now), newStartCommand(a.Start, scr, now), newStopCommand(a.Stop), newUpdateCommand(a.Update, a.Version), newVersionCommand(a.Version))
+		newAttachCommand(a.Attach, scr), newBrainCommand(a.Brain), newCheckCommand(a.Checkouts, scr), newDiffCommand(a.Diff), newHarnessCommand(a.Setup.Machine, scr), newHubCommand(a.Hub, scr, now), newSetupCommand(a.Setup, a.Repos, a.Seeds, scr),
+		newLogsCommand(a.Logs), newLsCommand(a.List), newRepoCommand(a.Repos), newRmCommand(a.Remove, scr), newRunCommand(a.Runner), newServiceCommand(a.Services, scr, now), newStartCommand(a.Start, scr, now), newStopCommand(a.Stop), newUpdateCommand(a.Update, a.Version), newVersionCommand(a.Version))
 	root.Long = newBanner(a.Color) + "\n" + root.Short + "\n\nOn a terminal, ng with no command opens a live list of every agent."
 	if a.Live != nil {
 		root.RunE = func(cmd *cobra.Command, _ []string) error {

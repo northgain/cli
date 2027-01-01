@@ -65,7 +65,7 @@ type containerDetail struct {
 	Created time.Time
 	State   struct {
 		Status    string
-		StartedAt string
+		StartedAt time.Time
 		ExitCode  int
 		// Health is nil for a container whose image has no health check.
 		Health *struct {
@@ -189,6 +189,7 @@ func (c CLI) containers(ctx context.Context, filterArgs []string) ([]ng.AgentCon
 			State:    containerState(detail.State.Status),
 			ExitCode: detail.State.ExitCode,
 			Created:  detail.Created,
+			Started:  detail.State.StartedAt,
 			Image:    detail.Config.Image,
 			Health:   detail.health(),
 		})
@@ -361,7 +362,7 @@ func (c CLI) Boot(ctx context.Context, container string, output func(string)) (s
 			stop()
 		}
 	}}
-	result, err := c.runner.RunWithOptions(following, opts, "docker", "container", "logs", "--follow", "--since", detail.State.StartedAt, container)
+	result, err := c.runner.RunWithOptions(following, opts, "docker", "container", "logs", "--follow", "--since", detail.State.StartedAt.Format(time.RFC3339Nano), container)
 	switch {
 	case sealed:
 		return true, last, nil
@@ -628,17 +629,20 @@ func (c CLI) ClearStatus(ctx context.Context, container string) error {
 
 // Screen is the last lines the harness shows, with the blank ones below them left out.
 // Joined, a line tmux wrapped at the window's edge is one line again, as the harness wrote it.
-func (c CLI) Screen(ctx context.Context, container string, lines int, joined bool) (string, error) {
+func (c CLI) Screen(ctx context.Context, container string, look ng.ScreenLook) (string, error) {
 	capture := []string{tmuxPath, "capture-pane", "-p", "-t", harnessPane}
-	if joined {
+	if look.Joined {
 		capture = append(capture, "-J")
+	}
+	if look.Styled {
+		capture = append(capture, "-e")
 	}
 	result, err := c.runner.Run(ctx, "docker", asAgent(container, capture...)...)
 	if err != nil {
 		return "", fmt.Errorf("read the screen of %s: %w", container, result.Explain(err))
 	}
 	shown := strings.Split(strings.TrimRight(result.Stdout, " \n"), "\n")
-	return strings.Join(shown[max(0, len(shown)-lines):], "\n"), nil
+	return strings.Join(shown[max(0, len(shown)-look.Lines):], "\n"), nil
 }
 
 // CheckLogin asks provider, from inside the container as the agent, whether it accepts the login the container holds.

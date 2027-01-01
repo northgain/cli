@@ -4,3 +4,6 @@ api-42   worker  fake     small  api-42  blocked
   Tea or coffee?
 notes    worker  other    -      -       stopped
 scratch  worker  fake     small  -       done
+There is no hub ng-hub
+  The next agent's start makes it.
+  Fix: ng start <kind> <ticket-or-name>

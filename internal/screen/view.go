@@ -312,7 +312,7 @@ func (m model) topBar() string {
 	case m.problem != nil && m.problem.Reason != ng.ReasonListFailed:
 		docker = span{text: "✗", color: t.rose}
 	}
-	right := []span{t.second("docker "), docker, t.plain("  "), t.second("hub "), m.hubLight(), t.plain(" ")}
+	right := []span{t.second("docker "), docker, t.plain("  "), t.second("hub "), m.hubLight(), t.plain("  "), t.second("run "), m.runLight(), t.plain(" ")}
 	blocked := 0
 	for _, a := range m.rows {
 		if a.State == ng.AgentBlocked {
@@ -328,7 +328,28 @@ func (m model) topBar() string {
 	if m.listsArea().Empty() && m.live.agent.TicketTitle != "" {
 		name.text = " " + titled(m.live.agent)
 	}
-	return t.line(m.width, t.bar, []span{t.plain(" "), t.chip("ng", t.orange), name}, right)
+	left := []span{t.plain(" "), t.chip("ng", t.orange), name}
+	if notice := m.wakingNotice(); notice != "" && !m.listsArea().Empty() {
+		left = append(left, t.plain("   "), span{text: notice, color: t.yellow})
+	}
+	return t.line(m.width, t.bar, left, right)
+}
+
+// wakingNotice is why the selected agent is not woken for its message, or what keeps every agent from being woken, its fix first, since a narrow window cuts the end.
+func (m model) wakingNotice() string {
+	if at, found := m.current(); found {
+		if held, ok := m.waking.Held[at.Target]; ok {
+			return held.Detail
+		}
+	}
+	if len(m.waking.Problems) == 0 {
+		return ""
+	}
+	problem := m.waking.Problems[0]
+	if problem.Fix == "" {
+		return problem.Summary
+	}
+	return "Run " + problem.Fix + ": " + problem.Summary
 }
 
 // hubLight is green when the hub answers as this ng's, red when it does not answer and ng will not fix it, yellow while the next start or Docker brings it up,
@@ -338,7 +359,7 @@ func (m model) hubLight() span {
 	if !m.seen || (m.problem != nil && m.problem.Reason != ng.ReasonListFailed) {
 		return t.second("○")
 	}
-	switch m.hub {
+	switch m.waking.Hub {
 	case ng.HubAnswering:
 		return span{text: "●", color: t.green}
 	case ng.HubNotAnswering, ng.HubUnusable:
@@ -346,6 +367,20 @@ func (m model) hubLight() span {
 	case ng.HubMissing, ng.HubStopped, ng.HubStarting, ng.HubRestarting, ng.HubOtherVersion:
 		return span{text: "○", color: t.yellow}
 	case ng.HubUnknown:
+		return t.second("○")
+	}
+	return t.second("○")
+}
+
+// runLight is green while ng run runs, yellow while it does not, and grey until ng could tell.
+func (m model) runLight() span {
+	t := m.theme
+	switch m.waking.Runner {
+	case ng.RunnerRunning:
+		return span{text: "●", color: t.green}
+	case ng.RunnerMissing:
+		return span{text: "○", color: t.yellow}
+	case ng.RunnerUnknown:
 		return t.second("○")
 	}
 	return t.second("○")

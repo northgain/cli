@@ -93,6 +93,7 @@ var calls = []struct{ told, tool, input string }{
 	{"please ask", "AskUserQuestion", question},
 	{"please ask", "question", question},
 	{"please list your team", "ng_siblings", "{}"},
+	{"Read it with ng_inbox", "ng_inbox", "{}"},
 }
 
 const question = `{"questions":[{"question":"Tea or coffee?","header":"Drink","multiSelect":false,"options":[{"label":"Tea","description":"Hot"},{"label":"Coffee","description":"Hotter"}]}]}`

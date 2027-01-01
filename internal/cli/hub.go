@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -18,14 +19,14 @@ type Hub struct {
 	Serve ServeHub
 	// Ping asks the hub at an address whether it answers.
 	Ping PingHub
-	// Open opens the hub's store, for the commands ng runs in the hub's container to change which agents it knows.
+	// Open opens the hub's store, for the commands ng runs in the hub's container to read and change it.
 	Open OpenHubStore
 }
 
-func newHubCommand(h Hub, scr screen) *cobra.Command {
+func newHubCommand(h Hub, scr screen, now func() time.Time) *cobra.Command {
 	return newGroupCommand("hub", "Run the hub agents reach one another through",
 		newHubServeCommand(h.Serve), newHubStatusCommand(h.Status, scr), newHubLogsCommand(h.Logs), newHubStopCommand(h.Stop), newHubPingCommand(h.Ping),
-		newHubAgentsCommand(h.Open), newHubJoinCommand(h.Open), newHubLeaveCommand(h.Open))
+		newHubAgentsCommand(h.Open), newHubJoinCommand(h.Open), newHubLeaveCommand(h.Open), newHubWatchCommand(h.Open), newHubWokenCommand(h.Open, now))
 }
 
 // storeFlag is the hub's store that ng hub serve, and the commands ng runs in the hub's container, open.

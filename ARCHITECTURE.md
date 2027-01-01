@@ -109,7 +109,7 @@ func newVersionCommand(version string) *cobra.Command {
 - A command that only holds other commands is built with `newGroupCommand`, so a mistyped subcommand fails and does not print help and succeed.
 - `RunE` reads flags, builds the use case's input, calls one `Run` with `cmd.Context()` as its first argument, and renders the result to `cmd.OutOrStdout()`.
   A command that runs a long-running edge, such as `ng hub serve`, or the hub's health check `ng hub ping`, calls the function `cmd/ng` hands it in `App` in place of `Run`, as `ng` with no command calls `Live`; that function opens the adapters the edge needs and closes them once it returns.
-  The hidden `ng hub agents`, `join` and `leave`, which only the ng on the Mac runs in the hub's container, call the store through `OpenHubStore` in the same way: each is one read or write of the store, with no step to order and no decision, so there is no use case between.
+  The hidden `ng hub agents`, `join`, `leave`, `watch` and `woken`, which only the ng on the Mac runs in the hub's container, call the store through `OpenHubStore` in the same way: each is one read, one watch or one write of the store, with no step to order and no decision, so there is no use case between.
 - A command an agent may call has a `--json` flag, and renders the same result as JSON.
 - `RunE` returns an error. It never prints one and never exits.
 - A use case's error becomes what `RunE` returns through `commandError` in `respond.go`: a bad name is misuse, and no one to ask exits 2, saying to pass `--yes` when the command has it, or that `--json` asks nothing.
@@ -159,6 +159,13 @@ A new block that more than one caller will use is added to this table in the sam
 | Plan which agents a hub knows: those made to reach it join, every other leaves, only a hub running this ng's image is changed, and a removal revokes its own token | `ng.HubMembers.Plan`, `ng.Hub.HubMembersOf`, `ng.HubMembers.JoinedLate` for one told of while it runs, `ng.Hub.Joinable`, `ng.Agent.Reaches`, planned by `ng.PlanStart` as `ng.SyncHub` and by `ng.PlanRemove` as `ng.RevokeHubToken` | `internal/ng` |
 | Serve a hub tool only to the roles that may see and call it, with every call audited before it runs and its answer after | `tool`, listed in `Hub.tools`, and `Hub.audit`, over `store.Store`: `Record`, `RecordAnswer` | `internal/hub`, `internal/store` |
 | Know whether an agent may reach another through the hub: its orchestrator and that orchestrator's other workers, or an orchestrator's own workers | `message.Siblings` with `SiblingsResult.Reaches`, and `reaches` for a use case that sends | `internal/message` |
+| Decide which agents to wake for the messages the hub holds, and say whether one in a state may be typed to and the one line ng types | `ng.PlanWakes` with `ng.WakeSnapshot`, `ng.PendingMessages` and `ng.Woken`, `ng.AgentState.Wakeable`, `ng.WakeLine` | `internal/ng` |
+| Wake one agent: type the line, look again, then enter, or take the line back, and say what holds it | `agent.Wake`, with `ng.HoldReason` | `internal/agent` |
+| Type to a harness only while its terminal stands as ng last saw it, in one exec | `docker.CLI`: `Pane`, `Press`, `LeaveHistory`, with `ng.Pane`, whose `Idle` says when someone last pressed a key, and `ng.Keys` | `internal/docker`, `internal/ng` |
+| Read what a harness's prompt holds from its styled screen, and tell text the user typed from the hint an empty one shows | `ng.Harness.Prompt`, `ng.Prompt`, `ng.ReadStyled`, asked for with `ng.ScreenLook` | `internal/ng`, each harness |
+| Hear of every agent with messages it has not read through one process held open, and record a wake | `store.Store`: `WatchPending`, `MarkWoken`, through the hidden `ng hub watch` and `woken`, read by `docker.CLI`: `WatchMessages`, `MarkWoken` | `internal/store`, `internal/docker`, `internal/cli` |
+| Say whether a message wakes an agent, and what keeps one from it with the fix, for `ng ls` and the screen | `ng.ReportWaking`, `ng.WakingReport`, read by `agent.Waking` | `internal/ng`, `internal/agent` |
+| Keep which agents `ng run` holds a wake of, in a file only it writes | `ng.WakeHold`, `config.State`: `WakeHolds`, `SaveWakeHolds` | `internal/ng`, `internal/config` |
 | Refuse the text of a message or an answer that holds nothing or that the hub would not keep | `ng.CheckHubText`, with `ng.ErrEmptyText` and `ng.ErrTextTooLong` | `internal/ng` |
 | Keep a message, a question or an answer, list a recipient's oldest open ones that fit in one look, and close each only for its recipient: a question by its one answer, anything else by its acknowledgement | `ng.HubMessage` with `ng.HubMessageKind`, `ng.FitsInbox` with `ng.HubMessage.InboxSize`, `store.Store`: `Send`, `OpenQuestion`, `AnswerQuestion`, `OpenMessages`, `Ack`, over the view `open_messages` | `internal/ng`, `internal/store` |
 | Give a hub tool's caller a refusal in its one fixed sentence, whatever wrapped it, and log any other failure | `Hub.refusal`, which every tool calls | `internal/hub` |
@@ -253,7 +260,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Find an agent's container by its labels | `ng.AgentSelector` | `internal/ng` |
 | Say why no one can attach to an agent as it stands, with the fix | `ng.Agent.AttachRefused` | `internal/ng` |
 | Say whether Docker is there and answers, with the fix, from a probe with a time limit | `ng.CheckDocker`, `ng.ProbeOf` | `internal/ng` |
-| Show every agent again whenever one changes, through Docker stopping and coming back | `agent.Watch`, with the hub's state in `agent.WatchUpdate.Hub` | `internal/agent` |
+| Show every agent again whenever one changes, through Docker stopping and coming back | `agent.Watch`, with how the hub and `ng run` stand in `agent.WatchUpdate.Waking` | `internal/agent` |
 | Read the end of an agent's session without attaching, within a time limit, its tokens redacted, joining the lines tmux wrapped when asked | `agent.LastLines`, and `lastLines` with `screenRead` inside the package, over `docker.CLI.Screen` | `internal/agent` |
 | Be told that a container or an agent's status changed | `docker.CLI`: `WatchAgents`, `WatchActivity` | `internal/docker` |
 | Say how far a harness got, from its status and whether it runs | `ng.HarnessStateOf` | `internal/ng` |
@@ -278,6 +285,9 @@ A new block that more than one caller will use is added to this table in the sam
 | Take the lock of one repo's service, by its container's name, waiting for it or not | `lock.Dir.TakeService`, which shares `Dir.wait` with `TakeMirror` | `internal/lock` |
 | Hold one repo's mirror while fetching or making it, waiting for any other ng that holds it | `lock.Dir.TakeMirror`, taken by `Mirrors.fetch` in both packages and by setup's `Mirrors.mirror`, each through its package's `MirrorLocks` | `internal/lock`, `internal/agent`, `internal/setup` |
 | Hold the hub while bringing it up or stopping it, waiting for any other ng that holds it | `lock.Dir.TakeHub`, through `agent.HubLocks` | `internal/lock`, `internal/agent` |
+| Know whether a name stays in the folder it is put in, before it becomes a file's name | `ng.IsFileName` | `internal/ng` |
+| Start a watch again each time it ends, and be told why it ended | `agent.KeepWatching` | `internal/agent` |
+| Let one `ng run` run for each hub, and know whether one does | `lock.Dir`: `TakeRunner`, `RunnerRuns` | `internal/lock` |
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
 | Find an agent by its container, and know whether its labels are an agent's | `findAgent` | `internal/agent` |
 | Find an agent by its container and labels, or say no agent has that name, listing the kinds | `findLabelled`, `missing` | `internal/agent` |
@@ -304,7 +314,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Read every file of every `.ng` below a folder, by the checkout it is in, following no link, leaving out the folders ng check and ng service skip, as ng start does for `app.toml`, and listing each place it could not read | `macfile.Files.NgFiles`, with `ng.SkipsFolder`, and `inSkippedFolder` for a file's path alone, `ng.UnderNg`, `ng.InNg`, `ng.CheckoutsFound` and `ng.MostNgFile` | `internal/macfile`, `internal/ng` |
 | Read the picture on the Mac's clipboard, and put text on it | `clipboard.Mac`: `ReadPicture`, `SetText` | `internal/clipboard` |
 | Know Docker's server architecture, find or make a network by name, which services do today with `ng`, find, make on a subnet Docker picks, read and remove a hub's network, and name every network ng made | `docker.CLI`: `ServerArch`, `NetworkExists`, `CreateNetwork`, `HubNetworkExists`, `CreateHubNetwork`, `HubNetwork`, `NetworkInUse`, `RemoveHubNetwork`, `Networks` | `internal/docker` |
-| Run an `ng hub` command in the hub's container, on its store: list the agents it knows, make one known, or revoke one token | `inHub`, `docker.CLI`: `HubAgents`, `JoinHub`, `LeaveHub`, through the hidden `ng hub agents`, `join` and `leave` and `cli.OpenHubStore` | `internal/docker`, `internal/cli` |
+| Run an `ng hub` command in the hub's container, on its store: list the agents it knows, make one known, or revoke one token | `inHub`, `docker.CLI`: `HubAgents`, `JoinHub`, `LeaveHub`, through the hidden `ng hub agents`, `join` and `leave`, `cli.OpenHubStore` and `cli.HubStore` | `internal/docker`, `internal/cli` |
 | Make, find and remove the hub's sealed container and its store's volume, and read its log | `docker.CLI`: `CreateHub`, `FindHub`, `VolumeExists`, `CreateVolume`, `RemoveVolume`, `HubLogs`, with `sealed.create`, on the network it is given, shared with `CreateContainer` and `CreateReader`, all built on `ngCreate`, which `CreateServiceContainer` builds on too | `internal/docker` |
 | Plan an agent's start, and pick its harness and model | `ng.PlanStart` | `internal/ng` |
 | Pick a file of a kind, such as its prompt, for an agent: the kind's folders in its main repo, then the nearest of the app's, the root's, this Mac's and the one built into ng, and name it | `ng.Agent.KindDirs`, `ng.KindFilesFound.Nearest`, `ng.KindFile`, `ng.KindFile.Where`, `ng.KindLevel` | `internal/ng` |
@@ -372,15 +382,16 @@ A new block that more than one caller will use is added to this table in the sam
 | Draw a line, a panel or a status on the screen, in the theme's colours | `theme.line` with `span`, `model.panel` with `box`, `theme.status` and `theme.badge` | `internal/screen` |
 | Decide what enter does for an agent, and how the screen words it | `enterOn` | `internal/screen` |
 | Cut or wrap text to a number of cells, or lines to a number of them | `cut`, `wrap`, `clamp`, and `wrapWords` or `wrapNames` for words or names that must stay whole | `internal/screen` |
+| Say what keeps every agent, or the selected one, from being woken, on the screen's top bar | `model.wakingNotice`, with `model.runLight` | `internal/screen` |
 | Compare a command's output to a file | `golden` | `internal/cli` tests |
 | Run ng in a test, on a terminal or with none | `startNg`, `runNg` | `internal/cli` tests |
 | Run a repo script in a test, read its exit code, and write the checksums line a release holds | `runScript`, `checksumLine` | root package tests |
-| Check a harness's install lines, check it passes the args the settings file adds, check the hub it writes in its config, or read a file of its launch, in a test | `harnesstest.CheckInstall`, `harnesstest.CheckArgs`, `harnesstest.CheckHub`, `harnesstest.File` | `internal/harness/harnesstest` |
+| Check a harness's install lines, check it passes the args the settings file adds, check the hub it writes in its config, read a file of its launch, or check what it reads in captured prompts, in a test | `harnesstest.CheckInstall`, `harnesstest.CheckArgs`, `harnesstest.CheckHub`, `harnesstest.CheckPrompts`, `harnesstest.File` | `internal/harness/harnesstest` |
 | Fake a harness in a test | `ngtest.Harness` | `internal/ng/ngtest` |
 | Fake starting a process in an adapter's test, answering every run alike or each in turn, or run the real docker in a test | `commandtest.Runner`, `commandtest.Always`, `commandtest.InOrder`, `commandtest.Docker` | `internal/command/commandtest` |
 | Fake the folders below where ng check runs, reading their services and tracker files, and where each clone came from, in a test | `checkouttest.Tree`, `checkouttest.Settings`, `checkouttest.Trackers`, `checkouttest.Git`, `checkouttest.File`, `checkouttest.Checkout` | `internal/checkout/checkouttest` |
 | Fake the settings file, the files ng ships, the Keychain, a prober, git's mirrors, with their locks, or ng's releases and installed program, or the state file the screen's sizes are kept in, in a test | `setuptest.Config`, `setuptest.Shipped`, `setuptest.Keychain`, `setuptest.Prober`, `setuptest.Git`, `setuptest.Releases` and `setuptest.Release`, `setuptest.Binary`, `setuptest.Layouts` | `internal/setup/setuptest` |
-| Fake Docker, the settings, the kinds, the Keychain, the locks, or the mirrors with their locks, tracker files, trackers' scripts, gh tokens and the Mac's git name and email in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Tracker`, `agenttest.Apps`, `agenttest.TicketTracker`, `agenttest.Monorepo`, `agenttest.Tokens`, `agenttest.Identity`, `agenttest.APIFile`, `agenttest.Scratch` and `agenttest.Joined` for an agent made to reach `agenttest.Hub`, `agenttest.KnownTo` for what that hub knows of it, `agenttest.HubTokens`, `agenttest.Container` or `agenttest.ContainerOf` for another kind, `agenttest.Ready`, `agenttest.ChangingDocker` for a Docker the test changes while it is watched, and `agenttest.Clipboard` and `agenttest.Mac` for the Mac's clipboard and files, and `agenttest.DiffArchive` for what a diff read prints | `internal/agent/agenttest` |
+| Fake Docker, the settings, the kinds, the Keychain, the locks, or the mirrors with their locks, tracker files, trackers' scripts, gh tokens and the Mac's git name and email in a test of starting an agent, with the agent the tests work on running | `agenttest.Docker`, `agenttest.Settings`, `agenttest.Kinds`, `agenttest.Keychain`, `agenttest.Locks`, `agenttest.Tracker`, `agenttest.Apps`, `agenttest.TicketTracker`, `agenttest.Monorepo`, `agenttest.Tokens`, `agenttest.Identity`, `agenttest.APIFile`, `agenttest.Scratch` and `agenttest.Joined` for an agent made to reach `agenttest.Hub`, `agenttest.KnownTo` for what that hub knows of it, `agenttest.HubTokens`, `agenttest.Container` or `agenttest.ContainerOf` for another kind, `agenttest.Ready`, `agenttest.ChangingDocker` for a Docker the test changes while it is watched, and `agenttest.Clipboard` and `agenttest.Mac` for the Mac's clipboard and files, and `agenttest.DiffArchive` for what a diff read prints, and `agenttest.Terminal` for a harness's terminal that ng types to | `internal/agent/agenttest` |
 | Fake the service folders of a folder's checkouts and where each was cloned from, the services' locks, and Docker as the service use cases see it, with a service's copy and its users | `servicetest.Checkout`, `servicetest.Locks`, `servicetest.Docker`, `servicetest.Running`, `servicetest.Dir`, `servicetest.Monorepo`, `servicetest.Postgres`, `servicetest.User`, `servicetest.UserOf` for another service's, `servicetest.Held` for its container | `internal/service/servicetest` |
 | Run a real harness on a fake model in a test, type to it, and wait for what `ng ls` says of it | `fakeModel`, `newWorkerOnFakeModel`, `onFakeModel`, `talkingAgent`, `listedAgent` | `cmd/ng` tests |
 | Make a worker in a test on any harness ng ships, with a made-up login its provider takes, or put a quiet shell in its harness's place | `newWorkerOn`, `quietShell` | `cmd/ng` tests |
@@ -422,6 +433,9 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
 - Every action tolerates "already exists" and "already gone".
 - There is no rollback. An interrupted run leaves things partly done, and the next run plans and finishes what is left.
   The one exception: Ctrl-C during `ng start` removes the container when the plan held `create-container` and the harness was not yet ready, so a cancelled start never leaves a login in a container no one asked for. Once the harness is ready the agent is the user's, and Ctrl-C keeps it. A cancelled restart keeps its container, and with it the conversation.
+- A wake takes no per-agent lock, since a start can hold one for minutes and a wake changes nothing a start plans from. In its place each key is typed by one exec that first checks that the terminal stands as ng last saw it.
+  ng types only once no one pressed a key for 5 seconds, since a busy harness shows a key late, and tmux's own time of the last key is part of that check.
+  Two gaps are left in which ng could send a key of the user's: the moment inside that exec, and a harness that freezes for over 5 seconds just after it drew ng's line, while the user types and then pauses.
 - The per-agent lock is an operating-system lock on a file in `~/.local/state/ng/locks`, taken without waiting. A second run that finds it held changes nothing and says so. The lock ends with the process, however it ends.
 - Fetching or making a repo's mirror takes that repo's lock too, in the same folder, and waits for it, so two changes to one mirror never run together.
   Making it looks at the mirror again once it holds the lock, and plans again from what it finds, so a mirror another ng made meanwhile is fetched and not made twice.
@@ -461,7 +475,7 @@ type Diagnostic struct {
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | Success, and a server such as `ng hub serve` that stopped cleanly when told to, by Ctrl-C or a stop signal (decided by Nick 2026-12-31, on #202, so Docker and launchd never read a planned stop as a crash) |
+| 0 | Success, and a server such as `ng hub serve` or `ng run` that stopped cleanly when told to, by Ctrl-C or a stop signal (decided by Nick 2026-12-31, on #202, so Docker and launchd never read a planned stop as a crash) |
 | 1 | Error |
 | 2 | It ran, and left work it could not do: `--check`, or a question with no terminal to ask it on |
 | 130 | Cancelled with Ctrl-C, for any command but a server |
@@ -479,7 +493,7 @@ internal/cli/                4  commands
 internal/screen/             4  the full-screen list of agents, and their live sessions
 internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
-internal/agent/              3  start.go, choices.go, pick_kind.go, stop.go, remove.go, list.go, mirrors.go, apps.go, watch.go, last_lines.go, read.go, logs.go, diff.go, paste.go, screenshot.go, copy.go, hub.go, hub_status.go, hub_stop.go, hub_logs.go
+internal/agent/              3  start.go, choices.go, pick_kind.go, stop.go, remove.go, list.go, mirrors.go, apps.go, watch.go, last_lines.go, wake.go, waking.go, read.go, logs.go, diff.go, paste.go, screenshot.go, copy.go, hub.go, hub_status.go, hub_stop.go, hub_logs.go
 internal/setup/              3  setup, doctor, harness login, repos, installing a tracker, updating ng, and the screen's panel sizes
 internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/agent/agenttest/    -  fakes for tests of the agent use cases and their commands

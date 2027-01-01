@@ -6,3 +6,6 @@ scratch  worker  fake     small  -       running
 ng could not read what worker api-42 is doing
   read the status of ng-api-42: docker is busy
   Fix: ng ls
+There is no hub ng-hub
+  The next agent's start makes it.
+  Fix: ng start <kind> <ticket-or-name>

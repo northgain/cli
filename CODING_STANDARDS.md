@@ -52,6 +52,7 @@ How the binary is structured, layer by layer, is in [ARCHITECTURE.md](ARCHITECTU
 ## Concurrency
 
 - Every goroutine has an owner that can stop it and waits for it to finish.
+  The one exception: a read of a process's own standard input, which nothing can stop, in a command that ends its process, such as `ng hub watch`.
 - State shared between goroutines is guarded by a mutex or passed over a channel.
 - A channel send or receive that can wait also selects on `ctx.Done()`.
 - A mutex is never held across I/O.

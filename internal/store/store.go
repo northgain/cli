@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -371,15 +372,82 @@ WHERE read_at IS NULL AND id <= ? AND id IN (SELECT id FROM open_messages WHERE 
 	return kept, more, nil
 }
 
-// MarkWoken records when the message's recipient was woken for it. The first time is kept, and a message that is gone is left alone.
-func (s *Store) MarkWoken(ctx context.Context, id int64, at time.Time) error {
+// MarkWoken records that recipient was woken at for its open messages up to the one of ID through, that it has not read.
+func (s *Store) MarkWoken(ctx context.Context, recipient string, through int64, at time.Time) error {
 	if err := checkTime(at); err != nil {
-		return fmt.Errorf("mark message %d woken: %w", id, err)
+		return fmt.Errorf("mark %s woken: %w", recipient, err)
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE messages SET woken_at = coalesce(woken_at, ?) WHERE id = ?`, millis(at), id); err != nil {
-		return fmt.Errorf("mark message %d woken: %w", id, err)
+	if _, err := s.db.ExecContext(ctx, `UPDATE messages SET woken_at = ?
+WHERE id <= ? AND id IN (SELECT id FROM open_messages WHERE recipient = ? AND read_at IS NULL)`, millis(at), through, recipient); err != nil {
+		return fmt.Errorf("mark %s woken: %w", recipient, err)
 	}
 	return nil
+}
+
+// WatchPending calls show with every agent that has open messages it has not read, at once and each time that changes,
+// looking for a change every so often. It ends with ctx, or with show failing, and returns why.
+func (s *Store) WatchPending(ctx context.Context, every time.Duration, show func([]ng.PendingMessages) error) error {
+	if err := s.watchPending(ctx, every, show); err != nil {
+		return fmt.Errorf("watch the messages: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) watchPending(ctx context.Context, every time.Duration, show func([]ng.PendingMessages) error) (err error) {
+	// The version is of one connection: it says whether another one changed the file since.
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return err //nolint:wrapcheck // WatchPending says what it was doing
+	}
+	defer func() { err = errors.Join(err, conn.Close()) }()
+	var shown []ng.PendingMessages
+	looked := int64(-1)
+	look := time.NewTicker(every)
+	defer look.Stop()
+	for first := true; ; first = false {
+		var version int64
+		if err := conn.QueryRowContext(ctx, `PRAGMA data_version`).Scan(&version); err != nil {
+			return err //nolint:wrapcheck // WatchPending says what it was doing
+		}
+		if version != looked {
+			looked = version
+			pending, err := pendingMessages(ctx, conn)
+			if err != nil {
+				return err
+			}
+			if first || !slices.Equal(pending, shown) {
+				shown = pending
+				if err := show(pending); err != nil {
+					return err
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err() //nolint:wrapcheck // WatchPending says what it was doing
+		case <-look.C:
+		}
+	}
+}
+
+func pendingMessages(ctx context.Context, conn *sql.Conn) ([]ng.PendingMessages, error) {
+	// SQLite takes the other columns from the row that has the max.
+	rows, err := conn.QueryContext(ctx, `SELECT recipient, max(id), woken_at FROM open_messages WHERE read_at IS NULL GROUP BY recipient ORDER BY recipient`)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // WatchPending says what it was doing
+	}
+	defer rows.Close() //nolint:errcheck // rows.Err below reports what went wrong while reading
+	var pending []ng.PendingMessages
+	for rows.Next() {
+		var one ng.PendingMessages
+		var woken sql.NullInt64
+		if err := rows.Scan(&one.Target, &one.Newest, &woken); err != nil {
+			return nil, err //nolint:wrapcheck // WatchPending says what it was doing
+		}
+		one.WokenAt = momentIf(woken)
+		pending = append(pending, one)
+	}
+	return pending, rows.Err() //nolint:wrapcheck // WatchPending says what it was doing
 }
 
 // Ack closes an open message, of any kind but a question, sent to recipient, and refuses anything else with ng.ErrNoOpenMessage.

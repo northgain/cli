@@ -72,8 +72,8 @@ type model struct {
 	seen          bool
 	at            time.Time
 	problem       *ng.Diagnostic
-	// hub is how this ng's hub stands, as the last list said.
-	hub ng.HubState
+	// waking is whether a message wakes the agents, as the last list said.
+	waking ng.WakingReport
 	// listed is every agent Docker listed, and rows them with each agent being started that it does not list yet, as they are drawn.
 	listed []ng.ListedAgent
 	rows   []ng.ListedAgent
@@ -187,7 +187,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case agentsMsg:
 		before, _ := m.current()
 		failedBefore := m.problem != nil
-		m.seen, m.problem, m.listed, m.hub = true, msg.Problem, msg.Agents, msg.Hub
+		m.seen, m.problem, m.listed, m.waking = true, msg.Problem, msg.Agents, msg.Waking
 		if m.problem == nil {
 			m.at = msg.at
 		}

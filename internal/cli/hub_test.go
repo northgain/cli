@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/agent/agenttest"
@@ -79,11 +80,12 @@ func TestRun_Hub(t *testing.T) {
 
 // hubStore is a hub's store, which the hidden commands ng runs in the hub's container change.
 type hubStore struct {
-	path   string
-	agents []ng.HubAgent
+	path    string
+	agents  []ng.HubAgent
+	pending []ng.PendingMessages
 }
 
-func (s *hubStore) open(_ context.Context, path string, use func(HubAgents) error) error {
+func (s *hubStore) open(_ context.Context, path string, use func(HubStore) error) error {
 	s.path = path
 	return use(s)
 }
@@ -98,6 +100,23 @@ func (s *hubStore) PutAgent(_ context.Context, agent ng.HubAgent) error {
 func (s *hubStore) RemoveAgent(_ context.Context, agent ng.HubAgent) error {
 	s.agents = slices.DeleteFunc(s.agents, func(a ng.HubAgent) bool { return a.Target == agent.Target && a.TokenHash == agent.TokenHash })
 	return nil
+}
+
+func (s *hubStore) MarkWoken(_ context.Context, recipient string, through int64, at time.Time) error {
+	if at.IsZero() {
+		return errors.New("no time was given")
+	}
+	s.pending = slices.DeleteFunc(s.pending, func(p ng.PendingMessages) bool { return p.Target == recipient && p.Newest <= through })
+	return nil
+}
+
+// WatchPending shows what is pending, then nothing more until ctx ends.
+func (s *hubStore) WatchPending(ctx context.Context, _ time.Duration, show func([]ng.PendingMessages) error) error {
+	if err := show(s.pending); err != nil {
+		return err
+	}
+	<-ctx.Done()
+	return ctx.Err() //nolint:wrapcheck // only its end matters
 }
 
 func TestRun_HubMembers(t *testing.T) {
@@ -134,6 +153,40 @@ func TestRun_HubMembers(t *testing.T) {
 			}
 			if code == exitOK && store.path != "/data/hub.db" {
 				t.Errorf("opened the store at %q, want /data/hub.db", store.path)
+			}
+			golden(t, "stdout", stdout.Bytes())
+			golden(t, "stderr", stderr.Bytes())
+		})
+	}
+}
+
+func TestRun_HubMessages(t *testing.T) {
+	waiting := ng.PendingMessages{Target: "api-42", Newest: 7}
+	tests := []struct {
+		name     string
+		args     []string
+		pending  []ng.PendingMessages
+		want     []ng.PendingMessages
+		wantCode int
+	}{
+		{name: "watch prints who waits on one line, and ends with its input", args: []string{"hub", "watch", "--store", "/data/hub.db"}, pending: []ng.PendingMessages{waiting}, want: []ng.PendingMessages{waiting}, wantCode: exitOK},
+		{name: "watch of no message prints an empty list", args: []string{"hub", "watch", "--store", "/data/hub.db"}, wantCode: exitOK},
+		{name: "watch needs the store", args: []string{"hub", "watch"}, wantCode: exitError},
+		{name: "woken records it", args: []string{"hub", "woken", "api-42", "--through", "7", "--store", "/data/hub.db"}, pending: []ng.PendingMessages{waiting}, wantCode: exitOK},
+		{name: "woken needs a message", args: []string{"hub", "woken", "api-42", "--store", "/data/hub.db"}, pending: []ng.PendingMessages{waiting}, want: []ng.PendingMessages{waiting}, wantCode: exitError},
+		{name: "woken refuses a name no agent may have", args: []string{"hub", "woken", "../api", "--through", "7", "--store", "/data/hub.db"}, wantCode: exitError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := &hubStore{pending: tt.pending}
+			var stdout, stderr bytes.Buffer
+			app := hubApp(&stdout, &stderr, &agenttest.Docker{}, &agenttest.Hubs{}, agenttest.Hub())
+			app.Hub.Open = store.open
+
+			code := app.Run(t.Context(), tt.args)
+
+			if code != tt.wantCode || !slices.Equal(store.pending, tt.want) {
+				t.Errorf("exit code = %d with %+v pending, want %d with %+v", code, store.pending, tt.wantCode, tt.want)
 			}
 			golden(t, "stdout", stdout.Bytes())
 			golden(t, "stderr", stderr.Bytes())
