@@ -40,7 +40,8 @@ func TestWithSearchPath(t *testing.T) {
 			launchdCLI := launchd.New(&commandtest.Runner{Reply: notLoaded}, place)
 			own := place.For(ng.ReleaseHub, "/usr/local/bin/ng")
 			before := own
-			before.SearchPath = ng.LaunchAgentSearchPath(home, filepath.Join(folder("installed", tt.installed), "docker"))
+			// None of the system's folders, since the machine the test runs on may have a docker there.
+			before.SearchPath = folder("installed", tt.installed)
 			if _, err := launchdCLI.Install(t.Context(), before); err != nil {
 				t.Fatal(err)
 			}
