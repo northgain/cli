@@ -199,7 +199,6 @@ func withComment(line, replaced string) string {
 }
 
 // replaceFile replaces the file path leads to, through any link, and keeps its mode, so a link the user made stays a link.
-// It writes through a temporary file, so an interrupted write never leaves half a file.
 func replaceFile(path string, data []byte) error {
 	target, err := filepath.EvalSymlinks(path)
 	if err != nil {

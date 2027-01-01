@@ -335,7 +335,7 @@ func ReadOnly() error {
 
 // stagedBeside is where Stage puts a program beside path, named as install.Binary names it.
 func stagedBeside(path string) string {
-	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".update-1")
+	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".1")
 }
 
 // Binary is ng installed at BinaryPath as Installed. A staged program says Says for ng version, unless RunErr says it does not run.

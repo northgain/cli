@@ -1,4 +1,4 @@
-// Package atomicfile writes a file whole, so an interrupted write never leaves half of one.
+// Package atomicfile writes a file whole, so an ng that ends part way never leaves half of one. It does not guard against a loss of power.
 package atomicfile
 
 import (

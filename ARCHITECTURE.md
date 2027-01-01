@@ -352,7 +352,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Ask for a token and store it | `login` | `internal/setup` |
 | Look up which logins are stored | `loginLookup` | `internal/setup` |
 | Change top-level lines of the user's config, or add a table at its end, in one write | `editLines` | `internal/config` |
-| Write a file whole, so an interrupted write never leaves half of one, or stage it beside its place for the caller to move there | `atomicfile.Write`, `atomicfile.Stage` | `internal/atomicfile` |
+| Write a file whole, so an ng that ends part way never leaves half of one, or stage it beside its place for the caller to move there | `atomicfile.Write`, `atomicfile.Stage` | `internal/atomicfile` |
 | Write a file under `~/.config/ng` that must not be there, with its mode, or replace one through any link | `writeNew`, `replaceFile` | `internal/config` |
 | Know whether the files under `~/.config/ng`, or ng's state file, can be read or written now | `checkUsable` | `internal/config` |
 | Refuse a kind's file ng cannot use, wherever it was found | `ng.KindFile.Unusable` | `internal/ng` |

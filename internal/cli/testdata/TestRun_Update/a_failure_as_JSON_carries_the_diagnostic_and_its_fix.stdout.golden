@@ -8,7 +8,7 @@
       "severity": "error",
       "reason": "Unusable",
       "summary": "ng cannot write to /usr/local/bin, where it is installed",
-      "detail": "open /usr/local/bin/.ng.update-1: permission denied",
+      "detail": "open /usr/local/bin/.ng.1: permission denied",
       "fix": "sudo /usr/local/bin/ng update"
     }
   ]

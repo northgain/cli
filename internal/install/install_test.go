@@ -95,9 +95,9 @@ func TestStage_AFolderNgCannotWriteToFailsWithPermissionAndLeavesNothing(t *test
 func TestVersion_IsWhatTheProgramPrints(t *testing.T) {
 	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: "ng v0.2.0\n"}, nil)}
 
-	said, err := New(runner).Version(t.Context(), "/usr/local/bin/.ng.update-1")
+	said, err := New(runner).Version(t.Context(), "/usr/local/bin/.ng.1")
 
-	want := []string{"/usr/local/bin/.ng.update-1", "version"}
+	want := []string{"/usr/local/bin/.ng.1", "version"}
 	if err != nil || said != "ng v0.2.0" || !slices.Equal(runner.Last().Command(), want) {
 		t.Errorf("Version() = %q, %v after %q, want ng v0.2.0 after %q", said, err, runner.Last().Command(), want)
 	}
@@ -106,7 +106,7 @@ func TestVersion_IsWhatTheProgramPrints(t *testing.T) {
 func TestVersion_AProgramThatFailsSaysWhyInItsOwnWords(t *testing.T) {
 	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stderr: "dyld: Library not loaded\n"}, &command.ExitError{Name: "ng", Code: 134})}
 
-	_, err := New(runner).Version(t.Context(), "/usr/local/bin/.ng.update-1")
+	_, err := New(runner).Version(t.Context(), "/usr/local/bin/.ng.1")
 
 	if err == nil || !strings.HasSuffix(err.Error(), ": dyld: Library not loaded") {
 		t.Errorf("err = %v, want the program's own reason", err)
