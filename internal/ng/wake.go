@@ -49,8 +49,8 @@ const afterWake = 10 * time.Second
 type Wake struct {
 	Agent  ListedAgent
 	Newest int64
-	// Typed means the agent was woken for it already, and only the hub was not told.
-	Typed bool
+	// Sent means the agent was woken for it already, and only the hub was not told.
+	Sent bool
 }
 
 // WakeSnapshot is what a runner knows when it decides which agents to wake.
@@ -75,7 +75,7 @@ func PlanWakes(hub string, found WakeSnapshot) []Wake {
 		woken = woken && last.Created.Equal(agent.Created)
 		switch {
 		case woken && last.Untold >= pending.Newest:
-			wakes = append(wakes, Wake{Agent: agent, Newest: pending.Newest, Typed: true})
+			wakes = append(wakes, Wake{Agent: agent, Newest: pending.Newest, Sent: true})
 		case woken && found.Now.Sub(last.At) < afterWake:
 		case agent.Unread == nil && agent.State.Wakeable():
 			wakes = append(wakes, Wake{Agent: agent, Newest: pending.Newest})
@@ -91,6 +91,8 @@ type Pane struct {
 	// Scrolled means the terminal shows its history, where keys do not reach the harness, and Attached that someone is attached to it.
 	Scrolled bool
 	Attached bool
+	// Idle is how long ago someone last pressed a key in it. A harness that is busy shows a key only later.
+	Idle time.Duration
 }
 
 // Keys is what ng types into an agent's terminal: text as it is, or a key pressed some times.
@@ -120,6 +122,8 @@ const (
 	HeldByUnknown HoldReason = "unknown-prompt"
 	// HeldByReading is someone attached who scrolled back.
 	HeldByReading HoldReason = "reading-back"
+	// HeldByFailure is a wake that failed, which the runner's own output says more of.
+	HeldByFailure HoldReason = "failed"
 )
 
 // WakeHold is an agent with a message that ng does not wake yet, and why.
@@ -133,14 +137,19 @@ type WakeHold struct {
 
 // diagnostic says why agent is not woken, and what lets it be.
 func (h WakeHold) diagnostic(agent Agent) Diagnostic {
-	held := Diagnostic{Severity: SeverityWarning, Reason: ReasonUnusable, Summary: agent.Named() + " has a message it was not woken for", Fix: agent.AttachCommand()}
+	held := Diagnostic{Severity: SeverityWarning, Reason: ReasonWakeFailed, Summary: agent.Named() + " has a message it was not woken for", Fix: agent.AttachCommand()}
 	switch h.Reason {
 	case HeldByDraft:
+		held.Reason = ReasonUnsentText
 		held.Detail = "Its prompt holds text that was not sent. ng wakes it once that text is sent or cleared."
 	case HeldByReading:
+		held.Reason = ReasonScrolledBack
 		held.Detail = "Someone attached to it scrolled back. ng wakes it once they are back at the end."
 	case HeldByUnknown:
+		held.Reason = ReasonPromptNotFound
 		held.Detail = "ng cannot find its prompt on its screen, as when a menu is open. ng wakes it once the prompt shows."
+	case HeldByFailure:
+		held.Detail = "ng run could not wake it, and tries again. What ng run prints says why."
 	}
 	return held
 }
@@ -155,11 +164,11 @@ const (
 	RunnerMissing RunnerState = "not-running"
 )
 
-// RunnerFound is what this Mac holds of a hub's runner: whether one runs, and the holds it left.
+// RunnerFound is what this Mac holds of a hub's runner: whether one runs, and the holds of one that does.
 type RunnerFound struct {
-	Runs  bool
+	State RunnerState
 	Holds []WakeHold
-	// Err is why ng could not tell.
+	// Err is why ng could not tell whether one runs, or what one that runs holds.
 	Err error
 }
 
@@ -175,32 +184,27 @@ type WakingReport struct {
 
 // ReportWaking is how waking stands for the agents of this hub, from its report and what was found of its runner.
 func ReportWaking(hub HubReport, found RunnerFound, agents []ListedAgent) WakingReport {
-	report := WakingReport{Hub: hub.State, Runner: RunnerMissing}
-	switch {
-	case found.Err != nil:
-		report.Runner = RunnerUnknown
-	case found.Runs:
-		report.Runner = RunnerRunning
-		report.Held = heldAmong(agents, hub.Container, found.Holds)
-	}
+	report := WakingReport{Hub: hub.State, Runner: found.State, Held: heldAmong(agents, hub.Container, found.Holds)}
 	if !slices.ContainsFunc(agents, func(a ListedAgent) bool { return a.Reaches(hub.Container) }) {
 		return report
 	}
 	if hub.Problem != nil {
 		report.Problems = append(report.Problems, *hub.Problem)
 	}
-	switch report.Runner {
-	case RunnerMissing:
+	switch {
+	case found.State == RunnerMissing:
 		report.Problems = append(report.Problems, Diagnostic{
 			Severity: SeverityWarning, Reason: ReasonNotRunning,
 			Summary: "ng run is not running, so a message wakes no agent",
 			Detail:  "Agents work on, and messages wait in the hub.",
 			Fix:     "ng run",
 		})
-	case RunnerUnknown:
-		report.Problems = append(report.Problems, Diagnostic{
-			Severity: SeverityWarning, Reason: ReasonCheckFailed, Summary: "ng could not tell whether ng run is running", Detail: found.Err.Error(),
-		})
+	case found.Err != nil:
+		summary := "ng could not tell whether ng run is running"
+		if found.State == RunnerRunning {
+			summary = "ng could not tell which agents ng run has not woken yet"
+		}
+		report.Problems = append(report.Problems, Diagnostic{Severity: SeverityWarning, Reason: ReasonCheckFailed, Summary: summary, Detail: found.Err.Error()})
 	}
 	return report
 }
@@ -220,5 +224,5 @@ func heldAmong(agents []ListedAgent, hub string, holds []WakeHold) map[string]Di
 
 // Same reports whether f says the same of the runner as other.
 func (f RunnerFound) Same(other RunnerFound) bool {
-	return f.Runs == other.Runs && slices.Equal(f.Holds, other.Holds) && (f.Err == nil) == (other.Err == nil)
+	return f.State == other.State && slices.Equal(f.Holds, other.Holds) && (f.Err == nil) == (other.Err == nil)
 }

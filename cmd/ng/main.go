@@ -129,7 +129,7 @@ func main() {
 		Runner: runner.Runner{
 			Hub:   hubs.Hub,
 			Watch: agent.Watch{List: agent.List{Containers: engine, Waking: agent.Waking{Hub: hubs.Hub}}, Changes: engine},
-			Wake:  agent.Wake{Terminals: engine, Harnesses: harnesses(), Messages: engine, Hub: hubs.Hub}, Messages: engine,
+			Wake:  agent.Wake{Terminals: engine, Harnesses: harnesses(), Messages: engine, Secrets: engine, Hub: hubs.Hub}, Messages: engine,
 			Locks: locks, Holds: state, Log: slog.New(slog.NewTextHandler(os.Stderr, nil)), Now: time.Now,
 		}.Run,
 		Checkouts: cli.Checkouts{Check: checkout.Check{Tree: macfile.Files{}, Settings: files, Trackers: files, Git: gitCLI}, Dir: workDir, Problem: workDirErr},

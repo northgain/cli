@@ -69,7 +69,7 @@ func (d Dir) TakeMirror(ctx context.Context, repo ng.Repo) (io.Closer, error) {
 // TakeHub locks the hub whose container is named container, waiting until the process holding it lets go or ctx ends.
 // Closing what it returns releases the lock, as for Take.
 func (d Dir) TakeHub(ctx context.Context, container string) (io.Closer, error) {
-	if !isFileName(container) {
+	if !ng.IsFileName(container) {
 		return nil, fmt.Errorf("lock %s: it cannot name a hub", container)
 	}
 	release, err := d.wait(ctx, filepath.Join(d.path, "hubs", container+".lock"))
@@ -83,7 +83,7 @@ func (d Dir) TakeHub(ctx context.Context, container string) (io.Closer, error) {
 // and otherwise reporting false at once when another process holds it. Closing what it returns releases the lock, as for Take.
 func (d Dir) TakeService(ctx context.Context, service ng.Service, wait bool) (release io.Closer, taken bool, err error) {
 	container := service.Container()
-	if !isFileName(container) {
+	if !ng.IsFileName(container) {
 		return nil, false, fmt.Errorf("lock %s: it cannot name a service's container", container)
 	}
 	path := filepath.Join(d.path, "services", container+".lock")
@@ -99,27 +99,25 @@ func (d Dir) TakeService(ctx context.Context, service ng.Service, wait bool) (re
 	return release, taken, nil
 }
 
-// isFileName reports whether name stays in the folder it is put in.
-func isFileName(name string) bool {
-	return filepath.IsLocal(name) && filepath.Base(name) == name
-}
-
 // wait takes the lock at path, trying again after each pause until it is free or ctx ends.
 func (d Dir) wait(ctx context.Context, path string) (io.Closer, error) {
+	release, _, err := d.try(ctx, path, 0)
+	return release, err
+}
+
+// try is wait that gives up after so many tries, and reports false then. It never gives up when most is 0.
+func (d Dir) try(ctx context.Context, path string, most int) (release io.Closer, taken bool, err error) {
 	pause := d.pause
 	if pause == nil {
 		pause = pauseBriefly
 	}
-	for {
+	for tries := 1; ; tries++ {
 		release, taken, err := lock(ctx, path)
-		switch {
-		case err != nil:
-			return nil, err
-		case taken:
-			return release, nil
+		if err != nil || taken || tries == most {
+			return release, taken, err
 		}
 		if err := pause(ctx); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 }
@@ -156,23 +154,11 @@ func (d Dir) TakeRunner(ctx context.Context, hub string) (release io.Closer, tak
 	if err != nil {
 		return nil, false, err
 	}
-	pause := d.pause
-	if pause == nil {
-		pause = pauseBriefly
+	release, taken, err = d.try(ctx, path, probed)
+	if err != nil {
+		return nil, false, fmt.Errorf("lock the runner of %s: %w", hub, err)
 	}
-	for range probed {
-		release, taken, err = lock(ctx, path)
-		if err != nil {
-			return nil, false, fmt.Errorf("lock the runner of %s: %w", hub, err)
-		}
-		if taken {
-			return release, true, nil
-		}
-		if err := pause(ctx); err != nil {
-			return nil, false, fmt.Errorf("lock the runner of %s: %w", hub, err)
-		}
-	}
-	return nil, false, nil
+	return release, taken, nil
 }
 
 // RunnerRuns reports whether a process holds the runner of the hub whose container is named hub. It makes no file.
@@ -204,7 +190,7 @@ func (d Dir) RunnerRuns(ctx context.Context, hub string) (runs bool, err error) 
 }
 
 func (d Dir) runner(hub string) (string, error) {
-	if !filepath.IsLocal(hub) || filepath.Base(hub) != hub {
+	if !ng.IsFileName(hub) {
 		return "", fmt.Errorf("lock the runner of %s: it cannot name a hub", hub)
 	}
 	return filepath.Join(d.path, "runners", hub+".lock"), nil

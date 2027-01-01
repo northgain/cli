@@ -53,7 +53,7 @@
     }
   ],
   "hub": "missing",
-  "run": "running",
+  "run": "unknown",
   "diagnostics": [
     {
       "severity": "warning",

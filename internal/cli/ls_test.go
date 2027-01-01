@@ -70,7 +70,6 @@ func TestRun_Ls(t *testing.T) {
 	}
 }
 
-// runs is whether an ng run runs.
 type runs bool
 
 func (r runs) RunnerRuns(context.Context, string) (bool, error) { return bool(r), nil }

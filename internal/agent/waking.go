@@ -26,12 +26,15 @@ type Waking struct {
 
 func (w Waking) runner(ctx context.Context) ng.RunnerFound {
 	if w.Locks == nil {
-		return ng.RunnerFound{Runs: true}
+		return ng.RunnerFound{State: ng.RunnerUnknown}
 	}
 	runs, err := w.Locks.RunnerRuns(ctx, w.Hub.Container)
-	if err != nil || !runs {
-		return ng.RunnerFound{Err: err}
+	switch {
+	case err != nil:
+		return ng.RunnerFound{State: ng.RunnerUnknown, Err: err}
+	case !runs:
+		return ng.RunnerFound{State: ng.RunnerMissing}
 	}
 	holds, err := w.Holds.WakeHolds(ctx, w.Hub.Container)
-	return ng.RunnerFound{Runs: true, Holds: holds, Err: err}
+	return ng.RunnerFound{State: ng.RunnerRunning, Holds: holds, Err: err}
 }

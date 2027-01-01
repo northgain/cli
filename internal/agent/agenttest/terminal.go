@@ -2,9 +2,10 @@ package agenttest
 
 import (
 	"context"
-	"strconv"
+	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/ng/ngtest"
@@ -20,6 +21,11 @@ type Terminal struct {
 	Hidden bool
 	// Scrolled means the terminal shows its history, and Attached that someone is attached.
 	Scrolled, Attached bool
+	// Undrawn is what the user typed that the harness, being busy, does not show yet. Keying is how many looks find someone pressing keys, after which it is shown.
+	Undrawn string
+	Keying  int
+	// Secret is a secret ng gave the agent.
+	Secret string
 	// BeforeEnter runs once, with the terminal as it is after ng's last look and before its enter, as a user or the harness gets in between.
 	BeforeEnter func(*Terminal)
 	// Draws is how many looks a harness takes to show what was typed.
@@ -34,13 +40,18 @@ type Terminal struct {
 }
 
 // mark changes with each key and each change of state, as the real one does.
-func (t *Terminal) mark() string { return strconv.Itoa(len(t.Typed)) + string(t.State) }
+func (t *Terminal) mark() string { return fmt.Sprint(len(t.Typed), len(t.Undrawn), t.State) }
 
 // Pane says how the terminal stands, or PaneErr.
 func (t *Terminal) Pane(context.Context, string) (ng.Pane, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return ng.Pane{Mark: t.mark(), Scrolled: t.Scrolled, Attached: t.Attached}, t.PaneErr
+	if t.Keying > 0 {
+		t.Keying--
+		return ng.Pane{Mark: t.mark(), Attached: true}, t.PaneErr
+	}
+	t.Typed, t.Undrawn = t.Typed+t.Undrawn, ""
+	return ng.Pane{Mark: t.mark(), Scrolled: t.Scrolled, Attached: t.Attached, Idle: time.Hour}, t.PaneErr
 }
 
 // Activity is State.
@@ -73,13 +84,16 @@ func (t *Terminal) Press(_ context.Context, _ string, seen ng.Pane, keys ng.Keys
 		t.BeforeEnter = nil
 		between(t)
 	}
+	if seen.Idle == 0 {
+		panic("ng typed while someone pressed keys")
+	}
 	if seen.Mark != t.mark() {
 		return false, nil
 	}
 	t.Presses++
 	switch keys.Key {
 	case ng.KeyEnter:
-		t.Sent, t.Typed = append(t.Sent, t.Typed), ""
+		t.Sent, t.Typed = append(t.Sent, t.Typed+t.Undrawn), ""
 	case ng.KeyBackspace:
 		t.Typed = t.Typed[:max(0, len(t.Typed)-keys.Times)]
 	default:
@@ -95,6 +109,11 @@ func (t *Terminal) LeaveHistory(context.Context, string) error {
 	defer t.mu.Unlock()
 	t.Scrolled = false
 	return nil
+}
+
+// GivenSecrets is Secret.
+func (t *Terminal) GivenSecrets(context.Context, string, []string) ([]ng.Secret, error) {
+	return []ng.Secret{ng.NewSecret(t.Secret)}, nil
 }
 
 // MarkWoken keeps the wake in Told, or fails with MarkErr.

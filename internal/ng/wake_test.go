@@ -2,9 +2,7 @@ package ng
 
 import (
 	"errors"
-	"fmt"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 )
@@ -62,7 +60,7 @@ func TestPlanWakes(t *testing.T) {
 		{name: "a message to an agent that is gone wakes no one", pending: pending},
 		{
 			name: "a wake the hub was not told of is only told again", agents: []ListedAgent{agent(AgentBlocked)}, pending: pending,
-			woken: Woken{Created: made, Untold: 7, At: now}, want: []Wake{{Agent: agent(AgentBlocked), Newest: 7, Typed: true}},
+			woken: Woken{Created: made, Untold: 7, At: now}, want: []Wake{{Agent: agent(AgentBlocked), Newest: 7, Sent: true}},
 		},
 		{
 			name: "a message right after a wake is left for the agent to read", agents: []ListedAgent{agent(AgentWorking)}, pending: pending,
@@ -82,7 +80,7 @@ func TestPlanWakes(t *testing.T) {
 			got := PlanWakes(hub, WakeSnapshot{Agents: tt.agents, Pending: tt.pending, Woken: map[string]Woken{"api-42": tt.woken}, Now: now})
 
 			same := func(a, b Wake) bool {
-				return a.Agent.Target == b.Agent.Target && a.Agent.State == b.Agent.State && a.Newest == b.Newest && a.Typed == b.Typed
+				return a.Agent.Target == b.Agent.Target && a.Agent.State == b.Agent.State && a.Newest == b.Newest && a.Sent == b.Sent
 			}
 			if !slices.EqualFunc(got, tt.want, same) {
 				t.Errorf("PlanWakes() = %+v, want %+v", got, tt.want)
@@ -111,20 +109,20 @@ func TestReportWaking(t *testing.T) {
 		found      RunnerFound
 		agent      ListedAgent
 		wantRunner RunnerState
-		// wantFixes is each problem's fix.
-		wantFixes []string
-		wantHeld  bool
+		wantFixes  []string
+		wantHeld   bool
 	}{
-		{name: "both up", hub: up, found: RunnerFound{Runs: true}, agent: agent, wantRunner: RunnerRunning},
-		{name: "ng run down", hub: up, agent: agent, wantRunner: RunnerMissing, wantFixes: []string{"ng run"}},
-		{name: "the hub down", hub: down, found: RunnerFound{Runs: true}, agent: agent, wantRunner: RunnerRunning, wantFixes: []string{"ng start <kind> <ticket-or-name>"}},
-		{name: "both down", hub: down, agent: agent, wantRunner: RunnerMissing, wantFixes: []string{"ng start <kind> <ticket-or-name>", "ng run"}},
-		{name: "both down with no agent that reaches the hub", hub: down, agent: older, wantRunner: RunnerMissing},
-		{name: "ng cannot tell", hub: up, found: RunnerFound{Err: errors.New("permission denied")}, agent: agent, wantRunner: RunnerUnknown, wantFixes: []string{""}},
-		{name: "an agent is held", hub: up, found: RunnerFound{Runs: true, Holds: []WakeHold{draft}}, agent: agent, wantRunner: RunnerRunning, wantHeld: true},
-		{name: "a hold a runner that ended left is not one", hub: up, found: RunnerFound{Holds: []WakeHold{draft}}, agent: agent, wantRunner: RunnerMissing, wantFixes: []string{"ng run"}},
-		{name: "a hold of the agent before this one is not one", hub: up, found: RunnerFound{Runs: true, Holds: []WakeHold{earlier}}, agent: agent, wantRunner: RunnerRunning},
-		{name: "an agent blocked since is not held", hub: up, found: RunnerFound{Runs: true, Holds: []WakeHold{draft}}, agent: blocked, wantRunner: RunnerRunning},
+		{name: "both up", hub: up, found: RunnerFound{State: RunnerRunning}, agent: agent, wantRunner: RunnerRunning},
+		{name: "ng run down", hub: up, found: RunnerFound{State: RunnerMissing}, agent: agent, wantRunner: RunnerMissing, wantFixes: []string{"ng run"}},
+		{name: "the hub down", hub: down, found: RunnerFound{State: RunnerRunning}, agent: agent, wantRunner: RunnerRunning, wantFixes: []string{"ng start <kind> <ticket-or-name>"}},
+		{name: "both down", hub: down, found: RunnerFound{State: RunnerMissing}, agent: agent, wantRunner: RunnerMissing, wantFixes: []string{"ng start <kind> <ticket-or-name>", "ng run"}},
+		{name: "both down with no agent that reaches the hub", hub: down, found: RunnerFound{State: RunnerMissing}, agent: older, wantRunner: RunnerMissing},
+		{name: "ng cannot tell", hub: up, found: RunnerFound{State: RunnerUnknown, Err: errors.New("permission denied")}, agent: agent, wantRunner: RunnerUnknown, wantFixes: []string{""}},
+		{name: "an agent is held", hub: up, found: RunnerFound{State: RunnerRunning, Holds: []WakeHold{draft}}, agent: agent, wantRunner: RunnerRunning, wantHeld: true},
+		{name: "no one asked of ng run", hub: up, found: RunnerFound{State: RunnerUnknown}, agent: agent, wantRunner: RunnerUnknown},
+		{name: "the holds cannot be read", hub: up, found: RunnerFound{State: RunnerRunning, Err: errors.New("permission denied")}, agent: agent, wantRunner: RunnerRunning, wantFixes: []string{""}},
+		{name: "a hold of the agent before this one is not one", hub: up, found: RunnerFound{State: RunnerRunning, Holds: []WakeHold{earlier}}, agent: agent, wantRunner: RunnerRunning},
+		{name: "an agent blocked since is not held", hub: up, found: RunnerFound{State: RunnerRunning, Holds: []WakeHold{draft}}, agent: blocked, wantRunner: RunnerRunning},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -141,35 +139,5 @@ func TestReportWaking(t *testing.T) {
 				t.Errorf("held = %t, want %t", held, tt.wantHeld)
 			}
 		})
-	}
-}
-
-func TestPrompt_HoldsALineHoweverItIsWrapped(t *testing.T) {
-	tests := []struct {
-		name   string
-		prompt Prompt
-		want   bool
-	}{
-		{name: "whole", prompt: PromptOf(WakeLine()), want: true},
-		{name: "wrapped", prompt: PromptOf(strings.Replace(WakeLine(), " ", "\n  ", 3)), want: true},
-		{name: "beside other text", prompt: PromptOf("keep this. " + WakeLine())},
-		{name: "cut short", prompt: PromptOf(WakeLine()[:20])},
-		{name: "empty", prompt: PromptOf(" \n")},
-		{name: "not found", prompt: Prompt{}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.prompt.Holds(WakeLine()); got != tt.want {
-				t.Errorf("Holds() = %t, want %t", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestPrompt_NeverShowsItsText(t *testing.T) {
-	prompt := PromptOf("half a thought")
-
-	if got := fmt.Sprintf("%v %+v %s", prompt, struct{ P Prompt }{prompt}, prompt); strings.Contains(got, "half") {
-		t.Errorf("printed as %q, want its text left out", got)
 	}
 }

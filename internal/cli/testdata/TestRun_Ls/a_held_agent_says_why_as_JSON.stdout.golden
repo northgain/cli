@@ -12,7 +12,7 @@
       "message": "",
       "held": {
         "severity": "warning",
-        "reason": "Unusable",
+        "reason": "UnsentText",
         "summary": "worker scratch has a message it was not woken for",
         "detail": "Its prompt holds text that was not sent. ng wakes it once that text is sent or cleared.",
         "fix": "ng attach scratch"

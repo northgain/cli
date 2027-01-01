@@ -14,13 +14,13 @@ import (
 
 const stateName = "state.json"
 
-// State is the file ng keeps the sizes of the screen's panels in between runs, and nothing else: a save writes it whole.
-// Only ng writes it, so a file ng cannot read is read as no sizes.
+// State is the files ng keeps between runs: the sizes of the screen's panels, and which agents each hub's runner does not wake yet.
+// Only ng writes them, each whole, so a file ng cannot read is read as an empty one.
 type State struct {
 	dir string
 }
 
-// NewState keeps the state file in dir, which is empty when the home directory is not known.
+// NewState keeps the state files in dir, which is empty when the home directory is not known.
 func NewState(dir string) State {
 	return State{dir: dir}
 }
@@ -38,37 +38,51 @@ type screenSizes struct {
 
 // ScreenLayout is the sizes last saved, or none when there is no file or it is not one ng wrote.
 func (s State) ScreenLayout(ctx context.Context) (ng.ScreenLayout, error) {
-	if err := checkUsable(ctx, s.dir); err != nil {
+	saved, err := readState[stateFile](ctx, s, stateName)
+	if err != nil {
 		return ng.ScreenLayout{}, fmt.Errorf("read the screen's sizes: %w", err)
-	}
-	data, err := os.ReadFile(filepath.Join(s.dir, stateName))
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return ng.ScreenLayout{}, nil
-	case err != nil:
-		return ng.ScreenLayout{}, fmt.Errorf("read the screen's sizes: %w", err)
-	}
-	var saved stateFile
-	if err := json.Unmarshal(data, &saved); err != nil {
-		return ng.ScreenLayout{}, nil //nolint:nilerr // the file is ng's alone, and the next save writes it whole
 	}
 	return ng.ScreenLayout(saved.Screen), nil
 }
 
 // SaveScreenLayout writes the sizes in place of the file, private to its user.
 func (s State) SaveScreenLayout(ctx context.Context, layout ng.ScreenLayout) error {
-	if err := checkUsable(ctx, s.dir); err != nil {
-		return fmt.Errorf("save the screen's sizes: %w", err)
-	}
-	data, err := json.Marshal(stateFile{Screen: screenSizes(layout)})
-	if err != nil {
-		return fmt.Errorf("save the screen's sizes: %w", err)
-	}
-	if err := os.MkdirAll(s.dir, 0o700); err != nil {
-		return fmt.Errorf("save the screen's sizes: %w", err)
-	}
-	if err := writeOver(filepath.Join(s.dir, stateName), data, 0o600); err != nil {
+	if err := s.save(ctx, stateName, stateFile{Screen: screenSizes(layout)}); err != nil {
 		return fmt.Errorf("save the screen's sizes: %w", err)
 	}
 	return nil
+}
+
+// readState is what the file name in s holds, and T's zero value when there is no file or it is not one ng wrote.
+func readState[T any](ctx context.Context, s State, name string) (T, error) {
+	var none, saved T
+	if err := checkUsable(ctx, s.dir); err != nil {
+		return none, err
+	}
+	data, err := os.ReadFile(filepath.Join(s.dir, name))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return none, nil
+	case err != nil:
+		return none, err //nolint:wrapcheck // the caller says what it read
+	}
+	if err := json.Unmarshal(data, &saved); err != nil {
+		return none, nil //nolint:nilerr // the file is ng's alone, and the next save writes it whole
+	}
+	return saved, nil
+}
+
+func (s State) save(ctx context.Context, name string, value any) error {
+	if err := checkUsable(ctx, s.dir); err != nil {
+		return err
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err //nolint:wrapcheck // the caller says what it saved
+	}
+	path := filepath.Join(s.dir, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err //nolint:wrapcheck // the caller says what it saved
+	}
+	return writeOver(path, data, 0o600)
 }

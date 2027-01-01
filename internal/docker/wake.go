@@ -8,23 +8,25 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/ng"
 )
 
 const (
-	// markScript sets mark to where the cursor is, whether the pane shows its history, and a sum of what the harness last signalled.
-	// Each key typed moves the cursor, so a pane whose mark is the same was not typed to.
+	// markScript sets mark to where the cursor is, whether the pane shows its history, when someone last pressed a key, and a sum of what the harness last signalled.
+	// tmux keeps that time for the user's keys alone, never for those ng sends, and as it takes them, before the harness draws them.
 	markScript = `set -e
 file=$1 pane=$2
-at=$(/usr/bin/tmux display-message -p -t "$pane" '#{cursor_x},#{cursor_y} #{pane_in_mode}')
+at=$(/usr/bin/tmux display-message -p -t "$pane" '#{cursor_x},#{cursor_y} #{pane_in_mode} #{session_activity}')
 sum=none
 if [ -f "$file" ]; then sum=$(/usr/bin/head -c "$3" "$file" | /usr/bin/cksum); fi
 mark="$at $sum"
 `
 	paneScript = markScript + `echo "$mark"
-exec /usr/bin/tmux display-message -p -t "$pane" '#{session_attached}'`
+/usr/bin/tmux display-message -p -t "$pane" '#{session_attached}'
+echo $(($(/usr/bin/date +%s) - ${at##* }))`
 	// pressScript compares and sends in the one exec, so only the moment between the two is left for a key of the user's.
 	pressScript = markScript + `if [ "$mark" != "$4" ]; then echo ` + paneChanged + `; exit 0; fi
 shift 4
@@ -32,8 +34,11 @@ exec /usr/bin/tmux send-keys -t "$pane" "$@"`
 	paneChanged = "changed"
 )
 
+// leaveHistory is the tmux command that shows the harness as it is now again.
+var leaveHistory = []string{"copy-mode", "-q", "-t", harnessPane} //nolint:gochecknoglobals // never changed
+
 // paneMark is what markScript makes. The agent can write its file and replace its tmux session, so nothing else is taken for one.
-var paneMark = regexp.MustCompile(`^[0-9]+,[0-9]+ ([01]) (none|[0-9]+ [0-9]+)$`)
+var paneMark = regexp.MustCompile(`^[0-9]+,[0-9]+ ([01]) [0-9]+ (none|[0-9]+ [0-9]+)$`)
 
 func inPane(container, script string, args ...string) []string {
 	return append(asAgent(container, shPath, "-c", script, "sh", ng.ActivityFile, harnessPane, strconv.Itoa(mostActivity)), args...)
@@ -41,17 +46,22 @@ func inPane(container, script string, args ...string) []string {
 
 // Pane says where the harness's terminal in container stands.
 func (c CLI) Pane(ctx context.Context, container string) (ng.Pane, error) {
+	unknown := "look at the terminal of " + container + ": it answered in a way ng does not know"
 	result, err := c.runner.Run(ctx, "docker", inPane(container, paneScript)...)
 	if err != nil {
 		return ng.Pane{}, fmt.Errorf("look at the terminal of %s: %w", container, result.Explain(err))
 	}
-	mark, attached, _ := strings.Cut(strings.TrimSpace(result.Stdout), "\n")
-	read := paneMark.FindStringSubmatch(mark)
-	clients, err := strconv.Atoi(attached)
-	if read == nil || err != nil {
-		return ng.Pane{}, fmt.Errorf("look at the terminal of %s: it answered in a way ng does not know", container)
+	lines := strings.Split(strings.TrimSpace(result.Stdout), "\n")
+	read := paneMark.FindStringSubmatch(lines[0])
+	if read == nil || len(lines) != 3 {
+		return ng.Pane{}, errors.New(unknown)
 	}
-	return ng.Pane{Mark: mark, Scrolled: read[1] == "1", Attached: clients > 0}, nil
+	clients, clientsErr := strconv.Atoi(lines[1])
+	idle, idleErr := strconv.Atoi(lines[2])
+	if clientsErr != nil || idleErr != nil {
+		return ng.Pane{}, errors.New(unknown)
+	}
+	return ng.Pane{Mark: lines[0], Scrolled: read[1] == "1", Attached: clients > 0, Idle: time.Duration(idle) * time.Second}, nil
 }
 
 // Press types keys to the harness in container, and reports false, having typed nothing, when the terminal changed since seen was read.
@@ -69,7 +79,7 @@ func (c CLI) Press(ctx context.Context, container string, seen ng.Pane, keys ng.
 
 // LeaveHistory shows the harness in container as it is now again, after someone who scrolled back left.
 func (c CLI) LeaveHistory(ctx context.Context, container string) error {
-	if result, err := c.runner.Run(ctx, "docker", asAgent(container, tmuxPath, "copy-mode", "-q", "-t", harnessPane)...); err != nil {
+	if result, err := c.runner.Run(ctx, "docker", asAgent(container, append([]string{tmuxPath}, leaveHistory...)...)...); err != nil {
 		return fmt.Errorf("leave the history of %s: %w", container, result.Explain(err))
 	}
 	return nil

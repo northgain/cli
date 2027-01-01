@@ -796,7 +796,7 @@ func TestWatchPending_ShowsWhoHasMessagesToBeWokenForOnEachChange(t *testing.T) 
 	}
 }
 
-func TestMarkWoken_LeavesLaterMessagesAndOtherAgentsPending(t *testing.T) {
+func TestMarkWoken_LeavesLaterMessagesPending(t *testing.T) {
 	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
 	first := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "One.", SentAt: minutes(0)})
 	later := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "Two.", SentAt: minutes(0)})

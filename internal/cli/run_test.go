@@ -15,7 +15,7 @@ func TestRun_Run(t *testing.T) {
 		wantCode int
 	}{
 		{name: "it says it runs, and a stop is no failure", args: []string{"run"}, wantCode: exitOK},
-		{name: "a second one is refused", args: []string{"run"}, runErr: errors.New("ng run is already running, and only one runs at a time"), wantCode: exitError},
+		{name: "a second one is refused", args: []string{"run"}, runErr: errors.New("another one runs"), wantCode: exitError},
 		{name: "it takes no argument", args: []string{"run", "now"}, wantCode: exitError},
 	}
 	for _, tt := range tests {

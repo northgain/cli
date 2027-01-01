@@ -47,7 +47,7 @@ func TestRun_AnIdleAgentReadsAMessageOnceItsDraftIsCleared(t *testing.T) {
 				ended <- runner.Runner{
 					Hub:   hub,
 					Watch: agent.Watch{List: agent.List{Containers: engine, Waking: agent.Waking{Hub: hub}}, Changes: engine},
-					Wake:  agent.Wake{Terminals: engine, Harnesses: harnesses(), Messages: engine, Hub: hub}, Messages: engine,
+					Wake:  agent.Wake{Terminals: engine, Harnesses: harnesses(), Messages: engine, Secrets: engine, Hub: hub}, Messages: engine,
 					Locks: testDirs(home).Locks, Holds: state, Log: slog.New(slog.NewTextHandler(t.Output(), nil)),
 					Now: time.Now, //nolint:forbidigo // it waits on real agents
 				}.Run(ctx, func() { close(running) })

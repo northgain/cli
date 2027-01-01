@@ -76,7 +76,7 @@ func (t Terminal) colors() []string {
 // settings is tmux commands. The agent's session keeps what they set, so each attach says all that it needs.
 func (t Terminal) settings() []string {
 	// The last attach may have left the session in its history, where tmux takes keys for itself.
-	commands := []string{"copy-mode", "-q", "-t", harnessPane, ";"}
+	commands := append(slices.Clone(leaveHistory), ";")
 	if !t.onScreen {
 		return append(commands, "set-option", "-t", harnessPane, "mouse", "off", ";")
 	}

@@ -39,7 +39,7 @@ type ReaderCleanup interface {
 
 // Inspector reads what an agent's container holds that a read needs: the secrets ng gave it, and the image it was made from.
 type Inspector interface {
-	GivenSecrets(ctx context.Context, container string, names []string) ([]ng.Secret, error)
+	GivenSecrets
 	ImageOf(ctx context.Context, container string) (string, error)
 }
 

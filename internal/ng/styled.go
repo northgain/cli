@@ -81,12 +81,13 @@ func (s *StyledChar) apply(codes []string) {
 			s.Foreground = ""
 		case "49":
 			s.Background = ""
-		case "38", "48":
+		case "38", "48", "58":
 			used = min(extended(codes), len(codes))
 			color := strings.Join(codes[1:used], ";")
-			if code == "38" {
+			switch code {
+			case "38":
 				s.Foreground = color
-			} else {
+			case "48":
 				s.Background = color
 			}
 		default:

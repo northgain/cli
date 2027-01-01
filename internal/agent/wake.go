@@ -24,12 +24,22 @@ type WokenMessages interface {
 	MarkWoken(ctx context.Context, hub ng.Hub, target string, newest int64) error
 }
 
+// GivenSecrets reads the secrets ng gave an agent, which its own answers can hold.
+type GivenSecrets interface {
+	GivenSecrets(ctx context.Context, container string, names []string) ([]ng.Secret, error)
+}
+
 const (
-	// mostWaking is how long one wake may take, and mostDrawing how long the harness may take to show the line ng typed.
-	mostWaking  = 30 * time.Second
+	// mostWaking is how long one wake may take. A harness that froze is waited for that long, so its line is not typed a second time.
+	mostWaking = time.Minute
+	// mostDrawing is how long what the prompt shows after ng typed may be the line half drawn.
 	mostDrawing = 10 * time.Second
+	// stillFor is how long no one may have pressed a key before ng types, since a busy harness shows a key only later.
+	stillFor = 5 * time.Second
 	// lookAfter is how long a harness is given to draw before ng looks at it again.
 	lookAfter = 100 * time.Millisecond
+	// lookStill is the same while someone presses keys.
+	lookStill = time.Second
 )
 
 // Wake types ng's one fixed line to an agent that has a message, and sends it. It never sends or changes what the user typed.
@@ -37,6 +47,7 @@ type Wake struct {
 	Terminals WakeTerminals
 	Harnesses []ng.Harness
 	Messages  WokenMessages
+	Secrets   GivenSecrets
 	Hub       ng.Hub
 }
 
@@ -47,20 +58,20 @@ type WakeInput struct {
 
 // WakeResult is what a wake did. With neither set, the agent can no longer be woken, as when it is blocked, and nothing of ng's is sent.
 type WakeResult struct {
-	// Typed means the line was sent, now or before.
-	Typed bool
+	// Sent means the line was sent, now or before.
+	Sent bool
 	// Held is why the agent was not woken though it could be, and empty when it was or could not.
 	Held ng.HoldReason
 }
 
-// Run wakes the agent, then tells the hub. A run that was sent and could not tell the hub returns Typed with the error, so the line is never typed twice for one message.
+// Run wakes the agent, then tells the hub. A run that sent the line and could not tell the hub returns Sent with the error, so the next one only tells the hub.
 func (w Wake) Run(ctx context.Context, in WakeInput) (WakeResult, error) {
 	agent := in.Wake.Agent.Agent
-	result := WakeResult{Typed: in.Wake.Typed}
-	if !result.Typed {
+	result := WakeResult{Sent: in.Wake.Sent}
+	if !result.Sent {
 		var err error
-		if result, err = w.wake(ctx, agent); err != nil || !result.Typed {
-			return result, err
+		if result, err = w.wake(ctx, agent); err != nil || !result.Sent {
+			return result, w.redacted(ctx, agent, err)
 		}
 	}
 	// The line was sent, so the hub is told even when ng is ending.
@@ -117,11 +128,11 @@ func (w Wake) wake(ctx context.Context, agent ng.Agent) (WakeResult, error) {
 		case look.prompt.Holds(line):
 			sent, err := w.press(ctx, container, look.pane, ng.Keys{Key: ng.KeyEnter, Times: 1})
 			if err != nil || sent {
-				return WakeResult{Typed: sent}, err
+				return WakeResult{Sent: sent}, err
 			}
-		case typed && !late:
+		case typed && (!late || look.prompt.Empty()):
 			// The harness may not have drawn the line yet.
-		case !look.prompt.Found(), typed && look.prompt.Empty():
+		case !look.prompt.Found():
 			return WakeResult{Held: ng.HeldByUnknown}, nil
 		case !look.prompt.Empty():
 			return WakeResult{Held: ng.HeldByDraft}, nil
@@ -133,22 +144,26 @@ func (w Wake) wake(ctx context.Context, agent ng.Agent) (WakeResult, error) {
 				drawing = time.After(mostDrawing)
 			}
 		}
+		again := lookAfter
+		if look.pane.Idle < stillFor {
+			again = lookStill
+		}
 		select {
 		case <-ctx.Done():
 			return WakeResult{}, fmt.Errorf("wake %s: %w", agent.Target, ended(ctx))
 		case <-drawing:
 			late = true
-		case <-time.After(lookAfter):
+		case <-time.After(again):
 		}
 	}
 }
 
-// errKeptChanging is an agent whose terminal changed at every look, so ng could never be sure of what it would send.
-var errKeptChanging = errors.New("its terminal kept changing")
+// errNotInTime is an agent ng could never be sure of what it would send to, as while its terminal changes at every look or its harness draws nothing.
+var errNotInTime = errors.New("it could not be woken in time")
 
 func ended(ctx context.Context) error {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return errKeptChanging
+		return errNotInTime
 	}
 	return ctx.Err() //nolint:wrapcheck // the caller says what it was doing
 }
@@ -171,8 +186,26 @@ func (w Wake) look(ctx context.Context, container string, harness ng.Harness) (w
 	return wakeLook{pane: pane, state: activity.State, prompt: harness.Prompt(screen)}, nil
 }
 
+// press reports false, having typed nothing, while someone presses keys or when the terminal changed since seen was read.
 func (w Wake) press(ctx context.Context, container string, seen ng.Pane, keys ng.Keys) (bool, error) {
+	if seen.Idle < stillFor {
+		return false, nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, mostReading)
 	defer cancel()
 	return w.Terminals.Press(ctx, container, seen, keys) //nolint:wrapcheck // the adapter names the container
+}
+
+// redacted is err without the secrets of agent, which can make its own tmux answer with one.
+func (w Wake) redacted(ctx context.Context, agent ng.Agent, err error) error {
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, mostReading)
+	defer cancel()
+	secrets, secretsErr := w.Secrets.GivenSecrets(ctx, agent.Container(), ng.SecretEnv(w.Harnesses...))
+	if secretsErr != nil {
+		return fmt.Errorf("wake %s: it failed, and ng could not read its secrets to leave them out of why: %w", agent.Target, secretsErr)
+	}
+	return redacted(err, secrets)
 }

@@ -1,1 +1,1 @@
-You have a message from another agent. Read it with ng_inbox, then act on it.
+You have a message from another agent. Read it with ng_inbox.

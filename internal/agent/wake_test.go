@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 
@@ -13,7 +14,7 @@ import (
 )
 
 func wakeOf(terminal *agenttest.Terminal) Wake {
-	return Wake{Terminals: terminal, Harnesses: []ng.Harness{ngtest.Harness{}}, Messages: terminal, Hub: agenttest.Hub()}
+	return Wake{Terminals: terminal, Harnesses: []ng.Harness{ngtest.Harness{}}, Messages: terminal, Secrets: terminal, Hub: agenttest.Hub()}
 }
 
 func scratchWake() WakeInput {
@@ -23,17 +24,15 @@ func scratchWake() WakeInput {
 func TestWake_SendsNgsLineAndNothingElse(t *testing.T) {
 	line := ng.WakeLine()
 	tests := []struct {
-		name     string
-		terminal *agenttest.Terminal
-		wantSent bool
-		wantHeld ng.HoldReason
-		// wantTyped is what the prompt holds after.
+		name      string
+		terminal  *agenttest.Terminal
+		wantSent  bool
+		wantHeld  ng.HoldReason
 		wantTyped string
 	}{
 		{name: "an agent that is done is woken", terminal: &agenttest.Terminal{State: ng.AgentDone}, wantSent: true},
 		{name: "a slow harness is woken once", terminal: &agenttest.Terminal{State: ng.AgentWorking, Draws: 5}, wantSent: true},
 		{name: "a blocked agent is not typed to", terminal: &agenttest.Terminal{State: ng.AgentBlocked}},
-		{name: "an agent whose harness has not said is not typed to", terminal: &agenttest.Terminal{State: ng.AgentRunning}},
 		{name: "a draft is held and kept", terminal: &agenttest.Terminal{State: ng.AgentDone, Typed: "half a thought"}, wantHeld: ng.HeldByDraft, wantTyped: "half a thought"},
 		{name: "a prompt that does not show is held", terminal: &agenttest.Terminal{State: ng.AgentDone, Hidden: true}, wantHeld: ng.HeldByUnknown},
 		{name: "someone reading back is left to read", terminal: &agenttest.Terminal{State: ng.AgentDone, Scrolled: true, Attached: true}, wantHeld: ng.HeldByReading},
@@ -48,6 +47,12 @@ func TestWake_SendsNgsLineAndNothingElse(t *testing.T) {
 			name:     "a question hides the line before enter, and it stays for the next wake",
 			terminal: &agenttest.Terminal{State: ng.AgentWorking, BeforeEnter: func(t *agenttest.Terminal) { t.State, t.Hidden = ng.AgentBlocked, true }}, wantTyped: line,
 		},
+		{name: "ng waits until no one presses keys", terminal: &agenttest.Terminal{State: ng.AgentDone, Keying: 4}, wantSent: true},
+		{
+			name:     "a key the harness has not drawn yet stops enter",
+			terminal: &agenttest.Terminal{State: ng.AgentDone, BeforeEnter: func(t *agenttest.Terminal) { t.Undrawn, t.Keying = " wait", 5 }}, wantHeld: ng.HeldByDraft, wantTyped: line + " wait",
+		},
+		{name: "a harness that froze is typed to once", terminal: &agenttest.Terminal{State: ng.AgentDone, Draws: 300}, wantSent: true},
 		{
 			name:     "the user types before enter, and both are kept",
 			terminal: &agenttest.Terminal{State: ng.AgentDone, BeforeEnter: func(t *agenttest.Terminal) { t.Typed += " wait" }}, wantHeld: ng.HeldByDraft, wantTyped: line + " wait",
@@ -58,7 +63,7 @@ func TestWake_SendsNgsLineAndNothingElse(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				result, err := wakeOf(tt.terminal).Run(t.Context(), scratchWake())
 
-				if want := (WakeResult{Typed: tt.wantSent, Held: tt.wantHeld}); err != nil || result != want {
+				if want := (WakeResult{Sent: tt.wantSent, Held: tt.wantHeld}); err != nil || result != want {
 					t.Errorf("Run() = %+v, %v, want %+v", result, err, want)
 				}
 				var sent []string
@@ -84,11 +89,11 @@ func TestWake_ALineAHubWasNotToldOfIsOnlyToldAgain(t *testing.T) {
 
 	first, err := wakeOf(terminal).Run(t.Context(), in)
 	terminal.MarkErr = nil
-	in.Wake.Typed = first.Typed
+	in.Wake.Sent = first.Sent
 	second, secondErr := wakeOf(terminal).Run(t.Context(), in)
 
-	if !first.Typed || !errors.Is(err, busy) || !second.Typed || secondErr != nil {
-		t.Errorf("Run() = %+v, %v, then %+v, %v; want both typed and only the first failing", first, err, second, secondErr)
+	if !first.Sent || !errors.Is(err, busy) || !second.Sent || secondErr != nil {
+		t.Errorf("Run() = %+v, %v, then %+v, %v; want both sent and only the first failing", first, err, second, secondErr)
 	}
 	if len(terminal.Sent) != 1 || len(terminal.Told) != 1 {
 		t.Errorf("sent %q and told the hub %+v, want once each", terminal.Sent, terminal.Told)
@@ -103,7 +108,7 @@ func TestWake_ATerminalThatNeverSettlesIsGivenUpOn(t *testing.T) {
 
 		result, err := wake.Run(t.Context(), scratchWake())
 
-		if result != (WakeResult{}) || !errors.Is(err, errKeptChanging) || terminal.Presses != 0 {
+		if result != (WakeResult{}) || !errors.Is(err, errNotInTime) || terminal.Presses != 0 {
 			t.Errorf("Run() = %+v, %v after %d presses, want it given up on with none", result, err, terminal.Presses)
 		}
 	})
@@ -113,3 +118,13 @@ func TestWake_ATerminalThatNeverSettlesIsGivenUpOn(t *testing.T) {
 type restless struct{ *agenttest.Terminal }
 
 func (restless) Press(context.Context, string, ng.Pane, ng.Keys) (bool, error) { return false, nil }
+
+func TestWake_AFailureNeverSaysTheAgentsSecrets(t *testing.T) {
+	terminal := &agenttest.Terminal{State: ng.AgentDone, Secret: "a-made-up-secret-token", PaneErr: errors.New("unknown command: a-made-up-secret-token")}
+
+	_, err := wakeOf(terminal).Run(t.Context(), scratchWake())
+
+	if !errors.Is(err, terminal.PaneErr) || strings.Contains(err.Error(), terminal.Secret) || !strings.Contains(err.Error(), "unknown command") {
+		t.Errorf("Run() = %v, want why it failed without the secret", err)
+	}
+}

@@ -20,12 +20,13 @@ const (
 	settle = 500 * time.Millisecond
 	// lookAgain is how long an agent that was held, or could not be woken, is left before the next try.
 	lookAgain = 5 * time.Second
-	// openAgain is how long the hub is left alone after its watch ended.
-	openAgain = time.Second
 )
 
 // ErrRuns is returned when another ng run already runs for the same hub.
 var ErrRuns = errors.New("ng run is already running, and only one runs at a time")
+
+// ErrOutdated is returned once a newer ng made the hub again, which this one cannot serve.
+var ErrOutdated = errors.New("the hub is a newer ng's than this ng run: update ng if it is older, and start ng run again")
 
 // Messages tells of every agent with messages it was not woken for, at once and on each change, until ctx ends or the hub stops.
 type Messages interface {
@@ -54,7 +55,7 @@ type Runner struct {
 	Now      func() time.Time
 }
 
-// Run wakes agents until ctx ends, and outlives the hub and Docker stopping and coming back. It calls running once it is the one runner.
+// Run wakes agents until ctx ends, and outlives the hub and Docker stopping and coming back. It ends by itself only once the hub is a newer ng's. It calls running once it is the one runner.
 func (r Runner) Run(ctx context.Context, running func()) (err error) {
 	lock, taken, err := r.Locks.TakeRunner(ctx, r.Hub.Container)
 	switch {
@@ -69,9 +70,8 @@ func (r Runner) Run(ctx context.Context, running func()) (err error) {
 		return err //nolint:wrapcheck // the adapter says what it saved
 	}
 	running()
-	l := loop{Runner: r, events: make(chan func()), woken: map[string]ng.Woken{}, waking: map[string]bool{}, tryAfter: map[string]time.Time{}, holds: map[string]ng.WakeHold{}}
-	l.run(ctx)
-	return nil
+	l := loop{Runner: r, events: make(chan func()), woken: map[string]ng.Woken{}, waking: map[string]bool{}, tryAfter: map[string]time.Time{}, failures: map[string]string{}, holds: map[string]ng.WakeHold{}}
+	return l.run(ctx)
 }
 
 // loop is what the runner knows. Only run's own goroutine touches it: every other one sends what it found as a func for run to call.
@@ -90,11 +90,12 @@ type loop struct {
 	saved    []ng.WakeHold
 	// closeHub ends the watch of the hub, and is nil while the hub does not answer.
 	closeHub context.CancelFunc
-	// lastFailure is the last failure of the hub's watch logged, so one that goes on is said once.
-	lastFailure string
+	// failures is the last failure logged of each agent, of the hub and of saving the holds, so one that goes on is said once.
+	failures map[string]string
+	outdated bool
 }
 
-func (l *loop) run(ctx context.Context) {
+func (l *loop) run(ctx context.Context) error {
 	defer l.running.Wait()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -106,10 +107,10 @@ func (l *loop) run(ctx context.Context) {
 	var due <-chan time.Time
 	again := time.NewTicker(lookAgain)
 	defer again.Stop()
-	for {
+	for !l.outdated {
 		select {
 		case <-ctx.Done():
-			return
+			return nil
 		case event := <-l.events:
 			event()
 			if due == nil {
@@ -122,6 +123,7 @@ func (l *loop) run(ctx context.Context) {
 			l.wake(ctx)
 		}
 	}
+	return ErrOutdated
 }
 
 func (l *loop) tell(ctx context.Context, event func()) {
@@ -133,6 +135,7 @@ func (l *loop) tell(ctx context.Context, event func()) {
 
 func (l *loop) listed(ctx context.Context, update agent.WatchUpdate) {
 	l.agents = update.Agents
+	l.outdated = slices.ContainsFunc(update.Waking.Problems, func(d ng.Diagnostic) bool { return d.Reason == ng.ReasonOutdated })
 	switch answering := update.Waking.Hub == ng.HubAnswering; {
 	case answering && l.closeHub == nil:
 		watching, stop := context.WithCancel(ctx)
@@ -146,28 +149,37 @@ func (l *loop) listed(ctx context.Context, update agent.WatchUpdate) {
 
 // watchHub keeps one watch of the hub open, and opens it again each time it ends, until ctx does.
 func (l *loop) watchHub(ctx context.Context) {
-	for ctx.Err() == nil {
-		err := l.Messages.WatchMessages(ctx, l.Hub, func(pending []ng.PendingMessages) {
+	watch := func(ctx context.Context) error {
+		return l.Messages.WatchMessages(ctx, l.Hub, func(pending []ng.PendingMessages) {
 			l.tell(ctx, func() {
 				// What a hub that is down since said no longer counts.
 				if ctx.Err() == nil {
-					l.pending, l.lastFailure = pending, ""
+					l.pending = pending
+					l.failed(ofHub, "", nil)
 				}
 			})
 		})
-		if ctx.Err() != nil {
-			return
-		}
-		l.tell(ctx, func() {
-			if failure := err.Error(); failure != l.lastFailure {
-				l.lastFailure = failure
-				l.Log.Warn("the hub's messages cannot be watched; trying again", "error", err)
-			}
-		})
-		select {
-		case <-ctx.Done():
-		case <-time.After(openAgain):
-		}
+	}
+	agent.KeepWatching(ctx, watch, func(err error) {
+		l.tell(ctx, func() { l.failed(ofHub, "the hub's messages cannot be watched; trying again", err) })
+	})
+}
+
+// The failures that are not an agent's, which no agent can be named.
+const (
+	ofHub   = "/hub"
+	ofHolds = "/holds"
+)
+
+// failed logs a failure of what once, until it changes or what works again. A nil err is what working.
+func (l *loop) failed(what, says string, err error, with ...any) {
+	if err == nil {
+		delete(l.failures, what)
+		return
+	}
+	if l.failures[what] != err.Error() {
+		l.failures[what] = err.Error()
+		l.Log.Warn(says, append(with, "error", err)...)
 	}
 }
 
@@ -177,7 +189,7 @@ func (l *loop) wake(ctx context.Context) {
 	planned := ng.PlanWakes(l.Hub.Container, ng.WakeSnapshot{Agents: l.agents, Pending: l.pending, Woken: l.woken, Now: now})
 	// A hold lasts only while its agent would be woken if it could.
 	maps.DeleteFunc(l.holds, func(target string, _ ng.WakeHold) bool {
-		return !l.waking[target] && !slices.ContainsFunc(planned, func(w ng.Wake) bool { return w.Agent.Target == target && !w.Typed })
+		return !l.waking[target] && !slices.ContainsFunc(planned, func(w ng.Wake) bool { return w.Agent.Target == target && !w.Sent })
 	})
 	l.saveHolds(ctx)
 	for _, wake := range planned {
@@ -197,19 +209,23 @@ func (l *loop) woke(ctx context.Context, wake ng.Wake, result agent.WakeResult, 
 	target := wake.Agent.Target
 	delete(l.waking, target)
 	delete(l.tryAfter, target)
-	if err != nil {
-		l.tryAfter[target] = l.Now().Add(lookAgain)
-		if l.isListed(wake.Agent) {
-			l.Log.Warn("an agent could not be woken; trying again", "agent", target, "error", err)
+	says := "an agent could not be woken; trying again"
+	if result.Sent {
+		says = "an agent was woken, and the hub could not be told; trying again"
+	}
+	if err == nil || l.isListed(wake.Agent) {
+		l.failed(target, says, err, "agent", target)
+		if err != nil && !result.Sent {
+			result.Held = ng.HeldByFailure
 		}
 	}
-	if result.Typed {
+	if result.Sent {
 		woken := ng.Woken{Created: wake.Agent.Created, At: l.Now()}
 		if err != nil {
 			woken.Untold = wake.Newest
 		}
 		l.woken[target] = woken
-		if !wake.Typed {
+		if !wake.Sent {
 			l.Log.Info("woke an agent", "agent", target)
 		}
 	}
@@ -221,7 +237,7 @@ func (l *loop) woke(ctx context.Context, wake ng.Wake, result agent.WakeResult, 
 		l.holds[target] = ng.WakeHold{Target: target, Created: wake.Agent.Created, Reason: result.Held, Since: l.Now()}
 		l.Log.Info("an agent is not woken yet", "agent", target, "reason", string(result.Held))
 	}
-	if result.Held != "" {
+	if err != nil || result.Held != "" {
 		l.tryAfter[target] = l.Now().Add(lookAgain)
 	}
 	l.saveHolds(ctx)
@@ -240,9 +256,9 @@ func (l *loop) saveHolds(ctx context.Context) {
 	if slices.Equal(holds, l.saved) {
 		return
 	}
-	if err := l.Holds.SaveWakeHolds(ctx, l.Hub.Container, holds); err != nil {
-		l.Log.Warn("ng ls cannot be told which agents are not woken yet", "error", err)
-		return
+	err := l.Holds.SaveWakeHolds(ctx, l.Hub.Container, holds)
+	l.failed(ofHolds, "ng ls cannot be told which agents are not woken yet; trying again", err)
+	if err == nil {
+		l.saved = holds
 	}
-	l.saved = holds
 }

@@ -161,7 +161,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Know whether an agent may reach another through the hub: its orchestrator and that orchestrator's other workers, or an orchestrator's own workers | `message.Siblings` with `SiblingsResult.Reaches`, and `reaches` for a use case that sends | `internal/message` |
 | Decide which agents to wake for the messages the hub holds, and say whether one in a state may be typed to and the one line ng types | `ng.PlanWakes` with `ng.WakeSnapshot`, `ng.PendingMessages` and `ng.Woken`, `ng.AgentState.Wakeable`, `ng.WakeLine` | `internal/ng` |
 | Wake one agent: type the line, look again, then enter, or take the line back, and say what holds it | `agent.Wake`, with `ng.HoldReason` | `internal/agent` |
-| Type to a harness only while its terminal stands as ng last saw it, in one exec | `docker.CLI`: `Pane`, `Press`, `LeaveHistory`, with `ng.Pane` and `ng.Keys` | `internal/docker`, `internal/ng` |
+| Type to a harness only while its terminal stands as ng last saw it, in one exec | `docker.CLI`: `Pane`, `Press`, `LeaveHistory`, with `ng.Pane`, whose `Idle` says when someone last pressed a key, and `ng.Keys` | `internal/docker`, `internal/ng` |
 | Read what a harness's prompt holds from its styled screen, and tell text the user typed from the hint an empty one shows | `ng.Harness.Prompt`, `ng.Prompt`, `ng.ReadStyled`, asked for with `ng.ScreenLook` | `internal/ng`, each harness |
 | Hear of every agent with messages it was not woken for through one process held open, and record a wake | `store.Store`: `WatchPending`, `MarkWoken`, through the hidden `ng hub watch` and `woken`, read by `docker.CLI`: `WatchMessages`, `MarkWoken` | `internal/store`, `internal/docker`, `internal/cli` |
 | Say whether a message wakes an agent, and what keeps one from it with the fix, for `ng ls` and the screen | `ng.ReportWaking`, `ng.WakingReport`, read by `agent.Waking` | `internal/ng`, `internal/agent` |
@@ -285,6 +285,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Take the lock of one repo's service, by its container's name, waiting for it or not | `lock.Dir.TakeService`, which shares `Dir.wait` with `TakeMirror` | `internal/lock` |
 | Hold one repo's mirror while fetching or making it, waiting for any other ng that holds it | `lock.Dir.TakeMirror`, taken by `Mirrors.fetch` in both packages and by setup's `Mirrors.mirror`, each through its package's `MirrorLocks` | `internal/lock`, `internal/agent`, `internal/setup` |
 | Hold the hub while bringing it up or stopping it, waiting for any other ng that holds it | `lock.Dir.TakeHub`, through `agent.HubLocks` | `internal/lock`, `internal/agent` |
+| Know whether a name stays in the folder it is put in, before it becomes a file's name | `ng.IsFileName` | `internal/ng` |
+| Start a watch again each time it ends, and be told why it ended | `agent.KeepWatching` | `internal/agent` |
 | Let one `ng run` run for each hub, and know whether one does | `lock.Dir`: `TakeRunner`, `RunnerRuns` | `internal/lock` |
 | Take an agent's lock in a use case, or say another ng holds it, and release it | `lockAgent`, `unlock` | `internal/agent` |
 | Find an agent by its container, and know whether its labels are an agent's | `findAgent` | `internal/agent` |
@@ -432,7 +434,8 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
 - There is no rollback. An interrupted run leaves things partly done, and the next run plans and finishes what is left.
   The one exception: Ctrl-C during `ng start` removes the container when the plan held `create-container` and the harness was not yet ready, so a cancelled start never leaves a login in a container no one asked for. Once the harness is ready the agent is the user's, and Ctrl-C keeps it. A cancelled restart keeps its container, and with it the conversation.
 - A wake takes no per-agent lock, since a start can hold one for minutes and a wake changes nothing a start plans from. In its place each key is typed by one exec that first checks that the terminal stands as ng last saw it.
-  About 20 ms are left between that check and the key, in which a key of the user's could slip in.
+  ng types only once no one pressed a key for 5 seconds, since a busy harness shows a key late, and tmux's own time of the last key is part of that check.
+  Only the moment inside that exec is left, in which a key of the user's could slip in.
 - The per-agent lock is an operating-system lock on a file in `~/.local/state/ng/locks`, taken without waiting. A second run that finds it held changes nothing and says so. The lock ends with the process, however it ends.
 - Fetching or making a repo's mirror takes that repo's lock too, in the same folder, and waits for it, so two changes to one mirror never run together.
   Making it looks at the mirror again once it holds the lock, and plans again from what it finds, so a mirror another ng made meanwhile is fetched and not made twice.

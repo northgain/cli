@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -28,6 +29,7 @@ type hub struct {
 	opened  int
 	runs    bool
 	holds   []ng.WakeHold
+	log     strings.Builder
 }
 
 func (h *hub) WatchMessages(ctx context.Context, _ ng.Hub, pending func([]ng.PendingMessages)) error {
@@ -111,8 +113,8 @@ func running(t *testing.T, state ng.AgentState) (*hub, *agenttest.ChangingDocker
 
 func runnerOf(h *hub, docker *agenttest.ChangingDocker) Runner {
 	watch := agent.Watch{List: agent.List{Containers: docker, Waking: agent.Waking{Hub: agenttest.Hub()}}, Changes: docker}
-	wake := agent.Wake{Terminals: h, Harnesses: []ng.Harness{ngtest.Harness{}}, Messages: h, Hub: agenttest.Hub()}
-	return Runner{Hub: agenttest.Hub(), Watch: watch, Wake: wake, Messages: h, Locks: h, Holds: h, Log: slog.New(slog.DiscardHandler), Now: time.Now} //nolint:forbidigo // synctest gives it a clock of its own
+	wake := agent.Wake{Terminals: h, Harnesses: []ng.Harness{ngtest.Harness{}}, Messages: h, Secrets: h, Hub: agenttest.Hub()}
+	return Runner{Hub: agenttest.Hub(), Watch: watch, Wake: wake, Messages: h, Locks: h, Holds: h, Log: slog.New(slog.NewTextHandler(&h.log, nil)), Now: time.Now} //nolint:forbidigo // synctest gives it a clock of its own
 }
 
 // show has Docker list the hub as healthy as given, and scratch in state.
@@ -251,4 +253,44 @@ func TestRunner_OnlyOneRunsAtATime(t *testing.T) {
 	if !errors.Is(err, ErrRuns) {
 		t.Errorf("Run() = %v, want %v", err, ErrRuns)
 	}
+}
+
+func TestRunner_AWakeThatFailsIsSaidOnceAndTriedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, _ := running(t, ng.AgentDone)
+		h.Change(func(terminal *agenttest.Terminal) { terminal.PaneErr = errors.New("no server running") })
+		h.set(toScratch(1))
+		wait(t, time.Minute)
+		held, said := h.held(), strings.Count(h.log.String(), "no server running")
+
+		h.Change(func(terminal *agenttest.Terminal) { terminal.PaneErr = nil })
+		wait(t, 2*lookAgain)
+
+		if !slices.Equal(held, []ng.HoldReason{ng.HeldByFailure}) || said != 1 {
+			t.Errorf("held %v and said why %d times in a minute, want it held as failed and said once", held, said)
+		}
+		if after := h.held(); len(after) != 0 || len(h.Sent) != 1 {
+			t.Errorf("then held %v and sent %d, want none held and one sent", after, len(h.Sent))
+		}
+	})
+}
+
+func TestRunner_EndsOnceANewerNgMadeTheHubAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &hub{Terminal: &agenttest.Terminal{State: ng.AgentDone}, changed: make(chan struct{}), stopped: make(chan struct{})}
+		docker := &agenttest.ChangingDocker{}
+		show(docker, ng.AgentDone, ng.HealthHealthy)
+		docker.Change("", 0, func(d *agenttest.Docker) {
+			newer := agenttest.Hub()
+			newer.Version = "v99.0.0"
+			d.Listed[0].Labels, d.Listed[0].Image = newer.Labels(), "ng-hub:newer"
+		})
+		old := runnerOf(h, docker)
+
+		err := old.Run(t.Context(), func() {})
+
+		if !errors.Is(err, ErrOutdated) {
+			t.Errorf("Run() = %v, want %v", err, ErrOutdated)
+		}
+	})
 }

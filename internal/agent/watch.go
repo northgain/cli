@@ -24,7 +24,7 @@ const (
 	tryAgain = time.Second
 	// mostListing is how long Docker may take to list the containers before it counts as not answering.
 	mostListing = 10 * time.Second
-	// lookAtRunner is how often the runner is looked at.
+	// Nothing tells of the runner starting or ending, so it is looked at this often.
 	lookAtRunner = 2 * time.Second
 )
 
@@ -67,10 +67,11 @@ func (w Watch) Run(ctx context.Context, in WatchInput) (WatchResult, error) {
 	defer cancel()
 	state.foundRunner = w.List.Waking.runner(ctx)
 	state.running.Go(func() { onEachChange(ctx, w.Changes.WatchAgents, state.list) })
-	state.running.Go(func() { state.followRunner(ctx, state.foundRunner) })
+	found := state.foundRunner
+	state.running.Go(func() { state.followRunner(ctx, found) })
 
 	var deadline <-chan time.Time
-	late := false
+	listed, late := false, false
 	for {
 		select {
 		case <-ctx.Done():
@@ -79,13 +80,16 @@ func (w Watch) Run(ctx context.Context, in WatchInput) (WatchResult, error) {
 			if update.problem != nil && update.problem.Reason == ng.ReasonListFailed {
 				update.agents, update.hub = state.last.agents, state.last.hub
 			}
-			state.last = update
+			state.last, listed = update, true
 			state.follow(ctx)
 		case agent := <-state.read:
 			state.found(agent)
 		case state.foundRunner = <-state.runner:
 		case <-deadline:
 			late = true
+		}
+		if !listed {
+			continue
 		}
 		update, whole := state.update()
 		switch {
@@ -239,7 +243,7 @@ func (w *watchState) update() (update WatchUpdate, whole bool) {
 	return update, whole
 }
 
-// followRunner looks at the runner again and again, since nothing tells of it starting or ending, and tells of each change.
+// followRunner looks at the runner again and again, and tells of each change.
 func (w *watchState) followRunner(ctx context.Context, last ng.RunnerFound) {
 	if w.List.Waking.Locks == nil {
 		return
@@ -258,12 +262,14 @@ func onEachChange(ctx context.Context, watch func(ctx context.Context, changed f
 	var running sync.WaitGroup
 	defer running.Wait()
 	running.Go(func() {
-		keepWatching(ctx, watch, func() {
+		changed := func() {
 			select {
 			case changes <- struct{}{}:
 			default: // One read is already due, and it will see this change too.
 			}
-		})
+		}
+		// What was missed between two watches counts as a change, and the read that follows meets the same problem and says so.
+		KeepWatching(ctx, func(ctx context.Context) error { return watch(ctx, changed) }, func(error) { changed() })
 	})
 	for ctx.Err() == nil {
 		var again <-chan time.Time
@@ -283,12 +289,12 @@ func onEachChange(ctx context.Context, watch func(ctx context.Context, changed f
 	}
 }
 
-// keepWatching starts watch again each time it ends, until ctx does. What was missed in between counts as a change.
-func keepWatching(ctx context.Context, watch func(context.Context, func()) error, changed func()) {
+// KeepWatching starts watch again each time it ends, after a pause, until ctx does. ended is told why each one ended.
+func KeepWatching(ctx context.Context, watch func(context.Context) error, ended func(error)) {
 	for ctx.Err() == nil {
-		_ = watch(ctx, changed) //nolint:errcheck // the read that follows meets the same problem, and says so
+		err := watch(ctx)
 		if ctx.Err() == nil {
-			changed()
+			ended(err)
 		}
 		pause(ctx, tryAgain)
 	}

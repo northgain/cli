@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/command/commandtest"
@@ -18,10 +19,10 @@ func TestPane_ReadsWhereTheTerminalStands(t *testing.T) {
 		want    ng.Pane
 		wantErr bool
 	}{
-		{name: "no one attached", printed: "2,6 0 4038471504 75\n0\n", want: ng.Pane{Mark: "2,6 0 4038471504 75"}},
-		{name: "someone attached and scrolled back", printed: "2,6 1 4038471504 75\n2\n", want: ng.Pane{Mark: "2,6 1 4038471504 75", Scrolled: true, Attached: true}},
-		{name: "a harness that never signalled", printed: "2,6 0 none\n1\n", want: ng.Pane{Mark: "2,6 0 none", Attached: true}},
-		{name: "an answer only the agent could give", printed: "2,6 0 $(id)\n0\n", wantErr: true},
+		{name: "no one attached", printed: "2,6 0 1798761410 4038471504 75\n0\n7\n", want: ng.Pane{Mark: "2,6 0 1798761410 4038471504 75", Idle: 7 * time.Second}},
+		{name: "someone attached and scrolled back", printed: "2,6 1 1798761410 4038471504 75\n2\n0\n", want: ng.Pane{Mark: "2,6 1 1798761410 4038471504 75", Scrolled: true, Attached: true}},
+		{name: "a harness that never signalled", printed: "2,6 0 1798761410 none\n1\n0\n", want: ng.Pane{Mark: "2,6 0 1798761410 none", Attached: true}},
+		{name: "an answer only the agent could give", printed: "2,6 0 1798761410 $(id)\n0\n0\n", wantErr: true},
 		{name: "nothing", wantErr: true},
 	}
 	for _, tt := range tests {
