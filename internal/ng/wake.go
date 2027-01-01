@@ -161,7 +161,7 @@ func (h WakeHold) diagnostic(agent Agent, log string) Diagnostic {
 		held.Reason = ReasonUnsentText
 		held.Detail = "Its prompt holds text that was not sent. ng wakes it once that text is sent or cleared."
 		if agent.StashKey != "" {
-			held.Detail += " It may do so sooner: it can set most text aside once the agent's turn is over and no one is typing."
+			held.Detail += " It may do so sooner: it can set most text aside once the agent's turn is over and no one is typing, unless the harness draws full screen."
 		}
 	case HeldByReading:
 		held.Reason = ReasonScrolledBack

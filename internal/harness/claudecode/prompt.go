@@ -3,7 +3,6 @@ package claudecode
 import (
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -18,9 +17,6 @@ const (
 	modes     = "⏵⏸"
 	vimInsert = "--INSERT--"
 	stashed   = "draftstashed"
-	// searching and noMatch start it while the history is searched, which takes every key.
-	searching = "searchprompts:"
-	noMatch   = "nomatchingprompt:"
 )
 
 // Prompt reads the prompt between the last two rules drawn across the screen. A question or a menu takes the prompt's place, and is not one.
@@ -35,7 +31,7 @@ func (Harness) Prompt(screen string) ng.Prompt {
 		return ng.Prompt{}
 	}
 	footer := footerOf(lines[below+1:])
-	if strings.HasPrefix(footer, searching) || strings.HasPrefix(footer, noMatch) {
+	if slices.ContainsFunc(footer, takesKeys) {
 		return ng.Prompt{}
 	}
 	typed := slices.Clone(lines[above+1 : below])
@@ -63,23 +59,28 @@ func (Harness) Prompt(screen string) ng.Prompt {
 // after ctrl-x too, since a chord the user began would otherwise swallow it.
 func (Harness) StashKey() ng.Key { return ng.KeyStash }
 
-// footerOf is the text under the prompt, without its spaces.
-func footerOf(below [][]ng.StyledChar) string {
-	var text strings.Builder
+// footerOf drops the spaces, since a narrow screen cuts and wraps at them.
+func footerOf(below [][]ng.StyledChar) []string {
+	footer := make([]string, 0, len(below))
 	for _, line := range below {
+		var text strings.Builder
 		for _, c := range line {
 			if c.Char != ' ' {
 				text.WriteRune(c.Char)
 			}
 		}
+		footer = append(footer, strings.TrimPrefix(text.String(), vimInsert))
 	}
-	return text.String()
+	return footer
 }
 
+// takesKeys finds a search of the history, which puts its box before the mode and takes every key. Its label wraps on a narrow screen, so it is no sure sign.
+func takesKeys(line string) bool { return strings.IndexAny(line, modes) > 0 }
+
 // stashFree is sure only of a footer that starts with the mode: anything before it may have the keys or hide whether a draft is stashed.
-func stashFree(footer string) bool {
-	first, _ := utf8.DecodeRuneInString(strings.TrimPrefix(footer, vimInsert))
-	return strings.ContainsRune(modes, first) && !strings.Contains(footer, stashed)
+func stashFree(footer []string) bool {
+	text := strings.Join(footer, "")
+	return strings.IndexAny(text, modes) == 0 && !strings.Contains(text, stashed)
 }
 
 func lastRule(lines [][]ng.StyledChar) int {
