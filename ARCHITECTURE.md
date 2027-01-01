@@ -435,7 +435,7 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
   The one exception: Ctrl-C during `ng start` removes the container when the plan held `create-container` and the harness was not yet ready, so a cancelled start never leaves a login in a container no one asked for. Once the harness is ready the agent is the user's, and Ctrl-C keeps it. A cancelled restart keeps its container, and with it the conversation.
 - A wake takes no per-agent lock, since a start can hold one for minutes and a wake changes nothing a start plans from. In its place each key is typed by one exec that first checks that the terminal stands as ng last saw it.
   ng types only once no one pressed a key for 5 seconds, since a busy harness shows a key late, and tmux's own time of the last key is part of that check.
-  Only the moment inside that exec is left, in which a key of the user's could slip in.
+  Two gaps are left in which ng could send a key of the user's: the moment inside that exec, and a harness that freezes for over 5 seconds just after it drew ng's line, while the user types and then pauses.
 - The per-agent lock is an operating-system lock on a file in `~/.local/state/ng/locks`, taken without waiting. A second run that finds it held changes nothing and says so. The lock ends with the process, however it ends.
 - Fetching or making a repo's mirror takes that repo's lock too, in the same folder, and waits for it, so two changes to one mirror never run together.
   Making it looks at the mirror again once it holds the lock, and plans again from what it finds, so a mirror another ng made meanwhile is fetched and not made twice.
