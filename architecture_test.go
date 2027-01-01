@@ -34,6 +34,7 @@ func layers() []layer {
 	adapter := []string{"internal/ng", "internal/command"}
 	harness := append([]string{"internal/harness/harnesstest"}, adapter...)
 	sqliteAdapter := append([]string{"internal/sqlitefile"}, adapter...)
+	fileAdapter := append([]string{"internal/atomicfile"}, adapter...)
 	return []layer{
 		{dir: "cmd/ng", internal: []string{"internal", root}},
 		// ng's own source, which only the wiring hands to the hub's image. Its tests check the whole repo.
@@ -62,17 +63,18 @@ func layers() []layer {
 		{dir: "internal/clipboard", internal: adapter},
 		{dir: "internal/macfile", internal: adapter},
 		{dir: "internal/release", internal: adapter},
-		{dir: "internal/install", internal: adapter},
-		{dir: "internal/launchd", internal: adapter},
+		{dir: "internal/install", internal: fileAdapter},
+		{dir: "internal/launchd", internal: fileAdapter},
 		{dir: "internal/gh", internal: adapter},
 		{dir: "internal/harness/harnesstest", internal: []string{"internal/ng"}},
 		{dir: "internal/harness/claudecode", internal: harness},
 		{dir: "internal/harness/opencode", internal: harness},
 		{dir: "internal/keychain", internal: adapter},
 		{dir: "internal/lock", internal: adapter},
-		{dir: "internal/config", internal: adapter},
+		{dir: "internal/config", internal: fileAdapter},
 		{dir: "internal/store", internal: sqliteAdapter},
 		{dir: "internal/sqlitefile"},
+		{dir: "internal/atomicfile", stdOnly: true},
 		{dir: "internal/git", internal: adapter},
 		{dir: "internal/ng/ngtest", internal: []string{"internal/ng"}, stdOnly: true, pure: true},
 		{dir: "internal/ng", stdOnly: true, pure: true},

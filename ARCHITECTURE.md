@@ -30,6 +30,7 @@ The exact imports each package may make:
   `internal/docker/image/activity` is not part of the `ng` binary: it is a program of its own, compiled inside `ng-base`, so it imports only the standard library and starts the harness itself.
   `internal/config` alone imports `github.com/BurntSushi/toml`, which reads the settings file; `docs/adr/0005-burntsushi-toml-for-settings.md` says why.
   `internal/brainindex` and `internal/store` also import `internal/sqlitefile`, which opens a SQLite file only ng writes and imports only the standard library and `modernc.org/sqlite`.
+  `internal/config`, `internal/install` and `internal/launchd` also import `internal/atomicfile`, which writes a file whole and imports only the standard library.
   `internal/sqlitefile` alone imports `modernc.org/sqlite`, which is the engine behind the brain's index and the hub's store; `docs/adr/0006-modernc-sqlite-for-the-brain-index.md` says why.
   The tests of a harness alone import `internal/harness/harnesstest`, which holds what every harness's tests share.
 - A use-case package imports `internal/ng`, never an adapter and never another use-case package. It reaches both through the interfaces it declares.
@@ -351,7 +352,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Ask for a token and store it | `login` | `internal/setup` |
 | Look up which logins are stored | `loginLookup` | `internal/setup` |
 | Change top-level lines of the user's config, or add a table at its end, in one write | `editLines` | `internal/config` |
-| Write a file under `~/.config/ng`, or ng's state file, safely | `writeNew` for one that must not be there, with its mode, `replaceFile` through any link, `writeOver` in place of anything there, `writeTemporary` | `internal/config` |
+| Write a file whole, so an interrupted write never leaves half of one, or stage it beside its place for the caller to move there | `atomicfile.Write`, `atomicfile.Stage` | `internal/atomicfile` |
+| Write a file under `~/.config/ng` that must not be there, with its mode, or replace one through any link | `writeNew`, `replaceFile` | `internal/config` |
 | Know whether the files under `~/.config/ng`, or ng's state file, can be read or written now | `checkUsable` | `internal/config` |
 | Refuse a kind's file ng cannot use, wherever it was found | `ng.KindFile.Unusable` | `internal/ng` |
 | Decode a TOML file a repo may ship, refusing one too large to decode safely | `decodeSmall`, with `ng.MostRepoTOML` | `internal/config` |
@@ -531,6 +533,7 @@ internal/lock/               2  one lock file per agent
 internal/config/             2  the files under ~/.config/ng, and ng's state file in ~/.local/state/ng
 internal/store/              2  what the hub knows: agents, their tokens' hashes, orchestrators, messages, requests and the audit
 internal/sqlitefile/         -  opens a SQLite file only ng writes, for internal/brainindex and internal/store
+internal/atomicfile/         -  writes a file whole, for internal/config, internal/install and internal/launchd
 internal/git/                2
 internal/terminaltest/       -  a pseudo-terminal for the tests of whatever draws on one
 internal/command/            0  Runner

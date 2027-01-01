@@ -17,6 +17,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/northgain/cli/internal/atomicfile"
 	"github.com/northgain/cli/internal/ng"
 )
 
@@ -373,9 +374,9 @@ func writeNew(path string, data []byte, mode fs.FileMode) (written bool, err err
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return false, err //nolint:wrapcheck // the caller says what was being written
 	}
-	temporary, err := writeTemporary(path, data, mode)
+	temporary, err := atomicfile.Stage(path, data, mode)
 	if err != nil {
-		return false, err
+		return false, err //nolint:wrapcheck // the caller says what was being written
 	}
 	defer func() {
 		if removeErr := os.Remove(temporary); removeErr != nil && err == nil {

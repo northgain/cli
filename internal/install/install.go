@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/northgain/cli/internal/atomicfile"
 	"github.com/northgain/cli/internal/command"
 )
 
@@ -81,16 +82,9 @@ func (r Running) Replaced(context.Context) (bool, error) {
 // Stage writes content as a program in the folder that holds path, so a rename can later put it in place in one step.
 // A folder ng cannot write to fails with fs.ErrPermission.
 func (Binary) Stage(_ context.Context, path string, content []byte) (string, error) {
-	// config's writeTemporary does the same for ~/.config/ng, and one adapter may not import another.
-	file, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".update-*")
+	staged, err := atomicfile.Stage(path, content, programMode)
 	if err != nil {
 		return "", fmt.Errorf("stage beside %s: %w", path, err)
-	}
-	staged := file.Name()
-	_, writeErr := file.Write(content)
-	err = errors.Join(writeErr, file.Chmod(programMode), file.Close())
-	if err != nil {
-		return "", fmt.Errorf("stage %s: %w", staged, errors.Join(err, os.Remove(staged)))
 	}
 	return staged, nil
 }

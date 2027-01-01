@@ -15,6 +15,7 @@ import (
 	"text/template"
 	"time"
 
+	"github.com/northgain/cli/internal/atomicfile"
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/ng"
 )
@@ -250,23 +251,12 @@ func makeLog(path string) error {
 	return nil
 }
 
-// write puts content at path in one step. config's writeTemporary does the same for ng's own files, and one adapter may not import another.
 func write(path string, content []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("write the LaunchAgent: %w", err)
 	}
-	file, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*")
-	if err != nil {
+	if err := atomicfile.Write(path, content, fileMode); err != nil {
 		return fmt.Errorf("write the LaunchAgent: %w", err)
-	}
-	_, err = file.Write(content)
-	err = errors.Join(err, file.Chmod(fileMode), file.Close())
-	if err == nil {
-		err = os.Rename(file.Name(), path)
-	}
-	if err != nil {
-		return fmt.Errorf("write the LaunchAgent: %w", errors.Join(err, os.Remove(file.Name())))
 	}
 	return nil
 }

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/northgain/cli/internal/atomicfile"
 	"github.com/northgain/cli/internal/ng"
 )
 
@@ -84,5 +85,5 @@ func (s State) save(ctx context.Context, name string, value any) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err //nolint:wrapcheck // the caller says what it saved
 	}
-	return writeOver(path, data, 0o600)
+	return atomicfile.Write(path, data, 0o600) //nolint:wrapcheck // the caller says what it saved
 }

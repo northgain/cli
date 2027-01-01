@@ -83,6 +83,7 @@ How the binary is structured, layer by layer, is in [ARCHITECTURE.md](ARCHITECTU
 ## Files and configuration
 
 - A file is written to a temporary file in the same directory, then renamed.
+  `internal/atomicfile` does it.
 - A file that may hold anything sensitive is mode 0600 in a 0700 directory.
 - ng never overwrites a file under `~/.config/ng/` that the user edited.
 - A setting with a sensible default, such as a limit or a timeout, has its default in ng and is left out of the `config.toml` ng writes.
