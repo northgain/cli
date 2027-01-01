@@ -1,8 +1,6 @@
 package claudecode
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/northgain/cli/internal/harness/harnesstest"
@@ -24,12 +22,7 @@ func TestPrompt_StashIsFreeOnlyWhenTheScreenProvesItAndTheDraftComesBack(t *test
 		"stashed": false, "narrow-stashed": false, "help": false, "command": false, "bash": false, "question": false,
 	} {
 		t.Run(file, func(t *testing.T) {
-			screen, err := os.ReadFile(filepath.Join("testdata", "prompt", file+".txt"))
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			if got := (Harness{}).Prompt(string(screen)).StashFree(); got != want {
+			if got := harnesstest.Prompt(t, Harness{}, file).StashFree(); got != want {
 				t.Errorf("StashFree() = %t, want %t", got, want)
 			}
 		})

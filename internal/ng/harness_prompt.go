@@ -7,8 +7,7 @@ import "strings"
 type Prompt struct {
 	found bool
 	// text is without its spaces, since a prompt wraps where it likes.
-	text string
-	// stashFree is never part of what the prompt holds.
+	text      string
 	stashFree bool
 }
 

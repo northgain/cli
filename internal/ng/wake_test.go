@@ -159,6 +159,7 @@ func TestAgent_CanSetAsideOnlyWhereTheDraftComesBackAndNoQuestionTakesTheLine(t 
 		name   string
 		agent  Agent
 		state  AgentState
+		pane   Pane
 		prompt Prompt
 		want   bool
 	}{
@@ -169,11 +170,12 @@ func TestAgent_CanSetAsideOnlyWhereTheDraftComesBackAndNoQuestionTakesTheLine(t 
 		{name: "blocked", agent: stashing, state: AgentBlocked, prompt: draft.WithStashFree()},
 		{name: "made before ng bound a key", state: AgentDone, prompt: draft.WithStashFree()},
 		{name: "a stash that is taken or cannot be seen", agent: stashing, state: AgentDone, prompt: draft},
+		{name: "full screen, which can hide that the stash is taken", agent: stashing, state: AgentDone, pane: Pane{FullScreen: true}, prompt: draft.WithStashFree()},
 		{name: "no prompt", agent: stashing, state: AgentDone, prompt: Prompt{}.WithStashFree()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.agent.CanSetAside(tt.state, tt.prompt); got != tt.want {
+			if got := tt.agent.CanSetAside(tt.state, tt.pane, tt.prompt); got != tt.want {
 				t.Errorf("CanSetAside() = %t, want %t", got, tt.want)
 			}
 		})

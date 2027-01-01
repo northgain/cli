@@ -25,7 +25,7 @@ if [ -f "$file" ]; then sum=$(/usr/bin/head -c "$3" "$file" | /usr/bin/cksum); f
 mark="$at $sum"
 `
 	paneScript = markScript + `echo "$mark"
-/usr/bin/tmux display-message -p -t "$pane" '#{session_attached}'
+/usr/bin/tmux display-message -p -t "$pane" '#{session_attached} #{alternate_on}'
 echo $(($(/usr/bin/date +%s) - ${at##* }))`
 	// pressScript compares and sends in the one exec, so only the moment between the two is left for a key of the user's.
 	pressScript = markScript + `if [ "$mark" != "$4" ]; then echo ` + paneChanged + `; exit 0; fi
@@ -56,12 +56,13 @@ func (c CLI) Pane(ctx context.Context, container string) (ng.Pane, error) {
 	if read == nil || len(lines) != 3 {
 		return ng.Pane{}, errors.New(unknown)
 	}
-	clients, clientsErr := strconv.Atoi(lines[1])
+	attached, fullScreen, _ := strings.Cut(lines[1], " ")
+	clients, clientsErr := strconv.Atoi(attached)
 	idle, idleErr := strconv.Atoi(lines[2])
-	if clientsErr != nil || idleErr != nil {
+	if clientsErr != nil || idleErr != nil || (fullScreen != "0" && fullScreen != "1") {
 		return ng.Pane{}, errors.New(unknown)
 	}
-	return ng.Pane{Mark: lines[0], Scrolled: read[1] != "0", Attached: clients > 0, Idle: time.Duration(idle) * time.Second}, nil
+	return ng.Pane{Mark: lines[0], Scrolled: read[1] != "0", Attached: clients > 0, FullScreen: fullScreen == "1", Idle: time.Duration(idle) * time.Second}, nil
 }
 
 // Press types keys to the harness in container in order, and reports false, having typed nothing, when the terminal changed since seen was read.

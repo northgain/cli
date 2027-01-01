@@ -25,12 +25,13 @@ func (s AgentState) Wakeable() bool {
 	return false
 }
 
-// atRest reports whether no question can appear that would take ng's enter as its answer.
+// atRest reports whether no turn is under way, so a question that would take ng's line is not expected.
 func (s AgentState) atRest() bool { return s == AgentWaiting || s == AgentDone }
 
-// CanSetAside reports whether what prompt holds can be set aside while the agent, in state, is woken. A working agent's cannot, since its question could take the line.
-func (a Agent) CanSetAside(state AgentState, prompt Prompt) bool {
-	return a.StashKey != "" && state.atRest() && prompt.StashFree()
+// CanSetAside reports whether what prompt holds can be set aside while the agent, in state, is woken. A working agent's cannot, since its question could take the line,
+// nor can one of a harness that draws full screen, where a menu can hide that the stash is taken.
+func (a Agent) CanSetAside(state AgentState, pane Pane, prompt Prompt) bool {
+	return a.StashKey != "" && state.atRest() && !pane.FullScreen && prompt.StashFree()
 }
 
 // PendingMessages is an agent with open messages that it has not read.
@@ -103,6 +104,8 @@ type Pane struct {
 	// Scrolled means the terminal shows its history, where keys do not reach the harness, and Attached that someone is attached to it.
 	Scrolled bool
 	Attached bool
+	// FullScreen means the harness draws on the terminal's alternate screen.
+	FullScreen bool
 	// Idle is how long ago someone last pressed a key in it. A harness that is busy shows a key only later.
 	Idle time.Duration
 }
@@ -121,7 +124,7 @@ type Key string
 const (
 	KeyEnter     Key = "Enter"
 	KeyBackspace Key = "BSpace"
-	// KeyStash is ng's own key for a harness's stash, the one key the screen never passes on: LeaveKey.
+	// KeyStash is LeaveKey, which the screen never passes on, so a user there cannot press it.
 	KeyStash Key = "C-]"
 )
 
@@ -156,9 +159,11 @@ func (h WakeHold) diagnostic(agent ListedAgent, log string) Diagnostic {
 	switch h.Reason {
 	case HeldByDraft:
 		held.Reason = ReasonUnsentText
-		held.Detail = "Its prompt holds text that was not sent. ng wakes it once that text is sent or cleared."
+		held.Detail = "Its prompt holds text that was not sent. "
 		if agent.StashKey != "" && !agent.State.atRest() {
-			held.Detail = "Its prompt holds text that was not sent. ng sets most text aside once the agent's turn ends, and wakes it then, or once the text is sent or cleared."
+			held.Detail += "ng sets most text aside once the agent's turn ends, and wakes it then, or once the text is sent or cleared."
+		} else {
+			held.Detail += "ng wakes it once that text is sent or cleared."
 		}
 	case HeldByReading:
 		held.Reason = ReasonScrolledBack

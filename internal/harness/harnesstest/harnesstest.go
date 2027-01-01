@@ -112,11 +112,7 @@ func CheckPrompts(t *testing.T, harness ng.Harness, want map[string]string) {
 	t.Helper()
 	for file, stands := range want {
 		t.Run(file, func(t *testing.T) {
-			screen, err := os.ReadFile(filepath.Join("testdata", "prompt", file+".txt"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			prompt := harness.Prompt(string(screen))
+			prompt := Prompt(t, harness, file)
 			got := "draft"
 			switch {
 			case !prompt.Found():
@@ -131,4 +127,14 @@ func CheckPrompts(t *testing.T, harness ng.Harness, want map[string]string) {
 			}
 		})
 	}
+}
+
+// Prompt is what harness reads from the screen captured in testdata/prompt/<file>.txt.
+func Prompt(t *testing.T, harness ng.Harness, file string) ng.Prompt {
+	t.Helper()
+	screen, err := os.ReadFile(filepath.Join("testdata", "prompt", file+".txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return harness.Prompt(string(screen))
 }

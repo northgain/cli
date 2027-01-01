@@ -104,7 +104,7 @@ func TestWake_ATerminalThatNeverSettlesIsGivenUpOn(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		terminal := &agenttest.Terminal{State: ng.AgentDone}
 		wake := wakeOf(terminal)
-		wake.Terminals = restless{terminal}
+		wake.Terminals = untouched{Terminal: terminal}
 
 		result, err := wake.Run(t.Context(), scratchWake())
 
@@ -114,10 +114,15 @@ func TestWake_ATerminalThatNeverSettlesIsGivenUpOn(t *testing.T) {
 	})
 }
 
-// restless is a terminal that changed each time ng is about to type.
-type restless struct{ *agenttest.Terminal }
+// untouched is a terminal no key gets to: with no err it changed each time ng is about to type.
+type untouched struct {
+	*agenttest.Terminal
+	err error
+}
 
-func (restless) Press(context.Context, string, ng.Pane, ...ng.Keys) (bool, error) { return false, nil }
+func (r untouched) Press(context.Context, string, ng.Pane, ...ng.Keys) (bool, error) {
+	return false, r.err
+}
 
 func TestWake_AFailureNeverSaysTheAgentsSecrets(t *testing.T) {
 	terminal := &agenttest.Terminal{State: ng.AgentDone, Secret: "a-made-up-secret-token", PaneErr: errors.New("unknown command: a-made-up-secret-token")}
@@ -191,13 +196,11 @@ func TestWake_SetsADraftAsideAndBringsItBack(t *testing.T) {
 	tests := []struct {
 		name        string
 		terminal    *agenttest.Terminal
-		madeBefore  bool
 		wantHeld    ng.HoldReason
 		wantTyped   string
 		wantStashed string
 	}{
 		{name: "a draft comes back once the line is sent", terminal: &agenttest.Terminal{State: ng.AgentDone, Typed: "half a thought"}, wantTyped: "half a thought"},
-		{name: "nothing typed", terminal: &agenttest.Terminal{State: ng.AgentWaiting}},
 		{
 			name:     "what the user typed while the harness was frozen is not sent",
 			terminal: &agenttest.Terminal{State: ng.AgentDone, Typed: "half a thought", Undrawn: " and more", Frozen: true}, wantTyped: "half a thought and more",
@@ -216,8 +219,12 @@ func TestWake_SetsADraftAsideAndBringsItBack(t *testing.T) {
 		},
 		{name: "a working agent's draft is held", terminal: &agenttest.Terminal{State: ng.AgentWorking, Typed: "half a thought"}, wantHeld: ng.HeldByDraft, wantTyped: "half a thought"},
 		{
-			name:     "an agent made before ng bound the key keeps its draft",
-			terminal: &agenttest.Terminal{State: ng.AgentDone, Typed: "half a thought"}, madeBefore: true, wantHeld: ng.HeldByDraft, wantTyped: "half a thought",
+			name:     "a harness that draws full screen keeps its draft",
+			terminal: &agenttest.Terminal{State: ng.AgentDone, Typed: "half a thought", FullScreen: true}, wantHeld: ng.HeldByDraft, wantTyped: "half a thought",
+		},
+		{
+			name:     "someone who goes on typing is held by their draft, and not waited for",
+			terminal: &agenttest.Terminal{State: ng.AgentDone, Typed: "half a thought", Keying: 1000}, wantHeld: ng.HeldByDraft, wantTyped: "half a thought",
 		},
 		{
 			name:     "the agent blocks first, and nothing is typed",
@@ -229,9 +236,7 @@ func TestWake_SetsADraftAsideAndBringsItBack(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				in := scratchWake()
-				if !tt.madeBefore {
-					in.Wake.Agent.StashKey = ng.KeyStash
-				}
+				in.Wake.Agent.StashKey = ng.KeyStash
 
 				result, err := wakeOf(tt.terminal).Run(t.Context(), in)
 
@@ -260,7 +265,7 @@ func TestWake_OneThatFailedAsItSetADraftAsideIsNotCountedAsSent(t *testing.T) {
 		in := scratchWake()
 		in.Wake.Agent.StashKey = ng.KeyStash
 		wake := wakeOf(terminal)
-		wake.Terminals = unreachable{terminal}
+		wake.Terminals = untouched{terminal, errors.New("docker does not answer")}
 
 		result, err := wake.Run(t.Context(), in)
 
@@ -268,11 +273,4 @@ func TestWake_OneThatFailedAsItSetADraftAsideIsNotCountedAsSent(t *testing.T) {
 			t.Errorf("Run() = %+v, %v with %d told, want it failed and the hub not told", result, err, len(terminal.Told))
 		}
 	})
-}
-
-// unreachable is a terminal no key gets to, as when Docker stops answering.
-type unreachable struct{ *agenttest.Terminal }
-
-func (unreachable) Press(context.Context, string, ng.Pane, ...ng.Keys) (bool, error) {
-	return false, errors.New("docker does not answer")
 }

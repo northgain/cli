@@ -138,7 +138,9 @@ func (w Wake) wake(ctx context.Context, agent ng.Agent) (result WakeResult, err 
 			// The harness may not have drawn the line yet.
 		case !look.prompt.Found():
 			return WakeResult{Held: ng.HeldByUnknown}, nil
-		case agent.CanSetAside(look.state, look.prompt):
+		case !look.prompt.Empty() && look.pane.Idle < stillFor:
+			return WakeResult{Held: ng.HeldByDraft}, nil
+		case agent.CanSetAside(look.state, look.pane, look.prompt):
 			// Cut off midway, ng could not know whether the line was sent, and nothing on the screen would tell.
 			sent, err := w.press(context.WithoutCancel(ctx), container, look.pane,
 				ng.Keys{Key: agent.StashKey, Times: 1}, ng.Keys{Text: line}, ng.Keys{Key: ng.KeyEnter, Times: 1})

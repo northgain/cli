@@ -23,6 +23,8 @@ type Terminal struct {
 	Hidden bool
 	// Scrolled means the terminal shows its history, and Attached that someone is attached.
 	Scrolled, Attached bool
+	// FullScreen means the harness draws on the alternate screen.
+	FullScreen bool
 	// Undrawn is what the user typed that the harness, being busy, does not show yet. Keying is how many looks find someone pressing keys, after which it is shown.
 	Undrawn string
 	Keying  int
@@ -59,7 +61,7 @@ func (t *Terminal) Pane(context.Context, string) (ng.Pane, error) {
 	if !t.Frozen {
 		t.Typed, t.Undrawn = t.Typed+t.Undrawn, ""
 	}
-	return ng.Pane{Mark: t.mark(), Scrolled: t.Scrolled, Attached: t.Attached, Idle: time.Hour}, t.PaneErr
+	return ng.Pane{Mark: t.mark(), Scrolled: t.Scrolled, Attached: t.Attached, FullScreen: t.FullScreen, Idle: time.Hour}, t.PaneErr
 }
 
 // Activity is State.
