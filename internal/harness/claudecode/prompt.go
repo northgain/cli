@@ -3,6 +3,7 @@ package claudecode
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -13,9 +14,13 @@ const (
 	pointer      = '❯'
 	shellPointer = '!'
 	commandStart = "/"
-	// modes start the last line, one for each way of working, while nothing else takes its place. stashed ends it while the stash holds a draft.
-	modes   = "⏵⏸"
-	stashed = "draftstashed"
+	// modes start the line under the prompt, one for each way of working, after vimInsert in vim's. stashed ends it while the stash holds a draft.
+	modes     = "⏵⏸"
+	vimInsert = "--INSERT--"
+	stashed   = "draftstashed"
+	// searching and noMatch start it while the history is searched, which takes every key.
+	searching = "searchprompts:"
+	noMatch   = "nomatchingprompt:"
 )
 
 // Prompt reads the prompt between the last two rules drawn across the screen. A question or a menu takes the prompt's place, and is not one.
@@ -27,6 +32,10 @@ func (Harness) Prompt(screen string) ng.Prompt {
 	}
 	above := lastRule(lines[:below])
 	if above < 0 || len(lines[above]) != len(lines[below]) || above+1 == below {
+		return ng.Prompt{}
+	}
+	footer := footerOf(lines[below+1:])
+	if strings.HasPrefix(footer, searching) || strings.HasPrefix(footer, noMatch) {
 		return ng.Prompt{}
 	}
 	typed := slices.Clone(lines[above+1 : below])
@@ -42,7 +51,7 @@ func (Harness) Prompt(screen string) ng.Prompt {
 		text := textOf(typed)
 		prompt := ng.PromptOf(text)
 		// A command that was set aside does not come back by itself.
-		if stashFree(lines[below+1:]) && !strings.HasPrefix(text, commandStart) {
+		if stashFree(footer) && !strings.HasPrefix(text, commandStart) {
 			return prompt.WithStashFree()
 		}
 		return prompt
@@ -54,8 +63,8 @@ func (Harness) Prompt(screen string) ng.Prompt {
 // after ctrl-x too, since a chord the user began would otherwise swallow it.
 func (Harness) StashKey() ng.Key { return ng.KeyStash }
 
-// stashFree reads the lines under the prompt. Help and menus take their place and hide whether a draft is stashed.
-func stashFree(below [][]ng.StyledChar) bool {
+// footerOf is the text under the prompt, without its spaces.
+func footerOf(below [][]ng.StyledChar) string {
 	var text strings.Builder
 	for _, line := range below {
 		for _, c := range line {
@@ -64,7 +73,13 @@ func stashFree(below [][]ng.StyledChar) bool {
 			}
 		}
 	}
-	return strings.ContainsAny(text.String(), modes) && !strings.Contains(text.String(), stashed)
+	return text.String()
+}
+
+// stashFree is sure only of a footer that starts with the mode: anything before it may have the keys or hide whether a draft is stashed.
+func stashFree(footer string) bool {
+	first, _ := utf8.DecodeRuneInString(strings.TrimPrefix(footer, vimInsert))
+	return strings.ContainsRune(modes, first) && !strings.Contains(footer, stashed)
 }
 
 func lastRule(lines [][]ng.StyledChar) int {
