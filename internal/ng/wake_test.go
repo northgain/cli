@@ -3,6 +3,7 @@ package ng
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -148,5 +149,48 @@ func TestReportWaking(t *testing.T) {
 				t.Errorf("held = %t, want %t", held, tt.wantHeld)
 			}
 		})
+	}
+}
+
+func TestAgent_CanSetAsideOnlyWhereTheDraftComesBackAndNoQuestionTakesTheLine(t *testing.T) {
+	draft := PromptOf("half a thought")
+	stashing := Agent{StashKey: KeyStash}
+	tests := []struct {
+		name   string
+		agent  Agent
+		state  AgentState
+		pane   Pane
+		prompt Prompt
+		want   bool
+	}{
+		{name: "done", agent: stashing, state: AgentDone, prompt: draft.WithStashFree(), want: true},
+		{name: "waiting", agent: stashing, state: AgentWaiting, prompt: draft.WithStashFree(), want: true},
+		{name: "nothing typed", agent: stashing, state: AgentDone, prompt: PromptOf("").WithStashFree(), want: true},
+		{name: "working, which may ask a question", agent: stashing, state: AgentWorking, prompt: draft.WithStashFree()},
+		{name: "blocked", agent: stashing, state: AgentBlocked, prompt: draft.WithStashFree()},
+		{name: "made before ng bound a key", state: AgentDone, prompt: draft.WithStashFree()},
+		{name: "a stash that is taken or cannot be seen", agent: stashing, state: AgentDone, prompt: draft},
+		{name: "full screen, which can hide that the stash is taken", agent: stashing, state: AgentDone, pane: Pane{FullScreen: true}, prompt: draft.WithStashFree()},
+		{name: "no prompt", agent: stashing, state: AgentDone, prompt: Prompt{}.WithStashFree()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.agent.CanSetAside(tt.state, tt.pane, tt.prompt); got != tt.want {
+				t.Errorf("CanSetAside() = %t, want %t", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestReportWaking_SaysADraftMayBeSetAsideOnlyWhereNgCan(t *testing.T) {
+	held := func(key Key) string {
+		agent := Agent{Target: "api-42", Kind: WorkerKind, Hub: "ng-hub", HubToken: HashToken(NewSecret("a token")), StashKey: key}
+		found := RunnerFound{State: RunnerRunning, Holds: []WakeHold{{Target: "api-42", Reason: HeldByDraft}}}
+		listed := []ListedAgent{{Agent: agent, Activity: Activity{State: AgentDone}}}
+		return ReportWaking(HubReport{Container: "ng-hub", State: HubAnswering}, found, listed).Held["api-42"].Detail
+	}
+
+	if with, without := held(KeyStash), held(""); !strings.Contains(with, "set most text aside") || strings.Contains(without, "aside") || without == "" {
+		t.Errorf("held with a stash says %q and without %q, want only the first to say ng can set text aside", with, without)
 	}
 }

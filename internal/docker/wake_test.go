@@ -20,11 +20,12 @@ func TestPane_ReadsWhereTheTerminalStands(t *testing.T) {
 		want    ng.Pane
 		wantErr bool
 	}{
-		{name: "no one attached", printed: "2,6 0 1798761410 4038471504 75\n0\n7\n", want: ng.Pane{Mark: "2,6 0 1798761410 4038471504 75", Idle: 7 * time.Second}},
-		{name: "someone attached and scrolled back", printed: "2,6 1 1798761410 4038471504 75\n2\n0\n", want: ng.Pane{Mark: "2,6 1 1798761410 4038471504 75", Scrolled: true, Attached: true}},
-		{name: "a menu of tmux's over the history", printed: "2,6 2 1798761410 none\n0\n9\n", want: ng.Pane{Mark: "2,6 2 1798761410 none", Scrolled: true, Idle: 9 * time.Second}},
-		{name: "a harness that never signalled", printed: "2,6 0 1798761410 none\n1\n0\n", want: ng.Pane{Mark: "2,6 0 1798761410 none", Attached: true}},
-		{name: "an answer only the agent could give", printed: "2,6 0 1798761410 $(id)\n0\n0\n", wantErr: true},
+		{name: "no one attached", printed: "2,6 0 1798761410 4038471504 75\n0 0\n7\n", want: ng.Pane{Mark: "2,6 0 1798761410 4038471504 75", Idle: 7 * time.Second}},
+		{name: "someone attached and scrolled back", printed: "2,6 1 1798761410 4038471504 75\n2 0\n0\n", want: ng.Pane{Mark: "2,6 1 1798761410 4038471504 75", Scrolled: true, Attached: true}},
+		{name: "a menu of tmux's over the history", printed: "2,6 2 1798761410 none\n0 0\n9\n", want: ng.Pane{Mark: "2,6 2 1798761410 none", Scrolled: true, Idle: 9 * time.Second}},
+		{name: "a harness that never signalled", printed: "2,6 0 1798761410 none\n1 1\n0\n", want: ng.Pane{Mark: "2,6 0 1798761410 none", Attached: true, FullScreen: true}},
+		{name: "an answer only the agent could give", printed: "2,6 0 1798761410 $(id)\n0 0\n0\n", wantErr: true},
+		{name: "no word of the alternate screen", printed: "2,6 0 1798761410 none\n0\n0\n", wantErr: true},
 		{name: "nothing", wantErr: true},
 	}
 	for _, tt := range tests {
@@ -43,25 +44,35 @@ func TestPane_ReadsWhereTheTerminalStands(t *testing.T) {
 func TestPress_TypesOnlyWhatItIsGivenAndSaysWhenTheTerminalChanged(t *testing.T) {
 	tests := []struct {
 		name     string
-		keys     ng.Keys
+		keys     []ng.Keys
 		printed  string
 		wantKeys []string
 		want     bool
 	}{
-		{name: "text is never read as keys or options", keys: ng.Keys{Text: "-Enter"}, wantKeys: []string{"-l", "--", "-Enter"}, want: true},
-		{name: "a key pressed some times", keys: ng.Keys{Key: ng.KeyBackspace, Times: 78}, wantKeys: []string{"-N", "78", "BSpace"}, want: true},
-		{name: "the terminal changed", keys: ng.Keys{Key: ng.KeyEnter, Times: 1}, printed: "changed\n", wantKeys: []string{"-N", "1", "Enter"}},
+		{name: "text is never read as keys or options", keys: []ng.Keys{{Text: "-Enter;"}}, wantKeys: []string{"send-keys", "-t", harnessPane, "-l", "--", "\x1b[200~-Enter;\x1b[201~"}, want: true},
+		{name: "a key pressed some times", keys: []ng.Keys{{Key: ng.KeyBackspace, Times: 78}}, wantKeys: []string{"send-keys", "-t", harnessPane, "-N", "78", "BSpace"}, want: true},
+		{
+			name: "several keys are one command of tmux's",
+			keys: []ng.Keys{{Key: ng.KeyStash, Times: 1}, {Text: "hi"}, {Key: ng.KeyEnter, Times: 1}},
+			wantKeys: []string{
+				"send-keys", "-t", harnessPane, "-N", "1", "C-]", ";",
+				"send-keys", "-t", harnessPane, "-l", "--", "\x1b[200~hi\x1b[201~", ";",
+				"send-keys", "-t", harnessPane, "-N", "1", "Enter",
+			},
+			want: true,
+		},
+		{name: "the terminal changed", keys: []ng.Keys{{Key: ng.KeyEnter, Times: 1}}, printed: "changed\n", wantKeys: []string{"send-keys", "-t", harnessPane, "-N", "1", "Enter"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: tt.printed}, nil)}
 
-			got, err := New(runner).Press(t.Context(), "ng-api-42", ng.Pane{Mark: "2,6 0 none"}, tt.keys)
+			got, err := New(runner).Press(t.Context(), "ng-api-42", ng.Pane{Mark: "2,6 0 none"}, tt.keys...)
 
 			if err != nil || got != tt.want {
 				t.Errorf("Press() = %t, %v, want %t", got, err, tt.want)
 			}
-			if args := runner.Last().Args; !slices.Equal(args[len(args)-4:], append([]string{"2,6 0 none"}, tt.wantKeys...)) {
+			if args := runner.Last().Args; !slices.Equal(args[len(args)-len(tt.wantKeys)-1:], append([]string{"2,6 0 none"}, tt.wantKeys...)) {
 				t.Errorf("ran %q, want it to end with the mark and %q", args, tt.wantKeys)
 			}
 		})

@@ -1,0 +1,12 @@
+{
+  "bindings": [
+    {
+      "context": "Chat",
+      "bindings": {
+        "ctrl+]": "chat:stash",
+        "ctrl+x ctrl+]": "chat:stash",
+        "ctrl+s": "chat:stash"
+      }
+    }
+  ]
+}

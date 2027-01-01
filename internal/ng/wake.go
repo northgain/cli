@@ -25,6 +25,15 @@ func (s AgentState) Wakeable() bool {
 	return false
 }
 
+// atRest reports whether no turn is under way, so a question that would take ng's line is not expected.
+func (s AgentState) atRest() bool { return s == AgentWaiting || s == AgentDone }
+
+// CanSetAside reports whether what prompt holds can be set aside while the agent, in state, is woken. A working agent's cannot, since its question could take the line,
+// nor can one of a harness that draws full screen, where a menu can hide that the stash is taken.
+func (a Agent) CanSetAside(state AgentState, pane Pane, prompt Prompt) bool {
+	return a.StashKey != "" && state.atRest() && !pane.FullScreen && prompt.StashFree()
+}
+
 // PendingMessages is an agent with open messages that it has not read.
 // Its JSON is what the hidden ng hub watch prints for the ng on the Mac.
 type PendingMessages struct {
@@ -95,6 +104,8 @@ type Pane struct {
 	// Scrolled means the terminal shows its history, where keys do not reach the harness, and Attached that someone is attached to it.
 	Scrolled bool
 	Attached bool
+	// FullScreen means the harness draws on the terminal's alternate screen.
+	FullScreen bool
 	// Idle is how long ago someone last pressed a key in it. A harness that is busy shows a key only later.
 	Idle time.Duration
 }
@@ -113,6 +124,8 @@ type Key string
 const (
 	KeyEnter     Key = "Enter"
 	KeyBackspace Key = "BSpace"
+	// KeyStash is LeaveKey, which the screen never passes on, so a user there cannot press it.
+	KeyStash Key = "C-]"
 )
 
 // HoldReason is why ng does not wake an agent that could be woken.
@@ -147,6 +160,9 @@ func (h WakeHold) diagnostic(agent Agent, log string) Diagnostic {
 	case HeldByDraft:
 		held.Reason = ReasonUnsentText
 		held.Detail = "Its prompt holds text that was not sent. ng wakes it once that text is sent or cleared."
+		if agent.StashKey != "" {
+			held.Detail += " It may do so sooner: it can set most text aside once the agent's turn is over and no one is typing, unless the harness draws full screen."
+		}
 	case HeldByReading:
 		held.Reason = ReasonScrolledBack
 		held.Detail = "Someone attached to it scrolled back. ng wakes it once they are back at the end."

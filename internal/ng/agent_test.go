@@ -188,6 +188,8 @@ func TestAgentFromLabels(t *testing.T) {
 	titled.TicketTitle = "read a service's files"
 	madeSafe := onTicket
 	madeSafe.TicketTitle = "read[2J a service's files"
+	stashing := whole
+	stashing.StashKey = KeyStash
 	withMain := several
 	withMain.MainPicked = true
 	tests := []struct {
@@ -229,6 +231,8 @@ func TestAgentFromLabels(t *testing.T) {
 		{name: "a main repo it does not clone", labels: labelled(withMain, "ng.main", "https://github.com/northgain/other")},
 		{name: "a main repo and no repo", labels: labelled(whole, "ng.main", "https://github.com/northgain/api")},
 		{name: "a main repo of one repo", labels: labelled(clonesAsName, "ng.main", "https://github.com/northgain/api")},
+		{name: "ng's key for its harness's stash", labels: stashing.Labels(), want: stashing, found: true},
+		{name: "a key ng does not bind", labels: labelled(stashing, "ng.stash-key", "Enter"), want: whole, found: true},
 		{name: "a main repo on a ticket", labels: labelled(withMain, "ng.ticket", "1")},
 	}
 	for _, tt := range tests {

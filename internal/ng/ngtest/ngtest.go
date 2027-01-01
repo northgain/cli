@@ -128,6 +128,15 @@ func (Harness) Prompt(screen string) ng.Prompt {
 	if at < 0 {
 		return ng.Prompt{}
 	}
-	typed, _, _ := strings.Cut(screen[at+len(PromptEdge):], "\n")
-	return ng.PromptOf(typed)
+	typed, below, _ := strings.Cut(screen[at+len(PromptEdge):], "\n")
+	if below == Stashed {
+		return ng.PromptOf(typed)
+	}
+	return ng.PromptOf(typed).WithStashFree()
 }
+
+// Stashed is the line under the fake harness's prompt while its stash holds a draft.
+const Stashed = "stashed"
+
+// StashKey is ng.KeyStash.
+func (Harness) StashKey() ng.Key { return ng.KeyStash }

@@ -15,6 +15,7 @@ func (loginHarness) Install() string                  { return "" }
 func (loginHarness) Launch(LaunchInput) Launch        { return Launch{} }
 func (loginHarness) Conversation(string) Conversation { return Conversation{} }
 func (loginHarness) Prompt(string) Prompt             { return Prompt{} }
+func (loginHarness) StashKey() Key                    { return "" }
 func (h loginHarness) Providers() []Provider {
 	var providers []Provider
 	for _, id := range h {

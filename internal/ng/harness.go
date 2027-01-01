@@ -47,6 +47,8 @@ type Harness interface {
 	Conversation(dir string) Conversation
 	// Prompt is what the harness's prompt holds and was not sent, read from its screen as captured with its styles.
 	Prompt(screen string) Prompt
+	// StashKey sets a draft aside until the next prompt is sent, and is empty when the harness can lose or send one. Launch binds it.
+	StashKey() Key
 }
 
 // AgentHome is the home of the user every agent runs as, in its container.

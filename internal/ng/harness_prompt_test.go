@@ -13,6 +13,7 @@ func TestPrompt_HoldsALineHoweverItIsWrapped(t *testing.T) {
 		want   bool
 	}{
 		{name: "whole", prompt: PromptOf(WakeLine()), want: true},
+		{name: "with the stash free", prompt: PromptOf(WakeLine()).WithStashFree(), want: true},
 		{name: "wrapped", prompt: PromptOf(strings.Replace(WakeLine(), " ", "\n  ", 3)), want: true},
 		{name: "beside other text", prompt: PromptOf("keep this. " + WakeLine())},
 		{name: "cut short", prompt: PromptOf(WakeLine()[:20])},

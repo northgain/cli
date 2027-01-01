@@ -238,6 +238,11 @@ A `state.json` ng cannot read as JSON is read as no sizes, and the next drag wri
 ## ng run and its LaunchAgent
 
 `ng run` wakes each agent that another agent sent a message, and starts, stops and restarts workers as their orchestrators ask. It has no setting.
+Text typed to an agent and not sent is never sent by ng.
+On Claude Code ng sets it aside once the agent is not working, sends its own line, and the text comes back.
+On OpenCode, while Claude Code draws full screen, and where else that is not safe, the message waits until the text is sent or cleared.
+For this ng writes `.claude/keybindings.json` in the home of each new Claude Code agent, in place of one its image holds.
+It binds `ctrl-]` to setting text aside.
 `ng setup` installs a LaunchAgent, a file macOS's launchd reads, which starts `ng run` at login and again when it dies.
 It is the one thing `ng setup` installs, and installing it needs no password.
 

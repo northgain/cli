@@ -88,3 +88,6 @@ func textOf(lines [][]ng.StyledChar, quiet string) string {
 	}
 	return text.String()
 }
+
+// StashKey is empty: OpenCode sets a draft aside only after it has read the keys that follow, which would send it, and nothing else keeps a key pressed meanwhile out of the line.
+func (Harness) StashKey() ng.Key { return "" }

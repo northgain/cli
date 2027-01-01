@@ -20,9 +20,9 @@ import (
 	"github.com/northgain/cli/internal/store"
 )
 
-// TestRun_AnIdleAgentReadsAMessageOnceItsDraftIsCleared runs ng run over each pinned harness, whose prompt ng reads from its screen,
-// so an upgrade that draws its prompt another way fails here.
-func TestRun_AnIdleAgentReadsAMessageOnceItsDraftIsCleared(t *testing.T) {
+// TestRun_AnIdleAgentReadsAMessageAndItsDraftIsNeverSent runs ng run over each pinned harness, whose prompt and stash ng reads from its screen,
+// so an upgrade that draws them or sets a draft aside another way fails here. A harness with no stash ng uses is woken once its draft is cleared.
+func TestRun_AnIdleAgentReadsAMessageAndItsDraftIsNeverSent(t *testing.T) {
 	model := fakeModel(t)
 	sent := time.Now() //nolint:forbidigo // the hub stamps its reads by a clock the test cannot set
 	const draft = "half a thought"
@@ -34,7 +34,20 @@ func TestRun_AnIdleAgentReadsAMessageOnceItsDraftIsCleared(t *testing.T) {
 			startOn(t, start, name, harness.ID())
 			hub := start.Hubs.Hub
 			a.waitFor(t, ng.Activity{State: ng.AgentWaiting})
-			a.press(t, "-l", draft)
+			a.press(t, "-l", draft+ng.AsPaste(" of two\nlines"))
+			var whole ng.Prompt
+			hasStash := harness.StashKey() != ""
+			if hasStash {
+				a.press(t, "-l", ng.AsPaste(strings.Repeat("a long paste\n", 60)))
+				asHarness(t, ng.Agent{Target: name}.Container(), "echo "+onePixelPNG+" | base64 -d > /tmp/shot.png")
+				a.press(t, "-l", ng.AsPaste("/tmp/shot.png"))
+				whole = a.waitForPrompt(t, harness, "[Image #", ng.Prompt.StashFree)
+				// A chord someone began must not swallow the key.
+				a.press(t, "C-x", string(harness.StashKey()))
+				a.waitForPrompt(t, harness, "", func(p ng.Prompt) bool { return p.Empty() && !p.StashFree() })
+				a.press(t, string(harness.StashKey()))
+				a.waitForPrompt(t, harness, "", func(p ng.Prompt) bool { return p == whole })
+			}
 			stopHub(t, start.Hubs)
 			changeStore(t, hub, func(s *store.Store) error {
 				_, err := s.Send(t.Context(), ng.HubMessage{Kind: ng.MessagePlain, From: "sender", To: name, Text: "Rebase on main.", SentAt: sent})
@@ -46,16 +59,21 @@ func TestRun_AnIdleAgentReadsAMessageOnceItsDraftIsCleared(t *testing.T) {
 			state := config.NewState(home)
 			stop := runningNG(t, engine, home, start)
 
-			waitForHold(t, state, hub, ng.HeldByDraft)
-			shown, err := engine.Screen(t.Context(), ng.Agent{Target: name}.Container(), ng.ScreenLook{Lines: 40})
-			if err != nil || !strings.Contains(shown, draft) || strings.Contains(shown, ng.WakeLine()) {
-				t.Errorf("the harness shows (%v), want the draft as it was:\n%s", err, shown)
+			if !hasStash {
+				waitForHold(t, state, hub, ng.HeldByDraft)
+				shown, err := engine.Screen(t.Context(), ng.Agent{Target: name}.Container(), ng.ScreenLook{Lines: 40})
+				if err != nil || !strings.Contains(shown, draft) || strings.Contains(shown, ng.WakeLine()) {
+					t.Errorf("the harness shows (%v), want the draft as it was:\n%s", err, shown)
+				}
+				a.press(t, "-N", "40", "BSpace")
 			}
-			a.press(t, "-N", "30", "BSpace")
 			a.waitFor(t, ng.Activity{State: ng.AgentWorking})
 			a.letAnswer(t)
 			a.letAnswer(t)
 			a.waitFor(t, ng.Activity{State: ng.AgentDone})
+			if hasStash {
+				a.waitForPrompt(t, harness, "", func(p ng.Prompt) bool { return p == whole })
+			}
 			stop()
 			stopHub(t, start.Hubs)
 
@@ -64,6 +82,29 @@ func TestRun_AnIdleAgentReadsAMessageOnceItsDraftIsCleared(t *testing.T) {
 				t.Errorf("the hub holds %+v, %v; want the message read by the agent", messages, err)
 			}
 		})
+	}
+}
+
+const onePixelPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+func (a talkingAgent) waitForPrompt(t *testing.T, harness ng.Harness, text string, wanted func(ng.Prompt) bool) ng.Prompt {
+	t.Helper()
+	poll := time.NewTicker(100 * time.Millisecond)
+	defer poll.Stop()
+	late := time.After(20 * time.Second)
+	for {
+		shown, err := a.engine.Screen(t.Context(), ng.Agent{Target: a.name}.Container(), ng.ScreenLook{Lines: 40, Styled: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if prompt := harness.Prompt(shown); strings.Contains(shown, text) && wanted(prompt) {
+			return prompt
+		}
+		select {
+		case <-poll.C:
+		case <-late:
+			t.Fatalf("the prompt did not come to stand as wanted; the harness shows:\n%s", shown)
+		}
 	}
 }
 
