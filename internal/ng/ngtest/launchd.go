@@ -2,6 +2,8 @@ package ngtest
 
 import (
 	"context"
+	"errors"
+	"io"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -22,6 +24,19 @@ type Launchd struct {
 	// FindErr fails every look.
 	FindErr error
 	Calls   []string
+	// WhileWaiting, when set, is what another ng does before it lets go of the agent's lock.
+	WhileWaiting func()
+	// Held means the agent's lock is taken.
+	Held bool
+}
+
+// TakeLaunchAgent takes the agent's lock.
+func (l *Launchd) TakeLaunchAgent(context.Context, string) (io.Closer, error) {
+	if l.WhileWaiting != nil {
+		l.WhileWaiting()
+	}
+	l.Held = true
+	return Closer(func() { l.Held = false }), nil
 }
 
 // KeptGoing is a Mac whose launchd keeps ng run going.
@@ -38,13 +53,17 @@ func (l *Launchd) Find(context.Context, ng.LaunchAgent) (ng.LaunchAgentState, er
 func (l *Launchd) RunnerRuns(context.Context, string) (bool, error) { return l.Found.Runs, nil }
 
 // Install writes and loads the agent, whose ng run then runs, unless Fails or Ends says it does not.
-func (l *Launchd) Install(_ context.Context, agent ng.LaunchAgent) error {
+func (l *Launchd) Install(_ context.Context, agent ng.LaunchAgent) (wrote bool, err error) {
 	l.Calls = append(l.Calls, "install "+agent.Label)
+	if !l.Held {
+		return false, errors.New("install with no lock")
+	}
 	if l.Fails != nil {
-		return l.Fails
+		l.Found = ng.LaunchAgentFound{State: ng.LaunchAgentState{File: ng.LaunchAgentCurrent}}
+		return true, l.Fails
 	}
 	l.Found = ng.LaunchAgentFound{State: ng.LaunchAgentState{File: ng.LaunchAgentCurrent, Loaded: true}, Runs: !l.Ends}
-	return nil
+	return true, nil
 }
 
 // Start runs the agent's ng run, unless Fails or Ends says it does not.

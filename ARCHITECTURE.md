@@ -289,6 +289,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Take one agent's lock, without waiting | `lock.Dir.Take` | `internal/lock` |
 | Take the lock of one repo's service, by its container's name, waiting for it or not | `lock.Dir.TakeService`, which shares `Dir.wait` with `TakeMirror` | `internal/lock` |
 | Hold one repo's mirror while fetching or making it, waiting for any other ng that holds it | `lock.Dir.TakeMirror`, taken by `Mirrors.fetch` in both packages and by setup's `Mirrors.mirror`, each through its package's `MirrorLocks` | `internal/lock`, `internal/agent`, `internal/setup` |
+| Hold a LaunchAgent while installing, starting or removing it, waiting for any other ng that holds it | `lock.Dir.TakeLaunchAgent`, through `setup.RunnerLocks` and `agent.HubLocks` | `internal/lock`, `internal/setup`, `internal/agent` |
 | Hold the hub while bringing it up or stopping it, waiting for any other ng that holds it | `lock.Dir.TakeHub`, through `agent.HubLocks` | `internal/lock`, `internal/agent` |
 | Know whether a name stays in the folder it is put in, before it becomes a file's name | `ng.IsFileName` | `internal/ng` |
 | Start a watch again each time it ends, and be told why it ended | `agent.KeepWatching` | `internal/agent` |

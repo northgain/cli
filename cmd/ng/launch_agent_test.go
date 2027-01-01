@@ -41,7 +41,7 @@ func TestWithSearchPath(t *testing.T) {
 			own := place.For(ng.ReleaseHub, "/usr/local/bin/ng")
 			before := own
 			before.SearchPath = ng.LaunchAgentSearchPath(home, filepath.Join(folder("installed", tt.installed), "docker"))
-			if err := launchdCLI.Install(t.Context(), before); err != nil {
+			if _, err := launchdCLI.Install(t.Context(), before); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", folder("terminal", tt.terminals))

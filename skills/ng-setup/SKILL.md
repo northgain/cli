@@ -14,7 +14,7 @@ The rest is kept true by a rule: a change to ng's setup or config updates this f
 1. A fact about ng comes from this file or from the output of a command this file names. Nothing else.
 2. This file covers ng's setup and config only. A config file, a key, or an `ng setup` flag that this file does not list does not exist: say "ng has no such setting". Never invent one, and never carry one over from another tool. For any other ng command, run `ng --help` and read the answer.
 3. What is true on this machine is never recalled. Run `ng setup --check --json` and read the answer.
-4. ng never installs anything, and neither do you. A fix is a command you show the user to run.
+4. ng never installs a program, and neither do you. The one thing it installs is its own LaunchAgent, which `ng setup` does. A fix is a command you show the user to run.
 5. Never ask for a secret in chat, and never print or store one.
 6. When this file and what ng does disagree, ng is right. Stop, tell the user, and say this skill needs fixing.
 

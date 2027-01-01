@@ -10,9 +10,10 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// HubLocks is the hubs' locks, one for each hub, which a second ng waits for.
+// HubLocks is the hubs' locks, one for each hub and one for each LaunchAgent, which a second ng waits for.
 type HubLocks interface {
 	TakeHub(ctx context.Context, container string) (io.Closer, error)
+	TakeLaunchAgent(ctx context.Context, label string) (io.Closer, error)
 }
 
 // HubContainers is the hub's container.

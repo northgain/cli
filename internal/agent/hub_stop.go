@@ -40,6 +40,12 @@ func (s HubStop) Run(ctx context.Context, _ HubStopInput) (result HubStopResult,
 				return result, err //nolint:wrapcheck // the adapter names the network
 			}
 		}
+		// ng setup changes the LaunchAgent under this lock and never takes the hub's, which a start can hold for minutes.
+		releaseAgent, takeErr := h.Locks.TakeLaunchAgent(ctx, h.LaunchAgents.Own.Label)
+		if takeErr != nil {
+			return result, takeErr //nolint:wrapcheck // the lock names the LaunchAgent
+		}
+		defer unlock(releaseAgent, &err)
 		kept, err := h.LaunchAgents.Launchd.Find(ctx, h.LaunchAgents.Own)
 		if err != nil {
 			return result, err //nolint:wrapcheck // the adapter names the LaunchAgent

@@ -136,31 +136,40 @@ func (a LaunchAgent) refused() *Diagnostic {
 const runCheck = "ng run"
 
 func (a LaunchAgent) check(found LaunchAgentFound) Check {
-	wrote := ""
+	check := Check{Name: runCheck, State: CheckBroken}
 	if found.Wrote {
-		wrote = a.File
-	}
-	open := func(state CheckState, reason Reason, summary, detail, fix string) Check {
-		return Check{Name: runCheck, State: state, Wrote: wrote, Diagnostic: Diagnostic{Severity: SeverityError, Reason: reason, Summary: summary, Detail: detail, Fix: fix}}
+		check.Wrote = a.File
 	}
 	refused := a.refused()
 	switch {
 	case refused != nil:
-		return Check{Name: runCheck, State: CheckBroken, Diagnostic: *refused}
+		check.Diagnostic = *refused
 	case found.Problem != "":
-		return open(CheckBroken, ReasonCheckFailed, "ng could not check the LaunchAgent that keeps ng run going", found.Problem, "")
+		check.Diagnostic = Diagnostic{Reason: ReasonCheckFailed, Summary: "ng could not check the LaunchAgent that keeps ng run going", Detail: found.Problem}
 	case found.Failed != "":
-		return open(CheckBroken, ReasonNotRunning, "ng could not have launchd keep ng run going", found.Failed+"\nmacOS starts nothing that is turned off in System Settings, General, Login Items", "")
+		check.Diagnostic = Diagnostic{
+			Reason: ReasonNotRunning, Summary: "ng could not have launchd keep ng run going",
+			Detail: found.Failed + "\nmacOS starts nothing that is turned off in System Settings, General, Login Items",
+		}
 	case found.State.File == LaunchAgentMissing:
-		return open(CheckMissing, ReasonNotFound, "nothing keeps ng run going", a.File+": not found", "ng setup")
+		check.State = CheckMissing
+		check.Diagnostic = Diagnostic{Reason: ReasonNotFound, Summary: "nothing keeps ng run going", Detail: a.File + ": not found", Fix: "ng setup"}
 	case found.State.File == LaunchAgentOutdated:
-		return open(CheckOutdated, ReasonOutdated, "the LaunchAgent that keeps ng run going is not as this ng writes it", a.File, "ng setup")
+		check.State = CheckOutdated
+		check.Diagnostic = Diagnostic{Reason: ReasonOutdated, Summary: "the LaunchAgent that keeps ng run going is not as this ng writes it", Detail: a.File, Fix: "ng setup"}
 	case !found.State.Loaded:
-		return open(CheckBroken, ReasonNotRunning, "launchd has not loaded the LaunchAgent that keeps ng run going", a.File, "ng setup")
+		check.Diagnostic = Diagnostic{Reason: ReasonNotRunning, Summary: "launchd has not loaded the LaunchAgent that keeps ng run going", Detail: a.File, Fix: "ng setup"}
 	case !found.Runs:
-		return open(CheckBroken, ReasonNotRunning, "ng run is not running", "launchd starts it again within a minute, unless it was stopped on purpose: when it failed, "+a.Log+" says why", "ng setup")
+		check.Diagnostic = Diagnostic{
+			Reason: ReasonNotRunning, Summary: "ng run is not running", Fix: "ng setup",
+			Detail: "launchd starts it again within a minute, unless it was stopped on purpose: when it failed, " + a.Log + " says why",
+		}
+	default:
+		check.State = CheckOK
+		return check
 	}
-	return Check{Name: runCheck, State: CheckOK, Wrote: wrote}
+	check.Diagnostic.Severity = SeverityError
+	return check
 }
 
 // InstalledLaunchAgent is one LaunchAgent of an ng as found on this Mac, from its file.

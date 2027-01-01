@@ -72,14 +72,31 @@ func TestSetup_CheckReportsTheLaunchAgentAndInstallsNothing(t *testing.T) {
 	}
 }
 
+func TestSetup_ALaunchAgentAnotherSetupInstalledMeanwhileIsLeftAsItIs(t *testing.T) {
+	launchd := &ngtest.Launchd{}
+	launchd.WhileWaiting = func() { launchd.Found = ngtest.KeptGoing().Found }
+
+	result, err := macWith(launchd).Run(t.Context(), Input{})
+
+	if err != nil || len(result.Applied) != 0 || len(launchd.Calls) != 0 || launchd.Held {
+		t.Errorf("Run() applied %v, %v, asking launchd for %q with the lock held %t, want nothing changed and the lock released", result.Applied, err, launchd.Calls, launchd.Held)
+	}
+	if check := runCheck(t, result); check.State != ng.CheckOK {
+		t.Errorf("check = %+v, want it ok", check)
+	}
+}
+
 func TestSetup_ALaunchAgentThatCannotBeKeptGoingSaysWhyAndNotToRunSetupAgain(t *testing.T) {
+	stopped := ngtest.KeptGoing().Found
+	stopped.Runs = false
 	tests := []struct {
 		name    string
 		launchd *ngtest.Launchd
 		want    string
 		applied []ng.SetupAction
 	}{
-		{name: "launchd refuses it", launchd: &ngtest.Launchd{Fails: errors.New("launchctl bootstrap: Bootstrap failed: 125")}, want: "Bootstrap failed: 125"},
+		{name: "launchd refuses it", launchd: &ngtest.Launchd{Fails: errors.New("launchctl bootstrap: Bootstrap failed: 125")}, want: "Bootstrap failed: 125", applied: []ng.SetupAction{ng.InstallLaunchAgent}},
+		{name: "launchd does not start it", launchd: &ngtest.Launchd{Found: stopped, Fails: errors.New("launchctl kickstart: refused")}, want: "launchctl kickstart: refused"},
 		{name: "its ng run ends at once", launchd: &ngtest.Launchd{Ends: true}, want: "/home/dev/.local/state/ng/logs/com.northgain.ng.log", applied: []ng.SetupAction{ng.InstallLaunchAgent}},
 	}
 	for _, tt := range tests {

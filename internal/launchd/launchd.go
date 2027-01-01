@@ -22,6 +22,8 @@ import (
 const (
 	launchctl = "launchctl"
 	suffix    = ".plist"
+	// notFound is how launchctl print exits for an agent that launchd does not have.
+	notFound = 113
 	// An ng run that is told to stop ends what it started first, and launchd kills it after 20 seconds.
 	mostUnloading = 30 * time.Second
 	// mostAnswering limits one launchctl, since ng hub stop holds the hub while it waits for one.
@@ -71,33 +73,26 @@ func (c CLI) Find(ctx context.Context, agent ng.LaunchAgent) (ng.LaunchAgentStat
 
 // Install writes the agent's file and has launchd load it, which starts its ng run.
 // What is loaded goes before the file is written, so an install cut short never leaves the new file beside an older agent still loaded.
-func (c CLI) Install(ctx context.Context, agent ng.LaunchAgent) error {
+// It reports whether it wrote the file, which it may have when launchd then refused it.
+func (c CLI) Install(ctx context.Context, agent ng.LaunchAgent) (wrote bool, err error) {
 	content, err := render(agent)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := c.unload(ctx, agent.Label); err != nil {
-		return err
+		return false, err
 	}
 	if err := makeLog(agent.Log); err != nil {
-		return err
+		return false, err
 	}
 	if err := write(agent.File, content); err != nil {
-		return err
+		return false, err
 	}
-	return c.load(ctx, agent)
-}
-
-// load asks launchd what it has once a load was refused, since another ng may have got there first.
-func (c CLI) load(ctx context.Context, agent ng.LaunchAgent) error {
-	result, refused := c.launchctl(ctx, "bootstrap", c.where.Domain(), agent.File)
-	if refused == nil {
-		return nil
+	result, err := c.launchctl(ctx, "bootstrap", c.where.Domain(), agent.File)
+	if err != nil {
+		return true, fmt.Errorf("launchctl bootstrap: %w", result.Explain(err))
 	}
-	if loaded, err := c.loaded(ctx, agent.Label); err != nil || loaded {
-		return err
-	}
-	return fmt.Errorf("launchctl bootstrap: %w", result.Explain(refused))
+	return true, nil
 }
 
 // launchctl runs one launchctl for at most mostAnswering.
@@ -134,7 +129,7 @@ func (c CLI) Remove(ctx context.Context, agent ng.LaunchAgent) error {
 	return nil
 }
 
-// Installed is every ng's LaunchAgent this Mac has a file of.
+// Installed is every ng's LaunchAgent this Mac has a file of. Beside an error, it is those launchd answered about.
 func (c CLI) Installed(ctx context.Context) ([]ng.InstalledLaunchAgent, error) {
 	entries, err := os.ReadDir(c.where.Dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -143,7 +138,10 @@ func (c CLI) Installed(ctx context.Context) ([]ng.InstalledLaunchAgent, error) {
 	if err != nil {
 		return nil, fmt.Errorf("look for LaunchAgents: %w", err)
 	}
-	var installed []ng.InstalledLaunchAgent
+	var (
+		installed []ng.InstalledLaunchAgent
+		unknown   error
+	)
 	for _, entry := range entries {
 		label, isAgent := strings.CutSuffix(entry.Name(), suffix)
 		if !isAgent || !ng.IsLaunchAgentLabel(label) {
@@ -151,14 +149,16 @@ func (c CLI) Installed(ctx context.Context) ([]ng.InstalledLaunchAgent, error) {
 		}
 		loaded, err := c.loaded(ctx, label)
 		if err != nil {
-			return nil, err
+			unknown = errors.Join(unknown, err)
+			continue
 		}
 		installed = append(installed, ng.InstalledLaunchAgent{Label: label, Program: read(filepath.Join(c.where.Dir, entry.Name())).Program, Loaded: loaded})
 	}
-	return installed, nil
+	return installed, unknown
 }
 
 // loaded reads only how launchctl print exits, since what it prints is made for people and changes between releases of macOS.
+// Any other failure is an error, so a LaunchAgent that launchd may still have is never taken for one that is gone.
 func (c CLI) loaded(ctx context.Context, label string) (bool, error) {
 	result, err := c.launchctl(ctx, "print", c.where.Target(label))
 	var exit *command.ExitError
@@ -166,7 +166,7 @@ func (c CLI) loaded(ctx context.Context, label string) (bool, error) {
 	case err == nil:
 		return true, nil
 	// With no launchd, nothing is loaded.
-	case errors.As(err, &exit), errors.Is(err, command.ErrNotFound):
+	case errors.As(err, &exit) && exit.Code == notFound, errors.Is(err, command.ErrNotFound):
 		return false, nil
 	}
 	return false, fmt.Errorf("ask launchd about %s: %w", label, result.Explain(err))

@@ -19,8 +19,9 @@ import (
 type fakeLaunchd struct {
 	loaded  map[string]bool
 	lingers int
-	// refuses is launchctl's words for why it loads nothing.
+	// refuses is launchctl's words for why it loads nothing, and unsure is the agent it cannot say whether it has.
 	refuses string
+	unsure  string
 	// did is each launchctl command that changes something, with how the agent's file stood then.
 	did []string
 	// file is looked at as each command runs.
@@ -44,6 +45,9 @@ func (f *fakeLaunchd) reply(call commandtest.Call) (command.Result, error) {
 			delete(f.loaded, label)
 		}
 	case "print":
+		if label == f.unsure {
+			return command.Result{Stderr: "Input/output error"}, &command.ExitError{Name: call.Name, Code: 5}
+		}
 		there := f.loaded[label]
 		if slices.ContainsFunc(f.did, func(did string) bool { return strings.HasPrefix(did, "bootout") }) && f.lingers > 0 {
 			if f.lingers--; f.lingers == 0 {
@@ -81,7 +85,7 @@ func TestInstall_WritesAFileAndLoadsIt(t *testing.T) {
 	launchd, fake, agent := newMac(t)
 	before := find(t, launchd, agent)
 
-	err := launchd.Install(t.Context(), agent)
+	_, err := launchd.Install(t.Context(), agent)
 
 	if err != nil || before.There() {
 		t.Fatalf("Install() = %v on a Mac that held %+v", err, before)
@@ -116,14 +120,14 @@ func TestInstall_WritesAFileAndLoadsIt(t *testing.T) {
 func TestInstall_AnotherProgramsFileIsReplacedOnceTheLoadedOneIsGone(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		launchd, fake, agent := newMac(t)
-		if err := launchd.Install(t.Context(), agent); err != nil {
+		if _, err := launchd.Install(t.Context(), agent); err != nil {
 			t.Fatal(err)
 		}
 		fake.did, fake.lingers = nil, 3
 		agent.SearchPath = "/usr/bin"
 		before := find(t, launchd, agent)
 
-		err := launchd.Install(t.Context(), agent)
+		_, err := launchd.Install(t.Context(), agent)
 
 		if err != nil || before.File != ng.LaunchAgentOutdated {
 			t.Fatalf("Install() = %v over %+v, want it to replace an outdated file", err, before)
@@ -140,7 +144,7 @@ func TestInstall_AnotherProgramsFileIsReplacedOnceTheLoadedOneIsGone(t *testing.
 func TestInstall_CutShortWhileTheOldOneEndsLeavesTheOldFile(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		launchd, fake, agent := newMac(t)
-		if err := launchd.Install(t.Context(), agent); err != nil {
+		if _, err := launchd.Install(t.Context(), agent); err != nil {
 			t.Fatal(err)
 		}
 		fake.lingers = 1 << 20
@@ -148,7 +152,7 @@ func TestInstall_CutShortWhileTheOldOneEndsLeavesTheOldFile(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*betweenLooks)
 		defer cancel()
 
-		err := launchd.Install(ctx, agent)
+		_, err := launchd.Install(ctx, agent)
 
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("Install() = %v, want it cut short", err)
@@ -163,7 +167,7 @@ func TestInstall_SaysWhyLaunchdRefusedIt(t *testing.T) {
 	launchd, fake, agent := newMac(t)
 	fake.refuses = "Bootstrap failed: 125: Domain does not support specified action\n"
 
-	err := launchd.Install(t.Context(), agent)
+	_, err := launchd.Install(t.Context(), agent)
 
 	if err == nil || !strings.Contains(err.Error(), "Domain does not support specified action") {
 		t.Errorf("Install() = %v, want launchctl's own words", err)
@@ -175,7 +179,7 @@ func TestInstall_SaysWhyLaunchdRefusedIt(t *testing.T) {
 
 func TestRemove_TakesAwayAllThereIsAndASecondChangesNothing(t *testing.T) {
 	launchd, fake, agent := newMac(t)
-	if err := launchd.Install(t.Context(), agent); err != nil {
+	if _, err := launchd.Install(t.Context(), agent); err != nil {
 		t.Fatal(err)
 	}
 
@@ -190,6 +194,40 @@ func TestRemove_TakesAwayAllThereIsAndASecondChangesNothing(t *testing.T) {
 	fake.did = nil
 	if err := launchd.Remove(t.Context(), agent); err != nil || len(fake.did) != 0 {
 		t.Errorf("a second Remove() = %v, doing %q, want nothing done", err, fake.did)
+	}
+}
+
+func TestRemove_KeepsTheFileOfOneLaunchdMayStillHave(t *testing.T) {
+	launchd, fake, agent := newMac(t)
+	if _, err := launchd.Install(t.Context(), agent); err != nil {
+		t.Fatal(err)
+	}
+	fake.unsure = agent.Label
+
+	err := launchd.Remove(t.Context(), agent)
+
+	if err == nil || !strings.Contains(err.Error(), "Input/output error") {
+		t.Errorf("Remove() = %v, want launchctl's own words", err)
+	}
+	if _, err := os.Stat(agent.File); err != nil {
+		t.Errorf("the file: %v, want it kept", err)
+	}
+}
+
+func TestInstalled_ListsTheRestBesideOneLaunchdCannotAnswerFor(t *testing.T) {
+	launchd, fake, agent := newMac(t)
+	release := launchd.where.For(ng.ReleaseHub, "/usr/local/bin/ng")
+	for _, each := range []ng.LaunchAgent{agent, release} {
+		if _, err := launchd.Install(t.Context(), each); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake.unsure = release.Label
+
+	got, err := launchd.Installed(t.Context())
+
+	if err == nil || len(got) != 1 || got[0].Label != agent.Label {
+		t.Errorf("Installed() = %+v, %v, want the build's, and an error for the release's", got, err)
 	}
 }
 
@@ -209,7 +247,7 @@ func TestSearchPath_IsTheInstalledFiles(t *testing.T) {
 	if got := launchd.SearchPath(agent); len(got) != 0 {
 		t.Errorf("SearchPath() = %q with no file, want none", got)
 	}
-	if err := launchd.Install(t.Context(), agent); err != nil {
+	if _, err := launchd.Install(t.Context(), agent); err != nil {
 		t.Fatal(err)
 	}
 
@@ -224,7 +262,7 @@ func TestInstalled_IsEachNgsWithItsProgram(t *testing.T) {
 	if err != nil || len(none) != 0 {
 		t.Fatalf("Installed() = %+v, %v with no folder, want none", none, err)
 	}
-	if err := launchd.Install(t.Context(), agent); err != nil {
+	if _, err := launchd.Install(t.Context(), agent); err != nil {
 		t.Fatal(err)
 	}
 	unread := launchd.where.For(ng.ReleaseHub, "/tmp/other/ng")

@@ -129,6 +129,9 @@ func TestHubStop(t *testing.T) {
 			if err != nil || !slices.Equal(fake.Calls, tt.want) || fake.Released != 1 {
 				t.Fatalf("Run() = %v with calls %q, released %d times; want %q under the lock", err, fake.Calls, fake.Released, tt.want)
 			}
+			if locked := fake.ReleasedLaunchAgent == 1; locked == tt.kept {
+				t.Errorf("the LaunchAgent's lock was taken: %t, want it only for one that is removed", locked)
+			}
 			if launchd.Found.State.There() != tt.kept {
 				t.Errorf("the LaunchAgent is there: %t, want %t", launchd.Found.State.There(), tt.kept)
 			}

@@ -139,14 +139,14 @@ func (s Setup) Run(ctx context.Context, in Input) (Result, error) {
 		done.mirrored[repo.Repo.Name] = true
 		result.Applied = append(result.Applied, ng.MakeMirror)
 	}
-	if action, needed := found.LaunchAgent.Action(found.LaunchAgentFound); needed {
-		did, err := s.KeepRunning.apply(ctx, action)
+	if _, needed := found.LaunchAgent.Action(found.LaunchAgentFound); needed {
+		did, err := s.KeepRunning.apply(ctx)
 		if err != nil {
 			done.launchAgentProblem = ng.Printable(err.Error())
 		}
-		if did {
-			done.wroteLaunchAgent = action == ng.InstallLaunchAgent
-			result.Applied = append(result.Applied, action)
+		if did != "" {
+			done.wroteLaunchAgent = did == ng.InstallLaunchAgent
+			result.Applied = append(result.Applied, did)
 		}
 	}
 	if ctx.Err() != nil {

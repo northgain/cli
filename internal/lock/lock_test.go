@@ -212,6 +212,31 @@ func TestTakeHub_WaitsForTheHolderAndHoldsNoOtherHubNorAgent(t *testing.T) {
 	}
 }
 
+func TestTakeLaunchAgent_WaitsForTheHolderAndTakesOnlyALaunchAgentsName(t *testing.T) {
+	locks := New(filepath.Join(t.TempDir(), "locks"))
+	first, err := locks.TakeLaunchAgent(t.Context(), "com.northgain.ng")
+	if err != nil {
+		t.Fatalf("TakeLaunchAgent: %v", err)
+	}
+	waits := 0
+	locks.pause = func(context.Context) error {
+		waits++
+		return first.Close()
+	}
+
+	second, err := locks.TakeLaunchAgent(t.Context(), "com.northgain.ng")
+
+	if err != nil || waits != 1 {
+		t.Fatalf("TakeLaunchAgent = %v after %d waits, want it taken after waiting once for the holder", err, waits)
+	}
+	if err := second.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+	if _, err := locks.TakeLaunchAgent(t.Context(), "../com.northgain.ng"); err == nil {
+		t.Error("TakeLaunchAgent took a name that leaves its directory")
+	}
+}
+
 func TestTakeHub_RefusesANameThatCouldLeaveItsDirectory(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"../escape", "a/b", ""} {
