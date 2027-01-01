@@ -1237,3 +1237,9 @@ func TestDraw_TheTopBarShowsTheWorkersThatRunBesideTheirLimitWhereItCutsNothing(
 		})
 	}
 }
+
+func TestDraw_TheTopBarShowsNoCountBeforeDockerAnswers(t *testing.T) {
+	if bar, _, _ := strings.Cut(text(sized(t, 160, 30)), "\n"); strings.Contains(bar, "cap") {
+		t.Errorf("the top bar is %q before the first list, want no count", bar)
+	}
+}
