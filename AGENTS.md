@@ -51,11 +51,13 @@ Decided by Nick 2027-01-01, on #254.
 QA leaves nothing behind, on Nick's Mac or in an agent's container.
 The last QA step always removes everything the QA made, in this order, then shows that nothing is left:
 
-1. Every agent the test build started, with `ng rm`, and every service it started, with its container and volumes.
+1. Every agent the QA made, with `ng rm`, and every service whose container and volumes were not there before the QA, with both.
+   A service that was there is never removed, since a test build shares it, and its data, with the installed ng.
+   It is only stopped again if the QA started it.
 2. The build's hub and LaunchAgent, with `ng hub stop` run by that build.
    This runs while the binary is still there, since no other ng removes them in one command.
 3. Anything the QA started by hand: a container, an image, a volume, a network, a launchd job or a process.
-4. The build's own files under `~/.local/state/ng`, such as its locks, matched by the build's ids and never by a wider pattern.
+4. The files the QA left under `~/.local/state/ng`, by exact name: the hub and LaunchAgent ones hold the build's ids, and a lock holds the name of an agent or service the QA made.
 5. The clone in `/tmp/ng-<ticket>`, with the binary built in it, and any other file, binary or folder the QA made.
 
 - The step removes only what that QA made, by its exact name.
