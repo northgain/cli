@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/ng"
@@ -26,11 +25,14 @@ func (c CLI) TakeRequest(ctx context.Context, hub ng.Hub, key string) (ng.HubReq
 	return request, nil
 }
 
-// BeginRequest records in hub's store that the request of that key is being carried out, and when its worker last started, and reads how it stands.
-func (c CLI) BeginRequest(ctx context.Context, hub ng.Hub, key string, lastRun time.Time) (ng.RequestStanding, error) {
+// BeginRequest records in hub's store that the request of that key is being carried out, and how it finds its worker, and reads how it stands.
+func (c CLI) BeginRequest(ctx context.Context, hub ng.Hub, key string, run ng.WorkerRun) (ng.RequestStanding, error) {
 	args := []string{"request", "begin", key}
-	if ran := ng.EncodeRun(lastRun); ran != "" {
+	if ran := ng.EncodeRun(run.Started); ran != "" {
 		args = append(args, "--last-run", ran)
+	}
+	if run.Running {
+		args = append(args, "--running")
 	}
 	var standing ng.RequestStanding
 	if err := c.askHub(ctx, hub, command.Options{}, &standing, args...); err != nil {

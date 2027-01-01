@@ -15,8 +15,8 @@ import (
 
 const stateName = "state.json"
 
-// State is the files ng keeps between runs: the sizes of the screen's panels, and which agents each hub's runner does not wake yet.
-// Only ng writes them, each whole, so a file ng cannot read is read as an empty one.
+// State is the files ng keeps between runs: the sizes of the screen's panels, which agents each hub's runner does not wake yet, and which the user stopped.
+// Only ng writes them, each whole. One that holds no JSON is read as empty, but for a user's stop, which must never be taken for none.
 type State struct {
 	dir string
 }
@@ -54,23 +54,35 @@ func (s State) SaveScreenLayout(ctx context.Context, layout ng.ScreenLayout) err
 	return nil
 }
 
+var errNotJSON = errors.New("it holds no JSON ng can read")
+
 // readState is what the file name in s holds, and T's zero value when there is no file or it is not one ng wrote.
 func readState[T any](ctx context.Context, s State, name string) (T, error) {
-	var none, saved T
+	saved, _, err := readStrict[T](ctx, s, name)
+	if errors.Is(err, errNotJSON) {
+		// The next save writes the file whole.
+		err = nil
+	}
+	return saved, err
+}
+
+// readStrict is readState that reports whether there is a file, and fails with errNotJSON for one ng did not write.
+func readStrict[T any](ctx context.Context, s State, name string) (saved T, found bool, err error) {
+	var none T
 	if err := checkUsable(ctx, s.dir); err != nil {
-		return none, err
+		return none, false, err
 	}
 	data, err := os.ReadFile(filepath.Join(s.dir, name))
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return none, nil
-	case err != nil:
-		return none, err //nolint:wrapcheck // the caller says what it read
+	if errors.Is(err, fs.ErrNotExist) {
+		return none, false, nil
+	}
+	if err != nil {
+		return none, false, err //nolint:wrapcheck // the caller says what it read
 	}
 	if err := json.Unmarshal(data, &saved); err != nil {
-		return none, nil //nolint:nilerr // the file is ng's alone, and the next save writes it whole
+		return none, true, fmt.Errorf("%w: %w", errNotJSON, err)
 	}
-	return saved, nil
+	return saved, true, nil
 }
 
 func (s State) save(ctx context.Context, name string, value any) error {

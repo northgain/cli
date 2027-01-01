@@ -242,7 +242,7 @@ func TestPlanRemove_RevokesOnlyATokenOfThisNgsHub(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, refused := PlanRemove(tt.agent, tt.state, "ng-hub")
+			got, refused := PlanRemove(tt.agent, tt.state, "ng-hub", nil)
 
 			if !slices.Equal(got, tt.want) || refused != nil {
 				t.Errorf("PlanRemove() = %v, %+v, want %v", got, refused, tt.want)

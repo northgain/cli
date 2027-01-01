@@ -17,6 +17,7 @@ type startInput struct {
 	AllRepos    bool      `json:"all_repos,omitempty" jsonschema:"clone every repo the user listed, in place of repos"`
 	Main        string    `json:"main,omitempty" jsonschema:"the repo a new worker on a name starts in, one of those it clones"`
 	Instruction string    `json:"instruction,omitempty" jsonschema:"what a new worker does first, at most 8 KiB. A worker on a name needs one, since it has no ticket to read"`
+	UserAgreed  bool      `json:"user_agreed,omitempty" jsonschema:"set it only when the user told you that a worker they stopped may run again. ng keeps that you said so"`
 }
 
 type workerInput struct {
@@ -41,11 +42,11 @@ const longCall = " This returns once it is done, which can take many minutes."
 func (h Hub) addRequestStart(server *mcp.Server, caller ng.HubAgent) {
 	tool := &mcp.Tool{
 		Name:        "ng_request_start",
-		Description: "Start a worker of yours, a new one or one that stopped, with a first instruction for a new one. It starts only workers, never an orchestrator." + longCall,
+		Description: "Start a worker of yours, a new one or one that stopped, with a first instruction for a new one. It starts only workers, never an orchestrator, only while fewer run than the user allows, and none the user stopped until they agree." + longCall,
 	}
 	mcp.AddTool(server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in startInput) (*mcp.CallToolResult, requested, error) {
 		details := ng.StartDetails{Harness: in.Harness, Model: in.Model, Repos: in.Repos, AllRepos: in.AllRepos, Main: in.Main, Instruction: in.Instruction}
-		return h.requested(ctx, tool.Name, request.AskInput{Caller: caller, Worker: in.Worker, Action: ng.RequestStart, Details: details})
+		return h.requested(ctx, tool.Name, request.AskInput{Caller: caller, Worker: in.Worker, Action: ng.RequestStart, Details: details, UserAgreed: in.UserAgreed})
 	})
 }
 

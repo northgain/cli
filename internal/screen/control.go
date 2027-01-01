@@ -346,7 +346,12 @@ func (m model) ended(msg endMsg) (model, tea.Cmd) {
 	case result.Declined:
 		m.note = note{text: "Nothing removed.", stays: true}
 	default:
-		m.note = note{text: result.Agent.Ended(msg.ending, result.Found, result.Actions), stays: true}
+		said := result.Agent.Ended(msg.ending, result.Found, result.Actions)
+		// The bottom bar is one line, so it has room for the first warning alone.
+		if len(result.Diagnostics) > 0 {
+			said += " " + oneLine(withFix(result.Diagnostics[0]))
+		}
+		m.note = note{text: said, stays: true}
 	}
 	if msg.ending == ng.RemoveContainer && len(result.Actions) > 0 {
 		return m.withoutStart(msg.target), nil

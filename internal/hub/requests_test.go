@@ -37,7 +37,7 @@ func TestHub_AnOrchestratorsRequestIsKeptWithItsTokenAndAnsweredOnce(t *testing.
 	session := connect(t, hub.url, tokenOf(splitEpic), protocols()[0])
 	answered := make(chan *mcp.CallToolResult, 1)
 	go func() {
-		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "ng_request_start", Arguments: map[string]any{"worker": "303", "repos": []string{}, "instruction": "Fix it."}})
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "ng_request_start", Arguments: map[string]any{"worker": "303", "repos": []string{}, "instruction": "Fix it.", "user_agreed": true}})
 		if err != nil {
 			t.Error(err)
 		}
@@ -59,8 +59,8 @@ func TestHub_AnOrchestratorsRequestIsKeptWithItsTokenAndAnsweredOnce(t *testing.
 	if !got.Done || got.Said != answer.Said || !slices.Equal(got.Problems, []problem{{Severity: ng.SeverityWarning, Summary: "A warning", Fix: "ng setup"}}) {
 		t.Errorf("the tool answered %+v, want what ng run said", got)
 	}
-	if kept.Orchestrator != splitEpic || kept.OrchestratorToken != ng.HashToken(ng.NewSecret(tokenOf(splitEpic))) || kept.Details != `{"repos":[],"instruction":"Fix it."}` {
-		t.Errorf("it kept %+v, want who asked, by its token, and its choices", kept)
+	if kept.Orchestrator != splitEpic || kept.OrchestratorToken != ng.HashToken(ng.NewSecret(tokenOf(splitEpic))) || kept.Details != `{"repos":[],"instruction":"Fix it."}` || !kept.UserAgreed {
+		t.Errorf("it kept %+v, want who asked, by its token, its choices and that the user agreed", kept)
 	}
 }
 

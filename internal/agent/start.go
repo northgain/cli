@@ -59,6 +59,12 @@ type Locks interface {
 	Take(ctx context.Context, target string) (release io.Closer, taken bool, err error)
 }
 
+// Reservations holds each start of a worker for an orchestrator, across every ng on this Mac.
+type Reservations interface {
+	// ReserveWorker hands count every worker whose start is so held, while no other ng counts. Closing what it returns ends the start.
+	ReserveWorker(ctx context.Context, target string, count func(starting []string) error) (io.Closer, error)
+}
+
 // Images is the images agents run on: ng-base, and each kind's own built on it.
 type Images interface {
 	ImageExists(ctx context.Context, image ng.Image) (bool, error)
@@ -142,6 +148,9 @@ type Start struct {
 	HubTokens HubTokens
 	// Requests is asked only for an orchestrator's request.
 	Requests Requests
+	// Reservations keep orchestrators' starts to the limit on workers that run at once.
+	Reservations Reservations
+	UserStops    UserStops
 	// Secrets are what ng gave the agent, taken out of what a start that failed shows of it.
 	Secrets GivenSecrets
 	// Poll is how often the start looks for the harness's status while it waits. Zero means every quarter second.
@@ -210,9 +219,17 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		return StartResult{}, err
 	}
 	if asked.For != nil {
-		if found.Standing, err = begin(ctx, s.Requests, s.Hubs.Hub, *asked.For, found.LastRun); err != nil {
+		if found.Standing, err = begin(ctx, s.Requests, s.Hubs.Hub, *asked.For, ng.WorkerRun{Started: found.LastRun, Running: found.Container.Up()}); err != nil {
 			return StartResult{}, err
 		}
+		reserved, reserveErr := s.reserve(ctx, asked.Target, func(workers ng.RunningWorkers) bool {
+			found.Workers = workers
+			return ng.PlanStart(asked, wanted, found).Refused == nil
+		})
+		if reserveErr != nil {
+			return StartResult{}, reserveErr
+		}
+		defer unlock(reserved, &err)
 	}
 	var problems []ng.Diagnostic
 	hub, down, hubLeft, err := s.Hubs.down(ctx)
@@ -479,6 +496,30 @@ func (s Start) withoutSecrets(ctx context.Context, target string, problems []ng.
 	return redactedError{err: err, text: "start " + target + ": " + unknown}
 }
 
+var errNotStarting = errors.New("the start is refused")
+
+// reserve counts the workers, and holds this start among them until it ends, when Docker lists the worker if it runs.
+// One that starts says no to holds no place, so it never keeps another start from its own.
+func (s Start) reserve(ctx context.Context, target string, starts func(ng.RunningWorkers) bool) (io.Closer, error) {
+	reserved, err := s.Reservations.ReserveWorker(ctx, target, func(starting []string) error {
+		containers, err := s.Hubs.Members.ListAgents(ctx)
+		if err != nil {
+			return err //nolint:wrapcheck // the adapter says what it was doing
+		}
+		if !starts(ng.CountWorkers(target, containers, starting)) {
+			return errNotStarting
+		}
+		return nil
+	})
+	if errors.Is(err, errNotStarting) {
+		return io.NopCloser(nil), nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("count the workers that run: %w", err)
+	}
+	return reserved, nil
+}
+
 func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSnapshot, error) {
 	var found ng.StartSnapshot
 	var err error
@@ -492,6 +533,9 @@ func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSna
 		}
 	}
 	found.Hub = s.Hubs.Hub.Container
+	if found.UserStop, err = userStopOf(ctx, s.UserStops, target); err != nil {
+		return ng.StartSnapshot{}, err
+	}
 	existing, labelled, held, err := findAgent(ctx, s.Containers, target)
 	if err != nil {
 		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
@@ -562,6 +606,7 @@ func startSettings(settings ng.AgentSettings, harnesses []ng.Harness) ng.StartSe
 		Repos:          settings.File.Repos,
 		DefaultRepos:   settings.File.DefaultRepos,
 		Git:            settings.Git,
+		MaxWorkers:     settings.MaxWorkers,
 	}
 }
 
@@ -666,6 +711,18 @@ func (r starting) apply(ctx context.Context, result *StartResult) (cameUp bool, 
 // step runs one action, and reports true when a diagnostic it added ends the start.
 func (r starting) step(ctx context.Context, action ng.StartAction, container string, result *StartResult) (stopped bool, err error) {
 	switch action {
+	case ng.ForgetStop:
+		left, err := failedWith(ctx, r.UserStops.ForgetUserStop(ctx, r.plan.Agent.Target), ng.Diagnostic{
+			Severity: ng.SeverityWarning,
+			Summary:  "ng could not forget that the user once stopped " + r.plan.Agent.Named() + ", so an orchestrator it belongs to may not start it",
+			Fix:      r.plan.Agent.StartCommand(),
+		})
+		if left != nil && r.request != nil {
+			// It names a folder on the user's Mac, which an agent is not shown.
+			left.Detail = ""
+		}
+		result.Diagnostics = append(result.Diagnostics, listed(left)...)
+		return false, err
 	case ng.StopFirst:
 		return false, r.Containers.StopContainer(ctx, container) //nolint:wrapcheck // the adapter names the container
 	case ng.BuildBaseImage:

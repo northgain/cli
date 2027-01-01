@@ -2,6 +2,7 @@ package cli
 
 import (
 	"io"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -21,7 +22,7 @@ func newStopCommand(stop agent.Stop) *cobra.Command {
 			result, err := stop.Run(cmd.Context(), agent.StopInput{Target: args[0]})
 			return respondEnd(cmd, result, err, asJSON, func(out io.Writer) error {
 				text := endLines(result, ng.StopContainer)
-				if len(result.Actions) > 0 && result.Agent.Kind != "" {
+				if slices.Contains(result.Actions, ng.StopContainer) && result.Agent.Kind != "" {
 					text += "Start it again with: " + result.Agent.StartCommand() + "\n"
 				}
 				return writeText(out, text)

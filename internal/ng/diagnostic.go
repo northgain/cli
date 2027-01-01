@@ -29,6 +29,9 @@ const (
 	ReasonCheckFailed Reason = "CheckFailed"
 	// ReasonListFailed means Docker answers, and still could not list the agents.
 	ReasonListFailed Reason = "ListFailed"
+	// The reasons an orchestrator may not start a worker of its own.
+	ReasonLimitReached  Reason = "LimitReached"
+	ReasonStoppedByUser Reason = "StoppedByUser"
 	// The reasons an agent is not woken for a message it has.
 	ReasonUnsentText     Reason = "UnsentText"
 	ReasonPromptNotFound Reason = "PromptNotFound"

@@ -80,6 +80,8 @@ type AskInput struct {
 	Action ng.RequestAction
 	// Details is a start's choices.
 	Details ng.StartDetails
+	// UserAgreed means the caller says the user agreed to start a worker they had stopped.
+	UserAgreed bool
 	// Stopping is closed once the hub is told to stop, which ends the wait and not the request.
 	Stopping <-chan struct{}
 }
@@ -97,7 +99,7 @@ func (a Ask) Run(ctx context.Context, in AskInput) (ng.RequestAnswer, error) {
 		Key: newKey(), Orchestrator: in.Caller.Target, OrchestratorToken: in.Caller.TokenHash, Worker: in.Worker, Action: in.Action, MadeAt: a.Now(),
 	}
 	if in.Action == ng.RequestStart {
-		request.Details = in.Details.Encode()
+		request.Details, request.UserAgreed = in.Details.Encode(), in.UserAgreed
 	}
 	// Identical calls share one request, so the limit on requests does not hold them back.
 	if !a.Waiting.add(in.Caller.Target) {

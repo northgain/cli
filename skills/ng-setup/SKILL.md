@@ -230,7 +230,7 @@ It holds these files.
 | `trackers/<tracker>/ng-tracker` | Optional. A tracker's script: the program that talks to the tracker, by the contract below. `ng start` runs it on a ticket, and when it is missing says the tracker is not installed on this Mac, with the fix `ng setup`, then Install tracker. | The menu's Install tracker, with mode 0700, for a tracker ng ships, by the rule below. Otherwise the user. |
 | `trackers/<tracker>/<name>.toml` | Optional. Default settings for the tracker in that folder, used when no repo defines the same prefix. `ng start` reads only its prefix, and hands the file to the script unread. | The user. |
 
-Outside `~/.config/ng/`, ng keeps its state in `~/.local/state/ng/`, which only ng writes: the sizes the user dragged the screen's panels to in `state.json`, lock files in `locks/`, in `runners/<hub>.json` which agents `ng run` has not woken for their message yet and why, and in `logs/<label>.log` what the LaunchAgent's `ng run` prints.
+Outside `~/.config/ng/`, ng keeps its state in `~/.local/state/ng/`, which only ng writes: the sizes the user dragged the screen's panels to in `state.json`, lock files in `locks/`, in `runners/<hub>.json` which agents `ng run` has not woken for their message yet and why, in `stopped/<name>.json` that the user stopped the worker of that name, and in `logs/<label>.log` what the LaunchAgent's `ng run` prints.
 None of them is a setting: each is mode 0600 in a 0700 directory, and `ng setup` never reads or writes them, except that it takes the lock of a repo's mirror while it makes or fetches it, looks at the lock that says whether `ng run` runs, and makes the log.
 `state.json` holds the sizes as `screen.lists_width`, `screen.orchestrators_height` and `screen.others_height`; 0 or a missing key means ng's own size.
 A `state.json` ng cannot read as JSON is read as no sizes, and the next drag writes it whole.
@@ -265,6 +265,8 @@ Run `ng hub stop` on a build before its folder goes, above all in a shared folde
 The built-in `worker` prompt asks it to write code for one ticket or one named task.
 The built-in `orchestrator` prompt asks it to split a piece of work among workers and write no code itself.
 Through the hub an orchestrator starts, stops and restarts its own workers, and they reach one another.
+A worker the user stopped, with `ng stop` or on the screen, stays stopped: its orchestrator is refused and told to ask the user, until the user starts the worker or the orchestrator says the user agreed.
+An orchestrator's start is also refused while `agents.max_workers` workers run.
 `ng run` on this Mac carries out what it asks, so none of that works while `ng run` is down.
 `ng start <kind> <target>` takes a kind that is one of these, whose name is up to 31 lowercase letters, digits and dashes starting with a letter:
 
@@ -460,6 +462,7 @@ Do not tell the user any other value is valid or invalid.
 | `agents.memory` | string | The most memory a new agent's container may use. Default `4g`. A whole number, 1 or more, followed by `m` or `g`. |
 | `agents.pids` | int | The most processes a new agent's container may run. Default 1024. 1 or more. |
 | `agents.ready_seconds` | int | How many seconds `ng start` waits for the harness to say it is up before it fails. Default 120, and ng does not write it into the file. 1 or more. |
+| `agents.max_workers` | int | How many workers may run at once on this Mac before an orchestrator's start of one is refused. Default 6, and ng does not write it into the file. 1 or more. Every running agent of the kind `worker` counts, also those the user started, and so does one an orchestrator is starting. Orchestrators and agents of other kinds do not count. It never stops a worker, and never refuses the user's own start. It is read at each start. |
 | `brain.repo` | string | The address ng clones the brain from. Default `https://github.com/northgain/brain.git`. A URL, an ssh address such as `git@host:team/brain.git`, or an absolute path. It must not hold a password or token; an ssh address may name its user. |
 | `brain.dir` | string | Where the clone of the brain lives on this Mac. Default `~/.local/share/ng/brain`. An absolute path, or one that starts with `~/`. |
 | `brain.fetch_minutes` | int | Reserved for how often a command fetches the brain. Default 5. 1 or more. ng checks it and does not use it yet. |

@@ -1,1 +1,1 @@
-worker scratch is already stopped.
+worker scratch is already stopped. An orchestrator it belongs to may not start it until you agree.

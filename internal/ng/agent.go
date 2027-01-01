@@ -235,7 +235,11 @@ func (a Agent) Ended(ending EndAction, found bool, applied []EndAction) string {
 	if slices.Contains(applied, RevokeHubToken) {
 		words.also = " and revoked its token for the hub"
 	}
-	return words.say(a.Named(), "agent", found, len(applied) > 0)
+	said := words.say(a.Named(), "agent", found, slices.Contains(applied, ending))
+	if ending == StopContainer && slices.Contains(applied, RecordUserStop) && !slices.Contains(applied, StopContainer) {
+		said += " An orchestrator it belongs to may not start it until you agree."
+	}
+	return said
 }
 
 // Started says what a start or a restart that did not fail did to the agent, given what it applied.
@@ -571,6 +575,8 @@ type AgentSettings struct {
 	Ready time.Duration
 	// Git is the name and email agents that clone a repo commit with, as far as the settings file gives them.
 	Git GitIdentity
+	// MaxWorkers is how many workers may run at once before an orchestrator's start of one is refused.
+	MaxWorkers int
 }
 
 // StartSettings is what the settings file says about starting an agent.
@@ -589,6 +595,8 @@ type StartSettings struct {
 	DefaultRepos RepoChoice
 	// Git is the name and email an agent that clones a repo commits with. What it leaves empty comes from this Mac's global git config.
 	Git GitIdentity
+	// MaxWorkers is how many workers may run at once before an orchestrator's start of one is refused.
+	MaxWorkers int
 }
 
 // refusedEnv refuses the env of the harness an agent runs on when it sets a variable a login travels in, or the hub's address.
@@ -714,6 +722,10 @@ type StartSnapshot struct {
 	LastRun time.Time
 	// Standing is how the request the start is for stands, and is nil for a start of the user's.
 	Standing *RequestStanding
+	// Workers is counted only for an orchestrator's request.
+	Workers RunningWorkers
+	// UserStop is the record that the user stopped the agent of this name, and is nil when there is none.
+	UserStop *UserStop
 	// TicketStarted means an earlier start told the tracker work on the agent's ticket has begun.
 	TicketStarted bool
 	// Existing is the agent the container's labels record, and is empty when they record none.
@@ -746,6 +758,8 @@ type StartAction string
 
 // The steps a start can take, in the order it takes them.
 const (
+	// ForgetStop forgets that the user stopped the agent, once its start is accepted.
+	ForgetStop StartAction = "forget-user-stop"
 	// StopFirst stops a running container, for a restart.
 	StopFirst      StartAction = "stop-first"
 	BuildBaseImage StartAction = "build-base-image"
@@ -833,6 +847,8 @@ func (s Step[A]) Ends(action A) bool {
 func (p StartPlan) stepName(action StartAction) string {
 	harness := p.Agent.Harness
 	switch action {
+	case ForgetStop:
+		return "Forgetting that you stopped " + p.Agent.Named()
 	case StopFirst:
 		return "Stopping " + p.Agent.Container()
 	case BuildBaseImage:
@@ -934,11 +950,16 @@ type StartPlan struct {
 // PlanStart compares what was asked for to what a start found. An agent keeps its harness and model, as its container's labels hold them, so a start that names others is refused.
 // A start for an orchestrator's request is held to that orchestrator's own worker, and never brings up the hub.
 func PlanStart(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
+	var plan StartPlan
 	if asked.For != nil {
-		return planRequested(asked, settings, found)
+		plan = planRequested(asked, settings, found)
+	} else {
+		plan = planWithHub(asked, settings, found).warnNoInstruction(asked, found.Container != ContainerMissing)
 	}
-	plan := planWithHub(asked, settings, found)
-	return plan.warnNoInstruction(asked, found.Container != ContainerMissing)
+	if found.UserStop != nil && plan.Refused == nil && !plan.Reads() {
+		plan.Actions = slices.Insert(plan.Actions, 0, ForgetStop)
+	}
+	return plan
 }
 
 func planWithHub(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
@@ -957,12 +978,18 @@ func planWithHub(asked StartRequest, settings StartSettings, found StartSnapshot
 func planRequested(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
 	exists := found.Container != ContainerMissing
 	if refused := found.Standing.Refused(*asked.For, found.Existing, exists); refused != nil {
-		return StartPlan{Agent: found.Existing, Refused: refused, Abandoned: exists && found.Standing.abandoned(*asked.For, found.Existing, found.LastRun)}
+		return StartPlan{Agent: found.Existing, Refused: refused, Abandoned: exists && !found.Standing.Stands && asked.For.leftUnrun(found.Existing, found.LastRun)}
 	}
 	ranSince := exists && found.Standing.ranSince(found.LastRun)
 	if ranSince && found.Container == ContainerStopped && found.Harness == HarnessWasReady {
 		// Starting it again would undo what whoever stopped it meant.
 		return StartPlan{Refused: changedSince(found.Existing, "ran, and was stopped since you asked, so ng left it stopped")}
+	}
+	if refused := asked.refuseUserStopped(found, ranSince); refused != nil {
+		return StartPlan{Refused: refused}
+	}
+	if refused := asked.refuseOverLimit(settings, found); refused != nil {
+		return StartPlan{Agent: found.Existing, Refused: refused, Abandoned: exists && asked.For.leftUnrun(found.Existing, found.LastRun)}
 	}
 	stopsFirst := asked.For.Action == RequestRestart && found.Container == ContainerRunning && !ranSince
 	if stopsFirst {
@@ -1573,6 +1600,9 @@ const (
 	RemoveContainer EndAction = "remove-container"
 	// RevokeHubToken has this ng's hub forget the removed agent's token.
 	RevokeHubToken EndAction = "revoke-hub-token"
+	// RecordUserStop records that the user stopped the agent, and ForgetUserStop forgets it with the agent.
+	RecordUserStop EndAction = "record-user-stop"
+	ForgetUserStop EndAction = "forget-user-stop"
 )
 
 // PlanStop stops a running container. A stopped or missing agent plans nothing, and a container in any other state is refused.
@@ -1608,14 +1638,18 @@ func changedSince(worker Agent, how string) *Diagnostic {
 	return &Diagnostic{Severity: SeverityError, Reason: ReasonUnusable, Summary: worker.Named() + " " + how, Fix: "ask again if that is not what you want"}
 }
 
-// PlanRemove removes a container that is there, whatever its state, then revokes its token when it was made to reach hub, this ng's.
+// PlanRemove removes a container that is there, whatever its state, then revokes its token when it was made to reach hub, this ng's, and forgets that the user stopped it.
 // A missing agent plans nothing: the next start has the hub forget a token whose container is gone.
-func PlanRemove(found Agent, state ContainerState, hub string) ([]EndAction, *Diagnostic) {
+func PlanRemove(found Agent, state ContainerState, hub string, stopped *UserStop) ([]EndAction, *Diagnostic) {
 	if state == ContainerMissing {
 		return nil, nil
 	}
+	actions := []EndAction{RemoveContainer}
 	if found.Reaches(hub) {
-		return []EndAction{RemoveContainer, RevokeHubToken}, nil
+		actions = append(actions, RevokeHubToken)
 	}
-	return []EndAction{RemoveContainer}, nil
+	if stopped != nil {
+		actions = append(actions, ForgetUserStop)
+	}
+	return actions, nil
 }

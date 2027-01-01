@@ -14,7 +14,7 @@ import (
 // HubRequests is what an ng run reads and changes of an orchestrator's request in the hub's store while it carries it out.
 type HubRequests interface {
 	TakeRequest(ctx context.Context, key string, at time.Time) (ng.HubRequest, bool, error)
-	BeginRequest(ctx context.Context, key string, lastRun, at time.Time) (ng.RequestStanding, bool, error)
+	BeginRequest(ctx context.Context, key string, run ng.WorkerRun, at time.Time) (ng.RequestStanding, bool, error)
 	LinkWorker(ctx context.Context, key string, token ng.TokenHash) (bool, error)
 	AnswerRequest(ctx context.Context, key, answer string, at time.Time) (bool, error)
 }

@@ -250,14 +250,14 @@ func controlled(t *testing.T, docker *agenttest.Docker, keychain agenttest.Keych
 		choices: agent.Choices{Settings: agenttest.AddedSettings(), Kinds: agenttest.Kinds{"worker": {Prompt: "Work.\n"}, "griller": {}}, Harnesses: harnesses},
 		start: agent.Start{
 			Settings: agenttest.AddedSettings(), Kinds: agenttest.Kinds{"worker": {Prompt: "Work.\n"}}, Keychain: keychain, Locks: &agenttest.Locks{},
-			Base: agenttest.Base(), Images: docker, Docker: docker, Containers: docker, Sandbox: docker, Status: docker, Secrets: docker,
+			Base: agenttest.Base(), Images: docker, Docker: docker, Containers: docker, Sandbox: docker, Status: docker, Secrets: docker, UserStops: &agenttest.UserStops{},
 			Harnesses: harnesses, Poll: time.Millisecond,
 			Tickets: tickets,
 			Hubs:    agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Images: hubs, Containers: hubs, Store: hubs, Networks: docker, Members: docker}, HubTokens: agenttest.HubTokens{}, Apps: agenttest.Apps{},
 		},
 		pickKind: agent.PickKind{Settings: agenttest.AddedSettings(), Tickets: tickets},
-		stop:     agent.Stop{Locks: &agenttest.Locks{}, Containers: docker},
-		remove:   agent.Remove{Locks: &agenttest.Locks{}, Containers: docker, Cleanup: docker},
+		stop:     agent.Stop{Locks: &agenttest.Locks{}, Containers: docker, UserStops: &agenttest.UserStops{}, Now: agenttest.StoppedAt},
+		remove:   agent.Remove{Locks: &agenttest.Locks{}, Containers: docker, Cleanup: docker, UserStops: &agenttest.UserStops{}},
 		inBackground: func(do func(context.Context) tea.Msg) tea.Cmd {
 			return func() tea.Msg { return do(t.Context()) }
 		},
@@ -829,5 +829,19 @@ func TestUpdate_AStartThatWarnsSaysItStartedThenTheFirstWarning(t *testing.T) {
 				t.Errorf("note = %q, starting %t, want %q and the start ended", m.note.text, m.starting("scratch"), tt.want)
 			}
 		})
+	}
+}
+
+func TestPress_SSaysWhenTheStopWasNotRecorded(t *testing.T) {
+	docker := agenttest.Ready(agenttest.Scratch())
+	m, _ := controlled(t, &docker, agenttest.Keychain{})
+	m.controls.stop.UserStops = &agenttest.UserStops{WriteErr: errors.New("the disk is full")}
+	m, _ = chooseFirst(t, m, list(listed("scratch", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})))
+
+	m, stop := update(t, m, key("S"))
+	m, _ = update(t, m, stop())
+
+	if got := text(m); !strings.Contains(got, "Stopped worker scratch.") || !strings.Contains(got, "could not record") || docker.Container != ng.ContainerStopped {
+		t.Errorf("want the agent stopped (%q) and the warning shown:\n%s", docker.Container, got)
 	}
 }

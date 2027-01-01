@@ -42,13 +42,13 @@ type Docker struct {
 	Started time.Time
 	// CameUp means a start resumed the harness before.
 	CameUp bool
-	// Standing is what the hub says of every request, but for when its worker last ran, which the first begin of each key sets.
+	// Standing is what the hub says of every request, but for how it found its worker, which the first begin of each key sets.
 	Standing ng.RequestStanding
 	// BeginErr and LinkErr are what beginning a request and linking its worker fail with, and LinkRefused means the hub refuses the link.
 	BeginErr    error
 	LinkErr     error
 	LinkRefused bool
-	begun       map[string]time.Time
+	begun       map[string]ng.WorkerRun
 	// Status is what the harness wrote, and Runs whether it runs now.
 	Status  string
 	Runs    bool
@@ -276,20 +276,20 @@ func (d *Docker) LeaveHub(_ context.Context, _ ng.Hub, agent ng.HubAgent) error 
 	return nil
 }
 
-// BeginRequest says Standing, with when the worker had last started as key was first begun, unless BeginErr says it cannot.
-func (d *Docker) BeginRequest(_ context.Context, _ ng.Hub, key string, lastRun time.Time) (ng.RequestStanding, error) {
+// BeginRequest says Standing, with how key found the worker as it was first begun, unless BeginErr says it cannot.
+func (d *Docker) BeginRequest(_ context.Context, _ ng.Hub, key string, run ng.WorkerRun) (ng.RequestStanding, error) {
 	d.record("begin-request")
 	if d.BeginErr != nil {
 		return ng.RequestStanding{}, d.BeginErr
 	}
 	if d.begun == nil {
-		d.begun = map[string]time.Time{}
+		d.begun = map[string]ng.WorkerRun{}
 	}
 	if _, begun := d.begun[key]; !begun {
-		d.begun[key] = lastRun
+		d.begun[key] = run
 	}
 	standing := d.Standing
-	standing.LastRun = d.begun[key]
+	standing.LastRun, standing.WasRunning = d.begun[key].Started, d.begun[key].Running
 	return standing, nil
 }
 
@@ -518,10 +518,11 @@ func AddedSettings() Settings {
 		File: ng.ConfigFile{
 			Path: "/home/dev/.config/ng/config.toml", Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake", Repos: []ng.Repo{Monorepo()},
 		},
-		Harness: map[string]ng.HarnessSettings{"fake": {DefaultModel: "small"}},
-		Memory:  "4g",
-		PIDs:    1024,
-		Ready:   120 * time.Second,
+		Harness:    map[string]ng.HarnessSettings{"fake": {DefaultModel: "small"}},
+		Memory:     "4g",
+		PIDs:       1024,
+		Ready:      120 * time.Second,
+		MaxWorkers: 6,
 	}}
 }
 
@@ -593,6 +594,12 @@ type Locks struct {
 	// Held is the target another ng holds.
 	Held     string
 	Released int
+	// Starting is the workers whose starts another ng holds.
+	Starting []string
+	// Reserved is the workers whose starts are held now.
+	Reserved []string
+	// Reservations is how many starts were ever held.
+	Reservations int
 }
 
 // Take takes the lock unless it is Held.
@@ -601,6 +608,55 @@ func (l *Locks) Take(_ context.Context, target string) (io.Closer, bool, error) 
 		return nil, false, nil
 	}
 	return ngtest.Closer(func() { l.Released++ }), true, nil
+}
+
+// ReserveWorker hands count Starting.
+func (l *Locks) ReserveWorker(_ context.Context, target string, count func([]string) error) (io.Closer, error) {
+	if err := count(l.Starting); err != nil {
+		return nil, err
+	}
+	l.Reserved = append(l.Reserved, target)
+	l.Reservations++
+	return ngtest.Closer(func() {
+		l.Reserved = slices.DeleteFunc(l.Reserved, func(held string) bool { return held == target })
+	}), nil
+}
+
+// UserStops is the record of which agents the user stopped, by name.
+type UserStops struct {
+	Kept map[string]ng.UserStop
+	// ReadErr and WriteErr are what reading a record, and saving or forgetting one, fail with.
+	ReadErr, WriteErr error
+}
+
+// UserStop returns what is kept, or ReadErr.
+func (u *UserStops) UserStop(_ context.Context, target string) (*ng.UserStop, error) {
+	stop, kept := u.Kept[target]
+	if !kept || u.ReadErr != nil {
+		return nil, u.ReadErr
+	}
+	return &stop, nil
+}
+
+// SaveUserStop keeps the record, or fails with WriteErr.
+func (u *UserStops) SaveUserStop(_ context.Context, target string, stop ng.UserStop) error {
+	if u.WriteErr != nil {
+		return u.WriteErr
+	}
+	if u.Kept == nil {
+		u.Kept = map[string]ng.UserStop{}
+	}
+	u.Kept[target] = stop
+	return nil
+}
+
+// ForgetUserStop drops the record, or fails with WriteErr.
+func (u *UserStops) ForgetUserStop(_ context.Context, target string) error {
+	if u.WriteErr != nil {
+		return u.WriteErr
+	}
+	delete(u.Kept, target)
+	return nil
 }
 
 // Base is a fake ng-base.
@@ -1000,3 +1056,6 @@ func LeadsWorker() *Docker {
 	docker.Standing = ng.RequestStanding{Stands: true, Owner: Lead, WorkerToken: worker.HubToken}
 	return &docker
 }
+
+// StoppedAt is when the user stops an agent in the tests.
+func StoppedAt() time.Time { return time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC) }

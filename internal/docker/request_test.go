@@ -54,13 +54,13 @@ func TestBeginRequest_GivesWhenTheWorkerLastRan(t *testing.T) {
 		lastRun time.Time
 		want    []string
 	}{
-		"a worker that ran":       {ran, inHubRequest(nil, "begin", requestKey, "--last-run", "2027-01-01T09:00:00.123456789Z")},
+		"a worker that ran":       {ran, inHubRequest(nil, "begin", requestKey, "--last-run", "2027-01-01T09:00:00.123456789Z", "--running")},
 		"a worker that never ran": {time.Time{}, inHubRequest(nil, "begin", requestKey)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: `{"last_run":"2027-01-01T09:00:00.123456789Z","stands":true,"owner":"lead","worker_token":"` + ng.TokenHash{}.String() + `"}`}, nil)}
 
-			got, err := New(runner).BeginRequest(t.Context(), testHub(), requestKey, tt.lastRun)
+			got, err := New(runner).BeginRequest(t.Context(), testHub(), requestKey, ng.WorkerRun{Started: tt.lastRun, Running: !tt.lastRun.IsZero()})
 
 			if want := (ng.RequestStanding{LastRun: ran, Stands: true, Owner: "lead"}); err != nil || got != want {
 				t.Errorf("BeginRequest() = %+v, %v, want %+v", got, err, want)

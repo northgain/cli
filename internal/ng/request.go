@@ -71,9 +71,13 @@ type HubRequest struct {
 	Action            RequestAction `json:"action"`
 	// Details is a start's StartDetails as JSON, and empty for any other action.
 	Details string `json:"details,omitempty"`
+	// UserAgreed means the orchestrator says the user agreed to start a worker they had stopped.
+	UserAgreed bool `json:"user_agreed,omitempty"`
 	// MadeAt is when it was last asked for, since the same call made again joins it.
-	MadeAt time.Time    `json:"made_at"`
-	State  RequestState `json:"state"`
+	MadeAt time.Time `json:"made_at"`
+	// AskedAt is when it was first asked for, which the same call made again does not move: it is no new agreement of the user's.
+	AskedAt time.Time    `json:"asked_at"`
+	State   RequestState `json:"state"`
 	// Answer is a RequestAnswer as JSON.
 	Answer string `json:"answer,omitempty"`
 }
@@ -182,11 +186,19 @@ func (r HubRequest) StartRequest() (StartRequest, *Diagnostic) {
 	return asked, nil
 }
 
+// WorkerRun is how a request finds its worker as it is begun: when its container last started, zero for one that never did, and whether it runs.
+type WorkerRun struct {
+	Started time.Time
+	Running bool
+}
+
 // RequestStanding is what the hub says of a request just before it is carried out, and of when it was first begun.
 // Its JSON is what the hidden ng hub request begin prints for the ng on the Mac.
 type RequestStanding struct {
 	// LastRun is when the worker's container had last started as the request was first begun, and zero when it never had or there was none.
 	LastRun time.Time `json:"last_run,omitzero"`
+	// WasRunning means the worker ran as the request was first begun.
+	WasRunning bool `json:"was_running,omitempty"`
 	// Stands means the orchestrator that asked is still known, by the token it asked with.
 	Stands bool `json:"stands"`
 	// Owner is the worker's orchestrator, and WorkerToken the hash of the worker's own token, as the hub knows them.
@@ -268,9 +280,9 @@ func (s RequestStanding) owns(request HubRequest, found Agent) bool {
 	return s.links(request, found)
 }
 
-// abandoned reports whether the container found is one this request made and never ran, for an orchestrator that is gone, so no one else will remove it.
-func (s RequestStanding) abandoned(request HubRequest, found Agent, lastRun time.Time) bool {
-	return !s.Stands && found.Request == request.Key && lastRun.IsZero()
+// leftUnrun reports whether the container found is one this request made and never ran, so no one else will remove it when the request is refused.
+func (r HubRequest) leftUnrun(found Agent, lastRun time.Time) bool {
+	return found.Request == r.Key && lastRun.IsZero()
 }
 
 // links reports whether the hub knows this very container as the worker of who asked. A new one's token is never the one the hub knows.

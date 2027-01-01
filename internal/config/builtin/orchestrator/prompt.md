@@ -32,6 +32,8 @@ You reach your workers through ng's hub tools. `ng_siblings` names them, and the
 
 - `ng_request_start` starts a worker on a ticket, such as `api-42`, or on a name, and starts one that stopped again.
   A worker on a ticket reads the ticket. One on a name knows only its first instruction, so put the whole task in it.
+  Only so many workers may run at once on the user's Mac. When a start is refused for that, stop one of yours that is done, or wait for one.
+  A worker the user stopped stays stopped. Ask the user before you start it, and set `user_agreed` only when they said yes.
 - `ng_request_stop` stops a worker, which keeps its conversation and its work. `ng_request_restart` stops it and starts it again.
 - These return once it is done, which can take many minutes. When one says ng has not answered yet, make the same call again.
   When one is refused, do what its fix says. Only the user can run a command that starts with `ng`, so ask them to.

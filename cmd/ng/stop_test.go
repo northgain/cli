@@ -9,7 +9,9 @@ import (
 	"testing"
 
 	"github.com/northgain/cli/internal/agent"
+	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/cli"
+	"github.com/northgain/cli/internal/config"
 	"github.com/northgain/cli/internal/lock"
 	"github.com/northgain/cli/internal/ng"
 )
@@ -20,8 +22,8 @@ func TestStopStartRm_StoppedWorkerResumesItsHarnessThenRmRemovesIt(t *testing.T)
 	app := func(out *bytes.Buffer) cli.App {
 		return cli.App{
 			Stdout: out, Stderr: out, Start: start,
-			Stop:   agent.Stop{Locks: locks, Containers: engine},
-			Remove: agent.Remove{Locks: locks, Containers: engine, Cleanup: engine},
+			Stop:   agent.Stop{Locks: locks, Containers: engine, UserStops: config.NewState(home), Now: agenttest.StoppedAt},
+			Remove: agent.Remove{Locks: locks, Containers: engine, Cleanup: engine, UserStops: config.NewState(home)},
 		}
 	}
 	run := func(args ...string) string {
@@ -54,7 +56,7 @@ func TestStopStartRm_StoppedWorkerResumesItsHarnessThenRmRemovesIt(t *testing.T)
 	if want := "Stopped worker " + name + "."; !strings.Contains(stopped, want) {
 		t.Errorf("ng stop printed %q, want %q", stopped, want)
 	}
-	if want := "worker " + name + " is already stopped.\n"; stoppedAgain != want {
+	if want := "worker " + name + " is already stopped. An orchestrator it belongs to may not start it until you agree.\n"; stoppedAgain != want {
 		t.Errorf("a second ng stop printed %q, want %q", stoppedAgain, want)
 	}
 	if !strings.Contains(resumed, "Resuming ") || !strings.Contains(resumed, "Started worker "+name+".") {

@@ -50,7 +50,7 @@ func TestRun_Stop(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			docker := tt.docker
 			var stdout, stderr bytes.Buffer
-			app := App{Stdout: &stdout, Stderr: &stderr, Stop: agent.Stop{Locks: &agenttest.Locks{Held: tt.held}, Containers: &docker}}
+			app := App{Stdout: &stdout, Stderr: &stderr, Stop: agent.Stop{Locks: &agenttest.Locks{Held: tt.held}, Containers: &docker, UserStops: &agenttest.UserStops{}, Now: ticking()}}
 
 			code := app.Run(t.Context(), tt.args)
 

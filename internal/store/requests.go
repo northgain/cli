@@ -39,9 +39,9 @@ func (s *Store) AddRequest(ctx context.Context, request ng.HubRequest) (ng.HubRe
 			return ng.ErrTooManyRequests
 		}
 		kept, _, err = scanRequest(tx.QueryRowContext(ctx, `
-INSERT INTO requests (key, state, orchestrator, orchestrator_token, worker, action, details, made_at) VALUES (?, 'waiting', ?, ?, ?, ?, ?, ?)
+INSERT INTO requests (key, state, orchestrator, orchestrator_token, worker, action, details, user_agreed, made_at, asked_at) VALUES (?, 'waiting', ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING `+requestColumns,
-			request.Key, request.Orchestrator, request.OrchestratorToken[:], request.Worker, string(request.Action), request.Details, millis(request.MadeAt)))
+			request.Key, request.Orchestrator, request.OrchestratorToken[:], request.Worker, string(request.Action), request.Details, request.UserAgreed, millis(request.MadeAt), millis(request.MadeAt)))
 		return err
 	})
 	if err != nil {
@@ -55,9 +55,9 @@ RETURNING `+requestColumns,
 func joinRequest(ctx context.Context, tx *sql.Tx, request ng.HubRequest) (ng.HubRequest, bool, error) {
 	return scanRequest(tx.QueryRowContext(ctx, `
 UPDATE requests SET made_at = ? WHERE id = (SELECT max(id) FROM requests WHERE orchestrator_token = ? AND worker = ? AND state != 'withdrawn')
-	AND action = ? AND details = ? AND (answered_at IS NULL OR NOT heard AND answered_at >= ?)
+	AND action = ? AND details = ? AND user_agreed = ? AND (answered_at IS NULL OR NOT heard AND answered_at >= ?)
 RETURNING `+requestColumns,
-		millis(request.MadeAt), request.OrchestratorToken[:], request.Worker, string(request.Action), request.Details, millis(request.MadeAt.Add(-ng.AnswerKeptFor))))
+		millis(request.MadeAt), request.OrchestratorToken[:], request.Worker, string(request.Action), request.Details, request.UserAgreed, millis(request.MadeAt.Add(-ng.AnswerKeptFor))))
 }
 
 func checkRequest(request ng.HubRequest) error {
@@ -132,16 +132,16 @@ func (s *Store) WithdrawRequest(ctx context.Context, key string) (bool, error) {
 	return withdrawn, nil
 }
 
-// BeginRequest says how a taken request stands, and records that it is being carried out, and lastRun, the first time.
+// BeginRequest says how a taken request stands, and records that it is being carried out, and how it finds its worker, the first time.
 // One that waited longer than a harness waits for the hub is expired in place of begun. It finds none that is not taken.
-func (s *Store) BeginRequest(ctx context.Context, key string, lastRun, at time.Time) (ng.RequestStanding, bool, error) {
+func (s *Store) BeginRequest(ctx context.Context, key string, run ng.WorkerRun, at time.Time) (ng.RequestStanding, bool, error) {
 	var standing ng.RequestStanding
 	var found bool
 	err := checkTime(at)
 	if err == nil {
 		err = sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, `UPDATE requests SET begun_at = ?, last_run = ? WHERE key = ? AND state = 'taken' AND begun_at IS NULL AND made_at >= ?`,
-				millis(at), ng.EncodeRun(lastRun), key, millis(at.Add(-ng.MostHubCall)))
+			_, err := tx.ExecContext(ctx, `UPDATE requests SET begun_at = ?, last_run = ?, was_running = ? WHERE key = ? AND state = 'taken' AND begun_at IS NULL AND made_at >= ?`,
+				millis(at), ng.EncodeRun(run.Started), run.Running, key, millis(at.Add(-ng.MostHubCall)))
 			if err != nil {
 				return fmt.Errorf("mark it begun: %w", err)
 			}
@@ -160,12 +160,12 @@ func standingOf(ctx context.Context, tx *sql.Tx, key string) (ng.RequestStanding
 	var ran string
 	var token []byte
 	err := tx.QueryRowContext(ctx, `
-SELECT r.last_run, r.begun_at IS NULL,
+SELECT r.last_run, r.was_running, r.begun_at IS NULL,
 	EXISTS (SELECT 1 FROM agents AS a WHERE a.target = r.orchestrator AND a.token_hash = r.orchestrator_token AND a.role = ?),
 	coalesce((SELECT o.orchestrator FROM worker_orchestrator AS o WHERE o.worker = r.worker), ''),
 	(SELECT w.token_hash FROM agents AS w WHERE w.target = r.worker)
 FROM requests AS r WHERE r.key = ? AND r.state = 'taken'`, string(ng.RoleOrchestrator), key).
-		Scan(&ran, &standing.Expired, &standing.Stands, &standing.Owner, &token)
+		Scan(&ran, &standing.WasRunning, &standing.Expired, &standing.Stands, &standing.Owner, &token)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ng.RequestStanding{}, false, nil
 	}
@@ -240,13 +240,13 @@ func (s *Store) changesOne(ctx context.Context, statement string, args ...any) (
 	return changed == 1, err //nolint:wrapcheck // each caller says what it was doing
 }
 
-const requestColumns = `key, orchestrator, orchestrator_token, worker, action, details, made_at, state, answer`
+const requestColumns = `key, orchestrator, orchestrator_token, worker, action, details, user_agreed, made_at, asked_at, state, answer`
 
 func scanRequest(row *sql.Row) (ng.HubRequest, bool, error) {
 	var request ng.HubRequest
 	var token []byte
-	var made int64
-	err := row.Scan(&request.Key, &request.Orchestrator, &token, &request.Worker, &request.Action, &request.Details, &made, &request.State, &request.Answer)
+	var made, asked int64
+	err := row.Scan(&request.Key, &request.Orchestrator, &token, &request.Worker, &request.Action, &request.Details, &request.UserAgreed, &made, &asked, &request.State, &request.Answer)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ng.HubRequest{}, false, nil
 	}
@@ -254,7 +254,7 @@ func scanRequest(row *sql.Row) (ng.HubRequest, bool, error) {
 		return ng.HubRequest{}, false, fmt.Errorf("read a request: %w", err)
 	}
 	copy(request.OrchestratorToken[:], token)
-	request.MadeAt = moment(made)
+	request.MadeAt, request.AskedAt = moment(made), moment(asked)
 	return request, true, nil
 }
 

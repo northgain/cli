@@ -71,7 +71,7 @@ func withRequest(agent Agent, key string) Agent {
 
 func TestPlanStart_ForARequest(t *testing.T) {
 	own, standing := ownWorker()
-	settings := StartSettings{Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"}}
+	settings := StartSettings{Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"}, MaxWorkers: 6}
 	members := HubMembers{Known: []HubAgent{own.HubAgent()}, Made: []HubAgent{own.HubAgent()}}
 	fresh := StartSnapshot{BaseImage: true, Network: true, Hub: "ng-hub", Standing: &RequestStanding{Stands: true}}
 	existing := StartSnapshot{
@@ -197,7 +197,7 @@ func TestPlanStart_SaysAWorkerStartedMeanwhileMayLackTheInstruction(t *testing.T
 	own, standing := ownWorker()
 	found := StartSnapshot{
 		BaseImage: true, Hub: "ng-hub", HubRead: true, HubMembers: &HubMembers{}, Standing: &standing,
-		Container: ContainerRunning, Harness: HarnessReady, Existing: withRequest(own, testRequest), LastRun: ranAt(5),
+		Container: ContainerRunning, Harness: HarnessReady, Existing: withRequest(own, testRequest), LastRun: ranAt(5), Workers: RunningWorkers{Itself: true},
 	}
 
 	plan := PlanStart(StartRequest{Target: "scratch", Kind: WorkerKind, For: asks(RequestStart), Instruction: "Fix it."}, StartSettings{Supported: []string{"alpha"}}, found)

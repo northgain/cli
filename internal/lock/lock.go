@@ -1,4 +1,4 @@
-// Package lock keeps one lock file for each agent, each service, each repo's mirror, each hub, each hub's runner and each LaunchAgent, which the operating system releases when ng ends, however it ends.
+// Package lock keeps one lock file for each agent, each service, each repo's mirror, each hub, each hub's runner, each LaunchAgent and each worker's start for an orchestrator, which the operating system releases when ng ends, however it ends.
 package lock
 
 import (
@@ -9,11 +9,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/northgain/cli/internal/ng"
 )
+
+const lockSuffix = ".lock"
 
 // Dir is the directory the lock files are kept in.
 type Dir struct {
@@ -45,7 +48,7 @@ func (d Dir) Take(ctx context.Context, target string) (release io.Closer, taken 
 	if !ng.IsAgentTarget(target) {
 		return nil, false, fmt.Errorf("lock %s: it cannot name an agent", target)
 	}
-	release, taken, err = lock(ctx, filepath.Join(d.path, target+".lock"))
+	release, taken, err = lock(ctx, filepath.Join(d.path, target+lockSuffix))
 	if err != nil {
 		return nil, false, fmt.Errorf("lock %s: %w", target, err)
 	}
@@ -59,7 +62,7 @@ func (d Dir) TakeMirror(ctx context.Context, repo ng.Repo) (io.Closer, error) {
 	if !filepath.IsLocal(filepath.FromSlash(repo.Name)) {
 		return nil, fmt.Errorf("lock the mirror of %s: it cannot name a repo", repo.Name)
 	}
-	release, err := d.wait(ctx, repo.Mirror(filepath.Join(d.path, "mirrors"))+".lock")
+	release, err := d.wait(ctx, repo.Mirror(filepath.Join(d.path, "mirrors"))+lockSuffix)
 	if err != nil {
 		return nil, fmt.Errorf("lock the mirror of %s: %w", repo.Name, err)
 	}
@@ -72,7 +75,7 @@ func (d Dir) TakeHub(ctx context.Context, container string) (io.Closer, error) {
 	if !ng.IsFileName(container) {
 		return nil, fmt.Errorf("lock %s: it cannot name a hub", container)
 	}
-	release, err := d.wait(ctx, filepath.Join(d.path, "hubs", container+".lock"))
+	release, err := d.wait(ctx, filepath.Join(d.path, "hubs", container+lockSuffix))
 	if err != nil {
 		return nil, fmt.Errorf("lock %s: %w", container, err)
 	}
@@ -85,7 +88,7 @@ func (d Dir) TakeLaunchAgent(ctx context.Context, label string) (io.Closer, erro
 	if !ng.IsLaunchAgentLabel(label) {
 		return nil, fmt.Errorf("lock %s: it cannot name a LaunchAgent", label)
 	}
-	release, err := d.wait(ctx, filepath.Join(d.path, "launch-agents", label+".lock"))
+	release, err := d.wait(ctx, filepath.Join(d.path, "launch-agents", label+lockSuffix))
 	if err != nil {
 		return nil, fmt.Errorf("lock %s: %w", label, err)
 	}
@@ -99,7 +102,7 @@ func (d Dir) TakeService(ctx context.Context, service ng.Service, wait bool) (re
 	if !ng.IsFileName(container) {
 		return nil, false, fmt.Errorf("lock %s: it cannot name a service's container", container)
 	}
-	path := filepath.Join(d.path, "services", container+".lock")
+	path := filepath.Join(d.path, "services", container+lockSuffix)
 	if wait {
 		release, err = d.wait(ctx, path)
 		taken = err == nil
@@ -183,28 +186,89 @@ func (d Dir) RunnerRuns(ctx context.Context, hub string) (runs bool, err error) 
 	if err := ctx.Err(); err != nil {
 		return false, fmt.Errorf("look for the runner of %s: %w", hub, err)
 	}
+	runs, err = held(path)
+	if err != nil {
+		return false, fmt.Errorf("look for the runner of %s: %w", hub, err)
+	}
+	return runs, nil
+}
+
+// held reports whether a process holds the lock at path. It makes no file.
+func held(path string) (taken bool, err error) {
 	file, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("look for the runner of %s: %w", hub, err)
+		return false, err //nolint:wrapcheck // the caller says what it looked for
 	}
-	// Closing the file lets the lock go. A shared one lets two looks at once both see that no runner runs.
+	// Closing the file lets the lock go. A shared one lets two looks at once both see that it is free.
 	defer func() { err = errors.Join(err, file.Close()) }()
 	err = syscall.Flock(int(file.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
-	switch {
-	case err == nil:
-		return false, nil
-	case errors.Is(err, syscall.EWOULDBLOCK):
+	if errors.Is(err, syscall.EWOULDBLOCK) {
 		return true, nil
 	}
-	return false, fmt.Errorf("look for the runner of %s: %w", hub, err)
+	return false, err //nolint:wrapcheck // the caller says what it looked for
 }
 
 func (d Dir) runner(hub string) (string, error) {
 	if !ng.IsFileName(hub) {
 		return "", fmt.Errorf("lock the runner of %s: it cannot name a hub", hub)
 	}
-	return filepath.Join(d.path, "runners", hub+".lock"), nil
+	return filepath.Join(d.path, "runners", hub+lockSuffix), nil
+}
+
+// ReserveWorker holds the start of the worker target for an orchestrator until what it returns is closed, and hands count every worker whose start is held.
+// Both happen under one lock for the whole Mac, so two starts at once never both miss the other. Nothing is held when count fails.
+func (d Dir) ReserveWorker(ctx context.Context, target string, count func(starting []string) error) (reserved io.Closer, err error) {
+	if !ng.IsAgentTarget(target) {
+		return nil, fmt.Errorf("reserve a worker's start: %s cannot name an agent", target)
+	}
+	// An agent's own lock is beside these folders, so no name of one meets them.
+	counting, err := d.wait(ctx, filepath.Join(d.path, "limits", "workers.lock"))
+	if err != nil {
+		return nil, fmt.Errorf("reserve the start of %s: %w", target, err)
+	}
+	defer func() {
+		if closeErr := counting.Close(); closeErr != nil {
+			err = errors.Join(err, closeErr)
+			if reserved != nil {
+				err = errors.Join(err, reserved.Close())
+			}
+		}
+	}()
+	starts := filepath.Join(d.path, "worker-starts")
+	starting, err := heldIn(starts)
+	if err == nil {
+		err = count(starting)
+	}
+	if err == nil {
+		reserved, err = d.wait(ctx, filepath.Join(starts, target+lockSuffix))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reserve the start of %s: %w", target, err)
+	}
+	return reserved, nil
+}
+
+func heldIn(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err //nolint:wrapcheck // the caller says what it looked for
+	}
+	var names []string
+	for _, entry := range entries {
+		name, isLock := strings.CutSuffix(entry.Name(), lockSuffix)
+		if !isLock {
+			continue
+		}
+		taken, err := held(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			return nil, err
+		}
+		if taken {
+			names = append(names, name)
+		}
+	}
+	return names, nil
 }

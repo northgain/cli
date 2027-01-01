@@ -25,7 +25,8 @@ type Remove struct {
 	Containers Containers
 	Cleanup    ReaderCleanup
 	// Hubs is this ng's hub, which revokes the token of an agent made to reach it.
-	Hubs Hubs
+	Hubs      Hubs
+	UserStops UserStops
 }
 
 // RemoveInput is the agent to remove.
@@ -40,8 +41,13 @@ type RemoveInput struct {
 // Run removes the agent once it is confirmed. A missing agent is never asked about.
 func (r Remove) Run(ctx context.Context, in RemoveInput) (EndResult, error) {
 	removal := ending{
-		plan: func(_ context.Context, found ng.Agent, container ng.AgentContainer) ([]ng.EndAction, *ng.Diagnostic, error) {
-			actions, refused := ng.PlanRemove(found, container.State, r.Hubs.Hub.Container)
+		userStops: r.UserStops,
+		plan: func(ctx context.Context, found ng.Agent, container ng.AgentContainer) ([]ng.EndAction, *ng.Diagnostic, error) {
+			stopped, err := userStopOf(ctx, r.UserStops, in.Target)
+			if err != nil {
+				return nil, nil, err
+			}
+			actions, refused := ng.PlanRemove(found, container.State, r.Hubs.Hub.Container, stopped)
 			return actions, refused, nil
 		},
 		revoke: func(ctx context.Context, found ng.Agent) (*ng.Diagnostic, error) {

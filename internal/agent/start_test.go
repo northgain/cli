@@ -30,6 +30,7 @@ type world struct {
 	tokens   *agenttest.Tokens
 	apps     agenttest.Apps
 	hubs     *agenttest.Hubs
+	stops    *agenttest.UserStops
 }
 
 func newWorld() *world {
@@ -43,6 +44,7 @@ func newWorld() *world {
 		tokens:   &agenttest.Tokens{},
 		apps:     agenttest.Apps{},
 		hubs:     agenttest.HubUp(agenttest.Hub()),
+		stops:    &agenttest.UserStops{},
 	}
 }
 
@@ -78,6 +80,7 @@ func (w *world) start() Start {
 	return Start{
 		Settings: w.settings, Kinds: w.kinds, Keychain: w.keychain, Locks: w.locks,
 		Base: agenttest.Base(), Images: w.docker, Docker: w.docker, Containers: w.docker, Sandbox: w.docker, Status: w.docker, Requests: w.docker, Secrets: w.docker,
+		Reservations: w.locks, UserStops: w.stops,
 		Harnesses: []ng.Harness{ngtest.Harness{}},
 		Tickets:   Tickets{Mirrors: Mirrors{Git: w.tracker, Locks: w.tracker, Dir: mirrorsDir}, Files: w.tracker, Trackers: w.tracker, Seeds: w.tracker, Tokens: w.tokens},
 		Apps:      w.apps,

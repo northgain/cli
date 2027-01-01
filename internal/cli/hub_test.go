@@ -126,9 +126,9 @@ func (s *hubStore) TakeRequest(_ context.Context, key string, at time.Time) (ng.
 	return s.request, key == s.request.Key, nil
 }
 
-// BeginRequest says when the worker last ran back, with how the request of the tests stands.
-func (s *hubStore) BeginRequest(_ context.Context, key string, lastRun, _ time.Time) (ng.RequestStanding, bool, error) {
-	return ng.RequestStanding{LastRun: lastRun, Stands: true}, key == s.request.Key, nil
+// BeginRequest says back how the request found its worker, with how the request of the tests stands.
+func (s *hubStore) BeginRequest(_ context.Context, key string, run ng.WorkerRun, _ time.Time) (ng.RequestStanding, bool, error) {
+	return ng.RequestStanding{LastRun: run.Started, WasRunning: run.Running, Stands: true}, key == s.request.Key, nil
 }
 
 // LinkWorker refuses every worker but the request's, as a store whose request is gone does.

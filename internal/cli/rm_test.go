@@ -36,7 +36,7 @@ func TestRun_Rm(t *testing.T) {
 			if tt.down {
 				hubs.Container = ng.HubContainer{}
 			}
-			remove := agent.Remove{Locks: &agenttest.Locks{}, Containers: &docker, Cleanup: &docker, Hubs: agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Containers: hubs, Members: &docker}}
+			remove := agent.Remove{Locks: &agenttest.Locks{}, Containers: &docker, Cleanup: &docker, Hubs: agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Containers: hubs, Members: &docker}, UserStops: &agenttest.UserStops{}}
 			app := App{Stdout: &stdout, Stderr: &stderr, Remove: remove}
 
 			code := app.Run(t.Context(), tt.args)
@@ -67,7 +67,7 @@ func TestRun_RmOnATerminalAsksThenRemovesOnlyOnYes(t *testing.T) {
 		t.Run("answer "+tt.answer, func(t *testing.T) {
 			docker := agenttest.Ready(agenttest.Scratch())
 			keyboard, terminal := openTerminal(t)
-			app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Remove: agent.Remove{Locks: &agenttest.Locks{}, Containers: &docker, Cleanup: &docker}}
+			app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Remove: agent.Remove{Locks: &agenttest.Locks{}, Containers: &docker, Cleanup: &docker, UserStops: &agenttest.UserStops{}}}
 			code := make(chan int, 1)
 			go func() { code <- app.Run(t.Context(), []string{"rm", "scratch"}) }()
 			p := prompt{keyboard: keyboard, terminal: terminal}

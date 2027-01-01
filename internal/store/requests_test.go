@@ -62,6 +62,7 @@ func TestAddRequest_JoinsOnlyAnIdenticalOneOfTheSameOrchestratorThatIsOpen(t *te
 		{name: "the same after another request for the worker", again: change(func(*ng.HubRequest) {}), between: &stop},
 		{name: "another action", again: change(func(r *ng.HubRequest) { r.Action = ng.RequestStop })},
 		{name: "other choices", again: change(func(r *ng.HubRequest) { r.Details = "{}" })},
+		{name: "the same once the user agreed", again: change(func(r *ng.HubRequest) { r.UserAgreed = true })},
 		{name: "another worker", again: change(func(r *ng.HubRequest) { r.Worker = sibling })},
 		{name: "another orchestrator", again: change(func(r *ng.HubRequest) { r.Orchestrator, r.OrchestratorToken = other, agent(other).TokenHash })},
 	}
@@ -83,7 +84,7 @@ func TestAddRequest_JoinsOnlyAnIdenticalOneOfTheSameOrchestratorThatIsOpen(t *te
 
 			kept, err := store.AddRequest(t.Context(), tt.again)
 
-			if joined := kept.Key == first.Key; err != nil || joined != tt.joins {
+			if joined := kept.Key == first.Key; err != nil || joined != tt.joins || kept.UserAgreed != tt.again.UserAgreed {
 				t.Errorf("AddRequest = %+v, %v, want it joined: %t", kept, err, tt.joins)
 			}
 		})
@@ -172,11 +173,11 @@ func TestBeginRequest_KeepsWhenTheWorkerRanTheFirstTimeAlone(t *testing.T) {
 	}
 	request := takenRequest(t, store, asked(1, ng.RequestRestart, ""))
 	ran := minutes(0).Add(123456789 * time.Nanosecond)
-	want := ng.RequestStanding{LastRun: ran, Stands: true, Owner: orchestrator, WorkerToken: agent(worker).TokenHash}
+	want := ng.RequestStanding{LastRun: ran, WasRunning: true, Stands: true, Owner: orchestrator, WorkerToken: agent(worker).TokenHash}
 
-	first, found, err := store.BeginRequest(t.Context(), request.Key, ran, minutes(1))
+	first, found, err := store.BeginRequest(t.Context(), request.Key, ng.WorkerRun{Started: ran, Running: true}, minutes(1))
 	// Long after it was begun, it is still finished.
-	again, foundAgain, againErr := store.BeginRequest(t.Context(), request.Key, minutes(9), minutes(0).Add(2*ng.MostHubCall))
+	again, foundAgain, againErr := store.BeginRequest(t.Context(), request.Key, ng.WorkerRun{Started: minutes(9)}, minutes(0).Add(2*ng.MostHubCall))
 
 	if err != nil || !found || first != want {
 		t.Errorf("BeginRequest = %+v, %t, %v, want %+v", first, found, err, want)
@@ -212,7 +213,7 @@ func TestBeginRequest_SaysHowItStandsNow(t *testing.T) {
 				}
 			}
 
-			got, found, err := store.BeginRequest(t.Context(), request.Key, time.Time{}, tt.at)
+			got, found, err := store.BeginRequest(t.Context(), request.Key, ng.WorkerRun{}, tt.at)
 
 			if err != nil || !found || got != tt.want {
 				t.Errorf("BeginRequest = %+v, %t, %v, want %+v", got, found, err, tt.want)
@@ -317,17 +318,17 @@ func TestStarting_IsOnlyForAnOpenStartOfTheSameOrchestrator(t *testing.T) {
 	}
 }
 
-func TestAddRequest_JoinedCountsAsMadeNow(t *testing.T) {
+func TestAddRequest_JoinedWaitsAsIfMadeNowAndKeepsWhenItWasFirstAsked(t *testing.T) {
 	store := storeWithAgents(t)
 	first, again := asked(1, ng.RequestStart, "{}"), asked(2, ng.RequestStart, "{}")
 	again.MadeAt = first.MadeAt.Add(ng.UntakenFor)
 	_, err := store.AddRequest(t.Context(), first)
 	_, againErr := store.AddRequest(t.Context(), again)
 
-	_, taken, takeErr := store.TakeRequest(t.Context(), first.Key, again.MadeAt.Add(ng.UntakenFor))
+	got, taken, takeErr := store.TakeRequest(t.Context(), first.Key, again.MadeAt.Add(ng.UntakenFor))
 
-	if errors.Join(err, againErr, takeErr) != nil || !taken {
-		t.Errorf("TakeRequest = %t, %v, want it taken while the second call waits", taken, errors.Join(err, againErr, takeErr))
+	if errors.Join(err, againErr, takeErr) != nil || !taken || !got.AskedAt.Equal(first.MadeAt) {
+		t.Errorf("TakeRequest = %+v, %t, %v, want it taken while the second call waits, asked at %v", got, taken, errors.Join(err, againErr, takeErr), first.MadeAt)
 	}
 }
 

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -31,7 +32,10 @@ type ending struct {
 	// confirm reports false when the user declined. It is nil when nothing needs confirming.
 	confirm func(ctx context.Context, found ng.Agent, state ng.ContainerState) (bool, error)
 	// revoke has the hub forget the removed agent's token, or says why it could not. It is nil when no plan revokes one.
-	revoke func(ctx context.Context, found ng.Agent) (*ng.Diagnostic, error)
+	revoke    func(ctx context.Context, found ng.Agent) (*ng.Diagnostic, error)
+	userStops UserStops
+	// now is needed only by a plan that records a stop.
+	now func() time.Time
 }
 
 // run plans from what Docker holds, under the agent's lock, confirms, then applies the plan.
@@ -99,6 +103,13 @@ func (e ending) apply(ctx context.Context, containers Containers, found ng.Agent
 			return nil, fmt.Errorf("%s has no hub to revoke a token in", action)
 		}
 		return e.revoke(ctx, found)
+	case ng.RecordUserStop:
+		return recordUserStop(ctx, e.userStops, found, e.now())
+	case ng.ForgetUserStop:
+		return failedWith(ctx, e.userStops.ForgetUserStop(ctx, found.Target), ng.Diagnostic{
+			Severity: ng.SeverityWarning,
+			Summary:  "ng left behind its record that you stopped " + found.Named(),
+		})
 	}
 	return nil, fmt.Errorf("unknown action %q", action)
 }
