@@ -235,7 +235,11 @@ func (a Agent) Ended(ending EndAction, found bool, applied []EndAction) string {
 	if slices.Contains(applied, RevokeHubToken) {
 		words.also = " and revoked its token for the hub"
 	}
-	return words.say(a.Named(), "agent", found, slices.Contains(applied, ending))
+	said := words.say(a.Named(), "agent", found, slices.Contains(applied, ending))
+	if ending == StopContainer && slices.Contains(applied, RecordUserStop) && !slices.Contains(applied, StopContainer) {
+		said += " No orchestrator may start it until you agree."
+	}
+	return said
 }
 
 // Started says what a start or a restart that did not fail did to the agent, given what it applied.

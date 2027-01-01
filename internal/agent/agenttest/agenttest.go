@@ -598,6 +598,8 @@ type Locks struct {
 	Starting []string
 	// Reserved is the workers whose starts are held now.
 	Reserved []string
+	// Reservations is how many starts were ever held.
+	Reservations int
 }
 
 // Take takes the lock unless it is Held.
@@ -614,6 +616,7 @@ func (l *Locks) ReserveWorker(_ context.Context, target string, count func([]str
 		return nil, err
 	}
 	l.Reserved = append(l.Reserved, target)
+	l.Reservations++
 	return ngtest.Closer(func() {
 		l.Reserved = slices.DeleteFunc(l.Reserved, func(held string) bool { return held == target })
 	}), nil
@@ -621,29 +624,29 @@ func (l *Locks) ReserveWorker(_ context.Context, target string, count func([]str
 
 // UserStops is the record of which agents the user stopped, by name.
 type UserStops struct {
-	Kept map[string]ng.TokenHash
+	Kept map[string]ng.UserStop
 	// ReadErr and WriteErr are what reading a record, and saving or forgetting one, fail with.
 	ReadErr, WriteErr error
 }
 
 // UserStop returns what is kept, or ReadErr.
 func (u *UserStops) UserStop(_ context.Context, target string) (*ng.UserStop, error) {
-	token, kept := u.Kept[target]
+	stop, kept := u.Kept[target]
 	if !kept || u.ReadErr != nil {
 		return nil, u.ReadErr
 	}
-	return &ng.UserStop{Token: token}, nil
+	return &stop, nil
 }
 
 // SaveUserStop keeps the record, or fails with WriteErr.
-func (u *UserStops) SaveUserStop(_ context.Context, target string, token ng.TokenHash) error {
+func (u *UserStops) SaveUserStop(_ context.Context, target string, stop ng.UserStop) error {
 	if u.WriteErr != nil {
 		return u.WriteErr
 	}
 	if u.Kept == nil {
-		u.Kept = map[string]ng.TokenHash{}
+		u.Kept = map[string]ng.UserStop{}
 	}
-	u.Kept[target] = token
+	u.Kept[target] = stop
 	return nil
 }
 

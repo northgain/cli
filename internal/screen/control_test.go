@@ -256,7 +256,7 @@ func controlled(t *testing.T, docker *agenttest.Docker, keychain agenttest.Keych
 			Hubs:    agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Images: hubs, Containers: hubs, Store: hubs, Networks: docker, Members: docker}, HubTokens: agenttest.HubTokens{}, Apps: agenttest.Apps{},
 		},
 		pickKind: agent.PickKind{Settings: agenttest.AddedSettings(), Tickets: tickets},
-		stop:     agent.Stop{Locks: &agenttest.Locks{}, Containers: docker, UserStops: &agenttest.UserStops{}},
+		stop:     agent.Stop{Locks: &agenttest.Locks{}, Containers: docker, UserStops: &agenttest.UserStops{}, Now: func() time.Time { return time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC) }},
 		remove:   agent.Remove{Locks: &agenttest.Locks{}, Containers: docker, Cleanup: docker, UserStops: &agenttest.UserStops{}},
 		inBackground: func(do func(context.Context) tea.Msg) tea.Cmd {
 			return func() tea.Msg { return do(t.Context()) }

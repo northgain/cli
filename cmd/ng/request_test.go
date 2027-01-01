@@ -58,7 +58,7 @@ func TestRun_AnOrchestratorStartsAWorkerThatRunsItsFirstInstructionAndStopsIt(t 
 			if found, err := lead.engine.FindAgent(t.Context(), worker.name); err != nil || found.State != ng.ContainerStopped {
 				t.Errorf("the worker is %q, %v; want it kept and stopped", found.State, err)
 			}
-			userStop := agent.Stop{Locks: testDirs(home).Locks, Containers: lead.engine, UserStops: testDirs(home).State}
+			userStop := agent.Stop{Locks: testDirs(home).Locks, Containers: lead.engine, UserStops: testDirs(home).State, Now: func() time.Time { return time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC) }}
 			if result, err := userStop.Run(t.Context(), agent.StopInput{Target: worker.name}); err != nil || result.Failed() {
 				t.Errorf("the user's stop = %+v, %v", result, err)
 			}
@@ -80,7 +80,7 @@ func TestRun_AnOrchestratorStartsAWorkerThatRunsItsFirstInstructionAndStopsIt(t 
 				{lead.name, "ng_request_start", "Started worker " + worker.name},
 				{worker.name, "ng_siblings", lead.name},
 				{lead.name, "ng_request_stop", "Stopped worker " + worker.name},
-				{lead.name, "ng_request_start", "The user stopped worker " + worker.name},
+				{lead.name, "ng_request_start", "The user told ng to stop worker " + worker.name},
 			} {
 				if !slices.ContainsFunc(calls, func(c ng.AuditedCall) bool {
 					return c.Caller == want.caller && c.Tool == want.tool && strings.Contains(c.Output, want.output)

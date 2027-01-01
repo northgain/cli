@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -11,18 +12,18 @@ import (
 func TestUserStop_IsKeptForEachAgentUntilItIsForgotten(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state", "ng")
 	state := NewState(dir)
-	token := ng.HashToken(ng.NewSecret("scratch-token"))
+	stop := ng.UserStop{Token: ng.HashToken(ng.NewSecret("scratch-token")), At: time.Date(2027, 1, 1, 9, 0, 0, 5, time.UTC)}
 	kept := func(target string) *ng.UserStop {
 		t.Helper()
-		stop, err := state.UserStop(t.Context(), target)
+		kept, err := state.UserStop(t.Context(), target)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return stop
+		return kept
 	}
 	before := kept("scratch")
 	for _, target := range []string{"scratch", "other"} {
-		if err := state.SaveUserStop(t.Context(), target, token); err != nil {
+		if err := state.SaveUserStop(t.Context(), target, stop); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -37,7 +38,7 @@ func TestUserStop_IsKeptForEachAgentUntilItIsForgotten(t *testing.T) {
 		}
 	}
 
-	if before != nil || during == nil || *during != (ng.UserStop{Token: token}) || kept("scratch") != nil {
+	if before != nil || during == nil || *during != stop || kept("scratch") != nil {
 		t.Errorf("UserStop(scratch) = %+v, then %+v, then %+v; want it only between its save and its forgetting", before, during, kept("scratch"))
 	}
 	if kept("other") == nil {
@@ -68,7 +69,7 @@ func TestUserStop_RefusesANameThatCannotNameAnAgent(t *testing.T) {
 	dir := t.TempDir()
 	state := NewState(filepath.Join(dir, "ng"))
 
-	if err := state.SaveUserStop(t.Context(), "../../escape", ng.HashToken(ng.NewSecret("x"))); err == nil {
+	if err := state.SaveUserStop(t.Context(), "../../escape", ng.UserStop{Token: ng.HashToken(ng.NewSecret("x"))}); err == nil {
 		t.Error("SaveUserStop(../../escape) saved a file, want it refused")
 	}
 }

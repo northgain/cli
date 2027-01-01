@@ -112,7 +112,7 @@ func onWorkers(r Runner, workers *agenttest.Docker) Runner {
 		HubTokens: agenttest.HubTokens{},
 		Poll:      time.Millisecond,
 	}
-	r.Stop = agent.Stop{Locks: locks, Containers: workers, Requests: workers, Hub: agenttest.Hub(), UserStops: stops}
+	r.Stop = agent.Stop{Locks: locks, Containers: workers, Requests: workers, Hub: agenttest.Hub(), UserStops: stops, Now: func() time.Time { return time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC) }}
 	return r
 }
 

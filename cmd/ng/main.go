@@ -103,7 +103,7 @@ func main() {
 	}
 	state := config.NewState(stateDir)
 	agents := agent.List{Containers: engine, Waking: agent.Waking{Hub: hubs.Hub, Locks: locks, Holds: state, Log: launchAgents.Own.Log}}
-	stopAgent, removeAgent := agent.Stop{Locks: locks, Containers: engine, Requests: engine, Hub: hubs.Hub, UserStops: state}, agent.Remove{Locks: locks, Containers: engine, Cleanup: engine, Hubs: hubs, UserStops: state}
+	stopAgent, removeAgent := agent.Stop{Locks: locks, Containers: engine, Requests: engine, Hub: hubs.Hub, UserStops: state, Now: time.Now}, agent.Remove{Locks: locks, Containers: engine, Cleanup: engine, Hubs: hubs, UserStops: state}
 	start := newStart(engine, files, keys, startDirs{Config: configDir, Locks: locks, Mirrors: mirrorsDir, State: state}, hubs)
 	reading := agent.Reading{Kinds: files, Containers: engine, Readers: engine, Cleanup: engine, Inspector: engine, Harnesses: harnesses(), Now: time.Now}
 	logs, diff := agent.Logs{Reading: reading, Screens: engine}, agent.Diff{Reading: reading}

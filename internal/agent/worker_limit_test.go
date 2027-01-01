@@ -72,3 +72,14 @@ func TestStart_ForARequestChangesNothingWhenTheWorkersCannotBeCounted(t *testing
 		t.Errorf("Run() = %v after %q, want the failure and nothing changed", err, w.docker.Calls)
 	}
 }
+
+func TestStart_ForARequestThatIsRefusedHoldsNoPlace(t *testing.T) {
+	w := workerWorld()
+	w.docker.Standing.Owner = "other"
+
+	result, err := carryOut(t, w, ng.RequestRestart)
+
+	if err != nil || !result.Failed() || w.locks.Reservations != 0 {
+		t.Errorf("Run() = %+v, %v having held %d places; want it refused and none held", result, err, w.locks.Reservations)
+	}
+}

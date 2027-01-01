@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/ng"
@@ -22,7 +23,7 @@ func TestStop_TheUsersHoldsAgainstItsOrchestratorUntilTheyAgree(t *testing.T) {
 	refusedCalls := changes(w.docker.Calls)
 	_, still := w.stops.Kept["scratch"]
 	request := agenttest.Asked(ng.RequestRestart)
-	request.UserAgreed = true
+	request.UserAgreed, request.MadeAt = true, stoppedAt().Add(time.Minute)
 	asked, _ := request.StartRequest()
 	agreed, agreedErr := w.start().Run(t.Context(), StartInput{Request: asked})
 
@@ -75,7 +76,7 @@ func TestRemove_ForgetsThatTheUserStoppedTheAgent(t *testing.T) {
 func TestStart_ForARequestShowsNoPathOfTheUsersMac(t *testing.T) {
 	w := workerWorld()
 	w.docker.Container, w.docker.Runs = ng.ContainerStopped, false
-	w.stops.Kept = map[string]ng.TokenHash{"scratch": ng.HashToken(ng.NewSecret("before"))}
+	w.stops.Kept = map[string]ng.UserStop{"scratch": {Token: ng.HashToken(ng.NewSecret("before"))}}
 	w.stops.WriteErr = errors.New("remove /Users/dev/.local/state/ng/stopped/scratch.json: denied")
 
 	result, err := carryOut(t, w, ng.RequestRestart)

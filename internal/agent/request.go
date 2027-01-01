@@ -18,8 +18,8 @@ type Requests interface {
 }
 
 // begin is called under the worker's lock, just before anything is changed, so what the hub says of whose worker it is still holds.
-func begin(ctx context.Context, requests Requests, hub ng.Hub, request ng.HubRequest, found ng.AgentContainer) (*ng.RequestStanding, error) {
-	standing, err := requests.BeginRequest(ctx, hub, request.Key, ng.WorkerRun{Started: found.Started, Running: found.State.Up()})
+func begin(ctx context.Context, requests Requests, hub ng.Hub, request ng.HubRequest, run ng.WorkerRun) (*ng.RequestStanding, error) {
+	standing, err := requests.BeginRequest(ctx, hub, request.Key, run)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrHubUnreached, err)
 	}

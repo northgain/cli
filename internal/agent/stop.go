@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"time"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -15,6 +16,7 @@ type Stop struct {
 	Hub      ng.Hub
 	// UserStops is told of a stop of the user's, and never of an orchestrator's.
 	UserStops UserStops
+	Now       func() time.Time
 }
 
 // StopInput is the agent to stop.
@@ -26,7 +28,7 @@ type StopInput struct {
 
 // Run stops a running agent. A stopped or missing one is left as it is, and a missing one is refused to an orchestrator.
 func (s Stop) Run(ctx context.Context, in StopInput) (EndResult, error) {
-	stopping := ending{userStops: s.UserStops, plan: func(ctx context.Context, found ng.Agent, container ng.AgentContainer) ([]ng.EndAction, *ng.Diagnostic, error) {
+	stopping := ending{userStops: s.UserStops, now: s.Now, plan: func(ctx context.Context, found ng.Agent, container ng.AgentContainer) ([]ng.EndAction, *ng.Diagnostic, error) {
 		if in.For == nil {
 			before, err := userStopOf(ctx, s.UserStops, in.Target)
 			if err != nil {
@@ -35,7 +37,7 @@ func (s Stop) Run(ctx context.Context, in StopInput) (EndResult, error) {
 			actions, refused := ng.PlanUserStop(found, container.State, before)
 			return actions, refused, nil
 		}
-		standing, err := begin(ctx, s.Requests, s.Hub, *in.For, container)
+		standing, err := begin(ctx, s.Requests, s.Hub, *in.For, ng.WorkerRun{Started: container.Started, Running: container.State.Up()})
 		if err != nil {
 			return nil, nil, err
 		}

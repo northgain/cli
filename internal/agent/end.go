@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -33,6 +34,8 @@ type ending struct {
 	// revoke has the hub forget the removed agent's token, or says why it could not. It is nil when no plan revokes one.
 	revoke    func(ctx context.Context, found ng.Agent) (*ng.Diagnostic, error)
 	userStops UserStops
+	// now is needed only by a plan that records a stop.
+	now func() time.Time
 }
 
 // run plans from what Docker holds, under the agent's lock, confirms, then applies the plan.
@@ -101,12 +104,11 @@ func (e ending) apply(ctx context.Context, containers Containers, found ng.Agent
 		}
 		return e.revoke(ctx, found)
 	case ng.RecordUserStop:
-		return recordUserStop(ctx, e.userStops, found)
+		return recordUserStop(ctx, e.userStops, found, e.now())
 	case ng.ForgetUserStop:
-		// A record left behind names the hub token of the agent that is gone, so it holds back no other.
 		return failedWith(ctx, e.userStops.ForgetUserStop(ctx, found.Target), ng.Diagnostic{
 			Severity: ng.SeverityWarning,
-			Summary:  "ng left behind its record that you stopped " + found.Named() + ", which changes nothing",
+			Summary:  "ng left behind its record that you stopped " + found.Named() + "",
 		})
 	}
 	return nil, fmt.Errorf("unknown action %q", action)

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/cli"
@@ -21,7 +22,7 @@ func TestStopStartRm_StoppedWorkerResumesItsHarnessThenRmRemovesIt(t *testing.T)
 	app := func(out *bytes.Buffer) cli.App {
 		return cli.App{
 			Stdout: out, Stderr: out, Start: start,
-			Stop:   agent.Stop{Locks: locks, Containers: engine, UserStops: config.NewState(home)},
+			Stop:   agent.Stop{Locks: locks, Containers: engine, UserStops: config.NewState(home), Now: func() time.Time { return time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC) }},
 			Remove: agent.Remove{Locks: locks, Containers: engine, Cleanup: engine, UserStops: config.NewState(home)},
 		}
 	}

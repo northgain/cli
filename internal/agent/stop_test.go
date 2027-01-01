@@ -4,13 +4,17 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/ng"
 )
 
+// stoppedAt is when the user stops an agent in the tests.
+func stoppedAt() time.Time { return time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC) }
+
 func (w *world) stop() Stop {
-	return Stop{Locks: w.locks, Containers: w.docker, Requests: w.docker, Hub: agenttest.Hub(), UserStops: w.stops}
+	return Stop{Locks: w.locks, Containers: w.docker, Requests: w.docker, Hub: agenttest.Hub(), UserStops: w.stops, Now: stoppedAt}
 }
 
 func TestStop_StopsARunningAgentAndASecondRunPlansNothing(t *testing.T) {

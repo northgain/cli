@@ -219,12 +219,15 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		return StartResult{}, err
 	}
 	if asked.For != nil {
-		if found.Standing, err = begin(ctx, s.Requests, s.Hubs.Hub, *asked.For, ng.AgentContainer{State: found.Container, Started: found.LastRun}); err != nil {
+		if found.Standing, err = begin(ctx, s.Requests, s.Hubs.Hub, *asked.For, ng.WorkerRun{Started: found.LastRun, Running: found.Container.Up()}); err != nil {
 			return StartResult{}, err
 		}
-		var reserved io.Closer
-		if reserved, found.Workers, err = s.reserve(ctx, asked.Target); err != nil {
-			return StartResult{}, err
+		reserved, reserveErr := s.reserve(ctx, asked.Target, func(workers ng.RunningWorkers) bool {
+			found.Workers = workers
+			return ng.PlanStart(asked, wanted, found).Refused == nil
+		})
+		if reserveErr != nil {
+			return StartResult{}, reserveErr
 		}
 		defer unlock(reserved, &err)
 	}
@@ -493,17 +496,28 @@ func (s Start) withoutSecrets(ctx context.Context, target string, problems []ng.
 	return redactedError{err: err, text: "start " + target + ": " + unknown}
 }
 
-// reserve counts the other workers that run or are being started, and holds this start among them until it ends, when Docker lists the worker if it runs.
-func (s Start) reserve(ctx context.Context, target string) (reserved io.Closer, counted ng.RunningWorkers, err error) {
-	reserved, err = s.Reservations.ReserveWorker(ctx, target, func(starting []string) error {
+var errNotStarting = errors.New("the start is refused")
+
+// reserve counts the workers, and holds this start among them until it ends, when Docker lists the worker if it runs.
+// One that starts says no to holds no place, so it never keeps another start from its own.
+func (s Start) reserve(ctx context.Context, target string, starts func(ng.RunningWorkers) bool) (io.Closer, error) {
+	reserved, err := s.Reservations.ReserveWorker(ctx, target, func(starting []string) error {
 		containers, err := s.Hubs.Members.ListAgents(ctx)
-		counted = ng.CountWorkers(target, containers, starting)
-		return err //nolint:wrapcheck // the adapter says what it was doing
+		if err != nil {
+			return err //nolint:wrapcheck // the adapter says what it was doing
+		}
+		if !starts(ng.CountWorkers(target, containers, starting)) {
+			return errNotStarting
+		}
+		return nil
 	})
-	if err != nil {
-		return nil, ng.RunningWorkers{}, fmt.Errorf("count the workers that run: %w", err)
+	if errors.Is(err, errNotStarting) {
+		return io.NopCloser(nil), nil
 	}
-	return reserved, counted, nil
+	if err != nil {
+		return nil, fmt.Errorf("count the workers that run: %w", err)
+	}
+	return reserved, nil
 }
 
 func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSnapshot, error) {

@@ -39,11 +39,13 @@ func TestPlanStart_ForARequestKeepsToTheLimitAndTheUsersStop(t *testing.T) {
 		{name: "a stopped worker at the limit", action: RequestStart, found: stopped, others: 2, refused: ReasonLimitReached},
 		{name: "a stopped worker under the limit", action: RequestStart, found: stopped, others: 1, first: StartContainer},
 		{name: "a restart of a running worker adds none, however many the user started", action: RequestRestart, found: running, others: 3, first: StopFirst},
+		{name: "a restart of a stopped worker at the limit", action: RequestRestart, found: stopped, others: 2, refused: ReasonLimitReached},
 		{name: "a restart of a worker that ended just before the count", action: RequestRestart, found: running, others: 2, exited: true, refused: ReasonLimitReached},
 		{name: "a restart cut off between its stop and its start", action: RequestRestart, found: cutShort, others: 3, first: StartContainer},
 		{name: "a worker the user stopped", action: RequestStart, found: stopped, stop: &UserStop{Token: own.HubToken}, refused: ReasonStoppedByUser},
 		{name: "a restart of a worker the user is stopping", action: RequestRestart, found: running, stop: &UserStop{Token: own.HubToken}, refused: ReasonStoppedByUser},
 		{name: "a worker the user stopped, once they agreed", action: RequestStart, found: stopped, stop: &UserStop{Token: own.HubToken}, agreed: true, first: ForgetStop},
+		{name: "a worker they stopped after they agreed", action: RequestStart, found: stopped, stop: &UserStop{Token: own.HubToken, At: ranAt(2)}, agreed: true, refused: ReasonStoppedByUser},
 		{name: "a worker they stopped again after it ran for their agreement", action: RequestStart, found: ranAgain, stop: &UserStop{Token: own.HubToken}, agreed: true, refused: ReasonStoppedByUser},
 		{name: "the user agreeing does not lift the limit", action: RequestStart, found: stopped, others: 2, stop: &UserStop{Token: own.HubToken}, agreed: true, refused: ReasonLimitReached},
 		{name: "one ng cannot tell the user stopped", action: RequestStart, found: stopped, stop: &UserStop{Unread: true}, refused: ReasonCheckFailed},
@@ -53,7 +55,7 @@ func TestPlanStart_ForARequestKeepsToTheLimitAndTheUsersStop(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			asked := StartRequest{Target: "scratch", Kind: WorkerKind, For: asks(tt.action)}
-			asked.For.UserAgreed = tt.agreed
+			asked.For.UserAgreed, asked.For.MadeAt = tt.agreed, ranAt(1)
 			if tt.found.Container == ContainerMissing {
 				asked.Instruction = "Fix the build."
 			}

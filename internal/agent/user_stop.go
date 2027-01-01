@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -11,7 +12,7 @@ import (
 type UserStops interface {
 	// UserStop is nil when there is no record of target.
 	UserStop(ctx context.Context, target string) (*ng.UserStop, error)
-	SaveUserStop(ctx context.Context, target string, token ng.TokenHash) error
+	SaveUserStop(ctx context.Context, target string, stop ng.UserStop) error
 	ForgetUserStop(ctx context.Context, target string) error
 }
 
@@ -28,8 +29,8 @@ func userStopOf(ctx context.Context, stops UserStops, target string) (*ng.UserSt
 }
 
 // recordUserStop only warns when it cannot, so the user's stop still stops the agent.
-func recordUserStop(ctx context.Context, stops UserStops, found ng.Agent) (*ng.Diagnostic, error) {
-	return failedWith(ctx, stops.SaveUserStop(ctx, found.Target, found.HubToken), ng.Diagnostic{
+func recordUserStop(ctx context.Context, stops UserStops, found ng.Agent, at time.Time) (*ng.Diagnostic, error) {
+	return failedWith(ctx, stops.SaveUserStop(ctx, found.Target, ng.UserStop{Token: found.HubToken, At: at}), ng.Diagnostic{
 		Severity: ng.SeverityWarning,
 		Summary:  "ng could not record that you stopped " + found.Named() + ", so an orchestrator it belongs to may start it again",
 		Fix:      found.StopCommand(),
