@@ -55,7 +55,7 @@ func TestPlanStart_ForARequestKeepsToTheLimitAndTheUsersStop(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			asked := StartRequest{Target: "scratch", Kind: WorkerKind, For: asks(tt.action)}
-			asked.For.UserAgreed, asked.For.MadeAt = tt.agreed, ranAt(1)
+			asked.For.UserAgreed, asked.For.AskedAt = tt.agreed, ranAt(1)
 			if tt.found.Container == ContainerMissing {
 				asked.Instruction = "Fix the build."
 			}

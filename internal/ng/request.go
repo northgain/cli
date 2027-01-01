@@ -74,8 +74,10 @@ type HubRequest struct {
 	// UserAgreed means the orchestrator says the user agreed to start a worker they had stopped.
 	UserAgreed bool `json:"user_agreed,omitempty"`
 	// MadeAt is when it was last asked for, since the same call made again joins it.
-	MadeAt time.Time    `json:"made_at"`
-	State  RequestState `json:"state"`
+	MadeAt time.Time `json:"made_at"`
+	// AskedAt is when it was first asked for, which the same call made again does not move: it is no new agreement of the user's.
+	AskedAt time.Time    `json:"asked_at"`
+	State   RequestState `json:"state"`
 	// Answer is a RequestAnswer as JSON.
 	Answer string `json:"answer,omitempty"`
 }

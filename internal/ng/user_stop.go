@@ -12,15 +12,15 @@ type UserStop struct {
 	Unread bool
 }
 
-func (s *UserStop) names(found Agent) bool {
-	return s != nil && !s.Unread && s.Token == found.HubToken
+func (s UserStop) names(found Agent) bool {
+	return s.Token == found.HubToken
 }
 
 // PlanUserStop is PlanStop for the user, which also records the stop of a worker that an orchestrator could start, before anything stops.
-// One already stopped is recorded too, since its orchestrator may be who stopped it.
-func PlanUserStop(found Agent, state ContainerState, before *UserStop) ([]EndAction, *Diagnostic) {
+// One already stopped is recorded again, since its orchestrator may be who stopped it, or the user may have agreed to a start that has yet to run.
+func PlanUserStop(found Agent, state ContainerState) ([]EndAction, *Diagnostic) {
 	actions, refused := PlanStop(found, state)
-	if refused != nil || state == ContainerMissing || found.Kind != WorkerKind || !found.HasHubToken() || before.names(found) {
+	if refused != nil || state == ContainerMissing || found.Kind != WorkerKind || !found.HasHubToken() {
 		return actions, refused
 	}
 	return append([]EndAction{RecordUserStop}, actions...), nil
@@ -29,7 +29,7 @@ func PlanUserStop(found Agent, state ContainerState, before *UserStop) ([]EndAct
 // refuseUserStopped refuses to start a worker the user stopped, unless its orchestrator says they agreed.
 // They agreed to lift only a stop from before the request, and only for one run, so a later stop holds when the request is carried out or joined late.
 func (asked StartRequest) refuseUserStopped(found StartSnapshot, ranSince bool) *Diagnostic {
-	if found.UserStop == nil || found.Container == ContainerMissing || asked.For.UserAgreed && !ranSince && !found.UserStop.At.After(asked.For.MadeAt) {
+	if found.UserStop == nil || found.Container == ContainerMissing || asked.For.UserAgreed && !ranSince && !found.UserStop.At.After(asked.For.AskedAt) {
 		return nil
 	}
 	refused := Diagnostic{Severity: SeverityError, Fix: "ask the user, and once they agree call ng_request_start with user_agreed"}

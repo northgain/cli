@@ -39,9 +39,9 @@ func (s *Store) AddRequest(ctx context.Context, request ng.HubRequest) (ng.HubRe
 			return ng.ErrTooManyRequests
 		}
 		kept, _, err = scanRequest(tx.QueryRowContext(ctx, `
-INSERT INTO requests (key, state, orchestrator, orchestrator_token, worker, action, details, user_agreed, made_at) VALUES (?, 'waiting', ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO requests (key, state, orchestrator, orchestrator_token, worker, action, details, user_agreed, made_at, asked_at) VALUES (?, 'waiting', ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING `+requestColumns,
-			request.Key, request.Orchestrator, request.OrchestratorToken[:], request.Worker, string(request.Action), request.Details, request.UserAgreed, millis(request.MadeAt)))
+			request.Key, request.Orchestrator, request.OrchestratorToken[:], request.Worker, string(request.Action), request.Details, request.UserAgreed, millis(request.MadeAt), millis(request.MadeAt)))
 		return err
 	})
 	if err != nil {
@@ -240,13 +240,13 @@ func (s *Store) changesOne(ctx context.Context, statement string, args ...any) (
 	return changed == 1, err //nolint:wrapcheck // each caller says what it was doing
 }
 
-const requestColumns = `key, orchestrator, orchestrator_token, worker, action, details, user_agreed, made_at, state, answer`
+const requestColumns = `key, orchestrator, orchestrator_token, worker, action, details, user_agreed, made_at, asked_at, state, answer`
 
 func scanRequest(row *sql.Row) (ng.HubRequest, bool, error) {
 	var request ng.HubRequest
 	var token []byte
-	var made int64
-	err := row.Scan(&request.Key, &request.Orchestrator, &token, &request.Worker, &request.Action, &request.Details, &request.UserAgreed, &made, &request.State, &request.Answer)
+	var made, asked int64
+	err := row.Scan(&request.Key, &request.Orchestrator, &token, &request.Worker, &request.Action, &request.Details, &request.UserAgreed, &made, &asked, &request.State, &request.Answer)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ng.HubRequest{}, false, nil
 	}
@@ -254,7 +254,7 @@ func scanRequest(row *sql.Row) (ng.HubRequest, bool, error) {
 		return ng.HubRequest{}, false, fmt.Errorf("read a request: %w", err)
 	}
 	copy(request.OrchestratorToken[:], token)
-	request.MadeAt = moment(made)
+	request.MadeAt, request.AskedAt = moment(made), moment(asked)
 	return request, true, nil
 }
 

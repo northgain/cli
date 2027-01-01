@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/northgain/cli/internal/agent"
+	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/config"
 	"github.com/northgain/cli/internal/docker"
@@ -82,7 +83,7 @@ func runningNG(t *testing.T, engine docker.CLI, home string, start agent.Start) 
 			Hub:   hub,
 			Watch: agent.Watch{List: agent.List{Containers: engine, Waking: agent.Waking{Hub: hub}}, Changes: engine},
 			Wake:  agent.Wake{Terminals: engine, Harnesses: harnesses(), Messages: engine, Secrets: engine, Hub: hub}, Work: engine,
-			Start: start, Stop: agent.Stop{Locks: locks, Containers: engine, Requests: engine, Hub: hub, UserStops: config.NewState(home), Now: func() time.Time { return time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC) }}, Requests: engine,
+			Start: start, Stop: agent.Stop{Locks: locks, Containers: engine, Requests: engine, Hub: hub, UserStops: config.NewState(home), Now: agenttest.StoppedAt}, Requests: engine,
 			Locks: locks, Holds: config.NewState(home), Program: program, Log: slog.New(slog.NewTextHandler(t.Output(), nil)),
 			Now: time.Now, //nolint:forbidigo // it waits on real agents
 		}.Run(ctx, func() { close(running) })

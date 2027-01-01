@@ -318,17 +318,17 @@ func TestStarting_IsOnlyForAnOpenStartOfTheSameOrchestrator(t *testing.T) {
 	}
 }
 
-func TestAddRequest_JoinedCountsAsMadeNow(t *testing.T) {
+func TestAddRequest_JoinedWaitsAsIfMadeNowAndKeepsWhenItWasFirstAsked(t *testing.T) {
 	store := storeWithAgents(t)
 	first, again := asked(1, ng.RequestStart, "{}"), asked(2, ng.RequestStart, "{}")
 	again.MadeAt = first.MadeAt.Add(ng.UntakenFor)
 	_, err := store.AddRequest(t.Context(), first)
 	_, againErr := store.AddRequest(t.Context(), again)
 
-	_, taken, takeErr := store.TakeRequest(t.Context(), first.Key, again.MadeAt.Add(ng.UntakenFor))
+	got, taken, takeErr := store.TakeRequest(t.Context(), first.Key, again.MadeAt.Add(ng.UntakenFor))
 
-	if errors.Join(err, againErr, takeErr) != nil || !taken {
-		t.Errorf("TakeRequest = %t, %v, want it taken while the second call waits", taken, errors.Join(err, againErr, takeErr))
+	if errors.Join(err, againErr, takeErr) != nil || !taken || !got.AskedAt.Equal(first.MadeAt) {
+		t.Errorf("TakeRequest = %+v, %t, %v, want it taken while the second call waits, asked at %v", got, taken, errors.Join(err, againErr, takeErr), first.MadeAt)
 	}
 }
 

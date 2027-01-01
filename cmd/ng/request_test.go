@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/northgain/cli/internal/agent"
+	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/cli"
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/ng"
@@ -58,7 +59,7 @@ func TestRun_AnOrchestratorStartsAWorkerThatRunsItsFirstInstructionAndStopsIt(t 
 			if found, err := lead.engine.FindAgent(t.Context(), worker.name); err != nil || found.State != ng.ContainerStopped {
 				t.Errorf("the worker is %q, %v; want it kept and stopped", found.State, err)
 			}
-			userStop := agent.Stop{Locks: testDirs(home).Locks, Containers: lead.engine, UserStops: testDirs(home).State, Now: func() time.Time { return time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC) }}
+			userStop := agent.Stop{Locks: testDirs(home).Locks, Containers: lead.engine, UserStops: testDirs(home).State, Now: agenttest.StoppedAt}
 			if result, err := userStop.Run(t.Context(), agent.StopInput{Target: worker.name}); err != nil || result.Failed() {
 				t.Errorf("the user's stop = %+v, %v", result, err)
 			}

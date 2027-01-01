@@ -108,7 +108,7 @@ func (e ending) apply(ctx context.Context, containers Containers, found ng.Agent
 	case ng.ForgetUserStop:
 		return failedWith(ctx, e.userStops.ForgetUserStop(ctx, found.Target), ng.Diagnostic{
 			Severity: ng.SeverityWarning,
-			Summary:  "ng left behind its record that you stopped " + found.Named() + "",
+			Summary:  "ng left behind its record that you stopped " + found.Named(),
 		})
 	}
 	return nil, fmt.Errorf("unknown action %q", action)

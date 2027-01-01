@@ -1056,3 +1056,6 @@ func LeadsWorker() *Docker {
 	docker.Standing = ng.RequestStanding{Stands: true, Owner: Lead, WorkerToken: worker.HubToken}
 	return &docker
 }
+
+// StoppedAt is when the user stops an agent in the tests.
+func StoppedAt() time.Time { return time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC) }

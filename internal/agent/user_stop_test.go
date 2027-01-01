@@ -23,7 +23,7 @@ func TestStop_TheUsersHoldsAgainstItsOrchestratorUntilTheyAgree(t *testing.T) {
 	refusedCalls := changes(w.docker.Calls)
 	_, still := w.stops.Kept["scratch"]
 	request := agenttest.Asked(ng.RequestRestart)
-	request.UserAgreed, request.MadeAt = true, stoppedAt().Add(time.Minute)
+	request.UserAgreed, request.AskedAt = true, agenttest.StoppedAt().Add(time.Minute)
 	asked, _ := request.StartRequest()
 	agreed, agreedErr := w.start().Run(t.Context(), StartInput{Request: asked})
 
@@ -83,5 +83,22 @@ func TestStart_ForARequestShowsNoPathOfTheUsersMac(t *testing.T) {
 
 	if err != nil || !result.Running || len(result.Diagnostics) != 1 || strings.Contains(result.Diagnostics[0].Detail, "/Users") {
 		t.Errorf("Run() = %+v, %v; want it running with a warning that names no path", result, err)
+	}
+}
+
+func TestStop_TheUsersSecondHoldsAgainstAnAgreementBetweenTheTwo(t *testing.T) {
+	w := workerWorld()
+	stop := w.stop()
+	_, firstErr := stop.Run(t.Context(), StopInput{Target: "scratch"})
+	request := agenttest.Asked(ng.RequestRestart)
+	request.UserAgreed, request.AskedAt = true, agenttest.StoppedAt().Add(time.Minute)
+	stop.Now = func() time.Time { return agenttest.StoppedAt().Add(2 * time.Minute) }
+	_, secondErr := stop.Run(t.Context(), StopInput{Target: "scratch"})
+	asked, _ := request.StartRequest()
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: asked})
+
+	if firstErr != nil || secondErr != nil || err != nil || whyRefused(result) != ng.ReasonStoppedByUser {
+		t.Errorf("Run() = %+v, %v after stops that gave %v and %v; want it refused by the second", result, err, firstErr, secondErr)
 	}
 }

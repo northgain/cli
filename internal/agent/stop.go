@@ -30,11 +30,7 @@ type StopInput struct {
 func (s Stop) Run(ctx context.Context, in StopInput) (EndResult, error) {
 	stopping := ending{userStops: s.UserStops, now: s.Now, plan: func(ctx context.Context, found ng.Agent, container ng.AgentContainer) ([]ng.EndAction, *ng.Diagnostic, error) {
 		if in.For == nil {
-			before, err := userStopOf(ctx, s.UserStops, in.Target)
-			if err != nil {
-				return nil, nil, err
-			}
-			actions, refused := ng.PlanUserStop(found, container.State, before)
+			actions, refused := ng.PlanUserStop(found, container.State)
 			return actions, refused, nil
 		}
 		standing, err := begin(ctx, s.Requests, s.Hub, *in.For, ng.WorkerRun{Started: container.Started, Running: container.State.Up()})

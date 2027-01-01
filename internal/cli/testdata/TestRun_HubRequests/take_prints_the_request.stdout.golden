@@ -6,5 +6,6 @@
   "action": "start",
   "details": "{\"repos\":[],\"instruction\":\"Fix the build.\"}",
   "made_at": "0001-01-01T00:00:00Z",
+  "asked_at": "0001-01-01T00:00:00Z",
   "state": "taken"
 }
