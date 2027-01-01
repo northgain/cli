@@ -237,7 +237,7 @@ func (a Agent) Ended(ending EndAction, found bool, applied []EndAction) string {
 	}
 	said := words.say(a.Named(), "agent", found, slices.Contains(applied, ending))
 	if ending == StopContainer && slices.Contains(applied, RecordUserStop) && !slices.Contains(applied, StopContainer) {
-		said += " No orchestrator may start it until you agree."
+		said += " An orchestrator it belongs to may not start it until you agree."
 	}
 	return said
 }

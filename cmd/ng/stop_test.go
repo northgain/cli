@@ -56,7 +56,7 @@ func TestStopStartRm_StoppedWorkerResumesItsHarnessThenRmRemovesIt(t *testing.T)
 	if want := "Stopped worker " + name + "."; !strings.Contains(stopped, want) {
 		t.Errorf("ng stop printed %q, want %q", stopped, want)
 	}
-	if want := "worker " + name + " is already stopped.\n"; stoppedAgain != want {
+	if want := "worker " + name + " is already stopped. An orchestrator it belongs to may not start it until you agree.\n"; stoppedAgain != want {
 		t.Errorf("a second ng stop printed %q, want %q", stoppedAgain, want)
 	}
 	if !strings.Contains(resumed, "Resuming ") || !strings.Contains(resumed, "Started worker "+name+".") {

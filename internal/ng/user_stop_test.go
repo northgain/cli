@@ -33,7 +33,7 @@ func TestPlanUserStop_RecordsTheStopOfAWorkerAnOrchestratorCouldStart(t *testing
 
 func TestEnded_RecordingTheUsersStopAloneStopsNothing(t *testing.T) {
 	own, _ := ownWorker()
-	if got := own.Ended(StopContainer, true, []EndAction{RecordUserStop}); !strings.Contains(got, "already stopped. No orchestrator may start it") {
+	if got := own.Ended(StopContainer, true, []EndAction{RecordUserStop}); !strings.Contains(got, "already stopped. An orchestrator it belongs to may not start it") {
 		t.Errorf("Ended() = %q, want it already stopped, and what was recorded", got)
 	}
 }
