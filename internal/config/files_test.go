@@ -219,7 +219,7 @@ func TestShipped_SetsEveryNewKeyToItsDefault(t *testing.T) {
 	if got.DefaultHarness != "" {
 		t.Errorf("default harness = %q, want none, since no harness is added yet", got.DefaultHarness)
 	}
-	if want := (agentSettings{Memory: "4g", PIDs: 1024, ReadySeconds: 120}); got.Agents != want {
+	if want := (agentSettings{Memory: "4g", PIDs: 1024, ReadySeconds: 120, MaxWorkers: 6}); got.Agents != want {
 		t.Errorf("agents = %+v, want %+v", got.Agents, want)
 	}
 	if len(got.Harness) == 0 {

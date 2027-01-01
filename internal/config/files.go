@@ -317,7 +317,7 @@ func isKnown(known map[string]reflect.Kind, name string) bool {
 
 // shipped is the settings file ng writes, over the defaults of the keys it leaves out.
 func shipped() (settings, error) {
-	typed := settings{Agents: agentSettings{ReadySeconds: defaultReadySeconds}}
+	typed := settings{Agents: agentSettings{ReadySeconds: defaultReadySeconds, MaxWorkers: defaultMaxWorkers}}
 	if _, err := toml.Decode(string(defaultSettings), &typed); err != nil {
 		return settings{}, fmt.Errorf("%s: %w", shippedName, err)
 	}

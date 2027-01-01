@@ -117,6 +117,9 @@ CREATE TABLE requests (
 ) STRICT;
 CREATE VIEW open_requests AS SELECT * FROM requests WHERE state IN ('waiting', 'taken');
 CREATE INDEX requests_by_state ON requests (state);
+`,
+			`
+ALTER TABLE requests ADD COLUMN user_agreed INTEGER NOT NULL DEFAULT 0 CHECK (user_agreed IN (0, 1));
 `},
 	}
 }

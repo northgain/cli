@@ -62,6 +62,7 @@ func TestAddRequest_JoinsOnlyAnIdenticalOneOfTheSameOrchestratorThatIsOpen(t *te
 		{name: "the same after another request for the worker", again: change(func(*ng.HubRequest) {}), between: &stop},
 		{name: "another action", again: change(func(r *ng.HubRequest) { r.Action = ng.RequestStop })},
 		{name: "other choices", again: change(func(r *ng.HubRequest) { r.Details = "{}" })},
+		{name: "the same once the user agreed", again: change(func(r *ng.HubRequest) { r.UserAgreed = true })},
 		{name: "another worker", again: change(func(r *ng.HubRequest) { r.Worker = sibling })},
 		{name: "another orchestrator", again: change(func(r *ng.HubRequest) { r.Orchestrator, r.OrchestratorToken = other, agent(other).TokenHash })},
 	}
@@ -83,7 +84,7 @@ func TestAddRequest_JoinsOnlyAnIdenticalOneOfTheSameOrchestratorThatIsOpen(t *te
 
 			kept, err := store.AddRequest(t.Context(), tt.again)
 
-			if joined := kept.Key == first.Key; err != nil || joined != tt.joins {
+			if joined := kept.Key == first.Key; err != nil || joined != tt.joins || kept.UserAgreed != tt.again.UserAgreed {
 				t.Errorf("AddRequest = %+v, %v, want it joined: %t", kept, err, tt.joins)
 			}
 		})

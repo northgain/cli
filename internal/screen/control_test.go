@@ -250,14 +250,14 @@ func controlled(t *testing.T, docker *agenttest.Docker, keychain agenttest.Keych
 		choices: agent.Choices{Settings: agenttest.AddedSettings(), Kinds: agenttest.Kinds{"worker": {Prompt: "Work.\n"}, "griller": {}}, Harnesses: harnesses},
 		start: agent.Start{
 			Settings: agenttest.AddedSettings(), Kinds: agenttest.Kinds{"worker": {Prompt: "Work.\n"}}, Keychain: keychain, Locks: &agenttest.Locks{},
-			Base: agenttest.Base(), Images: docker, Docker: docker, Containers: docker, Sandbox: docker, Status: docker, Secrets: docker,
+			Base: agenttest.Base(), Images: docker, Docker: docker, Containers: docker, Sandbox: docker, Status: docker, Secrets: docker, UserStops: &agenttest.UserStops{},
 			Harnesses: harnesses, Poll: time.Millisecond,
 			Tickets: tickets,
 			Hubs:    agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Images: hubs, Containers: hubs, Store: hubs, Networks: docker, Members: docker}, HubTokens: agenttest.HubTokens{}, Apps: agenttest.Apps{},
 		},
 		pickKind: agent.PickKind{Settings: agenttest.AddedSettings(), Tickets: tickets},
-		stop:     agent.Stop{Locks: &agenttest.Locks{}, Containers: docker},
-		remove:   agent.Remove{Locks: &agenttest.Locks{}, Containers: docker, Cleanup: docker},
+		stop:     agent.Stop{Locks: &agenttest.Locks{}, Containers: docker, UserStops: &agenttest.UserStops{}},
+		remove:   agent.Remove{Locks: &agenttest.Locks{}, Containers: docker, Cleanup: docker, UserStops: &agenttest.UserStops{}},
 		inBackground: func(do func(context.Context) tea.Msg) tea.Cmd {
 			return func() tea.Msg { return do(t.Context()) }
 		},

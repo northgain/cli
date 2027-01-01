@@ -206,5 +206,5 @@ func (s *shownNG) exited(t *testing.T) error {
 
 // testDirs are a start's folders, all under home.
 func testDirs(home string) startDirs {
-	return startDirs{Config: filepath.Join(home, ".config", "ng"), Locks: lock.New(filepath.Join(home, "locks")), Mirrors: filepath.Join(home, "repos")}
+	return startDirs{Config: filepath.Join(home, ".config", "ng"), Locks: lock.New(filepath.Join(home, "locks")), Mirrors: filepath.Join(home, "repos"), State: config.NewState(home)}
 }

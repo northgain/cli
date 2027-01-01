@@ -10,7 +10,7 @@ import (
 )
 
 func (w *world) stop() Stop {
-	return Stop{Locks: w.locks, Containers: w.docker, Requests: w.docker, Hub: agenttest.Hub()}
+	return Stop{Locks: w.locks, Containers: w.docker, Requests: w.docker, Hub: agenttest.Hub(), UserStops: w.stops}
 }
 
 func TestStop_StopsARunningAgentAndASecondRunPlansNothing(t *testing.T) {
@@ -20,7 +20,7 @@ func TestStop_StopsARunningAgentAndASecondRunPlansNothing(t *testing.T) {
 	first, firstErr := w.stop().Run(t.Context(), StopInput{Target: "scratch"})
 	second, secondErr := w.stop().Run(t.Context(), StopInput{Target: "scratch"})
 
-	if firstErr != nil || !reflect.DeepEqual(first.Agent, agenttest.Scratch()) || !first.Found || !slices.Equal(first.Actions, []ng.EndAction{ng.StopContainer}) {
+	if firstErr != nil || !reflect.DeepEqual(first.Agent, agenttest.Scratch()) || !first.Found || !slices.Equal(first.Actions, []ng.EndAction{ng.RecordUserStop, ng.StopContainer}) {
 		t.Errorf("first Run() = %+v, %v, want worker scratch found and stopped", first, firstErr)
 	}
 	if secondErr != nil || !second.Found || len(second.Actions) != 0 {

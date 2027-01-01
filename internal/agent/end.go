@@ -32,6 +32,8 @@ type ending struct {
 	confirm func(ctx context.Context, found ng.Agent, state ng.ContainerState) (bool, error)
 	// revoke has the hub forget the removed agent's token, or says why it could not. It is nil when no plan revokes one.
 	revoke func(ctx context.Context, found ng.Agent) (*ng.Diagnostic, error)
+	// userStops is where a plan records or forgets a stop of the user's.
+	userStops UserStops
 }
 
 // run plans from what Docker holds, under the agent's lock, confirms, then applies the plan.
@@ -99,6 +101,10 @@ func (e ending) apply(ctx context.Context, containers Containers, found ng.Agent
 			return nil, fmt.Errorf("%s has no hub to revoke a token in", action)
 		}
 		return e.revoke(ctx, found)
+	case ng.RecordUserStop:
+		return recordUserStop(ctx, e.userStops, found)
+	case ng.ForgetUserStop:
+		return forgetUserStop(ctx, e.userStops, found)
 	}
 	return nil, fmt.Errorf("unknown action %q", action)
 }

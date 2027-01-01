@@ -82,7 +82,7 @@ func runningNG(t *testing.T, engine docker.CLI, home string, start agent.Start) 
 			Hub:   hub,
 			Watch: agent.Watch{List: agent.List{Containers: engine, Waking: agent.Waking{Hub: hub}}, Changes: engine},
 			Wake:  agent.Wake{Terminals: engine, Harnesses: harnesses(), Messages: engine, Secrets: engine, Hub: hub}, Work: engine,
-			Start: start, Stop: agent.Stop{Locks: locks, Containers: engine, Requests: engine, Hub: hub}, Requests: engine,
+			Start: start, Stop: agent.Stop{Locks: locks, Containers: engine, Requests: engine, Hub: hub, UserStops: config.NewState(home)}, Requests: engine,
 			Locks: locks, Holds: config.NewState(home), Program: program, Log: slog.New(slog.NewTextHandler(t.Output(), nil)),
 			Now: time.Now, //nolint:forbidigo // it waits on real agents
 		}.Run(ctx, func() { close(running) })

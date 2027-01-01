@@ -39,9 +39,9 @@ func (s *Store) AddRequest(ctx context.Context, request ng.HubRequest) (ng.HubRe
 			return ng.ErrTooManyRequests
 		}
 		kept, _, err = scanRequest(tx.QueryRowContext(ctx, `
-INSERT INTO requests (key, state, orchestrator, orchestrator_token, worker, action, details, made_at) VALUES (?, 'waiting', ?, ?, ?, ?, ?, ?)
+INSERT INTO requests (key, state, orchestrator, orchestrator_token, worker, action, details, user_agreed, made_at) VALUES (?, 'waiting', ?, ?, ?, ?, ?, ?, ?)
 RETURNING `+requestColumns,
-			request.Key, request.Orchestrator, request.OrchestratorToken[:], request.Worker, string(request.Action), request.Details, millis(request.MadeAt)))
+			request.Key, request.Orchestrator, request.OrchestratorToken[:], request.Worker, string(request.Action), request.Details, request.UserAgreed, millis(request.MadeAt)))
 		return err
 	})
 	if err != nil {
@@ -55,9 +55,9 @@ RETURNING `+requestColumns,
 func joinRequest(ctx context.Context, tx *sql.Tx, request ng.HubRequest) (ng.HubRequest, bool, error) {
 	return scanRequest(tx.QueryRowContext(ctx, `
 UPDATE requests SET made_at = ? WHERE id = (SELECT max(id) FROM requests WHERE orchestrator_token = ? AND worker = ? AND state != 'withdrawn')
-	AND action = ? AND details = ? AND (answered_at IS NULL OR NOT heard AND answered_at >= ?)
+	AND action = ? AND details = ? AND user_agreed = ? AND (answered_at IS NULL OR NOT heard AND answered_at >= ?)
 RETURNING `+requestColumns,
-		millis(request.MadeAt), request.OrchestratorToken[:], request.Worker, string(request.Action), request.Details, millis(request.MadeAt.Add(-ng.AnswerKeptFor))))
+		millis(request.MadeAt), request.OrchestratorToken[:], request.Worker, string(request.Action), request.Details, request.UserAgreed, millis(request.MadeAt.Add(-ng.AnswerKeptFor))))
 }
 
 func checkRequest(request ng.HubRequest) error {
@@ -240,13 +240,13 @@ func (s *Store) changesOne(ctx context.Context, statement string, args ...any) (
 	return changed == 1, err //nolint:wrapcheck // each caller says what it was doing
 }
 
-const requestColumns = `key, orchestrator, orchestrator_token, worker, action, details, made_at, state, answer`
+const requestColumns = `key, orchestrator, orchestrator_token, worker, action, details, user_agreed, made_at, state, answer`
 
 func scanRequest(row *sql.Row) (ng.HubRequest, bool, error) {
 	var request ng.HubRequest
 	var token []byte
 	var made int64
-	err := row.Scan(&request.Key, &request.Orchestrator, &token, &request.Worker, &request.Action, &request.Details, &made, &request.State, &request.Answer)
+	err := row.Scan(&request.Key, &request.Orchestrator, &token, &request.Worker, &request.Action, &request.Details, &request.UserAgreed, &made, &request.State, &request.Answer)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ng.HubRequest{}, false, nil
 	}

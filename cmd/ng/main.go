@@ -103,8 +103,8 @@ func main() {
 	}
 	state := config.NewState(stateDir)
 	agents := agent.List{Containers: engine, Waking: agent.Waking{Hub: hubs.Hub, Locks: locks, Holds: state, Log: launchAgents.Own.Log}}
-	stopAgent, removeAgent := agent.Stop{Locks: locks, Containers: engine, Requests: engine, Hub: hubs.Hub}, agent.Remove{Locks: locks, Containers: engine, Cleanup: engine, Hubs: hubs}
-	start := newStart(engine, files, keys, startDirs{Config: configDir, Locks: locks, Mirrors: mirrorsDir}, hubs)
+	stopAgent, removeAgent := agent.Stop{Locks: locks, Containers: engine, Requests: engine, Hub: hubs.Hub, UserStops: state}, agent.Remove{Locks: locks, Containers: engine, Cleanup: engine, Hubs: hubs, UserStops: state}
+	start := newStart(engine, files, keys, startDirs{Config: configDir, Locks: locks, Mirrors: mirrorsDir, State: state}, hubs)
 	reading := agent.Reading{Kinds: files, Containers: engine, Readers: engine, Cleanup: engine, Inspector: engine, Harnesses: harnesses(), Now: time.Now}
 	logs, diff := agent.Logs{Reading: reading, Screens: engine}, agent.Diff{Reading: reading}
 	// A folder that is gone stops only ng check; ng service looks in "." in its place.
@@ -214,10 +214,11 @@ func harnesses() []ng.Harness {
 	return []ng.Harness{claudecode.Harness{}, opencode.Harness{}}
 }
 
-// startDirs are where a start works: ng's config folder, the locks and the repos' mirrors folder.
+// startDirs are where a start works: ng's config folder, the locks, the repos' mirrors folder and ng's state.
 type startDirs struct {
 	Config, Mirrors string
 	Locks           lock.Dir
+	State           config.State
 }
 
 func newStart(engine docker.CLI, files config.Files, keys agent.Keychain, dirs startDirs, hubs agent.Hubs) agent.Start {
@@ -230,6 +231,7 @@ func newStart(engine docker.CLI, files config.Files, keys agent.Keychain, dirs s
 			Mirrors: agent.Mirrors{Git: git.New(runner), Locks: dirs.Locks, Dir: dirs.Mirrors}, Files: files, Trackers: tracker.New(runner, dirs.Config), Seeds: files.Trackers(), Tokens: gh.New(runner),
 		},
 		Apps: files, Hubs: hubs, HubTokens: hubTokens{}, Requests: engine, Secrets: engine,
+		Reservations: dirs.Locks, Workers: engine, UserStops: dirs.State,
 	}
 }
 

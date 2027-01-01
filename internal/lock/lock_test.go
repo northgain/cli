@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -378,6 +379,95 @@ func TestTakeRunner_ALookDoesNotKeepARunnerFromStarting(t *testing.T) {
 
 	if err != nil || !taken {
 		t.Fatalf("TakeRunner() = %t, %v, want it taken once the look ended", taken, err)
+	}
+	if err := release.Close(); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestReserveWorker_CountsTheOtherStartsUnderWayUntilEachIsReleased(t *testing.T) {
+	locks := New(filepath.Join(t.TempDir(), "locks"))
+	reserve := func(target string) (io.Closer, []string) {
+		t.Helper()
+		var others []string
+		release, err := locks.ReserveWorker(t.Context(), target, func(starting []string) error {
+			others = starting
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return release, others
+	}
+	first, beforeFirst := reserve("one")
+	second, beforeSecond := reserve("two")
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	third, beforeThird := reserve("three")
+	if err := errors.Join(second.Close(), third.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(beforeFirst) != 0 || !slices.Equal(beforeSecond, []string{"one"}) || !slices.Equal(beforeThird, []string{"two"}) {
+		t.Errorf("the starts under way were %v, %v and %v; want none, one and two", beforeFirst, beforeSecond, beforeThird)
+	}
+}
+
+func TestReserveWorker_TwoAtOnceNeverCountTogether(t *testing.T) {
+	locks := New(filepath.Join(t.TempDir(), "locks"))
+	counting, countedFirst := make(chan struct{}), make(chan struct{})
+	waited := make(chan struct{}, 1)
+	locks.pause = func(context.Context) error {
+		select {
+		case waited <- struct{}{}:
+		default:
+		}
+		return nil
+	}
+	firstDone := make(chan error, 1)
+	go func() {
+		_, err := locks.ReserveWorker(t.Context(), "one", func([]string) error {
+			close(counting)
+			<-countedFirst
+			return nil
+		})
+		firstDone <- err
+	}()
+	<-counting
+	var others []string
+	secondDone := make(chan error, 1)
+	go func() {
+		_, err := locks.ReserveWorker(t.Context(), "two", func(starting []string) error {
+			others = starting
+			return nil
+		})
+		secondDone <- err
+	}()
+	<-waited
+	close(countedFirst)
+
+	if err := errors.Join(<-firstDone, <-secondDone); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(others, []string{"one"}) {
+		t.Errorf("the second counted %v, want the first's start", others)
+	}
+}
+
+func TestReserveWorker_ACountThatFailsReservesNothing(t *testing.T) {
+	locks := New(filepath.Join(t.TempDir(), "locks"))
+	failed := errors.New("docker is down")
+
+	_, err := locks.ReserveWorker(t.Context(), "one", func([]string) error { return failed })
+	var others []string
+	release, againErr := locks.ReserveWorker(t.Context(), "two", func(starting []string) error {
+		others = starting
+		return nil
+	})
+
+	if !errors.Is(err, failed) || againErr != nil || len(others) != 0 {
+		t.Errorf("ReserveWorker() = %v, then %v counting %v; want the failure, and then nothing under way", err, againErr, others)
 	}
 	if err := release.Close(); err != nil {
 		t.Error(err)

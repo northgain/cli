@@ -59,6 +59,17 @@ type Locks interface {
 	Take(ctx context.Context, target string) (release io.Closer, taken bool, err error)
 }
 
+// Reservations holds each start of a worker for an orchestrator, across every ng on this Mac.
+type Reservations interface {
+	// ReserveWorker hands count every other worker whose start is so held, while no other ng counts. Closing what it returns ends the start.
+	ReserveWorker(ctx context.Context, target string, count func(starting []string) error) (io.Closer, error)
+}
+
+// Workers lists the agents there are, for the workers that run to be counted.
+type Workers interface {
+	ListAgents(ctx context.Context) ([]ng.AgentContainer, error)
+}
+
 // Images is the images agents run on: ng-base, and each kind's own built on it.
 type Images interface {
 	ImageExists(ctx context.Context, image ng.Image) (bool, error)
@@ -142,6 +153,10 @@ type Start struct {
 	HubTokens HubTokens
 	// Requests is asked only for an orchestrator's request.
 	Requests Requests
+	// Reservations and Workers keep orchestrators' starts to the limit on workers that run at once.
+	Reservations Reservations
+	Workers      Workers
+	UserStops    UserStops
 	// Secrets are what ng gave the agent, taken out of what a start that failed shows of it.
 	Secrets GivenSecrets
 	// Poll is how often the start looks for the harness's status while it waits. Zero means every quarter second.
@@ -213,6 +228,11 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		if found.Standing, err = begin(ctx, s.Requests, s.Hubs.Hub, *asked.For, found.LastRun); err != nil {
 			return StartResult{}, err
 		}
+		var reserved io.Closer
+		if reserved, err = s.reserve(ctx, asked.Target, &found); err != nil {
+			return StartResult{}, err
+		}
+		defer unlock(reserved, &err)
 	}
 	var problems []ng.Diagnostic
 	hub, down, hubLeft, err := s.Hubs.down(ctx)
@@ -479,6 +499,19 @@ func (s Start) withoutSecrets(ctx context.Context, target string, problems []ng.
 	return redactedError{err: err, text: "start " + target + ": " + unknown}
 }
 
+// reserve counts the other workers that run or are being started, and holds this start among them until it ends, when Docker lists the worker if it runs.
+func (s Start) reserve(ctx context.Context, target string, found *ng.StartSnapshot) (io.Closer, error) {
+	reserved, err := s.Reservations.ReserveWorker(ctx, target, func(starting []string) error {
+		containers, err := s.Workers.ListAgents(ctx)
+		found.OtherWorkers = ng.OtherWorkers(target, containers, starting)
+		return err //nolint:wrapcheck // the adapter says what it was doing
+	})
+	if err != nil {
+		return nil, fmt.Errorf("count the workers that run: %w", err)
+	}
+	return reserved, nil
+}
+
 func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSnapshot, error) {
 	var found ng.StartSnapshot
 	var err error
@@ -492,6 +525,9 @@ func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSna
 		}
 	}
 	found.Hub = s.Hubs.Hub.Container
+	if found.UserStop, err = userStopOf(ctx, s.UserStops, target); err != nil {
+		return ng.StartSnapshot{}, err
+	}
 	existing, labelled, held, err := findAgent(ctx, s.Containers, target)
 	if err != nil {
 		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
@@ -562,6 +598,7 @@ func startSettings(settings ng.AgentSettings, harnesses []ng.Harness) ng.StartSe
 		Repos:          settings.File.Repos,
 		DefaultRepos:   settings.File.DefaultRepos,
 		Git:            settings.Git,
+		MaxWorkers:     settings.MaxWorkers,
 	}
 }
 
@@ -666,6 +703,10 @@ func (r starting) apply(ctx context.Context, result *StartResult) (cameUp bool, 
 // step runs one action, and reports true when a diagnostic it added ends the start.
 func (r starting) step(ctx context.Context, action ng.StartAction, container string, result *StartResult) (stopped bool, err error) {
 	switch action {
+	case ng.ForgetStop:
+		left, err := forgetUserStop(ctx, r.UserStops, r.plan.Agent)
+		result.Diagnostics = append(result.Diagnostics, listed(left)...)
+		return false, err
 	case ng.StopFirst:
 		return false, r.Containers.StopContainer(ctx, container) //nolint:wrapcheck // the adapter names the container
 	case ng.BuildBaseImage:

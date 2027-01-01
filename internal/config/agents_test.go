@@ -28,27 +28,29 @@ func TestAgents(t *testing.T) {
 			settings: fmt.Sprintf("harnesses = [%q]\ndefault_harness = %q\n", ids[0], ids[0]),
 			want: func(dir string) ng.AgentSettings {
 				return ng.AgentSettings{
-					File:    ng.ConfigFile{Path: filepath.Join(dir, "config.toml"), Exists: true, Harnesses: []string{ids[0]}, DefaultHarness: ids[0]},
-					Harness: shippedHarness,
-					Memory:  "4g",
-					PIDs:    1024,
-					Ready:   120 * time.Second,
+					File:       ng.ConfigFile{Path: filepath.Join(dir, "config.toml"), Exists: true, Harnesses: []string{ids[0]}, DefaultHarness: ids[0]},
+					Harness:    shippedHarness,
+					Memory:     "4g",
+					PIDs:       1024,
+					Ready:      120 * time.Second,
+					MaxWorkers: 6,
 				}
 			},
 		},
 		{
 			name:     "every key is read",
-			settings: fmt.Sprintf("[harness.%s]\ndefault_model = \"gpt\"\nargs = [\"--verbose\"]\nenv = { SOME_VAR = \"on\" }\n\n[agents]\nmemory = \"512m\"\npids = 64\nready_seconds = 30\n\n[git]\nname = \"Dev at Home\"\nemail = \"dev@home.example\"\n", ids[0]),
+			settings: fmt.Sprintf("[harness.%s]\ndefault_model = \"gpt\"\nargs = [\"--verbose\"]\nenv = { SOME_VAR = \"on\" }\n\n[agents]\nmemory = \"512m\"\npids = 64\nready_seconds = 30\nmax_workers = 2\n\n[git]\nname = \"Dev at Home\"\nemail = \"dev@home.example\"\n", ids[0]),
 			want: func(dir string) ng.AgentSettings {
 				harnesses := maps.Clone(shippedHarness)
 				harnesses[ids[0]] = ng.HarnessSettings{DefaultModel: "gpt", Args: []string{"--verbose"}, Env: map[string]string{"SOME_VAR": "on"}}
 				return ng.AgentSettings{
-					File:    ng.ConfigFile{Path: filepath.Join(dir, "config.toml"), Exists: true, Harnesses: []string{}},
-					Harness: harnesses,
-					Memory:  "512m",
-					PIDs:    64,
-					Ready:   30 * time.Second,
-					Git:     ng.GitIdentity{Name: "Dev at Home", Email: "dev@home.example"},
+					File:       ng.ConfigFile{Path: filepath.Join(dir, "config.toml"), Exists: true, Harnesses: []string{}},
+					Harness:    harnesses,
+					Memory:     "512m",
+					PIDs:       64,
+					Ready:      30 * time.Second,
+					MaxWorkers: 2,
+					Git:        ng.GitIdentity{Name: "Dev at Home", Email: "dev@home.example"},
 				}
 			},
 		},
@@ -57,12 +59,13 @@ func TestAgents(t *testing.T) {
 			settings: "[git]\nname = \"  \"\nemail = \" dev@home.example \"\n",
 			want: func(dir string) ng.AgentSettings {
 				return ng.AgentSettings{
-					File:    ng.ConfigFile{Path: filepath.Join(dir, "config.toml"), Exists: true, Harnesses: []string{}},
-					Harness: shippedHarness,
-					Memory:  "4g",
-					PIDs:    1024,
-					Ready:   120 * time.Second,
-					Git:     ng.GitIdentity{Email: "dev@home.example"},
+					File:       ng.ConfigFile{Path: filepath.Join(dir, "config.toml"), Exists: true, Harnesses: []string{}},
+					Harness:    shippedHarness,
+					Memory:     "4g",
+					PIDs:       1024,
+					Ready:      120 * time.Second,
+					MaxWorkers: 6,
+					Git:        ng.GitIdentity{Email: "dev@home.example"},
 				}
 			},
 		},
@@ -97,19 +100,31 @@ func TestAgents_NoFileIsReportedAsNotThere(t *testing.T) {
 	}
 }
 
-func TestAgents_RefusesAWaitShorterThanASecond(t *testing.T) {
-	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "config.toml"), "[agents]\nready_seconds = 0\n")
+func TestAgents_RefusesALimitNgCannotUse(t *testing.T) {
+	tests := []struct{ name, line, want string }{
+		{name: "a wait shorter than a second", line: "ready_seconds = 0", want: "[agents] ready_seconds must be 1 or more, not 0"},
+		{name: "no workers", line: "max_workers = 0", want: "line 2 (last key \"agents.max_workers\"): it must be a whole number, 1 or more, not 0"},
+		{name: "fewer than no workers", line: "max_workers = -1", want: "1 or more, not -1"},
+		{name: "a word", line: "max_workers = \"many\"", want: "line 2 (last key \"agents.max_workers\"): it must be a whole number, 1 or more, not many"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, "config.toml"), "[agents]\n"+tt.line+"\n")
 
-	_, err := New(dir, nil).Agents(t.Context())
+			_, err := New(dir, nil).Agents(t.Context())
 
-	if err == nil || !strings.Contains(err.Error(), "[agents] ready_seconds must be 1 or more, not 0") {
-		t.Errorf("err = %v, want it to say ready_seconds must be 1 or more", err)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("err = %v, want it to say %q", err, tt.want)
+			}
+		})
 	}
 }
 
 func TestShipped_LeavesOutEveryKeyWhoseDefaultIsInNg(t *testing.T) {
-	if strings.Contains(string(defaultSettings), "ready_seconds") {
-		t.Error("the file ng writes holds ready_seconds, whose default lives in ng")
+	for _, key := range []string{"ready_seconds", "max_workers"} {
+		if strings.Contains(string(defaultSettings), key) {
+			t.Errorf("the file ng writes holds %s, whose default lives in ng", key)
+		}
 	}
 }

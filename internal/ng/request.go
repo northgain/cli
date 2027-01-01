@@ -71,6 +71,8 @@ type HubRequest struct {
 	Action            RequestAction `json:"action"`
 	// Details is a start's StartDetails as JSON, and empty for any other action.
 	Details string `json:"details,omitempty"`
+	// UserAgreed means the orchestrator says the user agreed to start a worker they had stopped.
+	UserAgreed bool `json:"user_agreed,omitempty"`
 	// MadeAt is when it was last asked for, since the same call made again joins it.
 	MadeAt time.Time    `json:"made_at"`
 	State  RequestState `json:"state"`
@@ -268,9 +270,9 @@ func (s RequestStanding) owns(request HubRequest, found Agent) bool {
 	return s.links(request, found)
 }
 
-// abandoned reports whether the container found is one this request made and never ran, for an orchestrator that is gone, so no one else will remove it.
-func (s RequestStanding) abandoned(request HubRequest, found Agent, lastRun time.Time) bool {
-	return !s.Stands && found.Request == request.Key && lastRun.IsZero()
+// leftUnrun reports whether the container found is one this request made and never ran, so no one else will remove it when the request is refused.
+func (r HubRequest) leftUnrun(found Agent, lastRun time.Time) bool {
+	return found.Request == r.Key && lastRun.IsZero()
 }
 
 // links reports whether the hub knows this very container as the worker of who asked. A new one's token is never the one the hub knows.

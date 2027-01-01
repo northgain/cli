@@ -12,7 +12,7 @@ import (
 )
 
 func (w *world) remove() Remove {
-	return Remove{Locks: w.locks, Containers: w.docker, Cleanup: w.docker, Hubs: w.start().Hubs}
+	return Remove{Locks: w.locks, Containers: w.docker, Cleanup: w.docker, Hubs: w.start().Hubs, UserStops: w.stops}
 }
 
 // asker gives the one answer yes to every question, and keeps each question.

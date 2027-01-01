@@ -13,6 +13,8 @@ type Stop struct {
 	// Requests and Hub are used only for an orchestrator's request.
 	Requests Requests
 	Hub      ng.Hub
+	// UserStops is told of a stop of the user's, and never of an orchestrator's.
+	UserStops UserStops
 }
 
 // StopInput is the agent to stop.
@@ -24,9 +26,13 @@ type StopInput struct {
 
 // Run stops a running agent. A stopped or missing one is left as it is, and a missing one is refused to an orchestrator.
 func (s Stop) Run(ctx context.Context, in StopInput) (EndResult, error) {
-	stopping := ending{plan: func(ctx context.Context, found ng.Agent, container ng.AgentContainer) ([]ng.EndAction, *ng.Diagnostic, error) {
+	stopping := ending{userStops: s.UserStops, plan: func(ctx context.Context, found ng.Agent, container ng.AgentContainer) ([]ng.EndAction, *ng.Diagnostic, error) {
 		if in.For == nil {
-			actions, refused := ng.PlanStop(found, container.State)
+			before, err := userStopOf(ctx, s.UserStops, in.Target)
+			if err != nil {
+				return nil, nil, err
+			}
+			actions, refused := ng.PlanUserStop(found, container.State, before)
 			return actions, refused, nil
 		}
 		standing, err := begin(ctx, s.Requests, s.Hub, *in.For, container.Started)

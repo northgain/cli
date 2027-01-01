@@ -518,10 +518,11 @@ func AddedSettings() Settings {
 		File: ng.ConfigFile{
 			Path: "/home/dev/.config/ng/config.toml", Exists: true, Harnesses: []string{"fake"}, DefaultHarness: "fake", Repos: []ng.Repo{Monorepo()},
 		},
-		Harness: map[string]ng.HarnessSettings{"fake": {DefaultModel: "small"}},
-		Memory:  "4g",
-		PIDs:    1024,
-		Ready:   120 * time.Second,
+		Harness:    map[string]ng.HarnessSettings{"fake": {DefaultModel: "small"}},
+		Memory:     "4g",
+		PIDs:       1024,
+		Ready:      120 * time.Second,
+		MaxWorkers: 6,
 	}}
 }
 
@@ -593,6 +594,8 @@ type Locks struct {
 	// Held is the target another ng holds.
 	Held     string
 	Released int
+	// Starting is the workers whose starts another ng holds.
+	Starting []string
 }
 
 // Take takes the lock unless it is Held.
@@ -601,6 +604,51 @@ func (l *Locks) Take(_ context.Context, target string) (io.Closer, bool, error) 
 		return nil, false, nil
 	}
 	return ngtest.Closer(func() { l.Released++ }), true, nil
+}
+
+// ReserveWorker hands count Starting.
+func (l *Locks) ReserveWorker(_ context.Context, _ string, count func([]string) error) (io.Closer, error) {
+	if err := count(l.Starting); err != nil {
+		return nil, err
+	}
+	return ngtest.Closer(func() {}), nil
+}
+
+// UserStops is the record of which agents the user stopped, by name.
+type UserStops struct {
+	Kept map[string]ng.TokenHash
+	// ReadErr and WriteErr are what reading a record, and saving or forgetting one, fail with.
+	ReadErr, WriteErr error
+}
+
+// UserStop returns what is kept, or ReadErr.
+func (u *UserStops) UserStop(_ context.Context, target string) (*ng.UserStop, error) {
+	token, kept := u.Kept[target]
+	if !kept || u.ReadErr != nil {
+		return nil, u.ReadErr
+	}
+	return &ng.UserStop{Token: token}, nil
+}
+
+// SaveUserStop keeps the record, or fails with WriteErr.
+func (u *UserStops) SaveUserStop(_ context.Context, target string, token ng.TokenHash) error {
+	if u.WriteErr != nil {
+		return u.WriteErr
+	}
+	if u.Kept == nil {
+		u.Kept = map[string]ng.TokenHash{}
+	}
+	u.Kept[target] = token
+	return nil
+}
+
+// ForgetUserStop drops the record, or fails with WriteErr.
+func (u *UserStops) ForgetUserStop(_ context.Context, target string) error {
+	if u.WriteErr != nil {
+		return u.WriteErr
+	}
+	delete(u.Kept, target)
+	return nil
 }
 
 // Base is a fake ng-base.

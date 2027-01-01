@@ -71,7 +71,7 @@ func withRequest(agent Agent, key string) Agent {
 
 func TestPlanStart_ForARequest(t *testing.T) {
 	own, standing := ownWorker()
-	settings := StartSettings{Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"}}
+	settings := StartSettings{Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"}, MaxWorkers: 6}
 	members := HubMembers{Known: []HubAgent{own.HubAgent()}, Made: []HubAgent{own.HubAgent()}}
 	fresh := StartSnapshot{BaseImage: true, Network: true, Hub: "ng-hub", Standing: &RequestStanding{Stands: true}}
 	existing := StartSnapshot{

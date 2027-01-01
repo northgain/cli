@@ -42,11 +42,28 @@ func (h harnessSettings) check() error {
 // defaultReadySeconds is how long a start waits for the harness, when the settings file does not say.
 const defaultReadySeconds = 120
 
-// agentSettings holds the limits of every agent's container, and how long a start waits for its harness.
+// defaultMaxWorkers is how many workers may run at once before an orchestrator's start is refused, when the settings file does not say.
+const defaultMaxWorkers = 6
+
+// workerLimit is read with UnmarshalTOML, so a value ng cannot use is refused with its line.
+type workerLimit int
+
+// UnmarshalTOML takes a whole number, 1 or more.
+func (w *workerLimit) UnmarshalTOML(value any) error {
+	most, whole := value.(int64)
+	if !whole || most < 1 {
+		return fmt.Errorf("it must be a whole number, 1 or more, not %v", value)
+	}
+	*w = workerLimit(most)
+	return nil
+}
+
+// agentSettings holds the limits of every agent's container, how long a start waits for its harness, and how many workers may run at once for an orchestrator to start one more.
 type agentSettings struct {
-	Memory       string `toml:"memory"`
-	PIDs         int    `toml:"pids"`
-	ReadySeconds int    `toml:"ready_seconds"`
+	Memory       string      `toml:"memory"`
+	PIDs         int         `toml:"pids"`
+	ReadySeconds int         `toml:"ready_seconds"`
+	MaxWorkers   workerLimit `toml:"max_workers"`
 }
 
 func (a agentSettings) check() error {
@@ -76,11 +93,12 @@ func (f Files) Agents(ctx context.Context) (ng.AgentSettings, error) {
 		harnesses[id] = ng.HarnessSettings{DefaultModel: harness.DefaultModel, Args: harness.Args, Env: harness.Env}
 	}
 	return ng.AgentSettings{
-		File:    file,
-		Harness: harnesses,
-		Memory:  typed.Agents.Memory,
-		PIDs:    typed.Agents.PIDs,
-		Ready:   time.Duration(typed.Agents.ReadySeconds) * time.Second,
-		Git:     typed.Git.identity(),
+		File:       file,
+		Harness:    harnesses,
+		Memory:     typed.Agents.Memory,
+		PIDs:       typed.Agents.PIDs,
+		Ready:      time.Duration(typed.Agents.ReadySeconds) * time.Second,
+		MaxWorkers: int(typed.Agents.MaxWorkers),
+		Git:        typed.Git.identity(),
 	}, nil
 }

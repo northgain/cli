@@ -83,6 +83,6 @@ func TestEnding_UnknownActionIsAnError(t *testing.T) {
 }
 
 func removePlan(_ context.Context, found ng.Agent, container ng.AgentContainer) ([]ng.EndAction, *ng.Diagnostic, error) {
-	actions, refused := ng.PlanRemove(found, container.State, "ng-hub")
+	actions, refused := ng.PlanRemove(found, container.State, "ng-hub", nil)
 	return actions, refused, nil
 }
