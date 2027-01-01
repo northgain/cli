@@ -69,6 +69,9 @@ func (l *Launchd) Install(_ context.Context, agent ng.LaunchAgent) (wrote bool, 
 // Start runs the agent's ng run, unless Fails or Ends says it does not.
 func (l *Launchd) Start(_ context.Context, agent ng.LaunchAgent) error {
 	l.Calls = append(l.Calls, "start "+agent.Label)
+	if !l.Held {
+		return errors.New("start with no lock")
+	}
 	l.Found.Runs = l.Fails == nil && !l.Ends
 	return l.Fails
 }

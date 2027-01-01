@@ -25,8 +25,8 @@ type Launchd interface {
 	Start(ctx context.Context, agent ng.LaunchAgent) error
 }
 
-// RunnerLocks is the lock a hub's ng run holds while it runs, and the one that whoever changes a LaunchAgent holds.
-type RunnerLocks interface {
+// KeepRunningLocks is the lock a hub's ng run holds while it runs, and the one that whoever changes a LaunchAgent holds.
+type KeepRunningLocks interface {
 	RunnerRuns(ctx context.Context, hub string) (bool, error)
 	// TakeLaunchAgent waits for any other ng that holds it.
 	TakeLaunchAgent(ctx context.Context, label string) (io.Closer, error)
@@ -38,7 +38,7 @@ type KeepRunning struct {
 	// Hub is the name of the hub's container.
 	Hub     string
 	Launchd Launchd
-	Locks   RunnerLocks
+	Locks   KeepRunningLocks
 }
 
 func (k KeepRunning) find(ctx context.Context) (ng.LaunchAgentFound, error) {

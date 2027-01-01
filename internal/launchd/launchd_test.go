@@ -152,10 +152,10 @@ func TestInstall_CutShortWhileTheOldOneEndsLeavesTheOldFile(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*betweenLooks)
 		defer cancel()
 
-		_, err := launchd.Install(ctx, agent)
+		wrote, err := launchd.Install(ctx, agent)
 
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("Install() = %v, want it cut short", err)
+		if wrote || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Install() = %t, %v, want it cut short with nothing written", wrote, err)
 		}
 		if got := find(t, launchd, agent); got.File != ng.LaunchAgentOutdated {
 			t.Errorf("found %+v, want the file still the old one, so the next setup installs it", got)
@@ -167,10 +167,10 @@ func TestInstall_SaysWhyLaunchdRefusedIt(t *testing.T) {
 	launchd, fake, agent := newMac(t)
 	fake.refuses = "Bootstrap failed: 125: Domain does not support specified action\n"
 
-	_, err := launchd.Install(t.Context(), agent)
+	wrote, err := launchd.Install(t.Context(), agent)
 
-	if err == nil || !strings.Contains(err.Error(), "Domain does not support specified action") {
-		t.Errorf("Install() = %v, want launchctl's own words", err)
+	if !wrote || err == nil || !strings.Contains(err.Error(), "Domain does not support specified action") {
+		t.Errorf("Install() = %t, %v, want the file written, and launchctl's own words", wrote, err)
 	}
 	if got := find(t, launchd, agent); got.File != ng.LaunchAgentCurrent || got.Loaded {
 		t.Errorf("found %+v, want a file that is not loaded, which the next setup loads", got)
