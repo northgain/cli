@@ -82,6 +82,10 @@ func TestLaunch_PassesTheArgsTheSettingsAddAfterItsOwnFlags(t *testing.T) {
 	harnesstest.CheckArgs(t, Harness{})
 }
 
+func TestLaunch_SendsTheOpeningOnlyAsItStarts(t *testing.T) {
+	harnesstest.CheckOpening(t, Harness{}, "--prompt")
+}
+
 func TestLaunch_CommandsApproveEverythingAndResumeContinues(t *testing.T) {
 	launch := Harness{}.Launch(ng.LaunchInput{Model: "openai/gpt-5", Dir: "/home/agent/scratch"})
 

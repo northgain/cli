@@ -255,9 +255,13 @@ func safeTitle(title string) string {
 
 // CutLine is text printable and on one line, its runs of spaces made one, and cut to most characters with an ellipsis.
 func CutLine(text string, most int) string {
-	runes := []rune(strings.Join(strings.Fields(Printable(text)), " "))
+	return cutTo(strings.Join(strings.Fields(Printable(text)), " "), most)
+}
+
+func cutTo(text string, most int) string {
+	runes := []rune(text)
 	if len(runes) <= most {
-		return string(runes)
+		return text
 	}
 	return strings.TrimRight(string(runes[:most-1]), " ") + "…"
 }

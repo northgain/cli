@@ -136,21 +136,21 @@ func settled(ctx context.Context, result command.Result, err error, doing string
 	return fmt.Errorf("%s: %w", doing, result.Explain(err))
 }
 
-// FindAgent finds the container of the agent named target by its labels and its name, and reports its state and every label it has.
+// FindAgent finds the container of the agent named target by its labels and its name.
 // The state is ng.ContainerMissing when there is none.
 // Every later command reaches the container by its name, so a labelled container under another name is not the agent's.
-func (c CLI) FindAgent(ctx context.Context, target string) (ng.ContainerState, map[string]string, error) {
+func (c CLI) FindAgent(ctx context.Context, target string) (ng.AgentContainer, error) {
 	filters := slices.Concat([]string{"--filter", "name=^" + ng.Agent{Target: target}.Container() + "$"}, labelFilters(ng.AgentSelector(target)))
 	found, err := c.containers(ctx, filters)
 	switch {
 	case err != nil:
-		return "", nil, fmt.Errorf("find agent %s: %w", target, err)
+		return ng.AgentContainer{}, fmt.Errorf("find agent %s: %w", target, err)
 	case len(found) == 0:
-		return ng.ContainerMissing, nil, nil
+		return ng.AgentContainer{State: ng.ContainerMissing}, nil
 	case len(found) > 1:
-		return "", nil, fmt.Errorf("find agent %s: %d containers are labelled as it", target, len(found))
+		return ng.AgentContainer{}, fmt.Errorf("find agent %s: %d containers are labelled as it", target, len(found))
 	}
-	return found[0].State, found[0].Labels, nil
+	return found[0], nil
 }
 
 // ListAgents describes every container labelled as ng's, every hub's too, in one list and one inspect.
@@ -266,8 +266,8 @@ func (c CLI) CreateContainer(ctx context.Context, spec ng.ContainerSpec) error {
 	args = append(args, spec.Image)
 	result, err := c.runner.RunWithOptions(ctx, command.Options{Secrets: secrets}, "docker", args...)
 	return settled(ctx, result, err, "create "+name, func() (bool, error) {
-		state, _, err := c.FindAgent(ctx, spec.Agent.Target)
-		return state != ng.ContainerMissing, err
+		container, err := c.FindAgent(ctx, spec.Agent.Target)
+		return container.State != ng.ContainerMissing, err
 	})
 }
 
@@ -522,7 +522,7 @@ func (c CLI) HarnessRuns(ctx context.Context, container string) (bool, error) {
 	return false, fmt.Errorf("look for the harness in %s: %w", container, result.Explain(err))
 }
 
-// AgentStatus is what the harness last wrote to ng.StatusFile, and whether ng.TicketStartedFile is there, read in one copy of their folder.
+// AgentStatus is what the harness last wrote to ng.StatusFile, and whether ng.CameUpFile and ng.TicketStartedFile are there, read in one copy of their folder.
 // It reads a container that does not run too.
 func (c CLI) AgentStatus(ctx context.Context, container string) (ng.AgentStatus, error) {
 	result, err := c.runner.Run(ctx, "docker", "container", "cp", container+":"+statusFolder, "-")
@@ -543,12 +543,14 @@ func (c CLI) AgentStatus(ctx context.Context, container string) (ng.AgentStatus,
 			continue
 		case header.Name == inFolder(ng.TicketStartedFile):
 			status.TicketStarted = true
+		case header.Name == inFolder(ng.CameUpFile):
+			status.CameUp = true
 		case header.Name == inFolder(ng.StatusFile):
 			written, err := io.ReadAll(io.LimitReader(archive, mostStatus))
 			if err != nil {
 				return ng.AgentStatus{}, fmt.Errorf("read the status of %s: %w", container, err)
 			}
-			status.Harness = strings.TrimSpace(string(written))
+			status.Harness, status.SaidAt = strings.TrimSpace(string(written)), header.ModTime
 		}
 	}
 }
@@ -619,7 +621,13 @@ func (c CLI) SetGitIdentity(ctx context.Context, container string, identity ng.G
 }
 
 // ClearStatus removes ng.StatusFile, which outlives a stop, so only what the harness writes next counts.
-func (c CLI) ClearStatus(ctx context.Context, container string) error {
+// For a harness that cameUp it makes ng.CameUpFile first, so that is never forgotten.
+func (c CLI) ClearStatus(ctx context.Context, container string, cameUp bool) error {
+	if cameUp {
+		if result, err := c.runner.Run(ctx, "docker", asAgent(container, touchPath, ng.CameUpFile)...); err != nil {
+			return fmt.Errorf("record that the harness of %s came up before: %w", container, result.Explain(err))
+		}
+	}
 	result, err := c.runner.Run(ctx, "docker", asAgent(container, rmPath, "-f", ng.StatusFile)...)
 	if err != nil {
 		return fmt.Errorf("clear the status of %s: %w", container, result.Explain(err))

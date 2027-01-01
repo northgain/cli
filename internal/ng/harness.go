@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"text/template"
+	"time"
 )
 
 var (
@@ -69,6 +70,10 @@ const StatusFile = "/var/lib/ng/status"
 // It sits beside StatusFile, and outlives a stop as it does.
 const TicketStartedFile = "/var/lib/ng/ticket-started"
 
+// CameUpFile is there once a start resumes a harness that came up before, so a resume cut short is resumed again and never started afresh.
+// It sits beside StatusFile, and outlives a stop as it does.
+const CameUpFile = "/var/lib/ng/came-up"
+
 // ActivityFile is where ng-base's activity program saves what the harness signals it is doing, as an Activity in JSON.
 // It outlives a stop, and has a folder of its own, because each change replaces it and a start copies StatusFile's folder whole.
 const ActivityFile = "/var/lib/ng-activity/activity"
@@ -77,6 +82,10 @@ const ActivityFile = "/var/lib/ng-activity/activity"
 type AgentStatus struct {
 	// Harness is what the harness last wrote to StatusFile, and is empty when it wrote nothing.
 	Harness string
+	// SaidAt is when it wrote that, and zero when it wrote nothing.
+	SaidAt time.Time
+	// CameUp means CameUpFile is there.
+	CameUp bool
 	// TicketStarted means TicketStartedFile is there.
 	TicketStarted bool
 }
@@ -94,6 +103,8 @@ type LaunchInput struct {
 	// HasHubToken means the container holds its hub's address in HubEnv and its own token in HubTokenEnv, so the harness connects to the hub.
 	// A harness's config names both variables, so the token is in no file.
 	HasHubToken bool
+	// Opening is the first message the harness is sent as it starts, and never as it resumes. It is empty for an agent the user types to.
+	Opening string
 }
 
 // Launch is how a harness runs in an agent's container.

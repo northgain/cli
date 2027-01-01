@@ -26,7 +26,7 @@ type Hub struct {
 func newHubCommand(h Hub, scr screen, now func() time.Time) *cobra.Command {
 	return newGroupCommand("hub", "Run the hub agents reach one another through",
 		newHubServeCommand(h.Serve), newHubStatusCommand(h.Status, scr), newHubLogsCommand(h.Logs), newHubStopCommand(h.Stop), newHubPingCommand(h.Ping),
-		newHubAgentsCommand(h.Open), newHubJoinCommand(h.Open), newHubLeaveCommand(h.Open), newHubWatchCommand(h.Open), newHubWokenCommand(h.Open, now))
+		newHubAgentsCommand(h.Open), newHubJoinCommand(h.Open), newHubLeaveCommand(h.Open), newHubWatchCommand(h.Open), newHubWokenCommand(h.Open, now), newHubRequestCommand(h.Open, now))
 }
 
 // storeFlag is the hub's store that ng hub serve, and the commands ng runs in the hub's container, open.

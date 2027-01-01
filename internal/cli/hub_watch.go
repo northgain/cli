@@ -12,14 +12,14 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// lookAtMessages is how often the hub's store is looked at, which costs one read of a counter while nothing changes.
-const lookAtMessages = 250 * time.Millisecond
+// lookAtWork is how often the hub's store is looked at, which costs one read of a counter while nothing changes.
+const lookAtWork = 250 * time.Millisecond
 
-// newHubWatchCommand prints the agents with unread messages, one line of JSON at once and on each change, for the ng run on the Mac that runs it in the hub's container.
+// newHubWatchCommand prints the agents with unread messages and the open requests, one line of JSON at once and on each change, for the ng run on the Mac that runs it in the hub's container.
 func newHubWatchCommand(open OpenHubStore) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:    "watch",
-		Short:  "Print the agents that have messages they have not read, as JSON, until the input ends",
+		Short:  "Print the agents that have messages they have not read, and the requests not yet answered, as JSON, until the input ends",
 		Args:   noArgs,
 		Hidden: true,
 	}
@@ -37,10 +37,10 @@ func newHubWatchCommand(open OpenHubStore) *cobra.Command {
 			stop()
 		}()
 		out := json.NewEncoder(cmd.OutOrStdout())
-		err := open(ctx, *store, func(messages HubStore) error {
-			return messages.WatchPending(ctx, lookAtMessages, func(pending []ng.PendingMessages) error {
-				if err := out.Encode(orEmpty(pending)); err != nil {
-					return fmt.Errorf("print the agents: %w", err)
+		err := open(ctx, *store, func(hub HubStore) error {
+			return hub.WatchWork(ctx, lookAtWork, func(work ng.HubWork) error {
+				if err := out.Encode(ng.HubWork{Pending: orEmpty(work.Pending), Requests: orEmpty(work.Requests)}); err != nil {
+					return fmt.Errorf("print the work: %w", err)
 				}
 				return nil
 			})

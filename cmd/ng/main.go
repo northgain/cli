@@ -103,7 +103,7 @@ func main() {
 	}
 	state := config.NewState(stateDir)
 	agents := agent.List{Containers: engine, Waking: agent.Waking{Hub: hubs.Hub, Locks: locks, Holds: state, Log: launchAgents.Own.Log}}
-	stopAgent, removeAgent := agent.Stop{Locks: locks, Containers: engine}, agent.Remove{Locks: locks, Containers: engine, Cleanup: engine, Hubs: hubs}
+	stopAgent, removeAgent := agent.Stop{Locks: locks, Containers: engine, Requests: engine, Hub: hubs.Hub}, agent.Remove{Locks: locks, Containers: engine, Cleanup: engine, Hubs: hubs}
 	start := newStart(engine, files, keys, startDirs{Config: configDir, Locks: locks, Mirrors: mirrorsDir}, hubs)
 	reading := agent.Reading{Kinds: files, Containers: engine, Readers: engine, Cleanup: engine, Inspector: engine, Harnesses: harnesses(), Now: time.Now}
 	logs, diff := agent.Logs{Reading: reading, Screens: engine}, agent.Diff{Reading: reading}
@@ -145,7 +145,8 @@ func main() {
 			return runner.Runner{
 				Hub:   hubs.Hub,
 				Watch: agent.Watch{List: agent.List{Containers: engine, Waking: agent.Waking{Hub: hubs.Hub}}, Changes: engine},
-				Wake:  agent.Wake{Terminals: engine, Harnesses: harnesses(), Messages: engine, Secrets: engine, Hub: hubs.Hub}, Messages: engine,
+				Wake:  agent.Wake{Terminals: engine, Harnesses: harnesses(), Messages: engine, Secrets: engine, Hub: hubs.Hub}, Work: engine,
+				Start: start, Stop: stopAgent, Requests: engine,
 				Locks: locks, Holds: state, Program: program, Log: slog.New(slog.NewTextHandler(os.Stderr, nil)), Now: time.Now,
 			}.Run(ctx, says)
 		},
@@ -228,7 +229,7 @@ func newStart(engine docker.CLI, files config.Files, keys agent.Keychain, dirs s
 		Tickets: agent.Tickets{
 			Mirrors: agent.Mirrors{Git: git.New(runner), Locks: dirs.Locks, Dir: dirs.Mirrors}, Files: files, Trackers: tracker.New(runner, dirs.Config), Seeds: files.Trackers(), Tokens: gh.New(runner),
 		},
-		Apps: files, Hubs: hubs, HubTokens: hubTokens{},
+		Apps: files, Hubs: hubs, HubTokens: hubTokens{}, Requests: engine, Secrets: engine,
 	}
 }
 

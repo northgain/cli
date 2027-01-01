@@ -78,8 +78,8 @@ type HubTokens interface {
 
 // Containers is the agents' containers.
 type Containers interface {
-	// FindAgent reports ng.ContainerMissing when the agent has no container.
-	FindAgent(ctx context.Context, target string) (ng.ContainerState, map[string]string, error)
+	// FindAgent's container is ng.ContainerMissing when the agent has none.
+	FindAgent(ctx context.Context, target string) (ng.AgentContainer, error)
 	CreateContainer(ctx context.Context, spec ng.ContainerSpec) error
 	// Boot reports false, with boot's last line, when the container stopped before the sandbox was sealed.
 	Boot(ctx context.Context, container string, output func(string)) (sealed bool, last string, err error)
@@ -95,7 +95,8 @@ type Sandbox interface {
 	CloneRepo(ctx context.Context, container string, clone ng.Clone, output func(string)) error
 	WriteHome(ctx context.Context, container, dir string, files []ng.AgentFile) error
 	StartHarness(ctx context.Context, container string, run ng.HarnessRun) error
-	ClearStatus(ctx context.Context, container string) error
+	// ClearStatus forgets that the harness is ready, and records that it came up before when cameUp.
+	ClearStatus(ctx context.Context, container string, cameUp bool) error
 	MarkTicketStarted(ctx context.Context, container string) error
 }
 
@@ -139,6 +140,10 @@ type Start struct {
 	// Hubs is this ng's hub, which a start brings up before the agent that will reach it.
 	Hubs      Hubs
 	HubTokens HubTokens
+	// Requests is asked only for an orchestrator's request.
+	Requests Requests
+	// Secrets are what ng gave the agent, taken out of what a start that failed shows of it.
+	Secrets GivenSecrets
 	// Poll is how often the start looks for the harness's status while it waits. Zero means every quarter second.
 	Poll time.Duration
 	// BootLimit is how long the sandbox may take to be sealed. Zero means a minute.
@@ -196,8 +201,18 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	defer unlock(release, &err)
 
 	found, err := s.snapshot(ctx, asked)
+	defer func() {
+		if found.Container != ng.ContainerMissing || result.Created {
+			err = s.withoutSecrets(ctx, asked.Target, result.Diagnostics, err)
+		}
+	}()
 	if err != nil {
 		return StartResult{}, err
+	}
+	if asked.For != nil {
+		if found.Standing, err = begin(ctx, s.Requests, s.Hubs.Hub, *asked.For, found.LastRun); err != nil {
+			return StartResult{}, err
+		}
 	}
 	var problems []ng.Diagnostic
 	hub, down, hubLeft, err := s.Hubs.down(ctx)
@@ -270,7 +285,11 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		plan = ng.PlanStart(asked, wanted, found)
 	}
 	if plan.Refused != nil {
-		return StartResult{Diagnostics: append(problems, *plan.Refused)}, nil
+		result = StartResult{Diagnostics: append(problems, *plan.Refused)}
+		if plan.Abandoned {
+			s.removeMade(ctx, plan.Agent, &result)
+		}
+		return result, nil
 	}
 	progress := in.Progress
 	if progress == nil {
@@ -304,6 +323,9 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		if prompt, refused = plan.Agent.Prompt(result.Prompt, plan.Details); refused != nil {
 			return StartResult{Diagnostics: append(problems, *refused)}, nil
 		}
+		if asked.Instruction != "" {
+			prompt = ng.WithInstruction(prompt, asked.Instruction)
+		}
 		// Only the plan says which repo may hold the kind's Dockerfile, so its image is looked for now, then the start is planned again.
 		if dockerfile, has := files.Nearest(ng.Dockerfile); has {
 			if image, refused, err = s.kindImage(ctx, plan.Agent, dockerfile); err != nil || refused != nil {
@@ -323,6 +345,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		image:    image,
 		ready:    settings.Ready,
 		progress: progress,
+		request:  asked.For, instructed: asked.Instruction != "",
 	}
 	// A ready agent on a harness ng no longer has is only given its git identity, so it has no harness to launch.
 	if harness, has := ng.FindHarness(s.Harnesses, plan.Agent.Harness); has {
@@ -338,10 +361,15 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	}
 	// A new agent has its hub token only once its spec is made, so the harness is launched after it.
 	if run.harness != nil {
-		run.launch = run.harness.Launch(ng.LaunchInput{
+		launch := ng.LaunchInput{
 			Model: plan.Agent.Model, Prompt: prompt, Dir: plan.Agent.Dir(), Args: settings.Harness[run.harness.ID()].Args,
 			HasHubToken: result.Agent.HasHubToken(),
-		})
+		}
+		// No one types to a worker an orchestrator asked for, so it is told to begin.
+		if asked.For != nil {
+			launch.Opening = ng.Opening()
+		}
+		run.launch = run.harness.Launch(launch)
 	}
 	run.progress.Planned(plan)
 	cameUp, err := run.apply(ctx, &result)
@@ -355,7 +383,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		err = fmt.Errorf("apply: %w", ctx.Err())
 	}
 	if slices.Contains(plan.Actions, ng.CreateContainer) {
-		s.removeCancelled(ctx, plan.Agent, &result)
+		s.removeMade(ctx, plan.Agent, &result)
 	}
 	return result, err
 }
@@ -420,6 +448,37 @@ func (s Start) findKindFiles(ctx context.Context, plan ng.StartPlan) (ng.KindFil
 	return found, nil, nil
 }
 
+// withoutSecrets takes the secrets of the agent, which can make a program in its container answer with one, out of err and every detail of problems.
+// What they are is unknown once the container is gone, so then what was said is left out whole.
+func (s Start) withoutSecrets(ctx context.Context, target string, problems []ng.Diagnostic, err error) error {
+	if err == nil && !slices.ContainsFunc(problems, func(d ng.Diagnostic) bool { return d.Detail != "" }) {
+		return nil
+	}
+	reading, cancel := context.WithTimeout(context.WithoutCancel(ctx), mostReading)
+	defer cancel()
+	secrets, secretsErr := s.Secrets.GivenSecrets(reading, ng.Agent{Target: target}.Container(), ng.SecretEnv(s.Harnesses...))
+	unknown := ""
+	if secretsErr != nil {
+		unknown = "what was said is left out, since ng could not read the agent's secrets to take out of it: " + ng.Printable(secretsErr.Error())
+	}
+	for i, problem := range problems {
+		switch {
+		case problem.Detail == "":
+		case unknown != "":
+			problems[i].Detail = unknown
+		default:
+			problems[i].Detail = ng.Redact(problem.Detail, secrets)
+		}
+	}
+	switch {
+	case err == nil || unknown == "":
+		return redacted(err, secrets)
+	case ctx.Err() != nil:
+		return redactedError{err: err, text: "apply: " + ctx.Err().Error()}
+	}
+	return redactedError{err: err, text: "start " + target + ": " + unknown}
+}
+
 func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSnapshot, error) {
 	var found ng.StartSnapshot
 	var err error
@@ -433,11 +492,12 @@ func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSna
 		}
 	}
 	found.Hub = s.Hubs.Hub.Container
-	existing, labelled, state, err := findAgent(ctx, s.Containers, target)
+	existing, labelled, held, err := findAgent(ctx, s.Containers, target)
 	if err != nil {
 		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
 	}
-	found.Container = state
+	state := held.State
+	found.Container, found.LastRun = state, held.Started
 	if state == ng.ContainerMissing {
 		return found, nil
 	}
@@ -448,16 +508,16 @@ func (s Start) snapshot(ctx context.Context, asked ng.StartRequest) (ng.StartSna
 	container := ng.Agent{Target: target}.Container()
 	status, err := s.Status.AgentStatus(ctx, container)
 	if err != nil {
-		return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
+		return found, fmt.Errorf("snapshot: %w", err)
 	}
 	found.TicketStarted = status.TicketStarted
 	runs := false
 	if state == ng.ContainerRunning {
 		if runs, err = s.Status.HarnessRuns(ctx, container); err != nil {
-			return ng.StartSnapshot{}, fmt.Errorf("snapshot: %w", err)
+			return found, fmt.Errorf("snapshot: %w", err)
 		}
 	}
-	found.Harness = ng.HarnessStateOf(status.Harness, runs)
+	found.Harness = ng.HarnessStateOf(status, runs, found.LastRun)
 	return found, nil
 }
 
@@ -544,21 +604,20 @@ func (s Start) logins(ctx context.Context, harness ng.Harness, agent ng.Agent) (
 	return logins, agent.LoginProblems(found), nil
 }
 
-// removeCancelled removes the container of a cancelled start that planned to create it, whether or not it got that far.
-// It looks for it by the agent's labels, so a container of the same name that ng did not make is left alone.
-// One it cannot remove still holds a login, so the user is told.
-func (s Start) removeCancelled(ctx context.Context, agent ng.Agent, result *StartResult) {
+// removeMade removes the container of a start that will not go on, if it got as far as making one, and never one that lacks the agent's labels.
+// One it cannot remove still holds a login, so whoever asked is told.
+func (s Start) removeMade(ctx context.Context, agent ng.Agent, result *StartResult) {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
-	state, _, err := s.Containers.FindAgent(cleanup, agent.Target)
-	if err == nil && state != ng.ContainerMissing {
+	container, err := s.Containers.FindAgent(cleanup, agent.Target)
+	if err == nil && container.State != ng.ContainerMissing {
 		err = s.Containers.RemoveContainer(cleanup, agent.Container())
 	}
 	if err != nil {
 		result.Diagnostics = append(result.Diagnostics, ng.Diagnostic{
 			Severity: ng.SeverityError,
 			Reason:   ng.ReasonCheckFailed,
-			Summary:  "The cancelled start's container may still be there, holding a login",
+			Summary:  "The container of " + agent.Named() + " may still be there, holding a login",
 			Detail:   err.Error(),
 			Fix:      agent.RemoveCommand(),
 		})
@@ -577,6 +636,10 @@ type starting struct {
 	spec     ng.ContainerSpec
 	ready    time.Duration
 	progress Progress
+	// request is the orchestrator's the start is for, and is nil for a start of the user's.
+	request *ng.HubRequest
+	// instructed means the prompt holds the request's first instruction.
+	instructed bool
 }
 
 // apply reports cameUp once the harness was ready, so a step after it that fails or is cancelled keeps the agent.
@@ -603,6 +666,8 @@ func (r starting) apply(ctx context.Context, result *StartResult) (cameUp bool, 
 // step runs one action, and reports true when a diagnostic it added ends the start.
 func (r starting) step(ctx context.Context, action ng.StartAction, container string, result *StartResult) (stopped bool, err error) {
 	switch action {
+	case ng.StopFirst:
+		return false, r.Containers.StopContainer(ctx, container) //nolint:wrapcheck // the adapter names the container
 	case ng.BuildBaseImage:
 		return false, r.build(ctx, r.Base, result)
 	case ng.BuildKindImage:
@@ -638,6 +703,8 @@ func (r starting) step(ctx context.Context, action ng.StartAction, container str
 		result.Created = true
 	case ng.SyncHub:
 		return false, r.syncHub(ctx, result)
+	case ng.LinkWorker:
+		return r.linkWorker(ctx, result)
 	case ng.StartContainer:
 		return r.boot(ctx, container, result)
 	case ng.SetGitIdentity:
@@ -645,9 +712,9 @@ func (r starting) step(ctx context.Context, action ng.StartAction, container str
 	case ng.CloneRepo:
 		return r.clone(ctx, container, result)
 	case ng.StartHarness:
-		return false, r.startHarness(ctx, container, r.launch.Start, true)
+		return false, r.startHarness(ctx, container, true, result)
 	case ng.ResumeHarness:
-		return false, r.startHarness(ctx, container, r.launch.Resume, false)
+		return false, r.startHarness(ctx, container, false, result)
 	case ng.WaitForReady:
 		return r.waitForReady(ctx, container, result)
 	case ng.CheckLogin:
@@ -750,15 +817,13 @@ func (r starting) boot(ctx context.Context, container string, result *StartResul
 	case sealed:
 		return false, nil
 	case gaveUp(ctx, booting):
-		result.Diagnostics = append(result.Diagnostics, r.notRunning(
-			"The sandbox of "+r.plan.Agent.Named()+" was not sealed after "+seconds(limit),
+		result.Diagnostics = append(result.Diagnostics, r.notRunning("The sandbox of "+r.plan.Agent.Named()+" was not sealed after "+seconds(limit),
 			orNothing(ng.Printable(last), "boot wrote nothing")))
 		return true, nil
 	case err != nil:
 		return false, err //nolint:wrapcheck // the adapter names the container
 	}
-	result.Diagnostics = append(result.Diagnostics, r.notRunning(
-		"The sandbox of "+r.plan.Agent.Named()+" stopped before it was sealed",
+	result.Diagnostics = append(result.Diagnostics, r.notRunning("The sandbox of "+r.plan.Agent.Named()+" stopped before it was sealed",
 		orNothing(ng.Printable(last), "boot wrote nothing")))
 	return true, nil
 }
@@ -809,17 +874,22 @@ func gaveUp(ctx, limited context.Context) bool {
 
 // startHarness leaves a harness that already runs alone, as one still coming up does.
 // A harness started afresh gets its files first, so a start that stopped before writing them is finished by the next.
-func (r starting) startHarness(ctx context.Context, container string, command []string, afresh bool) error {
+func (r starting) startHarness(ctx context.Context, container string, afresh bool, result *StartResult) error {
 	runs, err := r.Status.HarnessRuns(ctx, container)
+	if runs && afresh && r.instructed {
+		result.Diagnostics = append(result.Diagnostics, ng.MayLackInstruction(r.plan.Agent))
+	}
 	if err != nil || runs {
 		return err //nolint:wrapcheck // the adapter names the container
 	}
+	command := r.launch.Resume
 	if afresh {
+		command = r.launch.Start
 		if err := r.Sandbox.WriteHome(ctx, container, r.launch.Dir, r.launch.Files); err != nil {
 			return err //nolint:wrapcheck // the adapter names the container
 		}
 	}
-	if err := r.Sandbox.ClearStatus(ctx, container); err != nil {
+	if err := r.Sandbox.ClearStatus(ctx, container, !afresh); err != nil {
 		return err //nolint:wrapcheck // the adapter names the container
 	}
 	return r.Sandbox.StartHarness(ctx, container, ng.HarnessRun{Dir: r.launch.Dir, Command: command, Env: r.env}) //nolint:wrapcheck // the adapter names the container
@@ -851,8 +921,7 @@ func (r starting) waitForReady(ctx context.Context, container string, result *St
 		case err != nil:
 			return false, err //nolint:wrapcheck // the adapter names the container
 		case !runs:
-			result.Diagnostics = append(result.Diagnostics, r.notRunning(
-				r.plan.Agent.Harness+" quit before it was ready",
+			result.Diagnostics = append(result.Diagnostics, r.notRunning(r.plan.Agent.Harness+" quit before it was ready",
 				"its tmux session ended, so "+container+" stopped"))
 			return true, nil
 		}
@@ -893,8 +962,7 @@ func (r starting) notReady(ctx context.Context, container string) ng.Diagnostic 
 	return r.notRunning(r.plan.Agent.Harness+" was not ready after "+seconds(r.ready), orNothing(screen, "its screen is empty"))
 }
 
-// notRunning is a start that stopped short of a ready harness. A container this run made is removed to try again;
-// one that was there before holds a conversation, so it is started again instead.
+// notRunning is a start that stopped short of a ready harness. Its fix removes a container this run made, and starts again one that holds a conversation.
 func (r starting) notRunning(summary, detail string) ng.Diagnostic {
 	stopped := r.plan.Agent.NotRunning(summary, detail)
 	if slices.Contains(r.plan.Actions, ng.CreateContainer) {
@@ -958,4 +1026,21 @@ func (r starting) syncHub(ctx context.Context, result *StartResult) error {
 		result.Diagnostics = append(result.Diagnostics, *failed)
 	}
 	return err
+}
+
+// linkWorker gives the worker to the orchestrator that asked, before it can run. One the hub refuses it is no one's, so what this start made of it is removed.
+func (r starting) linkWorker(ctx context.Context, result *StartResult) (stopped bool, err error) {
+	linked, err := r.Hubs.link(ctx, r.request.Key, result.Agent)
+	if err != nil || linked {
+		return false, err
+	}
+	result.Diagnostics = append(result.Diagnostics, ng.Diagnostic{
+		Severity: ng.SeverityError,
+		Reason:   ng.ReasonNotFound,
+		Summary:  r.plan.Agent.Named() + " could not be given to " + r.request.Orchestrator + ", so ng did not start it: the orchestrator is gone, or the worker has another one",
+	})
+	if slices.Contains(r.plan.Actions, ng.StartHarness) {
+		r.removeMade(ctx, r.plan.Agent, result)
+	}
+	return true, nil
 }

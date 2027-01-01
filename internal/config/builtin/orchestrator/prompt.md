@@ -30,6 +30,11 @@ A worker is an agent that writes code for one ticket or one named task.
 
 You reach your workers through ng's hub tools. `ng_siblings` names them, and they are the only agents you can reach.
 
+- `ng_request_start` starts a worker on a ticket, such as `api-42`, or on a name, and starts one that stopped again.
+  A worker on a ticket reads the ticket. One on a name knows only its first instruction, so put the whole task in it.
+- `ng_request_stop` stops a worker, which keeps its conversation and its work. `ng_request_restart` stops it and starts it again.
+- These return once it is done, which can take many minutes. When one says ng has not answered yet, make the same call again.
+  When one is refused, do what its fix says. Only the user can run a command that starts with `ng`, so ask them to.
 - `ng_inbox` lists what your workers sent you that is still open. Check it often while workers run, and before you tell the user where the work stands.
 - `ng_answer` answers a worker's question. Answer what the work settles at once. Ask the user the rest, then answer with what they said.
 - `ng_ack` acknowledges a message or an answer once you have acted on it.

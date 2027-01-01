@@ -39,9 +39,9 @@ func TestStopStartRm_StoppedWorkerResumesItsHarnessThenRmRemovesIt(t *testing.T)
 	stopped := run("stop", name)
 	stoppedState := listed()
 	stoppedAgain := run("stop", name)
-	state, _, err := engine.FindAgent(t.Context(), name)
-	if err != nil || state != ng.ContainerStopped {
-		t.Fatalf("after ng stop the container is %q, %v; want it kept and stopped", state, err)
+	found, err := engine.FindAgent(t.Context(), name)
+	if err != nil || found.State != ng.ContainerStopped {
+		t.Fatalf("after ng stop the container is %q, %v; want it kept and stopped", found.State, err)
 	}
 	resumed := run("start", "worker", name)
 	removed := run("rm", name, "--yes")
@@ -66,7 +66,7 @@ func TestStopStartRm_StoppedWorkerResumesItsHarnessThenRmRemovesIt(t *testing.T)
 	if want := "No agent is named " + name + ", so there is nothing to remove.\n"; removedAgain != want {
 		t.Errorf("a second ng rm printed %q, want %q", removedAgain, want)
 	}
-	if state, _, err := engine.FindAgent(t.Context(), name); err != nil || state != ng.ContainerMissing {
-		t.Errorf("after ng rm the container is %q, %v; want it gone", state, err)
+	if found, err := engine.FindAgent(t.Context(), name); err != nil || found.State != ng.ContainerMissing {
+		t.Errorf("after ng rm the container is %q, %v; want it gone", found.State, err)
 	}
 }

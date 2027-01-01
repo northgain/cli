@@ -1,4 +1,4 @@
-// Package runner is the ng run loop: it hears of messages in the hub and wakes the agents they are for.
+// Package runner is the ng run loop: it hears of messages in the hub and wakes the agents they are for, and carries out what orchestrators request.
 package runner
 
 import (
@@ -31,9 +31,9 @@ var ErrOutdated = errors.New("the hub is a newer ng's than this ng run: update n
 // ErrReplaced is returned once another program is where this ng run's was, so that launchd, which starts an ng run that fails again, starts the new one.
 var ErrReplaced = errors.New("another ng was installed in place of this ng run's: launchd starts it, or start ng run again")
 
-// Messages tells of every agent with messages it was not woken for, at once and on each change, until ctx ends or the hub stops.
-type Messages interface {
-	WatchMessages(ctx context.Context, hub ng.Hub, pending func([]ng.PendingMessages)) error
+// Work tells of every agent with messages it was not woken for and every open request, at once and on each change, until ctx ends or the hub stops.
+type Work interface {
+	WatchWork(ctx context.Context, hub ng.Hub, show func(ng.HubWork)) error
 }
 
 // Locks takes the lock that lets one runner run for each hub.
@@ -52,12 +52,15 @@ type Program interface {
 	Replaced(ctx context.Context) (bool, error)
 }
 
-// Runner wakes the agents of one hub.
+// Runner wakes the agents of one hub, and carries out its orchestrators' requests.
 type Runner struct {
 	Hub      ng.Hub
 	Watch    agent.Watch
 	Wake     agent.Wake
-	Messages Messages
+	Work     Work
+	Start    agent.Start
+	Stop     agent.Stop
+	Requests Requests
 	Locks    Locks
 	Holds    Holds
 	Program  Program
@@ -65,7 +68,7 @@ type Runner struct {
 	Now      func() time.Time
 }
 
-// Run wakes agents until ctx ends, and outlives the hub and Docker stopping and coming back. It ends by itself only once the hub is a newer ng's or its own program was replaced. It calls running once it is the one runner.
+// Run wakes agents and carries out requests until ctx ends, and outlives the hub and Docker stopping and coming back. It ends by itself only once the hub is a newer ng's or its own program was replaced. It calls running once it is the one runner.
 func (r Runner) Run(ctx context.Context, running func()) (err error) {
 	lock, taken, err := r.Locks.TakeRunner(ctx, r.Hub.Container)
 	switch {
@@ -80,7 +83,7 @@ func (r Runner) Run(ctx context.Context, running func()) (err error) {
 		return err //nolint:wrapcheck // the adapter says what it saved
 	}
 	running()
-	l := loop{Runner: r, events: make(chan func()), woken: map[string]ng.Woken{}, waking: map[string]context.CancelFunc{}, tryAfter: map[string]time.Time{}, failures: map[string]string{}, holds: map[string]ng.WakeHold{}}
+	l := loop{Runner: r, events: make(chan func()), woken: map[string]ng.Woken{}, waking: map[string]context.CancelFunc{}, tryAfter: map[string]time.Time{}, failures: map[string]string{}, holds: map[string]ng.WakeHold{}, jobs: map[string]*job{}}
 	return l.run(ctx)
 }
 
@@ -98,6 +101,9 @@ type loop struct {
 	tryAfter map[string]time.Time
 	holds    map[string]ng.WakeHold
 	saved    []ng.WakeHold
+	// openKeys is the key of each open request, oldest first, and jobs how far this runner got with each.
+	openKeys []string
+	jobs     map[string]*job
 	// closeHub ends the watch of the hub, and is nil while the hub does not answer.
 	closeHub context.CancelFunc
 	// failures is the last failure logged of each agent, of the hub and of saving the holds, so one that goes on is said once.
@@ -133,6 +139,7 @@ func (l *loop) run(ctx context.Context) error {
 			}
 			l.failed(ofProgram, "ng run cannot tell whether its program was replaced; trying again", err)
 			l.wake(ctx)
+			l.carryOut(ctx)
 		case <-due:
 			due = nil
 			l.wake(ctx)
@@ -160,29 +167,30 @@ func (l *loop) listed(ctx context.Context, update agent.WatchUpdate) {
 	case answering && l.closeHub == nil:
 		watching, stop := context.WithCancel(ctx)
 		l.closeHub = stop
-		l.running.Go(func() { l.watchHub(watching) })
+		l.running.Go(func() { l.watchHub(watching, ctx) })
 	case !answering && l.closeHub != nil:
 		l.closeHub()
 		l.closeHub, l.pending = nil, nil
 	}
 }
 
-// watchHub keeps one watch of the hub open, and opens it again each time it ends, until ctx does.
-func (l *loop) watchHub(ctx context.Context) {
+// watchHub keeps one watch of the hub open, and opens it again each time it ends, until ctx does. What it hears of runs on in running, which outlives the hub.
+func (l *loop) watchHub(ctx, running context.Context) {
 	watch := func(ctx context.Context) error {
-		return l.Messages.WatchMessages(ctx, l.Hub, func(pending []ng.PendingMessages) {
+		return l.Work.WatchWork(ctx, l.Hub, func(work ng.HubWork) {
 			l.tell(ctx, func() {
 				// What a hub that is down since said no longer counts.
 				if ctx.Err() == nil {
-					l.pending = pending
+					l.pending = work.Pending
 					l.endNeedless()
 					l.failed(ofHub, "", nil)
+					l.listedRequests(running, work.Requests)
 				}
 			})
 		})
 	}
 	agent.KeepWatching(ctx, watch, func(err error) {
-		l.tell(ctx, func() { l.failed(ofHub, "the hub's messages cannot be watched; trying again", err) })
+		l.tell(ctx, func() { l.failed(ofHub, "the hub's messages and requests cannot be watched; trying again", err) })
 	})
 }
 

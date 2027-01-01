@@ -2,6 +2,7 @@ package docker
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -67,14 +68,15 @@ func TestPress_TypesOnlyWhatItIsGivenAndSaysWhenTheTerminalChanged(t *testing.T)
 	}
 }
 
-func TestWatchMessages_TellsOfEachLineThroughOneRunThatEndsWithItsInput(t *testing.T) {
-	runner := &commandtest.Runner{Lines: []string{"a warning"}, Printed: []string{`[{"agent":"api-42","newest":7}]`, `[]`}}
-	var got [][]ng.PendingMessages
+func TestWatchWork_TellsOfEachLineThroughOneRunThatEndsWithItsInput(t *testing.T) {
+	runner := &commandtest.Runner{Lines: []string{"a warning"}, Printed: []string{`{"pending":[{"agent":"api-42","newest":7}],"requests":["` + requestKey + `"]}`, `{"pending":[],"requests":[]}`}}
+	var got []ng.HubWork
 
-	err := New(runner).WatchMessages(t.Context(), testHub(), func(pending []ng.PendingMessages) { got = append(got, pending) })
+	err := New(runner).WatchWork(t.Context(), testHub(), func(work ng.HubWork) { got = append(got, work) })
 
-	if err == nil || len(got) != 2 || !slices.Equal(got[0], []ng.PendingMessages{{Target: "api-42", Newest: 7}}) || len(got[1]) != 0 {
-		t.Errorf("WatchMessages() = %v after %+v, want why it ended, after the message and then none", err, got)
+	first := ng.HubWork{Pending: []ng.PendingMessages{{Target: "api-42", Newest: 7}}, Requests: []string{requestKey}}
+	if err == nil || len(got) != 2 || !reflect.DeepEqual(got[0], first) || len(got[1].Pending)+len(got[1].Requests) != 0 {
+		t.Errorf("WatchWork() = %v after %+v, want why it ended, after the message and the request and then none", err, got)
 	}
 	want := []string{"docker", "container", "exec", "--interactive", "ng-hub", "/ng", "hub", "watch", "--store", "/data/hub.db"}
 	if call := runner.Last(); len(runner.Calls) != 1 || !slices.Equal(call.Command(), want) || !call.Options.HoldInput {
@@ -82,15 +84,15 @@ func TestWatchMessages_TellsOfEachLineThroughOneRunThatEndsWithItsInput(t *testi
 	}
 }
 
-func TestWatchMessages_RefusesALineNoHubOfNgsPrints(t *testing.T) {
-	for name, line := range map[string]string{"not JSON": "hello", "a name no agent may have": `[{"agent":"../x","newest":7}]`, "no message": `[{"agent":"api-42","newest":0}]`} {
+func TestWatchWork_RefusesALineNoHubOfNgsPrints(t *testing.T) {
+	for name, line := range map[string]string{"not JSON": "hello", "a name no agent may have": `{"pending":[{"agent":"../x","newest":7}]}`, "no message": `{"pending":[{"agent":"api-42","newest":0}]}`, "a key that is an option": `{"requests":["--rm"]}`} {
 		t.Run(name, func(t *testing.T) {
 			runner := &commandtest.Runner{Printed: []string{line}}
 
-			err := New(runner).WatchMessages(t.Context(), testHub(), func(pending []ng.PendingMessages) { t.Errorf("told of %+v", pending) })
+			err := New(runner).WatchWork(t.Context(), testHub(), func(work ng.HubWork) { t.Errorf("told of %+v", work) })
 
 			if err == nil || strings.Contains(err.Error(), "stopped watching") {
-				t.Errorf("WatchMessages() = %v, want why the line was refused", err)
+				t.Errorf("WatchWork() = %v, want why the line was refused", err)
 			}
 		})
 	}

@@ -7,6 +7,9 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -14,6 +17,9 @@ import (
 
 // letGo is the file whose making lets the model answer, and which the answer removes.
 const letGo = "/tmp/answer"
+
+// firstTask is the instruction an orchestrator on the fake model gives its worker.
+const firstTask = "please list your team"
 
 type request struct {
 	Tools    []struct{ Name string }
@@ -42,6 +48,10 @@ func answer(w http.ResponseWriter, r *http.Request, failed *atomic.Bool) {
 		return
 	}
 	said := sinceAnswer(asked.Messages)
+	// An opening sends the model to the instruction its system prompt holds.
+	if strings.Contains(said, "Begin the task your instructions give you") && strings.Contains(string(body), firstTask) {
+		said = firstTask
+	}
 	// A request with no tools is the harness's own, such as for a title.
 	if len(asked.Tools) > 0 {
 		fails := strings.Contains(string(body), "please fail")
@@ -58,13 +68,15 @@ func answer(w http.ResponseWriter, r *http.Request, failed *atomic.Bool) {
 		}
 	}
 	tool, input := pick(asked, said)
+	// A harness can take two answers of one ID for one answer, so each turn of a conversation has its own.
+	turn := strconv.Itoa(len(asked.Messages))
 	w.Header().Set("Content-Type", "text/event-stream")
-	send(w, "message_start", `"message":{"id":"m","type":"message","role":"assistant","model":"fake","content":[],"stop_reason":null,"usage":{"input_tokens":1,"output_tokens":1}}`)
+	send(w, "message_start", `"message":{"id":"msg_`+turn+`","type":"message","role":"assistant","model":"fake","content":[],"stop_reason":null,"usage":{"input_tokens":1,"output_tokens":1}}`)
 	stop := "end_turn"
 	if tool != "" {
 		stop = "tool_use"
 		partial, _ := json.Marshal(input)
-		send(w, "content_block_start", `"index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"`+tool+`","input":{}}`)
+		send(w, "content_block_start", `"index":0,"content_block":{"type":"tool_use","id":"toolu_`+turn+`","name":"`+tool+`","input":{}}`)
 		send(w, "content_block_delta", `"index":0,"delta":{"type":"input_json_delta","partial_json":`+string(partial)+`}`)
 	} else {
 		send(w, "content_block_start", `"index":0,"content_block":{"type":"text","text":""}`)
@@ -92,16 +104,27 @@ func sinceAnswer(messages []message) string {
 var calls = []struct{ told, tool, input string }{
 	{"please ask", "AskUserQuestion", question},
 	{"please ask", "question", question},
-	{"please list your team", "ng_siblings", "{}"},
+	{firstTask, "ng_siblings", "{}"},
 	{"Read it with ng_inbox", "ng_inbox", "{}"},
 }
 
 const question = `{"questions":[{"question":"Tea or coffee?","header":"Drink","multiSelect":false,"options":[{"label":"Tea","description":"Hot"},{"label":"Coffee","description":"Hotter"}]}]}`
 
+// requests matches the prompt that has the model start or stop a worker.
+var requests = regexp.MustCompile(`please (start|stop) ([a-z0-9-]+)( on ([a-z-]+))?`)
+
 // pick calls nothing once the tool has answered, or when the harness does not offer it.
 func pick(asked request, said string) (tool, input string) {
 	if strings.Contains(said, "tool_result") {
 		return "", ""
+	}
+	calls := calls
+	if found := requests.FindStringSubmatch(said); found != nil {
+		input := `{"worker":"` + found[2] + `"}`
+		if found[1] == "start" {
+			input = `{"worker":"` + found[2] + `","harness":"` + found[4] + `","repos":[],"instruction":"` + firstTask + `"}`
+		}
+		calls = append(slices.Clone(calls), struct{ told, tool, input string }{found[0], "ng_request_" + found[1], input})
 	}
 	for _, call := range calls {
 		for _, offered := range asked.Tools {

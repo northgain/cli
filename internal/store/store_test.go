@@ -61,10 +61,9 @@ func TestStore_WhatIsWrittenIsReadBackAfterReopening(t *testing.T) {
 	if _, _, err := first.OpenMessages(t.Context(), worker, message.ReadAt); err != nil {
 		t.Fatalf("OpenMessages: %v", err)
 	}
-	request := ng.HubRequest{Orchestrator: orchestrator, Worker: worker, Action: ng.RequestStart, Details: `{"kind":"worker"}`, MadeAt: minutes(0)}
-	request.ID = makeRequest(t, first, request)
-	request.Answer, request.AnsweredAt = "started", minutes(1)
-	answer(t, first, request.ID, request.Answer, request.AnsweredAt)
+	request := takenRequest(t, first, asked(1, ng.RequestStart, `{"model":"opus"}`))
+	request.State, request.Answer = ng.RequestAnswered, "started"
+	answer(t, first, request.Key, request.Answer, minutes(1))
 	call := ng.HubCall{At: minutes(0), Caller: orchestrator, Tool: "ng_message", Input: `{"to":"201"}`}
 	callID, err := first.Record(t.Context(), call)
 	if err != nil {
@@ -88,7 +87,7 @@ func TestStore_WhatIsWrittenIsReadBackAfterReopening(t *testing.T) {
 	if err != nil || !slices.Equal(messages, []ng.HubMessage{message}) {
 		t.Errorf("OpenMessages = %+v, %v, want [%+v]", messages, err, message)
 	}
-	if got, found, err := again.Request(t.Context(), request.ID); err != nil || !found || got != request {
+	if got, found, err := again.Request(t.Context(), request.Key); err != nil || !found || got != request {
 		t.Errorf("Request = %+v, %t, %v, want %+v", got, found, err, request)
 	}
 	calls, err := again.Calls(t.Context())
@@ -310,40 +309,12 @@ func TestOpenMessages_ListsOnlyOpenOnesAndKeepsTheFirstTimeEachWasRead(t *testin
 	}
 }
 
-func TestAnswerRequest_KeepsOnlyTheFirstAndSaysSo(t *testing.T) {
-	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
-	id := makeRequest(t, store, ng.HubRequest{Orchestrator: orchestrator, Worker: worker, Action: ng.RequestStop, MadeAt: minutes(0)})
-	answer(t, store, id, "stopped", minutes(1))
-
-	kept, err := store.AnswerRequest(t.Context(), id, "stopped again", minutes(2))
-
-	if err != nil || kept {
-		t.Errorf("a second AnswerRequest = %t, %v, want it not kept", kept, err)
-	}
-	if got, _, err := store.Request(t.Context(), id); err != nil || got.Answer != "stopped" {
-		t.Errorf("Request = %+v, %v, want the first answer", got, err)
-	}
-	if kept, err := store.AnswerRequest(t.Context(), id+1, "started", minutes(2)); err != nil || kept {
-		t.Errorf("AnswerRequest to a request that does not exist = %t, %v, want it not kept", kept, err)
-	}
-}
-
-func TestAddRequest_RefusesAnActionNgDoesNotKnow(t *testing.T) {
-	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
-
-	_, err := store.AddRequest(t.Context(), ng.HubRequest{Orchestrator: orchestrator, Worker: worker, Action: "rebuild", MadeAt: minutes(0)})
-
-	if !errors.Is(err, errUnknownAction) {
-		t.Errorf("AddRequest: %v, want %v", err, errUnknownAction)
-	}
-}
-
 func TestStore_RefusesAZeroTime(t *testing.T) {
 	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
 	putAgents(t, store)
 	message := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "Ready?", SentAt: minutes(0)})
 	question := send(t, store, ng.HubMessage{Kind: ng.MessageQuestion, From: orchestrator, To: worker, Text: "Ready?", SentAt: minutes(0)})
-	request := makeRequest(t, store, ng.HubRequest{Orchestrator: orchestrator, Worker: worker, Action: ng.RequestStop, MadeAt: minutes(0)})
+	request := takenRequest(t, store, asked(1, ng.RequestStop, "")).Key
 	tests := []struct {
 		name  string
 		write func() error
@@ -363,7 +334,13 @@ func TestStore_RefusesAZeroTime(t *testing.T) {
 			return err
 		}},
 		{name: "AddRequest", write: func() error {
-			_, err := store.AddRequest(t.Context(), ng.HubRequest{Orchestrator: orchestrator, Worker: worker, Action: ng.RequestStop})
+			untimed := asked(2, ng.RequestStop, "")
+			untimed.MadeAt = time.Time{}
+			_, err := store.AddRequest(t.Context(), untimed)
+			return err
+		}},
+		{name: "BeginRequest", write: func() error {
+			_, _, err := store.BeginRequest(t.Context(), request, minutes(0), time.Time{})
 			return err
 		}},
 		{name: "AnswerRequest", write: func() error {
@@ -444,7 +421,7 @@ func TestStore_TextAnAgentGaveOverTheLimitIsRefused(t *testing.T) {
 			return err
 		}},
 		{name: "a request's details", store: func(text string) error {
-			_, err := store.AddRequest(t.Context(), ng.HubRequest{Orchestrator: orchestrator, Worker: worker, Action: ng.RequestStart, Details: text, MadeAt: minutes(0)})
+			_, err := store.AddRequest(t.Context(), asked(1, ng.RequestStart, text))
 			return err
 		}},
 		{name: "an agent's target", store: func(text string) error {
@@ -468,7 +445,7 @@ func TestStore_TextNgWroteOverTheLimitIsCutBeforeACharacter(t *testing.T) {
 	accented := strings.Repeat("a", ng.MostHubText-1) + "é"
 	cutAccented := accented[:ng.MostHubText-1]
 	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
-	id := makeRequest(t, store, ng.HubRequest{Orchestrator: orchestrator, Worker: worker, Action: ng.RequestRemove, MadeAt: minutes(0)})
+	id := takenRequest(t, store, asked(1, ng.RequestRemove, "")).Key
 
 	answer(t, store, id, accented, minutes(1))
 	call := ng.HubCall{At: minutes(0), Caller: accented, Tool: accented, Input: atLimit}
@@ -585,18 +562,9 @@ func send(t *testing.T, store *Store, message ng.HubMessage) int64 {
 	return id
 }
 
-func makeRequest(t *testing.T, store *Store, request ng.HubRequest) int64 {
+func answer(t *testing.T, store *Store, key, text string, at time.Time) {
 	t.Helper()
-	id, err := store.AddRequest(t.Context(), request)
-	if err != nil {
-		t.Fatalf("AddRequest: %v", err)
-	}
-	return id
-}
-
-func answer(t *testing.T, store *Store, id int64, text string, at time.Time) {
-	t.Helper()
-	kept, err := store.AnswerRequest(t.Context(), id, text, at)
+	kept, err := store.AnswerRequest(t.Context(), key, text, at)
 	if err != nil || !kept {
 		t.Fatalf("AnswerRequest = %t, %v, want it kept", kept, err)
 	}
@@ -761,29 +729,33 @@ func TestAgents_ListsEveryAgentByTarget(t *testing.T) {
 	}
 }
 
-func TestWatchPending_ShowsWhoHasUnreadMessagesOnEachChange(t *testing.T) {
+func TestWatchWork_ShowsUnreadMessagesAndOpenRequestsOnEachChange(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hub.db")
 	store, other := open(t, path), open(t, path)
 	send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "One.", SentAt: minutes(0)})
 	newest := send(t, store, ng.HubMessage{Kind: ng.MessageQuestion, From: orchestrator, To: worker, Text: "Two?", SentAt: minutes(0)})
 	toSibling := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: sibling, Text: "Three.", SentAt: minutes(0)})
+	request := asked(1, ng.RequestStop, "")
 	// Each step changes the store from another connection, as the hub does, once the step before was shown.
 	steps := []struct {
 		change func() error
 		want   []ng.PendingMessages
+		asked  []string
 	}{
 		{want: []ng.PendingMessages{{Target: worker, Newest: newest}, {Target: sibling, Newest: toSibling}}},
 		{change: func() error { return other.MarkWoken(t.Context(), worker, newest, minutes(1)) }, want: []ng.PendingMessages{{Target: worker, Newest: newest, WokenAt: minutes(1)}, {Target: sibling, Newest: toSibling}}},
 		{change: func() error { _, _, err := other.OpenMessages(t.Context(), sibling, minutes(1)); return err }, want: []ng.PendingMessages{{Target: worker, Newest: newest, WokenAt: minutes(1)}}},
+		{change: func() error { _, err := other.AddRequest(t.Context(), request); return err }, want: []ng.PendingMessages{{Target: worker, Newest: newest, WokenAt: minutes(1)}}, asked: []string{request.Key}},
+		{change: func() error { _, err := other.WithdrawRequest(t.Context(), request.Key); return err }, want: []ng.PendingMessages{{Target: worker, Newest: newest, WokenAt: minutes(1)}}},
 	}
 	errDone := errors.New("shown it all")
 	at := 0
 
-	err := store.WatchPending(t.Context(), time.Millisecond, func(got []ng.PendingMessages) error {
+	err := store.WatchWork(t.Context(), time.Millisecond, func(got ng.HubWork) error {
 		want := slices.Clone(steps[at].want)
 		slices.SortFunc(want, func(a, b ng.PendingMessages) int { return strings.Compare(a.Target, b.Target) })
-		if !slices.Equal(got, want) {
-			t.Errorf("step %d showed %+v, want %+v", at, got, want)
+		if !slices.Equal(got.Pending, want) || !slices.Equal(got.Requests, steps[at].asked) {
+			t.Errorf("step %d showed %+v, want %+v and the requests %v", at, got, want, steps[at].asked)
 		}
 		if at++; at == len(steps) {
 			return errDone
@@ -792,7 +764,7 @@ func TestWatchPending_ShowsWhoHasUnreadMessagesOnEachChange(t *testing.T) {
 	})
 
 	if !errors.Is(err, errDone) {
-		t.Errorf("WatchPending() = %v, want what show returned", err)
+		t.Errorf("WatchWork() = %v, want what show returned", err)
 	}
 }
 

@@ -16,13 +16,12 @@ import (
 )
 
 var (
-	errNotStore      = errors.New("the file is not the hub's store; move it aside and ng makes a new store")
-	errNewerStore    = errors.New("the hub's store was written by a newer ng; upgrade ng")
-	errNoToken       = errors.New("an agent's token is empty")
-	errUnknownAction = errors.New("no such action")
-	errUnknownRole   = errors.New("no such role")
-	errNoTime        = errors.New("no time was given")
-	errNotSent       = errors.New("an agent sends only a message or a question")
+	errNotStore    = errors.New("the file is not the hub's store; move it aside and ng makes a new store")
+	errNewerStore  = errors.New("the hub's store was written by a newer ng; upgrade ng")
+	errNoToken     = errors.New("an agent's token is empty")
+	errUnknownRole = errors.New("no such role")
+	errNoTime      = errors.New("no time was given")
+	errNotSent     = errors.New("an agent sends only a message or a question")
 )
 
 // schema is the store's tables. Its application id is "nghb" in ASCII.
@@ -95,6 +94,29 @@ CREATE VIEW open_messages AS SELECT * FROM messages AS m WHERE CASE m.kind
 	WHEN 'question' THEN NOT EXISTS (SELECT 1 FROM messages AS a WHERE a.answers = m.id)
 	ELSE m.acked_at IS NULL
 END;
+`,
+			// No ng made a request before this one, so the table is made again with nothing to keep.
+			`
+DROP TABLE requests;
+CREATE TABLE requests (
+	id INTEGER PRIMARY KEY,
+	key TEXT NOT NULL UNIQUE,
+	state TEXT NOT NULL CHECK (state IN ('waiting', 'taken', 'answered', 'withdrawn')),
+	orchestrator TEXT NOT NULL,
+	orchestrator_token BLOB NOT NULL,
+	worker TEXT NOT NULL,
+	action TEXT NOT NULL,
+	details TEXT NOT NULL,
+	made_at INTEGER NOT NULL,
+	begun_at INTEGER,
+	last_run TEXT NOT NULL DEFAULT '',
+	answer TEXT NOT NULL DEFAULT '',
+	answered_at INTEGER,
+	heard INTEGER NOT NULL DEFAULT 0 CHECK (heard IN (0, 1)),
+	CHECK ((state = 'answered') = (answered_at IS NOT NULL))
+) STRICT;
+CREATE VIEW open_requests AS SELECT * FROM requests WHERE state IN ('waiting', 'taken');
+CREATE INDEX requests_by_state ON requests (state);
 `},
 	}
 }
@@ -143,22 +165,24 @@ func (s *Store) PutAgent(ctx context.Context, agent ng.HubAgent) error {
 	if err := checkText(agent.Target); err != nil {
 		return fmt.Errorf("record agent %s: %w", agent.Target, err)
 	}
-	err := sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {
-		// Deleting the row takes its orchestrator and its workers with it; a rerun with the same token deletes nothing.
-		_, err := tx.ExecContext(ctx, `DELETE FROM agents WHERE target = ? AND (role != ? OR token_hash != ?)`,
-			agent.Target, string(agent.Role), agent.TokenHash[:])
-		if err != nil {
-			return fmt.Errorf("forget the agent it replaces: %w", err)
-		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO agents (target, role, token_hash) VALUES (?, ?, ?) ON CONFLICT (target) DO NOTHING`,
-			agent.Target, string(agent.Role), agent.TokenHash[:])
-		if err != nil {
-			return fmt.Errorf("add it: %w", err)
-		}
-		return nil
-	})
+	err := sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error { return putAgent(ctx, tx, agent) })
 	if err != nil {
 		return fmt.Errorf("record agent %s: %w", agent.Target, err)
+	}
+	return nil
+}
+
+func putAgent(ctx context.Context, tx *sql.Tx, agent ng.HubAgent) error {
+	// Deleting the row takes its orchestrator and its workers with it; a rerun with the same token deletes nothing.
+	_, err := tx.ExecContext(ctx, `DELETE FROM agents WHERE target = ? AND (role != ? OR token_hash != ?)`,
+		agent.Target, string(agent.Role), agent.TokenHash[:])
+	if err != nil {
+		return fmt.Errorf("forget the agent it replaces: %w", err)
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO agents (target, role, token_hash) VALUES (?, ?, ?) ON CONFLICT (target) DO NOTHING`,
+		agent.Target, string(agent.Role), agent.TokenHash[:])
+	if err != nil {
+		return fmt.Errorf("add it: %w", err)
 	}
 	return nil
 }
@@ -214,9 +238,18 @@ func (s *Store) Agents(ctx context.Context) ([]ng.HubAgent, error) {
 
 // SetOrchestrator makes orchestrator the worker's orchestrator, and refuses with ng.ErrHasOrchestrator when it has another.
 func (s *Store) SetOrchestrator(ctx context.Context, worker, orchestrator string) error {
+	return setOrchestrator(ctx, s.db, worker, orchestrator)
+}
+
+// querier is the store's file, or one transaction on it.
+type querier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func setOrchestrator(ctx context.Context, on querier, worker, orchestrator string) error {
 	// The update changes nothing; it is there so that RETURNING gives the stored orchestrator when the worker has one.
 	var current string
-	err := s.db.QueryRowContext(ctx, `
+	err := on.QueryRowContext(ctx, `
 INSERT INTO worker_orchestrator (worker, orchestrator) VALUES (?, ?)
 ON CONFLICT (worker) DO UPDATE SET worker = excluded.worker
 RETURNING orchestrator`, worker, orchestrator).Scan(&current)
@@ -384,47 +417,50 @@ WHERE id <= ? AND id IN (SELECT id FROM open_messages WHERE recipient = ? AND re
 	return nil
 }
 
-// WatchPending calls show with every agent that has open messages it has not read, at once and each time that changes,
+// WatchWork calls show with every agent that has open messages it has not read and every request not yet answered, at once and each time that changes,
 // looking for a change every so often. It ends with ctx, or with show failing, and returns why.
-func (s *Store) WatchPending(ctx context.Context, every time.Duration, show func([]ng.PendingMessages) error) error {
-	if err := s.watchPending(ctx, every, show); err != nil {
-		return fmt.Errorf("watch the messages: %w", err)
+func (s *Store) WatchWork(ctx context.Context, every time.Duration, show func(ng.HubWork) error) error {
+	if err := s.watchWork(ctx, every, show); err != nil {
+		return fmt.Errorf("watch the messages and requests: %w", err)
 	}
 	return nil
 }
 
-func (s *Store) watchPending(ctx context.Context, every time.Duration, show func([]ng.PendingMessages) error) (err error) {
+func (s *Store) watchWork(ctx context.Context, every time.Duration, show func(ng.HubWork) error) (err error) {
 	// The version is of one connection: it says whether another one changed the file since.
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
-		return err //nolint:wrapcheck // WatchPending says what it was doing
+		return err //nolint:wrapcheck // WatchWork says what it was doing
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
-	var shown []ng.PendingMessages
+	var shown ng.HubWork
 	looked := int64(-1)
 	look := time.NewTicker(every)
 	defer look.Stop()
 	for first := true; ; first = false {
 		var version int64
 		if err := conn.QueryRowContext(ctx, `PRAGMA data_version`).Scan(&version); err != nil {
-			return err //nolint:wrapcheck // WatchPending says what it was doing
+			return err //nolint:wrapcheck // WatchWork says what it was doing
 		}
 		if version != looked {
 			looked = version
-			pending, err := pendingMessages(ctx, conn)
-			if err != nil {
+			var work ng.HubWork
+			if work.Pending, err = pendingMessages(ctx, conn); err != nil {
 				return err
 			}
-			if first || !slices.Equal(pending, shown) {
-				shown = pending
-				if err := show(pending); err != nil {
+			if work.Requests, err = openRequests(ctx, conn); err != nil {
+				return err
+			}
+			if first || !slices.Equal(work.Pending, shown.Pending) || !slices.Equal(work.Requests, shown.Requests) {
+				shown = work
+				if err := show(work); err != nil {
 					return err
 				}
 			}
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err() //nolint:wrapcheck // WatchPending says what it was doing
+			return ctx.Err() //nolint:wrapcheck // WatchWork says what it was doing
 		case <-look.C:
 		}
 	}
@@ -434,7 +470,7 @@ func pendingMessages(ctx context.Context, conn *sql.Conn) ([]ng.PendingMessages,
 	// SQLite takes the other columns from the row that has the max.
 	rows, err := conn.QueryContext(ctx, `SELECT recipient, max(id), woken_at FROM open_messages WHERE read_at IS NULL GROUP BY recipient ORDER BY recipient`)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // WatchPending says what it was doing
+		return nil, err //nolint:wrapcheck // WatchWork says what it was doing
 	}
 	defer rows.Close() //nolint:errcheck // rows.Err below reports what went wrong while reading
 	var pending []ng.PendingMessages
@@ -442,12 +478,12 @@ func pendingMessages(ctx context.Context, conn *sql.Conn) ([]ng.PendingMessages,
 		var one ng.PendingMessages
 		var woken sql.NullInt64
 		if err := rows.Scan(&one.Target, &one.Newest, &woken); err != nil {
-			return nil, err //nolint:wrapcheck // WatchPending says what it was doing
+			return nil, err //nolint:wrapcheck // WatchWork says what it was doing
 		}
 		one.WokenAt = momentIf(woken)
 		pending = append(pending, one)
 	}
-	return pending, rows.Err() //nolint:wrapcheck // WatchPending says what it was doing
+	return pending, rows.Err() //nolint:wrapcheck // WatchWork says what it was doing
 }
 
 // Ack closes an open message, of any kind but a question, sent to recipient, and refuses anything else with ng.ErrNoOpenMessage.
@@ -455,16 +491,12 @@ func (s *Store) Ack(ctx context.Context, id int64, recipient string, at time.Tim
 	if err := checkTime(at); err != nil {
 		return fmt.Errorf("acknowledge message %d: %w", id, err)
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE messages SET acked_at = ?
+	acked, err := s.changesOne(ctx, `UPDATE messages SET acked_at = ?
 WHERE id IN (SELECT id FROM open_messages WHERE id = ? AND recipient = ? AND kind != 'question')`, millis(at), id, recipient)
 	if err != nil {
 		return fmt.Errorf("acknowledge message %d: %w", id, err)
 	}
-	changed, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("acknowledge message %d: %w", id, err)
-	}
-	if changed == 0 {
+	if !acked {
 		return fmt.Errorf("acknowledge message %d: %w", id, ng.ErrNoOpenMessage)
 	}
 	return nil
@@ -503,62 +535,6 @@ func checkMessage(message ng.HubMessage) error {
 		return err
 	}
 	return checkText(message.From, message.To, message.Text)
-}
-
-// AddRequest keeps what an orchestrator asked, and returns its ID. Its answer is kept by AnswerRequest.
-func (s *Store) AddRequest(ctx context.Context, request ng.HubRequest) (int64, error) {
-	if !request.Action.Known() {
-		return 0, fmt.Errorf("keep a request from %s: %w %q", request.Orchestrator, errUnknownAction, request.Action)
-	}
-	if err := checkText(request.Orchestrator, request.Worker, request.Details); err != nil {
-		return 0, fmt.Errorf("keep a request from %s: %w", request.Orchestrator, err)
-	}
-	if err := checkTime(request.MadeAt); err != nil {
-		return 0, fmt.Errorf("keep a request from %s: %w", request.Orchestrator, err)
-	}
-	id, err := s.insert(ctx, `INSERT INTO requests (orchestrator, worker, action, details, made_at) VALUES (?, ?, ?, ?, ?)`,
-		request.Orchestrator, request.Worker, string(request.Action), request.Details, millis(request.MadeAt))
-	if err != nil {
-		return 0, fmt.Errorf("keep a request from %s: %w", request.Orchestrator, err)
-	}
-	return id, nil
-}
-
-// AnswerRequest keeps ng's answer to a request, cut to what the store keeps, and reports whether it was kept.
-// Only the first answer is kept, and a request that does not exist keeps none.
-func (s *Store) AnswerRequest(ctx context.Context, id int64, answer string, at time.Time) (bool, error) {
-	if err := checkTime(at); err != nil {
-		return false, fmt.Errorf("answer request %d: %w", id, err)
-	}
-	result, err := s.db.ExecContext(ctx, `UPDATE requests SET answer = ?, answered_at = ? WHERE id = ? AND answered_at IS NULL`,
-		cut(answer), millis(at), id)
-	if err != nil {
-		return false, fmt.Errorf("answer request %d: %w", id, err)
-	}
-	changed, err := result.RowsAffected()
-	if err != nil {
-		return false, fmt.Errorf("answer request %d: %w", id, err)
-	}
-	return changed == 1, nil
-}
-
-// Request returns a request and its answer.
-func (s *Store) Request(ctx context.Context, id int64) (ng.HubRequest, bool, error) {
-	request := ng.HubRequest{ID: id}
-	var made int64
-	var answered sql.NullInt64
-	err := s.db.QueryRowContext(ctx, `
-SELECT orchestrator, worker, action, details, made_at, answer, answered_at FROM requests WHERE id = ?`, id).
-		Scan(&request.Orchestrator, &request.Worker, &request.Action, &request.Details, &made, &request.Answer, &answered)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ng.HubRequest{}, false, nil
-	}
-	if err != nil {
-		return ng.HubRequest{}, false, fmt.Errorf("read request %d: %w", id, err)
-	}
-	request.MadeAt = moment(made)
-	request.AnsweredAt = momentIf(answered)
-	return request, true, nil
 }
 
 // Record adds a call to the audit, each text cut to what the store keeps, deletes calls older than the audit keeps, and returns its ID.

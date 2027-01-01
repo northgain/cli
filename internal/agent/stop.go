@@ -10,14 +10,31 @@ import (
 type Stop struct {
 	Locks      Locks
 	Containers Containers
+	// Requests and Hub are used only for an orchestrator's request.
+	Requests Requests
+	Hub      ng.Hub
 }
 
 // StopInput is the agent to stop.
 type StopInput struct {
 	Target string
+	// For is the orchestrator's request to stop its worker, and is nil for a stop of the user's.
+	For *ng.HubRequest
 }
 
-// Run stops a running agent. A stopped or missing one is left as it is.
+// Run stops a running agent. A stopped or missing one is left as it is, and a missing one is refused to an orchestrator.
 func (s Stop) Run(ctx context.Context, in StopInput) (EndResult, error) {
-	return ending{plan: ng.PlanStop}.run(ctx, s.Locks, s.Containers, in.Target)
+	stopping := ending{plan: func(ctx context.Context, found ng.Agent, container ng.AgentContainer) ([]ng.EndAction, *ng.Diagnostic, error) {
+		if in.For == nil {
+			actions, refused := ng.PlanStop(found, container.State)
+			return actions, refused, nil
+		}
+		standing, err := begin(ctx, s.Requests, s.Hub, *in.For, container.Started)
+		if err != nil {
+			return nil, nil, err
+		}
+		actions, refused := ng.PlanRequestedStop(*in.For, *standing, found, container)
+		return actions, refused, nil
+	}}
+	return stopping.run(ctx, s.Locks, s.Containers, in.Target)
 }

@@ -101,13 +101,10 @@ func writeStartText(out io.Writer, result agent.StartResult, afterSteps bool) er
 		text.WriteString("\n")
 	}
 	writeDiagnostics(&text, result.Diagnostics)
-	named := result.Agent.Named()
-	switch {
-	case result.Failed():
-	case !slices.Contains(result.Actions, ng.WaitForReady):
-		text.WriteString(named + " is already running.\n")
-	default:
-		text.WriteString("Started " + named + ".\n")
+	if !result.Failed() {
+		text.WriteString(result.Agent.Started(result.Actions) + "\n")
+	}
+	if !result.Failed() && slices.Contains(result.Actions, ng.WaitForReady) {
 		if result.Prompt.Level != "" {
 			text.WriteString("Prompt from: " + result.Prompt.Where() + "\n")
 		}

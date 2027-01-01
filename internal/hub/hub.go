@@ -18,18 +18,23 @@ import (
 
 	"github.com/northgain/cli/internal/message"
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/request"
 )
 
 const (
 	// mostRequestBytes is far above any call a tool takes, and keeps one request from filling the hub's memory.
 	mostRequestBytes = 1 << 20
-	// mostReading and mostWriting keep a client that stalls from holding a connection open.
+	// mostReading and mostWriting keep a client that stalls from holding a connection open. Writing counts from when the call was read, so it outlasts the longest call.
 	mostReading  = 30 * time.Second
-	mostWriting  = 30 * time.Second
+	mostWriting  = ng.MostHubCall + time.Minute
 	mostStopping = 10 * time.Second
 )
 
-const roleKey = "role"
+// What a TokenInfo holds of its caller beside its name.
+const (
+	roleKey = "role"
+	hashKey = "token_hash"
+)
 
 var (
 	// errNoAnswer is all a caller is told when the store cannot say whose a token is, since the middleware sends the text.
@@ -45,11 +50,12 @@ type Store interface {
 	RecordAnswer(ctx context.Context, id int64, output string) error
 }
 
-// Data is everything the hub keeps: its callers and their audit, the teams, and the messages.
+// Data is everything the hub keeps: its callers and their audit, the teams, the messages, and the requests.
 type Data interface {
 	Store
 	message.Teams
 	message.Mailbox
+	request.Requests
 }
 
 // Hub serves the agents' tools. Make one with New.
@@ -60,11 +66,14 @@ type Hub struct {
 	answer   message.Answer
 	inbox    message.Inbox
 	ack      message.Ack
+	ask      request.Ask
 	version  string
 	// logger is where the hub reports what it cannot tell a caller, and discards it when nil.
 	logger *slog.Logger
 	// now tells the time, and is time.Now when nil.
 	now func() time.Time
+	// stopping is closed once the hub is told to stop.
+	stopping <-chan struct{}
 }
 
 // New makes a hub that serves every tool over data, and reports what it cannot tell a caller to log, or discards it when log is nil.
@@ -76,6 +85,7 @@ func New(data Data, version string, log *slog.Logger) Hub {
 		answer:   message.Answer{Teams: data, Mailbox: data},
 		inbox:    message.Inbox{Mailbox: data},
 		ack:      message.Ack{Mailbox: data},
+		ask:      request.Ask{Workers: data, Requests: data, Waiting: &request.Waiting{}},
 		version:  version,
 		logger:   log,
 	}
@@ -89,15 +99,16 @@ func (h Hub) Serve(ctx context.Context, address string, serving func(address str
 		return fmt.Errorf("serve the hub: %w", err)
 	}
 	serving(listener.Addr().String())
-	return h.serve(ctx, listener, h.tools())
+	return h.serve(ctx, listener, Hub.tools)
 }
 
 // serve returns only once every connection has ended, even one cut off after mostStopping, so the store outlives every call.
 // It counts connections, not requests: net/http reports a new one before Serve can return, so none is counted while serve waits.
-func (h Hub) serve(ctx context.Context, listener net.Listener, tools []tool) error {
+func (h Hub) serve(ctx context.Context, listener net.Listener, tools func(Hub) []tool) error {
+	h.stopping = ctx.Done()
 	var connections sync.WaitGroup
 	server := &http.Server{
-		Handler:      http.MaxBytesHandler(h.handler(tools), mostRequestBytes),
+		Handler:      http.MaxBytesHandler(h.handler(tools(h)), mostRequestBytes),
 		ReadTimeout:  mostReading,
 		WriteTimeout: mostWriting,
 		ErrorLog:     slog.NewLogLogger(h.log().Handler(), slog.LevelError),
@@ -163,15 +174,16 @@ func (h Hub) verify(ctx context.Context, token string, _ *http.Request) (*auth.T
 		return nil, auth.ErrInvalidToken
 	}
 	// Every tool handler sees the TokenInfo, so it names the caller and never holds the token.
-	return &auth.TokenInfo{UserID: caller.Target, Extra: map[string]any{roleKey: caller.Role}}, nil
+	return &auth.TokenInfo{UserID: caller.Target, Extra: map[string]any{roleKey: caller.Role, hashKey: caller.TokenHash}}, nil
 }
 
 func callerOf(info *auth.TokenInfo) (ng.HubAgent, bool) {
 	if info == nil {
 		return ng.HubAgent{}, false
 	}
-	role, ok := info.Extra[roleKey].(ng.HubRole)
-	return ng.HubAgent{Target: info.UserID, Role: role}, ok
+	role, hasRole := info.Extra[roleKey].(ng.HubRole)
+	hash, hasHash := info.Extra[hashKey].(ng.TokenHash)
+	return ng.HubAgent{Target: info.UserID, Role: role, TokenHash: hash}, hasRole && hasHash
 }
 
 func (h Hub) server(caller ng.HubAgent, tools []tool, schemas *mcp.SchemaCache) *mcp.Server {

@@ -12,6 +12,7 @@ import (
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/config"
+	"github.com/northgain/cli/internal/docker"
 	"github.com/northgain/cli/internal/install"
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/runner"
@@ -42,29 +43,7 @@ func TestRun_AnIdleAgentReadsAMessageOnceItsDraftIsCleared(t *testing.T) {
 			startOn(t, start, name, harness.ID())
 			waitUntilAnswering(t, engine, hub)
 			state := config.NewState(home)
-			ctx, stop := context.WithCancel(t.Context())
-			program, err := install.New(command.Runner{}).Running(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			ended := make(chan error, 1)
-			running := make(chan struct{})
-			go func() {
-				ended <- runner.Runner{
-					Hub:   hub,
-					Watch: agent.Watch{List: agent.List{Containers: engine, Waking: agent.Waking{Hub: hub}}, Changes: engine},
-					Wake:  agent.Wake{Terminals: engine, Harnesses: harnesses(), Messages: engine, Secrets: engine, Hub: hub}, Messages: engine,
-					Locks: testDirs(home).Locks, Holds: state, Program: program, Log: slog.New(slog.NewTextHandler(t.Output(), nil)),
-					Now: time.Now, //nolint:forbidigo // it waits on real agents
-				}.Run(ctx, func() { close(running) })
-			}()
-			t.Cleanup(func() {
-				stop()
-				if err := <-ended; err != nil {
-					t.Errorf("ng run ended with %v", err)
-				}
-			})
-			<-running
+			stop := runningNG(t, engine, home, start)
 
 			waitForHold(t, state, hub, ng.HeldByDraft)
 			shown, err := engine.Screen(t.Context(), ng.Agent{Target: name}.Container(), ng.ScreenLook{Lines: 40})
@@ -85,6 +64,37 @@ func TestRun_AnIdleAgentReadsAMessageOnceItsDraftIsCleared(t *testing.T) {
 			}
 		})
 	}
+}
+
+// runningNG has ng run serve start's hub, and returns what ends it, as the test's end does.
+func runningNG(t *testing.T, engine docker.CLI, home string, start agent.Start) (stop func()) {
+	t.Helper()
+	hub, locks := start.Hubs.Hub, testDirs(home).Locks
+	program, err := install.New(command.Runner{}).Running(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	ended := make(chan error, 1)
+	running := make(chan struct{})
+	go func() {
+		ended <- runner.Runner{
+			Hub:   hub,
+			Watch: agent.Watch{List: agent.List{Containers: engine, Waking: agent.Waking{Hub: hub}}, Changes: engine},
+			Wake:  agent.Wake{Terminals: engine, Harnesses: harnesses(), Messages: engine, Secrets: engine, Hub: hub}, Work: engine,
+			Start: start, Stop: agent.Stop{Locks: locks, Containers: engine, Requests: engine, Hub: hub}, Requests: engine,
+			Locks: locks, Holds: config.NewState(home), Program: program, Log: slog.New(slog.NewTextHandler(t.Output(), nil)),
+			Now: time.Now, //nolint:forbidigo // it waits on real agents
+		}.Run(ctx, func() { close(running) })
+	}()
+	t.Cleanup(func() {
+		stop()
+		if err := <-ended; err != nil {
+			t.Errorf("ng run ended with %v", err)
+		}
+	})
+	<-running
+	return stop
 }
 
 func waitForHold(t *testing.T, state config.State, hub ng.Hub, want ng.HoldReason) {

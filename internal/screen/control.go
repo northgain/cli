@@ -314,7 +314,7 @@ func (m model) started(msg startedMsg) model {
 		problems = append(problems, ng.Diagnostic{Severity: ng.SeverityError, Summary: "ng could not start " + s.agent.Named(), Detail: ng.Printable(msg.err.Error())})
 	}
 	if !ng.Stopped(problems) {
-		said := "Started " + s.agent.Named() + "."
+		said := s.agent.Started(msg.result.Actions)
 		// The bottom bar is one line, so it has room for the first warning alone.
 		if len(problems) > 0 {
 			said += " " + oneLine(withFix(s.startedWith(problems[0])))

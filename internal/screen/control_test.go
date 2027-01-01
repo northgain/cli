@@ -250,7 +250,7 @@ func controlled(t *testing.T, docker *agenttest.Docker, keychain agenttest.Keych
 		choices: agent.Choices{Settings: agenttest.AddedSettings(), Kinds: agenttest.Kinds{"worker": {Prompt: "Work.\n"}, "griller": {}}, Harnesses: harnesses},
 		start: agent.Start{
 			Settings: agenttest.AddedSettings(), Kinds: agenttest.Kinds{"worker": {Prompt: "Work.\n"}}, Keychain: keychain, Locks: &agenttest.Locks{},
-			Base: agenttest.Base(), Images: docker, Docker: docker, Containers: docker, Sandbox: docker, Status: docker,
+			Base: agenttest.Base(), Images: docker, Docker: docker, Containers: docker, Sandbox: docker, Status: docker, Secrets: docker,
 			Harnesses: harnesses, Poll: time.Millisecond,
 			Tickets: tickets,
 			Hubs:    agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Images: hubs, Containers: hubs, Store: hubs, Networks: docker, Members: docker}, HubTokens: agenttest.HubTokens{}, Apps: agenttest.Apps{},
@@ -823,7 +823,7 @@ func TestUpdate_AStartThatWarnsSaysItStartedThenTheFirstWarning(t *testing.T) {
 			m, _ := controlled(t, &agenttest.Docker{}, agenttest.Keychain{})
 			m = m.withStart(start{agent: scratch})
 
-			m, _ = update(t, m, startedMsg{target: "scratch", result: agent.StartResult{Agent: scratch, Diagnostics: tt.warnings}})
+			m, _ = update(t, m, startedMsg{target: "scratch", result: agent.StartResult{Agent: scratch, Actions: []ng.StartAction{ng.WaitForReady}, Diagnostics: tt.warnings}})
 
 			if m.note.text != tt.want || m.starting("scratch") {
 				t.Errorf("note = %q, starting %t, want %q and the start ended", m.note.text, m.starting("scratch"), tt.want)

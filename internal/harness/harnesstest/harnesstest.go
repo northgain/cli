@@ -61,6 +61,20 @@ func CheckArgs(t *testing.T, harness ng.Harness) {
 	}
 }
 
+// CheckOpening fails the test unless harness is sent the opening as it starts and never as it resumes, before the settings file's args, one of which could take it for its value.
+func CheckOpening(t *testing.T, harness ng.Harness, flags ...string) {
+	t.Helper()
+	args := []string{"--allow", "one"}
+
+	launch := harness.Launch(ng.LaunchInput{Dir: "/home/agent/scratch", Args: args, Opening: "Begin."})
+	silent := harness.Launch(ng.LaunchInput{Dir: "/home/agent/scratch", Args: args})
+
+	want := slices.Concat(silent.Start[:len(silent.Start)-len(args)], flags, []string{"Begin."}, args)
+	if !slices.Equal(launch.Start, want) || !slices.Equal(launch.Resume, silent.Resume) {
+		t.Errorf("Start = %q and Resume = %q, want %q and %q", launch.Start, launch.Resume, want, silent.Resume)
+	}
+}
+
 // CheckHub fails the test unless the JSON file harness writes at path holds want at keys for an agent with a hub token, and nothing there for one without.
 func CheckHub(t *testing.T, harness ng.Harness, path, want string, keys ...string) {
 	t.Helper()

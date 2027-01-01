@@ -143,10 +143,16 @@ func (a talkingAgent) letAnswer(t *testing.T) {
 // waitFor runs ng ls until it says the agent does what is wanted, and presses keys, when there are any, before each look.
 func (a talkingAgent) waitFor(t *testing.T, want ng.Activity, keys ...string) {
 	t.Helper()
+	a.waitWithin(t, 20*time.Second, want, keys...)
+}
+
+// waitWithin is waitFor with a limit of its own, for an agent whose container is still being made.
+func (a talkingAgent) waitWithin(t *testing.T, limit time.Duration, want ng.Activity, keys ...string) {
+	t.Helper()
 	var last ng.ListedAgent
 	poll := time.NewTicker(100 * time.Millisecond)
 	defer poll.Stop()
-	late := time.After(20 * time.Second)
+	late := time.After(limit)
 	for {
 		if len(keys) > 0 {
 			a.press(t, keys...)

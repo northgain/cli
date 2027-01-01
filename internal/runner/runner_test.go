@@ -18,7 +18,7 @@ import (
 	"github.com/northgain/cli/internal/ng/ngtest"
 )
 
-// hub is a hub whose messages a test changes, with the runner's lock and holds.
+// hub is a hub whose messages and requests a test changes, with the runner's lock and holds.
 type hub struct {
 	mu sync.Mutex
 	*agenttest.Terminal
@@ -30,18 +30,25 @@ type hub struct {
 	runs    bool
 	holds   []ng.WakeHold
 	log     strings.Builder
+	// requests are those ever made, oldest first, and answers what each was answered, in order.
+	requests []ng.HubRequest
+	answers  []ng.RequestAnswer
+	// down has every command on a request fail.
+	down bool
+	// takes is what the next takes of a request fail with, one each.
+	takes []error
 }
 
-func (h *hub) WatchMessages(ctx context.Context, _ ng.Hub, pending func([]ng.PendingMessages)) error {
+func (h *hub) WatchWork(ctx context.Context, _ ng.Hub, show func(ng.HubWork)) error {
 	h.mu.Lock()
 	h.opened++
 	stopped := h.stopped
 	h.mu.Unlock()
 	for {
 		h.mu.Lock()
-		now, changed := slices.Clone(h.pending), h.changed
+		work, changed := ng.HubWork{Pending: slices.Clone(h.pending), Requests: h.openKeys()}, h.changed
 		h.mu.Unlock()
-		pending(now)
+		show(work)
 		select {
 		case <-ctx.Done():
 			return ctx.Err() //nolint:wrapcheck // only its end matters
@@ -56,6 +63,11 @@ func (h *hub) set(pending ...ng.PendingMessages) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.pending = pending
+	h.tell()
+}
+
+// tell has the watch show what waits now. h.mu is held.
+func (h *hub) tell() {
 	close(h.changed)
 	h.changed = make(chan struct{})
 }
@@ -125,7 +137,7 @@ func (p program) Replaced(context.Context) (bool, error) {
 func runnerOf(h *hub, docker *agenttest.ChangingDocker) Runner {
 	watch := agent.Watch{List: agent.List{Containers: docker, Waking: agent.Waking{Hub: agenttest.Hub()}}, Changes: docker}
 	wake := agent.Wake{Terminals: h, Harnesses: []ng.Harness{ngtest.Harness{}}, Messages: h, Secrets: h, Hub: agenttest.Hub()}
-	return Runner{Hub: agenttest.Hub(), Watch: watch, Wake: wake, Messages: h, Locks: h, Holds: h, Program: program{}, Log: slog.New(slog.NewTextHandler(&h.log, nil)), Now: time.Now} //nolint:forbidigo // synctest gives it a clock of its own
+	return Runner{Hub: agenttest.Hub(), Watch: watch, Wake: wake, Work: h, Requests: h, Locks: h, Holds: h, Program: program{}, Log: slog.New(slog.NewTextHandler(&h.log, nil)), Now: time.Now} //nolint:forbidigo // synctest gives it a clock of its own
 }
 
 // show has Docker list the hub as healthy as given, and scratch in state.

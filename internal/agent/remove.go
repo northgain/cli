@@ -40,8 +40,9 @@ type RemoveInput struct {
 // Run removes the agent once it is confirmed. A missing agent is never asked about.
 func (r Remove) Run(ctx context.Context, in RemoveInput) (EndResult, error) {
 	removal := ending{
-		plan: func(found ng.Agent, state ng.ContainerState) ([]ng.EndAction, *ng.Diagnostic) {
-			return ng.PlanRemove(found, state, r.Hubs.Hub.Container)
+		plan: func(_ context.Context, found ng.Agent, container ng.AgentContainer) ([]ng.EndAction, *ng.Diagnostic, error) {
+			actions, refused := ng.PlanRemove(found, container.State, r.Hubs.Hub.Container)
+			return actions, refused, nil
 		},
 		revoke: func(ctx context.Context, found ng.Agent) (*ng.Diagnostic, error) {
 			revoked, err := r.Hubs.revoke(ctx, found)

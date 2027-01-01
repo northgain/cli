@@ -10,13 +10,13 @@ import (
 )
 
 func TestEnding_RefusesAndChangesNothing(t *testing.T) {
-	refuse := func(ng.Agent, ng.ContainerState) ([]ng.EndAction, *ng.Diagnostic) {
-		return nil, &ng.Diagnostic{Severity: ng.SeverityError, Reason: ng.ReasonNotRunning}
+	refuse := func(context.Context, ng.Agent, ng.AgentContainer) ([]ng.EndAction, *ng.Diagnostic, error) {
+		return nil, &ng.Diagnostic{Severity: ng.SeverityError, Reason: ng.ReasonNotRunning}, nil
 	}
 	tests := []struct {
 		name       string
 		target     string
-		plan       func(ng.Agent, ng.ContainerState) ([]ng.EndAction, *ng.Diagnostic)
+		plan       func(context.Context, ng.Agent, ng.AgentContainer) ([]ng.EndAction, *ng.Diagnostic, error)
 		wantReason ng.Reason
 	}{
 		{name: "a name ng cannot use", target: "-rf", plan: removePlan, wantReason: ng.ReasonUnusable},
@@ -61,18 +61,18 @@ func TestEnding_ContainerWhoseLabelsAreNotAnAgentsIsFoundByItsName(t *testing.T)
 	w := newWorld()
 	w.docker.Container, w.docker.Labels = ng.ContainerRunning, ng.AgentSelector("scratch")
 
-	result, err := ending{plan: ng.PlanStop}.run(t.Context(), w.locks, w.docker, "scratch")
+	result, err := ending{plan: removePlan}.run(t.Context(), w.locks, w.docker, "scratch")
 
-	if err != nil || !reflect.DeepEqual(result.Agent, ng.Agent{Target: "scratch"}) || !slices.Equal(w.docker.Calls, []string{"stop ng-scratch"}) {
-		t.Errorf("run() = %+v, %v with calls %v, want ng-scratch stopped", result, err, w.docker.Calls)
+	if err != nil || !reflect.DeepEqual(result.Agent, ng.Agent{Target: "scratch"}) || !slices.Equal(w.docker.Calls, []string{"remove ng-scratch"}) {
+		t.Errorf("run() = %+v, %v with calls %v, want ng-scratch removed", result, err, w.docker.Calls)
 	}
 }
 
 func TestEnding_UnknownActionIsAnError(t *testing.T) {
 	w := newWorld()
 	w.docker = ready()
-	unknown := ending{plan: func(ng.Agent, ng.ContainerState) ([]ng.EndAction, *ng.Diagnostic) {
-		return []ng.EndAction{"pause-container"}, nil
+	unknown := ending{plan: func(context.Context, ng.Agent, ng.AgentContainer) ([]ng.EndAction, *ng.Diagnostic, error) {
+		return []ng.EndAction{"pause-container"}, nil, nil
 	}}
 
 	result, err := unknown.run(t.Context(), w.locks, w.docker, "scratch")
@@ -82,6 +82,7 @@ func TestEnding_UnknownActionIsAnError(t *testing.T) {
 	}
 }
 
-func removePlan(found ng.Agent, state ng.ContainerState) ([]ng.EndAction, *ng.Diagnostic) {
-	return ng.PlanRemove(found, state, "ng-hub")
+func removePlan(_ context.Context, found ng.Agent, container ng.AgentContainer) ([]ng.EndAction, *ng.Diagnostic, error) {
+	actions, refused := ng.PlanRemove(found, container.State, "ng-hub")
+	return actions, refused, nil
 }
