@@ -287,7 +287,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 	if plan.Refused != nil {
 		result = StartResult{Diagnostics: append(problems, *plan.Refused)}
 		if plan.Abandoned {
-			s.removeMade(ctx, plan.Agent, "The container of "+plan.Agent.Named()+" may still be there, holding a login", &result)
+			s.removeMade(ctx, plan.Agent, &result)
 		}
 		return result, nil
 	}
@@ -383,7 +383,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 		err = fmt.Errorf("apply: %w", ctx.Err())
 	}
 	if slices.Contains(plan.Actions, ng.CreateContainer) {
-		s.removeMade(ctx, plan.Agent, "The cancelled start's container may still be there, holding a login", &result)
+		s.removeMade(ctx, plan.Agent, &result)
 	}
 	return result, err
 }
@@ -605,8 +605,8 @@ func (s Start) logins(ctx context.Context, harness ng.Harness, agent ng.Agent) (
 }
 
 // removeMade removes the container of a start that will not go on, if it got as far as making one, and never one that lacks the agent's labels.
-// One it cannot remove still holds a login, so the user is told in the words of left.
-func (s Start) removeMade(ctx context.Context, agent ng.Agent, left string, result *StartResult) {
+// One it cannot remove still holds a login, so whoever asked is told.
+func (s Start) removeMade(ctx context.Context, agent ng.Agent, result *StartResult) {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
 	container, err := s.Containers.FindAgent(cleanup, agent.Target)
@@ -617,7 +617,7 @@ func (s Start) removeMade(ctx context.Context, agent ng.Agent, left string, resu
 		result.Diagnostics = append(result.Diagnostics, ng.Diagnostic{
 			Severity: ng.SeverityError,
 			Reason:   ng.ReasonCheckFailed,
-			Summary:  left,
+			Summary:  "The container of " + agent.Named() + " may still be there, holding a login",
 			Detail:   err.Error(),
 			Fix:      agent.RemoveCommand(),
 		})
@@ -1040,7 +1040,7 @@ func (r starting) linkWorker(ctx context.Context, result *StartResult) (stopped 
 		Summary:  r.plan.Agent.Named() + " could not be given to " + r.request.Orchestrator + ", so ng did not start it: the orchestrator is gone, or the worker has another one",
 	})
 	if slices.Contains(r.plan.Actions, ng.StartHarness) {
-		r.removeMade(ctx, r.plan.Agent, "The container of "+r.plan.Agent.Named()+" may still be there, holding a login", result)
+		r.removeMade(ctx, r.plan.Agent, result)
 	}
 	return true, nil
 }

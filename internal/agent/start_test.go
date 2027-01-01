@@ -403,7 +403,7 @@ func TestStart_CancelledStartWhoseContainerCannotBeRemovedSaysItHoldsALogin(t *t
 	want := ng.Diagnostic{
 		Severity: ng.SeverityError,
 		Reason:   ng.ReasonCheckFailed,
-		Summary:  "The cancelled start's container may still be there, holding a login",
+		Summary:  "The container of worker scratch may still be there, holding a login",
 		Detail:   "remove ng-scratch: the daemon did not answer",
 		Fix:      "ng rm scratch",
 	}

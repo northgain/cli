@@ -1,3 +1,3 @@
-The cancelled start's container may still be there, holding a login
+The container of worker scratch may still be there, holding a login
   remove ng-scratch: the daemon did not answer
   Fix: ng rm scratch

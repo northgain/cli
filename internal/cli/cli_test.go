@@ -84,7 +84,7 @@ func TestRun_OnlyNgAloneOpensTheScreen(t *testing.T) {
 }
 
 func TestRun_TheScreenSaysWhatAStartItCancelledLeftBehindEvenOnCtrlC(t *testing.T) {
-	left := ng.Diagnostic{Severity: ng.SeverityError, Summary: "The cancelled start's container may still be there, holding a login", Detail: "remove ng-scratch: the daemon did not answer", Fix: "ng rm scratch"}
+	left := ng.Diagnostic{Severity: ng.SeverityError, Summary: "The container of worker scratch may still be there, holding a login", Detail: "remove ng-scratch: the daemon did not answer", Fix: "ng rm scratch"}
 	var stdout bytes.Buffer
 	app := App{Stdout: &stdout, Live: func(context.Context) ([]ng.Diagnostic, error) { return []ng.Diagnostic{left}, context.Canceled }}
 
