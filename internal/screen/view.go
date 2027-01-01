@@ -334,8 +334,8 @@ func (m model) topBar() string {
 	}
 	end := []span{t.plain(" ")}
 	if m.workerCap != nil {
-		running := []span{t.plain("  "), t.second("cap "), t.plain(fmt.Sprintf("%d/%d", m.workerCap.Running, m.workerCap.Limit))}
-		if counted := slices.Concat(running, end); fits(m.width, left, slices.Concat(right, counted)) {
+		capSpans := []span{t.plain("  "), t.second("cap "), t.plain(fmt.Sprintf("%d/%d", m.workerCap.Running, m.workerCap.Limit))}
+		if counted := slices.Concat(capSpans, end); fits(m.width, left, slices.Concat(right, counted)) {
 			end = counted
 		}
 	}

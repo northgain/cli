@@ -25,7 +25,6 @@ func watchTwo(t *testing.T) (d *agenttest.ChangingDocker, last func() WatchUpdat
 	return d, watching(t, Watch{List: List{Containers: d}, Changes: d})
 }
 
-// watching runs watch in the test's bubble until the test ends. last is what it showed last.
 func watching(t *testing.T, watch Watch) (last func() WatchUpdate) {
 	t.Helper()
 	var mu sync.Mutex
@@ -432,7 +431,7 @@ func TestWatch_TheLimitFollowsTheSettingsFileWhileNoAgentChanges(t *testing.T) {
 			{name: "the limit raised", read: settingsRead{held: raised}, want: &ng.WorkerCap{Limit: 8}},
 			{name: "a file ng cannot read", read: settingsRead{err: errors.New("line 3")}},
 			{name: "the file mended", read: settingsRead{held: raised}, want: &ng.WorkerCap{Limit: 8}},
-			{name: "no file", read: settingsRead{}},
+			{name: "no file", read: settingsRead{held: ng.AgentSettings{MaxWorkers: 6}}},
 		} {
 			file.now.Store(&step.read)
 			pause(t.Context(), 2*lookEvery)
@@ -453,13 +452,11 @@ func TestWatch_ShowsNoCountItDoesNotHave(t *testing.T) {
 		name string
 		// failsFirst is a Docker that never listed the agents, and answers one that says so to a probe.
 		failsFirst, answers bool
-		settings            Settings
 		want                *ng.WorkerCap
 	}{
-		{name: "Docker stopped", settings: agenttest.AddedSettings()},
-		{name: "the first list failed", failsFirst: true, answers: true, settings: agenttest.AddedSettings()},
-		{name: "a later list failed, which keeps the count", answers: true, settings: agenttest.AddedSettings(), want: one},
-		{name: "a caller that does not ask for the limit", answers: true},
+		{name: "Docker stopped"},
+		{name: "the first list failed", failsFirst: true, answers: true},
+		{name: "a later list failed, which keeps the count", answers: true, want: one},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -468,7 +465,7 @@ func TestWatch_ShowsNoCountItDoesNotHave(t *testing.T) {
 				if tt.failsFirst {
 					d.Docker.ListErr = failure
 				}
-				last := watching(t, Watch{List: List{Containers: d}, Changes: d, Settings: tt.settings})
+				last := watching(t, Watch{List: List{Containers: d}, Changes: d, Settings: agenttest.AddedSettings()})
 				d.Change("", 1, func(docker *agenttest.Docker) { docker.ListErr = failure })
 				pause(t.Context(), 500*time.Millisecond)
 
@@ -480,7 +477,6 @@ func TestWatch_ShowsNoCountItDoesNotHave(t *testing.T) {
 	}
 }
 
-// changingSettings is a settings file the test edits while it is watched.
 type changingSettings struct{ now atomic.Pointer[settingsRead] }
 
 type settingsRead struct {

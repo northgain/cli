@@ -131,7 +131,6 @@ func (l look) same(other look) bool {
 	return l.maxWorkers == other.maxWorkers && l.runner.Same(other.runner)
 }
 
-// watchedList is the agents as Docker listed them, or why it could not, and the hub and the workers that run from the same list.
 type watchedList struct {
 	agents  []ng.ListedAgent
 	problem *ng.Diagnostic
@@ -274,14 +273,13 @@ func (w Watch) maxWorkers(ctx context.Context) int {
 	if w.Settings == nil {
 		return 0
 	}
-	settings, err := w.Settings.Agents(ctx)
-	if err != nil || settings.File.Require() != nil {
+	settings, _, err := readSettings(ctx, w.Settings, nil)
+	if err != nil {
 		return 0
 	}
 	return settings.MaxWorkers
 }
 
-// keepLooking tells of each change in what look finds.
 func (w *watchState) keepLooking(ctx context.Context, last look) {
 	if w.List.Waking.Locks == nil && w.Settings == nil {
 		return

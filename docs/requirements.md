@@ -485,7 +485,7 @@ Every line is `v1` or `v2`.
   Decided by Nick 2027-01-01 (on #208): a request that no `ng run` takes within 90 seconds is withdrawn, and the orchestrator is told why. Nothing is done late.
   Decided by Nick 2027-01-01 (on #208): it is built in two pull requests, the second on the first's branch, with no release between their merges: first the requests, then `max_workers` and the user's own stop.
   Decided by Nick 2027-01-01 (on #208): the count of running workers on the screen's top bar is a ticket of its own.
-  Decided by Nick 2027-01-01 (on #272): the count is of workers that run. One still being started takes a place under `max_workers` before it is counted, so a start can be refused while the top bar says `cap 5/6`.
+  Decided by Nick 2027-01-01 (on #272): the count is of workers that run, and one being started is among them once its container runs. It takes a place under `max_workers` before it is counted, so a start can be refused while the top bar says `cap 5/6`.
   Chosen in the pull request for #272: the count follows an edit of `max_workers` within seconds. It is left out while `config.toml` is missing or cannot be read, and where it would cut any other words of the top bar.
   Decided by Nick 2027-01-01 (on #208): an orchestrator may start a worker on any added harness, and not only its own. Such a worker holds that harness's stored logins, as one the user starts does.
   Decided by Nick 2027-01-01 (on #208): an orchestrator's start builds its worker's image from the `Dockerfile` on a repo's default branch, as the user's own start does, without asking first. Branch protection is what guards that file.

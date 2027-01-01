@@ -1209,7 +1209,6 @@ func TestDraw_TheTopBarShowsTheWorkersThatRunBesideTheirLimitWhereItCutsNothing(
 	problem := ng.WakingReport{Problems: []ng.Diagnostic{{Summary: "ng run is not running, so a message wakes no agent", Fix: "ng setup"}}}
 	notice := "   Run ng setup: ng run is not running, so a message wakes no agent"
 	lights := "docker ●  hub ○  run ○"
-	// The bar's own words, the notice, the cell that parts them from the right, the lights, and the cap.
 	least := lipgloss.Width(" " + " ng " + " Workers" + notice + " " + lights + "  cap 3/6 ")
 	tests := []struct {
 		name   string
@@ -1222,7 +1221,7 @@ func TestDraw_TheTopBarShowsTheWorkersThatRunBesideTheirLimitWhereItCutsNothing(
 		{name: "at the limit", cap: &ng.WorkerCap{Running: 6, Limit: 6}, width: 80, want: lights + "  cap 6/6"},
 		{name: "above the limit", cap: &ng.WorkerCap{Running: 7, Limit: 6}, width: 80, want: lights + "  cap 7/6"},
 		{name: "no worker runs", cap: &ng.WorkerCap{Limit: 6}, width: 80, want: lights + "  cap 0/6"},
-		{name: "not known", width: 80, want: lights},
+		{name: "before ng could count them", width: 80, want: lights},
 		{name: "just room beside what keeps agents from being woken", cap: &ng.WorkerCap{Running: 3, Limit: 6}, waking: problem, width: least, want: notice + " " + lights + "  cap 3/6"},
 		{name: "a cell too few", cap: &ng.WorkerCap{Running: 3, Limit: 6}, waking: problem, width: least - 1, want: lights},
 	}
@@ -1236,11 +1235,5 @@ func TestDraw_TheTopBarShowsTheWorkersThatRunBesideTheirLimitWhereItCutsNothing(
 				t.Errorf("the top bar is %q, want it to end in %q with nothing cut", bar, tt.want)
 			}
 		})
-	}
-}
-
-func TestDraw_TheTopBarShowsNoCountBeforeDockerAnswers(t *testing.T) {
-	if bar, _, _ := strings.Cut(text(sized(t, 160, 30)), "\n"); strings.Contains(bar, "cap") {
-		t.Errorf("the top bar is %q before the first list, want no count", bar)
 	}
 }
