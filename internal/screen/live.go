@@ -265,16 +265,13 @@ func (s *liveSession) show(from *os.File, drew chan<- struct{}, send func(tea.Ms
 // readWaiting reads what has already arrived, and never waits.
 // Read gives up once its deadline is past, even when a busy Mac kept it from looking before then.
 func readWaiting(from *os.File, into []byte) int {
-	_ = from.SetReadDeadline(time.Time{}) //nolint:errcheck // it fails only once closed, as the read then does
 	raw, err := from.SyscallConn()
 	if err != nil {
 		return 0
 	}
 	n := 0
-	// It reports itself done whatever it read, so Read does not wait for more.
-	_ = raw.Read(func(fd uintptr) bool { //nolint:errcheck // the next Read says why it failed
+	_ = raw.Control(func(fd uintptr) { //nolint:errcheck // the next Read says why it failed
 		n, _ = syscall.Read(int(fd), into) //nolint:errcheck // nothing has arrived, or the next Read says why it failed
-		return true
 	})
 	return max(n, 0)
 }
