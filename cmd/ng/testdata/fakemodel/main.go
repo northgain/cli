@@ -115,7 +115,6 @@ const question = `{"questions":[{"question":"Tea or coffee?","header":"Drink","m
 // requests matches the prompt that has the model start or stop a worker.
 var requests = regexp.MustCompile(`please (start|stop) ([a-z0-9-]+)( on ([a-z-]+))?`)
 
-// sweeps matches the prompt that has the model run one of removals, itself or through a subagent.
 var sweeps = regexp.MustCompile(`please (sweep|delegate) ([a-z]+)`)
 
 // removals hold an rm a harness may say it could not check. Each leaves /tmp/swept once it ran.
@@ -138,12 +137,12 @@ func pick(asked request, said string) (tool, input string) {
 		calls = append(slices.Clone(calls), call{found[0], "ng_request_" + found[1], input})
 	}
 	if found := sweeps.FindStringSubmatch(said); found != nil {
-		command, _ := json.Marshal(map[string]string{"command": removals[found[2]]})
-		told, work := found[0], `{"description":"Sweep","prompt":"please sweep `+found[2]+`",`
+		command, _ := json.Marshal(map[string]string{"command": removals[found[2]]}) // a map of strings always marshals
+		told, inputStart := found[0], `{"description":"Sweep","prompt":"please sweep `+found[2]+`",`
 		if found[1] == "sweep" {
 			calls = append(slices.Clone(calls), call{told, "Bash", string(command)}, call{told, "shell", string(command)})
 		} else {
-			calls = append(slices.Clone(calls), call{told, "Agent", work + `"subagent_type":"general-purpose"}`}, call{told, "subagent", work + `"agent":"general"}`})
+			calls = append(slices.Clone(calls), call{told, "Agent", inputStart + `"subagent_type":"general-purpose"}`}, call{told, "subagent", inputStart + `"agent":"general"}`})
 		}
 	}
 	for _, c := range calls {

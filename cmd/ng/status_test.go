@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -73,21 +74,23 @@ func TestLs_SaysWhatARealHarnessIsDoing(t *testing.T) {
 func TestStart_ARemovalTheHarnessCannotCheckRunsUnasked(t *testing.T) {
 	model := fakeModel(t)
 	for _, harness := range harnesses() {
-		t.Run(harness.ID(), func(t *testing.T) {
-			t.Parallel()
-			a, _, start := newWorkerOnFakeModel(t, harness, model)
-			startOn(t, start, a.name, harness.ID())
-			container := ng.Agent{Target: a.name}.Container()
-			a.waitFor(t, ng.Activity{State: ng.AgentWaiting})
-			commandtest.Docker(t, "exec", "--detach", "--user", ng.AgentUser, container, "sh", "-c", "while sleep 0.05; do touch /tmp/answer; done")
+		for _, removal := range []string{"script", "misread"} {
+			t.Run(harness.ID()+" "+removal, func(t *testing.T) {
+				t.Parallel()
+				a, _, start := newWorkerOnFakeModel(t, harness, model)
+				startOn(t, start, a.name, harness.ID())
+				a.waitFor(t, ng.Activity{State: ng.AgentWaiting})
+				a.letEveryAnswer(t)
 
-			for _, prompt := range []string{"please sweep script", "please sweep misread", "please delegate script", "please delegate misread"} {
-				a.say(t, prompt)
-				a.waitForFile(t, "/tmp/swept", prompt)
+				a.say(t, "please sweep "+removal)
+				a.waitForFile(t, "/tmp/swept")
 				a.waitFor(t, ng.Activity{State: ng.AgentDone})
-				asHarness(t, container, "rm /tmp/swept")
-			}
-		})
+				asHarness(t, ng.Agent{Target: a.name}.Container(), "rm /tmp/swept")
+				// A subagent may report after its agent is done, so nothing is said after this.
+				a.say(t, "please delegate "+removal)
+				a.waitForFile(t, "/tmp/swept")
+			})
+		}
 	}
 }
 
@@ -162,6 +165,12 @@ func (a talkingAgent) letAnswer(t *testing.T) {
 	asHarness(t, ng.Agent{Target: a.name}.Container(), "timeout 20 sh -c 'while [ -e /tmp/answer ]; do sleep 0.05; done' && touch /tmp/answer")
 }
 
+// letEveryAnswer lets the model answer every request from now on.
+func (a talkingAgent) letEveryAnswer(t *testing.T) {
+	t.Helper()
+	commandtest.Docker(t, "exec", "--detach", "--user", ng.AgentUser, ng.Agent{Target: a.name}.Container(), "sh", "-c", "while sleep 0.05; do touch /tmp/answer; done")
+}
+
 // waitFor runs ng ls until it says the agent does what is wanted, and presses keys, when there are any, before each look.
 func (a talkingAgent) waitFor(t *testing.T, want ng.Activity, keys ...string) {
 	t.Helper()
@@ -186,22 +195,26 @@ func (a talkingAgent) waitWithin(t *testing.T, limit time.Duration, want ng.Acti
 		select {
 		case <-poll.C:
 		case <-late:
-			container := ng.Agent{Target: a.name}.Container()
-			shown, err := a.engine.Screen(t.Context(), container, ng.ScreenLook{Lines: 40})
-			t.Fatalf("ng ls says %+v, want %+v; the harness shows (%v):\n%s", last.Activity, want, err, shown)
+			t.Fatalf("ng ls says %+v, want %+v; the harness shows %s", last.Activity, want, a.shows(t))
 		}
 	}
 }
 
-// waitForFile waits until the agent's work after prompt makes the file at path, which a question of the harness's would hold back.
-func (a talkingAgent) waitForFile(t *testing.T, path, prompt string) {
+// waitForFile waits for what the agent's command makes, which a question of the harness's would hold back.
+func (a talkingAgent) waitForFile(t *testing.T, path string) {
 	t.Helper()
 	container := ng.Agent{Target: a.name}.Container()
 	look := []string{"exec", "--user", ng.AgentUser, container, "timeout", "30", "sh", "-c", `until [ -e "$1" ]; do sleep 0.05; done`, "sh", path}
-	if _, err := (command.Runner{}).Run(t.Context(), "docker", look...); err != nil {
-		shown, screenErr := a.engine.Screen(t.Context(), container, ng.ScreenLook{Lines: 40})
-		t.Fatalf("%q made no %s (%v); the harness shows (%v):\n%s", prompt, path, err, screenErr, shown)
+	if result, err := (command.Runner{}).Run(t.Context(), "docker", look...); err != nil {
+		t.Fatalf("no %s: %v; the harness shows %s", path, result.Explain(err), a.shows(t))
 	}
+}
+
+// shows is the harness's screen, for a failure's message.
+func (a talkingAgent) shows(t *testing.T) string {
+	t.Helper()
+	shown, err := a.engine.Screen(t.Context(), ng.Agent{Target: a.name}.Container(), ng.ScreenLook{Lines: 40})
+	return fmt.Sprintf("(%v):\n%s", err, shown)
 }
 
 // listedAgent is the agent's row of ng ls --json, and is empty when it has none.
