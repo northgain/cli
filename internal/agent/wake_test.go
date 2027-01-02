@@ -18,7 +18,7 @@ func wakeOf(terminal *agenttest.Terminal) Wake {
 }
 
 func scratchWake() WakeInput {
-	return WakeInput{Wake: ng.Wake{Agent: ng.ListedAgent{Agent: agenttest.Scratch(), Activity: ng.Activity{State: ng.AgentDone}}, Newest: 7}}
+	return WakeInput{Wake: ng.Wake{Agent: ng.ListedAgent{Agent: agenttest.Scratch(), Activity: ng.Activity{State: ng.AgentDone}}, WakeFor: ng.WakeFor{Newest: 7, Chased: 6}}}
 }
 
 func TestWake_SendsNgsLineAndNothingElse(t *testing.T) {
@@ -67,9 +67,9 @@ func TestWake_SendsNgsLineAndNothingElse(t *testing.T) {
 					t.Errorf("Run() = %+v, %v, want %+v", result, err, want)
 				}
 				var sent []string
-				var told []ng.PendingMessages
+				var told []ng.WakeFor
 				if tt.wantSent {
-					sent, told = []string{line}, []ng.PendingMessages{{Target: "scratch", Newest: 7}}
+					sent, told = []string{line}, []ng.WakeFor{{Newest: 7, Chased: 6}}
 				}
 				if !slices.Equal(tt.terminal.Sent, sent) || !slices.Equal(tt.terminal.Told, told) {
 					t.Errorf("sent %q and told the hub %+v, want %q and %+v", tt.terminal.Sent, tt.terminal.Told, sent, told)

@@ -148,7 +148,7 @@ func main() {
 				Watch: agent.Watch{List: agent.List{Containers: engine, Waking: agent.Waking{Hub: hubs.Hub}}, Changes: engine},
 				Wake:  agent.Wake{Terminals: engine, Harnesses: harnesses(), Messages: engine, Secrets: engine, Hub: hubs.Hub}, Work: engine,
 				Start: start, Stop: stopAgent, Remove: removeAgent, Requests: engine,
-				Locks: locks, Holds: state, Program: program, Log: slog.New(slog.NewTextHandler(os.Stderr, nil)), Now: time.Now,
+				Reports: engine, Locks: locks, Holds: state, Sightings: state, Program: program, Log: slog.New(slog.NewTextHandler(os.Stderr, nil)), Now: time.Now,
 			}.Run(ctx, says)
 		},
 		Checkouts: cli.Checkouts{Check: checkout.Check{Tree: macfile.Files{}, Settings: files, Trackers: files, Git: gitCLI}, Dir: workDir, Problem: workDirErr},

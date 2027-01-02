@@ -1,0 +1,8 @@
+{{.Kind}} {{.ID}} from {{.From}} to {{.To}}, sent at {{.Sent}}, was not {{.Closed}} in {{.Waited}}.
+{{- if .Read}} {{.To}} has read it.{{else}} It was never delivered: {{.To}} has not read it.{{end}}
+{{- if .Away}} In that time ng saw {{.To}} {{.Away}}.{{end}}
+{{- if .Gone}} {{.To}} no longer reaches the hub, so it will not read or answer anything there.
+{{- else}}
+{{- if .Now}} It is {{.Now}} now.{{end}}
+{{- if .Chased}} ng woke {{.To}} for it again at {{.Chased}}.{{else}} ng could not wake {{.To}} for it again.{{end}} It stays in the inbox of {{.To}}, and ng reports it only this once.
+{{- end}}

@@ -21,7 +21,7 @@ type WakeTerminals interface {
 
 // WokenMessages has the hub know an agent was woken for its messages.
 type WokenMessages interface {
-	MarkWoken(ctx context.Context, hub ng.Hub, target string, newest int64) error
+	MarkWoken(ctx context.Context, hub ng.Hub, target string, messages ng.WakeFor) error
 }
 
 // GivenSecrets reads the secrets ng gave an agent, which its own answers can hold.
@@ -77,7 +77,7 @@ func (w Wake) Run(ctx context.Context, in WakeInput) (WakeResult, error) {
 	// The line was sent, so the hub is told even when ng is ending.
 	telling, cancel := context.WithTimeout(context.WithoutCancel(ctx), mostReading)
 	defer cancel()
-	if err := w.Messages.MarkWoken(telling, w.Hub, agent.Target, in.Wake.Newest); err != nil {
+	if err := w.Messages.MarkWoken(telling, w.Hub, agent.Target, in.Wake.WakeFor); err != nil {
 		return result, err //nolint:wrapcheck // the adapter names the hub and the agent
 	}
 	return result, nil

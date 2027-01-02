@@ -33,14 +33,16 @@ func TestAgentState_WakeableOnlyWhileALineCanBeAnswered(t *testing.T) {
 	}
 }
 
+func listedAt(state AgentState, created time.Time) ListedAgent {
+	token := HashToken(NewSecret("a token"))
+	return ListedAgent{Agent: Agent{Target: "api-42", Kind: WorkerKind, Hub: "ng-hub", HubToken: token}, Activity: Activity{State: state}, Created: created}
+}
+
 func TestPlanWakes(t *testing.T) {
 	const hub = "ng-hub"
 	made := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
 	now := made.Add(time.Hour)
-	agent := func(state AgentState) ListedAgent {
-		token := HashToken(NewSecret("a token"))
-		return ListedAgent{Agent: Agent{Target: "api-42", Kind: WorkerKind, Hub: hub, HubToken: token}, Activity: Activity{State: state}, Created: made}
-	}
+	agent := func(state AgentState) ListedAgent { return listedAt(state, made) }
 	elsewhere, unread := agent(AgentDone), agent(AgentDone).NotRead(errors.New("docker is busy"))
 	elsewhere.Hub = "ng-hub-other"
 	unread.State = AgentDone
@@ -55,7 +57,7 @@ func TestPlanWakes(t *testing.T) {
 		woken   Woken
 		want    []Wake
 	}{
-		{name: "an agent that is done is woken", agents: []ListedAgent{agent(AgentDone)}, pending: pending, want: []Wake{{Agent: agent(AgentDone), Newest: 7}}},
+		{name: "an agent that is done is woken", agents: []ListedAgent{agent(AgentDone)}, pending: pending, want: []Wake{{Agent: agent(AgentDone), WakeFor: WakeFor{Newest: 7}}}},
 		{name: "a blocked agent is not", agents: []ListedAgent{agent(AgentBlocked)}, pending: pending},
 		{name: "a stopped agent waits until it runs", agents: []ListedAgent{agent(AgentStopped)}, pending: pending},
 		{name: "an agent whose status was not read is not", agents: []ListedAgent{unread}, pending: pending},
@@ -64,7 +66,7 @@ func TestPlanWakes(t *testing.T) {
 		{name: "a message to an agent that is gone wakes no one", pending: pending},
 		{
 			name: "a wake the hub was not told of is only told again", agents: []ListedAgent{agent(AgentBlocked)}, pending: pending,
-			woken: Woken{Created: made, Untold: 7, At: now}, want: []Wake{{Agent: agent(AgentBlocked), Newest: 7, Sent: true}},
+			woken: Woken{Created: made, Untold: WakeFor{Newest: 7}, At: now}, want: []Wake{{Agent: agent(AgentBlocked), WakeFor: WakeFor{Newest: 7}, Sent: true}},
 		},
 		{
 			name: "a message right after a wake is left for the agent to read", agents: []ListedAgent{agent(AgentWorking)}, pending: pending,
@@ -72,17 +74,17 @@ func TestPlanWakes(t *testing.T) {
 		},
 		{
 			name: "one it still has not read then wakes it", agents: []ListedAgent{agent(AgentWorking)}, pending: pending,
-			woken: Woken{Created: made, At: now.Add(-afterWake)}, want: []Wake{{Agent: agent(AgentWorking), Newest: 7}},
+			woken: Woken{Created: made, At: now.Add(-afterWake)}, want: []Wake{{Agent: agent(AgentWorking), WakeFor: WakeFor{Newest: 7}}},
 		},
 		{name: "an agent woken for its newest message is left to read it", agents: []ListedAgent{agent(AgentDone)}, pending: wokenFor},
-		{name: "one started again before it read the message is woken again", agents: []ListedAgent{restarted}, pending: wokenFor, want: []Wake{{Agent: restarted, Newest: 7}}},
+		{name: "one started again before it read the message is woken again", agents: []ListedAgent{restarted}, pending: wokenFor, want: []Wake{{Agent: restarted, WakeFor: WakeFor{Newest: 7}}}},
 		{
 			name: "one started again before the hub was told is woken again", agents: []ListedAgent{restarted}, pending: pending,
-			woken: Woken{Created: made, Untold: 7, At: now.Add(-time.Minute)}, want: []Wake{{Agent: restarted, Newest: 7}},
+			woken: Woken{Created: made, Untold: WakeFor{Newest: 7}, At: now.Add(-time.Minute)}, want: []Wake{{Agent: restarted, WakeFor: WakeFor{Newest: 7}}},
 		},
 		{
 			name: "an agent made again was never woken", agents: []ListedAgent{agent(AgentWaiting)}, pending: pending,
-			woken: Woken{Created: made.Add(-time.Hour), Untold: 7, At: now}, want: []Wake{{Agent: agent(AgentWaiting), Newest: 7}},
+			woken: Woken{Created: made.Add(-time.Hour), Untold: WakeFor{Newest: 7}, At: now}, want: []Wake{{Agent: agent(AgentWaiting), WakeFor: WakeFor{Newest: 7}}},
 		},
 	}
 	for _, tt := range tests {
@@ -90,7 +92,7 @@ func TestPlanWakes(t *testing.T) {
 			got := PlanWakes(hub, WakeSnapshot{Agents: tt.agents, Pending: tt.pending, Woken: map[string]Woken{"api-42": tt.woken}, Now: now})
 
 			same := func(a, b Wake) bool {
-				return a.Agent.Target == b.Agent.Target && a.Agent.State == b.Agent.State && a.Newest == b.Newest && a.Sent == b.Sent
+				return a.Agent.Target == b.Agent.Target && a.Agent.State == b.Agent.State && a.WakeFor == b.WakeFor && a.Sent == b.Sent
 			}
 			if !slices.EqualFunc(got, tt.want, same) {
 				t.Errorf("PlanWakes() = %+v, want %+v", got, tt.want)

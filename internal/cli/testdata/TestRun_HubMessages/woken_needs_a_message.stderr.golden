@@ -1,2 +1,2 @@
-ng: --through needs the ID of a message
+ng: --through or --chased needs the ID of a message
 Run 'ng hub woken --help' for usage.

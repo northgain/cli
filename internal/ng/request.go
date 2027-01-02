@@ -82,10 +82,11 @@ type HubRequest struct {
 	Answer string `json:"answer,omitempty"`
 }
 
-// HubWork is what waits in the hub for an ng run: the agents with messages they have not read, and the key of each request it has not answered, oldest first.
+// HubWork is what waits in the hub for an ng run: the agents with messages they have not read, the messages neither closed nor reported, and the key of each request it has not answered, oldest first.
 // Its JSON is what the hidden ng hub watch prints for the ng on the Mac.
 type HubWork struct {
 	Pending  []PendingMessages `json:"pending"`
+	Unclosed []UnclosedMessage `json:"unclosed"`
 	Requests []string          `json:"requests"`
 }
 

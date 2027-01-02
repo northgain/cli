@@ -169,7 +169,7 @@ func (a Agent) AttachRefused(state AgentState) *Diagnostic {
 		return nil
 	case state == AgentStarting:
 		return &Diagnostic{Severity: SeverityError, Reason: ReasonUnusable, Summary: a.Named() + " is still starting", Detail: "its start has not finished"}
-	case state == AgentStopped, state == AgentFailed:
+	case state.Down():
 		stopped := a.NotRunning(a.Named()+" is "+string(state), "its container does not run")
 		return &stopped
 	}
@@ -475,6 +475,9 @@ func (s AgentState) runs() bool {
 	}
 	return false
 }
+
+// Down reports whether an agent in this state has a container that ended, by itself or not.
+func (s AgentState) Down() bool { return s == AgentStopped || s == AgentFailed }
 
 // BlockedOn is what a blocked agent needs someone for.
 type BlockedOn string

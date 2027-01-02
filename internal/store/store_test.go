@@ -55,7 +55,7 @@ func TestStore_WhatIsWrittenIsReadBackAfterReopening(t *testing.T) {
 	message := ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "Take the store slice.", SentAt: minutes(0)}
 	message.ID = send(t, first, message)
 	message.WokenAt, message.ReadAt = minutes(1), minutes(2)
-	if err := first.MarkWoken(t.Context(), worker, message.ID, message.WokenAt); err != nil {
+	if err := first.MarkWoken(t.Context(), worker, ng.WakeFor{Newest: message.ID}, message.WokenAt); err != nil {
 		t.Fatalf("MarkWoken: %v", err)
 	}
 	if _, _, err := first.OpenMessages(t.Context(), worker, message.ReadAt); err != nil {
@@ -323,7 +323,8 @@ func TestStore_RefusesAZeroTime(t *testing.T) {
 			_, err := store.Send(t.Context(), ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "Ready?"})
 			return err
 		}},
-		{name: "MarkWoken", write: func() error { return store.MarkWoken(t.Context(), worker, message, time.Time{}) }},
+		{name: "MarkWoken", write: func() error { return store.MarkWoken(t.Context(), worker, ng.WakeFor{Newest: message}, time.Time{}) }},
+		{name: "ReportMessage", write: func() error { return store.ReportMessage(t.Context(), message, "It was not read.", time.Time{}) }},
 		{name: "OpenMessages", write: func() error {
 			_, _, err := store.OpenMessages(t.Context(), worker, time.Time{})
 			return err
@@ -743,7 +744,7 @@ func TestWatchWork_ShowsUnreadMessagesAndOpenRequestsOnEachChange(t *testing.T) 
 		asked  []string
 	}{
 		{want: []ng.PendingMessages{{Target: worker, Newest: newest}, {Target: sibling, Newest: toSibling}}},
-		{change: func() error { return other.MarkWoken(t.Context(), worker, newest, minutes(1)) }, want: []ng.PendingMessages{{Target: worker, Newest: newest, WokenAt: minutes(1)}, {Target: sibling, Newest: toSibling}}},
+		{change: func() error { return other.MarkWoken(t.Context(), worker, ng.WakeFor{Newest: newest}, minutes(1)) }, want: []ng.PendingMessages{{Target: worker, Newest: newest, WokenAt: minutes(1)}, {Target: sibling, Newest: toSibling}}},
 		{change: func() error { _, _, err := other.OpenMessages(t.Context(), sibling, minutes(1)); return err }, want: []ng.PendingMessages{{Target: worker, Newest: newest, WokenAt: minutes(1)}}},
 		{change: func() error { _, err := other.AddRequest(t.Context(), request); return err }, want: []ng.PendingMessages{{Target: worker, Newest: newest, WokenAt: minutes(1)}}, asked: []string{request.Key}},
 		{change: func() error { _, err := other.WithdrawRequest(t.Context(), request.Key); return err }, want: []ng.PendingMessages{{Target: worker, Newest: newest, WokenAt: minutes(1)}}},
@@ -777,7 +778,7 @@ func TestMarkWoken_MarksOnlyUnreadMessagesUpToTheOneItIsFor(t *testing.T) {
 	first := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "One.", SentAt: minutes(0)})
 	later := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "Two.", SentAt: minutes(0)})
 
-	if err := store.MarkWoken(t.Context(), worker, first, minutes(1)); err != nil {
+	if err := store.MarkWoken(t.Context(), worker, ng.WakeFor{Newest: first}, minutes(1)); err != nil {
 		t.Fatal(err)
 	}
 

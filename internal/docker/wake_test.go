@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"slices"
@@ -80,12 +81,13 @@ func TestPress_TypesOnlyWhatItIsGivenAndSaysWhenTheTerminalChanged(t *testing.T)
 }
 
 func TestWatchWork_TellsOfEachLineThroughOneRunThatEndsWithItsInput(t *testing.T) {
-	runner := &commandtest.Runner{Lines: []string{"a warning"}, Printed: []string{`{"pending":[{"agent":"api-42","newest":7}],"requests":["` + requestKey + `"]}`, `{"pending":[],"requests":[]}`}}
+	runner := &commandtest.Runner{Lines: []string{"a warning"}, Printed: []string{`{"pending":[{"agent":"api-42","newest":7}],"unclosed":[{"id":7,"kind":"question","from":"lead","to":"api-42","sent_at":"2027-01-02T09:00:00Z","read":true}],"requests":["` + requestKey + `"]}`, `{"pending":[],"requests":[]}`}}
 	var got []ng.HubWork
 
 	err := New(runner).WatchWork(t.Context(), testHub(), func(work ng.HubWork) { got = append(got, work) })
 
-	first := ng.HubWork{Pending: []ng.PendingMessages{{Target: "api-42", Newest: 7}}, Requests: []string{requestKey}}
+	sent := time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC)
+	first := ng.HubWork{Pending: []ng.PendingMessages{{Target: "api-42", Newest: 7}}, Unclosed: []ng.UnclosedMessage{{ID: 7, Kind: ng.MessageQuestion, From: "lead", To: "api-42", SentAt: sent, Read: true}}, Requests: []string{requestKey}}
 	if err == nil || len(got) != 2 || !reflect.DeepEqual(got[0], first) || len(got[1].Pending)+len(got[1].Requests) != 0 {
 		t.Errorf("WatchWork() = %v after %+v, want why it ended, after the message and the request and then none", err, got)
 	}
@@ -96,7 +98,7 @@ func TestWatchWork_TellsOfEachLineThroughOneRunThatEndsWithItsInput(t *testing.T
 }
 
 func TestWatchWork_RefusesALineNoHubOfNgsPrints(t *testing.T) {
-	for name, line := range map[string]string{"not JSON": "hello", "a name no agent may have": `{"pending":[{"agent":"../x","newest":7}]}`, "no message": `{"pending":[{"agent":"api-42","newest":0}]}`, "a key that is an option": `{"requests":["--rm"]}`} {
+	for name, line := range map[string]string{"not JSON": "hello", "a name no agent may have": `{"pending":[{"agent":"../x","newest":7}]}`, "no message": `{"pending":[{"agent":"api-42","newest":0}]}`, "a key that is an option": `{"requests":["--rm"]}`, "a message from no agent": `{"unclosed":[{"id":7,"kind":"message","from":"../x","to":"api-42","sent_at":"2027-01-02T09:00:00Z"}]}`} {
 		t.Run(name, func(t *testing.T) {
 			runner := &commandtest.Runner{Printed: []string{line}}
 
@@ -109,14 +111,49 @@ func TestWatchWork_RefusesALineNoHubOfNgsPrints(t *testing.T) {
 	}
 }
 
+func TestWatchWork_ReadsALongLineWhole(t *testing.T) {
+	one := `{"id":7,"kind":"message","from":"lead","to":"api-42","sent_at":"2027-01-02T09:00:00Z","read":true}`
+	unclosed := strings.Repeat(one+",", 2000) + one
+	var got int
+
+	// A real process, since the limit on a line is the real runner's.
+	err := New(printing{line: `{"unclosed":[` + unclosed + `]}`}).WatchWork(t.Context(), testHub(), func(work ng.HubWork) { got = len(work.Unclosed) })
+
+	if got != 2001 || err == nil || !strings.Contains(err.Error(), "stopped watching") {
+		t.Errorf("WatchWork() = %v after %d messages, want all 2001 read before it ended", err, got)
+	}
+}
+
+// printing is the real runner with cat in place of docker, which prints line.
+type printing struct {
+	command.Runner
+	line string
+}
+
+func (p printing) RunWithOptions(ctx context.Context, opts command.Options, _ string, _ ...string) (command.Result, error) {
+	opts.HoldInput, opts.Stdin = false, strings.NewReader(p.line+"\n")
+	return p.Runner.RunWithOptions(ctx, opts, "cat") //nolint:wrapcheck // the adapter under test wraps it
+}
+
 func TestMarkWoken_TellsTheHubInItsContainer(t *testing.T) {
 	busy := errors.New("docker is busy")
 	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{}, busy)}
 
-	err := New(runner).MarkWoken(t.Context(), testHub(), "api-42", 7)
+	err := New(runner).MarkWoken(t.Context(), testHub(), "api-42", ng.WakeFor{Newest: 7, Chased: 5})
 
-	want := []string{"docker", "container", "exec", "ng-hub", "/ng", "hub", "woken", "api-42", "--through", "7", "--store", "/data/hub.db"}
+	want := []string{"docker", "container", "exec", "ng-hub", "/ng", "hub", "woken", "api-42", "--through", "7", "--chased", "5", "--store", "/data/hub.db"}
 	if !errors.Is(err, busy) || !slices.Equal(runner.Last().Command(), want) {
 		t.Errorf("MarkWoken() = %v running %q, want %v running %q", err, runner.Last().Command(), busy, want)
+	}
+}
+
+func TestReportMessage_HandsTheTextToTheHubAsInput(t *testing.T) {
+	runner := &commandtest.Runner{}
+
+	err := New(runner).ReportMessage(t.Context(), testHub(), 7, "It was not acknowledged.")
+
+	want := []string{"docker", "container", "exec", "--interactive", "ng-hub", "/ng", "hub", "report", "7", "--store", "/data/hub.db"}
+	if call := runner.Last(); err != nil || !slices.Equal(call.Command(), want) || call.Options.Input != "It was not acknowledged." {
+		t.Errorf("ReportMessage() = %v running %q with %q, want %q with the text", err, call.Command(), call.Options.Input, want)
 	}
 }

@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,10 +98,12 @@ func TestRun_Hub(t *testing.T) {
 
 // hubStore is a hub's store, which the hidden commands ng runs in the hub's container change.
 type hubStore struct {
-	request ng.HubRequest
-	path    string
-	agents  []ng.HubAgent
-	pending []ng.PendingMessages
+	request  ng.HubRequest
+	path     string
+	agents   []ng.HubAgent
+	pending  []ng.PendingMessages
+	unclosed []ng.UnclosedMessage
+	reported string
 }
 
 func (s *hubStore) open(_ context.Context, path string, use func(HubStore) error) error {
@@ -144,17 +148,26 @@ func (s *hubStore) AnswerRequest(_ context.Context, key, answer string, _ time.T
 	return true, nil
 }
 
-func (s *hubStore) MarkWoken(_ context.Context, recipient string, through int64, at time.Time) error {
+func (s *hubStore) MarkWoken(_ context.Context, recipient string, messages ng.WakeFor, at time.Time) error {
 	if at.IsZero() {
 		return errors.New("no time was given")
 	}
-	s.pending = slices.DeleteFunc(s.pending, func(p ng.PendingMessages) bool { return p.Target == recipient && p.Newest <= through })
+	s.pending = slices.DeleteFunc(s.pending, func(p ng.PendingMessages) bool { return p.Target == recipient && p.Newest <= messages.Newest })
+	s.unclosed = slices.DeleteFunc(s.unclosed, func(m ng.UnclosedMessage) bool { return m.To == recipient && m.ID <= messages.Chased })
+	return nil
+}
+
+func (s *hubStore) ReportMessage(_ context.Context, _ int64, text string, at time.Time) error {
+	if at.IsZero() {
+		return errors.New("no time was given")
+	}
+	s.reported = text
 	return nil
 }
 
 // WatchWork shows what is pending and the open request, then nothing more until ctx ends.
 func (s *hubStore) WatchWork(ctx context.Context, _ time.Duration, show func(ng.HubWork) error) error {
-	work := ng.HubWork{Pending: s.pending}
+	work := ng.HubWork{Pending: s.pending, Unclosed: s.unclosed}
 	if s.request.Key != "" {
 		work.Requests = []string{s.request.Key}
 	}
@@ -208,35 +221,69 @@ func TestRun_HubMembers(t *testing.T) {
 
 func TestRun_HubMessages(t *testing.T) {
 	waiting := ng.PendingMessages{Target: "api-42", Newest: 7}
+	late := ng.UnclosedMessage{ID: 5, Kind: ng.MessageQuestion, From: "lead", To: "api-42", SentAt: time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC), Read: true}
 	tests := []struct {
 		name     string
 		args     []string
 		pending  []ng.PendingMessages
+		unclosed []ng.UnclosedMessage
 		request  ng.HubRequest
 		want     []ng.PendingMessages
+		wantOpen []ng.UnclosedMessage
 		wantCode int
 	}{
-		{name: "watch prints who waits and each open request on one line, and ends with its input", args: []string{"hub", "watch", "--store", "/data/hub.db"}, request: agenttest.Asked(ng.RequestStop), pending: []ng.PendingMessages{waiting}, want: []ng.PendingMessages{waiting}, wantCode: exitOK},
+		{name: "watch prints who waits and each open request on one line, and ends with its input", args: []string{"hub", "watch", "--store", "/data/hub.db"}, request: agenttest.Asked(ng.RequestStop), pending: []ng.PendingMessages{waiting}, unclosed: []ng.UnclosedMessage{late}, want: []ng.PendingMessages{waiting}, wantOpen: []ng.UnclosedMessage{late}, wantCode: exitOK},
 		{name: "watch of nothing prints empty lists", args: []string{"hub", "watch", "--store", "/data/hub.db"}, wantCode: exitOK},
 		{name: "watch needs the store", args: []string{"hub", "watch"}, wantCode: exitError},
 		{name: "woken records it", args: []string{"hub", "woken", "api-42", "--through", "7", "--store", "/data/hub.db"}, pending: []ng.PendingMessages{waiting}, wantCode: exitOK},
+		{name: "woken records a second wake alone", args: []string{"hub", "woken", "api-42", "--chased", "5", "--store", "/data/hub.db"}, pending: []ng.PendingMessages{waiting}, unclosed: []ng.UnclosedMessage{late}, want: []ng.PendingMessages{waiting}, wantCode: exitOK},
 		{name: "woken needs a message", args: []string{"hub", "woken", "api-42", "--store", "/data/hub.db"}, pending: []ng.PendingMessages{waiting}, want: []ng.PendingMessages{waiting}, wantCode: exitError},
 		{name: "woken refuses a name no agent may have", args: []string{"hub", "woken", "../api", "--through", "7", "--store", "/data/hub.db"}, wantCode: exitError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			store := &hubStore{pending: tt.pending, request: tt.request}
+			store := &hubStore{pending: tt.pending, unclosed: tt.unclosed, request: tt.request}
 			var stdout, stderr bytes.Buffer
 			app := hubApp(&stdout, &stderr, &agenttest.Docker{}, &agenttest.Hubs{}, agenttest.Hub(), ngtest.KeptGoing())
 			app.Hub.Open = store.open
 
 			code := app.Run(t.Context(), tt.args)
 
-			if code != tt.wantCode || !slices.Equal(store.pending, tt.want) {
-				t.Errorf("exit code = %d with %+v pending, want %d with %+v", code, store.pending, tt.wantCode, tt.want)
+			if code != tt.wantCode || !slices.Equal(store.pending, tt.want) || !slices.Equal(store.unclosed, tt.wantOpen) {
+				t.Errorf("exit code = %d with %+v pending and %+v unclosed, want %d with %+v and %+v", code, store.pending, store.unclosed, tt.wantCode, tt.want, tt.wantOpen)
 			}
 			golden(t, "stdout", stdout.Bytes())
 			golden(t, "stderr", stderr.Bytes())
+		})
+	}
+}
+
+func TestHubReport_KeepsTheReportItIsGivenAndRefusesAnyOther(t *testing.T) {
+	tests := []struct {
+		name  string
+		id    string
+		input string
+		want  string
+	}{
+		{name: "a report", id: "5", input: "It was not answered.", want: "It was not answered."},
+		{name: "no text", id: "5"},
+		{name: "text longer than the hub keeps", id: "5", input: strings.Repeat("a", ng.MostHubText+1)},
+		{name: "no message's ID", id: "0", input: "It was not answered."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := &hubStore{}
+			cmd := newHubReportCommand(store.open, func() time.Time { return time.Unix(1, 0) })
+			cmd.SetIn(strings.NewReader(tt.input))
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			cmd.SetArgs([]string{tt.id, "--store", "/data/hub.db"})
+
+			err := cmd.ExecuteContext(t.Context())
+
+			if (err == nil) != (tt.want != "") || store.reported != tt.want {
+				t.Errorf("it returned %v and kept %q, want %q", err, store.reported, tt.want)
+			}
 		})
 	}
 }
