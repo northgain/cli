@@ -122,6 +122,10 @@ CREATE INDEX requests_by_state ON requests (state);
 ALTER TABLE requests ADD COLUMN user_agreed INTEGER NOT NULL DEFAULT 0 CHECK (user_agreed IN (0, 1));
 ALTER TABLE requests ADD COLUMN was_running INTEGER NOT NULL DEFAULT 0 CHECK (was_running IN (0, 1));
 ALTER TABLE requests ADD COLUMN asked_at INTEGER NOT NULL DEFAULT 0;
+`,
+			`
+ALTER TABLE messages ADD COLUMN chased_at INTEGER;
+ALTER TABLE messages ADD COLUMN reported_at INTEGER;
 `},
 	}
 }
@@ -410,19 +414,29 @@ WHERE read_at IS NULL AND id <= ? AND id IN (SELECT id FROM open_messages WHERE 
 	return kept, more, nil
 }
 
-// MarkWoken records that recipient was woken at for its open messages up to the one of ID through, that it has not read.
-func (s *Store) MarkWoken(ctx context.Context, recipient string, through int64, at time.Time) error {
-	if err := checkTime(at); err != nil {
-		return fmt.Errorf("mark %s woken: %w", recipient, err)
+// MarkWoken records that recipient was woken at for its open messages up to messages.Newest that it has not read,
+// and once more for those up to messages.Chased, each marked only the first time.
+func (s *Store) MarkWoken(ctx context.Context, recipient string, messages ng.WakeFor, at time.Time) error {
+	err := checkTime(at)
+	if err == nil {
+		err = sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE messages SET woken_at = ?
+WHERE id <= ? AND id IN (SELECT id FROM open_messages WHERE recipient = ? AND read_at IS NULL)`, millis(at), messages.Newest, recipient)
+			if err != nil {
+				return err //nolint:wrapcheck // the caller says what it was doing
+			}
+			_, err = tx.ExecContext(ctx, `UPDATE messages SET chased_at = ?
+WHERE id <= ? AND chased_at IS NULL AND id IN (SELECT id FROM open_messages WHERE recipient = ?)`, millis(at), messages.Chased, recipient)
+			return err //nolint:wrapcheck // the caller says what it was doing
+		})
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE messages SET woken_at = ?
-WHERE id <= ? AND id IN (SELECT id FROM open_messages WHERE recipient = ? AND read_at IS NULL)`, millis(at), through, recipient); err != nil {
+	if err != nil {
 		return fmt.Errorf("mark %s woken: %w", recipient, err)
 	}
 	return nil
 }
 
-// WatchWork calls show with every agent that has open messages it has not read and every request not yet answered, at once and each time that changes,
+// WatchWork calls show with every agent that has open messages it has not read, every message neither closed nor reported, up to ng.MostUnclosed to each agent, and every request not yet answered, at once and each time that changes,
 // looking for a change every so often. It ends with ctx, or with show failing, and returns why.
 func (s *Store) WatchWork(ctx context.Context, every time.Duration, show func(ng.HubWork) error) error {
 	if err := s.watchWork(ctx, every, show); err != nil {
@@ -453,10 +467,13 @@ func (s *Store) watchWork(ctx context.Context, every time.Duration, show func(ng
 			if work.Pending, err = pendingMessages(ctx, conn); err != nil {
 				return err
 			}
+			if work.Unclosed, err = unclosedMessages(ctx, conn); err != nil {
+				return err
+			}
 			if work.Requests, err = openRequests(ctx, conn); err != nil {
 				return err
 			}
-			if first || !slices.Equal(work.Pending, shown.Pending) || !slices.Equal(work.Requests, shown.Requests) {
+			if first || !slices.Equal(work.Pending, shown.Pending) || !slices.Equal(work.Unclosed, shown.Unclosed) || !slices.Equal(work.Requests, shown.Requests) {
 				shown = work
 				if err := show(work); err != nil {
 					return err

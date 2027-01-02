@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -26,7 +27,7 @@ type Hub struct {
 func newHubCommand(h Hub, scr screen, now func() time.Time) *cobra.Command {
 	return newGroupCommand("hub", "Run the hub agents reach one another through",
 		newHubServeCommand(h.Serve), newHubStatusCommand(h.Status, scr), newHubLogsCommand(h.Logs), newHubStopCommand(h.Stop), newHubPingCommand(h.Ping),
-		newHubAgentsCommand(h.Open), newHubJoinCommand(h.Open), newHubLeaveCommand(h.Open), newHubWatchCommand(h.Open), newHubWokenCommand(h.Open, now), newHubRequestCommand(h.Open, now))
+		newHubAgentsCommand(h.Open), newHubJoinCommand(h.Open), newHubLeaveCommand(h.Open), newHubWatchCommand(h.Open), newHubWokenCommand(h.Open, now), newHubReportCommand(h.Open, now), newHubRequestCommand(h.Open, now))
 }
 
 // storeFlag is the hub's store that ng hub serve, and the commands ng runs in the hub's container, open.
@@ -51,4 +52,10 @@ func hubAgentOf(cmd *cobra.Command, target, hash string) (ng.HubAgent, error) {
 		return ng.HubAgent{}, usageError{command: cmd.CommandPath(), err: fmt.Errorf("%q needs --token-hash, 64 lowercase hex digits", cmd.CommandPath())}
 	}
 	return ng.HubAgent{Target: target, TokenHash: parsed}, nil
+}
+
+// readHubText reads a command's input up to one byte past what the hub keeps, so that a longer text is refused and never cut.
+func readHubText(cmd *cobra.Command) (string, error) {
+	text, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), ng.MostHubText+1))
+	return string(text), err
 }

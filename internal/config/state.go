@@ -15,7 +15,7 @@ import (
 
 const stateName = "state.json"
 
-// State is the files ng keeps between runs: the sizes of the screen's panels, which agents each hub's runner does not wake yet, and which the user stopped.
+// State is the files ng keeps between runs: the sizes of the screen's panels, which agents each hub's runner does not wake yet and when it saw them away, and which the user stopped.
 // Only ng writes them, each whole. One that holds no JSON is read as empty, but for a user's stop, which must never be taken for none.
 type State struct {
 	dir string
@@ -98,4 +98,29 @@ func (s State) save(ctx context.Context, name string, value any) error {
 		return err //nolint:wrapcheck // the caller says what it saved
 	}
 	return atomicfile.Write(path, data, 0o600) //nolint:wrapcheck // the caller says what it saved
+}
+
+// readOfHub is what the file in folder that hub's runner keeps holds, as readState reads it. Each hub's runner has files of its own.
+func readOfHub[T any](ctx context.Context, s State, folder, hub string) (T, error) {
+	name, err := ofHub(folder, hub)
+	if err != nil {
+		var none T
+		return none, err
+	}
+	return readState[T](ctx, s, name)
+}
+
+func (s State) saveOfHub(ctx context.Context, folder, hub string, value any) error {
+	name, err := ofHub(folder, hub)
+	if err != nil {
+		return err
+	}
+	return s.save(ctx, name, value)
+}
+
+func ofHub(folder, hub string) (string, error) {
+	if !ng.IsFileName(hub) {
+		return "", fmt.Errorf("%s cannot name a hub", hub)
+	}
+	return filepath.Join(folder, hub+".json"), nil
 }

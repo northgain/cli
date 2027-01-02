@@ -26,7 +26,7 @@ const (
 	waitDelay = 5 * time.Second
 	// MaxCapture is how much of each stream Run keeps, so a chatty child cannot grow ng without limit.
 	MaxCapture = 1 << 20
-	// A line longer than this is passed on in pieces, so a child that never ends a line cannot grow ng.
+	// A line longer than this is passed on in pieces, unless Options.MostLine says otherwise, so a child that never ends a line cannot grow ng.
 	maxLine = 64 << 10
 )
 
@@ -60,6 +60,8 @@ type Options struct {
 	Unset []string
 	// Output is called with each line the process writes, while it runs, one line at a time.
 	Output func(Line)
+	// MostLine is how many bytes of a line Output gets in one piece, and 64 KiB when 0.
+	MostLine int
 	// Input is written to the process's standard input, which is how a secret reaches it.
 	// It is the plain form of Stdin for text held whole, which most callers have, and the two are never set together.
 	Input string
@@ -250,7 +252,7 @@ func run(ctx context.Context, opts Options, name string, args []string) (Result,
 	cmd.WaitDelay = waitDelay
 
 	if opts.Output != nil {
-		defer stream(ctx, cmd, opts.Output)()
+		defer stream(ctx, cmd, opts)()
 	}
 
 	err = cmd.Run()
@@ -293,18 +295,22 @@ func (c *capture) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// stream also passes each line cmd writes to output, and returns what to call once cmd has ended.
+// stream also passes each line cmd writes to opts.Output, and returns what to call once cmd has ended.
 // Output runs on one goroutine of its own, so it may print without a lock held and without blocking the child's pipes.
-func stream(ctx context.Context, cmd *exec.Cmd, output func(Line)) (finish func()) {
+func stream(ctx context.Context, cmd *exec.Cmd, opts Options) (finish func()) {
 	lines := make(chan Line)
 	var delivered sync.WaitGroup
 	delivered.Go(func() {
 		for line := range lines {
-			output(line)
+			opts.Output(line)
 		}
 	})
-	outLines := &lineWriter{ctx: ctx, stream: Stdout, lines: lines}
-	errLines := &lineWriter{ctx: ctx, stream: Stderr, lines: lines}
+	most := opts.MostLine
+	if most == 0 {
+		most = maxLine
+	}
+	outLines := &lineWriter{ctx: ctx, most: most, stream: Stdout, lines: lines}
+	errLines := &lineWriter{ctx: ctx, most: most, stream: Stderr, lines: lines}
 	cmd.Stdout = io.MultiWriter(cmd.Stdout, outLines)
 	cmd.Stderr = io.MultiWriter(cmd.Stderr, errLines)
 	return func() {
@@ -318,6 +324,7 @@ func stream(ctx context.Context, cmd *exec.Cmd, output func(Line)) (finish func(
 // lineWriter cuts what a process writes into lines and sends each one on, dropping them once ctx ends.
 type lineWriter struct {
 	ctx     context.Context
+	most    int
 	stream  Stream
 	lines   chan<- Line
 	pending []byte
@@ -328,11 +335,11 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 	for {
 		end := bytes.IndexByte(w.pending, '\n')
 		switch {
-		case end >= 0 && end <= maxLine:
+		case end >= 0 && end <= w.most:
 			w.send(w.pending[:end])
 			w.pending = w.pending[end+1:]
-		case len(w.pending) > maxLine:
-			cut := pieceEnd(w.pending)
+		case len(w.pending) > w.most:
+			cut := pieceEnd(w.pending, w.most)
 			w.send(w.pending[:cut])
 			w.pending = w.pending[cut:]
 		default:
@@ -350,13 +357,13 @@ func (w *lineWriter) flush() {
 }
 
 // pieceEnd is where to cut a long line, backed off so no character is split in two.
-func pieceEnd(text []byte) int {
-	for cut := maxLine; cut > maxLine-utf8.UTFMax; cut-- {
+func pieceEnd(text []byte, most int) int {
+	for cut := most; cut > most-utf8.UTFMax; cut-- {
 		if utf8.RuneStart(text[cut]) {
 			return cut
 		}
 	}
-	return maxLine
+	return most
 }
 
 func (w *lineWriter) send(text []byte) {
