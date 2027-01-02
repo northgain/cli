@@ -24,12 +24,12 @@ func TestConversation_TurnsAreTheWordsAndToolCallsOldestFirst(t *testing.T) {
 		t.Fatalf("Turns failed: %v", err)
 	}
 	want := []ng.Turn{
-		{Words: &ng.Words{Speaker: ng.SpeakerPerson, Text: "Fix the login bug\nplease"}},
-		{Words: &ng.Words{Speaker: ng.SpeakerAgent, Text: "I will run the tests."}},
-		{Tool: &ng.ToolCall{Name: "bash", Input: `{"command":"go test ./..."}`, Output: "FAIL\nexit 1"}},
-		{Words: &ng.Words{Speaker: ng.SpeakerAgent, Text: "Fixed."}},
-		{Tool: &ng.ToolCall{Name: "bash", Input: `{"command":"git push"}`}},
-		{Tool: &ng.ToolCall{Name: "write", Input: `{"path":"a.go"`}},
+		{ID: "m1/-1", Words: &ng.Words{Speaker: ng.SpeakerPerson, Text: "Fix the login bug\nplease"}},
+		{ID: "m2/0", Words: &ng.Words{Speaker: ng.SpeakerAgent, Text: "I will run the tests."}},
+		{ID: "m2/1", Tool: &ng.ToolCall{Name: "bash", Input: `{"command":"go test ./..."}`, Output: "FAIL\nexit 1"}},
+		{ID: "m3/0", Words: &ng.Words{Speaker: ng.SpeakerAgent, Text: "Fixed."}},
+		{ID: "m3/1", Tool: &ng.ToolCall{Name: "bash", Input: `{"command":"git push"}`}},
+		{ID: "m3/2", Tool: &ng.ToolCall{Name: "write", Input: `{"path":"a.go"`}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Turns = %+v, want %+v", got, want)

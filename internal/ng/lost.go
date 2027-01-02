@@ -13,11 +13,11 @@ const (
 	mostLostName = 200
 	// mostLost is how many bytes what is lost takes in an answer. The hub's audit keeps an answer twice over, within MostHubText.
 	mostLost = 16 << 10
-	// lostIDDigits is long enough that no agent guesses an ID, and short enough to copy.
-	lostIDDigits = 16
+	// shortIDDigits is long enough that no agent guesses an ID, and short enough to copy.
+	shortIDDigits = 16
 )
 
-var lostIDPattern = regexp.MustCompile(`^[0-9a-f]{` + strconv.Itoa(lostIDDigits) + `}$`)
+var shortIDPattern = regexp.MustCompile(`^[0-9a-f]{` + strconv.Itoa(shortIDDigits) + `}$`)
 
 //go:embed lost.sh
 var lostScript string
@@ -116,7 +116,7 @@ func LostOf(agent Agent, clones []RepoLost) Lost {
 	if len(lost.Repos) == 0 {
 		return Lost{}
 	}
-	lost.ID = hashOf(lostIDDigits, parts...)
+	lost.ID = hashOf(shortIDDigits, parts...)
 	return lost
 }
 
@@ -136,11 +136,7 @@ func (l Lost) unchecked() bool {
 
 // short is what is lost with each list cut to as many names as fit in mostLost, and how many were left out.
 func (l Lost) short() Lost {
-	for most := 100; ; most /= 2 {
-		if short := l.withMost(most); most == 0 || len(encoded(short)) <= mostLost {
-			return short
-		}
-	}
+	return fitted(100, mostLost, l.withMost)
 }
 
 func (l Lost) withMost(names int) Lost {

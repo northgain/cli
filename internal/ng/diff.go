@@ -28,11 +28,11 @@ type RepoDiff struct {
 
 // DiffPart is what git printed of one part of a clone, as plain text.
 type DiffPart struct {
-	Text string
+	Text string `json:"text,omitempty"`
 	// Cut means the rest was left out at the most bytes.
-	Cut bool
+	Cut bool `json:"cut,omitempty"`
 	// Failed is what git said when it could not read the part.
-	Failed string
+	Failed string `json:"failed,omitempty"`
 }
 
 // ParseDiff reads what DiffRead printed for clone.

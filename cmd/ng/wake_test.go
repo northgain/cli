@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -119,14 +120,19 @@ func runningNG(t *testing.T, engine docker.CLI, home string, start agent.Start) 
 	ctx, stop := context.WithCancel(t.Context())
 	ended := make(chan error, 1)
 	running := make(chan struct{})
+	files := config.New(filepath.Join(home, ".config", "ng"), ng.HarnessIDs(harnesses()))
+	listing := agent.List{Containers: engine, Waking: agent.Waking{Hub: hub}}
+	reading := agent.Reading{Kinds: files, Containers: engine, Readers: engine, Cleanup: engine, Inspector: engine, Requests: engine, Hub: hub, Harnesses: harnesses(), Now: readerClock}
 	go func() {
 		ended <- runner.Runner{
 			Hub:   hub,
-			Watch: agent.Watch{List: agent.List{Containers: engine, Waking: agent.Waking{Hub: hub}}, Changes: engine},
+			Watch: agent.Watch{List: listing, Changes: engine},
 			Wake:  agent.Wake{Terminals: engine, Harnesses: harnesses(), Messages: engine, Secrets: engine, Hub: hub}, Work: engine,
 			Start: start, Stop: agent.Stop{Locks: locks, Containers: engine, Requests: engine, Hub: hub, UserStops: config.NewState(home), Now: agenttest.StoppedAt}, Requests: engine,
-			Remove: agent.Remove{Locks: locks, Hubs: start.Hubs, Requests: engine, UserStops: config.NewState(home), Reading: agent.Reading{Containers: engine, Readers: engine, Cleanup: engine, Inspector: engine, Now: readerClock}},
-			Locks:  locks, Holds: config.NewState(home), Reports: engine, Sightings: config.NewState(home), Program: program, Log: slog.New(slog.NewTextHandler(t.Output(), nil)),
+			Remove: agent.Remove{Locks: locks, Hubs: start.Hubs, Requests: engine, UserStops: config.NewState(home), Reading: reading},
+			Logs:   agent.Logs{Reading: reading, Screens: engine}, Diff: agent.Diff{Reading: reading},
+			Workers: agent.Workers{List: listing, Heads: engine, Secrets: engine, Settings: files, Starts: locks, Requests: engine, Hub: hub, Harnesses: harnesses()},
+			Locks:   locks, Holds: config.NewState(home), Reports: engine, Sightings: config.NewState(home), Program: program, Log: slog.New(slog.NewTextHandler(t.Output(), nil)),
 			Now: time.Now, //nolint:forbidigo // it waits on real agents
 		}.Run(ctx, func() { close(running) })
 	}()

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"slices"
 	"time"
-	"unicode/utf8"
 
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/sqlitefile"
@@ -126,6 +125,9 @@ ALTER TABLE requests ADD COLUMN asked_at INTEGER NOT NULL DEFAULT 0;
 			`
 ALTER TABLE messages ADD COLUMN chased_at INTEGER;
 ALTER TABLE messages ADD COLUMN reported_at INTEGER;
+`,
+			`
+ALTER TABLE requests ADD COLUMN reads INTEGER NOT NULL DEFAULT 0 CHECK (reads IN (0, 1));
 `},
 	}
 }
@@ -233,16 +235,24 @@ func (s *Store) Agents(ctx context.Context) ([]ng.HubAgent, error) {
 		if err := rows.Scan(&agent.Target, &agent.Role, &hash); err != nil {
 			return nil, fmt.Errorf("list agents: %w", err)
 		}
-		if len(hash) != len(agent.TokenHash) {
-			return nil, fmt.Errorf("list agents: %s has a token hash of %d bytes", agent.Target, len(hash))
+		if agent.TokenHash, err = storedHash(agent.Target, hash); err != nil {
+			return nil, fmt.Errorf("list agents: %w", err)
 		}
-		copy(agent.TokenHash[:], hash)
 		agents = append(agents, agent)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list agents: %w", err)
 	}
 	return agents, nil
+}
+
+func storedHash(target string, stored []byte) (ng.TokenHash, error) {
+	var hash ng.TokenHash
+	if len(stored) != len(hash) {
+		return hash, fmt.Errorf("%s has a token hash of %d bytes", target, len(stored))
+	}
+	copy(hash[:], stored)
+	return hash, nil
 }
 
 // SetOrchestrator makes orchestrator the worker's orchestrator, and refuses with ng.ErrHasOrchestrator when it has another.
@@ -290,6 +300,28 @@ func (s *Store) OrchestratorOf(ctx context.Context, worker string) (string, bool
 		return "", false, fmt.Errorf("find the orchestrator of worker %s: %w", worker, err)
 	}
 	return orchestrator, true, nil
+}
+
+func ownedWorkers(ctx context.Context, conn *sql.Conn) ([]ng.HubWorker, error) {
+	rows, err := conn.QueryContext(ctx, `SELECT a.target, a.role, a.token_hash, o.orchestrator
+FROM worker_orchestrator AS o JOIN agents AS a ON a.target = o.worker ORDER BY a.target`)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // WatchWork says what it was doing
+	}
+	defer rows.Close() //nolint:errcheck // rows.Err below reports what went wrong while reading
+	var workers []ng.HubWorker
+	for rows.Next() {
+		var worker ng.HubWorker
+		var hash []byte
+		if err := rows.Scan(&worker.Target, &worker.Role, &hash, &worker.Orchestrator); err != nil {
+			return nil, err //nolint:wrapcheck // WatchWork says what it was doing
+		}
+		if worker.TokenHash, err = storedHash(worker.Target, hash); err != nil {
+			return nil, err
+		}
+		workers = append(workers, worker)
+	}
+	return workers, rows.Err() //nolint:wrapcheck // WatchWork says what it was doing
 }
 
 // WorkersOf returns the orchestrator's workers, in order of their targets.
@@ -473,7 +505,10 @@ func (s *Store) watchWork(ctx context.Context, every time.Duration, show func(ng
 			if work.Requests, err = openRequests(ctx, conn); err != nil {
 				return err
 			}
-			if first || !slices.Equal(work.Pending, shown.Pending) || !slices.Equal(work.Unclosed, shown.Unclosed) || !slices.Equal(work.Requests, shown.Requests) {
+			if work.Workers, err = ownedWorkers(ctx, conn); err != nil {
+				return err
+			}
+			if first || !slices.Equal(work.Pending, shown.Pending) || !slices.Equal(work.Unclosed, shown.Unclosed) || !slices.Equal(work.Requests, shown.Requests) || !slices.Equal(work.Workers, shown.Workers) {
 				shown = work
 				if err := show(work); err != nil {
 					return err
@@ -639,14 +674,8 @@ func checkText(texts ...string) error {
 
 // cut shortens a text ng wrote to what the store keeps, never splitting a character.
 func cut(text string) string {
-	if len(text) <= ng.MostHubText {
-		return text
-	}
-	end := ng.MostHubText
-	for end > 0 && !utf8.RuneStart(text[end]) {
-		end--
-	}
-	return text[:end]
+	kept, _ := ng.CutBytes(text, ng.MostHubText)
+	return kept
 }
 
 // checkTime refuses a zero time, which the store would read back as a step that never happened.

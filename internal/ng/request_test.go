@@ -32,7 +32,7 @@ func TestRequestStanding_RefusesAWorkerThatIsNotTheOrchestrators(t *testing.T) {
 		found   Agent
 		missing bool
 		change  func(*RequestStanding)
-		// start and other are whether a start, and a stop or a restart, are carried out.
+		// start and other are whether a start, and a stop, a restart or a read, are carried out.
 		start, other bool
 	}{
 		{name: "its own", found: own, start: true, other: true},
@@ -55,7 +55,7 @@ func TestRequestStanding_RefusesAWorkerThatIsNotTheOrchestrators(t *testing.T) {
 			if tt.change != nil {
 				tt.change(&stands)
 			}
-			for action, want := range map[RequestAction]bool{RequestStart: tt.start, RequestStop: tt.other, RequestRestart: tt.other} {
+			for action, want := range map[RequestAction]bool{RequestStart: tt.start, RequestStop: tt.other, RequestRestart: tt.other, RequestLogs: tt.other, RequestDiff: tt.other} {
 				if refused := stands.Refused(*asks(action), tt.found, !tt.missing); (refused == nil) != want {
 					t.Errorf("a %s is refused with %+v, want it carried out: %t", action, refused, want)
 				}

@@ -595,9 +595,16 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 	t := m.theme
 	arrow := t.plain("   ")
 	var fill color.Color
-	named := a.Target
-	if a.TicketTitle != "" {
-		named = a.TicketTitle
+	named, second := a.Target, ""
+	switch {
+	case paneOf(a) == orchestratorsPane:
+		// Its second line is for its workers, so its ticket shares the first.
+		named = titled(a.Agent)
+		if m.workersKnown {
+			second = ng.CountTeam(ng.TeamOf(a.Target, m.workers, m.listed)).Words()
+		}
+	case a.TicketTitle != "":
+		named, second = a.TicketTitle, a.Target
 	}
 	title, kind := t.plain(named), t.faint(cut(a.Kind, width/3)+" ")
 	// One cell more, where a blocked agent's name starts.
@@ -622,12 +629,12 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 		right = []span{kind}
 	}
 	lines := []string{t.line(width, fill, []span{arrow, t.badge(a.State), title}, right)}
-	if a.TicketTitle != "" {
-		ticket := t.faint(strings.Repeat(" ", starts) + a.Target)
+	if second != "" {
+		under := t.faint(strings.Repeat(" ", starts) + second)
 		if selected {
-			ticket.color = t.secondary
+			under.color = t.secondary
 		}
-		lines = append(lines, t.line(width, fill, []span{ticket}, nil))
+		lines = append(lines, t.line(width, fill, []span{under}, nil))
 	}
 	why := ""
 	switch refused := a.AttachRefused(a.State); {

@@ -19,6 +19,8 @@ type Diff struct {
 // DiffInput is the agent to read.
 type DiffInput struct {
 	Target string
+	// For is the orchestrator's request to read its worker, and is nil for a read of the user's.
+	For *ng.HubRequest
 }
 
 // DiffResult is what each repo of the agent holds that its default branch does not, in the agent's order, safe to print.
@@ -31,7 +33,19 @@ type DiffResult struct {
 
 // Run reads each repo in turn, each within its own time and an even share of the size limit, so one repo never crowds out the rest.
 func (d Diff) Run(ctx context.Context, in DiffInput) (DiffResult, error) {
-	found, diagnostics, err := d.Reading.find(ctx, in.Target)
+	result, err := d.read(ctx, in)
+	if err != nil {
+		return result, err
+	}
+	refused, err := d.Reading.refuseReplaced(ctx, in.For, result.Agent)
+	if err != nil || refused != nil {
+		return DiffResult{Diagnostics: listed(refused)}, err
+	}
+	return result, nil
+}
+
+func (d Diff) read(ctx context.Context, in DiffInput) (DiffResult, error) {
+	found, diagnostics, err := d.Reading.find(ctx, in.Target, in.For)
 	result := DiffResult{Agent: found.agent, Diagnostics: diagnostics}
 	if err != nil || ng.Stopped(diagnostics) {
 		return result, err

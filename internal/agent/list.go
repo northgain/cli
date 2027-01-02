@@ -43,15 +43,7 @@ func (l List) Run(ctx context.Context, _ ListInput) (ListResult, error) {
 	if err != nil {
 		return ListResult{}, err
 	}
-	// Side by side, since each is a run of docker and the list waits for them all.
-	var reads sync.WaitGroup
-	for i, agent := range agents {
-		if agent.State == ng.AgentRunning {
-			reads.Go(func() { agents[i] = l.doing(ctx, agent) })
-		}
-	}
-	reads.Wait()
-	result := ListResult{Agents: l.lookAgain(ctx, agents)}
+	result := ListResult{Agents: l.read(ctx, agents)}
 	hub := l.Waking.Hub
 	result.Waking = ng.ReportWaking(hub.Report(hub.Found(containers)), l.Waking.runner(ctx), result.Agents)
 	if err := ctx.Err(); err != nil {
@@ -71,6 +63,18 @@ func (l List) agents(ctx context.Context) ([]ng.ListedAgent, []ng.AgentContainer
 		return cmp.Or(cmp.Compare(a.Kind, b.Kind), a.Created.Compare(b.Created), cmp.Compare(a.Target, b.Target))
 	})
 	return agents, containers, nil
+}
+
+// read is agents with what each running one is doing, side by side, since each is a run of docker and the list waits for them all.
+func (l List) read(ctx context.Context, agents []ng.ListedAgent) []ng.ListedAgent {
+	var reads sync.WaitGroup
+	for i, agent := range agents {
+		if agent.State == ng.AgentRunning {
+			reads.Go(func() { agents[i] = l.doing(ctx, agent) })
+		}
+	}
+	reads.Wait()
+	return l.lookAgain(ctx, agents)
 }
 
 func (l List) doing(ctx context.Context, agent ng.ListedAgent) ng.ListedAgent {

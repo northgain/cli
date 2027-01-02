@@ -178,6 +178,23 @@ func TestGivenSecrets_AreTheValuesOfTheNamedVariablesAlone(t *testing.T) {
 	}
 }
 
+func TestCloneHead_CopiesItOutAndRunsNothingInTheContainer(t *testing.T) {
+	archive, err := tarOf([]tarEntry{{header: owned(tar.TypeReg, "HEAD", 0o644), content: "ref: refs/heads/fix-login\n"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: string(archive)}, nil)}
+
+	got, err := New(runner).CloneHead(t.Context(), "ng-api-42", "/home/agent/api-42/cli")
+
+	if err != nil || got != (ng.CloneHead{Branch: "fix-login"}) {
+		t.Errorf("CloneHead() = %+v, %v, want the branch", got, err)
+	}
+	if want := []string{"docker", "container", "cp", "ng-api-42:/home/agent/api-42/cli/.git/HEAD", "-"}; len(runner.Calls) != 1 || !slices.Equal(runner.Last().Command(), want) {
+		t.Errorf("ran %q, want %q alone", runner.Last().Command(), want)
+	}
+}
+
 func TestCopyIn_CopiesWhatItKeepsUnderTheFoldersAboveItAndStopsAtTheMost(t *testing.T) {
 	file := func(name, content string) tarEntry {
 		return tarEntry{header: owned(tar.TypeReg, name, 0o644), content: content}

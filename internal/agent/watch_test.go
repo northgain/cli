@@ -27,6 +27,14 @@ func watchTwo(t *testing.T) (d *agenttest.ChangingDocker, last func() WatchUpdat
 
 func watching(t *testing.T, watch Watch) (last func() WatchUpdate) {
 	t.Helper()
+	last, _ = counting(t, watch)
+	return last
+}
+
+// counting also counts how often the agents were shown.
+func counting(t *testing.T, watch Watch) (last func() WatchUpdate, shows func() int) {
+	t.Helper()
+	count := 0
 	var mu sync.Mutex
 	var shown WatchUpdate
 	ended := make(chan error)
@@ -35,6 +43,7 @@ func watching(t *testing.T, watch Watch) (last func() WatchUpdate) {
 			mu.Lock()
 			defer mu.Unlock()
 			shown = update
+			count++
 		}})
 		ended <- err
 	}()
@@ -45,11 +54,17 @@ func watching(t *testing.T, watch Watch) (last func() WatchUpdate) {
 		}
 	})
 	synctest.Wait()
-	return func() WatchUpdate {
+	last = func() WatchUpdate {
 		mu.Lock()
 		defer mu.Unlock()
 		return shown
 	}
+	shows = func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return count
+	}
+	return last, shows
 }
 
 func TestWatch_ABurstOfChangesIsShownWithinASecondByOneRead(t *testing.T) {
@@ -442,6 +457,61 @@ func TestWatch_TheLimitFollowsTheSettingsFileWhileNoAgentChanges(t *testing.T) {
 		}
 		if d.Reads != 1 {
 			t.Errorf("listed the agents %d times, want once", d.Reads)
+		}
+	})
+}
+
+// teams is a hub that says whose each worker is as a test tells it, and ends its watch when told nil.
+type teams chan []ng.HubWorker
+
+func (h teams) WatchWork(ctx context.Context, _ ng.Hub, show func(ng.HubWork)) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err() //nolint:wrapcheck // only its end matters
+		case workers := <-h:
+			if workers == nil {
+				return errors.New("the hub stopped")
+			}
+			show(ng.HubWork{Workers: workers})
+		}
+	}
+}
+
+func TestWatch_ShowsWhoseEachWorkerIsOnlyWhileTheHubSaysIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hub, says := agenttest.Hub(), make(teams)
+		answering := ng.AgentContainer{Name: hub.Container, Labels: hub.Labels(), State: ng.ContainerRunning, Image: hub.Image.Tag(), Health: ng.HealthHealthy}
+		d := &agenttest.ChangingDocker{Docker: agenttest.Docker{Listed: []ng.AgentContainer{answering}}}
+		last, shows := counting(t, Watch{List: List{Containers: d, Waking: Waking{Hub: hub}}, Changes: d, Teams: says})
+		workers := []ng.HubWorker{{HubAgent: agenttest.Joined(agenttest.Scratch()).HubAgent(), Orchestrator: agenttest.Lead}}
+		shown := func() []ng.HubWorker {
+			synctest.Wait()
+			if update := last(); update.WorkersKnown != (len(update.Workers) > 0) {
+				t.Errorf("it says it knows the workers: %t, and shows %v", update.WorkersKnown, update.Workers)
+			}
+			return last().Workers
+		}
+
+		before := shown()
+		says <- workers
+		said := shown()
+		reads := shows()
+		says <- workers
+		synctest.Wait()
+		if again := shows(); again != reads {
+			t.Errorf("it showed the agents %d times more when nothing of the workers changed", again-reads)
+		}
+		says <- nil
+		dropped := shown()
+		says <- workers
+		again := shown()
+		d.Change("", 1, func(docker *agenttest.Docker) { docker.Listed = nil })
+		pause(t.Context(), time.Second)
+		gone := shown()
+
+		if before != nil || !slices.Equal(said, workers) || dropped != nil || !slices.Equal(again, workers) || gone != nil {
+			t.Errorf("it showed %v, %v once the hub said, %v once its watch ended, %v once it said again and %v once the hub was gone", before, said, dropped, again, gone)
 		}
 	})
 }

@@ -95,7 +95,7 @@ func (c CLI) LeaveHistory(ctx context.Context, container string) error {
 	return nil
 }
 
-// WatchWork calls show with every agent that has messages it has not read, the messages neither closed nor reported, and every open request, at once and on each change, through one process in hub's container.
+// WatchWork calls show with every agent that has messages it has not read, the messages neither closed nor reported, every open request and whose each worker is, at once and on each change, through one process in hub's container.
 // It goes on until ctx ends or the hub stops, and always returns why it ended.
 func (c CLI) WatchWork(ctx context.Context, hub ng.Hub, show func(ng.HubWork)) error {
 	ctx, stop := context.WithCancelCause(ctx)
@@ -140,6 +140,11 @@ func parseWork(line string) (ng.HubWork, error) {
 	for _, key := range work.Requests {
 		if !ng.IsRequestKey(key) {
 			return ng.HubWork{}, errors.New("it named a request ng cannot read")
+		}
+	}
+	for _, worker := range work.Workers {
+		if !ng.IsAgentTarget(worker.Target) || !ng.IsAgentTarget(worker.Orchestrator) {
+			return ng.HubWork{}, errors.New("it named a worker ng cannot read")
 		}
 	}
 	return work, nil

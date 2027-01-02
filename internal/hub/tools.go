@@ -31,6 +31,9 @@ func (h Hub) tools() []tool {
 		{roles: orchestrators, add: h.addRequestStop},
 		{roles: orchestrators, add: h.addRequestRestart},
 		{roles: orchestrators, add: h.addRequestRemove},
+		{roles: orchestrators, add: h.addWorkers},
+		{roles: orchestrators, add: h.addLogs},
+		{roles: orchestrators, add: h.addDiff},
 	}
 }
 

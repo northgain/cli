@@ -61,7 +61,11 @@ func TestLogEntries_KeepWordsWholeAndCutEachToolToOneLineAndTenLinesOfOutput(t *
 		t.Run(tt.name, func(t *testing.T) {
 			got := LogEntries([]Turn{tt.turn}, secretsOf(tt.secrets))
 
-			if len(got) != 1 || !reflect.DeepEqual(got[0], tt.want) {
+			if len(got) != 1 {
+				t.Fatalf("LogEntries() = %+v, want one entry", got)
+			}
+			tt.want.ID = got[0].ID
+			if !reflect.DeepEqual(got[0], tt.want) {
 				t.Errorf("LogEntries = %+v, want %+v", got, tt.want)
 			}
 		})

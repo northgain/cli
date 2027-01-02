@@ -16,7 +16,11 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-const lockSuffix = ".lock"
+const (
+	lockSuffix = ".lock"
+	// startsFolder holds a lock for each worker being started for an orchestrator.
+	startsFolder = "worker-starts"
+)
 
 // Dir is the directory the lock files are kept in.
 type Dir struct {
@@ -237,7 +241,7 @@ func (d Dir) ReserveWorker(ctx context.Context, target string, count func(starti
 			}
 		}
 	}()
-	starts := filepath.Join(d.path, "worker-starts")
+	starts := filepath.Join(d.path, startsFolder)
 	starting, err := heldIn(starts)
 	if err == nil {
 		err = count(starting)
@@ -249,6 +253,15 @@ func (d Dir) ReserveWorker(ctx context.Context, target string, count func(starti
 		return nil, fmt.Errorf("reserve the start of %s: %w", target, err)
 	}
 	return reserved, nil
+}
+
+// StartsHeld is every worker whose start ReserveWorker holds now.
+func (d Dir) StartsHeld(_ context.Context) ([]string, error) {
+	starting, err := heldIn(filepath.Join(d.path, startsFolder))
+	if err != nil {
+		return nil, fmt.Errorf("list the workers being started: %w", err)
+	}
+	return starting, nil
 }
 
 func heldIn(dir string) ([]string, error) {

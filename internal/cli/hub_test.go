@@ -103,6 +103,7 @@ type hubStore struct {
 	agents   []ng.HubAgent
 	pending  []ng.PendingMessages
 	unclosed []ng.UnclosedMessage
+	workers  []ng.HubWorker
 	reported string
 }
 
@@ -167,7 +168,7 @@ func (s *hubStore) ReportMessage(_ context.Context, _ int64, text string, at tim
 
 // WatchWork shows what is pending and the open request, then nothing more until ctx ends.
 func (s *hubStore) WatchWork(ctx context.Context, _ time.Duration, show func(ng.HubWork) error) error {
-	work := ng.HubWork{Pending: s.pending, Unclosed: s.unclosed}
+	work := ng.HubWork{Pending: s.pending, Unclosed: s.unclosed, Workers: s.workers}
 	if s.request.Key != "" {
 		work.Requests = []string{s.request.Key}
 	}
@@ -228,11 +229,13 @@ func TestRun_HubMessages(t *testing.T) {
 		pending  []ng.PendingMessages
 		unclosed []ng.UnclosedMessage
 		request  ng.HubRequest
+		workers  []ng.HubWorker
 		want     []ng.PendingMessages
 		wantOpen []ng.UnclosedMessage
 		wantCode int
 	}{
 		{name: "watch prints who waits and each open request on one line, and ends with its input", args: []string{"hub", "watch", "--store", "/data/hub.db"}, request: agenttest.Asked(ng.RequestStop), pending: []ng.PendingMessages{waiting}, unclosed: []ng.UnclosedMessage{late}, want: []ng.PendingMessages{waiting}, wantOpen: []ng.UnclosedMessage{late}, wantCode: exitOK},
+		{name: "watch prints whose each worker is", args: []string{"hub", "watch", "--store", "/data/hub.db"}, workers: []ng.HubWorker{{HubAgent: ng.HubAgent{Target: "api-42", Role: ng.RoleWorker, TokenHash: ng.HashToken(ng.NewSecret("a token"))}, Orchestrator: "lead"}}, wantCode: exitOK},
 		{name: "watch of nothing prints empty lists", args: []string{"hub", "watch", "--store", "/data/hub.db"}, wantCode: exitOK},
 		{name: "watch needs the store", args: []string{"hub", "watch"}, wantCode: exitError},
 		{name: "woken records it", args: []string{"hub", "woken", "api-42", "--through", "7", "--store", "/data/hub.db"}, pending: []ng.PendingMessages{waiting}, wantCode: exitOK},
@@ -242,7 +245,7 @@ func TestRun_HubMessages(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			store := &hubStore{pending: tt.pending, unclosed: tt.unclosed, request: tt.request}
+			store := &hubStore{pending: tt.pending, unclosed: tt.unclosed, request: tt.request, workers: tt.workers}
 			var stdout, stderr bytes.Buffer
 			app := hubApp(&stdout, &stderr, &agenttest.Docker{}, &agenttest.Hubs{}, agenttest.Hub(), ngtest.KeptGoing())
 			app.Hub.Open = store.open

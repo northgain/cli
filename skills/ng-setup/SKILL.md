@@ -237,7 +237,7 @@ A `state.json` ng cannot read as JSON is read as no sizes, and the next drag wri
 
 ## ng run and its LaunchAgent
 
-`ng run` wakes each agent that another agent sent a message, and starts, stops and restarts workers as their orchestrators ask. It has no setting.
+`ng run` wakes each agent that another agent sent a message, and starts, stops, restarts, removes and reads workers as their orchestrators ask. It has no setting.
 A message still open after 15 minutes wakes its receiver once more, and after 15 more minutes in which `ng run` was looking its sender and the orchestrator are told, in their `ng_inbox`.
 One whose receiver could not be woken again, as when it is stopped or blocked, is reported 30 minutes after it was sent.
 While ng cannot tell how the receiver stands, or fails to wake it, the report waits until it saw that for 15 minutes in all.
@@ -272,7 +272,7 @@ Run `ng hub stop` on a build before its folder goes, above all in a shared folde
 `ng setup` writes no kind file.
 The built-in `worker` prompt asks it to write code for one ticket or one named task.
 The built-in `orchestrator` prompt asks it to split a piece of work among workers and write no code itself.
-Through the hub an orchestrator starts, stops and restarts its own workers, and they reach one another.
+Through the hub an orchestrator starts, stops, restarts, removes and reads its own workers, and they reach one another.
 A worker the user stopped, with `ng stop` or on the screen, stays stopped: its orchestrator is refused and told to ask the user, until the user starts the worker or the orchestrator says the user agreed.
 An orchestrator's start is also refused while `agents.max_workers` workers run.
 `ng run` on this Mac carries out what it asks, so none of that works while `ng run` is down.

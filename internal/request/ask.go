@@ -38,34 +38,41 @@ type Requests interface {
 	HearAnswer(ctx context.Context, key string) error
 }
 
-// Waiting counts the calls that wait for an answer, by who made them. Its zero value is ready to use.
+// Waiting counts the calls that wait for an answer, by who made them, reads apart from the rest. Its zero value is ready to use.
 type Waiting struct {
 	mu    sync.Mutex
-	calls map[string]int
+	calls map[waiters]int
 }
 
-func (w *Waiting) add(caller string) bool {
+type waiters struct {
+	caller string
+	reads  bool
+}
+
+func (w *Waiting) add(caller string, action ng.RequestAction) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.calls[caller] >= ng.MostOpenRequests {
+	same := waiters{caller: caller, reads: action.Reads()}
+	if w.calls[same] >= action.MostOpen() {
 		return false
 	}
 	if w.calls == nil {
-		w.calls = map[string]int{}
+		w.calls = map[waiters]int{}
 	}
-	w.calls[caller]++
+	w.calls[same]++
 	return true
 }
 
-func (w *Waiting) done(caller string) {
+func (w *Waiting) done(caller string, action ng.RequestAction) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.calls[caller]--; w.calls[caller] == 0 {
-		delete(w.calls, caller)
+	same := waiters{caller: caller, reads: action.Reads()}
+	if w.calls[same]--; w.calls[same] == 0 {
+		delete(w.calls, same)
 	}
 }
 
-// Ask asks ng run on the Mac to start, stop, restart or remove a worker, and waits for its answer.
+// Ask asks ng run on the Mac to start, stop, restart, remove or read a worker, and waits for its answer.
 type Ask struct {
 	Workers  Workers
 	Requests Requests
@@ -76,6 +83,7 @@ type Ask struct {
 // AskInput names the caller, as the hub knows it from its token, and what it asks for.
 type AskInput struct {
 	Caller ng.HubAgent
+	// Worker is the worker it is about, and the caller itself for ng.RequestWorkers.
 	Worker string
 	Action ng.RequestAction
 	// Details is a start's choices.
@@ -84,6 +92,8 @@ type AskInput struct {
 	UserAgreed bool
 	// Discard is the ID of the lost work a removal may throw away.
 	Discard string
+	// Before is the ID of the entry of a worker's log that the page before ended with.
+	Before string
 	// Stopping is closed once the hub is told to stop, which ends the wait and not the request.
 	Stopping <-chan struct{}
 }
@@ -105,12 +115,14 @@ func (a Ask) Run(ctx context.Context, in AskInput) (ng.RequestAnswer, error) {
 		request.Details, request.UserAgreed = in.Details.Encode(), in.UserAgreed
 	case ng.RequestRemove:
 		request.Details = ng.RemoveDetails{Discard: in.Discard}.Encode()
+	case ng.RequestLogs:
+		request.Details = ng.LogDetails{Before: in.Before}.Encode()
 	}
-	// Identical calls share one request, so the limit on requests does not hold them back.
-	if !a.Waiting.add(in.Caller.Target) {
+	// Identical calls that do not read share one request, so the limit on requests does not hold them back.
+	if !a.Waiting.add(in.Caller.Target, in.Action) {
 		return ng.RequestAnswer{}, ng.ErrTooManyWaiting
 	}
-	defer a.Waiting.done(in.Caller.Target)
+	defer a.Waiting.done(in.Caller.Target, in.Action)
 	kept, err := a.Requests.AddRequest(ctx, request)
 	if err != nil {
 		return ng.RequestAnswer{}, fmt.Errorf("keep the request: %w", err)
@@ -122,25 +134,32 @@ func (a Ask) Run(ctx context.Context, in AskInput) (ng.RequestAnswer, error) {
 	return answer, err
 }
 
-// refused checks the worker of a stop or a restart here too, so a request that cannot be carried out never waits for ng run.
-// A worker still being started is not its orchestrator's yet, so a request for it waits its turn after the start.
+// refused checks the worker of a stop, a restart or a read here too, so a request that cannot be carried out never waits for ng run.
+// A worker still being started is not its orchestrator's yet, so a stop or a restart of it waits its turn after the start. A read waits for nothing.
 func (a Ask) refused(ctx context.Context, in AskInput) (*ng.Diagnostic, error) {
 	if refused := in.Details.Check(in.Worker); refused != nil {
 		return refused, nil
 	}
 	switch in.Action {
-	case ng.RequestStart:
+	case ng.RequestStart, ng.RequestWorkers:
 		return nil, nil
 	case ng.RequestRemove:
 		// The hub forgets a worker before its removal is answered, and the same call made again is to join that one. The Mac checks whose it is.
 		return ng.DiscardRefused(in.Discard), nil
+	case ng.RequestLogs:
+		if refused := (ng.LogDetails{Before: in.Before}).Check(); refused != nil {
+			return refused, nil
+		}
 	}
 	workers, err := a.Workers.WorkersOf(ctx, in.Caller.Target)
 	if err != nil {
 		return nil, fmt.Errorf("list the workers of %s: %w", in.Caller.Target, err)
 	}
-	if slices.Contains(workers, in.Worker) {
+	switch {
+	case slices.Contains(workers, in.Worker):
 		return nil, nil
+	case in.Action.Reads():
+		return ng.NotYourWorker(in.Worker), nil
 	}
 	starting, err := a.Requests.Starting(ctx, in.Caller.TokenHash, in.Worker)
 	if err != nil || starting {

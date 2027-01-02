@@ -16,6 +16,8 @@ import (
 const (
 	// MostOpenRequests is how many requests of one orchestrator may wait for an answer at once.
 	MostOpenRequests = 32
+	// mostOpenReads is how many requests to read workers one orchestrator may have waiting, beside MostOpenRequests, so reads never keep it from stopping a worker.
+	mostOpenReads = 8
 	// mostInstruction is how many bytes a first instruction may take. A request keeps it as JSON, where escaping can make it six times as long.
 	mostInstruction = 8 << 10
 	// mostRequestRepos is how many repos a request may name.
@@ -39,13 +41,38 @@ const (
 	RequestRemove  RequestAction = "remove"
 )
 
+// The reads an orchestrator can request. They change nothing, so each is carried out beside whatever else is asked of its worker.
+const (
+	// RequestWorkers reads how all its workers are doing, and is about the orchestrator itself.
+	RequestWorkers RequestAction = "workers"
+	RequestLogs    RequestAction = "logs"
+	RequestDiff    RequestAction = "diff"
+)
+
 // Known reports whether the action is one an orchestrator may request.
 func (a RequestAction) Known() bool {
 	switch a {
 	case RequestStart, RequestStop, RequestRestart, RequestRemove:
 		return true
 	}
+	return a.Reads()
+}
+
+// Reads reports whether the action only reads, so it waits for no other request and can be done twice.
+func (a RequestAction) Reads() bool {
+	switch a {
+	case RequestWorkers, RequestLogs, RequestDiff:
+		return true
+	}
 	return false
+}
+
+// MostOpen is how many requests like this one, a read or not, one orchestrator may have waiting.
+func (a RequestAction) MostOpen() int {
+	if a.Reads() {
+		return mostOpenReads
+	}
+	return MostOpenRequests
 }
 
 // RequestState is how far a request got.
@@ -66,10 +93,11 @@ type HubRequest struct {
 	Key          string `json:"key"`
 	Orchestrator string `json:"orchestrator"`
 	// OrchestratorToken is the hash of the token it was asked with, so an orchestrator made again under the same name does not inherit it.
-	OrchestratorToken TokenHash     `json:"orchestrator_token"`
-	Worker            string        `json:"worker"`
-	Action            RequestAction `json:"action"`
-	// Details is a start's StartDetails or a removal's RemoveDetails as JSON, and empty for any other action.
+	OrchestratorToken TokenHash `json:"orchestrator_token"`
+	// Worker is the agent the request is about.
+	Worker string        `json:"worker"`
+	Action RequestAction `json:"action"`
+	// Details is a start's StartDetails, a removal's RemoveDetails or a log's LogDetails as JSON, and empty for any other action.
 	Details string `json:"details,omitempty"`
 	// UserAgreed means the orchestrator says the user agreed to start a worker they had stopped.
 	UserAgreed bool `json:"user_agreed,omitempty"`
@@ -82,12 +110,14 @@ type HubRequest struct {
 	Answer string `json:"answer,omitempty"`
 }
 
-// HubWork is what waits in the hub for an ng run: the agents with messages they have not read, the messages neither closed nor reported, and the key of each request it has not answered, oldest first.
+// HubWork is what the hub holds that an ng on the Mac acts on or shows: the agents with messages they have not read, the messages neither closed nor reported, the key of each request it has not answered, oldest first, and whose each worker is.
 // Its JSON is what the hidden ng hub watch prints for the ng on the Mac.
 type HubWork struct {
 	Pending  []PendingMessages `json:"pending"`
 	Unclosed []UnclosedMessage `json:"unclosed"`
 	Requests []string          `json:"requests"`
+	// Workers is each worker that has an orchestrator.
+	Workers []HubWorker `json:"workers"`
 }
 
 var requestKeyPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -174,7 +204,7 @@ func (d RemoveDetails) Encode() string {
 
 // DiscardRefused refuses a discard no Lost has as its ID, and is nil for an empty one.
 func DiscardRefused(discard string) *Diagnostic {
-	if discard == "" || lostIDPattern.MatchString(discard) {
+	if discard == "" || shortIDPattern.MatchString(discard) {
 		return nil
 	}
 	return &Diagnostic{
@@ -245,7 +275,7 @@ func (s RequestStanding) Refused(request HubRequest, found Agent, exists bool) *
 		refused.Reason = ReasonUnusable
 		refused.Summary = "The request waited too long, so ng did nothing"
 		refused.Fix = "ask again"
-	case !exists && request.Action == RequestStart, exists && s.owns(request, found):
+	case request.Action == RequestWorkers, !exists && request.Action == RequestStart, exists && s.owns(request, found):
 		return nil
 	case !exists && request.Action == RequestRemove && (s.Owner == request.Orchestrator || !s.LastRun.IsZero()):
 		// It is gone already, perhaps by this very request before an ng run that ended could say so.
@@ -271,7 +301,7 @@ func (s RequestStanding) refusedEnd(request HubRequest, found Agent, container A
 	return nil
 }
 
-// NotYourWorker refuses a stop, a restart or a removal of an agent that is not the caller's worker, in the same words whether there is one or not.
+// NotYourWorker refuses a stop, a restart, a removal or a read of an agent that is not the caller's worker, in the same words whether there is one or not.
 func NotYourWorker(name string) *Diagnostic {
 	return &Diagnostic{
 		Severity: SeverityError,
@@ -304,12 +334,39 @@ func AnsweredBefore(worker string) Diagnostic {
 
 // RequestFailed is all the orchestrator is told of a failure whose cause is on the user's Mac, which an agent is not shown.
 func RequestFailed(request HubRequest) Diagnostic {
+	failed := string(request.Action) + " " + request.Worker
+	switch {
+	case request.Action == RequestWorkers:
+		failed = "read your workers"
+	case request.Action.Reads():
+		failed = "read " + request.Worker
+	}
 	return Diagnostic{
 		Severity: SeverityError,
 		Reason:   ReasonNotRunning,
-		Summary:  "ng could not " + string(request.Action) + " " + request.Worker + ", for a reason on the user's Mac",
+		Summary:  "ng could not " + failed + ", for a reason on the user's Mac",
 		Fix:      "ask again, and if it fails again tell the user that the log of ng run says why",
 	}
+}
+
+// ReadProblem is what the orchestrator is told of a problem that a read of its worker met. What was found on the user's Mac, and a command only the user has, are left out.
+func ReadProblem(problem Diagnostic) Diagnostic {
+	told := Diagnostic{Severity: problem.Severity, Reason: problem.Reason, Summary: problem.Summary}
+	switch problem.Reason {
+	case ReasonNotFound:
+		// It is worded for the orchestrator already.
+		return problem
+	case ReasonNotRunning:
+	case ReasonTooLarge:
+		told.Fix = "start it with ng_request_start, then ask again"
+	case ReasonOutdated:
+		told.Fix = "tell the user, and do not remove the worker to read it: one made again loses its conversation"
+	case ReasonCheckFailed, ReasonListFailed:
+		told.Fix = "tell the user that the log of ng run says why"
+	default:
+		told.Fix = "ask again later, and tell the user if it still cannot be read"
+	}
+	return told
 }
 
 // owns compares tokens, so an agent the user made again under the name of a worker is not taken for it.
@@ -362,8 +419,12 @@ type RequestAnswer struct {
 	// Said is what happened, in a sentence, and is empty when Problems say why nothing did.
 	Said string `json:"said,omitempty"`
 	// Lost is what a removal threw away, or would have.
-	Lost     *Lost        `json:"lost,omitempty"`
-	Problems []Diagnostic `json:"problems,omitempty"`
+	Lost *Lost `json:"lost,omitempty"`
+	// Team, Log and Changes are what a read found, and nil when Problems say why it could not.
+	Team     *TeamShown     `json:"team,omitempty"`
+	Log      *LogPage       `json:"log,omitempty"`
+	Changes  *WorkerChanges `json:"changes,omitempty"`
+	Problems []Diagnostic   `json:"problems,omitempty"`
 }
 
 // Each part of an answer is cut to so many characters, far more than ng's own words take.
@@ -376,7 +437,8 @@ const (
 // Encode is the answer as JSON that the hub keeps whole: each part is cut, and the last problems are left out until the rest fits.
 // Errors go before warnings, so one that failed is never left out and the answer never reads as done.
 func (a RequestAnswer) Encode() string {
-	bounded := RequestAnswer{Said: CutLine(a.Said, mostAnswerLine)}
+	// A page of a log was cut when it was made, as it says where the next begins.
+	bounded := RequestAnswer{Said: CutLine(a.Said, mostAnswerLine), Log: a.Log}
 	isError := func(d Diagnostic) bool { return d.Severity == SeverityError }
 	problems := slices.Concat(slices.DeleteFunc(slices.Clone(a.Problems), func(d Diagnostic) bool { return !isError(d) }), slices.DeleteFunc(slices.Clone(a.Problems), isError))
 	for _, problem := range problems[:min(len(problems), mostAnswerProblems)] {
@@ -387,6 +449,14 @@ func (a RequestAnswer) Encode() string {
 	if a.Lost != nil {
 		lost := a.Lost.short()
 		bounded.Lost = &lost
+	}
+	if a.Team != nil {
+		team := a.Team.short()
+		bounded.Team = &team
+	}
+	if a.Changes != nil {
+		changes := a.Changes.short()
+		bounded.Changes = &changes
 	}
 	text := encoded(bounded)
 	for len(text) > MostHubText && len(bounded.Problems) > 0 {

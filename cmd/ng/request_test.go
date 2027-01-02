@@ -17,9 +17,9 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// TestRun_AnOrchestratorStartsAWorkerThatRunsItsFirstInstructionAndStopsIt runs each pinned harness, so an upgrade that no longer takes
+// TestRun_AnOrchestratorStartsAWorkerThatRunsItsFirstInstructionReadsItAndStopsIt runs each pinned harness, so an upgrade that no longer takes
 // an opening message, or that gives up on a tool that takes as long as a start, fails here.
-func TestRun_AnOrchestratorStartsAWorkerThatRunsItsFirstInstructionAndStopsIt(t *testing.T) {
+func TestRun_AnOrchestratorStartsAWorkerThatRunsItsFirstInstructionReadsItAndStopsIt(t *testing.T) {
 	model := fakeModel(t)
 	for _, harness := range harnesses() {
 		t.Run(harness.ID(), func(t *testing.T) {
@@ -50,6 +50,14 @@ func TestRun_AnOrchestratorStartsAWorkerThatRunsItsFirstInstructionAndStopsIt(t 
 			worker.waitFor(t, ng.Activity{State: ng.AgentDone})
 			lead.letAnswer(t)
 			lead.waitFor(t, ng.Activity{State: ng.AgentDone})
+			lead.say(t, "please read "+worker.name)
+			lead.waitFor(t, ng.Activity{State: ng.AgentWorking})
+			lead.letAnswer(t)
+			lead.letAnswer(t)
+			lead.waitFor(t, ng.Activity{State: ng.AgentDone})
+			if got := listedAgent(t, lead.engine, worker.name).State; got != ng.AgentDone {
+				t.Errorf("the worker is %s once it was read, want it done still", got)
+			}
 			lead.say(t, "please stop "+worker.name)
 			lead.waitFor(t, ng.Activity{State: ng.AgentWorking})
 			lead.letAnswer(t)
@@ -80,6 +88,8 @@ func TestRun_AnOrchestratorStartsAWorkerThatRunsItsFirstInstructionAndStopsIt(t 
 			for _, want := range []struct{ caller, tool, output string }{
 				{lead.name, "ng_request_start", "Started worker " + worker.name},
 				{worker.name, "ng_siblings", lead.name},
+				{lead.name, "ng_logs", "Begin the task your instructions give you"},
+				{lead.name, "ng_logs", "All finished."},
 				{lead.name, "ng_request_stop", "Stopped worker " + worker.name},
 				{lead.name, "ng_request_start", "The user told ng to stop worker " + worker.name},
 			} {

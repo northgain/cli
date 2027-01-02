@@ -39,7 +39,7 @@ func storeWithAgents(t *testing.T) *Store {
 }
 
 func TestAddRequest_JoinsOnlyAnIdenticalOneOfTheSameOrchestratorThatIsOpen(t *testing.T) {
-	first, stop := asked(1, ng.RequestStart, `{"model":"opus"}`), asked(3, ng.RequestStop, "")
+	first, stop, read := asked(1, ng.RequestStart, `{"model":"opus"}`), asked(3, ng.RequestStop, ""), asked(4, ng.RequestDiff, "")
 	change := func(edit func(*ng.HubRequest)) ng.HubRequest {
 		again := asked(2, ng.RequestStart, `{"model":"opus"}`)
 		edit(&again)
@@ -60,6 +60,7 @@ func TestAddRequest_JoinsOnlyAnIdenticalOneOfTheSameOrchestratorThatIsOpen(t *te
 		{name: "the same long after an answer no call heard", answered: true,
 			again: change(func(r *ng.HubRequest) { r.MadeAt = minutes(1).Add(ng.AnswerKeptFor + time.Millisecond) })},
 		{name: "the same after another request for the worker", again: change(func(*ng.HubRequest) {}), between: &stop},
+		{name: "the same after a read of the worker", again: change(func(*ng.HubRequest) {}), between: &read, joins: true},
 		{name: "another action", again: change(func(r *ng.HubRequest) { r.Action = ng.RequestStop })},
 		{name: "other choices", again: change(func(r *ng.HubRequest) { r.Details = "{}" })},
 		{name: "the same once the user agreed", again: change(func(r *ng.HubRequest) { r.UserAgreed = true })},
@@ -92,20 +93,43 @@ func TestAddRequest_JoinsOnlyAnIdenticalOneOfTheSameOrchestratorThatIsOpen(t *te
 }
 
 func TestAddRequest_RefusesOneOrchestratorTooManyOpenOnes(t *testing.T) {
-	store := storeWithAgents(t)
-	for n := range ng.MostOpenRequests {
-		if _, err := store.AddRequest(t.Context(), asked(n, ng.RequestStart, fmt.Sprint(n))); err != nil {
-			t.Fatalf("request %d: %v", n, err)
-		}
+	for _, tt := range []struct{ action, besides ng.RequestAction }{{ng.RequestStart, ng.RequestLogs}, {ng.RequestLogs, ng.RequestStart}} {
+		t.Run(string(tt.action), func(t *testing.T) {
+			store := storeWithAgents(t)
+			for n := range tt.action.MostOpen() {
+				if _, err := store.AddRequest(t.Context(), asked(n, tt.action, fmt.Sprint(n))); err != nil {
+					t.Fatalf("request %d: %v", n, err)
+				}
+			}
+			another := asked(100, tt.action, "one more")
+			another.Orchestrator, another.OrchestratorToken = other, agent(other).TokenHash
+
+			_, err := store.AddRequest(t.Context(), asked(99, tt.action, "one more"))
+			_, anotherErr := store.AddRequest(t.Context(), another)
+			_, besidesErr := store.AddRequest(t.Context(), asked(101, tt.besides, "one more"))
+
+			if !errors.Is(err, ng.ErrTooManyRequests) || anotherErr != nil || besidesErr != nil {
+				t.Errorf("AddRequest = %v, another orchestrator's %v, and a %s %v; want only the first refused", err, anotherErr, tt.besides, besidesErr)
+			}
+		})
 	}
-	another := asked(100, ng.RequestStart, "one more")
-	another.Orchestrator, another.OrchestratorToken = other, agent(other).TokenHash
+}
 
-	_, err := store.AddRequest(t.Context(), asked(99, ng.RequestStart, "one more"))
-	_, anotherErr := store.AddRequest(t.Context(), another)
+func TestAddRequest_ReadsAreEachTheirOwnAndKeptOnlyWhileACallCanWaitForThem(t *testing.T) {
+	store := storeWithAgents(t)
+	first, again, late := asked(1, ng.RequestLogs, "{}"), asked(2, ng.RequestLogs, "{}"), asked(3, ng.RequestStop, "")
+	takenRequest(t, store, first)
+	answer(t, store, first.Key, "a long page", minutes(1))
+	again.MadeAt = minutes(1).Add(ng.AnswerKeptFor)
+	late.MadeAt = again.MadeAt.Add(time.Millisecond)
 
-	if !errors.Is(err, ng.ErrTooManyRequests) || anotherErr != nil {
-		t.Errorf("AddRequest = %v, and another orchestrator's %v; want only the first refused", err, anotherErr)
+	kept, err := store.AddRequest(t.Context(), again)
+	_, heldWhileHeard, heldErr := store.Request(t.Context(), first.Key)
+	_, lateErr := store.AddRequest(t.Context(), late)
+	_, held, goneErr := store.Request(t.Context(), first.Key)
+
+	if errors.Join(err, heldErr, lateErr, goneErr) != nil || kept.Key != again.Key || !heldWhileHeard || held {
+		t.Errorf("the second read is %+v, and the first was held %t then %t, %v; want a read of its own, and the first held for %s alone", kept, heldWhileHeard, held, errors.Join(err, heldErr, lateErr, goneErr), ng.AnswerKeptFor)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 
 // row is one line read.sql prints: a speaker's words, or a tool's call.
 type row struct {
+	ID      string          `json:"id"`
 	Speaker ng.Speaker      `json:"speaker"`
 	Text    string          `json:"text"`
 	Tool    string          `json:"tool"`
@@ -31,9 +32,9 @@ func turns(printed []byte) ([]ng.Turn, error) {
 			if r.Output != nil {
 				call.Output = *r.Output
 			}
-			found = append(found, ng.Turn{Tool: call})
+			found = append(found, ng.Turn{ID: r.ID, Tool: call})
 		case r.Speaker == ng.SpeakerPerson || r.Speaker == ng.SpeakerAgent:
-			found = append(found, ng.Turn{Words: &ng.Words{Speaker: r.Speaker, Text: r.Text}})
+			found = append(found, ng.Turn{ID: r.ID, Words: &ng.Words{Speaker: r.Speaker, Text: r.Text}})
 		}
 	}
 	return found, nil

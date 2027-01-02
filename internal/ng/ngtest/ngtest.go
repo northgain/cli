@@ -72,14 +72,16 @@ func (Harness) Conversation(string) ng.Conversation {
 func fakeTurns(printed []byte) ([]ng.Turn, error) {
 	var turns []ng.Turn
 	for line := range strings.Lines(string(printed)) {
+		// A conversation only grows, so a line's number stays its own.
+		id := strconv.Itoa(len(turns))
 		said, words, found := strings.Cut(strings.TrimSuffix(line, "\n"), ": ")
 		switch name, isTool := strings.CutPrefix(said, "tool "); {
 		case !found:
 			return nil, fmt.Errorf("fake-read printed %q", line)
 		case isTool:
-			turns = append(turns, ng.Turn{Tool: &ng.ToolCall{Name: name, Output: words}})
+			turns = append(turns, ng.Turn{ID: id, Tool: &ng.ToolCall{Name: name, Output: words}})
 		default:
-			turns = append(turns, ng.Turn{Words: &ng.Words{Speaker: ng.Speaker(said), Text: words}})
+			turns = append(turns, ng.Turn{ID: id, Words: &ng.Words{Speaker: ng.Speaker(said), Text: words}})
 		}
 	}
 	return turns, nil

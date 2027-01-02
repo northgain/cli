@@ -19,7 +19,7 @@ func readNow() time.Time { return time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
 func (w *world) reading() Reading {
 	return Reading{
 		Kinds: w.kinds, Containers: w.docker, Readers: w.docker, Cleanup: w.docker, Inspector: w.docker,
-		Harnesses: []ng.Harness{ngtest.Harness{HarnessID: "fake"}}, Now: readNow,
+		Requests: w.docker, Hub: agenttest.Hub(), Harnesses: []ng.Harness{ngtest.Harness{HarnessID: "fake"}}, Now: readNow,
 	}
 }
 
@@ -39,6 +39,14 @@ func readingWorld(state ng.ContainerState, printed string) *world {
 	return w
 }
 
+// withoutIDs leaves out where each entry stands in its log, which only a page of it uses.
+func withoutIDs(entries []ng.LogEntry) []ng.LogEntry {
+	for i := range entries {
+		entries[i].ID = ""
+	}
+	return entries
+}
+
 func TestLogs_RedactsTheAgentsHubToken(t *testing.T) {
 	w := readingWorld(ng.ContainerRunning, "0\nagent: calling the hub with hub-s3cret\n")
 	w.docker.Env[ng.HubTokenEnv] = "hub-s3cret"
@@ -50,7 +58,7 @@ func TestLogs_RedactsTheAgentsHubToken(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 	want := []ng.LogEntry{{Words: &ng.Words{Speaker: ng.SpeakerAgent, Text: "calling the hub with [redacted]"}}}
-	if !reflect.DeepEqual(got.Entries, want) || !slices.Equal(got.Screen, []string{"Bearer [redacted]"}) {
+	if !reflect.DeepEqual(withoutIDs(got.Entries), want) || !slices.Equal(got.Screen, []string{"Bearer [redacted]"}) {
 		t.Errorf("Entries = %+v, Screen = %q, want the hub token redacted from both", got.Entries, got.Screen)
 	}
 }
@@ -69,7 +77,7 @@ func TestLogs_ReadsARunningAgentsConversationThenItsScreenWithEveryTokenRedacted
 		{Words: &ng.Words{Speaker: ng.SpeakerAgent, Text: "done"}},
 		{Tool: &ng.ToolShown{Name: "Bash", Output: []string{"used [redacted]"}}},
 	}
-	if !reflect.DeepEqual(got.Entries, want) {
+	if !reflect.DeepEqual(withoutIDs(got.Entries), want) {
 		t.Errorf("Entries = %+v, want %+v", got.Entries, want)
 	}
 	if !slices.Equal(got.Screen, []string{"ready, [redacted]"}) || !w.docker.ScreenJoined {

@@ -557,7 +557,7 @@ func TestVerify_LogsAStoreFailureButNotACallerThatHungUp(t *testing.T) {
 }
 
 func requesting() []string {
-	return []string{"ng_request_remove", "ng_request_restart", "ng_request_start", "ng_request_stop"}
+	return []string{"ng_diff", "ng_logs", "ng_request_remove", "ng_request_restart", "ng_request_start", "ng_request_stop", "ng_workers"}
 }
 
 func messaging() []string {
