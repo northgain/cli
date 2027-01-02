@@ -202,12 +202,13 @@ func ChildrenUnread(on TicketOn, seed *TrackerSeed) Diagnostic {
 	case seed.State() == SeedEdited:
 		fix += ", or add the children command to the script you edited in " + seed.Dir
 	}
-	return Diagnostic{
-		Severity: SeverityError,
-		Reason:   ReasonCheckFailed,
-		Summary:  on.Tracker.Tracker + " could not give the children of " + target + ", so ng cannot pick the agent's kind",
-		Fix:      fix,
-	}
+	unread := childrenUnread(on)
+	unread.Summary, unread.Fix = unread.Summary+", so ng cannot pick the agent's kind", fix
+	return unread
+}
+
+func childrenUnread(on TicketOn) Diagnostic {
+	return Diagnostic{Severity: SeverityError, Reason: ReasonCheckFailed, Summary: on.Tracker.Tracker + " could not give the children of " + on.Ticket.String()}
 }
 
 // TicketToPick reads target as a ticket whose kind ng picks from its children, refusing a prefix two files define, and a name, which needs its kind.

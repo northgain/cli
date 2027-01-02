@@ -157,7 +157,7 @@ func (r Runner) carry(ctx context.Context, request ng.HubRequest, known []ng.Hub
 		answer, failed = r.stop(ctx, request)
 	case ng.RequestRemove:
 		answer, failed = r.remove(ctx, request)
-	case ng.RequestWorkers, ng.RequestLogs, ng.RequestDiff:
+	case ng.RequestWorkers, ng.RequestLogs, ng.RequestDiff, ng.RequestChildren:
 		answer, failed = r.read(ctx, request, known)
 		met = tell(answer.Problems)
 	default:

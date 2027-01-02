@@ -25,6 +25,8 @@ func (r Runner) read(ctx context.Context, request ng.HubRequest, known []ng.HubW
 		answer, err = r.readLogs(ctx, request)
 	case ng.RequestDiff:
 		answer, err = r.readDiff(ctx, request)
+	case ng.RequestChildren:
+		answer, err = r.readChildren(ctx, request)
 	default:
 		return cannot(request), nil
 	}
@@ -79,4 +81,9 @@ func (r Runner) readDiff(ctx context.Context, request ng.HubRequest) (ng.Request
 		answer.Changes = ng.ChangesOf(result.Repos)
 	}
 	return answer, err //nolint:wrapcheck // the use case says what it was doing
+}
+
+func (r Runner) readChildren(ctx context.Context, request ng.HubRequest) (ng.RequestAnswer, error) {
+	result, err := r.Children.Run(ctx, agent.ChildrenInput{For: request})
+	return ng.RequestAnswer{Problems: result.Diagnostics, Children: result.Found}, err //nolint:wrapcheck // the use case says what it was doing
 }
