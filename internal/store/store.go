@@ -578,6 +578,7 @@ func (s *Store) watchWork(ctx context.Context, every time.Duration, show func(ng
 			if work.Requests, err = openRequests(ctx, conn); err != nil {
 				return err
 			}
+			// Read after the requests, so no request made since a worker was moved is shown beside whose it was before.
 			if work.Workers, err = ownedWorkers(ctx, conn); err != nil {
 				return err
 			}

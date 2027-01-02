@@ -38,7 +38,6 @@ func (a Answer) Run(ctx context.Context, in AnswerInput) (AnswerResult, error) {
 	if !open {
 		return AnswerResult{}, ng.ErrNoOpenQuestion
 	}
-
 	id, err := a.Mailbox.AnswerQuestion(ctx, in.Question, ng.HubMessage{From: in.Caller.Target, To: question.From, Text: in.Text, SentAt: in.At})
 	if err != nil {
 		return AnswerResult{}, fmt.Errorf("answer question %d: %w", in.Question, err)

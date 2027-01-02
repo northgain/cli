@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/northgain/cli/internal/ng"
@@ -207,17 +208,21 @@ func TestForgottenOrchestrator_LeavesNoQuestionBetweenItsWorkersOpen(t *testing.
 	}
 }
 
-func TestHandWorker_LeavesNoMessageToReportBetweenAgentsOutOfReach(t *testing.T) {
+func TestReportMessage_SaysNothingOfAWorkerToAnOrchestratorThatLostIt(t *testing.T) {
 	store := team(t)
-	send(t, store, plain(orchestrator, worker))
-	send(t, store, plain(worker, sibling))
-	kept := send(t, store, plain(orchestrator, sibling))
-
+	id := send(t, store, plain(orchestrator, worker))
 	hand(t, store, ng.Handover{Worker: agent(worker), From: orchestrator})
+	if !slices.ContainsFunc(watched(t, store), func(m ng.UnclosedMessage) bool { return m.ID == id }) {
+		t.Errorf("message %d is not watched any more, so its receiver would not be woken for it again", id)
+	}
 
-	unclosed := slices.DeleteFunc(watched(t, store), func(m ng.UnclosedMessage) bool { return m.From == ng.HubSender })
-	if len(unclosed) != 1 || unclosed[0].ID != kept {
-		t.Errorf("still to be reported are %+v, want only message %d", unclosed, kept)
+	if err := store.ReportMessage(t.Context(), id, "It is blocked on the user now.", minutes(30)); err != nil {
+		t.Fatal(err)
+	}
+
+	_, told := openTo(t, store, orchestrator)
+	if len(told) != 2 || strings.Contains(told[1], "blocked") || !strings.Contains(told[1], "not closed in time") {
+		t.Errorf("its old orchestrator was told %q, want the move, then only that its message was not closed", told)
 	}
 }
 

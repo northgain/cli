@@ -32,7 +32,6 @@ func (s Send) Run(ctx context.Context, in SendInput) (SendResult, error) {
 	if err := ng.CheckHubText(in.Text); err != nil {
 		return SendResult{}, fmt.Errorf("check the text: %w", err)
 	}
-
 	kind := ng.MessagePlain
 	if in.Question {
 		kind = ng.MessageQuestion

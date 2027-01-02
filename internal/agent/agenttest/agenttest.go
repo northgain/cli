@@ -1124,7 +1124,6 @@ func LeadsWorker() *Docker {
 	worker := Joined(Scratch())
 	docker := Ready(worker)
 	docker.HubKnows = KnownTo(worker)
-
 	docker.Standing = ng.RequestStanding{Stands: true, Owner: Lead, WorkerToken: worker.HubToken}
 	return &docker
 }

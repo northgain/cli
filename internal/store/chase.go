@@ -51,22 +51,26 @@ func (s *Store) ReportMessage(ctx context.Context, id int64, text string, at tim
 }
 
 func reportMessage(ctx context.Context, tx *sql.Tx, id int64, text string, at time.Time) error {
-	var sender, recipient string
+	message := ng.HubMessage{ID: id}
 	err := tx.QueryRowContext(ctx, `UPDATE messages SET reported_at = ?
 WHERE reported_at IS NULL AND id IN (SELECT id FROM open_messages WHERE id = ? AND sender != ?)
-RETURNING sender, recipient`, millis(at), id, ng.HubSender).Scan(&sender, &recipient)
+RETURNING sender, recipient`, millis(at), id, ng.HubSender).Scan(&message.From, &message.To)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("mark it reported: %w", err)
 	}
-	team, err := reportTeam(ctx, tx, sender, recipient)
+	sender, receiver, err := placesOf(ctx, tx, message)
 	if err != nil {
 		return err
 	}
-	for _, target := range team.Told() {
-		if err := tell(ctx, tx, ng.HubNote{To: target, Text: text}, at); err != nil {
+	notes, err := ng.ReportTeam{Sender: sender, Receiver: receiver}.Notes(message, text)
+	if err != nil {
+		return err //nolint:wrapcheck // ReportMessage says what it was doing
+	}
+	for _, note := range notes {
+		if err := tell(ctx, tx, note, at); err != nil {
 			return err
 		}
 	}
@@ -80,18 +84,4 @@ func tell(ctx context.Context, tx *sql.Tx, note ng.HubNote, at time.Time) error 
 		return fmt.Errorf("tell %s: %w", note.To, err)
 	}
 	return nil
-}
-
-func reportTeam(ctx context.Context, tx *sql.Tx, sender, recipient string) (ng.ReportTeam, error) {
-	team := ng.ReportTeam{Receiver: recipient}
-	err := tx.QueryRowContext(ctx, `SELECT
-	coalesce((SELECT target FROM agents WHERE target = ?1), ''),
-	coalesce((SELECT role FROM agents WHERE target = ?1), ''),
-	coalesce((SELECT orchestrator FROM worker_orchestrator WHERE worker = ?1), ''),
-	coalesce((SELECT orchestrator FROM worker_orchestrator WHERE worker = ?2), '')`, sender, recipient).
-		Scan(&team.Sender, &team.SenderRole, &team.SenderLead, &team.ReceiverLead)
-	if err != nil {
-		return ng.ReportTeam{}, fmt.Errorf("find who to tell: %w", err)
-	}
-	return team, nil
 }

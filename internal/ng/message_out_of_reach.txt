@@ -1,0 +1,1 @@
+Your message {{.ID}} to {{.To}} was not closed in time. You and {{.To}} can no longer reach one another, so ng does not say how {{.To}} is doing, and reports this only once.

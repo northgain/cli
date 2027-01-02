@@ -14,8 +14,12 @@ const HubSender = hubWord
 
 var errUnclosed = errors.New("it named a message ng cannot read")
 
-//go:embed overdue.txt
-var overdueText string
+var (
+	//go:embed overdue.txt
+	overdueText string
+	//go:embed message_out_of_reach.txt
+	outOfReachText string
+)
 
 const (
 	// chaseAfter is how long a message may stay open before its receiver is woken for it again.
@@ -206,32 +210,32 @@ func PlanReports(hub string, found ChaseSnapshot) []Report {
 	return reports
 }
 
-// ReportTeam is who the hub knows about a message it reports. An agent it does not know, or that has none, is empty.
+// ReportTeam is where the hub has the sender and the receiver of a message it reports. One that is gone is in no place.
 type ReportTeam struct {
-	// Sender is empty once the sender is gone.
-	Sender     string
-	SenderRole HubRole
-	Receiver   string
-	// SenderLead and ReceiverLead are the orchestrators of the two.
-	SenderLead   string
-	ReceiverLead string
+	Sender, Receiver TeamPlace
 }
 
-// Told is who a report goes to: the sender, and the orchestrator, which is the sender itself, or else the sender's, or else the receiver's.
-// The receiver is never told of its own message.
-func (t ReportTeam) Told() []string {
-	lead := t.SenderLead
+// Notes is what each is told that message was not closed: report, to the sender and the orchestrator of the two, and never to the receiver.
+// A sender out of the receiver's reach by now is told alone, and nothing of how the receiver is doing.
+func (t ReportTeam) Notes(message HubMessage, report string) ([]HubNote, error) {
+	if t.Sender.Target != "" && Unanswerable(t.Sender, t.Receiver) {
+		text, err := fill("message_out_of_reach.txt", outOfReachText, map[string]any{"ID": message.ID, "To": message.To}, nil)
+		if err != nil {
+			return nil, fmt.Errorf("say that message %d was not closed: %w", message.ID, err)
+		}
+		return []HubNote{{To: t.Sender.Target, Text: strings.TrimSpace(text)}}, nil
+	}
+	lead := t.Sender.lead()
 	if lead == "" {
-		lead = t.ReceiverLead
+		lead = t.Receiver.lead()
 	}
-	if t.SenderRole == RoleOrchestrator {
-		lead = t.Sender
+	var notes []HubNote
+	for _, target := range []string{t.Sender.Target, lead} {
+		if target != "" && target != message.To && !slices.ContainsFunc(notes, func(n HubNote) bool { return n.To == target }) {
+			notes = append(notes, HubNote{To: target, Text: report})
+		}
 	}
-	told := []string{t.Sender}
-	if lead != t.Sender {
-		told = append(told, lead)
-	}
-	return slices.DeleteFunc(told, func(target string) bool { return target == "" || target == t.Receiver })
+	return notes, nil
 }
 
 // Text is what the sender and the orchestrator read. It never holds the message's own text, which is an agent's.

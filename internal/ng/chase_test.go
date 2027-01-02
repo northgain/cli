@@ -206,25 +206,42 @@ func TestReport_TextSaysWhatHappenedAndHowLongTheReceiverWasAway(t *testing.T) {
 	}
 }
 
-func TestReportTeam_ToldIsTheSenderAndOneOrchestratorButNeverTheReceiver(t *testing.T) {
+func TestReportTeam_NotesAreForTheSenderAndOneOrchestratorButNeverTheReceiver(t *testing.T) {
+	lead := TeamPlace{Target: "lead", Role: RoleOrchestrator}
+	other := TeamPlace{Target: "other", Role: RoleOrchestrator}
+	first := TeamPlace{Target: "201", Role: RoleWorker, Orchestrator: "lead"}
+	second := TeamPlace{Target: "202", Role: RoleWorker, Orchestrator: "lead"}
+	const report, outOfReach = "It is blocked.", "can no longer reach one another"
 	tests := []struct {
 		name string
+		to   string
 		team ReportTeam
 		want []string
+		says string
 	}{
-		{name: "a worker's message to a sibling", team: ReportTeam{Sender: "201", SenderRole: RoleWorker, Receiver: "202", SenderLead: "lead", ReceiverLead: "lead"}, want: []string{"201", "lead"}},
-		{name: "the orchestrator's own message", team: ReportTeam{Sender: "lead", SenderRole: RoleOrchestrator, Receiver: "202", ReceiverLead: "lead"}, want: []string{"lead"}},
-		{name: "a message to the orchestrator", team: ReportTeam{Sender: "201", SenderRole: RoleWorker, Receiver: "lead", SenderLead: "lead"}, want: []string{"201"}},
-		{name: "a receiver that is gone", team: ReportTeam{Sender: "201", SenderRole: RoleWorker, Receiver: "202", SenderLead: "lead"}, want: []string{"201", "lead"}},
-		{name: "a sender that is gone", team: ReportTeam{Receiver: "202", ReceiverLead: "lead"}, want: []string{"lead"}},
-		{name: "a sender with no orchestrator any more", team: ReportTeam{Sender: "201", SenderRole: RoleWorker, Receiver: "202", ReceiverLead: "lead"}, want: []string{"201", "lead"}},
-		{name: "an orchestrator whose worker is now another's", team: ReportTeam{Sender: "other", SenderRole: RoleOrchestrator, Receiver: "202", ReceiverLead: "lead"}, want: []string{"other"}},
-		{name: "no one left", team: ReportTeam{Receiver: "202"}},
+		{name: "a worker's message to a sibling", to: "202", team: ReportTeam{Sender: first, Receiver: second}, want: []string{"201", "lead"}, says: report},
+		{name: "the orchestrator's own message", to: "202", team: ReportTeam{Sender: lead, Receiver: second}, want: []string{"lead"}, says: report},
+		{name: "a message to the orchestrator", to: "lead", team: ReportTeam{Sender: first, Receiver: lead}, want: []string{"201"}, says: report},
+		{name: "a message to an orchestrator that is gone", to: "lead", team: ReportTeam{Sender: first}, want: []string{"201"}, says: report},
+		{name: "a receiver that is gone", to: "202", team: ReportTeam{Sender: first}, want: []string{"201", "lead"}, says: report},
+		{name: "a sender that is gone", to: "202", team: ReportTeam{Receiver: second}, want: []string{"lead"}, says: report},
+		{name: "a sender with no orchestrator any more", to: "202", team: ReportTeam{Sender: TeamPlace{Target: "201", Role: RoleWorker}, Receiver: second}, want: []string{"201"}, says: outOfReach},
+		{name: "an orchestrator whose worker is now another's", to: "202", team: ReportTeam{Sender: other, Receiver: second}, want: []string{"other"}, says: outOfReach},
+		{name: "no one left", to: "202"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.team.Told(); !slices.Equal(got, tt.want) {
-				t.Errorf("Told() = %v, want %v", got, tt.want)
+			notes, err := tt.team.Notes(HubMessage{ID: 7, To: tt.to}, report)
+
+			var told []string
+			for _, note := range notes {
+				told = append(told, note.To)
+				if !strings.Contains(note.Text, tt.says) {
+					t.Errorf("%s is told %q, want it to say %q", note.To, note.Text, tt.says)
+				}
+			}
+			if err != nil || !slices.Equal(told, tt.want) {
+				t.Errorf("Notes() are for %v, %v, want %v", told, err, tt.want)
 			}
 		})
 	}

@@ -101,15 +101,14 @@ func forgetAgent(ctx context.Context, tx *sql.Tx, target string, at time.Time) e
 }
 
 // settleOutOfReach closes each open question from or to one of moved that can no longer be answered, and tells its asker.
-// Any other open message between two out of reach is never reported, since a report says how its receiver is doing.
 func settleOutOfReach(ctx context.Context, tx *sql.Tx, moved []string, at time.Time) error {
 	for _, target := range moved {
-		open, err := openAround(ctx, tx, target)
+		open, err := questionsAround(ctx, tx, target)
 		if err != nil {
-			return fmt.Errorf("list the open messages of %s: %w", target, err)
+			return fmt.Errorf("list the open questions of %s: %w", target, err)
 		}
-		for _, message := range open {
-			if err := settle(ctx, tx, message, at); err != nil {
+		for _, question := range open {
+			if err := settle(ctx, tx, question, at); err != nil {
 				return err
 			}
 		}
@@ -117,47 +116,38 @@ func settleOutOfReach(ctx context.Context, tx *sql.Tx, moved []string, at time.T
 	return nil
 }
 
-func settle(ctx context.Context, tx *sql.Tx, message ng.HubMessage, at time.Time) error {
-	sender, receiver, err := placesOf(ctx, tx, message)
-	if err != nil || !ng.Unanswerable(sender, receiver) {
+func settle(ctx context.Context, tx *sql.Tx, question ng.HubMessage, at time.Time) error {
+	asker, receiver, err := placesOf(ctx, tx, question)
+	if err != nil || !ng.Unanswerable(asker, receiver) {
 		return err
 	}
-	if message.Kind != ng.MessageQuestion {
-		if sender.Target == "" {
-			return nil
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE messages SET reported_at = ? WHERE id = ? AND reported_at IS NULL`, millis(at), message.ID); err != nil {
-			return fmt.Errorf("leave message %d unreported: %w", message.ID, err)
-		}
+	if _, err := tx.ExecContext(ctx, `UPDATE messages SET acked_at = ? WHERE id = ?`, millis(at), question.ID); err != nil {
+		return fmt.Errorf("close question %d: %w", question.ID, err)
+	}
+	if asker.Target == "" {
 		return nil
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE messages SET acked_at = ? WHERE id = ?`, millis(at), message.ID); err != nil {
-		return fmt.Errorf("close question %d: %w", message.ID, err)
-	}
-	if sender.Target == "" {
-		return nil
-	}
-	note, err := ng.QuestionClosed(message.ID, message.From, message.To)
+	note, err := ng.QuestionClosed(question.ID, question.From, question.To)
 	if err != nil {
 		return err //nolint:wrapcheck // the caller says what it was doing
 	}
 	return tell(ctx, tx, note, at)
 }
 
-// openAround is each open message from or to target but the hub's own, without its text.
-func openAround(ctx context.Context, tx *sql.Tx, target string) ([]ng.HubMessage, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, kind, sender, recipient FROM open_messages WHERE ?1 IN (sender, recipient) AND sender != ?2 ORDER BY id`, target, ng.HubSender)
+// questionsAround is each open question from or to target, without its text.
+func questionsAround(ctx context.Context, tx *sql.Tx, target string) ([]ng.HubMessage, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, sender, recipient FROM open_messages WHERE kind = 'question' AND ? IN (sender, recipient) ORDER BY id`, target)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // settleOutOfReach says what it was doing
 	}
 	defer rows.Close() //nolint:errcheck // rows.Err below reports what went wrong while reading
 	var open []ng.HubMessage
 	for rows.Next() {
-		var message ng.HubMessage
-		if err := rows.Scan(&message.ID, &message.Kind, &message.From, &message.To); err != nil {
+		var question ng.HubMessage
+		if err := rows.Scan(&question.ID, &question.From, &question.To); err != nil {
 			return nil, err //nolint:wrapcheck // settleOutOfReach says what it was doing
 		}
-		open = append(open, message)
+		open = append(open, question)
 	}
 	return open, rows.Err() //nolint:wrapcheck // settleOutOfReach says what it was doing
 }
