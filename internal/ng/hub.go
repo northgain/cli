@@ -57,8 +57,7 @@ const (
 	MessageAnswer   HubMessageKind = "answer"
 )
 
-// Known reports whether the kind is one agents send.
-func (k HubMessageKind) Known() bool {
+func (k HubMessageKind) known() bool {
 	return k == MessagePlain || k == MessageQuestion || k == MessageAnswer
 }
 

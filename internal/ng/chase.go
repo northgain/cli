@@ -43,7 +43,7 @@ type UnclosedMessage struct {
 
 // Check refuses a message whose parts ng cannot use, since what comes out of the hub's container is checked again on the Mac.
 func (m UnclosedMessage) Check() error {
-	if m.ID <= 0 || !m.Kind.Known() || m.SentAt.IsZero() || !IsAgentTarget(m.To) || (m.From != HubSender && !IsAgentTarget(m.From)) {
+	if m.ID <= 0 || !m.Kind.known() || m.SentAt.IsZero() || !IsAgentTarget(m.To) || (m.From != HubSender && !IsAgentTarget(m.From)) {
 		return errUnclosed
 	}
 	return nil
@@ -55,14 +55,15 @@ func (m UnclosedMessage) chaseDue(now time.Time) bool {
 }
 
 // reportDue reports whether the sender and the orchestrator are to be told at now. A receiver that can be woken is chased first, however late,
-// and so is one ng is not sure of, until it has been so for reportAfter: a Docker that is slow after the Mac slept says nothing of the receiver.
+// and so is one ng is not sure of, until ng saw it so for reportAfter in all: a Docker that is slow after the Mac slept says nothing of the receiver.
+// sinceChased is how long ng saw the receiver since it was chased, so that a Mac asleep leaves it time to answer.
 // The hub's own messages are never reported, or reports would be reported.
-func (m UnclosedMessage) reportDue(receiver Standing, unsure time.Duration, now time.Time) bool {
+func (m UnclosedMessage) reportDue(receiver Standing, unsure, sinceChased time.Duration, now time.Time) bool {
 	switch {
 	case m.From == HubSender:
 		return false
-	case !m.ChasedAt.IsZero():
-		return now.Sub(m.ChasedAt) >= reportAfter
+	case !m.ChasedAt.IsZero() && receiver != StandsGone:
+		return sinceChased >= reportAfter
 	case receiver == StandsReady, receiver == StandsUnsure && unsure < reportAfter:
 		return false
 	}
@@ -100,8 +101,8 @@ func standingOf(agent ListedAgent, holds map[string]WakeHold) Standing {
 	return StandsReady
 }
 
-// Away is a time an ng run saw an agent stand one way without a break. Its JSON is what an ng run leaves for the next one.
-type Away struct {
+// Sighting is a time an ng run saw an agent stand one way without a break. Its JSON is what an ng run leaves for the next one.
+type Sighting struct {
 	Target   string    `json:"agent"`
 	Standing Standing  `json:"standing"`
 	From     time.Time `json:"from"`
@@ -109,8 +110,8 @@ type Away struct {
 }
 
 // within is how much of the time lies from since to until.
-func (a Away) within(since, until time.Time) time.Duration {
-	from, to := a.From, a.To
+func (s Sighting) within(since, until time.Time) time.Duration {
+	from, to := s.From, s.To
 	if from.Before(since) {
 		from = since
 	}
@@ -120,47 +121,48 @@ func (a Away) within(since, until time.Time) time.Duration {
 	return max(0, to.Sub(from))
 }
 
-// ChaseSnapshot is what a runner knows when it decides which messages to report, and when it looks at which receivers are away.
+// ChaseSnapshot is what a runner knows when it decides which messages to report, and when it notes how their receivers stand.
 type ChaseSnapshot struct {
 	Agents   []ListedAgent
 	Unclosed []UnclosedMessage
 	// Holds is each agent whose wake is held, by its target.
-	Holds map[string]WakeHold
-	Aways []Away
-	Now   time.Time
+	Holds     map[string]WakeHold
+	Sightings []Sighting
+	Now       time.Time
 }
 
-// WatchAway is the snapshot's times away with what it holds now: how long each receiver of an unclosed message to hub's agents is stopped, blocked or not known.
-// A time goes on only when ng last saw it at most gap ago. Each that ended before the oldest message still open to its agent was sent is forgotten.
-func WatchAway(hub string, found ChaseSnapshot, gap time.Duration) []Away {
+// WatchReceivers is the snapshot's sightings with what it holds now: how each receiver of an unclosed message among hub's agents stands.
+// The time since its last sighting counts as seen only when that is at most gap ago. Each that ended before the oldest message still open to its agent was sent is forgotten.
+func WatchReceivers(hub string, found ChaseSnapshot, gap time.Duration) []Sighting {
 	oldest := map[string]time.Time{}
 	for _, m := range found.Unclosed {
 		if since, seen := oldest[m.To]; !seen || m.SentAt.Before(since) {
 			oldest[m.To] = m.SentAt
 		}
 	}
-	var aways []Away
-	for _, away := range found.Aways {
-		if since, open := oldest[away.Target]; open && !away.To.Before(since) {
-			aways = append(aways, away)
+	var sightings []Sighting
+	last := map[string]int{}
+	for _, sighting := range found.Sightings {
+		if since, open := oldest[sighting.Target]; open && !sighting.To.Before(since) {
+			last[sighting.Target] = len(sightings)
+			sightings = append(sightings, sighting)
 		}
 	}
 	for _, agent := range found.Agents {
-		standing := standingOf(agent, found.Holds)
-		timed := standing == StandsStopped || standing == StandsBlocked || standing == StandsUnsure
-		if _, open := oldest[agent.Target]; !open || !timed || !agent.Reaches(hub) {
+		if _, open := oldest[agent.Target]; !open || !agent.Reaches(hub) {
 			continue
 		}
-		last := slices.IndexFunc(aways, func(a Away) bool {
-			return a.Target == agent.Target && a.Standing == standing && found.Now.Sub(a.To) <= gap
-		})
-		if last < 0 {
-			aways = append(aways, Away{Target: agent.Target, Standing: standing, From: found.Now, To: found.Now})
-			continue
+		now := Sighting{Target: agent.Target, Standing: standingOf(agent, found.Holds), From: found.Now, To: found.Now}
+		if at, seen := last[agent.Target]; seen && found.Now.Sub(sightings[at].To) <= gap {
+			if sightings[at].Standing == now.Standing {
+				sightings[at].To = found.Now
+				continue
+			}
+			now.From = sightings[at].To
 		}
-		aways[last].To = found.Now
+		sightings = append(sightings, now)
 	}
-	return aways
+	return sightings
 }
 
 // Report is a message that its sender and the orchestrator are to be told was not closed, and why that may be.
@@ -181,22 +183,23 @@ func PlanReports(hub string, found ChaseSnapshot) []Report {
 		if at := slices.IndexFunc(found.Agents, func(a ListedAgent) bool { return a.Target == m.To && a.Reaches(hub) }); at >= 0 {
 			report.Receiver = standingOf(found.Agents[at], found.Holds)
 		}
-		var unsure time.Duration
-		for _, away := range found.Aways {
-			if away.Target != m.To {
+		var unsure, sinceChased time.Duration
+		for _, sighting := range found.Sightings {
+			if sighting.Target != m.To {
 				continue
 			}
-			switch away.Standing {
+			seen := sighting.within(m.SentAt, found.Now)
+			switch sighting.Standing {
 			case StandsStopped:
-				report.Stopped += away.within(m.SentAt, found.Now)
+				report.Stopped += seen
 			case StandsBlocked:
-				report.Blocked += away.within(m.SentAt, found.Now)
+				report.Blocked += seen
 			case StandsUnsure:
-				// Only the last time counts: the receiver was known to stand some way in between.
-				unsure = away.To.Sub(away.From)
+				unsure += seen
 			}
+			sinceChased += sighting.within(m.ChasedAt, found.Now)
 		}
-		if m.reportDue(report.Receiver, unsure, found.Now) {
+		if m.reportDue(report.Receiver, unsure, sinceChased, found.Now) {
 			reports = append(reports, report)
 		}
 	}

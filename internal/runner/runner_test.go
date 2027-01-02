@@ -27,7 +27,8 @@ type hub struct {
 	// reported is the text of each report, by the message it is of, and reportErr what every report fails with.
 	reported  map[int64][]string
 	reportErr error
-	aways     []ng.Away
+	watchErr  error
+	sightings []ng.Sighting
 	// changed is closed and made again at each change of pending, and stopped ends the watch open now.
 	changed chan struct{}
 	stopped chan struct{}
@@ -48,7 +49,11 @@ func (h *hub) WatchWork(ctx context.Context, _ ng.Hub, show func(ng.HubWork)) er
 	h.mu.Lock()
 	h.opened++
 	stopped := h.stopped
+	failed := h.watchErr
 	h.mu.Unlock()
+	if failed != nil {
+		return failed
+	}
 	for {
 		h.mu.Lock()
 		work, changed := ng.HubWork{Pending: slices.Clone(h.pending), Unclosed: slices.Clone(h.unclosed), Requests: h.openKeys()}, h.changed
@@ -147,7 +152,7 @@ func (p program) Replaced(context.Context) (bool, error) {
 func runnerOf(h *hub, docker *agenttest.ChangingDocker) Runner {
 	watch := agent.Watch{List: agent.List{Containers: docker, Waking: agent.Waking{Hub: agenttest.Hub()}}, Changes: docker}
 	wake := agent.Wake{Terminals: h, Harnesses: []ng.Harness{ngtest.Harness{}}, Messages: h, Secrets: h, Hub: agenttest.Hub()}
-	return Runner{Hub: agenttest.Hub(), Watch: watch, Wake: wake, Work: h, Requests: h, Reports: h, Locks: h, Holds: h, Aways: h, Program: program{}, Log: slog.New(slog.NewTextHandler(&h.log, nil)), Now: time.Now} //nolint:forbidigo // synctest gives it a clock of its own
+	return Runner{Hub: agenttest.Hub(), Watch: watch, Wake: wake, Work: h, Requests: h, Reports: h, Locks: h, Holds: h, Sightings: h, Program: program{}, Log: slog.New(slog.NewTextHandler(&h.log, nil)), Now: time.Now} //nolint:forbidigo // synctest gives it a clock of its own
 }
 
 // show has Docker list the hub as healthy as given, and scratch in state.

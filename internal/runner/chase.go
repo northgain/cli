@@ -13,48 +13,53 @@ type Reports interface {
 	ReportMessage(ctx context.Context, hub ng.Hub, id int64, text string) error
 }
 
-// Aways keeps when agents were seen stopped, blocked or not known, so that an ng run that is started again goes on from there.
-type Aways interface {
-	Aways(ctx context.Context, hub string) ([]ng.Away, error)
-	SaveAways(ctx context.Context, hub string, aways []ng.Away) error
+// Sightings keeps how agents were seen to stand, so that an ng run that is started again goes on from there.
+type Sightings interface {
+	Sightings(ctx context.Context, hub string) ([]ng.Sighting, error)
+	SaveSightings(ctx context.Context, hub string, sightings []ng.Sighting) error
 }
 
-// saveAwaysEvery is how often the times agents are away are saved while they grow. A report gives them in minutes.
-const saveAwaysEvery = time.Minute
+// saveSightingsEvery is how often sightings are saved while they grow. A report gives them in minutes.
+const saveSightingsEvery = time.Minute
 
 func (l *loop) chaseSnapshot() ng.ChaseSnapshot {
 	// A time read from the clock counts on while the Mac sleeps, and one with its monotonic part may not, so time asleep would pass for time ng saw.
-	return ng.ChaseSnapshot{Agents: l.agents, Unclosed: l.unclosed, Holds: l.holds, Aways: l.aways, Now: l.Now().Round(0)}
+	return ng.ChaseSnapshot{Agents: l.agents, Unclosed: l.unclosed, Holds: l.holds, Sightings: l.sightings, Now: l.Now().Round(0)}
 }
 
-// readAways takes over what the runner before this one saw. Without it a report says less, and the time ng was unsure of a receiver starts again.
-func (l *loop) readAways(ctx context.Context) {
-	aways, err := l.Aways.Aways(ctx, l.Hub.Container)
-	l.failed(ofAways, "ng run cannot read when agents were stopped, blocked or not known before it started", err)
-	l.aways, l.savedAways = aways, slices.Clone(aways)
+// readSightings takes over what the runner before this one saw. Without it a report says less and comes later.
+func (l *loop) readSightings(ctx context.Context) {
+	sightings, err := l.Sightings.Sightings(ctx, l.Hub.Container)
+	l.failed(ofSightings, "ng run cannot read how agents stood before it started", err)
+	l.sightings, l.savedSightings = sightings, slices.Clone(sightings)
 }
 
-func (l *loop) watchAway(ctx context.Context) {
+func (l *loop) watchReceivers(ctx context.Context) {
 	if !l.heard {
 		return
 	}
 	found := l.chaseSnapshot()
 	now := found.Now
-	l.aways = ng.WatchAway(l.Hub.Container, found, lookAgain+lookAgain/2)
-	if slices.Equal(l.aways, l.savedAways) || now.Sub(l.awaysSavedAt) < saveAwaysEvery {
+	gap := lookAgain + lookAgain/2
+	if l.sightingsSavedAt.IsZero() {
+		// What the runner before this one saved last may be that old, and a restart takes a moment.
+		gap = 2 * saveSightingsEvery
+	}
+	l.sightings = ng.WatchReceivers(l.Hub.Container, found, gap)
+	if slices.Equal(l.sightings, l.savedSightings) || now.Sub(l.sightingsSavedAt) < saveSightingsEvery {
 		return
 	}
-	err := l.Aways.SaveAways(ctx, l.Hub.Container, l.aways)
-	l.failed(ofAways, "ng run cannot save when agents are stopped, blocked or not known; trying again", err)
-	l.awaysSavedAt = now
+	err := l.Sightings.SaveSightings(ctx, l.Hub.Container, l.sightings)
+	l.failed(ofSightings, "ng run cannot save how agents stand; trying again", err)
+	l.sightingsSavedAt = now
 	if err == nil {
-		l.savedAways = slices.Clone(l.aways)
+		l.savedSightings = slices.Clone(l.sightings)
 	}
 }
 
 // report has the hub tell of each message that was not closed in time. One that fails is planned again at the next look.
 func (l *loop) report(ctx context.Context) {
-	if l.reporting {
+	if l.reporting || !l.heard {
 		return
 	}
 	reports := ng.PlanReports(l.Hub.Container, l.chaseSnapshot())
@@ -77,7 +82,7 @@ func (l *loop) report(ctx context.Context) {
 			l.reporting = false
 			l.failed(ofReports, "the hub could not report a message that was not closed; trying again", failed)
 			for _, m := range told {
-				l.Log.Info("reported a message that was not closed", "message", m.ID, "from", m.From, "to", m.To)
+				l.Log.Info("had the hub report a message that was not closed", "message", m.ID, "from", m.From, "to", m.To)
 			}
 		})
 	})

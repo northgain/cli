@@ -28,16 +28,16 @@ func (h *hub) ReportMessage(_ context.Context, _ ng.Hub, id int64, text string) 
 	return nil
 }
 
-func (h *hub) Aways(context.Context, string) ([]ng.Away, error) {
+func (h *hub) Sightings(context.Context, string) ([]ng.Sighting, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return slices.Clone(h.aways), nil
+	return slices.Clone(h.sightings), nil
 }
 
-func (h *hub) SaveAways(_ context.Context, _ string, aways []ng.Away) error {
+func (h *hub) SaveSightings(_ context.Context, _ string, sightings []ng.Sighting) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.aways = slices.Clone(aways)
+	h.sightings = slices.Clone(sightings)
 	return nil
 }
 
@@ -184,6 +184,75 @@ func TestRunner_AnOldMessageIsChasedFirstWhenDockerOnlyFailsAtFirst(t *testing.T
 
 		if early != 0 || len(h.reportsOf(7)) != 0 || len(h.Sent) != 1 {
 			t.Errorf("reported %d while Docker failed and %d in all, and sent %q; want no report and one wake", early, len(h.reportsOf(7)), h.Sent)
+		}
+	})
+}
+
+func TestRunner_NothingIsChasedFromWhatAnEndedWatchSaid(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, _ := running(t, ng.AgentDone)
+		h.leave(7)
+		wait(t, 10*time.Minute)
+		h.mu.Lock()
+		h.watchErr = errors.New("docker is busy")
+		close(h.stopped)
+		h.mu.Unlock()
+		wait(t, 30*time.Minute)
+		unheard := h.wakes() + len(h.reportsOf(7))
+
+		h.mu.Lock()
+		h.watchErr, h.stopped = nil, make(chan struct{})
+		h.mu.Unlock()
+		wait(t, 2*time.Minute)
+
+		if woken := h.wakes(); unheard != 0 || woken != 1 {
+			t.Errorf("chased or reported %d times while the hub was not watched and woken %d times once it was, want none and one", unheard, woken)
+		}
+	})
+}
+
+func TestRunner_TheTimeItIsUnsureOfAReceiverGoesOnAcrossARestart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &hub{Terminal: &agenttest.Terminal{State: ng.AgentDone, PaneErr: errors.New("docker is busy")}, changed: make(chan struct{}), stopped: make(chan struct{})}
+		docker := &agenttest.ChangingDocker{}
+		show(docker, ng.AgentDone, ng.HealthHealthy)
+		h.leave(7)
+		wait(t, time.Hour)
+		for range 4 {
+			stop := runs(t, h, docker)
+			wait(t, 5*time.Minute)
+			stop()
+			wait(t, 30*time.Second)
+		}
+
+		if reports := h.reportsOf(7); len(reports) != 1 {
+			t.Errorf("reported %q after 20 minutes of failing in runs of 5, want it once", reports)
+		}
+	})
+}
+
+func TestRunner_AReceiverChasedBeforeTheMacSleptHasItsTimeToAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &hub{Terminal: &agenttest.Terminal{State: ng.AgentDone}, changed: make(chan struct{}), stopped: make(chan struct{})}
+		docker := &agenttest.ChangingDocker{}
+		show(docker, ng.AgentDone, ng.HealthHealthy)
+		stop := runs(t, h, docker)
+		h.leave(7)
+		wait(t, 16*time.Minute)
+		stop()
+		// No runner looks while the Mac sleeps.
+		wait(t, 14*time.Hour)
+
+		var reported []int
+		for range 4 {
+			stop = runs(t, h, docker)
+			wait(t, 5*time.Minute)
+			stop()
+			reported = append(reported, len(h.reportsOf(7)))
+		}
+
+		if reported[1] != 0 || reported[3] != 1 {
+			t.Errorf("reported %v times after each 5 minutes awake, want none by 10 and once by 20", reported)
 		}
 	})
 }

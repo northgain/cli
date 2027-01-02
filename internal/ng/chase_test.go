@@ -39,6 +39,7 @@ func TestChase_WhatIsDueAtEachTime(t *testing.T) {
 		receiver   ListedAgent
 		held       HoldReason
 		unsure     time.Duration
+		seen       time.Duration
 		now        time.Time
 		wantChased bool
 		wantReport bool
@@ -47,8 +48,10 @@ func TestChase_WhatIsDueAtEachTime(t *testing.T) {
 		{name: "chased at 15 minutes", message: unclosed(nil), receiver: receiver(AgentDone), now: after(15), wantChased: true},
 		{name: "a working receiver is chased too", message: unclosed(nil), receiver: receiver(AgentWorking), now: after(15), wantChased: true},
 		{name: "never chased twice", message: unclosed(chasedAt(15)), receiver: receiver(AgentDone), now: after(29)},
-		{name: "reported 15 minutes after it was chased", message: unclosed(chasedAt(15)), receiver: receiver(AgentDone), now: after(30), wantReport: true},
-		{name: "not before, when it was chased late", message: unclosed(chasedAt(25)), receiver: receiver(AgentDone), now: after(39)},
+		{name: "reported 15 minutes after it was chased", message: unclosed(chasedAt(15)), receiver: receiver(AgentDone), seen: 15 * time.Minute, now: after(30), wantReport: true},
+		{name: "not before, when it was chased late", message: unclosed(chasedAt(25)), receiver: receiver(AgentDone), seen: 15*time.Minute - time.Second, now: after(39)},
+		{name: "nor while ng run saw it for less, however long ago that was", message: unclosed(chasedAt(15)), receiver: receiver(AgentDone), seen: time.Minute, now: after(600)},
+		{name: "chased and then gone it is reported by the clock", message: unclosed(chasedAt(15)), receiver: gone, now: after(30), wantReport: true},
 		{name: "a blocked receiver is not chased", message: unclosed(nil), receiver: receiver(AgentBlocked), now: after(29)},
 		{name: "one blocked for 30 minutes is reported", message: unclosed(nil), receiver: receiver(AgentBlocked), now: after(30), wantReport: true},
 		{name: "one stopped for 30 minutes is reported", message: unclosed(nil), receiver: receiver(AgentStopped), now: after(30), wantReport: true},
@@ -71,10 +74,13 @@ func TestChase_WhatIsDueAtEachTime(t *testing.T) {
 			if tt.held != "" {
 				holds["api-42"] = WakeHold{Target: "api-42", Reason: tt.held}
 			}
-			aways := []Away{{Target: "api-42", Standing: StandsUnsure, From: tt.now.Add(-tt.unsure), To: tt.now}}
+			sightings := []Sighting{
+				{Target: "api-42", Standing: StandsUnsure, From: tt.now.Add(-tt.unsure), To: tt.now},
+				{Target: "api-42", Standing: StandsReady, From: tt.now.Add(-tt.seen), To: tt.now},
+			}
 
 			wakes := PlanWakes(chaseHub, WakeSnapshot{Agents: agents, Unclosed: open, Now: tt.now})
-			reports := PlanReports(chaseHub, ChaseSnapshot{Agents: agents, Unclosed: open, Holds: holds, Aways: aways, Now: tt.now})
+			reports := PlanReports(chaseHub, ChaseSnapshot{Agents: agents, Unclosed: open, Holds: holds, Sightings: sightings, Now: tt.now})
 
 			if chased := len(wakes) == 1 && wakes[0].Chased == 7; chased != tt.wantChased || len(wakes) > 1 {
 				t.Errorf("PlanWakes() = %+v, want it chased %t", wakes, tt.wantChased)
@@ -109,13 +115,13 @@ func TestPlanWakes_OneWakeChasesEveryMessageDueAndIsToldAgainAlone(t *testing.T)
 	}
 }
 
-func TestWatchAway_CountsTheTimeAReceiverCouldNotBeWoken(t *testing.T) {
+func TestWatchReceivers_CountsTheTimeAReceiverCouldNotBeWoken(t *testing.T) {
 	const gap = 8 * time.Second
 	open := []UnclosedMessage{unclosed(nil)}
-	var aways []Away
+	var sightings []Sighting
 	look := func(state AgentState, from, to time.Time) {
 		for at := from; !at.After(to); at = at.Add(5 * time.Second) {
-			aways = WatchAway(chaseHub, ChaseSnapshot{Agents: []ListedAgent{receiver(state)}, Unclosed: open, Aways: aways, Now: at}, gap)
+			sightings = WatchReceivers(chaseHub, ChaseSnapshot{Agents: []ListedAgent{receiver(state)}, Unclosed: open, Sightings: sightings, Now: at}, gap)
 		}
 	}
 
@@ -125,20 +131,27 @@ func TestWatchAway_CountsTheTimeAReceiverCouldNotBeWoken(t *testing.T) {
 	// ng run was down here, and saw nothing.
 	look(AgentStopped, after(25), after(28))
 
-	report := PlanReports(chaseHub, ChaseSnapshot{Agents: []ListedAgent{receiver(AgentStopped)}, Unclosed: open, Aways: aways, Now: after(30)})
-	if len(aways) != 3 || len(report) != 1 || report[0].Blocked != 5*time.Minute || report[0].Stopped != 15*time.Minute {
-		t.Errorf("reported %+v from %+v, want 5 minutes blocked and 15 stopped", report, aways)
+	report := PlanReports(chaseHub, ChaseSnapshot{Agents: []ListedAgent{receiver(AgentStopped)}, Unclosed: open, Sightings: sightings, Now: after(30)})
+	if len(sightings) != 4 || len(report) != 1 || report[0].Blocked != 5*time.Minute || report[0].Stopped != 15*time.Minute {
+		t.Errorf("reported %+v from %+v, want 5 minutes blocked and 15 stopped", report, sightings)
 	}
-	if left := WatchAway(chaseHub, ChaseSnapshot{Agents: []ListedAgent{receiver(AgentStopped)}, Aways: aways, Now: after(31)}, gap); len(left) != 0 {
+	flipping := []Sighting(nil)
+	for i, state := range []AgentState{AgentDone, AgentBlocked, AgentDone} {
+		flipping = WatchReceivers(chaseHub, ChaseSnapshot{Agents: []ListedAgent{receiver(state)}, Unclosed: open, Sightings: flipping, Now: after(0).Add(time.Duration(i) * 5 * time.Second)}, gap)
+	}
+	if len(flipping) != 3 || flipping[2].To.Sub(flipping[2].From) != 5*time.Second {
+		t.Errorf("one that stands another way at each look gives %+v, want no time lost between", flipping)
+	}
+	if left := WatchReceivers(chaseHub, ChaseSnapshot{Agents: []ListedAgent{receiver(AgentStopped)}, Sightings: sightings, Now: after(31)}, gap); len(left) != 0 {
 		t.Errorf("with every message closed it kept %+v, want nothing", left)
 	}
 }
 
-func TestWatchAway_CountsOnlyTimeAfterTheMessageWasSent(t *testing.T) {
+func TestWatchReceivers_CountsOnlyTimeAfterTheMessageWasSent(t *testing.T) {
 	older := unclosed(func(m *UnclosedMessage) { m.ID, m.SentAt = 6, after(-20) })
-	aways := []Away{{Target: "api-42", Standing: StandsBlocked, From: after(-20), To: after(10)}}
+	sightings := []Sighting{{Target: "api-42", Standing: StandsBlocked, From: after(-20), To: after(10)}}
 
-	reports := PlanReports(chaseHub, ChaseSnapshot{Agents: []ListedAgent{receiver(AgentBlocked)}, Unclosed: []UnclosedMessage{older, unclosed(nil)}, Aways: aways, Now: after(30)})
+	reports := PlanReports(chaseHub, ChaseSnapshot{Agents: []ListedAgent{receiver(AgentBlocked)}, Unclosed: []UnclosedMessage{older, unclosed(nil)}, Sightings: sightings, Now: after(30)})
 
 	if len(reports) != 2 || reports[0].Blocked != 30*time.Minute || reports[1].Blocked != 10*time.Minute {
 		t.Errorf("PlanReports() = %+v, want 30 minutes blocked for the older and 10 for the newer", reports)
