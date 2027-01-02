@@ -575,6 +575,10 @@ type StartRequest struct {
 
 // HasWork reports whether agent, started afresh, is given its work by its ticket or by an orchestrator's instruction.
 func (asked StartRequest) HasWork(agent Agent) bool {
+	// A user's start does not hold what the orchestrator told its worker, such as how much of the ticket is its own.
+	if asked.For == nil && agent.Request != "" {
+		return false
+	}
 	return agent.OnTicket || strings.TrimSpace(asked.Instruction) != ""
 }
 

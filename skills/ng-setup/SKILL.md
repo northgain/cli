@@ -290,6 +290,8 @@ The screen's `N` form picks the kind the same way once a ticket is typed and the
 
 A new agent on a ticket begins its work at once, whatever its kind.
 One the user starts on a name waits until the user types to it, and an agent whose harness came up before waits too when it is started again.
+So does a worker an orchestrator asked for whose harness never came up, when the user starts it, since that start does not hold the orchestrator's instruction; ng warns of it.
+An agent knows its ticket only from its prompt, so a `prompt.md` of your own for a kind used on tickets must hold the `.Ticket` placeholders.
 
 An older ng wrote `agents/worker/agent.toml` and `agents/worker/prompt.md`. ng holds the hash of every text it ever wrote for each, so it knows a copy the user never edited.
 `ng setup` removes such a copy, says `removed` and the path on its check, and `ng setup --check` reports it as `outdated` with the fix `ng setup`, and changes nothing.

@@ -369,21 +369,23 @@ func TestWithInstruction_KeepsTheInstructionAsItWasGiven(t *testing.T) {
 	}
 }
 
-func TestStartRequest_HasWorkOnATicketOrWithAnInstruction(t *testing.T) {
+func TestStartRequest_HasWorkOnATicketOrWithAnInstructionUnlessItsOrchestratorsIsMissing(t *testing.T) {
 	tests := []struct {
-		name        string
-		onTicket    bool
-		instruction string
-		want        bool
+		name  string
+		asked StartRequest
+		agent Agent
+		want  bool
 	}{
-		{name: "on a ticket", onTicket: true, want: true},
-		{name: "on a name with an instruction", instruction: "Fix the build.", want: true},
-		{name: "on a name with a blank instruction", instruction: " \n", want: false},
+		{name: "on a ticket", agent: Agent{OnTicket: true}, want: true},
+		{name: "on a name with an instruction", asked: StartRequest{Instruction: "Fix the build."}, want: true},
+		{name: "on a name with a blank instruction", asked: StartRequest{Instruction: " \n"}, want: false},
 		{name: "on a name with none", want: false},
+		{name: "a requested worker on a ticket, started by its orchestrator", asked: StartRequest{For: &HubRequest{}}, agent: Agent{OnTicket: true, Request: "k1"}, want: true},
+		{name: "a requested worker on a ticket, started by the user", agent: Agent{OnTicket: true, Request: "k1"}, want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := (StartRequest{Instruction: tt.instruction}).HasWork(Agent{OnTicket: tt.onTicket}); got != tt.want {
+			if got := tt.asked.HasWork(tt.agent); got != tt.want {
 				t.Errorf("HasWork() = %t, want %t", got, tt.want)
 			}
 		})
