@@ -241,6 +241,8 @@ const (
 	ofProgram   = "/program"
 	ofSightings = "/sightings"
 	ofReports   = "/reports"
+	// ofRead comes before what was read and of whom.
+	ofRead = "/read/"
 )
 
 // mostSaid is how many characters of a failure are logged. launchd keeps the log for good, and an agent can choose the words of its own failures.

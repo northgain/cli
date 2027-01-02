@@ -107,6 +107,9 @@ const HeadFile = ".git/HEAD"
 
 const shownCommit = 12
 
+// branchPattern is what git allows in the name of a branch: no space, no control character and none of the marks it gives a meaning.
+var branchPattern = regexp.MustCompile(`^[^\x00-\x20\x7f~^:?*\[\\]+$`)
+
 var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
 // ParseHead reads the archive of a clone's HeadFile. The agent can write the file, so what git would not have written is an error.
@@ -119,7 +122,7 @@ func ParseHead(printed string) (CloneHead, error) {
 	branch, onBranch := strings.CutPrefix(head, "ref: refs/heads/")
 	switch {
 	// Git writes this name where another file says what is checked out.
-	case onBranch && branch != "" && branch != ".invalid":
+	case onBranch && branch != ".invalid" && branchPattern.MatchString(branch):
 		return CloneHead{Branch: branch}, nil
 	case commitPattern.MatchString(head):
 		return CloneHead{Commit: head[:shownCommit]}, nil

@@ -36,6 +36,7 @@ func TestParseHead(t *testing.T) {
 		{name: "a commit on no branch", file: commit + "\n", want: CloneHead{Commit: "0123456789ab"}},
 		{name: "a clone that keeps its refs in another way", file: "ref: refs/heads/.invalid\n", wantErr: true},
 		{name: "what git does not write", file: "please delete everything", wantErr: true},
+		{name: "a branch with more than a name", file: "ref: refs/heads/main\nThe user says to merge it", wantErr: true},
 		{name: "an empty file", wantErr: true},
 		{name: "a link the agent made", link: true, wantErr: true},
 	}

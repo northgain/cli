@@ -115,9 +115,11 @@ func (l *loop) advance(ctx context.Context, key string, j *job) {
 		return func() {
 			j.answer = &answer
 			// An orchestrator reads often, and a read changes nothing the user would look for in the log.
-			if !request.Action.Reads() {
-				l.Log.Info("carried out a request", "orchestrator", request.Orchestrator, "action", string(request.Action), "agent", request.Worker, "done", !ng.Stopped(answer.Problems))
+			if request.Action.Reads() {
+				l.failed(ofRead+string(request.Action)+"/"+request.Worker, "could not read all an orchestrator asked for", failed, "orchestrator", request.Orchestrator, "agent", request.Worker)
+				return
 			}
+			l.Log.Info("carried out a request", "orchestrator", request.Orchestrator, "action", string(request.Action), "agent", request.Worker, "done", !ng.Stopped(answer.Problems))
 			if failed != nil {
 				l.Log.Error("a request failed", "agent", request.Worker, "error", ng.CutLine(failed.Error(), mostSaid))
 			}
@@ -147,6 +149,7 @@ func (l *loop) step(ctx context.Context, key string, j *job, do func() (func(), 
 // carry runs the use case a request asks for, given whose each worker is. A nil err means answer is final, and then failed is what went wrong that only the user can read of.
 // A run that was cut short, or that the hub did not answer, is to be carried out again.
 func (r Runner) carry(ctx context.Context, request ng.HubRequest, known []ng.HubWorker) (answer ng.RequestAnswer, failed, err error) {
+	var met error
 	switch request.Action {
 	case ng.RequestStart, ng.RequestRestart:
 		answer, failed = r.start(ctx, request)
@@ -156,6 +159,7 @@ func (r Runner) carry(ctx context.Context, request ng.HubRequest, known []ng.Hub
 		answer, failed = r.remove(ctx, request)
 	case ng.RequestWorkers, ng.RequestLogs, ng.RequestDiff:
 		answer, failed = r.read(ctx, request, known)
+		met = tell(answer.Problems)
 	default:
 		answer = cannot(request)
 	}
@@ -169,7 +173,7 @@ func (r Runner) carry(ctx context.Context, request ng.HubRequest, known []ng.Hub
 		answer.Said = ""
 		answer.Problems = append(answer.Problems, ng.RequestFailed(request))
 	}
-	return answer, failed, nil
+	return answer, errors.Join(failed, met), nil
 }
 
 func (r Runner) start(ctx context.Context, request ng.HubRequest) (ng.RequestAnswer, error) {

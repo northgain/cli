@@ -98,9 +98,9 @@ func (r Reading) findFor(ctx context.Context, request ng.HubRequest) (readTarget
 }
 
 // refuseReplaced refuses what request read of its worker when another agent took the worker's name meanwhile, since it may be that one's.
-// A read of the user's, whose request is nil, and one that found says was stopped hold nothing to refuse.
-func (r Reading) refuseReplaced(ctx context.Context, request *ng.HubRequest, read ng.Agent, found []ng.Diagnostic) (*ng.Diagnostic, error) {
-	if request == nil || ng.Stopped(found) {
+// A read of the user's, whose request is nil, and one that found no agent to read hold nothing to refuse.
+func (r Reading) refuseReplaced(ctx context.Context, request *ng.HubRequest, read ng.Agent) (*ng.Diagnostic, error) {
+	if request == nil || read.Target == "" {
 		return nil, nil
 	}
 	now, _, _, err := findAgent(ctx, r.Containers, request.Worker)

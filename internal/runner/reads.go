@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/northgain/cli/internal/agent"
@@ -9,9 +10,9 @@ import (
 )
 
 // mostReading is how long one read may take, since Docker can hang and a read that never ends would keep its orchestrator from reading again.
-const mostReading = 5 * time.Minute
+// A stopped worker's repos are copied one after another, a large one for over a minute.
+const mostReading = 15 * time.Minute
 
-// read answers a request that only reads. What went wrong on this Mac is logged here, and left out of the answer.
 func (r Runner) read(ctx context.Context, request ng.HubRequest, known []ng.HubWorker) (ng.RequestAnswer, error) {
 	ctx, cancel := context.WithTimeout(ctx, mostReading)
 	defer cancel()
@@ -27,14 +28,19 @@ func (r Runner) read(ctx context.Context, request ng.HubRequest, known []ng.HubW
 	default:
 		return cannot(request), nil
 	}
-	for i, problem := range answer.Problems {
-		told := ng.ReadProblem(problem)
-		if told != problem && told.Fix != "" {
-			r.Log.Warn("could not read all an orchestrator asked for", "orchestrator", request.Orchestrator, "agent", request.Worker, "problem", problem.Summary, "said", ng.CutLine(problem.Detail, mostSaid))
-		}
-		answer.Problems[i] = told
-	}
 	return answer, err
+}
+
+// tell words each problem a read met for its orchestrator, in place, and returns what only the user can read of them.
+func tell(problems []ng.Diagnostic) error {
+	var met []error
+	for i, problem := range problems {
+		problems[i] = ng.ReadProblem(problem)
+		if problems[i] != problem && problems[i].Fix != "" {
+			met = append(met, errors.New(problem.Summary+": "+problem.Detail))
+		}
+	}
+	return errors.Join(met...)
 }
 
 func (r Runner) readWorkers(ctx context.Context, request ng.HubRequest, known []ng.HubWorker) (ng.RequestAnswer, error) {
@@ -68,7 +74,8 @@ func (r Runner) readLogs(ctx context.Context, request ng.HubRequest) (ng.Request
 func (r Runner) readDiff(ctx context.Context, request ng.HubRequest) (ng.RequestAnswer, error) {
 	result, err := r.Diff.Run(ctx, agent.DiffInput{Target: request.Worker, For: &request})
 	answer := ng.RequestAnswer{Problems: result.Diagnostics}
-	if err == nil && !ng.Stopped(result.Diagnostics) {
+	// A repo that could not be read stops none of the others from being shown.
+	if err == nil && (len(result.Repos) > 0 || !ng.Stopped(result.Diagnostics)) {
 		answer.Changes = ng.ChangesOf(result.Repos)
 	}
 	return answer, err //nolint:wrapcheck // the use case says what it was doing

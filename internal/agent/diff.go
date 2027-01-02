@@ -37,7 +37,7 @@ func (d Diff) Run(ctx context.Context, in DiffInput) (DiffResult, error) {
 	if err != nil {
 		return result, err
 	}
-	refused, err := d.Reading.refuseReplaced(ctx, in.For, result.Agent, result.Diagnostics)
+	refused, err := d.Reading.refuseReplaced(ctx, in.For, result.Agent)
 	if err != nil || refused != nil {
 		return DiffResult{Diagnostics: listed(refused)}, err
 	}

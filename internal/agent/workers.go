@@ -110,9 +110,9 @@ func (w Workers) show(ctx context.Context, worker ng.TeamWorker) (ng.WorkerShown
 	if worker.Listed == nil {
 		return worker.Shown(nil, nil), nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, mostReading)
+	asking, cancel := context.WithTimeout(ctx, mostReading)
 	defer cancel()
-	secrets, err := w.Secrets.GivenSecrets(ctx, worker.Listed.Container(), ng.SecretEnv(w.Harnesses...))
+	secrets, err := w.Secrets.GivenSecrets(asking, worker.Listed.Container(), ng.SecretEnv(w.Harnesses...))
 	if err != nil {
 		return worker.ShownUnread(), err
 	}
@@ -123,11 +123,18 @@ func (w Workers) show(ctx context.Context, worker ng.TeamWorker) (ng.WorkerShown
 	var repos []ng.WorkerRepo
 	for _, clone := range worker.Listed.Clones() {
 		repo := ng.WorkerRepo{Repo: clone.Repo.Name}
-		if repo.CloneHead, err = w.Heads.CloneHead(ctx, worker.Listed.Container(), clone.Dir); err != nil {
+		if repo.CloneHead, err = w.head(ctx, worker.Listed.Container(), clone.Dir); err != nil {
 			repo.Unread = "ng could not read what it has checked out"
 			failed = append(failed, err)
 		}
 		repos = append(repos, repo)
 	}
 	return worker.Shown(repos, secrets), redacted(errors.Join(failed...), secrets)
+}
+
+// head has a time of its own, so a worker with many clones on a slow Docker has each of them read.
+func (w Workers) head(ctx context.Context, container, dir string) (ng.CloneHead, error) {
+	ctx, cancel := context.WithTimeout(ctx, mostReading)
+	defer cancel()
+	return w.Heads.CloneHead(ctx, container, dir) //nolint:wrapcheck // the adapter names the container
 }

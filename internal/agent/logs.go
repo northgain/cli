@@ -42,7 +42,7 @@ func (l Logs) Run(ctx context.Context, in LogsInput) (LogsResult, error) {
 	if err != nil {
 		return result, err
 	}
-	refused, err := l.Reading.refuseReplaced(ctx, in.For, result.Agent, result.Diagnostics)
+	refused, err := l.Reading.refuseReplaced(ctx, in.For, result.Agent)
 	if err != nil || refused != nil {
 		return LogsResult{Diagnostics: listed(refused)}, err
 	}

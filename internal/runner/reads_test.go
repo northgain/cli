@@ -9,6 +9,7 @@ import (
 
 	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 )
 
 func readable() *agenttest.Docker {
@@ -142,14 +143,40 @@ func TestRunner_WhatDockerSaidOfAReadIsLoggedOnTheMacAndNotToldToTheOrchestrator
 		stop := carrying(t, h, workers)
 
 		h.ask(ng.RequestLogs)
+		synctest.Wait()
+		h.ask(ng.RequestLogs)
 
 		got := h.answered()
-		if len(got) != 1 || got[0].Log == nil || len(got[0].Problems) != 1 || strings.Contains(got[0].Encode(), "/Users/dev") {
+		if len(got) != 2 || got[0].Log == nil || len(got[0].Problems) != 1 || strings.Contains(got[0].Encode(), "/Users/dev") {
 			t.Errorf("the hub was answered %+v, want the log and a warning with nothing of the Mac in it", got)
 		}
 		stop()
-		if said := h.log.String(); !strings.Contains(said, "/Users/dev/.docker/run") {
-			t.Errorf("ng run logged %q, want why", said)
+		if said := strings.Count(h.log.String(), "/Users/dev/.docker/run"); said != 1 {
+			t.Errorf("ng run logged why %d times for 2 reads, want once: %s", said, h.log.String())
+		}
+	})
+}
+
+func TestRunner_ARepoThatCannotBeReadHidesNoOtherOfADiff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, workers := newHub(), readable()
+		worker := agenttest.Joined(agenttest.Scratch())
+		worker.Repos = []ng.Repo{ngtest.Repo("https://github.com/northgain/api"), ngtest.Repo("https://github.com/northgain/cli")}
+		workers.Labels, workers.Container = worker.Labels(), ng.ContainerStopped
+		workers.Printed = map[string]string{worker.Clones()[1].Dir: agenttest.DiffArchive(map[string]string{"default": "main", "commits": "+tea"})}
+		workers.OnCall = func(call string) {
+			workers.CutAt = ""
+			if strings.HasPrefix(call, "copy-in scratch/api") {
+				workers.CutAt = ".git/objects/pack/big.pack"
+			}
+		}
+		carrying(t, h, workers)
+
+		h.ask(ng.RequestDiff)
+
+		got := h.answered()
+		if len(got) != 1 || !ng.Stopped(got[0].Problems) || got[0].Changes == nil || len(got[0].Changes.Repos) != 1 || got[0].Changes.Repos[0].Commits.Text != "+tea" {
+			t.Errorf("the hub was answered %+v, want the changes of the repo that could be read, and why the other could not", got)
 		}
 	})
 }
