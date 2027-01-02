@@ -309,7 +309,7 @@ func lacksProgram(agent ng.Agent, what string, err error) *ng.Diagnostic {
 func tooLargeToCopy(agent ng.Agent, severity ng.Severity, summary string) ng.Diagnostic {
 	return ng.Diagnostic{
 		Severity: severity,
-		Reason:   ng.ReasonUnusable,
+		Reason:   ng.ReasonTooLarge,
 		Summary:  summary,
 		Detail:   "a stopped agent is read from a copy, and ng copies at most " + strconv.Itoa(mostCopyBytes>>20) + " MiB",
 		Fix:      agent.StartCommand() + ", then run this again",

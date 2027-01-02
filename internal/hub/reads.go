@@ -155,7 +155,6 @@ func (h Hub) addDiff(server *mcp.Server, caller ng.HubAgent) {
 		if answer.Changes == nil {
 			return nil, view, nil
 		}
-
 		for _, r := range answer.Changes.Repos {
 			view.Repos = append(view.Repos, repoDiffView{Repo: r.Repo, Default: r.Default, Commits: partView(r.Commits), Uncommitted: partView(r.Uncommitted), Untracked: listView(r.Untracked)})
 		}

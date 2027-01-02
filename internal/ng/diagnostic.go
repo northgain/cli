@@ -25,6 +25,8 @@ const (
 	ReasonNotAuthenticated Reason = "NotAuthenticated"
 	ReasonUnusable         Reason = "Unusable"
 	ReasonOutdated         Reason = "Outdated"
+	// ReasonTooLarge means a stopped agent holds more than ng copies to read it, so it is read only while it runs.
+	ReasonTooLarge Reason = "TooLarge"
 	// ReasonCheckFailed means ng could not find out, so the cause is not known.
 	ReasonCheckFailed Reason = "CheckFailed"
 	// ReasonListFailed means Docker answers, and still could not list the agents.

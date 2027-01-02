@@ -78,6 +78,10 @@ func (l *loop) carryOut(ctx context.Context) {
 		if !reads {
 			workers[j.request.Worker] = true
 		}
+		// Until the hub says whose each worker is, its orchestrator would be told it has none.
+		if j.request.Action == ng.RequestWorkers && j.answer == nil && !l.heard {
+			continue
+		}
 		if !j.busy && !now.Before(j.tryAfter) {
 			l.advance(ctx, key, j)
 		}

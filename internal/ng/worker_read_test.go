@@ -152,10 +152,11 @@ func TestReadProblem_TellsNoCommandOfTheUsersAndNothingOfTheMac(t *testing.T) {
 	_, paused := ReadRouteOf(worker, ContainerPaused)
 	_, dead := ReadRouteOf(worker, ContainerDead)
 	failed := Diagnostic{Severity: SeverityWarning, Reason: ReasonCheckFailed, Summary: "ng could not read it", Detail: "open /Users/dev/.docker", Fix: "docker container rm --force ng-scratch"}
-	for _, problem := range []Diagnostic{*paused, *dead, worker.CannotRead("conversation"), failed} {
+	tooLarge := Diagnostic{Severity: SeverityError, Reason: ReasonTooLarge, Summary: "It is too large to read while it is stopped", Fix: worker.StartCommand()}
+	for _, problem := range []Diagnostic{*paused, *dead, worker.CannotRead("conversation"), failed, tooLarge} {
 		got := ReadProblem(problem)
 
-		if got.Summary != problem.Summary || got.Severity != problem.Severity || got.Detail != "" || got.Fix == "" || strings.Contains(got.Fix, "docker") || strings.Contains(got.Fix, "ng rm") {
+		if got.Summary != problem.Summary || got.Severity != problem.Severity || got.Detail != "" || got.Fix == "" || strings.Contains(got.Fix, "docker") || strings.Contains(got.Fix, "ng rm") || strings.Contains(got.Fix, "ng start") {
 			t.Errorf("ReadProblem(%+v) = %+v, want what is wrong, with a fix the orchestrator has", problem, got)
 		}
 	}

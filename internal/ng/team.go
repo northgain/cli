@@ -137,14 +137,14 @@ func (w TeamWorker) withoutItsWords() WorkerShown {
 
 func (t TeamShown) short() TeamShown {
 	workers := t.Workers
-	t.Workers = fitted(mostMessage, mostRead, func(most int) []WorkerShown {
-		short := make([]WorkerShown, 0, len(workers))
+	t = fitted(mostMessage, mostRead, func(most int) TeamShown {
+		t.Workers = make([]WorkerShown, 0, len(workers))
 		for _, worker := range workers {
 			// Never cut to nothing, which would read as a worker that asks nothing.
 			worker.Message = cutTo(worker.Message, max(most, 1))
-			short = append(short, worker)
+			t.Workers = append(t.Workers, worker)
 		}
-		return short
+		return t
 	})
 	for len(encoded(t)) > mostRead && len(t.Workers) > 0 {
 		t.Workers, t.Left = t.Workers[:len(t.Workers)-1], t.Left+1

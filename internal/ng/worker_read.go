@@ -11,7 +11,6 @@ const (
 	// mostEntry is how many of those one entry of a log takes, and mostScreen its screen, so a page always has room for an entry.
 	mostEntry  = mostRead / 2
 	mostScreen = mostRead / 4
-
 	// leastLine is how many characters are kept of why a part of a repo failed, however many repos share an answer.
 	leastLine = 40
 )

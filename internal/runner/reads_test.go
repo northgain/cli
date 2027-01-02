@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/ng"
@@ -55,6 +56,44 @@ func TestRunner_AnswersEachReadWithWhatItFound(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestRunner_WorkersAreNotReadUntilAHubThatCameBackSaysWhoseTheyAre(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, workers, docker := newHub(), readable(), &agenttest.ChangingDocker{}
+		h.workers = []ng.HubWorker{{HubAgent: agenttest.Joined(agenttest.Scratch()).HubAgent(), Orchestrator: agenttest.Lead}}
+		begun := 0
+		workers.OnCall = func(string) {
+			if begun++; begun == 1 {
+				workers.BeginErr = errors.New("the hub is going down")
+			} else {
+				workers.BeginErr = nil
+			}
+		}
+		carryingOver(t, h, workers, docker)
+		h.ask(ng.RequestWorkers)
+		synctest.Wait()
+		unchanged := func(*agenttest.Docker) {}
+		show(docker, ng.AgentWaiting, ng.HealthUnhealthy)
+		docker.Change("", 1, unchanged)
+		wait(t, 2*time.Second)
+		h.mu.Lock()
+		h.watchErr = errors.New("docker is busy")
+		h.mu.Unlock()
+		show(docker, ng.AgentWaiting, ng.HealthHealthy)
+		docker.Change("", 1, unchanged)
+		wait(t, 20*time.Second)
+		unheard := h.answered()
+
+		h.mu.Lock()
+		h.watchErr = nil
+		h.mu.Unlock()
+		wait(t, 20*time.Second)
+
+		if got := h.answered(); len(unheard) != 0 || len(got) != 1 || got[0].Team == nil || len(got[0].Team.Workers) != 1 {
+			t.Errorf("the hub was answered %+v before it said whose the workers are, and %+v after, want only the worker, after", unheard, got)
+		}
+	})
 }
 
 func TestRunner_AnOlderPageOfAStoppedWorkersLogSaysNothingOfItsScreen(t *testing.T) {

@@ -133,7 +133,12 @@ func noWorkers() *agenttest.Docker {
 // carrying starts a runner over h and workers, and returns what ends it, as the test's end does.
 func carrying(t *testing.T, h *hub, workers *agenttest.Docker) (stop func()) {
 	t.Helper()
-	docker := &agenttest.ChangingDocker{}
+	return carryingOver(t, h, workers, &agenttest.ChangingDocker{})
+}
+
+// carryingOver is carrying with the Docker that lists the hub, for a test that takes the hub away.
+func carryingOver(t *testing.T, h *hub, workers *agenttest.Docker, docker *agenttest.ChangingDocker) (stop func()) {
+	t.Helper()
 	show(docker, ng.AgentWaiting, ng.HealthHealthy)
 	ctx, cancel := context.WithCancel(t.Context())
 	ended := make(chan error, 1)

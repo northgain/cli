@@ -357,6 +357,8 @@ func ReadProblem(problem Diagnostic) Diagnostic {
 		// It is worded for the orchestrator already.
 		return problem
 	case ReasonNotRunning:
+	case ReasonTooLarge:
+		told.Fix = "start it with ng_request_start, then ask again"
 	case ReasonOutdated:
 		told.Fix = "tell the user, and do not remove the worker to read it: one made again loses its conversation"
 	case ReasonCheckFailed, ReasonListFailed:
