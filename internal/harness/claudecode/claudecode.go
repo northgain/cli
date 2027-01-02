@@ -71,6 +71,8 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 		Dir:    input.Dir,
 		Start:  append(start, input.Args...),
 		Resume: append([]string{"sh", "-c", resume, "sh", projectFolder(input.Dir)}, flags...),
+		// Claude Code reads it from its environment alone, and would still ask about an rm it cannot check.
+		Env: map[string]string{"CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS": "1"},
 		Files: []ng.AgentFile{
 			ng.JSONFile(".claude.json", state{
 				HasCompletedOnboarding: true,
