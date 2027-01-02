@@ -112,7 +112,7 @@ func (h Hub) addRequestRemove(server *mcp.Server, caller ng.HubAgent) {
 		Name: "ng_request_remove",
 		Description: "Remove a worker of yours and its container, and with them its conversation. It is removed at once when each repo it clones has no file not committed, no stash and no commit not pushed. " +
 			"Otherwise nothing changes, and lost in the answer lists them, with an id. Call again with that id as discard to throw them away: it is removed only if what would be lost is still the same. " +
-			"Only its repos are checked, and not the files git ignores." + longCall,
+			"Not checked: files outside its repos or that git ignores, and commits in a submodule or only on a tag." + longCall,
 	}
 	mcp.AddTool(server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in removeInput) (*mcp.CallToolResult, requested, error) {
 		return h.requested(ctx, tool.Name, request.AskInput{Caller: caller, Worker: in.Worker, Action: ng.RequestRemove, Discard: in.Discard})

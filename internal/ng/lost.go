@@ -232,6 +232,7 @@ func (l Lost) refused(worker Agent, told bool) *Diagnostic {
 	switch {
 	case told:
 		refused.Summary = "What removing " + worker.Named() + " would throw away is not what you were told, so ng changed nothing"
+		refused.Fix += ". If it keeps changing, stop the worker first"
 	case l.unchecked():
 		refused.Reason = ReasonCheckFailed
 		refused.Summary = "ng could not check all that removing " + worker.Named() + " would throw away, so it changed nothing"

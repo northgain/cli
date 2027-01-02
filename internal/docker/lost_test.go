@@ -127,6 +127,23 @@ func TestLostRead_AChangeTheListsDoNotShowChangesTheID(t *testing.T) {
 	}
 }
 
+func TestLostRead_OtherStagedContentChangesTheID(t *testing.T) {
+	clone := cloned(t)
+	file := filepath.Join(clone, "staged.txt")
+	stageAndDelete := func(content string) string {
+		writeFile(t, file, content)
+		gitIn(t, clone, "add", "staged.txt")
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+		return lostID(runLost(t, 1<<20, clone))
+	}
+
+	if one, two := stageAndDelete("one\n"), stageAndDelete("two\n"); one == two {
+		t.Errorf("both IDs are %s, want another one once other content is staged", one)
+	}
+}
+
 func TestLostRead_ListsTheFilesOfALinkedWorktree(t *testing.T) {
 	clone := cloned(t)
 	tree := filepath.Join(t.TempDir(), "side & tree")

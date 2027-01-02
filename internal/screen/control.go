@@ -397,7 +397,6 @@ func (m model) removeDialog(asked askMsg) dialog {
 		return func(m model) (model, tea.Cmd) {
 			asked.answer <- said
 			m.asking = slices.Clone(m.asking[1:])
-
 			return m, nil
 		}
 	}

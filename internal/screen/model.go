@@ -288,7 +288,6 @@ func (m model) updated(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.ended(msg)
 	case askMsg:
 		m.asking = append(slices.Clone(m.asking), msg)
-
 	case savedLayoutMsg:
 		return m.savedLayout(msg)
 	case doubleClickOverMsg:
@@ -335,7 +334,6 @@ func (m model) toList() (tea.Model, tea.Cmd) {
 		return m.leave().readChange()
 	}
 	m.browsing, m.selection = true, selection{}
-
 	return m, nil
 }
 

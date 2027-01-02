@@ -189,7 +189,7 @@ func TestUpdate_ARemovalsQuestionListsItsLostWorkAndKeepsItsKeysOnTheScreen(t *t
 	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: cloning, Running: true, Lost: lost}, answer: make(chan reply, 1)})
 
 	got := text(m)
-	for _, want := range []string{"Remove worker scratch?", "1 commit not pushed", "def5678 fix the login", "90 files not committed", "y remove"} {
+	for _, want := range []string{"Remove worker scratch?", "1 commit not pushed", "def5678 fix the login", "90 files not committed", "files outside its repos (not checked)", "only on a tag (not checked)", "y remove"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the question does not say %q:\n%s", want, got)
 		}
