@@ -185,6 +185,19 @@ func (a Agent) cannotJoin(hub string) *Diagnostic {
 	return nil
 }
 
+// Unjoinable is why ng can neither ask nor change what the hub knows, and nil when the hub is Joinable.
+func (h Hub) Unjoinable(c HubContainer) *Diagnostic {
+	if h.Joinable(c) {
+		return nil
+	}
+	why := Diagnostic{Reason: ReasonNotRunning, Summary: "The hub cannot be asked", Fix: "ng hub status"}
+	if problem := h.Report(c).Problem; problem != nil {
+		why = *problem
+	}
+	why.Severity = SeverityError
+	return &why
+}
+
 // Joinable reports whether the hub's container runs this ng's image, so ng may change which agents it knows. One still starting may.
 func (h Hub) Joinable(c HubContainer) bool {
 	return c.State == ContainerRunning && c.Image == h.Image.Tag()

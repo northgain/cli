@@ -87,6 +87,12 @@ func (a *terminalAsker) ConfirmHandWorker(ctx context.Context, question agent.Ha
 	return a.confirmWarning(ctx, question.Handover.Warning(question.Worker))
 }
 
+const mostInstruction = 2000
+
+func (a *terminalAsker) ConfirmRequest(ctx context.Context, question agent.DecideQuestion) (bool, error) {
+	return a.confirmWarning(ctx, question.Approval.Warning(question.At, mostLostLines, mostInstruction))
+}
+
 func (a *terminalAsker) ConfirmStopService(ctx context.Context, question service.StopQuestion) (bool, error) {
 	return a.confirmWarning(ctx, question.Service.StopWarning(question.Users))
 }
@@ -186,6 +192,7 @@ type asker interface {
 	setup.RemoveAsker
 	agent.RemoveAsker
 	agent.HandAsker
+	agent.DecideAsker
 	service.Asker
 }
 

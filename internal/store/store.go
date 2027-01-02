@@ -135,6 +135,15 @@ DROP VIEW open_messages;
 CREATE VIEW open_messages AS SELECT * FROM messages AS m WHERE m.acked_at IS NULL
 	AND NOT (m.kind = 'question' AND EXISTS (SELECT 1 FROM messages AS a WHERE a.answers = m.id));
 UPDATE messages SET acked_at = sent_at WHERE id IN (SELECT id FROM open_messages WHERE kind = 'question' AND sender NOT IN (SELECT target FROM agents));
+`,
+			// needs_yes means it may not be begun before approved_at is set. shown is what the user was asked about at shown_at, and told_as the message that told who asked what came of it.
+			`
+ALTER TABLE requests ADD COLUMN needs_yes INTEGER NOT NULL DEFAULT 0 CHECK (needs_yes IN (0, 1));
+ALTER TABLE requests ADD COLUMN shown TEXT NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN shown_at INTEGER;
+ALTER TABLE requests ADD COLUMN approved_at INTEGER;
+ALTER TABLE requests ADD COLUMN told_as INTEGER REFERENCES messages (id);
+CREATE VIEW waiting_approvals AS SELECT * FROM requests WHERE state = 'taken' AND shown_at IS NOT NULL AND approved_at IS NULL;
 `},
 	}
 }
@@ -582,7 +591,10 @@ func (s *Store) watchWork(ctx context.Context, every time.Duration, show func(ng
 			if work.Workers, err = ownedWorkers(ctx, conn); err != nil {
 				return err
 			}
-			if first || !slices.Equal(work.Pending, shown.Pending) || !slices.Equal(work.Unclosed, shown.Unclosed) || !slices.Equal(work.Requests, shown.Requests) || !slices.Equal(work.Workers, shown.Workers) {
+			if work.Approvals, err = waitingApprovals(ctx, conn); err != nil {
+				return err
+			}
+			if first || !slices.Equal(work.Approvals, shown.Approvals) || !slices.Equal(work.Pending, shown.Pending) || !slices.Equal(work.Unclosed, shown.Unclosed) || !slices.Equal(work.Requests, shown.Requests) || !slices.Equal(work.Workers, shown.Workers) {
 				shown = work
 				if err := show(work); err != nil {
 					return err

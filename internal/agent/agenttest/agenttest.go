@@ -45,6 +45,10 @@ type Docker struct {
 	Started time.Time
 	// CameUp means a start resumed the harness before.
 	CameUp bool
+	// Waiting is each request that waits for the user, and WaitingErr what reading them fails with. Answered means another answered it since.
+	Waiting    []ng.Approval
+	WaitingErr error
+	Answered   bool
 	// Standing is what the hub says of every request, but for how it found its worker, which the first begin of each key sets.
 	Standing ng.RequestStanding
 	// BeginErr and LinkErr are what beginning a request and linking its worker fail with, and LinkRefused means the hub refuses the link.
@@ -316,6 +320,30 @@ func (d *Docker) BeginRequest(_ context.Context, _ ng.Hub, key string, run ng.Wo
 	return standing, nil
 }
 
+// ShowRequest keeps what the user is asked about, unless BeginErr says the hub cannot.
+func (d *Docker) ShowRequest(_ context.Context, _ ng.Hub, key string, shown ng.ApprovalDetails) error {
+	d.record("show-request")
+	if d.BeginErr != nil {
+		return d.BeginErr
+	}
+	request := ng.HubRequest{Key: key, Orchestrator: Lead, OrchestratorToken: leadToken(), Worker: "scratch", State: ng.RequestTaken, Approval: ng.ApprovalWaiting}
+	d.Waiting = append(d.Waiting, ng.Approval{HubRequest: request, Shown: shown.Encode()})
+	return nil
+}
+
+// HubApprovals is Waiting, or WaitingErr.
+func (d *Docker) HubApprovals(context.Context, ng.Hub) ([]ng.Approval, error) {
+	return d.Waiting, d.WaitingErr
+}
+
+// DecideRequest closes a request of Waiting, and reports false for any other.
+func (d *Docker) DecideRequest(_ context.Context, _ ng.Hub, key string, yes bool) (bool, error) {
+	d.record(fmt.Sprintf("decide-request %t", yes))
+	before := len(d.Waiting)
+	d.Waiting = slices.DeleteFunc(slices.Clone(d.Waiting), func(a ng.Approval) bool { return a.Key == key })
+	return len(d.Waiting) < before && !d.Answered, nil
+}
+
 // LinkWorker makes Lead the worker's orchestrator, unless LinkErr or LinkRefused says it cannot.
 func (d *Docker) LinkWorker(_ context.Context, _ ng.Hub, _ string, token ng.TokenHash) (bool, error) {
 	d.record("link-worker")
@@ -354,6 +382,13 @@ func Asked(action ng.RequestAction) ng.HubRequest {
 		request.Worker = Lead
 	}
 	return request
+}
+
+// WaitsFor is Lead's request to do action, which waits for the user since StoppedAt and would do shown.
+func WaitsFor(action ng.RequestAction, shown ng.ApprovalDetails) ng.Approval {
+	request := Asked(action)
+	request.Approval, request.MadeAt, request.AskedAt = ng.ApprovalWaiting, StoppedAt(), StoppedAt()
+	return ng.Approval{HubRequest: request, Shown: shown.Encode()}
 }
 
 // FindAgent reports the agent Listed holds under target, or else Container, Labels and Started.
@@ -1134,7 +1169,7 @@ func Teams(owner string, orchestrators ...string) *Docker {
 func LeadsWorker() *Docker {
 	worker := Joined(Scratch())
 	docker := Ready(worker)
-	docker.HubKnows = KnownTo(worker)
+	docker.HubKnows, docker.Started = KnownTo(worker), StoppedAt()
 	docker.Standing = ng.RequestStanding{Stands: true, Owner: Lead, WorkerToken: worker.HubToken}
 	return &docker
 }

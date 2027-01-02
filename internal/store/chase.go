@@ -70,18 +70,19 @@ RETURNING sender, recipient`, millis(at), id, ng.HubSender).Scan(&message.From, 
 		return err //nolint:wrapcheck // ReportMessage says what it was doing
 	}
 	for _, note := range notes {
-		if err := tell(ctx, tx, note, at); err != nil {
+		if _, err := tell(ctx, tx, note, at); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func tell(ctx context.Context, tx *sql.Tx, note ng.HubNote, at time.Time) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO messages (kind, sender, recipient, text, sent_at) VALUES (?, ?, ?, ?, ?)`,
+// tell returns the ID of the message it sends.
+func tell(ctx context.Context, tx *sql.Tx, note ng.HubNote, at time.Time) (int64, error) {
+	sent, err := tx.ExecContext(ctx, `INSERT INTO messages (kind, sender, recipient, text, sent_at) VALUES (?, ?, ?, ?, ?)`,
 		string(ng.MessagePlain), ng.HubSender, note.To, note.Text, millis(at))
 	if err != nil {
-		return fmt.Errorf("tell %s: %w", note.To, err)
+		return 0, fmt.Errorf("tell %s: %w", note.To, err)
 	}
-	return nil
+	return sent.LastInsertId() //nolint:wrapcheck // each caller says what it was doing
 }

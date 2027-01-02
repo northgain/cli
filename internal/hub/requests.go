@@ -82,7 +82,7 @@ func listView(l ng.CloneList) *cloneList {
 	return &view
 }
 
-const longCall = " This returns once it is done, which can take many minutes."
+const longCall = " This returns once it is done, which can take many minutes. Where the user has to say yes first, it returns as soon as they are asked and nothing is done yet; a message in ng_inbox then says what came of it."
 
 func (h Hub) addRequestStart(server *mcp.Server, caller ng.HubAgent) {
 	tool := &mcp.Tool{

@@ -39,7 +39,7 @@ func newHubWatchCommand(open OpenHubStore) *cobra.Command {
 		out := json.NewEncoder(cmd.OutOrStdout())
 		err := open(ctx, *store, func(hub HubStore) error {
 			return hub.WatchWork(ctx, lookAtWork, func(work ng.HubWork) error {
-				if err := out.Encode(ng.HubWork{Pending: orEmpty(work.Pending), Unclosed: orEmpty(work.Unclosed), Requests: orEmpty(work.Requests), Workers: orEmpty(work.Workers)}); err != nil {
+				if err := out.Encode(ng.HubWork{Pending: orEmpty(work.Pending), Unclosed: orEmpty(work.Unclosed), Requests: orEmpty(work.Requests), Workers: orEmpty(work.Workers), Approvals: orEmpty(work.Approvals)}); err != nil {
 					return fmt.Errorf("print the work: %w", err)
 				}
 				return nil

@@ -45,7 +45,7 @@ func TestHub_AnOrchestratorsRequestIsKeptWithItsTokenAndAnsweredOnce(t *testing.
 	}()
 	key := waitForRequest(t, hub.store)
 
-	kept, found, err := hub.store.TakeRequest(t.Context(), key, calledAt())
+	kept, found, err := hub.store.TakeRequest(t.Context(), key, false, calledAt())
 	if err != nil || !found {
 		t.Fatalf("TakeRequest = %t, %v, want it taken", found, err)
 	}
@@ -113,7 +113,7 @@ func TestHub_TheAuditKeepsWhatARemovalDiscarded(t *testing.T) {
 		answered <- result
 	}()
 	key := waitForRequest(t, hub.store)
-	kept, _, err := hub.store.TakeRequest(t.Context(), key, calledAt())
+	kept, _, err := hub.store.TakeRequest(t.Context(), key, false, calledAt())
 	if err != nil {
 		t.Fatal(err)
 	}

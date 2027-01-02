@@ -51,6 +51,7 @@ type App struct {
 	Stop      agent.Stop
 	Remove    agent.Remove
 	Hand      agent.Hand
+	Decide    agent.Decide
 	Services  ServiceCommands
 	Hub       Hub
 	// Runner is the ng run loop.
@@ -86,7 +87,7 @@ func newRootCommand(a App) *cobra.Command {
 	}
 	root := newGroupCommand("ng", "NorthGain's engineering CLI",
 		newAttachCommand(a.Attach, scr), newBrainCommand(a.Brain), newCheckCommand(a.Checkouts, scr), newDiffCommand(a.Diff), newHarnessCommand(a.Setup.Machine, scr), newHubCommand(a.Hub, scr, now), newSetupCommand(a.Setup, a.Repos, a.Seeds, scr),
-		newHandCommand(a.Hand, scr), newLogsCommand(a.Logs), newLsCommand(a.List), newRepoCommand(a.Repos), newRmCommand(a.Remove, scr), newRunCommand(a.Runner), newServiceCommand(a.Services, scr, now), newStartCommand(a.Start, scr, now), newStopCommand(a.Stop), newUpdateCommand(a.Update, a.Version), newVersionCommand(a.Version))
+		newHandCommand(a.Hand, scr), newApproveCommand(a.Decide, scr), newDeclineCommand(a.Decide, scr), newLogsCommand(a.Logs), newLsCommand(a.List), newRepoCommand(a.Repos), newRmCommand(a.Remove, scr), newRunCommand(a.Runner), newServiceCommand(a.Services, scr, now), newStartCommand(a.Start, scr, now), newStopCommand(a.Stop), newUpdateCommand(a.Update, a.Version), newVersionCommand(a.Version))
 	root.Long = newBanner(a.Color) + "\n" + root.Short + "\n\nOn a terminal, ng with no command opens a live list of every agent."
 	if a.Live != nil {
 		root.RunE = func(cmd *cobra.Command, _ []string) error {

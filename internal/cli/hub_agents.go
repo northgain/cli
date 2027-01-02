@@ -19,6 +19,7 @@ type HubStore interface {
 	ReportMessage(ctx context.Context, id int64, text string, at time.Time) error
 	WatchWork(ctx context.Context, every time.Duration, show func(ng.HubWork) error) error
 	HubRequests
+	HubApprovals
 }
 
 // OpenHubStore opens the hub's store in the file at path while use runs, then closes it.

@@ -12,8 +12,8 @@ import (
 
 // Requests takes and answers orchestrators' requests in the hub.
 type Requests interface {
-	// TakeRequest gives a request it gave before too, until it is answered.
-	TakeRequest(ctx context.Context, hub ng.Hub, key string) (ng.HubRequest, error)
+	// TakeRequest gives a request it gave before too, until it is answered. With needsYes one that does more than read, and was not begun, waits for the user's yes.
+	TakeRequest(ctx context.Context, hub ng.Hub, key string, needsYes bool) (ng.HubRequest, error)
 	AnswerRequest(ctx context.Context, hub ng.Hub, key string, answer ng.RequestAnswer) error
 }
 
@@ -29,9 +29,9 @@ type job struct {
 	tryAfter time.Time
 }
 
-// listedRequests hears which requests are open, and forgets every other that nothing is being done for.
-func (l *loop) listedRequests(ctx context.Context, keys []string) {
-	l.openKeys = keys
+// listedRequests hears which requests are open and which of them wait for the user, and forgets every other that nothing is being done for.
+func (l *loop) listedRequests(ctx context.Context, keys []string, approvals []ng.Approval) {
+	l.openKeys, l.approvals = keys, approvals
 	for key := range l.jobs {
 		l.forget(key)
 	}
@@ -71,6 +71,10 @@ func (l *loop) carryOut(ctx context.Context) {
 			}
 			return
 		}
+		// It holds back no other: each of those is refused, asked about or carried out as things stand.
+		if !j.busy && l.waitsForUser(key, now) {
+			continue
+		}
 		reads := j.request.Action.Reads()
 		if j.answered || !reads && workers[j.request.Worker] {
 			continue
@@ -88,12 +92,29 @@ func (l *loop) carryOut(ctx context.Context) {
 	}
 }
 
+// waitsForUser is false for a request the user had their time to answer, which is then closed as any other is refused.
+func (l *loop) waitsForUser(key string, now time.Time) bool {
+	return slices.ContainsFunc(l.approvals, func(a ng.Approval) bool { return a.Key == key && a.Answerable(now) })
+}
+
+// taken takes the request, which waits for the user when the settings file says so as it is taken.
+// While that file cannot be read no one knows, so one that does more than read is refused, unless it was begun, or the user asked about it, before.
+func (r Runner) taken(ctx context.Context, key string) (ng.HubRequest, *ng.RequestAnswer, error) {
+	settings, unread := r.Settings.Agents(ctx)
+	request, err := r.Requests.TakeRequest(ctx, r.Hub, key, unread != nil || settings.ApproveRequests)
+	if err != nil || unread == nil || request.Action.Reads() || request.Approval != "" || request.Begun {
+		return request, nil, err //nolint:wrapcheck // the adapter says what it was doing
+	}
+	r.Log.Error("a request was refused, since ng cannot read whether it waits for the user", "agent", request.Worker, "error", ng.CutLine(unread.Error(), mostSaid))
+	return request, &ng.RequestAnswer{Problems: []ng.Diagnostic{ng.RequestFailed(request)}}, nil
+}
+
 func (l *loop) take(ctx context.Context, key string, j *job) {
 	l.step(ctx, key, j, func() (func(), error) {
 		ctx, cancel := context.WithTimeout(ctx, mostTelling)
 		defer cancel()
-		request, err := l.Requests.TakeRequest(ctx, l.Hub, key)
-		return func() { j.request = &request }, err //nolint:wrapcheck // the adapter says what it was doing
+		request, refused, err := l.taken(ctx, key)
+		return func() { j.request, j.answer = &request, refused }, err
 	})
 }
 
@@ -134,6 +155,12 @@ func (l *loop) step(ctx context.Context, key string, j *job, do func() (func(), 
 		done, err := do()
 		l.tell(ctx, func() {
 			j.busy = false
+			if errors.Is(err, agent.ErrWaitsForUser) {
+				// Tried again in case the user said yes before the hub told of it as waiting.
+				j.tryAfter = l.Now().Add(lookAgain)
+				l.carryOut(ctx)
+				return
+			}
 			l.failed(ofRequest+key, "a request could not be carried out yet; trying again", err)
 			if err != nil {
 				j.tryAfter = l.Now().Add(lookAgain)
@@ -166,7 +193,7 @@ func (r Runner) carry(ctx context.Context, request ng.HubRequest, known []ng.Hub
 	if ctx.Err() != nil {
 		return ng.RequestAnswer{}, nil, ctx.Err() //nolint:wrapcheck // only its end matters
 	}
-	if errors.Is(failed, agent.ErrHubUnreached) {
+	if errors.Is(failed, agent.ErrHubUnreached) || errors.Is(failed, agent.ErrWaitsForUser) {
 		return ng.RequestAnswer{}, nil, failed
 	}
 	if failed != nil {

@@ -323,6 +323,9 @@ func (m model) topBar() string {
 	if blocked > 0 {
 		right = append([]span{t.badge(ng.AgentBlocked), {text: fmt.Sprintf(" %d blocked   ", blocked), color: t.yellow}}, right...)
 	}
+	if waits := len(m.approvals); waits > 0 {
+		right = append([]span{{text: fmt.Sprintf("%d to answer   ", waits), color: t.yellow}}, right...)
+	}
 	name := t.bold(" Workers")
 	// The session fills a narrow window, so the bar names it in place of the lists it hides.
 	if m.listsArea().Empty() && m.live.agent.TicketTitle != "" {
@@ -424,6 +427,9 @@ func (m model) bottomBar() string {
 		}
 		if m.handingOf(at.Agent).offers() {
 			hint("H", "hand")
+		}
+		if len(ng.ApprovalsOf(at.Agent, m.approvals)) > 0 {
+			hint("A", "answer")
 		}
 	} else if m.unpicked() {
 		hint(moveKeys, "select")
@@ -658,9 +664,16 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 		if text == "" || upTo <= 0 {
 			return
 		}
-		for _, line := range clamp(wrap(text, width-left-1), upTo) {
+		for _, line := range clamp(wrap(text, width-left-1), upTo, "…") {
 			lines = append(lines, t.line(width, fill, []span{{text: strings.Repeat(" ", left) + line, color: in}}, nil))
 		}
+	}
+	if waiting := ng.ApprovalsOf(a.Agent, m.approvals); len(waiting) > 0 {
+		asks := "Asks to " + waiting[0].Asked()
+		if len(waiting) > 1 {
+			asks = fmt.Sprintf("Asks you for %d things", len(waiting))
+		}
+		under(asks, t.yellow, 1)
 	}
 	room := most - len(lines)
 	if a.Message != "" && why != "" {

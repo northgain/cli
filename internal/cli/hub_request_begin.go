@@ -13,7 +13,7 @@ import (
 func newHubRequestBeginCommand(open OpenHubStore, now func() time.Time) *cobra.Command {
 	var ran string
 	var running bool
-	cmd := requestStep(open, "begin", "Record that a request is being carried out, and print how it stands as JSON", func(cmd *cobra.Command, requests HubRequests, key string) error {
+	cmd := requestStep(open, "begin", "Record that a request is being carried out, and print how it stands as JSON", func(cmd *cobra.Command, requests HubStore, key string) error {
 		lastRun, err := ng.ParseRun(ran)
 		if err != nil {
 			return usageError{command: cmd.CommandPath(), err: fmt.Errorf("--last-run is not a time: %q", ran)}

@@ -142,10 +142,7 @@ func (h Hand) snapshot(ctx context.Context, in HandInput) (ng.HandSnapshot, *ng.
 	if err != nil {
 		return found, nil, err //nolint:wrapcheck // the adapter names the hub
 	}
-	if !h.Hubs.Hub.Joinable(hub) {
-		if found.HubDown = h.Hubs.Hub.Report(hub).Problem; found.HubDown != nil {
-			found.HubDown.Severity = ng.SeverityError
-		}
+	if found.HubDown = h.Hubs.Hub.Unjoinable(hub); found.HubDown != nil {
 		return found, nil, nil
 	}
 	if found.Known, err = h.Hubs.Members.HubAgents(ctx, h.Hubs.Hub); err != nil {

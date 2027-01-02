@@ -40,6 +40,8 @@ func (m model) dialog() (dialog, bool) {
 		return m.formDialog(*m.form), true
 	case m.handing != nil:
 		return m.handDialog(*m.handing), true
+	case m.approving != nil:
+		return m.approveDialog(*m.approving), true
 	case m.help:
 		return m.helpDialog(), true
 	}

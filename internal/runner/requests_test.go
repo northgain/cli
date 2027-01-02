@@ -17,6 +17,16 @@ import (
 
 var errHubDown = errors.New("no such container: ng-hub")
 
+// onlySettings reads approve_requests as the test sets it, or fails.
+type onlySettings struct {
+	approve bool
+	err     error
+}
+
+func (s *onlySettings) Agents(context.Context) (ng.AgentSettings, error) {
+	return ng.AgentSettings{ApproveRequests: s.approve}, s.err
+}
+
 // openKeys is the key of each request with no answer. h.mu is held.
 func (h *hub) openKeys() []string {
 	var keys []string
@@ -31,7 +41,8 @@ func (h *hub) openKeys() []string {
 // errHangs has a take wait until it is given up.
 var errHangs = errors.New("docker hangs")
 
-func (h *hub) TakeRequest(ctx context.Context, _ ng.Hub, key string) (ng.HubRequest, error) {
+// TakeRequest has the workers' hub hold a request that needs the user's yes, unless they gave it.
+func (h *hub) TakeRequest(ctx context.Context, _ ng.Hub, key string, needsYes bool) (ng.HubRequest, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.takes) > 0 {
@@ -49,6 +60,9 @@ func (h *hub) TakeRequest(ctx context.Context, _ ng.Hub, key string) (ng.HubRequ
 		return ng.HubRequest{}, errHubDown
 	}
 	h.requests[at].State = ng.RequestTaken
+	if needsYes && h.standing != nil && h.standing.Shown == "" && !h.requests[at].Action.Reads() {
+		h.standing.NeedsYes = true
+	}
 	return h.requests[at], nil
 }
 

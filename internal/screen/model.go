@@ -79,6 +79,7 @@ type model struct {
 	// workers is whose each worker is, and workersKnown whether the hub says it.
 	workers      []ng.HubWorker
 	workersKnown bool
+	approvals    []ng.Approval
 	// listed is every agent Docker listed, and rows them with each agent being started that it does not list yet, as they are drawn.
 	listed []ng.ListedAgent
 	rows   []ng.ListedAgent
@@ -100,6 +101,7 @@ type model struct {
 	help              bool
 	form              *startForm
 	handing           *handing
+	approving         *approving
 	quitting          bool
 	// asking is each question a use case waits on, in the order they came.
 	// starts is each start the screen ran that has not ended well.
@@ -214,6 +216,8 @@ func (m model) updated(msg tea.Msg) (tea.Model, tea.Cmd) {
 		failedBefore := m.problem != nil
 		m.seen, m.problem, m.listed, m.waking, m.workerCap = true, msg.Problem, msg.Agents, msg.Waking, msg.Cap
 		m.workers, m.workersKnown = msg.Workers, msg.WorkersKnown
+		// The hub is heard of when something changes, and time running out is no change.
+		m.approvals = slices.DeleteFunc(slices.Clone(msg.Approvals), func(a ng.Approval) bool { return !a.Answerable(msg.at) })
 		if m.problem == nil {
 			m.at = msg.at
 		}
@@ -293,6 +297,8 @@ func (m model) updated(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.ended(msg)
 	case handedMsg:
 		return m.handed(msg), nil
+	case decidedMsg:
+		return m.decided(msg), nil
 	case askMsg:
 		m.asking = append(slices.Clone(m.asking), msg)
 	case savedLayoutMsg:
@@ -406,6 +412,8 @@ func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.removeSelected()
 	case "H":
 		return m.handSelected()
+	case "A":
+		return m.approveSelected()
 	case "enter":
 		return m.enter(at)
 	}

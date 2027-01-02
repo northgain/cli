@@ -64,7 +64,7 @@ func handWorker(ctx context.Context, tx *sql.Tx, over ng.Handover, at time.Time)
 		return false, err //nolint:wrapcheck // HandWorker says what it was doing
 	}
 	for _, note := range notes {
-		if err := tell(ctx, tx, note, at); err != nil {
+		if _, err := tell(ctx, tx, note, at); err != nil {
 			return false, err
 		}
 	}
@@ -72,7 +72,7 @@ func handWorker(ctx context.Context, tx *sql.Tx, over ng.Handover, at time.Time)
 }
 
 // refuseRequests refuses each request about the worker whose answer no one heard, an unfinished start of it too, which could otherwise link it again,
-// and each read of all its old orchestrator's workers. They count as heard, so the same request made once the worker is handed back is carried out anew.
+// and each read of all its old orchestrator's workers. Who asked is told of each the user was asked about. They count as heard, so the same request made once the worker is handed back is carried out anew.
 func refuseRequests(ctx context.Context, tx *sql.Tx, over ng.Handover, at time.Time) error {
 	const refuse = `UPDATE requests SET state = 'answered', answer = ?, answered_at = ?, heard = 1
 WHERE (id IN (SELECT id FROM open_requests) OR state = 'answered' AND NOT heard) AND `
@@ -88,8 +88,14 @@ WHERE (id IN (SELECT id FROM open_requests) OR state = 'answered' AND NOT heard)
 		{ng.WorkersChanged(), `action = ? AND orchestrator = ?`, []any{string(ng.RequestWorkers), over.From}},
 	} {
 		answer := ng.RequestAnswer{Problems: []ng.Diagnostic{*one.problem}}.Encode()
-		if _, err := tx.ExecContext(ctx, refuse+one.which, append([]any{answer, millis(at)}, one.args...)...); err != nil {
+		refused, err := scanRequests(tx.QueryContext(ctx, refuse+one.which+` RETURNING `+requestColumns, append([]any{answer, millis(at)}, one.args...)...))
+		if err != nil {
 			return fmt.Errorf("refuse the requests still open about it: %w", err)
+		}
+		for _, request := range refused {
+			if err := tellClosed(ctx, tx, request, at); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -99,6 +105,9 @@ WHERE (id IN (SELECT id FROM open_requests) OR state = 'answered' AND NOT heard)
 func forgetAgent(ctx context.Context, tx *sql.Tx, target string, at time.Time) error {
 	left, err := workersOf(ctx, tx, target)
 	if err != nil {
+		return err
+	}
+	if err := dropApprovals(ctx, tx, target, at); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM agents WHERE target = ?`, target); err != nil {
@@ -138,7 +147,8 @@ func settle(ctx context.Context, tx *sql.Tx, question ng.HubMessage, at time.Tim
 	if err != nil {
 		return err //nolint:wrapcheck // the caller says what it was doing
 	}
-	return tell(ctx, tx, note, at)
+	_, err = tell(ctx, tx, note, at)
+	return err
 }
 
 // questionsAround is each open question from or to target, without its text.

@@ -9,7 +9,7 @@ import (
 
 // HubLogReader finds the hub's container, and reads what it logged.
 type HubLogReader interface {
-	FindHub(ctx context.Context, hub ng.Hub) (ng.HubContainer, error)
+	HubFinder
 	HubLogs(ctx context.Context, hub ng.Hub, follow bool, output func(string)) error
 }
 

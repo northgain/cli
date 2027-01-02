@@ -24,7 +24,7 @@ func takenRequest(t *testing.T, store *Store, request ng.HubRequest) ng.HubReque
 	if _, err := store.AddRequest(t.Context(), request); err != nil {
 		t.Fatalf("AddRequest: %v", err)
 	}
-	taken, found, err := store.TakeRequest(t.Context(), request.Key, minutes(0))
+	taken, found, err := store.TakeRequest(t.Context(), request.Key, false, minutes(0))
 	if err != nil || !found {
 		t.Fatalf("TakeRequest = %t, %v, want it taken", found, err)
 	}
@@ -180,12 +180,12 @@ func TestRequest_IsEitherTakenOrWithdrawn(t *testing.T) {
 
 	tookBack, err := store.WithdrawRequest(t.Context(), first.Key)
 	withdrew, secondErr := store.WithdrawRequest(t.Context(), second.Key)
-	_, taken, takeErr := store.TakeRequest(t.Context(), second.Key, minutes(0))
+	_, taken, takeErr := store.TakeRequest(t.Context(), second.Key, false, minutes(0))
 
 	if tookBack || err != nil || !withdrew || secondErr != nil || taken || takeErr != nil {
 		t.Errorf("withdrew a taken one %t, %v, a waiting one %t, %v, and took it after %t, %v; want only the waiting one withdrawn", tookBack, err, withdrew, secondErr, taken, takeErr)
 	}
-	if _, again, err := store.TakeRequest(t.Context(), first.Key, minutes(0)); !again || err != nil {
+	if _, again, err := store.TakeRequest(t.Context(), first.Key, false, minutes(0)); !again || err != nil {
 		t.Errorf("TakeRequest again = %t, %v, want it given again, for an ng run that died with it", again, err)
 	}
 }
@@ -313,7 +313,7 @@ func TestTakeRequest_WithdrawsOneNoRunTookInTimeThoughNoOneWaitsForIt(t *testing
 		t.Fatal(err)
 	}
 
-	_, late, lateErr := store.TakeRequest(t.Context(), request.Key, request.MadeAt.Add(ng.UntakenFor+time.Millisecond))
+	_, late, lateErr := store.TakeRequest(t.Context(), request.Key, false, request.MadeAt.Add(ng.UntakenFor+time.Millisecond))
 	after, _, err := store.Request(t.Context(), request.Key)
 
 	if late || errors.Join(lateErr, err) != nil || after.State != ng.RequestWithdrawn {
@@ -349,7 +349,7 @@ func TestAddRequest_JoinedWaitsAsIfMadeNowAndKeepsWhenItWasFirstAsked(t *testing
 	_, err := store.AddRequest(t.Context(), first)
 	_, againErr := store.AddRequest(t.Context(), again)
 
-	got, taken, takeErr := store.TakeRequest(t.Context(), first.Key, again.MadeAt.Add(ng.UntakenFor))
+	got, taken, takeErr := store.TakeRequest(t.Context(), first.Key, false, again.MadeAt.Add(ng.UntakenFor))
 
 	if errors.Join(err, againErr, takeErr) != nil || !taken || !got.AskedAt.Equal(first.MadeAt) {
 		t.Errorf("TakeRequest = %+v, %t, %v, want it taken while the second call waits, asked at %v", got, taken, errors.Join(err, againErr, takeErr), first.MadeAt)

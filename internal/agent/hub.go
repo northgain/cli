@@ -16,10 +16,15 @@ type HubLocks interface {
 	TakeLaunchAgent(ctx context.Context, label string) (io.Closer, error)
 }
 
-// HubContainers is the hub's container.
-type HubContainers interface {
+// HubFinder looks for a hub's container.
+type HubFinder interface {
 	// FindHub reports ng.ContainerMissing when the hub has no container.
 	FindHub(ctx context.Context, hub ng.Hub) (ng.HubContainer, error)
+}
+
+// HubContainers is the hub's container.
+type HubContainers interface {
+	HubFinder
 	// CreateHub makes the hub's container on its network, at address.
 	CreateHub(ctx context.Context, hub ng.Hub, address netip.Addr) error
 	StartContainer(ctx context.Context, container string) error

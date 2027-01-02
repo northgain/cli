@@ -71,6 +71,7 @@ type Runner struct {
 	Reports   Reports
 	Sightings Sightings
 	Program   Program
+	Settings  agent.Settings
 	Log       *slog.Logger
 	Now       func() time.Time
 }
@@ -118,8 +119,9 @@ type loop struct {
 	// reporting means a goroutine is having the hub report messages.
 	reporting bool
 	// openKeys is the key of each open request, oldest first, and jobs how far this runner got with each.
-	openKeys []string
-	jobs     map[string]*job
+	openKeys  []string
+	approvals []ng.Approval
+	jobs      map[string]*job
 	// workers is whose each worker is, as the hub last said.
 	workers []ng.HubWorker
 	// closeHub ends the watch of the hub, and is nil while the hub does not answer.
@@ -205,7 +207,7 @@ func (l *loop) watchHub(ctx, running context.Context) {
 					l.pending, l.unclosed, l.workers, l.heard = work.Pending, work.Unclosed, work.Workers, true
 					l.endNeedless()
 					l.failed(ofHub, "", nil)
-					l.listedRequests(running, work.Requests)
+					l.listedRequests(running, work.Requests, work.Approvals)
 				}
 			})
 		})

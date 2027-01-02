@@ -1,0 +1,65 @@
+{
+  "answered": true,
+  "allowed": true,
+  "request": {
+    "id": "f1234567",
+    "orchestrator": "lead",
+    "action": "start",
+    "worker": "scratch",
+    "asked_at": "2027-01-01T09:00:00Z",
+    "user_agreed": false,
+    "new": true,
+    "afresh": false,
+    "running": false,
+    "harness": "fake",
+    "model": "",
+    "repos": [
+      "api"
+    ],
+    "main": "api",
+    "title": "",
+    "lost": null,
+    "instruction": "Fix the build."
+  },
+  "waiting": [
+    {
+      "id": "01234567",
+      "orchestrator": "lead",
+      "action": "stop",
+      "worker": "scratch",
+      "asked_at": "2027-01-01T09:00:00Z",
+      "user_agreed": false,
+      "new": false,
+      "afresh": false,
+      "running": true,
+      "harness": "fake",
+      "model": "",
+      "repos": [],
+      "main": "",
+      "title": "",
+      "lost": null,
+      "instruction": ""
+    },
+    {
+      "id": "f1234567",
+      "orchestrator": "lead",
+      "action": "start",
+      "worker": "scratch",
+      "asked_at": "2027-01-01T09:00:00Z",
+      "user_agreed": false,
+      "new": true,
+      "afresh": false,
+      "running": false,
+      "harness": "fake",
+      "model": "",
+      "repos": [
+        "api"
+      ],
+      "main": "api",
+      "title": "",
+      "lost": null,
+      "instruction": "Fix the build."
+    }
+  ],
+  "diagnostics": []
+}

@@ -263,7 +263,8 @@ func wrap(text string, width int) []string {
 	return strings.Split(lipgloss.Wrap(text, max(width, 1), ""), "\n")
 }
 
-func clamp(lines []string, most int) []string {
+// clamp keeps at most that many lines, and ends those it cuts with the mark.
+func clamp(lines []string, most int, mark string) []string {
 	most = max(most, 1)
 	if len(lines) <= most {
 		return lines
@@ -272,7 +273,7 @@ func clamp(lines []string, most int) []string {
 		// The line fits, so it is made too long for cut to mark it.
 		return []string{cut(lines[0]+"…", lipgloss.Width(lines[0]))}
 	}
-	return append(lines[:most-1], "…")
+	return append(lines[:most-1:most-1], mark)
 }
 
 func wording(problem ng.Diagnostic) string { return problem.Summary + ": " + problem.Detail }

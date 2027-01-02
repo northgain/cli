@@ -25,6 +25,8 @@ type List struct {
 	Containers Lister
 	// Waking is how a message reaches the agents, which the list says beside them.
 	Waking Waking
+	// Approvals is nil for a caller that does not ask which requests wait for the user.
+	Approvals ApprovalsReader
 }
 
 // ListInput asks for every agent.
@@ -34,6 +36,9 @@ type ListInput struct{}
 type ListResult struct {
 	Agents []ng.ListedAgent
 	Waking ng.WakingReport
+	// Approvals is each request that waits for the user, oldest first, and ApprovalsUnread why ng could not read them.
+	Approvals       []ng.Approval
+	ApprovalsUnread *ng.Diagnostic
 }
 
 // Run lists the agents. A container ng labelled that is not an agent's is left out.
@@ -43,13 +48,35 @@ func (l List) Run(ctx context.Context, _ ListInput) (ListResult, error) {
 	if err != nil {
 		return ListResult{}, err
 	}
-	result := ListResult{Agents: l.read(ctx, agents)}
 	hub := l.Waking.Hub
-	result.Waking = ng.ReportWaking(hub.Report(hub.Found(containers)), l.Waking.runner(ctx), result.Agents)
+	found := hub.Report(hub.Found(containers))
+	var result ListResult
+	var reading sync.WaitGroup
+	// No one but an orchestrator makes requests, so without one the hub is not asked.
+	leads := slices.ContainsFunc(agents, func(a ng.ListedAgent) bool { return a.Kind == ng.OrchestratorKind })
+	if l.Approvals != nil && leads && found.State == ng.HubAnswering {
+		reading.Go(func() { result.Approvals, result.ApprovalsUnread = l.approvals(ctx) })
+	}
+	result.Agents = l.read(ctx, agents)
+	reading.Wait()
+	result.Waking = ng.ReportWaking(found, l.Waking.runner(ctx), result.Agents)
 	if err := ctx.Err(); err != nil {
 		return ListResult{}, fmt.Errorf("read what the agents are doing: %w", err)
 	}
 	return result, nil
+}
+
+func (l List) approvals(ctx context.Context) ([]ng.Approval, *ng.Diagnostic) {
+	reading, cancel := context.WithTimeout(ctx, mostReading)
+	defer cancel()
+	waiting, err := l.Approvals.HubApprovals(reading, l.Waking.Hub)
+	if err != nil {
+		return nil, &ng.Diagnostic{
+			Severity: ng.SeverityWarning, Reason: ng.ReasonCheckFailed,
+			Summary: "ng could not read which requests wait for your yes", Detail: ng.Printable(err.Error()), Fix: "ng ls",
+		}
+	}
+	return waiting, nil
 }
 
 // agents is every agent, by kind, then oldest first, with what each running one is doing not read yet, and every container listed.

@@ -99,6 +99,7 @@ type AskInput struct {
 }
 
 // Run refuses what ng cannot use, keeps the request and waits for its answer. A request no ng run takes in ng.UntakenFor is withdrawn, so it is not carried out long after.
+// One the user has to say yes to ends the call as soon as they are asked, and stays open.
 func (a Ask) Run(ctx context.Context, in AskInput) (ng.RequestAnswer, error) {
 	refused, err := a.refused(ctx, in)
 	if err != nil {
@@ -188,6 +189,9 @@ func (a Ask) wait(ctx context.Context, request ng.HubRequest, stopping <-chan st
 				return ng.RequestAnswer{}, fmt.Errorf("record that the answer was heard: %w", err)
 			}
 			return answer, nil
+		case found.Approval != "":
+			// The user may take all night, and a harness that waits for a tool cannot be woken. The hub tells it what came of the request.
+			return ng.RequestAnswer{Problems: []ng.Diagnostic{ng.AwaitsUser(found)}}, nil
 		case found.State == ng.RequestWithdrawn:
 			return ng.RequestAnswer{Problems: []ng.Diagnostic{ng.Untaken()}}, nil
 		case found.State == ng.RequestWaiting && a.Now().Sub(found.MadeAt) >= ng.UntakenFor:
