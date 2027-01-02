@@ -13,13 +13,61 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-func TestReader_ReadsTheChangesOfAStoppedAgentAndLeavesItStopped(t *testing.T) {
+// workedOn is a running agent's container whose clone holds a commit that is not pushed, a change to it and a new file.
+func workedOn(t *testing.T) string {
+	t.Helper()
 	container := clonedContainer(t, false)
 	clone(t, container)
 	work := `cd ` + cloneDir + ` && git switch --quiet -c api-42 && echo fixed > fix.txt && git add fix.txt &&
 		git -c user.name=ng -c user.email=ng@example.com commit --quiet -m "fix the login" &&
 		echo half > fix.txt && echo new > notes.md`
 	commandtest.Docker(t, asAgent(container, "sh", "-c", work)...)
+	return container
+}
+
+func TestReader_ListsTheSameLostWorkOfAnAgentThatRunsAndOnceItIsStopped(t *testing.T) {
+	container := workedOn(t)
+	engine, read := New(command.Runner{}), ng.LostRead(cloneDir, 64<<10)
+	parsed := func(printed string) ng.Lost {
+		t.Helper()
+		repo, err := ng.ParseLost(printed, ng.Clone{Repo: ng.Repo{Name: "github.com/northgain/api"}, Dir: cloneDir})
+		if err != nil {
+			t.Fatalf("ParseLost: %v", err)
+		}
+		return ng.LostOf(ng.Agent{}, []ng.RepoLost{repo})
+	}
+
+	printed, err := engine.Read(t.Context(), ng.ReadSpec{Container: container, Dir: cloneDir, Command: read})
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	running := parsed(printed)
+	commandtest.Docker(t, "stop", container)
+	reader := createdReader(t, engine, container, cloneDir, read)
+	if copied, err := engine.CopyIn(t.Context(), ng.CopySpec{From: container, To: reader, Folder: strings.TrimPrefix(cloneDir, ng.AgentHome+"/"), Most: 64 << 20}); err != nil || copied.CutAt != "" {
+		t.Fatalf("CopyIn = %+v, %v; want all of the clone copied", copied, err)
+	}
+	if printed, err = engine.RunReader(t.Context(), reader); err != nil {
+		t.Fatalf("RunReader: %v", err)
+	}
+	stopped := parsed(printed)
+
+	for state, lost := range map[string]ng.Lost{"running": running, "stopped": stopped} {
+		if len(lost.Repos) != 1 || !slices.Equal(lost.Repos[0].Files.Names, []string{" M fix.txt", "?? notes.md"}) ||
+			len(lost.Repos[0].Commits.Names) != 1 || !strings.Contains(lost.Repos[0].Commits.Names[0], "fix the login") {
+			t.Errorf("%s, it would lose %+v; want both files and the commit", state, lost.Repos)
+		}
+	}
+	if running.ID != stopped.ID {
+		t.Errorf("the ID is %s running and %s stopped, want a stop to change nothing that is lost", running.ID, stopped.ID)
+	}
+	if state := inspectState(t, container); state != "exited" {
+		t.Errorf("the agent's container is %q, want it still stopped", state)
+	}
+}
+
+func TestReader_ReadsTheChangesOfAStoppedAgentAndLeavesItStopped(t *testing.T) {
+	container := workedOn(t)
 	commandtest.Docker(t, "stop", container)
 	engine := New(command.Runner{})
 

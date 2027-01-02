@@ -11,13 +11,21 @@ import (
 	"strings"
 )
 
+//go:embed clone.sh
+var cloneScript string
+
 //go:embed diff.sh
 var diffScript string
 
 // DiffRead is the read that prints what the clone in dir holds that its remote's default branch does not, as ParseDiff reads it.
 // Each part is cut at most bytes.
 func DiffRead(dir string, most int) []string {
-	return []string{"/bin/sh", "-c", diffScript, "sh", strconv.Itoa(most), dir}
+	return cloneRead(diffScript, dir, most)
+}
+
+// cloneRead runs script after the start that every read of a clone shares.
+func cloneRead(script, dir string, most int) []string {
+	return []string{"/bin/sh", "-c", cloneScript + script, "sh", strconv.Itoa(most), dir}
 }
 
 // RepoDiff is what one clone holds that its remote's default branch does not.
@@ -27,7 +35,8 @@ type RepoDiff struct {
 	Default     string
 	Commits     DiffPart
 	Uncommitted DiffPart
-	Untracked   Untracked
+	// Untracked is each file git does not track and does not ignore.
+	Untracked DiffList
 }
 
 // DiffPart is what git printed of one part of a clone, as plain text.
@@ -39,12 +48,14 @@ type DiffPart struct {
 	Failed string
 }
 
-// Untracked is each file git does not track and does not ignore.
-type Untracked struct {
-	Names []string
+// DiffList is the entries of one part of a clone that git lists, such as the names of files.
+type DiffList struct {
+	Names []string `json:"names,omitempty"`
+	// More is how many names were left out to keep a list short.
+	More int `json:"more,omitempty"`
 	// Cut means the rest of the list was left out at the most bytes.
-	Cut    bool
-	Failed string
+	Cut    bool   `json:"cut,omitempty"`
+	Failed string `json:"failed,omitempty"`
 }
 
 // ParseDiff reads what DiffRead printed for clone.
@@ -57,30 +68,38 @@ func ParseDiff(printed string, clone Clone) (RepoDiff, error) {
 	if !found {
 		return RepoDiff{}, fmt.Errorf("read the changes in %s: the read printed no default branch", clone.Repo.Name)
 	}
-	part := func(name string) DiffPart {
-		_, cut := files[name+".cut"]
-		return DiffPart{Text: files[name], Cut: cut, Failed: strings.TrimSpace(files[name+".failed"])}
-	}
-	untracked := part("untracked")
 	return RepoDiff{
 		Repo:        clone.Repo,
 		Default:     branch,
-		Commits:     part("commits"),
-		Uncommitted: part("uncommitted"),
-		Untracked:   Untracked{Names: untrackedNames(untracked), Cut: untracked.Cut, Failed: untracked.Failed},
+		Commits:     partOf(files, "commits"),
+		Uncommitted: partOf(files, "uncommitted"),
+		Untracked:   listOf(files, "untracked"),
 	}, nil
 }
 
-// untrackedNames splits git's list, leaving out the last name when the list was cut inside it.
-func untrackedNames(listed DiffPart) []string {
-	if listed.Text == "" {
-		return nil
+func partOf(files map[string]string, name string) DiffPart {
+	_, cut := files[name+".cut"]
+	failed, hasFailed := files[name+".failed"]
+	if failed = strings.TrimSpace(failed); hasFailed && failed == "" {
+		// A part that failed without a word must never read as one that is empty.
+		failed = "git failed and did not say why"
 	}
-	names := strings.Split(listed.Text, "\x00")
-	if listed.Cut || names[len(names)-1] == "" {
+	return DiffPart{Text: files[name], Cut: cut, Failed: failed}
+}
+
+// listOf splits a part whose entries each end with a NUL, leaving out the last when the list was cut inside it.
+func listOf(files map[string]string, name string) DiffList {
+	part := partOf(files, name)
+	list := DiffList{Cut: part.Cut, Failed: part.Failed}
+	if part.Text == "" {
+		return list
+	}
+	names := strings.Split(part.Text, "\x00")
+	if part.Cut || names[len(names)-1] == "" {
 		names = names[:len(names)-1]
 	}
-	return names
+	list.Names = names
+	return list
 }
 
 // Redacted is the diff with each secret replaced, as Redact does, and with the start of one a cut left whole dropped too.

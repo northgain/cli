@@ -35,6 +35,9 @@ You reach your workers through ng's hub tools. `ng_siblings` names them, and the
   Only so many workers may run at once on the user's Mac. When a start is refused for that, stop one of yours that is done, or wait for one.
   A worker the user stopped stays stopped. Ask the user before you start it, and set `user_agreed` only when they said yes.
 - `ng_request_stop` stops a worker, which keeps its conversation and its work. `ng_request_restart` stops it and starts it again.
+- `ng_request_remove` removes a worker you no longer need, with its conversation. When that would throw away work, nothing changes and the answer lists the work, with an id.
+  Have the worker commit and push what is worth keeping. To throw the rest away, call it again with that id as `discard`.
+  Never remove a worker the user stopped to start another in its place.
 - These return once it is done, which can take many minutes. When one says ng has not answered yet, make the same call again.
   When one is refused, do what its fix says. Only the user can run a command that starts with `ng`, so ask them to.
 - `ng_inbox` lists what your workers sent you that is still open. Check it often while workers run, and before you tell the user where the work stands.

@@ -113,6 +113,10 @@ func onWorkers(r Runner, workers *agenttest.Docker) Runner {
 		Poll:      time.Millisecond,
 	}
 	r.Stop = agent.Stop{Locks: locks, Containers: workers, Requests: workers, Hub: agenttest.Hub(), UserStops: stops, Now: agenttest.StoppedAt}
+	r.Remove = agent.Remove{
+		Locks: locks, Hubs: r.Start.Hubs, Requests: workers, UserStops: stops,
+		Reading: agent.Reading{Containers: workers, Readers: workers, Cleanup: workers, Inspector: workers, Now: time.Now}, //nolint:forbidigo // synctest gives it a clock of its own
+	}
 	return r
 }
 
@@ -281,6 +285,36 @@ func TestRunner_AFailureOnTheMacIsLoggedThereAndNotToldToTheOrchestrator(t *test
 
 		if got := h.said(); len(got) != 1 || strings.Contains(got[0], "secret-place") || !strings.Contains(h.log.String(), "secret-place") {
 			t.Errorf("answered %q and logged %q, want the cause only in the log", got, h.log.String())
+		}
+	})
+}
+
+func TestRunner_ARemovalIsToldWhatItLosesThenDiscardsIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, workers := newHub(), agenttest.LeadsWorker()
+		worker := agenttest.Joined(agenttest.Scratch())
+		worker.Repos = []ng.Repo{ngtest.Repo("https://github.com/northgain/api")}
+		workers.Labels = worker.Labels()
+		workers.Printed = map[string]string{worker.Clones()[0].Dir: agenttest.LostArchive(map[string]string{"commits": "def5678 fix the login\x00"})}
+		carrying(t, h, workers)
+
+		h.ask(ng.RequestRemove)
+		wait(t, 10*time.Second)
+		told := h.answers[0]
+		stands := workers.Container
+		h.mu.Lock()
+		again := agenttest.Asked(ng.RequestRemove)
+		again.Key, again.Details = strings.Repeat("f", 32), ng.RemoveDetails{Discard: told.Lost.ID}.Encode()
+		h.requests = append(h.requests, again)
+		h.tell()
+		h.mu.Unlock()
+		wait(t, 10*time.Second)
+
+		if !ng.Stopped(told.Problems) || stands != ng.ContainerRunning {
+			t.Errorf("the first answer is %+v leaving it %q, want it refused and nothing changed", told, stands)
+		}
+		if got := h.answers[1]; got.Said != "Removed worker scratch and revoked its token for the hub." || got.Lost == nil || got.Lost.ID != told.Lost.ID || workers.Container != ng.ContainerMissing {
+			t.Errorf("the second answer is %+v leaving it %q, want it removed, saying what was lost", got, workers.Container)
 		}
 	})
 }

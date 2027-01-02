@@ -177,6 +177,24 @@ func TestPress_XAsksTheRemovalQuestionThenDoesWhatTheAnswerSays(t *testing.T) {
 	}
 }
 
+func TestUpdate_ARemovalsQuestionListsItsLostWorkAndKeepsItsKeysOnTheScreen(t *testing.T) {
+	cloning := agenttest.Scratch()
+	cloning.Repos = []ng.Repo{ngtest.Repo("https://github.com/northgain/api")}
+	lost := ng.LostOf(cloning, []ng.RepoLost{{
+		Repo: "northgain/api", Commits: ng.DiffList{Names: []string{"def5678 fix the login"}}, Files: ng.DiffList{Names: slices.Repeat([]string{"?? notes.md"}, 90)},
+	}})
+	m := shown(t, 100, 24)
+
+	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: cloning, Running: true, Lost: lost}, answer: make(chan reply, 1)})
+
+	got := text(m)
+	for _, want := range []string{"Remove worker scratch?", "1 commit not pushed", "def5678 fix the login", "90 files not committed", "y remove"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the question does not say %q:\n%s", want, got)
+		}
+	}
+}
+
 func TestPress_SStopsTheSelectedAgent(t *testing.T) {
 	docker := agenttest.Ready(agenttest.Scratch())
 	m, _ := controlled(t, &docker, agenttest.Keychain{})
@@ -257,7 +275,7 @@ func controlled(t *testing.T, docker *agenttest.Docker, keychain agenttest.Keych
 		},
 		pickKind: agent.PickKind{Settings: agenttest.AddedSettings(), Tickets: tickets},
 		stop:     agent.Stop{Locks: &agenttest.Locks{}, Containers: docker, UserStops: &agenttest.UserStops{}, Now: agenttest.StoppedAt},
-		remove:   agent.Remove{Locks: &agenttest.Locks{}, Containers: docker, Cleanup: docker, UserStops: &agenttest.UserStops{}},
+		remove:   agent.Remove{Locks: &agenttest.Locks{}, Reading: agent.Reading{Containers: docker, Readers: docker, Cleanup: docker, Inspector: docker, Now: agenttest.StoppedAt}, UserStops: &agenttest.UserStops{}},
 		inBackground: func(do func(context.Context) tea.Msg) tea.Cmd {
 			return func() tea.Msg { return do(t.Context()) }
 		},

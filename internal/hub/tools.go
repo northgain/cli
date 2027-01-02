@@ -30,6 +30,7 @@ func (h Hub) tools() []tool {
 		{roles: orchestrators, add: h.addRequestStart},
 		{roles: orchestrators, add: h.addRequestStop},
 		{roles: orchestrators, add: h.addRequestRestart},
+		{roles: orchestrators, add: h.addRequestRemove},
 	}
 }
 

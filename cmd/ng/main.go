@@ -103,9 +103,10 @@ func main() {
 	}
 	state := config.NewState(stateDir)
 	agents := agent.List{Containers: engine, Waking: agent.Waking{Hub: hubs.Hub, Locks: locks, Holds: state, Log: launchAgents.Own.Log}}
-	stopAgent, removeAgent := agent.Stop{Locks: locks, Containers: engine, Requests: engine, Hub: hubs.Hub, UserStops: state, Now: time.Now}, agent.Remove{Locks: locks, Containers: engine, Cleanup: engine, Hubs: hubs, UserStops: state}
+	stopAgent := agent.Stop{Locks: locks, Containers: engine, Requests: engine, Hub: hubs.Hub, UserStops: state, Now: time.Now}
 	start := newStart(engine, files, keys, startDirs{Config: configDir, Locks: locks, Mirrors: mirrorsDir, State: state}, hubs)
 	reading := agent.Reading{Kinds: files, Containers: engine, Readers: engine, Cleanup: engine, Inspector: engine, Harnesses: harnesses(), Now: time.Now}
+	removeAgent := agent.Remove{Locks: locks, Reading: reading, Hubs: hubs, Requests: engine, UserStops: state}
 	logs, diff := agent.Logs{Reading: reading, Screens: engine}, agent.Diff{Reading: reading}
 	// A folder that is gone stops only ng check; ng service looks in "." in its place.
 	workDir, workDirErr := os.Getwd()
@@ -146,7 +147,7 @@ func main() {
 				Hub:   hubs.Hub,
 				Watch: agent.Watch{List: agent.List{Containers: engine, Waking: agent.Waking{Hub: hubs.Hub}}, Changes: engine},
 				Wake:  agent.Wake{Terminals: engine, Harnesses: harnesses(), Messages: engine, Secrets: engine, Hub: hubs.Hub}, Work: engine,
-				Start: start, Stop: stopAgent, Requests: engine,
+				Start: start, Stop: stopAgent, Remove: removeAgent, Requests: engine,
 				Locks: locks, Holds: state, Program: program, Log: slog.New(slog.NewTextHandler(os.Stderr, nil)), Now: time.Now,
 			}.Run(ctx, says)
 		},

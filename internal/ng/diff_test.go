@@ -33,7 +33,7 @@ func TestRepoDiff_RedactedReplacesEachSecretAndTheStartOfOneACutLeft(t *testing.
 		Default:     "main",
 		Commits:     DiffPart{Text: "token ghp_s3cret\nthen ghp_s3", Cut: true},
 		Uncommitted: DiffPart{Text: "ends with g", Failed: "git said ghp_s3cret"},
-		Untracked:   Untracked{Names: []string{"ghp_s3cret.txt", "ok.txt"}},
+		Untracked:   DiffList{Names: []string{"ghp_s3cret.txt", "ok.txt"}},
 	}
 
 	got := diff.Redacted(secrets)

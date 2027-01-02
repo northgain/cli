@@ -309,8 +309,11 @@ const Lead = "lead"
 // Asked is Lead's request to do action to scratch, a start with an instruction.
 func Asked(action ng.RequestAction) ng.HubRequest {
 	request := ng.HubRequest{Key: "0123456789abcdef0123456789abcdef", Orchestrator: Lead, OrchestratorToken: ng.HashToken(ng.NewSecret("lead-token")), Worker: "scratch", Action: action, State: ng.RequestTaken}
-	if action == ng.RequestStart {
+	switch action {
+	case ng.RequestStart:
 		request.Details = ng.StartDetails{Repos: &[]string{}, Instruction: "Fix the build."}.Encode()
+	case ng.RequestRemove:
+		request.Details = ng.RemoveDetails{}.Encode()
 	}
 	return request
 }
@@ -1027,6 +1030,13 @@ func (d *Docker) GivenSecrets(_ context.Context, container string, names []strin
 		}
 	}
 	return secrets, nil
+}
+
+// LostArchive is what the read of what a removal loses prints for one repo, whose parts not in files are empty.
+func LostArchive(files map[string]string) string {
+	parts := map[string]string{"files": "", "stats": "", "stashes": "", "commits": ""}
+	maps.Copy(parts, files)
+	return DiffArchive(parts)
 }
 
 // DiffArchive is what the diff read prints for one repo, each file named as the read names it, such as commits or untracked.

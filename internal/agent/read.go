@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -43,7 +44,7 @@ type Inspector interface {
 	ImageOf(ctx context.Context, container string) (string, error)
 }
 
-// Reading is what Logs and Diff share: finding the agent, the secrets to redact, and running a read in it or in a reader.
+// Reading is what Logs, Diff and Remove share: finding the agent, the secrets to redact, and running a read in it or in a reader.
 type Reading struct {
 	Kinds      Kinds
 	Containers Containers
@@ -65,12 +66,17 @@ type readTarget struct {
 }
 
 // find is the agent named target and how to read it, or the diagnostic that says why it cannot be read.
-// For an agent read in a reader it also removes the readers an ng that ended left behind, once for the whole run.
 func (r Reading) find(ctx context.Context, target string) (readTarget, []ng.Diagnostic, error) {
 	found, state, refused, err := findLabelled(ctx, r.Kinds, r.Containers, target)
 	if err != nil || refused != nil {
 		return readTarget{}, listed(refused), err
 	}
+	return r.prepare(ctx, found, state)
+}
+
+// prepare is how to read an agent that was found, or the diagnostic that says why it cannot be read.
+// For one read in a reader it also removes the readers an ng that ended left behind, once for the whole run.
+func (r Reading) prepare(ctx context.Context, found ng.Agent, state ng.ContainerState) (readTarget, []ng.Diagnostic, error) {
 	route, refused := ng.ReadRouteOf(found, state)
 	if refused != nil {
 		return readTarget{}, listed(refused), nil
@@ -139,6 +145,57 @@ func (r Reading) run(ctx context.Context, found readTarget, read ng.ReadSpec, co
 	defer cancelRead()
 	printed, err = r.Readers.RunReader(readCtx, name)
 	return printed, left.CutAt, nil, err //nolint:wrapcheck // the adapter names the reader
+}
+
+// notCopied is why the files of a clone whose copy was cut are not known: those past the limit are missing from the reader, so git would count them as deleted.
+const notCopied = "its files are too large to copy while the agent is stopped"
+
+// cloneRead is what a read of one clone printed.
+type cloneRead struct {
+	printed string
+	// filesCut means the clone's history was copied whole and its files were not.
+	filesCut bool
+	// unread is why the clone could not be read, and nil when it was.
+	unread *ng.Diagnostic
+	// warnings is what else went wrong, such as a reader left behind.
+	warnings []ng.Diagnostic
+}
+
+// clone runs command on one clone of the agent, in it or in a reader.
+func (r Reading) clone(ctx context.Context, found readTarget, clone ng.Clone, command []string) cloneRead {
+	unread := func(detail string) *ng.Diagnostic {
+		problem := repoUnread(clone, detail)
+		return &problem
+	}
+	folder, ok := ng.InHome(clone.Dir)
+	if !ok {
+		return cloneRead{unread: unread(clone.Dir + " is not in the agent's home")}
+	}
+	read := ng.ReadSpec{Container: found.agent.Container(), Dir: clone.Dir, Command: command}
+	copying := toCopy{folder: folder, mayCut: ng.HistoryCopied, tooLarge: "history of " + clone.Repo.Name}
+	printed, cutAt, diagnostics, err := r.run(ctx, found, read, copying)
+	result := cloneRead{printed: printed, filesCut: cutAt != "", warnings: diagnostics}
+	switch cannot := lacksProgram(found.agent, "repos", err); {
+	case cannot != nil:
+		result.unread = cannot
+	case err != nil:
+		result.unread = unread(err.Error())
+	default:
+		if stopped, failed := ng.StoppedBy(diagnostics); failed {
+			result.unread = &stopped
+			result.warnings = slices.DeleteFunc(diagnostics, func(d ng.Diagnostic) bool { return d.Severity == ng.SeverityError })
+		}
+	}
+	return result
+}
+
+func repoUnread(clone ng.Clone, detail string) ng.Diagnostic {
+	return ng.Diagnostic{
+		Severity: ng.SeverityWarning,
+		Reason:   ng.ReasonCheckFailed,
+		Summary:  "ng could not read the changes in " + clone.Repo.Name,
+		Detail:   detail,
+	}
 }
 
 // removeReaders removes each reader of agent that picked chooses, each with a context of its own,

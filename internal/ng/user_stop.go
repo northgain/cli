@@ -29,15 +29,20 @@ func PlanUserStop(found Agent, state ContainerState) ([]EndAction, *Diagnostic) 
 // refuseUserStopped refuses to start a worker the user stopped, unless its orchestrator says they agreed.
 // They agreed to lift only a stop from before the request, and only for one run, so a later stop holds when the request is carried out or joined late.
 func (asked StartRequest) refuseUserStopped(found StartSnapshot, ranSince bool) *Diagnostic {
-	if found.UserStop == nil || found.Container == ContainerMissing || asked.For.UserAgreed && !ranSince && !found.UserStop.At.After(asked.For.AskedAt) {
+	if found.UserStop == nil || asked.For.UserAgreed && !ranSince && !found.UserStop.At.After(asked.For.AskedAt) {
 		return nil
+	}
+	// The record outlives a worker its orchestrator removed, so a removal is no way around the user's stop.
+	gone, worker := found.Container == ContainerMissing, found.Existing
+	if gone {
+		worker = Agent{Target: asked.Target, Kind: WorkerKind}
 	}
 	refused := Diagnostic{Severity: SeverityError, Fix: "ask the user, and once they agree call ng_request_start with user_agreed"}
 	switch {
 	case found.UserStop.Unread:
-		refused.Reason, refused.Summary = ReasonCheckFailed, "ng cannot tell whether the user stopped "+found.Existing.Named()+", so it stays as it is"
-	case found.UserStop.names(found.Existing):
-		refused.Reason, refused.Summary = ReasonStoppedByUser, "The user told ng to stop "+found.Existing.Named()+", so ng does not start it"
+		refused.Reason, refused.Summary = ReasonCheckFailed, "ng cannot tell whether the user stopped "+worker.Named()+", so ng does not start it"
+	case gone || found.UserStop.names(worker):
+		refused.Reason, refused.Summary = ReasonStoppedByUser, "The user told ng to stop "+worker.Named()+", so ng does not start it"
 	default:
 		return nil
 	}

@@ -132,7 +132,7 @@ func (c controls) removeAgent(a ng.Agent) tea.Cmd {
 		if said == removeIt {
 			c.cancelled(ctx, err, a, ng.RemoveContainer)
 		}
-		return endMsg{target: a.Target, ending: ng.RemoveContainer, stopInstead: said == stopInstead, result: result, err: err}
+		return endMsg{target: a.Target, ending: ng.RemoveContainer, stopInstead: said == stopInstead, result: result.EndResult, err: err}
 	})
 }
 
@@ -382,12 +382,17 @@ func (m model) removeSelected() (model, tea.Cmd) {
 	if m.clearable(at.Target) {
 		return m.withoutStart(at.Target), nil
 	}
+	// A stopped agent is read from a copy, which takes a while.
+	m.note = note{text: "Checking what removing " + at.Named() + " would lose…", stays: true}
 	return m, m.controls.removeAgent(at.Agent)
 }
 
+// removeDialogRest is how many lines a removal's question takes beside the lost work: its border, its blank lines, its keys and the rest of its warning.
+const removeDialogRest = 12
+
 func (m model) removeDialog(asked askMsg) dialog {
 	question := asked.question
-	warning := question.Agent.RemoveWarning(question.Running, "press S to stop it")
+	warning := question.Agent.RemoveWarning(question.Running, "press S to stop it", question.Lost, m.height-removeDialogRest)
 	say := func(said reply) func(model) (model, tea.Cmd) {
 		return func(m model) (model, tea.Cmd) {
 			asked.answer <- said

@@ -56,29 +56,17 @@ func (d Diff) Run(ctx context.Context, in DiffInput) (DiffResult, error) {
 }
 
 func readRepo(ctx context.Context, r Reading, found readTarget, clone ng.Clone, share int) (*ng.RepoDiff, []ng.Diagnostic) {
-	read := ng.ReadSpec{Container: found.agent.Container(), Dir: clone.Dir, Command: ng.DiffRead(clone.Dir, share)}
-	folder, ok := ng.InHome(clone.Dir)
-	if !ok {
-		return nil, []ng.Diagnostic{repoUnread(clone, clone.Dir+" is not in the agent's home")}
+	read := r.clone(ctx, found, clone, ng.DiffRead(clone.Dir, share))
+	if read.unread != nil {
+		return nil, append(read.warnings, *read.unread)
 	}
-	copying := toCopy{folder: folder, mayCut: ng.HistoryCopied, tooLarge: "history of " + clone.Repo.Name}
-	printed, cutAt, diagnostics, err := r.run(ctx, found, read, copying)
-	switch cannot := lacksProgram(found.agent, "repos", err); {
-	case cannot != nil:
-		return nil, append(diagnostics, *cannot)
-	case err != nil:
-		return nil, append(diagnostics, repoUnread(clone, err.Error()))
-	case ng.Stopped(diagnostics):
-		return nil, diagnostics
-	}
-	diff, err := ng.ParseDiff(printed, clone)
+	diff, err := ng.ParseDiff(read.printed, clone)
 	if err != nil {
-		return nil, append(diagnostics, repoUnread(clone, ng.Redact(err.Error(), found.secrets)))
+		return nil, append(read.warnings, repoUnread(clone, ng.Redact(err.Error(), found.secrets)))
 	}
-	if cutAt != "" {
-		// Files past the copy's limit are missing from the reader, so git would count them as deleted.
-		const notCopied = "its files are too large to copy while the agent is stopped"
-		diff.Uncommitted, diff.Untracked = ng.DiffPart{Failed: notCopied}, ng.Untracked{Failed: notCopied}
+	diagnostics := read.warnings
+	if read.filesCut {
+		diff.Uncommitted, diff.Untracked = ng.DiffPart{Failed: notCopied}, ng.DiffList{Failed: notCopied}
 		diagnostics = append(diagnostics, tooLargeToCopy(found.agent, ng.SeverityWarning,
 			"The files of "+clone.Repo.Name+" are too large to read while "+found.agent.Named()+" is stopped, so only its commits are shown"))
 	}
@@ -91,14 +79,5 @@ func noRepos(agent ng.Agent) ng.Diagnostic {
 		Severity: ng.SeverityWarning,
 		Reason:   ng.ReasonNotFound,
 		Summary:  agent.Named() + " clones no repo, so it has no changes to show",
-	}
-}
-
-func repoUnread(clone ng.Clone, detail string) ng.Diagnostic {
-	return ng.Diagnostic{
-		Severity: ng.SeverityWarning,
-		Reason:   ng.ReasonCheckFailed,
-		Summary:  "ng could not read the changes in " + clone.Repo.Name,
-		Detail:   detail,
 	}
 }

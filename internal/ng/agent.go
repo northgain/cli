@@ -288,19 +288,22 @@ type Warning struct {
 	Question string
 }
 
-// RemoveWarning warns that removing the agent loses its work. stopInstead is how the user stops it, in the words of where they are asked,
+// RemoveWarning warns of what removing the agent loses, naming its lost work in at most room lines. stopInstead is how the user stops it, in the words of where they are asked,
 // and is said only of an agent that runs, since a stopped one already keeps everything.
-func (a Agent) RemoveWarning(running bool, stopInstead string) Warning {
+func (a Agent) RemoveWarning(running bool, stopInstead string, lost Lost, room int) Warning {
 	var lines []string
 	if running {
 		lines = append(lines, a.Named()+" is still running.")
 	}
-	lines = append(lines,
-		"Removing it deletes its container. You will lose:",
-		"  · its conversation",
-		"  · any work it has not pushed",
-		"This cannot be undone.",
-	)
+	lines = append(lines, "Removing it deletes its container. You will lose:", "  · its conversation")
+	switch {
+	case len(a.Clones()) == 0:
+		lines = append(lines, "  · any file it made")
+	case len(lost.Repos) == 0:
+		lines = append(lines, "Everything in its repos is committed and pushed.")
+	}
+	lines = append(lines, lost.lines(room)...)
+	lines = append(lines, "This cannot be undone.")
 	if running {
 		lines = append(lines, "To pause it and keep everything, "+stopInstead+" instead.")
 	}
@@ -1658,14 +1661,14 @@ func changedSince(worker Agent, how string) *Diagnostic {
 }
 
 // PlanRemove removes a container that is there, whatever its state, then revokes its token when it was made to reach hub, this ng's, and forgets that the user stopped it.
-// A missing agent plans nothing: the next start has the hub forget a token whose container is gone.
+// Of a missing agent it only forgets that stop, which outlives a removal by its orchestrator: the next start has the hub forget a token whose container is gone.
 func PlanRemove(found Agent, state ContainerState, hub string, stopped *UserStop) ([]EndAction, *Diagnostic) {
-	if state == ContainerMissing {
-		return nil, nil
-	}
-	actions := []EndAction{RemoveContainer}
-	if found.Reaches(hub) {
-		actions = append(actions, RevokeHubToken)
+	var actions []EndAction
+	if state != ContainerMissing {
+		actions = append(actions, RemoveContainer)
+		if found.Reaches(hub) {
+			actions = append(actions, RevokeHubToken)
+		}
 	}
 	if stopped != nil {
 		actions = append(actions, ForgetUserStop)

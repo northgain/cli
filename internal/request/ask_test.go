@@ -191,3 +191,21 @@ func TestAsk_RefusesBeforeItAsks(t *testing.T) {
 		})
 	}
 }
+
+func TestAsk_ARemovalKeepsWhatItDiscardsAndIsAskedOfTheMacWhateverTheHubKnows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := &book{run: func(_ time.Duration, r *ng.HubRequest) {
+			r.State, r.Answer = ng.RequestAnswered, ng.RequestAnswer{Said: "Removed worker scratch."}.Encode()
+		}}
+
+		answer, _, err := asking(t, b, AskInput{Worker: "scratch", Action: ng.RequestRemove, Discard: "0123456789abcdef"})
+		refused, _, refusedErr := asking(t, b, AskInput{Worker: "scratch", Action: ng.RequestRemove, Discard: "true"})
+
+		if err != nil || answer.Said != "Removed worker scratch." || b.request.Details != `{"discard":"0123456789abcdef"}` {
+			t.Errorf("Run() = %+v, %v keeping %+v, want it asked for, with what it discards", answer, err, b.request)
+		}
+		if refusedErr != nil || !ng.Stopped(refused.Problems) || b.added != 1 {
+			t.Errorf("a discard of no ID = %+v, %v after %d requests, want it refused and not kept", refused, refusedErr, b.added)
+		}
+	})
+}
