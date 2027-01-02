@@ -22,13 +22,21 @@ type Requests interface {
 	ShowRequest(ctx context.Context, hub ng.Hub, key string, shown ng.ApprovalDetails) error
 }
 
-// approve is called once nothing else refuses the request and it would do shown, before it does any of it.
+// approval is a request, how it stands, and what it would do now.
+type approval struct {
+	request  ng.HubRequest
+	standing ng.RequestStanding
+	shown    ng.ApprovalDetails
+}
+
+// approve is called once nothing else refuses the request, before it does any of what it would.
 // It ends the run with ErrWaitsForUser when the user has to say yes first, and refuses a request that is not what they said yes to.
-func approve(ctx context.Context, requests Requests, hub ng.Hub, request ng.HubRequest, standing ng.RequestStanding, shown ng.ApprovalDetails) (*ng.Diagnostic, error) {
-	if !standing.NeedsYes {
-		return standing.ChangedSinceYes(shown), nil
+func approve(ctx context.Context, requests Requests, hub ng.Hub, asked approval) (*ng.Diagnostic, error) {
+	if !asked.standing.NeedsYes {
+		return asked.standing.ChangedSinceYes(asked.shown), nil
 	}
-	if err := requests.ShowRequest(ctx, hub, request.Key, shown); err != nil {
+	asked.shown.LastRun = asked.standing.LastRun
+	if err := requests.ShowRequest(ctx, hub, asked.request.Key, asked.shown); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrHubUnreached, err)
 	}
 	return nil, ErrWaitsForUser

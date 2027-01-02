@@ -85,7 +85,7 @@ func (r Remove) Run(ctx context.Context, in RemoveInput) (RemoveResult, error) {
 				plan = ng.PlanRequestedRemove(asked, found, container)
 			}
 			if plan.Refused == nil && len(plan.Actions) > 0 {
-				plan.Refused, err = approve(ctx, r.Requests, r.Hubs.Hub, *in.For, *standing, ng.ShownEnd(found, container.State.Up(), result.Lost))
+				plan.Refused, err = approve(ctx, r.Requests, r.Hubs.Hub, approval{*in.For, *standing, ng.ShownEnd(found, container.State.Up(), result.Lost)})
 			}
 			return plan.Actions, plan.Refused, err
 		},

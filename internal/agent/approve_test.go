@@ -28,6 +28,20 @@ func TestStart_ARequestThatWaitsForTheUserTakesNoPlaceAndHoldsNoLock(t *testing.
 	}
 }
 
+func TestStart_TheUserIsNotAskedAboutAWorkerWithNoLogin(t *testing.T) {
+	w := newWorld()
+	w.docker.Standing = ng.RequestStanding{Stands: true, NeedsYes: true}
+	w.keychain = agenttest.Keychain{}
+	request := agenttest.Asked(ng.RequestStart)
+	asked, _ := request.StartRequest()
+
+	result, err := w.start().Run(t.Context(), StartInput{Request: asked})
+
+	if err != nil || !result.Failed() || len(w.docker.Waiting) != 0 {
+		t.Errorf("Run() = %+v, %v with %d asked of the user, want it refused at once", result, err, len(w.docker.Waiting))
+	}
+}
+
 func TestRemove_AYesHoldsOnlyForTheWorkTheUserSaw(t *testing.T) {
 	lost := func(id string) string {
 		return ng.ApprovalDetails{Harness: "fake", Running: true, Lost: &ng.Lost{ID: id}}.Encode()

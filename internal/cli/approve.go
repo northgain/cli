@@ -23,17 +23,19 @@ func newApproveCommand(decide agent.Decide, s screen) *cobra.Command {
 			"ng ls lists each one that waits, with its ID. With no ID it is the only one that waits.\n\n" +
 			"It shows what the request would do and asks, unless --yes is given. ng run then carries it out.",
 	}
-	yes := cmd.Flags().Bool("yes", false, "Let it without asking")
-	return decideCommand(cmd, decide, s, true, yes)
+	in := &agent.DecideInput{Allow: true}
+	cmd.Flags().BoolVar(&in.Yes, "yes", false, "Let it without asking")
+	return decideCommand(cmd, decide, s, in)
 }
 
-// decideCommand completes cmd as one that answers a request with allow. yes is nil for an answer that asks nothing.
-func decideCommand(cmd *cobra.Command, decide agent.Decide, s screen, allow bool, yes *bool) *cobra.Command {
+// decideCommand completes cmd as one that answers a request with what in says.
+func decideCommand(cmd *cobra.Command, decide agent.Decide, s screen, in *agent.DecideInput) *cobra.Command {
 	var asJSON bool
 	cmd.Args = atMostArgs(1)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		ask := askerFor(cmd, s, asJSON)
-		result, err := decide.Run(cmd.Context(), agent.DecideInput{ID: arg(args, 0), Allow: allow, Yes: yes != nil && *yes, Ask: ask.orNone()})
+		in.ID, in.Ask = arg(args, 0), ask.orNone()
+		result, err := decide.Run(cmd.Context(), *in)
 		return respondDiagnosed(cmd, err, false, result.Diagnostics, errNotAnswered, func(out io.Writer) error {
 			if asJSON {
 				return writeDecideJSON(out, result)

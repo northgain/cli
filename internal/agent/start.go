@@ -357,11 +357,6 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 			result.Actions = plan.Actions
 		}
 	}
-	if asked.For != nil && plan.NeedsYes() {
-		if refused, err := approve(ctx, s.Requests, s.Hubs.Hub, *asked.For, *found.Standing, plan.Shown(*asked.For, found)); err != nil || refused != nil {
-			return StartResult{Diagnostics: append(problems, listed(refused)...)}, err
-		}
-	}
 	run := starting{
 		Start:    s,
 		plan:     plan,
@@ -381,6 +376,12 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 			return result, specErr
 		}
 		run.spec, result.Agent = spec, spec.Agent
+	}
+	// A missing login or token refuses the start by now, so the user is never asked about one that cannot go on.
+	if asked.For != nil && plan.NeedsYes() {
+		if refused, err := approve(ctx, s.Requests, s.Hubs.Hub, approval{*asked.For, *found.Standing, plan.Shown(*asked.For, found)}); err != nil || refused != nil {
+			return StartResult{Diagnostics: append(problems, listed(refused)...)}, err
+		}
 	}
 	// A new agent has its hub token only once its spec is made, so the harness is launched after it.
 	if run.harness != nil {

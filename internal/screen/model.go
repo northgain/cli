@@ -217,7 +217,7 @@ func (m model) updated(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.seen, m.problem, m.listed, m.waking, m.workerCap = true, msg.Problem, msg.Agents, msg.Waking, msg.Cap
 		m.workers, m.workersKnown = msg.Workers, msg.WorkersKnown
 		// The hub is heard of when something changes, and time running out is no change.
-		m.approvals = slices.DeleteFunc(slices.Clone(msg.Approvals), func(a ng.Approval) bool { return !msg.at.IsZero() && !a.Answerable(msg.at) })
+		m.approvals = slices.DeleteFunc(slices.Clone(msg.Approvals), func(a ng.Approval) bool { return !a.Answerable(msg.at) })
 		if m.problem == nil {
 			m.at = msg.at
 		}

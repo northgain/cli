@@ -48,6 +48,8 @@ type ApprovalDetails struct {
 	Afresh bool `json:"afresh,omitempty"`
 	// Token is the worker's own, so a yes never holds for another made under its name. It is zero for a new worker.
 	Token TokenHash `json:"token,omitzero"`
+	// LastRun is when the worker's container last started, as the user was asked.
+	LastRun time.Time `json:"last_run,omitzero"`
 	// Title is the title of the worker's ticket, and is empty for a worker on a name.
 	Title string `json:"title,omitempty"`
 	// Running means the worker ran as the user was asked.
@@ -134,23 +136,36 @@ func (a Approval) View() ApprovalView {
 	}
 	view := ApprovalView{ApprovalDetails: details}
 	if start, refused := a.StartRequest(); refused == nil {
-		view.Instruction = strings.TrimSpace(showHidden(Printable(start.Instruction)))
+		view.Instruction = strings.TrimSpace(showHidden(start.Instruction))
 	}
 	return view
 }
 
-// showHidden spells out each character that most terminals draw as nothing, so an instruction never holds more than the user reads.
-// The two that join and colour emoji are left as they are.
+// showHidden spells out each character that a terminal obeys or draws as nothing, so an instruction never holds more than the user reads.
 func showHidden(text string) string {
 	var shown strings.Builder
+	var before rune
 	for _, r := range text {
-		if r != '\u200d' && r != '\ufe0f' && unicode.In(r, unicode.Cf, unicode.Variation_Selector) {
+		if r != '\n' && r != '\t' && isHidden(r) && !inEmoji(r, before) {
 			fmt.Fprintf(&shown, "[%U]", r)
+			before = 0
 			continue
 		}
 		shown.WriteRune(r)
+		before = r
 	}
 	return shown.String()
+}
+
+func isHidden(r rune) bool {
+	return actsOnTerminal(r) || unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
+}
+
+// inEmoji reports whether r colours the emoji before it or joins it to the next, which shows.
+func inEmoji(r, before rune) bool {
+	const colours, joins = '\ufe0f', '\u200d'
+	emoji := unicode.In(before, unicode.So, unicode.Sk)
+	return r == colours && emoji || r == joins && (emoji || before == colours)
 }
 
 // Warning is what the user reads before they say yes, asked at now. It names at most room lines of lost work, and at most words characters of a first instruction.
@@ -163,7 +178,7 @@ func (a Approval) Warning(now time.Time, room, words int) Warning {
 	case RequestStop:
 		lines = append(lines, "The worker keeps its conversation and its work.")
 	case RequestRestart:
-		lines = append(lines, "The worker is stopped in what it does, then goes on with its conversation.")
+		lines = append(lines, restartLine(view))
 	case RequestRemove:
 		if view.Running {
 			lines = append(lines, "The worker is still running.")
@@ -175,6 +190,17 @@ func (a Approval) Warning(now time.Time, room, words int) Warning {
 		lines = append(lines, lost.warning(len(view.Repos) > 0, room)...)
 	}
 	return Warning{Lines: lines, Question: "Let it " + a.Asked() + "?"}
+}
+
+func restartLine(view ApprovalView) string {
+	line := "The worker is stopped already, and "
+	if view.Running {
+		line = "The worker is stopped in what it does, then "
+	}
+	if view.Afresh {
+		return line + "starts on its work from the beginning, since it has no conversation yet."
+	}
+	return line + "goes on with its conversation."
 }
 
 func (a Approval) startLines(view ApprovalView, words int) []string {
@@ -254,7 +280,8 @@ func (s RequestStanding) ChangedSinceYes(now ApprovalDetails) *Diagnostic {
 		return nil
 	}
 	read, err := parseApprovalDetails(s.Shown)
-	if err == nil && read.same(now) {
+	// A worker someone started since holds more than the user read of.
+	if err == nil && read.LastRun.Equal(s.LastRun) && read.same(now) {
 		return nil
 	}
 	return &Diagnostic{
@@ -264,7 +291,7 @@ func (s RequestStanding) ChangedSinceYes(now ApprovalDetails) *Diagnostic {
 	}
 }
 
-// same leaves out whether the worker runs, which its own work can change, and its title, which the tracker can.
+// same leaves out whether the worker runs and whether it starts afresh, which the start of this very request changes, and its title, which the tracker can.
 func (d ApprovalDetails) same(other ApprovalDetails) bool {
 	lostID := func(l *Lost) string {
 		if l == nil {

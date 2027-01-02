@@ -32,8 +32,10 @@ func TestApproval_WarningSaysWhatTheRequestWouldDo(t *testing.T) {
 		{name: "a worker that goes on", one: waitsFor(RequestStart, "{}", ApprovalDetails{Harness: "fake"}), want: []string{"The worker is stopped, and goes on with the conversation it had."}},
 		{name: "a worker made before that never came up", one: waitsFor(RequestStart, "{}", ApprovalDetails{Afresh: true, Harness: "fake"}), want: []string{"has no conversation yet"}},
 		{name: "an instruction that hides an order", one: waitsFor(RequestStart, StartDetails{Instruction: "Fix it.\U000E0041\u200b \u2764\ufe0f"}.Encode(), ApprovalDetails{New: true, Harness: "fake"}), want: []string{"Fix it.[U+E0041][U+200B] \u2764\ufe0f"}},
+		{name: "an instruction that hides an order among joiners and blanks", one: waitsFor(RequestStart, StartDetails{Instruction: "Fix it.\u200d\ufe0f\u3164\u202e \u2764\ufe0f\u200d\u200d"}.Encode(), ApprovalDetails{New: true, Harness: "fake"}), want: []string{"Fix it.[U+200D][U+FE0F][U+3164][U+202E] \u2764\ufe0f\u200d[U+200D]"}},
 		{name: "a stop", one: waitsFor(RequestStop, "", ApprovalDetails{Running: true}), want: []string{"The worker keeps its conversation and its work."}},
 		{name: "a restart", one: waitsFor(RequestRestart, "", ApprovalDetails{Running: true}), want: []string{"The worker is stopped in what it does, then goes on with its conversation."}},
+		{name: "a restart of one that stopped and never came up", one: waitsFor(RequestRestart, "", ApprovalDetails{Afresh: true}), want: []string{"The worker is stopped already, and starts on its work from the beginning"}},
 		{name: "a removal that loses work", one: waitsFor(RequestRemove, "{}", ApprovalDetails{Running: true, Repos: []string{"api"}, Lost: &lost}), want: []string{
 			"The worker is still running.", "Removing it deletes its container. You will lose:", "def5678 fix", "This cannot be undone.",
 		}},
@@ -72,7 +74,7 @@ func TestApproval_WarningSaysThatTheUserAgreedAndCutsALongInstruction(t *testing
 }
 
 func TestRequestStanding_AYesHoldsOnlyForWhatTheUserRead(t *testing.T) {
-	read := ApprovalDetails{New: true, Harness: "fake", Model: "large", Repos: []string{"api"}, Main: "api", Title: "fix login", Lost: &Lost{ID: "a"}}
+	read := ApprovalDetails{New: true, Harness: "fake", Model: "large", Repos: []string{"api"}, Main: "api", Title: "fix login", LastRun: askedAt(), Lost: &Lost{ID: "a"}}
 	change := func(edit func(*ApprovalDetails)) ApprovalDetails {
 		now := read
 		edit(&now)
@@ -94,7 +96,7 @@ func TestRequestStanding_AYesHoldsOnlyForWhatTheUserRead(t *testing.T) {
 		"other work lost":              {now: change(func(d *ApprovalDetails) { d.Lost = &Lost{ID: "b"} }), refused: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			standing := RequestStanding{Shown: read.Encode()}
+			standing := RequestStanding{Shown: read.Encode(), LastRun: askedAt()}
 
 			if refused := standing.ChangedSinceYes(tt.now); (refused != nil) != tt.refused {
 				t.Errorf("ChangedSinceYes() = %+v, want it refused: %t", refused, tt.refused)
@@ -103,6 +105,9 @@ func TestRequestStanding_AYesHoldsOnlyForWhatTheUserRead(t *testing.T) {
 	}
 	if refused := (RequestStanding{}).ChangedSinceYes(read); refused != nil {
 		t.Errorf("a request the user was not asked about is refused: %+v", refused)
+	}
+	if refused := (RequestStanding{Shown: read.Encode(), LastRun: askedAt().Add(time.Second)}).ChangedSinceYes(read); refused == nil {
+		t.Error("a yes for a worker that was started since is not refused")
 	}
 	if refused := (RequestStanding{Shown: "{"}).ChangedSinceYes(read); refused == nil {
 		t.Error("a yes to what ng cannot read is not refused")
