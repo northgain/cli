@@ -1,6 +1,5 @@
 // Package store keeps what the hub knows in a SQLite file, so the hub loses nothing when it restarts.
-// Who may reach whom, the hub decides; the store closes a question or a message only for its recipient, in the statement that closes it,
-// or closes a question itself once its recipient can no longer answer it, in the transaction that made it so.
+// Who may reach whom is ng.TeamPlace's rule. The store applies it, and closes what it closes, in the transaction that keeps or moves, so nothing slips between.
 package store
 
 import (
@@ -173,8 +172,7 @@ func (s *Store) Close() error {
 	return nil
 }
 
-// PutAgent records an agent by the hash of its token. A new token or role makes it a new agent, with no orchestrator and no workers,
-// and closes, at that time, the questions this leaves no one to answer.
+// PutAgent records an agent by the hash of its token. A new token or role makes it a new agent, as if the old one had been removed at that time.
 func (s *Store) PutAgent(ctx context.Context, agent ng.HubAgent, at time.Time) error {
 	if agent.TokenHash.IsZero() {
 		return fmt.Errorf("record agent %s: %w", agent.Target, errNoToken)
@@ -196,19 +194,17 @@ func (s *Store) PutAgent(ctx context.Context, agent ng.HubAgent, at time.Time) e
 }
 
 func putAgent(ctx context.Context, tx *sql.Tx, agent ng.HubAgent, at time.Time) error {
-	// Deleting the row takes its orchestrator and its workers with it; a rerun with the same token deletes nothing.
-	replaced, err := changesOne(ctx, tx, `DELETE FROM agents WHERE target = ? AND (role != ? OR token_hash != ?)`,
-		agent.Target, string(agent.Role), agent.TokenHash[:])
-	if err != nil {
-		return fmt.Errorf("forget the agent it replaces: %w", err)
+	known, found, err := storedAgent(ctx, tx, agent.Target)
+	if err != nil || known == agent {
+		return err
 	}
-	if replaced {
+	if found {
 		// Done while the name is no one's, so the new agent is never taken for the one that asked.
-		if err := closeUnanswerable(ctx, tx, agent.Target, at); err != nil {
+		if err := forgetAgent(ctx, tx, agent.Target, at); err != nil {
 			return err
 		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO agents (target, role, token_hash) VALUES (?, ?, ?) ON CONFLICT (target) DO NOTHING`,
+	_, err = tx.ExecContext(ctx, `INSERT INTO agents (target, role, token_hash) VALUES (?, ?, ?)`,
 		agent.Target, string(agent.Role), agent.TokenHash[:])
 	if err != nil {
 		return fmt.Errorf("add it: %w", err)
@@ -230,18 +226,17 @@ func (s *Store) AgentByToken(ctx context.Context, token ng.Secret) (ng.HubAgent,
 	return agent, true, nil
 }
 
-// RemoveAgent revokes an agent's token, and drops its link to its orchestrator and to its workers. Its messages stay,
-// but for the questions this leaves no one to answer, which are closed at that time.
+// RemoveAgent revokes an agent's token, and drops its links to its team. Its messages stay, but for the questions no one can answer now, which are closed at that time.
 // It removes the agent only while it holds that token, so a token a start gave it since is kept.
 func (s *Store) RemoveAgent(ctx context.Context, agent ng.HubAgent, at time.Time) error {
 	err := checkTime(at)
 	if err == nil {
 		err = sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {
-			removed, err := changesOne(ctx, tx, `DELETE FROM agents WHERE target = ? AND token_hash = ?`, agent.Target, agent.TokenHash[:])
-			if err != nil || !removed {
+			known, found, err := storedAgent(ctx, tx, agent.Target)
+			if err != nil || !found || known.TokenHash != agent.TokenHash {
 				return err
 			}
-			return closeUnanswerable(ctx, tx, agent.Target, at)
+			return forgetAgent(ctx, tx, agent.Target, at)
 		})
 	}
 	if err != nil {
@@ -273,6 +268,22 @@ func (s *Store) Agents(ctx context.Context) ([]ng.HubAgent, error) {
 		return nil, fmt.Errorf("list agents: %w", err)
 	}
 	return agents, nil
+}
+
+func storedAgent(ctx context.Context, tx *sql.Tx, target string) (ng.HubAgent, bool, error) {
+	agent := ng.HubAgent{Target: target}
+	var hash []byte
+	err := tx.QueryRowContext(ctx, `SELECT role, token_hash FROM agents WHERE target = ?`, target).Scan(&agent.Role, &hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ng.HubAgent{}, false, nil
+	}
+	if err == nil {
+		agent.TokenHash, err = storedHash(target, hash)
+	}
+	if err != nil {
+		return ng.HubAgent{}, false, fmt.Errorf("look for %s: %w", target, err)
+	}
+	return agent, true, nil
 }
 
 func storedHash(target string, stored []byte) (ng.TokenHash, error) {
@@ -314,8 +325,12 @@ RETURNING orchestrator`, worker, orchestrator).Scan(&current)
 
 // OrchestratorOf returns the worker's orchestrator.
 func (s *Store) OrchestratorOf(ctx context.Context, worker string) (string, bool, error) {
+	return orchestratorOf(ctx, s.db, worker)
+}
+
+func orchestratorOf(ctx context.Context, on querier, worker string) (string, bool, error) {
 	var orchestrator string
-	err := s.db.QueryRowContext(ctx, `SELECT orchestrator FROM worker_orchestrator WHERE worker = ?`, worker).Scan(&orchestrator)
+	err := on.QueryRowContext(ctx, `SELECT orchestrator FROM worker_orchestrator WHERE worker = ?`, worker).Scan(&orchestrator)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -358,7 +373,11 @@ FROM worker_orchestrator AS o JOIN agents AS a ON a.target = o.worker ORDER BY a
 
 // WorkersOf returns the orchestrator's workers, in order of their targets.
 func (s *Store) WorkersOf(ctx context.Context, orchestrator string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT worker FROM worker_orchestrator WHERE orchestrator = ? ORDER BY worker`, orchestrator)
+	return workersOf(ctx, s.db, orchestrator)
+}
+
+func workersOf(ctx context.Context, on querier, orchestrator string) ([]string, error) {
+	rows, err := on.QueryContext(ctx, `SELECT worker FROM worker_orchestrator WHERE orchestrator = ? ORDER BY worker`, orchestrator)
 	if err != nil {
 		return nil, fmt.Errorf("list the workers of orchestrator %s: %w", orchestrator, err)
 	}
@@ -377,7 +396,8 @@ func (s *Store) WorkersOf(ctx context.Context, orchestrator string) ([]string, e
 	return workers, nil
 }
 
-// Send keeps a message or a question and returns its ID. An answer is kept only by AnswerQuestion.
+// Send keeps a message or a question and returns its ID, or refuses, with ng.ErrNoSuchAgent, one to an agent its sender does not reach.
+// It looks in the transaction that keeps it, so none lands once its recipient was moved. An answer is kept only by AnswerQuestion.
 func (s *Store) Send(ctx context.Context, message ng.HubMessage) (int64, error) {
 	if message.Kind != ng.MessagePlain && message.Kind != ng.MessageQuestion {
 		return 0, fmt.Errorf("keep a message to %s: %w, not %q", message.To, errNotSent, message.Kind)
@@ -385,8 +405,19 @@ func (s *Store) Send(ctx context.Context, message ng.HubMessage) (int64, error) 
 	if err := checkMessage(message); err != nil {
 		return 0, fmt.Errorf("keep a %s to %s: %w", message.Kind, message.To, err)
 	}
-	id, err := s.insert(ctx, `INSERT INTO messages (kind, sender, recipient, text, sent_at) VALUES (?, ?, ?, ?, ?)`,
-		string(message.Kind), message.From, message.To, message.Text, millis(message.SentAt))
+	var id int64
+	err := sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {
+		sender, receiver, err := placesOf(ctx, tx, message)
+		if err != nil {
+			return err
+		}
+		if !sender.Reaches(receiver) {
+			return ng.ErrNoSuchAgent
+		}
+		err = tx.QueryRowContext(ctx, `INSERT INTO messages (kind, sender, recipient, text, sent_at) VALUES (?, ?, ?, ?, ?) RETURNING id`,
+			string(message.Kind), message.From, message.To, message.Text, millis(message.SentAt)).Scan(&id)
+		return err //nolint:wrapcheck // the caller says what it was doing
+	})
 	if err != nil {
 		return 0, fmt.Errorf("keep a %s to %s: %w", message.Kind, message.To, err)
 	}
@@ -411,17 +442,27 @@ WHERE id = ? AND recipient = ? AND kind = 'question'`, id, recipient)
 }
 
 // AnswerQuestion keeps its recipient's answer to an open question, sent to its asker, and returns the answer's ID.
-// It refuses anything else with ng.ErrNoOpenQuestion in the one statement that keeps it, so two answers never both land.
+// It refuses anything else, and an asker out of reach, with ng.ErrNoOpenQuestion in the transaction that keeps it, so two answers never both land.
 func (s *Store) AnswerQuestion(ctx context.Context, question int64, answer ng.HubMessage) (int64, error) {
 	if err := checkMessage(answer); err != nil {
 		return 0, fmt.Errorf("answer question %d: %w", question, err)
 	}
 	var id int64
-	err := s.db.QueryRowContext(ctx, `
+	err := sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {
+		sender, receiver, err := placesOf(ctx, tx, answer)
+		if err != nil {
+			return err
+		}
+		if !sender.Reaches(receiver) {
+			return ng.ErrNoOpenQuestion
+		}
+		err = tx.QueryRowContext(ctx, `
 INSERT INTO messages (kind, answers, sender, recipient, text, sent_at)
 SELECT 'answer', id, recipient, sender, ?, ? FROM open_messages
 WHERE id = ? AND kind = 'question' AND recipient = ? AND sender = ?
 RETURNING id`, answer.Text, millis(answer.SentAt), question, answer.From, answer.To).Scan(&id)
+		return err //nolint:wrapcheck // the caller says what it was doing
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, fmt.Errorf("answer question %d: %w", question, ng.ErrNoOpenQuestion)
 	}
@@ -680,18 +721,6 @@ func (s *Store) Calls(ctx context.Context) ([]ng.AuditedCall, error) {
 		return nil, fmt.Errorf("read the audit: %w", err)
 	}
 	return calls, nil
-}
-
-func (s *Store) insert(ctx context.Context, statement string, args ...any) (int64, error) {
-	result, err := s.db.ExecContext(ctx, statement, args...)
-	if err != nil {
-		return 0, fmt.Errorf("insert: %w", err)
-	}
-	id, err := result.LastInsertId()
-	if err != nil {
-		return 0, fmt.Errorf("read the new row's ID: %w", err)
-	}
-	return id, nil
 }
 
 // checkText refuses a text an agent gave that is longer than the store keeps.

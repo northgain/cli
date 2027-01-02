@@ -262,8 +262,7 @@ func TestRemoveAgent_RevokesItsTokenAndLinksButKeepsItsMessages(t *testing.T) {
 }
 
 func TestOpenMessages_ListsOnlyOpenOnesAndKeepsTheFirstTimeEachWasRead(t *testing.T) {
-	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
-	putAgents(t, store)
+	store := team(t)
 	question := send(t, store, ng.HubMessage{Kind: ng.MessageQuestion, From: orchestrator, To: worker, Text: "Ready?", SentAt: minutes(0)})
 	unread := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: sibling, To: worker, Text: "Rebased.", SentAt: minutes(0)})
 	acked := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: sibling, To: worker, Text: "Done.", SentAt: minutes(0)})
@@ -291,8 +290,7 @@ func TestOpenMessages_ListsOnlyOpenOnesAndKeepsTheFirstTimeEachWasRead(t *testin
 }
 
 func TestStore_RefusesAZeroTime(t *testing.T) {
-	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
-	putAgents(t, store)
+	store := team(t)
 	message := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "Ready?", SentAt: minutes(0)})
 	question := send(t, store, ng.HubMessage{Kind: ng.MessageQuestion, From: orchestrator, To: worker, Text: "Ready?", SentAt: minutes(0)})
 	request := takenRequest(t, store, asked(1, ng.RequestStop, "")).Key
@@ -399,7 +397,7 @@ func TestRecord_DeletesCallsOlderThanTheAuditKeeps(t *testing.T) {
 func TestStore_TextAnAgentGaveOverTheLimitIsRefused(t *testing.T) {
 	atLimit := strings.Repeat("a", ng.MostHubText)
 	overLimit := atLimit + "a"
-	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	store := team(t)
 	tests := []struct {
 		name  string
 		store func(text string) error
@@ -410,6 +408,10 @@ func TestStore_TextAnAgentGaveOverTheLimitIsRefused(t *testing.T) {
 		}},
 		{name: "a message's recipient", store: func(text string) error {
 			_, err := store.Send(t.Context(), ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: text, SentAt: minutes(0)})
+			if errors.Is(err, ng.ErrNoSuchAgent) {
+				// Not too long, so it was looked for.
+				return nil
+			}
 			return err
 		}},
 		{name: "a request's details", store: func(text string) error {
@@ -417,7 +419,7 @@ func TestStore_TextAnAgentGaveOverTheLimitIsRefused(t *testing.T) {
 			return err
 		}},
 		{name: "an agent's target", store: func(text string) error {
-			return store.PutAgent(t.Context(), ng.HubAgent{Target: text, Role: ng.RoleWorker, TokenHash: ng.HashToken(token(worker))}, minutes(1))
+			return store.PutAgent(t.Context(), ng.HubAgent{Target: text, Role: ng.RoleWorker, TokenHash: ng.HashToken(token("long"))}, minutes(1))
 		}},
 	}
 	for _, tt := range tests {
@@ -563,8 +565,7 @@ func answer(t *testing.T, store *Store, key, text string, at time.Time) {
 }
 
 func TestAnswerQuestion_KeepsOneAnswerFromItsRecipientToItsAsker(t *testing.T) {
-	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
-	putAgents(t, store)
+	store := team(t)
 	question := send(t, store, ng.HubMessage{Kind: ng.MessageQuestion, From: worker, To: orchestrator, Text: "Which table?", SentAt: minutes(0)})
 	message := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: worker, To: orchestrator, Text: "Done.", SentAt: minutes(0)})
 	reply := ng.HubMessage{From: orchestrator, To: worker, Text: "The messages table.", SentAt: minutes(1)}
@@ -602,8 +603,7 @@ func TestAnswerQuestion_KeepsOneAnswerFromItsRecipientToItsAsker(t *testing.T) {
 }
 
 func TestAck_ClosesOnlyAnOpenMessageToItsRecipient(t *testing.T) {
-	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
-	putAgents(t, store)
+	store := team(t)
 	question := send(t, store, ng.HubMessage{Kind: ng.MessageQuestion, From: orchestrator, To: worker, Text: "Ready?", SentAt: minutes(0)})
 	message := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "Rebase.", SentAt: minutes(0)})
 	tests := []struct {
@@ -672,7 +672,7 @@ func TestOpen_UpgradesAStoreOfTheFirstVersionAndKeepsItsMessages(t *testing.T) {
 }
 
 func TestOpenMessages_LeavesWhatDoesNotFitUnreadAndSaysSo(t *testing.T) {
-	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	store := team(t)
 	first := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: strings.Repeat("a", ng.MostInbox/2), SentAt: minutes(0)})
 	waiting := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: sibling, To: worker, Text: strings.Repeat("a", ng.MostInbox), SentAt: minutes(0)})
 	// A short message after a long one that does not fit waits its turn, and is not read ahead of it.
@@ -723,7 +723,7 @@ func TestAgents_ListsEveryAgentByTarget(t *testing.T) {
 
 func TestWatchWork_ShowsUnreadMessagesAndOpenRequestsOnEachChange(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hub.db")
-	store, other := open(t, path), open(t, path)
+	store, other := teamAt(t, path), open(t, path)
 	send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "One.", SentAt: minutes(0)})
 	newest := send(t, store, ng.HubMessage{Kind: ng.MessageQuestion, From: orchestrator, To: worker, Text: "Two?", SentAt: minutes(0)})
 	toSibling := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: sibling, Text: "Three.", SentAt: minutes(0)})
@@ -792,7 +792,7 @@ func TestWatchWork_ShowsWhoseEachWorkerIsOnEachChange(t *testing.T) {
 }
 
 func TestMarkWoken_MarksOnlyUnreadMessagesUpToTheOneItIsFor(t *testing.T) {
-	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	store := team(t)
 	read := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "Zero.", SentAt: minutes(0)})
 	if _, _, err := store.OpenMessages(t.Context(), worker, minutes(0)); err != nil {
 		t.Fatal(err)

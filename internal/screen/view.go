@@ -422,7 +422,7 @@ func (m model) bottomBar() string {
 		} else {
 			hint("X", "remove")
 		}
-		if at.NotHanded() == nil && len(m.leads()) > 0 {
+		if m.handingOf(at.Agent).offers() {
 			hint("H", "hand")
 		}
 	} else if m.unpicked() {

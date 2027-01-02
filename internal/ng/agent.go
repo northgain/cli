@@ -213,16 +213,17 @@ func (a Agent) SaysToTellAgain(problem Diagnostic) bool {
 
 // EndCancelled says a stop or a removal was cancelled before it ended, so the agent may stand as it was, with the command that finishes it.
 func (a Agent) EndCancelled(ending EndAction) Diagnostic {
-	cancelled := Diagnostic{Severity: SeverityError, Reason: ReasonCheckFailed, Detail: "ng ended before it did"}
 	switch ending {
 	case StopContainer:
-		cancelled.Summary, cancelled.Fix = "The stop of "+a.Named()+" was cancelled, so it may still run", a.StopCommand()
+		return cancelled("The stop of "+a.Named()+" was cancelled, so it may still run", a.StopCommand())
 	case RemoveContainer:
-		cancelled.Summary, cancelled.Fix = "The removal of "+a.Named()+" was cancelled, so its container may still be there", a.RemoveCommand()
-	default:
-		cancelled.Summary = string(ending) + " of " + a.Named() + " was cancelled"
+		return cancelled("The removal of "+a.Named()+" was cancelled, so its container may still be there", a.RemoveCommand())
 	}
-	return cancelled
+	return cancelled(string(ending)+" of "+a.Named()+" was cancelled", "")
+}
+
+func cancelled(summary, fix string) Diagnostic {
+	return Diagnostic{Severity: SeverityError, Reason: ReasonCheckFailed, Summary: summary, Detail: "ng ended before it did", Fix: fix}
 }
 
 // Ended says what a stop or a removal that was neither refused nor declined did. ending is the action that stops or removes,

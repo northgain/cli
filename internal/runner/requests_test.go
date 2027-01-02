@@ -120,7 +120,7 @@ func onWorkers(r Runner, workers *agenttest.Docker) Runner {
 	r.Remove = agent.Remove{Locks: locks, Hubs: r.Start.Hubs, Requests: workers, UserStops: stops, Reading: reading}
 	r.Logs, r.Diff = agent.Logs{Reading: reading, Screens: workers}, agent.Diff{Reading: reading}
 	r.Workers = agent.Workers{
-		List: agent.List{Containers: workers}, Heads: workers, Secrets: workers, Settings: r.Start.Settings, Starts: locks, Requests: workers, Hub: agenttest.Hub(), Owners: workers, Harnesses: r.Start.Harnesses,
+		List: agent.List{Containers: workers}, Heads: workers, Secrets: workers, Settings: r.Start.Settings, Starts: locks, Requests: workers, Hub: agenttest.Hub(), Harnesses: r.Start.Harnesses,
 	}
 	return r
 }

@@ -84,7 +84,7 @@ func (a Attach) stillRuns(ctx context.Context, found ng.Agent) (bool, error) {
 
 // find is the agent named target when its harness runs, or the diagnostic that says why it cannot be attached to.
 func (a Attach) find(ctx context.Context, target string) (ng.Agent, *ng.Diagnostic, error) {
-	found, state, refused, err := findLabelled(ctx, a.Kinds, a.Containers, target)
+	found, state, refused, err := findLabelled(ctx, a.Kinds, a.Containers, ng.Agent{Kind: ng.WorkerKind, Target: target})
 	if err != nil || refused != nil {
 		return ng.Agent{}, refused, err
 	}

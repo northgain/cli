@@ -186,7 +186,7 @@ func TestUpdate_ARemovalsQuestionListsItsLostWorkAndKeepsItsKeysOnTheScreen(t *t
 	}})
 	m := shown(t, 100, 24)
 
-	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: cloning, Running: true, Lost: lost}, answer: make(chan reply, 1)})
+	m, _ = update(t, m, askMsg{dialog: removeDialog(agent.RemoveQuestion{Agent: cloning, Running: true, Lost: lost}), answer: make(chan reply, 1)})
 
 	got := text(m)
 	for _, want := range []string{"Remove worker scratch?", "1 commit not pushed", "def5678 fix the login", "90 files not committed", "files outside its repos (not checked)", "commits only on a tag or in the reflog (not checked)", "y remove"} {
@@ -248,7 +248,7 @@ func TestUpdate_AKeyMeantForTheFormDoesNotAnswerAQuestionThatOpensOverIt(t *test
 	m = openedForm(t, m)
 	answer := make(chan reply, 1)
 
-	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: agenttest.Scratch(), Running: true}, answer: answer})
+	m, _ = update(t, m, askMsg{dialog: removeDialog(agent.RemoveQuestion{Agent: agenttest.Scratch(), Running: true}), answer: answer})
 	m = press(t, m, "yS")
 
 	if len(answer) != 0 {
@@ -262,7 +262,7 @@ func TestUpdate_AKeyMeantForTheFormDoesNotAnswerAQuestionThatOpensOverIt(t *test
 func TestUpdate_AQuestionWaitsWhileTheUserTypesToASession(t *testing.T) {
 	m := onSession(t, shown(t, 140, 42, listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})), "hello")
 
-	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: agenttest.Scratch()}, answer: make(chan reply, 1)})
+	m, _ = update(t, m, askMsg{dialog: removeDialog(agent.RemoveQuestion{Agent: agenttest.Scratch()}), answer: make(chan reply, 1)})
 
 	if _, open := m.dialog(); open {
 		t.Error("a dialog opened over the session the user types to")
@@ -272,7 +272,7 @@ func TestUpdate_AQuestionWaitsWhileTheUserTypesToASession(t *testing.T) {
 func TestClick_AKeyTypedRightAfterLeavingASessionDoesNotAnswerAWaitingQuestion(t *testing.T) {
 	m := onSession(t, shown(t, 140, 42, someAgents(t)...), "")
 	answer := make(chan reply, 1)
-	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: agenttest.Scratch(), Running: true}, answer: answer})
+	m, _ = update(t, m, askMsg{dialog: removeDialog(agent.RemoveQuestion{Agent: agenttest.Scratch(), Running: true}), answer: answer})
 
 	m = press(t, click(t, m, rowOf(t, m, "ng-94")), "S")
 
@@ -336,8 +336,8 @@ func openedForm(t *testing.T, m model) model {
 func TestUpdate_ASecondQuestionWaitsUntilTheFirstIsAnswered(t *testing.T) {
 	first, second := make(chan reply, 1), make(chan reply, 1)
 	m := shown(t, 140, 42)
-	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: ng.Agent{Kind: "worker", Target: "alpha"}}, answer: first})
-	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: ng.Agent{Kind: "worker", Target: "bravo"}}, answer: second})
+	m, _ = update(t, m, askMsg{dialog: removeDialog(agent.RemoveQuestion{Agent: ng.Agent{Kind: "worker", Target: "alpha"}}), answer: first})
+	m, _ = update(t, m, askMsg{dialog: removeDialog(agent.RemoveQuestion{Agent: ng.Agent{Kind: "worker", Target: "bravo"}}), answer: second})
 	m = settled(t, m)
 	if got := text(m); !strings.Contains(got, "Remove worker alpha?") {
 		t.Fatalf("the first question is not asked first:\n%s", got)

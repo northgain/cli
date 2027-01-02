@@ -8,7 +8,6 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// takeBack takes worker back from splitEpic, as the user's ng does in the hub's container.
 func takeBack(t *testing.T, hub testHub) {
 	t.Helper()
 	moved, err := hub.store.HandWorker(t.Context(), ng.Handover{Worker: hubAgent(worker, ng.RoleWorker), From: splitEpic}, calledAt())

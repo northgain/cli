@@ -99,9 +99,8 @@ type model struct {
 	changes, followed int
 	help              bool
 	form              *startForm
-	// handing is the box that hands a worker over, and nil while it is closed.
-	handing  *handing
-	quitting bool
+	handing           *handing
+	quitting          bool
 	// asking is each question a use case waits on, in the order they came.
 	// starts is each start the screen ran that has not ended well.
 	asking []askMsg

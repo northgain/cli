@@ -54,17 +54,3 @@ func (s Siblings) Run(ctx context.Context, in SiblingsInput) (SiblingsResult, er
 	others := slices.DeleteFunc(team, func(worker string) bool { return worker == in.Caller.Target })
 	return SiblingsResult{Orchestrator: orchestrator, Workers: others}, nil
 }
-
-// Reaches reports whether target is on the team: the caller's orchestrator or one of the workers listed.
-func (r SiblingsResult) Reaches(target string) bool {
-	return target != "" && (target == r.Orchestrator || slices.Contains(r.Workers, target))
-}
-
-// reaches reports whether the caller may reach target, by the team Siblings finds.
-func reaches(ctx context.Context, teams Teams, caller ng.HubAgent, target string) (bool, error) {
-	team, err := Siblings{Teams: teams}.Run(ctx, SiblingsInput{Caller: caller})
-	if err != nil {
-		return false, err
-	}
-	return team.Reaches(target), nil
-}

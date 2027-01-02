@@ -14,24 +14,12 @@ func (w *world) hand() Hand {
 	return Hand{Locks: w.locks, Kinds: w.kinds, Containers: w.docker, Hubs: w.start().Hubs, Teams: w.docker}
 }
 
-// handWorld holds scratch, a worker that runs, and the orchestrators lead and other, all known to the hub. owner has scratch, or no one when it is empty.
 func handWorld(owner string) *world {
 	w := newWorld()
-	w.docker = agenttest.LeadsWorker()
-	worker := agenttest.Joined(agenttest.Scratch())
-	w.docker.HubOwned = nil
-	if owner != "" {
-		w.docker.HubOwned = []ng.HubWorker{{HubAgent: worker.HubAgent(), Orchestrator: owner}}
-	}
-	for _, target := range []string{agenttest.Lead, "other"} {
-		lead := agenttest.Joined(ng.Agent{Target: target, Kind: ng.OrchestratorKind, Harness: "fake"})
-		w.docker.Listed = append(w.docker.Listed, ng.AgentContainer{Name: lead.Container(), Labels: lead.Labels(), State: ng.ContainerRunning})
-		w.docker.HubKnows = append(w.docker.HubKnows, lead.HubAgent())
-	}
+	w.docker = agenttest.Teams(owner, agenttest.Lead, "other")
 	return w
 }
 
-// handAsker gives the one answer yes to every question, and keeps each question.
 type handAsker struct {
 	yes   bool
 	asked []HandQuestion
@@ -108,18 +96,14 @@ func TestHand_RefusesAndChangesNothing(t *testing.T) {
 		in     HandInput
 		want   ng.Reason
 	}{
-		"a name no agent may have":          {in: HandInput{Worker: "../x", To: "lead"}, want: ng.ReasonUnusable},
-		"an orchestrator no agent may be":   {in: HandInput{Worker: "scratch", To: "--yes"}, want: ng.ReasonUnusable},
-		"a worker another ng is at work on": {change: func(w *world) { w.locks.Held = "scratch" }, in: HandInput{Worker: "scratch", To: "lead"}, want: ng.HeldElsewhere("scratch", "agent").Reason},
-		"a worker that is not there":        {change: func(w *world) { w.docker.Container = ng.ContainerMissing }, in: HandInput{Worker: "scratch", To: "lead"}, want: ng.ReasonNotFound},
-		"an orchestrator that is not there": {change: func(w *world) {
-			w.docker.Listed = []ng.AgentContainer{{Name: "ng-scratch", Labels: w.docker.Labels, State: ng.ContainerRunning}}
-			w.docker.Container, w.docker.Labels = ng.ContainerMissing, nil
-		}, in: HandInput{Worker: "scratch", To: "lead"}, want: ng.ReasonNotFound},
-		"an orchestrator":                      {in: HandInput{Worker: "other", To: "lead"}, want: ng.ReasonUnusable},
+		"a name no agent may have":             {in: HandInput{Worker: "../x", To: "lead"}, want: ng.ReasonUnusable},
+		"an orchestrator no agent may be":      {in: HandInput{Worker: "scratch", To: "--yes"}, want: ng.ReasonUnusable},
+		"a worker another ng is at work on":    {change: func(w *world) { w.locks.Held = "scratch" }, in: HandInput{Worker: "scratch", To: "lead"}, want: ng.HeldElsewhere("scratch", "agent").Reason},
+		"a worker that is not there":           {change: func(w *world) { w.docker.Listed = w.docker.Listed[1:] }, in: HandInput{Worker: "scratch", To: "lead"}, want: ng.ReasonNotFound},
+		"an orchestrator that is not there":    {change: func(w *world) { w.docker.Listed = w.docker.Listed[:1] }, in: HandInput{Worker: "scratch", To: "lead"}, want: ng.ReasonNotFound},
 		"a hub that is stopped":                {change: func(w *world) { w.hubs.Container.State = ng.ContainerStopped }, in: HandInput{Worker: "scratch", To: "lead"}, want: ng.ReasonNotRunning},
 		"a worker that moved since ng looked":  {change: func(w *world) { w.docker.HandMoved = true }, in: HandInput{Worker: "scratch", To: "lead"}, want: ng.ReasonUnusable},
-		"a container whose labels are foreign": {change: func(w *world) { w.docker.Listed[0].Labels = nil }, in: HandInput{Worker: "scratch", To: "lead"}, want: ng.ReasonUnusable},
+		"a container whose labels are foreign": {change: func(w *world) { w.docker.Listed[1].Labels = nil }, in: HandInput{Worker: "scratch", To: "lead"}, want: ng.ReasonUnusable},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := handWorld("")

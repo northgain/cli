@@ -1,0 +1,20 @@
+{
+  "agent": "scratch",
+  "kind": "worker",
+  "harness": "fake",
+  "model": "small",
+  "ticket": "",
+  "container": "ng-scratch",
+  "orchestrator": null,
+  "from": null,
+  "actions": [],
+  "diagnostics": [
+    {
+      "severity": "error",
+      "reason": "Unusable",
+      "summary": "worker scratch or its orchestrator changed meanwhile, so ng left it as it is",
+      "detail": "",
+      "fix": "run this again"
+    }
+  ]
+}

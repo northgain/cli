@@ -4,14 +4,14 @@ package main
 
 import (
 	"bytes"
-	"context"
+
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/cli"
-	"github.com/northgain/cli/internal/command"
+
 	"github.com/northgain/cli/internal/config"
 	"github.com/northgain/cli/internal/ng"
 )
@@ -20,12 +20,7 @@ func TestHand_GivesARunningWorkerToAnOrchestratorAndTakesItBackInTheRealHub(t *t
 	harness := harnesses()[0]
 	worker, home, start := newWorkerOnFakeModel(t, harness, fakeModel(t))
 	engine, lead := worker.engine, worker.name+"-lead"
-	t.Cleanup(func() {
-		container := ng.Agent{Target: lead}.Container()
-		if result, err := (command.Runner{}).Run(context.Background(), "docker", "container", "rm", "--force", container); err != nil {
-			t.Errorf("remove %s: %v", container, result.Explain(err))
-		}
-	})
+	removeAtEnd(t, "container", "rm", "--force", ng.Agent{Target: lead}.Container())
 	files := config.New(testDirs(home).Config, ng.HarnessIDs(harnesses()))
 	var said bytes.Buffer
 	app := cli.App{Stdout: &said, Stderr: &said, Start: start, Hand: agent.Hand{Locks: testDirs(home).Locks, Kinds: files, Containers: engine, Hubs: start.Hubs, Teams: engine}}

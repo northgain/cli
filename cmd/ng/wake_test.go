@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -51,7 +52,11 @@ func TestRun_AnIdleAgentReadsAMessageAndItsDraftIsNeverSent(t *testing.T) {
 			}
 			stopHub(t, start.Hubs)
 			changeStore(t, hub, func(s *store.Store) error {
-				_, err := s.Send(t.Context(), ng.HubMessage{Kind: ng.MessagePlain, From: "sender", To: name, Text: "Rebase on main.", SentAt: sent})
+				lead := ng.HubAgent{Target: "sender", Role: ng.RoleOrchestrator, TokenHash: ng.HashToken(ng.NewSecret("a made-up token"))}
+				if err := errors.Join(s.PutAgent(t.Context(), lead, sent), s.SetOrchestrator(t.Context(), name, lead.Target)); err != nil {
+					return err
+				}
+				_, err := s.Send(t.Context(), ng.HubMessage{Kind: ng.MessagePlain, From: lead.Target, To: name, Text: "Rebase on main.", SentAt: sent})
 				return err //nolint:wrapcheck // the test only fails with it
 			})
 			// A second start brings the hub up again and changes nothing of the agent's.
@@ -131,7 +136,7 @@ func runningNG(t *testing.T, engine docker.CLI, home string, start agent.Start) 
 			Start: start, Stop: agent.Stop{Locks: locks, Containers: engine, Requests: engine, Hub: hub, UserStops: config.NewState(home), Now: agenttest.StoppedAt}, Requests: engine,
 			Remove: agent.Remove{Locks: locks, Hubs: start.Hubs, Requests: engine, UserStops: config.NewState(home), Reading: reading},
 			Logs:   agent.Logs{Reading: reading, Screens: engine}, Diff: agent.Diff{Reading: reading},
-			Workers: agent.Workers{List: listing, Heads: engine, Secrets: engine, Settings: files, Starts: locks, Requests: engine, Hub: hub, Owners: engine, Harnesses: harnesses()},
+			Workers: agent.Workers{List: listing, Heads: engine, Secrets: engine, Settings: files, Starts: locks, Requests: engine, Hub: hub, Harnesses: harnesses()},
 			Locks:   locks, Holds: config.NewState(home), Reports: engine, Sightings: config.NewState(home), Program: program, Log: slog.New(slog.NewTextHandler(t.Output(), nil)),
 			Now: time.Now, //nolint:forbidigo // it waits on real agents
 		}.Run(ctx, func() { close(running) })

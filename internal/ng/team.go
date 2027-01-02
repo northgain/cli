@@ -12,6 +12,31 @@ type HubWorker struct {
 	Orchestrator string `json:"orchestrator"`
 }
 
+// TeamPlace is where the hub has an agent: its role, and its orchestrator when it is a worker that has one.
+type TeamPlace struct {
+	Target       string
+	Role         HubRole
+	Orchestrator string
+}
+
+func (p TeamPlace) lead() string {
+	if p.Role == RoleOrchestrator {
+		return p.Target
+	}
+	return p.Orchestrator
+}
+
+// Reaches reports whether p and other are two of one team: an orchestrator and its workers. It is the same either way round.
+func (p TeamPlace) Reaches(other TeamPlace) bool {
+	return p.Target != other.Target && p.lead() != "" && p.lead() == other.lead()
+}
+
+// Unanswerable reports whether a question from asker can no longer be answered. An asker or a receiver that is gone is in no place.
+// One whose receiver alone is gone may still be answered, by an agent made again under its name.
+func Unanswerable(asker, receiver TeamPlace) bool {
+	return asker.Target == "" || receiver.Target != "" && !asker.Reaches(receiver)
+}
+
 // TeamWorker is one worker of an orchestrator, and how it is doing.
 type TeamWorker struct {
 	Target string

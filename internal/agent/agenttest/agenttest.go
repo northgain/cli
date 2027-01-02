@@ -1101,12 +1101,30 @@ func DiffArchive(files map[string]string) string {
 	return archive.String()
 }
 
+// Teams is a Docker that lists Scratch, which owner has unless it is empty, and orchestrators, all running and known to the hub.
+func Teams(owner string, orchestrators ...string) *Docker {
+	worker := Joined(Scratch())
+	docker := &Docker{}
+	if owner != "" {
+		docker.HubOwned = []ng.HubWorker{{HubAgent: worker.HubAgent(), Orchestrator: owner}}
+	}
+	agents := []ng.Agent{worker}
+	for _, target := range orchestrators {
+		agents = append(agents, Joined(ng.Agent{Target: target, Kind: ng.OrchestratorKind, Harness: "fake"}))
+	}
+	for _, a := range agents {
+		docker.Listed = append(docker.Listed, ng.AgentContainer{Name: a.Container(), Labels: a.Labels(), State: ng.ContainerRunning})
+		docker.HubKnows = append(docker.HubKnows, a.HubAgent())
+	}
+	return docker
+}
+
 // LeadsWorker is a Docker holding scratch, running and ready, as Lead's worker on agenttest.Hub, which knows both.
 func LeadsWorker() *Docker {
 	worker := Joined(Scratch())
 	docker := Ready(worker)
 	docker.HubKnows = KnownTo(worker)
-	docker.HubOwned = []ng.HubWorker{{HubAgent: worker.HubAgent(), Orchestrator: Lead}}
+
 	docker.Standing = ng.RequestStanding{Stands: true, Owner: Lead, WorkerToken: worker.HubToken}
 	return &docker
 }

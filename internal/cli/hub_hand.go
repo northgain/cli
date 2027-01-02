@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -36,8 +35,10 @@ func newHubHandCommand(open OpenHubStore, now func() time.Time) *cobra.Command {
 			return err
 		}
 		worker.Role = ng.RoleWorker
-		if *from != "" && !ng.IsAgentTarget(*from) {
-			return usageError{command: cmd.CommandPath(), err: fmt.Errorf("%q is not an agent's name", *from)}
+		if *from != "" {
+			if err := checkAgentName(cmd, *from); err != nil {
+				return err
+			}
 		}
 		over := ng.Handover{Worker: worker, From: *from}
 		if *to != "" {

@@ -2,7 +2,6 @@ package screen
 
 import (
 	"context"
-	"slices"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -16,10 +15,9 @@ const mostLeads = 6
 // handing is the box that hands a worker over. Its orchestrators are those there as it opened, so none moves under the user's key.
 type handing struct {
 	worker ng.Agent
-	// owner is the orchestrator that has the worker, and empty for none.
-	owner string
-	leads []ng.Agent
-	at    int
+	owner  string
+	leads  []ng.Agent
+	at     int
 }
 
 type handedMsg struct {
@@ -33,8 +31,8 @@ func (c controls) handWorker(worker ng.Agent, to string) tea.Cmd {
 		// It stands unless the use case asks.
 		said := goAhead
 		result, err := c.hand.Run(ctx, agent.HandInput{Worker: worker.Target, To: to, Ask: asker{send: c.send, said: &said}})
-		if err != nil && ctx.Err() != nil && said == goAhead && c.left != nil {
-			c.left.add([]ng.Diagnostic{worker.HandCancelled(to)})
+		if said == goAhead {
+			c.cancelled(ctx, err, worker.HandCancelled(to))
 		}
 		return handedMsg{result: result, err: err}
 	})
@@ -50,9 +48,8 @@ func (m model) handSelected() (model, tea.Cmd) {
 		m.note = note{text: oneLine(withFix(*refused))}
 		return m, nil
 	}
-	open := handing{worker: at.Agent, owner: at.OwnerIn(m.workers)}
-	open.leads = slices.DeleteFunc(m.leads(), func(lead ng.Agent) bool { return lead.Target == open.owner })
-	if len(open.leads) == 0 && open.owner == "" && m.workersKnown {
+	open := m.handingOf(at.Agent)
+	if !open.offers() {
 		m.note = note{text: "There is no orchestrator to hand " + at.Named() + " to. N starts one."}
 		return m, nil
 	}
@@ -60,15 +57,19 @@ func (m model) handSelected() (model, tea.Cmd) {
 	return m, nil
 }
 
-// leads is every orchestrator Docker lists.
-func (m model) leads() []ng.Agent {
-	var leads []ng.Agent
+func (m model) handingOf(worker ng.Agent) handing {
+	open := handing{worker: worker, owner: worker.OwnerIn(m.workers)}
 	for _, a := range m.listed {
-		if ng.RoleOf(a.Kind) == ng.RoleOrchestrator {
-			leads = append(leads, a.Agent)
+		if ng.RoleOf(a.Kind) == ng.RoleOrchestrator && a.Target != open.owner {
+			open.leads = append(open.leads, a.Agent)
 		}
 	}
-	return leads
+	return open
+}
+
+// offers reports whether there is anyone to hand the worker to, or to take it back from.
+func (h handing) offers() bool {
+	return h.worker.NotHanded() == nil && (len(h.leads) > 0 || h.owner != "")
 }
 
 func (m model) handDialog(open handing) dialog {
@@ -142,24 +143,23 @@ func (m model) handed(msg handedMsg) model {
 		said = oneLine(msg.err.Error())
 	case failed:
 		said = oneLine(withFix(stopped))
-	case msg.result.Declined:
-		said = "Nothing handed over."
 	default:
-		said = msg.result.Handover.Said(msg.result.Agent, msg.result.Actions)
+		said = msg.result.Said()
 	}
 	m.note = note{text: said, stays: true}
 	return m
 }
 
-// moveDialog is the question before a worker is taken from one orchestrator for another.
-func (m model) moveDialog(asked askMsg) dialog {
-	warning := asked.move.Handover.Warning(asked.move.Worker)
-	return dialog{
-		title: warning.Question, lines: m.theme.indented(warning.Lines), cancel: asked.say(keepIt),
-		keys: []dialogKey{{keys: []string{"y"}, words: "hand over", act: asked.say(goAhead)}, {keys: []string{"n"}, words: "leave it", act: asked.say(keepIt)}},
+func moveDialog(question agent.HandQuestion) askDialog {
+	return func(m model, asked askMsg) dialog {
+		warning := question.Handover.Warning(question.Worker)
+		return dialog{
+			title: warning.Question, lines: m.theme.indented(warning.Lines), cancel: asked.say(keepIt),
+			keys: []dialogKey{{keys: []string{"y"}, words: "hand over", act: asked.say(goAhead)}, {keys: []string{"n"}, words: "leave it", act: asked.say(keepIt)}},
+		}
 	}
 }
 
 func (a asker) ConfirmHandWorker(ctx context.Context, question agent.HandQuestion) (bool, error) {
-	return a.ask(ctx, askMsg{move: &question})
+	return a.ask(ctx, moveDialog(question))
 }

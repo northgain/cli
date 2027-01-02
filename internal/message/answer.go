@@ -10,7 +10,6 @@ import (
 
 // Answer closes a question by sending its asker the answer.
 type Answer struct {
-	Teams   Teams
 	Mailbox Mailbox
 }
 
@@ -27,7 +26,7 @@ type AnswerResult struct {
 	ID int64
 }
 
-// Run refuses text the hub cannot keep, then, with ng.ErrNoOpenQuestion, anything but an open question to the caller from an agent it still reaches.
+// Run refuses text the hub cannot keep, then, with ng.ErrNoOpenQuestion, anything but an open question to the caller. The mailbox refuses an asker out of its reach so too.
 func (a Answer) Run(ctx context.Context, in AnswerInput) (AnswerResult, error) {
 	if err := ng.CheckHubText(in.Text); err != nil {
 		return AnswerResult{}, fmt.Errorf("check the text: %w", err)
@@ -39,14 +38,7 @@ func (a Answer) Run(ctx context.Context, in AnswerInput) (AnswerResult, error) {
 	if !open {
 		return AnswerResult{}, ng.ErrNoOpenQuestion
 	}
-	// An asker taken from the caller's team since is out of its reach, as any other agent is.
-	ok, err := reaches(ctx, a.Teams, in.Caller, question.From)
-	if err != nil {
-		return AnswerResult{}, err
-	}
-	if !ok {
-		return AnswerResult{}, ng.ErrNoOpenQuestion
-	}
+
 	id, err := a.Mailbox.AnswerQuestion(ctx, in.Question, ng.HubMessage{From: in.Caller.Target, To: question.From, Text: in.Text, SentAt: in.At})
 	if err != nil {
 		return AnswerResult{}, fmt.Errorf("answer question %d: %w", in.Question, err)

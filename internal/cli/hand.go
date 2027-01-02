@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -10,9 +11,6 @@ import (
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/ng"
 )
-
-// nothingHanded is said when the user declines to take a worker from its orchestrator.
-const nothingHanded = "Nothing handed over.\n"
 
 func newHandCommand(hand agent.Hand, s screen) *cobra.Command {
 	var back, yes, asJSON bool
@@ -31,7 +29,7 @@ func newHandCommand(hand agent.Hand, s screen) *cobra.Command {
 				return atMostArgs(2)(cmd, args)
 			case back && len(args) == 2:
 				return misuse("an orchestrator or --back, not both")
-			case len(args) == 0, !back && len(args) == 1:
+			case len(args) == 0, !back && len(args) == 1, slices.Contains(args, ""):
 				return misuse("a worker, and an orchestrator or --back")
 			}
 			return nil
@@ -54,33 +52,28 @@ func newHandCommand(hand agent.Hand, s screen) *cobra.Command {
 }
 
 func handLines(result agent.HandResult) string {
-	if result.Declined {
-		return nothingHanded
-	}
 	var text strings.Builder
 	writeDiagnostics(&text, result.Diagnostics)
 	if !result.Failed() {
-		text.WriteString(result.Handover.Said(result.Agent, result.Actions) + "\n")
+		text.WriteString(result.Said() + "\n")
 	}
 	return text.String()
 }
 
 type handJSON struct {
 	agentJSON
-	// Orchestrator has the worker now, and From had it when the run began. Each is empty for none, and when the run was refused.
-	Orchestrator string          `json:"orchestrator"`
-	From         string          `json:"from"`
+	// Orchestrator has the worker now, and From had it when the run began. Each is empty for none, and null when the run was refused, since ng may not know.
+	Orchestrator *string         `json:"orchestrator"`
+	From         *string         `json:"from"`
 	Actions      []ng.HandAction `json:"actions"`
 	Diagnostics  []ng.Diagnostic `json:"diagnostics"`
 }
 
 func writeHandJSON(out io.Writer, result agent.HandResult) error {
-	now := result.Handover.From
-	if len(result.Actions) > 0 {
-		now = result.Handover.To.Target
+	said := handJSON{agentJSON: newAgentJSON(result.Agent), Actions: orEmpty(result.Actions), Diagnostics: orEmpty(result.Diagnostics)}
+	if !result.Failed() {
+		owner := result.Handover.Owner(result.Actions)
+		said.Orchestrator, said.From = &owner, &result.Handover.From
 	}
-	return writeJSON(out, handJSON{
-		agentJSON: newAgentJSON(result.Agent), Orchestrator: now, From: result.Handover.From,
-		Actions: orEmpty(result.Actions), Diagnostics: orEmpty(result.Diagnostics),
-	})
+	return writeJSON(out, said)
 }

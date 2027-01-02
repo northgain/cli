@@ -7,14 +7,9 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// Owners says whose each worker is, as the hub's store holds it now.
-type Owners interface {
-	HubWorkers(ctx context.Context, hub ng.Hub) ([]ng.HubWorker, error)
-}
-
 // HubTeams is whose each worker is, which only Hand changes, for the user.
 type HubTeams interface {
-	Owners
+	HubWorkers(ctx context.Context, hub ng.Hub) ([]ng.HubWorker, error)
 	// HandWorker reports false when the worker, or an orchestrator, is not as over says any more.
 	HandWorker(ctx context.Context, hub ng.Hub, over ng.Handover) (bool, error)
 }
@@ -63,6 +58,14 @@ type HandResult struct {
 
 // Failed reports whether a diagnostic stopped the run.
 func (r HandResult) Failed() bool { return ng.Stopped(r.Diagnostics) }
+
+// Said is what a run that was not refused did, in one sentence.
+func (r HandResult) Said() string {
+	if r.Declined {
+		return "Nothing handed over."
+	}
+	return r.Handover.Said(r.Agent, r.Actions)
+}
 
 // Run moves the worker under its lock, so no start, stop or removal of it is under way. The hub tells the worker and each orchestrator.
 func (h Hand) Run(ctx context.Context, in HandInput) (result HandResult, err error) {
@@ -125,16 +128,13 @@ func (h Hand) snapshot(ctx context.Context, in HandInput) (ng.HandSnapshot, *ng.
 	found := ng.HandSnapshot{Hub: h.Hubs.Hub.Container}
 	var refused *ng.Diagnostic
 	var err error
-	if found.Worker, _, refused, err = findLabelled(ctx, h.Kinds, h.Containers, in.Worker); err != nil || refused != nil {
+	if found.Worker, _, refused, err = findLabelled(ctx, h.Kinds, h.Containers, ng.Agent{Kind: ng.WorkerKind, Target: in.Worker}); err != nil || refused != nil {
 		return found, refused, err
 	}
 	if in.To != "" {
-		to, labelled, container, err := findAgent(ctx, h.Containers, in.To)
-		if err != nil {
-			return found, nil, err
-		}
-		if !labelled && container.State != ng.ContainerMissing {
-			return found, unlabelled(in.To), nil
+		to, _, refused, err := findLabelled(ctx, h.Kinds, h.Containers, ng.Agent{Kind: ng.OrchestratorKind, Target: in.To})
+		if err != nil || refused != nil {
+			return found, refused, err
 		}
 		found.To = &to
 	}

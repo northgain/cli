@@ -13,21 +13,13 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// withTeams shows scratch, selected, which owner has unless it is empty, beside orchestrators.
 func withTeams(t *testing.T, owner string, orchestrators ...string) (model, *agenttest.Docker, <-chan tea.Msg) {
 	t.Helper()
-	docker := agenttest.LeadsWorker()
-	worker := agenttest.Joined(agenttest.Scratch())
-	agents := []ng.ListedAgent{{Agent: worker, Activity: ng.Activity{State: ng.AgentWorking}}}
-	for _, target := range orchestrators {
-		lead := agenttest.Joined(ng.Agent{Target: target, Kind: ng.OrchestratorKind, Harness: "fake"})
-		docker.Listed = append(docker.Listed, ng.AgentContainer{Name: lead.Container(), Labels: lead.Labels(), State: ng.ContainerRunning})
-		docker.HubKnows = append(docker.HubKnows, lead.HubAgent())
-		agents = append(agents, ng.ListedAgent{Agent: lead, Activity: ng.Activity{State: ng.AgentWaiting}})
-	}
-	docker.HubOwned = nil
-	if owner != "" {
-		docker.HubOwned = []ng.HubWorker{{HubAgent: worker.HubAgent(), Orchestrator: owner}}
+	docker := agenttest.Teams(owner, orchestrators...)
+	var agents []ng.ListedAgent
+	for _, container := range docker.Listed {
+		listed, _ := container.Listed()
+		agents = append(agents, listed)
 	}
 	m, told := controlled(t, docker, agenttest.Keychain{})
 	m, _ = update(t, m, agentsMsg{WatchUpdate: agent.WatchUpdate{Agents: agents, Workers: docker.HubOwned, WorkersKnown: true}})
@@ -112,6 +104,9 @@ func TestPress_HAsksBeforeItTakesAWorkerFromAnotherOrchestrator(t *testing.T) {
 
 func TestPress_HOpensNoBoxWithNothingToHandOver(t *testing.T) {
 	m, docker, _ := withTeams(t, "")
+	if strings.Contains(text(m), "H hand") {
+		t.Errorf("it offers H with no orchestrator:\n%s", text(m))
+	}
 	alone := text(press(t, m, "H"))
 	m, _, _ = withTeams(t, "", "lead")
 	onLead := text(press(t, m, orchestratorsPane.key()+"H"))

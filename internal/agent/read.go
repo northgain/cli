@@ -74,7 +74,7 @@ func (r Reading) find(ctx context.Context, target string, request *ng.HubRequest
 	if request != nil {
 		return r.findFor(ctx, *request)
 	}
-	found, state, refused, err := findLabelled(ctx, r.Kinds, r.Containers, target)
+	found, state, refused, err := findLabelled(ctx, r.Kinds, r.Containers, ng.Agent{Kind: ng.WorkerKind, Target: target})
 	if err != nil || refused != nil {
 		return readTarget{}, listed(refused), err
 	}
@@ -97,9 +97,8 @@ func (r Reading) findFor(ctx context.Context, request ng.HubRequest) (readTarget
 	return r.prepare(ctx, found, container.State)
 }
 
-// refuseReplaced refuses what request read of its worker when another agent took the worker's name meanwhile, since it may be that one's.
-// One the user took back meanwhile needs no look here: the hub refused the request as the worker moved, and keeps no second answer.
-// A read of the user's, whose request is nil, and one that found no agent to read hold nothing to refuse.
+// refuseReplaced refuses what request read when another agent took the worker's name meanwhile. A read of the user's has no request and nothing to refuse.
+// A worker taken back meanwhile needs no look: the hub refused the request as it moved, and keeps no second answer.
 func (r Reading) refuseReplaced(ctx context.Context, request *ng.HubRequest, read ng.Agent) (*ng.Diagnostic, error) {
 	if request == nil || read.Target == "" {
 		return nil, nil

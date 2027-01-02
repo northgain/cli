@@ -15,7 +15,7 @@ import (
 func (w *world) workers() Workers {
 	return Workers{
 		List: List{Containers: w.docker}, Heads: w.docker, Secrets: w.docker, Settings: w.settings, Starts: w.locks,
-		Requests: w.docker, Hub: agenttest.Hub(), Owners: w.docker, Harnesses: []ng.Harness{ngtest.Harness{HarnessID: "fake"}},
+		Requests: w.docker, Hub: agenttest.Hub(), Harnesses: []ng.Harness{ngtest.Harness{HarnessID: "fake"}},
 	}
 }
 
@@ -37,15 +37,12 @@ func teamWorld() (w *world, known []ng.HubWorker) {
 	for _, a := range []ng.Agent{blocked, done} {
 		known = append(known, ng.HubWorker{HubAgent: a.HubAgent(), Orchestrator: agenttest.Lead})
 	}
-	known = append(known, ng.HubWorker{HubAgent: users.HubAgent(), Orchestrator: "other"})
-	w.docker.HubOwned = known
-	return w, known
+	return w, append(known, ng.HubWorker{HubAgent: users.HubAgent(), Orchestrator: "other"})
 }
 
 func TestWorkers_AreTheOrchestratorsOwnWithTheirQuestionTicketAndBranch(t *testing.T) {
 	w, known := teamWorld()
 	known = append(known, ng.HubWorker{HubAgent: ng.HubAgent{Target: "gone", Role: ng.RoleWorker, TokenHash: ng.HashToken(ng.NewSecret("gone"))}, Orchestrator: agenttest.Lead})
-	w.docker.HubOwned = known
 	w.locks.Starting = []string{"starting", "done"}
 
 	got, err := w.workers().Run(t.Context(), WorkersInput{For: agenttest.Asked(ng.RequestWorkers), Known: known})
@@ -89,18 +86,6 @@ func TestWorkers_ShowNothingOfAnAgentMadeAgainUnderAWorkersNameMeanwhile(t *test
 
 	if want := []ng.WorkerShown{{Worker: "api-42", State: ng.AgentGone}}; err != nil || !reflect.DeepEqual(got.Team.Workers, want) {
 		t.Errorf("Run() = %+v, %v, want %+v alone", got, err, want)
-	}
-}
-
-func TestWorkers_LeaveOutOneTheUserTookBackWhileItWasRead(t *testing.T) {
-	w, known := teamWorld()
-	w.docker.HubOwned = known[1:]
-	w.docker.Heads = nil
-
-	got, err := w.workers().Run(t.Context(), WorkersInput{For: agenttest.Asked(ng.RequestWorkers), Known: known})
-
-	if want := []ng.WorkerShown{{Worker: "done", State: ng.AgentDone}}; err != nil || !reflect.DeepEqual(got.Team.Workers, want) || len(got.Diagnostics) != 0 {
-		t.Errorf("Run() = %+v, %v, want %+v and nothing of the other", got, err, want)
 	}
 }
 

@@ -32,10 +32,8 @@ func (m model) dialog() (dialog, bool) {
 	switch {
 	case !m.keysToList():
 		return dialog{}, false
-	case len(m.asking) > 0 && m.asking[0].move != nil:
-		return m.moveDialog(m.asking[0]), true
 	case len(m.asking) > 0:
-		return m.removeDialog(m.asking[0]), true
+		return m.asking[0].dialog(m, m.asking[0]), true
 	case m.quitting:
 		return m.quitDialog(), true
 	case m.form != nil:

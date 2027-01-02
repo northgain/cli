@@ -48,7 +48,6 @@ func TestPlanHand_SaysWhoCanBeHandedToWhom(t *testing.T) {
 		{name: "one the hub does not know yet", worker: worker, to: &lead, unknown: "api-42", refused: ReasonNotRunning, says: "does not know worker api-42"},
 		{name: "while the hub is down", worker: worker, to: &lead, down: true, refused: ReasonNotRunning, says: "the hub is stopped"},
 		{name: "an agent with no token while the hub is down", worker: noToken, to: &lead, down: true, refused: ReasonOutdated, says: "before ng had a hub"},
-		{name: "to an agent that is not there", worker: worker, to: &Agent{Target: "lead"}, refused: ReasonNotFound, says: "No agent is named lead"},
 		{name: "to a worker", worker: worker, to: new(handed("lead", WorkerKind)), refused: ReasonUnusable, says: "worker lead is not an orchestrator"},
 		{name: "to an orchestrator with no token", worker: worker, to: &leadWithNoToken, refused: ReasonOutdated, says: "orchestrator lead was made before ng had a hub"},
 		{name: "to an orchestrator the hub does not know yet", worker: worker, to: &lead, unknown: "lead", refused: ReasonNotRunning, says: "does not know orchestrator lead"},

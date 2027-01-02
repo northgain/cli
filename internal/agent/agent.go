@@ -52,9 +52,10 @@ func findAgent(ctx context.Context, containers Containers, target string) (found
 	return found, labelled, container, nil
 }
 
-// findLabelled is the agent named target, as its container's labels say, and the container's state,
-// or the diagnostic that says why there is no such agent.
-func findLabelled(ctx context.Context, kinds Kinds, containers Containers, target string) (ng.Agent, ng.ContainerState, *ng.Diagnostic, error) {
+// findLabelled is the agent of wanted's name, of whatever kind its container's labels say, and the container's state,
+// or the diagnostic that says why there is no such agent, with how to start one of wanted's kind.
+func findLabelled(ctx context.Context, kinds Kinds, containers Containers, wanted ng.Agent) (ng.Agent, ng.ContainerState, *ng.Diagnostic, error) {
+	target := wanted.Target
 	if refused := ng.CheckTarget(target); refused != nil {
 		return ng.Agent{}, ng.ContainerMissing, refused, nil
 	}
@@ -64,7 +65,7 @@ func findLabelled(ctx context.Context, kinds Kinds, containers Containers, targe
 	case err != nil:
 		return ng.Agent{}, ng.ContainerMissing, nil, err
 	case state == ng.ContainerMissing:
-		refused, err := missing(ctx, kinds, target)
+		refused, err := missing(ctx, kinds, wanted)
 		return ng.Agent{}, ng.ContainerMissing, refused, err
 	case !labelled:
 		return ng.Agent{}, ng.ContainerMissing, unlabelled(target), nil
@@ -72,8 +73,8 @@ func findLabelled(ctx context.Context, kinds Kinds, containers Containers, targe
 	return found, state, nil, nil
 }
 
-// missing says how to start the agent as a worker, with the kinds ng can start.
-func missing(ctx context.Context, kinds Kinds, target string) (*ng.Diagnostic, error) {
+// missing says how to start the agent as its kind, when ng can, with the kinds it can start.
+func missing(ctx context.Context, kinds Kinds, wanted ng.Agent) (*ng.Diagnostic, error) {
 	names, err := kinds.KindNames(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list kinds: %w", err)
@@ -81,12 +82,12 @@ func missing(ctx context.Context, kinds Kinds, target string) (*ng.Diagnostic, e
 	refused := ng.Diagnostic{
 		Severity: ng.SeverityError,
 		Reason:   ng.ReasonNotFound,
-		Summary:  "No agent is named " + target,
+		Summary:  "No agent is named " + wanted.Target,
 		Detail:   "the kinds on this Mac and built into ng are " + strings.Join(names, ", "),
-		Fix:      ng.Agent{Kind: "<kind>", Target: target}.StartCommand(),
+		Fix:      ng.Agent{Kind: "<kind>", Target: wanted.Target}.StartCommand(),
 	}
-	if slices.Contains(names, ng.WorkerKind) {
-		refused.Fix = ng.Agent{Kind: ng.WorkerKind, Target: target}.StartCommand()
+	if slices.Contains(names, wanted.Kind) {
+		refused.Fix = wanted.StartCommand()
 	}
 	return &refused, nil
 }

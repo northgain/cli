@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -22,7 +23,6 @@ func hand(t *testing.T, store *Store, over ng.Handover) bool {
 	return moved
 }
 
-// openTo is the IDs of the questions open to recipient, and the texts of what the hub told it.
 func openTo(t *testing.T, store *Store, recipient string) (questions []int64, told []string) {
 	t.Helper()
 	messages, _, err := store.OpenMessages(t.Context(), recipient, minutes(6))
@@ -129,10 +129,12 @@ func TestHandWorker_RefusesEveryRequestStillOpenAboutTheWorker(t *testing.T) {
 	store := team(t)
 	taken := takenRequest(t, store, asked(1, ng.RequestStart, "{}"))
 	waiting, read := asked(2, ng.RequestStop, ""), asked(3, ng.RequestDiff, "")
+	workers := asked(6, ng.RequestWorkers, "")
+	workers.Worker = orchestrator
 	ofSibling, ofOther := asked(4, ng.RequestStop, ""), asked(5, ng.RequestStart, "{}")
 	ofSibling.Worker = sibling
 	ofOther.Orchestrator, ofOther.OrchestratorToken = other, agent(other).TokenHash
-	for _, request := range []ng.HubRequest{waiting, read, ofSibling, ofOther} {
+	for _, request := range []ng.HubRequest{waiting, read, workers, ofSibling, ofOther} {
 		if _, err := store.AddRequest(t.Context(), request); err != nil {
 			t.Fatal(err)
 		}
@@ -147,7 +149,8 @@ func TestHandWorker_RefusesEveryRequestStillOpenAboutTheWorker(t *testing.T) {
 		answer  string
 	}{
 		"taken": {taken, ng.RequestAnswered, refusal}, "waiting": {waiting, ng.RequestAnswered, refusal}, "a read": {read, ng.RequestAnswered, refusal},
-		"about another worker": {ofSibling, ng.RequestWaiting, ""}, "of its new orchestrator": {ofOther, ng.RequestWaiting, ""},
+		"a read of every worker": {workers, ng.RequestAnswered, ng.RequestAnswer{Problems: []ng.Diagnostic{ng.WorkersChanged()}}.Encode()},
+		"about another worker":   {ofSibling, ng.RequestWaiting, ""}, "of its new orchestrator": {ofOther, ng.RequestWaiting, ""},
 	} {
 		if kept, _, err := store.Request(t.Context(), tt.request.Key); err != nil || kept.State != tt.state || kept.Answer != tt.answer {
 			t.Errorf("%s: the request is %q with %q, %v; want %q with %q", name, kept.State, kept.Answer, err, tt.state, tt.answer)
@@ -182,6 +185,60 @@ func TestForgottenAgent_LeavesNoQuestionOfItsOpenAndKeepsTheOnesToIt(t *testing.
 	}
 }
 
+func TestForgottenOrchestrator_LeavesNoQuestionBetweenItsWorkersOpen(t *testing.T) {
+	again := remade(orchestrator, ng.NewSecret("a token made since"))
+	for name, forget := range map[string]func(*Store) error{
+		"removed":    func(s *Store) error { return s.RemoveAgent(t.Context(), agent(orchestrator), minutes(5)) },
+		"made again": func(s *Store) error { return s.PutAgent(t.Context(), again, minutes(5)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := team(t)
+			send(t, store, question(worker, sibling))
+
+			if err := forget(store); err != nil {
+				t.Fatal(err)
+			}
+
+			open, _ := openTo(t, store, sibling)
+			if _, told := openTo(t, store, worker); len(open) != 0 || len(told) != 1 {
+				t.Errorf("the sibling has %v open and the asker was told %q, want none and one message", open, told)
+			}
+		})
+	}
+}
+
+func TestHandWorker_LeavesNoMessageToReportBetweenAgentsOutOfReach(t *testing.T) {
+	store := team(t)
+	send(t, store, plain(orchestrator, worker))
+	send(t, store, plain(worker, sibling))
+	kept := send(t, store, plain(orchestrator, sibling))
+
+	hand(t, store, ng.Handover{Worker: agent(worker), From: orchestrator})
+
+	unclosed := slices.DeleteFunc(watched(t, store), func(m ng.UnclosedMessage) bool { return m.From == ng.HubSender })
+	if len(unclosed) != 1 || unclosed[0].ID != kept {
+		t.Errorf("still to be reported are %+v, want only message %d", unclosed, kept)
+	}
+}
+
+func TestStore_RefusesAMessageAndAnAnswerToAnAgentOutOfReach(t *testing.T) {
+	store := team(t)
+	toIt := send(t, store, question(sibling, worker))
+	if err := store.RemoveAgent(t.Context(), agent(worker), minutes(1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PutAgent(t.Context(), remade(worker, ng.NewSecret("a token made since")), minutes(2)); err != nil {
+		t.Fatal(err)
+	}
+
+	_, sendErr := store.Send(t.Context(), question(orchestrator, worker))
+	_, answerErr := store.AnswerQuestion(t.Context(), toIt, ng.HubMessage{From: worker, To: sibling, Text: "Yes.", SentAt: minutes(3)})
+
+	if !errors.Is(sendErr, ng.ErrNoSuchAgent) || !errors.Is(answerErr, ng.ErrNoOpenQuestion) {
+		t.Errorf("Send: %v and AnswerQuestion: %v, want %v and %v", sendErr, answerErr, ng.ErrNoSuchAgent, ng.ErrNoOpenQuestion)
+	}
+}
+
 func TestOpen_ClosesTheQuestionsOfAgentsRemovedBeforeTheUpgrade(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hub.db")
 	before := schema()
@@ -191,13 +248,18 @@ func TestOpen_ClosesTheQuestionsOfAgentsRemovedBeforeTheUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := &Store{db: db}
-	for _, target := range []string{worker, orchestrator} {
-		if err := old.PutAgent(t.Context(), agent(target), minutes(0)); err != nil {
+	putAgents(t, old)
+	for _, one := range []string{worker, sibling} {
+		if err := old.SetOrchestrator(t.Context(), one, orchestrator); err != nil {
 			t.Fatal(err)
 		}
 	}
-	send(t, old, question("gone", orchestrator))
+	send(t, old, question(sibling, orchestrator))
 	kept := send(t, old, question(worker, orchestrator))
+	// As an ng from before the upgrade removed an agent.
+	if _, err := db.ExecContext(t.Context(), `DELETE FROM agents WHERE target = ?`, sibling); err != nil {
+		t.Fatal(err)
+	}
 	closeStore(t, old)
 
 	store := open(t, path)

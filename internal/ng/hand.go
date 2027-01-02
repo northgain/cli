@@ -45,7 +45,7 @@ type HandSnapshot struct {
 	Hub     string
 	HubDown *Diagnostic
 	Worker  Agent
-	// To is the orchestrator to hand the worker to, its target alone when no agent has that name, and nil to take the worker back.
+	// To is the agent to hand the worker to, and nil to take the worker back.
 	To *Agent
 	// Known is every agent the hub knows, and Workers whose each worker is.
 	Known   []HubAgent
@@ -99,6 +99,7 @@ func (a Agent) NotHanded() *Diagnostic {
 		Severity: SeverityError,
 		Reason:   ReasonUnusable,
 		Summary:  "Only a worker can be handed over, not " + a.Named(),
+		Fix:      "ng ls",
 	}
 }
 
@@ -109,15 +110,7 @@ func (s HandSnapshot) refused() *Diagnostic {
 	if refused := s.unreached(s.Worker); refused != nil || s.To == nil {
 		return refused
 	}
-	switch {
-	case s.To.Kind == "":
-		return &Diagnostic{
-			Severity: SeverityError,
-			Reason:   ReasonNotFound,
-			Summary:  "No agent is named " + s.To.Target,
-			Fix:      Agent{Kind: OrchestratorKind, Target: s.To.Target}.StartCommand(),
-		}
-	case RoleOf(s.To.Kind) != RoleOrchestrator:
+	if RoleOf(s.To.Kind) != RoleOrchestrator {
 		return &Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonUnusable,
@@ -159,17 +152,30 @@ func MovedMeanwhile(worker Agent) Diagnostic {
 	}
 }
 
+// WorkersChanged refuses an orchestrator's read of all its workers when one of them was moved meanwhile, since the answer could show it.
+func WorkersChanged() Diagnostic {
+	return Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonUnusable,
+		Summary:  "Your workers changed while ng read them",
+		Fix:      "call ng_workers again",
+	}
+}
+
 // HandCancelled says handing a to the orchestrator to, or taking it back when to is empty, was cancelled before ng knew whether it was done, with the command that finishes it.
 func (a Agent) HandCancelled(to string) Diagnostic {
-	cancelled := Diagnostic{
-		Severity: SeverityError, Reason: ReasonCheckFailed, Detail: "ng ended before it did",
-		Summary: "Taking " + a.Named() + " back was cancelled, so its orchestrator may still have it", Fix: "ng hand " + a.Target + " --back",
+	if to == "" {
+		return cancelled("Taking "+a.Named()+" back was cancelled, so its orchestrator may still have it", "ng hand "+a.Target+" --back")
 	}
-	if to != "" {
-		cancelled.Summary = "Handing " + a.Named() + " to orchestrator " + to + " was cancelled, so it may not have it"
-		cancelled.Fix = "ng hand " + a.Target + " " + to
+	return cancelled("Handing "+a.Named()+" to orchestrator "+to+" was cancelled, so it may not have it", "ng hand "+a.Target+" "+to)
+}
+
+// Owner is the orchestrator that has the worker once a run that was not refused did what applied says, and empty for none.
+func (h Handover) Owner(applied []HandAction) string {
+	if len(applied) > 0 {
+		return h.To.Target
 	}
-	return cancelled
+	return h.From
 }
 
 // Warning is what the user is told before a worker is taken from one orchestrator for another.

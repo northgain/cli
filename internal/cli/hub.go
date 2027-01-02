@@ -42,10 +42,17 @@ func requireStore(cmd *cobra.Command, store string) error {
 	return nil
 }
 
+func checkAgentName(cmd *cobra.Command, name string) error {
+	if !ng.IsAgentTarget(name) {
+		return usageError{command: cmd.CommandPath(), err: fmt.Errorf("%q is not an agent's name", name)}
+	}
+	return nil
+}
+
 // hubAgentOf is the agent and token hash a hub command was given, or the misuse that refuses them.
 func hubAgentOf(cmd *cobra.Command, target, hash string) (ng.HubAgent, error) {
-	if !ng.IsAgentTarget(target) {
-		return ng.HubAgent{}, usageError{command: cmd.CommandPath(), err: fmt.Errorf("%q is not an agent's name", target)}
+	if err := checkAgentName(cmd, target); err != nil {
+		return ng.HubAgent{}, err
 	}
 	parsed, ok := ng.ParseTokenHash(hash)
 	if !ok {
