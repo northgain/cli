@@ -98,7 +98,7 @@ func (o sessions) open(ctx context.Context, to ng.Agent, size image.Point) (*liv
 	var passing sync.WaitGroup
 	var drawing, answering error
 	passing.Go(func() {
-		if drawing = s.show(outer, drew, o.send); drawing != nil {
+		if drawing = s.show(outer, restOfCharacter, drew, o.send); drawing != nil {
 			end()
 		}
 	})
@@ -208,7 +208,8 @@ func repeatsTooMuch[P interface {
 }
 
 // show returns an error only when what the agent drew broke the emulator.
-func (s *liveSession) show(from *os.File, drew chan<- struct{}, send func(tea.Msg)) error {
+// rest is how long it waits for the rest of a character.
+func (s *liveSession) show(from *os.File, rest time.Duration, drew chan<- struct{}, send func(tea.Msg)) error {
 	output := make([]byte, mostRead)
 	held, first := 0, true
 	// until is when what is held back is drawn as it is.
@@ -254,7 +255,7 @@ func (s *liveSession) show(from *os.File, drew chan<- struct{}, send func(tea.Ms
 		case held == 0:
 			until = time.Time{}
 		case drawn || until.IsZero():
-			until = time.Now().Add(restOfCharacter)
+			until = time.Now().Add(rest)
 		}
 		if err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
 			return nil //nolint:nilerr // the terminal was closed, so the session is over
@@ -262,8 +263,7 @@ func (s *liveSession) show(from *os.File, drew chan<- struct{}, send func(tea.Ms
 	}
 }
 
-// readWaiting reads what has already arrived, and never waits.
-// Read gives up once its deadline is past, even when a busy Mac kept it from looking before then.
+// readWaiting is for after Read gave up at its deadline, which it does without looking when a busy Mac held it up until then.
 func readWaiting(from *os.File, into []byte) int {
 	raw, err := from.SyscallConn()
 	if err != nil {
