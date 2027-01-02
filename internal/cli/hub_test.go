@@ -163,7 +163,10 @@ func (s *hubStore) ShowRequest(_ context.Context, key, shown string, at time.Tim
 }
 
 // Approvals is the request of the tests once it was shown.
-func (s *hubStore) Approvals(context.Context) ([]ng.Approval, error) {
+func (s *hubStore) Approvals(_ context.Context, at time.Time) ([]ng.Approval, error) {
+	if at.IsZero() {
+		return nil, errors.New("no time was given")
+	}
 	if s.shown == "" {
 		return nil, nil
 	}

@@ -71,10 +71,9 @@ type Runner struct {
 	Reports   Reports
 	Sightings Sightings
 	Program   Program
-	// Settings says whether requests wait for the user.
-	Settings agent.Settings
-	Log      *slog.Logger
-	Now      func() time.Time
+	Settings  agent.Settings
+	Log       *slog.Logger
+	Now       func() time.Time
 }
 
 // Run wakes agents and carries out requests until ctx ends, and outlives the hub and Docker stopping and coming back. It ends by itself only once the hub is a newer ng's or its own program was replaced. It calls running once it is the one runner.
@@ -120,8 +119,7 @@ type loop struct {
 	// reporting means a goroutine is having the hub report messages.
 	reporting bool
 	// openKeys is the key of each open request, oldest first, and jobs how far this runner got with each.
-	openKeys []string
-	// approvals is each open request that waits for the user.
+	openKeys  []string
 	approvals []ng.Approval
 	jobs      map[string]*job
 	// workers is whose each worker is, as the hub last said.

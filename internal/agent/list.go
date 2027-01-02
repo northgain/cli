@@ -26,7 +26,7 @@ type List struct {
 	// Waking is how a message reaches the agents, which the list says beside them.
 	Waking Waking
 	// Approvals is nil for a caller that does not ask which requests wait for the user.
-	Approvals Approvals
+	Approvals ApprovalsReader
 }
 
 // ListInput asks for every agent.
@@ -52,11 +52,12 @@ func (l List) Run(ctx context.Context, _ ListInput) (ListResult, error) {
 	found := hub.Report(hub.Found(containers))
 	var result ListResult
 	var reading sync.WaitGroup
-	if l.Approvals != nil && found.State == ng.HubAnswering {
-		reading.Go(func() { result.Approvals, result.ApprovalsUnread = l.approvals(ctx, agents) })
+	// No one but an orchestrator makes requests, so without one the hub is not asked.
+	leads := slices.ContainsFunc(agents, func(a ng.ListedAgent) bool { return a.Kind == ng.OrchestratorKind })
+	if l.Approvals != nil && leads && found.State == ng.HubAnswering {
+		reading.Go(func() { result.Approvals, result.ApprovalsUnread = l.approvals(ctx) })
 	}
-	// What was read beside it replaces each agent in a list of its own.
-	result.Agents = l.read(ctx, slices.Clone(agents))
+	result.Agents = l.read(ctx, agents)
 	reading.Wait()
 	result.Waking = ng.ReportWaking(found, l.Waking.runner(ctx), result.Agents)
 	if err := ctx.Err(); err != nil {
@@ -65,11 +66,7 @@ func (l List) Run(ctx context.Context, _ ListInput) (ListResult, error) {
 	return result, nil
 }
 
-// approvals asks the hub only when an orchestrator is listed, since no one else makes requests.
-func (l List) approvals(ctx context.Context, agents []ng.ListedAgent) ([]ng.Approval, *ng.Diagnostic) {
-	if !slices.ContainsFunc(agents, func(a ng.ListedAgent) bool { return a.Kind == ng.OrchestratorKind }) {
-		return nil, nil
-	}
+func (l List) approvals(ctx context.Context) ([]ng.Approval, *ng.Diagnostic) {
 	reading, cancel := context.WithTimeout(ctx, mostReading)
 	defer cancel()
 	waiting, err := l.Approvals.HubApprovals(reading, l.Waking.Hub)

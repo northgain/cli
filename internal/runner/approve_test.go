@@ -35,7 +35,7 @@ func (h *hub) showUser(workers *agenttest.Docker) {
 func (h *hub) sayYes(workers *agenttest.Docker) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	workers.Standing.Approval, workers.Standing.Shown = ng.ApprovalGiven, workers.Waiting[0].Shown
+	workers.Standing.NeedsYes, workers.Standing.Shown = false, workers.Waiting[0].Shown
 	h.approvals, h.settings.approve = nil, false
 	h.tell()
 }

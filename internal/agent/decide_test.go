@@ -10,6 +10,10 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
+type runnerIs bool
+
+func (r runnerIs) RunnerRuns(context.Context, string) (bool, error) { return bool(r), nil }
+
 type decideAsker struct {
 	yes   bool
 	asked int
@@ -21,7 +25,7 @@ func (a *decideAsker) ConfirmRequest(context.Context, DecideQuestion) (bool, err
 }
 
 func (w *world) decide() Decide {
-	return Decide{Hub: agenttest.Hub(), Containers: w.hubs, Approvals: w.docker, Now: agenttest.StoppedAt}
+	return Decide{Hub: agenttest.Hub(), Containers: w.hubs, Approvals: w.docker, Runner: runnerIs(true), Now: agenttest.StoppedAt}
 }
 
 // asksUser is a world whose hub holds count requests for the user.
@@ -96,6 +100,19 @@ func TestDecide_LeavesARequestItMayNotAnswer(t *testing.T) {
 				t.Errorf("it was refused with %+v, want %q", result.Diagnostics, tt.refused)
 			}
 		})
+	}
+}
+
+func TestDecide_WarnsThatAYesWaitsForAnNgRun(t *testing.T) {
+	for allow, warned := range map[bool]int{true: 1, false: 0} {
+		decide := asksUser(1).decide()
+		decide.Runner = runnerIs(false)
+
+		result, err := decide.Run(t.Context(), DecideInput{Allow: allow, Yes: true})
+
+		if err != nil || !result.Decided || result.Failed() || len(result.Diagnostics) != warned {
+			t.Errorf("Run() for %t = %+v, %v, want it answered with %d warnings", allow, result, err, warned)
+		}
 	}
 }
 

@@ -36,7 +36,7 @@ func TestApprove_AStopWaitsInTheRealHubUntilTheUserSaysYes(t *testing.T) {
 	var said bytes.Buffer
 	app := cli.App{
 		Stdout: &said, Stderr: &said, Start: start, List: agent.List{Containers: engine, Approvals: engine, Waking: agent.Waking{Hub: hub, Locks: testDirs(home).Locks, Holds: config.NewState(home)}},
-		Decide: agent.Decide{Hub: hub, Containers: engine, Approvals: engine, Now: time.Now}, //nolint:forbidigo // it waits on real agents
+		Decide: agent.Decide{Hub: hub, Containers: engine, Approvals: engine, Runner: testDirs(home).Locks, Now: time.Now}, //nolint:forbidigo // it waits on real agents
 	}
 	run := func(args ...string) string {
 		t.Helper()
@@ -81,9 +81,9 @@ func TestApprove_AStopWaitsInTheRealHubUntilTheUserSaysYes(t *testing.T) {
 		found, err := engine.FindAgent(t.Context(), worker.name)
 		return err == nil && found.State == ng.ContainerStopped
 	})
-	waitUntil(t, "the request is answered", func() bool {
-		waking, err := engine.HubApprovals(t.Context(), hub)
-		return err == nil && len(waking) == 0
+	waitUntil(t, "the request is answered, so no one can take it", func() bool {
+		_, err := engine.TakeRequest(t.Context(), hub, strings.Repeat("0123abcd", 4), false)
+		return err != nil
 	})
 	stop()
 	stopHub(t, start.Hubs)

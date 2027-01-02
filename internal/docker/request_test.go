@@ -3,6 +3,7 @@ package docker
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,6 +50,59 @@ func TestTakeRequest_ReadsARequestAndRefusesOneNgCannotUse(t *testing.T) {
 				t.Errorf("ran %q, want %q", runner.Last().Command(), want)
 			}
 		})
+	}
+}
+
+func TestShowRequest_GivesWhatTheUserReadsOnTheInputAlone(t *testing.T) {
+	runner := &commandtest.Runner{}
+
+	err := New(runner).ShowRequest(t.Context(), testHub(), requestKey, ng.ApprovalDetails{Running: true, Harness: "fake"})
+
+	call := runner.Last()
+	if want := inHubRequest([]string{"--interactive"}, "show", requestKey); err != nil || !slices.Equal(call.Command(), want) || !strings.Contains(call.Options.Input, `"harness":"fake"`) {
+		t.Errorf("ShowRequest() = %v running %q with %q, want %q with the details on its input", err, call.Command(), call.Options.Input, want)
+	}
+}
+
+func TestHubApprovals_ReadsThemWholeAndRefusesOneNgCannotUse(t *testing.T) {
+	waits := func(key, shown string) string {
+		return `{"key":"` + key + `","orchestrator":"lead","orchestrator_token":"` + ng.HashToken(ng.NewSecret("a token")).String() + `","worker":"scratch","action":"stop","made_at":"2027-01-01T09:00:00Z","state":"taken","approval":"waiting","shown":"` + shown + `"}`
+	}
+	for name, tt := range map[string]struct {
+		printed string
+		want    int
+		wantErr bool
+	}{
+		"none":                      {printed: `[]`},
+		"one":                       {printed: `[` + waits(requestKey, "{}") + `]`, want: 1},
+		"a key that is an option":   {printed: `[` + waits("--store", "{}") + `]`, wantErr: true},
+		"what the user cannot read": {printed: `[` + waits(requestKey, "hello") + `]`, wantErr: true},
+		"not JSON":                  {printed: "hello", wantErr: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: tt.printed}, nil)}
+
+			got, err := New(runner).HubApprovals(t.Context(), testHub())
+
+			if (err != nil) != tt.wantErr || len(got) != tt.want {
+				t.Errorf("HubApprovals() = %+v, %v, want %d and an error: %t", got, err, tt.want, tt.wantErr)
+			}
+			if call := runner.Last(); !slices.Equal(call.Command(), inHubRequest(nil, "waiting")) || !call.Options.KeepAll {
+				t.Errorf("ran %q keeping all it prints: %t, want it whole", call.Command(), call.Options.KeepAll)
+			}
+		})
+	}
+}
+
+func TestDecideRequest_SaysWhichAnswerAndWhetherItWasKept(t *testing.T) {
+	for allow, want := range map[bool][]string{true: inHubRequest(nil, "decide", requestKey, "--yes=true"), false: inHubRequest(nil, "decide", requestKey, "--yes=false")} {
+		runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: `{"decided":true}`}, nil)}
+
+		kept, err := New(runner).DecideRequest(t.Context(), testHub(), requestKey, allow)
+
+		if err != nil || !kept || !slices.Equal(runner.Last().Command(), want) {
+			t.Errorf("DecideRequest() = %t, %v running %q, want %q", kept, err, runner.Last().Command(), want)
+		}
 	}
 }
 

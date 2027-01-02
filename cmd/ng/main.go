@@ -110,7 +110,7 @@ func main() {
 	logs, diff := agent.Logs{Reading: reading, Screens: engine}, agent.Diff{Reading: reading}
 	workers := agent.Workers{List: agents, Heads: engine, Secrets: engine, Settings: files, Starts: locks, Requests: engine, Hub: hubs.Hub, Harnesses: harnesses()}
 	children := agent.Children{Containers: engine, Settings: files, Tickets: start.Tickets, Requests: engine, Hub: hubs.Hub}
-	decide := agent.Decide{Hub: hubs.Hub, Containers: engine, Approvals: engine, Now: time.Now}
+	decide := agent.Decide{Hub: hubs.Hub, Containers: engine, Approvals: engine, Runner: locks, Now: time.Now}
 	hand := agent.Hand{Locks: locks, Kinds: files, Containers: engine, Hubs: hubs, Teams: engine}
 	// A folder that is gone stops only ng check; ng service looks in "." in its place.
 	workDir, workDirErr := os.Getwd()

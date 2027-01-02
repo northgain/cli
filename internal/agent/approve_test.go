@@ -11,7 +11,7 @@ import (
 
 func TestStart_ARequestThatWaitsForTheUserTakesNoPlaceAndHoldsNoLock(t *testing.T) {
 	w := newWorld()
-	w.docker.Standing = ng.RequestStanding{Stands: true, Approval: ng.ApprovalWaiting}
+	w.docker.Standing = ng.RequestStanding{Stands: true, NeedsYes: true}
 	request := agenttest.Asked(ng.RequestStart)
 	asked, _ := request.StartRequest()
 
@@ -20,8 +20,8 @@ func TestStart_ARequestThatWaitsForTheUserTakesNoPlaceAndHoldsNoLock(t *testing.
 	if !errors.Is(err, ErrWaitsForUser) || !slices.Equal(w.docker.Calls, []string{"begin-request", "show-request"}) {
 		t.Errorf("Run() = %v with the calls %q, want it to end once the user is asked", err, w.docker.Calls)
 	}
-	if w.locks.Released == 0 || w.docker.Container != "" && w.docker.Container != ng.ContainerMissing {
-		t.Errorf("it released %d locks and left the worker %q, want nothing held or made", w.locks.Released, w.docker.Container)
+	if w.locks.Released == 0 || len(w.locks.Reserved) != 0 || w.docker.Container != "" && w.docker.Container != ng.ContainerMissing {
+		t.Errorf("it released %d locks, still holds a place for %q and left the worker %q, want nothing held or made", w.locks.Released, w.locks.Reserved, w.docker.Container)
 	}
 	if got := w.docker.Waiting[0].View(); !got.New || got.Harness != "fake" {
 		t.Errorf("the user reads %+v, want the new worker and its harness", got)
@@ -36,14 +36,13 @@ func TestRemove_AYesHoldsOnlyForTheWorkTheUserSaw(t *testing.T) {
 		shown   string
 		removed bool
 	}{
-		"the same":     {ng.ApprovalDetails{Harness: "fake", Model: agenttest.Scratch().Model}.Encode(), true},
-		"other work":   {lost("0123456789abcdef"), false},
-		"not readable": {"", false},
+		"the same":   {ng.ApprovalDetails{Harness: "fake", Model: agenttest.Scratch().Model, Token: agenttest.Joined(agenttest.Scratch()).HubToken}.Encode(), true},
+		"other work": {lost("0123456789abcdef"), false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld()
 			w.docker = agenttest.LeadsWorker()
-			w.docker.Standing.Approval, w.docker.Standing.Shown = ng.ApprovalGiven, tt.shown
+			w.docker.Standing.Shown = tt.shown
 			request := agenttest.Asked(ng.RequestRemove)
 
 			result, err := w.remove().Run(t.Context(), RemoveInput{Target: "scratch", For: &request})

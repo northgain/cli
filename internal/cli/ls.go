@@ -55,8 +55,7 @@ type listedJSON struct {
 	ng.Activity
 	Diagnostic *ng.Diagnostic `json:"diagnostic,omitempty"`
 	// Held is why the agent was not woken for a message it has.
-	Held *ng.Diagnostic `json:"held,omitempty"`
-	// Waiting is each request of an orchestrator that waits for the user.
+	Held    *ng.Diagnostic `json:"held,omitempty"`
 	Waiting []approvalJSON `json:"waiting,omitempty"`
 }
 
@@ -73,7 +72,6 @@ func writeAgentsJSON(out io.Writer, result agent.ListResult) error {
 	return writeJSON(out, listJSON{Agents: rows, Hub: result.Waking.Hub, Run: result.Waking.Runner, Diagnostics: orEmpty(listProblems(result))})
 }
 
-// listProblems is what is wrong beside the agents themselves.
 func listProblems(result agent.ListResult) []ng.Diagnostic {
 	if result.ApprovalsUnread == nil {
 		return result.Waking.Problems

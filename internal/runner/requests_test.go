@@ -60,8 +60,8 @@ func (h *hub) TakeRequest(ctx context.Context, _ ng.Hub, key string, needsYes bo
 		return ng.HubRequest{}, errHubDown
 	}
 	h.requests[at].State = ng.RequestTaken
-	if needsYes && h.standing != nil && h.standing.Approval == "" && !h.requests[at].Action.Reads() {
-		h.standing.Approval = ng.ApprovalWaiting
+	if needsYes && h.standing != nil && h.standing.Shown == "" && !h.requests[at].Action.Reads() {
+		h.standing.NeedsYes = true
 	}
 	return h.requests[at], nil
 }

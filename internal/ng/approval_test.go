@@ -30,6 +30,8 @@ func TestApproval_WarningSaysWhatTheRequestWouldDo(t *testing.T) {
 		}},
 		{name: "a new worker with no repo", one: waitsFor(RequestStart, "{}", ApprovalDetails{New: true, Harness: "fake"}), want: []string{"It is a new worker on fake.", "It clones no repo."}},
 		{name: "a worker that goes on", one: waitsFor(RequestStart, "{}", ApprovalDetails{Harness: "fake"}), want: []string{"The worker is stopped, and goes on with the conversation it had."}},
+		{name: "a worker made before that never came up", one: waitsFor(RequestStart, "{}", ApprovalDetails{Afresh: true, Harness: "fake"}), want: []string{"has no conversation yet"}},
+		{name: "an instruction that hides an order", one: waitsFor(RequestStart, StartDetails{Instruction: "Fix it.\U000E0041\u200b \u2764\ufe0f"}.Encode(), ApprovalDetails{New: true, Harness: "fake"}), want: []string{"Fix it.[U+E0041][U+200B] \u2764\ufe0f"}},
 		{name: "a stop", one: waitsFor(RequestStop, "", ApprovalDetails{Running: true}), want: []string{"The worker keeps its conversation and its work."}},
 		{name: "a restart", one: waitsFor(RequestRestart, "", ApprovalDetails{Running: true}), want: []string{"The worker is stopped in what it does, then goes on with its conversation."}},
 		{name: "a removal that loses work", one: waitsFor(RequestRemove, "{}", ApprovalDetails{Running: true, Repos: []string{"api"}, Lost: &lost}), want: []string{
@@ -88,10 +90,11 @@ func TestRequestStanding_AYesHoldsOnlyForWhatTheUserRead(t *testing.T) {
 		"another model":                {now: change(func(d *ApprovalDetails) { d.Model = "small" }), refused: true},
 		"another repo":                 {now: change(func(d *ApprovalDetails) { d.Repos = []string{"api", "web"} }), refused: true},
 		"another main repo":            {now: change(func(d *ApprovalDetails) { d.Main = "" }), refused: true},
+		"another worker of its name":   {now: change(func(d *ApprovalDetails) { d.Token = HashToken(NewSecret("another")) }), refused: true},
 		"other work lost":              {now: change(func(d *ApprovalDetails) { d.Lost = &Lost{ID: "b"} }), refused: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			standing := RequestStanding{Approval: ApprovalGiven, Shown: read.Encode()}
+			standing := RequestStanding{Shown: read.Encode()}
 
 			if refused := standing.ChangedSinceYes(tt.now); (refused != nil) != tt.refused {
 				t.Errorf("ChangedSinceYes() = %+v, want it refused: %t", refused, tt.refused)
@@ -101,11 +104,16 @@ func TestRequestStanding_AYesHoldsOnlyForWhatTheUserRead(t *testing.T) {
 	if refused := (RequestStanding{}).ChangedSinceYes(read); refused != nil {
 		t.Errorf("a request the user was not asked about is refused: %+v", refused)
 	}
+	if refused := (RequestStanding{Shown: "{"}).ChangedSinceYes(read); refused == nil {
+		t.Error("a yes to what ng cannot read is not refused")
+	}
 }
 
 func TestPickApproval_PicksByIDOrTheOnlyOne(t *testing.T) {
 	first, second := waitsFor(RequestStop, "", ApprovalDetails{}), waitsFor(RequestStop, "", ApprovalDetails{})
 	second.Key = strings.Repeat("ffff0000", 4)
+	sameID := waitsFor(RequestStop, "", ApprovalDetails{})
+	sameID.Key = first.ID() + strings.Repeat("f", 24)
 	for name, tt := range map[string]struct {
 		id      string
 		waiting []Approval
@@ -118,6 +126,7 @@ func TestPickApproval_PicksByIDOrTheOnlyOne(t *testing.T) {
 		"one of two by its ID": {id: "ffff0000", waiting: []Approval{first, second}, want: second.Key},
 		"by its whole key":     {id: first.Key, waiting: []Approval{first, second}, want: first.Key},
 		"only part of an ID":   {id: "ffff", waiting: []Approval{first, second}, refused: ReasonNotFound},
+		"an ID two have":       {id: first.ID(), waiting: []Approval{first, sameID}, refused: ReasonUnusable},
 		"an ID that is gone":   {id: "ffff0000", waiting: []Approval{first}, refused: ReasonNotFound},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -133,12 +142,19 @@ func TestPickApproval_PicksByIDOrTheOnlyOne(t *testing.T) {
 	}
 }
 
-func TestPickApproval_TwoWithOneIDAreTakenForNeither(t *testing.T) {
-	first, second := waitsFor(RequestStop, "", ApprovalDetails{}), waitsFor(RequestStop, "", ApprovalDetails{})
-	second.Key = first.ID() + strings.Repeat("f", 24)
-
-	if picked, refused := PickApproval(first.ID(), []Approval{first, second}); picked != nil || refused == nil {
-		t.Errorf("PickApproval() = %+v, %+v, want it refused", picked, refused)
+func TestStartPlan_NeedsTheUsersYesForAllButLookingAfterAWorkerThatRuns(t *testing.T) {
+	for name, tt := range map[string]struct {
+		actions []StartAction
+		want    bool
+	}{
+		"nothing":                     {},
+		"a check of one that is up":   {actions: []StartAction{ForgetStop, SyncHub, SetGitIdentity, WaitForReady, CheckLogin, StartTicket}},
+		"a harness that starts":       {actions: []StartAction{CheckLogin, ResumeHarness}, want: true},
+		"an action no one named here": {actions: []StartAction{"something-new"}, want: true},
+	} {
+		if got := (StartPlan{Actions: tt.actions}).NeedsYes(); got != tt.want {
+			t.Errorf("%s: NeedsYes() = %t, want %t", name, got, tt.want)
+		}
 	}
 }
 

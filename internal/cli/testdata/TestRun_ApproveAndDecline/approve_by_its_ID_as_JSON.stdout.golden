@@ -9,11 +9,16 @@
     "asked_at": "2027-01-01T09:00:00Z",
     "user_agreed": false,
     "new": true,
+    "afresh": false,
+    "running": false,
     "harness": "fake",
+    "model": "",
     "repos": [
       "api"
     ],
     "main": "api",
+    "title": "",
+    "lost": null,
     "instruction": "Fix the build."
   },
   "waiting": [
@@ -24,8 +29,16 @@
       "worker": "scratch",
       "asked_at": "2027-01-01T09:00:00Z",
       "user_agreed": false,
+      "new": false,
+      "afresh": false,
+      "running": true,
       "harness": "fake",
-      "running": true
+      "model": "",
+      "repos": [],
+      "main": "",
+      "title": "",
+      "lost": null,
+      "instruction": ""
     },
     {
       "id": "f1234567",
@@ -35,11 +48,16 @@
       "asked_at": "2027-01-01T09:00:00Z",
       "user_agreed": false,
       "new": true,
+      "afresh": false,
+      "running": false,
       "harness": "fake",
+      "model": "",
       "repos": [
         "api"
       ],
       "main": "api",
+      "title": "",
+      "lost": null,
       "instruction": "Fix the build."
     }
   ],

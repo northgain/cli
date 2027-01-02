@@ -74,7 +74,7 @@ func (m model) about(a ng.ListedAgent, width, height int) [][]span {
 		}
 		const most = 4 // so a long one leaves room for a question
 		after = append(after, nil)
-		for _, line := range clamp(wrap(wording(*problem), width), most) {
+		for _, line := range clamp(wrap(wording(*problem), width), most, "…") {
 			after = append(after, []span{t.second(line)})
 		}
 	}
@@ -160,7 +160,7 @@ func (m model) blocked(a ng.ListedAgent, width, height int) [][]span {
 	room := height - len(text) - len(then)
 	if a.Message != "" {
 		text[0][1].text += ":"
-		message := clamp(wrap(a.Message, width-2), room-1)
+		message := clamp(wrap(a.Message, width-2), room-1, "…")
 		for _, line := range message {
 			text = append(text, []span{t.bold("  " + line)})
 		}
@@ -201,7 +201,7 @@ func (m model) needed(but string, width int) [][]span {
 		}
 		const beforeNames, most = 4, 3
 		text = append(text, nil)
-		for i, line := range clamp(wrapNames(words+":", targets, width-beforeNames), most) {
+		for i, line := range clamp(wrapNames(words+":", targets, width-beforeNames), most, "…") {
 			mark := t.plain(strings.Repeat(" ", beforeNames))
 			if i == 0 {
 				mark = t.badge(ng.AgentBlocked)

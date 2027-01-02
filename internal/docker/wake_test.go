@@ -98,7 +98,7 @@ func TestWatchWork_TellsOfEachLineThroughOneRunThatEndsWithItsInput(t *testing.T
 }
 
 func TestWatchWork_RefusesALineNoHubOfNgsPrints(t *testing.T) {
-	for name, line := range map[string]string{"not JSON": "hello", "a name no agent may have": `{"pending":[{"agent":"../x","newest":7}]}`, "no message": `{"pending":[{"agent":"api-42","newest":0}]}`, "a key that is an option": `{"requests":["--rm"]}`, "a worker of no orchestrator's": `{"workers":[{"agent":"api-42","orchestrator":"../x"}]}`, "a message from no agent": `{"unclosed":[{"id":7,"kind":"message","from":"../x","to":"api-42","sent_at":"2027-01-02T09:00:00Z"}]}`} {
+	for name, line := range map[string]string{"not JSON": "hello", "a name no agent may have": `{"pending":[{"agent":"../x","newest":7}]}`, "no message": `{"pending":[{"agent":"api-42","newest":0}]}`, "a key that is an option": `{"requests":["--rm"]}`, "a worker of no orchestrator's": `{"workers":[{"agent":"api-42","orchestrator":"../x"}]}`, "an approval of no request": `{"approvals":[{"key":"--rm"}]}`, "a message from no agent": `{"unclosed":[{"id":7,"kind":"message","from":"../x","to":"api-42","sent_at":"2027-01-02T09:00:00Z"}]}`} {
 		t.Run(name, func(t *testing.T) {
 			runner := &commandtest.Runner{Printed: []string{line}}
 

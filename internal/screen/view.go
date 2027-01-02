@@ -664,7 +664,7 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 		if text == "" || upTo <= 0 {
 			return
 		}
-		for _, line := range clamp(wrap(text, width-left-1), upTo) {
+		for _, line := range clamp(wrap(text, width-left-1), upTo, "…") {
 			lines = append(lines, t.line(width, fill, []span{{text: strings.Repeat(" ", left) + line, color: in}}, nil))
 		}
 	}

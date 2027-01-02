@@ -87,7 +87,6 @@ func (a *terminalAsker) ConfirmHandWorker(ctx context.Context, question agent.Ha
 	return a.confirmWarning(ctx, question.Handover.Warning(question.Worker))
 }
 
-// mostInstruction is how many characters of a first instruction the question of a request shows.
 const mostInstruction = 2000
 
 func (a *terminalAsker) ConfirmRequest(ctx context.Context, question agent.DecideQuestion) (bool, error) {

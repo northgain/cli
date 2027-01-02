@@ -8,16 +8,16 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// Approvals is the orchestrators' requests that wait for the user, which only Decide answers, for the user.
-type Approvals interface {
+// ApprovalsReader lists the orchestrators' requests that wait for the user.
+type ApprovalsReader interface {
 	HubApprovals(ctx context.Context, hub ng.Hub) ([]ng.Approval, error)
-	// DecideRequest reports false for a request that does not wait for the user any more.
-	DecideRequest(ctx context.Context, hub ng.Hub, key string, yes bool) (bool, error)
 }
 
-// HubFinder looks for a hub's container.
-type HubFinder interface {
-	FindHub(ctx context.Context, hub ng.Hub) (ng.HubContainer, error)
+// Approvals is those requests for Decide alone, which answers them for the user.
+type Approvals interface {
+	ApprovalsReader
+	// DecideRequest reports false for a request that does not wait for the user any more.
+	DecideRequest(ctx context.Context, hub ng.Hub, key string, yes bool) (bool, error)
 }
 
 // DecideAsker is the user, who reads what a request would do before they say yes.
@@ -36,7 +36,9 @@ type Decide struct {
 	Hub        ng.Hub
 	Containers HubFinder
 	Approvals  Approvals
-	Now        func() time.Time
+	// Runner says whether an ng run is there to carry out what the user says yes to.
+	Runner RunnerLocks
+	Now    func() time.Time
 }
 
 // DecideInput is the user's answer to one request.
@@ -57,9 +59,10 @@ type DecideResult struct {
 	Approval *ng.Approval
 	// Waiting is every request that waited as the run began.
 	Waiting []ng.Approval
-	// Decided means the hub kept the answer.
+	// Allow is the user's answer, and Decided means the hub kept it.
+	Allow   bool
 	Decided bool
-	// Diagnostics is why the run was refused.
+	// Diagnostics is why the run was refused, or a warning that no ng run is there.
 	Diagnostics []ng.Diagnostic
 }
 
@@ -67,28 +70,25 @@ type DecideResult struct {
 func (r DecideResult) Failed() bool { return ng.Stopped(r.Diagnostics) }
 
 // Said is what a run that was not refused did, in one sentence.
-func (r DecideResult) Said(allow bool) string {
+func (r DecideResult) Said() string {
 	switch {
 	case r.Approval == nil:
 		return "No request waits for you."
 	case !r.Decided:
 		return "Nothing answered. The request still waits for you."
 	}
-	return r.Approval.Decided(allow)
+	return r.Approval.Decided(r.Allow)
 }
 
 // Run answers one request. It takes no lock: the hub keeps one answer, and ng run carries the request out under the worker's lock.
 func (d Decide) Run(ctx context.Context, in DecideInput) (DecideResult, error) {
-	var result DecideResult
+	result := DecideResult{Allow: in.Allow}
 	hub, err := d.Containers.FindHub(ctx, d.Hub)
 	if err != nil {
 		return result, fmt.Errorf("snapshot: %w", err)
 	}
-	if !d.Hub.Joinable(hub) {
-		if down := d.Hub.Report(hub).Problem; down != nil {
-			down.Severity = ng.SeverityError
-			result.Diagnostics = listed(down)
-		}
+	if down := d.Hub.Unjoinable(hub); down != nil {
+		result.Diagnostics = listed(down)
 		return result, nil
 	}
 	if result.Waiting, err = d.Approvals.HubApprovals(ctx, d.Hub); err != nil {
@@ -117,6 +117,12 @@ func (d Decide) Run(ctx context.Context, in DecideInput) (DecideResult, error) {
 	if !result.Decided {
 		gone := ng.ApprovalGone(*picked)
 		result.Diagnostics = listed(&gone)
+		return result, nil
+	}
+	// The answer is kept, so not knowing whether an ng run is there is no failure.
+	if runs, err := d.Runner.RunnerRuns(ctx, d.Hub.Container); in.Allow && err == nil && !runs {
+		warning := ng.NoRunForYes()
+		result.Diagnostics = listed(&warning)
 	}
 	return result, nil
 }

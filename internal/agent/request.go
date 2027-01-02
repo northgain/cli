@@ -25,7 +25,7 @@ type Requests interface {
 // approve is called once nothing else refuses the request and it would do shown, before it does any of it.
 // It ends the run with ErrWaitsForUser when the user has to say yes first, and refuses a request that is not what they said yes to.
 func approve(ctx context.Context, requests Requests, hub ng.Hub, request ng.HubRequest, standing ng.RequestStanding, shown ng.ApprovalDetails) (*ng.Diagnostic, error) {
-	if standing.Approval != ng.ApprovalWaiting {
+	if !standing.NeedsYes {
 		return standing.ChangedSinceYes(shown), nil
 	}
 	if err := requests.ShowRequest(ctx, hub, request.Key, shown); err != nil {

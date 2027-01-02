@@ -19,7 +19,7 @@ func waitingFor(t *testing.T, store *Store, request ng.HubRequest) ng.HubRequest
 	if _, found, err := store.TakeRequest(t.Context(), request.Key, true, minutes(0)); err != nil || !found {
 		t.Fatalf("TakeRequest = %t, %v", found, err)
 	}
-	if standing := begin(t, store, request.Key, minutes(0)); standing.Approval != ng.ApprovalWaiting || standing.Expired {
+	if standing := begin(t, store, request.Key, minutes(0)); !standing.NeedsYes || standing.Expired {
 		t.Fatalf("BeginRequest = %+v, want it to wait for the user", standing)
 	}
 	if err := store.ShowRequest(t.Context(), request.Key, shownStop, minutes(0)); err != nil {
@@ -50,7 +50,7 @@ func decide(t *testing.T, store *Store, key string, yes bool, at time.Time) bool
 
 func approvals(t *testing.T, store *Store) []ng.Approval {
 	t.Helper()
-	waiting, err := store.Approvals(t.Context())
+	waiting, err := store.Approvals(t.Context(), minutes(1))
 	if err != nil {
 		t.Fatalf("Approvals: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestDecideRequest_AYesLetsItBeginOnceAndANoClosesItAndTellsWhoAsked(t *test
 				t.Fatal(err)
 			}
 			if yes {
-				if standing := begin(t, store, request.Key, minutes(12)); standing.Approval != ng.ApprovalGiven || standing.Shown != shownStop || standing.Expired || len(told) != 0 {
+				if standing := begin(t, store, request.Key, minutes(12)); standing.NeedsYes || standing.Shown != shownStop || standing.Expired || len(told) != 0 {
 					t.Errorf("it stands %+v with %q told, want it begun and nothing told before it is done", standing, told)
 				}
 				return
@@ -105,9 +105,9 @@ func TestTakeRequest_OnlyOneNotBegunThatDoesMoreThanReadWaitsForTheUser(t *testi
 		}
 	}
 
-	for key, want := range map[string]ng.ApprovalState{begun.Key: "", read.Key: "", held.Key: ng.ApprovalWaiting} {
-		if got := begin(t, store, key, minutes(1)).Approval; got != want {
-			t.Errorf("request %s is %q, want %q", key, got, want)
+	for key, want := range map[string]bool{begun.Key: false, read.Key: false, held.Key: true} {
+		if got := begin(t, store, key, minutes(1)).NeedsYes; got != want {
+			t.Errorf("request %s needs a yes: %t, want %t", key, got, want)
 		}
 	}
 }
@@ -201,6 +201,55 @@ func TestRemoveAgent_ClosesWhatTheOrchestratorAskedTheUser(t *testing.T) {
 	}
 }
 
+func TestRemoveAgent_ClosesWhatTheUserWasAskedToDoToTheWorkerAndTellsWhoAsked(t *testing.T) {
+	store := team(t)
+	stop, start := waitingFor(t, store, asked(1, ng.RequestStop, "")), waitingFor(t, store, asked(2, ng.RequestStart, "{}"))
+
+	if err := store.RemoveAgent(t.Context(), agent(worker), minutes(1)); err != nil {
+		t.Fatal(err)
+	}
+
+	_, told := openTo(t, store, orchestrator)
+	if waiting := approvals(t, store); len(waiting) != 1 || waiting[0].Key != start.Key || decide(t, store, stop.Key, true, minutes(2)) {
+		t.Errorf("%+v still wait, want only the start", waiting)
+	}
+	if len(told) != 1 || !strings.Contains(told[0], "was removed meanwhile") {
+		t.Errorf("it was told %q, want that the worker was removed", told)
+	}
+}
+
+func TestShowRequest_AsksNothingForAnOrchestratorThatIsGone(t *testing.T) {
+	store := team(t)
+	request := asked(1, ng.RequestStop, "")
+	if _, err := store.AddRequest(t.Context(), request); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.TakeRequest(t.Context(), request.Key, true, minutes(0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RemoveAgent(t.Context(), agent(orchestrator), minutes(0)); err != nil {
+		t.Fatal(err)
+	}
+
+	err := store.ShowRequest(t.Context(), request.Key, shownStop, minutes(0))
+
+	if waiting := approvals(t, store); err != nil || len(waiting) != 0 {
+		t.Errorf("ShowRequest() = %v and %+v wait, want none", err, waiting)
+	}
+}
+
+func TestApprovals_LeavesOutWhatTheUserCanNoLongerAnswer(t *testing.T) {
+	store := team(t)
+	waitingFor(t, store, asked(1, ng.RequestStop, ""))
+
+	last, err := store.Approvals(t.Context(), minutes(0).Add(ng.UserAnswersWithin))
+	late, lateErr := store.Approvals(t.Context(), minutes(0).Add(ng.UserAnswersWithin+time.Millisecond))
+
+	if err != nil || lateErr != nil || len(last) != 1 || len(late) != 0 {
+		t.Errorf("%d wait in time and %d after it, %v, %v; want one, then none", len(last), len(late), err, lateErr)
+	}
+}
+
 func TestAddRequest_JoinsOneTheUserWasAskedAboutUntilItsAnswerWasRead(t *testing.T) {
 	store := team(t)
 	first := waitingFor(t, store, asked(1, ng.RequestStop, ""))
@@ -228,6 +277,10 @@ func TestAddRequest_GivesATellingAnswerAgainOnlyUntilItsMessageIsRead(t *testing
 	store := team(t)
 	first := waitingFor(t, store, asked(1, ng.RequestStop, ""))
 	decide(t, store, first.Key, false, minutes(1))
+	// A call that was given the answer does not end that.
+	if err := store.HearAnswer(t.Context(), first.Key); err != nil {
+		t.Fatal(err)
+	}
 	late := asked(2, ng.RequestStop, "")
 	late.MadeAt = minutes(1).Add(2 * ng.AnswerKeptFor)
 	unread, err := store.AddRequest(t.Context(), late)

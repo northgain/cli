@@ -54,9 +54,8 @@ RETURNING `+requestColumns,
 	return kept, nil
 }
 
-// joinRequest finds the last request of the same orchestrator for the same worker, when it asked for the same and is open, or has an answer no call heard.
-// So a call made again after its connection dropped asks for nothing twice, and one after another request in between, other than a read, is carried out anew. Joined, a request is as if made now.
-// An answer told in a message is heard once that is read. One that waits for the user is joined whatever was asked in between, so they are not asked twice.
+// joinRequest has a call made again after its connection dropped ask for nothing twice: it joins the last request about the worker, as if made now, while that is open or its answer not heard.
+// One that waits for the user is joined whatever was asked in between, so they are not asked twice.
 func joinRequest(ctx context.Context, tx *sql.Tx, request ng.HubRequest) (ng.HubRequest, bool, error) {
 	return scanRequest(tx.QueryRowContext(ctx, `
 UPDATE requests SET made_at = ?1 WHERE id = (SELECT max(id) FROM requests WHERE orchestrator_token = ?2 AND worker = ?3 AND action = ?4 AND details = ?5 AND user_agreed = ?6 AND NOT reads AND (
@@ -100,8 +99,7 @@ func (s *Store) Starting(ctx context.Context, orchestrator ng.TokenHash, worker 
 	return starting, nil
 }
 
-// TakeRequest marks a waiting request taken, so it is never withdrawn, and returns it, one taken before too.
-// With needsYes one not begun yet waits for the user's yes from then on, unless it only reads.
+// TakeRequest marks a waiting request taken, so it is never withdrawn, and returns it, one taken before too. With needsYes one not begun that does more than read waits for the user's yes.
 // It finds none that is closed or unknown, or that waited ng.UntakenFor, which it withdraws, since whoever asked may have hung up.
 func (s *Store) TakeRequest(ctx context.Context, key string, needsYes bool, at time.Time) (ng.HubRequest, bool, error) {
 	var request ng.HubRequest
@@ -140,9 +138,8 @@ func (s *Store) WithdrawRequest(ctx context.Context, key string) (bool, error) {
 	return withdrawn, nil
 }
 
-// BeginRequest says how a taken request stands, and records that it is being carried out, and how it finds its worker, the first time.
-// One that waited longer than a harness waits for the hub, from when it was asked for or the user said yes, is expired in place of begun.
-// One that needs the user's yes and does not have it is never begun, and expires once they had ng.UserAnswersWithin. It finds none that is not taken.
+// BeginRequest says how a taken request stands, and records that it is being carried out, and how it finds its worker, the first time. It finds none that is not taken.
+// One that waited too long, for an ng run or for the user, is expired in place of begun, and one that lacks the user's yes is not begun either.
 func (s *Store) BeginRequest(ctx context.Context, key string, run ng.WorkerRun, at time.Time) (ng.RequestStanding, bool, error) {
 	var standing ng.RequestStanding
 	var found bool
@@ -156,7 +153,7 @@ func (s *Store) BeginRequest(ctx context.Context, key string, run ng.WorkerRun, 
 				return fmt.Errorf("mark it begun: %w", err)
 			}
 			standing, found, err = standingOf(ctx, tx, key, at)
-			if standing.Approval == ng.ApprovalWaiting {
+			if standing.NeedsYes {
 				// It is not begun, so it is planned from how its worker is now.
 				standing.LastRun, standing.WasRunning = run.Started, run.Running
 			}
@@ -175,12 +172,12 @@ func standingOf(ctx context.Context, tx *sql.Tx, key string, at time.Time) (ng.R
 	var token []byte
 	err := tx.QueryRowContext(ctx, `
 SELECT r.last_run, r.was_running, r.begun_at IS NULL AND (NOT r.needs_yes OR r.approved_at IS NOT NULL OR r.made_at < ?),
-	CASE WHEN r.approved_at IS NOT NULL THEN ? WHEN r.needs_yes THEN ? ELSE '' END, r.shown,
+	r.needs_yes AND r.approved_at IS NULL, CASE WHEN r.approved_at IS NULL THEN '' ELSE r.shown END,
 	EXISTS (SELECT 1 FROM agents AS a WHERE a.target = r.orchestrator AND a.token_hash = r.orchestrator_token AND a.role = ?),
 	coalesce((SELECT o.orchestrator FROM worker_orchestrator AS o WHERE o.worker = r.worker), ''),
 	(SELECT w.token_hash FROM agents AS w WHERE w.target = r.worker)
-FROM requests AS r WHERE r.key = ? AND r.state = 'taken'`, millis(at.Add(-ng.UserAnswersWithin)), string(ng.ApprovalGiven), string(ng.ApprovalWaiting), string(ng.RoleOrchestrator), key).
-		Scan(&ran, &standing.WasRunning, &standing.Expired, &standing.Approval, &standing.Shown, &standing.Stands, &standing.Owner, &token)
+FROM requests AS r WHERE r.key = ? AND r.state = 'taken'`, millis(ng.OldestAnswerable(at)), string(ng.RoleOrchestrator), key).
+		Scan(&ran, &standing.WasRunning, &standing.Expired, &standing.NeedsYes, &standing.Shown, &standing.Stands, &standing.Owner, &token)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ng.RequestStanding{}, false, nil
 	}
@@ -250,8 +247,9 @@ RETURNING `+requestColumns, cut(answer), millis(at), key))
 }
 
 // HearAnswer records that a call got the answer to a request, so AddRequest joins no later one to it.
+// An answer told in a message too is heard by reading that, so until then no call asks the user anew.
 func (s *Store) HearAnswer(ctx context.Context, key string) error {
-	if _, err := s.db.ExecContext(ctx, `UPDATE requests SET heard = 1 WHERE key = ? AND state = 'answered'`, key); err != nil {
+	if _, err := s.db.ExecContext(ctx, `UPDATE requests SET heard = 1 WHERE key = ? AND state = 'answered' AND told_as IS NULL`, key); err != nil {
 		return fmt.Errorf("record that an answer was heard: %w", err)
 	}
 	return nil
@@ -267,14 +265,14 @@ func changesOne(ctx context.Context, on querier, statement string, args ...any) 
 }
 
 // requestColumns has in its approval the values of ng.ApprovalState.
-const requestColumns = `key, orchestrator, orchestrator_token, worker, action, details, user_agreed, made_at, asked_at, state, answer,
+const requestColumns = `key, orchestrator, orchestrator_token, worker, action, details, user_agreed, made_at, asked_at, state, answer, begun_at IS NOT NULL,
 	CASE WHEN shown_at IS NULL THEN '' WHEN approved_at IS NULL THEN 'waiting' ELSE 'given' END`
 
 func scanRequest(row interface{ Scan(into ...any) error }, more ...any) (ng.HubRequest, bool, error) {
 	var request ng.HubRequest
 	var token []byte
 	var made, asked int64
-	err := row.Scan(append([]any{&request.Key, &request.Orchestrator, &token, &request.Worker, &request.Action, &request.Details, &request.UserAgreed, &made, &asked, &request.State, &request.Answer, &request.Approval}, more...)...)
+	err := row.Scan(append([]any{&request.Key, &request.Orchestrator, &token, &request.Worker, &request.Action, &request.Details, &request.UserAgreed, &made, &asked, &request.State, &request.Answer, &request.Begun, &request.Approval}, more...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ng.HubRequest{}, false, nil
 	}
@@ -286,15 +284,22 @@ func scanRequest(row interface{ Scan(into ...any) error }, more ...any) (ng.HubR
 	return request, true, nil
 }
 
-// scanRequests reads each row of a query of requestColumns.
 func scanRequests(rows *sql.Rows, err error) ([]ng.HubRequest, error) {
+	return scanRows(rows, err, func(rows *sql.Rows) (ng.HubRequest, error) {
+		one, _, err := scanRequest(rows)
+		return one, err
+	})
+}
+
+// scanRows reads each row of a query with scan, and passes on why the query failed.
+func scanRows[T any](rows *sql.Rows, err error, scan func(*sql.Rows) (T, error)) ([]T, error) {
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close() //nolint:errcheck // rows.Err below reports what went wrong while reading
-	var found []ng.HubRequest
+	var found []T
 	for rows.Next() {
-		one, _, err := scanRequest(rows)
+		one, err := scan(rows)
 		if err != nil {
 			return nil, err
 		}

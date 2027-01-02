@@ -64,7 +64,7 @@ func handWorker(ctx context.Context, tx *sql.Tx, over ng.Handover, at time.Time)
 		return false, err //nolint:wrapcheck // HandWorker says what it was doing
 	}
 	for _, note := range notes {
-		if err := tell(ctx, tx, note, at); err != nil {
+		if _, err := tell(ctx, tx, note, at); err != nil {
 			return false, err
 		}
 	}
@@ -107,7 +107,7 @@ func forgetAgent(ctx context.Context, tx *sql.Tx, target string, at time.Time) e
 	if err != nil {
 		return err
 	}
-	if err := dropApprovals(ctx, tx, target); err != nil {
+	if err := dropApprovals(ctx, tx, target, at); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM agents WHERE target = ?`, target); err != nil {
@@ -147,7 +147,8 @@ func settle(ctx context.Context, tx *sql.Tx, question ng.HubMessage, at time.Tim
 	if err != nil {
 		return err //nolint:wrapcheck // the caller says what it was doing
 	}
-	return tell(ctx, tx, note, at)
+	_, err = tell(ctx, tx, note, at)
+	return err
 }
 
 // questionsAround is each open question from or to target, without its text.

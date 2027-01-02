@@ -357,7 +357,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 			result.Actions = plan.Actions
 		}
 	}
-	if asked.For != nil && plan.Starts() {
+	if asked.For != nil && plan.NeedsYes() {
 		if refused, err := approve(ctx, s.Requests, s.Hubs.Hub, *asked.For, *found.Standing, plan.Shown(*asked.For, found)); err != nil || refused != nil {
 			return StartResult{Diagnostics: append(problems, listed(refused)...)}, err
 		}

@@ -347,29 +347,35 @@ func (m model) started(msg startedMsg) model {
 	return m.withStart(s)
 }
 
+// outcome is the note of a run that ended: why it failed or was refused, or said, which is what it did, with its first warning, since the bottom bar is one line.
+func outcome(err error, problems []ng.Diagnostic, said string) note {
+	stopped, refused := ng.StoppedBy(problems)
+	switch {
+	case err != nil:
+		said = oneLine(err.Error())
+	case refused:
+		said = oneLine(withFix(stopped))
+	case len(problems) > 0:
+		said += " " + oneLine(withFix(problems[0]))
+	}
+	return note{text: said, stays: true}
+}
+
 func (m model) ended(msg endMsg) (model, tea.Cmd) {
 	result := msg.result
 	if result.Agent.Target == "" {
 		result.Agent.Target = msg.target
 	}
-	stopped, failed := ng.StoppedBy(result.Diagnostics)
 	switch {
-	case msg.err != nil:
-		m.note = note{text: oneLine(msg.err.Error()), stays: true}
-	case failed:
-		m.note = note{text: oneLine(withFix(stopped)), stays: true}
+	case msg.err != nil || ng.Stopped(result.Diagnostics):
+		m.note = outcome(msg.err, result.Diagnostics, "")
 	case result.Declined && msg.stopInstead:
 		// The removal has let go of the agent's lock only now, so the stop it was declined for cannot be refused by it.
 		return m.stopping(result.Agent)
 	case result.Declined:
 		m.note = note{text: "Nothing removed.", stays: true}
 	default:
-		said := result.Agent.Ended(msg.ending, result.Found, result.Actions)
-		// The bottom bar is one line, so it has room for the first warning alone.
-		if len(result.Diagnostics) > 0 {
-			said += " " + oneLine(withFix(result.Diagnostics[0]))
-		}
-		m.note = note{text: said, stays: true}
+		m.note = outcome(nil, result.Diagnostics, result.Agent.Ended(msg.ending, result.Found, result.Actions))
 	}
 	if msg.ending == ng.RemoveContainer && len(result.Actions) > 0 {
 		return m.withoutStart(msg.target), nil

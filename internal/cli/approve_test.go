@@ -28,22 +28,24 @@ func TestRun_ApproveAndDecline(t *testing.T) {
 		waiting  int
 		wantCode int
 		wantCall string
+		// stopped means no ng run is there.
+		stopped bool
 	}{
 		{name: "approve lets the only one", args: []string{"approve", "--yes"}, waiting: 1, wantCode: exitOK, wantCall: "decide-request true"},
-		{name: "approve as JSON", args: []string{"approve", "ff123456", "--yes", "--json"}, waiting: 2, wantCode: exitError},
+		{name: "approve an unknown ID as JSON", args: []string{"approve", "ff123456", "--yes", "--json"}, waiting: 2, wantCode: exitError},
 		{name: "approve by its ID as JSON", args: []string{"approve", "f1234567", "--yes", "--json"}, waiting: 2, wantCode: exitOK, wantCall: "decide-request true"},
 		{name: "approve with no one to ask exits 2", args: []string{"approve"}, waiting: 1, wantCode: exitCheckFoundWork},
 		{name: "approve lists them when more than one waits", args: []string{"approve", "--yes"}, waiting: 2, wantCode: exitError},
 		{name: "approve with none waiting", args: []string{"approve"}, wantCode: exitOK},
 		{name: "decline asks nothing", args: []string{"decline"}, waiting: 1, wantCode: exitOK, wantCall: "decide-request false"},
-		{name: "decline lists them when more than one waits", args: []string{"decline"}, waiting: 2, wantCode: exitError},
+		{name: "approve with no ng run warns", args: []string{"approve", "--yes"}, waiting: 1, stopped: true, wantCode: exitOK, wantCall: "decide-request true"},
 		{name: "decline takes no yes", args: []string{"decline", "--yes"}, waiting: 1, wantCode: exitError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			docker := &agenttest.Docker{Waiting: twoWait()[:tt.waiting]}
 			var stdout, stderr bytes.Buffer
-			app := App{Stdout: &stdout, Stderr: &stderr, Decide: agent.Decide{Hub: agenttest.Hub(), Containers: agenttest.HubUp(agenttest.Hub()), Approvals: docker, Now: agenttest.StoppedAt}}
+			app := App{Stdout: &stdout, Stderr: &stderr, Decide: agent.Decide{Hub: agenttest.Hub(), Containers: agenttest.HubUp(agenttest.Hub()), Approvals: docker, Runner: runs(!tt.stopped), Now: agenttest.StoppedAt}}
 
 			code := app.Run(t.Context(), tt.args)
 

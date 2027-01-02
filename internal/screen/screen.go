@@ -32,8 +32,7 @@ type Screen struct {
 	Paste      agent.Paste
 	Screenshot agent.Screenshot
 	Copy       agent.Copy
-	// Choices, Start, Stop, Remove, Hand and Decide are what the new-agent form offers, and the use cases its keys run.
-	// PickKind is the kind the form shows a ticket gets.
+	// Choices is what the new-agent form offers, and PickKind the kind it shows a ticket gets. Start, Stop, Remove, Hand and Decide are what the screen's keys run.
 	Choices     agent.Choices
 	PickKind    agent.PickKind
 	Start       agent.Start

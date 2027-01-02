@@ -22,7 +22,7 @@ type HubRequests interface {
 
 // HubApprovals is the requests that wait for the user in the hub's store, which only the user's ng on the Mac reads and answers.
 type HubApprovals interface {
-	Approvals(ctx context.Context) ([]ng.Approval, error)
+	Approvals(ctx context.Context, at time.Time) ([]ng.Approval, error)
 	DecideRequest(ctx context.Context, key string, yes bool, at time.Time) (bool, error)
 }
 
@@ -30,7 +30,7 @@ type HubApprovals interface {
 func newHubRequestCommand(open OpenHubStore, now func() time.Time) *cobra.Command {
 	cmd := newGroupCommand("request", "Carry out an orchestrator's request in the hub's store",
 		newHubRequestTakeCommand(open, now), newHubRequestBeginCommand(open, now), newHubRequestShowCommand(open, now), newHubRequestLinkCommand(open, now), newHubRequestAnswerCommand(open, now),
-		newHubRequestWaitingCommand(open), newHubRequestDecideCommand(open, now))
+		newHubRequestWaitingCommand(open, now), newHubRequestDecideCommand(open, now))
 	cmd.Hidden = true
 	return cmd
 }

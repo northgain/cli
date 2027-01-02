@@ -94,15 +94,15 @@ func (l *loop) carryOut(ctx context.Context) {
 
 // waitsForUser is false for a request the user had their time to answer, which is then closed as any other is refused.
 func (l *loop) waitsForUser(key string, now time.Time) bool {
-	return slices.ContainsFunc(l.approvals, func(a ng.Approval) bool { return a.Key == key && now.Before(a.MadeAt.Add(ng.UserAnswersWithin)) })
+	return slices.ContainsFunc(l.approvals, func(a ng.Approval) bool { return a.Key == key && a.Answerable(now) })
 }
 
 // taken takes the request, which waits for the user when the settings file says so as it is taken.
-// While that file cannot be read no one knows, so one that does more than read is refused, unless the user was asked about it before.
+// While that file cannot be read no one knows, so one that does more than read is refused, unless it was begun, or the user asked about it, before.
 func (r Runner) taken(ctx context.Context, key string) (ng.HubRequest, *ng.RequestAnswer, error) {
 	settings, unread := r.Settings.Agents(ctx)
 	request, err := r.Requests.TakeRequest(ctx, r.Hub, key, unread != nil || settings.ApproveRequests)
-	if err != nil || unread == nil || request.Action.Reads() || request.Approval != "" {
+	if err != nil || unread == nil || request.Action.Reads() || request.Approval != "" || request.Begun {
 		return request, nil, err //nolint:wrapcheck // the adapter says what it was doing
 	}
 	r.Log.Error("a request was refused, since ng cannot read whether it waits for the user", "agent", request.Worker, "error", ng.CutLine(unread.Error(), mostSaid))

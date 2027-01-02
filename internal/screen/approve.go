@@ -24,7 +24,6 @@ type approving struct {
 }
 
 type decidedMsg struct {
-	allow  bool
 	result agent.DecideResult
 	err    error
 }
@@ -34,7 +33,7 @@ func (c controls) answer(request ng.Approval, allow bool) tea.Cmd {
 	return c.inBackground(func(ctx context.Context) tea.Msg {
 		result, err := c.decide.Run(ctx, agent.DecideInput{ID: request.Key, Allow: allow, Yes: true})
 		c.cancelled(ctx, err, request.DecideCancelled())
-		return decidedMsg{allow: allow, result: result, err: err}
+		return decidedMsg{result: result, err: err}
 	})
 }
 
@@ -57,7 +56,7 @@ func (m model) approveDialog(open approving) dialog {
 	move := func(by int) func(model) (model, tea.Cmd) {
 		return func(m model) (model, tea.Cmd) {
 			moved := open
-			moved.at = min(max(open.at+by, 0), len(open.waiting)-1)
+			moved.at = movedIn(open.at, by, len(open.waiting))
 			m.approving = &moved
 			return m, nil
 		}
@@ -77,6 +76,10 @@ func (m model) approveDialog(open approving) dialog {
 		m.approving = nil
 		return m, nil
 	}
+	if m.tooSmall() {
+		// The user must not answer what they cannot read.
+		return dialog{cancel: closeBox}
+	}
 	most := m.height - approveDialogRest
 	warning := request.Warning(m.at, most/3, mostInstruction)
 	return dialog{title: warning.Question, lines: m.theme.indented(approveLines(warning.Lines, most)), keys: keys, cancel: closeBox}
@@ -88,21 +91,10 @@ func approveLines(said []string, most int) []string {
 	for _, line := range said {
 		lines = append(lines, wrap(line, dialogWidth-6)...)
 	}
-	if len(lines) > most {
-		lines = append(lines[:most-1], "… ng ls --json gives the rest")
-	}
-	return lines
+	return clamp(lines, most, "… ng ls --json gives the rest")
 }
 
 func (m model) decided(msg decidedMsg) model {
-	said := msg.result.Said(msg.allow)
-	stopped, failed := ng.StoppedBy(msg.result.Diagnostics)
-	switch {
-	case msg.err != nil:
-		said = oneLine(msg.err.Error())
-	case failed:
-		said = oneLine(withFix(stopped))
-	}
-	m.note = note{text: said, stays: true}
+	m.note = outcome(msg.err, msg.result.Diagnostics, msg.result.Said())
 	return m
 }

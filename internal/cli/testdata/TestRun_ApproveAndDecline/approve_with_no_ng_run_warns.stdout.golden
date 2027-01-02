@@ -1,0 +1,3 @@
+ng run is not running, so nothing is done until it is. Your yes holds for 60 minutes
+  Fix: ng setup
+You let orchestrator lead stop worker scratch. ng run carries it out, and tells the orchestrator.

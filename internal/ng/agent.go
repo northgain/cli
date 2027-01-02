@@ -809,6 +809,18 @@ const (
 	StartTicket StartAction = "start-ticket"
 )
 
+// NeedsYes reports whether the plan does more than look after a worker that runs already, which alone an orchestrator gets without the user's yes where requests wait for it.
+// An action not named here needs the yes.
+func (p StartPlan) NeedsYes() bool {
+	return slices.ContainsFunc(p.Actions, func(a StartAction) bool {
+		switch a {
+		case ForgetStop, SyncHub, SetGitIdentity, WaitForReady, CheckLogin, StartTicket:
+			return false
+		}
+		return true
+	})
+}
+
 // Step is one step of a run as the user is shown it, and the actions it is made of.
 type Step[A comparable] struct {
 	Name    string

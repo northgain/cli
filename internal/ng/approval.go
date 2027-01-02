@@ -7,10 +7,17 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // UserAnswersWithin is how long a request waits for the user's yes, from when it was last asked for, before it is closed with nothing done.
 const UserAnswersWithin = 24 * time.Hour
+
+// OldestAnswerable is when a request was last asked for, at the earliest, for the user to still answer it at that time.
+func OldestAnswerable(at time.Time) time.Time { return at.Add(-UserAnswersWithin) }
+
+// Answerable reports whether the user may still answer the request at that time.
+func (a Approval) Answerable(at time.Time) bool { return !a.MadeAt.Before(OldestAnswerable(at)) }
 
 // ApprovalState is whether a request was shown to the user for their yes, and has it. It is empty for one the user was not asked about.
 type ApprovalState string
@@ -37,6 +44,10 @@ type ApprovalDetails struct {
 	Model   string   `json:"model,omitempty"`
 	Repos   []string `json:"repos,omitempty"`
 	Main    string   `json:"main,omitempty"`
+	// Afresh means a start begins a conversation, since there is none to go on with.
+	Afresh bool `json:"afresh,omitempty"`
+	// Token is the worker's own, so a yes never holds for another made under its name. It is zero for a new worker.
+	Token TokenHash `json:"token,omitzero"`
 	// Title is the title of the worker's ticket, and is empty for a worker on a name.
 	Title string `json:"title,omitempty"`
 	// Running means the worker ran as the user was asked.
@@ -92,7 +103,7 @@ func (r HubRequest) IsID(id string) bool { return id == r.ID() || id == r.Key }
 
 // Asked is what the request asks for, as a phrase: start worker api-42.
 func (r HubRequest) Asked() string {
-	return string(r.Action) + " worker " + r.Worker
+	return string(r.Action) + " " + Agent{Kind: WorkerKind, Target: r.Worker}.Named()
 }
 
 // ApprovalView is an approval as the user reads it: its parts read, printable and on one line each.
@@ -106,11 +117,11 @@ type ApprovalView struct {
 func (a Approval) View() ApprovalView {
 	details, err := parseApprovalDetails(a.Shown)
 	if err != nil {
-		// Check refused it before.
+		// Check refuses one that cannot be read, where it came from the hub.
 		return ApprovalView{}
 	}
 	for _, text := range []*string{&details.Harness, &details.Model, &details.Main, &details.Title} {
-		*text = CutLine(*text, mostRepoName)
+		*text = CutLine(showHidden(*text), mostRepoName)
 	}
 	for i, repo := range details.Repos {
 		details.Repos[i] = CutLine(repo, mostRepoName)
@@ -123,9 +134,23 @@ func (a Approval) View() ApprovalView {
 	}
 	view := ApprovalView{ApprovalDetails: details}
 	if start, refused := a.StartRequest(); refused == nil {
-		view.Instruction = strings.TrimSpace(Printable(start.Instruction))
+		view.Instruction = strings.TrimSpace(showHidden(Printable(start.Instruction)))
 	}
 	return view
+}
+
+// showHidden spells out each character that most terminals draw as nothing, so an instruction never holds more than the user reads.
+// The two that join and colour emoji are left as they are.
+func showHidden(text string) string {
+	var shown strings.Builder
+	for _, r := range text {
+		if r != '\u200d' && r != '\ufe0f' && unicode.In(r, unicode.Cf, unicode.Variation_Selector) {
+			fmt.Fprintf(&shown, "[%U]", r)
+			continue
+		}
+		shown.WriteRune(r)
+	}
+	return shown.String()
 }
 
 // Warning is what the user reads before they say yes, asked at now. It names at most room lines of lost work, and at most words characters of a first instruction.
@@ -160,9 +185,12 @@ func (a Approval) startLines(view ApprovalView, words int) []string {
 	if view.Title != "" {
 		lines = append(lines, "The ticket: "+view.Title)
 	}
-	if !view.New {
+	switch {
+	case !view.New && view.Afresh:
+		lines = append(lines, "The worker was made before and has no conversation yet, so it starts on its work from the beginning.")
+	case !view.New:
 		lines = append(lines, "The worker is stopped, and goes on with the conversation it had.")
-	} else {
+	default:
 		on := "It is a new worker on " + view.Harness
 		if view.Model != "" {
 			on += " with the model " + view.Model
@@ -187,22 +215,16 @@ func (a Approval) startLines(view ApprovalView, words int) []string {
 	return lines
 }
 
-// Starts reports whether the plan starts a harness, or stops one first, and does not only check an agent that runs.
-func (p StartPlan) Starts() bool {
-	return slices.ContainsFunc(p.Actions, func(a StartAction) bool {
-		switch a {
-		case StopFirst, CreateContainer, StartContainer, StartHarness, ResumeHarness:
-			return true
-		}
-		return false
-	})
-}
-
 // Shown is what the user reads of a start asked for by request, as found says the worker stands.
 // A worker this very request made is still a new one, so a start carried on after ng run ended is the one they said yes to.
 func (p StartPlan) Shown(request HubRequest, found StartSnapshot) ApprovalDetails {
 	shown := shownOf(p.Agent, found.Container.Up())
 	shown.New = found.Container == ContainerMissing || found.Existing.Request == request.Key
+	shown.Afresh = slices.Contains(p.Actions, StartHarness)
+	if shown.New {
+		// Its token is made by the run that makes it.
+		shown.Token = TokenHash{}
+	}
 	return shown
 }
 
@@ -216,7 +238,7 @@ func ShownEnd(worker Agent, running bool, lost Lost) ApprovalDetails {
 }
 
 func shownOf(worker Agent, running bool) ApprovalDetails {
-	shown := ApprovalDetails{Harness: worker.Harness, Model: worker.Model, Title: worker.TicketTitle, Running: running}
+	shown := ApprovalDetails{Token: worker.HubToken, Harness: worker.Harness, Model: worker.Model, Title: worker.TicketTitle, Running: running}
 	for _, repo := range worker.Repos {
 		shown.Repos = append(shown.Repos, repo.Name)
 	}
@@ -228,7 +250,7 @@ func shownOf(worker Agent, running bool) ApprovalDetails {
 
 // ChangedSinceYes refuses a request the user said yes to when it would now do something else than what they read.
 func (s RequestStanding) ChangedSinceYes(now ApprovalDetails) *Diagnostic {
-	if s.Approval != ApprovalGiven {
+	if s.Shown == "" {
 		return nil
 	}
 	read, err := parseApprovalDetails(s.Shown)
@@ -250,7 +272,7 @@ func (d ApprovalDetails) same(other ApprovalDetails) bool {
 		}
 		return l.ID
 	}
-	return d.New == other.New && d.Harness == other.Harness && d.Model == other.Model && d.Main == other.Main &&
+	return d.New == other.New && d.Token == other.Token && d.Harness == other.Harness && d.Model == other.Model && d.Main == other.Main &&
 		slices.Equal(d.Repos, other.Repos) && lostID(d.Lost) == lostID(other.Lost)
 }
 
@@ -279,6 +301,9 @@ func PickApproval(id string, waiting []Approval) (*Approval, *Diagnostic) {
 	if id != "" {
 		waiting = slices.DeleteFunc(slices.Clone(waiting), func(a Approval) bool { return !a.IsID(id) })
 		if len(waiting) == 0 {
+			if IsRequestKey(id) {
+				id = HubRequest{Key: id}.ID()
+			}
 			refused.Summary = "No request with the ID " + CutLine(id, shortRequestKey*2) + " waits for you"
 			return nil, &refused
 		}
@@ -307,9 +332,18 @@ func ApprovalGone(request Approval) Diagnostic {
 // Decided says what the user's answer to the request did, in one sentence.
 func (a Approval) Decided(yes bool) string {
 	if yes {
-		return "You let orchestrator " + a.Orchestrator + " " + a.Asked() + ". ng run does it now, and tells the orchestrator."
+		return "You let orchestrator " + a.Orchestrator + " " + a.Asked() + ". ng run carries it out, and tells the orchestrator."
 	}
 	return "You did not let orchestrator " + a.Orchestrator + " " + a.Asked() + ". ng told the orchestrator."
+}
+
+// NoRunForYes warns the user that what they said yes to waits for an ng run, which the yes does not outlast for long.
+func NoRunForYes() Diagnostic {
+	return Diagnostic{
+		Severity: SeverityWarning, Reason: ReasonNotRunning,
+		Summary: "ng run is not running, so nothing is done until it is. Your yes holds for " + inMinutes(MostHubCall),
+		Fix:     "ng setup",
+	}
 }
 
 // DecideCancelled says the user's answer was cancelled before ng knew whether the hub kept it.
@@ -322,11 +356,10 @@ func AwaitsUser(request HubRequest) Diagnostic {
 	waits := Diagnostic{
 		Severity: SeverityError, Reason: ReasonWaitsForUser,
 		Summary: "The user has to say yes to it first, and was asked, so nothing is done yet",
-		Fix:     "go on with other work: a message from " + HubSender + " in your ng_inbox tells you what they said and what came of it",
+		Fix:     "go on with other work: a message from " + HubSender + " in your ng_inbox tells you what came of it",
 	}
 	if request.Approval == ApprovalGiven {
 		waits.Summary = "The user said yes to it, and ng is doing it"
-		waits.Fix = "go on with other work: a message from " + HubSender + " in your ng_inbox tells you what came of it"
 	}
 	return waits
 }

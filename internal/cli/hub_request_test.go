@@ -26,7 +26,6 @@ func TestRun_HubRequests(t *testing.T) {
 		{name: "begin prints how it stands", args: []string{"begin", request.Key, "--last-run", "2027-01-01T09:00:00.000000001Z", "--running"}, wantCode: exitOK},
 		{name: "begin of one that is not open says so", args: []string{"begin", other}, wantCode: exitOK},
 		{name: "begin refuses what is no time", args: []string{"begin", request.Key, "--last-run", "yesterday"}, wantCode: exitError},
-		{name: "take has a request wait for the user", args: []string{"take", request.Key, "--needs-yes"}, wantCode: exitOK},
 		{name: "waiting lists none as an empty list", args: []string{"waiting"}, wantCode: exitOK},
 		{name: "decide says the answer was kept", args: []string{"decide", request.Key, "--yes=true"}, wantCode: exitOK},
 		{name: "decide says a request waits no more", args: []string{"decide", other, "--yes=false"}, wantCode: exitOK},
@@ -85,11 +84,15 @@ func TestRun_HubRequestKeepsWhatTheUserIsShownAndTheirAnswer(t *testing.T) {
 		return stdout.String(), exitOK
 	}
 
+	_, takenCode := run("", "take", store.request.Key, "--needs-yes")
 	_, badCode := run("not JSON", "show", store.request.Key)
 	_, shownCode := run(`{"running":true}`, "show", store.request.Key)
 	waiting, _ := run("", "waiting")
 	_, decidedCode := run("", "decide", store.request.Key, "--yes=false")
 
+	if takenCode != exitOK || !store.needsYes {
+		t.Errorf("take = %d, waiting for the user: %t, want it to wait", takenCode, store.needsYes)
+	}
 	if badCode != exitError || shownCode != exitOK || store.shown != `{"running":true}` || !strings.Contains(waiting, store.request.Key) {
 		t.Errorf("show = %d, then %d, keeping %q and listing %q; want only what ng can read kept and listed", badCode, shownCode, store.shown, waiting)
 	}

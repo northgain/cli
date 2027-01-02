@@ -72,11 +72,14 @@ func (h handing) offers() bool {
 	return h.worker.NotHanded() == nil && (len(h.leads) > 0 || h.owner != "")
 }
 
+// movedIn is the place by from at in a list of count, kept inside it.
+func movedIn(at, by, count int) int { return max(min(at+by, count-1), 0) }
+
 func (m model) handDialog(open handing) dialog {
 	move := func(by int) func(model) (model, tea.Cmd) {
 		return func(m model) (model, tea.Cmd) {
 			moved := open
-			moved.at = min(max(open.at+by, 0), max(len(open.leads)-1, 0))
+			moved.at = movedIn(open.at, by, len(open.leads))
 			m.handing = &moved
 			return m, nil
 		}
@@ -137,16 +140,10 @@ func (m model) handLines(open handing) [][]span {
 
 func (m model) handed(msg handedMsg) model {
 	said := ""
-	stopped, failed := ng.StoppedBy(msg.result.Diagnostics)
-	switch {
-	case msg.err != nil:
-		said = oneLine(msg.err.Error())
-	case failed:
-		said = oneLine(withFix(stopped))
-	default:
+	if msg.err == nil && !msg.result.Failed() {
 		said = msg.result.Said()
 	}
-	m.note = note{text: said, stays: true}
+	m.note = outcome(msg.err, msg.result.Diagnostics, said)
 	return m
 }
 

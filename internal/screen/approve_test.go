@@ -1,9 +1,11 @@
 package screen
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -106,6 +108,50 @@ func TestPress_ASaysSoWithNothingToAnswer(t *testing.T) {
 
 	if !strings.Contains(got, "lead asked nothing that waits for you.") || len(docker.Calls) != 0 {
 		t.Errorf("it does not say that nothing waits:\n%s", got)
+	}
+}
+
+func TestPress_AWindowTooSmallForTheBoxLetsNothingBeAnswered(t *testing.T) {
+	m, docker := withApprovals(t, stopAndStart()...)
+	m = press(t, m, "A")
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 8})
+
+	m = press(t, m, "j")
+	_, run := update(t, m, key("y"))
+
+	if run != nil || len(docker.Calls) != 0 {
+		t.Errorf("y answered a request that is not shown: %q", docker.Calls)
+	}
+}
+
+func TestUpdate_AnAnswerThatWasNotKeptSaysWhy(t *testing.T) {
+	gone := ng.ApprovalGone(stopAndStart()[0])
+	for name, tt := range map[string]struct {
+		msg  decidedMsg
+		want string
+	}{
+		"a hub that did not answer": {decidedMsg{err: errors.New("the hub is busy")}, "the hub is busy"},
+		"a request that is gone":    {decidedMsg{result: agent.DecideResult{Diagnostics: []ng.Diagnostic{gone}}}, gone.Summary},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, _ := withApprovals(t, stopAndStart()[0])
+
+			m, _ = update(t, m, tt.msg)
+
+			if got := m.note.text; !strings.Contains(got, tt.want) || strings.Contains(got, "You ") {
+				t.Errorf("the note is %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestUpdate_ARequestTheUserCanNoLongerAnswerDoesNotShow(t *testing.T) {
+	m, _ := withApprovals(t, stopAndStart()[0])
+
+	m, _ = update(t, m, agentsMsg{at: agenttest.StoppedAt().Add(25 * time.Hour), WatchUpdate: agent.WatchUpdate{Agents: m.listed, WorkersKnown: true, Approvals: stopAndStart()[:1]}})
+
+	if got := text(m); strings.Contains(got, "to answer") {
+		t.Errorf("it still shows:\n%s", got)
 	}
 }
 

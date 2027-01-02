@@ -317,7 +317,7 @@ func controlled(t *testing.T, docker *agenttest.Docker, keychain agenttest.Keych
 			Locks: &agenttest.Locks{}, Kinds: agenttest.Kinds{}, Containers: docker, Teams: docker,
 			Hubs: agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Containers: hubs, Members: docker},
 		},
-		decide: agent.Decide{Hub: agenttest.Hub(), Containers: hubs, Approvals: docker, Now: agenttest.StoppedAt},
+		decide: agent.Decide{Hub: agenttest.Hub(), Containers: hubs, Approvals: docker, Runner: &ngtest.Launchd{Found: ng.LaunchAgentFound{Runs: true}}, Now: agenttest.StoppedAt},
 		inBackground: func(do func(context.Context) tea.Msg) tea.Cmd {
 			return func() tea.Msg { return do(t.Context()) }
 		},

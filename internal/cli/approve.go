@@ -36,20 +36,20 @@ func decideCommand(cmd *cobra.Command, decide agent.Decide, s screen, allow bool
 		result, err := decide.Run(cmd.Context(), agent.DecideInput{ID: arg(args, 0), Allow: allow, Yes: yes != nil && *yes, Ask: ask.orNone()})
 		return respondDiagnosed(cmd, err, false, result.Diagnostics, errNotAnswered, func(out io.Writer) error {
 			if asJSON {
-				return writeDecideJSON(out, result, allow)
+				return writeDecideJSON(out, result)
 			}
-			return writeAfterQuestions(out, ask, decideLines(result, allow))
+			return writeAfterQuestions(out, ask, decideLines(result))
 		})
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the result as JSON, and ask nothing")
 	return cmd
 }
 
-func decideLines(result agent.DecideResult, allow bool) string {
+func decideLines(result agent.DecideResult) string {
 	var text strings.Builder
 	writeDiagnostics(&text, result.Diagnostics)
 	if !result.Failed() {
-		text.WriteString(result.Said(allow) + "\n")
+		text.WriteString(result.Said() + "\n")
 		return text.String()
 	}
 	for _, waiting := range result.Waiting {
@@ -58,12 +58,10 @@ func decideLines(result agent.DecideResult, allow bool) string {
 	return text.String()
 }
 
-// approvalLine is a waiting request on one line, after the name of who asks.
 func approvalLine(waiting ng.Approval) string {
 	return "asks to " + waiting.Asked() + ": ng approve " + waiting.ID() + ", or ng decline " + waiting.ID()
 }
 
-// approvalJSON is a request that waits for the user, and all they read of it.
 type approvalJSON struct {
 	ID           string           `json:"id"`
 	Orchestrator string           `json:"orchestrator"`
@@ -72,8 +70,18 @@ type approvalJSON struct {
 	AskedAt      time.Time        `json:"asked_at"`
 	// UserAgreed means the orchestrator says the user agreed to run a worker they had stopped.
 	UserAgreed bool `json:"user_agreed"`
-	ng.ApprovalDetails
-	Instruction string `json:"instruction,omitempty"`
+	// New means a start makes the worker, and Afresh that it begins a conversation.
+	New     bool     `json:"new"`
+	Afresh  bool     `json:"afresh"`
+	Running bool     `json:"running"`
+	Harness string   `json:"harness"`
+	Model   string   `json:"model"`
+	Repos   []string `json:"repos"`
+	Main    string   `json:"main"`
+	Title   string   `json:"title"`
+	// Lost is the work a removal throws away, and is null when there is none.
+	Lost        *ng.Lost `json:"lost"`
+	Instruction string   `json:"instruction"`
 }
 
 func newApprovalsJSON(waiting []ng.Approval) []approvalJSON {
@@ -82,7 +90,8 @@ func newApprovalsJSON(waiting []ng.Approval) []approvalJSON {
 		view := a.View()
 		rows = append(rows, approvalJSON{
 			ID: a.ID(), Orchestrator: a.Orchestrator, Action: a.Action, Worker: a.Worker, AskedAt: a.AskedAt, UserAgreed: a.UserAgreed,
-			ApprovalDetails: view.ApprovalDetails, Instruction: view.Instruction,
+			New: view.New, Afresh: view.Afresh, Running: view.Running, Harness: view.Harness, Model: view.Model,
+			Repos: orEmpty(view.Repos), Main: view.Main, Title: view.Title, Lost: view.Lost, Instruction: view.Instruction,
 		})
 	}
 	return rows
@@ -98,8 +107,8 @@ type decideJSON struct {
 	Diagnostics []ng.Diagnostic `json:"diagnostics"`
 }
 
-func writeDecideJSON(out io.Writer, result agent.DecideResult, allow bool) error {
-	said := decideJSON{Answered: result.Decided, Allowed: result.Decided && allow, Waiting: orEmpty(newApprovalsJSON(result.Waiting)), Diagnostics: orEmpty(result.Diagnostics)}
+func writeDecideJSON(out io.Writer, result agent.DecideResult) error {
+	said := decideJSON{Answered: result.Decided, Allowed: result.Decided && result.Allow, Waiting: orEmpty(newApprovalsJSON(result.Waiting)), Diagnostics: orEmpty(result.Diagnostics)}
 	if result.Approval != nil {
 		said.Request = &newApprovalsJSON([]ng.Approval{*result.Approval})[0]
 	}

@@ -57,7 +57,7 @@ func (c CLI) ShowRequest(ctx context.Context, hub ng.Hub, key string, shown ng.A
 // HubApprovals is each request in hub's store that waits for the user's yes, oldest first.
 func (c CLI) HubApprovals(ctx context.Context, hub ng.Hub) ([]ng.Approval, error) {
 	waiting := []ng.Approval{}
-	err := c.askHub(ctx, hub, command.Options{}, &waiting, "request", "waiting")
+	err := c.askHub(ctx, hub, command.Options{KeepAll: true}, &waiting, "request", "waiting")
 	if err == nil {
 		err = checkApprovals(waiting)
 	}

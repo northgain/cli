@@ -113,6 +113,8 @@ type HubRequest struct {
 	// AskedAt is when it was first asked for, which the same call made again does not move: it is no new agreement of the user's.
 	AskedAt time.Time    `json:"asked_at"`
 	State   RequestState `json:"state"`
+	// Begun means ng began to carry it out.
+	Begun bool `json:"begun,omitempty"`
 	// Approval is whether the user was asked about it, and said yes.
 	Approval ApprovalState `json:"approval,omitempty"`
 	// Answer is a RequestAnswer as JSON.
@@ -274,9 +276,9 @@ type RequestStanding struct {
 	WorkerToken TokenHash `json:"worker_token"`
 	// Expired means it was never begun, and was last asked for, or said yes to, longer ago than a harness waits, or than the user has to say yes.
 	Expired bool `json:"expired,omitempty"`
-	// Approval is ApprovalWaiting for a request that needs the user's yes and does not have it, which then may not be carried out.
-	Approval ApprovalState `json:"approval,omitempty"`
-	// Shown is the ApprovalDetails the user said yes to, as JSON.
+	// NeedsYes means the user has to say yes and did not yet, so it may not be carried out.
+	NeedsYes bool `json:"needs_yes,omitempty"`
+	// Shown is the ApprovalDetails the user said yes to, as JSON, and is empty when they said yes to nothing.
 	Shown string `json:"shown,omitempty"`
 	// Closed means it has its answer already, such as the refusal the hub gives it when the user moves its worker. Nothing else is then known.
 	Closed bool `json:"closed,omitempty"`
@@ -298,7 +300,7 @@ func (s RequestStanding) Refused(request HubRequest, found Agent, exists bool) *
 		refused.Reason = ReasonUnusable
 		refused.Summary = "The request waited too long, so ng did nothing"
 		refused.Fix = "ask again"
-		if s.Approval == ApprovalWaiting {
+		if s.NeedsYes {
 			refused.Summary = "The user did not answer in " + strconv.Itoa(int(UserAnswersWithin.Hours())) + " hours, so ng did nothing"
 			refused.Fix = "ask again if it is still wanted"
 		}
@@ -354,6 +356,16 @@ func NotYourWorker(name string) *Diagnostic {
 		Severity: SeverityError,
 		Reason:   ReasonNotFound,
 		Summary:  "You have no worker named " + name,
+		Fix:      "ng_siblings lists your workers",
+	}
+}
+
+// WorkerRemoved closes a request that waited for the user when its worker was removed, so their yes never falls on another made under the name.
+func WorkerRemoved(name string) *Diagnostic {
+	return &Diagnostic{
+		Severity: SeverityError,
+		Reason:   ReasonNotFound,
+		Summary:  "Worker " + name + " was removed meanwhile, so nothing was done",
 		Fix:      "ng_siblings lists your workers",
 	}
 }
