@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 
 	"github.com/northgain/cli/internal/ng"
 )
@@ -23,18 +24,14 @@ type ChildrenInput struct {
 // ChildrenResult is the tickets under the orchestrator's own.
 type ChildrenResult struct {
 	// Found is nil when Diagnostics say why they could not be read.
-	Found       *ng.TicketChildren
+	Found       *ng.ChildrenShown
 	Diagnostics []ng.Diagnostic
 }
 
 // Run finds the orchestrator's ticket and the tracker it is on, as a start does, then asks that tracker for the ticket's children.
 func (c Children) Run(ctx context.Context, in ChildrenInput) (ChildrenResult, error) {
-	standing, err := begin(ctx, c.Requests, c.Hub, in.For, ng.WorkerRun{})
-	if err != nil {
-		return ChildrenResult{}, err
-	}
-	if refused := standing.Refused(in.For, ng.Agent{}, false); refused != nil {
-		return ChildrenResult{Diagnostics: listed(refused)}, nil
+	if refused, err := beginOwn(ctx, c.Requests, c.Hub, in.For); err != nil || refused != nil {
+		return ChildrenResult{Diagnostics: listed(refused)}, err
 	}
 	lead, _, _, err := findAgent(ctx, c.Containers, in.For.Orchestrator)
 	if err != nil {
@@ -54,14 +51,13 @@ func (c Children) Run(ctx context.Context, in ChildrenInput) (ChildrenResult, er
 	}
 	on, refused := lookup.Prefixes.TicketOf(ticket.String())
 	if on == nil && refused == nil {
-		gone := ng.NoTracker(ticket)
-		refused = &gone
+		refused = ng.NoTracker(ticket)
 	}
 	if refused != nil {
 		return ChildrenResult{Diagnostics: append(problems, *refused)}, nil
 	}
 	children, err := c.Tickets.Trackers.Children(ctx, on.Tracker, ticket)
-	refused, err = failedWith(ctx, err, ng.OwnChildrenUnread(*on, lookup.Seed))
+	refused, err = failedWith(ctx, err, ng.OwnChildrenUnread(*on, lookup.Seed, !errors.Is(err, ng.ErrTrackerNotInstalled)))
 	if problems = append(problems, listed(refused)...); err != nil || refused != nil {
 		return ChildrenResult{Diagnostics: problems}, err
 	}

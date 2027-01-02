@@ -43,11 +43,11 @@ const (
 
 // The reads an orchestrator can request. They change nothing, so each is carried out beside whatever else is asked of its worker.
 const (
-	// RequestWorkers reads how all its workers are doing, and is about the orchestrator itself.
+	// RequestWorkers reads how all its workers are doing.
 	RequestWorkers RequestAction = "workers"
 	RequestLogs    RequestAction = "logs"
 	RequestDiff    RequestAction = "diff"
-	// RequestChildren reads what is under the orchestrator's own ticket, and is about the orchestrator itself.
+	// RequestChildren reads what is under the orchestrator's own ticket.
 	RequestChildren RequestAction = "children"
 )
 
@@ -67,6 +67,11 @@ func (a RequestAction) Reads() bool {
 		return true
 	}
 	return false
+}
+
+// AboutAsker reports whether the action is about the orchestrator that asks, and not one of its workers.
+func (a RequestAction) AboutAsker() bool {
+	return a == RequestWorkers || a == RequestChildren
 }
 
 // MostOpen is how many requests like this one, a read or not, one orchestrator may have waiting.
@@ -277,7 +282,7 @@ func (s RequestStanding) Refused(request HubRequest, found Agent, exists bool) *
 		refused.Reason = ReasonUnusable
 		refused.Summary = "The request waited too long, so ng did nothing"
 		refused.Fix = "ask again"
-	case request.Action == RequestWorkers, request.Action == RequestChildren, !exists && request.Action == RequestStart, exists && s.owns(request, found):
+	case request.Action.AboutAsker(), !exists && request.Action == RequestStart, exists && s.owns(request, found):
 		return nil
 	case !exists && request.Action == RequestRemove && (s.Owner == request.Orchestrator || !s.LastRun.IsZero()):
 		// It is gone already, perhaps by this very request before an ng run that ended could say so.
@@ -385,7 +390,7 @@ func ReadProblem(problem Diagnostic) Diagnostic {
 		told.Fix = "start it with ng_request_start, then ask again"
 	case ReasonOutdated:
 		told.Fix = "tell the user, and do not remove the worker to read it: one made again loses its conversation"
-	case ReasonCheckFailed, ReasonListFailed:
+	case ReasonCheckFailed, ReasonListFailed, ReasonAlreadyExists:
 		told.Fix = "tell the user that the log of ng run says why"
 	default:
 		told.Fix = "ask again later, and tell the user if it still cannot be read"
@@ -445,11 +450,11 @@ type RequestAnswer struct {
 	// Lost is what a removal threw away, or would have.
 	Lost *Lost `json:"lost,omitempty"`
 	// Team, Log, Changes and Children are what a read found, and nil when Problems say why it could not.
-	Team     *TeamShown      `json:"team,omitempty"`
-	Log      *LogPage        `json:"log,omitempty"`
-	Changes  *WorkerChanges  `json:"changes,omitempty"`
-	Children *TicketChildren `json:"children,omitempty"`
-	Problems []Diagnostic    `json:"problems,omitempty"`
+	Team     *TeamShown     `json:"team,omitempty"`
+	Log      *LogPage       `json:"log,omitempty"`
+	Changes  *WorkerChanges `json:"changes,omitempty"`
+	Children *ChildrenShown `json:"children,omitempty"`
+	Problems []Diagnostic   `json:"problems,omitempty"`
 }
 
 // Each part of an answer is cut to so many characters, far more than ng's own words take.

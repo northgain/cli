@@ -1,13 +1,12 @@
 package ng
 
-import "slices"
-
-// TicketChildren is every ticket under an orchestrator's own, at any depth, for that orchestrator.
-type TicketChildren struct {
+// ChildrenShown is every ticket under an orchestrator's own, at any depth, for that orchestrator.
+type ChildrenShown struct {
 	Ticket   string       `json:"ticket"`
 	Children []ChildShown `json:"children"`
-	// Left is how many more there are, past what an answer holds.
-	Left int `json:"left,omitempty"`
+	// Left is how many more there are, past what an answer holds, and LeftOpen how many of those are open.
+	Left     int `json:"left,omitempty"`
+	LeftOpen int `json:"left_open,omitempty"`
 }
 
 // ChildShown is one ticket under an orchestrator's, and what it waits for, which a closed one never does.
@@ -23,12 +22,12 @@ type ChildShown struct {
 }
 
 // ChildrenOf is children, in their tracker's order, as an answer holds them.
-func ChildrenOf(ticket Ticket, children []TicketChild) *TicketChildren {
+func ChildrenOf(ticket Ticket, children []TicketChild) *ChildrenShown {
 	open := map[string]bool{}
 	for _, child := range children {
 		open[child.Ticket] = child.Open
 	}
-	shown := TicketChildren{Ticket: ticket.String(), Children: make([]ChildShown, 0, len(children))}
+	shown := ChildrenShown{Ticket: ticket.String(), Children: make([]ChildShown, 0, len(children))}
 	for _, child := range children {
 		one := ChildShown{Ticket: child.Ticket, Title: child.Title, Open: child.Open, Parent: child.Parent}
 		for _, blocker := range child.Blockers {
@@ -46,16 +45,23 @@ func ChildrenOf(ticket Ticket, children []TicketChild) *TicketChildren {
 	return &shown
 }
 
-// short leaves children out until the rest take at most mostRead, the closed ones first, since those need no work.
-func (c TicketChildren) short() TicketChildren {
-	all := c.Children
-	c.Children = []ChildShown{}
+// short leaves children out until the rest take at most mostRead. It keeps a closed one only beside every open one, since open ones are the work to do.
+func (c ChildrenShown) short() ChildrenShown {
+	all, left := c.Children, map[bool]int{true: c.LeftOpen, false: c.Left - c.LeftOpen}
+	// The counts take the most room they can while the rest is measured.
+	c.Children, c.Left, c.LeftOpen = []ChildShown{}, c.Left+len(all), c.LeftOpen+len(all)
 	room, kept := mostRead-len(encoded(c)), make([]bool, len(all))
 	for _, open := range []bool{true, false} {
 		for i, child := range all {
-			if size := len(encoded(child)) + 1; child.Open == open && size <= room {
-				room, kept[i] = room-size, true
+			if child.Open != open {
+				continue
 			}
+			size := len(encoded(child)) + 1
+			if size > room || !open && left[true] > 0 {
+				left[open]++
+				continue
+			}
+			room, kept[i] = room-size, true
 		}
 	}
 	for i, child := range all {
@@ -63,22 +69,25 @@ func (c TicketChildren) short() TicketChildren {
 			c.Children = append(c.Children, child)
 		}
 	}
-	c.Left += len(all) - len(c.Children)
+	c.Left, c.LeftOpen = left[true]+left[false], left[true]
 	return c
 }
 
-// OwnChildrenUnread says the tracker of an orchestrator's own ticket could not give its children. seed is that tracker as ng ships it, and nil for one ng ships not.
-func OwnChildrenUnread(on TicketOn, seed *TrackerSeed) Diagnostic {
-	unread := Diagnostic{Severity: SeverityError, Reason: ReasonCheckFailed, Summary: on.Tracker.Tracker + " could not give the children of " + on.Ticket.String()}
-	if seed != nil && slices.Contains([]SeedState{SeedOutdated, SeedNotInstalled}, seed.State()) {
-		unread.Summary += ", and that tracker is " + string(seed.State()) + " on the user's Mac"
+// OwnChildrenUnread says the tracker of an orchestrator's own ticket could not give its children, and whether that is because it is not installed, or may be since it is outdated, as seed says.
+func OwnChildrenUnread(on TicketOn, seed *TrackerSeed, installed bool) Diagnostic {
+	unread := childrenUnread(on)
+	switch {
+	case !installed:
+		unread.Summary += ", since that tracker is not installed on the user's Mac"
+	case TrackerOutdated(seed) != nil:
+		unread.Summary += ", and that tracker is outdated on the user's Mac"
 	}
 	return unread
 }
 
 // NoTracker says that no tracker file defines the prefix of an orchestrator's own ticket any more.
-func NoTracker(ticket Ticket) Diagnostic {
-	return Diagnostic{
+func NoTracker(ticket Ticket) *Diagnostic {
+	return &Diagnostic{
 		Severity: SeverityError, Reason: ReasonNotFound, Summary: "No tracker file defines the prefix " + ticket.Prefix + " any more, so ng cannot ask for the children of " + ticket.String(),
 		Fix: "tell the user, who can put the tracker file back",
 	}

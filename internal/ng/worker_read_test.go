@@ -160,6 +160,9 @@ func TestReadProblem_TellsNoCommandOfTheUsersAndNothingOfTheMac(t *testing.T) {
 			t.Errorf("ReadProblem(%+v) = %+v, want what is wrong, with a fix the orchestrator has", problem, got)
 		}
 	}
+	if told := ReadProblem(prefixClash("ng", TrackerFile{}, TrackerFile{})); strings.Contains(told.Fix, "again") {
+		t.Errorf("a prefix two files define is told as %+v, want no word of asking again, which cannot help", told)
+	}
 	if own := *NotYourWorker("scratch"); ReadProblem(own) != own {
 		t.Errorf("ReadProblem(%+v) = %+v, want it as it is", own, ReadProblem(own))
 	}

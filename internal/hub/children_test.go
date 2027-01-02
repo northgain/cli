@@ -31,13 +31,13 @@ func TestHub_OnlyTheChildrenOfTheCallersOwnTicketCanBeAskedFor(t *testing.T) {
 
 func TestHub_ChildrenAreGivenWithWhatEachWaitsForAndWhoseWordsTheTitlesAre(t *testing.T) {
 	hub := newTestHub(t, Hub.tools)
-	found := ng.TicketChildren{Ticket: "api-42", Left: 2, Children: []ng.ChildShown{
+	found := ng.ChildrenShown{Ticket: "api-42", Left: 2, LeftOpen: 1, Children: []ng.ChildShown{
 		{Ticket: "api-44", Title: "Serve tea", Open: true, Parent: "api-42", WaitsFor: []string{"api-43"}, MayWaitFor: []string{"api-7"}},
 	}}
 
 	got := structured[childrenView](t, reading(t, hub, "ng_children", nil, func(ng.HubRequest) ng.RequestAnswer { return ng.RequestAnswer{Children: &found} }))
 
-	want := childrenView{Notice: childrenNotice, Ticket: "api-42", Left: 2, Children: []childView{
+	want := childrenView{Notice: childrenNotice, Ticket: "api-42", Left: 2, LeftOpen: 1, Children: []childView{
 		{Ticket: "api-44", Title: "Serve tea", Open: true, Parent: "api-42", WaitsFor: []string{"api-43"}, MayWaitFor: []string{"api-7"}},
 	}}
 	if !reflect.DeepEqual(got, want) {

@@ -326,10 +326,11 @@ func Asked(action ng.RequestAction) ng.HubRequest {
 		request.Details = ng.StartDetails{Repos: &[]string{}, Instruction: "Fix the build."}.Encode()
 	case ng.RequestRemove:
 		request.Details = ng.RemoveDetails{}.Encode()
-	case ng.RequestWorkers, ng.RequestChildren:
-		request.Worker = Lead
 	case ng.RequestLogs:
 		request.Details = ng.LogDetails{}.Encode()
+	}
+	if action.AboutAsker() {
+		request.Worker = Lead
 	}
 	return request
 }

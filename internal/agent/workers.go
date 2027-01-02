@@ -46,12 +46,8 @@ type WorkersResult struct {
 
 // Run reads every worker side by side, each within its own time, so one that Docker hangs on never hides the others.
 func (w Workers) Run(ctx context.Context, in WorkersInput) (WorkersResult, error) {
-	standing, err := begin(ctx, w.Requests, w.Hub, in.For, ng.WorkerRun{})
-	if err != nil {
-		return WorkersResult{}, err
-	}
-	if refused := standing.Refused(in.For, ng.Agent{}, false); refused != nil {
-		return WorkersResult{Diagnostics: listed(refused)}, nil
+	if refused, err := beginOwn(ctx, w.Requests, w.Hub, in.For); err != nil || refused != nil {
+		return WorkersResult{Diagnostics: listed(refused)}, err
 	}
 	// Read before the containers are listed, so a start that ends in between is counted in one of the two.
 	starting, unknown := w.Starts.StartsHeld(ctx)

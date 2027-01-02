@@ -1,7 +1,7 @@
 package agent
 
 import (
-	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -11,7 +11,6 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// childrenWorld holds the orchestrator that asks, started on target, whose tracker has one ticket under every ticket.
 func childrenWorld(target string) *world {
 	w := requestWorld()
 	w.docker.Container, w.docker.Labels = ng.ContainerRunning, agenttest.LeadOn(target).Labels()
@@ -35,7 +34,7 @@ func TestChildren_AreThoseOfTheTicketTheOrchestratorsContainerNamesAsTheyAreNow(
 
 	got, err := w.children(t)
 
-	want := &ng.TicketChildren{Ticket: "api-42", Children: []ng.ChildShown{{Ticket: "api-43", Title: "Part", Parent: "api-42"}}}
+	want := &ng.ChildrenShown{Ticket: "api-42", Children: []ng.ChildShown{{Ticket: "api-43", Title: "Part", Parent: "api-42"}}}
 	if err != nil || len(got.Diagnostics) != 0 || !reflect.DeepEqual(got.Found, want) {
 		t.Errorf("Run() = %+v, %v, want %+v", got, err, want)
 	}
@@ -90,14 +89,14 @@ func TestChildren_AreRefusedWithWhy(t *testing.T) {
 
 func TestChildren_AScriptThatFailsIsAProblemWithItsOwnWordsInTheDetailAlone(t *testing.T) {
 	w := childrenWorld("api-42")
-	w.tracker.ChildrenErr = errors.New("no script at /Users/dev/.config/ng")
+	w.tracker.ChildrenErr = fmt.Errorf("%w: no script at /Users/dev/.config/ng", ng.ErrTrackerNotInstalled)
 
 	got, err := w.children(t)
 
 	if err != nil || got.Found != nil || len(got.Diagnostics) != 1 {
 		t.Fatalf("Run() = %+v, %v, want one problem", got, err)
 	}
-	if told := ng.ReadProblem(got.Diagnostics[0]); got.Diagnostics[0].Detail != w.tracker.ChildrenErr.Error() || told.Detail != "" || strings.Contains(told.Summary, "/Users") {
+	if told := ng.ReadProblem(got.Diagnostics[0]); got.Diagnostics[0].Detail != w.tracker.ChildrenErr.Error() || told.Detail != "" || !strings.HasSuffix(told.Summary, "is not installed on the user's Mac") || strings.Contains(told.Fix, "ng setup") {
 		t.Errorf("it says %+v, and the orchestrator is told %+v; want why for the user alone", got.Diagnostics[0], told)
 	}
 }

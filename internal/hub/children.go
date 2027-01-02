@@ -20,6 +20,7 @@ type childrenView struct {
 	Ticket   string      `json:"ticket,omitempty" jsonschema:"your own ticket"`
 	Children []childView `json:"children" jsonschema:"every ticket under yours, at any depth, in the tracker's order"`
 	Left     int         `json:"left,omitempty" jsonschema:"how many more there are, left out to keep the answer short, closed ones first"`
+	LeftOpen int         `json:"left_open,omitempty" jsonschema:"how many of those left out are open: work this list does not show, so look it up on the tracker"`
 	Problems []problem   `json:"problems,omitempty"`
 }
 
@@ -49,7 +50,7 @@ func (h Hub) addChildren(server *mcp.Server, caller ng.HubAgent) {
 		if answer.Children == nil {
 			return nil, view, nil
 		}
-		view.Ticket, view.Left = answer.Children.Ticket, answer.Children.Left
+		view.Ticket, view.Left, view.LeftOpen = answer.Children.Ticket, answer.Children.Left, answer.Children.LeftOpen
 		for _, c := range answer.Children.Children {
 			view.Children = append(view.Children, childView(c))
 		}

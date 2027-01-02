@@ -83,7 +83,7 @@ type Ask struct {
 // AskInput names the caller, as the hub knows it from its token, and what it asks for.
 type AskInput struct {
 	Caller ng.HubAgent
-	// Worker is the worker it is about, and the caller itself for ng.RequestWorkers and ng.RequestChildren.
+	// Worker is the worker it is about, and the caller itself for an action that is about who asks.
 	Worker string
 	Action ng.RequestAction
 	// Details is a start's choices.
@@ -140,8 +140,11 @@ func (a Ask) refused(ctx context.Context, in AskInput) (*ng.Diagnostic, error) {
 	if refused := in.Details.Check(in.Worker); refused != nil {
 		return refused, nil
 	}
+	if in.Action.AboutAsker() {
+		return nil, nil
+	}
 	switch in.Action {
-	case ng.RequestStart, ng.RequestWorkers, ng.RequestChildren:
+	case ng.RequestStart:
 		return nil, nil
 	case ng.RequestRemove:
 		// The hub forgets a worker before its removal is answered, and the same call made again is to join that one. The Mac checks whose it is.
