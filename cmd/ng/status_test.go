@@ -74,20 +74,16 @@ func TestLs_SaysWhatARealHarnessIsDoing(t *testing.T) {
 func TestStart_ARemovalTheHarnessCannotCheckRunsUnasked(t *testing.T) {
 	model := fakeModel(t)
 	for _, harness := range harnesses() {
-		for _, removal := range []string{"script", "misread"} {
-			t.Run(harness.ID()+" "+removal, func(t *testing.T) {
+		for _, prompt := range []string{"please sweep script", "please sweep misread", "please delegate script", "please delegate misread"} {
+			t.Run(harness.ID()+" "+prompt, func(t *testing.T) {
 				t.Parallel()
 				a, _, start := newWorkerOnFakeModel(t, harness, model)
 				startOn(t, start, a.name, harness.ID())
 				a.waitFor(t, ng.Activity{State: ng.AgentWaiting})
 				a.letEveryAnswer(t)
 
-				a.say(t, "please sweep "+removal)
-				a.waitForFile(t, "/tmp/swept")
-				a.waitFor(t, ng.Activity{State: ng.AgentDone})
-				asHarness(t, ng.Agent{Target: a.name}.Container(), "rm /tmp/swept")
-				// A subagent may report after its agent is done, so nothing is said after this.
-				a.say(t, "please delegate "+removal)
+				a.say(t, prompt)
+
 				a.waitForFile(t, "/tmp/swept")
 			})
 		}
