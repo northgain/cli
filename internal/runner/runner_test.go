@@ -40,6 +40,10 @@ type hub struct {
 	requests []ng.HubRequest
 	answers  []ng.RequestAnswer
 	workers  []ng.HubWorker
+	// settings is the settings file, standing how the hub holds the requests of the test, and approvals those it shows the user.
+	settings  onlySettings
+	standing  *ng.RequestStanding
+	approvals []ng.Approval
 	// down has every command on a request fail.
 	down bool
 	// takes is what the next takes of a request fail with, one each.
@@ -57,7 +61,7 @@ func (h *hub) WatchWork(ctx context.Context, _ ng.Hub, show func(ng.HubWork)) er
 	}
 	for {
 		h.mu.Lock()
-		work, changed := ng.HubWork{Pending: slices.Clone(h.pending), Unclosed: slices.Clone(h.unclosed), Requests: h.openKeys(), Workers: h.workers}, h.changed
+		work, changed := ng.HubWork{Pending: slices.Clone(h.pending), Unclosed: slices.Clone(h.unclosed), Requests: h.openKeys(), Workers: h.workers, Approvals: slices.Clone(h.approvals)}, h.changed
 		h.mu.Unlock()
 		show(work)
 		select {
@@ -153,7 +157,7 @@ func (p program) Replaced(context.Context) (bool, error) {
 func runnerOf(h *hub, docker *agenttest.ChangingDocker) Runner {
 	watch := agent.Watch{List: agent.List{Containers: docker, Waking: agent.Waking{Hub: agenttest.Hub()}}, Changes: docker}
 	wake := agent.Wake{Terminals: h, Harnesses: []ng.Harness{ngtest.Harness{}}, Messages: h, Secrets: h, Hub: agenttest.Hub()}
-	return Runner{Hub: agenttest.Hub(), Watch: watch, Wake: wake, Work: h, Requests: h, Reports: h, Locks: h, Holds: h, Sightings: h, Program: program{}, Log: slog.New(slog.NewTextHandler(&h.log, nil)), Now: time.Now} //nolint:forbidigo // synctest gives it a clock of its own
+	return Runner{Hub: agenttest.Hub(), Watch: watch, Wake: wake, Work: h, Requests: h, Reports: h, Locks: h, Holds: h, Sightings: h, Program: program{}, Settings: &h.settings, Log: slog.New(slog.NewTextHandler(&h.log, nil)), Now: time.Now} //nolint:forbidigo // synctest gives it a clock of its own
 }
 
 // show has Docker list the hub as healthy as given, and scratch in state.

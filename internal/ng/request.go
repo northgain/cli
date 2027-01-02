@@ -113,6 +113,8 @@ type HubRequest struct {
 	// AskedAt is when it was first asked for, which the same call made again does not move: it is no new agreement of the user's.
 	AskedAt time.Time    `json:"asked_at"`
 	State   RequestState `json:"state"`
+	// Approval is whether the user was asked about it, and said yes.
+	Approval ApprovalState `json:"approval,omitempty"`
 	// Answer is a RequestAnswer as JSON.
 	Answer string `json:"answer,omitempty"`
 }
@@ -125,6 +127,8 @@ type HubWork struct {
 	Requests []string          `json:"requests"`
 	// Workers is each worker that has an orchestrator.
 	Workers []HubWorker `json:"workers"`
+	// Approvals is each of the requests that waits for the user's yes, oldest first.
+	Approvals []Approval `json:"approvals"`
 }
 
 var requestKeyPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -268,8 +272,12 @@ type RequestStanding struct {
 	// Owner is the worker's orchestrator, and WorkerToken the hash of the worker's own token, as the hub knows them.
 	Owner       string    `json:"owner,omitempty"`
 	WorkerToken TokenHash `json:"worker_token"`
-	// Expired means it was last asked for longer ago than a harness waits, and it was never begun.
+	// Expired means it was never begun, and was last asked for, or said yes to, longer ago than a harness waits, or than the user has to say yes.
 	Expired bool `json:"expired,omitempty"`
+	// Approval is ApprovalWaiting for a request that needs the user's yes and does not have it, which then may not be carried out.
+	Approval ApprovalState `json:"approval,omitempty"`
+	// Shown is the ApprovalDetails the user said yes to, as JSON.
+	Shown string `json:"shown,omitempty"`
 	// Closed means it has its answer already, such as the refusal the hub gives it when the user moves its worker. Nothing else is then known.
 	Closed bool `json:"closed,omitempty"`
 }
@@ -290,6 +298,10 @@ func (s RequestStanding) Refused(request HubRequest, found Agent, exists bool) *
 		refused.Reason = ReasonUnusable
 		refused.Summary = "The request waited too long, so ng did nothing"
 		refused.Fix = "ask again"
+		if s.Approval == ApprovalWaiting {
+			refused.Summary = "The user did not answer in " + strconv.Itoa(int(UserAnswersWithin.Hours())) + " hours, so ng did nothing"
+			refused.Fix = "ask again if it is still wanted"
+		}
 	case request.Action.AboutAsker(), !exists && request.Action == RequestStart, exists && s.owns(request, found):
 		return nil
 	case !exists && request.Action == RequestRemove && (s.Owner == request.Orchestrator || !s.LastRun.IsZero()):

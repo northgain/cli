@@ -106,6 +106,10 @@ type hubStore struct {
 	workers  []ng.HubWorker
 	reported string
 	over     ng.Handover
+	// needsYes, shown and approved are what the commands on a request kept of the user's yes.
+	needsYes bool
+	shown    string
+	approved *bool
 }
 
 func (s *hubStore) open(_ context.Context, path string, use func(HubStore) error) error {
@@ -142,11 +146,38 @@ func (s *hubStore) RemoveAgent(_ context.Context, agent ng.HubAgent, at time.Tim
 	return nil
 }
 
-func (s *hubStore) TakeRequest(_ context.Context, key string, at time.Time) (ng.HubRequest, bool, error) {
+func (s *hubStore) TakeRequest(_ context.Context, key string, needsYes bool, at time.Time) (ng.HubRequest, bool, error) {
 	if at.IsZero() {
 		return ng.HubRequest{}, false, errors.New("no time was given")
 	}
+	s.needsYes = needsYes
 	return s.request, key == s.request.Key, nil
+}
+
+func (s *hubStore) ShowRequest(_ context.Context, key, shown string, at time.Time) error {
+	if at.IsZero() || key != s.request.Key {
+		return errors.New("no such request, or no time")
+	}
+	s.shown = shown
+	return nil
+}
+
+// Approvals is the request of the tests once it was shown.
+func (s *hubStore) Approvals(context.Context) ([]ng.Approval, error) {
+	if s.shown == "" {
+		return nil, nil
+	}
+	return []ng.Approval{{HubRequest: s.request, Shown: s.shown}}, nil
+}
+
+func (s *hubStore) DecideRequest(_ context.Context, key string, yes bool, at time.Time) (bool, error) {
+	if at.IsZero() {
+		return false, errors.New("no time was given")
+	}
+	if key == s.request.Key {
+		s.approved = &yes
+	}
+	return key == s.request.Key, nil
 }
 
 // BeginRequest says back how the request found its worker, with how the request of the tests stands.

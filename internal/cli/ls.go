@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -24,6 +25,7 @@ func newLsCommand(list agent.List) *cobra.Command {
 			"or failed for a container that ended with an error, such as a boot that refused.\n" +
 			"A state Docker names otherwise, such as paused, is shown in Docker's word.\n" +
 			"MODEL is - for an agent that uses its harness's own default, and TICKET is - for an agent started on a name.\n\n" +
+			"Below an orchestrator is each request of its that waits for your yes, with the ID that ng approve and ng decline take.\n" +
 			"Below the list is each agent with a message it was not woken for, and whether the hub or ng run is down, each with its fix.",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -54,6 +56,8 @@ type listedJSON struct {
 	Diagnostic *ng.Diagnostic `json:"diagnostic,omitempty"`
 	// Held is why the agent was not woken for a message it has.
 	Held *ng.Diagnostic `json:"held,omitempty"`
+	// Waiting is each request of an orchestrator that waits for the user.
+	Waiting []approvalJSON `json:"waiting,omitempty"`
 }
 
 func writeAgentsJSON(out io.Writer, result agent.ListResult) error {
@@ -63,9 +67,18 @@ func writeAgentsJSON(out io.Writer, result agent.ListResult) error {
 		if held, ok := result.Waking.Held[listed.Target]; ok {
 			row.Held = &held
 		}
+		row.Waiting = newApprovalsJSON(ng.ApprovalsOf(listed.Agent, result.Approvals))
 		rows = append(rows, row)
 	}
-	return writeJSON(out, listJSON{Agents: rows, Hub: result.Waking.Hub, Run: result.Waking.Runner, Diagnostics: orEmpty(result.Waking.Problems)})
+	return writeJSON(out, listJSON{Agents: rows, Hub: result.Waking.Hub, Run: result.Waking.Runner, Diagnostics: orEmpty(listProblems(result))})
+}
+
+// listProblems is what is wrong beside the agents themselves.
+func listProblems(result agent.ListResult) []ng.Diagnostic {
+	if result.ApprovalsUnread == nil {
+		return result.Waking.Problems
+	}
+	return append(slices.Clone(result.Waking.Problems), *result.ApprovalsUnread)
 }
 
 func writeAgentsText(out io.Writer, result agent.ListResult) error {
@@ -92,6 +105,9 @@ func writeAgentsText(out io.Writer, result agent.ListResult) error {
 		if listed.Message != "" {
 			text.WriteString("  " + listed.Message + "\n")
 		}
+		for _, waiting := range ng.ApprovalsOf(listed.Agent, result.Approvals) {
+			text.WriteString("  " + approvalLine(waiting) + "\n")
+		}
 	}
 	for _, listed := range result.Agents {
 		if listed.Unread != nil {
@@ -101,6 +117,6 @@ func writeAgentsText(out io.Writer, result agent.ListResult) error {
 			writeDiagnostic(&text, held)
 		}
 	}
-	writeDiagnostics(&text, result.Waking.Problems)
+	writeDiagnostics(&text, listProblems(result))
 	return writeText(out, text.String())
 }

@@ -39,6 +39,8 @@ You reach your workers through ng's hub tools. `ng_siblings` names them, and the
   Have the worker commit and push what is worth keeping. To throw the rest away, call it again with that id as `discard`.
   Never remove a worker the user stopped to start another in its place.
 - These return once it is done, which can take many minutes. When one says ng has not answered yet, make the same call again.
+  When one says the user has to say yes first, go on with other work: a message from `hub` in your `ng_inbox` tells you what they said and what came of it.
+  When the user said no, do not ask for the same again unless they tell you to or something changed.
   When one is refused, do what its fix says. Only the user can run a command that starts with `ng`, so ask them to.
 - `ng_workers` lists your workers: what each is doing, the question or error it is blocked on, its ticket and its branches, and how many more may start.
 - `ng_logs` gives a worker's conversation, newest first and a page at a time, and what its screen shows now. `ng_diff` gives its commits and changes.

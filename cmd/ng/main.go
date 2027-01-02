@@ -102,7 +102,7 @@ func main() {
 		Locks: locks, Images: engine, Containers: engine, Store: engine, Networks: engine, Members: engine, LaunchAgents: launchAgents,
 	}
 	state := config.NewState(stateDir)
-	agents := agent.List{Containers: engine, Waking: agent.Waking{Hub: hubs.Hub, Locks: locks, Holds: state, Log: launchAgents.Own.Log}}
+	agents := agent.List{Containers: engine, Approvals: engine, Waking: agent.Waking{Hub: hubs.Hub, Locks: locks, Holds: state, Log: launchAgents.Own.Log}}
 	stopAgent := agent.Stop{Locks: locks, Containers: engine, Requests: engine, Hub: hubs.Hub, UserStops: state, Now: time.Now}
 	start := newStart(engine, files, keys, startDirs{Config: configDir, Locks: locks, Mirrors: mirrorsDir, State: state}, hubs)
 	reading := agent.Reading{Kinds: files, Containers: engine, Readers: engine, Cleanup: engine, Inspector: engine, Requests: engine, Hub: hubs.Hub, Harnesses: harnesses(), Now: time.Now}
@@ -110,6 +110,7 @@ func main() {
 	logs, diff := agent.Logs{Reading: reading, Screens: engine}, agent.Diff{Reading: reading}
 	workers := agent.Workers{List: agents, Heads: engine, Secrets: engine, Settings: files, Starts: locks, Requests: engine, Hub: hubs.Hub, Harnesses: harnesses()}
 	children := agent.Children{Containers: engine, Settings: files, Tickets: start.Tickets, Requests: engine, Hub: hubs.Hub}
+	decide := agent.Decide{Hub: hubs.Hub, Containers: engine, Approvals: engine, Now: time.Now}
 	hand := agent.Hand{Locks: locks, Kinds: files, Containers: engine, Hubs: hubs, Teams: engine}
 	// A folder that is gone stops only ng check; ng service looks in "." in its place.
 	workDir, workDirErr := os.Getwd()
@@ -130,6 +131,7 @@ func main() {
 		Stop:     stopAgent,
 		Remove:   removeAgent,
 		Hand:     hand,
+		Decide:   decide,
 		Services: services,
 		Update:   setup.Update{Releases: releases, Binary: binary},
 		Hub: cli.Hub{
@@ -152,7 +154,7 @@ func main() {
 				Watch: agent.Watch{List: agent.List{Containers: engine, Waking: agent.Waking{Hub: hubs.Hub}}, Changes: engine},
 				Wake:  agent.Wake{Terminals: engine, Harnesses: harnesses(), Messages: engine, Secrets: engine, Hub: hubs.Hub}, Work: engine,
 				Start: start, Stop: stopAgent, Remove: removeAgent, Workers: workers, Logs: logs, Diff: diff, Children: children, Requests: engine,
-				Reports: engine, Locks: locks, Holds: state, Sightings: state, Program: program, Log: slog.New(slog.NewTextHandler(os.Stderr, nil)), Now: time.Now,
+				Reports: engine, Locks: locks, Holds: state, Sightings: state, Program: program, Settings: files, Log: slog.New(slog.NewTextHandler(os.Stderr, nil)), Now: time.Now,
 			}.Run(ctx, says)
 		},
 		Checkouts: cli.Checkouts{Check: checkout.Check{Tree: macfile.Files{}, Settings: files, Trackers: files, Git: gitCLI}, Dir: workDir, Problem: workDirErr},
@@ -173,6 +175,7 @@ func main() {
 			Stop:        stopAgent,
 			Remove:      removeAgent,
 			Hand:        hand,
+			Decide:      decide,
 			CheckUpdate: setup.CheckUpdate{Releases: releases}, Version: running,
 			ReadLayout: setup.ReadLayout{Layouts: state}, SaveLayout: setup.SaveLayout{Layouts: state},
 			In: os.Stdin, Out: os.Stdout, Now: time.Now,

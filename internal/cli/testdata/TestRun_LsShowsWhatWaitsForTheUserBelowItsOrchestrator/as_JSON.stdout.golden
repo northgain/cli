@@ -1,0 +1,45 @@
+{
+  "agents": [
+    {
+      "agent": "lead",
+      "kind": "orchestrator",
+      "harness": "fake",
+      "model": "",
+      "ticket": "",
+      "container": "ng-lead",
+      "state": "running",
+      "blocked_on": "",
+      "message": "",
+      "waiting": [
+        {
+          "id": "01234567",
+          "orchestrator": "lead",
+          "action": "stop",
+          "worker": "scratch",
+          "asked_at": "2027-01-01T09:00:00Z",
+          "user_agreed": false,
+          "harness": "fake",
+          "running": true
+        },
+        {
+          "id": "f1234567",
+          "orchestrator": "lead",
+          "action": "start",
+          "worker": "scratch",
+          "asked_at": "2027-01-01T09:00:00Z",
+          "user_agreed": false,
+          "new": true,
+          "harness": "fake",
+          "repos": [
+            "api"
+          ],
+          "main": "api",
+          "instruction": "Fix the build."
+        }
+      ]
+    }
+  ],
+  "hub": "answering",
+  "run": "running",
+  "diagnostics": []
+}

@@ -1,0 +1,1 @@
+{{if .Approved}}The user said yes to your request to {{.Asked}}.{{else}}Your request to {{.Asked}} is closed.{{end}}{{range .Said}} {{.}}{{end}}

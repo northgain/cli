@@ -35,6 +35,9 @@ const (
 	ReasonLimitReached  Reason = "LimitReached"
 	ReasonStoppedByUser Reason = "StoppedByUser"
 	ReasonLosesWork     Reason = "LosesWork"
+	// ReasonWaitsForUser means the user has to say yes to what an orchestrator asked, and ReasonDeclined that they said no.
+	ReasonWaitsForUser Reason = "WaitsForUser"
+	ReasonDeclined     Reason = "Declined"
 	// The reasons an agent is not woken for a message it has.
 	ReasonUnsentText     Reason = "UnsentText"
 	ReasonPromptNotFound Reason = "PromptNotFound"

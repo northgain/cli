@@ -39,18 +39,19 @@ func TestAgents(t *testing.T) {
 		},
 		{
 			name:     "every key is read",
-			settings: fmt.Sprintf("[harness.%s]\ndefault_model = \"gpt\"\nargs = [\"--verbose\"]\nenv = { SOME_VAR = \"on\" }\n\n[agents]\nmemory = \"512m\"\npids = 64\nready_seconds = 30\nmax_workers = 2\n\n[git]\nname = \"Dev at Home\"\nemail = \"dev@home.example\"\n", ids[0]),
+			settings: fmt.Sprintf("[harness.%s]\ndefault_model = \"gpt\"\nargs = [\"--verbose\"]\nenv = { SOME_VAR = \"on\" }\n\n[agents]\nmemory = \"512m\"\npids = 64\nready_seconds = 30\nmax_workers = 2\napprove_requests = true\n\n[git]\nname = \"Dev at Home\"\nemail = \"dev@home.example\"\n", ids[0]),
 			want: func(dir string) ng.AgentSettings {
 				harnesses := maps.Clone(shippedHarness)
 				harnesses[ids[0]] = ng.HarnessSettings{DefaultModel: "gpt", Args: []string{"--verbose"}, Env: map[string]string{"SOME_VAR": "on"}}
 				return ng.AgentSettings{
-					File:       ng.ConfigFile{Path: filepath.Join(dir, "config.toml"), Exists: true, Harnesses: []string{}},
-					Harness:    harnesses,
-					Memory:     "512m",
-					PIDs:       64,
-					Ready:      30 * time.Second,
-					MaxWorkers: 2,
-					Git:        ng.GitIdentity{Name: "Dev at Home", Email: "dev@home.example"},
+					File:            ng.ConfigFile{Path: filepath.Join(dir, "config.toml"), Exists: true, Harnesses: []string{}},
+					Harness:         harnesses,
+					Memory:          "512m",
+					PIDs:            64,
+					Ready:           30 * time.Second,
+					MaxWorkers:      2,
+					ApproveRequests: true,
+					Git:             ng.GitIdentity{Name: "Dev at Home", Email: "dev@home.example"},
 				}
 			},
 		},
@@ -122,7 +123,7 @@ func TestAgents_RefusesALimitNgCannotUse(t *testing.T) {
 }
 
 func TestShipped_LeavesOutEveryKeyWhoseDefaultIsInNg(t *testing.T) {
-	for _, key := range []string{"ready_seconds", "max_workers"} {
+	for _, key := range []string{"ready_seconds", "max_workers", "approve_requests"} {
 		if strings.Contains(string(defaultSettings), key) {
 			t.Errorf("the file ng writes holds %s, whose default lives in ng", key)
 		}

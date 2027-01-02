@@ -41,11 +41,11 @@ type Watch struct {
 	Changes Watcher
 	// Settings says the limit on workers, and is nil for a caller that does not ask for it, as the runner itself.
 	Settings Settings
-	// Teams says whose each worker is, and is nil for a caller that does not ask for it.
+	// Teams says whose each worker is and which requests wait for the user, and is nil for a caller that does not ask for it.
 	Teams Teams
 }
 
-// Teams tells of what the hub holds, whose each worker is among it, at once and on each change, until ctx ends or the hub stops.
+// Teams tells of what the hub holds, whose each worker is and which requests wait for the user among it, at once and on each change, until ctx ends or the hub stops.
 type Teams interface {
 	WatchWork(ctx context.Context, hub ng.Hub, show func(ng.HubWork)) error
 }
@@ -67,6 +67,8 @@ type WatchUpdate struct {
 	// Workers is whose each worker is, and WorkersKnown whether the hub says it.
 	Workers      []ng.HubWorker
 	WorkersKnown bool
+	// Approvals is each request that waits for the user, oldest first, and is empty while the hub does not say.
+	Approvals []ng.Approval
 }
 
 // WatchResult is empty: all a watch finds is shown while it runs.
@@ -136,6 +138,7 @@ type watchState struct {
 	teams        chan func()
 	workers      []ng.HubWorker
 	workersKnown bool
+	approvals    []ng.Approval
 	// closeTeams ends the watch of whose each worker is, and is nil while the hub does not answer.
 	closeTeams context.CancelFunc
 }
@@ -256,29 +259,29 @@ func (w *watchState) followTeams(ctx context.Context) {
 	case answering && w.closeTeams == nil:
 		watching, stop := context.WithCancel(ctx)
 		w.closeTeams = stop
-		var last []ng.HubWorker
+		var last ng.HubWork
 		said := false
-		heard := func(workers []ng.HubWorker, says bool) {
+		heard := func(work ng.HubWork, says bool) {
 			// The hub tells of each message and request too, and none of those is worth showing every agent again.
-			if says == said && slices.Equal(workers, last) {
+			if says == said && slices.Equal(work.Workers, last.Workers) && slices.Equal(work.Approvals, last.Approvals) {
 				return
 			}
-			last, said = workers, says
+			last, said = work, says
 			send(watching, w.teams, func() {
 				// What a hub that is down since said no longer counts.
 				if watching.Err() == nil {
-					w.workers, w.workersKnown = workers, says
+					w.workers, w.workersKnown, w.approvals = work.Workers, says, work.Approvals
 				}
 			})
 		}
 		w.running.Go(func() {
 			KeepWatching(watching, func(ctx context.Context) error {
-				return w.Teams.WatchWork(ctx, w.List.Waking.Hub, func(work ng.HubWork) { heard(work.Workers, true) })
-			}, func(error) { heard(nil, false) })
+				return w.Teams.WatchWork(ctx, w.List.Waking.Hub, func(work ng.HubWork) { heard(work, true) })
+			}, func(error) { heard(ng.HubWork{}, false) })
 		})
 	case !answering && w.closeTeams != nil:
 		w.closeTeams()
-		w.closeTeams, w.workers, w.workersKnown = nil, nil, false
+		w.closeTeams, w.workers, w.workersKnown, w.approvals = nil, nil, false, nil
 	}
 }
 
@@ -300,7 +303,7 @@ func (w *watchState) followOne(ctx context.Context, agent ng.ListedAgent) {
 }
 
 func (w *watchState) update() (update WatchUpdate, whole bool) {
-	update, whole = WatchUpdate{Problem: w.last.problem, Workers: w.workers, WorkersKnown: w.workersKnown}, true
+	update, whole = WatchUpdate{Problem: w.last.problem, Workers: w.workers, WorkersKnown: w.workersKnown, Approvals: w.approvals}, true
 	for _, agent := range w.last.agents {
 		if known := w.runningAgents[agent.Container()]; known != nil {
 			if known.doing == nil {

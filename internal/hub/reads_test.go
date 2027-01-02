@@ -25,7 +25,7 @@ func reading(t *testing.T, hub testHub, tool string, arguments map[string]any, a
 		answered <- result
 	}()
 	key := waitForRequest(t, hub.store)
-	asked, found, err := hub.store.TakeRequest(t.Context(), key, calledAt())
+	asked, found, err := hub.store.TakeRequest(t.Context(), key, false, calledAt())
 	if err != nil || !found {
 		t.Fatalf("TakeRequest = %t, %v, want it taken", found, err)
 	}

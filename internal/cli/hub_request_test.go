@@ -26,6 +26,11 @@ func TestRun_HubRequests(t *testing.T) {
 		{name: "begin prints how it stands", args: []string{"begin", request.Key, "--last-run", "2027-01-01T09:00:00.000000001Z", "--running"}, wantCode: exitOK},
 		{name: "begin of one that is not open says so", args: []string{"begin", other}, wantCode: exitOK},
 		{name: "begin refuses what is no time", args: []string{"begin", request.Key, "--last-run", "yesterday"}, wantCode: exitError},
+		{name: "take has a request wait for the user", args: []string{"take", request.Key, "--needs-yes"}, wantCode: exitOK},
+		{name: "waiting lists none as an empty list", args: []string{"waiting"}, wantCode: exitOK},
+		{name: "decide says the answer was kept", args: []string{"decide", request.Key, "--yes=true"}, wantCode: exitOK},
+		{name: "decide says a request waits no more", args: []string{"decide", other, "--yes=false"}, wantCode: exitOK},
+		{name: "decide needs to be told which", args: []string{"decide", request.Key}, wantCode: exitError},
 		{name: "link says the worker is linked", args: []string{"link", request.Key, "--token-hash", hash}, wantCode: exitOK},
 		{name: "link says the hub refused", args: []string{"link", other, "--token-hash", hash}, wantCode: exitOK},
 		{name: "link needs a hash", args: []string{"link", request.Key}, wantCode: exitError},
@@ -62,5 +67,33 @@ func TestHubRequestAnswer_KeepsOnlyAnAnswerItCanRead(t *testing.T) {
 		if (err != nil) != (want == "") || store.request.Answer != want {
 			t.Errorf("answering with %q = %v, keeping %q, want %q", input, err, store.request.Answer, want)
 		}
+	}
+}
+
+func TestRun_HubRequestKeepsWhatTheUserIsShownAndTheirAnswer(t *testing.T) {
+	store := &hubStore{request: agenttest.Asked(ng.RequestStop)}
+	run := func(input string, args ...string) (string, int) {
+		var stdout, stderr bytes.Buffer
+		cmd := newHubRequestCommand(store.open, agenttest.StoppedAt)
+		cmd.SetArgs(append(args, "--store", "/data/hub.db"))
+		cmd.SetIn(strings.NewReader(input))
+		cmd.SetOut(&stdout)
+		cmd.SetErr(&stderr)
+		if err := cmd.ExecuteContext(t.Context()); err != nil {
+			return err.Error(), exitError
+		}
+		return stdout.String(), exitOK
+	}
+
+	_, badCode := run("not JSON", "show", store.request.Key)
+	_, shownCode := run(`{"running":true}`, "show", store.request.Key)
+	waiting, _ := run("", "waiting")
+	_, decidedCode := run("", "decide", store.request.Key, "--yes=false")
+
+	if badCode != exitError || shownCode != exitOK || store.shown != `{"running":true}` || !strings.Contains(waiting, store.request.Key) {
+		t.Errorf("show = %d, then %d, keeping %q and listing %q; want only what ng can read kept and listed", badCode, shownCode, store.shown, waiting)
+	}
+	if decidedCode != exitOK || store.approved == nil || *store.approved {
+		t.Errorf("decide = %d, keeping %v, want the user's no", decidedCode, store.approved)
 	}
 }

@@ -21,6 +21,7 @@ type controls struct {
 	stop     agent.Stop
 	remove   agent.Remove
 	hand     agent.Hand
+	decide   agent.Decide
 	// inBackground runs a use case where the screen does not wait for it.
 	inBackground func(func(context.Context) tea.Msg) tea.Cmd
 	// send hands the screen what a use case says while it runs: a start's steps, and the question before a removal or before a worker is taken from its orchestrator.

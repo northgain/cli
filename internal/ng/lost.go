@@ -153,6 +153,21 @@ func (l Lost) withMost(names int) Lost {
 	return l
 }
 
+// warning is what the user is told that removing an agent loses, with its lost work in at most room lines. clones means it clones a repo.
+func (l Lost) warning(clones bool, room int) []string {
+	lines := []string{"Removing it deletes its container. You will lose:", "  · its conversation"}
+	if !clones {
+		lines = append(lines, "  · any file it made")
+	} else {
+		lines = append(lines, l.lines(room)...)
+		lines = append(lines, "  · files git ignores, and files outside its repos (not checked)", "  · stashes and commits in a submodule (not checked)", "  · commits only on a tag or in the reflog (not checked)")
+		if len(l.Repos) == 0 {
+			lines = append(lines, "ng found no other file, stash or commit that is not pushed.")
+		}
+	}
+	return append(lines, "This cannot be undone.")
+}
+
 // lines lists what is lost for the user. However little room there is, it names as many repos as it can before it leaves one out.
 func (l Lost) lines(room int) []string {
 	for most := 10; ; most-- {

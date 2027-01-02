@@ -296,17 +296,7 @@ func (a Agent) RemoveWarning(running bool, stopInstead string, lost Lost, room i
 	if running {
 		lines = append(lines, a.Named()+" is still running.")
 	}
-	lines = append(lines, "Removing it deletes its container. You will lose:", "  · its conversation")
-	if len(a.Clones()) == 0 {
-		lines = append(lines, "  · any file it made")
-	} else {
-		lines = append(lines, lost.lines(room)...)
-		lines = append(lines, "  · files git ignores, and files outside its repos (not checked)", "  · stashes and commits in a submodule (not checked)", "  · commits only on a tag or in the reflog (not checked)")
-		if len(lost.Repos) == 0 {
-			lines = append(lines, "ng found no other file, stash or commit that is not pushed.")
-		}
-	}
-	lines = append(lines, "This cannot be undone.")
+	lines = append(lines, lost.warning(len(a.Clones()) > 0, room)...)
 	if running {
 		lines = append(lines, "To pause it and keep everything, "+stopInstead+" instead.")
 	}
@@ -601,6 +591,8 @@ type AgentSettings struct {
 	PIDs   int
 	// Ready is how long a start waits for the harness to say it is up.
 	Ready time.Duration
+	// ApproveRequests means each request of an orchestrator to start, stop, restart or remove a worker waits for the user's yes.
+	ApproveRequests bool
 	// Git is the name and email agents that clone a repo commit with, as far as the settings file gives them.
 	Git GitIdentity
 	// MaxWorkers is how many workers may run at once before an orchestrator's start of one is refused.

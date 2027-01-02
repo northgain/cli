@@ -24,7 +24,7 @@ func (m model) helpDialog() dialog {
 		{"N", "Start a new agent"},
 		{"S", "Stop the agent, keeping its conversation"},
 		{"X", "Remove the agent, or clear a start that failed"},
-		{"H", "Hand the worker to an orchestrator, or take it back"},
+		{"H / A", "Hand a worker over, or answer an orchestrator's request"},
 		{"drop/ctrl-v", "On a session: give it files, or a copied screenshot"},
 		{"drag", "In a session: copy the text to your Mac"},
 		{"? / esc", "Close this"},

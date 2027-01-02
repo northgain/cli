@@ -32,7 +32,7 @@ type Screen struct {
 	Paste      agent.Paste
 	Screenshot agent.Screenshot
 	Copy       agent.Copy
-	// Choices, Start, Stop, Remove and Hand are what the new-agent form offers, and the use cases its keys run.
+	// Choices, Start, Stop, Remove, Hand and Decide are what the new-agent form offers, and the use cases its keys run.
 	// PickKind is the kind the form shows a ticket gets.
 	Choices     agent.Choices
 	PickKind    agent.PickKind
@@ -40,6 +40,7 @@ type Screen struct {
 	Stop        agent.Stop
 	Remove      agent.Remove
 	Hand        agent.Hand
+	Decide      agent.Decide
 	CheckUpdate setup.CheckUpdate
 	// ReadLayout and SaveLayout keep the sizes the user drags the panels to, for the next ng to open with.
 	ReadLayout setup.ReadLayout
@@ -73,7 +74,7 @@ func (s Screen) Run(ctx context.Context) (left []ng.Diagnostic, err error) {
 	}
 	moves := transfers{paste: s.Paste, screenshot: s.Screenshot, copy: s.Copy, inBackground: inBackground}
 	var program *tea.Program
-	control := controls{choices: s.Choices, pickKind: s.PickKind, start: s.Start, stop: s.Stop, remove: s.Remove, hand: s.Hand, inBackground: inBackground, send: func(msg tea.Msg) { program.Send(msg) }, left: &leftBehind{}}
+	control := controls{choices: s.Choices, pickKind: s.PickKind, start: s.Start, stop: s.Stop, remove: s.Remove, hand: s.Hand, decide: s.Decide, inBackground: inBackground, send: func(msg tea.Msg) { program.Send(msg) }, left: &leftBehind{}}
 	live := sessions{attach: s.Attach, background: &background, send: func(msg tea.Msg) { program.Send(msg) }}
 	open := func(of ng.Agent, size image.Point) (*liveSession, error) {
 		return live.open(reading, of, size)

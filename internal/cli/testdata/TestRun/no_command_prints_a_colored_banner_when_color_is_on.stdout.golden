@@ -11,10 +11,12 @@ Usage:
   ng [command]
 
 Available Commands:
+  approve     Let an orchestrator do what it asked you for
   attach      Put this terminal on an agent's harness
   brain       Work with the brain, the cards every NorthGain repo shares
   check       Check the repos below this folder for settings that clash
   completion  Generate the autocompletion script for the specified shell
+  decline     Say no to what an orchestrator asked you for
   diff        Print what an agent changed in each repo
   hand        Hand a worker to an orchestrator, or take it back
   harness     Manage the harnesses ng runs agents with

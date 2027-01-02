@@ -1,0 +1,11 @@
+{
+  "key": "0123456789abcdef0123456789abcdef",
+  "orchestrator": "lead",
+  "orchestrator_token": "77397eac29d6fa481b20083bc1a9f7fd40e703503bd7312203d55f888c81b072",
+  "worker": "scratch",
+  "action": "start",
+  "details": "{\"repos\":[],\"instruction\":\"Fix the build.\"}",
+  "made_at": "0001-01-01T00:00:00Z",
+  "asked_at": "0001-01-01T00:00:00Z",
+  "state": "taken"
+}

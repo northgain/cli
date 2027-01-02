@@ -3,6 +3,7 @@ package request
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -214,6 +215,44 @@ func TestAsk_ARemovalKeepsWhatItDiscardsAndIsAskedOfTheMacWhateverTheHubKnows(t 
 		}
 		if refusedErr != nil || !ng.Stopped(refused.Problems) || b.added != 1 {
 			t.Errorf("a discard of no ID = %+v, %v after %d requests, want it refused and not kept", refused, refusedErr, b.added)
+		}
+	})
+}
+
+func TestAsk_ARequestThatWaitsForTheUserEndsTheCallAndStays(t *testing.T) {
+	for name, tt := range map[string]struct {
+		approval ng.ApprovalState
+		says     string
+	}{"asked about": {ng.ApprovalWaiting, "say yes"}, "approved and under way": {ng.ApprovalGiven, "said yes"}} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b := &book{run: func(age time.Duration, r *ng.HubRequest) {
+					if r.State = ng.RequestTaken; age >= 2*time.Second {
+						r.Approval = tt.approval
+					}
+				}}
+
+				answer, took, err := asking(t, b, AskInput{Worker: "scratch", Action: ng.RequestStart})
+
+				if err != nil || !ng.Stopped(answer.Problems) || answer.Problems[0].Reason != ng.ReasonWaitsForUser || !strings.Contains(answer.Problems[0].Summary, tt.says) {
+					t.Errorf("Run() = %+v, %v, want it to say that the user has to %q", answer, err, tt.says)
+				}
+				if took > 3*time.Second || b.request.State != ng.RequestTaken || b.heard {
+					t.Errorf("it took %s, leaving the request %s and heard: %t; want it ended at once and the request open", took, b.request.State, b.heard)
+				}
+			})
+		})
+	}
+}
+
+func TestAsk_ANoIsToldToACallMadeAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := &book{request: ng.HubRequest{Key: newKey(), State: ng.RequestAnswered, Approval: ng.ApprovalWaiting, Answer: ng.Declined().Encode()}}
+
+		answer, _, err := asking(t, b, AskInput{Worker: "scratch", Action: ng.RequestStart})
+
+		if err != nil || !ng.Stopped(answer.Problems) || answer.Problems[0].Reason != ng.ReasonDeclined {
+			t.Errorf("Run() = %+v, %v, want the user's no", answer, err)
 		}
 	})
 }

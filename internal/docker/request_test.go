@@ -26,8 +26,12 @@ func TestTakeRequest_ReadsARequestAndRefusesOneNgCannotUse(t *testing.T) {
 		name    string
 		printed string
 		wantErr bool
+		// needsYes is whether the user has to say yes, which the flags say.
+		needsYes bool
+		flags    []string
 	}{
 		{name: "a request", printed: request(requestKey, "scratch")},
+		{name: "a request the user has to say yes to", printed: request(requestKey, "scratch"), needsYes: true, flags: []string{"--needs-yes"}},
 		{name: "another request", printed: request("f"+requestKey[1:], "scratch"), wantErr: true},
 		{name: "a worker no agent may be named", printed: request(requestKey, "../x"), wantErr: true},
 		{name: "not JSON", printed: "hello", wantErr: true},
@@ -36,12 +40,12 @@ func TestTakeRequest_ReadsARequestAndRefusesOneNgCannotUse(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: tt.printed}, nil)}
 
-			got, err := New(runner).TakeRequest(t.Context(), testHub(), requestKey)
+			got, err := New(runner).TakeRequest(t.Context(), testHub(), requestKey, tt.needsYes)
 
 			if (err != nil) != tt.wantErr || !tt.wantErr && (got.Worker != "scratch" || got.OrchestratorToken != hash) {
 				t.Errorf("TakeRequest() = %+v, %v, want an error: %t", got, err, tt.wantErr)
 			}
-			if want := inHubRequest(nil, "take", requestKey); !slices.Equal(runner.Last().Command(), want) {
+			if want := inHubRequest(nil, append([]string{"take", requestKey}, tt.flags...)...); !slices.Equal(runner.Last().Command(), want) {
 				t.Errorf("ran %q, want %q", runner.Last().Command(), want)
 			}
 		})

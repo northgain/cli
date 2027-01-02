@@ -71,8 +71,10 @@ type Runner struct {
 	Reports   Reports
 	Sightings Sightings
 	Program   Program
-	Log       *slog.Logger
-	Now       func() time.Time
+	// Settings says whether requests wait for the user.
+	Settings agent.Settings
+	Log      *slog.Logger
+	Now      func() time.Time
 }
 
 // Run wakes agents and carries out requests until ctx ends, and outlives the hub and Docker stopping and coming back. It ends by itself only once the hub is a newer ng's or its own program was replaced. It calls running once it is the one runner.
@@ -119,7 +121,9 @@ type loop struct {
 	reporting bool
 	// openKeys is the key of each open request, oldest first, and jobs how far this runner got with each.
 	openKeys []string
-	jobs     map[string]*job
+	// approvals is each open request that waits for the user.
+	approvals []ng.Approval
+	jobs      map[string]*job
 	// workers is whose each worker is, as the hub last said.
 	workers []ng.HubWorker
 	// closeHub ends the watch of the hub, and is nil while the hub does not answer.
@@ -205,7 +209,7 @@ func (l *loop) watchHub(ctx, running context.Context) {
 					l.pending, l.unclosed, l.workers, l.heard = work.Pending, work.Unclosed, work.Workers, true
 					l.endNeedless()
 					l.failed(ofHub, "", nil)
-					l.listedRequests(running, work.Requests)
+					l.listedRequests(running, work.Requests, work.Approvals)
 				}
 			})
 		})

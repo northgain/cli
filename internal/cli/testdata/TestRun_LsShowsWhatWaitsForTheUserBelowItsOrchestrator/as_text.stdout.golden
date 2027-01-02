@@ -1,0 +1,4 @@
+NAME  KIND          HARNESS  MODEL  TICKET  STATE
+lead  orchestrator  fake     -      -       running
+  asks to stop worker scratch: ng approve 01234567, or ng decline 01234567
+  asks to start worker scratch: ng approve f1234567, or ng decline f1234567

@@ -89,7 +89,7 @@ func TestHub_ARequestUnderWayIsRefusedOnceItsWorkerIsTakenBack(t *testing.T) {
 				answered <- result
 			}()
 			key := waitForRequest(t, hub.store)
-			if _, _, err := hub.store.TakeRequest(t.Context(), key, calledAt()); err != nil {
+			if _, _, err := hub.store.TakeRequest(t.Context(), key, false, calledAt()); err != nil {
 				t.Fatal(err)
 			}
 

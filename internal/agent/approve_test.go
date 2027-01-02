@@ -1,0 +1,56 @@
+package agent
+
+import (
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/northgain/cli/internal/agent/agenttest"
+	"github.com/northgain/cli/internal/ng"
+)
+
+func TestStart_ARequestThatWaitsForTheUserTakesNoPlaceAndHoldsNoLock(t *testing.T) {
+	w := newWorld()
+	w.docker.Standing = ng.RequestStanding{Stands: true, Approval: ng.ApprovalWaiting}
+	request := agenttest.Asked(ng.RequestStart)
+	asked, _ := request.StartRequest()
+
+	_, err := w.start().Run(t.Context(), StartInput{Request: asked})
+
+	if !errors.Is(err, ErrWaitsForUser) || !slices.Equal(w.docker.Calls, []string{"begin-request", "show-request"}) {
+		t.Errorf("Run() = %v with the calls %q, want it to end once the user is asked", err, w.docker.Calls)
+	}
+	if w.locks.Released == 0 || w.docker.Container != "" && w.docker.Container != ng.ContainerMissing {
+		t.Errorf("it released %d locks and left the worker %q, want nothing held or made", w.locks.Released, w.docker.Container)
+	}
+	if got := w.docker.Waiting[0].View(); !got.New || got.Harness != "fake" {
+		t.Errorf("the user reads %+v, want the new worker and its harness", got)
+	}
+}
+
+func TestRemove_AYesHoldsOnlyForTheWorkTheUserSaw(t *testing.T) {
+	lost := func(id string) string {
+		return ng.ApprovalDetails{Harness: "fake", Running: true, Lost: &ng.Lost{ID: id}}.Encode()
+	}
+	for name, tt := range map[string]struct {
+		shown   string
+		removed bool
+	}{
+		"the same":     {ng.ApprovalDetails{Harness: "fake", Model: agenttest.Scratch().Model}.Encode(), true},
+		"other work":   {lost("0123456789abcdef"), false},
+		"not readable": {"", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld()
+			w.docker = agenttest.LeadsWorker()
+			w.docker.Standing.Approval, w.docker.Standing.Shown = ng.ApprovalGiven, tt.shown
+			request := agenttest.Asked(ng.RequestRemove)
+
+			result, err := w.remove().Run(t.Context(), RemoveInput{Target: "scratch", For: &request})
+
+			if err != nil || result.Failed() == tt.removed || (w.docker.Container == ng.ContainerMissing) != tt.removed {
+				t.Errorf("Run() = %+v, %v leaving it %q, want it removed: %t", result, err, w.docker.Container, tt.removed)
+			}
+		})
+	}
+}

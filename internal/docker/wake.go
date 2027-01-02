@@ -142,6 +142,9 @@ func parseWork(line string) (ng.HubWork, error) {
 			return ng.HubWork{}, errors.New("it named a request ng cannot read")
 		}
 	}
+	if err := checkApprovals(work.Approvals); err != nil {
+		return ng.HubWork{}, err
+	}
 	return work, checkWorkers(work.Workers)
 }
 

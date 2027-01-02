@@ -4,15 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/northgain/cli/internal/command"
 	"github.com/northgain/cli/internal/ng"
 )
 
-// TakeRequest marks the request of that key taken in hub's store, and reads it.
-func (c CLI) TakeRequest(ctx context.Context, hub ng.Hub, key string) (ng.HubRequest, error) {
+// TakeRequest marks the request of that key taken in hub's store, and reads it. With needsYes one not begun yet waits for the user's yes, unless it only reads.
+func (c CLI) TakeRequest(ctx context.Context, hub ng.Hub, key string, needsYes bool) (ng.HubRequest, error) {
+	args := []string{"request", "take", key}
+	if needsYes {
+		args = append(args, "--needs-yes")
+	}
 	var request ng.HubRequest
-	err := c.askHub(ctx, hub, command.Options{}, &request, "request", "take", key)
+	err := c.askHub(ctx, hub, command.Options{}, &request, args...)
 	if err == nil {
 		err = request.Check()
 	}
@@ -39,6 +44,45 @@ func (c CLI) BeginRequest(ctx context.Context, hub ng.Hub, key string, run ng.Wo
 		return ng.RequestStanding{}, fmt.Errorf("begin a request of %s: %w", hub.Container, err)
 	}
 	return standing, nil
+}
+
+// ShowRequest records in hub's store that the user is asked about the request of that key, and what they read. One shown before stays as it was.
+func (c CLI) ShowRequest(ctx context.Context, hub ng.Hub, key string, shown ng.ApprovalDetails) error {
+	if err := c.askHub(ctx, hub, command.Options{Input: shown.Encode()}, nil, "request", "show", key); err != nil {
+		return fmt.Errorf("have a request of %s wait for the user: %w", hub.Container, err)
+	}
+	return nil
+}
+
+// HubApprovals is each request in hub's store that waits for the user's yes, oldest first.
+func (c CLI) HubApprovals(ctx context.Context, hub ng.Hub) ([]ng.Approval, error) {
+	waiting := []ng.Approval{}
+	err := c.askHub(ctx, hub, command.Options{}, &waiting, "request", "waiting")
+	if err == nil {
+		err = checkApprovals(waiting)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list the requests of %s that wait for the user: %w", hub.Container, err)
+	}
+	return waiting, nil
+}
+
+func checkApprovals(waiting []ng.Approval) error {
+	for _, one := range waiting {
+		if err := one.Check(); err != nil {
+			return err //nolint:wrapcheck // each caller says what it was doing
+		}
+	}
+	return nil
+}
+
+// DecideRequest keeps the user's yes or no to the request of that key in hub's store. It reports false when the request does not wait for them any more.
+func (c CLI) DecideRequest(ctx context.Context, hub ng.Hub, key string, yes bool) (bool, error) {
+	var answer ng.DecideAnswer
+	if err := c.askHub(ctx, hub, command.Options{}, &answer, "request", "decide", key, "--yes="+strconv.FormatBool(yes)); err != nil {
+		return false, fmt.Errorf("answer a request of %s for the user: %w", hub.Container, err)
+	}
+	return answer.Decided, nil
 }
 
 // LinkWorker makes the worker that the request of that key made known to hub's store, by its token's hash, as the worker of who asked.

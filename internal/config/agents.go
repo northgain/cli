@@ -58,12 +58,14 @@ func (p *positive) UnmarshalTOML(value any) error {
 	return nil
 }
 
-// agentSettings holds the limits of every agent's container, how long a start waits for its harness, and how many workers may run at once for an orchestrator to start one more.
+// agentSettings holds the limits of every agent's container, how long a start waits for its harness, and how many workers may run at once for an orchestrator to start one more, and whether what orchestrators ask for waits for the user.
 type agentSettings struct {
 	Memory       string   `toml:"memory"`
 	PIDs         positive `toml:"pids"`
 	ReadySeconds positive `toml:"ready_seconds"`
 	MaxWorkers   positive `toml:"max_workers"`
+	// ApproveRequests is false when the settings file does not say.
+	ApproveRequests bool `toml:"approve_requests"`
 }
 
 func (a agentSettings) check() error {
@@ -94,6 +96,6 @@ func (f Files) Agents(ctx context.Context) (ng.AgentSettings, error) {
 		PIDs:       int(typed.Agents.PIDs),
 		Ready:      time.Duration(typed.Agents.ReadySeconds) * time.Second,
 		MaxWorkers: int(typed.Agents.MaxWorkers),
-		Git:        typed.Git.identity(),
+		Git:        typed.Git.identity(), ApproveRequests: typed.Agents.ApproveRequests,
 	}, nil
 }
