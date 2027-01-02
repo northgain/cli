@@ -229,6 +229,22 @@ func TestStart_HarnessRunsWithTheArgsAndEnvTheSettingsHoldNow(t *testing.T) {
 	}
 }
 
+func TestStart_TheSettingsEnvWinsOverTheEnvOfTheHarnesssLaunch(t *testing.T) {
+	w := newWorld()
+	w.settings.Held.Harness["fake"] = ng.HarnessSettings{DefaultModel: "small", Env: map[string]string{"ASK": "1"}}
+	start := w.start()
+	start.Harnesses = []ng.Harness{ngtest.Harness{Env: map[string]string{"ASK": "0", "QUIET": "1"}}}
+
+	result, err := start.Run(t.Context(), StartInput{Request: scratchRequest()})
+
+	if err != nil || result.Failed() {
+		t.Fatalf("Run() = %+v, %v, want it started", result, err)
+	}
+	if want := "start-harness ng-scratch /home/agent/scratch ASK=1 QUIET=1 fake --model small"; !slices.Contains(w.docker.Calls, want) {
+		t.Errorf("calls = %q, want %q among them", w.docker.Calls, want)
+	}
+}
+
 func TestStart_EnvThatSetsALoginsVariableIsRefusedBeforeAnythingChanges(t *testing.T) {
 	w := newWorld()
 	w.settings.Held.Harness["fake"] = ng.HarnessSettings{DefaultModel: "small", Env: map[string]string{"ACME_TOKEN": "tok-old"}}

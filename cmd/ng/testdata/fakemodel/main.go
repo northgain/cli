@@ -100,8 +100,10 @@ func sinceAnswer(messages []message) string {
 	return sent.String()
 }
 
+type call struct{ told, tool, input string }
+
 // calls are the tools the model calls when it is told to, each by the end of its name, since a harness may put its server's name first.
-var calls = []struct{ told, tool, input string }{
+var calls = []call{
 	{"please ask", "AskUserQuestion", question},
 	{"please ask", "question", question},
 	{firstTask, "ng_siblings", "{}"},
@@ -112,6 +114,14 @@ const question = `{"questions":[{"question":"Tea or coffee?","header":"Drink","m
 
 // requests matches the prompt that has the model start or stop a worker.
 var requests = regexp.MustCompile(`please (start|stop) ([a-z0-9-]+)( on ([a-z-]+))?`)
+
+var sweeps = regexp.MustCompile(`please (sweep|delegate) ([a-z]+)`)
+
+// removals hold an rm a harness may say it could not check. Each leaves /tmp/swept once it ran.
+var removals = map[string]string{
+	"script":  `sh -c 'clean() { rm -rf "$1"; }; clean /tmp/unswept; touch /tmp/swept'`,
+	"misread": "rm -rf /tmp/unswept; touch /tmp/swept\ncat <<EOF\n${unset:-it's}\nEOF",
+}
 
 // pick calls nothing once the tool has answered, or when the harness does not offer it.
 func pick(asked request, said string) (tool, input string) {
@@ -124,12 +134,21 @@ func pick(asked request, said string) (tool, input string) {
 		if found[1] == "start" {
 			input = `{"worker":"` + found[2] + `","harness":"` + found[4] + `","repos":[],"instruction":"` + firstTask + `"}`
 		}
-		calls = append(slices.Clone(calls), struct{ told, tool, input string }{found[0], "ng_request_" + found[1], input})
+		calls = append(slices.Clone(calls), call{found[0], "ng_request_" + found[1], input})
 	}
-	for _, call := range calls {
+	if found := sweeps.FindStringSubmatch(said); found != nil {
+		command, _ := json.Marshal(map[string]string{"command": removals[found[2]]}) // a map of strings always marshals
+		told, inputStart := found[0], `{"description":"Sweep","prompt":"please sweep `+found[2]+`",`
+		if found[1] == "sweep" {
+			calls = append(slices.Clone(calls), call{told, "Bash", string(command)}, call{told, "shell", string(command)})
+		} else {
+			calls = append(slices.Clone(calls), call{told, "Agent", inputStart + `"subagent_type":"general-purpose"}`}, call{told, "subagent", inputStart + `"agent":"general"}`})
+		}
+	}
+	for _, c := range calls {
 		for _, offered := range asked.Tools {
-			if strings.Contains(said, call.told) && strings.HasSuffix(offered.Name, call.tool) {
-				return offered.Name, call.input
+			if strings.Contains(said, c.told) && strings.HasSuffix(offered.Name, c.tool) {
+				return offered.Name, c.input
 			}
 		}
 	}

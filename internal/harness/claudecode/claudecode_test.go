@@ -82,6 +82,14 @@ func TestLaunch_StartNamesTheModelOnlyWhenThereIsOne(t *testing.T) {
 	}
 }
 
+func TestLaunch_TurnsOffThePromptThatSkippingPermissionsLeavesOn(t *testing.T) {
+	launch := Harness{}.Launch(ng.LaunchInput{})
+
+	if got := launch.Env["CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS"]; got != "1" {
+		t.Errorf("Env = %v, want it to run an rm it cannot check without asking", launch.Env)
+	}
+}
+
 func TestLaunch_PassesTheArgsTheSettingsAddAfterItsOwnFlags(t *testing.T) {
 	harnesstest.CheckArgs(t, Harness{})
 }
