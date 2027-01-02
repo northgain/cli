@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -949,7 +950,10 @@ func (r starting) startHarness(ctx context.Context, container string, afresh boo
 	if err := r.Sandbox.ClearStatus(ctx, container, !afresh); err != nil {
 		return err //nolint:wrapcheck // the adapter names the container
 	}
-	return r.Sandbox.StartHarness(ctx, container, ng.HarnessRun{Dir: r.launch.Dir, Command: command, Env: r.env}) //nolint:wrapcheck // the adapter names the container
+	env := map[string]string{}
+	maps.Copy(env, r.launch.Env)
+	maps.Copy(env, r.env)
+	return r.Sandbox.StartHarness(ctx, container, ng.HarnessRun{Dir: r.launch.Dir, Command: command, Env: env}) //nolint:wrapcheck // the adapter names the container
 }
 
 // waitForReady counts only what the harness itself writes, and stops early when the harness quits.
