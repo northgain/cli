@@ -308,15 +308,25 @@ func (d *Docker) LinkWorker(_ context.Context, _ ng.Hub, _ string, token ng.Toke
 // Lead is the orchestrator that makes the requests of the tests.
 const Lead = "lead"
 
-// Asked is Lead's request to do action to scratch, a start with an instruction, or to read all its workers.
+// LeadOn is Lead as it was started on target, a ticket or a name, known to the hub by the token it asks with.
+func LeadOn(target string) ng.Agent {
+	_, onTicket := ng.ParseTicket(target)
+	return ng.Agent{Target: target, Kind: ng.OrchestratorKind, Harness: "fake", OnTicket: onTicket, Hub: Hub().Container, HubToken: leadToken()}
+}
+
+func leadToken() ng.TokenHash {
+	return ng.HashToken(ng.NewSecret("lead-token"))
+}
+
+// Asked is Lead's request to do action to scratch, a start with an instruction, or to read all its workers or the children of its ticket.
 func Asked(action ng.RequestAction) ng.HubRequest {
-	request := ng.HubRequest{Key: "0123456789abcdef0123456789abcdef", Orchestrator: Lead, OrchestratorToken: ng.HashToken(ng.NewSecret("lead-token")), Worker: "scratch", Action: action, State: ng.RequestTaken}
+	request := ng.HubRequest{Key: "0123456789abcdef0123456789abcdef", Orchestrator: Lead, OrchestratorToken: leadToken(), Worker: "scratch", Action: action, State: ng.RequestTaken}
 	switch action {
 	case ng.RequestStart:
 		request.Details = ng.StartDetails{Repos: &[]string{}, Instruction: "Fix the build."}.Encode()
 	case ng.RequestRemove:
 		request.Details = ng.RemoveDetails{}.Encode()
-	case ng.RequestWorkers:
+	case ng.RequestWorkers, ng.RequestChildren:
 		request.Worker = Lead
 	case ng.RequestLogs:
 		request.Details = ng.LogDetails{}.Encode()

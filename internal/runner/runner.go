@@ -64,6 +64,7 @@ type Runner struct {
 	Workers   agent.Workers
 	Logs      agent.Logs
 	Diff      agent.Diff
+	Children  agent.Children
 	Requests  Requests
 	Locks     Locks
 	Holds     Holds

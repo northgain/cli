@@ -47,6 +47,8 @@ const (
 	RequestWorkers RequestAction = "workers"
 	RequestLogs    RequestAction = "logs"
 	RequestDiff    RequestAction = "diff"
+	// RequestChildren reads what is under the orchestrator's own ticket, and is about the orchestrator itself.
+	RequestChildren RequestAction = "children"
 )
 
 // Known reports whether the action is one an orchestrator may request.
@@ -61,7 +63,7 @@ func (a RequestAction) Known() bool {
 // Reads reports whether the action only reads, so it waits for no other request and can be done twice.
 func (a RequestAction) Reads() bool {
 	switch a {
-	case RequestWorkers, RequestLogs, RequestDiff:
+	case RequestWorkers, RequestLogs, RequestDiff, RequestChildren:
 		return true
 	}
 	return false
@@ -270,12 +272,12 @@ func (s RequestStanding) Refused(request HubRequest, found Agent, exists bool) *
 	refused := Diagnostic{Severity: SeverityError, Reason: ReasonNotFound}
 	switch {
 	case !s.Stands:
-		refused.Summary = "The orchestrator " + request.Orchestrator + " that asked is gone"
+		return orchestratorGone(request)
 	case s.Expired:
 		refused.Reason = ReasonUnusable
 		refused.Summary = "The request waited too long, so ng did nothing"
 		refused.Fix = "ask again"
-	case request.Action == RequestWorkers, !exists && request.Action == RequestStart, exists && s.owns(request, found):
+	case request.Action == RequestWorkers, request.Action == RequestChildren, !exists && request.Action == RequestStart, exists && s.owns(request, found):
 		return nil
 	case !exists && request.Action == RequestRemove && (s.Owner == request.Orchestrator || !s.LastRun.IsZero()):
 		// It is gone already, perhaps by this very request before an ng run that ended could say so.
@@ -288,6 +290,26 @@ func (s RequestStanding) Refused(request HubRequest, found Agent, exists bool) *
 		return NotYourWorker(request.Worker)
 	}
 	return &refused
+}
+
+func orchestratorGone(request HubRequest) *Diagnostic {
+	return &Diagnostic{Severity: SeverityError, Reason: ReasonNotFound, Summary: "The orchestrator " + request.Orchestrator + " that asked is gone"}
+}
+
+// OwnTicket is the ticket that who asked was started on, as found, the agent of its name, says by its container, or why it has none.
+// It compares tokens, so an agent made again under the orchestrator's name is not taken for it.
+func (r HubRequest) OwnTicket(found Agent) (Ticket, *Diagnostic) {
+	if !found.HasHubToken() || found.HubToken != r.OrchestratorToken {
+		return Ticket{}, orchestratorGone(r)
+	}
+	ticket, on := found.Ticket()
+	if !on {
+		return Ticket{}, &Diagnostic{
+			Severity: SeverityError, Reason: ReasonNotFound, Summary: "You were started on a name, so you have no ticket and no children to list",
+			Fix: "ng_workers lists your workers, and the user can tell you which tickets the work has",
+		}
+	}
+	return ticket, nil
 }
 
 // refusedEnd is Refused for a stop or a removal, which also never ends a run the request was not about.
@@ -338,6 +360,8 @@ func RequestFailed(request HubRequest) Diagnostic {
 	switch {
 	case request.Action == RequestWorkers:
 		failed = "read your workers"
+	case request.Action == RequestChildren:
+		failed = "read the children of your ticket"
 	case request.Action.Reads():
 		failed = "read " + request.Worker
 	}
@@ -420,11 +444,12 @@ type RequestAnswer struct {
 	Said string `json:"said,omitempty"`
 	// Lost is what a removal threw away, or would have.
 	Lost *Lost `json:"lost,omitempty"`
-	// Team, Log and Changes are what a read found, and nil when Problems say why it could not.
-	Team     *TeamShown     `json:"team,omitempty"`
-	Log      *LogPage       `json:"log,omitempty"`
-	Changes  *WorkerChanges `json:"changes,omitempty"`
-	Problems []Diagnostic   `json:"problems,omitempty"`
+	// Team, Log, Changes and Children are what a read found, and nil when Problems say why it could not.
+	Team     *TeamShown      `json:"team,omitempty"`
+	Log      *LogPage        `json:"log,omitempty"`
+	Changes  *WorkerChanges  `json:"changes,omitempty"`
+	Children *TicketChildren `json:"children,omitempty"`
+	Problems []Diagnostic    `json:"problems,omitempty"`
 }
 
 // Each part of an answer is cut to so many characters, far more than ng's own words take.
@@ -457,6 +482,10 @@ func (a RequestAnswer) Encode() string {
 	if a.Changes != nil {
 		changes := a.Changes.short()
 		bounded.Changes = &changes
+	}
+	if a.Children != nil {
+		children := a.Children.short()
+		bounded.Children = &children
 	}
 	text := encoded(bounded)
 	for len(text) > MostHubText && len(bounded.Problems) > 0 {

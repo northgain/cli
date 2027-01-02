@@ -72,7 +72,7 @@ func (w *Waiting) done(caller string, action ng.RequestAction) {
 	}
 }
 
-// Ask asks ng run on the Mac to start, stop, restart, remove or read a worker, and waits for its answer.
+// Ask asks ng run on the Mac to start, stop, restart, remove or read a worker, or read the children of its own ticket, and waits for its answer.
 type Ask struct {
 	Workers  Workers
 	Requests Requests
@@ -83,7 +83,7 @@ type Ask struct {
 // AskInput names the caller, as the hub knows it from its token, and what it asks for.
 type AskInput struct {
 	Caller ng.HubAgent
-	// Worker is the worker it is about, and the caller itself for ng.RequestWorkers.
+	// Worker is the worker it is about, and the caller itself for ng.RequestWorkers and ng.RequestChildren.
 	Worker string
 	Action ng.RequestAction
 	// Details is a start's choices.
@@ -141,7 +141,7 @@ func (a Ask) refused(ctx context.Context, in AskInput) (*ng.Diagnostic, error) {
 		return refused, nil
 	}
 	switch in.Action {
-	case ng.RequestStart, ng.RequestWorkers:
+	case ng.RequestStart, ng.RequestWorkers, ng.RequestChildren:
 		return nil, nil
 	case ng.RequestRemove:
 		// The hub forgets a worker before its removal is answered, and the same call made again is to join that one. The Mac checks whose it is.
