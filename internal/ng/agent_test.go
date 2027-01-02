@@ -1537,7 +1537,7 @@ func TestAgentRemoveWarning(t *testing.T) {
 			want: []string{
 				"Removing it deletes its container. You will lose:",
 				"  · its conversation",
-				"  · files git ignores or outside its repos, which ng did not check",
+				"  · files git ignores or outside its repos, and commits only a tag names, which ng did not check",
 				"ng found no other file, stash or commit that is not pushed.",
 				"This cannot be undone.",
 			},
@@ -1558,7 +1558,7 @@ func TestAgentRemoveWarning(t *testing.T) {
 				"      ?? notes.md",
 				"  · any work in northgain/web it has not pushed",
 				"    ng could not read the changes in northgain/web: docker hung",
-				"  · files git ignores or outside its repos, which ng did not check",
+				"  · files git ignores or outside its repos, and commits only a tag names, which ng did not check",
 				"This cannot be undone.",
 			},
 		},

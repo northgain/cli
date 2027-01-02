@@ -269,6 +269,18 @@ func TestUpdate_AQuestionWaitsWhileTheUserTypesToASession(t *testing.T) {
 	}
 }
 
+func TestClick_AKeyTypedRightAfterLeavingASessionDoesNotAnswerAWaitingQuestion(t *testing.T) {
+	m := onSession(t, shown(t, 140, 42, someAgents(t)...), "")
+	answer := make(chan reply, 1)
+	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: agenttest.Scratch(), Running: true}, answer: answer})
+
+	m = press(t, click(t, m, rowOf(t, m, "ng-94")), "S")
+
+	if _, open := m.dialog(); !open || len(answer) != 0 {
+		t.Errorf("open = %t with %d answers, want the question still waiting", open, len(answer))
+	}
+}
+
 func TestAsker_GivesUpWithItsContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -327,8 +339,11 @@ func TestUpdate_ASecondQuestionWaitsUntilTheFirstIsAnswered(t *testing.T) {
 		t.Fatalf("the first question is not asked first:\n%s", got)
 	}
 
-	m, _ = update(t, m, key("y"))
+	m = press(t, m, "yy")
 
+	if len(second) != 0 {
+		t.Error("a doubled y answered the second question too")
+	}
 	if said := <-first; said != removeIt {
 		t.Error("the first removal was not told yes")
 	}

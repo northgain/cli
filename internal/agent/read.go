@@ -150,7 +150,6 @@ func (r Reading) run(ctx context.Context, found readTarget, read ng.ReadSpec, co
 // notCopied is why the files of a clone whose copy was cut are not known: those past the limit are missing from the reader, so git would count them as deleted.
 const notCopied = "its files are too large to copy while the agent is stopped"
 
-// cloneOutput is what a read of one clone printed.
 type cloneOutput struct {
 	printed string
 	// filesCut means the clone's history was copied whole and its files were not.
@@ -161,7 +160,6 @@ type cloneOutput struct {
 	warnings []ng.Diagnostic
 }
 
-// clone runs command on one clone of the agent, in it or in a reader.
 func (r Reading) clone(ctx context.Context, found readTarget, clone ng.Clone, command []string) cloneOutput {
 	unread := func(detail string) *ng.Diagnostic {
 		problem := repoUnread(clone, detail)

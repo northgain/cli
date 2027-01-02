@@ -259,6 +259,17 @@ func (s RequestStanding) Refused(request HubRequest, found Agent, exists bool) *
 	return &refused
 }
 
+// refusedEnd is Refused for a stop or a removal, which also never ends a run the request was not about.
+func (s RequestStanding) refusedEnd(request HubRequest, found Agent, container AgentContainer) *Diagnostic {
+	if refused := s.Refused(request, found, container.State != ContainerMissing); refused != nil {
+		return refused
+	}
+	if container.State == ContainerRunning && s.ranSince(container.Started) {
+		return changedSince(found, "was started again since you asked, so ng left it running")
+	}
+	return nil
+}
+
 // NotYourWorker refuses a stop, a restart or a removal of an agent that is not the caller's worker, in the same words whether there is one or not.
 func NotYourWorker(name string) *Diagnostic {
 	return &Diagnostic{
@@ -410,15 +421,4 @@ var instructionHeading string
 // WithInstruction is a filled prompt with its orchestrator's first instruction after it, as it was given.
 func WithInstruction(prompt, instruction string) string {
 	return strings.TrimRight(prompt, "\n") + instructionHeading + instruction + "\n"
-}
-
-// refusedEnd is Refused for a stop or a removal, which also never ends a run the request was not about.
-func (s RequestStanding) refusedEnd(request HubRequest, found Agent, container AgentContainer) *Diagnostic {
-	if refused := s.Refused(request, found, container.State != ContainerMissing); refused != nil {
-		return refused
-	}
-	if container.State == ContainerRunning && s.ranSince(container.Started) {
-		return changedSince(found, "was started again since you asked, so ng left it running")
-	}
-	return nil
 }

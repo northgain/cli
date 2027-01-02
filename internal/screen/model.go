@@ -151,7 +151,26 @@ func everyColour(c color.Color) color.Color { return c }
 
 func (m model) Init() tea.Cmd { return tea.RequestBackgroundColor }
 
+// Update holds the keys back whenever another removal's question shows, since it opens by itself and a key meant for something else must not answer it.
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd := m.updated(msg)
+	after, ok := next.(model)
+	if !ok || after.questionShown() == nil || after.questionShown() == m.questionShown() {
+		return next, cmd
+	}
+	after, settle := after.stillTyping()
+	return after, tea.Batch(cmd, settle)
+}
+
+// questionShown is where the answer to the removal's question that shows goes, and nil when none shows.
+func (m model) questionShown() chan<- reply {
+	if !m.keysToList() || len(m.asking) == 0 {
+		return nil
+	}
+	return m.asking[0].answer
+}
+
+func (m model) updated(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		wasBeside := m.beside()
@@ -269,8 +288,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.ended(msg)
 	case askMsg:
 		m.asking = append(slices.Clone(m.asking), msg)
-		// It opens whenever the check before it ends, so a key meant for something else must not answer it.
-		return m.stillTyping()
+
 	case savedLayoutMsg:
 		return m.savedLayout(msg)
 	case doubleClickOverMsg:
@@ -317,9 +335,7 @@ func (m model) toList() (tea.Model, tea.Cmd) {
 		return m.leave().readChange()
 	}
 	m.browsing, m.selection = true, selection{}
-	if len(m.asking) > 0 {
-		return m.stillTyping()
-	}
+
 	return m, nil
 }
 

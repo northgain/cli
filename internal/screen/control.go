@@ -388,7 +388,7 @@ func (m model) removeSelected() (model, tea.Cmd) {
 }
 
 // removeDialogRest is how many lines a removal's question takes beside the lost work: its border, its blank lines, its keys and the rest of its warning.
-const removeDialogRest = 13
+const removeDialogRest = 14
 
 func (m model) removeDialog(asked askMsg) dialog {
 	question := asked.question
@@ -397,6 +397,7 @@ func (m model) removeDialog(asked askMsg) dialog {
 		return func(m model) (model, tea.Cmd) {
 			asked.answer <- said
 			m.asking = slices.Clone(m.asking[1:])
+
 			return m, nil
 		}
 	}
