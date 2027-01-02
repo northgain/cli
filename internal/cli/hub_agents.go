@@ -9,12 +9,13 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// HubStore is what ng reads and changes of the hub's store from inside the hub's container: the agents it knows, which of them were woken, and orchestrators' requests.
+// HubStore is what ng reads and changes of the hub's store from inside the hub's container: the agents it knows, which of them were woken, the messages to report, and orchestrators' requests.
 type HubStore interface {
 	Agents(ctx context.Context) ([]ng.HubAgent, error)
 	PutAgent(ctx context.Context, agent ng.HubAgent) error
 	RemoveAgent(ctx context.Context, agent ng.HubAgent) error
-	MarkWoken(ctx context.Context, recipient string, through int64, at time.Time) error
+	MarkWoken(ctx context.Context, recipient string, messages ng.WakeFor, at time.Time) error
+	ReportMessage(ctx context.Context, id int64, text string, at time.Time) error
 	WatchWork(ctx context.Context, every time.Duration, show func(ng.HubWork) error) error
 	HubRequests
 }

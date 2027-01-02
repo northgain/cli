@@ -43,7 +43,7 @@ type Terminal struct {
 	// Sent is each prompt sent, Presses how often ng typed something that reached the terminal, and Told each wake the hub was told of.
 	Sent    []string
 	Presses int
-	Told    []ng.PendingMessages
+	Told    []ng.WakeFor
 	undrawn int
 }
 
@@ -147,13 +147,13 @@ func (t *Terminal) GivenSecrets(context.Context, string, []string) ([]ng.Secret,
 }
 
 // MarkWoken keeps the wake in Told, or fails with MarkErr.
-func (t *Terminal) MarkWoken(_ context.Context, _ ng.Hub, target string, newest int64) error {
+func (t *Terminal) MarkWoken(_ context.Context, _ ng.Hub, _ string, messages ng.WakeFor) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.MarkErr != nil {
 		return t.MarkErr
 	}
-	t.Told = append(t.Told, ng.PendingMessages{Target: target, Newest: newest})
+	t.Told = append(t.Told, messages)
 	return nil
 }
 

@@ -225,3 +225,28 @@ func TestHub_AnInboxEntryIsNoLargerThanItsMessageSaysItIs(t *testing.T) {
 		t.Errorf("an inbox entry is %d bytes, but its message says %d: raise ng's inboxEntry, or shorten notice.txt or entry", len(encoded), m.InboxSize())
 	}
 }
+
+func TestHub_ItsOwnReportComesFromHubWithANoticeOfItsOwn(t *testing.T) {
+	kept := openStoreAt(t, filepath.Join(t.TempDir(), "hub.db"))
+	hub := newTestHubOn(t, kept, Hub.tools)
+	sender := connect(t, hub.url, tokenOf(splitEpic), protocols()[0])
+	id := sent(t, call(t, sender, "ng_message", map[string]any{"to": worker, "text": "Rebase on main."}))
+	if err := kept.ReportMessage(t.Context(), id, "It was not acknowledged.", calledAt()); err != nil {
+		t.Fatal(err)
+	}
+
+	told := inboxOf(t, sender)
+	if len(told.Messages) != 1 {
+		t.Fatalf("the sender's inbox = %+v, want the report alone", told.Messages)
+	}
+	replied := call(t, sender, "ng_message", map[string]any{"to": ng.HubSender, "text": "Thanks."})
+	acked := call(t, sender, "ng_ack", map[string]any{"message": told.Messages[0].ID})
+
+	want := entry{ID: told.Messages[0].ID, Kind: "message", From: "hub", Text: "It was not acknowledged.", SentAt: calledAt(), Notice: hubNotice}
+	if told.Messages[0] != want || strings.Contains(hubNotice, "named in from") {
+		t.Errorf("the sender read %+v, want %+v", told.Messages[0], want)
+	}
+	if refused(t, replied) != ng.ErrNoSuchAgent.Error() || acked.IsError {
+		t.Errorf("a reply gave %+v and ng_ack %+v, want the reply refused and the report closed", replied.Content, acked.Content)
+	}
+}

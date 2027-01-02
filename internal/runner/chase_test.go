@@ -1,0 +1,190 @@
+package runner
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/northgain/cli/internal/agent/agenttest"
+	"github.com/northgain/cli/internal/ng"
+)
+
+// ReportMessage takes the message off those unclosed, as the store does.
+func (h *hub) ReportMessage(_ context.Context, _ ng.Hub, id int64, text string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.reportErr != nil {
+		return h.reportErr
+	}
+	if h.reported == nil {
+		h.reported = map[int64][]string{}
+	}
+	h.reported[id] = append(h.reported[id], text)
+	h.unclosed = slices.DeleteFunc(slices.Clone(h.unclosed), func(m ng.UnclosedMessage) bool { return m.ID == id })
+	h.tell()
+	return nil
+}
+
+func (h *hub) Aways(context.Context, string) ([]ng.Away, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.aways), nil
+}
+
+func (h *hub) SaveAways(_ context.Context, _ string, aways []ng.Away) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.aways = slices.Clone(aways)
+	return nil
+}
+
+// leave has the hub hold a message to scratch, read and sent now.
+func (h *hub) leave(id int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.unclosed = append(slices.Clone(h.unclosed), ng.UnclosedMessage{ID: id, Kind: ng.MessagePlain, From: "lead", To: "scratch", SentAt: time.Now(), Read: true}) //nolint:forbidigo // synctest gives it a clock of its own
+	h.tell()
+}
+
+func (h *hub) reportsOf(id int64) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.reported[id]
+}
+
+// wakes is how many lines were sent to scratch so far, read while a runner may go on to send one.
+func (h *hub) wakes() (sent int) {
+	h.Change(func(terminal *agenttest.Terminal) { sent = len(terminal.Sent) })
+	return sent
+}
+
+// runs starts a runner over h and docker, and returns what stops it and waits for its end.
+func runs(t *testing.T, h *hub, docker *agenttest.ChangingDocker) func() {
+	t.Helper()
+	ctx, stop := context.WithCancel(t.Context())
+	ended := make(chan error)
+	go func() { ended <- runnerOf(h, docker).Run(ctx, func() {}) }()
+	return func() {
+		stop()
+		if err := <-ended; err != nil {
+			t.Errorf("Run() = %v, want no error once it is stopped", err)
+		}
+	}
+}
+
+func TestRunner_AMessageIsChasedAndReportedOnceEachAcrossARestart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &hub{Terminal: &agenttest.Terminal{State: ng.AgentDone}, changed: make(chan struct{}), stopped: make(chan struct{})}
+		docker := &agenttest.ChangingDocker{}
+		show(docker, ng.AgentDone, ng.HealthHealthy)
+		stop := runs(t, h, docker)
+		h.leave(7)
+		wait(t, 14*time.Minute)
+		early := h.wakes()
+		wait(t, 2*time.Minute)
+		chased := h.wakes()
+
+		stop()
+		stop = runs(t, h, docker)
+		wait(t, 13*time.Minute)
+		before := len(h.reportsOf(7))
+		wait(t, 2*time.Minute)
+		stop()
+		stop = runs(t, h, docker)
+		wait(t, time.Hour)
+		stop()
+
+		if early != 0 || chased != 1 || len(h.Sent) != 1 || !slices.Equal(h.Told, []ng.WakeFor{{Chased: 7}}) {
+			t.Errorf("woken %d times by 14 minutes, %d by 16 and %d in all, telling the hub %+v; want none, one and one, for message 7", early, chased, len(h.Sent), h.Told)
+		}
+		if reports := h.reportsOf(7); before != 0 || len(reports) != 1 {
+			t.Errorf("reported %d times by 29 minutes and %d in all, want none and one", before, len(reports))
+		}
+	})
+}
+
+func TestRunner_ABlockedReceiverIsNotTypedToAndItsTimeIsSaidAcrossARestart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &hub{Terminal: &agenttest.Terminal{State: ng.AgentBlocked}, changed: make(chan struct{}), stopped: make(chan struct{})}
+		docker := &agenttest.ChangingDocker{}
+		show(docker, ng.AgentBlocked, ng.HealthHealthy)
+		stop := runs(t, h, docker)
+		h.leave(7)
+		wait(t, 20*time.Minute)
+
+		stop()
+		stop = runs(t, h, docker)
+		wait(t, 11*time.Minute)
+		stop()
+
+		reports := h.reportsOf(7)
+		if len(reports) != 1 || !strings.Contains(reports[0], "blocked on the user for 2") || !strings.Contains(reports[0], "It is blocked on the user now") {
+			t.Errorf("reported %q, want once, with over 20 minutes blocked", reports)
+		}
+		if h.Presses != 0 {
+			t.Errorf("typed %d times to a blocked agent, want never", h.Presses)
+		}
+	})
+}
+
+func TestRunner_AHeldChaseIsReportedAndTheDraftKept(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, _ := running(t, ng.AgentDone)
+		h.Change(func(terminal *agenttest.Terminal) { terminal.Typed = "half a thought" })
+		h.leave(7)
+		wait(t, 20*time.Minute)
+		held := h.held()
+
+		wait(t, 11*time.Minute)
+
+		if !slices.Equal(held, []ng.HoldReason{ng.HeldByDraft}) || h.Typed != "half a thought" || len(h.Sent) != 0 {
+			t.Errorf("held %v with %q in the prompt and %q sent, want the draft held and kept", held, h.Typed, h.Sent)
+		}
+		if reports := h.reportsOf(7); len(reports) != 1 {
+			t.Errorf("reported %q, want it once", reports)
+		}
+	})
+}
+
+func TestRunner_AReportTheHubDidNotTakeIsSaidOnceAndMadeAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, _ := running(t, ng.AgentDone)
+		h.mu.Lock()
+		h.reportErr = errors.New("the hub is busy")
+		h.mu.Unlock()
+		h.leave(7)
+		wait(t, 32*time.Minute)
+		said := strings.Count(h.log.String(), "the hub is busy")
+
+		h.mu.Lock()
+		h.reportErr = nil
+		h.mu.Unlock()
+		wait(t, 2*lookAgain)
+
+		if reports := h.reportsOf(7); said != 1 || len(reports) != 1 {
+			t.Errorf("said why %d times and then reported %q, want it said once and reported once", said, reports)
+		}
+	})
+}
+
+func TestRunner_AMessageClosedInTimeIsNeitherChasedNorReported(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, _ := running(t, ng.AgentDone)
+		h.leave(7)
+		wait(t, 14*time.Minute)
+		h.mu.Lock()
+		h.unclosed = nil
+		h.tell()
+		h.mu.Unlock()
+
+		wait(t, time.Hour)
+
+		if reports := h.reportsOf(7); len(h.Sent) != 0 || len(reports) != 0 {
+			t.Errorf("sent %q and reported %q, want neither", h.Sent, reports)
+		}
+	})
+}

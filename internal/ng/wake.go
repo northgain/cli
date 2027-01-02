@@ -44,23 +44,34 @@ type PendingMessages struct {
 	WokenAt time.Time `json:"woken_at,omitzero"`
 }
 
+// WakeFor is the messages an agent is woken for, each by the ID of the newest: those it has not read, and those it did not close in time. A 0 is none.
+type WakeFor struct {
+	Newest int64
+	Chased int64
+}
+
+// covers reports whether a wake for w was for all of other too.
+func (w WakeFor) covers(other WakeFor) bool {
+	return w.Newest >= other.Newest && w.Chased >= other.Chased
+}
+
 // Woken is the last wake of an agent, and when it was.
 type Woken struct {
 	// Created is when the agent's container was made, since an agent made again under the same name was never woken.
 	Created time.Time
-	// Untold is the newest message it was for while the hub was not told of the wake, and 0 once it was.
-	Untold int64
+	// Untold is what it was for while the hub was not told of the wake, and empty once it was.
+	Untold WakeFor
 	At     time.Time
 }
 
 // afterWake is how long an agent just woken is given to read its inbox, which holds any message sent since.
 const afterWake = 10 * time.Second
 
-// Wake is an agent to wake, and the newest message it is for.
+// Wake is an agent to wake, and the messages it is for.
 type Wake struct {
-	Agent  ListedAgent
-	Newest int64
-	// Sent means the agent was woken for it already, and only the hub was not told.
+	Agent ListedAgent
+	WakeFor
+	// Sent means the agent was woken for them already, and only the hub was not told.
 	Sent bool
 }
 
@@ -68,33 +79,56 @@ type Wake struct {
 type WakeSnapshot struct {
 	Agents  []ListedAgent
 	Pending []PendingMessages
+	// Unclosed is the messages neither closed nor reported, oldest first.
+	Unclosed []UnclosedMessage
 	// Woken is the last wake of each agent, by its target.
 	Woken map[string]Woken
 	Now   time.Time
 }
 
-// PlanWakes is which agents of the hub whose container is hub are to be woken now. An agent that does not run is left until it does,
-// and one that was started again since a wake, before it read its messages, lost that wake and gets another.
+// PlanWakes is which agents of the hub whose container is hub are to be woken now: for messages they have not read, and once more for each not closed in time.
+// An agent that does not run is left until it does, and one that was started again since a wake, before it read its messages, lost that wake and gets another.
 func PlanWakes(hub string, found WakeSnapshot) []Wake {
 	var wakes []Wake
-	for _, pending := range found.Pending {
-		at := slices.IndexFunc(found.Agents, func(a ListedAgent) bool { return a.Target == pending.Target && a.Reaches(hub) })
-		if at < 0 {
+	for _, agent := range found.Agents {
+		if !agent.Reaches(hub) {
 			continue
 		}
-		agent := found.Agents[at]
+		wake := Wake{Agent: agent, WakeFor: found.dueTo(agent)}
 		last, woken := found.Woken[agent.Target]
 		woken = woken && last.Created.Equal(agent.Created) && !agent.Started.After(last.At)
 		switch {
-		case !pending.WokenAt.IsZero() && !agent.Started.After(pending.WokenAt):
-		case woken && last.Untold >= pending.Newest:
-			wakes = append(wakes, Wake{Agent: agent, Newest: pending.Newest, Sent: true})
+		case wake.WakeFor == WakeFor{}:
+		case woken && last.Untold.covers(wake.WakeFor):
+			wake.Sent = true
+			wakes = append(wakes, wake)
 		case woken && found.Now.Sub(last.At) < afterWake:
-		case agent.Unread == nil && agent.State.Wakeable():
-			wakes = append(wakes, Wake{Agent: agent, Newest: pending.Newest})
+		case agent.canWake():
+			wakes = append(wakes, wake)
 		}
 	}
 	return wakes
+}
+
+// dueTo is the messages agent is to be woken for now.
+func (s WakeSnapshot) dueTo(agent ListedAgent) WakeFor {
+	var due WakeFor
+	for _, pending := range s.Pending {
+		if pending.Target == agent.Target && (pending.WokenAt.IsZero() || agent.Started.After(pending.WokenAt)) {
+			due.Newest = pending.Newest
+		}
+	}
+	for _, m := range s.Unclosed {
+		if m.To == agent.Target && m.chaseDue(s.Now) {
+			due.Chased = max(due.Chased, m.ID)
+		}
+	}
+	return due
+}
+
+// canWake reports whether ng knows what the agent is doing, and that it may be typed to then.
+func (l ListedAgent) canWake() bool {
+	return l.Unread == nil && l.State.Wakeable()
 }
 
 // Pane is where an agent's terminal stands. Mark changes with what is typed to the agent and with what its harness signals,

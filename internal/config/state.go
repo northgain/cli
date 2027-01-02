@@ -15,7 +15,7 @@ import (
 
 const stateName = "state.json"
 
-// State is the files ng keeps between runs: the sizes of the screen's panels, which agents each hub's runner does not wake yet, and which the user stopped.
+// State is the files ng keeps between runs: the sizes of the screen's panels, which agents each hub's runner does not wake yet and when it saw them away, and which the user stopped.
 // Only ng writes them, each whole. One that holds no JSON is read as empty, but for a user's stop, which must never be taken for none.
 type State struct {
 	dir string

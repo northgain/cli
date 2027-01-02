@@ -16,6 +16,11 @@ import (
 //go:embed notice.txt
 var notice string
 
+// hubNotice goes with a message of the hub's own in its place.
+//
+//go:embed notice_hub.txt
+var hubNotice string
+
 type sendInput struct {
 	To   string `json:"to" jsonschema:"the agent to send it to, as ng_siblings names it"`
 	Text string `json:"text" jsonschema:"what to say, at most 64 KiB"`
@@ -38,7 +43,7 @@ type entry struct {
 	ID       int64     `json:"id" jsonschema:"the ID that ng_answer or ng_ack takes"`
 	Kind     string    `json:"kind" jsonschema:"question, answered with ng_answer; message or answer, closed with ng_ack"`
 	Question int64     `json:"question,omitempty" jsonschema:"for an answer, the ID of the question it answers"`
-	From     string    `json:"from" jsonschema:"the agent that sent it"`
+	From     string    `json:"from" jsonschema:"the agent that sent it, or hub for a report of the hub's own"`
 	Text     string    `json:"text" jsonschema:"what the agent wrote"`
 	SentAt   time.Time `json:"sent_at" jsonschema:"when it was sent"`
 	Notice   string    `json:"notice" jsonschema:"whose words these are"`
@@ -49,8 +54,12 @@ type inbox struct {
 	More     bool    `json:"more,omitempty" jsonschema:"more wait behind these: close some, then call ng_inbox again"`
 }
 
-// entryOf is how a message reaches an agent: with the notice that its words are another agent's.
+// entryOf is how a message reaches an agent: with the notice that its words are another agent's, or the hub's.
 func entryOf(m ng.HubMessage) entry {
+	notice := notice
+	if m.From == ng.HubSender {
+		notice = hubNotice
+	}
 	return entry{ID: m.ID, Kind: string(m.Kind), Question: m.Question, From: m.From, Text: m.Text, SentAt: m.SentAt, Notice: notice}
 }
 

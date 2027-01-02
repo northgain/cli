@@ -95,7 +95,7 @@ func (c CLI) LeaveHistory(ctx context.Context, container string) error {
 	return nil
 }
 
-// WatchWork calls show with every agent that has messages it has not read and every open request, at once and on each change, through one process in hub's container.
+// WatchWork calls show with every agent that has messages it has not read, the messages neither closed nor reported, and every open request, at once and on each change, through one process in hub's container.
 // It goes on until ctx ends or the hub stops, and always returns why it ended.
 func (c CLI) WatchWork(ctx context.Context, hub ng.Hub, show func(ng.HubWork)) error {
 	ctx, stop := context.WithCancelCause(ctx)
@@ -129,6 +129,11 @@ func parseWork(line string) (ng.HubWork, error) {
 			return ng.HubWork{}, errors.New("it named an agent or a message ng cannot read")
 		}
 	}
+	for _, one := range work.Unclosed {
+		if err := one.Check(); err != nil {
+			return ng.HubWork{}, err //nolint:wrapcheck // the watch says what it was doing
+		}
+	}
 	for _, key := range work.Requests {
 		if !ng.IsRequestKey(key) {
 			return ng.HubWork{}, errors.New("it named a request ng cannot read")
@@ -137,10 +142,25 @@ func parseWork(line string) (ng.HubWork, error) {
 	return work, nil
 }
 
-// MarkWoken has hub's store know that the agent named target was woken for its messages up to the one of ID newest.
-func (c CLI) MarkWoken(ctx context.Context, hub ng.Hub, target string, newest int64) error {
-	if err := c.askHub(ctx, hub, command.Options{}, nil, "woken", target, "--through", strconv.FormatInt(newest, 10)); err != nil {
+// MarkWoken has hub's store know that the agent named target was woken for messages.
+func (c CLI) MarkWoken(ctx context.Context, hub ng.Hub, target string, messages ng.WakeFor) error {
+	args := []string{"woken", target}
+	if messages.Newest > 0 {
+		args = append(args, "--through", strconv.FormatInt(messages.Newest, 10))
+	}
+	if messages.Chased > 0 {
+		args = append(args, "--chased", strconv.FormatInt(messages.Chased, 10))
+	}
+	if err := c.askHub(ctx, hub, command.Options{}, nil, args...); err != nil {
 		return fmt.Errorf("tell %s that %s was woken: %w", hub.Container, target, err)
+	}
+	return nil
+}
+
+// ReportMessage has hub's store tell the sender of the message of that ID, and the orchestrator, text. A message closed or reported already is left as it is.
+func (c CLI) ReportMessage(ctx context.Context, hub ng.Hub, id int64, text string) error {
+	if err := c.askHub(ctx, hub, command.Options{Input: text}, nil, "report", strconv.FormatInt(id, 10)); err != nil {
+		return fmt.Errorf("have %s report message %d: %w", hub.Container, id, err)
 	}
 	return nil
 }
