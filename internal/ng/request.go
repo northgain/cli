@@ -16,7 +16,7 @@ import (
 const (
 	// MostOpenRequests is how many requests of one orchestrator may wait for an answer at once.
 	MostOpenRequests = 32
-	// mostOpenReads is how many requests to read workers one orchestrator may have waiting, beside MostOpenRequests, so reads never keep it from stopping a worker.
+	// mostOpenReads is how many requests that only read one orchestrator may have waiting, beside MostOpenRequests, so reads never keep it from stopping a worker.
 	mostOpenReads = 8
 	// mostInstruction is how many bytes a first instruction may take. A request keeps it as JSON, where escaping can make it six times as long.
 	mostInstruction = 8 << 10

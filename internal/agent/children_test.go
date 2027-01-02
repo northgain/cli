@@ -66,7 +66,7 @@ func TestChildren_AreRefusedWithWhy(t *testing.T) {
 		{name: "for a prefix two files define", target: "api-42", change: func(w *world) {
 			w.tracker.OnMac = []ng.TrackerFile{agenttest.APIFile(), agenttest.APIFile()}
 		}, want: "two tracker files define"},
-		{name: "while a repo's tracker files cannot be read", target: "api-42", change: func(w *world) { w.tracker.Origins = nil }, want: "could not be read"},
+		{name: "while a repo's tracker files cannot be read", target: "api-42", change: func(w *world) { w.tracker.Origins = nil }, want: "could not read the tracker files of every repo"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

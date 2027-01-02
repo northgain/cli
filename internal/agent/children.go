@@ -46,6 +46,11 @@ func (c Children) Run(ctx context.Context, in ChildrenInput) (ChildrenResult, er
 		return ChildrenResult{}, err
 	}
 	lookup, problems, err := c.Tickets.find(ctx, ticket.String(), settings.File.Repos, ng.ReadTicketTracker)
+	for i, problem := range problems {
+		if problem.Severity == ng.SeverityError {
+			problems[i] = ng.OwnTrackerUnread(ticket, problem)
+		}
+	}
 	if err != nil || ng.Stopped(problems) {
 		return ChildrenResult{Diagnostics: problems}, err
 	}
