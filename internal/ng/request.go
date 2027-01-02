@@ -274,14 +274,17 @@ type RequestStanding struct {
 	Closed bool `json:"closed,omitempty"`
 }
 
+// askerGone is false for a closed request, whose orchestrator no one looked for.
+func (s RequestStanding) askerGone() bool { return !s.Closed && !s.Stands }
+
 // Refused says why request may not be carried out on the worker found, and is nil when it may.
 func (s RequestStanding) Refused(request HubRequest, found Agent, exists bool) *Diagnostic {
 	refused := Diagnostic{Severity: SeverityError, Reason: ReasonNotFound}
 	switch {
 	case s.Closed:
 		refused.Reason = ReasonUnusable
-		refused.Summary = "The request was closed before ng began it, so ng did nothing"
-	case !s.Stands:
+		refused.Summary = "The request was closed already, so ng did nothing more"
+	case s.askerGone():
 		return orchestratorGone(request)
 	case s.Expired:
 		refused.Reason = ReasonUnusable

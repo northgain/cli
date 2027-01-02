@@ -1006,7 +1006,7 @@ func planWithHub(asked StartRequest, settings StartSettings, found StartSnapshot
 func planRequested(asked StartRequest, settings StartSettings, found StartSnapshot) StartPlan {
 	exists := found.Container != ContainerMissing
 	if refused := found.Standing.Refused(*asked.For, found.Existing, exists); refused != nil {
-		return StartPlan{Agent: found.Existing, Refused: refused, Abandoned: exists && !found.Standing.Stands && asked.For.leftUnrun(found.Existing, found.LastRun)}
+		return StartPlan{Agent: found.Existing, Refused: refused, Abandoned: exists && found.Standing.askerGone() && asked.For.leftUnrun(found.Existing, found.LastRun)}
 	}
 	ranSince := exists && found.Standing.ranSince(found.LastRun)
 	if ranSince && found.Container == ContainerStopped && found.Harness == HarnessWasReady {

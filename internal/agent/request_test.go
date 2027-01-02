@@ -121,6 +121,21 @@ func TestStart_AHalfMadeWorkerWhoseOrchestratorIsGoneIsRemoved(t *testing.T) {
 	}
 }
 
+func TestStart_AHalfMadeWorkerTheUserMovedMeanwhileIsKept(t *testing.T) {
+	w := requestWorld()
+	w.docker.LinkErr = errors.New("no such container: ng-hub")
+	if _, err := carryOut(t, w, ng.RequestStart); !errors.Is(err, ErrHubUnreached) {
+		t.Fatalf("Run() = %v, want the hub not reached", err)
+	}
+	w.docker.LinkErr, w.docker.Standing, w.docker.Calls = nil, ng.RequestStanding{Closed: true}, nil
+
+	result, err := carryOut(t, w, ng.RequestStart)
+
+	if err != nil || !result.Failed() || !slices.Equal(w.docker.Calls, []string{"begin-request"}) {
+		t.Errorf("Run() = %+v, %v after %q, want it refused and the worker left as it is", result, err, w.docker.Calls)
+	}
+}
+
 func TestStart_AWorkerTheHubWillNotGiveIsRemovedAndNeverRuns(t *testing.T) {
 	w := requestWorld()
 	w.docker.LinkRefused = true
