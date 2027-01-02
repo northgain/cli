@@ -48,8 +48,8 @@ func answer(w http.ResponseWriter, r *http.Request, failed *atomic.Bool) {
 		return
 	}
 	said := sinceAnswer(asked.Messages)
-	// An opening sends the model to the instruction its system prompt holds.
-	if strings.Contains(said, "Begin the task your instructions give you") && strings.Contains(string(body), firstTask) {
+	// An opening sends the model to the instruction its system prompt holds. One in a log the model read is another agent's.
+	if !strings.Contains(said, "tool_result") && strings.Contains(said, "Begin the task your instructions give you") && strings.Contains(string(body), firstTask) {
 		said = firstTask
 	}
 	// A request with no tools is the harness's own, such as for a title.
