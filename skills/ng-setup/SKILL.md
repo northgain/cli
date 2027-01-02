@@ -230,7 +230,7 @@ It holds these files.
 | `trackers/<tracker>/ng-tracker` | Optional. A tracker's script: the program that talks to the tracker, by the contract below. `ng start` runs it on a ticket, and when it is missing says the tracker is not installed on this Mac, with the fix `ng setup`, then Install tracker. | The menu's Install tracker, with mode 0700, for a tracker ng ships, by the rule below. Otherwise the user. |
 | `trackers/<tracker>/<name>.toml` | Optional. Default settings for the tracker in that folder, used when no repo defines the same prefix. `ng start` reads only its prefix, and hands the file to the script unread. | The user. |
 
-Outside `~/.config/ng/`, ng keeps its state in `~/.local/state/ng/`, which only ng writes: the sizes the user dragged the screen's panels to in `state.json`, lock files in `locks/`, in `runners/<hub>.json` which agents `ng run` has not woken for their message yet and why, in `away/<hub>.json` when it saw agents with an open message stopped or blocked, in `stopped/<name>.json` that the user stopped the worker of that name, and in `logs/<label>.log` what the LaunchAgent's `ng run` prints.
+Outside `~/.config/ng/`, ng keeps its state in `~/.local/state/ng/`, which only ng writes: the sizes the user dragged the screen's panels to in `state.json`, lock files in `locks/`, in `runners/<hub>.json` which agents `ng run` has not woken for their message yet and why, in `away/<hub>.json` when it saw agents with an open message stopped or blocked, or could not tell how they stood, in `stopped/<name>.json` that the user stopped the worker of that name, and in `logs/<label>.log` what the LaunchAgent's `ng run` prints.
 None of them is a setting: each is mode 0600 in a 0700 directory, and `ng setup` never reads or writes them, except that it takes the lock of a repo's mirror while it makes or fetches it, looks at the lock that says whether `ng run` runs, and makes the log.
 `state.json` holds the sizes as `screen.lists_width`, `screen.orchestrators_height` and `screen.others_height`; 0 or a missing key means ng's own size.
 A `state.json` ng cannot read as JSON is read as no sizes, and the next drag writes it whole.
@@ -240,6 +240,7 @@ A `state.json` ng cannot read as JSON is read as no sizes, and the next drag wri
 `ng run` wakes each agent that another agent sent a message, and starts, stops and restarts workers as their orchestrators ask. It has no setting.
 A message still open after 15 minutes wakes its receiver once more, and 15 minutes later its sender and the orchestrator are told, in their `ng_inbox`.
 One whose receiver could not be woken again, as when it is stopped or blocked, is reported 30 minutes after it was sent.
+While ng cannot tell how the receiver stands, or fails to wake it, the report waits until that has lasted 15 minutes too.
 Text typed to an agent and not sent is never sent by ng.
 On Claude Code ng sets it aside once the agent is not working, sends its own line, and the text comes back.
 On OpenCode, while Claude Code draws full screen, and where else that is not safe, the message waits until the text is sent or cleared.

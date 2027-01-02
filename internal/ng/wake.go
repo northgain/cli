@@ -117,7 +117,7 @@ func (s WakeSnapshot) dueTo(agent ListedAgent) WakeFor {
 		}
 	}
 	for _, m := range s.Unclosed {
-		if m.To == agent.Target && m.ChaseDue(s.Now) {
+		if m.To == agent.Target && m.chaseDue(s.Now) {
 			due.Chased = max(due.Chased, m.ID)
 		}
 	}
@@ -127,7 +127,7 @@ func (s WakeSnapshot) dueTo(agent ListedAgent) WakeFor {
 // StillDue reports whether the agent named target has a message it has not read, or is to be woken for one once more, so that a wake under way for it goes on.
 func (s WakeSnapshot) StillDue(target string) bool {
 	return slices.ContainsFunc(s.Pending, func(p PendingMessages) bool { return p.Target == target }) ||
-		slices.ContainsFunc(s.Unclosed, func(m UnclosedMessage) bool { return m.To == target && m.ChaseDue(s.Now) })
+		slices.ContainsFunc(s.Unclosed, func(m UnclosedMessage) bool { return m.To == target && m.chaseDue(s.Now) })
 }
 
 func (l ListedAgent) canWake() bool {

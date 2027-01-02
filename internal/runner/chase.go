@@ -13,7 +13,7 @@ type Reports interface {
 	ReportMessage(ctx context.Context, hub ng.Hub, id int64, text string) error
 }
 
-// Aways keeps when agents were seen stopped or blocked, so that an ng run that is started again can still say so.
+// Aways keeps when agents were seen stopped, blocked or not known, so that an ng run that is started again goes on from there.
 type Aways interface {
 	Aways(ctx context.Context, hub string) ([]ng.Away, error)
 	SaveAways(ctx context.Context, hub string, aways []ng.Away) error
@@ -27,10 +27,10 @@ func (l *loop) chaseSnapshot() ng.ChaseSnapshot {
 	return ng.ChaseSnapshot{Agents: l.agents, Unclosed: l.unclosed, Holds: l.holds, Aways: l.aways, Now: l.Now().Round(0)}
 }
 
-// readAways takes over what the runner before this one saw. Without it a report only says less.
+// readAways takes over what the runner before this one saw. Without it a report says less, and the time ng was unsure of a receiver starts again.
 func (l *loop) readAways(ctx context.Context) {
 	aways, err := l.Aways.Aways(ctx, l.Hub.Container)
-	l.failed(ofAways, "ng run cannot read when agents were stopped or blocked before it started", err)
+	l.failed(ofAways, "ng run cannot read when agents were stopped, blocked or not known before it started", err)
 	l.aways, l.savedAways = aways, slices.Clone(aways)
 }
 
@@ -45,7 +45,7 @@ func (l *loop) watchAway(ctx context.Context) {
 		return
 	}
 	err := l.Aways.SaveAways(ctx, l.Hub.Container, l.aways)
-	l.failed(ofAways, "ng run cannot save when agents are stopped or blocked; trying again", err)
+	l.failed(ofAways, "ng run cannot save when agents are stopped, blocked or not known; trying again", err)
 	l.awaysSavedAt = now
 	if err == nil {
 		l.savedAways = slices.Clone(l.aways)

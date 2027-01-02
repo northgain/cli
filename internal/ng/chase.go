@@ -49,8 +49,8 @@ func (m UnclosedMessage) Check() error {
 	return nil
 }
 
-// ChaseDue reports whether the message's receiver is to be woken for it once more.
-func (m UnclosedMessage) ChaseDue(now time.Time) bool {
+// chaseDue reports whether the message's receiver is to be woken for it once more.
+func (m UnclosedMessage) chaseDue(now time.Time) bool {
 	return m.ChasedAt.IsZero() && now.Sub(m.SentAt) >= chaseAfter
 }
 

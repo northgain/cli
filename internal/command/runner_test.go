@@ -255,17 +255,20 @@ func TestRunWithOptions_PassesOnALongLineInPieces(t *testing.T) {
 	tests := []struct {
 		name   string
 		script string
+		most   int
 		want   []int
 	}{
 		{name: "one byte over the limit", script: "head -c 65537 /dev/zero | tr '\\0' x; echo", want: []int{maxLine, 1}},
 		{name: "exactly the limit", script: "head -c 65536 /dev/zero | tr '\\0' x; echo", want: []int{maxLine}},
 		{name: "a line end long after the limit", script: "head -c 100000 /dev/zero | tr '\\0' x; echo", want: []int{maxLine, 100000 - maxLine}},
 		{name: "a character across the limit", script: "head -c 65535 /dev/zero | tr '\\0' x; printf '\\303\\251\\n'", want: []int{maxLine - 1, 2}},
+		{name: "within a limit of the caller's", script: "head -c 100000 /dev/zero | tr '\\0' x; echo", most: 100000, want: []int{100000}},
+		{name: "one byte over a limit of the caller's", script: "head -c 100001 /dev/zero | tr '\\0' x; echo", most: 100000, want: []int{100000, 1}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var got []int
-			opts := Options{Output: func(line Line) {
+			opts := Options{MostLine: tt.most, Output: func(line Line) {
 				if !utf8.ValidString(line.Text) {
 					t.Errorf("line %q splits a character", line.Text)
 				}
