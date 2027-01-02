@@ -105,7 +105,7 @@ type LaunchInput struct {
 	// HasHubToken means the container holds its hub's address in HubEnv and its own token in HubTokenEnv, so the harness connects to the hub.
 	// A harness's config names both variables, so the token is in no file.
 	HasHubToken bool
-	// Opening is the first message the harness is sent as it starts, and never as it resumes. It is empty for an agent the user types to.
+	// Opening is the first message the harness is sent as it starts, and never as it resumes. It is empty for an agent that waits for the user to say what its work is.
 	Opening string
 }
 

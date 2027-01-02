@@ -1295,6 +1295,41 @@ func TestStart_AStartFinishesACloneAnEarlierStartLeftUndone(t *testing.T) {
 	}
 }
 
+func TestStart_ANewAgentTheUserStartsIsToldToBeginOnlyOnATicket(t *testing.T) {
+	onTicket := func(kind string) ng.StartRequest {
+		asked := ticketRequest()
+		asked.Kind = kind
+		return asked
+	}
+	tests := []struct {
+		name  string
+		asked ng.StartRequest
+		want  bool
+	}{
+		{name: "a worker on a ticket", asked: onTicket(ng.WorkerKind), want: true},
+		{name: "an orchestrator on a ticket", asked: onTicket(ng.OrchestratorKind), want: true},
+		{name: "a worker on a name", asked: scratchRequest(), want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld()
+			w.kinds[ng.OrchestratorKind] = agenttest.Kind{Prompt: "You are an orchestrator.\n"}
+
+			result, err := w.start().Run(t.Context(), StartInput{Request: tt.asked})
+
+			if err != nil || result.Failed() || !result.Created {
+				t.Fatalf("Run() = %+v, %v, want it started", result, err)
+			}
+			told := slices.ContainsFunc(w.docker.Calls, func(call string) bool {
+				return strings.HasPrefix(call, "start-harness ") && strings.Contains(call, ng.Opening())
+			})
+			if told != tt.want {
+				t.Errorf("told to begin = %t, want %t; the calls were %q", told, tt.want, w.docker.Calls)
+			}
+		})
+	}
+}
+
 func TestStart_ANewAgentOnATicketIsHandedItsTicketInItsPrompt(t *testing.T) {
 	w := newWorld()
 	w.kinds = agenttest.Kinds{"worker": {Prompt: "{{if .Ticket}}{{.Ticket.ID}}: {{.Ticket.Title}}{{end}}"}}

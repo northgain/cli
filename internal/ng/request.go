@@ -372,7 +372,7 @@ func encoded(value any) string {
 //go:embed opening.txt
 var opening string
 
-// Opening is the first message a requested worker's harness is started with, since no one types to it: one fixed line, never the instruction's text.
+// Opening is the first message the harness of an agent that has its work already is started with: one fixed line, never the work's text.
 func Opening() string {
 	return strings.TrimSpace(opening)
 }
