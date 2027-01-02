@@ -33,6 +33,8 @@ const (
 	statusFolder = "/var/lib/ng"
 	// mostStatus is more than any status a harness writes, so a file the agent filled is not read whole.
 	mostStatus = 64
+	// mostStatusCopies is more than one start needs, since a harness renames its status into place once.
+	mostStatusCopies = 3
 	// mostActivity holds the longest message a harness may send, however JSON escapes it.
 	mostActivity = 16 << 10
 	shPath       = "/bin/sh"
@@ -525,20 +527,35 @@ func (c CLI) HarnessRuns(ctx context.Context, container string) (bool, error) {
 // AgentStatus is what the harness last wrote to ng.StatusFile, and whether ng.CameUpFile and ng.TicketStartedFile are there, read in one copy of their folder.
 // It reads a container that does not run too.
 func (c CLI) AgentStatus(ctx context.Context, container string) (ng.AgentStatus, error) {
-	result, err := c.runner.Run(ctx, "docker", "container", "cp", container+":"+statusFolder, "-")
-	if err != nil {
-		return ng.AgentStatus{}, fmt.Errorf("read the status of %s: %w", container, result.Explain(err))
+	for copies := 1; ; copies++ {
+		result, err := c.runner.Run(ctx, "docker", "container", "cp", container+":"+statusFolder, "-")
+		if err != nil {
+			return ng.AgentStatus{}, fmt.Errorf("read the status of %s: %w", container, result.Explain(err))
+		}
+		status, err := parseStatus(result.Stdout)
+		// Docker cuts the archive, and still succeeds, when a file is renamed during the copy. One ng cut at its own limit is cut each time.
+		cutByDocker := errors.Is(err, io.ErrUnexpectedEOF) && len(result.Stdout) < command.MaxCapture
+		if cutByDocker && copies < mostStatusCopies {
+			continue
+		}
+		if err != nil {
+			return ng.AgentStatus{}, fmt.Errorf("read the status of %s: %w", container, err)
+		}
+		return status, nil
 	}
+}
+
+func parseStatus(folder string) (ng.AgentStatus, error) {
 	inFolder := func(file string) string { return path.Join(path.Base(statusFolder), path.Base(file)) }
 	var status ng.AgentStatus
-	archive := tar.NewReader(strings.NewReader(result.Stdout))
+	archive := tar.NewReader(strings.NewReader(folder))
 	for {
 		header, err := archive.Next()
 		switch {
 		case errors.Is(err, io.EOF):
 			return status, nil
 		case err != nil:
-			return ng.AgentStatus{}, fmt.Errorf("read the status of %s: %w", container, err)
+			return ng.AgentStatus{}, err //nolint:wrapcheck // the caller names the container
 		case header.Typeflag != tar.TypeReg:
 			continue
 		case header.Name == inFolder(ng.TicketStartedFile):
@@ -548,7 +565,7 @@ func (c CLI) AgentStatus(ctx context.Context, container string) (ng.AgentStatus,
 		case header.Name == inFolder(ng.StatusFile):
 			written, err := io.ReadAll(io.LimitReader(archive, mostStatus))
 			if err != nil {
-				return ng.AgentStatus{}, fmt.Errorf("read the status of %s: %w", container, err)
+				return ng.AgentStatus{}, err //nolint:wrapcheck // the caller names the container
 			}
 			status.Harness, status.SaidAt = strings.TrimSpace(string(written)), header.ModTime
 		}

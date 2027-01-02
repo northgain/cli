@@ -573,40 +573,36 @@ func TestHarnessRuns(t *testing.T) {
 	}
 }
 
-func TestAgentStatus(t *testing.T) {
-	folder := func(status *string, started, cameUp bool) string {
-		var archive strings.Builder
-		writer := tar.NewWriter(&archive)
-		_ = writer.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: "ng/", Mode: 0o1777}) //nolint:errcheck // a broken archive fails the test
-		if started {
-			_ = writer.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: "ng/ticket-started", Mode: 0o644}) //nolint:errcheck // as above
-		}
-		if cameUp {
-			_ = writer.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: "ng/came-up", Mode: 0o644}) //nolint:errcheck // as above
-		}
-		if status != nil {
-			_ = writer.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: "ng/status", Mode: 0o644, Size: int64(len(*status)), ModTime: time.Unix(60, 0)}) //nolint:errcheck // as above
-			_, _ = writer.Write([]byte(*status))                                                                                                             //nolint:errcheck // as above
-		}
-		_ = writer.Close() //nolint:errcheck // as above
-		return archive.String()
+func statusArchive(t *testing.T, files ...tarEntry) string {
+	t.Helper()
+	archive, err := tarOf(append([]tarEntry{{header: owned(tar.TypeDir, "ng/", 0o1777)}}, files...))
+	if err != nil {
+		t.Fatal(err)
 	}
-	ready, long := "ready\n", strings.Repeat("x", 200)
+	return archive
+}
+
+func statusEntry(name, content string) tarEntry {
+	return tarEntry{header: &tar.Header{Typeflag: tar.TypeReg, Name: "ng/" + name, Mode: 0o644, ModTime: time.Unix(60, 0)}, content: content}
+}
+
+func TestAgentStatus(t *testing.T) {
+	ready, started, cameUp := statusEntry("status", "ready\n"), statusEntry("ticket-started", ""), statusEntry("came-up", "")
 	tests := []struct {
-		name   string
-		folder string
-		want   ng.AgentStatus
+		name  string
+		files []tarEntry
+		want  ng.AgentStatus
 	}{
-		{name: "the status the harness wrote", folder: folder(&ready, false, false), want: ng.AgentStatus{Harness: "ready", SaidAt: time.Unix(60, 0)}},
-		{name: "no status file is no status", folder: folder(nil, false, false)},
-		{name: "a status the agent filled is read only in part", folder: folder(&long, false, false), want: ng.AgentStatus{Harness: strings.Repeat("x", 64), SaidAt: time.Unix(60, 0)}},
-		{name: "a started ticket is read beside the status", folder: folder(&ready, true, false), want: ng.AgentStatus{Harness: "ready", SaidAt: time.Unix(60, 0), TicketStarted: true}},
-		{name: "a started ticket is read with no status", folder: folder(nil, true, false), want: ng.AgentStatus{TicketStarted: true}},
-		{name: "a harness that came up before is read with no status", folder: folder(nil, false, true), want: ng.AgentStatus{CameUp: true}},
+		{name: "the status the harness wrote", files: []tarEntry{ready}, want: ng.AgentStatus{Harness: "ready", SaidAt: time.Unix(60, 0)}},
+		{name: "no status file is no status"},
+		{name: "a status the agent filled is read only in part", files: []tarEntry{statusEntry("status", strings.Repeat("x", 200))}, want: ng.AgentStatus{Harness: strings.Repeat("x", 64), SaidAt: time.Unix(60, 0)}},
+		{name: "a started ticket is read beside the status", files: []tarEntry{started, ready}, want: ng.AgentStatus{Harness: "ready", SaidAt: time.Unix(60, 0), TicketStarted: true}},
+		{name: "a started ticket is read with no status", files: []tarEntry{started}, want: ng.AgentStatus{TicketStarted: true}},
+		{name: "a harness that came up before is read with no status", files: []tarEntry{cameUp}, want: ng.AgentStatus{CameUp: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: tt.folder}, nil)}
+			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: statusArchive(t, tt.files...)}, nil)}
 
 			got, err := New(runner).AgentStatus(t.Context(), "ng-scratch")
 
@@ -615,6 +611,47 @@ func TestAgentStatus(t *testing.T) {
 			}
 			if want := []string{"docker", "container", "cp", "ng-scratch:/var/lib/ng", "-"}; !slices.Equal(runner.Calls[0].Command(), want) {
 				t.Errorf("ran %q, want %q", runner.Calls[0].Command(), want)
+			}
+		})
+	}
+}
+
+func TestAgentStatus_CopiesAgainWhenDockerCutTheCopy(t *testing.T) {
+	const folderAndFileHeaders = 2 * 512
+	// Docker writes a file's header, then ends the archive when the file was renamed before it opened it.
+	cut := statusArchive(t, statusEntry("status.new", "ready\n"))[:folderAndFileHeaders]
+	whole := statusArchive(t, statusEntry("status", "ready\n"))
+	pastNgsLimit := statusArchive(t, statusEntry("large", strings.Repeat("x", command.MaxCapture)))[:command.MaxCapture]
+	const cutError = "read the status of ng-scratch: unexpected EOF"
+	tests := []struct {
+		name    string
+		copies  []string
+		want    ng.AgentStatus
+		wantErr string
+	}{
+		{name: "a whole copy after cut ones is read", copies: []string{cut, cut, whole}, want: ng.AgentStatus{Harness: "ready", SaidAt: time.Unix(60, 0)}},
+		{name: "copies that are all cut fail", copies: []string{cut, cut, cut}, wantErr: cutError},
+		{name: "a copy ng cut at its own limit is not taken again", copies: []string{pastNgsLimit}, wantErr: cutError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var replies []commandtest.Response
+			for _, archive := range tt.copies {
+				replies = append(replies, commandtest.Response{Result: command.Result{Stdout: archive}})
+			}
+			runner := &commandtest.Runner{Reply: commandtest.InOrder(replies...)}
+
+			got, err := New(runner).AgentStatus(t.Context(), "ng-scratch")
+
+			var gotErr string
+			if err != nil {
+				gotErr = err.Error()
+			}
+			if gotErr != tt.wantErr || got != tt.want {
+				t.Errorf("AgentStatus() = %+v, %q, want %+v, %q", got, gotErr, tt.want, tt.wantErr)
+			}
+			if len(runner.Calls) != len(tt.copies) {
+				t.Errorf("copied %d times, want %d", len(runner.Calls), len(tt.copies))
 			}
 		})
 	}
