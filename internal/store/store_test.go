@@ -769,6 +769,37 @@ func TestWatchWork_ShowsUnreadMessagesAndOpenRequestsOnEachChange(t *testing.T) 
 	}
 }
 
+func TestWatchWork_ShowsWhoseEachWorkerIsOnEachChange(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	store, other := open(t, path), open(t, path)
+	for _, one := range []ng.HubAgent{agent(orchestrator), agent(worker), agent(sibling)} {
+		if err := store.PutAgent(t.Context(), one); err != nil {
+			t.Fatal(err)
+		}
+	}
+	errDone := errors.New("shown it all")
+	first := ng.HubWorker{HubAgent: agent(worker), Orchestrator: orchestrator}
+	wants := [][]ng.HubWorker{nil, {first}, nil}
+	changes := []func() error{
+		func() error { return other.SetOrchestrator(t.Context(), worker, orchestrator) },
+		func() error { return other.RemoveAgent(t.Context(), agent(worker)) },
+		func() error { return errDone },
+	}
+	at := 0
+
+	err := store.WatchWork(t.Context(), time.Millisecond, func(got ng.HubWork) error {
+		if !slices.Equal(got.Workers, wants[at]) {
+			t.Errorf("step %d showed %+v, want %+v", at, got.Workers, wants[at])
+		}
+		at++
+		return changes[at-1]()
+	})
+
+	if !errors.Is(err, errDone) {
+		t.Errorf("WatchWork() = %v, want what show returned", err)
+	}
+}
+
 func TestMarkWoken_MarksOnlyUnreadMessagesUpToTheOneItIsFor(t *testing.T) {
 	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
 	read := send(t, store, ng.HubMessage{Kind: ng.MessagePlain, From: orchestrator, To: worker, Text: "Zero.", SentAt: minutes(0)})

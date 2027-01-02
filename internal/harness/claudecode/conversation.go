@@ -3,6 +3,7 @@ package claudecode
 import (
 	"bytes"
 	"encoding/json"
+	"strconv"
 	"strings"
 
 	"github.com/northgain/cli/internal/ng"
@@ -10,6 +11,7 @@ import (
 
 // record is one line of a conversation Claude Code saved. Only a user's or the assistant's message is a turn.
 type record struct {
+	UUID    string `json:"uuid"`
 	Type    string `json:"type"`
 	IsMeta  bool   `json:"isMeta"`
 	Message struct {
@@ -68,20 +70,25 @@ func turns(printed []byte) ([]ng.Turn, error) {
 		}
 		switch r.Type {
 		case "user":
-			found = append(found, userTurns(r.Message.Content, calls)...)
+			found = append(found, userTurns(r, calls)...)
 		case "assistant":
-			found = append(found, assistantTurns(r.Message.Content, calls)...)
+			found = append(found, assistantTurns(r, calls)...)
 		}
 	}
 	return found, nil
 }
 
-func userTurns(c content, calls map[string]*ng.ToolCall) []ng.Turn {
+// turnID tells apart the blocks of one record, which share its UUID.
+func (r record) turnID(block int) string {
+	return r.UUID + "/" + strconv.Itoa(block)
+}
+
+func userTurns(r record, calls map[string]*ng.ToolCall) []ng.Turn {
 	var found []ng.Turn
-	for _, b := range c {
+	for i, b := range r.Message.Content {
 		switch b.Type {
 		case "text":
-			found = append(found, ng.Turn{Words: &ng.Words{Speaker: ng.SpeakerPerson, Text: b.Text}})
+			found = append(found, ng.Turn{ID: r.turnID(i), Words: &ng.Words{Speaker: ng.SpeakerPerson, Text: b.Text}})
 		case "tool_result":
 			if call, ok := calls[b.ToolUseID]; ok {
 				call.Output = b.Content.text()
@@ -91,16 +98,16 @@ func userTurns(c content, calls map[string]*ng.ToolCall) []ng.Turn {
 	return found
 }
 
-func assistantTurns(c content, calls map[string]*ng.ToolCall) []ng.Turn {
+func assistantTurns(r record, calls map[string]*ng.ToolCall) []ng.Turn {
 	var found []ng.Turn
-	for _, b := range c {
+	for i, b := range r.Message.Content {
 		switch b.Type {
 		case "text":
-			found = append(found, ng.Turn{Words: &ng.Words{Speaker: ng.SpeakerAgent, Text: b.Text}})
+			found = append(found, ng.Turn{ID: r.turnID(i), Words: &ng.Words{Speaker: ng.SpeakerAgent, Text: b.Text}})
 		case "tool_use":
 			call := &ng.ToolCall{Name: b.Name, Input: string(b.Input)}
 			calls[b.ID] = call
-			found = append(found, ng.Turn{Tool: call})
+			found = append(found, ng.Turn{ID: r.turnID(i), Tool: call})
 		}
 	}
 	return found

@@ -1,0 +1,95 @@
+package runner
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"testing/synctest"
+
+	"github.com/northgain/cli/internal/agent/agenttest"
+	"github.com/northgain/cli/internal/ng"
+)
+
+// readable is lead's worker scratch, whose harness saved one thing it said.
+func readable() *agenttest.Docker {
+	workers := agenttest.LeadsWorker()
+	workers.Printed = map[string]string{"/home/agent/scratch": "0\nagent: I fixed it.\n"}
+	workers.Shown = "ready\n"
+	return workers
+}
+
+// answered is what h was answered so far.
+func (h *hub) answered() []ng.RequestAnswer {
+	synctest.Wait()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]ng.RequestAnswer(nil), h.answers...)
+}
+
+func TestRunner_AnswersEachReadWithWhatItFound(t *testing.T) {
+	for action, found := range map[ng.RequestAction]func(ng.RequestAnswer) bool{
+		ng.RequestWorkers: func(a ng.RequestAnswer) bool {
+			return a.Team != nil && len(a.Team.Workers) == 1 && a.Team.Workers[0].Worker == "scratch"
+		},
+		ng.RequestLogs: func(a ng.RequestAnswer) bool {
+			return a.Log != nil && len(a.Log.Entries) == 1 && a.Log.Entries[0].Words.Text == "I fixed it." && len(a.Log.Screen) == 1
+		},
+		// The worker clones no repo.
+		ng.RequestDiff: func(a ng.RequestAnswer) bool {
+			return a.Changes != nil && len(a.Changes.Repos) == 0 && len(a.Problems) == 1
+		},
+	} {
+		t.Run(string(action), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHub()
+				h.workers = []ng.HubWorker{{HubAgent: agenttest.Joined(agenttest.Scratch()).HubAgent(), Orchestrator: agenttest.Lead}}
+				stop := carrying(t, h, readable())
+
+				h.ask(action)
+
+				if got := h.answered(); len(got) != 1 || !found(got[0]) || ng.Stopped(got[0].Problems) {
+					t.Errorf("the hub was answered %+v, want what was read", got)
+				}
+				stop()
+				if said := h.log.String(); strings.Contains(said, "carried out") {
+					t.Errorf("ng run logged %q, want no line for a read", said)
+				}
+			})
+		})
+	}
+}
+
+func TestRunner_AReadDoesNotWaitForALongStartOfTheSameWorker(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, workers := newHub(), readable()
+		workers.BootHangs = true
+		carrying(t, h, workers)
+		h.ask(ng.RequestRestart)
+		before := len(h.answered())
+
+		h.ask(ng.RequestLogs)
+
+		if got := h.answered(); before != 0 || len(got) != 1 || got[0].Log == nil {
+			t.Errorf("the hub was answered %+v after %d, want the log while the restart still runs", got, before)
+		}
+	})
+}
+
+func TestRunner_WhatDockerSaidOfAReadIsLoggedOnTheMacAndNotToldToTheOrchestrator(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, workers := newHub(), readable()
+		workers.ScreenErr = errors.New("open /Users/dev/.docker/run: permission denied")
+		stop := carrying(t, h, workers)
+
+		h.ask(ng.RequestLogs)
+
+		got := h.answered()
+		if len(got) != 1 || got[0].Log == nil || len(got[0].Problems) != 1 || strings.Contains(got[0].Encode(), "/Users/dev") {
+			t.Errorf("the hub was answered %+v, want the log and a warning with nothing of the Mac in it", got)
+		}
+		stop()
+		if said := h.log.String(); !strings.Contains(said, "/Users/dev/.docker/run") {
+			t.Errorf("ng run logged %q, want why", said)
+		}
+	})
+}

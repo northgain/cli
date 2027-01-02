@@ -12,36 +12,40 @@ import (
 )
 
 // AddRequest keeps what an orchestrator asked, waiting, and returns it as kept, or the request before it when the call is that one made again, as joinRequest says.
-// One that waited ng.UntakenFor is withdrawn first. It deletes closed requests older than the audit keeps calls.
+// One that waited ng.UntakenFor is withdrawn first. It deletes closed requests older than the audit keeps calls, and a closed read once no call can wait for it, since its answer may be long.
 func (s *Store) AddRequest(ctx context.Context, request ng.HubRequest) (ng.HubRequest, error) {
 	if err := checkRequest(request); err != nil {
 		return ng.HubRequest{}, fmt.Errorf("keep a request from %s: %w", request.Orchestrator, err)
 	}
 	kept := request
 	err := sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `DELETE FROM requests WHERE state IN ('answered', 'withdrawn') AND made_at < ?`, millis(request.MadeAt.Add(-ng.HubCallsKept)))
+		_, err := tx.ExecContext(ctx, `DELETE FROM requests WHERE state IN ('answered', 'withdrawn') AND (made_at < ? OR reads AND coalesce(answered_at, made_at) < ?)`,
+			millis(request.MadeAt.Add(-ng.HubCallsKept)), millis(request.MadeAt.Add(-ng.AnswerKeptFor)))
 		if err != nil {
 			return fmt.Errorf("delete old ones: %w", err)
 		}
 		if err := withdrawUntaken(ctx, tx, request.MadeAt); err != nil {
 			return err
 		}
-		var joined bool
-		kept, joined, err = joinRequest(ctx, tx, request)
-		if err != nil || joined {
-			return err
+		reads := request.Action.Reads()
+		if !reads {
+			var joined bool
+			kept, joined, err = joinRequest(ctx, tx, request)
+			if err != nil || joined {
+				return err
+			}
 		}
 		var open int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM open_requests WHERE orchestrator_token = ?`, request.OrchestratorToken[:]).Scan(&open); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM open_requests WHERE orchestrator_token = ? AND reads = ?`, request.OrchestratorToken[:], reads).Scan(&open); err != nil {
 			return fmt.Errorf("count the open ones: %w", err)
 		}
-		if open >= ng.MostOpenRequests {
+		if open >= request.Action.MostOpen() {
 			return ng.ErrTooManyRequests
 		}
 		kept, _, err = scanRequest(tx.QueryRowContext(ctx, `
-INSERT INTO requests (key, state, orchestrator, orchestrator_token, worker, action, details, user_agreed, made_at, asked_at) VALUES (?, 'waiting', ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO requests (key, state, orchestrator, orchestrator_token, worker, action, reads, details, user_agreed, made_at, asked_at) VALUES (?, 'waiting', ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING `+requestColumns,
-			request.Key, request.Orchestrator, request.OrchestratorToken[:], request.Worker, string(request.Action), request.Details, request.UserAgreed, millis(request.MadeAt), millis(request.MadeAt)))
+			request.Key, request.Orchestrator, request.OrchestratorToken[:], request.Worker, string(request.Action), reads, request.Details, request.UserAgreed, millis(request.MadeAt), millis(request.MadeAt)))
 		return err
 	})
 	if err != nil {
@@ -51,10 +55,10 @@ RETURNING `+requestColumns,
 }
 
 // joinRequest finds the last request of the same orchestrator for the same worker, when it asked for the same and is open, or has an answer no call heard.
-// So a call made again after its connection dropped asks for nothing twice, and one after another request in between is carried out anew. Joined, a request is as if made now.
+// So a call made again after its connection dropped asks for nothing twice, and one after another request in between, other than a read, is carried out anew. Joined, a request is as if made now.
 func joinRequest(ctx context.Context, tx *sql.Tx, request ng.HubRequest) (ng.HubRequest, bool, error) {
 	return scanRequest(tx.QueryRowContext(ctx, `
-UPDATE requests SET made_at = ? WHERE id = (SELECT max(id) FROM requests WHERE orchestrator_token = ? AND worker = ? AND state != 'withdrawn')
+UPDATE requests SET made_at = ? WHERE id = (SELECT max(id) FROM requests WHERE orchestrator_token = ? AND worker = ? AND state != 'withdrawn' AND NOT reads)
 	AND action = ? AND details = ? AND user_agreed = ? AND (answered_at IS NULL OR NOT heard AND answered_at >= ?)
 RETURNING `+requestColumns,
 		millis(request.MadeAt), request.OrchestratorToken[:], request.Worker, string(request.Action), request.Details, request.UserAgreed, millis(request.MadeAt.Add(-ng.AnswerKeptFor))))

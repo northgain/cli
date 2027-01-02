@@ -13,6 +13,11 @@ type RunningWorkers struct {
 	Itself bool
 }
 
+// Room is how many more workers may start before limit.
+func (r RunningWorkers) Room(limit int) int {
+	return max(0, limit-len(r.Others))
+}
+
 // WorkerCap is how many workers run on this Mac, and the limit an orchestrator's start is refused at. The user may start more than the limit.
 type WorkerCap struct {
 	Running, Limit int
@@ -43,7 +48,7 @@ func CountWorkers(target string, containers []AgentContainer, starting []string)
 // refuseOverLimit never refuses a restart that ng run was cut off in: the worker ran when it was asked for, and would be left stopped.
 func (asked StartRequest) refuseOverLimit(settings StartSettings, found StartSnapshot) *Diagnostic {
 	cutShort := asked.For.Action == RequestRestart && found.Standing.WasRunning && !found.Container.Up()
-	if found.Workers.Itself || cutShort || len(found.Workers.Others) < settings.MaxWorkers {
+	if found.Workers.Itself || cutShort || found.Workers.Room(settings.MaxWorkers) > 0 {
 		return nil
 	}
 	return &Diagnostic{

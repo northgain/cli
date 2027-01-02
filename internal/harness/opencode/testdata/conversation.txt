@@ -1,6 +1,6 @@
-{"speaker":"person","text":"Fix the login bug\nplease"}
-{"speaker":"agent","text":"I will run the tests."}
-{"tool":"bash","input":{"command":"go test ./..."},"output":"FAIL\nexit 1"}
-{"speaker":"agent","text":"Fixed."}
-{"tool":"bash","input":{"command":"git push"},"output":null}
-{"tool":"write","input":"{\"path\":\"a.go\"","output":null}
+{"id":"m1/-1","speaker":"person","text":"Fix the login bug\nplease"}
+{"id":"m2/0","speaker":"agent","text":"I will run the tests."}
+{"id":"m2/1","tool":"bash","input":{"command":"go test ./..."},"output":"FAIL\nexit 1"}
+{"id":"m3/0","speaker":"agent","text":"Fixed."}
+{"id":"m3/1","tool":"bash","input":{"command":"git push"},"output":null}
+{"id":"m3/2","tool":"write","input":"{\"path\":\"a.go\"","output":null}

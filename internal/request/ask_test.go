@@ -148,25 +148,30 @@ func TestAsk_SaysThatAnAnswerFromBeforeTheCallMayBeOld(t *testing.T) {
 	})
 }
 
-func TestAsk_LimitsHowManyCallsOfOneOrchestratorWait(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		b := &book{run: func(_ time.Duration, r *ng.HubRequest) { r.State = ng.RequestTaken }}
-		ask := Ask{Workers: b, Requests: b, Waiting: &Waiting{}, Now: time.Now} //nolint:forbidigo // synctest gives it a clock of its own
-		in := AskInput{Caller: lead(), Worker: "scratch", Action: ng.RequestStart}
-		for range ng.MostOpenRequests {
-			if !ask.Waiting.add(in.Caller.Target) {
-				t.Fatal("a call within the limit was refused")
-			}
-		}
+func TestAsk_LimitsHowManyCallsOfOneOrchestratorWaitReadsApartFromTheRest(t *testing.T) {
+	for _, tt := range []struct{ action, other ng.RequestAction }{{ng.RequestStart, ng.RequestLogs}, {ng.RequestLogs, ng.RequestStart}} {
+		t.Run(string(tt.action), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b := &book{workers: []string{"scratch"}, run: func(_ time.Duration, r *ng.HubRequest) { r.State = ng.RequestTaken }}
+				ask := Ask{Workers: b, Requests: b, Waiting: &Waiting{}, Now: time.Now} //nolint:forbidigo // synctest gives it a clock of its own
+				in, other := AskInput{Caller: lead(), Worker: "scratch", Action: tt.action}, AskInput{Caller: lead(), Worker: "scratch", Action: tt.other}
+				for range tt.action.MostOpen() {
+					if !ask.Waiting.add(in.Caller.Target, tt.action) {
+						t.Fatal("a call within the limit was refused")
+					}
+				}
 
-		_, err := ask.Run(t.Context(), in)
-		ask.Waiting.done(in.Caller.Target)
-		_, after := ask.Run(t.Context(), in)
+				_, err := ask.Run(t.Context(), in)
+				_, besides := ask.Run(t.Context(), other)
+				ask.Waiting.done(in.Caller.Target, tt.action)
+				_, after := ask.Run(t.Context(), in)
 
-		if !errors.Is(err, ng.ErrTooManyWaiting) || !errors.Is(after, ng.ErrStillAsked) {
-			t.Errorf("Run() = %v, and %v once another ended; want only the first refused", err, after)
-		}
-	})
+				if !errors.Is(err, ng.ErrTooManyWaiting) || !errors.Is(besides, ng.ErrStillAsked) || !errors.Is(after, ng.ErrStillAsked) {
+					t.Errorf("Run() = %v, %v for a %s, and %v once another ended; want only the first refused", err, besides, tt.other, after)
+				}
+			})
+		})
+	}
 }
 
 func TestAsk_RefusesBeforeItAsks(t *testing.T) {
@@ -176,12 +181,15 @@ func TestAsk_RefusesBeforeItAsks(t *testing.T) {
 	}{
 		{name: "a stop of an agent that is not its worker", in: AskInput{Worker: "others", Action: ng.RequestStop}},
 		{name: "a restart of one that is not", in: AskInput{Worker: "others", Action: ng.RequestRestart}},
+		{name: "a log of one that is not", in: AskInput{Worker: "others", Action: ng.RequestLogs}},
+		{name: "the changes of one that is still starting", in: AskInput{Worker: "starting", Action: ng.RequestDiff}},
+		{name: "a log before a place no page gave", in: AskInput{Worker: "scratch", Action: ng.RequestLogs, Before: "--rm"}},
 		{name: "a name no agent may have", in: AskInput{Worker: "--rm", Action: ng.RequestStart}},
 		{name: "a choice ng cannot use", in: AskInput{Worker: "scratch", Action: ng.RequestStart, Details: ng.StartDetails{Model: "--print"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			b := &book{workers: []string{"scratch"}}
+			b := &book{workers: []string{"scratch"}, starting: "starting"}
 
 			answer, _, err := asking(t, b, tt.in)
 

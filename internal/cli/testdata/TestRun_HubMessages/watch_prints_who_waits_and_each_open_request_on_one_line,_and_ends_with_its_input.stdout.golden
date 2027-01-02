@@ -1,1 +1,1 @@
-{"pending":[{"agent":"api-42","newest":7}],"unclosed":[{"id":5,"kind":"question","from":"lead","to":"api-42","sent_at":"2027-01-02T09:00:00Z","read":true}],"requests":["0123456789abcdef0123456789abcdef"]}
+{"pending":[{"agent":"api-42","newest":7}],"unclosed":[{"id":5,"kind":"question","from":"lead","to":"api-42","sent_at":"2027-01-02T09:00:00Z","read":true}],"requests":["0123456789abcdef0123456789abcdef"],"workers":[]}

@@ -39,6 +39,7 @@ type hub struct {
 	// requests are those ever made, oldest first, and answers what each was answered, in order.
 	requests []ng.HubRequest
 	answers  []ng.RequestAnswer
+	workers  []ng.HubWorker
 	// down has every command on a request fail.
 	down bool
 	// takes is what the next takes of a request fail with, one each.
@@ -56,7 +57,7 @@ func (h *hub) WatchWork(ctx context.Context, _ ng.Hub, show func(ng.HubWork)) er
 	}
 	for {
 		h.mu.Lock()
-		work, changed := ng.HubWork{Pending: slices.Clone(h.pending), Unclosed: slices.Clone(h.unclosed), Requests: h.openKeys()}, h.changed
+		work, changed := ng.HubWork{Pending: slices.Clone(h.pending), Unclosed: slices.Clone(h.unclosed), Requests: h.openKeys(), Workers: h.workers}, h.changed
 		h.mu.Unlock()
 		show(work)
 		select {

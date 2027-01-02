@@ -68,6 +68,42 @@ func TestDraw_AnAgentsKindDecidesItsPanel(t *testing.T) {
 	}
 }
 
+func TestDraw_AnOrchestratorsRowCountsItsWorkersByState(t *testing.T) {
+	tokenOf := func(target string) ng.TokenHash { return ng.HashToken(ng.NewSecret(target)) }
+	on := func(target, kind string, state ng.AgentState) ng.ListedAgent {
+		a := listed(target, kind, ng.Repo{}, ng.Activity{State: state})
+		a.Hub, a.HubToken = "ng-hub", tokenOf(target)
+		return a
+	}
+	lead, other := on("lead", ng.OrchestratorKind, ng.AgentWorking), on("other", ng.OrchestratorKind, ng.AgentWaiting)
+	lead.TicketTitle = "Split it"
+	agents := []ng.ListedAgent{
+		lead, other, on("a", "worker", ng.AgentWorking), on("b", "worker", ng.AgentWorking), on("c", "worker", ng.AgentBlocked),
+		on("d", "worker", ng.AgentDone), on("e", "worker", ng.AgentStopped), on("users", "worker", ng.AgentWorking),
+	}
+	var workers []ng.HubWorker
+	for _, a := range agents[2:7] {
+		workers = append(workers, ng.HubWorker{HubAgent: a.HubAgent(), Orchestrator: "lead"})
+	}
+	tests := []struct {
+		name    string
+		workers []ng.HubWorker
+		want    string
+	}{
+		{name: "some and none", workers: workers, want: `│    ● lead · Split it +│\n│ +2 working, 1 blocked, 1 done +│\n│    ○ other +│\n│ +No workers yet +│\n╰`},
+		{name: "while the hub does not say whose they are", want: `│    ● lead · Split it +│\n│    ○ other +│\n╰`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, _ := update(t, sized(t, 80, 24), agentsMsg{WatchUpdate: agent.WatchUpdate{Agents: agents, Workers: tt.workers}})
+
+			if got := text(m); !regexp.MustCompile(tt.want).MatchString(got) {
+				t.Errorf("the screen does not match %s:\n%s", tt.want, got)
+			}
+		})
+	}
+}
+
 func TestDraw_ARepoIsOneGroupWhateverItsCapitals(t *testing.T) {
 	on := func(target, repo string) ng.ListedAgent {
 		return listed(target, "worker", ng.Repo{Name: "github.com/" + repo}, ng.Activity{State: ng.AgentWorking})

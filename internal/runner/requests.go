@@ -52,6 +52,7 @@ const mostTelling = 30 * time.Second
 const ofRequest = "/request/"
 
 // carryOut takes the next step of each open request while the hub answers: requests are taken one at a time, and those for one worker carried out in the order they were made.
+// A read waits for none of them, and none waits for it, since a start can take minutes and a read changes nothing.
 func (l *loop) carryOut(ctx context.Context) {
 	if l.closeHub == nil {
 		return
@@ -70,10 +71,13 @@ func (l *loop) carryOut(ctx context.Context) {
 			}
 			return
 		}
-		if j.answered || workers[j.request.Worker] {
+		reads := j.request.Action.Reads()
+		if j.answered || !reads && workers[j.request.Worker] {
 			continue
 		}
-		workers[j.request.Worker] = true
+		if !reads {
+			workers[j.request.Worker] = true
+		}
 		if !j.busy && !now.Before(j.tryAfter) {
 			l.advance(ctx, key, j)
 		}
@@ -101,11 +105,15 @@ func (l *loop) advance(ctx context.Context, key string, j *job) {
 		})
 		return
 	}
+	known := l.workers
 	l.step(ctx, key, j, func() (func(), error) {
-		answer, failed, err := l.carry(ctx, request)
+		answer, failed, err := l.carry(ctx, request, known)
 		return func() {
 			j.answer = &answer
-			l.Log.Info("carried out a request", "orchestrator", request.Orchestrator, "action", string(request.Action), "agent", request.Worker, "done", !ng.Stopped(answer.Problems))
+			// An orchestrator reads often, and a read changes nothing the user would look for in the log.
+			if !request.Action.Reads() {
+				l.Log.Info("carried out a request", "orchestrator", request.Orchestrator, "action", string(request.Action), "agent", request.Worker, "done", !ng.Stopped(answer.Problems))
+			}
 			if failed != nil {
 				l.Log.Error("a request failed", "agent", request.Worker, "error", ng.CutLine(failed.Error(), mostSaid))
 			}
@@ -132,9 +140,9 @@ func (l *loop) step(ctx context.Context, key string, j *job, do func() (func(), 
 	})
 }
 
-// carry runs the use case a request asks for. A nil err means answer is final, and then failed is what went wrong that only the user can read of.
+// carry runs the use case a request asks for, given whose each worker is. A nil err means answer is final, and then failed is what went wrong that only the user can read of.
 // A run that was cut short, or that the hub did not answer, is to be carried out again.
-func (r Runner) carry(ctx context.Context, request ng.HubRequest) (answer ng.RequestAnswer, failed, err error) {
+func (r Runner) carry(ctx context.Context, request ng.HubRequest, known []ng.HubWorker) (answer ng.RequestAnswer, failed, err error) {
 	switch request.Action {
 	case ng.RequestStart, ng.RequestRestart:
 		answer, failed = r.start(ctx, request)
@@ -142,6 +150,8 @@ func (r Runner) carry(ctx context.Context, request ng.HubRequest) (answer ng.Req
 		answer, failed = r.stop(ctx, request)
 	case ng.RequestRemove:
 		answer, failed = r.remove(ctx, request)
+	case ng.RequestWorkers, ng.RequestLogs, ng.RequestDiff:
+		answer, failed = r.read(ctx, request, known)
 	default:
 		answer.Problems = []ng.Diagnostic{{Severity: ng.SeverityError, Reason: ng.ReasonUnusable, Summary: "This ng run cannot " + string(request.Action) + " a worker"}}
 	}

@@ -105,9 +105,10 @@ func main() {
 	agents := agent.List{Containers: engine, Waking: agent.Waking{Hub: hubs.Hub, Locks: locks, Holds: state, Log: launchAgents.Own.Log}}
 	stopAgent := agent.Stop{Locks: locks, Containers: engine, Requests: engine, Hub: hubs.Hub, UserStops: state, Now: time.Now}
 	start := newStart(engine, files, keys, startDirs{Config: configDir, Locks: locks, Mirrors: mirrorsDir, State: state}, hubs)
-	reading := agent.Reading{Kinds: files, Containers: engine, Readers: engine, Cleanup: engine, Inspector: engine, Harnesses: harnesses(), Now: time.Now}
+	reading := agent.Reading{Kinds: files, Containers: engine, Readers: engine, Cleanup: engine, Inspector: engine, Requests: engine, Hub: hubs.Hub, Harnesses: harnesses(), Now: time.Now}
 	removeAgent := agent.Remove{Locks: locks, Reading: reading, Hubs: hubs, Requests: engine, UserStops: state}
 	logs, diff := agent.Logs{Reading: reading, Screens: engine}, agent.Diff{Reading: reading}
+	workers := agent.Workers{List: agents, Heads: engine, Secrets: engine, Settings: files, Starts: locks, Requests: engine, Hub: hubs.Hub, Harnesses: harnesses()}
 	// A folder that is gone stops only ng check; ng service looks in "." in its place.
 	workDir, workDirErr := os.Getwd()
 	if workDirErr != nil {
@@ -147,7 +148,7 @@ func main() {
 				Hub:   hubs.Hub,
 				Watch: agent.Watch{List: agent.List{Containers: engine, Waking: agent.Waking{Hub: hubs.Hub}}, Changes: engine},
 				Wake:  agent.Wake{Terminals: engine, Harnesses: harnesses(), Messages: engine, Secrets: engine, Hub: hubs.Hub}, Work: engine,
-				Start: start, Stop: stopAgent, Remove: removeAgent, Requests: engine,
+				Start: start, Stop: stopAgent, Remove: removeAgent, Workers: workers, Logs: logs, Diff: diff, Requests: engine,
 				Reports: engine, Locks: locks, Holds: state, Sightings: state, Program: program, Log: slog.New(slog.NewTextHandler(os.Stderr, nil)), Now: time.Now,
 			}.Run(ctx, says)
 		},
@@ -156,7 +157,7 @@ func main() {
 	if terminal != nil && !cli.IsDumbTerminal(term) {
 		pasteboard := clipboard.New(processes)
 		app.Live = screen.Screen{
-			Watch: agent.Watch{List: agents, Changes: engine, Settings: files}, LastLines: agent.LastLines{Screens: engine},
+			Watch: agent.Watch{List: agents, Changes: engine, Settings: files, Teams: engine}, LastLines: agent.LastLines{Screens: engine},
 			Attach: func(terminal *os.File) agent.Attach {
 				return attach(docker.NewScreenTerminal(processes, terminal))
 			},

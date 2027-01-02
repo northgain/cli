@@ -26,12 +26,12 @@ func TestConversation_TurnsAreTheWordsAndToolCallsOldestFirst(t *testing.T) {
 		t.Fatalf("Turns failed: %v", err)
 	}
 	want := []ng.Turn{
-		{Words: &ng.Words{Speaker: ng.SpeakerPerson, Text: "Fix the login bug in api/auth.go"}},
-		{Words: &ng.Words{Speaker: ng.SpeakerAgent, Text: "I'll read the file."}},
-		{Tool: &ng.ToolCall{Name: "Bash", Input: `{"command":"go test ./api/...","description":"Run the api tests"}`, Output: "--- FAIL: TestLogin\nFAIL\nexit status 1"}},
-		{Tool: &ng.ToolCall{Name: "Read", Input: `{"file_path":"/home/agent/api/auth.go"}`, Output: "package api\n\nfunc Login() {}"}},
-		{Words: &ng.Words{Speaker: ng.SpeakerAgent, Text: "Fixed: Login now checks the token."}},
-		{Tool: &ng.ToolCall{Name: "Bash", Input: `{"command":"git push"}`}},
+		{ID: "u1/0", Words: &ng.Words{Speaker: ng.SpeakerPerson, Text: "Fix the login bug in api/auth.go"}},
+		{ID: "a2/1", Words: &ng.Words{Speaker: ng.SpeakerAgent, Text: "I'll read the file."}},
+		{ID: "a2/2", Tool: &ng.ToolCall{Name: "Bash", Input: `{"command":"go test ./api/...","description":"Run the api tests"}`, Output: "--- FAIL: TestLogin\nFAIL\nexit status 1"}},
+		{ID: "a3/0", Tool: &ng.ToolCall{Name: "Read", Input: `{"file_path":"/home/agent/api/auth.go"}`, Output: "package api\n\nfunc Login() {}"}},
+		{ID: "a4/0", Words: &ng.Words{Speaker: ng.SpeakerAgent, Text: "Fixed: Login now checks the token."}},
+		{ID: "a5/0", Tool: &ng.ToolCall{Name: "Bash", Input: `{"command":"git push"}`}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Turns =\n%s\nwant\n%s", shown(got), shown(want))

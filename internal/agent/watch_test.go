@@ -446,6 +446,52 @@ func TestWatch_TheLimitFollowsTheSettingsFileWhileNoAgentChanges(t *testing.T) {
 	})
 }
 
+// teams is a hub that says whose each worker is as a test tells it, and ends its watch when told nil.
+type teams chan []ng.HubWorker
+
+func (h teams) WatchWork(ctx context.Context, _ ng.Hub, show func(ng.HubWork)) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err() //nolint:wrapcheck // only its end matters
+		case workers := <-h:
+			if workers == nil {
+				return errors.New("the hub stopped")
+			}
+			show(ng.HubWork{Workers: workers})
+		}
+	}
+}
+
+func TestWatch_ShowsWhoseEachWorkerIsOnlyWhileTheHubSaysIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hub, says := agenttest.Hub(), make(teams)
+		answering := ng.AgentContainer{Name: hub.Container, Labels: hub.Labels(), State: ng.ContainerRunning, Image: hub.Image.Tag(), Health: ng.HealthHealthy}
+		d := &agenttest.ChangingDocker{Docker: agenttest.Docker{Listed: []ng.AgentContainer{answering}}}
+		last := watching(t, Watch{List: List{Containers: d, Waking: Waking{Hub: hub}}, Changes: d, Teams: says})
+		workers := []ng.HubWorker{{HubAgent: agenttest.Joined(agenttest.Scratch()).HubAgent(), Orchestrator: agenttest.Lead}}
+		shown := func() []ng.HubWorker {
+			synctest.Wait()
+			return last().Workers
+		}
+
+		before := shown()
+		says <- workers
+		said := shown()
+		says <- nil
+		dropped := shown()
+		says <- workers
+		again := shown()
+		d.Change("", 1, func(docker *agenttest.Docker) { docker.Listed = nil })
+		pause(t.Context(), time.Second)
+		gone := shown()
+
+		if before != nil || !slices.Equal(said, workers) || dropped != nil || !slices.Equal(again, workers) || gone != nil {
+			t.Errorf("it showed %v, %v once the hub said, %v once its watch ended, %v once it said again and %v once the hub was gone", before, said, dropped, again, gone)
+		}
+	})
+}
+
 func TestWatch_ShowsNoCountItDoesNotHave(t *testing.T) {
 	one := &ng.WorkerCap{Running: 1, Limit: 6}
 	for _, tt := range []struct {

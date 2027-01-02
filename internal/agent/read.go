@@ -51,6 +51,9 @@ type Reading struct {
 	Readers    Readers
 	Cleanup    ReaderCleanup
 	Inspector  Inspector
+	// Requests and Hub are used only for an orchestrator's request.
+	Requests Requests
+	Hub      ng.Hub
 	// Harnesses is every harness ng supports, each of whose logins is redacted.
 	Harnesses []ng.Harness
 	// Now is the time, which tells a reader an ng that ended left behind.
@@ -66,12 +69,44 @@ type readTarget struct {
 }
 
 // find is the agent named target and how to read it, or the diagnostic that says why it cannot be read.
-func (r Reading) find(ctx context.Context, target string) (readTarget, []ng.Diagnostic, error) {
+// request is the orchestrator's that asks to read its worker, and nil for a read of the user's.
+func (r Reading) find(ctx context.Context, target string, request *ng.HubRequest) (readTarget, []ng.Diagnostic, error) {
+	if request != nil {
+		return r.findFor(ctx, *request)
+	}
 	found, state, refused, err := findLabelled(ctx, r.Kinds, r.Containers, target)
 	if err != nil || refused != nil {
 		return readTarget{}, listed(refused), err
 	}
 	return r.prepare(ctx, found, state)
+}
+
+// findFor takes no lock, so a read never waits behind a long start of its worker. refuseReplaced makes up for it once the read is done.
+func (r Reading) findFor(ctx context.Context, request ng.HubRequest) (readTarget, []ng.Diagnostic, error) {
+	found, _, container, err := findAgent(ctx, r.Containers, request.Worker)
+	if err != nil {
+		return readTarget{}, nil, err
+	}
+	standing, err := begin(ctx, r.Requests, r.Hub, request, ng.WorkerRun{Started: container.Started, Running: container.State.Up()})
+	if err != nil {
+		return readTarget{}, nil, err
+	}
+	if refused := standing.Refused(request, found, container.State != ng.ContainerMissing); refused != nil {
+		return readTarget{}, listed(refused), nil
+	}
+	return r.prepare(ctx, found, container.State)
+}
+
+// refuseReplaced refuses what request read of its worker when another agent took the worker's name meanwhile, since it may be that one's.
+func (r Reading) refuseReplaced(ctx context.Context, request ng.HubRequest, read ng.Agent) (*ng.Diagnostic, error) {
+	now, _, _, err := findAgent(ctx, r.Containers, request.Worker)
+	if err != nil {
+		return nil, err
+	}
+	if now.HubToken != read.HubToken {
+		return ng.NotYourWorker(request.Worker), nil
+	}
+	return nil, nil
 }
 
 // prepare is how to read an agent that was found, or the diagnostic that says why it cannot be read.

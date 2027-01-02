@@ -180,6 +180,19 @@ func (c CLI) CopyIn(ctx context.Context, spec ng.CopySpec) (ng.Copied, error) {
 // errCopyEnded tells a copy's other side that this side stopped reading or writing.
 var errCopyEnded = errors.New("the copy ended")
 
+// CloneHead is what the clone in dir has checked out, copied out of container whether it runs or not. Nothing runs in it.
+func (c CLI) CloneHead(ctx context.Context, container, dir string) (ng.CloneHead, error) {
+	result, err := c.runner.Run(ctx, "docker", "container", "cp", container+":"+dir+"/"+ng.HeadFile, "-")
+	if err != nil {
+		return ng.CloneHead{}, fmt.Errorf("read what %s has checked out: %w", container, result.Explain(err))
+	}
+	head, err := ng.ParseHead(result.Stdout)
+	if err != nil {
+		return ng.CloneHead{}, fmt.Errorf("read %s: %w", container, err)
+	}
+	return head, nil
+}
+
 // GivenSecrets is the value of each of names in the container's environment, read on its own, so no list of agents holds them.
 func (c CLI) GivenSecrets(ctx context.Context, container string, names []string) ([]ng.Secret, error) {
 	result, err := c.runner.Run(ctx, "docker", "container", "inspect", "--format", "{{json .Config.Env}}", container)

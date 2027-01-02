@@ -18,6 +18,10 @@ type LogsInput struct {
 	Target string
 	// Last is the most entries kept, the newest; 0 keeps them all, as Go's zero limits do.
 	Last int
+	// For is the orchestrator's request to read its worker, and is nil for a read of the user's.
+	For *ng.HubRequest
+	// WithoutScreen leaves out what the agent's screen shows, as an older page of its log does.
+	WithoutScreen bool
 }
 
 // LogsResult is what the agent's log holds, oldest first, safe to print.
@@ -34,7 +38,19 @@ type LogsResult struct {
 
 // Run reads the agent once.
 func (l Logs) Run(ctx context.Context, in LogsInput) (LogsResult, error) {
-	found, diagnostics, err := l.Reading.find(ctx, in.Target)
+	result, err := l.read(ctx, in)
+	if in.For == nil || err != nil || ng.Stopped(result.Diagnostics) {
+		return result, err
+	}
+	refused, err := l.Reading.refuseReplaced(ctx, *in.For, result.Agent)
+	if err != nil || refused != nil {
+		return LogsResult{Diagnostics: listed(refused)}, err
+	}
+	return result, nil
+}
+
+func (l Logs) read(ctx context.Context, in LogsInput) (LogsResult, error) {
+	found, diagnostics, err := l.Reading.find(ctx, in.Target, in.For)
 	result := LogsResult{Agent: found.agent, Diagnostics: diagnostics}
 	if err != nil || ng.Stopped(diagnostics) {
 		return result, err
@@ -63,6 +79,9 @@ func (l Logs) Run(ctx context.Context, in LogsInput) (LogsResult, error) {
 		turns = turns[len(turns)-in.Last:]
 	}
 	result.LeftOut, result.Entries = leftOut, ng.LogEntries(turns, found.secrets)
+	if in.WithoutScreen {
+		return result, nil
+	}
 	if found.route == ng.ReadInReader {
 		result.Diagnostics = append(result.Diagnostics, noScreen(found.agent))
 		return result, nil

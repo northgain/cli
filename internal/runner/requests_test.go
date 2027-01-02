@@ -98,7 +98,7 @@ func (h *hub) said() []string {
 	return said
 }
 
-// onWorkers gives the runner the start and stop use cases, over the Docker that holds the workers.
+// onWorkers gives the runner the use cases of requests, over the Docker that holds the workers.
 func onWorkers(r Runner, workers *agenttest.Docker) Runner {
 	tracker, hubs, locks, stops := agenttest.TicketTracker(), agenttest.HubUp(agenttest.Hub()), &agenttest.Locks{}, &agenttest.UserStops{}
 	r.Start = agent.Start{
@@ -113,9 +113,14 @@ func onWorkers(r Runner, workers *agenttest.Docker) Runner {
 		Poll:      time.Millisecond,
 	}
 	r.Stop = agent.Stop{Locks: locks, Containers: workers, Requests: workers, Hub: agenttest.Hub(), UserStops: stops, Now: agenttest.StoppedAt}
-	r.Remove = agent.Remove{
-		Locks: locks, Hubs: r.Start.Hubs, Requests: workers, UserStops: stops,
-		Reading: agent.Reading{Containers: workers, Readers: workers, Cleanup: workers, Inspector: workers, Now: time.Now}, //nolint:forbidigo // synctest gives it a clock of its own
+	reading := agent.Reading{
+		Containers: workers, Readers: workers, Cleanup: workers, Inspector: workers, Requests: workers, Hub: agenttest.Hub(), Harnesses: r.Start.Harnesses,
+		Now: time.Now, //nolint:forbidigo // synctest gives it a clock of its own
+	}
+	r.Remove = agent.Remove{Locks: locks, Hubs: r.Start.Hubs, Requests: workers, UserStops: stops, Reading: reading}
+	r.Logs, r.Diff = agent.Logs{Reading: reading, Screens: workers}, agent.Diff{Reading: reading}
+	r.Workers = agent.Workers{
+		List: agent.List{Containers: workers}, Heads: workers, Secrets: workers, Settings: r.Start.Settings, Starts: locks, Requests: workers, Hub: agenttest.Hub(), Harnesses: r.Start.Harnesses,
 	}
 	return r
 }

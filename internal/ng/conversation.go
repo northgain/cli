@@ -49,16 +49,18 @@ const (
 	SpeakerAgent  Speaker = "agent"
 )
 
-// Turn is one turn of a saved conversation: words, or one call of a tool. Exactly one is set.
+// Turn is one turn of a saved conversation: words, or one call of a tool. Exactly one of Words and Tool is set.
 type Turn struct {
+	// ID is the turn's own in its conversation, from what the harness saved, and stays the same while the conversation grows.
+	ID    string
 	Words *Words
 	Tool  *ToolCall
 }
 
 // Words are what one speaker said.
 type Words struct {
-	Speaker Speaker
-	Text    string
+	Speaker Speaker `json:"speaker"`
+	Text    string  `json:"text"`
 }
 
 // ToolCall is one tool the agent ran, with what it gave the tool and what the tool answered.
@@ -72,18 +74,22 @@ type ToolCall struct {
 
 // LogEntry is a turn as ng shows it: words in full, and a tool call on one line with the start of its output.
 type LogEntry struct {
-	Words *Words
-	Tool  *ToolShown
+	// ID is a hash of its turn's, so it can be copied and given back. A page says it only where the next one begins.
+	ID    string     `json:"-"`
+	Words *Words     `json:"words,omitempty"`
+	Tool  *ToolShown `json:"tool,omitempty"`
+	// Cut means part of its text was left out, to fit a page.
+	Cut bool `json:"cut,omitempty"`
 }
 
 // ToolShown is a tool call cut to what ng shows of it.
 type ToolShown struct {
-	Name string
+	Name string `json:"name"`
 	// Input is on one line, at most mostToolInput characters.
-	Input string
+	Input string `json:"input,omitempty"`
 	// Output is its first MostToolLines lines, and LinesLeft how many more there were.
-	Output    []string
-	LinesLeft int
+	Output    []string `json:"output,omitempty"`
+	LinesLeft int      `json:"lines_left,omitempty"`
 }
 
 const (
@@ -98,12 +104,11 @@ func LogEntries(turns []Turn, secrets []Secret) []LogEntry {
 	entries := make([]LogEntry, 0, len(turns))
 	for _, turn := range turns {
 		turn = turn.Redacted(secrets)
-		switch {
-		case turn.Words != nil:
-			entries = append(entries, LogEntry{Words: turn.Words})
-		case turn.Tool != nil:
-			entries = append(entries, LogEntry{Tool: toolShown(*turn.Tool)})
+		entry := LogEntry{ID: hashOf(entryIDDigits, turn.ID), Words: turn.Words}
+		if turn.Tool != nil {
+			entry.Tool = toolShown(*turn.Tool)
 		}
+		entries = append(entries, entry)
 	}
 	return entries
 }

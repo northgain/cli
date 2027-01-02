@@ -61,6 +61,9 @@ type Runner struct {
 	Start     agent.Start
 	Stop      agent.Stop
 	Remove    agent.Remove
+	Workers   agent.Workers
+	Logs      agent.Logs
+	Diff      agent.Diff
 	Requests  Requests
 	Locks     Locks
 	Holds     Holds
@@ -116,6 +119,8 @@ type loop struct {
 	// openKeys is the key of each open request, oldest first, and jobs how far this runner got with each.
 	openKeys []string
 	jobs     map[string]*job
+	// workers is whose each worker is, as the hub last said.
+	workers []ng.HubWorker
 	// closeHub ends the watch of the hub, and is nil while the hub does not answer.
 	closeHub context.CancelFunc
 	// failures is the last failure logged of each agent, and of each thing that is not one, so one that goes on is said once.
@@ -196,7 +201,7 @@ func (l *loop) watchHub(ctx, running context.Context) {
 			l.tell(ctx, func() {
 				// What a hub that is down since said no longer counts.
 				if ctx.Err() == nil {
-					l.pending, l.unclosed, l.heard = work.Pending, work.Unclosed, true
+					l.pending, l.unclosed, l.workers, l.heard = work.Pending, work.Unclosed, work.Workers, true
 					l.endNeedless()
 					l.failed(ofHub, "", nil)
 					l.listedRequests(running, work.Requests)

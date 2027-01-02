@@ -405,12 +405,16 @@ func TestReserveWorker_CountsTheOtherStartsUnderWayUntilEachIsReleased(t *testin
 		t.Fatal(err)
 	}
 	third, beforeThird := reserve("three")
-	if err := errors.Join(second.Close(), third.Close()); err != nil {
+	held, heldErr := locks.StartsHeld(t.Context())
+	if err := errors.Join(heldErr, second.Close(), third.Close()); err != nil {
 		t.Fatal(err)
 	}
 
 	if len(beforeFirst) != 0 || !slices.Equal(beforeSecond, []string{"one"}) || !slices.Equal(beforeThird, []string{"two"}) {
 		t.Errorf("the starts under way were %v, %v and %v; want none, one and two", beforeFirst, beforeSecond, beforeThird)
+	}
+	if slices.Sort(held); !slices.Equal(held, []string{"three", "two"}) {
+		t.Errorf("StartsHeld() = %v, want the two not released yet", held)
 	}
 }
 

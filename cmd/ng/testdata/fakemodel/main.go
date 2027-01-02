@@ -112,8 +112,8 @@ var calls = []call{
 
 const question = `{"questions":[{"question":"Tea or coffee?","header":"Drink","multiSelect":false,"options":[{"label":"Tea","description":"Hot"},{"label":"Coffee","description":"Hotter"}]}]}`
 
-// requests matches the prompt that has the model start or stop a worker.
-var requests = regexp.MustCompile(`please (start|stop) ([a-z0-9-]+)( on ([a-z-]+))?`)
+// requests matches the prompt that has the model start, stop or read a worker.
+var requests = regexp.MustCompile(`please (start|stop|read) ([a-z0-9-]+)( on ([a-z-]+))?`)
 
 var sweeps = regexp.MustCompile(`please (sweep|delegate) ([a-z]+)`)
 
@@ -131,10 +131,14 @@ func pick(asked request, said string) (tool, input string) {
 	calls := calls
 	if found := requests.FindStringSubmatch(said); found != nil {
 		input := `{"worker":"` + found[2] + `"}`
-		if found[1] == "start" {
+		tool := "ng_request_" + found[1]
+		switch found[1] {
+		case "start":
 			input = `{"worker":"` + found[2] + `","harness":"` + found[4] + `","repos":[],"instruction":"` + firstTask + `"}`
+		case "read":
+			tool = "ng_logs"
 		}
-		calls = append(slices.Clone(calls), call{found[0], "ng_request_" + found[1], input})
+		calls = append(slices.Clone(calls), call{found[0], tool, input})
 	}
 	if found := sweeps.FindStringSubmatch(said); found != nil {
 		command, _ := json.Marshal(map[string]string{"command": removals[found[2]]}) // a map of strings always marshals

@@ -8,23 +8,23 @@ WITH newest AS (
 	ORDER BY time_updated DESC LIMIT 1
 ),
 items AS (
-	SELECT m.seq AS seq, -1 AS k, 'user' AS kind, m.data AS data
+	SELECT m.id || '/-1' AS id, m.seq AS seq, -1 AS k, 'user' AS kind, m.data AS data
 	FROM session_message AS m JOIN newest ON m.session_id = newest.id
 	WHERE m.type = 'user' AND json_valid(m.data)
 	UNION ALL
-	SELECT m.seq, p.ordinal, p.type, p.data
+	SELECT m.id || '/' || p.ordinal, m.seq, p.ordinal, p.type, p.data
 	FROM session_message AS m JOIN newest ON m.session_id = newest.id JOIN session_part AS p ON p.message_id = m.id
 	WHERE m.type = 'assistant' AND json_valid(p.data)
 	UNION ALL
-	SELECT m.seq, c.key, json_extract(c.value, '$.type'), c.value
+	SELECT m.id || '/' || c.key, m.seq, c.key, json_extract(c.value, '$.type'), c.value
 	FROM session_message AS m JOIN newest ON m.session_id = newest.id, json_each(m.data, '$.content') AS c
 	WHERE m.type = 'assistant' AND json_valid(m.data)
 ),
 lines AS (
 	SELECT seq, k, CASE kind
-		WHEN 'user' THEN json_object('speaker', 'person', 'text', json_extract(data, '$.text'))
-		WHEN 'text' THEN json_object('speaker', 'agent', 'text', json_extract(data, '$.text'))
-		ELSE json_object('tool', json_extract(data, '$.name'), 'input', json_extract(data, '$.state.input'),
+		WHEN 'user' THEN json_object('id', id, 'speaker', 'person', 'text', json_extract(data, '$.text'))
+		WHEN 'text' THEN json_object('id', id, 'speaker', 'agent', 'text', json_extract(data, '$.text'))
+		ELSE json_object('id', id, 'tool', json_extract(data, '$.name'), 'input', json_extract(data, '$.state.input'),
 			'output', (SELECT group_concat(json_extract(o.value, '$.text'), char(10))
 				FROM json_each(data, '$.state.content') AS o WHERE json_extract(o.value, '$.type') = 'text'))
 	END AS line

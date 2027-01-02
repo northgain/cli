@@ -99,6 +99,8 @@ type Docker struct {
 	// Printed is what a read prints, by the folder it runs from, and ReadErr what every read fails with.
 	Printed map[string]string
 	ReadErr error
+	// Heads is what each clone has checked out, by its container, a colon and its folder. Reading one not in it fails.
+	Heads map[string]ng.CloneHead
 	// Reads is each read run in an agent.
 	Reads []ng.ReadSpec
 	// Env is the agent container's environment.
@@ -306,7 +308,7 @@ func (d *Docker) LinkWorker(_ context.Context, _ ng.Hub, _ string, token ng.Toke
 // Lead is the orchestrator that makes the requests of the tests.
 const Lead = "lead"
 
-// Asked is Lead's request to do action to scratch, a start with an instruction.
+// Asked is Lead's request to do action to scratch, a start with an instruction, or to read all its workers.
 func Asked(action ng.RequestAction) ng.HubRequest {
 	request := ng.HubRequest{Key: "0123456789abcdef0123456789abcdef", Orchestrator: Lead, OrchestratorToken: ng.HashToken(ng.NewSecret("lead-token")), Worker: "scratch", Action: action, State: ng.RequestTaken}
 	switch action {
@@ -314,6 +316,10 @@ func Asked(action ng.RequestAction) ng.HubRequest {
 		request.Details = ng.StartDetails{Repos: &[]string{}, Instruction: "Fix the build."}.Encode()
 	case ng.RequestRemove:
 		request.Details = ng.RemoveDetails{}.Encode()
+	case ng.RequestWorkers:
+		request.Worker = Lead
+	case ng.RequestLogs:
+		request.Details = ng.LogDetails{}.Encode()
 	}
 	return request
 }
@@ -624,6 +630,9 @@ func (l *Locks) ReserveWorker(_ context.Context, target string, count func([]str
 		l.Reserved = slices.DeleteFunc(l.Reserved, func(held string) bool { return held == target })
 	}), nil
 }
+
+// StartsHeld is Starting.
+func (l *Locks) StartsHeld(context.Context) ([]string, error) { return l.Starting, nil }
 
 // UserStops is the record of which agents the user stopped, by name.
 type UserStops struct {
@@ -966,6 +975,15 @@ func (d *Docker) Read(_ context.Context, spec ng.ReadSpec) (string, error) {
 		return "", d.ReadErr
 	}
 	return d.Printed[spec.Dir], nil
+}
+
+// CloneHead is what Heads holds.
+func (d *Docker) CloneHead(_ context.Context, container, dir string) (ng.CloneHead, error) {
+	head, found := d.Heads[container+":"+dir]
+	if !found {
+		return ng.CloneHead{}, fmt.Errorf("no such clone: %s:%s", container, dir)
+	}
+	return head, nil
 }
 
 // CreateReader makes the reader there, its read remembered.
