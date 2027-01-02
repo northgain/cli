@@ -127,6 +127,8 @@ type Launch struct {
 	Start []string
 	// Resume runs the harness on the conversation it had, and runs it fresh when it had none.
 	Resume []string
+	// Env is set in the harness's own process, under what the settings file sets there. It holds no secret.
+	Env map[string]string
 	// Files are written once, when the agent is created.
 	Files []AgentFile
 }

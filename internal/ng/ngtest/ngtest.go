@@ -14,6 +14,8 @@ import (
 type Harness struct {
 	HarnessID   string
 	ProviderIDs []string
+	// Env is its launch's.
+	Env map[string]string
 }
 
 // ID is HarnessID, or "fake" when it is empty.
@@ -48,7 +50,7 @@ func (h Harness) Providers() []ng.Provider {
 func (Harness) Install() string { return "" }
 
 // Launch starts fake with the model, resumes it with --continue, each followed by the args the settings add, and writes the prompt into its folder.
-func (Harness) Launch(input ng.LaunchInput) ng.Launch {
+func (h Harness) Launch(input ng.LaunchInput) ng.Launch {
 	start := []string{"fake", "--model", input.Model}
 	if input.Opening != "" {
 		start = append(start, input.Opening)
@@ -57,6 +59,7 @@ func (Harness) Launch(input ng.LaunchInput) ng.Launch {
 		Dir:    input.Dir,
 		Start:  append(start, input.Args...),
 		Resume: append([]string{"fake", "--continue"}, input.Args...),
+		Env:    h.Env,
 		Files:  []ng.AgentFile{{Path: ".fake/prompt.md", Content: input.Prompt}},
 	}
 }

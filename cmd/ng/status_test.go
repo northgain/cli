@@ -69,6 +69,28 @@ func TestLs_SaysWhatARealHarnessIsDoing(t *testing.T) {
 	}
 }
 
+// TestStart_ARemovalTheHarnessCannotCheckRunsUnasked pins that each pinned harness runs, and never asks about, an rm it could not check, its subagents' too.
+func TestStart_ARemovalTheHarnessCannotCheckRunsUnasked(t *testing.T) {
+	model := fakeModel(t)
+	for _, harness := range harnesses() {
+		t.Run(harness.ID(), func(t *testing.T) {
+			t.Parallel()
+			a, _, start := newWorkerOnFakeModel(t, harness, model)
+			startOn(t, start, a.name, harness.ID())
+			container := ng.Agent{Target: a.name}.Container()
+			a.waitFor(t, ng.Activity{State: ng.AgentWaiting})
+			commandtest.Docker(t, "exec", "--detach", "--user", ng.AgentUser, container, "sh", "-c", "while sleep 0.05; do touch /tmp/answer; done")
+
+			for _, prompt := range []string{"please sweep script", "please sweep misread", "please delegate script", "please delegate misread"} {
+				a.say(t, prompt)
+				a.waitForFile(t, "/tmp/swept", prompt)
+				a.waitFor(t, ng.Activity{State: ng.AgentDone})
+				asHarness(t, container, "rm /tmp/swept")
+			}
+		})
+	}
+}
+
 // onFakeModel is a harness whose model is the fake one in its own container.
 type onFakeModel struct {
 	ng.Harness
@@ -168,6 +190,17 @@ func (a talkingAgent) waitWithin(t *testing.T, limit time.Duration, want ng.Acti
 			shown, err := a.engine.Screen(t.Context(), container, ng.ScreenLook{Lines: 40})
 			t.Fatalf("ng ls says %+v, want %+v; the harness shows (%v):\n%s", last.Activity, want, err, shown)
 		}
+	}
+}
+
+// waitForFile waits until the agent's work after prompt makes the file at path, which a question of the harness's would hold back.
+func (a talkingAgent) waitForFile(t *testing.T, path, prompt string) {
+	t.Helper()
+	container := ng.Agent{Target: a.name}.Container()
+	look := []string{"exec", "--user", ng.AgentUser, container, "timeout", "30", "sh", "-c", `until [ -e "$1" ]; do sleep 0.05; done`, "sh", path}
+	if _, err := (command.Runner{}).Run(t.Context(), "docker", look...); err != nil {
+		shown, screenErr := a.engine.Screen(t.Context(), container, ng.ScreenLook{Lines: 40})
+		t.Fatalf("%q made no %s (%v); the harness shows (%v):\n%s", prompt, path, err, screenErr, shown)
 	}
 }
 
