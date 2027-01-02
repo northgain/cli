@@ -43,15 +43,15 @@ func TestStart_TheUserIsNotAskedAboutAWorkerWithNoLogin(t *testing.T) {
 }
 
 func TestRemove_AYesHoldsOnlyForTheWorkTheUserSaw(t *testing.T) {
-	lost := func(id string) string {
-		return ng.ApprovalDetails{Harness: "fake", Running: true, Lost: &ng.Lost{ID: id}}.Encode()
-	}
+	read := ng.ApprovalDetails{Harness: "fake", Model: agenttest.Scratch().Model, Token: agenttest.Joined(agenttest.Scratch()).HubToken, LastRun: agenttest.StoppedAt()}
+	other := read
+	other.Lost = &ng.Lost{ID: "0123456789abcdef"}
 	for name, tt := range map[string]struct {
 		shown   string
 		removed bool
 	}{
-		"the same":   {ng.ApprovalDetails{Harness: "fake", Model: agenttest.Scratch().Model, Token: agenttest.Joined(agenttest.Scratch()).HubToken}.Encode(), true},
-		"other work": {lost("0123456789abcdef"), false},
+		"the same":   {read.Encode(), true},
+		"other work": {other.Encode(), false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld()
