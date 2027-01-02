@@ -235,12 +235,38 @@ func TestShow_ACharacterSplitOverTwoReadsIsDrawnWhole(t *testing.T) {
 			_ = inner.Close() //nolint:errcheck // what was written is still read
 			s := &liveSession{shown: newEmulator(image.Pt(97, 38))}
 
-			if err := s.show(outer, make(chan struct{}), func(tea.Msg) {}); err != nil {
+			// A wait already over when it reads, as on a busy machine, misses nothing that has arrived.
+			if err := s.show(outer, time.Nanosecond, make(chan struct{}), func(tea.Msg) {}); err != nil {
 				t.Fatal(err)
 			}
 
 			if got := s.shown.Render(); !strings.Contains(got, accent+"x") {
 				t.Errorf("it drew %q, want %q", strings.TrimSpace(got), accent+"x")
+			}
+		})
+	}
+}
+
+func TestReadWaiting_ReadsWhatArrivedBeforeAPastDeadlineAndNeverWaits(t *testing.T) {
+	for name, arrived := range map[string]string{"the rest of a character": "\u0301x", "nothing": ""} {
+		t.Run(name, func(t *testing.T) {
+			outer, inner, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _, _ = outer.Close(), inner.Close() }() //nolint:errcheck // the test is over
+			if _, err := inner.WriteString(arrived); err != nil {
+				t.Fatal(err)
+			}
+			if err := outer.SetReadDeadline(time.Unix(1, 0)); err != nil {
+				t.Fatal(err)
+			}
+			into := make([]byte, 16)
+
+			n := readWaiting(outer, into)
+
+			if got := string(into[:n]); got != arrived {
+				t.Errorf("it read %q, want %q", got, arrived)
 			}
 		})
 	}
@@ -262,7 +288,7 @@ func TestShow_OutputThatNeverPausesIsStillRedrawn(t *testing.T) {
 			s := &liveSession{shown: newEmulator(image.Pt(97, 38))}
 			told := make(chan struct{}, 1)
 			both.Go(func() {
-				_ = s.show(outer, make(chan struct{}), func(tea.Msg) { told <- struct{}{} }) //nolint:errcheck // nothing breaks the emulator here
+				_ = s.show(outer, restOfCharacter, make(chan struct{}), func(tea.Msg) { told <- struct{}{} }) //nolint:errcheck // nothing breaks the emulator here
 			})
 
 			select {
@@ -287,7 +313,7 @@ func TestShow_TextWithoutASCIIIsNotHeldBackForLong(t *testing.T) {
 	told := make(chan struct{}, 1)
 	var showing sync.WaitGroup
 	showing.Go(func() {
-		_ = s.show(outer, make(chan struct{}), func(tea.Msg) { told <- struct{}{} }) //nolint:errcheck // nothing breaks the emulator here
+		_ = s.show(outer, restOfCharacter, make(chan struct{}), func(tea.Msg) { told <- struct{}{} }) //nolint:errcheck // nothing breaks the emulator here
 	})
 	defer func() { _ = inner.Close(); showing.Wait(); _ = outer.Close() }() //nolint:errcheck // the test is over
 

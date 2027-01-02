@@ -70,6 +70,13 @@ func ticketRequest() ng.StartRequest {
 	return ng.StartRequest{Target: "api-42", Kind: "worker"}
 }
 
+// toldToBegin reports whether a harness was started with ng's opening.
+func toldToBegin(calls []string) bool {
+	return slices.ContainsFunc(calls, func(call string) bool {
+		return strings.HasPrefix(call, "start-harness ") && strings.Contains(call, ng.Opening())
+	})
+}
+
 // ready is a world's Docker holding scratch, running and ready.
 func ready() *agenttest.Docker {
 	docker := agenttest.Ready(agenttest.Scratch())
@@ -1295,6 +1302,38 @@ func TestStart_AStartFinishesACloneAnEarlierStartLeftUndone(t *testing.T) {
 	}
 }
 
+func TestStart_ANewAgentTheUserStartsIsToldToBeginOnlyOnATicket(t *testing.T) {
+	onTicket := func(kind string) ng.StartRequest {
+		asked := ticketRequest()
+		asked.Kind = kind
+		return asked
+	}
+	tests := []struct {
+		name  string
+		asked ng.StartRequest
+		want  bool
+	}{
+		{name: "a worker on a ticket", asked: onTicket(ng.WorkerKind), want: true},
+		{name: "an orchestrator on a ticket", asked: onTicket(ng.OrchestratorKind), want: true},
+		{name: "a worker on a name", asked: scratchRequest(), want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld()
+			w.kinds[ng.OrchestratorKind] = agenttest.Kind{Prompt: "You are an orchestrator.\n"}
+
+			result, err := w.start().Run(t.Context(), StartInput{Request: tt.asked})
+
+			if err != nil || result.Failed() || !result.Created {
+				t.Fatalf("Run() = %+v, %v, want it started", result, err)
+			}
+			if told := toldToBegin(w.docker.Calls); told != tt.want {
+				t.Errorf("told to begin = %t, want %t; the calls were %q", told, tt.want, w.docker.Calls)
+			}
+		})
+	}
+}
+
 func TestStart_ANewAgentOnATicketIsHandedItsTicketInItsPrompt(t *testing.T) {
 	w := newWorld()
 	w.kinds = agenttest.Kinds{"worker": {Prompt: "{{if .Ticket}}{{.Ticket.ID}}: {{.Ticket.Title}}{{end}}"}}
@@ -1337,6 +1376,9 @@ func TestStart_AnAgentOnATicketWhoseHarnessNeverCameUpGetsItsTicketAgainAndTells
 	}
 	if want := []ng.AgentFile{{Path: ".fake/prompt.md", Content: "Fix it now"}}; !slices.Equal(w.docker.Files, want) {
 		t.Errorf("files = %+v, want %+v", w.docker.Files, want)
+	}
+	if !toldToBegin(w.docker.Calls) {
+		t.Errorf("calls = %q, want the harness told to begin", w.docker.Calls)
 	}
 	mirror := monorepo().Mirror(mirrorsDir)
 	if want := []string{"fetch " + mirror, "read " + mirror, "get fake api-42", "read " + mirror + " " + rootKind, "start fake api-42"}; !slices.Equal(w.tracker.Calls, want) {

@@ -382,8 +382,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 			Model: plan.Agent.Model, Prompt: prompt, Dir: plan.Agent.Dir(), Args: settings.Harness[run.harness.ID()].Args,
 			HasHubToken: result.Agent.HasHubToken(),
 		}
-		// No one types to a worker an orchestrator asked for, so it is told to begin.
-		if asked.For != nil {
+		if asked.HasWork(plan.Agent) {
 			launch.Opening = ng.Opening()
 		}
 		run.launch = run.harness.Launch(launch)

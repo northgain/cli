@@ -55,7 +55,7 @@ func TestStart_ForARequestIsItsOrchestratorsBeforeItRunsAndBeginsItsInstruction(
 	if !slices.ContainsFunc(w.docker.Files, func(f ng.AgentFile) bool { return strings.Contains(f.Content, "Fix the build.") }) {
 		t.Errorf("the worker's files are %+v, want its instruction in its prompt", w.docker.Files)
 	}
-	if !slices.ContainsFunc(w.docker.Calls, func(call string) bool { return strings.Contains(call, ng.Opening()) }) {
+	if !toldToBegin(w.docker.Calls) {
 		t.Errorf("the calls were %q, want the harness started with the opening", w.docker.Calls)
 	}
 }
