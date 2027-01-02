@@ -300,7 +300,7 @@ func (a Agent) RemoveWarning(running bool, stopInstead string, lost Lost, room i
 		lines = append(lines, "  · any file it made")
 	} else {
 		lines = append(lines, lost.lines(room)...)
-		lines = append(lines, "  · files git ignores, and files outside its repos (not checked)", "  · stashes and commits in a submodule (not checked)", "  · commits only on a tag (not checked)")
+		lines = append(lines, "  · files git ignores, and files outside its repos (not checked)", "  · stashes and commits in a submodule (not checked)", "  · commits only on a tag or in the reflog (not checked)")
 		if len(lost.Repos) == 0 {
 			lines = append(lines, "ng found no other file, stash or commit that is not pushed.")
 		}
