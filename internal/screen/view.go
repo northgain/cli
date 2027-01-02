@@ -312,7 +312,7 @@ func (m model) topBar() string {
 	case m.problem != nil && m.problem.Reason != ng.ReasonListFailed:
 		docker = span{text: "✗", color: t.rose}
 	}
-	right := []span{t.second("docker "), docker, t.plain("  "), t.second("hub "), m.hubLight(), t.plain("  "), t.second("run "), m.runLight(), t.plain(" ")}
+	right := []span{t.second("docker "), docker, t.plain("  "), t.second("hub "), m.hubLight(), t.plain("  "), t.second("run "), m.runLight()}
 	blocked := 0
 	for _, a := range m.rows {
 		if a.State == ng.AgentBlocked {
@@ -332,7 +332,14 @@ func (m model) topBar() string {
 	if notice := m.wakingNotice(); notice != "" && !m.listsArea().Empty() {
 		left = append(left, t.plain("   "), span{text: notice, color: t.yellow})
 	}
-	return t.line(m.width, t.bar, left, right)
+	end := []span{t.plain(" ")}
+	if m.workerCap != nil {
+		capSpans := []span{t.plain("  "), t.second("cap "), t.plain(fmt.Sprintf("%d/%d", m.workerCap.Running, m.workerCap.Limit))}
+		if counted := slices.Concat(capSpans, end); fits(m.width, left, slices.Concat(right, counted)) {
+			end = counted
+		}
+	}
+	return t.line(m.width, t.bar, left, slices.Concat(right, end))
 }
 
 // wakingNotice is why the selected agent is not woken for its message, or what keeps every agent from being woken, its fix first, since a narrow window cuts the end.

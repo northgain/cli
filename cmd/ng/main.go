@@ -155,7 +155,7 @@ func main() {
 	if terminal != nil && !cli.IsDumbTerminal(term) {
 		pasteboard := clipboard.New(processes)
 		app.Live = screen.Screen{
-			Watch: agent.Watch{List: agents, Changes: engine}, LastLines: agent.LastLines{Screens: engine},
+			Watch: agent.Watch{List: agents, Changes: engine, Settings: files}, LastLines: agent.LastLines{Screens: engine},
 			Attach: func(terminal *os.File) agent.Attach {
 				return attach(docker.NewScreenTerminal(processes, terminal))
 			},

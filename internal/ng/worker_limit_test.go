@@ -102,6 +102,7 @@ func TestCountWorkers_CountsEachWorkerThatRunsOrIsBeingStartedOnce(t *testing.T)
 		container("runs", WorkerKind, ContainerRunning),
 		container("coming-back", WorkerKind, ContainerRestarting),
 		container("stopped", WorkerKind, ContainerStopped),
+		container("paused", WorkerKind, ContainerPaused),
 		container("lead", OrchestratorKind, ContainerRunning),
 		container("reviewer", "reviewer", ContainerRunning),
 		container("scratch", WorkerKind, ContainerRunning),

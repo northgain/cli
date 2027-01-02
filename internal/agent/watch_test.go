@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -21,11 +22,16 @@ func watchTwo(t *testing.T) (d *agenttest.ChangingDocker, last func() WatchUpdat
 		Listed:     []ng.AgentContainer{agenttest.Container("alpha", ng.ContainerRunning), agenttest.Container("bravo", ng.ContainerStopped)},
 		Activities: map[string]ng.Activity{"ng-alpha": {State: ng.AgentWaiting}},
 	}}
+	return d, watching(t, Watch{List: List{Containers: d}, Changes: d})
+}
+
+func watching(t *testing.T, watch Watch) (last func() WatchUpdate) {
+	t.Helper()
 	var mu sync.Mutex
 	var shown WatchUpdate
 	ended := make(chan error)
 	go func() {
-		_, err := Watch{List: List{Containers: d}, Changes: d}.Run(t.Context(), WatchInput{Show: func(update WatchUpdate) {
+		_, err := watch.Run(t.Context(), WatchInput{Show: func(update WatchUpdate) {
 			mu.Lock()
 			defer mu.Unlock()
 			shown = update
@@ -39,7 +45,7 @@ func watchTwo(t *testing.T) (d *agenttest.ChangingDocker, last func() WatchUpdat
 		}
 	})
 	synctest.Wait()
-	return d, func() WatchUpdate {
+	return func() WatchUpdate {
 		mu.Lock()
 		defer mu.Unlock()
 		return shown
@@ -341,10 +347,10 @@ func TestWatch_ShowsNothingOfTheRunnerBeforeTheFirstList(t *testing.T) {
 		var shown atomic.Int32
 		docker := neverLists{&agenttest.ChangingDocker{}}
 		watch := Watch{List: List{Containers: docker, Waking: Waking{Hub: agenttest.Hub(), Locks: runnerRuns{&runs}, Holds: noHolds{}}}, Changes: docker}
-		ctx, stop := context.WithTimeout(t.Context(), 3*lookAtRunner)
+		ctx, stop := context.WithTimeout(t.Context(), 3*lookEvery)
 		defer stop()
 		runs.Store(true)
-		time.AfterFunc(lookAtRunner/2, func() { runs.Store(false) })
+		time.AfterFunc(lookEvery/2, func() { runs.Store(false) })
 
 		_, err := watch.Run(ctx, WatchInput{Show: func(WatchUpdate) { shown.Add(1) }})
 
@@ -375,7 +381,7 @@ func TestWatch_ShowsTheRunnerStartingAndEnding(t *testing.T) {
 
 		for _, want := range []ng.RunnerState{ng.RunnerMissing, ng.RunnerRunning, ng.RunnerMissing} {
 			runs.Store(want == ng.RunnerRunning)
-			pause(t.Context(), 2*lookAtRunner)
+			pause(t.Context(), 2*lookEvery)
 			synctest.Wait()
 
 			if got := last.Load().Waking.Runner; got != want {
@@ -383,6 +389,104 @@ func TestWatch_ShowsTheRunnerStartingAndEnding(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestWatch_CountsTheWorkersThatRunAsTheyStartAndStop(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := &agenttest.ChangingDocker{}
+		last := watching(t, Watch{List: List{Containers: d}, Changes: d, Settings: agenttest.AddedSettings()})
+		worker, lead := agenttest.Container("alpha", ng.ContainerRunning), agenttest.ContainerOf("lead", ng.OrchestratorKind, ng.ContainerRunning)
+		for _, step := range []struct {
+			name   string
+			listed []ng.AgentContainer
+			want   int
+		}{
+			{name: "only an orchestrator runs", listed: []ng.AgentContainer{lead}},
+			{name: "a worker started", listed: []ng.AgentContainer{lead, worker}, want: 1},
+			{name: "the worker stopped", listed: []ng.AgentContainer{lead, agenttest.Container("alpha", ng.ContainerStopped)}},
+		} {
+			d.Change("", 1, func(docker *agenttest.Docker) { docker.Listed = step.listed })
+			pause(t.Context(), time.Second)
+
+			if got, want := last().Cap, (ng.WorkerCap{Running: step.want, Limit: 6}); got == nil || *got != want {
+				t.Errorf("%s: the cap is %+v, want %+v", step.name, got, want)
+			}
+		}
+	})
+}
+
+func TestWatch_TheLimitFollowsTheSettingsFileWhileNoAgentChanges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := &agenttest.ChangingDocker{}
+		var file changingSettings
+		raised := agenttest.AddedSettings().Held
+		raised.MaxWorkers = 8
+		file.now.Store(&settingsRead{held: agenttest.AddedSettings().Held})
+		last := watching(t, Watch{List: List{Containers: d}, Changes: d, Settings: &file})
+		for _, step := range []struct {
+			name string
+			read settingsRead
+			want *ng.WorkerCap
+		}{
+			{name: "the limit raised", read: settingsRead{held: raised}, want: &ng.WorkerCap{Limit: 8}},
+			{name: "a file ng cannot read", read: settingsRead{err: errors.New("line 3")}},
+			{name: "the file mended", read: settingsRead{held: raised}, want: &ng.WorkerCap{Limit: 8}},
+			{name: "no file", read: settingsRead{held: ng.AgentSettings{MaxWorkers: 6}}},
+		} {
+			file.now.Store(&step.read)
+			pause(t.Context(), 2*lookEvery)
+
+			if got := last().Cap; !reflect.DeepEqual(got, step.want) {
+				t.Errorf("%s: the cap is %+v, want %+v", step.name, got, step.want)
+			}
+		}
+		if d.Reads != 1 {
+			t.Errorf("listed the agents %d times, want once", d.Reads)
+		}
+	})
+}
+
+func TestWatch_ShowsNoCountItDoesNotHave(t *testing.T) {
+	one := &ng.WorkerCap{Running: 1, Limit: 6}
+	for _, tt := range []struct {
+		name string
+		// failsFirst is a Docker that never listed the agents, and answers one that says so to a probe.
+		failsFirst, answers bool
+		want                *ng.WorkerCap
+	}{
+		{name: "Docker stopped"},
+		{name: "the first list failed", failsFirst: true, answers: true},
+		{name: "a later list failed, which keeps the count", answers: true, want: one},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				failure := errors.New("too slow")
+				d := &agenttest.ChangingDocker{Answers: tt.answers, Docker: agenttest.Docker{Listed: []ng.AgentContainer{agenttest.Container("alpha", ng.ContainerRunning)}}}
+				if tt.failsFirst {
+					d.Docker.ListErr = failure
+				}
+				last := watching(t, Watch{List: List{Containers: d}, Changes: d, Settings: agenttest.AddedSettings()})
+				d.Change("", 1, func(docker *agenttest.Docker) { docker.ListErr = failure })
+				pause(t.Context(), 500*time.Millisecond)
+
+				if got := last(); got.Problem == nil || !reflect.DeepEqual(got.Cap, tt.want) {
+					t.Errorf("the cap is %+v with the problem %+v, want %+v and a problem", got.Cap, got.Problem, tt.want)
+				}
+			})
+		})
+	}
+}
+
+type changingSettings struct{ now atomic.Pointer[settingsRead] }
+
+type settingsRead struct {
+	held ng.AgentSettings
+	err  error
+}
+
+func (c *changingSettings) Agents(context.Context) (ng.AgentSettings, error) {
+	read := c.now.Load()
+	return read.held, read.err
 }
 
 type runnerRuns struct{ now *atomic.Bool }

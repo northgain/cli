@@ -24,8 +24,8 @@ const (
 	tryAgain = time.Second
 	// mostListing is how long Docker may take to list the containers before it counts as not answering.
 	mostListing = 10 * time.Second
-	// Nothing tells of the runner starting or ending, so it is looked at this often.
-	lookAtRunner = 2 * time.Second
+	// Nothing tells of the runner starting or ending, or of an edit of the settings file, so both are looked at this often.
+	lookEvery = 2 * time.Second
 )
 
 // errReadAgain asks for another read of an agent. What was wrong is in the agent itself.
@@ -38,6 +38,8 @@ var errNotYet = errors.New("docker has not answered yet")
 type Watch struct {
 	List    List
 	Changes Watcher
+	// Settings says the limit on workers, and is nil for a caller that does not ask for it, as the runner itself.
+	Settings Settings
 }
 
 // WatchInput is who is told of the agents. Show is called with each list, one at a time.
@@ -52,6 +54,8 @@ type WatchUpdate struct {
 	Problem *ng.Diagnostic
 	// Waking is whether a message wakes them, and its hub is ng.HubUnknown while the agents cannot be listed.
 	Waking ng.WakingReport
+	// Cap is nil while the workers cannot be counted or the settings file does not say their limit.
+	Cap *ng.WorkerCap
 }
 
 // WatchResult is empty: all a watch finds is shown while it runs.
@@ -60,15 +64,15 @@ type WatchResult struct{}
 // Run watches until ctx ends, and outlives Docker stopping and coming back.
 // Each agent is read by itself, so one that Docker hangs on holds up no other.
 func (w Watch) Run(ctx context.Context, in WatchInput) (WatchResult, error) {
-	state := watchState{Watch: w, updates: make(chan watchedList), read: make(chan ng.ListedAgent), runner: make(chan ng.RunnerFound), runningAgents: map[string]*watchedAgent{}}
+	state := watchState{Watch: w, updates: make(chan watchedList), read: make(chan ng.ListedAgent), looks: make(chan look), runningAgents: map[string]*watchedAgent{}}
 	// Cancelled first, so nothing it waits for goes on.
 	defer state.running.Wait()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	state.foundRunner = w.List.Waking.runner(ctx)
+	state.looked = w.look(ctx)
 	state.running.Go(func() { onEachChange(ctx, w.Changes.WatchAgents, state.list) })
-	found := state.foundRunner
-	state.running.Go(func() { state.followRunner(ctx, found) })
+	first := state.looked
+	state.running.Go(func() { state.keepLooking(ctx, first) })
 
 	var deadline <-chan time.Time
 	listed, late := false, false
@@ -78,13 +82,13 @@ func (w Watch) Run(ctx context.Context, in WatchInput) (WatchResult, error) {
 			return WatchResult{}, fmt.Errorf("watch the agents: %w", ctx.Err())
 		case update := <-state.updates:
 			if update.problem != nil && update.problem.Reason == ng.ReasonListFailed {
-				update.agents, update.hub = state.last.agents, state.last.hub
+				update.agents, update.hub, update.workers = state.last.agents, state.last.hub, state.last.workers
 			}
 			state.last, listed = update, true
 			state.follow(ctx)
 		case agent := <-state.read:
 			state.found(agent)
-		case state.foundRunner = <-state.runner:
+		case state.looked = <-state.looks:
 		case <-deadline:
 			late = true
 		}
@@ -104,23 +108,35 @@ func (w Watch) Run(ctx context.Context, in WatchInput) (WatchResult, error) {
 	}
 }
 
-// watchState is what a Watch found. Only Run's own goroutine touches last, foundRunner and runningAgents.
+// watchState is what a Watch found. Only Run's own goroutine touches last, looked and runningAgents.
 type watchState struct {
 	Watch
 	running       sync.WaitGroup
 	updates       chan watchedList
 	read          chan ng.ListedAgent
-	runner        chan ng.RunnerFound
+	looks         chan look
 	last          watchedList
-	foundRunner   ng.RunnerFound
+	looked        look
 	runningAgents map[string]*watchedAgent
 }
 
-// watchedList is the agents as Docker listed them, or why it could not, and the hub from the same list.
+// look is what nothing tells of a change in, so ng looks again and again.
+type look struct {
+	runner ng.RunnerFound
+	// maxWorkers is 0 while ng cannot tell, since a limit is at least 1.
+	maxWorkers int
+}
+
+func (l look) same(other look) bool {
+	return l.maxWorkers == other.maxWorkers && l.runner.Same(other.runner)
+}
+
 type watchedList struct {
 	agents  []ng.ListedAgent
 	problem *ng.Diagnostic
 	hub     ng.HubReport
+	// workers is nil until Docker listed them.
+	workers *int
 }
 
 type watchedAgent struct {
@@ -151,6 +167,8 @@ func (w *watchState) list(ctx context.Context) error {
 	update := watchedList{agents: agents, hub: ng.HubReport{Container: hub.Container, State: ng.HubUnknown}}
 	if err == nil {
 		update.hub = hub.Report(hub.Found(containers))
+		workers := len(ng.WorkersUp(containers))
+		update.workers = &workers
 	} else {
 		problem := w.problem(ctx, err)
 		update.problem = &problem
@@ -239,19 +257,37 @@ func (w *watchState) update() (update WatchUpdate, whole bool) {
 		}
 		update.Agents = append(update.Agents, agent)
 	}
-	update.Waking = ng.ReportWaking(w.last.hub, w.foundRunner, update.Agents)
+	update.Waking = ng.ReportWaking(w.last.hub, w.looked.runner, update.Agents)
+	if w.last.workers != nil && w.looked.maxWorkers > 0 {
+		update.Cap = &ng.WorkerCap{Running: *w.last.workers, Limit: w.looked.maxWorkers}
+	}
 	return update, whole
 }
 
-// followRunner looks at the runner again and again, and tells of each change.
-func (w *watchState) followRunner(ctx context.Context, last ng.RunnerFound) {
-	if w.List.Waking.Locks == nil {
+func (w Watch) look(ctx context.Context) look {
+	return look{runner: w.List.Waking.runner(ctx), maxWorkers: w.maxWorkers(ctx)}
+}
+
+// maxWorkers is 0 when the settings file is missing or cannot be read. No orchestrator's start passes then either, and its refusal says why.
+func (w Watch) maxWorkers(ctx context.Context) int {
+	if w.Settings == nil {
+		return 0
+	}
+	settings, _, err := readSettings(ctx, w.Settings, nil)
+	if err != nil {
+		return 0
+	}
+	return settings.MaxWorkers
+}
+
+func (w *watchState) keepLooking(ctx context.Context, last look) {
+	if w.List.Waking.Locks == nil && w.Settings == nil {
 		return
 	}
-	for pause(ctx, lookAtRunner); ctx.Err() == nil; pause(ctx, lookAtRunner) {
-		if found := w.List.Waking.runner(ctx); !found.Same(last) {
+	for pause(ctx, lookEvery); ctx.Err() == nil; pause(ctx, lookEvery) {
+		if found := w.look(ctx); !found.same(last) {
 			last = found
-			send(ctx, w.runner, found)
+			send(ctx, w.looks, found)
 		}
 	}
 }

@@ -1204,3 +1204,42 @@ func TestDraw_TheTopBarSaysWhatKeepsAgentsFromBeingWokenWithItsFixFirst(t *testi
 		})
 	}
 }
+
+func TestDraw_TheTopBarShowsTheWorkersThatRunBesideTheirLimitWhereItCutsNothing(t *testing.T) {
+	problem := ng.WakingReport{Problems: []ng.Diagnostic{{Summary: "ng run is not running, so a message wakes no agent", Fix: "ng setup"}}}
+	notice := "   Run ng setup: ng run is not running, so a message wakes no agent"
+	lights := "docker ●  hub ○  run ○"
+	least := lipgloss.Width(" " + " ng " + " Workers" + notice + " " + lights + "  cap 3/6 ")
+	tests := []struct {
+		name   string
+		cap    *ng.WorkerCap
+		waking ng.WakingReport
+		width  int
+		want   string
+	}{
+		{name: "below the limit", cap: &ng.WorkerCap{Running: 3, Limit: 6}, width: 80, want: lights + "  cap 3/6"},
+		{name: "at the limit", cap: &ng.WorkerCap{Running: 6, Limit: 6}, width: 80, want: lights + "  cap 6/6"},
+		{name: "above the limit", cap: &ng.WorkerCap{Running: 7, Limit: 6}, width: 80, want: lights + "  cap 7/6"},
+		{name: "no worker runs", cap: &ng.WorkerCap{Limit: 6}, width: 80, want: lights + "  cap 0/6"},
+		{name: "before ng could count them", width: 80, want: lights},
+		{name: "just room beside what keeps agents from being woken", cap: &ng.WorkerCap{Running: 3, Limit: 6}, waking: problem, width: least, want: notice + " " + lights + "  cap 3/6"},
+		{name: "a cell too few", cap: &ng.WorkerCap{Running: 3, Limit: 6}, waking: problem, width: least - 1, want: lights},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, _ := update(t, sized(t, tt.width, 24), agentsMsg{WatchUpdate: agent.WatchUpdate{Cap: tt.cap, Waking: tt.waking}})
+
+			bar, _, _ := strings.Cut(text(m), "\n")
+
+			if !strings.HasSuffix(bar, tt.want) || (tt.waking.Problems != nil && !strings.Contains(bar, notice)) {
+				t.Errorf("the top bar is %q, want it to end in %q with nothing cut", bar, tt.want)
+			}
+		})
+	}
+}
+
+func TestDraw_TheTopBarShowsNoCountBeforeDockerAnswers(t *testing.T) {
+	if bar, _, _ := strings.Cut(text(sized(t, 160, 30)), "\n"); strings.Contains(bar, "cap") {
+		t.Errorf("the top bar is %q before the first list, want no count", bar)
+	}
+}

@@ -27,6 +27,8 @@ func TestScreen_ShowsAnAgentAsItChangesAndLeavesNothingBehind(t *testing.T) {
 	s := onATerminal(t, home)
 	// Only changed cells are drawn, so the terminal is searched for one word at a time.
 	s.waitFor(t, "the agent's row", s.Shows(name))
+	// Other workers may run on this Mac, so only the limit is sure.
+	s.waitFor(t, "the limit on workers", s.Shows("/6"))
 	s.waitFor(t, "ng to watch the agent", watched)
 
 	asHarness(t, container, `cd /var/lib/ng-activity && printf '{"state":"blocked","blocked_on":"question","message":"Marmalade?"}' >new-test && mv new-test activity`)

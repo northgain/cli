@@ -13,21 +13,31 @@ type RunningWorkers struct {
 	Itself bool
 }
 
+// WorkerCap is how many workers run on this Mac, and the limit an orchestrator's start is refused at. The user may start more than the limit.
+type WorkerCap struct {
+	Running, Limit int
+}
+
+// WorkersUp names each worker that runs, whoever started it, as the limit counts them.
+func WorkersUp(containers []AgentContainer) []string {
+	var up []string
+	for _, container := range containers {
+		if listed, found := container.Listed(); found && listed.Kind == WorkerKind && container.State.Up() {
+			up = append(up, listed.Target)
+		}
+	}
+	return up
+}
+
 // CountWorkers counts each worker that runs, as containers say, or that starting names as being started, once.
 func CountWorkers(target string, containers []AgentContainer, starting []string) RunningWorkers {
-	var counted RunningWorkers
-	others := slices.Clone(starting)
-	for _, container := range containers {
-		listed, found := container.Listed()
-		if !found || listed.Kind != WorkerKind || !container.State.Up() {
-			continue
-		}
-		others = append(others, listed.Target)
-		counted.Itself = counted.Itself || listed.Target == target
+	up := WorkersUp(containers)
+	all := slices.Concat(up, starting)
+	slices.Sort(all)
+	return RunningWorkers{
+		Others: slices.DeleteFunc(slices.Compact(all), func(other string) bool { return other == target }),
+		Itself: slices.Contains(up, target),
 	}
-	slices.Sort(others)
-	counted.Others = slices.DeleteFunc(slices.Compact(others), func(other string) bool { return other == target })
-	return counted
 }
 
 // refuseOverLimit never refuses a restart that ng run was cut off in: the worker ran when it was asked for, and would be left stopped.

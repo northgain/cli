@@ -74,6 +74,8 @@ type model struct {
 	problem       *ng.Diagnostic
 	// waking is whether a message wakes the agents, as the last list said.
 	waking ng.WakingReport
+	// workerCap is nil while ng cannot tell how many workers run or their limit.
+	workerCap *ng.WorkerCap
 	// listed is every agent Docker listed, and rows them with each agent being started that it does not list yet, as they are drawn.
 	listed []ng.ListedAgent
 	rows   []ng.ListedAgent
@@ -187,7 +189,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case agentsMsg:
 		before, _ := m.current()
 		failedBefore := m.problem != nil
-		m.seen, m.problem, m.listed, m.waking = true, msg.Problem, msg.Agents, msg.Waking
+		m.seen, m.problem, m.listed, m.waking, m.workerCap = true, msg.Problem, msg.Agents, msg.Waking, msg.Cap
 		if m.problem == nil {
 			m.at = msg.at
 		}
