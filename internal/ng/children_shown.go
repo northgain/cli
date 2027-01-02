@@ -88,7 +88,7 @@ func OwnChildrenUnread(on TicketOn, seed *TrackerSeed, installed bool) Diagnosti
 // OwnTrackerUnread is problem, which kept a start from telling whether its target is a ticket, as it is for an orchestrator whose ticket is known.
 func OwnTrackerUnread(ticket Ticket, problem Diagnostic) Diagnostic {
 	return Diagnostic{
-		Severity: problem.Severity, Reason: problem.Reason, Summary: "ng could not read the tracker files of every repo, so it cannot ask for the children of " + ticket.String(),
+		Severity: problem.Severity, Reason: problem.Reason, Summary: "ng could not read the tracker files of one repo or more, so it cannot ask for the children of " + ticket.String(),
 		Detail: problem.Summary + ": " + problem.Detail,
 	}
 }
