@@ -218,6 +218,11 @@ func (s *liveSession) show(from *os.File, drew chan<- struct{}, send func(tea.Ms
 	for {
 		_ = from.SetReadDeadline(until) //nolint:errcheck // it fails only once closed, as the read then does
 		n, err := from.Read(output[held:])
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			if n = readWaiting(from, output[held:]); n > 0 {
+				err = nil
+			}
+		}
 		n += held
 		held = 0
 		if err == nil {
@@ -255,6 +260,23 @@ func (s *liveSession) show(from *os.File, drew chan<- struct{}, send func(tea.Ms
 			return nil //nolint:nilerr // the terminal was closed, so the session is over
 		}
 	}
+}
+
+// readWaiting reads what has already arrived, and never waits.
+// Read gives up once its deadline is past, even when a busy Mac kept it from looking before then.
+func readWaiting(from *os.File, into []byte) int {
+	_ = from.SetReadDeadline(time.Time{}) //nolint:errcheck // it fails only once closed, as the read then does
+	raw, err := from.SyscallConn()
+	if err != nil {
+		return 0
+	}
+	n := 0
+	// It reports itself done whatever it read, so Read does not wait for more.
+	_ = raw.Read(func(fd uintptr) bool { //nolint:errcheck // the next Read says why it failed
+		n, _ = syscall.Read(int(fd), into) //nolint:errcheck // nothing has arrived, or the next Read says why it failed
+		return true
+	})
+	return max(n, 0)
 }
 
 // lastCharacter is how many bytes at the end of output the next read may add to: the emulator ends a character with each write.

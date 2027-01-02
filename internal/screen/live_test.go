@@ -246,6 +246,31 @@ func TestShow_ACharacterSplitOverTwoReadsIsDrawnWhole(t *testing.T) {
 	}
 }
 
+func TestReadWaiting_ReadsWhatArrivedBeforeAPastDeadlineAndNeverWaits(t *testing.T) {
+	for name, arrived := range map[string]string{"the rest of a character": "\u0301x", "nothing": ""} {
+		t.Run(name, func(t *testing.T) {
+			outer, inner, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _, _ = outer.Close(), inner.Close() }() //nolint:errcheck // the test is over
+			if _, err := inner.WriteString(arrived); err != nil {
+				t.Fatal(err)
+			}
+			if err := outer.SetReadDeadline(time.Unix(1, 0)); err != nil {
+				t.Fatal(err)
+			}
+			into := make([]byte, 16)
+
+			n := readWaiting(outer, into)
+
+			if got := string(into[:n]); got != arrived {
+				t.Errorf("it read %q, want %q", got, arrived)
+			}
+		})
+	}
+}
+
 func TestShow_OutputThatNeverPausesIsStillRedrawn(t *testing.T) {
 	for name, text := range map[string]string{"letters": "marmalade", "no ASCII at all": "日本語"} {
 		t.Run(name, func(t *testing.T) {
