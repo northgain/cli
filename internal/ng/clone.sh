@@ -1,9 +1,5 @@
-# The start of every read of the clone in the folder given after the most bytes a part may hold. What follows it makes the parts, then calls print.
-# part writes what its command prints as a file named for the part, with <part>.cut for one cut at the most,
-# and <part>.failed with what git said, for one git could not read.
-# Only commands that never write the index are run, and optional locks are off, so git writes nothing in the repo.
-# Every program is named by its full path,
-# because the agent can change what its PATH finds.
+# Every read of a clone starts with this. A read must change nothing, so it runs only commands that never write the index, with optional locks off.
+# Every program is named by its full path, because the agent can change what its PATH finds.
 most=$1
 dir=$2
 case $most in '' | *[!0-9]*) echo "the most bytes is not a number: $most" >&2; exit 2 ;; esac

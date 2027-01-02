@@ -1,6 +1,8 @@
 package ng
 
 import (
+	"archive/tar"
+	"bytes"
 	"reflect"
 	"slices"
 	"strings"
@@ -10,8 +12,8 @@ import (
 // losing is a repo with one file, one stash and one commit to lose.
 func losing() RepoLost {
 	return RepoLost{
-		Repo: "northgain/api", Files: DiffList{Names: []string{"?? notes.md"}}, Stashes: DiffList{Names: []string{"abc1234 WIP on main"}},
-		Commits: DiffList{Names: []string{"def5678 fix the login"}}, stats: "12 1767225600\x00",
+		Repo: "northgain/api", Files: CloneList{Names: []string{"?? notes.md"}}, Stashes: CloneList{Names: []string{"abc1234 WIP on main"}},
+		Commits: CloneList{Names: []string{"def5678 fix the login"}}, sum: "one",
 	}
 }
 
@@ -46,7 +48,7 @@ func TestPlanRequestedRemove_RemovesOnlyWhatLosesNothingOrWhatWasToldOf(t *testi
 		{name: "lost work", lost: told, refused: "would throw away work"},
 		{name: "lost work it was told of", lost: told, discard: told.ID, want: remove},
 		{name: "a commit more since", lost: lostOf(func(r *RepoLost) { r.Commits.Names = append([]string{"0000000 more"}, r.Commits.Names...) }), discard: told.ID, refused: "is not what you were told"},
-		{name: "the same file written again since", lost: lostOf(func(r *RepoLost) { r.stats = "13 1767225660\x00" }), discard: told.ID, refused: "is not what you were told"},
+		{name: "a change that the lists do not show", lost: lostOf(func(r *RepoLost) { r.sum = "two" }), discard: told.ID, refused: "is not what you were told"},
 		{name: "not known", lost: unread, refused: "ng could not check"},
 		{name: "not known, and told so", lost: unread, discard: unreadAgain.ID, want: remove},
 		{name: "known then, and not known now", lost: unread, discard: told.ID, refused: "is not what you were told"},
@@ -145,5 +147,76 @@ func TestRequestAnswer_KeepsWhatWouldBeLostShortAndCountsTheRest(t *testing.T) {
 	}
 	if strings.Contains(text, "secret-place") || read.Lost.Repos[1].Unread == "" {
 		t.Errorf("it keeps %+v, want that web was not read, and nothing of why on the Mac", read.Lost.Repos[1])
+	}
+}
+
+func TestLostLines_FitTheRoomAndCountWhatTheyLeaveOut(t *testing.T) {
+	repo := losing()
+	repo.Files = CloneList{Names: slices.Repeat([]string{"?? notes.md"}, 30), Cut: true}
+	lost := LostOf(Agent{}, []RepoLost{repo})
+	for _, room := range []int{8, 12, 40} {
+		lines := lost.lines(room)
+
+		if len(lines) > room || !strings.Contains(lines[len(lines)-1], "… and ") {
+			t.Errorf("lines(%d) = %q, want at most %d that end by saying there is more", room, lines, room)
+		}
+	}
+}
+
+func TestLostLines_NameEveryRepoTheyHaveRoomForBeforeAnyOfItsWork(t *testing.T) {
+	api, web := losing(), losing()
+	web.Repo = "northgain/web"
+	lost := LostOf(Agent{}, []RepoLost{api, web})
+	tests := []struct {
+		name string
+		room int
+		want []string
+	}{
+		{name: "room for both", room: 2, want: []string{"  · any work in northgain/api it has not pushed", "  · any work in northgain/web it has not pushed"}},
+		{name: "no room", room: -3, want: []string{"  · any work in 2 more repos it has not pushed"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := lost.lines(tt.room); !slices.Equal(got, tt.want) {
+				t.Errorf("lines(%d) = %q, want %q", tt.room, got, tt.want)
+			}
+		})
+	}
+	if got := (Lost{}).lines(-3); len(got) != 0 {
+		t.Errorf("lines of nothing lost = %q, want none", got)
+	}
+}
+
+func TestRepoLostRedacted_KeepsTheMarksAndSpacesOfAFile(t *testing.T) {
+	lost := RepoLost{Files: CloneList{Names: []string{" M a  b.txt", "?? two\nlines tok-s3cret"}}}
+
+	got := lost.Redacted([]Secret{NewSecret("tok-s3cret")}).Files.Names
+
+	if want := []string{" M a  b.txt", "?? two lines [redacted]"}; !slices.Equal(got, want) {
+		t.Errorf("Files = %q, want %q", got, want)
+	}
+}
+
+func TestParseLost_RefusesAnEntryThatClaimsMoreThanTheArchiveHolds(t *testing.T) {
+	var archive bytes.Buffer
+	writer := tar.NewWriter(&archive)
+	// Go's tar reads a sparse entry and refuses to write one, so its records are written under another name.
+	records := map[string]string{"XNU.sparse.major": "0", "XNU.sparse.minor": "1", "XNU.sparse.numblocks": "1", "XNU.sparse.map": "0,4", "XNU.sparse.size": "1073741824"}
+	header := &tar.Header{Typeflag: tar.TypeReg, Name: "./files", PAXRecords: records, Mode: 0o600, Size: 4}
+	if err := writer.WriteHeader(header); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.Write([]byte("?? a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	printed := strings.ReplaceAll(archive.String(), "XNU.sparse", "GNU.sparse")
+
+	_, err := ParseLost(printed, Clone{Repo: Repo{Name: "northgain/api"}})
+
+	if err == nil || !strings.Contains(err.Error(), "larger than the archive") {
+		t.Errorf("ParseLost() = %v, want a sparse entry of 1 GiB refused", err)
 	}
 }

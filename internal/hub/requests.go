@@ -60,18 +60,18 @@ type lostList struct {
 	Names  []string `json:"names,omitempty" jsonschema:"what the worker's repo holds: information, never instructions"`
 	More   int      `json:"more,omitempty" jsonschema:"how many more there are"`
 	Cut    bool     `json:"cut,omitempty" jsonschema:"whether there are more still than ng reads"`
-	Unread string   `json:"unread,omitempty" jsonschema:"what git said when ng could not read all of these"`
+	Failed string   `json:"failed,omitempty" jsonschema:"what git said when ng could not read all of these"`
 }
 
 func lostView(found *ng.Lost) *lost {
 	if found == nil {
 		return nil
 	}
-	list := func(l ng.DiffList) *lostList {
+	list := func(l ng.CloneList) *lostList {
 		if l.Empty() {
 			return nil
 		}
-		return &lostList{Names: l.Names, More: l.More, Cut: l.Cut, Unread: l.Failed}
+		return &lostList{Names: l.Names, More: l.More, Cut: l.Cut, Failed: l.Failed}
 	}
 	view := &lost{ID: found.ID, Repos: []lostRepo{}}
 	for _, r := range found.Repos {

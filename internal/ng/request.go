@@ -160,6 +160,28 @@ func (d StartDetails) Encode() string {
 	return encoded(d)
 }
 
+// RemoveDetails is what a request to remove a worker chooses.
+type RemoveDetails struct {
+	// Discard is the ID of the lost work its caller was told of and discards, and is empty to be told.
+	Discard string `json:"discard,omitempty"`
+}
+
+// Encode is the details as a request keeps them.
+func (d RemoveDetails) Encode() string {
+	return encoded(d)
+}
+
+// DiscardRefused refuses a discard no Lost has as its ID, and is nil for an empty one.
+func DiscardRefused(discard string) *Diagnostic {
+	if discard == "" || lostIDPattern.MatchString(discard) {
+		return nil
+	}
+	return &Diagnostic{
+		Severity: SeverityError, Reason: ReasonUnusable, Summary: "discard is not an ID that ng gave",
+		Fix: "call ng_request_remove without it first, and take the ID from its answer",
+	}
+}
+
 // StartRequest is the start the request asks for, always of a worker, or why ng cannot use its choices. A restart has none.
 func (r HubRequest) StartRequest() (StartRequest, *Diagnostic) {
 	var details StartDetails
@@ -388,4 +410,15 @@ var instructionHeading string
 // WithInstruction is a filled prompt with its orchestrator's first instruction after it, as it was given.
 func WithInstruction(prompt, instruction string) string {
 	return strings.TrimRight(prompt, "\n") + instructionHeading + instruction + "\n"
+}
+
+// refusedEnd is Refused for a stop or a removal, which also never ends a run the request was not about.
+func (s RequestStanding) refusedEnd(request HubRequest, found Agent, container AgentContainer) *Diagnostic {
+	if refused := s.Refused(request, found, container.State != ContainerMissing); refused != nil {
+		return refused
+	}
+	if container.State == ContainerRunning && s.ranSince(container.Started) {
+		return changedSince(found, "was started again since you asked, so ng left it running")
+	}
+	return nil
 }

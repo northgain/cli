@@ -188,7 +188,7 @@ func (r Runner) remove(ctx context.Context, request ng.HubRequest) (ng.RequestAn
 	}
 	for _, repo := range result.Lost.Repos {
 		if repo.Unread != "" {
-			r.Log.Warn("could not check a repo before a removal", "agent", request.Worker, "repo", repo.Repo, "said", ng.CutLine(repo.Unread+": "+repo.Why, mostSaid))
+			r.Log.Warn("could not check a repo before a removal", "agent", request.Worker, "repo", repo.Repo, "said", ng.CutLine(repo.WhyUnread(), mostSaid))
 		}
 	}
 	if err == nil && !result.Failed() {

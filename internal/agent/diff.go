@@ -66,7 +66,7 @@ func readRepo(ctx context.Context, r Reading, found readTarget, clone ng.Clone, 
 	}
 	diagnostics := read.warnings
 	if read.filesCut {
-		diff.Uncommitted, diff.Untracked = ng.DiffPart{Failed: notCopied}, ng.DiffList{Failed: notCopied}
+		diff.Uncommitted, diff.Untracked = ng.DiffPart{Failed: notCopied}, ng.CloneList{Failed: notCopied}
 		diagnostics = append(diagnostics, tooLargeToCopy(found.agent, ng.SeverityWarning,
 			"The files of "+clone.Repo.Name+" are too large to read while "+found.agent.Named()+" is stopped, so only its commits are shown"))
 	}

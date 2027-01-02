@@ -33,8 +33,7 @@ func runLost(t *testing.T, most int, dir string) ng.RepoLost {
 
 func lostID(lost ng.RepoLost) string { return ng.LostOf(ng.Agent{}, []ng.RepoLost{lost}).ID }
 
-// subjects is each entry without the hash before it.
-func subjects(list ng.DiffList) []string {
+func subjects(list ng.CloneList) []string {
 	var found []string
 	for _, name := range list.Names {
 		_, subject, _ := strings.Cut(name, " ")
@@ -98,6 +97,33 @@ func TestLostRead_AFileWrittenAgainChangesTheIDAndAnotherReadDoesNot(t *testing.
 
 	if first != again || first == changed {
 		t.Errorf("the IDs are %s, %s, then %s once the file changed; want only the last to differ", first, again, changed)
+	}
+}
+
+func TestLostRead_AChangeTheListsDoNotShowChangesTheID(t *testing.T) {
+	clone := cloned(t)
+	nested := filepath.Join(clone, "nested", "deep")
+	if err := os.MkdirAll(nested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, filepath.Join(clone, "nested"), "init", "-q")
+	for _, name := range []string{"first.txt", "second.txt"} {
+		writeFile(t, filepath.Join(clone, name), "")
+	}
+	tests := []struct{ name, file string }{
+		{name: "a file past the cut", file: filepath.Join(clone, "second.txt")},
+		{name: "a file in a repo inside the clone", file: filepath.Join(nested, "new.txt")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			before := runLost(t, 14, clone)
+			writeFile(t, tt.file, "changed\n")
+			after := runLost(t, 14, clone)
+
+			if !slices.Equal(before.Files.Names, after.Files.Names) || lostID(before) == lostID(after) {
+				t.Errorf("the lists went from %q to %q with IDs %s and %s, want the same list and another ID", before.Files.Names, after.Files.Names, lostID(before), lostID(after))
+			}
+		})
 	}
 }
 

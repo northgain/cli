@@ -1032,9 +1032,9 @@ func (d *Docker) GivenSecrets(_ context.Context, container string, names []strin
 	return secrets, nil
 }
 
-// LostArchive is what the read of what a removal loses prints for one repo, whose parts not in files are empty.
+// LostArchive is what the read of what a removal loses prints for one repo, whose parts not in files are empty, with a sum of them all.
 func LostArchive(files map[string]string) string {
-	parts := map[string]string{"files": "", "stats": "", "stashes": "", "commits": ""}
+	parts := map[string]string{"files": "", "stashes": "", "commits": "", "sum": fmt.Sprint(files)}
 	maps.Copy(parts, files)
 	return DiffArchive(parts)
 }

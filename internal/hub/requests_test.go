@@ -118,7 +118,7 @@ func TestHub_TheAuditKeepsWhatARemovalDiscarded(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := slices.Repeat([]string{strings.Repeat(`"`, 200)}, 5000)
-	found := ng.LostOf(ng.Agent{}, []ng.RepoLost{{Repo: "northgain/api", Files: ng.DiffList{Names: files}, Commits: ng.DiffList{Names: []string{"def5678 fix the login"}}}})
+	found := ng.LostOf(ng.Agent{}, []ng.RepoLost{{Repo: "northgain/api", Files: ng.CloneList{Names: files}, Commits: ng.CloneList{Names: []string{"def5678 fix the login"}}}})
 	if _, err := hub.store.AnswerRequest(t.Context(), key, ng.RequestAnswer{Said: "Removed.", Lost: &found}.Encode(), calledAt()); err != nil {
 		t.Fatal(err)
 	}

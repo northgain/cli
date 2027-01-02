@@ -1532,12 +1532,13 @@ func TestAgentRemoveWarning(t *testing.T) {
 			},
 		},
 		{
-			name:  "a stopped agent has nothing to stop, and one with all its work pushed loses only its conversation",
+			name:  "a stopped agent has nothing to stop, and one with all its work pushed says what was not checked",
 			agent: cloning,
 			want: []string{
 				"Removing it deletes its container. You will lose:",
 				"  · its conversation",
-				"Everything in its repos is committed and pushed.",
+				"  · files git ignores or outside its repos, which ng did not check",
+				"ng found no other file, stash or commit that is not pushed.",
 				"This cannot be undone.",
 			},
 		},
@@ -1557,6 +1558,7 @@ func TestAgentRemoveWarning(t *testing.T) {
 				"      ?? notes.md",
 				"  · any work in northgain/web it has not pushed",
 				"    ng could not read the changes in northgain/web: docker hung",
+				"  · files git ignores or outside its repos, which ng did not check",
 				"This cannot be undone.",
 			},
 		},
@@ -1572,19 +1574,6 @@ func TestAgentRemoveWarning(t *testing.T) {
 				t.Errorf("Lines = %q, want %q", warning.Lines, tt.want)
 			}
 		})
-	}
-}
-
-func TestLostLines_FitTheRoomAndCountWhatTheyLeaveOut(t *testing.T) {
-	repo := losing()
-	repo.Files = DiffList{Names: slices.Repeat([]string{"?? notes.md"}, 30), Cut: true}
-	lost := LostOf(Agent{}, []RepoLost{repo})
-	for _, room := range []int{2, 8, 12, 40} {
-		lines := lost.lines(room)
-
-		if len(lines) > room || !strings.Contains(lines[len(lines)-1], "… and ") {
-			t.Errorf("lines(%d) = %q, want at most %d that end by saying there is more", room, lines, room)
-		}
 	}
 }
 

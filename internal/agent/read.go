@@ -150,8 +150,8 @@ func (r Reading) run(ctx context.Context, found readTarget, read ng.ReadSpec, co
 // notCopied is why the files of a clone whose copy was cut are not known: those past the limit are missing from the reader, so git would count them as deleted.
 const notCopied = "its files are too large to copy while the agent is stopped"
 
-// cloneRead is what a read of one clone printed.
-type cloneRead struct {
+// cloneOutput is what a read of one clone printed.
+type cloneOutput struct {
 	printed string
 	// filesCut means the clone's history was copied whole and its files were not.
 	filesCut bool
@@ -162,19 +162,19 @@ type cloneRead struct {
 }
 
 // clone runs command on one clone of the agent, in it or in a reader.
-func (r Reading) clone(ctx context.Context, found readTarget, clone ng.Clone, command []string) cloneRead {
+func (r Reading) clone(ctx context.Context, found readTarget, clone ng.Clone, command []string) cloneOutput {
 	unread := func(detail string) *ng.Diagnostic {
 		problem := repoUnread(clone, detail)
 		return &problem
 	}
 	folder, ok := ng.InHome(clone.Dir)
 	if !ok {
-		return cloneRead{unread: unread(clone.Dir + " is not in the agent's home")}
+		return cloneOutput{unread: unread(clone.Dir + " is not in the agent's home")}
 	}
 	read := ng.ReadSpec{Container: found.agent.Container(), Dir: clone.Dir, Command: command}
 	copying := toCopy{folder: folder, mayCut: ng.HistoryCopied, tooLarge: "history of " + clone.Repo.Name}
 	printed, cutAt, diagnostics, err := r.run(ctx, found, read, copying)
-	result := cloneRead{printed: printed, filesCut: cutAt != "", warnings: diagnostics}
+	result := cloneOutput{printed: printed, filesCut: cutAt != "", warnings: diagnostics}
 	switch cannot := lacksProgram(found.agent, "repos", err); {
 	case cannot != nil:
 		result.unread = cannot

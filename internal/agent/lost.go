@@ -7,7 +7,7 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// lostParts is how many parts each repo's share of mostPrinted is split into: files, their sizes and times, stashes, commits.
+// lostParts is how many parts each repo's share of mostPrinted is split into: files, stashes, commits, and room for the archive around them.
 const lostParts = 4
 
 // lost reads what removing the agent throws away in each repo it clones, without starting it, safe to show.
@@ -18,24 +18,26 @@ func (r Reading) lost(ctx context.Context, agent ng.Agent, state ng.ContainerSta
 		return ng.LostOf(agent, nil), nil, nil
 	}
 	found, diagnostics, err := r.prepare(ctx, agent, state)
-	refused, stopped := ng.StoppedBy(diagnostics)
+	refused, cannotRead := ng.StoppedBy(diagnostics)
 	repos := make([]ng.RepoLost, 0, len(clones))
-	for _, clone := range clones {
-		switch {
-		case err != nil:
+	switch {
+	case err != nil:
+		for _, clone := range clones {
 			repos = append(repos, unreadRepo(clone, repoUnread(clone, err.Error())))
-		case stopped:
+		}
+	case cannotRead:
+		diagnostics = nil
+		for _, clone := range clones {
 			repos = append(repos, unreadRepo(clone, refused))
-		default:
+		}
+	default:
+		for _, clone := range clones {
 			repo, warnings := r.lostIn(ctx, found, clone, mostPrinted/len(clones)/lostParts)
 			repos, diagnostics = append(repos, repo), append(diagnostics, warnings...)
 		}
-		if ctx.Err() != nil {
-			return ng.Lost{}, diagnostics, fmt.Errorf("check what %s holds: %w", agent.Named(), ctx.Err())
-		}
 	}
-	if stopped {
-		diagnostics = nil
+	if ctx.Err() != nil {
+		return ng.Lost{}, diagnostics, fmt.Errorf("check what %s holds: %w", agent.Named(), ctx.Err())
 	}
 	return ng.LostOf(agent, repos), diagnostics, nil
 }

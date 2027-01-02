@@ -116,7 +116,7 @@ type model struct {
 	clicked clicked
 	// leaving is each session left whose end has not come yet, to say after the screen what it did not send.
 	leaving []*liveSession
-	// typing means a session ended by itself and the user may not have seen it, so keys are not the list's until they pause.
+	// typing means a session ended or a question opened by itself and the user may not have seen it, so keys are not the list's or the question's until they pause.
 	// typed counts the keys since, to know the last.
 	typing bool
 	typed  int
@@ -269,6 +269,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.ended(msg)
 	case askMsg:
 		m.asking = append(slices.Clone(m.asking), msg)
+		// It opens whenever the check before it ends, so a key meant for something else must not answer it.
+		return m.stillTyping()
 	case savedLayoutMsg:
 		return m.savedLayout(msg)
 	case doubleClickOverMsg:
@@ -289,7 +291,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseMsg:
 		return m.mouse(msg)
 	case tea.KeyPressMsg:
-		if m.live == nil && m.typing {
+		if m.keysToList() && m.typing {
 			return m.stillTyping()
 		}
 		if m.keysToList() {
@@ -315,6 +317,9 @@ func (m model) toList() (tea.Model, tea.Cmd) {
 		return m.leave().readChange()
 	}
 	m.browsing, m.selection = true, selection{}
+	if len(m.asking) > 0 {
+		return m.stillTyping()
+	}
 	return m, nil
 }
 

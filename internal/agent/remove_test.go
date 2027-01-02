@@ -127,7 +127,6 @@ func lostArchive(files string) string {
 	return agenttest.LostArchive(map[string]string{"files": files, "commits": "def5678 push with ghp_s3cret\x00"})
 }
 
-// requestRemoval removes scratch for lead, discarding the lost work with that ID.
 func requestRemoval(t *testing.T, w *world, discard string) RemoveResult {
 	t.Helper()
 	request := agenttest.Asked(ng.RequestRemove)
@@ -197,18 +196,16 @@ func TestRemove_ForARequestDiscardsOnlyWhatItWasToldOf(t *testing.T) {
 
 func TestRemove_ForARequestSaysWhatItCannotCheckAndStillDiscardsIt(t *testing.T) {
 	tests := []struct {
-		name  string
-		state ng.ContainerState
-		spoil func(*agenttest.Docker)
-		// web means web can still be checked.
-		web bool
+		name    string
+		state   ng.ContainerState
+		spoil   func(*agenttest.Docker)
+		webRead bool
 	}{
 		{name: "a paused worker", state: "paused", spoil: func(*agenttest.Docker) {}},
 		{name: "an image that lacks git", state: ng.ContainerRunning, spoil: func(d *agenttest.Docker) { d.ReadErr = ng.ErrLacksProgram }},
-		{name: "a copy that fails", state: ng.ContainerStopped, spoil: func(d *agenttest.Docker) { d.CopyErr = errors.New("copy failed") }},
 		{name: "a history too large to copy", state: ng.ContainerStopped, spoil: func(d *agenttest.Docker) { d.CutAt = ".git/objects/pack/big.pack" }},
 		{name: "files too large to copy", state: ng.ContainerStopped, spoil: func(d *agenttest.Docker) { d.CutAt = "src/big.bin" }},
-		{name: "one repo whose read prints no archive", state: ng.ContainerRunning, web: true, spoil: func(d *agenttest.Docker) { d.Printed[twoRepos().Clones()[0].Dir] = "nonsense" }},
+		{name: "one repo whose read prints no archive", state: ng.ContainerRunning, webRead: true, spoil: func(d *agenttest.Docker) { d.Printed[twoRepos().Clones()[0].Dir] = "nonsense" }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -220,7 +217,7 @@ func TestRemove_ForARequestSaysWhatItCannotCheckAndStillDiscardsIt(t *testing.T)
 			removed := requestRemoval(t, w, told.Lost.ID)
 
 			wantRepos := 2
-			if tt.web {
+			if tt.webRead {
 				wantRepos = 1
 			}
 			if stopped, _ := ng.StoppedBy(told.Diagnostics); stopped.Reason != ng.ReasonCheckFailed || len(told.Lost.Repos) != wantRepos || stands != tt.state {

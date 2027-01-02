@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 const (
@@ -38,16 +39,16 @@ type Lost struct {
 type RepoLost struct {
 	Repo string `json:"repo"`
 	// Files is each file not committed, after the two letters git status marks it with.
-	Files   DiffList `json:"files"`
-	Stashes DiffList `json:"stashes"`
+	Files   CloneList `json:"files"`
+	Stashes CloneList `json:"stashes"`
 	// Commits is each commit that is on no remote.
-	Commits DiffList `json:"commits"`
+	Commits CloneList `json:"commits"`
 	// Unread says that ng could not check the repo, and is empty when it could.
 	Unread string `json:"unread,omitempty"`
 	// Why is what went wrong when it could not, which may name what is on the user's Mac, so no agent is told.
 	Why string `json:"-"`
-	// stats is the size and time of each file, which tell a file written again since from the same one.
-	stats string
+	// sum changes with every entry, also those a cut left out, and with the size and time of each file.
+	sum string
 }
 
 // ParseLost reads what LostRead printed for clone.
@@ -56,41 +57,45 @@ func ParseLost(printed string, clone Clone) (RepoLost, error) {
 	if err != nil {
 		return RepoLost{}, fmt.Errorf("read what %s holds: %w", clone.Repo.Name, err)
 	}
-	for _, part := range []string{"files", "stats", "stashes", "commits"} {
+	for _, part := range []string{"files", "stashes", "commits", "sum"} {
 		if _, found := files[part]; !found {
 			return RepoLost{}, fmt.Errorf("read what %s holds: the read printed no %s", clone.Repo.Name, part)
 		}
 	}
 	return RepoLost{
-		Repo: clone.Repo.Name, Files: listOf(files, "files"), Stashes: listOf(files, "stashes"), Commits: listOf(files, "commits"), stats: files["stats"],
+		Repo: clone.Repo.Name, Files: listOf(files, "files"), Stashes: listOf(files, "stashes"), Commits: listOf(files, "commits"), sum: files["sum"],
 	}, nil
 }
 
-// Redacted is what is lost with each secret replaced, as Redact does, and each entry on one line.
+// Redacted is what is lost with each secret replaced, as Redact does, and each entry on one line with its spaces kept, since git marks a file with them.
 func (r RepoLost) Redacted(secrets []Secret) RepoLost {
+	oneLine := strings.NewReplacer("\n", " ", "\t", " ")
 	for _, list := range r.lists() {
-		names := make([]string, 0, len(list.Names))
-		for _, name := range list.Names {
-			names = append(names, CutLine(Redact(name, secrets), mostLostName))
+		*list = list.redacted(secrets)
+		for i, name := range list.Names {
+			list.Names[i] = cutTo(oneLine.Replace(name), mostLostName)
 		}
-		list.Names, list.Failed = names, CutLine(Redact(list.Failed, secrets), mostLostName)
+		list.Failed = CutLine(list.Failed, mostLostName)
 	}
 	return r
 }
 
 // WithoutFiles is what is lost when why is the reason its files are not known.
 func (r RepoLost) WithoutFiles(why string) RepoLost {
-	r.Files, r.stats = DiffList{Failed: why}, ""
+	r.Files = CloneList{Failed: why}
 	return r
 }
 
-func (r *RepoLost) lists() []*DiffList {
-	return []*DiffList{&r.Commits, &r.Stashes, &r.Files}
+// WhyUnread is why ng could not check the repo in full, for the user alone.
+func (r RepoLost) WhyUnread() string {
+	if r.Why == "" {
+		return r.Unread
+	}
+	return r.Unread + ": " + CutLine(r.Why, mostLostName)
 }
 
-// Empty reports whether git listed nothing, and ng knows it.
-func (l DiffList) Empty() bool {
-	return len(l.Names) == 0 && l.More == 0 && !l.Cut && l.Failed == ""
+func (r *RepoLost) lists() []*CloneList {
+	return []*CloneList{&r.Commits, &r.Stashes, &r.Files}
 }
 
 // LostOf is what removing agent throws away, given what each of its clones holds.
@@ -103,7 +108,7 @@ func LostOf(agent Agent, clones []RepoLost) Lost {
 		}
 		lost.Repos = append(lost.Repos, repo)
 		// Why a part could not be read is left out, since the same failure can be worded anew each time.
-		parts = append(parts, strconv.Quote(repo.Repo), strconv.FormatBool(repo.Unread != ""), strconv.Quote(repo.stats))
+		parts = append(parts, strconv.Quote(repo.Repo), strconv.FormatBool(repo.Unread != ""), strconv.Quote(repo.sum))
 		for _, list := range repo.lists() {
 			parts = append(parts, fmt.Sprintf("%t %t %q", list.Cut, list.Failed != "", list.Names))
 		}
@@ -115,7 +120,6 @@ func LostOf(agent Agent, clones []RepoLost) Lost {
 	return lost
 }
 
-// unchecked reports whether ng could not check all that would be lost.
 func (l Lost) unchecked() bool {
 	for _, repo := range l.Repos {
 		if repo.Unread != "" {
@@ -153,7 +157,7 @@ func (l Lost) withMost(names int) Lost {
 	return l
 }
 
-// lines lists what is lost for the user, each list cut to as many names as fit in room.
+// lines lists what is lost for the user. However little room there is, it names as many repos as it can before it leaves one out.
 func (l Lost) lines(room int) []string {
 	for most := 10; ; most-- {
 		lines := l.withMost(most).allLines()
@@ -161,20 +165,27 @@ func (l Lost) lines(room int) []string {
 		case len(lines) <= room:
 			return lines
 		case most == 0:
-			return append(lines[:max(room-1, 0)], "    … and more")
+			return l.repoLines(room)
 		}
 	}
+}
+
+func (l Lost) repoLines(room int) []string {
+	var lines []string
+	for i, repo := range l.Repos {
+		if left := len(l.Repos) - i; i >= room-1 && left > 1 {
+			return append(lines, "  · any work in "+strconv.Itoa(left)+" more repos it has not pushed")
+		}
+		lines = append(lines, "  · any work in "+repo.Repo+" it has not pushed")
+	}
+	return lines
 }
 
 func (l Lost) allLines() []string {
 	var lines []string
 	for _, repo := range l.Repos {
 		if repo.Unread != "" {
-			unread := repo.Unread
-			if repo.Why != "" {
-				unread += ": " + CutLine(repo.Why, mostLostName)
-			}
-			lines = append(lines, "  · any work in "+repo.Repo+" it has not pushed", "    "+unread)
+			lines = append(lines, "  · any work in "+repo.Repo+" it has not pushed", "    "+repo.WhyUnread())
 			continue
 		}
 		lines = append(lines, "  · in "+repo.Repo+":")
@@ -185,7 +196,7 @@ func (l Lost) allLines() []string {
 	return lines
 }
 
-func (l DiffList) lines(one, many string) []string {
+func (l CloneList) lines(one, many string) []string {
 	if l.Empty() {
 		return nil
 	}
@@ -208,70 +219,6 @@ func (l DiffList) lines(one, many string) []string {
 		lines = append(lines, "    "+many+" ng could not read: "+l.Failed)
 	}
 	return lines
-}
-
-// RemoveDetails is what a request to remove a worker chooses.
-type RemoveDetails struct {
-	// Discard is the ID of the lost work its caller was told of and discards, and is empty to be told.
-	Discard string `json:"discard,omitempty"`
-}
-
-// Encode is the details as a request keeps them.
-func (d RemoveDetails) Encode() string {
-	return encoded(d)
-}
-
-// DiscardRefused refuses a discard no Lost has as its ID, and is nil for an empty one.
-func DiscardRefused(discard string) *Diagnostic {
-	if discard == "" || lostIDPattern.MatchString(discard) {
-		return nil
-	}
-	return &Diagnostic{
-		Severity: SeverityError, Reason: ReasonUnusable, Summary: "discard is not an ID that ng gave",
-		Fix: "call ng_request_remove without it first, and take the ID from its answer",
-	}
-}
-
-// RemoveAsked is an orchestrator's request to remove its worker, and what ng found for it.
-type RemoveAsked struct {
-	Request  HubRequest
-	Standing RequestStanding
-	// Hub is the container of this ng's hub.
-	Hub string
-	// Lost is nil until it was read, which a plan asks for.
-	Lost *Lost
-}
-
-// RemovePlan is what an orchestrator's removal does.
-type RemovePlan struct {
-	Actions []EndAction
-	// ReadLost means nothing else refuses the removal, so what would be lost is to be read and the run planned again.
-	ReadLost bool
-	Refused  *Diagnostic
-}
-
-// PlanRequestedRemove removes only the orchestrator's own worker, and only when nothing is lost by it, or exactly what the request says to discard.
-// It keeps the record that the user stopped the worker, so a start under its name still waits for them to agree.
-func PlanRequestedRemove(asked RemoveAsked, found Agent, container AgentContainer) RemovePlan {
-	if refused := asked.Standing.Refused(asked.Request, found, container.State != ContainerMissing); refused != nil {
-		return RemovePlan{Refused: refused}
-	}
-	var details RemoveDetails
-	if err := decodeReply([]byte(asked.Request.Details), &details); err != nil {
-		return RemovePlan{Refused: unreadableChoices()}
-	}
-	switch {
-	case container.State == ContainerMissing:
-		return RemovePlan{}
-	case container.State == ContainerRunning && asked.Standing.ranSince(container.Started):
-		return RemovePlan{Refused: changedSince(found, "was started again since you asked, so ng left it running")}
-	case asked.Lost == nil:
-		return RemovePlan{ReadLost: true}
-	case len(asked.Lost.Repos) > 0 && details.Discard != asked.Lost.ID:
-		return RemovePlan{Refused: asked.Lost.refused(found, details.Discard != "")}
-	}
-	actions, refused := PlanRemove(found, container.State, asked.Hub, nil)
-	return RemovePlan{Actions: actions, Refused: refused}
 }
 
 // refused says why a removal waits for its caller to discard what is lost. told means the caller named something else to discard.

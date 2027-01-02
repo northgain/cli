@@ -296,13 +296,15 @@ func (a Agent) RemoveWarning(running bool, stopInstead string, lost Lost, room i
 		lines = append(lines, a.Named()+" is still running.")
 	}
 	lines = append(lines, "Removing it deletes its container. You will lose:", "  · its conversation")
-	switch {
-	case len(a.Clones()) == 0:
+	if len(a.Clones()) == 0 {
 		lines = append(lines, "  · any file it made")
-	case len(lost.Repos) == 0:
-		lines = append(lines, "Everything in its repos is committed and pushed.")
+	} else {
+		lines = append(lines, lost.lines(room)...)
+		lines = append(lines, "  · files git ignores or outside its repos, which ng did not check")
+		if len(lost.Repos) == 0 {
+			lines = append(lines, "ng found no other file, stash or commit that is not pushed.")
+		}
 	}
-	lines = append(lines, lost.lines(room)...)
 	lines = append(lines, "This cannot be undone.")
 	if running {
 		lines = append(lines, "To pause it and keep everything, "+stopInstead+" instead.")
@@ -1646,11 +1648,8 @@ func PlanStop(found Agent, state ContainerState) ([]EndAction, *Diagnostic) {
 
 // PlanRequestedStop is PlanStop for an orchestrator's request: only of its own worker, and never of one started again since the request was first begun.
 func PlanRequestedStop(request HubRequest, standing RequestStanding, found Agent, container AgentContainer) ([]EndAction, *Diagnostic) {
-	if refused := standing.Refused(request, found, container.State != ContainerMissing); refused != nil {
+	if refused := standing.refusedEnd(request, found, container); refused != nil {
 		return nil, refused
-	}
-	if container.State == ContainerRunning && standing.ranSince(container.Started) {
-		return nil, changedSince(found, "was started again since you asked, so ng left it running")
 	}
 	return PlanStop(found, container.State)
 }
@@ -1674,4 +1673,44 @@ func PlanRemove(found Agent, state ContainerState, hub string, stopped *UserStop
 		actions = append(actions, ForgetUserStop)
 	}
 	return actions, nil
+}
+
+// RemoveAsked is an orchestrator's request to remove its worker, and what ng found for it.
+type RemoveAsked struct {
+	Request  HubRequest
+	Standing RequestStanding
+	// Hub is the container of this ng's hub.
+	Hub string
+	// Lost is nil until it was read, which a plan asks for.
+	Lost *Lost
+}
+
+// RemovePlan is what an orchestrator's removal does.
+type RemovePlan struct {
+	Actions []EndAction
+	// ReadLost means nothing else refuses the removal, so what would be lost is to be read and the run planned again.
+	ReadLost bool
+	Refused  *Diagnostic
+}
+
+// PlanRequestedRemove removes only the orchestrator's own worker, and only when nothing is lost by it, or exactly what the request says to discard.
+// It keeps the record that the user stopped the worker, so a start under its name still waits for them to agree.
+func PlanRequestedRemove(asked RemoveAsked, found Agent, container AgentContainer) RemovePlan {
+	if refused := asked.Standing.refusedEnd(asked.Request, found, container); refused != nil {
+		return RemovePlan{Refused: refused}
+	}
+	var details RemoveDetails
+	if err := decodeReply([]byte(asked.Request.Details), &details); err != nil {
+		return RemovePlan{Refused: unreadableChoices()}
+	}
+	switch {
+	case container.State == ContainerMissing:
+		return RemovePlan{}
+	case asked.Lost == nil:
+		return RemovePlan{ReadLost: true}
+	case len(asked.Lost.Repos) > 0 && details.Discard != asked.Lost.ID:
+		return RemovePlan{Refused: asked.Lost.refused(found, details.Discard != "")}
+	}
+	actions, refused := PlanRemove(found, container.State, asked.Hub, nil)
+	return RemovePlan{Actions: actions, Refused: refused}
 }
