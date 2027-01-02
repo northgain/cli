@@ -219,10 +219,10 @@ func TestBeginRequest_SaysHowItStandsNow(t *testing.T) {
 		want   ng.RequestStanding
 	}{
 		{name: "a worker no one was given", at: minutes(1), want: ng.RequestStanding{Stands: true, WorkerToken: agent(worker).TokenHash}},
-		{name: "no such worker", at: minutes(1), change: func(ctx context.Context, s *Store) error { return s.RemoveAgent(ctx, agent(worker)) }, want: ng.RequestStanding{Stands: true}},
-		{name: "an orchestrator removed", at: minutes(1), change: func(ctx context.Context, s *Store) error { return s.RemoveAgent(ctx, agent(orchestrator)) }, want: ng.RequestStanding{WorkerToken: agent(worker).TokenHash}},
+		{name: "no such worker", at: minutes(1), change: func(ctx context.Context, s *Store) error { return s.RemoveAgent(ctx, agent(worker), minutes(1)) }, want: ng.RequestStanding{Stands: true}},
+		{name: "an orchestrator removed", at: minutes(1), change: func(ctx context.Context, s *Store) error { return s.RemoveAgent(ctx, agent(orchestrator), minutes(1)) }, want: ng.RequestStanding{WorkerToken: agent(worker).TokenHash}},
 		{name: "an orchestrator made again", at: minutes(1), change: func(ctx context.Context, s *Store) error {
-			return s.PutAgent(ctx, remade(orchestrator, ng.NewSecret("another")))
+			return s.PutAgent(ctx, remade(orchestrator, ng.NewSecret("another")), minutes(1))
 		}, want: ng.RequestStanding{WorkerToken: agent(worker).TokenHash}},
 		{name: "as long as a harness waits", at: minutes(0).Add(ng.MostHubCall), want: ng.RequestStanding{Stands: true, WorkerToken: agent(worker).TokenHash}},
 		{name: "longer than a harness waits", at: minutes(0).Add(ng.MostHubCall + time.Second), want: ng.RequestStanding{Stands: true, WorkerToken: agent(worker).TokenHash, Expired: true}},
@@ -254,17 +254,17 @@ func TestLinkWorker_GivesTheWorkerToTheOrchestratorThatAsked(t *testing.T) {
 		linked bool
 		want   string
 	}{
-		{name: "one the hub does not know", linked: true, want: orchestrator, change: func(ctx context.Context, s *Store) error { return s.RemoveAgent(ctx, agent(worker)) }},
+		{name: "one the hub does not know", linked: true, want: orchestrator, change: func(ctx context.Context, s *Store) error { return s.RemoveAgent(ctx, agent(worker), minutes(1)) }},
 		{name: "one another start made known", linked: true, want: orchestrator, change: func(ctx context.Context, s *Store) error {
-			return s.PutAgent(ctx, ng.HubAgent{Target: worker, Role: ng.RoleWorker, TokenHash: made})
+			return s.PutAgent(ctx, ng.HubAgent{Target: worker, Role: ng.RoleWorker, TokenHash: made}, minutes(1))
 		}},
 		{name: "one of another orchestrator", want: other, change: func(ctx context.Context, s *Store) error {
-			if err := s.PutAgent(ctx, ng.HubAgent{Target: worker, Role: ng.RoleWorker, TokenHash: made}); err != nil {
+			if err := s.PutAgent(ctx, ng.HubAgent{Target: worker, Role: ng.RoleWorker, TokenHash: made}, minutes(1)); err != nil {
 				return err
 			}
 			return s.SetOrchestrator(ctx, worker, other)
 		}},
-		{name: "an orchestrator that is gone", change: func(ctx context.Context, s *Store) error { return s.RemoveAgent(ctx, agent(orchestrator)) }},
+		{name: "an orchestrator that is gone", change: func(ctx context.Context, s *Store) error { return s.RemoveAgent(ctx, agent(orchestrator), minutes(1)) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -274,8 +274,8 @@ func TestLinkWorker_GivesTheWorkerToTheOrchestratorThatAsked(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			linked, err := store.LinkWorker(t.Context(), request.Key, made)
-			again, againErr := store.LinkWorker(t.Context(), request.Key, made)
+			linked, err := store.LinkWorker(t.Context(), request.Key, made, minutes(1))
+			again, againErr := store.LinkWorker(t.Context(), request.Key, made, minutes(1))
 
 			if err != nil || againErr != nil || linked != tt.linked || again != tt.linked {
 				t.Errorf("LinkWorker = %t, %v, then %t, %v, want %t both times", linked, err, again, againErr, tt.linked)

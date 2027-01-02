@@ -15,14 +15,14 @@ import (
 type HubRequests interface {
 	TakeRequest(ctx context.Context, key string, at time.Time) (ng.HubRequest, bool, error)
 	BeginRequest(ctx context.Context, key string, run ng.WorkerRun, at time.Time) (ng.RequestStanding, bool, error)
-	LinkWorker(ctx context.Context, key string, token ng.TokenHash) (bool, error)
+	LinkWorker(ctx context.Context, key string, token ng.TokenHash, at time.Time) (bool, error)
 	AnswerRequest(ctx context.Context, key, answer string, at time.Time) (bool, error)
 }
 
 // newHubRequestCommand holds the commands the ng run on the Mac runs in the hub's container to carry out an orchestrator's request.
 func newHubRequestCommand(open OpenHubStore, now func() time.Time) *cobra.Command {
 	cmd := newGroupCommand("request", "Carry out an orchestrator's request in the hub's store",
-		newHubRequestTakeCommand(open, now), newHubRequestBeginCommand(open, now), newHubRequestLinkCommand(open), newHubRequestAnswerCommand(open, now))
+		newHubRequestTakeCommand(open, now), newHubRequestBeginCommand(open, now), newHubRequestLinkCommand(open, now), newHubRequestAnswerCommand(open, now))
 	cmd.Hidden = true
 	return cmd
 }

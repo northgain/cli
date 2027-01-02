@@ -34,6 +34,9 @@ type Docker struct {
 	// HubKnows is what the hub's store knows, and HubErr what asking it fails with.
 	HubKnows []ng.HubAgent
 	HubErr   error
+	// HubOwned is whose each worker is in the hub's store, and HandMoved means the worker moved there since ng looked.
+	HubOwned  []ng.HubWorker
+	HandMoved bool
 	// Arch is Docker's server architecture, and is arm64 when empty.
 	Arch      string
 	Container ng.ContainerState
@@ -257,6 +260,24 @@ func (d *Docker) HubAgents(context.Context, ng.Hub) ([]ng.HubAgent, error) {
 	return slices.Clone(d.HubKnows), d.HubErr
 }
 
+// HubWorkers reports HubOwned, or HubErr.
+func (d *Docker) HubWorkers(context.Context, ng.Hub) ([]ng.HubWorker, error) {
+	return slices.Clone(d.HubOwned), d.HubErr
+}
+
+// HandWorker moves the worker in HubOwned, unless HandMoved refuses it.
+func (d *Docker) HandWorker(_ context.Context, _ ng.Hub, over ng.Handover) (bool, error) {
+	d.record("hand-worker from " + over.From + " to " + over.To.Target)
+	if d.HandMoved {
+		return false, nil
+	}
+	d.HubOwned = slices.DeleteFunc(d.HubOwned, func(w ng.HubWorker) bool { return w.HubAgent == over.Worker })
+	if over.To.Target != "" {
+		d.HubOwned = append(d.HubOwned, ng.HubWorker{HubAgent: over.Worker, Orchestrator: over.To.Target})
+	}
+	return true, nil
+}
+
 // JoinHub makes agent known to the hub, unless HubErr says it cannot.
 func (d *Docker) JoinHub(_ context.Context, _ ng.Hub, agent ng.HubAgent) error {
 	d.record("join-hub " + agent.Target)
@@ -335,8 +356,12 @@ func Asked(action ng.RequestAction) ng.HubRequest {
 	return request
 }
 
-// FindAgent reports Container, Labels and Started.
-func (d *Docker) FindAgent(context.Context, string) (ng.AgentContainer, error) {
+// FindAgent reports the agent Listed holds under target, or else Container, Labels and Started.
+func (d *Docker) FindAgent(_ context.Context, target string) (ng.AgentContainer, error) {
+	name := ng.Agent{Target: target}.Container()
+	if at := slices.IndexFunc(d.Listed, func(c ng.AgentContainer) bool { return c.Name == name }); at >= 0 {
+		return d.Listed[at], nil
+	}
 	return ng.AgentContainer{State: d.Container, Labels: maps.Clone(d.Labels), Started: d.Started}, nil
 }
 
@@ -1085,6 +1110,24 @@ func DiffArchive(files map[string]string) string {
 		panic(fmt.Sprintf("agenttest: archive: %v", err))
 	}
 	return archive.String()
+}
+
+// Teams is a Docker that lists Scratch, which owner has unless it is empty, and orchestrators, all running and known to the hub.
+func Teams(owner string, orchestrators ...string) *Docker {
+	worker := Joined(Scratch())
+	docker := &Docker{}
+	if owner != "" {
+		docker.HubOwned = []ng.HubWorker{{HubAgent: worker.HubAgent(), Orchestrator: owner}}
+	}
+	agents := []ng.Agent{worker}
+	for _, target := range orchestrators {
+		agents = append(agents, Joined(ng.Agent{Target: target, Kind: ng.OrchestratorKind, Harness: "fake"}))
+	}
+	for _, a := range agents {
+		docker.Listed = append(docker.Listed, ng.AgentContainer{Name: a.Container(), Labels: a.Labels(), State: ng.ContainerRunning})
+		docker.HubKnows = append(docker.HubKnows, a.HubAgent())
+	}
+	return docker
 }
 
 // LeadsWorker is a Docker holding scratch, running and ready, as Lead's worker on agenttest.Hub, which knows both.

@@ -311,6 +311,16 @@ func (h Hubs) link(ctx context.Context, request string, worker ng.Agent) (linked
 	return linked, nil
 }
 
+// hand moves a worker as over says, under the hub's lock. It reports false when the worker or an orchestrator changed since it was looked at.
+func (h Hubs) hand(ctx context.Context, teams HubTeams, over ng.Handover) (moved bool, err error) {
+	release, err := h.Locks.TakeHub(ctx, h.Hub.Container)
+	if err != nil {
+		return false, fmt.Errorf("lock the hub: %w", err)
+	}
+	defer unlock(release, &err)
+	return teams.HandWorker(ctx, h.Hub, over) //nolint:wrapcheck // the adapter names the worker and the hub
+}
+
 // revoke has the hub forget agent's token, and only it, under the hub's lock, so a token another start gave since is kept.
 // It reports false when the hub does not run as this ng's, so a later start does it.
 func (h Hubs) revoke(ctx context.Context, agent ng.Agent) (revoked bool, err error) {

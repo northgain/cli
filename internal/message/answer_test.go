@@ -15,7 +15,7 @@ func asked() *mailbox {
 
 func TestAnswer_SendsTheAnswerToTheAsker(t *testing.T) {
 	box := asked()
-	a := Answer{Teams: twoTeams(), Mailbox: box}
+	a := Answer{Mailbox: box}
 
 	result, err := a.Run(t.Context(), AnswerInput{Caller: orchestratorAgent("split-epic"), Question: 7, Text: "The messages table.", At: sentAt()})
 
@@ -25,30 +25,19 @@ func TestAnswer_SendsTheAnswerToTheAsker(t *testing.T) {
 	}
 }
 
-func TestAnswer_RefusesAQuestionThatIsNotOpenOrWhoseAskerIsOutOfReach(t *testing.T) {
-	tests := []struct {
-		name  string
-		box   *mailbox
-		teams teams
-	}{
-		{name: "a question the store has no open one of", box: &mailbox{}, teams: twoTeams()},
-		{name: "a question from a worker taken back since", box: asked(), teams: teams{orchestrators: map[string]string{"302": "split-epic"}}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			a := Answer{Teams: tt.teams, Mailbox: tt.box}
+func TestAnswer_RefusesAQuestionThatIsNotOpen(t *testing.T) {
+	box := &mailbox{}
+	a := Answer{Mailbox: box}
 
-			_, err := a.Run(t.Context(), AnswerInput{Caller: orchestratorAgent("split-epic"), Question: 7, Text: "Yes.", At: sentAt()})
+	_, err := a.Run(t.Context(), AnswerInput{Caller: orchestratorAgent("split-epic"), Question: 7, Text: "Yes.", At: sentAt()})
 
-			if !errors.Is(err, ng.ErrNoOpenQuestion) || len(tt.box.sent) != 0 {
-				t.Errorf("Run error = %v, sent %+v; want %v and nothing sent", err, tt.box.sent, ng.ErrNoOpenQuestion)
-			}
-		})
+	if !errors.Is(err, ng.ErrNoOpenQuestion) || len(box.sent) != 0 {
+		t.Errorf("Run error = %v, sent %+v; want %v and nothing sent", err, box.sent, ng.ErrNoOpenQuestion)
 	}
 }
 
 func TestAnswer_RefusesTextTheHubCannotKeep(t *testing.T) {
-	a := Answer{Teams: twoTeams(), Mailbox: asked()}
+	a := Answer{Mailbox: asked()}
 
 	_, err := a.Run(t.Context(), AnswerInput{Caller: orchestratorAgent("split-epic"), Question: 7, Text: "", At: sentAt()})
 
@@ -61,7 +50,7 @@ func TestAnswer_PassesOnAStoreFailure(t *testing.T) {
 	broken := errors.New("disk I/O error")
 	box := asked()
 	box.err = broken
-	a := Answer{Teams: twoTeams(), Mailbox: box}
+	a := Answer{Mailbox: box}
 
 	_, err := a.Run(t.Context(), AnswerInput{Caller: orchestratorAgent("split-epic"), Question: 7, Text: "Yes.", At: sentAt()})
 

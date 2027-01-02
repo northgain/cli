@@ -105,6 +105,7 @@ type hubStore struct {
 	unclosed []ng.UnclosedMessage
 	workers  []ng.HubWorker
 	reported string
+	over     ng.Handover
 }
 
 func (s *hubStore) open(_ context.Context, path string, use func(HubStore) error) error {
@@ -114,12 +115,29 @@ func (s *hubStore) open(_ context.Context, path string, use func(HubStore) error
 
 func (s *hubStore) Agents(context.Context) ([]ng.HubAgent, error) { return s.agents, nil }
 
-func (s *hubStore) PutAgent(_ context.Context, agent ng.HubAgent) error {
+func (s *hubStore) Workers(context.Context) ([]ng.HubWorker, error) { return s.workers, nil }
+
+// HandWorker keeps what it was asked, and refuses a worker it does not know.
+func (s *hubStore) HandWorker(_ context.Context, over ng.Handover, at time.Time) (bool, error) {
+	if at.IsZero() {
+		return false, errors.New("no time was given")
+	}
+	s.over = over
+	return slices.Contains(s.agents, over.Worker), nil
+}
+
+func (s *hubStore) PutAgent(_ context.Context, agent ng.HubAgent, at time.Time) error {
+	if at.IsZero() {
+		return errors.New("no time was given")
+	}
 	s.agents = append(s.agents, agent)
 	return nil
 }
 
-func (s *hubStore) RemoveAgent(_ context.Context, agent ng.HubAgent) error {
+func (s *hubStore) RemoveAgent(_ context.Context, agent ng.HubAgent, at time.Time) error {
+	if at.IsZero() {
+		return errors.New("no time was given")
+	}
 	s.agents = slices.DeleteFunc(s.agents, func(a ng.HubAgent) bool { return a.Target == agent.Target && a.TokenHash == agent.TokenHash })
 	return nil
 }
@@ -137,8 +155,8 @@ func (s *hubStore) BeginRequest(_ context.Context, key string, run ng.WorkerRun,
 }
 
 // LinkWorker refuses every worker but the request's, as a store whose request is gone does.
-func (s *hubStore) LinkWorker(_ context.Context, key string, token ng.TokenHash) (bool, error) {
-	return key == s.request.Key && !token.IsZero(), nil
+func (s *hubStore) LinkWorker(_ context.Context, key string, token ng.TokenHash, at time.Time) (bool, error) {
+	return key == s.request.Key && !token.IsZero() && !at.IsZero(), nil
 }
 
 func (s *hubStore) AnswerRequest(_ context.Context, key, answer string, _ time.Time) (bool, error) {
@@ -213,6 +231,41 @@ func TestRun_HubMembers(t *testing.T) {
 			}
 			if code == exitOK && store.path != "/data/hub.db" {
 				t.Errorf("opened the store at %q, want /data/hub.db", store.path)
+			}
+			golden(t, "stdout", stdout.Bytes())
+			golden(t, "stderr", stderr.Bytes())
+		})
+	}
+}
+
+func TestRun_HubHand(t *testing.T) {
+	worker := ng.HubAgent{Target: "api-42", Role: ng.RoleWorker, TokenHash: ng.HashToken(ng.NewSecret("a token"))}
+	lead := ng.HubAgent{Target: "lead", Role: ng.RoleOrchestrator, TokenHash: ng.HashToken(ng.NewSecret("another"))}
+	hash, leadHash := worker.TokenHash.String(), lead.TokenHash.String()
+	tests := []struct {
+		name     string
+		args     []string
+		known    []ng.HubAgent
+		want     ng.Handover
+		wantCode int
+	}{
+		{name: "workers lists whose each worker is as JSON", args: []string{"workers"}, wantCode: exitOK},
+		{name: "hand gives the worker to an orchestrator", args: []string{"hand", "api-42", "--token-hash", hash, "--from", "other", "--to", "lead", "--to-token-hash", leadHash}, known: []ng.HubAgent{worker}, want: ng.Handover{Worker: worker, From: "other", To: lead}, wantCode: exitOK},
+		{name: "hand takes the worker back and says when it moved meanwhile", args: []string{"hand", "api-42", "--token-hash", hash, "--from", "lead"}, want: ng.Handover{Worker: worker, From: "lead"}, wantCode: exitOK},
+		{name: "hand needs the hash of each", args: []string{"hand", "api-42", "--token-hash", hash, "--to", "lead"}, wantCode: exitError},
+		{name: "hand refuses a name no agent may have", args: []string{"hand", "api-42", "--token-hash", hash, "--from", "../x"}, wantCode: exitError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := &hubStore{agents: tt.known, workers: []ng.HubWorker{{HubAgent: worker, Orchestrator: "lead"}}}
+			var stdout, stderr bytes.Buffer
+			app := hubApp(&stdout, &stderr, &agenttest.Docker{}, &agenttest.Hubs{}, agenttest.Hub(), ngtest.KeptGoing())
+			app.Hub.Open = store.open
+
+			code := app.Run(t.Context(), slices.Concat([]string{"hub"}, tt.args, []string{"--store", "/data/hub.db"}))
+
+			if code != tt.wantCode || store.over != tt.want {
+				t.Errorf("exit code = %d, moving %+v, want %d and %+v", code, store.over, tt.wantCode, tt.want)
 			}
 			golden(t, "stdout", stdout.Bytes())
 			golden(t, "stderr", stderr.Bytes())

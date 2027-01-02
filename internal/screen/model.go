@@ -99,8 +99,9 @@ type model struct {
 	changes, followed int
 	help              bool
 	form              *startForm
+	handing           *handing
 	quitting          bool
-	// asking is each question a removal waits on, in the order they came.
+	// asking is each question a use case waits on, in the order they came.
 	// starts is each start the screen ran that has not ended well.
 	asking []askMsg
 	starts []start
@@ -154,7 +155,7 @@ func everyColour(c color.Color) color.Color { return c }
 
 func (m model) Init() tea.Cmd { return tea.RequestBackgroundColor }
 
-// Update holds the keys back whenever another removal's question shows, since it opens by itself and a key meant for something else must not answer it.
+// Update holds the keys back whenever another use case's question shows, since it opens by itself and a key meant for something else must not answer it.
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.updated(msg)
 	after, ok := next.(model)
@@ -165,7 +166,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return after, tea.Batch(cmd, settle)
 }
 
-// questionShown is where the answer to the removal's question that shows goes, and nil when none shows.
+// questionShown is where the answer to the use case's question that shows goes, and nil when none shows.
 func (m model) questionShown() chan<- reply {
 	if !m.keysToList() || len(m.asking) == 0 {
 		return nil
@@ -290,6 +291,8 @@ func (m model) updated(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case endMsg:
 		return m.ended(msg)
+	case handedMsg:
+		return m.handed(msg), nil
 	case askMsg:
 		m.asking = append(slices.Clone(m.asking), msg)
 	case savedLayoutMsg:
@@ -401,6 +404,8 @@ func (m model) press(press tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.stopSelected()
 	case "X":
 		return m.removeSelected()
+	case "H":
+		return m.handSelected()
 	case "enter":
 		return m.enter(at)
 	}

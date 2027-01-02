@@ -12,7 +12,12 @@ import (
 
 func team(t *testing.T) *Store {
 	t.Helper()
-	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	return teamAt(t, filepath.Join(t.TempDir(), "hub.db"))
+}
+
+func teamAt(t *testing.T, path string) *Store {
+	t.Helper()
+	store := open(t, path)
 	putAgents(t, store)
 	for _, one := range []string{worker, sibling} {
 		if err := store.SetOrchestrator(t.Context(), one, orchestrator); err != nil {
@@ -56,7 +61,7 @@ func TestReportMessage_TellsTheSenderAndTheOrchestratorOnce(t *testing.T) {
 			store := team(t)
 			id := send(t, store, plain(tt.from, tt.to))
 			if tt.gone != "" {
-				if err := store.RemoveAgent(t.Context(), agent(tt.gone)); err != nil {
+				if err := store.RemoveAgent(t.Context(), agent(tt.gone), minutes(1)); err != nil {
 					t.Fatal(err)
 				}
 			}

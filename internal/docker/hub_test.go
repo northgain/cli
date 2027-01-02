@@ -219,6 +219,51 @@ func TestNetworkInUse_CountsEveryContainerButTheHub(t *testing.T) {
 	}
 }
 
+func TestHubWorkers_ReadsWhoseEachWorkerIsAndRefusesANameNoAgentMayHave(t *testing.T) {
+	hash := ng.HashToken(ng.NewSecret("a token"))
+	printed := func(orchestrator string) string {
+		return `[{"agent":"api-42","role":"worker","token_hash":"` + hash.String() + `","orchestrator":"` + orchestrator + `"}]`
+	}
+	want := []ng.HubWorker{{HubAgent: ng.HubAgent{Target: "api-42", Role: ng.RoleWorker, TokenHash: hash}, Orchestrator: "lead"}}
+	runner := &commandtest.Runner{Reply: commandtest.InOrder(commandtest.Response{Result: command.Result{Stdout: printed("lead")}}, commandtest.Response{Result: command.Result{Stdout: printed("../x")}})}
+
+	got, err := New(runner).HubWorkers(t.Context(), testHub())
+	_, refused := New(runner).HubWorkers(t.Context(), testHub())
+
+	if err != nil || !slices.Equal(got, want) || refused == nil {
+		t.Errorf("HubWorkers() = %+v, %v, then %v; want %+v, then a refusal", got, err, refused, want)
+	}
+	if ran := runner.Calls[0].Command(); !slices.Equal(ran, []string{"docker", "container", "exec", "ng-hub", "/ng", "hub", "workers", "--store", "/data/hub.db"}) {
+		t.Errorf("ran %q", ran)
+	}
+}
+
+func TestHandWorker_NamesEachAgentByTheHashOfItsToken(t *testing.T) {
+	worker := ng.HubAgent{Target: "api-42", Role: ng.RoleWorker, TokenHash: ng.HashToken(ng.NewSecret("a token"))}
+	lead := ng.HubAgent{Target: "lead", Role: ng.RoleOrchestrator, TokenHash: ng.HashToken(ng.NewSecret("another"))}
+	hash, leadHash := worker.TokenHash.String(), lead.TokenHash.String()
+	for name, tt := range map[string]struct {
+		over    ng.Handover
+		printed string
+		want    bool
+		args    []string
+	}{
+		"moved":      {over: ng.Handover{Worker: worker, From: "other", To: lead}, printed: `{"moved":true}`, want: true, args: []string{"--from", "other", "--to", "lead", "--to-token-hash", leadHash}},
+		"taken back": {over: ng.Handover{Worker: worker, From: "lead"}, printed: `{"moved":false}`, args: []string{"--from", "lead"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: tt.printed}, nil)}
+
+			moved, err := New(runner).HandWorker(t.Context(), testHub(), tt.over)
+
+			want := slices.Concat([]string{"docker", "container", "exec", "ng-hub", "/ng", "hub", "hand", "api-42", "--token-hash", hash}, tt.args, []string{"--store", "/data/hub.db"})
+			if ran := runner.Last().Command(); err != nil || moved != tt.want || !slices.Equal(ran, want) {
+				t.Errorf("HandWorker() = %t, %v running %q, want %t running %q", moved, err, ran, tt.want, want)
+			}
+		})
+	}
+}
+
 func TestHubAgents_ReadsWhatTheHubKnowsInsideItsContainer(t *testing.T) {
 	hub := testHub()
 	hash := ng.HashToken(ng.NewSecret("a token"))

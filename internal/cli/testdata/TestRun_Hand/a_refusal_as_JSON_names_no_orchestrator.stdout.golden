@@ -1,0 +1,20 @@
+{
+  "agent": "other",
+  "kind": "orchestrator",
+  "harness": "fake",
+  "model": "",
+  "ticket": "",
+  "container": "ng-other",
+  "orchestrator": null,
+  "from": null,
+  "actions": [],
+  "diagnostics": [
+    {
+      "severity": "error",
+      "reason": "Unusable",
+      "summary": "Only a worker can be handed over, not orchestrator other",
+      "detail": "",
+      "fix": "ng ls"
+    }
+  ]
+}

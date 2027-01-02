@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -22,8 +21,8 @@ func newHubWokenCommand(open OpenHubStore, now func() time.Time) *cobra.Command 
 	through := cmd.Flags().Int64("through", 0, "the ID of the newest message it was woken for")
 	chased := cmd.Flags().Int64("chased", 0, "the ID of the newest message it was woken for once more")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		if !ng.IsAgentTarget(args[0]) {
-			return usageError{command: cmd.CommandPath(), err: fmt.Errorf("%q is not an agent's name", args[0])}
+		if err := checkAgentName(cmd, args[0]); err != nil {
+			return err
 		}
 		if *through < 0 || *chased < 0 || *through+*chased == 0 {
 			return usageError{command: cmd.CommandPath(), err: errors.New("--through or --chased needs the ID of a message")}

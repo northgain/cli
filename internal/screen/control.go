@@ -20,9 +20,10 @@ type controls struct {
 	start    agent.Start
 	stop     agent.Stop
 	remove   agent.Remove
+	hand     agent.Hand
 	// inBackground runs a use case where the screen does not wait for it.
 	inBackground func(func(context.Context) tea.Msg) tea.Cmd
-	// send hands the screen what a use case says while it runs: a start's steps, and the question before a removal.
+	// send hands the screen what a use case says while it runs: a start's steps, and the question before a removal or before a worker is taken from its orchestrator.
 	send func(tea.Msg)
 	// left is nil in a test that quits no start.
 	left *leftBehind
@@ -77,18 +78,28 @@ type endMsg struct {
 	err         error
 }
 
-// askMsg is the question a removal waits on, and where its answer goes.
+// askMsg is a question a use case waits on, as the dialog that asks it, and where its answer goes.
 type askMsg struct {
-	question agent.RemoveQuestion
-	answer   chan<- reply
+	dialog askDialog
+	answer chan<- reply
 }
 
-// reply is what the user said to a removal's question.
+type askDialog func(model, askMsg) dialog
+
+func (q askMsg) say(said reply) func(model) (model, tea.Cmd) {
+	return func(m model) (model, tea.Cmd) {
+		q.answer <- said
+		m.asking = slices.Clone(m.asking[1:])
+		return m, nil
+	}
+}
+
+// reply is what the user said to a question. Only a removal's offers stopInstead.
 type reply int
 
 const (
 	keepIt reply = iota
-	removeIt
+	goAhead
 	stopInstead
 )
 
@@ -109,17 +120,17 @@ func (c controls) startAgent(request ng.StartRequest) tea.Cmd {
 	})
 }
 
-// cancelled records a stop or a removal the screen cancelled as it ended, which the screen can no longer say.
-func (c controls) cancelled(ctx context.Context, err error, a ng.Agent, ending ng.EndAction) {
+// cancelled records as problem what the screen cancelled as it ended, which the screen can no longer say.
+func (c controls) cancelled(ctx context.Context, err error, problem ng.Diagnostic) {
 	if err != nil && ctx.Err() != nil && c.left != nil {
-		c.left.add([]ng.Diagnostic{a.EndCancelled(ending)})
+		c.left.add([]ng.Diagnostic{problem})
 	}
 }
 
 func (c controls) stopAgent(a ng.Agent) tea.Cmd {
 	return c.inBackground(func(ctx context.Context) tea.Msg {
 		result, err := c.stop.Run(ctx, agent.StopInput{Target: a.Target})
-		c.cancelled(ctx, err, a, ng.StopContainer)
+		c.cancelled(ctx, err, a.EndCancelled(ng.StopContainer))
 		return endMsg{target: a.Target, ending: ng.StopContainer, result: result, err: err}
 	})
 }
@@ -129,8 +140,8 @@ func (c controls) removeAgent(a ng.Agent) tea.Cmd {
 		said := keepIt
 		result, err := c.remove.Run(ctx, agent.RemoveInput{Target: a.Target, Ask: asker{send: c.send, said: &said}})
 		// A removal no one said yes to was never wanted, so its cancelling leaves nothing to finish.
-		if said == removeIt {
-			c.cancelled(ctx, err, a, ng.RemoveContainer)
+		if said == goAhead {
+			c.cancelled(ctx, err, a.EndCancelled(ng.RemoveContainer))
 		}
 		return endMsg{target: a.Target, ending: ng.RemoveContainer, stopInstead: said == stopInstead, result: result.EndResult, err: err}
 	})
@@ -163,18 +174,24 @@ func (*stepSender) Output(string) {}
 
 func (*stepSender) Ended(ng.StartAction) {}
 
-// asker keeps what the user said in said, which only the goroutine running the removal reads.
+// asker keeps what the user said in said, which only the goroutine running the use case reads.
 type asker struct {
 	send func(tea.Msg)
 	said *reply
 }
 
 func (a asker) ConfirmRemoveAgent(ctx context.Context, question agent.RemoveQuestion) (bool, error) {
+	return a.ask(ctx, removeDialog(question))
+}
+
+// ask shows question and waits for its answer. Until it has one, the user said yes to nothing.
+func (a asker) ask(ctx context.Context, question askDialog) (bool, error) {
+	*a.said = keepIt
 	answered := make(chan reply, 1)
-	a.send(askMsg{question: question, answer: answered})
+	a.send(askMsg{dialog: question, answer: answered})
 	select {
 	case *a.said = <-answered:
-		return *a.said == removeIt, nil
+		return *a.said == goAhead, nil
 	case <-ctx.Done():
 		return false, fmt.Errorf("wait for an answer: %w", ctx.Err())
 	}
@@ -390,21 +407,15 @@ func (m model) removeSelected() (model, tea.Cmd) {
 // removeDialogRest is how many lines a removal's question takes beside the lost work: its border, its blank lines, its keys and the rest of its warning.
 const removeDialogRest = 15
 
-func (m model) removeDialog(asked askMsg) dialog {
-	question := asked.question
-	warning := question.Agent.RemoveWarning(question.Running, "press S to stop it", question.Lost, m.height-removeDialogRest)
-	say := func(said reply) func(model) (model, tea.Cmd) {
-		return func(m model) (model, tea.Cmd) {
-			asked.answer <- said
-			m.asking = slices.Clone(m.asking[1:])
-			return m, nil
+func removeDialog(question agent.RemoveQuestion) askDialog {
+	return func(m model, asked askMsg) dialog {
+		warning := question.Agent.RemoveWarning(question.Running, "press S to stop it", question.Lost, m.height-removeDialogRest)
+		keys := []dialogKey{{keys: []string{"y"}, words: "remove", act: asked.say(goAhead)}, {keys: []string{"n"}, words: "keep it", act: asked.say(keepIt)}}
+		if question.Running {
+			keys = append(keys, dialogKey{keys: []string{"S"}, words: "stop instead", act: asked.say(stopInstead)})
 		}
+		return dialog{title: warning.Question, lines: m.theme.indented(warning.Lines), keys: keys, cancel: asked.say(keepIt)}
 	}
-	keys := []dialogKey{{keys: []string{"y"}, words: "remove", act: say(removeIt)}, {keys: []string{"n"}, words: "keep it", act: say(keepIt)}}
-	if question.Running {
-		keys = append(keys, dialogKey{keys: []string{"S"}, words: "stop instead", act: say(stopInstead)})
-	}
-	return dialog{title: warning.Question, lines: m.theme.indented(warning.Lines), keys: keys, cancel: say(keepIt)}
 }
 
 func (m model) quit() (model, tea.Cmd) {

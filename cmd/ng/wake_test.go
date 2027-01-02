@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -51,7 +52,11 @@ func TestRun_AnIdleAgentReadsAMessageAndItsDraftIsNeverSent(t *testing.T) {
 			}
 			stopHub(t, start.Hubs)
 			changeStore(t, hub, func(s *store.Store) error {
-				_, err := s.Send(t.Context(), ng.HubMessage{Kind: ng.MessagePlain, From: "sender", To: name, Text: "Rebase on main.", SentAt: sent})
+				lead := ng.HubAgent{Target: "sender", Role: ng.RoleOrchestrator, TokenHash: ng.HashToken(ng.NewSecret("a made-up token"))}
+				if err := errors.Join(s.PutAgent(t.Context(), lead, sent), s.SetOrchestrator(t.Context(), name, lead.Target)); err != nil {
+					return err
+				}
+				_, err := s.Send(t.Context(), ng.HubMessage{Kind: ng.MessagePlain, From: lead.Target, To: name, Text: "Rebase on main.", SentAt: sent})
 				return err //nolint:wrapcheck // the test only fails with it
 			})
 			// A second start brings the hub up again and changes nothing of the agent's.

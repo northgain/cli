@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -9,7 +10,7 @@ import (
 )
 
 // newHubJoinCommand makes an agent known to the hub by the hash of its token, for the ng on the Mac that runs it in the hub's container.
-func newHubJoinCommand(open OpenHubStore) *cobra.Command {
+func newHubJoinCommand(open OpenHubStore, now func() time.Time) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:    "join <agent>",
 		Short:  "Make an agent known to the hub's store",
@@ -31,7 +32,7 @@ func newHubJoinCommand(open OpenHubStore) *cobra.Command {
 			return err
 		}
 		return open(cmd.Context(), *store, func(members HubStore) error {
-			return members.PutAgent(cmd.Context(), agent)
+			return members.PutAgent(cmd.Context(), agent, now())
 		})
 	}
 	return cmd

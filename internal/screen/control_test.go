@@ -186,7 +186,7 @@ func TestUpdate_ARemovalsQuestionListsItsLostWorkAndKeepsItsKeysOnTheScreen(t *t
 	}})
 	m := shown(t, 100, 24)
 
-	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: cloning, Running: true, Lost: lost}, answer: make(chan reply, 1)})
+	m, _ = update(t, m, askMsg{dialog: removeDialog(agent.RemoveQuestion{Agent: cloning, Running: true, Lost: lost}), answer: make(chan reply, 1)})
 
 	got := text(m)
 	for _, want := range []string{"Remove worker scratch?", "1 commit not pushed", "def5678 fix the login", "90 files not committed", "files outside its repos (not checked)", "commits only on a tag or in the reflog (not checked)", "y remove"} {
@@ -248,7 +248,7 @@ func TestUpdate_AKeyMeantForTheFormDoesNotAnswerAQuestionThatOpensOverIt(t *test
 	m = openedForm(t, m)
 	answer := make(chan reply, 1)
 
-	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: agenttest.Scratch(), Running: true}, answer: answer})
+	m, _ = update(t, m, askMsg{dialog: removeDialog(agent.RemoveQuestion{Agent: agenttest.Scratch(), Running: true}), answer: answer})
 	m = press(t, m, "yS")
 
 	if len(answer) != 0 {
@@ -262,7 +262,7 @@ func TestUpdate_AKeyMeantForTheFormDoesNotAnswerAQuestionThatOpensOverIt(t *test
 func TestUpdate_AQuestionWaitsWhileTheUserTypesToASession(t *testing.T) {
 	m := onSession(t, shown(t, 140, 42, listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})), "hello")
 
-	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: agenttest.Scratch()}, answer: make(chan reply, 1)})
+	m, _ = update(t, m, askMsg{dialog: removeDialog(agent.RemoveQuestion{Agent: agenttest.Scratch()}), answer: make(chan reply, 1)})
 
 	if _, open := m.dialog(); open {
 		t.Error("a dialog opened over the session the user types to")
@@ -272,7 +272,7 @@ func TestUpdate_AQuestionWaitsWhileTheUserTypesToASession(t *testing.T) {
 func TestClick_AKeyTypedRightAfterLeavingASessionDoesNotAnswerAWaitingQuestion(t *testing.T) {
 	m := onSession(t, shown(t, 140, 42, someAgents(t)...), "")
 	answer := make(chan reply, 1)
-	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: agenttest.Scratch(), Running: true}, answer: answer})
+	m, _ = update(t, m, askMsg{dialog: removeDialog(agent.RemoveQuestion{Agent: agenttest.Scratch(), Running: true}), answer: answer})
 
 	m = press(t, click(t, m, rowOf(t, m, "ng-94")), "S")
 
@@ -285,7 +285,7 @@ func TestAsker_GivesUpWithItsContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := asker{send: func(tea.Msg) {}}.ConfirmRemoveAgent(ctx, agent.RemoveQuestion{})
+	_, err := asker{send: func(tea.Msg) {}, said: new(reply)}.ConfirmRemoveAgent(ctx, agent.RemoveQuestion{})
 
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want context.Canceled", err)
@@ -313,6 +313,10 @@ func controlled(t *testing.T, docker *agenttest.Docker, keychain agenttest.Keych
 		pickKind: agent.PickKind{Settings: agenttest.AddedSettings(), Tickets: tickets},
 		stop:     agent.Stop{Locks: &agenttest.Locks{}, Containers: docker, UserStops: &agenttest.UserStops{}, Now: agenttest.StoppedAt},
 		remove:   agent.Remove{Locks: &agenttest.Locks{}, Reading: agent.Reading{Containers: docker, Readers: docker, Cleanup: docker, Inspector: docker, Now: agenttest.StoppedAt}, UserStops: &agenttest.UserStops{}},
+		hand: agent.Hand{
+			Locks: &agenttest.Locks{}, Kinds: agenttest.Kinds{}, Containers: docker, Teams: docker,
+			Hubs: agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Containers: hubs, Members: docker},
+		},
 		inBackground: func(do func(context.Context) tea.Msg) tea.Cmd {
 			return func() tea.Msg { return do(t.Context()) }
 		},
@@ -332,8 +336,8 @@ func openedForm(t *testing.T, m model) model {
 func TestUpdate_ASecondQuestionWaitsUntilTheFirstIsAnswered(t *testing.T) {
 	first, second := make(chan reply, 1), make(chan reply, 1)
 	m := shown(t, 140, 42)
-	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: ng.Agent{Kind: "worker", Target: "alpha"}}, answer: first})
-	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: ng.Agent{Kind: "worker", Target: "bravo"}}, answer: second})
+	m, _ = update(t, m, askMsg{dialog: removeDialog(agent.RemoveQuestion{Agent: ng.Agent{Kind: "worker", Target: "alpha"}}), answer: first})
+	m, _ = update(t, m, askMsg{dialog: removeDialog(agent.RemoveQuestion{Agent: ng.Agent{Kind: "worker", Target: "bravo"}}), answer: second})
 	m = settled(t, m)
 	if got := text(m); !strings.Contains(got, "Remove worker alpha?") {
 		t.Fatalf("the first question is not asked first:\n%s", got)
@@ -344,7 +348,7 @@ func TestUpdate_ASecondQuestionWaitsUntilTheFirstIsAnswered(t *testing.T) {
 	if len(second) != 0 {
 		t.Error("a doubled y answered the second question too")
 	}
-	if said := <-first; said != removeIt {
+	if said := <-first; said != goAhead {
 		t.Error("the first removal was not told yes")
 	}
 	if got := text(m); !strings.Contains(got, "Remove worker bravo?") {
@@ -654,7 +658,7 @@ func TestControls_ARemovalCancelledWithTheScreenSaysItMayNotHaveHappened(t *test
 	removal := m.controls.removeAgent(scratch)
 	ended := make(chan tea.Msg, 1)
 	go func() { ended <- removal() }()
-	nextOf[askMsg](t, told).answer <- removeIt
+	nextOf[askMsg](t, told).answer <- goAhead
 	<-ended
 
 	if problems := left.all(); len(problems) != 1 || problems[0] != scratch.EndCancelled(ng.RemoveContainer) {

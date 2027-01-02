@@ -270,13 +270,21 @@ type RequestStanding struct {
 	WorkerToken TokenHash `json:"worker_token"`
 	// Expired means it was last asked for longer ago than a harness waits, and it was never begun.
 	Expired bool `json:"expired,omitempty"`
+	// Closed means it has its answer already, such as the refusal the hub gives it when the user moves its worker. Nothing else is then known.
+	Closed bool `json:"closed,omitempty"`
 }
+
+// askerGone is false for a closed request, whose orchestrator no one looked for.
+func (s RequestStanding) askerGone() bool { return !s.Closed && !s.Stands }
 
 // Refused says why request may not be carried out on the worker found, and is nil when it may.
 func (s RequestStanding) Refused(request HubRequest, found Agent, exists bool) *Diagnostic {
 	refused := Diagnostic{Severity: SeverityError, Reason: ReasonNotFound}
 	switch {
-	case !s.Stands:
+	case s.Closed:
+		refused.Reason = ReasonUnusable
+		refused.Summary = "The request was closed already, so ng did nothing more"
+	case s.askerGone():
 		return orchestratorGone(request)
 	case s.Expired:
 		refused.Reason = ReasonUnusable

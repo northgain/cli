@@ -16,6 +16,7 @@ Available Commands:
   check       Check the repos below this folder for settings that clash
   completion  Generate the autocompletion script for the specified shell
   diff        Print what an agent changed in each repo
+  hand        Hand a worker to an orchestrator, or take it back
   harness     Manage the harnesses ng runs agents with
   help        Help about any command
   hub         Run the hub agents reach one another through

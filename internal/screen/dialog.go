@@ -33,11 +33,13 @@ func (m model) dialog() (dialog, bool) {
 	case !m.keysToList():
 		return dialog{}, false
 	case len(m.asking) > 0:
-		return m.removeDialog(m.asking[0]), true
+		return m.asking[0].dialog(m, m.asking[0]), true
 	case m.quitting:
 		return m.quitDialog(), true
 	case m.form != nil:
 		return m.formDialog(*m.form), true
+	case m.handing != nil:
+		return m.handDialog(*m.handing), true
 	case m.help:
 		return m.helpDialog(), true
 	}

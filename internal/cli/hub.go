@@ -27,7 +27,7 @@ type Hub struct {
 func newHubCommand(h Hub, scr screen, now func() time.Time) *cobra.Command {
 	return newGroupCommand("hub", "Run the hub agents reach one another through",
 		newHubServeCommand(h.Serve), newHubStatusCommand(h.Status, scr), newHubLogsCommand(h.Logs), newHubStopCommand(h.Stop), newHubPingCommand(h.Ping),
-		newHubAgentsCommand(h.Open), newHubJoinCommand(h.Open), newHubLeaveCommand(h.Open), newHubWatchCommand(h.Open), newHubWokenCommand(h.Open, now), newHubReportCommand(h.Open, now), newHubRequestCommand(h.Open, now))
+		newHubAgentsCommand(h.Open), newHubJoinCommand(h.Open, now), newHubLeaveCommand(h.Open, now), newHubWorkersCommand(h.Open), newHubHandCommand(h.Open, now), newHubWatchCommand(h.Open), newHubWokenCommand(h.Open, now), newHubReportCommand(h.Open, now), newHubRequestCommand(h.Open, now))
 }
 
 // storeFlag is the hub's store that ng hub serve, and the commands ng runs in the hub's container, open.
@@ -42,10 +42,17 @@ func requireStore(cmd *cobra.Command, store string) error {
 	return nil
 }
 
+func checkAgentName(cmd *cobra.Command, name string) error {
+	if !ng.IsAgentTarget(name) {
+		return usageError{command: cmd.CommandPath(), err: fmt.Errorf("%q is not an agent's name", name)}
+	}
+	return nil
+}
+
 // hubAgentOf is the agent and token hash a hub command was given, or the misuse that refuses them.
 func hubAgentOf(cmd *cobra.Command, target, hash string) (ng.HubAgent, error) {
-	if !ng.IsAgentTarget(target) {
-		return ng.HubAgent{}, usageError{command: cmd.CommandPath(), err: fmt.Errorf("%q is not an agent's name", target)}
+	if err := checkAgentName(cmd, target); err != nil {
+		return ng.HubAgent{}, err
 	}
 	parsed, ok := ng.ParseTokenHash(hash)
 	if !ok {

@@ -422,6 +422,9 @@ func (m model) bottomBar() string {
 		} else {
 			hint("X", "remove")
 		}
+		if m.handingOf(at.Agent).offers() {
+			hint("H", "hand")
+		}
 	} else if m.unpicked() {
 		hint(moveKeys, "select")
 	}

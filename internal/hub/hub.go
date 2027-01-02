@@ -81,8 +81,8 @@ func New(data Data, version string, log *slog.Logger) Hub {
 	return Hub{
 		store:    data,
 		siblings: message.Siblings{Teams: data},
-		send:     message.Send{Teams: data, Mailbox: data},
-		answer:   message.Answer{Teams: data, Mailbox: data},
+		send:     message.Send{Mailbox: data},
+		answer:   message.Answer{Mailbox: data},
 		inbox:    message.Inbox{Mailbox: data},
 		ack:      message.Ack{Mailbox: data},
 		ask:      request.Ask{Workers: data, Requests: data, Waiting: &request.Waiting{}},

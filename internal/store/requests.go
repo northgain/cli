@@ -129,7 +129,7 @@ func withdrawUntaken(ctx context.Context, tx *sql.Tx, at time.Time) error {
 
 // WithdrawRequest closes a request that no ng run took, and reports false for any other.
 func (s *Store) WithdrawRequest(ctx context.Context, key string) (bool, error) {
-	withdrawn, err := s.changesOne(ctx, `UPDATE requests SET state = 'withdrawn' WHERE key = ? AND state = 'waiting'`, key)
+	withdrawn, err := changesOne(ctx, s.db, `UPDATE requests SET state = 'withdrawn' WHERE key = ? AND state = 'waiting'`, key)
 	if err != nil {
 		return false, fmt.Errorf("withdraw a request: %w", err)
 	}
@@ -185,9 +185,12 @@ FROM requests AS r WHERE r.key = ? AND r.state = 'taken'`, string(ng.RoleOrchest
 
 // LinkWorker records worker as the one a taken request made, with the orchestrator that asked, in one transaction, so neither is ever there alone.
 // It reports false, having changed nothing, when that orchestrator is gone or the worker has another. Done again, it changes nothing.
-func (s *Store) LinkWorker(ctx context.Context, key string, token ng.TokenHash) (bool, error) {
+func (s *Store) LinkWorker(ctx context.Context, key string, token ng.TokenHash, at time.Time) (bool, error) {
 	if token.IsZero() {
 		return false, fmt.Errorf("link a worker: %w", errNoToken)
+	}
+	if err := checkTime(at); err != nil {
+		return false, fmt.Errorf("link a worker: %w", err)
 	}
 	err := sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		var worker, orchestrator string
@@ -200,7 +203,7 @@ WHERE r.key = ? AND r.state = 'taken'`, string(ng.RoleOrchestrator), key).Scan(&
 		if err != nil {
 			return fmt.Errorf("find who asked: %w", err)
 		}
-		if err := putAgent(ctx, tx, ng.HubAgent{Target: worker, Role: ng.RoleWorker, TokenHash: token}); err != nil {
+		if err := putAgent(ctx, tx, ng.HubAgent{Target: worker, Role: ng.RoleWorker, TokenHash: token}, at); err != nil {
 			return err
 		}
 		return setOrchestrator(ctx, tx, worker, orchestrator)
@@ -220,7 +223,7 @@ func (s *Store) AnswerRequest(ctx context.Context, key, answer string, at time.T
 	if err := checkTime(at); err != nil {
 		return false, fmt.Errorf("answer a request: %w", err)
 	}
-	kept, err := s.changesOne(ctx, `UPDATE requests SET state = 'answered', answer = ?, answered_at = ? WHERE key = ? AND state = 'taken'`, cut(answer), millis(at), key)
+	kept, err := changesOne(ctx, s.db, `UPDATE requests SET state = 'answered', answer = ?, answered_at = ? WHERE key = ? AND state = 'taken'`, cut(answer), millis(at), key)
 	if err != nil {
 		return false, fmt.Errorf("answer a request: %w", err)
 	}
@@ -235,8 +238,8 @@ func (s *Store) HearAnswer(ctx context.Context, key string) error {
 	return nil
 }
 
-func (s *Store) changesOne(ctx context.Context, statement string, args ...any) (bool, error) {
-	result, err := s.db.ExecContext(ctx, statement, args...)
+func changesOne(ctx context.Context, on querier, statement string, args ...any) (bool, error) {
+	result, err := on.ExecContext(ctx, statement, args...)
 	if err != nil {
 		return false, err //nolint:wrapcheck // each caller says what it was doing
 	}

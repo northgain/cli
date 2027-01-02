@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"time"
+
 	"github.com/spf13/cobra"
 )
 
 // newHubLeaveCommand revokes an agent's token, for the ng on the Mac that runs it in the hub's container.
 // It names the token's hash, so a token a start gave the agent since is kept.
-func newHubLeaveCommand(open OpenHubStore) *cobra.Command {
+func newHubLeaveCommand(open OpenHubStore, now func() time.Time) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:    "leave <agent>",
 		Short:  "Revoke an agent's token in the hub's store",
@@ -24,7 +26,7 @@ func newHubLeaveCommand(open OpenHubStore) *cobra.Command {
 			return err
 		}
 		return open(cmd.Context(), *store, func(members HubStore) error {
-			return members.RemoveAgent(cmd.Context(), agent)
+			return members.RemoveAgent(cmd.Context(), agent, now())
 		})
 	}
 	return cmd

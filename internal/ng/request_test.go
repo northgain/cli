@@ -47,6 +47,7 @@ func TestRequestStanding_RefusesAWorkerThatIsNotTheOrchestrators(t *testing.T) {
 		{name: "one this request made that has another orchestrator since", found: withRequest(own, testRequest), change: func(s *RequestStanding) { s.Owner = "other" }},
 		{name: "one another request made", found: withRequest(own, strings.Repeat("f", 32)), change: func(s *RequestStanding) { s.Owner = "" }},
 		{name: "its own, asked for by an orchestrator removed or made again since", found: own, change: func(s *RequestStanding) { s.Stands = false }},
+		{name: "its own, once the request was closed", found: own, change: func(s *RequestStanding) { s.Closed = true }},
 		{name: "its own, asked for too long ago", found: own, change: func(s *RequestStanding) { s.Expired = true }},
 	}
 	for _, tt := range tests {
@@ -67,6 +68,27 @@ func TestRequestStanding_RefusesAWorkerThatIsNotTheOrchestrators(t *testing.T) {
 func withRequest(agent Agent, key string) Agent {
 	agent.Request = key
 	return agent
+}
+
+func TestPlanStart_AbandonsAHalfMadeWorkerOnlyOnceItsAskerIsKnownToBeGone(t *testing.T) {
+	own, _ := ownWorker()
+	asked := StartRequest{Target: "scratch", Kind: WorkerKind, For: asks(RequestStart)}
+	settings := StartSettings{Supported: []string{"alpha"}, DefaultHarness: "alpha", Added: []string{"alpha"}}
+	for name, tt := range map[string]struct {
+		standing  RequestStanding
+		abandoned bool
+	}{
+		"its asker gone":     {abandoned: true},
+		"its request closed": {standing: RequestStanding{Closed: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			found := StartSnapshot{Hub: "ng-hub", Container: ContainerStopped, Harness: HarnessNeverReady, Existing: withRequest(own, testRequest), Standing: &tt.standing}
+
+			if plan := PlanStart(asked, settings, found); plan.Refused == nil || plan.Abandoned != tt.abandoned {
+				t.Errorf("PlanStart() refuses %+v and abandons it: %t, want it refused and abandoned: %t", plan.Refused, plan.Abandoned, tt.abandoned)
+			}
+		})
+	}
 }
 
 func TestPlanStart_ForARequest(t *testing.T) {

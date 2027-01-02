@@ -1,0 +1,3 @@
+{{if .To}}The user handed you to the orchestrator {{.To}}{{if .From}}, and took you from {{.From}}{{end}}. {{.To}} can now message you, read your log and your changes, and stop, start or remove you. ng_siblings names it and its other workers, who you can now reach.
+{{- else}}The user took you back from the orchestrator {{.From}}. You have no orchestrator now, and you and its workers can no longer reach one another. Ask the user what you would have asked it.
+{{- end}} You keep your conversation and your work: nothing else about your task changed.

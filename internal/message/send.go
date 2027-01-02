@@ -10,7 +10,6 @@ import (
 
 // Send keeps a message or a question from one agent to another on its team.
 type Send struct {
-	Teams   Teams
 	Mailbox Mailbox
 }
 
@@ -28,17 +27,10 @@ type SendResult struct {
 	ID int64
 }
 
-// Run refuses text the hub cannot keep, then an agent the caller may not reach, with ng.ErrNoSuchAgent whether it exists or not.
+// Run refuses text the hub cannot keep. The mailbox refuses an agent the caller may not reach, with ng.ErrNoSuchAgent whether it exists or not.
 func (s Send) Run(ctx context.Context, in SendInput) (SendResult, error) {
 	if err := ng.CheckHubText(in.Text); err != nil {
 		return SendResult{}, fmt.Errorf("check the text: %w", err)
-	}
-	ok, err := reaches(ctx, s.Teams, in.Caller, in.To)
-	if err != nil {
-		return SendResult{}, err
-	}
-	if !ok {
-		return SendResult{}, ng.ErrNoSuchAgent
 	}
 	kind := ng.MessagePlain
 	if in.Question {
