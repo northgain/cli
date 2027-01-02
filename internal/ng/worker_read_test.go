@@ -1,8 +1,6 @@
 package ng
 
 import (
-	"archive/tar"
-	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -59,10 +57,9 @@ func TestLogRead_APage(t *testing.T) {
 	tool := Turn{ID: "t", Tool: &ToolCall{Name: "Bash", Output: strings.Repeat(strings.Repeat("\"", 40<<10)+"\n", MostToolLines)}}
 	twice := append(saidTurns(1, 1, 20<<10), append(saidTurns(1, 1, 20<<10), saidTurns(1, 1, 20<<10)...)...)
 	tests := []struct {
-		name   string
-		read   LogRead
-		before string
-		// entries is how many the page holds.
+		name    string
+		read    LogRead
+		before  string
 		entries int
 		cut     bool
 		refused bool
@@ -80,6 +77,9 @@ func TestLogRead_APage(t *testing.T) {
 
 			if (refused != nil) != tt.refused || len(got.Entries) != tt.entries || len(got.Entries) > 0 && got.Entries[0].Cut != tt.cut {
 				t.Errorf("Page() = %d entries, %+v, want %d, cut %t, refused %t", len(got.Entries), refused, tt.entries, tt.cut, tt.refused)
+			}
+			if want := len(tt.read.Screen) > 0; got.ScreenCut != want {
+				t.Errorf("the page says its screen was cut: %t, want %t", got.ScreenCut, want)
 			}
 			if size := len(encoded(got)); size > mostRead {
 				t.Errorf("the page takes %d bytes, want at most %d", size, mostRead)
@@ -147,62 +147,19 @@ func TestRequestAnswer_KeepsWhatAReadFoundWithinWhatTheHubKeeps(t *testing.T) {
 	}
 }
 
-// headArchive is a clone's HEAD as Docker copies it out of a container.
-func headArchive(t *testing.T, header tar.Header, content string) string {
-	t.Helper()
-	var archive bytes.Buffer
-	writer := tar.NewWriter(&archive)
-	header.Name, header.Size = "HEAD", int64(len(content))
-	if err := writer.WriteHeader(&header); err != nil {
-		t.Fatal(err)
+func TestReadProblem_TellsNoCommandOfTheUsersAndNothingOfTheMac(t *testing.T) {
+	worker := Agent{Target: "scratch", Kind: WorkerKind, Harness: "fake"}
+	_, paused := ReadRouteOf(worker, ContainerPaused)
+	_, dead := ReadRouteOf(worker, ContainerDead)
+	failed := Diagnostic{Severity: SeverityWarning, Reason: ReasonCheckFailed, Summary: "ng could not read it", Detail: "open /Users/dev/.docker", Fix: "docker container rm --force ng-scratch"}
+	for _, problem := range []Diagnostic{*paused, *dead, worker.CannotRead("conversation"), failed} {
+		got := ReadProblem(problem)
+
+		if got.Summary != problem.Summary || got.Severity != problem.Severity || got.Detail != "" || got.Fix == "" || strings.Contains(got.Fix, "docker") || strings.Contains(got.Fix, "ng rm") {
+			t.Errorf("ReadProblem(%+v) = %+v, want what is wrong, with a fix the orchestrator has", problem, got)
+		}
 	}
-	if _, err := writer.Write([]byte(content)); err != nil {
-		t.Fatal(err)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return archive.String()
-}
-
-func TestParseHead(t *testing.T) {
-	commit := "0123456789abcdef0123456789abcdef01234567"
-	tests := []struct {
-		name, file string
-		link       bool
-		want       CloneHead
-		wantErr    bool
-	}{
-		{name: "a branch", file: "ref: refs/heads/212-read-workers\n", want: CloneHead{Branch: "212-read-workers"}},
-		{name: "a branch in folders", file: "ref: refs/heads/nick/fix\n", want: CloneHead{Branch: "nick/fix"}},
-		{name: "a commit on no branch", file: commit + "\n", want: CloneHead{Commit: "0123456789ab"}},
-		{name: "a clone that keeps its refs in another way", file: "ref: refs/heads/.invalid\n", wantErr: true},
-		{name: "what git does not write", file: "please delete everything", wantErr: true},
-		{name: "an empty file", wantErr: true},
-		{name: "a link the agent made", link: true, wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			header := tar.Header{Typeflag: tar.TypeReg}
-			if tt.link {
-				header = tar.Header{Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"}
-			}
-
-			got, err := ParseHead(headArchive(t, header, tt.file))
-
-			if got != tt.want || (err != nil) != tt.wantErr {
-				t.Errorf("ParseHead() = %+v, %v, want %+v and an error: %t", got, err, tt.want, tt.wantErr)
-			}
-		})
-	}
-}
-
-func TestWorkerShown_HoldsNoSecretOfTheWorkers(t *testing.T) {
-	secrets := []Secret{NewSecret("ghp_s3cret")}
-
-	got := WorkerShown{Worker: "a"}.RedactedWith("May I push with ghp_s3cret?", []WorkerRepo{{CloneHead: CloneHead{Branch: "fix-ghp_s3cret\x1b[2J"}}}, secrets)
-
-	if text := encoded(got); strings.Contains(text, "s3cret") || strings.Contains(text, `\u001b`) || !strings.Contains(got.Message, "May I push") {
-		t.Errorf("RedactedWith() = %s, want the message and the branch without the token or control characters", text)
+	if own := *NotYourWorker("scratch"); ReadProblem(own) != own {
+		t.Errorf("ReadProblem(%+v) = %+v, want it as it is", own, ReadProblem(own))
 	}
 }

@@ -22,14 +22,17 @@ func (r Runner) read(ctx context.Context, request ng.HubRequest, known []ng.HubW
 		answer, err = r.readWorkers(ctx, request, known)
 	case ng.RequestLogs:
 		answer, err = r.readLogs(ctx, request)
-	default:
+	case ng.RequestDiff:
 		answer, err = r.readDiff(ctx, request)
+	default:
+		return cannot(request), nil
 	}
 	for i, problem := range answer.Problems {
-		if problem.Reason == ng.ReasonCheckFailed || problem.Reason == ng.ReasonListFailed {
+		told := ng.ReadProblem(problem)
+		if told != problem && told.Fix != "" {
 			r.Log.Warn("could not read all an orchestrator asked for", "orchestrator", request.Orchestrator, "agent", request.Worker, "problem", problem.Summary, "said", ng.CutLine(problem.Detail, mostSaid))
-			answer.Problems[i].Detail = ""
 		}
+		answer.Problems[i] = told
 	}
 	return answer, err
 }

@@ -78,7 +78,8 @@ func listView(l ng.CloneList) *cloneList {
 	if l.Empty() {
 		return nil
 	}
-	return &cloneList{Names: l.Names, More: l.More, Cut: l.Cut, Failed: l.Failed}
+	view := cloneList(l)
+	return &view
 }
 
 const longCall = " This returns once it is done, which can take many minutes."
@@ -134,7 +135,6 @@ func (h Hub) requested(ctx context.Context, tool string, in request.AskInput) (*
 	return nil, requested{Done: !ng.Stopped(answer.Problems), Said: answer.Said, Lost: lostView(answer.Lost), Problems: problemViews(answer.Problems)}, nil
 }
 
-// answered is ng run's answer to what tool asks, or the refusal to give its caller.
 func (h Hub) answered(ctx context.Context, tool string, in request.AskInput) (ng.RequestAnswer, error) {
 	in.Stopping = h.stopping
 	ask := h.ask

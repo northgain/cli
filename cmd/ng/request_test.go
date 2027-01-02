@@ -88,7 +88,6 @@ func TestRun_AnOrchestratorStartsAWorkerThatRunsItsFirstInstructionReadsItAndSto
 			for _, want := range []struct{ caller, tool, output string }{
 				{lead.name, "ng_request_start", "Started worker " + worker.name},
 				{worker.name, "ng_siblings", lead.name},
-				// What the worker was told, and what it answered.
 				{lead.name, "ng_logs", "Begin the task your instructions give you"},
 				{lead.name, "ng_logs", "All finished."},
 				{lead.name, "ng_request_stop", "Stopped worker " + worker.name},

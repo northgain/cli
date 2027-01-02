@@ -2,7 +2,7 @@ package agent
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"sync"
 
 	"github.com/northgain/cli/internal/ng"
@@ -53,6 +53,8 @@ func (w Workers) Run(ctx context.Context, in WorkersInput) (WorkersResult, error
 	if refused := standing.Refused(in.For, ng.Agent{}, false); refused != nil {
 		return WorkersResult{Diagnostics: listed(refused)}, nil
 	}
+	// Read before the containers are listed, so a start that ends in between is counted in one of the two.
+	starting, unknown := w.Starts.StartsHeld(ctx)
 	agents, containers, err := w.List.agents(ctx)
 	if err != nil {
 		return WorkersResult{}, err
@@ -64,10 +66,10 @@ func (w Workers) Run(ctx context.Context, in WorkersInput) (WorkersResult, error
 		}
 	}
 	team := ng.TeamOf(in.For.Orchestrator, in.Known, w.List.read(ctx, own))
-	shown := make([]ng.WorkerShown, len(team))
+	shown, failed := make([]ng.WorkerShown, len(team)), make([]error, len(team))
 	var reads sync.WaitGroup
 	for i, worker := range team {
-		reads.Go(func() { shown[i] = w.show(ctx, worker) })
+		reads.Go(func() { shown[i], failed[i] = w.show(ctx, worker) })
 	}
 	reads.Wait()
 	// An agent the user made under a worker's name while it was read is not the orchestrator's to read.
@@ -77,48 +79,55 @@ func (w Workers) Run(ctx context.Context, in WorkersInput) (WorkersResult, error
 	}
 	for i, worker := range ng.TeamOf(in.For.Orchestrator, in.Known, now) {
 		if worker.Listed == nil {
-			shown[i] = worker.Shown()
+			shown[i], failed[i] = worker.Shown(nil, nil), nil
 		}
 	}
-	room, diagnostics := w.room(ctx, containers)
-	return WorkersResult{Team: ng.TeamShown{Workers: shown, MayStart: room}, Diagnostics: diagnostics}, nil
-}
-
-// room is how many more workers may start, as an orchestrator's start counts them, and nil with a warning when ng cannot tell.
-func (w Workers) room(ctx context.Context, containers []ng.AgentContainer) (*int, []ng.Diagnostic) {
-	starting, err := w.Starts.StartsHeld(ctx)
-	if err == nil {
-		var settings ng.AgentSettings
-		if settings, _, err = readSettings(ctx, w.Settings, nil); err == nil {
-			room := ng.CountWorkers("", containers, starting).Room(settings.MaxWorkers)
-			return &room, nil
+	result := WorkersResult{Team: ng.TeamShown{Workers: shown}}
+	for i, err := range failed {
+		if err != nil {
+			result.Diagnostics = append(result.Diagnostics, notAllRead("ng could not read all of worker "+team[i].Target, err))
 		}
 	}
-	return nil, []ng.Diagnostic{{
-		Severity: ng.SeverityWarning, Reason: ng.ReasonCheckFailed, Summary: "ng could not tell how many more workers may start", Detail: ng.Printable(err.Error()),
-	}}
+	var settings ng.AgentSettings
+	if unknown == nil {
+		settings, _, unknown = readSettings(ctx, w.Settings, nil)
+	}
+	if unknown != nil {
+		result.Diagnostics = append(result.Diagnostics, notAllRead("ng could not tell how many more workers may start", unknown))
+		return result, nil
+	}
+	room := ng.CountWorkers("", containers, starting).Room(settings.MaxWorkers)
+	result.Team.MayStart = &room
+	return result, nil
 }
 
-func (w Workers) show(ctx context.Context, worker ng.TeamWorker) ng.WorkerShown {
-	shown := worker.Shown()
+func notAllRead(summary string, err error) ng.Diagnostic {
+	return ng.Diagnostic{Severity: ng.SeverityWarning, Reason: ng.ReasonCheckFailed, Summary: summary, Detail: ng.Printable(err.Error())}
+}
+
+// show is the worker as its orchestrator sees it, and why any of it could not be read.
+func (w Workers) show(ctx context.Context, worker ng.TeamWorker) (ng.WorkerShown, error) {
 	if worker.Listed == nil {
-		return shown
+		return worker.Shown(nil, nil), nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, mostReading)
 	defer cancel()
 	secrets, err := w.Secrets.GivenSecrets(ctx, worker.Listed.Container(), ng.SecretEnv(w.Harnesses...))
 	if err != nil {
-		// Without its secrets nothing it wrote can be redacted.
-		shown.Unread = "ng could not read what it is blocked on, nor its branches"
-		return shown
+		return worker.ShownUnread(), err
+	}
+	var failed []error
+	if unread := worker.Listed.Unread; unread != nil {
+		failed = append(failed, errors.New(unread.Summary+": "+unread.Detail))
 	}
 	var repos []ng.WorkerRepo
 	for _, clone := range worker.Listed.Clones() {
 		repo := ng.WorkerRepo{Repo: clone.Repo.Name}
 		if repo.CloneHead, err = w.Heads.CloneHead(ctx, worker.Listed.Container(), clone.Dir); err != nil {
-			repo.Unread = fmt.Sprintf("ng could not read what %s has checked out", clone.Repo.Name)
+			repo.Unread = "ng could not read what it has checked out"
+			failed = append(failed, err)
 		}
 		repos = append(repos, repo)
 	}
-	return shown.RedactedWith(worker.Listed.Message, repos, secrets)
+	return worker.Shown(repos, secrets), redacted(errors.Join(failed...), secrets)
 }

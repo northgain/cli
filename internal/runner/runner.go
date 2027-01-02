@@ -190,7 +190,7 @@ func (l *loop) listed(ctx context.Context, update agent.WatchUpdate) {
 		l.running.Go(func() { l.watchHub(watching, ctx) })
 	case !answering && l.closeHub != nil:
 		l.closeHub()
-		l.closeHub, l.pending, l.unclosed, l.heard = nil, nil, nil, false
+		l.closeHub, l.pending, l.unclosed, l.workers, l.heard = nil, nil, nil, nil, false
 	}
 }
 

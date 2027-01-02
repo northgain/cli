@@ -104,7 +104,7 @@ func LogEntries(turns []Turn, secrets []Secret) []LogEntry {
 	entries := make([]LogEntry, 0, len(turns))
 	for _, turn := range turns {
 		turn = turn.Redacted(secrets)
-		entry := LogEntry{ID: hashOf(entryIDDigits, turn.ID), Words: turn.Words}
+		entry := LogEntry{ID: hashOf(shortIDDigits, turn.ID), Words: turn.Words}
 		if turn.Tool != nil {
 			entry.Tool = toolShown(*turn.Tool)
 		}

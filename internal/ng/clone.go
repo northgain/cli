@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -93,4 +94,35 @@ func archiveFiles(printed string) (map[string]string, error) {
 		}
 		files[path.Clean(header.Name)] = string(content)
 	}
+}
+
+// CloneHead is what a clone has checked out: a branch, or a commit on none.
+type CloneHead struct {
+	Branch string `json:"branch,omitempty"`
+	Commit string `json:"commit,omitempty"`
+}
+
+// HeadFile is the file in the folder of a clone that says what it has checked out.
+const HeadFile = ".git/HEAD"
+
+const shownCommit = 12
+
+var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+
+// ParseHead reads the archive of a clone's HeadFile. The agent can write the file, so what git would not have written is an error.
+func ParseHead(printed string) (CloneHead, error) {
+	files, err := archiveFiles(printed)
+	if err != nil {
+		return CloneHead{}, fmt.Errorf("read what is checked out: %w", err)
+	}
+	head := strings.TrimSpace(files["HEAD"])
+	branch, onBranch := strings.CutPrefix(head, "ref: refs/heads/")
+	switch {
+	// Git writes this name where another file says what is checked out.
+	case onBranch && branch != "" && branch != ".invalid":
+		return CloneHead{Branch: branch}, nil
+	case commitPattern.MatchString(head):
+		return CloneHead{Commit: head[:shownCommit]}, nil
+	}
+	return CloneHead{}, errors.New("read what is checked out: the file names no branch and no commit")
 }

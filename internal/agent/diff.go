@@ -34,10 +34,10 @@ type DiffResult struct {
 // Run reads each repo in turn, each within its own time and an even share of the size limit, so one repo never crowds out the rest.
 func (d Diff) Run(ctx context.Context, in DiffInput) (DiffResult, error) {
 	result, err := d.read(ctx, in)
-	if in.For == nil || err != nil || ng.Stopped(result.Diagnostics) {
+	if err != nil {
 		return result, err
 	}
-	refused, err := d.Reading.refuseReplaced(ctx, *in.For, result.Agent)
+	refused, err := d.Reading.refuseReplaced(ctx, in.For, result.Agent, result.Diagnostics)
 	if err != nil || refused != nil {
 		return DiffResult{Diagnostics: listed(refused)}, err
 	}

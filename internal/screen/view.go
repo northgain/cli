@@ -600,7 +600,7 @@ func (m model) row(a ng.ListedAgent, selected bool, width, most int) []string {
 	case paneOf(a) == orchestratorsPane:
 		// Its second line is for its workers, so its ticket shares the first.
 		named = titled(a.Agent)
-		if m.workers != nil {
+		if m.workersKnown {
 			second = ng.CountTeam(ng.TeamOf(a.Target, m.workers, m.listed)).Words()
 		}
 	case a.TicketTitle != "":

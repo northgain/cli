@@ -118,7 +118,7 @@ func (a Ask) Run(ctx context.Context, in AskInput) (ng.RequestAnswer, error) {
 	case ng.RequestLogs:
 		request.Details = ng.LogDetails{Before: in.Before}.Encode()
 	}
-	// Identical calls share one request, so the limit on requests does not hold them back.
+	// Identical calls that do not read share one request, so the limit on requests does not hold them back.
 	if !a.Waiting.add(in.Caller.Target, in.Action) {
 		return ng.RequestAnswer{}, ng.ErrTooManyWaiting
 	}

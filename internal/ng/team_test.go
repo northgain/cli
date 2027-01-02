@@ -1,6 +1,9 @@
 package ng
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestTeamOf_IsTheOrchestratorsOwnWorkersByTheirTokens(t *testing.T) {
 	worker := func(target, token string) Agent {
@@ -18,5 +21,17 @@ func TestTeamOf_IsTheOrchestratorsOwnWorkersByTheirTokens(t *testing.T) {
 	}
 	if count := CountTeam(got); count != (TeamCount{Workers: 3, Working: 1}) {
 		t.Errorf("CountTeam() = %+v, want 3 workers, one of them working", count)
+	}
+}
+
+func TestTeamWorker_ShownHoldsNoSecretOfTheWorkers(t *testing.T) {
+	secrets := []Secret{NewSecret("ghp_s3cret")}
+
+	worker := TeamWorker{Target: "a", Listed: &ListedAgent{Activity: Activity{State: AgentBlocked, Message: "May I push with ghp_s3cret?"}}}
+
+	got := worker.Shown([]WorkerRepo{{CloneHead: CloneHead{Branch: "fix-ghp_s3cret\x1b[2J"}}}, secrets)
+
+	if text := encoded(got); strings.Contains(text, "s3cret") || strings.Contains(text, `\u001b`) || !strings.Contains(got.Message, "May I push") {
+		t.Errorf("Shown() = %s, want the message and the branch without the token or control characters", text)
 	}
 }

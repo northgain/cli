@@ -47,12 +47,13 @@ type repoOnView struct {
 }
 
 type logView struct {
-	Notice   string      `json:"notice" jsonschema:"whose words these are"`
-	Screen   []string    `json:"screen,omitempty" jsonschema:"the last lines its screen shows now, only on the newest page and while it runs"`
-	Entries  []entryView `json:"entries" jsonschema:"what was said and done, newest first"`
-	Older    string      `json:"older,omitempty" jsonschema:"give it as before for the next older page. It is left out on the last page"`
-	LeftOut  int         `json:"left_out,omitempty" jsonschema:"how many bytes of the conversation are older still, which ng does not read"`
-	Problems []problem   `json:"problems,omitempty"`
+	Notice    string      `json:"notice" jsonschema:"whose words these are"`
+	Screen    []string    `json:"screen,omitempty" jsonschema:"the last lines its screen shows now, only on the newest page and while it runs"`
+	ScreenCut bool        `json:"screen_cut,omitempty" jsonschema:"whether the ends of the screen's long lines were left out"`
+	Entries   []entryView `json:"entries" jsonschema:"what was said and done, newest first"`
+	Older     string      `json:"older,omitempty" jsonschema:"give it as before for the next older page. It is left out on the last page"`
+	LeftOut   int         `json:"left_out,omitempty" jsonschema:"how many bytes of the conversation are older still, which ng does not read"`
+	Problems  []problem   `json:"problems,omitempty"`
 }
 
 type entryView struct {
@@ -125,7 +126,7 @@ func (h Hub) addLogs(server *mcp.Server, caller ng.HubAgent) {
 		if answer.Log == nil {
 			return nil, view, nil
 		}
-		view.Screen, view.Older, view.LeftOut = answer.Log.Screen, answer.Log.Older, answer.Log.LeftOut
+		view.Screen, view.ScreenCut, view.Older, view.LeftOut = answer.Log.Screen, answer.Log.ScreenCut, answer.Log.Older, answer.Log.LeftOut
 		for _, e := range answer.Log.Entries {
 			one := entryView{Cut: e.Cut}
 			if e.Words != nil {
@@ -154,9 +155,9 @@ func (h Hub) addDiff(server *mcp.Server, caller ng.HubAgent) {
 		if answer.Changes == nil {
 			return nil, view, nil
 		}
-		part := func(p ng.DiffPart) partView { return partView{Text: p.Text, Cut: p.Cut, Failed: p.Failed} }
+
 		for _, r := range answer.Changes.Repos {
-			view.Repos = append(view.Repos, repoDiffView{Repo: r.Repo, Default: r.Default, Commits: part(r.Commits), Uncommitted: part(r.Uncommitted), Untracked: listView(r.Untracked)})
+			view.Repos = append(view.Repos, repoDiffView{Repo: r.Repo, Default: r.Default, Commits: partView(r.Commits), Uncommitted: partView(r.Uncommitted), Untracked: listView(r.Untracked)})
 		}
 		return nil, view, nil
 	})

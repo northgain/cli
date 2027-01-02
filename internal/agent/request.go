@@ -17,7 +17,8 @@ type Requests interface {
 	BeginRequest(ctx context.Context, hub ng.Hub, key string, run ng.WorkerRun) (ng.RequestStanding, error)
 }
 
-// begin is called under the worker's lock, just before anything is changed, so what the hub says of whose worker it is still holds.
+// begin asks the hub whether the request may be carried out. Its word holds while the caller has the worker's lock.
+// A read takes no lock, so it has to find the worker again once it has read, as refuseReplaced does.
 func begin(ctx context.Context, requests Requests, hub ng.Hub, request ng.HubRequest, run ng.WorkerRun) (*ng.RequestStanding, error) {
 	standing, err := requests.BeginRequest(ctx, hub, request.Key, run)
 	if err != nil {

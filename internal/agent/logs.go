@@ -39,10 +39,10 @@ type LogsResult struct {
 // Run reads the agent once.
 func (l Logs) Run(ctx context.Context, in LogsInput) (LogsResult, error) {
 	result, err := l.read(ctx, in)
-	if in.For == nil || err != nil || ng.Stopped(result.Diagnostics) {
+	if err != nil {
 		return result, err
 	}
-	refused, err := l.Reading.refuseReplaced(ctx, *in.For, result.Agent)
+	refused, err := l.Reading.refuseReplaced(ctx, in.For, result.Agent, result.Diagnostics)
 	if err != nil || refused != nil {
 		return LogsResult{Diagnostics: listed(refused)}, err
 	}

@@ -63,12 +63,10 @@ func TestHub_AnothersWorkerIsReadByNoToolAndRefusedLikeOneThatDoesNotExist(t *te
 	}
 }
 
-// refusal is what every tool that reads answers when it read nothing.
 type refusal struct {
 	Problems []problem `json:"problems"`
 }
 
-// saidOf is the log of a worker that said each of texts, oldest first.
 func saidOf(texts ...string) []ng.LogEntry {
 	var turns []ng.Turn
 	for i, text := range texts {
@@ -115,6 +113,18 @@ func TestHub_ASecondPageOfALogCarriesOnWhereTheFirstEndedWhileTheWorkerWorks(t *
 	}
 	if first.Notice != workerNotice || second.Notice != workerNotice {
 		t.Errorf("the pages are marked %q and %q, want the worker's output", first.Notice, second.Notice)
+	}
+}
+
+func TestHub_ALogGivesItsScreenItsToolsAndWhatWasLeftOut(t *testing.T) {
+	hub := newTestHub(t, Hub.tools)
+	page := ng.LogPage{Screen: []string{"Tea or co"}, ScreenCut: true, LeftOut: 7, Entries: []ng.LogEntry{{Cut: true, Tool: &ng.ToolShown{Name: "Bash", Input: "ls", Output: []string{"a"}, LinesLeft: 3}}}}
+
+	got := structured[logView](t, reading(t, hub, "ng_logs", map[string]any{"worker": worker}, func(ng.HubRequest) ng.RequestAnswer { return ng.RequestAnswer{Log: &page} }))
+
+	want := logView{Notice: workerNotice, Screen: page.Screen, ScreenCut: true, LeftOut: 7, Entries: []entryView{{Tool: "Bash", Input: "ls", Output: []string{"a"}, LinesLeft: 3, Cut: true}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ng_logs gave %+v, want %+v", got, want)
 	}
 }
 

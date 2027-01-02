@@ -153,7 +153,7 @@ func (r Runner) carry(ctx context.Context, request ng.HubRequest, known []ng.Hub
 	case ng.RequestWorkers, ng.RequestLogs, ng.RequestDiff:
 		answer, failed = r.read(ctx, request, known)
 	default:
-		answer.Problems = []ng.Diagnostic{{Severity: ng.SeverityError, Reason: ng.ReasonUnusable, Summary: "This ng run cannot " + string(request.Action) + " a worker"}}
+		answer = cannot(request)
 	}
 	if ctx.Err() != nil {
 		return ng.RequestAnswer{}, nil, ctx.Err() //nolint:wrapcheck // only its end matters
@@ -205,4 +205,8 @@ func (r Runner) remove(ctx context.Context, request ng.HubRequest) (ng.RequestAn
 		answer.Said = result.Agent.Ended(ng.RemoveContainer, result.Found, result.Actions)
 	}
 	return answer, err //nolint:wrapcheck // the use case says what it was doing
+}
+
+func cannot(request ng.HubRequest) ng.RequestAnswer {
+	return ng.RequestAnswer{Problems: []ng.Diagnostic{{Severity: ng.SeverityError, Reason: ng.ReasonUnusable, Summary: "This ng run cannot " + string(request.Action) + " a worker"}}}
 }

@@ -1,11 +1,7 @@
 package ng
 
 import (
-	"errors"
-	"fmt"
-	"regexp"
-	"strconv"
-	"strings"
+	"slices"
 	"unicode/utf8"
 )
 
@@ -15,17 +11,10 @@ const (
 	// mostEntry is how many of those one entry of a log takes, and mostScreen its screen, so a page always has room for an entry.
 	mostEntry  = mostRead / 2
 	mostScreen = mostRead / 4
-	// entryIDDigits is as long as the ID of lost work, which is copied the same way.
-	entryIDDigits = lostIDDigits
-	// mostBranch is how many characters of a branch's name are shown.
-	mostBranch = 200
+
 	// leastLine is how many characters are kept of why a part of a repo failed, however many repos share an answer.
 	leastLine = 40
-	// shownCommit is how many digits of a commit are shown.
-	shownCommit = 12
 )
-
-var entryIDPattern = regexp.MustCompile(`^[0-9a-f]{` + strconv.Itoa(entryIDDigits) + `}$`)
 
 // LogDetails is what a request to read a worker's log chooses.
 type LogDetails struct {
@@ -40,7 +29,7 @@ func (d LogDetails) Encode() string {
 
 // Check refuses a place in a log that no page gave.
 func (d LogDetails) Check() *Diagnostic {
-	if d.Before == "" || entryIDPattern.MatchString(d.Before) {
+	if d.Before == "" || shortIDPattern.MatchString(d.Before) {
 		return nil
 	}
 	return &Diagnostic{
@@ -63,6 +52,8 @@ type LogPage struct {
 	Entries []LogEntry `json:"entries"`
 	// Screen is the last lines of what its screen shows now, only on the newest page.
 	Screen []string `json:"screen,omitempty"`
+	// ScreenCut means the ends of the screen's long lines were left out.
+	ScreenCut bool `json:"screen_cut,omitempty"`
 	// Older is the ID to ask for the next page with, and is empty on the last one.
 	Older string `json:"older,omitempty"`
 	// LeftOut is how many bytes of the conversation are older than what ng reads, only on the last page.
@@ -82,8 +73,9 @@ func (r LogRead) Page(before string) (LogPage, *Diagnostic) {
 	end := len(r.Entries)
 	page := LogPage{Entries: []LogEntry{}}
 	if before == "" {
-		page.Screen = shortScreen(r.Screen)
-	} else if end = indexOfEntry(r.Entries, before); end < 0 {
+		page.Screen, page.ScreenCut = shortScreen(r.Screen)
+		// The oldest of that ID, so a worker that saves one ID twice never has its reader go round in a circle.
+	} else if end = slices.IndexFunc(r.Entries, func(e LogEntry) bool { return e.ID == before }); end < 0 {
 		return LogPage{}, &Diagnostic{
 			Severity: SeverityError, Reason: ReasonNotFound, Summary: "The log no longer holds the place the last page ended at",
 			Detail: "the worker began a new conversation, or wrote so much since that the place is past what ng reads",
@@ -105,41 +97,25 @@ func (r LogRead) Page(before string) (LogPage, *Diagnostic) {
 	return page, nil
 }
 
-// indexOfEntry finds the oldest entry of that ID, so a worker that saves one ID twice never has its reader go round in a circle.
-func indexOfEntry(entries []LogEntry, id string) int {
-	for i, entry := range entries {
-		if entry.ID == id {
-			return i
-		}
-	}
-	return -1
-}
-
-func shortScreen(lines []string) []string {
-	for most := mostScreen; ; most /= 2 {
+func shortScreen(lines []string) (short []string, cut bool) {
+	short = fitted(mostScreen, mostScreen, func(most int) []string {
 		var short []string
 		for _, line := range lines {
-			line, _ = cutBytes(line, most)
+			line, _ = CutBytes(line, most)
 			short = append(short, line)
 		}
-		if most == 0 || len(encoded(short)) <= mostScreen {
-			return short
-		}
-	}
+		return short
+	})
+	return short, !slices.Equal(short, lines)
 }
 
-// short is the entry with each of its texts cut until it takes at most mostEntry.
 func (e LogEntry) short() LogEntry {
-	for most := mostEntry; ; most /= 2 {
-		if short := e.cutTo(most); most == 0 || len(encoded(short)) <= mostEntry {
-			return short
-		}
-	}
+	return fitted(mostEntry, mostEntry, e.cutTo)
 }
 
 func (e LogEntry) cutTo(most int) LogEntry {
 	cut := func(text string) string {
-		kept, left := cutBytes(text, most)
+		kept, left := CutBytes(text, most)
 		e.Cut = e.Cut || left
 		return kept
 	}
@@ -159,8 +135,17 @@ func (e LogEntry) cutTo(most int) LogEntry {
 	return e
 }
 
-// cutBytes is the start of text in at most most bytes, never splitting a character, and whether any was left out.
-func cutBytes(text string, most int) (string, bool) {
+// fitted is what cut makes of a value with the most of it, from start down, that takes at most limit bytes as JSON. Cut to nothing, it may still take more.
+func fitted[T any](start, limit int, cut func(most int) T) T {
+	for most := start; ; most /= 2 {
+		if short := cut(most); most == 0 || len(encoded(short)) <= limit {
+			return short
+		}
+	}
+}
+
+// CutBytes is the start of text in at most most bytes, never splitting a character, and whether any was left out.
+func CutBytes(text string, most int) (string, bool) {
 	if len(text) <= most {
 		return text, false
 	}
@@ -196,18 +181,14 @@ func ChangesOf(diffs []RepoDiff) *WorkerChanges {
 
 // short is the changes with every part cut alike until they take at most mostRead, so a small part stays whole beside a large one.
 func (c WorkerChanges) short() WorkerChanges {
-	for most := mostRead; ; most = most * 3 / 4 {
-		if c = c.cutTo(most); most == 0 || len(encoded(c)) <= mostRead {
-			return c
-		}
-	}
+	return fitted(mostRead, mostRead, c.cutTo)
 }
 
 func (c WorkerChanges) cutTo(most int) WorkerChanges {
 	// Never cut to nothing, which would read as a part that did not fail.
 	line := func(text string) string { return CutLine(text, min(mostAnswerLine, max(most, leastLine))) }
 	part := func(p DiffPart) DiffPart {
-		text, cut := cutBytes(p.Text, most)
+		text, cut := CutBytes(p.Text, most)
 		p.Text, p.Cut, p.Failed = text, p.Cut || cut, line(p.Failed)
 		return p
 	}
@@ -228,108 +209,4 @@ func (c WorkerChanges) cutTo(most int) WorkerChanges {
 		repos = append(repos, r)
 	}
 	return WorkerChanges{Repos: repos}
-}
-
-// TeamShown is every worker of an orchestrator, and how many more may start.
-type TeamShown struct {
-	Workers []WorkerShown `json:"workers"`
-	// Left is how many more workers it has, past what an answer holds.
-	Left int `json:"left,omitempty"`
-	// MayStart is nil when ng could not tell.
-	MayStart *int `json:"may_start,omitempty"`
-}
-
-// WorkerShown is how one worker is doing, for its orchestrator.
-type WorkerShown struct {
-	Worker string     `json:"worker"`
-	State  AgentState `json:"state"`
-	// BlockedOn and Message are empty unless it is blocked.
-	BlockedOn BlockedOn `json:"blocked_on,omitempty"`
-	Message   string    `json:"message,omitempty"`
-	// Ticket and Title are empty for a worker on a name.
-	Ticket string       `json:"ticket,omitempty"`
-	Title  string       `json:"title,omitempty"`
-	Repos  []WorkerRepo `json:"repos,omitempty"`
-	// Unread says what ng could not read of it, and is empty when it could.
-	Unread string `json:"unread,omitempty"`
-}
-
-// WorkerRepo is a repo a worker clones, and what it has checked out there.
-type WorkerRepo struct {
-	Repo string `json:"repo"`
-	CloneHead
-	Unread string `json:"unread,omitempty"`
-}
-
-// AgentGone is a worker the hub still knows whose container is gone.
-const AgentGone AgentState = "gone"
-
-// Shown is how the worker is doing. Nothing it chose the words of is in it: RedactedWith adds that once its secrets are known.
-func (w TeamWorker) Shown() WorkerShown {
-	if w.Listed == nil {
-		return WorkerShown{Worker: w.Target, State: AgentGone}
-	}
-	shown := WorkerShown{Worker: w.Target, State: w.Listed.State, BlockedOn: w.Listed.BlockedOn, Title: w.Listed.TicketTitle}
-	if ticket, on := w.Listed.Ticket(); on {
-		shown.Ticket = ticket.String()
-	}
-	if w.Listed.Unread != nil {
-		shown.Unread = w.Listed.Unread.Summary
-	}
-	return shown
-}
-
-// RedactedWith adds the question or error the worker is blocked on and what its repos have checked out, each of secrets replaced.
-func (s WorkerShown) RedactedWith(message string, repos []WorkerRepo, secrets []Secret) WorkerShown {
-	s.Message = Redact(message, secrets)
-	for _, repo := range repos {
-		repo.Branch = CutLine(Redact(repo.Branch, secrets), mostBranch)
-		s.Repos = append(s.Repos, repo)
-	}
-	return s
-}
-
-// short is the team with every message cut alike until it takes at most mostRead, then the last workers left out until the rest does.
-func (t TeamShown) short() TeamShown {
-	workers := t.Workers
-	for most := mostMessage; len(encoded(t)) > mostRead && most > 0; most /= 2 {
-		t.Workers = make([]WorkerShown, 0, len(workers))
-		for _, worker := range workers {
-			worker.Message = cutTo(worker.Message, most)
-			t.Workers = append(t.Workers, worker)
-		}
-	}
-	for len(encoded(t)) > mostRead && len(t.Workers) > 0 {
-		t.Workers, t.Left = t.Workers[:len(t.Workers)-1], t.Left+1
-	}
-	return t
-}
-
-// CloneHead is what a clone has checked out: a branch, or a commit on none.
-type CloneHead struct {
-	Branch string `json:"branch,omitempty"`
-	Commit string `json:"commit,omitempty"`
-}
-
-// HeadFile is the file in the folder of a clone that says what it has checked out.
-const HeadFile = ".git/HEAD"
-
-var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
-
-// ParseHead reads the archive of a clone's HeadFile. The agent can write the file, so what git would not have written is an error.
-func ParseHead(printed string) (CloneHead, error) {
-	files, err := archiveFiles(printed)
-	if err != nil {
-		return CloneHead{}, fmt.Errorf("read what is checked out: %w", err)
-	}
-	head := strings.TrimSpace(files["HEAD"])
-	branch, onBranch := strings.CutPrefix(head, "ref: refs/heads/")
-	switch {
-	// Git writes this name where another file says what is checked out.
-	case onBranch && branch != "" && branch != ".invalid":
-		return CloneHead{Branch: branch}, nil
-	case commitPattern.MatchString(head):
-		return CloneHead{Commit: head[:shownCommit]}, nil
-	}
-	return CloneHead{}, errors.New("read what is checked out: the file names no branch and no commit")
 }

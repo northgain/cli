@@ -2,7 +2,6 @@ package docker
 
 import (
 	"archive/tar"
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -180,16 +179,11 @@ func TestGivenSecrets_AreTheValuesOfTheNamedVariablesAlone(t *testing.T) {
 }
 
 func TestCloneHead_CopiesItOutAndRunsNothingInTheContainer(t *testing.T) {
-	var archive bytes.Buffer
-	writer := tar.NewWriter(&archive)
-	const head = "ref: refs/heads/fix-login\n"
-	if err := writer.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: "HEAD", Size: int64(len(head))}); err != nil {
+	archive, err := tarOf([]tarEntry{{header: owned(tar.TypeReg, "HEAD", 0o644), content: "ref: refs/heads/fix-login\n"}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := writer.Write([]byte(head)); err != nil {
-		t.Fatal(err)
-	}
-	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: archive.String()}, nil)}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: string(archive)}, nil)}
 
 	got, err := New(runner).CloneHead(t.Context(), "ng-api-42", "/home/agent/api-42/cli")
 

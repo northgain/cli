@@ -454,6 +454,8 @@ const (
 	AgentFailed AgentState = "failed"
 	// AgentStarting is an agent this ng is starting, which Docker does not list yet.
 	AgentStarting AgentState = "starting"
+	// AgentGone is a worker the hub still knows whose container is gone.
+	AgentGone AgentState = "gone"
 )
 
 // The states of an agent that runs and whose harness says what it is doing, in place of AgentRunning.
@@ -511,9 +513,7 @@ func ParseActivity(data []byte) Activity {
 		return Activity{State: read.State}
 	case read.State == AgentBlocked && (read.BlockedOn == BlockedOnQuestion || read.BlockedOn == BlockedOnError):
 		read.Message = strings.Join(strings.Fields(Printable(read.Message)), " ")
-		if len(read.Message) > mostMessage {
-			read.Message = strings.ToValidUTF8(read.Message[:mostMessage], "")
-		}
+		read.Message, _ = CutBytes(read.Message, mostMessage)
 		return read
 	}
 	return Activity{}

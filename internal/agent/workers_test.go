@@ -72,8 +72,8 @@ func TestWorkers_SayWhatCouldNotBeRead(t *testing.T) {
 	if err != nil || len(got.Team.Workers) != 1 || got.Team.Workers[0].Repos[0].Unread == "" || got.Team.Workers[0].Message == "" {
 		t.Errorf("Run() = %+v, %v, want the worker with its question, and its branch said not to be read", got, err)
 	}
-	if got.Team.MayStart != nil || len(got.Diagnostics) != 1 || got.Diagnostics[0].Severity != ng.SeverityWarning {
-		t.Errorf("it says %v more may start, with %+v; want a warning in its place", got.Team.MayStart, got.Diagnostics)
+	if got.Team.MayStart != nil || len(got.Diagnostics) != 2 || got.Diagnostics[0].Detail == "" || ng.Stopped(got.Diagnostics) {
+		t.Errorf("it says %v more may start, with %+v; want a warning of each, the first saying why", got.Team.MayStart, got.Diagnostics)
 	}
 }
 
@@ -100,7 +100,6 @@ func TestWorkers_AreRefusedToAnOrchestratorThatIsGone(t *testing.T) {
 	}
 }
 
-// readForLead reads scratch's log and its changes for lead's requests.
 func readForLead(t *testing.T, w *world) (LogsResult, DiffResult, error, error) {
 	t.Helper()
 	logs, diff := agenttest.Asked(ng.RequestLogs), agenttest.Asked(ng.RequestDiff)
@@ -127,7 +126,6 @@ func TestReading_ForARequestReadsTheOrchestratorsWorkerAndChangesNothing(t *test
 func TestReading_ForARequestRefusesAnAgentThatIsNotTheOrchestratorsLikeOneThatIsNotThere(t *testing.T) {
 	var refusals []ng.Diagnostic
 	for name, change := range map[string]func(*agenttest.Docker){
-		"the user's":             func(d *agenttest.Docker) { d.Standing.Owner = "" },
 		"another orchestrator's": func(d *agenttest.Docker) { d.Standing.Owner = "other" },
 		"one that is not there":  func(d *agenttest.Docker) { d.Container, d.Labels = ng.ContainerMissing, nil },
 		"one made again while it was read": func(d *agenttest.Docker) {

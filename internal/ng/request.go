@@ -16,8 +16,8 @@ import (
 const (
 	// MostOpenRequests is how many requests of one orchestrator may wait for an answer at once.
 	MostOpenRequests = 32
-	// MostOpenReads is how many requests to read workers one orchestrator may have waiting, beside MostOpenRequests, so reads never keep it from stopping a worker.
-	MostOpenReads = 8
+	// mostOpenReads is how many requests to read workers one orchestrator may have waiting, beside MostOpenRequests, so reads never keep it from stopping a worker.
+	mostOpenReads = 8
 	// mostInstruction is how many bytes a first instruction may take. A request keeps it as JSON, where escaping can make it six times as long.
 	mostInstruction = 8 << 10
 	// mostRequestRepos is how many repos a request may name.
@@ -70,7 +70,7 @@ func (a RequestAction) Reads() bool {
 // MostOpen is how many requests like this one, a read or not, one orchestrator may have waiting.
 func (a RequestAction) MostOpen() int {
 	if a.Reads() {
-		return MostOpenReads
+		return mostOpenReads
 	}
 	return MostOpenRequests
 }
@@ -204,7 +204,7 @@ func (d RemoveDetails) Encode() string {
 
 // DiscardRefused refuses a discard no Lost has as its ID, and is nil for an empty one.
 func DiscardRefused(discard string) *Diagnostic {
-	if discard == "" || lostIDPattern.MatchString(discard) {
+	if discard == "" || shortIDPattern.MatchString(discard) {
 		return nil
 	}
 	return &Diagnostic{
@@ -347,6 +347,24 @@ func RequestFailed(request HubRequest) Diagnostic {
 		Summary:  "ng could not " + failed + ", for a reason on the user's Mac",
 		Fix:      "ask again, and if it fails again tell the user that the log of ng run says why",
 	}
+}
+
+// ReadProblem is what the orchestrator is told of a problem that a read of its worker met. What was found on the user's Mac, and a command only the user has, are left out.
+func ReadProblem(problem Diagnostic) Diagnostic {
+	told := Diagnostic{Severity: problem.Severity, Reason: problem.Reason, Summary: problem.Summary}
+	switch problem.Reason {
+	case ReasonNotFound:
+		// It is worded for the orchestrator already.
+		return problem
+	case ReasonNotRunning:
+	case ReasonOutdated:
+		told.Fix = "tell the user, and do not remove the worker to read it: one made again loses its conversation"
+	case ReasonCheckFailed, ReasonListFailed:
+		told.Fix = "tell the user that the log of ng run says why"
+	default:
+		told.Fix = "ask again later, and tell the user if it still cannot be read"
+	}
+	return told
 }
 
 // owns compares tokens, so an agent the user made again under the name of a worker is not taken for it.

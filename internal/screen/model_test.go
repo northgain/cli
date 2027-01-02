@@ -88,14 +88,15 @@ func TestDraw_AnOrchestratorsRowCountsItsWorkersByState(t *testing.T) {
 	tests := []struct {
 		name    string
 		workers []ng.HubWorker
+		known   bool
 		want    string
 	}{
-		{name: "some and none", workers: workers, want: `│    ● lead · Split it +│\n│ +2 working, 1 blocked, 1 done +│\n│    ○ other +│\n│ +No workers yet +│\n╰`},
+		{name: "some and none", workers: workers, known: true, want: `│    ● lead · Split it +│\n│ +2 working, 1 blocked, 1 done +│\n│    ○ other +│\n│ +No workers yet +│\n╰`},
 		{name: "while the hub does not say whose they are", want: `│    ● lead · Split it +│\n│    ○ other +│\n╰`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m, _ := update(t, sized(t, 80, 24), agentsMsg{WatchUpdate: agent.WatchUpdate{Agents: agents, Workers: tt.workers}})
+			m, _ := update(t, sized(t, 80, 24), agentsMsg{WatchUpdate: agent.WatchUpdate{Agents: agents, Workers: tt.workers, WorkersKnown: tt.known}})
 
 			if got := text(m); !regexp.MustCompile(tt.want).MatchString(got) {
 				t.Errorf("the screen does not match %s:\n%s", tt.want, got)

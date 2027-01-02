@@ -127,12 +127,12 @@ var (
 	ErrNoSuchAgent = errors.New("there is no agent of that name that you may reach")
 	// ErrNoOpenQuestion is returned for answering anything but an open question sent to the caller, in one wording whatever the cause.
 	ErrNoOpenQuestion = errors.New("you have no open question of that ID; a message is closed with ng_ack")
-	// ErrTooManyRequests refuses a request from an orchestrator that has MostOpenRequests waiting.
+	// ErrTooManyRequests refuses a request from an orchestrator that has RequestAction.MostOpen like it waiting.
 	ErrTooManyRequests = errors.New("you have too many requests ng has not answered yet; wait for one of them")
-	// ErrTooManyWaiting refuses a call while MostOpenRequests of its orchestrator's calls wait for an answer.
+	// ErrTooManyWaiting refuses a call while RequestAction.MostOpen of its orchestrator's calls like it wait for an answer.
 	ErrTooManyWaiting = errors.New("too many of your calls wait for ng already; wait for one of them")
-	// ErrStillAsked ends a caller's wait for a request that is still open. Asking the same again joins it.
-	ErrStillAsked = errors.New("ng has not answered yet, and your request stands: make the same call again to go on waiting for it")
+	// ErrStillAsked ends a caller's wait for a request that is still open. Asking the same again joins it, but for a read, which is asked anew.
+	ErrStillAsked = errors.New("ng has not answered yet, and goes on with what you asked: make the same call again to wait for it")
 	// ErrRequestGone is returned for a request whose store was made again while it waited.
 	ErrRequestGone = errors.New("the hub lost your request: ng_siblings says which workers you have now")
 	// ErrNoOpenMessage is returned for acknowledging anything but an open message sent to the caller, in one wording whatever the cause.

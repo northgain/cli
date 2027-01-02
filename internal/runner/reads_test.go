@@ -10,7 +10,6 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// readable is lead's worker scratch, whose harness saved one thing it said.
 func readable() *agenttest.Docker {
 	workers := agenttest.LeadsWorker()
 	workers.Printed = map[string]string{"/home/agent/scratch": "0\nagent: I fixed it.\n"}
@@ -18,7 +17,6 @@ func readable() *agenttest.Docker {
 	return workers
 }
 
-// answered is what h was answered so far.
 func (h *hub) answered() []ng.RequestAnswer {
 	synctest.Wait()
 	h.mu.Lock()
@@ -57,6 +55,29 @@ func TestRunner_AnswersEachReadWithWhatItFound(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestRunner_AnOlderPageOfAStoppedWorkersLogSaysNothingOfItsScreen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, workers := newHub(), readable()
+		workers.Container = ng.ContainerStopped
+		workers.Printed = map[string]string{"/home/agent/scratch": "0\nagent: first\nagent: second\n"}
+		carrying(t, h, workers)
+		h.ask(ng.RequestLogs)
+		newest := h.answered()[0]
+		older := agenttest.Asked(ng.RequestLogs)
+		older.Key, older.Details = strings.Repeat("f", 32), ng.LogDetails{Before: newest.Log.Entries[0].ID}.Encode()
+
+		h.mu.Lock()
+		h.requests = append(h.requests, older)
+		h.tell()
+		h.mu.Unlock()
+
+		got := h.answered()
+		if len(newest.Problems) != 1 || len(got) != 2 || len(got[1].Problems) != 0 || len(got[1].Log.Entries) != 1 || got[1].Log.Entries[0].Words.Text != "first" {
+			t.Errorf("the hub was answered %+v, want the screen missed on the newest page alone, and the older entry after it", got)
+		}
+	})
 }
 
 func TestRunner_AReadDoesNotWaitForALongStartOfTheSameWorker(t *testing.T) {

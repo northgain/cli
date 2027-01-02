@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"slices"
 	"time"
-	"unicode/utf8"
 
 	"github.com/northgain/cli/internal/ng"
 	"github.com/northgain/cli/internal/sqlitefile"
@@ -303,7 +302,6 @@ func (s *Store) OrchestratorOf(ctx context.Context, worker string) (string, bool
 	return orchestrator, true, nil
 }
 
-// ownedWorkers is each worker that has an orchestrator, by target.
 func ownedWorkers(ctx context.Context, conn *sql.Conn) ([]ng.HubWorker, error) {
 	rows, err := conn.QueryContext(ctx, `SELECT a.target, a.role, a.token_hash, o.orchestrator
 FROM worker_orchestrator AS o JOIN agents AS a ON a.target = o.worker ORDER BY a.target`)
@@ -676,14 +674,8 @@ func checkText(texts ...string) error {
 
 // cut shortens a text ng wrote to what the store keeps, never splitting a character.
 func cut(text string) string {
-	if len(text) <= ng.MostHubText {
-		return text
-	}
-	end := ng.MostHubText
-	for end > 0 && !utf8.RuneStart(text[end]) {
-		end--
-	}
-	return text[:end]
+	kept, _ := ng.CutBytes(text, ng.MostHubText)
+	return kept
 }
 
 // checkTime refuses a zero time, which the store would read back as a step that never happened.
