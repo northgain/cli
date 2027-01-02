@@ -140,12 +140,10 @@ func (a Ask) refused(ctx context.Context, in AskInput) (*ng.Diagnostic, error) {
 	if refused := in.Details.Check(in.Worker); refused != nil {
 		return refused, nil
 	}
-	if in.Action.AboutAsker() {
+	if in.Action == ng.RequestStart || in.Action.AboutAsker() {
 		return nil, nil
 	}
 	switch in.Action {
-	case ng.RequestStart:
-		return nil, nil
 	case ng.RequestRemove:
 		// The hub forgets a worker before its removal is answered, and the same call made again is to join that one. The Mac checks whose it is.
 		return ng.DiscardRefused(in.Discard), nil
