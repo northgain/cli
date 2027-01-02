@@ -1,0 +1,2 @@
+ng: "ng hub hand" needs --token-hash, 64 lowercase hex digits
+Run 'ng hub hand --help' for usage.

@@ -285,7 +285,7 @@ func TestAsker_GivesUpWithItsContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := asker{send: func(tea.Msg) {}}.ConfirmRemoveAgent(ctx, agent.RemoveQuestion{})
+	_, err := asker{send: func(tea.Msg) {}, said: new(reply)}.ConfirmRemoveAgent(ctx, agent.RemoveQuestion{})
 
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want context.Canceled", err)
@@ -313,6 +313,10 @@ func controlled(t *testing.T, docker *agenttest.Docker, keychain agenttest.Keych
 		pickKind: agent.PickKind{Settings: agenttest.AddedSettings(), Tickets: tickets},
 		stop:     agent.Stop{Locks: &agenttest.Locks{}, Containers: docker, UserStops: &agenttest.UserStops{}, Now: agenttest.StoppedAt},
 		remove:   agent.Remove{Locks: &agenttest.Locks{}, Reading: agent.Reading{Containers: docker, Readers: docker, Cleanup: docker, Inspector: docker, Now: agenttest.StoppedAt}, UserStops: &agenttest.UserStops{}},
+		hand: agent.Hand{
+			Locks: &agenttest.Locks{}, Kinds: agenttest.Kinds{}, Containers: docker, Teams: docker,
+			Hubs: agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Containers: hubs, Members: docker},
+		},
 		inBackground: func(do func(context.Context) tea.Msg) tea.Cmd {
 			return func() tea.Msg { return do(t.Context()) }
 		},
@@ -344,7 +348,7 @@ func TestUpdate_ASecondQuestionWaitsUntilTheFirstIsAnswered(t *testing.T) {
 	if len(second) != 0 {
 		t.Error("a doubled y answered the second question too")
 	}
-	if said := <-first; said != removeIt {
+	if said := <-first; said != goAhead {
 		t.Error("the first removal was not told yes")
 	}
 	if got := text(m); !strings.Contains(got, "Remove worker bravo?") {
@@ -654,7 +658,7 @@ func TestControls_ARemovalCancelledWithTheScreenSaysItMayNotHaveHappened(t *test
 	removal := m.controls.removeAgent(scratch)
 	ended := make(chan tea.Msg, 1)
 	go func() { ended <- removal() }()
-	nextOf[askMsg](t, told).answer <- removeIt
+	nextOf[askMsg](t, told).answer <- goAhead
 	<-ended
 
 	if problems := left.all(); len(problems) != 1 || problems[0] != scratch.EndCancelled(ng.RemoveContainer) {

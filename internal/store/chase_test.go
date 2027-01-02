@@ -56,7 +56,7 @@ func TestReportMessage_TellsTheSenderAndTheOrchestratorOnce(t *testing.T) {
 			store := team(t)
 			id := send(t, store, plain(tt.from, tt.to))
 			if tt.gone != "" {
-				if err := store.RemoveAgent(t.Context(), agent(tt.gone)); err != nil {
+				if err := store.RemoveAgent(t.Context(), agent(tt.gone), minutes(1)); err != nil {
 					t.Fatal(err)
 				}
 			}

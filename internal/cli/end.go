@@ -11,7 +11,7 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// errNotChanged ends a stop or a removal that was refused; the reason was already printed with its fix.
+// errNotChanged ends a stop, a removal or a handover that was refused; the reason was already printed with its fix.
 var errNotChanged = errors.New("the agent was not changed")
 
 // respondEnd ends ng stop and ng rm: it prints what the run found and did, as JSON or as text.

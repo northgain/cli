@@ -131,7 +131,7 @@ func runningNG(t *testing.T, engine docker.CLI, home string, start agent.Start) 
 			Start: start, Stop: agent.Stop{Locks: locks, Containers: engine, Requests: engine, Hub: hub, UserStops: config.NewState(home), Now: agenttest.StoppedAt}, Requests: engine,
 			Remove: agent.Remove{Locks: locks, Hubs: start.Hubs, Requests: engine, UserStops: config.NewState(home), Reading: reading},
 			Logs:   agent.Logs{Reading: reading, Screens: engine}, Diff: agent.Diff{Reading: reading},
-			Workers: agent.Workers{List: listing, Heads: engine, Secrets: engine, Settings: files, Starts: locks, Requests: engine, Hub: hub, Harnesses: harnesses()},
+			Workers: agent.Workers{List: listing, Heads: engine, Secrets: engine, Settings: files, Starts: locks, Requests: engine, Hub: hub, Owners: engine, Harnesses: harnesses()},
 			Locks:   locks, Holds: config.NewState(home), Reports: engine, Sightings: config.NewState(home), Program: program, Log: slog.New(slog.NewTextHandler(t.Output(), nil)),
 			Now: time.Now, //nolint:forbidigo // it waits on real agents
 		}.Run(ctx, func() { close(running) })

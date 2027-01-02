@@ -1,0 +1,1 @@
+The user handed you the worker {{.Worker}}. It is yours from now on, and it kept its conversation and the work it was given. You can message it, read it and control it as any worker of yours: ng_workers says how it is doing.

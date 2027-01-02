@@ -108,7 +108,8 @@ func main() {
 	reading := agent.Reading{Kinds: files, Containers: engine, Readers: engine, Cleanup: engine, Inspector: engine, Requests: engine, Hub: hubs.Hub, Harnesses: harnesses(), Now: time.Now}
 	removeAgent := agent.Remove{Locks: locks, Reading: reading, Hubs: hubs, Requests: engine, UserStops: state}
 	logs, diff := agent.Logs{Reading: reading, Screens: engine}, agent.Diff{Reading: reading}
-	workers := agent.Workers{List: agents, Heads: engine, Secrets: engine, Settings: files, Starts: locks, Requests: engine, Hub: hubs.Hub, Harnesses: harnesses()}
+	workers := agent.Workers{List: agents, Heads: engine, Secrets: engine, Settings: files, Starts: locks, Requests: engine, Hub: hubs.Hub, Owners: engine, Harnesses: harnesses()}
+	hand := agent.Hand{Locks: locks, Kinds: files, Containers: engine, Hubs: hubs, Teams: engine}
 	// A folder that is gone stops only ng check; ng service looks in "." in its place.
 	workDir, workDirErr := os.Getwd()
 	if workDirErr != nil {
@@ -127,6 +128,7 @@ func main() {
 		List:     agents,
 		Stop:     stopAgent,
 		Remove:   removeAgent,
+		Hand:     hand,
 		Services: services,
 		Update:   setup.Update{Releases: releases, Binary: binary},
 		Hub: cli.Hub{
@@ -169,6 +171,7 @@ func main() {
 			Start:       start,
 			Stop:        stopAgent,
 			Remove:      removeAgent,
+			Hand:        hand,
 			CheckUpdate: setup.CheckUpdate{Releases: releases}, Version: running,
 			ReadLayout: setup.ReadLayout{Layouts: state}, SaveLayout: setup.SaveLayout{Layouts: state},
 			In: os.Stdin, Out: os.Stdout, Now: time.Now,

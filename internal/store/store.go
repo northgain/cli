@@ -1,5 +1,6 @@
 // Package store keeps what the hub knows in a SQLite file, so the hub loses nothing when it restarts.
-// Who may reach whom, the hub decides; the store closes a question or a message only for its recipient, in the statement that closes it.
+// Who may reach whom, the hub decides; the store closes a question or a message only for its recipient, in the statement that closes it,
+// or closes a question itself once its recipient can no longer answer it, in the transaction that made it so.
 package store
 
 import (
@@ -128,6 +129,13 @@ ALTER TABLE messages ADD COLUMN reported_at INTEGER;
 `,
 			`
 ALTER TABLE requests ADD COLUMN reads INTEGER NOT NULL DEFAULT 0 CHECK (reads IN (0, 1));
+`,
+			// A question with acked_at was closed by the hub with no answer. No one is left to tell of one whose asker is gone.
+			`
+DROP VIEW open_messages;
+CREATE VIEW open_messages AS SELECT * FROM messages AS m WHERE m.acked_at IS NULL
+	AND NOT (m.kind = 'question' AND EXISTS (SELECT 1 FROM messages AS a WHERE a.answers = m.id));
+UPDATE messages SET acked_at = sent_at WHERE id IN (SELECT id FROM open_messages WHERE kind = 'question' AND sender NOT IN (SELECT target FROM agents));
 `},
 	}
 }
@@ -165,8 +173,9 @@ func (s *Store) Close() error {
 	return nil
 }
 
-// PutAgent records an agent by the hash of its token. A new token or role makes it a new agent, with no orchestrator and no workers.
-func (s *Store) PutAgent(ctx context.Context, agent ng.HubAgent) error {
+// PutAgent records an agent by the hash of its token. A new token or role makes it a new agent, with no orchestrator and no workers,
+// and closes, at that time, the questions this leaves no one to answer.
+func (s *Store) PutAgent(ctx context.Context, agent ng.HubAgent, at time.Time) error {
 	if agent.TokenHash.IsZero() {
 		return fmt.Errorf("record agent %s: %w", agent.Target, errNoToken)
 	}
@@ -176,19 +185,28 @@ func (s *Store) PutAgent(ctx context.Context, agent ng.HubAgent) error {
 	if err := checkText(agent.Target); err != nil {
 		return fmt.Errorf("record agent %s: %w", agent.Target, err)
 	}
-	err := sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error { return putAgent(ctx, tx, agent) })
+	err := checkTime(at)
+	if err == nil {
+		err = sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error { return putAgent(ctx, tx, agent, at) })
+	}
 	if err != nil {
 		return fmt.Errorf("record agent %s: %w", agent.Target, err)
 	}
 	return nil
 }
 
-func putAgent(ctx context.Context, tx *sql.Tx, agent ng.HubAgent) error {
+func putAgent(ctx context.Context, tx *sql.Tx, agent ng.HubAgent, at time.Time) error {
 	// Deleting the row takes its orchestrator and its workers with it; a rerun with the same token deletes nothing.
-	_, err := tx.ExecContext(ctx, `DELETE FROM agents WHERE target = ? AND (role != ? OR token_hash != ?)`,
+	replaced, err := changesOne(ctx, tx, `DELETE FROM agents WHERE target = ? AND (role != ? OR token_hash != ?)`,
 		agent.Target, string(agent.Role), agent.TokenHash[:])
 	if err != nil {
 		return fmt.Errorf("forget the agent it replaces: %w", err)
+	}
+	if replaced {
+		// Done while the name is no one's, so the new agent is never taken for the one that asked.
+		if err := closeUnanswerable(ctx, tx, agent.Target, at); err != nil {
+			return err
+		}
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO agents (target, role, token_hash) VALUES (?, ?, ?) ON CONFLICT (target) DO NOTHING`,
 		agent.Target, string(agent.Role), agent.TokenHash[:])
@@ -212,10 +230,21 @@ func (s *Store) AgentByToken(ctx context.Context, token ng.Secret) (ng.HubAgent,
 	return agent, true, nil
 }
 
-// RemoveAgent revokes an agent's token, and drops its link to its orchestrator and to its workers. Its messages stay.
+// RemoveAgent revokes an agent's token, and drops its link to its orchestrator and to its workers. Its messages stay,
+// but for the questions this leaves no one to answer, which are closed at that time.
 // It removes the agent only while it holds that token, so a token a start gave it since is kept.
-func (s *Store) RemoveAgent(ctx context.Context, agent ng.HubAgent) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM agents WHERE target = ? AND token_hash = ?`, agent.Target, agent.TokenHash[:]); err != nil {
+func (s *Store) RemoveAgent(ctx context.Context, agent ng.HubAgent, at time.Time) error {
+	err := checkTime(at)
+	if err == nil {
+		err = sqlitefile.InTx(ctx, s.db, func(tx *sql.Tx) error {
+			removed, err := changesOne(ctx, tx, `DELETE FROM agents WHERE target = ? AND token_hash = ?`, agent.Target, agent.TokenHash[:])
+			if err != nil || !removed {
+				return err
+			}
+			return closeUnanswerable(ctx, tx, agent.Target, at)
+		})
+	}
+	if err != nil {
 		return fmt.Errorf("remove agent %s: %w", agent.Target, err)
 	}
 	return nil
@@ -260,9 +289,11 @@ func (s *Store) SetOrchestrator(ctx context.Context, worker, orchestrator string
 	return setOrchestrator(ctx, s.db, worker, orchestrator)
 }
 
-// querier is the store's file, or one transaction on it.
+// querier is the store's file, or one connection to it or transaction on it.
 type querier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
 func setOrchestrator(ctx context.Context, on querier, worker, orchestrator string) error {
@@ -281,14 +312,6 @@ RETURNING orchestrator`, worker, orchestrator).Scan(&current)
 	return nil
 }
 
-// ClearOrchestrator leaves the worker with no orchestrator.
-func (s *Store) ClearOrchestrator(ctx context.Context, worker string) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM worker_orchestrator WHERE worker = ?`, worker); err != nil {
-		return fmt.Errorf("take worker %s from its orchestrator: %w", worker, err)
-	}
-	return nil
-}
-
 // OrchestratorOf returns the worker's orchestrator.
 func (s *Store) OrchestratorOf(ctx context.Context, worker string) (string, bool, error) {
 	var orchestrator string
@@ -302,11 +325,20 @@ func (s *Store) OrchestratorOf(ctx context.Context, worker string) (string, bool
 	return orchestrator, true, nil
 }
 
-func ownedWorkers(ctx context.Context, conn *sql.Conn) ([]ng.HubWorker, error) {
-	rows, err := conn.QueryContext(ctx, `SELECT a.target, a.role, a.token_hash, o.orchestrator
+// Workers is every worker that has an orchestrator, by target.
+func (s *Store) Workers(ctx context.Context) ([]ng.HubWorker, error) {
+	workers, err := ownedWorkers(ctx, s.db)
+	if err != nil {
+		return nil, fmt.Errorf("list whose each worker is: %w", err)
+	}
+	return workers, nil
+}
+
+func ownedWorkers(ctx context.Context, on querier) ([]ng.HubWorker, error) {
+	rows, err := on.QueryContext(ctx, `SELECT a.target, a.role, a.token_hash, o.orchestrator
 FROM worker_orchestrator AS o JOIN agents AS a ON a.target = o.worker ORDER BY a.target`)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // WatchWork says what it was doing
+		return nil, err //nolint:wrapcheck // the caller says what it was doing
 	}
 	defer rows.Close() //nolint:errcheck // rows.Err below reports what went wrong while reading
 	var workers []ng.HubWorker
@@ -314,14 +346,14 @@ FROM worker_orchestrator AS o JOIN agents AS a ON a.target = o.worker ORDER BY a
 		var worker ng.HubWorker
 		var hash []byte
 		if err := rows.Scan(&worker.Target, &worker.Role, &hash, &worker.Orchestrator); err != nil {
-			return nil, err //nolint:wrapcheck // WatchWork says what it was doing
+			return nil, err //nolint:wrapcheck // the caller says what it was doing
 		}
 		if worker.TokenHash, err = storedHash(worker.Target, hash); err != nil {
 			return nil, err
 		}
 		workers = append(workers, worker)
 	}
-	return workers, rows.Err() //nolint:wrapcheck // WatchWork says what it was doing
+	return workers, rows.Err() //nolint:wrapcheck // the caller says what it was doing
 }
 
 // WorkersOf returns the orchestrator's workers, in order of their targets.
@@ -548,7 +580,7 @@ func (s *Store) Ack(ctx context.Context, id int64, recipient string, at time.Tim
 	if err := checkTime(at); err != nil {
 		return fmt.Errorf("acknowledge message %d: %w", id, err)
 	}
-	acked, err := s.changesOne(ctx, `UPDATE messages SET acked_at = ?
+	acked, err := changesOne(ctx, s.db, `UPDATE messages SET acked_at = ?
 WHERE id IN (SELECT id FROM open_messages WHERE id = ? AND recipient = ? AND kind != 'question')`, millis(at), id, recipient)
 	if err != nil {
 		return fmt.Errorf("acknowledge message %d: %w", id, err)

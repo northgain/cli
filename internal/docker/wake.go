@@ -142,12 +142,7 @@ func parseWork(line string) (ng.HubWork, error) {
 			return ng.HubWork{}, errors.New("it named a request ng cannot read")
 		}
 	}
-	for _, worker := range work.Workers {
-		if !ng.IsAgentTarget(worker.Target) || !ng.IsAgentTarget(worker.Orchestrator) {
-			return ng.HubWork{}, errors.New("it named a worker ng cannot read")
-		}
-	}
-	return work, nil
+	return work, checkWorkers(work.Workers)
 }
 
 // MarkWoken has hub's store know that the agent named target was woken for messages.

@@ -98,6 +98,7 @@ func (r Reading) findFor(ctx context.Context, request ng.HubRequest) (readTarget
 }
 
 // refuseReplaced refuses what request read of its worker when another agent took the worker's name meanwhile, since it may be that one's.
+// One the user took back meanwhile needs no look here: the hub refused the request as the worker moved, and keeps no second answer.
 // A read of the user's, whose request is nil, and one that found no agent to read hold nothing to refuse.
 func (r Reading) refuseReplaced(ctx context.Context, request *ng.HubRequest, read ng.Agent) (*ng.Diagnostic, error) {
 	if request == nil || read.Target == "" {

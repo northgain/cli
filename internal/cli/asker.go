@@ -83,6 +83,10 @@ func (a *terminalAsker) ConfirmRemoveAgent(ctx context.Context, question agent.R
 // mostLostLines keeps the question of a removal near the work it lists.
 const mostLostLines = 40
 
+func (a *terminalAsker) ConfirmHandWorker(ctx context.Context, question agent.HandQuestion) (bool, error) {
+	return a.confirmWarning(ctx, question.Handover.Warning(question.Worker))
+}
+
 func (a *terminalAsker) ConfirmStopService(ctx context.Context, question service.StopQuestion) (bool, error) {
 	return a.confirmWarning(ctx, question.Service.StopWarning(question.Users))
 }
@@ -181,6 +185,7 @@ type asker interface {
 	setup.LogoutAsker
 	setup.RemoveAsker
 	agent.RemoveAsker
+	agent.HandAsker
 	service.Asker
 }
 

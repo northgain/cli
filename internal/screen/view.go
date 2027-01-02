@@ -422,6 +422,9 @@ func (m model) bottomBar() string {
 		} else {
 			hint("X", "remove")
 		}
+		if at.NotHanded() == nil && len(m.leads()) > 0 {
+			hint("H", "hand")
+		}
 	} else if m.unpicked() {
 		hint(moveKeys, "select")
 	}

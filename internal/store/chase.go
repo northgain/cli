@@ -66,11 +66,19 @@ RETURNING sender, recipient`, millis(at), id, ng.HubSender).Scan(&sender, &recip
 		return err
 	}
 	for _, target := range team.Told() {
-		_, err := tx.ExecContext(ctx, `INSERT INTO messages (kind, sender, recipient, text, sent_at) VALUES (?, ?, ?, ?, ?)`,
-			string(ng.MessagePlain), ng.HubSender, target, text, millis(at))
-		if err != nil {
-			return fmt.Errorf("tell %s: %w", target, err)
+		if err := tell(ctx, tx, ng.HubNote{To: target, Text: text}, at); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+// tell sends one agent a message from the hub itself.
+func tell(ctx context.Context, tx *sql.Tx, note ng.HubNote, at time.Time) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO messages (kind, sender, recipient, text, sent_at) VALUES (?, ?, ?, ?, ?)`,
+		string(ng.MessagePlain), ng.HubSender, note.To, note.Text, millis(at))
+	if err != nil {
+		return fmt.Errorf("tell %s: %w", note.To, err)
 	}
 	return nil
 }

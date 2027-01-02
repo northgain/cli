@@ -1,0 +1,14 @@
+{
+  "agent": "scratch",
+  "kind": "worker",
+  "harness": "fake",
+  "model": "small",
+  "ticket": "",
+  "container": "ng-scratch",
+  "orchestrator": "lead",
+  "from": "",
+  "actions": [
+    "hand-worker"
+  ],
+  "diagnostics": []
+}

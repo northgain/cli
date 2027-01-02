@@ -205,6 +205,43 @@ func (c CLI) HubAgents(ctx context.Context, hub ng.Hub) ([]ng.HubAgent, error) {
 	return agents, nil
 }
 
+// HubWorkers is whose each worker is in hub's store, read inside its container.
+func (c CLI) HubWorkers(ctx context.Context, hub ng.Hub) ([]ng.HubWorker, error) {
+	workers := []ng.HubWorker{}
+	if err := c.askHub(ctx, hub, command.Options{}, &workers, "workers"); err != nil {
+		return nil, fmt.Errorf("list whose each worker of %s is: %w", hub.Container, err)
+	}
+	if err := checkWorkers(workers); err != nil {
+		return nil, fmt.Errorf("list whose each worker of %s is: %w", hub.Container, err)
+	}
+	return workers, nil
+}
+
+func checkWorkers(workers []ng.HubWorker) error {
+	for _, worker := range workers {
+		if !ng.IsAgentTarget(worker.Target) || !ng.IsAgentTarget(worker.Orchestrator) {
+			return errors.New("it named a worker ng cannot read")
+		}
+	}
+	return nil
+}
+
+// HandWorker moves a worker in hub's store as over says. It reports false when the worker or an orchestrator is not as over says any more.
+func (c CLI) HandWorker(ctx context.Context, hub ng.Hub, over ng.Handover) (bool, error) {
+	args := []string{"hand", over.Worker.Target, "--token-hash", over.Worker.TokenHash.String()}
+	if over.From != "" {
+		args = append(args, "--from", over.From)
+	}
+	if over.To.Target != "" {
+		args = append(args, "--to", over.To.Target, "--to-token-hash", over.To.TokenHash.String())
+	}
+	var answer ng.HandAnswer
+	if err := c.askHub(ctx, hub, command.Options{}, &answer, args...); err != nil {
+		return false, fmt.Errorf("hand over worker %s in %s: %w", over.Worker.Target, hub.Container, err)
+	}
+	return answer.Moved, nil
+}
+
 // JoinHub makes agent known to hub's store, by the hash of its token.
 func (c CLI) JoinHub(ctx context.Context, hub ng.Hub, agent ng.HubAgent) error {
 	err := c.askHub(ctx, hub, command.Options{}, nil, "join", agent.Target, "--role", string(agent.Role), "--token-hash", agent.TokenHash.String())

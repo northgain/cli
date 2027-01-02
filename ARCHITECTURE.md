@@ -110,7 +110,7 @@ func newVersionCommand(version string) *cobra.Command {
 - A command that only holds other commands is built with `newGroupCommand`, so a mistyped subcommand fails and does not print help and succeed.
 - `RunE` reads flags, builds the use case's input, calls one `Run` with `cmd.Context()` as its first argument, and renders the result to `cmd.OutOrStdout()`.
   A command that runs a long-running edge, such as `ng hub serve`, or the hub's health check `ng hub ping`, calls the function `cmd/ng` hands it in `App` in place of `Run`, as `ng` with no command calls `Live`; that function opens the adapters the edge needs and closes them once it returns.
-  The hidden `ng hub agents`, `join`, `leave`, `watch`, `woken` and `report`, and `ng hub request take`, `begin`, `link` and `answer`, which only the ng on the Mac runs in the hub's container, call the store through `OpenHubStore` in the same way: each is one read, one watch or one write of the store, with no step to order and no decision, so there is no use case between.
+  The hidden `ng hub agents`, `join`, `leave`, `workers`, `hand`, `watch`, `woken` and `report`, and `ng hub request take`, `begin`, `link` and `answer`, which only the ng on the Mac runs in the hub's container, call the store through `OpenHubStore` in the same way: each is one read, one watch or one write of the store, with no step to order and no decision, so there is no use case between.
 - A command an agent may call has a `--json` flag, and renders the same result as JSON.
 - `RunE` returns an error. It never prints one and never exits.
 - A use case's error becomes what `RunE` returns through `commandError` in `respond.go`: a bad name is misuse, and no one to ask exits 2, saying to pass `--yes` when the command has it, or that `--json` asks nothing.
@@ -153,6 +153,9 @@ A new block that more than one caller will use is added to this table in the sam
 | Open a SQLite file only ng writes, private to its user, refusing one that is not its kind or that a newer ng wrote, and upgrading one an older ng wrote | `sqlitefile.Open`, with `sqlitefile.Schema`, `sqlitefile.ErrForeign`, `sqlitefile.ErrNewer` and `sqlitefile.Recognize` | `internal/sqlitefile` |
 | Run statements in one SQLite transaction, rolled back when one fails | `sqlitefile.InTx` | `internal/sqlitefile` |
 | Know who a worker's orchestrator is, and list an orchestrator's workers | `store.Store`: `OrchestratorOf`, `WorkersOf` | `internal/store` |
+| Hand a worker to an orchestrator, or take it back, for the user alone: decide who can be handed to whom, move it in the hub's store in one transaction, and word what each is told | `agent.Hand` with `ng.PlanHand`, `ng.HandSnapshot`, `ng.Handover` and `ng.HubNote`, `store.Store`: `HandWorker`, `Workers`, through the hidden `ng hub hand` and `workers`, run by `docker.CLI`: `HandWorker`, `HubWorkers` | `internal/agent`, `internal/ng`, `internal/store`, `internal/docker`, `internal/cli` |
+| Close the questions an agent's move or removal leaves no one to answer, and tell each asker still there | `closeUnanswerable`, in the transaction that moves or removes it | `internal/store` |
+| Send an agent a message from the hub itself | `tell` with `ng.HubNote` | `internal/store` |
 | Know the hub role of an agent's kind: an orchestrator's, or a worker's for every other kind | `ng.RoleOf` | `internal/ng` |
 | Keep only the hash of an agent's hub token outside its container, carry it in a label, a hub command or the JSON of `ng hub agents`, and read it back | `ng.TokenHash`, `ng.HashToken`, `ng.ParseTokenHash`, and `ng.HubAgent` for the JSON | `internal/ng` |
 | Name the hub among a harness's MCP servers, the variables its config names for the address and the token, and how long it waits for one hub tool | `ng.HubServer`, `ng.HubEnv`, `ng.HubTokenEnv`, `ng.MostHubCall`, for an agent `ng.Agent.HasHubToken` says has a token | `internal/ng` |
@@ -163,6 +166,7 @@ A new block that more than one caller will use is added to this table in the sam
 | Decide which agents to wake for the messages the hub holds, unread ones and those not closed in time, and say whether one in a state may be typed to and the one line ng types | `ng.PlanWakes` with `ng.WakeSnapshot`, `ng.PendingMessages`, `ng.UnclosedMessage`, `ng.WakeFor` and `ng.Woken`, `ng.AgentState.Wakeable`, `ng.WakeSnapshot.StillDue` for a wake under way, `ng.WakeLine` | `internal/ng` |
 | Decide which messages were not closed in time, chased or not, and word what their sender and the orchestrator are told | `ng.PlanReports` with `ng.ChaseSnapshot` and `ng.Standing`, `ng.Report.Text`, `ng.ReportTeam.Told` for who is told, `ng.HubSender` | `internal/ng` |
 | Note how each receiver of an open message stands over time, to add up how long it was stopped, blocked, not known or seen at all, and keep that between runs of `ng run` | `ng.WatchReceivers`, `ng.Sighting`, `config.State`: `Sightings`, `SaveSightings` | `internal/ng`, `internal/config` |
+| Tell which orchestrator has an agent, by its token | `ng.Agent.OwnerIn` | `internal/ng` |
 | Tell a message's sender and the orchestrator, once, from the hub itself, that it was not closed | `store.Store.ReportMessage`, through the hidden `ng hub report`, run by `docker.CLI` | `internal/store`, `internal/cli`, `internal/docker` |
 | Wake one agent: set its draft aside, paste the line and send it in one step where `ng.Agent.CanSetAside` allows it, otherwise type the line, look again, then enter, or take the line back, and say what holds it | `agent.Wake`, with `ng.HoldReason`, `ng.Agent.StashKey` and `ng.Harness.StashKey` | `internal/agent`, `internal/ng` |
 | Type to a harness only while its terminal stands as ng last saw it, in one exec, several keys as one command of tmux's | `docker.CLI`: `Pane`, `Press`, `LeaveHistory`, with `ng.Pane`, whose `Idle` says when someone last pressed a key, and `ng.Keys` | `internal/docker`, `internal/ng` |
@@ -328,8 +332,8 @@ A new block that more than one caller will use is added to this table in the sam
 | Hold what the user types to a live session while a copy for it runs, and send it after in order | `model.input`, `model.copiedIn`, `model.sendHeld` | `internal/screen` |
 | Select a live session's text with the mouse; select a row, focus a panel, give the list or the session the keys, or do what enter does, with a click or a double-click; scroll with the wheel | `model.mouse`, `selection`, `liveSession.text`, `model.click`, `model.clickRow`, `model.wheel` | `internal/screen` |
 | Run the screen's slow work where it never waits | `inBackground` in `Screen.Run` | `internal/screen` |
-| Draw a box over the dimmed screen that takes every key while it is open: help, the new-agent form, a removal's question and quitting's | `dialog`, `dialogKey`, `model.dialog`, `model.over`, `theme.indented` for its plain lines, and `theme.problem` for why it cannot go on | `internal/screen` |
-| Start, stop and remove an agent from the screen through the use case its command runs, show a start's steps on its row, and ask a removal's question | `controls`, `stepSender`, `asker`, `start`, and `leftBehind` for what a start, stop or removal cancelled at quit left undone, worded by `ng.Agent.EndCancelled` for a stop or removal | `internal/screen` |
+| Draw a box over the dimmed screen that takes every key while it is open: help, the new-agent form, the box that hands a worker over, a use case's question and quitting's | `dialog`, `dialogKey`, `model.dialog`, `model.over`, `askMsg` with `asker.ask` for a question a use case waits on, `theme.indented` for its plain lines, and `theme.problem` for why it cannot go on | `internal/screen` |
+| Start, stop, remove and hand over an agent from the screen through the use case its command runs, show a start's steps on its row, and ask a use case's question | `controls`, `stepSender`, `asker`, `start`, and `leftBehind` for what a start, stop, removal or handover cancelled at quit left undone, worded by `ng.Agent.EndCancelled` and `ng.Agent.HandCancelled` | `internal/screen` |
 | Show or copy a cell of a session only when it can be read | `readable` | `internal/screen` |
 | Put an error on the one line of the bottom bar | `oneLine` | `internal/screen` |
 | Draw what went wrong and its fix in the session panel | `model.explained` | `internal/screen` |
@@ -481,6 +485,7 @@ Everything that changes the machine runs in three steps: `start`, `stop`, `rm`, 
 - An orchestrator's request runs the same use cases, with two steps more, both in the hub's store.
   Under the worker's lock, before the plan, ng records that the request is begun, when the worker last started and whether it runs, and reads whether it may be carried out.
   A new worker is given to its orchestrator once its container is made and before it runs, so an agent that runs is never no one's by mistake.
+  The user taking the worker back, or handing it to another orchestrator, refuses every request still open about it in the same transaction, so an answer found since is dropped.
   A run that died is planned again from those: a worker that started since is not started or stopped again, and only an answer the hub kept closes the request.
   Such a start also holds a place among the workers that run until it ends, when Docker lists the worker if it runs, so two starts at once never pass `max_workers` together.
 - An orchestrator's request to read its worker changes nothing, so it takes no per-agent lock and never waits behind a long start.
@@ -537,7 +542,7 @@ internal/cli/                4  commands
 internal/screen/             4  the full-screen list of agents, and their live sessions
 internal/hub/                4  MCP server
 internal/runner/             4  the ng run loop
-internal/agent/              3  start.go, choices.go, pick_kind.go, stop.go, user_stop.go, remove.go, request.go, list.go, workers.go, mirrors.go, apps.go, watch.go, last_lines.go, wake.go, waking.go, read.go, logs.go, diff.go, lost.go, paste.go, screenshot.go, copy.go, hub.go, hub_status.go, hub_stop.go, hub_logs.go
+internal/agent/              3  start.go, choices.go, pick_kind.go, stop.go, user_stop.go, remove.go, hand.go, request.go, list.go, workers.go, mirrors.go, apps.go, watch.go, last_lines.go, wake.go, waking.go, read.go, logs.go, diff.go, lost.go, paste.go, screenshot.go, copy.go, hub.go, hub_status.go, hub_stop.go, hub_logs.go
 internal/setup/              3  setup, doctor, harness login, repos, installing a tracker, updating ng, and the screen's panel sizes
 internal/setup/setuptest/    -  fakes for tests of setup and its commands
 internal/agent/agenttest/    -  fakes for tests of the agent use cases and their commands

@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/northgain/cli/internal/ng"
@@ -27,6 +29,7 @@ type Workers struct {
 	Starts   Starts
 	Requests Requests
 	Hub      ng.Hub
+	Owners   Owners
 	// Harnesses is every harness ng supports, each of whose logins is redacted.
 	Harnesses []ng.Harness
 }
@@ -82,10 +85,19 @@ func (w Workers) Run(ctx context.Context, in WorkersInput) (WorkersResult, error
 			shown[i], failed[i] = worker.Shown(nil, nil), nil
 		}
 	}
-	result := WorkersResult{Team: ng.TeamShown{Workers: shown}}
-	for i, err := range failed {
-		if err != nil {
-			result.Diagnostics = append(result.Diagnostics, notAllRead("ng could not read all of worker "+team[i].Target, err))
+	// A worker the user took back while it was read is not the orchestrator's to see.
+	owned, err := w.Owners.HubWorkers(ctx, w.Hub)
+	if err != nil {
+		return WorkersResult{}, fmt.Errorf("%w: %w", ErrHubUnreached, err)
+	}
+	result := WorkersResult{Team: ng.TeamShown{Workers: []ng.WorkerShown{}}}
+	for i, worker := range team {
+		if !slices.ContainsFunc(owned, func(o ng.HubWorker) bool { return o.Target == worker.Target && o.Orchestrator == in.For.Orchestrator }) {
+			continue
+		}
+		result.Team.Workers = append(result.Team.Workers, shown[i])
+		if failed[i] != nil {
+			result.Diagnostics = append(result.Diagnostics, notAllRead("ng could not read all of worker "+worker.Target, failed[i]))
 		}
 	}
 	var settings ng.AgentSettings
