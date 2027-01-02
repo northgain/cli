@@ -61,18 +61,30 @@ RETURNING sender, recipient`, millis(at), id, ng.HubSender).Scan(&sender, &recip
 	if err != nil {
 		return fmt.Errorf("mark it reported: %w", err)
 	}
-	// The orchestrator is the sender itself, or else the sender's, or else the receiver's. One that is the receiver is not told of its own message.
-	_, err = tx.ExecContext(ctx, `
-INSERT INTO messages (kind, sender, recipient, text, sent_at)
-SELECT 'message', ?1, target, ?2, ?3 FROM agents WHERE target != ?5 AND target IN (?4, (
-	SELECT coalesce(
-		(SELECT target FROM agents WHERE target = ?4 AND role = ?6),
-		(SELECT orchestrator FROM worker_orchestrator WHERE worker = ?4),
-		(SELECT orchestrator FROM worker_orchestrator WHERE worker = ?5)
-	)
-)) ORDER BY target`, ng.HubSender, text, millis(at), sender, recipient, string(ng.RoleOrchestrator))
+	team, err := reportTeam(ctx, tx, sender, recipient)
 	if err != nil {
-		return fmt.Errorf("tell its sender and the orchestrator: %w", err)
+		return err
+	}
+	for _, target := range team.Told() {
+		_, err := tx.ExecContext(ctx, `INSERT INTO messages (kind, sender, recipient, text, sent_at) VALUES (?, ?, ?, ?, ?)`,
+			string(ng.MessagePlain), ng.HubSender, target, text, millis(at))
+		if err != nil {
+			return fmt.Errorf("tell %s: %w", target, err)
+		}
 	}
 	return nil
+}
+
+func reportTeam(ctx context.Context, tx *sql.Tx, sender, recipient string) (ng.ReportTeam, error) {
+	team := ng.ReportTeam{Receiver: recipient}
+	err := tx.QueryRowContext(ctx, `SELECT
+	coalesce((SELECT target FROM agents WHERE target = ?1), ''),
+	coalesce((SELECT role FROM agents WHERE target = ?1), ''),
+	coalesce((SELECT orchestrator FROM worker_orchestrator WHERE worker = ?1), ''),
+	coalesce((SELECT orchestrator FROM worker_orchestrator WHERE worker = ?2), '')`, sender, recipient).
+		Scan(&team.Sender, &team.SenderRole, &team.SenderLead, &team.ReceiverLead)
+	if err != nil {
+		return ng.ReportTeam{}, fmt.Errorf("find who to tell: %w", err)
+	}
+	return team, nil
 }

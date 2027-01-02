@@ -50,7 +50,6 @@ type WakeFor struct {
 	Chased int64
 }
 
-// covers reports whether a wake for w was for all of other too.
 func (w WakeFor) covers(other WakeFor) bool {
 	return w.Newest >= other.Newest && w.Chased >= other.Chased
 }
@@ -110,7 +109,6 @@ func PlanWakes(hub string, found WakeSnapshot) []Wake {
 	return wakes
 }
 
-// dueTo is the messages agent is to be woken for now.
 func (s WakeSnapshot) dueTo(agent ListedAgent) WakeFor {
 	var due WakeFor
 	for _, pending := range s.Pending {
@@ -119,14 +117,19 @@ func (s WakeSnapshot) dueTo(agent ListedAgent) WakeFor {
 		}
 	}
 	for _, m := range s.Unclosed {
-		if m.To == agent.Target && m.chaseDue(s.Now) {
+		if m.To == agent.Target && m.ChaseDue(s.Now) {
 			due.Chased = max(due.Chased, m.ID)
 		}
 	}
 	return due
 }
 
-// canWake reports whether ng knows what the agent is doing, and that it may be typed to then.
+// StillDue reports whether the agent named target has a message it has not read, or is to be woken for one once more, so that a wake under way for it goes on.
+func (s WakeSnapshot) StillDue(target string) bool {
+	return slices.ContainsFunc(s.Pending, func(p PendingMessages) bool { return p.Target == target }) ||
+		slices.ContainsFunc(s.Unclosed, func(m UnclosedMessage) bool { return m.To == target && m.ChaseDue(s.Now) })
+}
+
 func (l ListedAgent) canWake() bool {
 	return l.Unread == nil && l.State.Wakeable()
 }

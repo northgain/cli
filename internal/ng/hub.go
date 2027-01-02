@@ -57,6 +57,11 @@ const (
 	MessageAnswer   HubMessageKind = "answer"
 )
 
+// Known reports whether the kind is one agents send.
+func (k HubMessageKind) Known() bool {
+	return k == MessagePlain || k == MessageQuestion || k == MessageAnswer
+}
+
 // HubMessage is what one agent sent another through the hub. A zero time is a step that has not happened.
 // A question is open until it is answered, and any other message until it is acknowledged.
 type HubMessage struct {

@@ -22,8 +22,6 @@ const (
 	chaseAfter = 15 * time.Minute
 	// reportAfter is how long after that it may still stay open before its sender and the orchestrator are told.
 	reportAfter = 15 * time.Minute
-	// stillAway is how long after ng last saw an agent away it is taken to have been so all along: under two of the runner's looks.
-	stillAway = 8 * time.Second
 )
 
 // MostUnclosed is how many unclosed messages to one agent the hub tells an ng run of, the oldest first, so that no flood of them makes each change costly.
@@ -45,35 +43,69 @@ type UnclosedMessage struct {
 
 // Check refuses a message whose parts ng cannot use, since what comes out of the hub's container is checked again on the Mac.
 func (m UnclosedMessage) Check() error {
-	known := m.Kind == MessagePlain || m.Kind == MessageQuestion || m.Kind == MessageAnswer
-	if m.ID <= 0 || !known || m.SentAt.IsZero() || !IsAgentTarget(m.To) || (m.From != HubSender && !IsAgentTarget(m.From)) {
+	if m.ID <= 0 || !m.Kind.Known() || m.SentAt.IsZero() || !IsAgentTarget(m.To) || (m.From != HubSender && !IsAgentTarget(m.From)) {
 		return errUnclosed
 	}
 	return nil
 }
 
-func (m UnclosedMessage) chaseDue(now time.Time) bool {
+// ChaseDue reports whether the message's receiver is to be woken for it once more.
+func (m UnclosedMessage) ChaseDue(now time.Time) bool {
 	return m.ChasedAt.IsZero() && now.Sub(m.SentAt) >= chaseAfter
 }
 
 // reportDue reports whether the sender and the orchestrator are to be told at now. A receiver that can be woken is chased first, however late,
-// so a message is not reported at once after a time in which no ng run ran. The hub's own messages never are, or reports would be reported.
-func (m UnclosedMessage) reportDue(canWake bool, now time.Time) bool {
+// and so is one ng is not sure of, until it has been so for reportAfter: a Docker that is slow after the Mac slept says nothing of the receiver.
+// The hub's own messages are never reported, or reports would be reported.
+func (m UnclosedMessage) reportDue(receiver Standing, unsure time.Duration, now time.Time) bool {
 	switch {
 	case m.From == HubSender:
 		return false
 	case !m.ChasedAt.IsZero():
 		return now.Sub(m.ChasedAt) >= reportAfter
+	case receiver == StandsReady, receiver == StandsUnsure && unsure < reportAfter:
+		return false
 	}
-	return !canWake && now.Sub(m.SentAt) >= chaseAfter+reportAfter
+	return now.Sub(m.SentAt) >= chaseAfter+reportAfter
 }
 
-// Away is a time ng saw an agent stopped or blocked, so that it could not be woken. Its JSON is what an ng run leaves for the next one.
+// Standing is whether an agent can be woken, and what keeps it from it.
+type Standing string
+
+// The ways an agent can stand.
+const (
+	StandsReady   Standing = "ready"
+	StandsStopped Standing = "stopped"
+	StandsBlocked Standing = "blocked"
+	// StandsHeld is an agent that could be woken but for what is on its screen.
+	StandsHeld Standing = "held"
+	// StandsUnsure is an agent whose status ng could not read, or that it failed to wake.
+	StandsUnsure Standing = "unsure"
+	// StandsGone is no agent of that name that reaches the hub.
+	StandsGone Standing = "gone"
+)
+
+func standingOf(agent ListedAgent, holds map[string]WakeHold) Standing {
+	hold, held := holds[agent.Target]
+	switch {
+	case agent.State.Down():
+		return StandsStopped
+	case agent.State == AgentBlocked:
+		return StandsBlocked
+	case !agent.canWake() || hold.Reason == HeldByFailure:
+		return StandsUnsure
+	case held:
+		return StandsHeld
+	}
+	return StandsReady
+}
+
+// Away is a time an ng run saw an agent stand one way without a break. Its JSON is what an ng run leaves for the next one.
 type Away struct {
-	Target string     `json:"agent"`
-	State  AgentState `json:"state"`
-	From   time.Time  `json:"from"`
-	To     time.Time  `json:"to"`
+	Target   string    `json:"agent"`
+	Standing Standing  `json:"standing"`
+	From     time.Time `json:"from"`
+	To       time.Time `json:"to"`
 }
 
 // within is how much of the time lies from since to until.
@@ -88,51 +120,8 @@ func (a Away) within(since, until time.Time) time.Duration {
 	return max(0, to.Sub(from))
 }
 
-// WatchAway is before with what a look at now found: how long each receiver of an unclosed message to hub's agents is away.
-// It forgets every time that ended before the oldest message still open to its agent was sent.
-func WatchAway(hub string, before []Away, agents []ListedAgent, unclosed []UnclosedMessage, now time.Time) []Away {
-	oldest := map[string]time.Time{}
-	for _, m := range unclosed {
-		if since, found := oldest[m.To]; !found || m.SentAt.Before(since) {
-			oldest[m.To] = m.SentAt
-		}
-	}
-	var aways []Away
-	for _, away := range before {
-		if since, found := oldest[away.Target]; found && !away.To.Before(since) {
-			aways = append(aways, away)
-		}
-	}
-	for _, agent := range agents {
-		state, away := agent.State.away()
-		if _, found := oldest[agent.Target]; !found || !away || !agent.Reaches(hub) {
-			continue
-		}
-		last := slices.IndexFunc(aways, func(a Away) bool {
-			return a.Target == agent.Target && a.State == state && now.Sub(a.To) <= stillAway
-		})
-		if last < 0 {
-			aways = append(aways, Away{Target: agent.Target, State: state, From: now, To: now})
-			continue
-		}
-		aways[last].To = now
-	}
-	return aways
-}
-
-// away is whether an agent in this state is stopped, by itself or not, or blocked.
-func (s AgentState) away() (AgentState, bool) {
-	switch s {
-	case AgentStopped, AgentFailed:
-		return AgentStopped, true
-	case AgentBlocked:
-		return AgentBlocked, true
-	}
-	return "", false
-}
-
-// ReportSnapshot is what a runner knows when it decides which messages to report.
-type ReportSnapshot struct {
+// ChaseSnapshot is what a runner knows when it decides which messages to report, and when it looks at which receivers are away.
+type ChaseSnapshot struct {
 	Agents   []ListedAgent
 	Unclosed []UnclosedMessage
 	// Holds is each agent whose wake is held, by its target.
@@ -141,11 +130,43 @@ type ReportSnapshot struct {
 	Now   time.Time
 }
 
+// WatchAway is the snapshot's times away with what it holds now: how long each receiver of an unclosed message to hub's agents is stopped, blocked or not known.
+// A time goes on only when ng last saw it at most gap ago. Each that ended before the oldest message still open to its agent was sent is forgotten.
+func WatchAway(hub string, found ChaseSnapshot, gap time.Duration) []Away {
+	oldest := map[string]time.Time{}
+	for _, m := range found.Unclosed {
+		if since, seen := oldest[m.To]; !seen || m.SentAt.Before(since) {
+			oldest[m.To] = m.SentAt
+		}
+	}
+	var aways []Away
+	for _, away := range found.Aways {
+		if since, open := oldest[away.Target]; open && !away.To.Before(since) {
+			aways = append(aways, away)
+		}
+	}
+	for _, agent := range found.Agents {
+		standing := standingOf(agent, found.Holds)
+		timed := standing == StandsStopped || standing == StandsBlocked || standing == StandsUnsure
+		if _, open := oldest[agent.Target]; !open || !timed || !agent.Reaches(hub) {
+			continue
+		}
+		last := slices.IndexFunc(aways, func(a Away) bool {
+			return a.Target == agent.Target && a.Standing == standing && found.Now.Sub(a.To) <= gap
+		})
+		if last < 0 {
+			aways = append(aways, Away{Target: agent.Target, Standing: standing, From: found.Now, To: found.Now})
+			continue
+		}
+		aways[last].To = found.Now
+	}
+	return aways
+}
+
 // Report is a message that its sender and the orchestrator are to be told was not closed, and why that may be.
 type Report struct {
-	Message UnclosedMessage
-	// Receiver is what the receiver is doing, and empty when no agent of that name reaches the hub.
-	Receiver AgentState
+	Message  UnclosedMessage
+	Receiver Standing
 	// Stopped and Blocked are how long ng saw the receiver so since the message was sent.
 	Stopped time.Duration
 	Blocked time.Duration
@@ -153,31 +174,61 @@ type Report struct {
 }
 
 // PlanReports is which messages among agents of the hub whose container is hub are to be reported now.
-func PlanReports(hub string, found ReportSnapshot) []Report {
+func PlanReports(hub string, found ChaseSnapshot) []Report {
 	var reports []Report
 	for _, m := range found.Unclosed {
-		report := Report{Message: m, At: found.Now}
-		canWake := false
+		report := Report{Message: m, Receiver: StandsGone, At: found.Now}
 		if at := slices.IndexFunc(found.Agents, func(a ListedAgent) bool { return a.Target == m.To && a.Reaches(hub) }); at >= 0 {
-			_, held := found.Holds[m.To]
-			report.Receiver = found.Agents[at].State
-			canWake = !held && found.Agents[at].canWake()
+			report.Receiver = standingOf(found.Agents[at], found.Holds)
 		}
-		if !m.reportDue(canWake, found.Now) {
-			continue
-		}
+		var unsure time.Duration
 		for _, away := range found.Aways {
-			switch {
-			case away.Target != m.To:
-			case away.State == AgentStopped:
+			if away.Target != m.To {
+				continue
+			}
+			switch away.Standing {
+			case StandsStopped:
 				report.Stopped += away.within(m.SentAt, found.Now)
-			default:
+			case StandsBlocked:
 				report.Blocked += away.within(m.SentAt, found.Now)
+			case StandsUnsure:
+				// Only the last time counts: the receiver was known to stand some way in between.
+				unsure = away.To.Sub(away.From)
 			}
 		}
-		reports = append(reports, report)
+		if m.reportDue(report.Receiver, unsure, found.Now) {
+			reports = append(reports, report)
+		}
 	}
 	return reports
+}
+
+// ReportTeam is who the hub knows about a message it reports. An agent it does not know, or that has none, is empty.
+type ReportTeam struct {
+	// Sender is empty once the sender is gone.
+	Sender     string
+	SenderRole HubRole
+	Receiver   string
+	// SenderLead and ReceiverLead are the orchestrators of the two.
+	SenderLead   string
+	ReceiverLead string
+}
+
+// Told is who a report goes to: the sender, and the orchestrator, which is the sender itself, or else the sender's, or else the receiver's.
+// The receiver is never told of its own message.
+func (t ReportTeam) Told() []string {
+	lead := t.SenderLead
+	if lead == "" {
+		lead = t.ReceiverLead
+	}
+	if t.SenderRole == RoleOrchestrator {
+		lead = t.Sender
+	}
+	told := []string{t.Sender}
+	if lead != t.Sender {
+		told = append(told, lead)
+	}
+	return slices.DeleteFunc(told, func(target string) bool { return target == "" || target == t.Receiver })
 }
 
 // Text is what the sender and the orchestrator read. It never holds the message's own text, which is an agent's.
@@ -185,13 +236,16 @@ func (r Report) Text() (string, error) {
 	m := r.Message
 	said := map[string]any{
 		"Kind": strings.ToUpper(string(m.Kind[:1])) + string(m.Kind[1:]), "ID": m.ID, "From": m.From, "To": m.To, "Sent": clock(m.SentAt),
-		"Closed": "acknowledged", "Waited": inMinutes(r.At.Sub(m.SentAt)), "Read": m.Read, "Away": r.away(), "Gone": r.Receiver == "", "Now": "", "Chased": "",
+		"Closed": "acknowledged", "Waited": inMinutes(r.At.Sub(m.SentAt)), "Read": m.Read, "Away": r.timesAway(), "Gone": r.Receiver == StandsGone, "Now": "", "Chased": "",
 	}
 	if m.Kind == MessageQuestion {
 		said["Closed"] = "answered"
 	}
-	if state, away := r.Receiver.away(); away {
-		said["Now"] = awayWords(state)
+	switch r.Receiver {
+	case StandsStopped:
+		said["Now"] = stoppedWords
+	case StandsBlocked:
+		said["Now"] = blockedWords
 	}
 	if !m.ChasedAt.IsZero() {
 		said["Chased"] = clock(m.ChasedAt)
@@ -203,22 +257,20 @@ func (r Report) Text() (string, error) {
 	return strings.TrimSpace(text), nil
 }
 
-func (r Report) away() string {
+const (
+	stoppedWords = "stopped"
+	blockedWords = "blocked on the user"
+)
+
+func (r Report) timesAway() string {
 	var times []string
 	if r.Stopped >= time.Minute {
-		times = append(times, awayWords(AgentStopped)+" for "+inMinutes(r.Stopped))
+		times = append(times, stoppedWords+" for "+inMinutes(r.Stopped))
 	}
 	if r.Blocked >= time.Minute {
-		times = append(times, awayWords(AgentBlocked)+" for "+inMinutes(r.Blocked))
+		times = append(times, blockedWords+" for "+inMinutes(r.Blocked))
 	}
 	return InWords(times)
-}
-
-func awayWords(state AgentState) string {
-	if state == AgentBlocked {
-		return "blocked on the user"
-	}
-	return "stopped"
 }
 
 func clock(t time.Time) string {

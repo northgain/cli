@@ -11,7 +11,7 @@ import (
 func TestAways_AreReadBackForTheirHubAlone(t *testing.T) {
 	state := NewState(t.TempDir())
 	at := time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC)
-	aways := []ng.Away{{Target: "api-42", State: ng.AgentBlocked, From: at, To: at.Add(time.Minute)}}
+	aways := []ng.Away{{Target: "api-42", Standing: ng.StandsBlocked, From: at, To: at.Add(time.Minute)}}
 
 	if err := state.SaveAways(t.Context(), "ng-hub", aways); err != nil {
 		t.Fatal(err)

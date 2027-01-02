@@ -22,6 +22,11 @@ type Aways interface {
 // saveAwaysEvery is how often the times agents are away are saved while they grow. A report gives them in minutes.
 const saveAwaysEvery = time.Minute
 
+func (l *loop) chaseSnapshot() ng.ChaseSnapshot {
+	// A time read from the clock counts on while the Mac sleeps, and one with its monotonic part may not, so time asleep would pass for time ng saw.
+	return ng.ChaseSnapshot{Agents: l.agents, Unclosed: l.unclosed, Holds: l.holds, Aways: l.aways, Now: l.Now().Round(0)}
+}
+
 // readAways takes over what the runner before this one saw. Without it a report only says less.
 func (l *loop) readAways(ctx context.Context) {
 	aways, err := l.Aways.Aways(ctx, l.Hub.Container)
@@ -29,13 +34,13 @@ func (l *loop) readAways(ctx context.Context) {
 	l.aways, l.savedAways = aways, slices.Clone(aways)
 }
 
-// watchAway looks at which receivers of an open message are away, once the hub said which are open.
 func (l *loop) watchAway(ctx context.Context) {
 	if !l.heard {
 		return
 	}
-	now := l.Now()
-	l.aways = ng.WatchAway(l.Hub.Container, l.aways, l.agents, l.unclosed, now)
+	found := l.chaseSnapshot()
+	now := found.Now
+	l.aways = ng.WatchAway(l.Hub.Container, found, lookAgain+lookAgain/2)
 	if slices.Equal(l.aways, l.savedAways) || now.Sub(l.awaysSavedAt) < saveAwaysEvery {
 		return
 	}
@@ -47,12 +52,12 @@ func (l *loop) watchAway(ctx context.Context) {
 	}
 }
 
-// report has the hub tell of each message that was not closed in time, one after another beside the loop. One that fails is planned again at the next look.
+// report has the hub tell of each message that was not closed in time. One that fails is planned again at the next look.
 func (l *loop) report(ctx context.Context) {
 	if l.reporting {
 		return
 	}
-	reports := ng.PlanReports(l.Hub.Container, ng.ReportSnapshot{Agents: l.agents, Unclosed: l.unclosed, Holds: l.holds, Aways: l.aways, Now: l.Now()})
+	reports := ng.PlanReports(l.Hub.Container, l.chaseSnapshot())
 	if len(reports) == 0 {
 		return
 	}
@@ -61,8 +66,10 @@ func (l *loop) report(ctx context.Context) {
 		var failed error
 		var told []ng.UnclosedMessage
 		for _, report := range reports {
-			if failed = l.tellOf(ctx, report); failed != nil {
-				break
+			if err := l.tellOf(ctx, report); err != nil {
+				// One that always fails must not keep the others from being told.
+				failed = err
+				continue
 			}
 			told = append(told, report.Message)
 		}

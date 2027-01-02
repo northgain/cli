@@ -16,8 +16,6 @@ import (
 //go:embed notice.txt
 var notice string
 
-// hubNotice goes with a message of the hub's own in its place.
-//
 //go:embed notice_hub.txt
 var hubNotice string
 
@@ -56,11 +54,11 @@ type inbox struct {
 
 // entryOf is how a message reaches an agent: with the notice that its words are another agent's, or the hub's.
 func entryOf(m ng.HubMessage) entry {
-	notice := notice
+	whose := notice
 	if m.From == ng.HubSender {
-		notice = hubNotice
+		whose = hubNotice
 	}
-	return entry{ID: m.ID, Kind: string(m.Kind), Question: m.Question, From: m.From, Text: m.Text, SentAt: m.SentAt, Notice: notice}
+	return entry{ID: m.ID, Kind: string(m.Kind), Question: m.Question, From: m.From, Text: m.Text, SentAt: m.SentAt, Notice: whose}
 }
 
 func (h Hub) addMessage(server *mcp.Server, caller ng.HubAgent) {

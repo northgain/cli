@@ -33,14 +33,16 @@ func TestAgentState_WakeableOnlyWhileALineCanBeAnswered(t *testing.T) {
 	}
 }
 
+func listedAt(state AgentState, created time.Time) ListedAgent {
+	token := HashToken(NewSecret("a token"))
+	return ListedAgent{Agent: Agent{Target: "api-42", Kind: WorkerKind, Hub: "ng-hub", HubToken: token}, Activity: Activity{State: state}, Created: created}
+}
+
 func TestPlanWakes(t *testing.T) {
 	const hub = "ng-hub"
 	made := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
 	now := made.Add(time.Hour)
-	agent := func(state AgentState) ListedAgent {
-		token := HashToken(NewSecret("a token"))
-		return ListedAgent{Agent: Agent{Target: "api-42", Kind: WorkerKind, Hub: hub, HubToken: token}, Activity: Activity{State: state}, Created: made}
-	}
+	agent := func(state AgentState) ListedAgent { return listedAt(state, made) }
 	elsewhere, unread := agent(AgentDone), agent(AgentDone).NotRead(errors.New("docker is busy"))
 	elsewhere.Hub = "ng-hub-other"
 	unread.State = AgentDone

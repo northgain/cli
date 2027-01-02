@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"io"
 	"strconv"
 	"time"
 
@@ -29,15 +28,15 @@ func newHubReportCommand(open OpenHubStore, now func() time.Time) *cobra.Command
 		if err := requireStore(cmd, *store); err != nil {
 			return err
 		}
-		text, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), ng.MostHubText+1))
+		text, err := readHubText(cmd)
 		if err == nil {
-			err = ng.CheckHubText(string(text))
+			err = ng.CheckHubText(text)
 		}
 		if err != nil {
 			return fmt.Errorf("read the report: %w", err)
 		}
 		return open(cmd.Context(), *store, func(messages HubStore) error {
-			return messages.ReportMessage(cmd.Context(), id, string(text), now())
+			return messages.ReportMessage(cmd.Context(), id, text, now())
 		})
 	}
 	return cmd

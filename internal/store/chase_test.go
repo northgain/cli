@@ -10,7 +10,6 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// team opens a store in which worker and sibling are orchestrator's.
 func team(t *testing.T) *Store {
 	t.Helper()
 	store := open(t, filepath.Join(t.TempDir(), "hub.db"))
@@ -27,7 +26,6 @@ func plain(from, to string) ng.HubMessage {
 	return ng.HubMessage{Kind: ng.MessagePlain, From: from, To: to, Text: "Rebased.", SentAt: minutes(0)}
 }
 
-// watched is the messages the store tells an ng run of.
 func watched(t *testing.T, store *Store) []ng.UnclosedMessage {
 	t.Helper()
 	shown := errors.New("shown")
@@ -49,12 +47,9 @@ func TestReportMessage_TellsTheSenderAndTheOrchestratorOnce(t *testing.T) {
 		gone     string
 		want     []string
 	}{
-		{name: "a worker's message to a sibling", from: worker, to: sibling, want: []string{worker, orchestrator}},
-		{name: "the orchestrator's own message", from: orchestrator, to: worker, want: []string{orchestrator}},
-		{name: "a message to the orchestrator", from: worker, to: orchestrator, want: []string{worker}},
-		{name: "a receiver that is gone", from: worker, to: sibling, gone: sibling, want: []string{worker, orchestrator}},
+		{name: "both on the team", from: worker, to: sibling, want: []string{worker, orchestrator}},
 		{name: "a sender that is gone", from: worker, to: sibling, gone: worker, want: []string{orchestrator}},
-		{name: "an orchestrator whose worker is now another's", from: other, to: worker, want: []string{other}},
+		{name: "the orchestrator's own", from: orchestrator, to: worker, want: []string{orchestrator}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

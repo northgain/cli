@@ -10,17 +10,11 @@ import (
 
 const chaseHub = "ng-hub"
 
-// sentAt is when the message of these tests was sent, and after is that long later.
 func sentAt() time.Time { return time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC) }
 
 func after(minutes int) time.Time { return sentAt().Add(time.Duration(minutes) * time.Minute) }
 
-func receiver(state AgentState) ListedAgent {
-	return ListedAgent{
-		Agent:    Agent{Target: "api-42", Kind: WorkerKind, Hub: chaseHub, HubToken: HashToken(NewSecret("a token"))},
-		Activity: Activity{State: state}, Created: sentAt().Add(-time.Hour),
-	}
-}
+func receiver(state AgentState) ListedAgent { return listedAt(state, sentAt().Add(-time.Hour)) }
 
 func unclosed(edit func(*UnclosedMessage)) UnclosedMessage {
 	m := UnclosedMessage{ID: 7, Kind: MessagePlain, From: "lead", To: "api-42", SentAt: sentAt(), Read: true}
@@ -43,7 +37,8 @@ func TestChase_WhatIsDueAtEachTime(t *testing.T) {
 		name       string
 		message    UnclosedMessage
 		receiver   ListedAgent
-		held       bool
+		held       HoldReason
+		unsure     time.Duration
 		now        time.Time
 		wantChased bool
 		wantReport bool
@@ -57,11 +52,14 @@ func TestChase_WhatIsDueAtEachTime(t *testing.T) {
 		{name: "a blocked receiver is not chased", message: unclosed(nil), receiver: receiver(AgentBlocked), now: after(29)},
 		{name: "one blocked for 30 minutes is reported", message: unclosed(nil), receiver: receiver(AgentBlocked), now: after(30), wantReport: true},
 		{name: "one stopped for 30 minutes is reported", message: unclosed(nil), receiver: receiver(AgentStopped), now: after(30), wantReport: true},
-		{name: "one that failed is reported", message: unclosed(nil), receiver: receiver(AgentFailed), now: after(30), wantReport: true},
-		{name: "one whose status cannot be read is reported", message: unclosed(nil), receiver: unread, now: after(30), wantReport: true},
+		{name: "one whose status was not read for 15 minutes is reported", message: unclosed(nil), receiver: unread, unsure: 15 * time.Minute, now: after(30), wantReport: true},
+		{name: "not one whose status was not read for less", message: unclosed(nil), receiver: unread, unsure: 15*time.Minute - time.Second, now: after(600)},
+		{name: "nor one that is starting", message: unclosed(nil), receiver: receiver(AgentStarting), now: after(600)},
+		{name: "one it failed to wake for 15 minutes is reported", message: unclosed(nil), receiver: receiver(AgentDone), held: HeldByFailure, unsure: 15 * time.Minute, now: after(600), wantChased: true, wantReport: true},
+		{name: "one it failed to wake once is tried again", message: unclosed(nil), receiver: receiver(AgentDone), held: HeldByFailure, now: after(600), wantChased: true},
 		{name: "one that is gone is reported", message: unclosed(nil), receiver: gone, now: after(30), wantReport: true},
 		{name: "one of another hub is reported", message: unclosed(nil), receiver: elsewhere, now: after(30), wantReport: true},
-		{name: "one whose wake is held is reported", message: unclosed(nil), receiver: receiver(AgentDone), held: true, now: after(30), wantChased: true, wantReport: true},
+		{name: "one whose wake is held is reported", message: unclosed(nil), receiver: receiver(AgentDone), held: HeldByDraft, now: after(30), wantChased: true, wantReport: true},
 		{name: "one that can be woken is first chased, however late", message: unclosed(nil), receiver: receiver(AgentDone), now: after(600), wantChased: true},
 		{name: "the hub's own report is chased", message: unclosed(func(m *UnclosedMessage) { m.From = HubSender }), receiver: receiver(AgentDone), now: after(15), wantChased: true},
 		{name: "and never reported", message: unclosed(func(m *UnclosedMessage) { m.From = HubSender }), receiver: receiver(AgentStopped), now: after(600)},
@@ -70,12 +68,13 @@ func TestChase_WhatIsDueAtEachTime(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			agents, open := []ListedAgent{tt.receiver}, []UnclosedMessage{tt.message}
 			holds := map[string]WakeHold{}
-			if tt.held {
-				holds["api-42"] = WakeHold{Target: "api-42", Reason: HeldByDraft}
+			if tt.held != "" {
+				holds["api-42"] = WakeHold{Target: "api-42", Reason: tt.held}
 			}
+			aways := []Away{{Target: "api-42", Standing: StandsUnsure, From: tt.now.Add(-tt.unsure), To: tt.now}}
 
 			wakes := PlanWakes(chaseHub, WakeSnapshot{Agents: agents, Unclosed: open, Now: tt.now})
-			reports := PlanReports(chaseHub, ReportSnapshot{Agents: agents, Unclosed: open, Holds: holds, Now: tt.now})
+			reports := PlanReports(chaseHub, ChaseSnapshot{Agents: agents, Unclosed: open, Holds: holds, Aways: aways, Now: tt.now})
 
 			if chased := len(wakes) == 1 && wakes[0].Chased == 7; chased != tt.wantChased || len(wakes) > 1 {
 				t.Errorf("PlanWakes() = %+v, want it chased %t", wakes, tt.wantChased)
@@ -111,11 +110,12 @@ func TestPlanWakes_OneWakeChasesEveryMessageDueAndIsToldAgainAlone(t *testing.T)
 }
 
 func TestWatchAway_CountsTheTimeAReceiverCouldNotBeWoken(t *testing.T) {
+	const gap = 8 * time.Second
 	open := []UnclosedMessage{unclosed(nil)}
 	var aways []Away
 	look := func(state AgentState, from, to time.Time) {
 		for at := from; !at.After(to); at = at.Add(5 * time.Second) {
-			aways = WatchAway(chaseHub, aways, []ListedAgent{receiver(state)}, open, at)
+			aways = WatchAway(chaseHub, ChaseSnapshot{Agents: []ListedAgent{receiver(state)}, Unclosed: open, Aways: aways, Now: at}, gap)
 		}
 	}
 
@@ -125,20 +125,20 @@ func TestWatchAway_CountsTheTimeAReceiverCouldNotBeWoken(t *testing.T) {
 	// ng run was down here, and saw nothing.
 	look(AgentStopped, after(25), after(28))
 
-	report := PlanReports(chaseHub, ReportSnapshot{Agents: []ListedAgent{receiver(AgentStopped)}, Unclosed: open, Aways: aways, Now: after(30)})
+	report := PlanReports(chaseHub, ChaseSnapshot{Agents: []ListedAgent{receiver(AgentStopped)}, Unclosed: open, Aways: aways, Now: after(30)})
 	if len(aways) != 3 || len(report) != 1 || report[0].Blocked != 5*time.Minute || report[0].Stopped != 15*time.Minute {
 		t.Errorf("reported %+v from %+v, want 5 minutes blocked and 15 stopped", report, aways)
 	}
-	if left := WatchAway(chaseHub, aways, []ListedAgent{receiver(AgentStopped)}, nil, after(31)); len(left) != 0 {
+	if left := WatchAway(chaseHub, ChaseSnapshot{Agents: []ListedAgent{receiver(AgentStopped)}, Aways: aways, Now: after(31)}, gap); len(left) != 0 {
 		t.Errorf("with every message closed it kept %+v, want nothing", left)
 	}
 }
 
 func TestWatchAway_CountsOnlyTimeAfterTheMessageWasSent(t *testing.T) {
 	older := unclosed(func(m *UnclosedMessage) { m.ID, m.SentAt = 6, after(-20) })
-	aways := []Away{{Target: "api-42", State: AgentBlocked, From: after(-20), To: after(10)}}
+	aways := []Away{{Target: "api-42", Standing: StandsBlocked, From: after(-20), To: after(10)}}
 
-	reports := PlanReports(chaseHub, ReportSnapshot{Agents: []ListedAgent{receiver(AgentBlocked)}, Unclosed: []UnclosedMessage{older, unclosed(nil)}, Aways: aways, Now: after(30)})
+	reports := PlanReports(chaseHub, ChaseSnapshot{Agents: []ListedAgent{receiver(AgentBlocked)}, Unclosed: []UnclosedMessage{older, unclosed(nil)}, Aways: aways, Now: after(30)})
 
 	if len(reports) != 2 || reports[0].Blocked != 30*time.Minute || reports[1].Blocked != 10*time.Minute {
 		t.Errorf("PlanReports() = %+v, want 30 minutes blocked for the older and 10 for the newer", reports)
@@ -154,7 +154,7 @@ func TestReport_TextSaysWhatHappenedAndHowLongTheReceiverWasAway(t *testing.T) {
 	}{
 		{
 			name:   "read and not acknowledged",
-			report: Report{Message: unclosed(chasedAt(15)), Receiver: AgentDone, At: after(30)},
+			report: Report{Message: unclosed(chasedAt(15)), Receiver: StandsReady, At: after(30)},
 			want:   []string{"Message 7 from lead to api-42", "2027-01-02 09:00 UTC", "was not acknowledged in 30 minutes", "api-42 has read it", "woke api-42 for it again at 2027-01-02 09:15 UTC"},
 			not:    []string{"stopped", "blocked", "never"},
 		},
@@ -162,20 +162,20 @@ func TestReport_TextSaysWhatHappenedAndHowLongTheReceiverWasAway(t *testing.T) {
 			name: "never delivered to a receiver that was stopped and blocked",
 			report: Report{
 				Message:  unclosed(func(m *UnclosedMessage) { m.Read = false }),
-				Receiver: AgentStopped, Stopped: 20 * time.Minute, Blocked: time.Minute + 20*time.Second, At: after(30),
+				Receiver: StandsStopped, Stopped: 20 * time.Minute, Blocked: time.Minute + 20*time.Second, At: after(30),
 			},
 			want: []string{"never delivered", "stopped for 20 minutes", "blocked on the user for 1 minute.", "It is stopped now", "could not wake api-42 for it again"},
 			not:  []string{"has read it"},
 		},
 		{
 			name:   "a question to a blocked receiver",
-			report: Report{Message: unclosed(func(m *UnclosedMessage) { m.Kind = MessageQuestion }), Receiver: AgentBlocked, Blocked: 30 * time.Minute, At: after(30)},
+			report: Report{Message: unclosed(func(m *UnclosedMessage) { m.Kind = MessageQuestion }), Receiver: StandsBlocked, Blocked: 30 * time.Minute, At: after(30)},
 			want:   []string{"Question 7", "was not answered in", "blocked on the user for 30 minutes", "It is blocked on the user now"},
 			not:    []string{"stopped for"},
 		},
 		{
 			name:   "a receiver that is gone",
-			report: Report{Message: unclosed(func(m *UnclosedMessage) { m.Kind, m.Read = MessageAnswer, false }), At: after(30)},
+			report: Report{Message: unclosed(func(m *UnclosedMessage) { m.Kind, m.Read = MessageAnswer, false }), Receiver: StandsGone, At: after(30)},
 			want:   []string{"Answer 7", "never delivered", "no longer reaches the hub"},
 			not:    []string{"could not wake", "now."},
 		},
@@ -188,6 +188,30 @@ func TestReport_TextSaysWhatHappenedAndHowLongTheReceiverWasAway(t *testing.T) {
 			wrong := slices.DeleteFunc(tt.not, func(s string) bool { return !strings.Contains(got, s) })
 			if err != nil || len(missing) > 0 || len(wrong) > 0 || strings.Contains(got, "\n") {
 				t.Errorf("Text() = %q, %v; lacks %q and should not hold %q", got, err, missing, wrong)
+			}
+		})
+	}
+}
+
+func TestReportTeam_ToldIsTheSenderAndOneOrchestratorButNeverTheReceiver(t *testing.T) {
+	tests := []struct {
+		name string
+		team ReportTeam
+		want []string
+	}{
+		{name: "a worker's message to a sibling", team: ReportTeam{Sender: "201", SenderRole: RoleWorker, Receiver: "202", SenderLead: "lead", ReceiverLead: "lead"}, want: []string{"201", "lead"}},
+		{name: "the orchestrator's own message", team: ReportTeam{Sender: "lead", SenderRole: RoleOrchestrator, Receiver: "202", ReceiverLead: "lead"}, want: []string{"lead"}},
+		{name: "a message to the orchestrator", team: ReportTeam{Sender: "201", SenderRole: RoleWorker, Receiver: "lead", SenderLead: "lead"}, want: []string{"201"}},
+		{name: "a receiver that is gone", team: ReportTeam{Sender: "201", SenderRole: RoleWorker, Receiver: "202", SenderLead: "lead"}, want: []string{"201", "lead"}},
+		{name: "a sender that is gone", team: ReportTeam{Receiver: "202", ReceiverLead: "lead"}, want: []string{"lead"}},
+		{name: "a sender with no orchestrator any more", team: ReportTeam{Sender: "201", SenderRole: RoleWorker, Receiver: "202", ReceiverLead: "lead"}, want: []string{"201", "lead"}},
+		{name: "an orchestrator whose worker is now another's", team: ReportTeam{Sender: "other", SenderRole: RoleOrchestrator, Receiver: "202", ReceiverLead: "lead"}, want: []string{"other"}},
+		{name: "no one left", team: ReportTeam{Receiver: "202"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.team.Told(); !slices.Equal(got, tt.want) {
+				t.Errorf("Told() = %v, want %v", got, tt.want)
 			}
 		})
 	}

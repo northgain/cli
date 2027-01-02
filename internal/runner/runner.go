@@ -208,14 +208,18 @@ func (l *loop) watchHub(ctx, running context.Context) {
 	})
 }
 
-// endNeedless ends each wake under way for an agent that meanwhile has no message it did not read, or was to be woken for once more.
+// endNeedless ends each wake under way for an agent that meanwhile read and closed what it was for by itself.
 func (l *loop) endNeedless() {
+	found := l.wakeSnapshot()
 	for target, stop := range l.waking {
-		pending := slices.ContainsFunc(l.pending, func(p ng.PendingMessages) bool { return p.Target == target })
-		if !pending && !slices.ContainsFunc(l.unclosed, func(m ng.UnclosedMessage) bool { return m.To == target && m.ChasedAt.IsZero() }) {
+		if !found.StillDue(target) {
 			stop()
 		}
 	}
+}
+
+func (l *loop) wakeSnapshot() ng.WakeSnapshot {
+	return ng.WakeSnapshot{Agents: l.agents, Pending: l.pending, Unclosed: l.unclosed, Woken: l.woken, Now: l.Now()}
 }
 
 // The failures that are not an agent's, which no agent can be named.
@@ -245,8 +249,8 @@ func (l *loop) failed(what, says string, err error, with ...any) {
 
 // wake starts a wake of each agent that is to be woken now, side by side, since Docker can hang on one.
 func (l *loop) wake(ctx context.Context) {
-	now := l.Now()
-	planned := ng.PlanWakes(l.Hub.Container, ng.WakeSnapshot{Agents: l.agents, Pending: l.pending, Unclosed: l.unclosed, Woken: l.woken, Now: now})
+	found := l.wakeSnapshot()
+	now, planned := found.Now, ng.PlanWakes(l.Hub.Container, found)
 	// A hold lasts only while its agent would be woken if it could.
 	maps.DeleteFunc(l.holds, func(target string, _ ng.WakeHold) bool {
 		return l.waking[target] == nil && !slices.ContainsFunc(planned, func(w ng.Wake) bool { return w.Agent.Target == target && !w.Sent })
@@ -311,7 +315,7 @@ func (l *loop) woke(ctx context.Context, wake ng.Wake, result agent.WakeResult, 
 // isListed is false for an agent that was removed or stopped while it was woken, which is no failure.
 func (l *loop) isListed(woken ng.ListedAgent) bool {
 	return slices.ContainsFunc(l.agents, func(a ng.ListedAgent) bool {
-		return a.Target == woken.Target && a.Created.Equal(woken.Created) && a.State != ng.AgentStopped && a.State != ng.AgentFailed
+		return a.Target == woken.Target && a.Created.Equal(woken.Created) && !a.State.Down()
 	})
 }
 

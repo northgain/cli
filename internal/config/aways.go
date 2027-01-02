@@ -12,11 +12,7 @@ const awaysFolder = "away"
 
 // Aways is the times hub's runner last saved that it saw agents away, and none when there is no file or it is not one ng wrote.
 func (s State) Aways(ctx context.Context, hub string) ([]ng.Away, error) {
-	name, err := ofHub(awaysFolder, hub)
-	var aways []ng.Away
-	if err == nil {
-		aways, err = readState[[]ng.Away](ctx, s, name)
-	}
+	aways, err := readOfHub[[]ng.Away](ctx, s, awaysFolder, hub)
 	if err != nil {
 		return nil, fmt.Errorf("read when agents were stopped or blocked: %w", err)
 	}
@@ -25,10 +21,7 @@ func (s State) Aways(ctx context.Context, hub string) ([]ng.Away, error) {
 
 // SaveAways writes the times in place of those before, private to its user.
 func (s State) SaveAways(ctx context.Context, hub string, aways []ng.Away) error {
-	name, err := ofHub(awaysFolder, hub)
-	if err == nil {
-		err = s.save(ctx, name, aways)
-	}
+	err := s.saveOfHub(ctx, awaysFolder, hub, aways)
 	if err != nil {
 		return fmt.Errorf("save when agents were stopped or blocked: %w", err)
 	}

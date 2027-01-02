@@ -13,7 +13,6 @@ import (
 	"github.com/northgain/cli/internal/ng"
 )
 
-// ReportMessage takes the message off those unclosed, as the store does.
 func (h *hub) ReportMessage(_ context.Context, _ ng.Hub, id int64, text string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -42,7 +41,6 @@ func (h *hub) SaveAways(_ context.Context, _ string, aways []ng.Away) error {
 	return nil
 }
 
-// leave has the hub hold a message to scratch, read and sent now.
 func (h *hub) leave(id int64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -56,13 +54,11 @@ func (h *hub) reportsOf(id int64) []string {
 	return h.reported[id]
 }
 
-// wakes is how many lines were sent to scratch so far, read while a runner may go on to send one.
 func (h *hub) wakes() (sent int) {
 	h.Change(func(terminal *agenttest.Terminal) { sent = len(terminal.Sent) })
 	return sent
 }
 
-// runs starts a runner over h and docker, and returns what stops it and waits for its end.
 func runs(t *testing.T, h *hub, docker *agenttest.ChangingDocker) func() {
 	t.Helper()
 	ctx, stop := context.WithCancel(t.Context())
@@ -171,20 +167,23 @@ func TestRunner_AReportTheHubDidNotTakeIsSaidOnceAndMadeAgain(t *testing.T) {
 	})
 }
 
-func TestRunner_AMessageClosedInTimeIsNeitherChasedNorReported(t *testing.T) {
+func TestRunner_AnOldMessageIsChasedFirstWhenDockerOnlyFailsAtFirst(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		h, _ := running(t, ng.AgentDone)
+		h := &hub{Terminal: &agenttest.Terminal{State: ng.AgentDone, PaneErr: errors.New("docker is busy")}, changed: make(chan struct{}), stopped: make(chan struct{})}
+		docker := &agenttest.ChangingDocker{}
+		show(docker, ng.AgentDone, ng.HealthHealthy)
 		h.leave(7)
-		wait(t, 14*time.Minute)
-		h.mu.Lock()
-		h.unclosed = nil
-		h.tell()
-		h.mu.Unlock()
-
 		wait(t, time.Hour)
+		stop := runs(t, h, docker)
+		wait(t, 30*time.Second)
+		early := len(h.reportsOf(7))
 
-		if reports := h.reportsOf(7); len(h.Sent) != 0 || len(reports) != 0 {
-			t.Errorf("sent %q and reported %q, want neither", h.Sent, reports)
+		h.Change(func(terminal *agenttest.Terminal) { terminal.PaneErr = nil })
+		wait(t, time.Minute)
+		stop()
+
+		if early != 0 || len(h.reportsOf(7)) != 0 || len(h.Sent) != 1 {
+			t.Errorf("reported %d while Docker failed and %d in all, and sent %q; want no report and one wake", early, len(h.reportsOf(7)), h.Sent)
 		}
 	})
 }

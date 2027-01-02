@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"slices"
@@ -80,7 +81,7 @@ func TestPress_TypesOnlyWhatItIsGivenAndSaysWhenTheTerminalChanged(t *testing.T)
 }
 
 func TestWatchWork_TellsOfEachLineThroughOneRunThatEndsWithItsInput(t *testing.T) {
-	runner := &commandtest.Runner{Lines: []string{"a warning"}, Printed: []string{`{"pending":[{"agent":"api-42","newest":7}],"unclosed":[{"id":7,"kind":"question","from":"lead","to":"api-42","sent_at":"2027-01-02T09:00:00Z","read":true}],"requests":["` + requestKey + `"]}`, `{"pending":[],"requests":[]}`}}
+	runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: `{"pending":[{"agent":"api-42","newest":7}],"unclosed":[{"id":7,"kind":"question","from":"lead","to":"api-42","sent_at":"2027-01-02T09:00:00Z","read":true}],"requests":["` + requestKey + `"]}` + "\n" + `{"pending":[],"requests":[]}` + "\n"}, nil)}
 	var got []ng.HubWork
 
 	err := New(runner).WatchWork(t.Context(), testHub(), func(work ng.HubWork) { got = append(got, work) })
@@ -99,7 +100,7 @@ func TestWatchWork_TellsOfEachLineThroughOneRunThatEndsWithItsInput(t *testing.T
 func TestWatchWork_RefusesALineNoHubOfNgsPrints(t *testing.T) {
 	for name, line := range map[string]string{"not JSON": "hello", "a name no agent may have": `{"pending":[{"agent":"../x","newest":7}]}`, "no message": `{"pending":[{"agent":"api-42","newest":0}]}`, "a key that is an option": `{"requests":["--rm"]}`, "a message from no agent": `{"unclosed":[{"id":7,"kind":"message","from":"../x","to":"api-42","sent_at":"2027-01-02T09:00:00Z"}]}`} {
 		t.Run(name, func(t *testing.T) {
-			runner := &commandtest.Runner{Printed: []string{line}}
+			runner := &commandtest.Runner{Reply: commandtest.Always(command.Result{Stdout: line + "\n"}, nil)}
 
 			err := New(runner).WatchWork(t.Context(), testHub(), func(work ng.HubWork) { t.Errorf("told of %+v", work) })
 
@@ -108,6 +109,30 @@ func TestWatchWork_RefusesALineNoHubOfNgsPrints(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWatchWork_ReadsALineLongerThanOutputKeepsWhole(t *testing.T) {
+	one := `{"id":7,"kind":"message","from":"lead","to":"api-42","sent_at":"2027-01-02T09:00:00Z","read":true}`
+	unclosed := strings.Repeat(one+",", 2000) + one
+	var got int
+
+	// A real process, since the limit on a line is the real runner's.
+	err := New(printing{line: `{"unclosed":[` + unclosed + `]}`}).WatchWork(t.Context(), testHub(), func(work ng.HubWork) { got = len(work.Unclosed) })
+
+	if got != 2001 || err == nil || !strings.Contains(err.Error(), "stopped watching") {
+		t.Errorf("WatchWork() = %v after %d messages, want all 2001 read before it ended", err, got)
+	}
+}
+
+// printing is the real runner with cat in place of docker, which prints line.
+type printing struct {
+	command.Runner
+	line string
+}
+
+func (p printing) RunWithOptions(ctx context.Context, opts command.Options, _ string, _ ...string) (command.Result, error) {
+	opts.HoldInput, opts.Stdin = false, strings.NewReader(p.line+"\n")
+	return p.Runner.RunWithOptions(ctx, opts, "cat") //nolint:wrapcheck // the adapter under test wraps it
 }
 
 func TestMarkWoken_TellsTheHubInItsContainer(t *testing.T) {

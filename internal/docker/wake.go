@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -100,17 +101,13 @@ func (c CLI) LeaveHistory(ctx context.Context, container string) error {
 func (c CLI) WatchWork(ctx context.Context, hub ng.Hub, show func(ng.HubWork)) error {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	opts := command.Options{HoldInput: true, Output: func(line command.Line) {
-		if line.Stream != command.Stdout {
-			return
+	opts := command.Options{HoldInput: true, Stdout: &wholeLines{most: mostWork, each: func(line []byte) error {
+		work, err := parseWork(line)
+		if err == nil {
+			show(work)
 		}
-		work, err := parseWork(line.Text)
-		if err != nil {
-			stop(err)
-			return
-		}
-		show(work)
-	}}
+		return err
+	}, failed: stop}}
 	args := inHub([]string{"--interactive"}, hub, "watch")
 	err := c.watch(ctx, opts, args)
 	if cause := context.Cause(ctx); cause != nil {
@@ -119,9 +116,41 @@ func (c CLI) WatchWork(ctx context.Context, hub ng.Hub, show func(ng.HubWork)) e
 	return fmt.Errorf("watch the messages and requests of %s: %w", hub.Container, err)
 }
 
-func parseWork(line string) (ng.HubWork, error) {
+// mostWork is far above one line of a hub's work, which grows with its agents and their open messages, and keeps a hub that prints no line end from filling the Mac's memory.
+const mostWork = 16 << 20
+
+// wholeLines hands each line written to it to each, whole, where command.Options.Output cuts a long one. What each fails with, or a line longer than most, goes to failed and ends the writing.
+type wholeLines struct {
+	most   int
+	each   func(line []byte) error
+	failed func(error)
+	held   []byte
+}
+
+func (w *wholeLines) Write(written []byte) (int, error) {
+	w.held = append(w.held, written...)
+	for {
+		line, rest, ended := bytes.Cut(w.held, []byte("\n"))
+		var err error
+		switch {
+		case ended:
+			err = w.each(line)
+		case len(w.held) > w.most:
+			err = errors.New("it printed a line longer than ng reads")
+		default:
+			return len(written), nil
+		}
+		if err != nil {
+			w.failed(err)
+			return 0, err
+		}
+		w.held = rest
+	}
+}
+
+func parseWork(line []byte) (ng.HubWork, error) {
 	var work ng.HubWork
-	if err := json.Unmarshal([]byte(line), &work); err != nil {
+	if err := json.Unmarshal(line, &work); err != nil {
 		return ng.HubWork{}, fmt.Errorf("read what it printed: %w", err)
 	}
 	for _, one := range work.Pending {

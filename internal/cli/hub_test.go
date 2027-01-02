@@ -157,12 +157,10 @@ func (s *hubStore) MarkWoken(_ context.Context, recipient string, messages ng.Wa
 	return nil
 }
 
-// ReportMessage takes the message off those unclosed.
-func (s *hubStore) ReportMessage(_ context.Context, id int64, text string, at time.Time) error {
+func (s *hubStore) ReportMessage(_ context.Context, _ int64, text string, at time.Time) error {
 	if at.IsZero() {
 		return errors.New("no time was given")
 	}
-	s.unclosed = slices.DeleteFunc(s.unclosed, func(m ng.UnclosedMessage) bool { return m.ID == id })
 	s.reported = text
 	return nil
 }

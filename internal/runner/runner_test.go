@@ -335,6 +335,8 @@ func TestRunner_AnAgentThatReadItsMessagesMeanwhileIsNotWoken(t *testing.T) {
 		h.set(toScratch(1))
 		wait(t, 5*time.Second)
 
+		// It read the message, and has yet to acknowledge it.
+		h.leave(1)
 		h.set()
 		wait(t, time.Minute)
 
