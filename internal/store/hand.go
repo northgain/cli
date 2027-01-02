@@ -71,19 +71,26 @@ func handWorker(ctx context.Context, tx *sql.Tx, over ng.Handover, at time.Time)
 	return true, settleOutOfReach(ctx, tx, []string{over.Worker.Target}, at)
 }
 
-// refuseRequests answers each open request about the worker, an unfinished start of it too, which could otherwise link it again, and each read of all its old orchestrator's workers.
-// They count as heard, so the same request made once the worker is handed back is carried out anew.
+// refuseRequests refuses each request about the worker whose answer no one heard, an unfinished start of it too, which could otherwise link it again,
+// and each read of all its old orchestrator's workers. They count as heard, so the same request made once the worker is handed back is carried out anew.
 func refuseRequests(ctx context.Context, tx *sql.Tx, over ng.Handover, at time.Time) error {
-	const refuse = `UPDATE requests SET state = 'answered', answer = ?, answered_at = ?, heard = 1 WHERE id IN (SELECT id FROM open_requests) AND `
-	_, err := tx.ExecContext(ctx, refuse+`worker = ? AND orchestrator != ?`,
-		ng.RequestAnswer{Problems: []ng.Diagnostic{*ng.NotYourWorker(over.Worker.Target)}}.Encode(), millis(at), over.Worker.Target, over.To.Target)
-	if err != nil {
-		return fmt.Errorf("refuse the requests still open about it: %w", err)
-	}
-	_, err = tx.ExecContext(ctx, refuse+`action = ? AND orchestrator = ?`,
-		ng.RequestAnswer{Problems: []ng.Diagnostic{ng.WorkersChanged()}}.Encode(), millis(at), string(ng.RequestWorkers), over.From)
-	if err != nil {
-		return fmt.Errorf("refuse the reads of %s's workers: %w", over.From, err)
+	const refuse = `UPDATE requests SET state = 'answered', answer = ?, answered_at = ?, heard = 1
+WHERE (id IN (SELECT id FROM open_requests) OR state = 'answered' AND NOT heard) AND `
+	const begun = `(begun_at IS NOT NULL AND NOT reads)`
+	worker := over.Worker.Target
+	for _, one := range []struct {
+		problem *ng.Diagnostic
+		which   string
+		args    []any
+	}{
+		{ng.NotYourWorker(worker), `worker = ? AND orchestrator != ? AND NOT ` + begun, []any{worker, over.To.Target}},
+		{ng.LostMidRequest(worker), `worker = ? AND orchestrator != ? AND ` + begun, []any{worker, over.To.Target}},
+		{ng.WorkersChanged(), `action = ? AND orchestrator = ?`, []any{string(ng.RequestWorkers), over.From}},
+	} {
+		answer := ng.RequestAnswer{Problems: []ng.Diagnostic{*one.problem}}.Encode()
+		if _, err := tx.ExecContext(ctx, refuse+one.which, append([]any{answer, millis(at)}, one.args...)...); err != nil {
+			return fmt.Errorf("refuse the requests still open about it: %w", err)
+		}
 	}
 	return nil
 }

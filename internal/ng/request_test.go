@@ -47,6 +47,7 @@ func TestRequestStanding_RefusesAWorkerThatIsNotTheOrchestrators(t *testing.T) {
 		{name: "one this request made that has another orchestrator since", found: withRequest(own, testRequest), change: func(s *RequestStanding) { s.Owner = "other" }},
 		{name: "one another request made", found: withRequest(own, strings.Repeat("f", 32)), change: func(s *RequestStanding) { s.Owner = "" }},
 		{name: "its own, asked for by an orchestrator removed or made again since", found: own, change: func(s *RequestStanding) { s.Stands = false }},
+		{name: "its own, once the request was closed", found: own, change: func(s *RequestStanding) { s.Closed = true }},
 		{name: "its own, asked for too long ago", found: own, change: func(s *RequestStanding) { s.Expired = true }},
 	}
 	for _, tt := range tests {

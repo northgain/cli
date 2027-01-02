@@ -19,11 +19,11 @@ func newHubRequestBeginCommand(open OpenHubStore, now func() time.Time) *cobra.C
 			return usageError{command: cmd.CommandPath(), err: fmt.Errorf("--last-run is not a time: %q", ran)}
 		}
 		standing, found, err := requests.BeginRequest(cmd.Context(), key, ng.WorkerRun{Started: lastRun, Running: running}, now())
-		if err == nil && !found {
-			err = errNotTaken
-		}
 		if err != nil {
-			return err
+			return err //nolint:wrapcheck // the store says what it was doing
+		}
+		if !found {
+			standing = ng.RequestStanding{Closed: true}
 		}
 		return writeJSON(cmd.OutOrStdout(), standing)
 	})

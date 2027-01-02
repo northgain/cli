@@ -1,1 +1,1 @@
-The user took the worker {{.Worker}} from you, so it is not your worker any more. You can no longer message, read or control it. What you asked ng to do to it, and ng had not answered yet, is refused.
+The user took the worker {{.Worker}} from you, so it is not your worker any more. You can no longer message, read or control it. What you asked ng to do to it, and have no answer to yet, is refused, though ng may have done what it had begun.

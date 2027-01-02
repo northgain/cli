@@ -128,6 +128,11 @@ func TestHandWorker_ClosesOnlyTheQuestionsNoOneCanAnswerAndTellsTheirAskers(t *t
 
 func TestHandWorker_RefusesEveryRequestStillOpenAboutTheWorker(t *testing.T) {
 	store := team(t)
+	unheard, begun := takenRequest(t, store, asked(7, ng.RequestRestart, "")), takenRequest(t, store, asked(8, ng.RequestStop, ""))
+	answer(t, store, unheard.Key, "Restarted.", minutes(1))
+	if _, found, err := store.BeginRequest(t.Context(), begun.Key, ng.WorkerRun{Running: true}, minutes(1)); err != nil || !found {
+		t.Fatalf("BeginRequest = %t, %v", found, err)
+	}
 	taken := takenRequest(t, store, asked(1, ng.RequestStart, "{}"))
 	waiting, read := asked(2, ng.RequestStop, ""), asked(3, ng.RequestDiff, "")
 	workers := asked(6, ng.RequestWorkers, "")
@@ -150,7 +155,9 @@ func TestHandWorker_RefusesEveryRequestStillOpenAboutTheWorker(t *testing.T) {
 		answer  string
 	}{
 		"taken": {taken, ng.RequestAnswered, refusal}, "waiting": {waiting, ng.RequestAnswered, refusal}, "a read": {read, ng.RequestAnswered, refusal},
-		"a read of every worker": {workers, ng.RequestAnswered, ng.RequestAnswer{Problems: []ng.Diagnostic{ng.WorkersChanged()}}.Encode()},
+		"answered and not heard": {unheard, ng.RequestAnswered, refusal},
+		"begun":                  {begun, ng.RequestAnswered, ng.RequestAnswer{Problems: []ng.Diagnostic{*ng.LostMidRequest(worker)}}.Encode()},
+		"a read of every worker": {workers, ng.RequestAnswered, ng.RequestAnswer{Problems: []ng.Diagnostic{*ng.WorkersChanged()}}.Encode()},
 		"about another worker":   {ofSibling, ng.RequestWaiting, ""}, "of its new orchestrator": {ofOther, ng.RequestWaiting, ""},
 	} {
 		if kept, _, err := store.Request(t.Context(), tt.request.Key); err != nil || kept.State != tt.state || kept.Answer != tt.answer {

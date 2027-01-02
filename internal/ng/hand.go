@@ -153,13 +153,20 @@ func MovedMeanwhile(worker Agent) Diagnostic {
 }
 
 // WorkersChanged refuses an orchestrator's read of all its workers when one of them was moved meanwhile, since the answer could show it.
-func WorkersChanged() Diagnostic {
-	return Diagnostic{
+func WorkersChanged() *Diagnostic {
+	return &Diagnostic{
 		Severity: SeverityError,
 		Reason:   ReasonUnusable,
 		Summary:  "Your workers changed while ng read them",
 		Fix:      "call ng_workers again",
 	}
+}
+
+// LostMidRequest refuses what an orchestrator asked ng to do to a worker that was moved once ng had begun it, so it may be done.
+func LostMidRequest(name string) *Diagnostic {
+	refused := NotYourWorker(name)
+	refused.Detail = "the user moved it after ng began what you asked, so that may have been done"
+	return refused
 }
 
 // HandCancelled says handing a to the orchestrator to, or taking it back when to is empty, was cancelled before ng knew whether it was done, with the command that finishes it.
