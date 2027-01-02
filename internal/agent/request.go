@@ -26,3 +26,12 @@ func begin(ctx context.Context, requests Requests, hub ng.Hub, request ng.HubReq
 	}
 	return &standing, nil
 }
+
+// beginOwn is begin for a request about the orchestrator that asks, and says why it may not be carried out.
+func beginOwn(ctx context.Context, requests Requests, hub ng.Hub, request ng.HubRequest) (*ng.Diagnostic, error) {
+	standing, err := begin(ctx, requests, hub, request, ng.WorkerRun{})
+	if err != nil {
+		return nil, err
+	}
+	return standing.Refused(request, ng.Agent{}, false), nil
+}

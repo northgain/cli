@@ -180,3 +180,17 @@ func TestRunner_ARepoThatCannotBeReadHidesNoOtherOfADiff(t *testing.T) {
 		}
 	})
 }
+
+func TestRunner_AnswersAnOrchestratorOnATicketWithItsChildren(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, workers := newHub(), noWorkers()
+		workers.Container, workers.Labels = ng.ContainerRunning, agenttest.LeadOn("api-42").Labels()
+		carrying(t, h, workers)
+
+		h.ask(ng.RequestChildren)
+
+		if got := h.answered(); len(got) != 1 || len(got[0].Problems) != 0 || got[0].Children == nil || got[0].Children.Ticket != "api-42" {
+			t.Errorf("the hub was answered %+v, want the children of api-42", got)
+		}
+	})
+}

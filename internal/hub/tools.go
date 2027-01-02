@@ -34,6 +34,7 @@ func (h Hub) tools() []tool {
 		{roles: orchestrators, add: h.addWorkers},
 		{roles: orchestrators, add: h.addLogs},
 		{roles: orchestrators, add: h.addDiff},
+		{roles: orchestrators, add: h.addChildren},
 	}
 }
 
