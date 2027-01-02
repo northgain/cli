@@ -634,6 +634,7 @@ ng ships defaults but every one of them is a file the user owns.
 - v1. `prompts/<kind>.md` is the system prompt appended for each agent kind: worker, named, orchestrator, review. Placeholders for issue, app and hub are documented at the top of each file.
   Decided 2026-12-21 (on #115): the placeholders are Go template syntax, such as `{{.Ticket.Title}}`, so a section only an agent on a ticket needs sits inside `{{if .Ticket}} ... {{end}}`. The ticket's text is data, never read as a placeholder.
 - v1. `prompts/first-<kind>.md` is the first message each kind gets.
+  Superseded 2027-01-02 (on #277): a new agent on a ticket gets one fixed line, whatever its kind, and one the user starts on a name gets none.
 - v1. `pr/template.md` and `pr/title.txt` set the pull request body and title format. `pr/labels.toml` says which labels a worker adds.
   Superseded 2026-12-19: ng has no `pr/`. The body template, title format and labels are the repo's own (see Agents).
 - v1. `skills/` holds skills ng installs into every agent, such as how to open a pull request; the user edits or replaces them.

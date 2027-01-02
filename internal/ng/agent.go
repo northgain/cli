@@ -573,6 +573,11 @@ type StartRequest struct {
 	Instruction string
 }
 
+// HasWork reports whether agent, started afresh, is given its work by its ticket or by an orchestrator's instruction.
+func (asked StartRequest) HasWork(agent Agent) bool {
+	return agent.OnTicket || strings.TrimSpace(asked.Instruction) != ""
+}
+
 // AgentSettings is what the settings file says about every agent.
 type AgentSettings struct {
 	File ConfigFile
@@ -1035,7 +1040,7 @@ func planRequested(asked StartRequest, settings StartSettings, found StartSnapsh
 func (asked StartRequest) refuseInstruction(plan StartPlan, ranSince bool) *Diagnostic {
 	afresh := slices.Contains(plan.Actions, StartHarness)
 	switch {
-	case afresh && !plan.Agent.OnTicket && strings.TrimSpace(asked.Instruction) == "":
+	case afresh && !asked.HasWork(plan.Agent):
 		return &Diagnostic{
 			Severity: SeverityError,
 			Reason:   ReasonUnusable,

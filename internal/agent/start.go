@@ -382,8 +382,7 @@ func (s Start) Run(ctx context.Context, in StartInput) (result StartResult, err 
 			Model: plan.Agent.Model, Prompt: prompt, Dir: plan.Agent.Dir(), Args: settings.Harness[run.harness.ID()].Args,
 			HasHubToken: result.Agent.HasHubToken(),
 		}
-		// A ticket or an orchestrator's instruction is work to begin. An agent the user starts on a name waits to hear from them.
-		if _, onTicket := plan.Agent.Ticket(); onTicket || asked.For != nil {
+		if asked.HasWork(plan.Agent) {
 			launch.Opening = ng.Opening()
 		}
 		run.launch = run.harness.Launch(launch)

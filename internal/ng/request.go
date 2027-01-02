@@ -369,14 +369,6 @@ func encoded(value any) string {
 	return strings.TrimSpace(text.String())
 }
 
-//go:embed opening.txt
-var opening string
-
-// Opening is the first message the harness of an agent that has its work already is started with: one fixed line, never the work's text.
-func Opening() string {
-	return strings.TrimSpace(opening)
-}
-
 //go:embed instruction.md
 var instructionHeading string
 

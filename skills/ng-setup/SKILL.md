@@ -288,7 +288,8 @@ Children that cannot be read start nothing, and ng says to name the kind; for a 
 A name with no kind, such as `ng start notes`, is misuse, saying a name needs its kind; a ticket's shape whose prefix no tracker file defines is refused with the same words.
 The screen's `N` form picks the kind the same way once a ticket is typed and the cursor leaves it, says why under the Kind line, and never changes a kind the user picked.
 
-A new agent on a ticket begins its work at once, whatever its kind. One the user starts on a name waits until the user types to it, and an agent that is started again waits too.
+A new agent on a ticket begins its work at once, whatever its kind.
+One the user starts on a name waits until the user types to it, and an agent whose harness came up before waits too when it is started again.
 
 An older ng wrote `agents/worker/agent.toml` and `agents/worker/prompt.md`. ng holds the hash of every text it ever wrote for each, so it knows a copy the user never edited.
 `ng setup` removes such a copy, says `removed` and the path on its check, and `ng setup --check` reports it as `outdated` with the fix `ng setup`, and changes nothing.

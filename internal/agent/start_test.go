@@ -70,6 +70,13 @@ func ticketRequest() ng.StartRequest {
 	return ng.StartRequest{Target: "api-42", Kind: "worker"}
 }
 
+// toldToBegin reports whether a harness was started with ng's opening.
+func toldToBegin(calls []string) bool {
+	return slices.ContainsFunc(calls, func(call string) bool {
+		return strings.HasPrefix(call, "start-harness ") && strings.Contains(call, ng.Opening())
+	})
+}
+
 // ready is a world's Docker holding scratch, running and ready.
 func ready() *agenttest.Docker {
 	docker := agenttest.Ready(agenttest.Scratch())
@@ -1320,10 +1327,7 @@ func TestStart_ANewAgentTheUserStartsIsToldToBeginOnlyOnATicket(t *testing.T) {
 			if err != nil || result.Failed() || !result.Created {
 				t.Fatalf("Run() = %+v, %v, want it started", result, err)
 			}
-			told := slices.ContainsFunc(w.docker.Calls, func(call string) bool {
-				return strings.HasPrefix(call, "start-harness ") && strings.Contains(call, ng.Opening())
-			})
-			if told != tt.want {
+			if told := toldToBegin(w.docker.Calls); told != tt.want {
 				t.Errorf("told to begin = %t, want %t; the calls were %q", told, tt.want, w.docker.Calls)
 			}
 		})
@@ -1372,6 +1376,9 @@ func TestStart_AnAgentOnATicketWhoseHarnessNeverCameUpGetsItsTicketAgainAndTells
 	}
 	if want := []ng.AgentFile{{Path: ".fake/prompt.md", Content: "Fix it now"}}; !slices.Equal(w.docker.Files, want) {
 		t.Errorf("files = %+v, want %+v", w.docker.Files, want)
+	}
+	if !toldToBegin(w.docker.Calls) {
+		t.Errorf("calls = %q, want the harness told to begin", w.docker.Calls)
 	}
 	mirror := monorepo().Mirror(mirrorsDir)
 	if want := []string{"fetch " + mirror, "read " + mirror, "get fake api-42", "read " + mirror + " " + rootKind, "start fake api-42"}; !slices.Equal(w.tracker.Calls, want) {

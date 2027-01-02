@@ -368,3 +368,24 @@ func TestWithInstruction_KeepsTheInstructionAsItWasGiven(t *testing.T) {
 		t.Errorf("WithInstruction() = %q", got)
 	}
 }
+
+func TestStartRequest_HasWorkOnATicketOrWithAnInstruction(t *testing.T) {
+	tests := []struct {
+		name        string
+		onTicket    bool
+		instruction string
+		want        bool
+	}{
+		{name: "on a ticket", onTicket: true, want: true},
+		{name: "on a name with an instruction", instruction: "Fix the build.", want: true},
+		{name: "on a name with a blank instruction", instruction: " \n", want: false},
+		{name: "on a name with none", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := (StartRequest{Instruction: tt.instruction}).HasWork(Agent{OnTicket: tt.onTicket}); got != tt.want {
+				t.Errorf("HasWork() = %t, want %t", got, tt.want)
+			}
+		})
+	}
+}

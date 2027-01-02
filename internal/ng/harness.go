@@ -1,6 +1,7 @@
 package ng
 
 import (
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -107,6 +108,14 @@ type LaunchInput struct {
 	HasHubToken bool
 	// Opening is the first message the harness is sent as it starts, and never as it resumes. It is empty for an agent that waits for the user to say what its work is.
 	Opening string
+}
+
+//go:embed opening.txt
+var opening string
+
+// Opening is the first message sent to the harness of an agent that already has its work: one fixed line, never the work's text.
+func Opening() string {
+	return strings.TrimSpace(opening)
 }
 
 // Launch is how a harness runs in an agent's container.
