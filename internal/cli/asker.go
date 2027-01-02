@@ -77,8 +77,11 @@ func (a *terminalAsker) ConfirmRemove(ctx context.Context, question setup.Remove
 }
 
 func (a *terminalAsker) ConfirmRemoveAgent(ctx context.Context, question agent.RemoveQuestion) (bool, error) {
-	return a.confirmWarning(ctx, question.Agent.RemoveWarning(question.Running, "run "+question.Agent.StopCommand()))
+	return a.confirmWarning(ctx, question.Agent.RemoveWarning(question.Running, "run "+question.Agent.StopCommand(), question.Lost, mostLostLines))
 }
+
+// mostLostLines keeps the question of a removal near the work it lists.
+const mostLostLines = 40
 
 func (a *terminalAsker) ConfirmStopService(ctx context.Context, question service.StopQuestion) (bool, error) {
 	return a.confirmWarning(ctx, question.Service.StopWarning(question.Users))

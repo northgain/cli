@@ -1,7 +1,7 @@
 worker scratch is still running.
 Removing it deletes its container. You will lose:
   · its conversation
-  · any work it has not pushed
+  · any file it made
 This cannot be undone.
 To pause it and keep everything, run ng stop scratch instead.
 

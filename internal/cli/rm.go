@@ -16,13 +16,13 @@ func newRmCommand(remove agent.Remove, s screen) *cobra.Command {
 		Short: "Remove an agent and its container",
 		Long: "Remove an agent's container, running or not.\n" +
 			"Its conversation and any work it has not pushed are lost.\n\n" +
-			"It asks first, unless --yes is given. Removing an agent that is missing changes nothing.",
+			"It asks first, unless --yes is given, and lists the files not committed, the stashes and the commits not pushed in each repo it clones. Removing an agent that is missing changes nothing.",
 		Args: exactArgs("an agent's name", 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ask := askerFor(cmd, s, asJSON)
 			result, err := remove.Run(cmd.Context(), agent.RemoveInput{Target: args[0], Yes: yes, Ask: ask.orNone()})
-			return respondEnd(cmd, result, err, asJSON, func(out io.Writer) error {
-				return writeRemovalText(out, ask, endLines(result, ng.RemoveContainer), result.Declined)
+			return respondEnd(cmd, result.EndResult, err, asJSON, func(out io.Writer) error {
+				return writeRemovalText(out, ask, endLines(result.EndResult, ng.RemoveContainer), result.Declined)
 			})
 		},
 	}

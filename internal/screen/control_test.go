@@ -155,6 +155,7 @@ func TestPress_XAsksTheRemovalQuestionThenDoesWhatTheAnswerSays(t *testing.T) {
 			go func() { removed <- removal() }()
 
 			m, _ = update(t, m, nextOf[askMsg](t, told))
+			m = settled(t, m)
 			got := text(m)
 			for _, want := range []string{"Remove worker scratch?", "worker scratch is still running.", "press S to stop it instead.", "y remove", "S stop instead"} {
 				if !strings.Contains(got, want) {
@@ -174,6 +175,24 @@ func TestPress_XAsksTheRemovalQuestionThenDoesWhatTheAnswerSays(t *testing.T) {
 				t.Errorf("the container is %q, want %q", docker.Container, tt.left)
 			}
 		})
+	}
+}
+
+func TestUpdate_ARemovalsQuestionListsItsLostWorkAndKeepsItsKeysOnTheScreen(t *testing.T) {
+	cloning := agenttest.Scratch()
+	cloning.Repos = []ng.Repo{ngtest.Repo("https://github.com/northgain/api")}
+	lost := ng.LostOf(cloning, []ng.RepoLost{{
+		Repo: "northgain/api", Commits: ng.CloneList{Names: []string{"def5678 fix the login"}}, Files: ng.CloneList{Names: slices.Repeat([]string{"?? notes.md"}, 90)},
+	}})
+	m := shown(t, 100, 24)
+
+	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: cloning, Running: true, Lost: lost}, answer: make(chan reply, 1)})
+
+	got := text(m)
+	for _, want := range []string{"Remove worker scratch?", "1 commit not pushed", "def5678 fix the login", "90 files not committed", "files outside its repos (not checked)", "commits only on a tag or in the reflog (not checked)", "y remove"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the question does not say %q:\n%s", want, got)
+		}
 	}
 }
 
@@ -216,6 +235,30 @@ func TestPress_QAsksBeforeCancellingAStart(t *testing.T) {
 	}
 }
 
+// settled is the screen once the user paused.
+func settled(t *testing.T, m model) model {
+	t.Helper()
+	m, _ = update(t, m, settledMsg{typed: m.typed})
+	return m
+}
+
+func TestUpdate_AKeyMeantForTheFormDoesNotAnswerAQuestionThatOpensOverIt(t *testing.T) {
+	docker := agenttest.Ready(agenttest.Scratch())
+	m, _ := controlled(t, &docker, agenttest.Keychain{"fake.acme": "tok-s3cret"})
+	m = openedForm(t, m)
+	answer := make(chan reply, 1)
+
+	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: agenttest.Scratch(), Running: true}, answer: answer})
+	m = press(t, m, "yS")
+
+	if len(answer) != 0 {
+		t.Fatal("keys typed as the question opened answered it")
+	}
+	if press(t, settled(t, m), "y"); len(answer) != 1 {
+		t.Error("y did not answer the question once the user paused")
+	}
+}
+
 func TestUpdate_AQuestionWaitsWhileTheUserTypesToASession(t *testing.T) {
 	m := onSession(t, shown(t, 140, 42, listed("alpha", "worker", ng.Repo{}, ng.Activity{State: ng.AgentWorking})), "hello")
 
@@ -223,6 +266,18 @@ func TestUpdate_AQuestionWaitsWhileTheUserTypesToASession(t *testing.T) {
 
 	if _, open := m.dialog(); open {
 		t.Error("a dialog opened over the session the user types to")
+	}
+}
+
+func TestClick_AKeyTypedRightAfterLeavingASessionDoesNotAnswerAWaitingQuestion(t *testing.T) {
+	m := onSession(t, shown(t, 140, 42, someAgents(t)...), "")
+	answer := make(chan reply, 1)
+	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: agenttest.Scratch(), Running: true}, answer: answer})
+
+	m = press(t, click(t, m, rowOf(t, m, "ng-94")), "S")
+
+	if _, open := m.dialog(); !open || len(answer) != 0 {
+		t.Errorf("open = %t with %d answers, want the question still waiting", open, len(answer))
 	}
 }
 
@@ -257,7 +312,7 @@ func controlled(t *testing.T, docker *agenttest.Docker, keychain agenttest.Keych
 		},
 		pickKind: agent.PickKind{Settings: agenttest.AddedSettings(), Tickets: tickets},
 		stop:     agent.Stop{Locks: &agenttest.Locks{}, Containers: docker, UserStops: &agenttest.UserStops{}, Now: agenttest.StoppedAt},
-		remove:   agent.Remove{Locks: &agenttest.Locks{}, Containers: docker, Cleanup: docker, UserStops: &agenttest.UserStops{}},
+		remove:   agent.Remove{Locks: &agenttest.Locks{}, Reading: agent.Reading{Containers: docker, Readers: docker, Cleanup: docker, Inspector: docker, Now: agenttest.StoppedAt}, UserStops: &agenttest.UserStops{}},
 		inBackground: func(do func(context.Context) tea.Msg) tea.Cmd {
 			return func() tea.Msg { return do(t.Context()) }
 		},
@@ -279,12 +334,16 @@ func TestUpdate_ASecondQuestionWaitsUntilTheFirstIsAnswered(t *testing.T) {
 	m := shown(t, 140, 42)
 	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: ng.Agent{Kind: "worker", Target: "alpha"}}, answer: first})
 	m, _ = update(t, m, askMsg{question: agent.RemoveQuestion{Agent: ng.Agent{Kind: "worker", Target: "bravo"}}, answer: second})
+	m = settled(t, m)
 	if got := text(m); !strings.Contains(got, "Remove worker alpha?") {
 		t.Fatalf("the first question is not asked first:\n%s", got)
 	}
 
-	m, _ = update(t, m, key("y"))
+	m = press(t, m, "yy")
 
+	if len(second) != 0 {
+		t.Error("a doubled y answered the second question too")
+	}
 	if said := <-first; said != removeIt {
 		t.Error("the first removal was not told yes")
 	}

@@ -140,6 +140,8 @@ func (r Runner) carry(ctx context.Context, request ng.HubRequest) (answer ng.Req
 		answer, failed = r.start(ctx, request)
 	case ng.RequestStop:
 		answer, failed = r.stop(ctx, request)
+	case ng.RequestRemove:
+		answer, failed = r.remove(ctx, request)
 	default:
 		answer.Problems = []ng.Diagnostic{{Severity: ng.SeverityError, Reason: ng.ReasonUnusable, Summary: "This ng run cannot " + string(request.Action) + " a worker"}}
 	}
@@ -174,6 +176,23 @@ func (r Runner) stop(ctx context.Context, request ng.HubRequest) (ng.RequestAnsw
 	answer := ng.RequestAnswer{Problems: result.Diagnostics}
 	if err == nil && !result.Failed() {
 		answer.Said = result.Agent.Ended(ng.StopContainer, result.Found, result.Actions)
+	}
+	return answer, err //nolint:wrapcheck // the use case says what it was doing
+}
+
+func (r Runner) remove(ctx context.Context, request ng.HubRequest) (ng.RequestAnswer, error) {
+	result, err := r.Remove.Run(ctx, agent.RemoveInput{Target: request.Worker, For: &request})
+	answer := ng.RequestAnswer{Problems: result.Diagnostics}
+	if len(result.Lost.Repos) > 0 {
+		answer.Lost = &result.Lost
+	}
+	for _, repo := range result.Lost.Repos {
+		if repo.Unread != "" {
+			r.Log.Warn("could not check a repo before a removal", "agent", request.Worker, "repo", repo.Repo, "said", ng.CutLine(repo.WhyUnread(), mostSaid))
+		}
+	}
+	if err == nil && !result.Failed() {
+		answer.Said = result.Agent.Ended(ng.RemoveContainer, result.Found, result.Actions)
 	}
 	return answer, err //nolint:wrapcheck // the use case says what it was doing
 }

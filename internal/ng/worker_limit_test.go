@@ -51,7 +51,9 @@ func TestPlanStart_ForARequestKeepsToTheLimitAndTheUsersStop(t *testing.T) {
 		{name: "one ng cannot tell the user stopped", action: RequestStart, found: stopped, stop: &UserStop{Unread: true}, refused: ReasonCheckFailed},
 		{name: "one ng cannot tell the user stopped, once they agreed", action: RequestStart, found: stopped, stop: &UserStop{Unread: true}, agreed: true, first: ForgetStop},
 		{name: "one made again since the user stopped it", action: RequestStart, found: stopped, stop: &UserStop{Token: tokenOf("before")}, first: ForgetStop},
-		{name: "a new one under the name of one the user stopped and removed", action: RequestStart, found: fresh, stop: &UserStop{Unread: true}, first: ForgetStop},
+		{name: "a new one under the name of one the user stopped, since removed", action: RequestStart, found: fresh, stop: &UserStop{Token: own.HubToken}, refused: ReasonStoppedByUser},
+		{name: "the same, once they agreed", action: RequestStart, found: fresh, stop: &UserStop{Token: own.HubToken}, agreed: true, first: ForgetStop},
+		{name: "a new one under a name ng cannot tell the user stopped", action: RequestStart, found: fresh, stop: &UserStop{Unread: true}, refused: ReasonCheckFailed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

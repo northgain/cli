@@ -1508,36 +1508,64 @@ func TestStartPlanSteps(t *testing.T) {
 
 func TestAgentRemoveWarning(t *testing.T) {
 	scratch := Agent{Target: "scratch", Kind: "worker"}
+	cloning := scratch
+	cloning.Repos = []Repo{{Name: "northgain/api", URL: "https://github.com/northgain/api"}}
+	lost := LostOf(cloning, []RepoLost{losing(), {Repo: "northgain/web", Unread: "ng could not read the changes in northgain/web", Why: "docker hung"}})
 	tests := []struct {
 		name    string
+		agent   Agent
 		running bool
+		lost    Lost
 		want    []string
 	}{
 		{
 			name:    "a running agent says it runs and how to stop it instead",
+			agent:   scratch,
 			running: true,
 			want: []string{
 				"worker scratch is still running.",
 				"Removing it deletes its container. You will lose:",
 				"  · its conversation",
-				"  · any work it has not pushed",
+				"  · any file it made",
 				"This cannot be undone.",
 				"To pause it and keep everything, run ng stop scratch instead.",
 			},
 		},
 		{
-			name: "a stopped agent has nothing to stop",
+			name:  "a stopped agent has nothing to stop, and one with all its work pushed says what was not checked",
+			agent: cloning,
 			want: []string{
 				"Removing it deletes its container. You will lose:",
 				"  · its conversation",
-				"  · any work it has not pushed",
+				"  · files git ignores, and files outside its repos (not checked)", "  · stashes and commits in a submodule (not checked)", "  · commits only on a tag or in the reflog (not checked)",
+				"ng found no other file, stash or commit that is not pushed.",
+				"This cannot be undone.",
+			},
+		},
+		{
+			name:  "work in a repo is listed, and one ng could not check says so",
+			agent: cloning,
+			lost:  lost,
+			want: []string{
+				"Removing it deletes its container. You will lose:",
+				"  · its conversation",
+				"  · in northgain/api:",
+				"    1 commit not pushed",
+				"      def5678 fix the login",
+				"    1 stash",
+				"      abc1234 WIP on main",
+				"    1 file not committed",
+				"      ?? notes.md",
+				"  · any work in northgain/web it has not pushed",
+				"    ng could not read the changes in northgain/web: docker hung",
+				"  · files git ignores, and files outside its repos (not checked)", "  · stashes and commits in a submodule (not checked)", "  · commits only on a tag or in the reflog (not checked)",
 				"This cannot be undone.",
 			},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			warning := scratch.RemoveWarning(tt.running, "run "+scratch.StopCommand())
+			warning := tt.agent.RemoveWarning(tt.running, "run "+scratch.StopCommand(), tt.lost, 40)
 
 			if got, want := warning.Question, "Remove worker scratch?"; got != want {
 				t.Errorf("Question = %q, want %q", got, want)

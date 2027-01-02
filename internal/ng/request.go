@@ -69,7 +69,7 @@ type HubRequest struct {
 	OrchestratorToken TokenHash     `json:"orchestrator_token"`
 	Worker            string        `json:"worker"`
 	Action            RequestAction `json:"action"`
-	// Details is a start's StartDetails as JSON, and empty for any other action.
+	// Details is a start's StartDetails or a removal's RemoveDetails as JSON, and empty for any other action.
 	Details string `json:"details,omitempty"`
 	// UserAgreed means the orchestrator says the user agreed to start a worker they had stopped.
 	UserAgreed bool `json:"user_agreed,omitempty"`
@@ -161,12 +161,34 @@ func (d StartDetails) Encode() string {
 	return encoded(d)
 }
 
+// RemoveDetails is what a request to remove a worker chooses.
+type RemoveDetails struct {
+	// Discard is the ID of the lost work its caller was told of and discards, and is empty to be told.
+	Discard string `json:"discard,omitempty"`
+}
+
+// Encode is the details as a request keeps them.
+func (d RemoveDetails) Encode() string {
+	return encoded(d)
+}
+
+// DiscardRefused refuses a discard no Lost has as its ID, and is nil for an empty one.
+func DiscardRefused(discard string) *Diagnostic {
+	if discard == "" || lostIDPattern.MatchString(discard) {
+		return nil
+	}
+	return &Diagnostic{
+		Severity: SeverityError, Reason: ReasonUnusable, Summary: "discard is not an ID that ng gave",
+		Fix: "call ng_request_remove without it first, and take the ID from its answer",
+	}
+}
+
 // StartRequest is the start the request asks for, always of a worker, or why ng cannot use its choices. A restart has none.
 func (r HubRequest) StartRequest() (StartRequest, *Diagnostic) {
 	var details StartDetails
 	if r.Action == RequestStart {
 		if err := decodeReply([]byte(r.Details), &details); err != nil {
-			return StartRequest{}, &Diagnostic{Severity: SeverityError, Reason: ReasonUnusable, Summary: "ng cannot read the request's choices"}
+			return StartRequest{}, unreadableChoices()
 		}
 	}
 	if refused := details.Check(r.Worker); refused != nil {
@@ -185,6 +207,10 @@ func (r HubRequest) StartRequest() (StartRequest, *Diagnostic) {
 		asked.Repos = RepoChoice{Pick: ReposNamed, Names: *details.Repos}
 	}
 	return asked, nil
+}
+
+func unreadableChoices() *Diagnostic {
+	return &Diagnostic{Severity: SeverityError, Reason: ReasonUnusable, Summary: "ng cannot read the request's choices"}
 }
 
 // WorkerRun is how a request finds its worker as it is begun: when its container last started, zero for one that never did, and whether it runs.
@@ -221,6 +247,9 @@ func (s RequestStanding) Refused(request HubRequest, found Agent, exists bool) *
 		refused.Fix = "ask again"
 	case !exists && request.Action == RequestStart, exists && s.owns(request, found):
 		return nil
+	case !exists && request.Action == RequestRemove && (s.Owner == request.Orchestrator || !s.LastRun.IsZero()):
+		// It is gone already, perhaps by this very request before an ng run that ended could say so.
+		return nil
 	case request.Action == RequestStart:
 		refused.Reason = ReasonAlreadyExists
 		refused.Summary = "An agent named " + request.Worker + " exists, and it is not your worker"
@@ -231,7 +260,18 @@ func (s RequestStanding) Refused(request HubRequest, found Agent, exists bool) *
 	return &refused
 }
 
-// NotYourWorker refuses a stop or a restart of an agent that is not the caller's worker, in the same words whether there is one or not.
+// refusedEnd is Refused for a stop or a removal, which also never ends a run the request was not about.
+func (s RequestStanding) refusedEnd(request HubRequest, found Agent, container AgentContainer) *Diagnostic {
+	if refused := s.Refused(request, found, container.State != ContainerMissing); refused != nil {
+		return refused
+	}
+	if container.State == ContainerRunning && s.ranSince(container.Started) {
+		return changedSince(found, "was started again since you asked, so ng left it running")
+	}
+	return nil
+}
+
+// NotYourWorker refuses a stop, a restart or a removal of an agent that is not the caller's worker, in the same words whether there is one or not.
 func NotYourWorker(name string) *Diagnostic {
 	return &Diagnostic{
 		Severity: SeverityError,
@@ -320,7 +360,9 @@ func ParseRun(text string) (time.Time, error) {
 // RequestAnswer is what ng tells the orchestrator that asked.
 type RequestAnswer struct {
 	// Said is what happened, in a sentence, and is empty when Problems say why nothing did.
-	Said     string       `json:"said,omitempty"`
+	Said string `json:"said,omitempty"`
+	// Lost is what a removal threw away, or would have.
+	Lost     *Lost        `json:"lost,omitempty"`
 	Problems []Diagnostic `json:"problems,omitempty"`
 }
 
@@ -341,6 +383,10 @@ func (a RequestAnswer) Encode() string {
 		problem.Summary, problem.Fix = CutLine(problem.Summary, mostAnswerLine), CutLine(problem.Fix, mostAnswerLine)
 		problem.Detail = cutTo(Printable(problem.Detail), mostAnswerDetail)
 		bounded.Problems = append(bounded.Problems, problem)
+	}
+	if a.Lost != nil {
+		lost := a.Lost.short()
+		bounded.Lost = &lost
 	}
 	text := encoded(bounded)
 	for len(text) > MostHubText && len(bounded.Problems) > 0 {

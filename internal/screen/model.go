@@ -116,7 +116,7 @@ type model struct {
 	clicked clicked
 	// leaving is each session left whose end has not come yet, to say after the screen what it did not send.
 	leaving []*liveSession
-	// typing means a session ended by itself and the user may not have seen it, so keys are not the list's until they pause.
+	// typing means a session ended or a question opened by itself and the user may not have seen it, so keys are not the list's or the question's until they pause.
 	// typed counts the keys since, to know the last.
 	typing bool
 	typed  int
@@ -151,7 +151,26 @@ func everyColour(c color.Color) color.Color { return c }
 
 func (m model) Init() tea.Cmd { return tea.RequestBackgroundColor }
 
+// Update holds the keys back whenever another removal's question shows, since it opens by itself and a key meant for something else must not answer it.
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd := m.updated(msg)
+	after, ok := next.(model)
+	if !ok || after.questionShown() == nil || after.questionShown() == m.questionShown() {
+		return next, cmd
+	}
+	after, settle := after.stillTyping()
+	return after, tea.Batch(cmd, settle)
+}
+
+// questionShown is where the answer to the removal's question that shows goes, and nil when none shows.
+func (m model) questionShown() chan<- reply {
+	if !m.keysToList() || len(m.asking) == 0 {
+		return nil
+	}
+	return m.asking[0].answer
+}
+
+func (m model) updated(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		wasBeside := m.beside()
@@ -289,7 +308,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseMsg:
 		return m.mouse(msg)
 	case tea.KeyPressMsg:
-		if m.live == nil && m.typing {
+		if m.keysToList() && m.typing {
 			return m.stillTyping()
 		}
 		if m.keysToList() {

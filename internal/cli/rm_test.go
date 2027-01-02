@@ -9,6 +9,7 @@ import (
 	"github.com/northgain/cli/internal/agent"
 	"github.com/northgain/cli/internal/agent/agenttest"
 	"github.com/northgain/cli/internal/ng"
+	"github.com/northgain/cli/internal/ng/ngtest"
 )
 
 func TestRun_Rm(t *testing.T) {
@@ -36,7 +37,7 @@ func TestRun_Rm(t *testing.T) {
 			if tt.down {
 				hubs.Container = ng.HubContainer{}
 			}
-			remove := agent.Remove{Locks: &agenttest.Locks{}, Containers: &docker, Cleanup: &docker, Hubs: agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Containers: hubs, Members: &docker}, UserStops: &agenttest.UserStops{}}
+			remove := agent.Remove{Locks: &agenttest.Locks{}, Reading: readingOf(&docker), Hubs: agent.Hubs{Hub: agenttest.Hub(), Locks: hubs, Containers: hubs, Members: &docker}, UserStops: &agenttest.UserStops{}}
 			app := App{Stdout: &stdout, Stderr: &stderr, Remove: remove}
 
 			code := app.Run(t.Context(), tt.args)
@@ -67,7 +68,7 @@ func TestRun_RmOnATerminalAsksThenRemovesOnlyOnYes(t *testing.T) {
 		t.Run("answer "+tt.answer, func(t *testing.T) {
 			docker := agenttest.Ready(agenttest.Scratch())
 			keyboard, terminal := openTerminal(t)
-			app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Remove: agent.Remove{Locks: &agenttest.Locks{}, Containers: &docker, Cleanup: &docker, UserStops: &agenttest.UserStops{}}}
+			app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Remove: agent.Remove{Locks: &agenttest.Locks{}, Reading: readingOf(&docker), UserStops: &agenttest.UserStops{}}}
 			code := make(chan int, 1)
 			go func() { code <- app.Run(t.Context(), []string{"rm", "scratch"}) }()
 			p := prompt{keyboard: keyboard, terminal: terminal}
@@ -84,5 +85,25 @@ func TestRun_RmOnATerminalAsksThenRemovesOnlyOnYes(t *testing.T) {
 				t.Errorf("removed = %t, want %t", removed, tt.wantRemoved)
 			}
 		})
+	}
+}
+
+func TestRun_RmOnATerminalListsTheCommitsItWouldLose(t *testing.T) {
+	cloning := agenttest.Scratch()
+	cloning.Repos = []ng.Repo{ngtest.Repo("https://github.com/northgain/api")}
+	docker := agenttest.Ready(cloning)
+	docker.Printed = map[string]string{cloning.Clones()[0].Dir: agenttest.LostArchive(map[string]string{"commits": "def5678 fix the login\x00"})}
+	keyboard, terminal := openTerminal(t)
+	app := App{Stdout: terminal, Stderr: terminal, Terminal: terminal, Remove: agent.Remove{Locks: &agenttest.Locks{}, Reading: readingOf(&docker), UserStops: &agenttest.UserStops{}}}
+	code := make(chan int, 1)
+	go func() { code <- app.Run(t.Context(), []string{"rm", "scratch"}) }()
+	p := prompt{keyboard: keyboard, terminal: terminal}
+
+	screen := p.readUntil(t, "[y/N] ")
+	p.typeKeys(t, "n\r")
+	within(t, "the removal to end", func() int { return <-code })
+
+	if !strings.Contains(screen, "1 commit not pushed\r\n      def5678 fix the login") {
+		t.Errorf("the question is %q, want the commit in it", screen)
 	}
 }

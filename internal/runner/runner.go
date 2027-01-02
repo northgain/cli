@@ -60,6 +60,7 @@ type Runner struct {
 	Work      Work
 	Start     agent.Start
 	Stop      agent.Stop
+	Remove    agent.Remove
 	Requests  Requests
 	Locks     Locks
 	Holds     Holds

@@ -100,3 +100,37 @@ func TestHub_StoppingEndsACallThatWaitsForAnAnswerAndKeepsItsRequest(t *testing.
 		t.Errorf("the request is %q, %v, want it waiting still", kept.State, err)
 	}
 }
+
+func TestHub_TheAuditKeepsWhatARemovalDiscarded(t *testing.T) {
+	hub := newTestHub(t, Hub.tools)
+	session := connect(t, hub.url, tokenOf(splitEpic), protocols()[0])
+	answered := make(chan *mcp.CallToolResult, 1)
+	go func() {
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "ng_request_remove", Arguments: map[string]any{"worker": worker, "discard": "0123456789abcdef"}})
+		if err != nil {
+			t.Error(err)
+		}
+		answered <- result
+	}()
+	key := waitForRequest(t, hub.store)
+	kept, _, err := hub.store.TakeRequest(t.Context(), key, calledAt())
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := slices.Repeat([]string{strings.Repeat(`"`, 200)}, 5000)
+	found := ng.LostOf(ng.Agent{}, []ng.RepoLost{{Repo: "northgain/api", Files: ng.CloneList{Names: files}, Commits: ng.CloneList{Names: []string{"def5678 fix the login"}}}})
+	if _, err := hub.store.AnswerRequest(t.Context(), key, ng.RequestAnswer{Said: "Removed.", Lost: &found}.Encode(), calledAt()); err != nil {
+		t.Fatal(err)
+	}
+
+	got := structured[requested](t, <-answered)
+
+	if kept.Action != ng.RequestRemove || !got.Done || got.Lost == nil || got.Lost.ID != found.ID || !slices.Equal(got.Lost.Repos[0].Commits.Names, []string{"def5678 fix the login"}) || got.Lost.Repos[0].Files.More == 0 {
+		t.Errorf("the tool answered %+v, want what was lost", got)
+	}
+	calls := audited(t, hub.store)
+	last := calls[len(calls)-1]
+	if !strings.Contains(last.Input, "0123456789abcdef") || !strings.Contains(last.Output, "def5678 fix the login") || !strings.HasSuffix(last.Output, "}") {
+		t.Errorf("the audit keeps %d bytes of the answer, want all of it", len(last.Output))
+	}
+}

@@ -65,7 +65,7 @@ func (w *Waiting) done(caller string) {
 	}
 }
 
-// Ask asks ng run on the Mac to start, stop or restart a worker, and waits for its answer.
+// Ask asks ng run on the Mac to start, stop, restart or remove a worker, and waits for its answer.
 type Ask struct {
 	Workers  Workers
 	Requests Requests
@@ -82,6 +82,8 @@ type AskInput struct {
 	Details ng.StartDetails
 	// UserAgreed means the caller says the user agreed to start a worker they had stopped.
 	UserAgreed bool
+	// Discard is the ID of the lost work a removal may throw away.
+	Discard string
 	// Stopping is closed once the hub is told to stop, which ends the wait and not the request.
 	Stopping <-chan struct{}
 }
@@ -98,8 +100,11 @@ func (a Ask) Run(ctx context.Context, in AskInput) (ng.RequestAnswer, error) {
 	request := ng.HubRequest{
 		Key: newKey(), Orchestrator: in.Caller.Target, OrchestratorToken: in.Caller.TokenHash, Worker: in.Worker, Action: in.Action, MadeAt: a.Now(),
 	}
-	if in.Action == ng.RequestStart {
+	switch in.Action {
+	case ng.RequestStart:
 		request.Details, request.UserAgreed = in.Details.Encode(), in.UserAgreed
+	case ng.RequestRemove:
+		request.Details = ng.RemoveDetails{Discard: in.Discard}.Encode()
 	}
 	// Identical calls share one request, so the limit on requests does not hold them back.
 	if !a.Waiting.add(in.Caller.Target) {
@@ -123,8 +128,12 @@ func (a Ask) refused(ctx context.Context, in AskInput) (*ng.Diagnostic, error) {
 	if refused := in.Details.Check(in.Worker); refused != nil {
 		return refused, nil
 	}
-	if in.Action == ng.RequestStart {
+	switch in.Action {
+	case ng.RequestStart:
 		return nil, nil
+	case ng.RequestRemove:
+		// The hub forgets a worker before its removal is answered, and the same call made again is to join that one. The Mac checks whose it is.
+		return ng.DiscardRefused(in.Discard), nil
 	}
 	workers, err := a.Workers.WorkersOf(ctx, in.Caller.Target)
 	if err != nil {
